@@ -21,6 +21,7 @@ const equipmentPicker=require('../components/equipment_picker');
 const {withoutClaimed}=require('../components/quest_selection');
 const {practiceError,formatError}=require('../models/recommendation_error');
 const {createShipPickerCache}=require('../workbench/ship_picker_cache');
+const {practiceDataKey}=require('./practice_signature');
 const {createCalculationProgress,createProgressComponent}=require('../components/calculation_progress');
 const empty=()=>Array(6).fill(null);
 const TRAINING_ROW_STEP=53,TRAINING_OVERSCAN=4,TRAINING_VISIBLE=8;
@@ -117,9 +118,11 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       setSelectedQuests(previous=>previous.includes(intent.code)?previous:[...previous,intent.code].sort());
       setQuestsOpen(true);setMessage('');
     },[navigationIntent,hidden,busy,working]);
-    React.useEffect(()=>{if(hidden||busy)return;let previous=getStore();const timer=setInterval(()=>{const next=getStore();
+    React.useEffect(()=>{if(hidden||busy)return;let previous=getStore(),signature=practiceDataKey(previous,slots,fleet,{picker:!!popup||trainingOpen});const timer=setInterval(()=>{const next=getStore();
+      const nextSignature=practiceDataKey(next,slots,fleet,{picker:!!popup||trainingOpen});
       if(next.practiceState?.revision!==previous.practiceState?.revision||next.questState!==previous.questState||
-        ['ships','equips','fleets','resources'].some(key=>next.info?.[key]!==previous.info?.[key])){previous=next;setRevision(v=>v+1);}},1000);return()=>clearInterval(timer);},[hidden,busy]);
+        ['ships','equips','fleets','resources'].some(key=>next.info?.[key]!==previous.info?.[key])||nextSignature!==signature){
+        previous=next;signature=nextSignature;setRevision(v=>v+1);}},1000);return()=>clearInterval(timer);},[hidden,busy,slots,fleet,popup,trainingOpen]);
     React.useEffect(()=>drag(grid.current,(a,b)=>setSlots(previous=>{const next=previous.slice();[next[a],next[b]]=[next[b],next[a]];return next;}),hidden||busy||working),[hidden,busy,working,slots]);
     React.useEffect(()=>{if(popupList.current)popupList.current.scrollTop=0;setShipWindow(0);},[popup,search,shipType,shipLock,shipSort,equipmentGroup,equipmentCategory,equipmentSort]);
     // An opponent must be selected explicitly before generating a recommendation.
@@ -175,7 +178,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     let consumption;try{consumption=practiceResources.estimate(store,scheme,{enemy});}catch(_){consumption={status:'unknown',reason:'补给资料不足'};}
     let forecast=null;
     if(selected&&enemy.known&&filled.length){
-      const key=[slots,selected,selected.ships,practiceFormation,store.info.ships,store.info.equips,store.const.$ships,store.const.$equips];
+      const key=[slots,selected,selected.ships,practiceFormation,store.info.ships,store.info.equips,store.const.$ships,store.const.$equips,
+        practiceDataKey(store,slots,fleet)];
       if(!forecastCache.current||key.some((part,i)=>part!==forecastCache.current.key[i])){
         let value;try{value=practiceForecast.estimate(store,scheme,enemy,{ownFormation:practiceFormation});}catch(_){value={status:'unknown',reason:'战斗资料不足'};}
         forecastCache.current={key,value};

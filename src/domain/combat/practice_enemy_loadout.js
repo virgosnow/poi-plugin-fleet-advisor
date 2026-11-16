@@ -10,6 +10,9 @@ const FIGHTER=[22,21],DIVE=[57],ATTACK=[52],MIDGET=[41];
 // Transport ships have unusually restricted gun mounts. E-type and the 8 cm
 // secondary gun are developable; anti-air guns cover unarmed auxiliaries.
 const AUX_GUN=[382,66,4,3,2],MACHINE_GUN=[40,39];
+const REFERENCE_EQUIPMENT_IDS=Object.freeze([...new Set([...GUN_SMALL,...GUN_LIGHT,...GUN_HEAVY,...GUN_LARGE,
+  ...TORPEDO,...SUB_TORPEDO,...RECON,...BOMBER,...SONAR,...PROJECTOR,...DEPTH,...RADAR,...FIGHTER,...DIVE,...ATTACK,
+  ...MIDGET,...AUX_GUN,...MACHINE_GUN,36])]);
 const role=(ids,ordering='ordinary')=>({ids,ordering});
 const repeat=(ids,count,ordering)=>Array.from({length:count},()=>role(ids,ordering));
 function roles(type){
@@ -79,4 +82,4 @@ function generate(store,enemy){
   }
   return {status:'estimated',ships:result};
 }
-module.exports={generate};
+module.exports={generate,REFERENCE_EQUIPMENT_IDS};

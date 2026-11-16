@@ -1,0 +1,22 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const fixture=require('../helpers/workbench_fixture');
+const {practiceDataKey}=require('../../src/ui/practice/practice_signature');
+test('practice signatures detect in-place draft, opponent and template changes',()=>{
+  const store=fixture(),entry={id:1,slots:[100,-1],ex:-1};
+  store.info.equips[100]={api_slotitem_id:22,api_level:0};
+  store.const.$equips[22]={api_id:22,api_type:[0,0,6,6],api_tyku:3};
+  store.practiceState={known:true,revision:1,opponents:[{id:1,ships:[{masterId:2,level:50}]}]};
+  const key=()=>practiceDataKey(store,[entry],1),original=key();
+  store.info.ships[1].api_nowhp--;assert.notEqual(key(),original);
+  const health=key();store.info.equips[100].api_level++;assert.notEqual(key(),health);
+  const equipment=key();store.const.$equips[22].api_tyku++;assert.notEqual(key(),equipment);
+  const template=key();store.const.$ships[2].api_souk=[1,2];assert.notEqual(key(),template);
+  const enemy=key();store.practiceState.opponents[0].ships[0].level++;assert.notEqual(key(),enemy);
+});
+test('open picker signatures track in-place changes to inventory and other ships',()=>{
+  const store=fixture(),entry={id:1,slots:[-1,-1],ex:-1};
+  const key=()=>practiceDataKey(store,[entry],1,{picker:true}),before=key();
+  store.info.ships[2].api_locked=0;assert.notEqual(key(),before);
+  const roster=key();store.info.equips[500]={api_slotitem_id:22,api_level:0};assert.notEqual(key(),roster);
+});

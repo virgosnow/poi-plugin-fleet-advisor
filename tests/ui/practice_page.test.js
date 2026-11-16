@@ -38,6 +38,42 @@ test('practice imports a live fleet as a draft and immediately reevaluates it',(
  assert.equal(states[1],1);assert(calls>0);assert.equal(JSON.stringify(store),before);
  assert(walk(tree).some(n=>n.props['data-ship-id']===2));
 });
+test('practice forecast invalidates when draft equipment changes in place',()=>{
+ const store=fixture(),states=[],refs=[];let i=0,j=0,calls=0;
+ store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};
+ store.const.$equips[501]={api_id:501,api_name:'测试炮',api_type:[0,0,1,1],api_houg:1};
+ store.info.equips[101]={api_id:101,api_slotitem_id:501,api_level:0};store.info.ships[2].api_slot=[101,-1];
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
+  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const forecast=require('../../src/domain/combat/practice_forecast'),old=forecast.estimate;
+ forecast.estimate=()=>{calls++;return {status:'unknown',reason:'test'};};
+ try{
+  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+  const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+  const render=()=>{i=0;j=0;return Page({kind:'practice',automaticOperations:false});};
+  let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
+  states[0]=[{...W.entry(store,2)},null,null,null,null,null];render();assert.equal(calls,1);
+  render();assert.equal(calls,1,'unchanged data keeps the forecast cache');
+  store.const.$equips[501].api_houg=2;render();assert.equal(calls,2,'in-place equipment changes invalidate the forecast');
+  assert.equal(states[0][0].id,2,'the draft remains selected');
+ }finally{forecast.estimate=old;}
+});
+test('practice poll detects an in-place fleet change without clearing its draft',()=>{
+ const store=fixture(),states=[],refs=[],effects=[];let i=0,j=0,tick;
+ store.practiceState={known:true,opponents:[],revision:1};
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:fn=>effects.push(fn),
+  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const oldSet=global.setInterval,oldClear=global.clearInterval;
+ global.setInterval=fn=>{tick=fn;return 1;};global.clearInterval=()=>{};
+ try{
+  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+  states[0]=[{...W.entry(store,2)},null,null,null,null,null];Page({kind:'practice',automaticOperations:false});
+  const effect=effects.find(fn=>String(fn).includes('nextSignature'));assert(effect);const cleanup=effect();assert(tick);
+  const revision=states[6];tick();assert.equal(states[6],revision,'unchanged state does not refresh');
+  store.info.ships[2].api_nowhp--;tick();assert.equal(states[6],revision+1);
+  assert.equal(states[0][0].id,2);cleanup();
+ }finally{global.setInterval=oldSet;global.clearInterval=oldClear;}
+});
 
 test('practice can inspect an away fleet but warns that it cannot be applied, in every language',()=>{
  const {setLocale}=require('../../src/shared/i18n'),store=fixture(),states=[],refs=[];let i=0,j=0;
@@ -158,7 +194,7 @@ test('practice hides special attack badges while retaining ordinary combat mecha
 });
 test('practice page displays observed opponents, preserves manual drafts and keeps unknowns explicit',async()=>{
  const store=fixture(),states=[];let i=0;
- store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',level:100,ships:[{masterId:1,level:55}]}],history:[],localHistory:[],revision:1};
+ store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',level:100,ships:[{masterId:1,level:55}]}],revision:1};
  store.questState={known:true,tasks:[{api_no:1,api_category:3,api_state:2,api_title:'演習任務',api_detail:'<b>演習で勝利</b>'},{api_no:2,api_category:4,api_state:2,api_title:'远征任务'}]};
  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},useRef:value=>({current:value}),
    useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
