@@ -31,14 +31,19 @@ test('practice results credit only the active matching fleet and rank, once per 
   }
   let now=f.now(),notices=0;const clock=()=>now,progress=new QuestProgress(f.dir,{now:clock});
   const observer=new QuestProgressObserver({progress,now:clock,onChange:()=>notices++});
+  const {PracticeObserver}=require('../../src/infrastructure/practice/practice_observer');
+  const opponents=new PracticeObserver(path.join(f.dir,'opponents'),{now:clock});t.after(()=>opponents.dispose());
+  opponents.acceptList({api_list:[{api_enemy_id:5,api_enemy_name:'opponent',api_state:0}]},f.store);
   const task=()=>listOverviewQuests({state:f.store,now}).tasks.find(row=>row.code==='P348');
   const initial=task(),count=()=>progress.get(f.store,task()||initial,(task()||initial).goals[0]);
   const battle=(rank,deck=1)=>{
-    observer.observe({path:'/kcsapi/api_req_practice/battle',postBody:{api_deck_id:deck},body:{}},f.store);
-    observer.observe({path:'/kcsapi/api_req_practice/battle_result',body:{api_win_rank:rank}},f.store);
+    const start={path:'/kcsapi/api_req_practice/battle',postBody:{api_deck_id:deck,api_enemy_id:5},body:{}};
+    const result={path:'/kcsapi/api_req_practice/battle_result',body:{api_win_rank:rank}};
+    for(const event of [start,result]){observer.observe(event,f.store);opponents.observe(event,f.store);}
   };
   battle('B');await progress.pending;assert.equal(count(),0);
   battle('A');await progress.pending;await Promise.resolve();assert.equal(count(),1);assert.equal(notices,1);
+  assert.equal(opponents.view(f.store).opponents[0].rank,'A','the same result updates the opponent independently of quest progress');
   const practice=require('../../src/domain/quests/practice_quests').listPracticeQuests({state:f.store,questState:f.store.questState,now}).tasks[0];
   assert.equal(practice.goals[0].key,task().goals[0].key,'practice and overview panels share the same objective');
   assert.equal(progress.getMany(f.store,[practice]).get(`${practice.id}:${practice.goals[0].key}`),1);

@@ -1,5 +1,6 @@
 'use strict';
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
+const {atomicWriteSync}=require('../persistence/atomic_write');
 // Opponents rotate at 03:00 and 15:00 JST. Do not carry their identity or
 // inspected fleet into the next rotation or another account.
 const cycle=time=>Math.floor((time+6*3600000)/(12*3600000));
@@ -29,19 +30,20 @@ function cachedOpponents(value,period,now){
   return rows;
 }
 class PracticeObserver{
-  constructor(directory,{now=()=>Date.now(),legacyHistoryPath=null}={}){this.directory=directory;this.now=now;this.key=null;this.period=null;this.listTime=null;this.opponents=[];this.known=false;this.history=[];this.legacy=[];this.pending=null;this.revision=0;this.closed=false;
-    require('./local_history').readLocalHistory(legacyHistoryPath).then(rows=>{if(!this.closed){this.legacy=rows;this.revision++;}});}
+  constructor(directory,{now=()=>Date.now()}={}){this.directory=directory;this.now=now;this.key=null;this.period=null;this.listTime=null;this.opponents=[];this.known=false;this.pending=null;this.revision=0;this.closed=false;}
   sync(store){
     const key=account(store),period=cycle(this.now());
-    if(key!==this.key){this.key=key;this.history=[];this.period=period;this.listTime=null;this.opponents=[];this.known=false;this.pending=null;this.revision++;
-      if(key)try{const saved=JSON.parse(fs.readFileSync(path.join(this.directory,key+'.json'),'utf8'));
-        if(saved.schemaVersion===1&&Array.isArray(saved.history))this.history=saved.history.filter(x=>x&&Number.isFinite(x.time)&&/^(SS|S|A|B|C|D|E)$/.test(x.rank)).slice(0,100);
+    if(key!==this.key){this.key=key;this.period=period;this.listTime=null;this.opponents=[];this.known=false;this.pending=null;this.revision++;
+      if(key)try{const file=path.join(this.directory,key+'.json'),saved=JSON.parse(fs.readFileSync(file,'utf8'));
         const rows=saved.schemaVersion===1?cachedOpponents(saved.opponents,period,this.now()):null;
         if(rows){this.opponents=rows;this.listTime=saved.opponents.time;this.known=true;}
+        // Drop unused history from this account's own cache while preserving
+        // its opponent data and any unknown fields from compatible versions.
+        if(saved.schemaVersion===1&&Object.hasOwn(saved,'history'))try{delete saved.history;atomicWriteSync(file,JSON.stringify(saved));}catch(_){}
       }catch(_){} }
     if(period!==this.period){this.period=period;this.listTime=null;this.opponents=[];this.known=false;this.pending=null;this.revision++;}
   }
-  view(store){this.sync(store);return {known:this.known,opponents:this.opponents,listUpdatedAt:this.listTime,needsProfileRefresh:this.known&&this.opponents.some(row=>row.profileChecked!==true),history:this.history,localHistory:this.legacy,revision:this.revision};}
+  view(store){this.sync(store);return {known:this.known,opponents:this.opponents,listUpdatedAt:this.listTime,needsProfileRefresh:this.known&&this.opponents.some(row=>row.profileChecked!==true),revision:this.revision};}
   snapshot(store){this.sync(store);return this.key?{key:this.key,period:this.period,time:this.now(),listUpdatedAt:this.listTime,known:this.known,opponents:JSON.parse(JSON.stringify(this.opponents)),pending:this.pending}:null;}
   resetSession(){this.key=null;this.period=null;this.listTime=null;this.opponents=[];this.known=false;this.pending=null;this.revision++;}
   restore(value,store){this.sync(store);if(!this.key||value?.key!==this.key||value.period!==this.period||!Number.isFinite(value.time)||this.now()-value.time<0||this.now()-value.time>30000||!Array.isArray(value.opponents))return;
@@ -59,9 +61,9 @@ class PracticeObserver{
     this.known=value.known===true||value.known===undefined&&value.opponents.length>0;
     const observed=Number.isFinite(value.listUpdatedAt)&&value.listUpdatedAt<=this.now()&&cycle(value.listUpdatedAt)===this.period?value.listUpdatedAt:value.time;
     this.listTime=this.known?observed:null;this.pending=value.pending||null;this.revision++;}
-  save(){if(!this.key)return;try{fs.mkdirSync(this.directory,{recursive:true});const file=path.join(this.directory,this.key+'.json'),tmp=file+'.tmp';
+  save(){if(!this.key)return;try{fs.mkdirSync(this.directory,{recursive:true});const file=path.join(this.directory,this.key+'.json');
     const opponents=this.known&&this.listTime!==null?{period:this.period,time:this.listTime,opponents:this.opponents}:null;
-    fs.writeFileSync(tmp,JSON.stringify({schemaVersion:1,history:this.history.slice(0,100),opponents}));fs.renameSync(tmp,file);}catch(_){/* Keep observations in memory. */}}
+    atomicWriteSync(file,JSON.stringify({schemaVersion:1,opponents}));}catch(_){/* Keep observations in memory. */}}
   acceptList(data,store){
     this.sync(store);if(this.closed||!this.key||!Array.isArray(data?.api_list))return false;
     const prior=new Map(this.opponents.map(x=>[x.id,x]));
@@ -94,9 +96,8 @@ class PracticeObserver{
       }else if(api==='/kcsapi/api_req_practice/battle_result'){
         const rank=String(data.api_win_rank||'');if(!/^(SS|S|A|B|C|D|E)$/.test(rank))return;
         const row=this.pending&&this.opponents.find(x=>x.id===this.pending.enemy);
-        if(row){row.rank=rank;row.state=RANK_STATE[rank];}
-        this.history.unshift({time:this.now(),rank,baseExp:Number.isFinite(Number(data.api_get_base_exp))?Number(data.api_get_base_exp):null,
-          opponent:row?.name||null});this.history=this.history.slice(0,100);this.pending=null;this.revision++;this.save();
+        this.pending=null;
+        if(row){row.rank=rank;row.state=RANK_STATE[rank];this.revision++;this.save();}
       }
     }catch(_){/* Passive observation never affects game traffic. */}
   }

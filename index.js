@@ -29,7 +29,7 @@ const syncDiagnostics=new (require('./src/infrastructure/sync/sync_diagnostics')
   write:(message,code)=>{try{console.info(message);}catch(error){}service?.diagnosticLogs?.sync(code,message);}
 });
 let lastQuestView=null,lastQuestComplete=false,publicQuestView=null;
-const unknownPractice=Object.freeze({known:false,opponents:Object.freeze([]),history:Object.freeze([]),localHistory:Object.freeze([]),revision:0});
+const unknownPractice=Object.freeze({known:false,opponents:Object.freeze([]),revision:0});
 function questView(state){
   const view=questObserver.view(state),complete=questObserver.hasComplete(state);
   if(view!==lastQuestView||complete!==lastQuestComplete||!publicQuestView){
@@ -105,8 +105,7 @@ exports.pluginDidLoad=()=>{
   expeditionProgress=new (require('./src/infrastructure/persistence/expedition_progress').ExpeditionProgress)(path.join(os.homedir(),'.poi-plugin-fleet-advisor'),{
     getStore:()=>readStore(window)});
   questObserver=new (require('./src/infrastructure/quests/quest_observer').QuestObserver)({getState:()=>readStore(window)});
-  practiceObserver=new (require('./src/infrastructure/practice/practice_observer').PracticeObserver)(path.join(os.homedir(),'.poi-plugin-fleet-advisor','practice-history'),{
-    legacyHistoryPath:window.APPDATA_PATH?path.join(window.APPDATA_PATH,'battle-detail','index11.csv.gz'):null});
+  practiceObserver=new (require('./src/infrastructure/practice/practice_observer').PracticeObserver)(path.join(os.homedir(),'.poi-plugin-fleet-advisor','practice-history'));
   pendingHandoff=window[syncHandoff]||null;delete window[syncHandoff];
   pendingProgressHandoff=window[questProgressHandoff]||null;delete window[questProgressHandoff];
   rawQuestReader=new (require('./src/host/quest_reader').QuestReader)({window,
