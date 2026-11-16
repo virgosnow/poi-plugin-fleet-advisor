@@ -476,7 +476,7 @@ function refineExpeditionEquipment(store,result,{missionId,heldSlots=[],inventor
         return !next||next.net<row.net||next.greatNet<row.greatNet;}))continue;
       if(!result.income&&expeditionRepair.typeOf(missionId))continue;
       current={...result,scheme:candidate.scheme,evaluation,income,...(result.repair?{repair:income?.repair||result.repair}:{})};improved=true;break;
-    }catch(_){/* An unverified substitution never replaces a valid outfit. */}
+    }catch(error){require('./candidate_diagnostics').candidateFailure('expedition',error);/* retain the valid outfit */}
   }
   if(!improved)break;
   candidates=require('./loadout/equipment_economy').variants(store,current.scheme,inventory,heldSlots,budget);

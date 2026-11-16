@@ -328,7 +328,7 @@ function recommendPractice(store,args={}){
         metrics.netScore<baseline.netScore-Math.max(1,Math.abs(baseline.netScore))*.005||
         metrics.mvpRate+0.01<baseline.mvpRate)continue;
       current=next;improved=true;break;
-    }catch(_){/* No unverified replacement of a combat-ready scheme. */}}
+    }catch(error){require('./candidate_diagnostics').candidateFailure('practice',error);/* retain the combat-ready outfit */}}
     if(!improved)break;
     candidates=require('./loadout/equipment_economy').variants(planning,current.scheme,inventory,args.slots||[],budget);
     }
