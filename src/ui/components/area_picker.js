@@ -4,53 +4,9 @@ const i18n=require('../../shared/i18n');
 const REGIONS=['','镇守府海域','南西诸岛海域','北方海域','西方海域','南方海域','中部海域','南西海域'];
 const REGION_ORDER=new Map([1,2,3,7,4,5,6].map((world,index)=>[world,index]));
 const {missionSummary,referenceIncome}=require('../expedition/expedition_model');
-const {normalizeName}=require('../../shared/name_matching');
 const usePickerToggle=require('./picker_hover');
 const {panelWidth,panelOffset,pickerPlacement}=require('./picker_placement');
-const INCOME_ORDERS={fuel:'燃料',ammo:'弹药',steel:'钢材',bauxite:'铝土'};
-const MISSION_REGIONS={1:'镇守府',2:'南西诸岛',3:'北方',4:'西方',5:'南方',6:'中部',7:'南西'};
-function missionRegion(m,masters={}){
-  const world=Number(m.world??masters[m.missionId]?.api_maparea_id);
-  return Number.isInteger(world)&&world>0&&MISSION_REGIONS[world]?String(world):'other';
-}
-function missionRegions(missions,masters={}){
-  const keys=new Set(missions.map(m=>missionRegion(m,masters)));
-  return ['1','2','3','7','4','5','6','other'].filter(key=>keys.has(key))
-    .map(key=>{
-      const numbers=key==='other'?[]:missions.filter(m=>missionRegion(m,masters)===key).map(m=>{
-        // Lettered expeditions have internal numeric IDs; use the displayed
-        // number so A/B/D/E missions are not mistaken for 100+ entries.
-        const display=masters[m.missionId]?.api_disp_no??m.number??(m.missionId<100?m.missionId:'');
-        return /^\d+$/.test(String(display))?Number(display):null;
-      }).filter(number=>Number.isInteger(number)&&number>0);
-      return {key,name:key==='other'?'其他':MISSION_REGIONS[key],start:numbers.length?Math.min(...numbers):null};
-    });
-}
-function filterMissions(missions,summary,{query='',region='all',masters={}}={}){
-  const words=normalizeName(query).toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const aliases={燃料:'油 fuel',弹药:'弹 ammo 弾薬 彈藥',钢材:'钢 steel 鋼材',铝土:'铝 bauxite ボーキサイト 鋁土',高速修复材:'桶 修复 高速修復材',高速建造材:'建造 高速建造材',开发资材:'钉子 开发 開発資材 開發資材',改修资材:'螺丝 改修資材'};
-  return missions.filter(m=>{
-    if(region!=='all'&&missionRegion(m,masters)!==region)return false;
-    const row=summary(m);
-    const text=normalizeName([m.missionId,row.number,row.name,row.time,...row.rewards.map(r=>r.name+' '+(aliases[r.name]||''))].join(' ')).toLowerCase();
-    return words.every(word=>text.includes(word));
-  });
-}
-function sortMissions(missions,summary,order='number'){
-  return missions.slice().sort((a,b)=>{
-    const left=summary(a),right=summary(b);let difference=0;
-    if(INCOME_ORDERS[order]){
-      const av=left.income?.hourly?.[INCOME_ORDERS[order]],bv=right.income?.hourly?.[INCOME_ORDERS[order]];
-      difference=Number(Number.isFinite(bv))-Number(Number.isFinite(av));
-      if(!difference&&Number.isFinite(av))difference=bv-av;
-    }else if(order==='short'||order==='long'){
-      const knownLeft=Number.isFinite(left.minutes)&&left.minutes>0,knownRight=Number.isFinite(right.minutes)&&right.minutes>0;
-      difference=Number(knownRight)-Number(knownLeft);
-      if(!difference&&knownLeft)difference=(left.minutes-right.minutes)*(order==='long'?-1:1);
-    }
-    return difference||a.missionId-b.missionId;
-  });
-}
+const {INCOME_ORDERS,MISSION_REGIONS,missionRegions,filterMissions,sortMissions}=require('../../application/mission_catalog');
 function groups(maps){
   const rows=new Map();
   for(const map of maps){

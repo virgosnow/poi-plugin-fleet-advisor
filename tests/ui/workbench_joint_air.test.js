@@ -30,7 +30,7 @@ test('completion publishes the refitted fleet with the matching selected base dr
   const oldAssessor=assessor.assessRouteChoices;
   const reading=()=>({status:'estimated',balance:{ratio:1},diagnostics:{journeys:{samples:32,completed:10},
     target:{id:'M',visits:10,sVictories:2}}});
-  assessor.assessRouteChoices=assessor.createRouteCombatAssessor({assess:reading});
+  assessor.assessRouteChoices=assessor.createRouteCombatAssessor({merge:W.merge,inspect:W.inspect,assess:reading});
   const oldCache=baseCache.createLandBaseProposalCache,oldChoice=baseChoice.createLandBaseCombatSelector,oldIssue=W.draftRouteIssue;
   let proposals=0;
   baseCache.createLandBaseProposalCache=()=>()=>{const target=proposals++===0?'C':'M';

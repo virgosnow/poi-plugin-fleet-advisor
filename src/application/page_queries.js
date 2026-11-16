@@ -1,10 +1,12 @@
 'use strict';
 // Read-only projections shared with the pages. These model modules do not
 // instantiate React, a game host, a worker or a controller execution session.
-const F=require('../ui/fleet/current_fleet_model');
-const W=require('../ui/workbench/workbench_model');
-const E=require('../ui/expedition/expedition_model');
-const picker=require('../ui/components/area_picker');
+const F=require('./models/current_fleet_model');
+const {equipmentOptions:equipmentCandidates}=require('./models/equipment_options');
+const draft=require('./draft_fleet');
+const mapModel=require('./models/normal_map');
+const E=require('./models/expedition_model');
+const picker=require('./mission_catalog');
 const routes=require('../domain/routes/normal_routes');
 const plans=require('../domain/routes/route_plans');
 const {createFleetPlanner}=require('../domain/fleet/fleet_plan');
@@ -16,8 +18,8 @@ const fleetNumber=fleet=>{
 };
 function resolveCandidate(store,scheme){
   try{
-    const plan=createFleetPlanner(()=>store).preview('fleet',scheme),slots=W.resolved(store,plan);
-    return {plan,slots,scheme:W.scheme(slots,scheme.fleet),store:W.projected(store,slots,scheme.fleet)};
+    const plan=createFleetPlanner(()=>store).preview('fleet',scheme),slots=draft.resolved(store,plan);
+    return {plan,slots,scheme:draft.scheme(slots,scheme.fleet),store:draft.projected(store,slots,scheme.fleet)};
   }catch(e){throw error(e.code||'INVALID_SCHEME',e.message);}
 }
 function fleetStatus(store,{fleet=1,presetId,scheme},now){
@@ -46,8 +48,8 @@ function fleetStatus(store,{fleet=1,presetId,scheme},now){
   })}));
   return {...model,source:scheme?'candidate':presetId!==undefined?'preset':'fleet',
     statsSource:scheme?'observedBeforeCandidateEquipment':'observed',
-    scheme:candidate?.scheme||W.scheme(model.heading.ids.slice(0,6).flatMap(id=>{
-      try{return [W.entry(store,id)];}catch(_){return [];}
+    scheme:candidate?.scheme||draft.scheme(model.heading.ids.slice(0,6).flatMap(id=>{
+      try{return [draft.entry(store,id)];}catch(_){return [];}
     }),fleet),
     ...(candidate?{donorShipIds:[...new Set(candidate.plan.equipment.donors.map(d=>d.shipId))]}:{})};
 }
@@ -65,15 +67,15 @@ function mapDetail(store,{area,target='boss',phase,routeKey,nodeId},settings){
     if(!selected)throw error('INVALID_QUERY','Unknown routeKey for this area, target and phase');
     phase=selected.phase||phase;
   }
-  const overview=W.mapOverview(area,target,phase,settings,store);
+  const overview=mapModel.mapOverview(area,target,phase,settings,store);
   if(selected&&!overview.options.some(o=>o.key===selected.key))overview.options.push(selected);
   const displayPhase=phase||plans.currentPhase(area,store);
-  const profile=routeKey?W.selectedMapProfile(overview,routeKey,null,null,false,store):
-    phase?overview.profile:W.mapOverview(area,target,displayPhase,settings,store).profile;
+  const profile=routeKey?mapModel.selectedMapProfile(overview,routeKey,null,null,false,store):
+    phase?overview.profile:mapModel.mapOverview(area,target,displayPhase,settings,store).profile;
   if(nodeId!==undefined&&!profile.mapPreview.nodes.some(n=>n.id===nodeId))throw error('INVALID_QUERY','Unknown nodeId for this map');
   return {area,target,phase:displayPhase||null,routes:overview.options.filter(option=>!option.fallback),selectedRoute:selected||null,
-    progress:W.mapProgress(store,area),profile,
-    threat:W.displayThreat(profile,nodeId||null)};
+    progress:mapModel.mapProgress(store,area),profile,
+    threat:mapModel.displayThreat(profile,nodeId||null)};
 }
 function evaluateRoute(store,args,settings){
   const detail=mapDetail(store,args,settings),phase=detail.phase||undefined;
@@ -83,12 +85,12 @@ function evaluateRoute(store,args,settings){
   const candidate=args.scheme?resolveCandidate(store,args.scheme):null;
   const metrics=candidate?evaluateCandidate(store,candidate.plan):F.inspect(store,fleet).metrics;
   const selected=plans.fleetPathOption(route,detail.selectedRoute);
-  const profile=selected?W.selectedMapProfile({profile:detail.profile,options:[selected]},selected.key,null,route,undefined,store):detail.profile;
+  const profile=selected?mapModel.selectedMapProfile({profile:detail.profile,options:[selected]},selected.key,null,route,undefined,store):detail.profile;
   const report={route,metrics,profile};
   return {...route,profile,metrics,progress:detail.progress,
     ...(selected?{selectedRoute:selected,planning:plans.optionPlanning(route,selected),
-      arrival:W.routeArrival(report,selected,true,args.target||'boss')} : {}),
-    fleetSummary:W.fleetSummary(report,profile,selected?plans.optionPaths(selected):undefined)};
+      arrival:mapModel.routeArrival(report,selected,true,args.target||'boss')} : {}),
+    fleetSummary:mapModel.fleetSummary(report,profile,selected?plans.optionPaths(selected):undefined)};
 }
 function missions(store,{search='',sort='number',missionId}={}){
   if(typeof search!=='string'||!['number','short','long','fuel','ammo','steel','bauxite'].includes(sort))throw error('INVALID_QUERY','Invalid expedition search or sort');
@@ -104,12 +106,12 @@ function missions(store,{search='',sort='number',missionId}={}){
 function equipmentOptions(store,{shipId,slot,scheme,search=''}){
   if(!Number.isSafeInteger(shipId)||shipId<1||!(slot==='ex'||Number.isInteger(slot)&&slot>=0&&slot<5)||typeof search!=='string')
     throw error('INVALID_QUERY','shipId must be an instance ID; slot must be 0..4 or ex; search must be a string');
-  const slots=scheme?resolveCandidate(store,scheme).slots:[W.entry(store,shipId)];
+  const slots=scheme?resolveCandidate(store,scheme).slots:[draft.entry(store,shipId)];
   const index=slots.findIndex(s=>s.id===shipId);
   if(index<0||slot!=='ex'&&slot>=slots[index].slots.length||slot==='ex'&&store.info.ships[shipId]?.api_slot_ex===0)
     throw error('INVALID_QUERY','Target ship or equipment slot is not present/open');
   const current=slot==='ex'?slots[index].ex:slots[index].slots[slot];
-  return {shipId,slot,currentItemId:current,items:W.equipmentOptions(store,slots,index,slot,search).map(({icon,...e})=>
+  return {shipId,slot,currentItemId:current,items:equipmentCandidates(store,slots,index,slot,search).map(({icon,...e})=>
     ({...e,instanceId:e.id,improvement:e.stars,current:e.id===current}))};
 }
 // Only user-selected positions/equipment become search constraints. Never let

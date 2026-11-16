@@ -3,12 +3,12 @@
 // Assess exactly the candidate that choosing each recommendation would place
 // in the workbench. Every iteration yields so a list of bounded simulations
 // cannot monopolize the renderer; a changed snapshot cancels the batch.
-const W=require('../ui/workbench/workbench_model');
 const {assessCombat}=require('./combat_assessment');
 const {valid:validComparison,preservesRouting,improvesOrMatches}=require('./joint_fitting_comparison');
 
-function createRouteCombatAssessor({merge=W.merge,inspect=W.inspect,assess=assessCombat,
+function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
   yieldControl=()=>new Promise(resolve=>setTimeout(resolve,0))}={}){
+  if(typeof merge!=='function'||typeof inspect!=='function')throw new TypeError('Route assessor requires merge and inspect functions');
   return async function assessRouteChoices({store,service,slots,fleet,settings={},options,landBases,selectLandBaseCombat,refineLandBaseEquipment,onTiming,onPrepared,
     isCancelled=()=>false}){
     const outcomes=Object.create(null);
@@ -91,4 +91,5 @@ function createRouteCombatAssessor({merge=W.merge,inspect=W.inspect,assess=asses
   };
 }
 
-module.exports={createRouteCombatAssessor,assessRouteChoices:createRouteCombatAssessor()};
+const assessRouteChoices=(args,dependencies)=>createRouteCombatAssessor(dependencies)(args);
+module.exports={createRouteCombatAssessor,assessRouteChoices};

@@ -81,7 +81,7 @@ test('real workbench merge and preview preserve held ships while inspecting each
   const service=new Controller({getStore:()=>store}),held={...W.entry(store,1),pin:true};
   const options=[2,3].map(id=>({key:`route-${id}`,phase:'',row:{scheme:{fleet:1,ships:[
     {id:1,slots:[-1,-1],ex:-1},{id,slots:[-1,-1],ex:-1}]}}}));
-  const run=createRouteCombatAssessor({yieldControl:async()=>{},assess:({report,option})=>({
+  const run=createRouteCombatAssessor({merge:W.merge,inspect:W.inspect,yieldControl:async()=>{},assess:({report,option})=>({
     status:'estimated',shipIds:report.scheme.ships.map(ship=>ship.id),area:report.route.area,key:option.key})});
   const results=await run({store,service,slots:[held],fleet:1,
     settings:{kind:'normal',area:'1-1',target:'boss',phase:''},options});
@@ -100,7 +100,7 @@ test('real route profile and combat model evaluate the recommended fleet',async(
   const option={...plans.recommendedOptions('1-1')[0],row:{scheme:{fleet:1,ships:[{id:1,slots:[-1,-1],ex:-1}]}}};
   const assess=createCombatAssessment({plans,profileForRoute:require('../../src/domain/routes/sortie_profile').profileForRoute,
     evaluate:(...args)=>evaluateRoute(args[0],args[1],args[2],{...args[3],now:()=>0})});
-  const run=createRouteCombatAssessor({assess,yieldControl:async()=>{}});
+  const run=createRouteCombatAssessor({merge:W.merge,inspect:W.inspect,assess,yieldControl:async()=>{}});
   const results=await run({store,service:new Controller({getStore:()=>store}),slots:[],fleet:1,
     settings:{kind:'normal',area:'1-1',target:'boss',phase:''},options:[option]});
   assert.equal(results[option.key].status,'estimated');
