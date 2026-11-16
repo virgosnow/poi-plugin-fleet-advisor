@@ -35,7 +35,7 @@ test('slot attacks, CI alternatives and named ground targets each form their own
 });
 
 test('real jet badges render the same indexed aircraft table as opening air and keep steel outside it',()=>{
- const store=require('../helpers/workbench_fixture')(),jet=require('../../src/domain/combat/jet_aviation');
+ const store=require('../helpers/workbench_fixture')(),jet=require('../../src/domain/combat/jet_assault_badge');
  store.info.resources=[1000,1000,1000,1000];
  Object.assign(store.const.$ships[1],{api_stype:18,api_maxeq:[34,12]});
  store.const.$shipTypes[18]={api_equip_type:{57:1}};

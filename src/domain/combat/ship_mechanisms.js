@@ -14,6 +14,7 @@ const carrierCI=require('./carrier_cutin');
 const tooltip=require('../../shared/mechanism_text'),spotting=require('./day_spotting');
 const openingPower=require('./opening_attack_power');
 const jets=require('./jet_aviation');
+const {assaultBadge}=require('./jet_assault_badge');
 const {cap}=require('./attack_power');
 const SPEED_LABELS={slow:'低速',fast:'高速',fastPlus:'高速+',fastest:'最速'};
 const SPEED_CODES={slow:5,fast:10,fastPlus:15,fastest:20};
@@ -331,7 +332,7 @@ function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDo
     for(const variant of ['aircraft','seaplane']){
       const openingAir=openingAviation(target,variant,store);if(openingAir)badges.push(openingAir);
     }
-    const jet=jets.assaultBadge(target,store,profile);if(jet)badges.push(jet);
+    const jet=assaultBadge(target,store,profile);if(jet)badges.push(jet);
     const carrier=carrierCutIn(target,flagship,carrierContext,store);if(carrier)badges.push(carrier);
     const nightAir=nightAviation(target,store);if(nightAir)badges.push(carrierNightCutIn(target,nightAir,flagship,store)||nightAir);
     const contact=nightContact(target,{practice});if(contact)badges.push(contact);
