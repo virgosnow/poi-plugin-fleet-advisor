@@ -54,6 +54,19 @@ test('gun ranking considers the whole radar combination and does not reuse a dif
     assert.equal(value.rankGuns(store,without,items,0,0)[0].id,101);
   });
 });
+test('gun ranking reuses a slot-replacement comparison without ignoring its other equipment',()=>{
+  const store=matsuwaFixture(),items=[101,6010].map(id=>({id,master:store.const.$equips[store.info.equips[id].api_slotitem_id]}));
+  const trace=new (require('../../src/shared/performance_trace').PerformanceTrace)({level:'stages'});
+  trace.run(()=>withEquipmentIndexCache(store,()=>{
+    const a={id:1,slots:[101,102,5010],ex:-1},b={...a,slots:[6010,102,5010]};
+    const first=value.rankGuns(store,a,items,0,0),second=value.rankGuns(store,b,items,0,0);
+    assert.deepEqual(second.map(item=>item.id),first.map(item=>item.id));
+    assert.equal(trace.counters['loadout.rank.hit'],1);
+    const withoutRadar={...b,slots:[6010,102,-1]};
+    assert.notEqual(value.rankGuns(store,withoutRadar,items,0,0)[0].id,first[0].id);
+    assert.equal(trace.counters['loadout.rank.build'],2);
+  }));
+});
 test('another ship and gun gain their complete radar-dependent firepower, torpedo and evasion',()=>{
   const store=combatFixture('長波改二',543);store.const.$ships[543].api_ctype=38;
   store.const.$equips[267]={api_id:267,api_name:'12.7cm連装砲D型改二',api_type:[0,0,1,1],api_houg:3};

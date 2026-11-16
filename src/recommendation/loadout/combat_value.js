@@ -85,10 +85,11 @@ function antiAirScore(store,scheme,profile,reference){
 const rawAttack=m=>Number(m.api_houg||0)*3+Number(m.api_houm||0)*2+Number(m.api_raig||0);
 function equipmentAffinity(store,entry,item,slot,air,asw){
   const ship=store.info.ships[entry.id];
-  const key=JSON.stringify([ship.api_ship_id,entry.slots,entry.ex,slot,item.master.api_id,store.info.equips[item.id]?.api_level??null,air,asw]);
+  const slots=entry.slots.slice(),ex=slot==='ex'?-1:entry.ex;
+  if(slot!=='ex')slots[slot]=-1;
+  const key=JSON.stringify([ship.api_ship_id,slots,ex,slot,item.master.api_id,store.info.equips[item.id]?.api_level??null,air,asw]);
   return snapshotMemo(store,'combatValue.affinity',key,()=>{
-    const slots=entry.slots.slice(),before={...entry,slots,ex:entry.ex};
-    if(slot==='ex')before.ex=-1;else slots[slot]=-1;
+    const before={...entry,slots,ex};
     const after={...before,slots:slots.slice()};if(slot==='ex')after.ex=item.id;else after.slots[slot]=item.id;
     const oldTarget=targetFor(store,before),newTarget=targetFor(store,after),old=blueStats(store,oldTarget),next=blueStats(store,newTarget);
     let score=old.known&&next.known?3*(next.firePower-old.firePower)+(next.torpedo-old.torpedo)+
@@ -128,6 +129,17 @@ function equipmentValue(store,entry,item,slot,{air=0,los=false,asw=false,auxilia
       Number(m.api_souk||0)+Number(m.api_houk||0)+Number(m.api_saku||0)*(los?1:.1)*(radar&&radars ? .2:1)+
       aa+blueValue+ci+(asw?Number(m.api_tais||0):0);
 }
+function equipmentGroups(store,items){
+  return snapshotMemo(store,'combatValue.equipmentGroups',items,()=>{
+    const groups=new Map();
+    for(const item of items){
+      const key=JSON.stringify([item.master.api_id,store.info.equips[item.id]?.api_level??null]);
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(item);
+    }
+    return [...groups.values()];
+  });
+}
 function rankEquipment(store,entry,items,slot,options){
   const timing=perf.begin(options.auxiliary?'loadout.rank.auxiliary':'loadout.rank.guns');try{
   // Score a master/improvement group once, then use its real instances in the
@@ -136,21 +148,23 @@ function rankEquipment(store,entry,items,slot,options){
   // The current outfit cannot change during this synchronous ranking. Read its
   // complementary radar/AA roles once, instead of once per equipment group.
   const roles=options.auxiliary?utilityRoles(store,entry):null;
-  const key=JSON.stringify([entry.id,slot,options,roles,entry.slots,entry.ex]);
+  const contextualSlots=options.auxiliary?entry.slots:entry.slots.map((id,k)=>k===slot?-1:id);
+  const contextualEx=!options.auxiliary&&slot==='ex'?-1:entry.ex;
+  const key=JSON.stringify([entry.id,slot,options,roles,contextualSlots,contextualEx]);
   if(cache.has(key)){perf.count('loadout.rank.hit');return cache.get(key);}
   perf.count('loadout.rank.build');
-  const groups=new Map(),scores=new Map(),legal=[];
-  for(const item of items){
+  const scores=new Map(),legal=[];
+  for(const members of equipmentGroups(store,items)){
+    const item=members[0];
     if(options.oneOne&&rawAttack(item.master)<=0)continue;
-    const key=JSON.stringify([item.master.api_id,store.info.equips[item.id]?.api_level??null]);
-    if(!groups.has(key)){
-      let eligible=false,borrow=false;
-      try{eligible=canEquip(store,entry.id,item.id,slot);borrow=eligible&&acceptsOtherSlot(store,entry.id,item.id,slot);}catch(_){/* Missing legality data is never accepted. */}
-      groups.set(key,{eligible,borrow,value:eligible?equipmentValue(store,entry,item,slot,options,roles):0});
+    let eligible=false,borrow=false;
+    try{eligible=canEquip(store,entry.id,item.id,slot);borrow=eligible&&acceptsOtherSlot(store,entry.id,item.id,slot);}catch(_){/* Missing legality data is never accepted. */}
+    if(!eligible)continue;
+    const score=equipmentValue(store,entry,item,slot,options,roles);
+    for(const member of members){
+      if(member.sourceShipId&&member.sourceShipId!==entry.id&&!borrow)continue;
+      legal.push(member);scores.set(member.id,score);
     }
-    const group=groups.get(key);
-    if(!group.eligible||item.sourceShipId&&item.sourceShipId!==entry.id&&!group.borrow)continue;
-    legal.push(item);scores.set(item.id,group.value);
   }
   const result=legal.filter(i=>!options.auxiliary||scores.get(i.id)>0)
     .sort((a,b)=>scores.get(b.id)-scores.get(a.id)||a.id-b.id);

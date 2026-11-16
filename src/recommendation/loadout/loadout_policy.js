@@ -118,6 +118,10 @@ function combatPools(inventory){
     aswAir:select([7,8,11,25,26,41],m=>Number(m.api_tais||0)).filter(i=>Number(i.master.api_tais)>0||[11,25,41].includes(type(i.master))),
     submarineRadar:select([51],m=>attackValue(m)+Number(m.api_houk||0)+Number(m.api_saku||0)),
     auxiliary:select([12,13,21,27,39],m=>attackValue(m)+Number(m.api_souk||0)+Number(m.api_houk||0)+Number(m.api_saku||0))};
+  // Stable pool identities let the immutable-search cache reuse complete-outfit
+  // rankings across repeated candidates. Ownership is still checked per item.
+  pools.synergyGuns=new Map([1,2,3].map(t=>[t,pools.guns.filter(item=>type(item.master)===t&&synergyGunIds.has(Number(item.master.api_id)))]));
+  pools.byId=new Map(inventory.map(item=>[item.id,item]));
   poolCache.set(inventory,pools);return pools;
 }
 
@@ -268,17 +272,17 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
       const keep=locks.get(entry.id)||{},guns=entry.slots.filter(id=>[1,2,3].includes(type(master(store,id))));
       if(!guns.length||entry.slots.concat(entry.ex).filter(id=>id>0).length<2)continue;
       for(let k=0;k<entry.slots.length;k++){
-        const id=entry.slots[k],old=inventory.find(item=>item.id===id);
+        const id=entry.slots[k],old=pool.byId.get(id);
         if(!old||keep[k]||![1,2,3].includes(type(old.master)))continue;
-        const candidates=pool.guns.filter(item=>item.id===id||!used.has(item.id)&&
-          type(item.master)===type(old.master)&&synergyGunIds.has(Number(item.master.api_id)));
-        if(candidates.length<2)continue;
+        const candidates=pool.synergyGuns.get(type(old.master));
+        if(!candidates.length)continue;
         const options={air:airDemand,dayFit,asw:asw&&escorts.has(entry.id)},oldValue=combatValue.equipmentValue(store,entry,old,k,options);
         const original=combatValue.targetFor(store,entry),oldAA=fleetAntiAir([original]),oldNight=night.surfaceModes(original),oldAsw=openingASW(store,original);
         const ranked=combatValue.rankEquipment(store,entry,candidates,k,options);
         for(const next of ranked){
           if(next.id===id)break;
-          if(combatValue.equipmentValue(store,entry,next,k,options)<=oldValue+1e-8)continue;
+          if(used.has(next.id))continue;
+          if(combatValue.equipmentValue(store,entry,next,k,options)<=oldValue+1e-8)break;
           const trial={...entry,slots:entry.slots.slice()};trial.slots[k]=next.id;
           const projected=combatValue.targetFor(store,trial),aa=fleetAntiAir([projected]),modes=night.surfaceModes(projected),oasw=openingASW(store,projected);
           if(oldAA.rows.some(row=>!aa.rows.some(other=>other.id===row.id))||oldAA.known&&!aa.known||
