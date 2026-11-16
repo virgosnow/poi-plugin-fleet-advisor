@@ -4,6 +4,7 @@
 const {projectShip}=require('../../domain/fleet/fleet_metrics');
 const perf=require('../../shared/performance_trace');
 const {combatBonuses}=require('../../domain/combat/equipment_bonuses');
+const {projectPanel}=require('../../domain/combat/panel_projection');
 const {fitChange,fitForLoadout}=require('../../domain/combat/gun_fit');
 const {fleetAntiAir,antiAirCutins}=require('../../domain/combat/anti_air_cutin');
 const {snapshotMemo}=require('../../domain/fleet/equipment_planner');
@@ -28,7 +29,7 @@ function blueStats(store,target){
   // Ownership, slot legality and instance allocation remain with the caller.
   return snapshotMemo(store,'combatValue.blue',effectKey(target),()=>{
     const b=combatBonuses(store,target);
-    return {firePower:b.firePower,torpedo:b.torpedo,antiAir:b.antiAir,known:b.known,reasons:b.reasons};
+    return {firePower:b.firePower,torpedo:b.torpedo,antiAir:b.antiAir,avoid:b.avoid,accuracy:b.accuracy,armor:b.armor,known:b.known,reasons:b.reasons};
   });
 }
 function plannedStats(store,entry){
@@ -39,11 +40,11 @@ function plannedStats(store,entry){
     const target=targetFor(store,entry),before=targetFor(store,{id:entry.id});
     const oldBlue=blueStats(store,before),blue=blueStats(store,target),known=oldBlue.known&&blue.known;
     const raw=(t,key)=>t.items.reduce((n,e)=>n+Number(e.master?.[key]||0),0);
-    const panel=(key,field,bonus)=>Math.max(0,num(target.ship[key])-raw(before,field)+raw(target,field)+
-      (bonus&&known?blue[bonus]-oldBlue[bonus]:0));
+    const panel=(key,field,bonus)=>projectPanel({observed:num(target.ship[key]),worn:before.items,fitted:target.items,field,
+      oldBonus:oldBlue[bonus],newBonus:blue[bonus],bonusKnown:known,strictEquipment:false}).value;
     return {firePower:panel('api_karyoku','api_houg','firePower'),torpedo:panel('api_raisou','api_raig','torpedo'),
-      antiAir:panel('api_taiku','api_tyku','antiAir'),armor:panel('api_soukou','api_souk'),
-      accuracy:raw(target,'api_houm'),
+      antiAir:panel('api_taiku','api_tyku','antiAir'),armor:panel('api_soukou','api_souk','armor'),
+      evasion:panel('api_kaihi','api_houk','avoid'),accuracy:raw(target,'api_houm')+(blue.known?blue.accuracy:0),
       known,reasons:[...new Set([...oldBlue.reasons,...blue.reasons])]};
   });
   }finally{perf.end(timing);}
@@ -82,12 +83,23 @@ function antiAirScore(store,scheme,profile,reference){
   }finally{perf.end(timing);}
 }
 const rawAttack=m=>Number(m.api_houg||0)*3+Number(m.api_houm||0)*2+Number(m.api_raig||0);
-function equipmentAffinity(store,entry,item,air){
+function equipmentAffinity(store,entry,item,slot,air,asw){
   const ship=store.info.ships[entry.id];
-  const key=JSON.stringify([ship.api_ship_id,item.master.api_id,store.info.equips[item.id]?.api_level??null,air]);
+  const key=JSON.stringify([ship.api_ship_id,entry.slots,entry.ex,slot,item.master.api_id,store.info.equips[item.id]?.api_level??null,air,asw]);
   return snapshotMemo(store,'combatValue.affinity',key,()=>{
-    const target=targetFor(store,{id:entry.id,slots:[item.id],ex:-1}),blue=blueStats(store,target);
-    return blue.known?3*blue.firePower+blue.torpedo+.2*air*blue.antiAir:0;
+    const slots=entry.slots.slice(),before={...entry,slots,ex:entry.ex};
+    if(slot==='ex')before.ex=-1;else slots[slot]=-1;
+    const after={...before,slots:slots.slice()};if(slot==='ex')after.ex=item.id;else after.slots[slot]=item.id;
+    const oldTarget=targetFor(store,before),newTarget=targetFor(store,after),old=blueStats(store,oldTarget),next=blueStats(store,newTarget);
+    let score=old.known&&next.known?3*(next.firePower-old.firePower)+(next.torpedo-old.torpedo)+
+      .2*air*(next.antiAir-old.antiAir)+.3*(next.avoid-old.avoid)+2*(next.accuracy-old.accuracy)+(next.armor-old.armor):0;
+    if(asw){
+      const bonus=require('../../domain/combat/opening_asw').bonus;
+      const items=t=>t.items.map(e=>({id:Number(e.instance?.api_slotitem_id),level:e.instance?.api_level??0,type:e.type,master:e.master,raw:Number(e.master?.api_tais||0)}));
+      const a=bonus(store,oldTarget,items(oldTarget)),b=bonus(store,newTarget,items(newTarget));
+      if(a.known&&b.known)score+=b.value-a.value;
+    }
+    return score;
   });
 }
 function utilityRoles(store,entry){
@@ -96,13 +108,13 @@ function utilityRoles(store,entry){
   return {radars:items.filter(m=>[12,13,93].includes(type(m))).length,
     aaCore:items.some(m=>Number(m?.api_type?.[3])===16||[21,36].includes(type(m)))};
 }
-function equipmentValue(store,entry,item,slot,{air=0,los=false,auxiliary=false,dayFit=true}={},roles){
-    const m=item.master,t=type(m),blueValue=equipmentAffinity(store,entry,item,air);
+function equipmentValue(store,entry,item,slot,{air=0,los=false,asw=false,auxiliary=false,dayFit=true}={},roles){
+    const m=item.master,t=type(m),blueValue=equipmentAffinity(store,entry,item,slot,air,asw);
     if(!auxiliary){
       const fit=dayFit&&[1,2,3].includes(type(m))?fitChange(store,entry.id,entry,slot,item.id):null;
       // Main-gun selection must weigh both visible accuracy and fit together.
       // This is a preference, not a conversion to an actual hit probability.
-      return rawAttack(m)+Number(m.api_houm||0)*2+blueValue+.2*air*Number(m.api_tyku||0)+(fit?.known?fit.delta*4:0);
+      return rawAttack(m)+blueValue+.2*air*Number(m.api_tyku||0)+.3*Number(m.api_houk||0)+(asw?Number(m.api_tais||0):0)+(fit?.known?fit.delta*4:0);
     }
     const radar=[12,13,93].includes(t),{radars,aaCore}=roles||utilityRoles(store,entry);
     // Prefer a complementary role once a ship already has a radar. This is a
@@ -114,7 +126,7 @@ function equipmentValue(store,entry,item,slot,{air=0,los=false,auxiliary=false,d
     const aa=Number(m.api_tyku||0)*.2*air;
     return Number(m.api_houg||0)*3+Number(m.api_houm||0)*2*hitWeight+Number(m.api_raig||0)+
       Number(m.api_souk||0)+Number(m.api_houk||0)+Number(m.api_saku||0)*(los?1:.1)*(radar&&radars ? .2:1)+
-      aa+blueValue+ci;
+      aa+blueValue+ci+(asw?Number(m.api_tais||0):0);
 }
 function rankEquipment(store,entry,items,slot,options){
   const timing=perf.begin(options.auxiliary?'loadout.rank.auxiliary':'loadout.rank.guns');try{
@@ -124,7 +136,7 @@ function rankEquipment(store,entry,items,slot,options){
   // The current outfit cannot change during this synchronous ranking. Read its
   // complementary radar/AA roles once, instead of once per equipment group.
   const roles=options.auxiliary?utilityRoles(store,entry):null;
-  const key=JSON.stringify([entry.id,slot,options,roles,...(!options.auxiliary?[entry.slots,entry.ex]:[])]);
+  const key=JSON.stringify([entry.id,slot,options,roles,entry.slots,entry.ex]);
   if(cache.has(key)){perf.count('loadout.rank.hit');return cache.get(key);}
   perf.count('loadout.rank.build');
   const groups=new Map(),scores=new Map(),legal=[];
@@ -145,7 +157,7 @@ function rankEquipment(store,entry,items,slot,options){
   if(cache.size>=2048)cache.delete(cache.keys().next().value);cache.set(key,result);return result;
   }finally{perf.end(timing);}
 }
-const rankGuns=(store,entry,items,slot,air,dayFit=true)=>rankEquipment(store,entry,items,slot,{air,dayFit});
+const rankGuns=(store,entry,items,slot,air,dayFit=true,asw=false)=>rankEquipment(store,entry,items,slot,{air,dayFit,asw});
 function gunFit(store,entry){
   return snapshotMemo(store,'combatValue.gunFit',JSON.stringify([entry.id,entry.slots,entry.ex]),()=>fitForLoadout(store,entry.id,entry));
 }

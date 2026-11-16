@@ -136,14 +136,24 @@ function gearVariantCore(store,scheme,inventory,kind,profile,area,phase,{stopWhe
     }else if(previous>0&&(kind!=='asw'||!pureASW&&![12,13,21,27,39].includes(previousType)||categories.has(previousType)))continue;
     const equippedTypes=slots.map(typeOf),hasSonar=equippedTypes.some(t=>t===14||t===40);
     const hasDepth=equippedTypes.includes(15);
-    const chosen=rankedEquipment(previous,hasSonar,hasDepth).find(row=>{
+    const ranked=rankedEquipment(previous,hasSonar,hasDepth);
+    const legal=row=>{
       if(used.has(row.id))return false;
       if(kind==='los'&&/彩雲/.test(row.master.api_name||'')&&entries.some(e=>
         slotLists.get(e.id).concat(e.ex||-1).some(id=>id!==previous&&/彩雲/.test(
           store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_name||''))))return false;
       if(kind==='los'&&losValue(row.id)<=losValue(previous)+0.25)return false;
       try{return canEquip(store,entry.id,row.id,slot);}catch(_){return false;}
-    });
+    };
+    let chosen=ranked.find(legal);
+    if(chosen&&kind==='asw'){
+      // Keep sonar/depth role precedence, but compare alternatives of that
+      // role using the ship's complete partial outfit and blue bonuses.
+      const sonar=[14,40].includes(Number(chosen.master.api_type[2]));
+      const pool=ranked.filter(row=>[14,40].includes(Number(row.master.api_type[2]))===sonar);
+      const candidates=require('./loadout/asw_fitting').aswCandidates(store,{...entry,slots:slots.slice()},slot,pool,legal);
+      chosen=candidates.at(-1)||chosen;
+    }
     if(!chosen)continue;
     slots[slot]=chosen.id;used.add(chosen.id);openingReadings.delete(entry.id);placed++;
     if(kind==='los'){

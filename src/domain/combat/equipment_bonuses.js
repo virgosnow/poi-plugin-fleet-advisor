@@ -27,7 +27,7 @@ function combatBonuses(store,target,options={}){
 function readCombatBonuses(store,target,{stat}={}){
   const m=target.master,id=Number(target.ship.api_ship_id),ctype=number(m.api_ctype),type=Number(m.api_stype);
   const items=target.items.map(e=>({...e,masterId:number(e.instance?.api_slotitem_id),star:number(e.instance?.api_level)}));
-  const reasons=new Set(),matches=[],total={firePower:0,torpedo:0,bomber:0,scout:0,antiAir:0,nightAviation:0};
+  const reasons=new Set(),matches=[],total={firePower:0,torpedo:0,bomber:0,scout:0,antiAir:0,avoid:0,accuracy:0,armor:0,nightAviation:0};
   if(items.some(e=>!e.master||e.masterId===null||e.star===null))reasons.add('装备属性或改修资料缺失');
   if(items.some(e=>e.masterId>data.maxEquipmentId))reasons.add('包含尚未收录蓝字的新装备');
   if(id>data.maxShipId)reasons.add('舰娘改造形态超出蓝字资料范围');
@@ -57,9 +57,9 @@ function readCombatBonuses(store,target,{stat}={}){
     const fitted=items.filter(e=>(rule.ids?rule.ids.includes(e.masterId):rule.types.includes(e.type))&&e.star>=(rule.remodel||0));
     if(!fitted.length||rule.num&&fitted.length<rule.num)continue;
     for(const e of rule.num?fitted.slice(0,1):fitted){
-      const row={firePower:rule.firePower||0,torpedo:rule.torpedo||0,bomber:rule.bomber||0,scout:rule.scout||0,antiAir:rule.antiAir||0,fromType:e.type,fromId:e.masterId,fromInstance:e.id};
+      const row={firePower:rule.firePower||0,torpedo:rule.torpedo||0,bomber:rule.bomber||0,scout:rule.scout||0,antiAir:rule.antiAir||0,avoid:rule.avoid||0,accuracy:rule.accuracy||0,armor:rule.armor||0,fromType:e.type,fromId:e.masterId,fromInstance:e.id};
       if(stat==='scout')row.scoutFromCarrierReconImprovement=!rule.ids&&rule.types?.includes(9)===true;
-      matches.push(row);for(const key of ['firePower','torpedo','bomber','scout','antiAir'])total[key]+=row[key];
+      matches.push(row);for(const key of ['firePower','torpedo','bomber','scout','antiAir','avoid','accuracy','armor'])total[key]+=row[key];
       // Night carrier attacks use torpedo blue bonuses from torpedo bombers,
       // plus the fire/torpedo/bomb improvement bonuses of deck/air crew.
       if(e.type===8)total.nightAviation+=row.torpedo;

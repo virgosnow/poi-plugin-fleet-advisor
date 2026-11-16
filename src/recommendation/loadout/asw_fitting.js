@@ -4,6 +4,36 @@ const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 const {submarineEncounters,isAswWeapon,roles,assessAsw,reading}=require('../../domain/combat/asw_combat');
 const {aircraftTypes,capacity}=require('../../domain/combat/asw_capability');
 const kind=m=>Number(m?.api_type?.[2]);
+const aswBonusIds=new Set(require('../../../data/asw_bonuses.json').rules.flatMap(r=>r.ids||[]));
+
+// Keep the best raw item as a fallback and compare bonus-bearing alternatives
+// against the whole partial outfit. One physical copy per master/star group is
+// enough here; legality and stock are checked before grouping. This bounds the
+// search instead of branching over every owned copy.
+function aswCandidates(store,entry,slot,pool,legal){
+  const groups=new Set(),eligible=[];
+  for(const item of pool){
+    if(!legal(item))continue;
+    const id=Number(item.master.api_id),key=`${id}:${store.info.equips[item.id]?.api_level||0}`;
+    if(groups.has(key))continue;
+    groups.add(key);
+    if(!eligible.length||aswBonusIds.has(id))eligible.push(item);
+  }
+  if(eligible.length<2)return eligible;
+  const rank=item=>{
+    const next={...entry,slots:entry.slots.slice()};next.slots[slot]=item.id;
+    const r=reading(store,next);
+    return [Number(r.normal===true),Number(r.opening===true),r.status==='known'?r.power:-Infinity];
+  };
+  let best=eligible[0],bestRank=rank(best);
+  for(const item of eligible.slice(1)){
+    const x=rank(item);
+    if(x[0]>bestRank[0]||x[0]===bestRank[0]&&(x[1]>bestRank[1]||x[1]===bestRank[1]&&x[2]>bestRank[2])){
+      best=item;bestRank=x;
+    }
+  }
+  return best.id===eligible[0].id?[best]:[eligible[0],best];
+}
 
 // Pure-ASW aviation outfits need complete packages (e.g. two rotors on
 // Hyuga), not independent sonar upgrades. A small beam keeps physical stock,
@@ -38,7 +68,7 @@ function fitAviationPackage(store,scheme,original,inventory,keep){
       const legal=item=>!used.has(item.id)&&(!aircraftTypes.has(kind(item.master))||capacity(target,k)>0)&&
         canEquip(store,entry.id,item.id,k)&&(!item.sourceShipId||item.sourceShipId===entry.id||acceptsOtherSlot(store,entry.id,item.id,k));
       next.push(entry);
-      for(const pool of groups.values())for(const item of pool.filter(legal).slice(0,2)){
+      for(const pool of groups.values())for(const item of aswCandidates(store,entry,k,pool,legal)){
         const candidate={...entry,slots:entry.slots.slice()};candidate.slots[k]=item.id;next.push(candidate);
       }
     }
@@ -103,9 +133,10 @@ function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[]
             if(occupied.has(k))continue;
             // Retain stock counts and exact borrow/slot permissions. For
             // this role/position use the best available physical instance.
-            const item=pools.get(pattern[step]).find(item=>!used.has(item.id)&&legal(item,k));if(!item)continue;
-            const next={...entry,slots:entry.slots.slice()};next.slots[k]=item.id;
-            visit(step+1,next,new Set([...occupied,k]),new Set([...used,item.id]));
+            for(const item of aswCandidates(store,entry,k,pools.get(pattern[step]),item=>!used.has(item.id)&&legal(item,k))){
+              const next={...entry,slots:entry.slots.slice()};next.slots[k]=item.id;
+              visit(step+1,next,new Set([...occupied,k]),new Set([...used,item.id]));
+            }
           }
         };
         const start={...original,slots:original.slots.map((id,k)=>!keep[k]&&isAswWeapon(master(id))?-1:id)};
@@ -121,4 +152,4 @@ function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[]
   }
   return results;
 }
-module.exports={fitAswLoadouts};
+module.exports={fitAswLoadouts,aswCandidates};

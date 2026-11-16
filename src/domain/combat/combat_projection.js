@@ -10,6 +10,7 @@ const {hullStat}=require('./night_cutin');
 const night=require('./night_cutin');
 const {torpedoPower}=require('./opening_attack_power');
 const {combatBonuses}=require('./equipment_bonuses');
+const {projectPanel}=require('./panel_projection');
 const SURFACE_CARRIERS=new Set([7,11,18]);
 const SUBMARINES=new Set([13,14]);
 const finite=value=>Number.isFinite(value)&&value>=0;
@@ -25,23 +26,26 @@ function projectedHull(store,entry){
   const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
   if(!ship||!master||!finite(stat(ship.api_maxhp))||stat(ship.api_maxhp)===0||!finite(stat(ship.api_soukou)))return {status:'unknown',reason:'舰娘耐久或装甲资料不足'};
   const target=projectShip(store,entry.id,{slots:entry.slots,ex:entry.ex});
-  const armorItems=state=>(state.slots||[]).concat(state.ex).filter(id=>id>0).map(id=>{
-    const item=store.info.equips[id],gear=store.const.$equips[item?.api_slotitem_id];
-    return gear?Number(gear.api_souk||0):NaN;
-  });
-  const beforeArmor=armorItems(target.before),afterArmor=armorItems(target.after);
-  if([...beforeArmor,...afterArmor].some(n=>!Number.isFinite(n)))return {status:'unknown',reason:'计划配装的装甲资料不足'};
-  const armor=Math.max(0,stat(ship.api_soukou)-beforeArmor.reduce((a,b)=>a+b,0)+afterArmor.reduce((a,b)=>a+b,0));
+  const beforeTarget=projectShip(store,entry.id,target.before);
+  const identity=state=>state.slots.concat(state.ex).filter(id=>id>0).sort((a,b)=>a-b).join(',');
+  const sameEquipment=identity(target.before)===identity(target.after);
+  const bonusDelta=statName=>{
+    if(sameEquipment)return 0;
+    const before=combatBonuses(store,beforeTarget,{stat:statName});
+    const after=combatBonuses(store,target,{stat:statName});
+    // Unknown bonus metadata must not invalidate an otherwise usable combat
+    // estimate. Preserve its prior raw-equipment approximation in that case.
+    return before.known&&after.known?after[statName]-before[statName]:0;
+  };
+  const panel=(value,field,bonus)=>projectPanel({observed:value,worn:beforeTarget.items,fitted:target.items,field,
+    newBonus:bonusDelta(bonus)}).value;
+  const armor=panel(stat(ship.api_soukou),'api_souk','armor');
+  if(armor===null)return {status:'unknown',reason:'计划配装的装甲资料不足'};
   // The observed evasion panel includes currently equipped raw evasion. Undo
   // that contribution before adding the candidate's equipment; a missing
   // panel or equipment value remains unknown, not zero evasion.
-  const evasionItems=state=>(state.slots||[]).concat(state.ex).filter(id=>id>0).map(id=>{
-    const item=store.info.equips[id],gear=store.const.$equips[item?.api_slotitem_id];
-    return gear?Number(gear.api_houk||0):NaN;
-  });
-  const oldEvasion=evasionItems(target.before),newEvasion=evasionItems(target.after),panelEvasion=stat(ship.api_kaihi);
-  const evasion=finite(panelEvasion)&&[...oldEvasion,...newEvasion].every(Number.isFinite)?
-    Math.max(0,panelEvasion-oldEvasion.reduce((a,b)=>a+b,0)+newEvasion.reduce((a,b)=>a+b,0)):null;
+  const panelEvasion=stat(ship.api_kaihi);
+  const evasion=finite(panelEvasion)?panel(panelEvasion,'api_houk','avoid'):null;
   // Improved sonar and boilers add post-cap torpedo evasion. Count the
   // candidate's actual equipment, including its expansion slot.
   const evasionGear=(target.items||[]).filter(e=>[14,40].includes(type(e.master))||

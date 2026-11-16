@@ -3,6 +3,7 @@
 // https://wikiwiki.jp/kancolle/遠征#about_stat
 const {combatBonuses}=require('../combat/equipment_bonuses');
 const {aswStats}=require('../combat/opening_asw');
+const {projectPanel}=require('../combat/panel_projection');
 const FIELDS={firepower:['api_karyoku','api_houg','firePower'],antiAir:['api_taiku','api_tyku','antiAir'],
   asw:['api_taisen','api_tais',null],los:['api_sakuteki','api_saku','scout']};
 const AIR=new Set([6,7,8,9,10,11,25,26,41,45,56,57,58,59]);
@@ -45,9 +46,9 @@ function readShipStats(store,id,loadout){
         if(panel===null)reasons.push(stats.reason);
       }else{
         const old=combatBonuses(store,{...target,items:worn},{stat:blue}),next=combatBonuses(store,target,{stat:blue});
-        const hull=observed-worn.reduce((n,e)=>n+Number(e.master[raw]||0),0)-old[blue];
-        if(!old.known||!next.known||hull<0)reasons.push('无法完整还原本体与装备蓝字');
-        else panel=hull+fitted.reduce((n,e)=>n+Number(e.master[raw]||0),0)+next[blue];
+        const projected=projectPanel({observed,worn,fitted,field:raw,oldBonus:old[blue],newBonus:next[blue],
+          bonusKnown:old.known&&next.known,requireKnownBonus:true,requireNonnegativeHull:true,clamp:false});
+        if(projected.value===null)reasons.push('无法完整还原本体与装备蓝字');else panel=projected.value;
       }
     }
     if(reasons.length){out[key]={lower:0,upper:null,status:'lowerBound',reasons};continue;}

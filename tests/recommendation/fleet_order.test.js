@@ -128,6 +128,22 @@ test('protection uses planned equipment evasion and does not treat absent stats 
   rows[1].ship.api_kaihi=[30,30];delete rows[2].ship.api_kaihi;
   assert.equal(fragileEscort(rows,profile,{store,scheme}),null,'missing peer data cannot establish a relative outlier');
 });
+test('flagship protection reads the complete radar-dependent evasion bonus',()=>{
+  const {store,scheme,rows,profile}=fixture(),ship=rows[1].ship;
+  Object.assign(store.const.$ships[384]={...rows[1].master},{api_id:384,api_name:'松輪改',api_stype:1,api_ctype:1,api_aftershipid:0});
+  Object.assign(ship,{api_ship_id:384,api_maxhp:20,api_soukou:[10,10],api_kaihi:[51,51]});
+  rows[1].master=store.const.$ships[384];rows[1].stype=1;
+  store.const.$equips[382]={api_id:382,api_name:'12cm単装高角砲E型',api_type:[0,0,1,16],api_houk:2};
+  store.const.$equips[315]={api_id:315,api_name:'SG レーダー(初期型)',api_type:[0,0,12,11],api_houk:6,api_saku:8,api_houm:8,api_tyku:3};
+  store.info.equips[6010]={api_id:6010,api_slotitem_id:382,api_level:0};
+  store.info.equips[5010]={api_id:5010,api_slotitem_id:315,api_level:0};
+  scheme.ships[1].slots=[6010,5010,-1,-1];
+  const {plannedStats}=require('../../src/recommendation/loadout/combat_value');
+  assert.equal(plannedStats(store,scheme.ships[1]).evasion,67);
+  assert.equal(fragileEscort(rows,profile,{store,scheme}),null,'blue evasion prevents a false protection choice');
+  scheme.ships[1].slots=[-1,-1,-1,-1];
+  assert.equal(fragileEscort(rows,profile,{store,scheme}),2,'the same unprotected hull still qualifies without the bonus');
+});
 test('manual positions, active Nelson participants and ASW-only fleets remain protected',()=>{
   const {store,scheme,rows,profile}=fixture();
   const held=fleetOrderChoices(store,scheme,profile,rows,{locked:new Map([[2,3]])});
@@ -143,7 +159,7 @@ function damagedCarrierFixture(stype=11,hp=40){
   const store=require('../helpers/workbench_fixture')(),scheme={fleet:1,ships:[]},rows=[];
   for(const [id,type,fire,health]of [[1,9,80,100],[2,stype,100,hp]]){
     const ship=store.info.ships[id],master=store.const.$ships[id];
-    Object.assign(master,{api_stype:type,api_ctype:1,api_slot_num:3,api_maxeq:[24,18,6],api_houg:[fire,fire],api_raig:[0,0]});
+    Object.assign(master,{api_stype:type,api_ctype:1,api_aftershipid:0,api_slot_num:3,api_maxeq:[24,18,6],api_houg:[fire,fire],api_raig:[0,0]});
     Object.assign(ship,{api_maxhp:100,api_nowhp:health,api_lv:90,api_lucky:[30,99],api_kyouka:[0,0,0,0,0],
       api_karyoku:[fire,fire],api_raisou:[0,0],api_sakuteki:[60,60],api_onslot:[24,18,6],api_slot:[-1,-1,-1]});
     rows.push({id,ship,master,stype:type});scheme.ships.push({id,slots:ship.api_slot.slice(),ex:-1});

@@ -34,6 +34,77 @@ const highOutfit=store=>({...outfit(store),slots:[201,202,103,104]});
 const airProfile={counts:{surface:{maximum:1},air:{maximum:1},asw:{maximum:0}}};
 const reference={nodes:[{id:'B',kind:'battle',enemyAirPower:20}]};
 
+function matsuwaFixture(){
+  const store=combatFixture('松輪改',384),ship=store.info.ships[1];
+  Object.assign(store.const.$ships[384],{api_stype:1,api_ctype:1,api_slot_num:3,api_maxeq:[0,0,0]});
+  Object.assign(ship,{api_slot:[101,102,5010],api_slot_ex:0,api_nowhp:17,api_maxhp:17,api_taisen:[55,79],api_kaihi:[74,89],api_taiku:[42,55],api_karyoku:[45,45]});
+  store.const.$shipTypes[1]={api_equip_type:{1:1,12:1}};
+  store.const.$equips[382]={api_id:382,api_name:'12cm単装高角砲E型',api_type:[1,1,1,16],api_houg:1,api_tyku:3,api_tais:1,api_houk:2};
+  store.const.$equips[315]={api_id:315,api_name:'SG レーダー(初期型)',api_type:[5,8,12,11],api_houg:1,api_houm:8,api_tyku:3,api_tais:3,api_houk:6,api_saku:8};
+  for(const id of Object.keys(store.info.equips))if(![101,102,111].includes(Number(id)))delete store.info.equips[id];
+  store.info.equips[6010]={api_id:6010,api_slotitem_id:382,api_level:0};store.info.equips[5010]={api_id:5010,api_slotitem_id:315,api_level:0};
+  return store;
+}
+test('gun ranking considers the whole radar combination and does not reuse a different outfit cache',()=>{
+  const store=matsuwaFixture(),items=[101,6010].map(id=>({id,master:store.const.$equips[store.info.equips[id].api_slotitem_id]}));
+  const without={id:1,slots:[-1,102,-1],ex:-1},withRadar={id:1,slots:[-1,102,5010],ex:-1};
+  withEquipmentIndexCache(store,()=>{
+    assert.equal(value.rankGuns(store,without,items,0,0)[0].id,101);
+    assert.equal(value.rankGuns(store,withRadar,items,0,0)[0].id,6010);
+    assert.equal(value.rankGuns(store,without,items,0,0)[0].id,101);
+  });
+});
+test('another ship and gun gain their complete radar-dependent firepower, torpedo and evasion',()=>{
+  const store=combatFixture('長波改二',543);store.const.$ships[543].api_ctype=38;
+  store.const.$equips[267]={api_id:267,api_name:'12.7cm連装砲D型改二',api_type:[0,0,1,1],api_houg:3};
+  store.info.equips[6001]={api_id:6001,api_slotitem_id:267,api_level:0};
+  const item={id:6001,master:store.const.$equips[267]},without={id:1,slots:[-1,-1,-1,-1],ex:-1},withRadar={id:1,slots:[-1,-1,104,-1],ex:-1};
+  const before=value.equipmentValue(store,without,item,0,{air:0}),after=value.equipmentValue(store,withRadar,item,0,{air:0});
+  const blue=value.blueStats(store,value.targetFor(store,{...withRadar,slots:[6001,-1,104,-1]}));
+  assert(blue.firePower>=3);assert(blue.torpedo>=6);assert(blue.avoid>=3);assert(after>before);
+});
+test('finished loadout revisits guns after selecting their radar companion',()=>{
+  const store=matsuwaFixture(),input={fleet:1,ships:[{id:1,slots:[101,102,5010],ex:-1}]};
+  const fit=withEquipmentIndexCache(store,()=>completeCombatLoadout(store,emptyLoadout(store,input),availableEquipment(store),{area:'1-4',profile:{area:'1-4',counts:{surface:{maximum:1},air:{maximum:0},asw:{maximum:0}}}}));
+  assert(fit.ships[0].slots.includes(6010),JSON.stringify(fit));assert(fit.ships[0].slots.includes(5010));
+  const held={...input.ships[0],keep:{0:true}};
+  const fixed=completeCombatLoadout(store,emptyLoadout(store,input,[held]),availableEquipment(store),{area:'1-4',heldSlots:[held]});
+  assert.equal(fixed.ships[0].slots[0],101);
+});
+test('Matsuwa E-gun radar blue bonuses contribute to planned evasion and ASW',()=>{
+  const store=matsuwaFixture(),old={id:1,slots:[101,102,5010],ex:-1},next={id:1,slots:[6010,102,5010],ex:-1};
+  const target=value.targetFor(store,next),blue=require('../../src/domain/combat/equipment_bonuses').combatBonuses(store,target);
+  assert.equal(blue.firePower,2);assert.equal(blue.antiAir,4);assert.equal(blue.avoid,8);
+  const dispatch=require('../../src/domain/expeditions/expedition_stats').readShipStats(store,1,next),planned=value.plannedStats(store,next);
+  assert.equal(dispatch.firepower.lower,planned.firePower);assert.equal(dispatch.antiAir.lower,planned.antiAir);
+  assert.equal(value.plannedStats(store,next).evasion-value.plannedStats(store,old).evasion,10);
+  assert.equal(require('../../src/domain/combat/opening_asw').aswStats(store,target).total,57);
+  const projected=require('../../src/domain/combat/combat_projection').projectedHull(store,next);
+  assert.equal(projected.evasion,84);
+  assert.equal(plannedCombatStat(store,{id:1,ship:store.info.ships[1]},{ships:[next]},'api_kaihi','api_houk'),projected.evasion);
+  store.info.ships[1].api_slot=next.slots.slice();store.info.ships[1].api_kaihi=[84,89];
+  assert.equal(value.plannedStats(store,old).evasion,74);
+  assert.equal(require('../../src/domain/combat/combat_projection').projectedHull(store,old).evasion,74);
+});
+
+test('ASW candidates retain a lower-base sonar whose whole-outfit blue bonus makes it stronger',()=>{
+  const store=combatFixture('対潜駆逐艦',200),ship=store.info.ships[1];
+  Object.assign(store.const.$ships[200],{api_ctype:56,api_stype:2});
+  Object.assign(ship,{api_slot:[-1,-1,-1,-1],api_slot_ex:0,api_taisen:[90,90]});
+  store.const.$equips[19]={api_id:19,api_name:'高基礎対潜ソナー',api_type:[0,0,14,14],api_tais:8};
+  store.const.$equips[44]={api_id:44,api_name:'艦型ボーナスソナー',api_type:[0,0,14,14],api_tais:6};
+  store.info.equips[701]={api_id:701,api_slotitem_id:19,api_level:0};
+  store.info.equips[702]={api_id:702,api_slotitem_id:44,api_level:0};
+  const pool=[701,702].map(id=>({id,master:store.const.$equips[store.info.equips[id].api_slotitem_id]}));
+  const entry={id:1,slots:[-1,-1,-1,-1],ex:-1};
+  const {aswCandidates}=require('../../src/recommendation/loadout/asw_fitting');
+  const {reading}=require('../../src/domain/combat/asw_combat');
+  const choices=aswCandidates(store,entry,0,pool,()=>true);
+  assert.deepEqual(choices.map(i=>i.id),[701,702]);
+  assert(reading(store,{...entry,slots:[702,-1,-1,-1]}).power>reading(store,{...entry,slots:[701,-1,-1,-1]}).power);
+  assert.deepEqual(aswCandidates(store,entry,0,pool,item=>item.id!==702).map(i=>i.id),[701]);
+});
+
 test('planned combat stats include the complete blue combination and subtract worn blue when removing it',()=>{
   const store=combatFixture(),before=JSON.stringify(store),high=highOutfit(store);
   const read=value.plannedStats(store,high);assert.equal(read.firePower,84);assert.equal(read.antiAir,153);assert(read.known);

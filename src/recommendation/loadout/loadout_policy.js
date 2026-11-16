@@ -11,6 +11,11 @@ const type=m=>Number(m?.api_type?.[2]);
 const master=(store,id)=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
 const oneOneIrrelevant=new Set([14,15,17,18,19,24,30,37,40,42,43,44,46,54,93]);
 const attackValue=m=>Number(m?.api_houg||0)*3+Number(m?.api_houm||0)*2+Number(m?.api_raig||0);
+// Initial gun selection can precede the radar or other companion. Revisit only
+// equipment with a documented combination bonus once the outfit is complete.
+const synergyGunIds=new Set([...require('../../../data/combat_bonuses.json').rules,...require('../../../data/asw_bonuses.json').rules]
+  .filter(r=>r.requiresSR||r.requiresAR||r.requiresAccR||r.requiresId||r.requiresId2||r.requiresType)
+  .flatMap(r=>r.ids||[]));
 
 function selectedCombatNodes(profile,store){
   return store?snapshotMemo(store,'loadout.combatNodes',profile,()=>readCombatNodes(profile)):readCombatNodes(profile);
@@ -210,7 +215,7 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
       const target=asw&&(submarineObjective(profile,store)||escortSeed)&&([1,2,21,22].includes(stype)||area==='practice'&&[3,4].includes(stype))?1:2;
       while(count([1,2,3])<target){
         const slot=positions.find(k=>!keep[k]&&entry.slots[k]<=0);
-        if(slot===undefined||!assign(combatValue.rankGuns(store,entry,pool.guns,slot,airDemand,dayFit)))break;
+        if(slot===undefined||!assign(combatValue.rankGuns(store,entry,pool.guns,slot,airDemand,dayFit,asw&&escorts.has(entry.id))))break;
       }
       // Water tenders and aviation hulls need useful aircraft, not inherited cargo.
       if(stype===10&&!count([10,11])){
@@ -251,9 +256,38 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
   while(pending.length){
     pending.sort((a,b)=>a.options.filter(i=>!used.has(i.id)).length-b.options.filter(i=>!used.has(i.id)).length);
     const p=pending.shift(),chosen=combatValue.rankEquipment(store,p.entry,pool.auxiliary,p.k,
-      {air:airDemand,los:losDemand,auxiliary:true,oneOne:area==='1-1'}).find(i=>!used.has(i.id));
+      {air:airDemand,los:losDemand,asw:asw&&escorts.has(p.entry.id),auxiliary:true,oneOne:area==='1-1'}).find(i=>!used.has(i.id));
     if(!chosen)continue;
     if(p.k==='ex')p.entry.ex=chosen.id;else p.entry.slots[p.k]=chosen.id;used.add(chosen.id);
+  }
+  if(area!=='1-5'&&!pureAsw){
+    const {fleetAntiAir}=require('../../domain/combat/anti_air_cutin'),night=require('../../domain/combat/night_cutin');
+    const special=require('../../domain/combat/special_attacks').fleetSpecialAttacks(entries.map(e=>combatValue.targetFor(store,e)),entries,{store});
+    for(const entry of entries){
+      if(special.has(entry.id))continue;
+      const keep=locks.get(entry.id)||{},guns=entry.slots.filter(id=>[1,2,3].includes(type(master(store,id))));
+      if(!guns.length||entry.slots.concat(entry.ex).filter(id=>id>0).length<2)continue;
+      for(let k=0;k<entry.slots.length;k++){
+        const id=entry.slots[k],old=inventory.find(item=>item.id===id);
+        if(!old||keep[k]||![1,2,3].includes(type(old.master)))continue;
+        const candidates=pool.guns.filter(item=>item.id===id||!used.has(item.id)&&
+          type(item.master)===type(old.master)&&synergyGunIds.has(Number(item.master.api_id)));
+        if(candidates.length<2)continue;
+        const options={air:airDemand,dayFit,asw:asw&&escorts.has(entry.id)},oldValue=combatValue.equipmentValue(store,entry,old,k,options);
+        const original=combatValue.targetFor(store,entry),oldAA=fleetAntiAir([original]),oldNight=night.surfaceModes(original),oldAsw=openingASW(store,original);
+        const ranked=combatValue.rankEquipment(store,entry,candidates,k,options);
+        for(const next of ranked){
+          if(next.id===id)break;
+          if(combatValue.equipmentValue(store,entry,next,k,options)<=oldValue+1e-8)continue;
+          const trial={...entry,slots:entry.slots.slice()};trial.slots[k]=next.id;
+          const projected=combatValue.targetFor(store,trial),aa=fleetAntiAir([projected]),modes=night.surfaceModes(projected),oasw=openingASW(store,projected);
+          if(oldAA.rows.some(row=>!aa.rows.some(other=>other.id===row.id))||oldAA.known&&!aa.known||
+            oldNight.some(row=>!modes.some(other=>other.id===row.id&&other.multiplier>=row.multiplier))||
+            oldAsw.eligible===true&&oasw.eligible!==true)continue;
+          used.delete(id);used.add(next.id);entry.slots[k]=next.id;break;
+        }
+      }
+    }
   }
   // The game's normal slots compact on removal. Keep explicit manual gaps
   // untouched for validation, but don't create new gaps when inventory is short.

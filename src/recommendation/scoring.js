@@ -41,7 +41,7 @@ function airGoalScore(result,airGoal,area,profile,store){
 }
 function plannedCombatStat(store,row,scheme,shipKey,equipKey){
   const entry=scheme.ships.find(ship=>ship.id===row.id);
-  const key={api_karyoku:'firePower',api_raisou:'torpedo',api_taiku:'antiAir',api_soukou:'armor'}[shipKey];
+  const key={api_karyoku:'firePower',api_raisou:'torpedo',api_taiku:'antiAir',api_soukou:'armor',api_kaihi:'evasion'}[shipKey];
   if(key)return combatValue.plannedStats(store,entry||{id:row.id})[key];
   const current=[...usableSlots(store,row.id),row.ship.api_slot_ex],
     planned=[...(entry?.slots||usableSlots(store,row.id)),entry?.ex??row.ship.api_slot_ex];
@@ -97,7 +97,7 @@ function combatCapabilityCore(rows,result,profile,store,scheme,airExposure){
   const daySurfaceNodes=profile?Math.max(0,(profile.counts?.surface?.maximum||0)-(profile.counts?.night?.maximum||0)):1;
   const surfaceValues=rows.map(row=>{const stats=panels.get(row.id),entry=scheme.ships.find(e=>e.id===row.id),fit=entry?combatValue.gunFit(store,entry):null;
     const accuracyValue=daySurfaceNodes?combatValue.accuracyScore(stats.accuracy,fit?.known?fit.value:0):0;
-    return stats.firePower*1.5+stats.torpedo*0.8+accuracyValue+
+    return stats.firePower*1.5+stats.torpedo*0.8+accuracyValue+Math.min(100,num(stats.evasion))*0.15+
     stats.armor*0.45+(airExposure?stats.antiAir:num(row.ship.api_taiku))*0.15+
       row.level*0.25+([7,11,18].includes(row.stype)?60:0);});
   const surface=surfaceValues.reduce((n,value)=>n+value,0);
