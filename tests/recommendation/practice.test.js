@@ -44,6 +44,24 @@ test('mixed practice selects a truly equipped opening ASW escort and opening tor
   assert(torpedo.slots.some(id=>s.const.$equips[s.info.equips[id]?.api_slotitem_id]?.api_type?.[2]===22));
  }finally{forecast.estimate=original;}
 });
+test('equipment economy cannot remove the only opening ASW mechanism',()=>{
+ const s=openingRoleFixture(),forecast=require('../../src/domain/combat/practice_forecast');
+ const xp=require('../../src/domain/combat/practice_experience'),resources=require('../../src/domain/combat/practice_resources');
+ const original=[forecast.estimate,xp.estimateFromScenarios,resources.estimate];
+ for(const [id,item] of Object.entries(s.info.equips))if([501,502].includes(item.api_slotitem_id))delete s.info.equips[id];
+ s.const.$equips[506]={api_id:506,api_name:'稀有声呐',api_type:[0,0,14,14],api_tais:15,api_rare:8};
+ s.const.$equips[507]={api_id:507,api_name:'普通声呐',api_type:[0,0,14,14],api_tais:10,api_rare:1};
+ for(const [id,master] of [[5060,506],[5070,507],[5071,507],[5072,507],[5073,507]])s.info.equips[id]={api_id:id,api_slotitem_id:master,api_level:0};
+ try{
+  forecast.estimate=(_store,_scheme,_enemy,{samples})=>({status:'estimated',samples,rows:[{label:'S',count:samples}],xpScenarios:[]});
+  xp.estimateFromScenarios=()=>({status:'estimated',expectedTotal:100,expectedPerShip:[100]});
+  resources.estimate=()=>({status:'known',fuel:0,ammoDay:0,ammoNight:0,bauxite:{max:0}});
+  const held={id:2,pin:true,slots:[-1,-1,-1],ex:-1,keep:{}};
+  const result=recommendPractice(s,{fleet:1,slots:[held],capacity:1,trainingShipIds:[],equipmentOnly:true,opponent:{ships:[{masterId:100},{masterId:101}]}});
+  const entry=result.scheme.ships[0],ship=s.info.ships[2];
+  assert.equal(require('../../src/domain/combat/opening_asw').openingASW(s,{id:2,ship,master:s.const.$ships[2],before:{slots:ship.api_slot,ex:ship.api_slot_ex},after:entry}).eligible,true);
+ }finally{[forecast.estimate,xp.estimateFromScenarios,resources.estimate]=original;}
+});
 test('practice does not claim opening ASW when required gear is unavailable',()=>{
  const s=openingRoleFixture(),forecast=require('../../src/domain/combat/practice_forecast'),original=forecast.estimate;
  for(const [id,item] of Object.entries(s.info.equips))if([501,502].includes(item.api_slotitem_id))delete s.info.equips[id];

@@ -433,7 +433,11 @@ function searchExpeditionFleet(store,args,shared={}){
     usage.get(a).borrowed-usage.get(b).borrowed||usage.get(a).special-usage.get(b).special||oldOrder(a,b));
   const available=distinct.filter(r=>r.evaluation.eligible),closest=!available.length&&distinct[0];
   const publicRow=({gap,...row})=>row;
-  return {missionId,goal,fleet:ctx.fleet,recommendations:available.slice(0,limit).map((row,i)=>({rank:i+1,...publicRow(row)})),
+  return {missionId,goal,fleet:ctx.fleet,recommendations:available.slice(0,limit).map((row,i)=>{
+    const pool=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
+    const improved=refineExpeditionEquipment(store,row,{missionId,heldSlots:args.heldSlots,inventory:pool,preview:ctx.preview,questMatches});
+    return {rank:i+1,...publicRow(improved)};
+  }),
     ...(closest?{closestRecommendation:{...publicRow(closest),rank:1,status:'closest',departureReady:false,shortfalls:expeditions.requirementGaps(closest.evaluation)}}:{}),
     search:{kind:'boundedHeuristic',evaluated,compositions:options.length,globalOptimal:false,
       ...(spec.totals?{fitted:distinct.length,rescue:rescueAttempted}:{}),
@@ -443,7 +447,41 @@ function searchExpeditionFleet(store,args,shared={}){
 // Fit only the chosen hulls. Mandatory drums and the selected probability
 // tier take precedence; reward equipment uses the remaining automatic slots.
 function recommendExpeditionEquipment(store,args){
-  return withEquipmentIndexCache(store,()=>fitExpeditionEquipment(store,args));
+  return withEquipmentIndexCache(store,()=>{
+    const result=fitExpeditionEquipment(store,args);
+    const inventory=equipmentForFleet(availableEquipment(store),result.scheme.ships,args.automaticFilters);
+    return refineExpeditionEquipment(store,result,{missionId:args.missionId,heldSlots:args.heldSlots,inventory,preview:createFleetPlannerFor(store)});
+  });
+}
+const createFleetPlannerFor=store=>require('../domain/fleet/fleet_plan').createFleetPlanner(()=>store);
+function refineExpeditionEquipment(store,result,{missionId,heldSlots=[],inventory,preview,questMatches=()=>true}){
+  if(!result.evaluation?.eligible)return result;
+  let candidates=require('./loadout/equipment_economy').variants(store,result.scheme,inventory,heldSlots);
+  if(!candidates.length)return result;
+  let originalSteps;try{originalSteps=preview.preview('fleet',result.scheme).equipment.steps.length;}catch(_){return result;}
+  const originalBonus=expeditionLoadout.bonus(store,result.scheme.ships);
+  let current=result,budget=6;
+  while(candidates.length&&budget>0){let improved=false;
+  for(const candidate of candidates){if(budget--<=0)break;
+    try{
+      const plan=preview.preview('fleet',candidate.scheme);
+      if(plan.equipment.steps.length>originalSteps+1)continue;
+      if(!questMatches(candidate.scheme))continue;
+      const evaluation=expeditions.evaluateExpedition(store,candidate.scheme.fleet,missionId,candidate.scheme);
+      if(!evaluation.eligible||evaluation.greatSuccess.estimatedPercent<result.evaluation.greatSuccess.estimatedPercent||
+        expeditionLoadout.bonus(store,candidate.scheme.ships)+1e-10<originalBonus)continue;
+      const income=expeditionIncome.missionIncome(store,candidate.scheme.ships,missionId,evaluation);
+      if(result.income&&!income)continue;
+      if(result.income&&result.income.rows.some(row=>{const next=income.rows.find(item=>item.name===row.name);
+        return !next||next.net<row.net||next.greatNet<row.greatNet;}))continue;
+      if(!result.income&&expeditionRepair.typeOf(missionId))continue;
+      current={...result,scheme:candidate.scheme,evaluation,income,...(result.repair?{repair:income?.repair||result.repair}:{})};improved=true;break;
+    }catch(_){/* An unverified substitution never replaces a valid outfit. */}
+  }
+  if(!improved)break;
+  candidates=require('./loadout/equipment_economy').variants(store,current.scheme,inventory,heldSlots,budget);
+  }
+  return current;
 }
 function fitExpeditionEquipment(store,{scheme,missionId,goal='success',heldSlots=[],automaticFilters},shared={}){
   const spec=expeditions.DATA.missions[missionId];

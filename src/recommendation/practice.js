@@ -235,7 +235,6 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
 function recommendPractice(store,args={}){
   // A manual replacement keeps every chosen hull and position; only refit it.
   // Do not run the fleet-variant search or introduce unselected training ships.
-  if(args.equipmentOnly)return recommendPracticeCandidate(store,args,'opening');
   const {resolvePracticeCodes}=require('../domain/quests/practice_quests');
   const quests=resolvePracticeCodes(args.questCodes||[]),{createQuestChecker,questSeeds}=require('./quest_constraints');
   const questMatches=createQuestChecker(store,quests),enemy=opponentProfile(store,args.opponent);
@@ -292,6 +291,54 @@ function recommendPractice(store,args={}){
     return {growthWeighted,expectedTotal:xp.expectedTotal,supply,winRate,saRate,mvpRate,
       netScore:softCapped+mvpBonus-supply*0.01,expectedPerShip:xp.expectedPerShip};
   };
+  const refine=(result,baseline)=>{
+    if(!enemy.known||!enemy.ships.length||!baseline)return result;
+    const settings=filters.normalizeGroup('practice',args.settings),planning=filters.planningStore(store,settings);
+    const inventory=equipmentForFleet(availableEquipment(planning),result.scheme.ships,settings);
+    let candidates=require('./loadout/equipment_economy').variants(planning,result.scheme,inventory,args.slots||[]);
+    if(!candidates.length)return result;
+    const badges=require('../domain/combat/ship_mechanisms').fleetMechanisms;
+    const signature=scheme=>new Map([...badges(planning,scheme.ships,undefined,undefined,{practice:true})].map(([id,rows])=>[id,
+      rows.filter(row=>['ready','conditional'].includes(row.state)).map(row=>[row.key,row.label,row.variant||'',row.tier||0].join(':'))]));
+    let required,originalSteps;try{required=signature(result.scheme);originalSteps=createFleetPlanner(()=>planning).preview('fleet',result.scheme).equipment.steps.length;}catch(_){return result;}
+    let current=result,budget=6;
+    while(candidates.length&&budget>0){let improved=false;
+    for(const candidate of candidates){if(budget--<=0)break;try{
+      const plan=createFleetPlanner(()=>planning).preview('fleet',candidate.scheme);
+      if(plan.equipment.steps.length>originalSteps+1)continue;
+      if(!result.planningOnly&&planning!==store)createFleetPlanner(()=>store).preview('fleet',candidate.scheme);
+      if(!questMatches(candidate.scheme))continue;
+      // The forecast currently uses a fixed hit reference and does not model
+      // equipment blue bonuses. Do not trade away either for a cheaper item.
+      const combat=require('./loadout/combat_value');
+      if(result.scheme.ships.some((original,i)=>{
+        const changed=candidate.scheme.ships[i];if(JSON.stringify(original)===JSON.stringify(changed))return false;
+        const oldTarget=combat.targetFor(planning,original),newTarget=combat.targetFor(planning,changed);
+        const oldBlue=combat.blueStats(planning,oldTarget),newBlue=combat.blueStats(planning,newTarget);
+        const oldStats=combat.plannedStats(planning,original),newStats=combat.plannedStats(planning,changed);
+        const oldFit=combat.gunFit(planning,original),newFit=combat.gunFit(planning,changed);
+        return !oldBlue.known||!newBlue.known||['firePower','torpedo','antiAir','avoid','accuracy','armor'].some(key=>newBlue[key]<oldBlue[key])||
+          !oldFit.known||!newFit.known||newStats.accuracy+newFit.value<oldStats.accuracy+oldFit.value;
+      }))continue;
+      const actual=signature(candidate.scheme);
+      if([...required].some(([id,rows])=>rows.some(row=>!actual.get(id)?.includes(row))))continue;
+      const next={...result,scheme:candidate.scheme},metrics=evaluate(next);
+      if(!metrics||metrics.saRate+1e-9<baseline.saRate||metrics.winRate+1e-9<baseline.winRate||
+        metrics.supply>baseline.supply||metrics.growthWeighted<baseline.growthWeighted*.995||
+        metrics.netScore<baseline.netScore-Math.max(1,Math.abs(baseline.netScore))*.005||
+        metrics.mvpRate+0.01<baseline.mvpRate)continue;
+      current=next;improved=true;break;
+    }catch(_){/* No unverified replacement of a combat-ready scheme. */}}
+    if(!improved)break;
+    candidates=require('./loadout/equipment_economy').variants(planning,current.scheme,inventory,args.slots||[],budget);
+    }
+    return current;
+  };
+  if(args.equipmentOnly){
+    const result=recommendPracticeCandidate(store,args,'opening');let metrics=null;
+    if(enemy.known)try{metrics=evaluate(result);}catch(_){}
+    return refine(result,metrics);
+  }
   let base=recommendPracticeCandidate(store,args,'standard');
   if(quests.length){
     const baseMeetsQuests=questMatches(base.scheme);
@@ -424,6 +471,6 @@ function recommendPractice(store,args={}){
       }
     }
   }
-  return best;
+  return refine(best,bestMetrics);
 }
 module.exports={opponentProfile,recommendPractice};

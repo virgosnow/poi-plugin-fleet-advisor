@@ -726,6 +726,31 @@ test('closest expedition fallback may expose missing ship types but never restor
 const expeditionFit=(store,ships,missionId=5,extra={})=>require('../../src/recommendation/index').recommendExpeditionEquipment(store,{
   missionId,scheme:{fleet:2,ships:ships.map(id=>({id,slots:store.info.ships[id].api_slot.slice(),ex:-1}))},...extra});
 
+test('monthly expedition can trade a rare stat item for two common items while retaining eligibility',()=>{
+  const store=incomeEquipmentFixture();store.const.$missions[101]={api_use_fuel:.5,api_use_bull:.5};
+  store.const.$shipTypes[2].api_equip_type[14]=1;
+  for(const id of [2,3,4,5])store.info.ships[id].api_taisen=[42,42];
+  store.const.$equips[501]={api_id:501,api_name:'稀有声呐',api_type:[0,0,14,14],api_tais:12,api_rare:8};
+  store.const.$equips[502]={api_id:502,api_name:'普通声呐',api_type:[0,0,14,14],api_tais:7,api_rare:1};
+  addExpeditionItem(store,5010,501);for(const id of [5020,5021,5022,5023])addExpeditionItem(store,id,502);
+  const before=JSON.stringify(store),fit=expeditionFit(store,[2,3,4,5],101);
+  assert(fit.evaluation.eligible);assert(fit.evaluation.checks.find(c=>c.type==='totalAsw').left>=180);
+  const items=fit.scheme.ships.flatMap(s=>s.slots);assert(!items.includes(5010),JSON.stringify(fit.scheme));
+  assert.equal(items.filter(id=>id>=5020&&id<=5023).length,2);
+  const search=recommendExpeditionFleet(store,{fleet:2,missionId:101,goal:'success',fixedShipIds:[2,3,4,5],limit:1});
+  assert(search.recommendations[0]?.evaluation.eligible);
+  assert(!search.recommendations[0].scheme.ships.some(s=>s.slots.includes(5010)),'fleet search applies the same economy pass');
+  assert.equal(JSON.stringify(store),before);
+  const heldSlots=[{id:2,slots:[5010,-1],ex:-1,keep:{0:true}}];
+  const held=expeditionFit(store,[2,3,4,5],101,{heldSlots});assert(held.evaluation.eligible);assert.equal(held.scheme.ships[0].slots[0],5010);
+  store.const.$equips[502].api_tais=5;
+  const necessary=expeditionFit(store,[2,3,4,5],101);assert(necessary.evaluation.eligible);
+  assert(necessary.scheme.ships.some(s=>s.slots.includes(5010)),'insufficient common gear must not displace the required item');
+  store.const.$equips[502].api_tais=7;store.info.ships[2].api_slot=[5010,-1];store.info.ships[2].api_taisen=[54,54];
+  const worn=expeditionFit(store,[2,3,4,5],101);assert(worn.evaluation.eligible);
+  assert.equal(worn.scheme.ships[0].slots[0],5010,'two extra changes cannot displace already equipped gear');
+});
+
 test('expedition recommendations clear unnecessary worn equipment, including expansion slots, but keep manual holds',()=>{
   const store=incomeEquipmentFixture();
   for(const id of [301,302,303,304])store.info.equips[id]={api_id:id,api_slotitem_id:500};
