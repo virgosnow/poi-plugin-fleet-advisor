@@ -2373,6 +2373,22 @@ test('apply becomes the same-position stop action during execution even when the
   }
 });
 
+test('normal and expedition application keep the currently equipped equivalent instance',()=>{
+  for(const kind of ['normal','expedition']){
+    const h=harness(kind),fleet=kind==='normal'?1:2;
+    h.store.const.$equips[500]={api_id:500,api_name:'测试主炮',api_type:[0,0,1,1],api_houg:5};
+    h.store.const.$shipTypes[2]={api_equip_type:{1:1}};
+    for(const id of [101,102])h.store.info.equips[id]={api_id:id,api_slotitem_id:500,api_level:0,api_alv:0};
+    h.store.info.ships[2].api_slot=[101,-1];
+    const slots=[{...W.entry(h.store,2),slots:[102,-1]}];h.set('slots',slots);
+    const settings={kind,fleet,area:'3-5',target:'boss',phase:'',missionId:1,revision:0};
+    const report=W.inspect(h.service,h.store,slots,settings);assert(report.valid);h.set('report',report);
+    let received;const button=h.find(h.render({onApply:scheme=>{received=scheme;}}),n=>n.props.className==='paa-primary paa-wb-apply');
+    assert(!button.props.disabled);button.props.onClick();
+    assert.equal(received.ships[0].slots[0],101);assert.equal(h.get('slots')[0].slots[0],102);
+  }
+});
+
 test('normal apply forwards only planned base configuration and omits sortie targets',()=>{
   const h=harness(),slots=[W.entry(h.store,1)];h.set('area','6-4');h.set('slots',slots);
   const settings={kind:'normal',fleet:1,area:'6-4',target:'boss',phase:'',missionId:1,revision:0};

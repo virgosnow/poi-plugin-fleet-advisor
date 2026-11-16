@@ -69,13 +69,14 @@ function replacementCandidates(store,slots,index,search='',scope='similar',selec
     .map(row=>({...row,unavailable:row.unavailable||(used.has(row.familyKey)?'同舰已编入':null)}));
   return sortFirstFleet?rows.sort((a,b)=>Number(b.fleet===1)-Number(a.fleet===1)||b.level-a.level||a.id-b.id):rows;
 }
-function changeSummary(store,slots,fleet){
+function changeSummary(store,slots,fleet,options){
   const before=(store.info.fleets?.[fleet-1]?.api_ship||[]).filter(id=>id>0),after=slots.filter(Boolean).map(s=>s.id);
   const incoming=after.filter(id=>!before.includes(id)).length,outgoing=before.filter(id=>!after.includes(id)).length;
   const reordered=after.some((id,i)=>before.includes(id)&&before.indexOf(id)!==i);
   const owners=new Map(),borrowed=new Set();let equipmentSlots=0;
   for(const s of Object.values(store.info.ships))for(const id of [...(s.api_slot||[]),s.api_slot_ex])if(id>0)owners.set(id,s.api_id);
-  for(const s of slots.filter(Boolean)){
+  const effective=require('./equivalent_equipment').equivalentEquipmentScheme(store,slots,fleet,options);
+  for(const s of effective.ships){
     const old=store.info.ships[s.id];if(!old)continue;
     [...s.slots,s.ex].forEach((id,i)=>{
       const prev=i===s.slots.length?old.api_slot_ex:old.api_slot[i];

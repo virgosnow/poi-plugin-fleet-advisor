@@ -1,6 +1,21 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture'),W=require('../../src/ui/workbench/workbench_model');
+test('practice application retains an equivalent current equipment instance',()=>{
+ const store=fixture(),states=[],refs=[];let i=0,j=0,applied;
+ store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};
+ for(const id of [101,102])store.info.equips[id]={api_id:id,api_slotitem_id:501,api_level:0,api_alv:0};
+ store.const.$equips[501]={api_id:501,api_name:'测试炮',api_type:[0,0,1,1]};store.info.ships[2].api_slot=[101,-1];
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
+  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+ const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+ const render=()=>{i=0;j=0;return Page({kind:'practice',automaticOperations:true,onApply:scheme=>{applied=scheme;}});};
+ let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
+ states[0]=[{...W.entry(store,2),slots:[102,-1]},null,null,null,null,null];tree=render();
+ const button=walk(tree).find(n=>n.props.className==='paa-primary paa-wb-apply');assert(!button.props.disabled);button.props.onClick();
+ assert.equal(applied.ships[0].slots[0],101);assert.equal(states[0][0].slots[0],102);
+});
 test('practice imports a live fleet as a draft and immediately reevaluates it',()=>{
  const store=fixture(),states=[],refs=[];let i=0,j=0,calls=0,forecastCalls=0;
  store.info.fleets[2].api_ship=[2,3];store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};

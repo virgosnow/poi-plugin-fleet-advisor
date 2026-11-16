@@ -2,6 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {createEquipmentPlanner,withEquipmentIndexCache}=require('../../src/domain/fleet/equipment_planner');
 const {createFleetPlanner}=require('../../src/domain/fleet/fleet_plan');
+const {equivalentEquipmentScheme}=require('../../src/ui/workbench/equivalent_equipment');
 function fixture(){
  const ships={1:{api_ship_id:1,api_lv:20,api_slot:[101,102,-1],api_slot_ex:103},2:{api_ship_id:2,api_lv:10,api_slot:[201,-1,-1],api_slot_ex:0}};
  const equips={};for(const id of [101,102,103,104,105,106,107,201,301])equips[id]={api_slotitem_id:id===103?2:1,api_level:id===106?10:0,api_alv:0};
@@ -10,6 +11,34 @@ function fixture(){
  const plan=ships=>{const result=api.resolvePlan({fleet:1,ships});S.run={plan:result};return result;};
  return {api,S,data,plan};
 }
+test('workbench application retains equivalent equipment without changing exact-ID planner semantics',()=>{
+ const f=fixture(),rows=[{id:1,slots:[104,105,-1],ex:103}],original={fleet:1,ships:[{id:1,slots:[104,105,-1],ex:103}]};
+ const equivalent=equivalentEquipmentScheme(f.data,rows,1);
+ assert.deepEqual(equivalent.ships[0].slots,[101,102,-1]);
+ assert.equal(f.api.resolvePlan(equivalent).changed,0);
+ assert(f.api.resolvePlan(original).changed>0,'an explicit external scheme still uses its exact IDs');
+ assert.deepEqual(rows[0].slots,[104,105,-1],'the displayed draft is unchanged');
+});
+test('equivalent swaps are allocated once, while held slots and base aircraft stay reserved',()=>{
+ const f=fixture();f.data.info.ships[2].api_slot=[201,104,-1];
+ const rows=[{id:1,slots:[201,104,-1],ex:103},{id:2,slots:[101,102,-1],ex:-1}];
+ let result=equivalentEquipmentScheme(f.data,rows,1);
+ assert.deepEqual(result.ships.map(s=>s.slots),[[101,102,-1],[201,104,-1]]);
+ assert.equal(f.api.resolvePlan(result).changed,0);
+ rows[0].keep={'0':true};result=equivalentEquipmentScheme(f.data,rows,1);
+ assert.equal(result.ships[0].slots[0],201,'manual held equipment is exact');
+ const assigned=result.ships.flatMap(s=>s.slots.filter(id=>id>0));assert.equal(new Set(assigned).size,assigned.length);
+ const base={landBase:{bases:[{slots:[{itemId:101}]}]}};
+ result=equivalentEquipmentScheme(f.data,[{id:1,slots:[105,102,-1],ex:103}],1,base);
+ assert.equal(result.ships[0].slots[0],105,'base-reserved equipment is never silently claimed');
+});
+test('equivalent retention requires the same master, improvement and proficiency',()=>{
+ for(const modify of [e=>e.api_slotitem_id=2,e=>e.api_level=1,e=>e.api_alv=1,e=>delete e.api_slotitem_id]){
+  const f=fixture();modify(f.data.info.equips[104]);
+  const result=equivalentEquipmentScheme(f.data,[{id:1,slots:[104,102,-1],ex:103}],1);
+  assert.equal(result.ships[0].slots[0],104);
+ }
+});
 test('search projection matches full preview for concrete swaps, borrowing and expansion slots',()=>{
  const f=fixture(),planner=createFleetPlanner(()=>f.data);
  f.data.info.ships[2].api_slot_ex=-1;
@@ -188,6 +217,13 @@ function runtime(options={}) {
     }};
   return {...f,session,inputs,snapshots,observations,progress,diagnostics};
 }
+
+test('equivalent workbench scheme completes without entering the equipment screen',async()=>{
+  const f=runtime(),rows=[{id:1,slots:[104,105,-1],ex:103}];
+  const result=await restoreEquipment(f.session,equivalentEquipmentScheme(f.data,rows,1));
+  assert.equal(result.changed,0);assert.equal(f.inputs.length,0);
+  assert.deepEqual(f.data.info.ships[1].api_slot,[101,102,-1]);
+});
 
 test('empty stock list switches to the exact donor and still checks the selected row before borrowing',async()=>{
   const f=runtime({controlMode:true,emptyStock:true,initialCategory:1});
