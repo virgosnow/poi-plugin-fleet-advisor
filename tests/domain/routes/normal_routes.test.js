@@ -112,6 +112,31 @@ test('1-1 boss probability follows the wiki fleet-size table; B is a battle dead
   const one=evaluateNormalRoute(store,{area:'1-1',scheme:{fleet:1,ships:[1]}});
   assert.equal(one.probability,0.8);
   assert.equal(evaluateNormalRoute(store,{area:'1-1',target:'B'}).probability,0.4);
+  for(const [count,chance] of [[1,.8],[2,.75],[3,.7],[4,.65],[5,.6],[6,.55]]){
+    const scheme={fleet:1,ships:Array.from({length:count},(_,i)=>i+1)};
+    const route=evaluateNormalRoute(store,{area:'1-1',scheme});
+    assert(Math.abs(route.probability-chance)<1e-9,`${count} ships: boss probability`);
+    const point=route.pointAssessments.find(item=>item.from==='A');
+    assertWeights(point.assessment,{B:1-chance,C:chance});
+    const W=require('../../../src/ui/workbench/workbench_model'),selected={nodes:['A','C']};
+    const edge=W.routeEdgeProbabilities(route,selected).find(item=>item.from==='A'&&item.to==='C');
+    assert(edge&&Math.abs(edge.probability-chance)<1e-9,`${count} ships: map marker`);
+    assert.equal(W.routeArrival({route},selected,true).value,`到达概率 ${Math.round(chance*100)}%`);
+  }
+});
+
+test('all ship-count probability tables cover each normal fleet size and sum to one',()=>{
+  for(const {area} of listNormalMaps().maps){
+    const map=require(`../../../data/normal_routes/${area}.json`);
+    for(const [node,rules] of Object.entries(map.machineRules||{}))for(const rule of rules){
+      if(!rule.choices?.some(choice=>choice.weightByShipCount))continue;
+      for(let count=1;count<=6;count++){
+        const weights=rule.choices.map(choice=>choice.weightByShipCount?.[count]??choice.weight);
+        assert(weights.every(value=>Number.isFinite(value)&&value>=0&&value<=1),`${area} ${node}: missing probability for ${count} ships`);
+        assert(Math.abs(weights.reduce((sum,value)=>sum+value,0)-1)<1e-9,`${area} ${node}: invalid total for ${count} ships`);
+      }
+    }
+  }
 });
 
 test('1-2 current composition and candidate are evaluated through ordered wiki rules',()=>{

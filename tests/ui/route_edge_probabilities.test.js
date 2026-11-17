@@ -63,11 +63,9 @@ test('different upstream history never produces a false common-edge probability'
   assert.equal(edgeMap(rows)['start>A'],.5);assert.equal(edgeMap(rows)['start>C'],.5);
 });
 
-test('unknown random weights use the existing selected-exit 50 percent policy',()=>{
-  // 1-1 ship-count 3 is not assigned a source weight: its two exits use the
-  // accepted 50% reference policy. This is distinct from an unknown condition.
+test('1-1 three-ship map label uses the sourced 70 percent boss probability',()=>{
   const route=routeFor('1-1',[2,2,2]);
-  assert.deepEqual(edgeMap(W.routeEdgeProbabilities(route,{nodes:[...'AC']})),{'A>C':.5});
+  assert.deepEqual(edgeMap(W.routeEdgeProbabilities(route,{nodes:[...'AC']})),{'A>C':.7});
 });
 
 test('unknown three-way random exit uses 50 percent, never an invented uniform third',()=>{

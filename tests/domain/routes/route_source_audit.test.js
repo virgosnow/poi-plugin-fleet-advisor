@@ -45,7 +45,7 @@ test('all reviewed maps retain source URLs and hashes without redistributing cap
 // Independent examples derived from the reviewed source tables. The expected
 // results do not reuse predicates or weights read from the production JSON.
 const cases=[
- ['1-1','A',[2,2,2],{B:.5,C:.5}],
+ ['1-1','A',[2,2,2],{B:.3,C:.7}],
  ['1-2','A',[3,2,2,2,2],{E:1},{speed:'slow'}],
  ['1-4','B',[22,2,2,5,5,5],{C:1}],
  ['1-4','F',[16,5,5,5,5,2],{H:.5,I:.5}],
