@@ -259,6 +259,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(related.status!=='ready'||!related.tasks.some(task=>task.code===intent.code)){
         setError('任务已变化或未同步，请重新选择任务');return;
       }
+      // changeArea clears the old draft and its task selection. Capture the
+      // existing selection first, retaining only quests related to the new map.
+      const carriedQuests=kind==='normal'?selectedQuests.filter(code=>related.tasks.some(task=>task.code===code)):[];
       observed.current=current;setQuestState(current.questState);
       let changed=false;
       if(kind==='normal'){
@@ -272,7 +275,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         }
         if(changed){setTarget(nextTarget);setPhase(nextPhase);setCombatDeferredPhase(nextPhase);setRoutePhaseAnchor(nextPhase);setPurpose('clear');}
       }else if(Number(nextMission)!==missionId){changed=true;changeMission(nextMission);}
-      setSelectedQuests(previous=>changed?[intent.code]:previous.includes(intent.code)?previous:[...previous,intent.code].sort());
+      setSelectedQuests(previous=>changed?kind==='normal'?[...new Set([...carriedQuests,intent.code])].sort():[intent.code]:
+        previous.includes(intent.code)?previous:[...previous,intent.code].sort());
       setError('');
     },[navigationIntent,hidden,busy,working]);
     React.useEffect(()=>{

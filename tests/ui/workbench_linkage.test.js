@@ -1563,6 +1563,24 @@ test('overview task navigation selects expedition and ignores stale tasks',()=>{
   assert.equal(h.get('missionId'),38);assert.match(h.get('error'),/任务已变化或未同步/);
 });
 
+test('task map navigation retains previously selected quests related to the destination',()=>{
+  const h=harness(),catalog=require('../../data/quests/requirements.json').quests;
+  const live=code=>{const q=catalog.find(row=>row.code===code);return {api_no:q.ids[0],api_title:q.title,api_state:2};};
+  h.store.questState={known:true,tasks:['B201','B210','B2'].map(live)};
+  h.set('area','1-1');h.set('target','boss');h.set('phase','');
+  h.set('selectedQuests',['B201','B2']);h.set('slots',[W.entry(h.store,2),null,null,null,null,null]);
+  const navigate=intent=>{const props={navigationIntent:intent};h.render(props);
+    h.effects.filter(item=>String(item.fn).includes('handledNavigation.current===intent.id')).at(-1).fn();return h.render(props);};
+  let tree=navigate({kind:'normal',area:'1-2',target:'boss',code:'B210',id:1});
+  assert.equal(h.get('area'),'1-2');assert.deepEqual(h.get('selectedQuests'),['B201','B210']);
+  assert(h.get('slots').every(row=>!row),'changing maps clears the old fleet draft');
+  assert.deepEqual(h.find(tree,node=>node.type?.name==='QuestSection').props.selectedQuests,['B201','B210']);
+  tree=navigate({kind:'normal',area:'1-1',target:'boss',code:'B201',id:2});
+  assert.deepEqual(h.get('selectedQuests'),['B201','B210'],'selected quests remain if both apply to the next map');
+  assert.deepEqual(h.find(tree,node=>node.type?.name==='QuestSection').props.selectedQuests,['B201','B210']);
+  assert.equal(h.calls.fleet+h.calls.equipment,0,'navigation does not recommend or perform game operations');
+});
+
 test('generic task navigation keeps its current destination and draft',()=>{
   const h=harness(),q=require('../../data/quests/requirements.json').quests.find(row=>row.code==='B1');
   h.store.questState={known:true,tasks:[{api_no:q.ids[0],api_title:q.title,api_state:2}]};
