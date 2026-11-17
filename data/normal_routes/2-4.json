@@ -897,6 +897,33 @@
       "H"
     ],
     "referenceNotes": [],
+    "crossWikiReview": {
+      "checkedAt": "2026-11-17",
+      "policy": "冲突时沿用本地NGA快照；中文页如注明转载NGA，不计为独立验证。",
+      "sources": {
+        "japanese": "https://wikiwiki.jp/kancolle/南西諸島海域/2-4",
+        "english": "https://en.kancollewiki.net/World_2/2-4",
+        "chinese": "https://lab.kcwiki.org/wiki/2-4"
+      },
+      "checks": [
+        {
+          "node": "B",
+          "note": "例如2战舰且未命中更高优先级判定时，NGA去C为70%；日文Wiki相应大船条件写80%，英文Wiki对应分档写80%。NGA包含逐条随机判定，不能只替换最终数字。"
+        },
+        {
+          "node": "F",
+          "note": "NGA的轻空母和至少2驱逐各有一次75%去J判定，两项均满足时合计93.75%；日文Wiki写90%~95%，英文Wiki写95%。中文主海域页面转载NGA。"
+        },
+        {
+          "node": "I",
+          "note": "海防不足2艘时，NGA对轻母、轻巡分别按70%、60%依次判定去K；日文Wiki分档为约90%~95%、80%~85%、75%，英文Wiki写95%、80%、75%。"
+        },
+        {
+          "node": "K",
+          "note": "日文Wiki对水母/潜母/补给及驱逐海防组合给出不同条件及区间；NGA按运输舰、海防等逐项判定，中文主海域页面转载NGA。两者不是单个概率差异。"
+        }
+      ]
+    },
     "supplementaryNodes": [
       "M"
     ]

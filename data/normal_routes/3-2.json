@@ -517,6 +517,21 @@
     "priority": "用户指定为带路条件主来源，覆盖此前中日文差异取舍",
     "changedNodes": [],
     "referenceNotes": [],
+    "crossWikiReview": {
+      "checkedAt": "2026-11-17",
+      "policy": "冲突时沿用本地NGA快照；中文页如注明转载NGA，不计为独立验证。",
+      "sources": {
+        "japanese": "https://wikiwiki.jp/kancolle/北方海域/3-2",
+        "english": "https://en.kancollewiki.net/World_3/3-2",
+        "chinese": "https://zh.kcwiki.cn/wiki/北方海域/3-2/带路条件"
+      },
+      "checks": [
+        {
+          "node": "E",
+          "note": "非高速加以上舰队：NGA及转载NGA的中文带路页为83%去F；日文和英文Wiki为80%。高速加以上固定F不受此差异影响。"
+        }
+      ]
+    },
     "supplementaryNodes": [
       "A"
     ]

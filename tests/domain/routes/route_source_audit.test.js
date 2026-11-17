@@ -11,6 +11,26 @@ function distribution(actual,expected,label=''){
   for(const [to,p]of Object.entries(expected))assert(Math.abs(got[to]-p)<1e-9,`${label} ${to}: ${got[to]} != ${p}`);
 }
 
+test('2-2 C applies NGA conditional rolls and higher-priority diversions',()=>{
+  // NGA's archived 2026-10-13 post calls the extra roll approximately 60%;
+  // its author confirms the BBV case: https://bbs.nga.cn/read.php?pid=866414902
+  // Japanese Wiki reports approximately 90% E for the no-BBV case instead:
+  // https://wikiwiki.jp/kancolle/南西諸島海域/2-2
+  for(const types of [[5,3,2,2,2,2],[7,21,1,1,2,2],[3,1,1,1,1]])
+    distribution(assess('2-2','C',types),{E:.8,D:.2},`sequential rolls ${types}`);
+  for(const types of [[10,3,2,2,2,2],[10,21,1,1,2,2]])
+    distribution(assess('2-2','C',types),{B:.7,E:.18,D:.12},`aviation battleship ${types}`);
+  distribution(assess('2-2','C',[22,3,2,2,2,2]),{B:1},'supply ship takes priority');
+  distribution(assess('2-2','C',[16,3,2,2,2,2]),{E:1},'seaplane tender fixes E');
+  distribution(assess('2-2','C',[10,16,2,2,2,2]),{B:.7,E:.3},'BBV is evaluated before seaplane tender');
+  distribution(assess('2-2','C',[7,5,6,2,1,1]),{E:.5,D:.5},'no light or training cruiser');
+  // KCNav 2026-11-19: 10 D / 12 E for this exact class mix before the
+  // 2026-04 update; no subsequent records. Small, voluntary sample, not a
+  // measurement proving a precise rate or excluding ship-specific rules.
+  distribution(assess('2-2','C',[7,5,5,2,1,1]),{E:.5,D:.5},'carrier, two heavy cruisers and small ships');
+  distribution(assess('2-2','C',[4,2,2,2,2]),{E:.5,D:.5},'torpedo cruiser is not a light or training cruiser');
+});
+
 test('all reviewed maps retain source URLs and hashes without redistributing captured originals',()=>{
   const fs=require('fs'),path=require('path');
   const capturedSha='34ede676cbe1f4a8f2dade1a6bcbfa3bcb8f8b9d59757c6f391aa2932bccdc2a';
@@ -39,6 +59,23 @@ test('all reviewed maps retain source URLs and hashes without redistributing cap
   for(const [key,g]of Object.entries(require('../../../data/normal_route_guides.json').maps)){
     assert.match(g.source,/^https:\/\/wikiwiki\.jp\/kancolle\//);
     assert.equal(g.routingSource,require('../../../data/normal_routes/'+key.split(':')[0]+'.json').source.url);
+  }
+});
+
+test('cross-wiki disagreements retain per-node decisions and verifiable source links',()=>{
+  const reviewed={'2-2':['C'],'2-3':['D','F','J'],'2-4':['B','F','I','K'],'3-2':['E'],'3-4':['F'],
+    '4-1':['D'],'4-2':['A','D'],'4-3':['C','H','K'],'5-2':['G'],'5-4':['G'],'7-1':['H']};
+  for(const [area,nodes] of Object.entries(reviewed)){
+    const map=require(`../../../data/normal_routes/${area}.json`),review=map.ngaReview.crossWikiReview;
+    assert.equal(map.source.authority,'nga-16820397',area);
+    assert.equal(review.checkedAt,'2026-11-17',area);
+    assert.match(review.sources.japanese,/^https:\/\/wikiwiki\.jp\/kancolle\//,area);
+    for(const node of nodes){
+      const matches=review.checks.filter(entry=>entry.node===node);
+      assert.equal(matches.length,1,`${area} ${node}`);
+      assert(matches[0].note.includes('NGA'),`${area} ${node} must explain the NGA decision`);
+      assert(map.machineRules[node],`${area} ${node} must refer to an existing rule`);
+    }
   }
 });
 
@@ -151,6 +188,7 @@ const cases=[
  ['4-1','H',[5,5,5],{I:1}],
  ['4-2','A',[9,7,5,2,2,2],{C:.6,E:.4}],
  ['4-2','D',[3,3,2,2,9,9],{C:1}],
+ ['4-2','D',[9,9,9,9,2,2],{C:.5,H:.5}],
  ['4-2','D',[9,9,9,9,2],{C:.15,H:.85}],
  ['4-2','G',[9,11,13,2,5,5],{L:.6,F:.32,I:.08}],
  ['4-3','start',[9,7,2,2,5,5],{A:.35,C:.65}],

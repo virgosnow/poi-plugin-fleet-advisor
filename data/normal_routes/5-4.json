@@ -643,6 +643,21 @@
       "M"
     ],
     "referenceNotes": [],
+    "crossWikiReview": {
+      "checkedAt": "2026-11-17",
+      "policy": "冲突时沿用本地NGA快照；中文页如注明转载NGA，不计为独立验证。",
+      "sources": {
+        "japanese": "https://wikiwiki.jp/kancolle/南方海域/5-4",
+        "english": "https://en.kancollewiki.net/World_5/5-4",
+        "chinese": "https://zh.kcwiki.cn/wiki/南方海域/5-4/带路条件"
+      },
+      "checks": [
+        {
+          "node": "G",
+          "note": "正航及装甲空母超过2艘且未命中前置条件时，NGA及转载NGA的中文带路页约65%去K，日文Wiki写70%；英文Wiki只写随机。"
+        }
+      ]
+    },
     "supplementaryNodes": []
   }
 }

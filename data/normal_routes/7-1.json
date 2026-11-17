@@ -544,6 +544,20 @@
       "H"
     ],
     "referenceNotes": [],
+    "crossWikiReview": {
+      "checkedAt": "2026-11-17",
+      "policy": "冲突时沿用本地NGA快照；中文页如注明转载NGA，不计为独立验证。",
+      "sources": {
+        "japanese": "https://wikiwiki.jp/kancolle/南西海域/7-1",
+        "english": "https://en.kancollewiki.net/World_7/7-1"
+      },
+      "checks": [
+        {
+          "node": "H",
+          "note": "未命中特定舰队条件时，NGA仅写K较大、I居中、J较小，未给精确比例；日文Wiki给I20%~25%、J5%~10%、K70%~75%并标问号，英文Wiki也未给比例。保留未知出口50%参考，不将三个参考值视为归一分布。"
+        }
+      ]
+    },
     "supplementaryNodes": [
       "C"
     ]

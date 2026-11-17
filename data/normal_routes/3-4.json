@@ -750,6 +750,20 @@
       "L"
     ],
     "referenceNotes": [],
+    "crossWikiReview": {
+      "checkedAt": "2026-11-17",
+      "policy": "冲突时沿用本地NGA快照；中文页如注明转载NGA，不计为独立验证。",
+      "sources": {
+        "japanese": "https://wikiwiki.jp/kancolle/北方海域/3-4",
+        "english": "https://en.kancollewiki.net/World_3/3-4"
+      },
+      "checks": [
+        {
+          "node": "F",
+          "note": "符合轻巡及驱逐条件且未高速加时，NGA先45%去J，再按15%去G/85%去M，合计G8.25%、J45%、M46.75%；日文Wiki约10%/45%/45%，英文Wiki另写47%去J并有旗舰分支。保留NGA逐次判定。"
+        }
+      ]
+    },
     "supplementaryNodes": [
       "B",
       "G",

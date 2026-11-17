@@ -814,6 +814,28 @@
       "J"
     ],
     "referenceNotes": [],
+    "crossWikiReview": {
+      "checkedAt": "2026-11-17",
+      "policy": "冲突时沿用本地NGA快照；中文页如注明转载NGA，不计为独立验证。",
+      "sources": {
+        "japanese": "https://wikiwiki.jp/kancolle/南西諸島海域/2-3",
+        "english": "https://en.kancollewiki.net/World_2/2-3"
+      },
+      "checks": [
+        {
+          "node": "D",
+          "note": "驱逐/海防至少4艘时，NGA快照为80%去G；日文Wiki写75%，英文Wiki对4驱逐以上写80%。具体适用舰种以NGA条件为准。"
+        },
+        {
+          "node": "F",
+          "note": "NGA先判空母/水母，再判轻巡、补给与潜母；日文Wiki将空母/轻巡/水母合并为90%去J，英文Wiki对轻巡及潜母等给出其他概率。条件和判定顺序均不同，不拼接不同来源。"
+        },
+        {
+          "node": "J",
+          "note": "NGA快照依序判定：5战舰/空母时80%去L、驱逐/海防至少3艘时80%去N；英文Wiki分别写85%，日文Wiki按大船数量列另一组比例，不能混用。"
+        }
+      ]
+    },
     "supplementaryNodes": []
   }
 }

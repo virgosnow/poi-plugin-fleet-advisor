@@ -656,7 +656,29 @@
       "E",
       "H"
     ],
-    "referenceNotes": [],
+    "referenceNotes": [
+      "KCNav 2026-11-19 中国时间13:53至13:57查询，C→D为edge 4、C→E为edge 5；单舰队，精确舰种 CVL CA CA DD DE DE：按 start=2020-01-01、end=2026-04-07 筛选，D 10、E 12；2026-04-08起未返回记录。https://tsunkit.net/api/routing/maps/2-2/edges/4,5/comps?start=2020-01-01&end=2026-04-07&mainComp=CVL%20CA%20CA%20DD%20DE%20DE&fleetType=0 https://tsunkit.net/api/routing/maps/2-2/edges/4,5/comps?start=2026-04-08&mainComp=CVL%20CA%20CA%20DD%20DE%20DE&fleetType=0",
+      "相近舰种 CVL 2CA(V) 3DD(E)：2026-04-08起 D 41、E 48；2020-01-01起 D 495、E 473，后者包含前者。航巡及不同驱逐/海防数量会被纳入，不等同于精确编成。https://tsunkit.net/api/routing/maps/2-2/edges/4,5/comps?start=2026-04-08&mainComp=CVL%202CA%28V%29%203DD%28E%29&fleetType=0",
+      "相近舰种自2020-01-01起，以鳳翔改为旗舰的记录 D 10、E 5；以隼鷹改二为旗舰的记录 D 20、E 14。两者样本量小，不能用于确定特定旗舰影响。https://tsunkit.net/api/routing/maps/2-2/edges/4,5/comps?start=2020-01-01&mainComp=%E9%B3%B3%E7%BF%94%E6%94%B9%202CA%28V%29%203DD%28E%29&fleetType=0&useMainFs=true&keepCompMainFlagships=true https://tsunkit.net/api/routing/maps/2-2/edges/4,5/comps?start=2020-01-01&mainComp=%E9%9A%BC%E9%B7%B9%E6%94%B9%E4%BA%8C%202CA%28V%29%203DD%28E%29&fleetType=0&useMainFs=true&keepCompMainFlagships=true",
+      "相近舰种自2020-01-01起，包含摩耶改二的记录 D 17、E 27；Zara due D 21、E 19；最上改二特 D 190、E 170。其他舰娘、舰种可能不同，这些组彼此重叠；KCNav为玩家上传数据，存在缺失、重复出击或偏航后未上传等选择偏差，不足以证明无隐藏条件。https://tsunkit.net/api/routing/maps/2-2/edges/4/topships?start=2020-01-01&mainComp=CVL%202CA%28V%29%203DD%28E%29&fleetType=0 https://tsunkit.net/api/routing/maps/2-2/edges/5/topships?start=2020-01-01&mainComp=CVL%202CA%28V%29%203DD%28E%29&fleetType=0"
+    ],
+    "crossWikiReview": {
+      "checkedAt": "2026-11-17",
+      "policy": "冲突时沿用本地NGA快照；中文页如注明转载NGA，不计为独立验证。",
+      "sources": {
+        "japanese": "https://wikiwiki.jp/kancolle/南西諸島海域/2-2",
+        "english": "https://en.kancollewiki.net/World_2/2-2",
+        "chinese": "https://zh.kcwiki.cn/wiki/南西群岛海域/2-2/带路条件",
+        "ngaFollowup": "https://bbs.nga.cn/read.php?pid=866414902",
+        "japaneseSamples": "https://wikiwiki.jp/kancolle/南西諸島海域/2-2/ログ2"
+      },
+      "checks": [
+        {
+          "node": "C",
+          "note": "2026-11-19 核对：NGA 2026-10-13 本地原帖快照及作者2026-04-29答复明确失败后继续判定。无航战、水母和潜母且轻巡/练巡至少1、驱逐/海防至少4时，50%+(1-50%)×约60%=约80%去E；含1航战时为B 70%、E约18%、D约12%。日文Wiki分别列约90%去E及B 70%/E 20%/D 10%，其讨论引用KCNav 819次中728次到E，可能受样本偏差影响；无法确认哪组更准确。按用户要求以NGA为主，60%、由此计算的80%和18%均是估计值，不代表官方公布的精确概率。"
+        }
+      ]
+    },
     "supplementaryNodes": []
   }
 }

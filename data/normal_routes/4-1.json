@@ -543,6 +543,19 @@
       "H"
     ],
     "referenceNotes": [],
+    "crossWikiReview": {
+      "checkedAt": "2026-11-17",
+      "policy": "冲突时沿用本地NGA快照；中文页如注明转载NGA，不计为独立验证。",
+      "sources": {
+        "japanese": "https://wikiwiki.jp/kancolle/西方海域/4-1"
+      },
+      "checks": [
+        {
+          "node": "D",
+          "note": "含潜水舰且未命中更高优先级条件时，NGA为65%去H，日文Wiki写约70%；英文带路页此次未取得可核对结果。"
+        }
+      ]
+    },
     "supplementaryNodes": []
   }
 }

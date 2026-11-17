@@ -881,6 +881,29 @@
       "L"
     ],
     "referenceNotes": [],
+    "crossWikiReview": {
+      "checkedAt": "2026-11-17",
+      "policy": "冲突时沿用本地NGA快照；中文页如注明转载NGA，不计为独立验证。",
+      "sources": {
+        "japanese": "https://wikiwiki.jp/kancolle/西方海域/4-3",
+        "english": "https://en.kancollewiki.net/World_4/4-3",
+        "chinese": "https://zh.kcwiki.cn/wiki/西方海域/4-3/带路条件"
+      },
+      "checks": [
+        {
+          "node": "C",
+          "note": "NGA在无轻巡等情况下依次判定，可能合成82.5%或95%去F；日文Wiki概写80%，英文Wiki只写偏向F。中文带路页转载NGA并列出合成值。"
+        },
+        {
+          "node": "H",
+          "note": "NGA对2空母、至少2驱逐/海防各有一次70%去N判定，两项均满足为91%，只满足一项为70%；日文和英文Wiki对2空母写90%，其他分档也不同。中文带路页转载NGA。"
+        },
+        {
+          "node": "K",
+          "note": "NGA快照剩余分支为50%去L；日文Wiki按空母组合列55%、65%~70%或80%~90%且标问号，英文Wiki未给数字。中文带路页现写约60%，但该页注明转载NGA；此次未重新获取原贴核验变更，保留本地NGA快照。"
+        }
+      ]
+    },
     "supplementaryNodes": [
       "D"
     ]

@@ -914,6 +914,23 @@
     "referenceNotes": [
       "起点采用原表逐条概率链，后附整数表为近似值；5/6护卫同样命中>=4规则。G的50%~55%与80%~90%分别采用中点52.5%和85%作为单值参考，保留原范围。"
     ],
+    "crossWikiReview": {
+      "checkedAt": "2026-11-17",
+      "policy": "冲突时沿用本地NGA快照；中文页如注明转载NGA，不计为独立验证。",
+      "sources": {
+        "japanese": "https://wikiwiki.jp/kancolle/西方海域/4-2"
+      },
+      "checks": [
+        {
+          "node": "A",
+          "note": "NGA最终规则约60%去C；日文Wiki最终规则约55%去C。其前置舰种条件也不同，不能跨来源混合判定。"
+        },
+        {
+          "node": "D",
+          "note": "例如4战舰、2驱逐且不触发更高条件时，NGA按大船3~5且驱逐海防至少2艘为50%去H；日文Wiki的4战舰分支写70%去H。"
+        }
+      ]
+    },
     "supplementaryNodes": [
       "B"
     ]

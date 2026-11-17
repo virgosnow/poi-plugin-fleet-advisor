@@ -1076,6 +1076,21 @@
     "referenceNotes": [
       "SS系=1~2与后两项SS=3/4~6按原表字面区分；C点通用条件先于夕张/祥凤尾项，可能导致D点部分特例无法从C进入，保留原文顺序不擅自提前。"
     ],
+    "crossWikiReview": {
+      "checkedAt": "2026-11-17",
+      "policy": "冲突时沿用本地NGA快照；中文页如注明转载NGA，不计为独立验证。",
+      "sources": {
+        "japanese": "https://wikiwiki.jp/kancolle/南方海域/5-2",
+        "english": "https://en.kancollewiki.net/World_5/5-2",
+        "chinese": "https://zh.kcwiki.cn/wiki/南方海域/5-2/带路条件"
+      },
+      "checks": [
+        {
+          "node": "G",
+          "note": "NGA快照及转载NGA的中文带路页只写J/L随机，英文Wiki也未给比例；日文Wiki写祥凤和夕张同时在队时约55%去J，其余约85%，并附旗舰/速力加成猜测。缺少独立验证，继续沿用未知随机50%参考，不叠加猜测修正。"
+        }
+      ]
+    },
     "supplementaryNodes": []
   }
 }
