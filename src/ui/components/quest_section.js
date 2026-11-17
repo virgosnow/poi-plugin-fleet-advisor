@@ -89,7 +89,7 @@ module.exports=function createQuestSection(React,options={}){
     const taskView=task=>{
       const localizedGoals={...task,goals:(Array.isArray(task.goals)?task.goals:[]).map(goal=>typeof goal==='object'&&goal?.kind?{...goal,label:questDisplay.structuredGoal(goal,task.period)}:goal)};
       const conditionStatus=status(task.status),checks=Array.isArray(task.checks)?task.checks:[],period=text(task.period),selected=selectedQuests.includes(task.code),taskState=Number(task.state);
-      const toggle=()=>{if(!disabled&&!unavailable&&task.code)onToggleQuest?.(task.code);};
+      const toggle=()=>{if(!disabled&&!unavailable&&task.code&&onToggleQuest)onToggleQuest(task.code);};
       const number=questText.number(task,state);
       const live=liveTasks.get(Number(task.id)),rewardData=task.rewards||rewards(live||{},state,live?findDefinition(live,Date.now()):null,lookup);
       const sameRule=(left,right)=>left&&right&&JSON.stringify(left)===JSON.stringify(right);

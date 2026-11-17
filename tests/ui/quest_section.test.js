@@ -346,7 +346,7 @@ test('related tasks show their lightweight count while folded and perform no fle
   ui.toggle(true);assert.equal(ui.calls.length,2);assert.equal(ui.calls[1].slots,props.slots);
 });
 
-test('normal selected tasks show only compact names when folded and keep original order when expanded',()=>{
+test('normal selected tasks show compact names when folded and retain their order when expanded',()=>{
   const selected=['B142'],props={kind:'normal',selectedQuests:selected,slots:[],onToggleQuest:code=>{
     const at=selected.indexOf(code);if(at<0)selected.push(code);else selected.splice(at,1);},onClearQuests:()=>selected.splice(0)};
   const ui=harness(props,{status:'ready',tasks:[task(),task({id:1002,code:'B142',title:'第二任务'}),task({id:1003,code:'B143',title:'第三任务'})]});
@@ -401,6 +401,23 @@ test('all related task lists put ongoing tasks first without moving selected ava
     assert.equal(ui.find(n=>n.props['data-quest-id']===101).props['aria-checked'],true);
     assert.equal(ui.all(n=>n.props.className==='paa-quest-state'&&n.props['data-status']==='active').length,2);
     ui.toggle(false);assert(ui.text().includes('预选')||ui.find(n=>n.props['data-quest-id']===101));
+  }
+});
+
+test('toggling task preselection leaves card ordering unchanged',()=>{
+  for(const kind of ['normal','expedition','practice']){
+    const selected=['A','D','F'],rows=[task({id:101,code:'A',state:1}),task({id:102,code:'B',state:2}),
+      task({id:103,code:'C',state:3}),task({id:104,code:'D',state:'2'}),task({id:105,code:'E',state:2}),
+      task({id:106,code:'F',state:2}),task({id:107,code:'G',state:1})];
+    const props={kind,selectedQuests:selected,onToggleQuest(code){const i=selected.indexOf(code);if(i<0)selected.push(code);else selected.splice(i,1);}};
+    const ui=harness(props,{status:'ready',tasks:rows});ui.toggle(true);
+    const order=()=>ui.all(n=>n.type==='article').map(n=>n.props['data-quest-id']);
+    assert.deepEqual(order(),[103,102,104,105,106,101,107],kind);
+    ui.find(n=>n.props['data-quest-id']===104).props.onKeyDown({key:'Enter',repeat:false,preventDefault(){}});ui.render();
+    assert.deepEqual(order(),[103,102,104,105,106,101,107],'deselection does not move any card');
+    ui.find(n=>n.props['data-quest-id']===102).props.onKeyDown({key:'Enter',repeat:false,preventDefault(){}});ui.render();
+    assert.deepEqual(order(),[103,102,104,105,106,101,107],'selection does not move any card');
+    assert.deepEqual(rows.map(row=>row.id),[101,102,103,104,105,106,107],'source order remains unchanged');
   }
 });
 
