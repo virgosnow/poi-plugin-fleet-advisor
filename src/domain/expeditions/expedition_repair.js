@@ -6,6 +6,8 @@ const requirements=require('../../../data/expedition_requirements.json').mission
 const ENGAGEMENT=new Map([[104,1],[113,1],[43,1],[132,1],
   [105,2],[114,2],[115,2],[46,2],[133,2],[141,2],[142,2]]);
 const typeOf=missionId=>ENGAGEMENT.get(Number(missionId))||0;
+// Do not silently classify an unsupported or not-yet-synchronized mission as non-combat.
+const knownTypeOf=missionId=>Number.isSafeInteger(Number(missionId))&&Number(missionId)>0&&Object.hasOwn(requirements,Number(missionId))?typeOf(missionId):null;
 
 function noDamageReference(store,slots,missionId,evaluation){
   const totals=requirements[missionId]?.totals;if(!totals||!Object.keys(totals).length)return false;
@@ -41,4 +43,4 @@ function repairReference(store,slots,missionId,evaluation){
     note:protectedLine?'交战 II 型各项属性达到要求的 220%，已有无伤报告；实际损伤仍以游戏为准':
       `参考情景：每艘受损最大耐久的 25%，${type===1?'按最多 3 艘平均分配':'按全队计算'}；非实际损伤概率或平均值`};
 }
-module.exports={typeOf,repairReference};
+module.exports={typeOf,knownTypeOf,repairReference};

@@ -1,6 +1,12 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {typeOf,repairReference}=require('../../../src/domain/expeditions/expedition_repair');
+const {typeOf,knownTypeOf,repairReference}=require('../../../src/domain/expeditions/expedition_repair');
+test('engagement classification matches known I and II missions and leaves unknown IDs unclassified',()=>{
+ for(const id of [104,113,43,132])assert.equal(knownTypeOf(id),1);
+ for(const id of [105,114,115,46,133,141,142])assert.equal(knownTypeOf(id),2);
+ for(const id of [1,41,42])assert.equal(knownTypeOf(id),0);
+ for(const id of [null,undefined,999,-1])assert.equal(knownTypeOf(id),null);
+});
 const {missionIncome}=require('../../../src/domain/expeditions/expedition_income');
 const {planningNet}=require('../../../src/domain/expeditions/expedition_loadout');
 function store(){

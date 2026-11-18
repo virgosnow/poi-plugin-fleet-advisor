@@ -11,6 +11,17 @@ function harness(props){
   const find=fn=>all(tree,fn)[0];render();
   return {render,find,all:fn=>all(tree,fn),open:()=>{find(n=>n.props['aria-label']===(props.kind==='expedition'?'远征':'海域')).props.onClick();render();}};
 }
+test('expedition picker marks I and II combat missions without marking ordinary or unknown missions',()=>{
+ const missions=[{missionId:1,name:'普通'},{missionId:104,name:'I型'},{missionId:105,name:'II型'},{missionId:999,name:'未知'}];
+ const ui=harness({kind:'expedition',missions,value:1,onChange(){}});ui.open();
+ const badge=()=>ui.all(n=>n.props.className==='paa-mission-engagement');
+ assert.deepEqual(badge().map(n=>n.props['data-type']),[1,2]);
+ assert.deepEqual(badge().map(n=>n.children[0]),['交战 I','交战 II']);
+ const i18n=require('../../src/shared/i18n');
+ try{for(const [locale,labels] of [['ja-JP',['交戦 I','交戦 II']],['zh-TW',['交戰 I','交戰 II']]]){
+   i18n.setLocale(locale);ui.render();assert.deepEqual(badge().map(n=>n.children[0]),labels);
+ }}finally{i18n.setLocale('zh-CN');}
+});
 test('map panel groups maps in game region order without omitting or mutating them',()=>{
   const maps=require('../../src/domain/routes/normal_routes').listNormalMaps().maps;
   const before=JSON.stringify(maps),rows=create.groups(maps.slice().reverse());

@@ -4,6 +4,7 @@ const {t,registerCatalog}=require('../../shared/i18n');
 const localeCatalog=require('../i18n/expedition_practice');
 registerCatalog('ja',localeCatalog.ja);registerCatalog('zh-TW',localeCatalog.zhTW);registerCatalog('zh-CN',localeCatalog.zhCN);
 const E=require('./expedition_model');
+const {engagement}=require('./engagement_display');
 module.exports=React=>{
   const h=React.createElement,ResourceIcon=require('../components/resource_icon')(React);
   const resource=(name,itemId)=>h('span',{className:'paa-exp-resource','data-resource':name},
@@ -84,6 +85,7 @@ module.exports=React=>{
     const minutes=master?.api_time,hours=Math.floor(minutes/60),rest=minutes%60;
     const duration=Number.isFinite(minutes)&&minutes>0?`${hours?t('{n}小时',{n:hours}):''}${rest?t('{n}分',{n:rest}):''}`:null;
     const summary=mission?E.missionSummary(mission,master,useItems,missionProgress,fleets):null;
+    const combat=mission?engagement(mission.missionId):null;
     const items=E.rewardItems(master,useItems),chain=mission?E.missionChain(mission.missionId,missionMasters,missionProgress):null;
     const rateState=!Number.isFinite(rate)?'unknown':rate===0?'zero':rate>=100?'full':'partial';
     const showGreat=rate>0||!Number.isFinite(rate)&&items.length>0,showSuccess=!(Number.isFinite(rate)&&rate>=100);
@@ -107,7 +109,9 @@ module.exports=React=>{
           chainRow('前置',chain.before,true),chainRow('后续',chain.after)):null):null,
       h('section',{className:'paa-exp-time','aria-label':t('远征时间')},
         h('div',{className:'paa-exp-section-head'},h('h4',null,t('远征时间')),h('span',{className:'paa-exp-duration'},
-          h('svg',{viewBox:'0 0 16 16',width:14,height:14,fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('circle',{cx:8,cy:8,r:6}),h('path',{d:'M8 4v4l3 2'})),duration||'—'))),
+          h('svg',{viewBox:'0 0 16 16',width:14,height:14,fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('circle',{cx:8,cy:8,r:6}),h('path',{d:'M8 4v4l3 2'})),duration||'—')),
+        combat?h('div',{className:'paa-exp-engagement','data-type':combat.type??'unknown'},
+          h('span',{className:'paa-exp-engagement-label'},combat.label),combat.repair?h('span',{className:'paa-exp-engagement-repair'},combat.repair):null):null),
       h('section',{className:'paa-exp-outcome','aria-label':t('出航条件'),'data-ready':expedition?.eligible,
         onClick:event=>toggleOutcomeSpace(event,disabled)},
         h('details',{key:mission?.missionId,className:'paa-exp-requirements','aria-label':t('出航条件')},

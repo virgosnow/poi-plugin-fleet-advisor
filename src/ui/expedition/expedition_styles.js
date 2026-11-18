@@ -30,6 +30,9 @@ module.exports=`
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-time .paa-exp-section-head{margin:0;padding-right:16px}
 .paa-workbench[data-kind=expedition] .paa-wb-left :is(.paa-exp-duration,.paa-exp-ready,.paa-exp-income-row>strong,.paa-exp-item-condition,.paa-exp-item-condition>strong){font-size:18px;line-height:24px;font-variant-numeric:tabular-nums}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-duration{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:var(--paa-text);font-weight:700}
+.paa-exp-engagement{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;margin-top:8px;padding-top:8px;border-top:1px solid var(--paa-line);font-size:12px;line-height:18px;color:var(--paa-muted)}
+.paa-exp-engagement-label{font-weight:600}.paa-exp-engagement[data-type="1"] .paa-exp-engagement-label{color:#c68d52}.paa-exp-engagement[data-type="2"] .paa-exp-engagement-label{color:var(--paa-bad)}
+:is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-exp-engagement[data-type="1"] .paa-exp-engagement-label{color:#e5b479}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-requirements{margin:0!important;padding:0;border:0}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-requirements>summary{padding:0;min-height:22px;font-weight:600;color:var(--paa-text)}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-outcome,

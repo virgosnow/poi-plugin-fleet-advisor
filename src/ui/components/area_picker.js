@@ -4,6 +4,7 @@ const i18n=require('../../shared/i18n');
 const REGIONS=['','镇守府海域','南西诸岛海域','北方海域','西方海域','南方海域','中部海域','南西海域'];
 const REGION_ORDER=new Map([1,2,3,7,4,5,6].map((world,index)=>[world,index]));
 const {missionSummary,referenceIncome}=require('../expedition/expedition_model');
+const {engagement}=require('../expedition/engagement_display');
 const usePickerToggle=require('./picker_hover');
 const {panelWidth,panelOffset,pickerPlacement}=require('./picker_placement');
 const {INCOME_ORDERS,MISSION_REGIONS,missionRegions,filterMissions,sortMissions}=require('../../application/mission_catalog');
@@ -97,12 +98,14 @@ module.exports=function createAreaPicker(React){
     const selectedBrief=expedition&&selected?brief(selected):null;
     const option=entry=>{
       const summary=expedition?brief(entry):null;
+      const combat=summary?engagement(entry.missionId):null;
       return h('button',{key:id(entry),type:'button',
-        'aria-current':id(entry)===value?'true':undefined,'aria-label':`${id(entry)}${entry.name?' '+entry.name:''}${summary?.status==='running'?'，'+statusText(summary):''}`,
+        'aria-current':id(entry)===value?'true':undefined,'aria-label':`${id(entry)}${entry.name?' '+entry.name:''}${combat?.short?'，'+combat.label:''}${summary?.status==='running'?'，'+statusText(summary):''}`,
         'data-monthly':summary?.monthly||undefined,'data-completion':summary?.completion,
         onClick:()=>{if(disabled||hidden)return;if(id(entry)!==value)onChange(id(entry));close();}},
         ...(summary?[h('strong',{className:'paa-mission-option-number'},summary.number),
-          h('span',{className:'paa-mission-option-name'},summary.name),
+          h('span',{className:'paa-mission-name-group'},h('span',{className:'paa-mission-option-name'},summary.name),
+            combat?.short?h('span',{className:'paa-mission-engagement','data-type':combat.type,'aria-hidden':true},combat.short):null),
           netResource?h('span',{className:'paa-mission-hourly','data-negative':summary.income?.hourly?.[netResource]<0||undefined},
             rewardIcon(netResource,true),h('span',null,Number.isFinite(summary.income?.hourly?.[netResource])?
               t('{n}/时',{n:Math.round(summary.income.hourly[netResource]*10)/10}):'—')):rewardIcons(summary),

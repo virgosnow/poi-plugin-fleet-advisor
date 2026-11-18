@@ -3,6 +3,21 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const create=require('../../src/ui/expedition/expedition_view');
 const React={Fragment:Symbol('Fragment'),createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()})};
 const find=(node,predicate)=>node&&typeof node==='object'&&(predicate(node)?node:node.children.map(child=>find(child,predicate)).find(Boolean));
+test('expedition type and repair warning appear before fleet selection in all locales',()=>{
+  const i18n=require('../../src/shared/i18n'),view=create(React);
+  const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join('');
+  const cases=[['zh-CN',['普通远征 · 无交战','交战 I 型 · 损伤较轻','交战 II 型 · 损伤较重','远征类型待确认','可能需要修理资源']],
+    ['ja-JP',['通常遠征・交戦なし','交戦 I 型・損傷は比較的軽い','交戦 II 型・損傷は比較的大きい','遠征の種類は未確認','修理資材が必要になる場合あり']],
+    ['zh-TW',['一般遠征・無交戰','交戰 I 型・損傷較輕','交戰 II 型・損傷較重','遠征類型待確認','可能需要修理資源']]];
+  try{for(const [locale,labels] of cases){i18n.setLocale(locale);
+    [1,104,105,999].forEach((id,index)=>{
+      const row=find(view.overview({mission:{missionId:id},hasShips:false}),n=>n.props.className==='paa-exp-engagement');
+      assert.equal(text(row.children[0]),labels[index]);assert.equal(row.props['data-type'],index===3?'unknown':index);
+      assert.equal(Boolean(row.children[1]),index===1||index===2);
+      if(row.children[1])assert.equal(text(row.children[1]),labels[4]);
+    });
+  }}finally{i18n.setLocale('zh-CN');}
+});
 test('expedition goal heading sits within the segmented control',()=>{
   const changes=[],tree=create(React).goal({value:'great',onChange:value=>changes.push(value)});
   const group=find(tree,node=>node.props.className==='paa-exp-goal');
