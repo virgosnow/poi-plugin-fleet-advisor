@@ -13,6 +13,14 @@ const trainingOverflowRules=Array.from({length:6},(_,i)=>i+1).flatMap(total=>
     const range=width===48?`(max-width:${largeThreshold-.1}px)`:`(min-width:${largeThreshold}px)`;
     return `@container training-portraits ${range} and (max-width:${threshold-.1}px){${row} .paa-practice-training-portrait:nth-child(n+${visible+1}){display:none}${row} .paa-practice-training-more{display:none}${row} .paa-practice-training-more-${visible}{display:inline-flex}}`;
   }))).join('');
+// More than six targets still show at most six portraits plus the actual
+// remaining count; reserve space for the count at every container width.
+const trainingPoolOverflowRules=Array.from({length:6},(_,i)=>5-i).flatMap(visible=>[48,64].map(width=>{
+  const next=visible+1,threshold=next*width+next*14+24,largeThreshold=6*64+5*14;
+  const range=width===48?`(max-width:${largeThreshold-.1}px)`:`(min-width:${largeThreshold}px)`;
+  const row='.paa-practice-training-portraits[data-count="6"][data-overflow="true"]';
+  return `@container training-portraits ${range} and (max-width:${threshold-.1}px){${row} .paa-practice-training-portrait:nth-child(n+${visible+1}){display:none}${row} .paa-practice-training-more{display:none}${row} .paa-practice-training-more-${visible}{display:inline-flex}}`;
+})).join('');
 module.exports=`
 .paa-practice .paa-wb-left{display:flex;flex-direction:column;gap:12px;padding:16px}
 @container(min-width:781px){.paa-workbench[data-kind=practice] .paa-wb-right>.paa-wb-command-area{padding:0}.paa-workbench[data-kind=practice] .paa-wb-command-row :is(button,select){height:36px;min-height:36px}}
@@ -33,6 +41,8 @@ module.exports=`
 .paa-practice-training-portrait img{position:absolute;inset:0}.paa .paa-practice-training-remove{position:absolute;z-index:3;top:-8px;right:-8px;display:grid;place-items:center;width:16px;min-width:16px;height:16px;min-height:16px;padding:0;border:1px solid #ffe5e7;border-radius:50%;background:#d84c58;color:#fff;font-size:13px;line-height:1}.paa .paa-practice-training-remove:hover{background:#ee6470}
 ${trainingSizeRules}
 ${trainingOverflowRules}
+.paa-practice-training-portraits[data-overflow="true"] .paa-practice-training-more-6{display:inline-flex}
+${trainingPoolOverflowRules}
 .paa .paa-practice-training-trigger[aria-expanded=true]{border-color:var(--paa-accent);border-bottom-color:var(--paa-line);border-radius:10px 10px 0 0}.paa-practice-training-trigger[aria-expanded=true] .paa-area-chevron{transform:translateY(3px) rotate(225deg)}
 .paa-practice-training-panel{position:absolute;top:calc(100% - 1px);left:0;z-index:30;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;width:min(100%,calc(100vw - 24px));max-height:560px;padding:10px;border:1px solid var(--paa-accent);border-top:1px solid var(--paa-line);border-radius:0 0 10px 10px;background:var(--paa-card);box-shadow:0 8px 24px #0005;animation:paa-picker-reveal 110ms ease-out both}
 @media (prefers-reduced-motion:reduce){.paa-practice-training-panel{animation:none}}
@@ -46,6 +56,7 @@ ${trainingOverflowRules}
 .paa .paa-practice-training-filter-options>button{flex:none;min-height:28px;padding:2px 7px;border-color:transparent;background:transparent;color:var(--paa-muted);font-size:14px;font-weight:400;line-height:22px;white-space:nowrap}
 .paa .paa-practice-training-filter-options>button[aria-pressed=true]{border-color:var(--paa-line);background:var(--paa-soft);color:var(--paa-accent)}
 .paa-practice-training-list{display:flex;flex:1 1 auto;flex-direction:column;gap:4px;min-height:55px;max-height:350px;margin-top:3px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px}
+.paa-practice-training-pool-note{margin:0;color:var(--paa-muted);font-size:11px;line-height:16px}
 .paa-practice-training-option{box-sizing:border-box;display:flex;align-items:center;gap:8px;min-height:44px;margin:0;padding:5px 10px;border:1px solid transparent;border-radius:6px;font-size:13px;line-height:1.4;cursor:pointer;content-visibility:auto;contain-intrinsic-size:auto 50px}.paa-practice-training-option:hover{background:var(--paa-soft)}.paa-practice-training-option[data-selected=true]{border-color:var(--paa-accent);background:var(--paa-soft);color:var(--paa-accent)}.paa-practice-training-option[data-unavailable=true]{opacity:.5;cursor:not-allowed}
 .paa-practice-training-window{position:relative;flex:none;min-width:0}.paa-practice-training-window>.paa-practice-training-option{position:absolute;left:0;right:0;height:49px;min-height:49px;content-visibility:visible}
 .paa .paa-practice-training-option *{cursor:inherit}.paa .paa-practice-training-option[data-unavailable=true] input[type=checkbox]:disabled{cursor:not-allowed}

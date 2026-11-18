@@ -17,6 +17,7 @@ registerCatalog('ja',{
   '没有符合演习设置的可用舰娘':'演習設定に合う艦娘がいません',
   '可用舰娘不足，无法保留已选舰娘的位置':'艦娘が不足しているため、選択艦娘の位置を維持できません',
   '预选舰娘与任务条件冲突':'指定艦娘と任務条件が一致しません',
+  '固定舰娘不在优先培养名单中，请调整固定舰娘或培养名单':'固定艦が育成対象に含まれていません。固定艦または育成対象を変更してください',
   '未找到同时满足所选演习任务和固定舰娘的编成，请检查舰娘、装备与筛选设置':'選択した演習任務と指定艦娘の条件を満たす編成が見つかりません。艦娘・装備・除外設定を確認してください',
   '全局排除：{items}。可到设置调整':'除外設定：{items}。設定で変更できます',
   '编队内的舰娘':'艦隊所属艦',
@@ -40,6 +41,7 @@ registerCatalog('zh-TW',{
   '没有符合演习设置的可用舰娘':'沒有符合演習設定的可用艦娘',
   '可用舰娘不足，无法保留已选舰娘的位置':'可用艦娘不足，無法保留已選艦娘的位置',
   '预选舰娘与任务条件冲突':'預選艦娘與任務條件衝突',
+  '固定舰娘不在优先培养名单中，请调整固定舰娘或培养名单':'指定艦娘不在優先培養名單中，請調整指定艦娘或培養名單',
   '未找到同时满足所选演习任务和固定舰娘的编成，请检查舰娘、装备与筛选设置':'未找到同時滿足所選演習任務和指定艦娘的編成，請檢查艦娘、裝備與篩選設定',
   '等级低于 {level}':'等級低於 {level}','未改造':'未改造','远征中':'遠征中','入渠中':'入渠中','未锁定':'未鎖定','大破':'大破','士气低于 40':'士氣低於 40','第一舰队成员':'第一艦隊成員','舰娘不存在':'艦娘不存在','{reason} {count} 艘':'{reason} {count} 艘'
 });
@@ -49,6 +51,7 @@ const practiceLabels={PRACTICE_CAPACITY_INVALID:'演习舰队规模应为 1 至 
   PRACTICE_POSITION_OVER_CAPACITY:'已选舰娘的舰位超过 {capacity} 艘，请调整舰队',
   PRACTICE_TARGETS_OVER_CAPACITY:'手动选择和目标练级舰娘共 {count} 艘，超过 {capacity} 艘；请移除部分舰娘',
   PRACTICE_NO_SHIPS:'没有符合演习设置的可用舰娘',PRACTICE_POSITIONS_UNAVAILABLE:'可用舰娘不足，无法保留已选舰娘的位置',
+  PRACTICE_TRAINING_POOL_CONFLICT:'固定舰娘不在优先培养名单中，请调整固定舰娘或培养名单',
   PRACTICE_QUEST_CONFLICT:'预选舰娘与任务条件冲突',PRACTICE_QUEST_NO_FLEET:'未找到同时满足所选演习任务和固定舰娘的编成，请检查舰娘、装备与筛选设置'};
 function practiceError(error,fallback){
   return practiceLabels[error?.code]?{kind:'practiceError',code:error.code,details:error.details||{}}:error?.message||fallback;

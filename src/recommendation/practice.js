@@ -30,6 +30,22 @@ function opponentMaxArmor(enemy){
   });
   return values.some(value=>value===null)?null:Math.max(...values);
 }
+// Training preferences must not prevent editing a manually fixed fleet. If
+// there are fewer open slots than requested targets, retain the fixed hulls
+// and take as many available targets as can fit. A list over six is instead
+// an exclusive candidate pool; it does not require every entry to sail.
+function practiceTrainingPlan(store,{fleet,capacity,targets,fixed,settings}){
+  const ids=fixed.map(slot=>slot.id),restrictedPool=targets.length>6;
+  const selected=new Set(targets),remaining=targets.filter(id=>!ids.includes(id));
+  const flexible=!restrictedPool&&ids.length+remaining.length>capacity;
+  if(restrictedPool&&ids.some(id=>!selected.has(id)))throw practiceError('PRACTICE_TRAINING_POOL_CONFLICT','固定舰娘不在优先培养名单中，请调整固定舰娘或培养名单');
+  let priority=restrictedPool?[]:remaining;
+  if(flexible){
+    const candidateContext=context(store,{fleet,fixedShipIds:ids,automaticFilters:settings,selectionOverrideIds:targets},1);
+    priority=remaining.filter(id=>candidateContext.byId.get(id)?.available).slice(0,Math.max(0,capacity-ids.length));
+  }
+  return {restrictedPool,flexible,selected,priority,required:[...ids,...priority]};
+}
 function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,capacity=6,trainingShipIds}={},variant='standard'){
   if(!Number.isInteger(capacity)||capacity<1||capacity>6)throw practiceError('PRACTICE_CAPACITY_INVALID','演习舰队规模应为 1 至 6 艘');
   if(!Array.isArray(slots))throw practiceError('PRACTICE_DRAFT_INVALID','舰队草稿格式无效');
@@ -39,31 +55,31 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
   const options=filters.normalizeGroup('practice',settings),fixed=slots.filter(s=>s&&(!explicitTargets||s.pin||Object.keys(s.keep||{}).length)),ids=fixed.map(s=>s.id);
   if(fixed.length>capacity)throw practiceError('PRACTICE_FIXED_OVER_CAPACITY',`当前已选 ${fixed.length} 艘舰娘，超过设定的 ${capacity} 艘；请调整舰队规模或移除舰娘`,{count:fixed.length,capacity});
   if(slots.slice(capacity).some(s=>s&&fixed.includes(s)))throw practiceError('PRACTICE_POSITION_OVER_CAPACITY',`已选舰娘的舰位超过 ${capacity} 艘，请调整舰队`,{capacity});
-  const required=[...ids,...targets.filter(id=>!ids.includes(id))];
-  if(required.length>capacity)throw practiceError('PRACTICE_TARGETS_OVER_CAPACITY',`手动选择和目标练级舰娘共 ${required.length} 艘，超过 ${capacity} 艘；请移除部分舰娘`,{count:required.length,capacity});
   const actual=store;store=filters.planningStore(store,options);
-  const ctx=context(store,{fleet,fixedShipIds:required,automaticFilters:options},1),enemy=opponentProfile(store,opponent);
-  const positions=Array(capacity).fill(null),targetSet=new Set(targets);
-  slots.slice(0,capacity).forEach((slot,index)=>{if(slot&&(fixed.includes(slot)||targetSet.has(slot.id)))positions[index]=slot;});
+  const {restrictedPool,flexible,selected:targetSet,priority,required}=practiceTrainingPlan(store,{fleet,capacity,targets,fixed,settings:options});
+  const ctx=context(store,{fleet,fixedShipIds:required,automaticFilters:options,...restrictedPool||flexible?{selectionOverrideIds:targets}:{}},1),enemy=opponentProfile(store,opponent);
+  if(restrictedPool)ctx.roster=ctx.roster.filter(row=>targetSet.has(row.id));
+  const positions=Array(capacity).fill(null);
+  slots.slice(0,capacity).forEach((slot,index)=>{if(slot&&(fixed.includes(slot)||targetSet.has(slot.id)&&(!flexible||required.includes(slot.id))&&ctx.byId.get(slot.id)?.available))positions[index]=slot;});
   // If the first training target has no fixed slot yet, promote it to flagship
   // position (slot 0) when that position is free — flagship earns 3x base XP
   // vs escort's 2x, making it the single highest-value position to place a
   // target. Skip this if position 0 is pinned by a manual choice, or if the
   // target is already placed at a pinned position the user chose explicitly.
   if(explicitTargets&&targets.length>0&&positions[0]===null){
-    const firstTarget=targets[0];
+    const firstTarget=restrictedPool?targets.find(id=>ctx.byId.get(id)?.available):flexible?targets.find(id=>required.includes(id)):targets[0];
     const alreadyPinned=slots.slice(0,capacity).some(s=>s?.id===firstTarget&&(s.pin||Object.keys(s.keep||{}).length));
-    if(!alreadyPinned){
+    if(firstTarget&&!alreadyPinned){
       const index=positions.findIndex(s=>s?.id===firstTarget);
       positions[0]=index<0?{id:firstTarget}:positions[index];
       if(index>0)positions[index]=null;
     }
   }
-  for(const id of targets)if(!positions.some(s=>s?.id===id))positions[positions.indexOf(null)]={id};
+  if(!restrictedPool)for(const id of priority)if(!positions.some(s=>s?.id===id))positions[positions.indexOf(null)]={id};
   // Previous automatic choices are optional: retain their positions when
   // possible, but never let them displace a manually selected training ship.
   if(explicitTargets&&variant!=='refresh'&&variant!=='opening')for(const [index,slot] of slots.slice(0,capacity).entries()){
-    if(!slot||positions.some(s=>s?.id===slot.id)||!ctx.byId.get(slot.id)?.available||isAutomaticLevel99(ctx.byId.get(slot.id)?.ship)||isMarried(ctx.byId.get(slot.id)?.ship))continue;
+    if(!slot||restrictedPool&&!targetSet.has(slot.id)||positions.some(s=>s?.id===slot.id)||!ctx.byId.get(slot.id)?.available||isAutomaticLevel99(ctx.byId.get(slot.id)?.ship)||isMarried(ctx.byId.get(slot.id)?.ship))continue;
     if(variant===`replace:${index}`)continue;
     if(variant==='light-refresh'&&[8,9,10,12].includes(ctx.byId.get(slot.id).stype))continue;
     const family=shipFamilyKey(ctx.byId.get(slot.id));
@@ -74,7 +90,7 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
   const chosen=positions.filter(Boolean),initialChosenCount=chosen.length,families=new Set(chosen.map(s=>shipFamilyKey(ctx.byId.get(s.id))));
   const replacedIndex=/^replace:(\d+)$/.exec(variant);
   const replacedId=replacedIndex?slots[Number(replacedIndex[1])]?.id:undefined;
-  const eligibleRoster=ctx.roster.filter(row=>!isAutomaticLevel99(row.ship));
+  const eligibleRoster=ctx.roster.filter(row=>!isAutomaticLevel99(row.ship)||targetSet.has(row.id));
   const rows=eligibleRoster.filter(row=>!families.has(shipFamilyKey(row))&&
     (required.includes(replacedId)||row.id!==replacedId));
   const pureAsw=enemy.known&&enemy.submarines===enemy.ships.length;
@@ -344,11 +360,12 @@ function recommendPractice(store,args={}){
     const baseMeetsQuests=questMatches(base.scheme);
     const settings=filters.normalizeGroup('practice',args.settings),planning=filters.planningStore(store,settings),slots=args.slots||[],targets=args.trainingShipIds||[];
     const fixed=slots.filter(slot=>slot&&(args.trainingShipIds===undefined||slot.pin||Object.keys(slot.keep||{}).length));
-    const required=[...new Set([...fixed.map(slot=>slot.id),...targets])],capacity=args.capacity??6;
-    const ctx=context(planning,{fleet:args.fleet??1,fixedShipIds:required,automaticFilters:settings},1),holds=Array(capacity).fill(null);
-    const questCtx={...ctx,roster:ctx.roster.filter(row=>!isAutomaticLevel99(row.ship)||required.includes(row.id))};
-    slots.slice(0,capacity).forEach((slot,index)=>{if(slot&&(fixed.includes(slot)||targets.includes(slot.id)))holds[index]={...slot,pin:true};});
-    for(const id of targets)if(!holds.some(slot=>slot?.id===id)){const index=holds.indexOf(null);if(index<0)throw practiceError('PRACTICE_QUEST_CONFLICT','预选舰娘与任务条件冲突');holds[index]={id,pin:true,keep:{}};}
+    const capacity=args.capacity??6,plan=practiceTrainingPlan(planning,{fleet:args.fleet??1,capacity,targets,fixed,settings});
+    const {restrictedPool,flexible,selected:targetSet,priority,required}=plan;
+    const ctx=context(planning,{fleet:args.fleet??1,fixedShipIds:required,automaticFilters:settings,...restrictedPool||flexible?{selectionOverrideIds:targets}:{}},1),holds=Array(capacity).fill(null);
+    const questCtx={...ctx,...flexible?{fixed:fixed.map(slot=>slot.id)}:{},roster:ctx.roster.filter(row=>(!restrictedPool||targetSet.has(row.id))&&(!isAutomaticLevel99(row.ship)||required.includes(row.id)||targetSet.has(row.id)))};
+    slots.slice(0,capacity).forEach((slot,index)=>{if(slot&&(fixed.includes(slot)||!restrictedPool&&priority.includes(slot.id)))holds[index]={...slot,pin:true};});
+    if(!restrictedPool)for(const id of priority)if(!holds.some(slot=>slot?.id===id)){const index=holds.indexOf(null);if(index<0)throw practiceError('PRACTICE_QUEST_CONFLICT','预选舰娘与任务条件冲突');holds[index]={id,pin:true,keep:{}};}
     // Training targets are mandatory hulls, but unlike manual pins they may
     // move when a selected task requires a different flagship or position.
     const relaxed=holds.map(slot=>slot&&fixed.some(item=>item.id===slot.id)?slot:null);
@@ -365,16 +382,17 @@ function recommendPractice(store,args={}){
     const trainers=[],trainerFamilies=new Set();
     for(const row of trainerPool){const family=shipFamilyKey(row);if(trainerFamilies.has(family))continue;
       trainers.push(row);trainerFamilies.add(family);if(trainers.length===2)break;}
-    const growthRank=row=>{const lv=Number(row.ship.api_lv)||0;return (lv<=1&&!required.includes(row.id)?-100000:(100-Math.min(100,lv))*1000)+Math.min(999,row.power%1000);};
+    const growthRank=row=>{const lv=Number(row.ship.api_lv)||0;return (targetSet.has(row.id)?100000:0)+(lv<=1&&!required.includes(row.id)?-100000:(100-Math.min(100,lv))*1000)+Math.min(999,row.power%1000);};
+    const usableSeeds=(rows,limit)=>rows.filter(row=>row.length<=capacity).sort((a,b)=>b.length-a.length).slice(0,limit);
     for(const locked of [holds,...(holds.some((slot,i)=>slot&&!relaxed[i])?[relaxed]:[])]){
-      const common={heldSlots:locked},main=baseMeetsQuests?[]:questSeeds(planning,questCtx,common,quests).filter(rows=>rows.length===capacity).slice(0,12);
+      const common={heldSlots:locked},main=baseMeetsQuests?[]:usableSeeds(questSeeds(planning,questCtx,common,quests),12);
       const growth=[];
       if(required.length<capacity){
         for(const trainer of trainers){const ctxWithTrainer={...questCtx,fixed:[...questCtx.fixed,trainer.id]};
-          growth.push(...questSeeds(planning,ctxWithTrainer,common,quests,{rankPower:growthRank}).filter(rows=>rows.length===capacity).slice(0,3));}
+          growth.push(...usableSeeds(questSeeds(planning,ctxWithTrainer,common,quests,{rankPower:growthRank}),3));}
         // Tight tasks may leave no room for a trainer; still consider growth
         // variants of the mandatory ships without relaxing any quest rule.
-        if(!growth.length)growth.push(...questSeeds(planning,questCtx,common,quests,{rankPower:growthRank}).filter(rows=>rows.length===capacity).slice(0,4));
+        if(!growth.length)growth.push(...usableSeeds(questSeeds(planning,questCtx,common,quests,{rankPower:growthRank}),4));
       }
       const seen=new Set();
       for(const rows of [...main,...growth]){const key=rows.map(row=>row.id).join(',');if(seen.has(key))continue;seen.add(key);try{

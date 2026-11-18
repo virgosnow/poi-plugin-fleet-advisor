@@ -29,14 +29,22 @@ test('practice failures keep numeric details when translated',()=>{
     setLocale('zh-CN');assert.match(formatError(failure),/共 7 艘，超过 6 艘/);
   }finally{setLocale('zh-CN');}
 });
+test('large training pool and fixed-ship conflicts are localized',()=>{
+  const failure=practiceError({code:'PRACTICE_TRAINING_POOL_CONFLICT'},'');
+  try{
+    setLocale('ja');assert.match(formatError(failure),/固定艦.*育成対象/);
+    setLocale('zh-TW');assert.match(formatError(failure),/指定艦娘.*培養名單/);
+    setLocale('zh-CN');assert.match(formatError(failure),/固定舰娘.*培养名单/);
+  }finally{setLocale('zh-CN');}
+});
 
 test('practice failure details survive the real recommendation worker boundary',async()=>{
   const store=require('../helpers/workbench_fixture')(),W=require('../../src/ui/workbench/workbench_model');
   const {RecommendationWorker}=require('../../src/infrastructure/workers/recommendation_worker');
   const worker=new RecommendationWorker({getDiagnostics:()=>null});
   try{
-    await assert.rejects(worker.run('recommendPracticeFleet',store,{fleet:1,capacity:6,
+    await assert.rejects(worker.run('recommendPracticeFleet',store,{fleet:1,capacity:5,
       slots:[1,2,3,4,5,6].map(id=>({...W.entry(store,id),pin:true})),trainingShipIds:[7]}),
-    error=>error.code==='PRACTICE_TARGETS_OVER_CAPACITY'&&error.details.count===7&&error.details.capacity===6);
+    error=>error.code==='PRACTICE_FIXED_OVER_CAPACITY'&&error.details.count===6&&error.details.capacity===5);
   }finally{await worker.dispose();}
 });

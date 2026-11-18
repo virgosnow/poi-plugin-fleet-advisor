@@ -15,6 +15,58 @@ function scenario(){
  store.const.$ships[100]={api_id:100,api_name:'对手',api_stype:2,api_souk:[10,20]};
  return store;
 }
+function sauryScenario(){
+ const store=scenario(),names=['曙改','天霧','村雨改二','大潮改二','山汐丸','第四号海防艦','Heywood L.E.','Ranger','无关舰'];
+ names.forEach((name,index)=>{const id=30+index;store.const.$ships[id]={...store.const.$ships[6],api_id:id,api_name:name,api_yomi:name,api_aftershipid:'0'};
+   store.info.ships[id]={...store.info.ships[6],api_id:id,api_ship_id:id,api_lv:60,api_locked:1};});
+ store.info.fleets[0].api_ship=[31,34,35,36];return store;
+}
+test('2611C2 can use the target fleet while excluding other fleets',()=>{
+ const store=sauryScenario();
+ // Exactly three task ships are idle and unlocked by the normal settings.
+ delete store.info.ships[37];
+ const original=JSON.stringify(store),args={fleet:1,capacity:6,trainingShipIds:[],questCodes:['2611C2']};
+ const automatic=recommendPractice(store,args);
+ assert(createQuestChecker(store,resolvePracticeCodes(args.questCodes))(automatic.scheme));
+ assert(automatic.scheme.ships.some(ship=>[31,34,35,36].includes(ship.id)));
+ assert.throws(()=>recommendPractice(store,{...args,fleet:2}),/未找到.*演习任务/);
+ const manual={id:31,pin:true,slots:[-1,-1],ex:-1,keep:{}};
+ const candidate=recommendPractice(store,{...args,slots:[manual,null,null,null,null,null]});
+ assert(createQuestChecker(store,resolvePracticeCodes(args.questCodes))(candidate.scheme));
+ assert.equal(candidate.scheme.ships[0].id,31);assert.equal(JSON.stringify(store),original);
+});
+test('more than six training choices restrict task search to that pool and may reorder the flagship',()=>{
+ const store=sauryScenario(),pool=[38,30,31,32,33,34,35,36],before=JSON.stringify(store);
+ const result=recommendPractice(store,{fleet:1,capacity:6,trainingShipIds:pool,questCodes:['2611C2']});
+ assert(result.scheme.ships.every(row=>pool.includes(row.id)));
+ assert(createQuestChecker(store,resolvePracticeCodes(['2611C2']))(result.scheme));
+ assert.notEqual(result.scheme.ships[0].id,38,'the task can choose a required flagship rather than pinning the first candidate');
+ assert.equal(JSON.stringify(store),before);
+});
+test('a large training pool may produce a smaller task fleet when some selected ships are unavailable',()=>{
+ const store=sauryScenario(),pool=[30,31,32,33,34,35,36,37];
+ store.info.fleets[1].api_mission=[1,1,0];store.info.fleets[1].api_ship=[34,35,36,37];
+ const result=recommendPractice(store,{fleet:1,capacity:6,trainingShipIds:pool,questCodes:['2611C2']});
+ assert.equal(result.scheme.ships.length,4);assert(result.scheme.ships.every(row=>[30,31,32,33].includes(row.id)));
+ assert(createQuestChecker(store,resolvePracticeCodes(['2611C2']))(result.scheme));
+});
+test('large training pools never auto-select outside ships and still honor explicit pins',()=>{
+ const store=sauryScenario(),pool=[30,31,32,33,34,35,36,37];
+ store.info.ships[30].api_lv=99;store.info.ships[31].api_locked=0;
+ const manual={id:32,pin:true,slots:[-1,-1],ex:-1,keep:{}};
+ const prior={id:38,pin:false,slots:[-1,-1],ex:-1,keep:{}};
+ const result=recommendPractice(store,{trainingShipIds:pool,slots:[manual,prior,null,null,null,null]});
+ assert.equal(result.scheme.ships[0].id,32);assert(result.scheme.ships.every(ship=>pool.includes(ship.id)));
+ assert.throws(()=>recommendPractice(store,{trainingShipIds:pool,slots:[{...manual,id:38}]}),error=>error.code==='PRACTICE_TRAINING_POOL_CONFLICT');
+});
+test('task search can choose a different training candidate when fixed ships leave fewer free positions',()=>{
+ const store=sauryScenario(),fixed=id=>({id,pin:true,slots:[-1,-1],ex:-1,keep:{}});
+ const slots=[null,null,null,null,fixed(1),fixed(2)],targets=[38,30,31,32,33];
+ const result=recommendPractice(store,{fleet:1,capacity:6,slots,trainingShipIds:targets,questCodes:['2611C2']});
+ assert(createQuestChecker(store,resolvePracticeCodes(['2611C2']))(result.scheme));
+ assert.deepEqual(result.scheme.ships.slice(4).map(ship=>ship.id),[1,2]);
+ assert(!result.scheme.ships.some(ship=>ship.id===38),'the unrelated first preference does not block the task');
+});
 test('Harusame practice recommendation puts her in the flagship position and supplies three named companions',()=>{
  const store=scenario(),forecast=require('../../src/domain/combat/practice_forecast'),resources=require('../../src/domain/combat/practice_resources'),old=[forecast.estimate,resources.estimate];
  ['春雨改二','村雨改二','夕立改二','五月雨改','白露改二'].forEach((name,i)=>{

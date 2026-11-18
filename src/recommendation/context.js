@@ -62,24 +62,24 @@ function aswPotential(store,row){
   });
 }
 function context(store,args,defaultFleet){
-  const {fleet,fixedShipIds,excludedShipIds,automaticFilters}=args;
+  const {fleet,fixedShipIds,excludedShipIds,automaticFilters,selectionOverrideIds}=args;
   const selected=fleet??defaultFleet;
   if(!Number.isInteger(selected)||selected<1||selected>4||!store.info.fleets[selected-1])
     throw error('INVALID_QUERY','fleet 必须是已有的 1–4 舰队');
-  const fixed=integerIds(fixedShipIds,'fixedShipIds'),excluded=integerIds(excludedShipIds,'excludedShipIds');
+  const fixed=integerIds(fixedShipIds,'fixedShipIds'),excluded=integerIds(excludedShipIds,'excludedShipIds'),overrides=integerIds(selectionOverrideIds,'selectionOverrideIds');
   const filters=selectionFilters.normalizeGroup(defaultFleet===2?'expedition':'normal',automaticFilters);
-  const key=JSON.stringify([defaultFleet,selected,fixed,excluded,filters]);
+  const key=JSON.stringify([defaultFleet,selected,fixed,excluded,overrides,filters]);
   // Batch-local scoring callbacks may be assigned to the wrapper. The roster,
   // filters and preview indexes belong to this immutable search, not a batch.
   return {...snapshotMemo(store,'recommendationContexts',key,()=>buildContext(store,args,defaultFleet))};
 }
-function buildContext(store,{fleet,fixedShipIds,excludedShipIds,automaticFilters},defaultFleet){
+function buildContext(store,{fleet,fixedShipIds,excludedShipIds,automaticFilters,selectionOverrideIds},defaultFleet){
   const selected=fleet??defaultFleet;
   if(!Number.isInteger(selected)||selected<1||selected>4||!store.info.fleets[selected-1])
     throw error('INVALID_QUERY','fleet 必须是已有的 1–4 舰队');
   if(Number(store.info.fleets[selected-1].api_mission?.[0])!==0)
     throw error('INVALID_QUERY','目标舰队正在远征');
-  const fixed=integerIds(fixedShipIds,'fixedShipIds'),excluded=integerIds(excludedShipIds,'excludedShipIds');
+  const fixed=integerIds(fixedShipIds,'fixedShipIds'),excluded=integerIds(excludedShipIds,'excludedShipIds'),overrides=new Set(integerIds(selectionOverrideIds,'selectionOverrideIds'));
   if(fixed.length>6)throw error('INVALID_QUERY','固定舰娘不能超过 6 艘');
   if(fixed.some(id=>excluded.includes(id)))throw error('INVALID_QUERY','固定与排除舰娘不能重叠');
   const docked=new Set((store.info.repairs||[]).map(row=>Number(typeof row==='object'?row.api_ship_id:row)));
@@ -98,7 +98,7 @@ function buildContext(store,{fleet,fixedShipIds,excludedShipIds,automaticFilters
       power:Number(ship.api_lv||0)*1000+tiers(ship.api_ship_id)*100+
         Number(master.api_backs||0)*10+statSum*0.02,
       available:!excluded.includes(id)&&!expeditionShips.has(id)&&!docked.has(id)&&ship.api_situation!==2&&
-        (fixed.includes(id)||filtered(id).length===0)};
+        (fixed.includes(id)||overrides.has(id)||filtered(id).length===0)};
   }).filter(Boolean);
   const byId=new Map(roster.map(row=>[row.id,row]));
   for(const id of fixed)if(!byId.get(id)?.available)

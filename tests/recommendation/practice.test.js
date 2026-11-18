@@ -290,9 +290,9 @@ test('training flagship promotion respects fixed ships and does not mutate the d
   assert.equal(recommendPractice(s,{slots:fixedTarget,trainingShipIds:[5]}).scheme.ships[4].id,5);
  }
 });
-test('training targets reject impossible selections while honoring explicit choices',()=>{
+test('training targets coexist with fixed fleets while invalid selections remain rejected',()=>{
  const s=fixture(),entry=id=>({id,slots:s.info.ships[id].api_slot.slice(),ex:-1,keep:{},pin:true});
- assert.throws(()=>recommendPractice(s,{slots:[1,2,3,4,5,6].map(entry),trainingShipIds:[7]}),/共 7 艘.*超过 6 艘/);
+ assert.deepEqual(recommendPractice(s,{slots:[1,2,3,4,5,6].map(entry),trainingShipIds:[7]}).scheme.ships.map(ship=>ship.id),[1,2,3,4,5,6]);
  assert.throws(()=>recommendPractice(s,{trainingShipIds:[7,7]}),/不重复/);
  assert.throws(()=>recommendPractice(s,{trainingShipIds:[999]}),/不存在.*不能编入/);
  s.info.ships[7].api_locked=0;

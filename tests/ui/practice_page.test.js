@@ -394,14 +394,17 @@ test('practice training targets can be searched and selected without altering th
    assert.match(text(trigger(tree)),/测试舰2/);assert.equal(states[0][0].id,ship.id);assert.equal(requests.length,0);
    states[0][1]={...W.entry(store,8),keep:{0:true}};tree=render();
    for(const id of [3,4,5]){walk(option(tree,id)).find(n=>n.type==='input').props.onChange();tree=render();}
-   assert.equal(walk(option(tree,7)).find(n=>n.type==='input').props.disabled,true,'固定舰与目标共六舰时不能再选');
-   assert.equal(walk(option(tree,1)).find(n=>n.type==='input').props.disabled,false,'已固定舰可同时设为练级目标');
-   assert.equal(walk(option(tree,8)).find(n=>n.type==='input').props.disabled,false,'手动固定装备的舰可同时设为练级目标');
+   assert.notEqual(walk(option(tree,7)).find(n=>n.type==='input').props.disabled,true,'固定舰和目标数不限制培养名单');
+   assert.notEqual(walk(option(tree,1)).find(n=>n.type==='input').props.disabled,true,'已固定舰可同时设为练级目标');
+   assert.notEqual(walk(option(tree,8)).find(n=>n.type==='input').props.disabled,true,'手动固定装备的舰可同时设为练级目标');
    walk(option(tree,1)).find(n=>n.type==='input').props.onChange();tree=render();
    walk(option(tree,8)).find(n=>n.type==='input').props.onChange();tree=render();
    assert.equal(walk(trigger(tree)).filter(n=>n.props.className==='paa-practice-training-portrait').length,6);
    assert.match(trigger(tree).props['aria-label'],/测试舰1/);
-   for(const id of [1,2,3,4,5,8]){walk(option(tree,id)).find(n=>n.type==='input').props.onChange();tree=render();}
+   for(const id of [6,7]){walk(option(tree,id)).find(n=>n.type==='input').props.onChange();tree=render();}
+   assert.equal(walk(trigger(tree)).filter(n=>n.props.className==='paa-practice-training-portrait').length,6);
+   assert.equal(walk(trigger(tree)).find(n=>n.props.className==='paa-practice-training-more paa-practice-training-more-6').children[0],'+2');
+   for(const id of [1,2,3,4,5,6,7,8]){walk(option(tree,id)).find(n=>n.type==='input').props.onChange();tree=render();}
    assert(walk(tree).some(n=>n.props.className==='paa-practice-training-panel'),'取消选择后面板保持打开');
    assert.match(trigger(tree).props['aria-label'],/无特别指定/);assert.equal(states[0][0].id,ship.id);
    for(const id of [2,3,4,5]){walk(option(tree,id)).find(n=>n.type==='input').props.onChange();tree=render();}

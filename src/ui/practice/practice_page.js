@@ -34,7 +34,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
   const FleetImportPicker=require('../components/fleet_import_picker')(React);
   const ExecutionCard=require('../components/execution_card')(React,{subscribe,getStore});
   const questFocus=require('../components/quest_focus'),useQuestFocus=questFocus.createQuestFocus(React);
-  function TrainingList({rows,selected,occupied,store,graphs,listRef,onChange,search,type,sort,lock}){
+  function TrainingList({rows,selected,store,graphs,listRef,onChange,search,type,sort,lock}){
     const [scroll,setScroll]=React.useState(0),pending=React.useRef(null),portraitCache=React.useRef(null);
     if(!portraitCache.current||portraitCache.current.graphs!==graphs||portraitCache.current.server!==store.info?.server?.ip)
       portraitCache.current={graphs,server:store.info?.server?.ip,urls:new Map()};
@@ -46,10 +46,6 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const keys=event=>{
       if(event.key!=='Tab')return;const label=event.target.closest?.('[data-index]');if(!label)return;
       let next=Number(label.dataset.index)+(event.shiftKey?-1:1);
-      while(next>=0&&next<rows.length){const row=rows[next];
-        if(selected.has(row.id)||occupied.has(row.id)||occupied.size<6)break;
-        next+=event.shiftKey?-1:1;
-      }
       if(next<0||next>=rows.length||next>=start&&next<end)return;
       event.preventDefault();pending.current=next;
       const top=Math.max(0,next*TRAINING_ROW_STEP-(event.shiftKey?0:TRAINING_ROW_STEP*3));
@@ -66,9 +62,9 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     };
     return h('div',{className:'paa-practice-training-list',ref:listRef,onScroll:event=>setScroll(event.currentTarget.scrollTop),onKeyDown:keys},
       h('div',{className:'paa-practice-training-window',style:{height:rows.length*TRAINING_ROW_STEP}},...rows.slice(start,end).map((row,offset)=>{
-        const index=start+offset,checked=selected.has(row.id),full=!checked&&!occupied.has(row.id)&&occupied.size>=6,image=portrait(store.info.ships[row.id]);
-        return h('label',{key:row.id,className:'paa-practice-training-option','data-index':index,'data-selected':checked,'data-unavailable':full,style:{top:index*TRAINING_ROW_STEP}},
-          h('input',{type:'checkbox',checked,disabled:full,onChange:()=>onChange(previous=>checked?previous.filter(id=>id!==row.id):previous.concat(row.id))}),
+        const index=start+offset,checked=selected.has(row.id),image=portrait(store.info.ships[row.id]);
+        return h('label',{key:row.id,className:'paa-practice-training-option','data-index':index,'data-selected':checked,style:{top:index*TRAINING_ROW_STEP}},
+          h('input',{type:'checkbox',checked,disabled:false,onChange:()=>onChange(previous=>checked?previous.filter(id=>id!==row.id):previous.concat(row.id))}),
           require('../components/ship_portrait')(h,{name:row.name,...image},{tag:'span',props:{className:'paa-wb-portrait'},lazy:true}),
           h('span',{className:'paa-practice-training-identity'},h('strong',{className:'paa-practice-training-name'},row.name),
             h('small',null,`${W.TYPES[row.typeId]?t(W.TYPES[row.typeId]):row.type} · Lv.${row.level} · ${displayRemodel(row)}`)),
@@ -156,8 +152,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     if(hidden)return h('div',{className:'paa-workbench paa-practice','data-kind':'practice',hidden:true});
     const enemy=opponentProfile(store,selected),disabled=busy||working;
     const filled=slots.filter(Boolean),scheme=W.scheme(slots,fleet),rows=V.fleetRows(store,scheme),rowById=new Map(rows.map(r=>[r.id,r]));
-    const trainingSelected=new Set(trainingShipIds),pinned=new Set(filled.filter(s=>s.pin||Object.keys(s.keep||{}).length).map(s=>s.id));
-    const occupied=new Set([...pinned,...trainingShipIds]);
+    const trainingSelected=new Set(trainingShipIds);
     const trainingRows=(trainingOpen||trainingShipIds.length?Object.values(store.info.ships||{}):[]).map(ship=>{
       const master=store.const.$ships[ship.api_ship_id];if(!master)return null;
       const remodel=shipPicker.nextRemodel(master,ship);
@@ -381,11 +376,11 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
           h('div',{role:'button',tabIndex:disabled?-1:0,ref:trainingTrigger,className:'paa-practice-training-trigger','aria-disabled':disabled||undefined,'aria-label':t('优先培养舰娘：{name}',{name:trainingLabel}),'aria-haspopup':'dialog','aria-expanded':trainingOpen,
             onClick:trainingPicker.click,onKeyDown:event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();trainingPicker.click();}}},
             h('span',{className:'paa-practice-training-title'},t('优先培养舰娘'),h('span',{className:'paa-area-chevron','aria-hidden':true})),
-            trainingShipIds.length?h('span',{className:'paa-practice-training-portraits','data-count':trainingShipIds.length,'aria-label':trainingLabel},
+            trainingShipIds.length?h('span',{className:'paa-practice-training-portraits','data-count':Math.min(trainingShipIds.length,6),'data-overflow':trainingShipIds.length>6||undefined,'aria-label':trainingLabel},
               ...trainingShipIds.slice(0,6).map((id,index)=>{const ship=store.info.ships[id];return require('../components/ship_portrait')(h,{name:selectedNames[index],...V.shipPortrait(store,ship)},
                 {tag:'span',fallbackText:selectedNames[index],props:{className:'paa-practice-training-portrait',key:id},extra:[h('button',{type:'button',className:'paa-practice-training-remove',disabled,'aria-label':t('移除{name}',{name:selectedNames[index]}),
                   onClick:event=>{event.stopPropagation();setTrainingShipIds(previous=>previous.filter(shipId=>shipId!==id));}},'×')]});}),
-              ...[0,1,2,3,4,5].map(limit=>trainingShipIds.length>limit?h('span',{className:`paa-practice-training-more paa-practice-training-more-${limit}`,key:`more-${limit}`,'aria-hidden':true},`+${trainingShipIds.length-limit}`):null)):
+              ...[0,1,2,3,4,5,6].map(limit=>trainingShipIds.length>limit?h('span',{className:`paa-practice-training-more paa-practice-training-more-${limit}`,key:`more-${limit}`,'aria-hidden':true},`+${trainingShipIds.length-limit}`):null)):
               h('span',{className:'paa-practice-training-empty-hint'},trainingLabel)),
           trainingOpen&&!disabled?h('section',{ref:trainingDialog,className:'paa-practice-training-panel',role:'dialog','aria-label':t('选择要培养的舰娘'),
             onKeyDownCapture:trainingPicker.engageKeyboard,onPointerDownCapture:event=>{trainingPointerInside.current=true;trainingPicker.engageSelect(event);}},
@@ -401,7 +396,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
               h('div',{className:'paa-practice-training-filter-options'},
               ...[['all','全部'],...shipPicker.SHIP_GROUPS].map(([key,label])=>
                 h('button',{key,type:'button','aria-pressed':trainingType===key,onClick:()=>setTrainingType(key)},t(label))))),
-            h(TrainingList,{rows:trainingMatches,selected:trainingSelected,occupied,store,graphs:trainingGraphs,listRef:trainingList,onChange:setTrainingShipIds,
+            trainingShipIds.length>6?h('p',{className:'paa-practice-training-pool-note'},t('仅从已选舰娘中补全')):null,
+            h(TrainingList,{rows:trainingMatches,selected:trainingSelected,store,graphs:trainingGraphs,listRef:trainingList,onChange:setTrainingShipIds,
               search:trainingSearch,type:trainingType,sort:trainingSort,lock:trainingLock})):null)),
         h('section',{className:'paa-practice-block paa-practice-opponent-section'},h('div',{className:'paa-practice-opponent-header'},h('h3',null,t('演习对手')),
           h('button',{type:'button',className:'paa-practice-opponent-clear',disabled:disabled||!selected,'aria-label':t('取消选择演习对手'),onClick:()=>{
