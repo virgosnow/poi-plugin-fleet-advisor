@@ -40,9 +40,89 @@ function simulateChange(current, fleet, slot, target) {
   return result;
 }
 
+// The game prohibits two instances of one ship (including remodels) in a
+// fleet. Combine its remodel links with the reading used by recommendation
+// selection, since branching remodels do not always share a direct link.
+function familyLookup(state, roster) {
+  const masters=state.const.$ships||{},parent=new Map(),readings=new Map();
+  const find=id=>{if(!parent.has(id))parent.set(id,id);const p=parent.get(id);if(p!==id)parent.set(id,find(p));return parent.get(id);};
+  const join=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent.set(b,a);};
+  for(const [key,master] of Object.entries(masters)){
+    const id=Number(key),after=Number(master.api_aftershipid),reading=master.api_yomi;
+    if(!Number.isSafeInteger(id)||id<=0)continue;
+    find(id);if(after>0&&masters[after])join(id,after);
+    if(typeof reading==='string'&&reading.trim()){
+      const value=reading.normalize('NFKC').trim();
+      if(readings.has(value))join(id,readings.get(value));else readings.set(value,id);
+    }
+  }
+  const ships=new Map(roster.map(ship=>[ship.id,ship]));
+  return id=>{
+    const ship=ships.get(id);
+    if(!ship||!masters[ship.masterId])throw new Error('Ship identity unavailable for organization');
+    return find(Number(ship.masterId));
+  };
+}
+
+function planOrganizationSteps(state,plan) {
+  const family=familyLookup(state,plan.roster),targetFamilies=plan.targets.map(family);
+  if(new Set(targetFamilies).size!==targetFamilies.length)throw new Error('Duplicate target ship family');
+  const valid=fleets=>fleets.every(f=>{
+    const identities=f.ships.map(family);return new Set(identities).size===identities.length;
+  });
+  if(!valid(plan.current))throw new Error('Current fleet has duplicate ship families');
+  const complete=fleets=>{
+    const ships=fleets[plan.fleet-1].ships;
+    return ships.length===plan.targets.length&&plan.targets.every((id,i)=>ships[i]===id);
+  };
+  // Retain the ordinary, minimal left-to-right sequence if every intermediate
+  // fleet is legal, including the other fleet affected by a native exchange.
+  let current=plan.current,ordinary=[];
+  for(let i=0;i<plan.targets.length;i++)if(current[plan.fleet-1].ships[i]!==plan.targets[i]){
+    const action={slot:i,ship:plan.targets[i]};current=simulateChange(current,plan.fleet,i,action.ship);
+    ordinary.push(action);if(!valid(current)){ordinary=null;break;}
+  }
+  if(ordinary){
+    if(plan.targets.length===1&&current[plan.fleet-1].ships.length>1){
+      ordinary.push({slot:0,ship:-2});current=simulateChange(current,plan.fleet,0,-2);
+    }else while(current[plan.fleet-1].ships.length>plan.targets.length){
+      const slot=current[plan.fleet-1].ships.length-1;ordinary.push({slot,ship:-1});
+      current=simulateChange(current,plan.fleet,slot,-1);
+    }
+    if(complete(current))return ordinary;
+  }
+  // A conflicting escort may have to move before the flagship. Search whole
+  // intermediate fleet states before input, allowing a verified escort
+  // removal only when no shorter all-replacement sequence exists.
+  const search=allowTemporary=>{
+    const queue=[{fleets:plan.current,previous:-1,action:null}],seen=new Set([JSON.stringify(plan.current)]);
+    for(let head=0;head<queue.length&&head<12000;head++){
+      const node=queue[head],ships=node.fleets[plan.fleet-1].ships,actions=[];
+      for(let i=0;i<plan.targets.length&&i<=ships.length;i++)if(ships[i]!==plan.targets[i])actions.push({slot:i,ship:plan.targets[i]});
+      if(allowTemporary)for(let i=0;i<Math.min(6,ships.length+1);i++)for(const target of plan.targets)
+        if(ships[i]!==target&&plan.targets[i]!==target)actions.push({slot:i,ship:target});
+      for(let i=ships.length-1;i>0;i--)actions.push({slot:i,ship:-1});
+      for(const action of actions){
+        const next=simulateChange(node.fleets,plan.fleet,action.slot,action.ship),key=JSON.stringify(next);
+        if(seen.has(key)||!valid(next))continue;
+        seen.add(key);queue.push({fleets:next,previous:head,action});
+        if(complete(next)){
+          const steps=[];for(let at=queue.length-1;queue[at].previous>=0;at=queue[at].previous)steps.push(queue[at].action);
+          return steps.reverse();
+        }
+      }
+    }
+    return null;
+  };
+  const steps=search(false)||search(true);
+  if(steps)return steps;
+  throw new Error('Safe organization sequence could not be established');
+}
+
 async function restoreOrganization(session, scheme) {
   const host = session.host, plan = resolvePlan(host.getStore(), scheme);
   if (plan.done) return {ok: true, done: true, changed: 0};
+  const steps=planOrganizationSteps(host.getStore(),plan);
   let expected = plan.current, changing = false, changes = 0;
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const assertState = () => {
@@ -70,9 +150,6 @@ async function restoreOrganization(session, scheme) {
     await session.input(202 + (plan.fleet-1)*45,178,undefined,'click',{settleMs:0,controlId:'organization.tab.'+plan.fleet});
     await session.until('orgtab', {fleet: plan.fleet});
   }
-  // Keep the existing fleet in place. A native change exchanges an occupied
-  // slot with the selected ship (including within this fleet), so settling
-  // targets from left to right never disturbs an already correct position.
   // All slots share the union of the scheme's ship groups, including an
   // unchanged flagship. Keep verifying the actual selection on every open.
   const desired = plan.filter;
@@ -81,9 +158,23 @@ async function restoreOrganization(session, scheme) {
   // During setup the old filter may have a different page count. Once NEW
   // and the final filter match, require the page in these same stable frames.
   const readyPicker = r => r.valid && (!isNew(r) || !same(r.filter.states, desired.mask) || r.page.valid);
-  for (let i = 0; i < plan.targets.length; i++) {
+  for (const step of steps) {
     session.check(); assertState();
-    const target = plan.targets[i];
+    const i=step.slot,target=step.ship;
+    if(target===-2){
+      session.onProgress({phase:'clear-escorts',fleet:plan.fleet});
+      await session.input(625,178,undefined,'hover',{settleMs:0,controlId:'organization.clear'});
+      const button=await session.until('orgclear',{fleet:plan.fleet});
+      if(!button.tab?.valid||!button.commit)throw new Error('Clear-escorts button or destination tab not confirmed');
+      await commit(0,-2,button.commit);continue;
+    }
+    if(target===-1){
+      session.onProgress({phase:'remove-escort',fleet:plan.fleet,slot:i+1});
+      await session.input(612+(i%2)*487,324+Math.floor(i/2)*172,undefined,'click',{settleMs:0,controlId:'organization.slot.'+i});
+      const button=await session.until('orgdetach',{fleet:plan.fleet,slot:i});
+      if(!button.tab?.valid||!button.commit)throw new Error('Escort removal button or destination tab not confirmed');
+      await commit(i,-1,button.commit);continue;
+    }
     if (expected[plan.fleet-1].ships[i] === target) {
       session.onProgress({phase:'organized',fleet:plan.fleet,slot:i+1,ship:target});
       continue;
@@ -130,26 +221,9 @@ async function restoreOrganization(session, scheme) {
     await commit(i, target, card.commit);
     session.onProgress({phase:'organized',fleet:plan.fleet,slot:i+1,ship:target});
   }
-  // Desired ships may have started in the tail: settle all target positions
-  // before dropping extras. Removing the last escort cannot shift the prefix.
-  if(plan.targets.length===1&&expected[plan.fleet-1].ships.length>1){
-    session.onProgress({phase:'clear-escorts',fleet:plan.fleet});
-    await session.input(625,178,undefined,'hover',{settleMs:0,controlId:'organization.clear'});
-    const button=await session.until('orgclear',{fleet:plan.fleet});
-    if(!button.tab?.valid||!button.commit)throw new Error('Clear-escorts button or destination tab not confirmed');
-    await commit(0,-2,button.commit);
-  }else while(expected[plan.fleet-1].ships.length>plan.targets.length){
-    session.check();assertState();
-    const slot=expected[plan.fleet-1].ships.length-1;
-    session.onProgress({phase:'remove-escort',fleet:plan.fleet,slot:slot+1});
-    await session.input(612+(slot%2)*487,324+Math.floor(slot/2)*172,undefined,'click',{settleMs:0,controlId:'organization.slot.'+slot});
-    const button=await session.until('orgdetach',{fleet:plan.fleet,slot});
-    if(!button.tab?.valid||!button.commit)throw new Error('Escort removal button or destination tab not confirmed');
-    await commit(slot,-1,button.commit);
-  }
   assertState();
   if (!same(fleets(host.getStore())[plan.fleet-1].ships, plan.targets)) throw new Error('Final fleet mismatch');
   return {ok: true, done: true, changed: changes};
 }
 
-module.exports = {resolvePlan, simulateChange, restoreOrganization};
+module.exports = {resolvePlan, simulateChange, planOrganizationSteps, restoreOrganization};

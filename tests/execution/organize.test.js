@@ -397,6 +397,81 @@ test('one native intra-fleet swap fixes two positions without reselecting either
   assert.equal(f.observations.filter(o=>o.kind==='cardidentity').length,1);
 });
 
+test('same-master escort is replaced before adding the other copy as flagship',async()=>{
+  const f=fakeSession();f.state.info.ships[35].api_ship_id=1002;
+  await restoreOrganization(f.session,{fleet:1,ships:[35,34,3,4]});
+  assert.deepEqual(f.inputs.filter(i=>i.mutation).map(i=>[i.mutation.j,i.mutation.ship]),[[1,34],[0,35]]);
+  assert.deepEqual(f.snapshots.map(s=>s[0]),[[1,34,3,4],[35,34,3,4]]);
+  assert.equal(f.observations.filter(o=>o.kind==='cardidentity').length,2);
+});
+
+test('remodel links and ship readings detect conflicts even for different master IDs',async()=>{
+  for(const method of ['remodel','reading']){
+    const f=fakeSession();
+    if(method==='remodel'){
+      f.state.const.$ships[1002].api_aftershipid=2000;
+      f.state.const.$ships[2000]={api_aftershipid:1035};
+      f.state.const.$ships[1002].api_yomi='base';f.state.const.$ships[1035].api_yomi='different';
+    }else{
+      f.state.const.$ships[1002].api_yomi='やましおまる';f.state.const.$ships[1035].api_yomi='やましおまる';
+    }
+    await restoreOrganization(f.session,{fleet:1,ships:[35,34,3,4]});
+    assert.deepEqual(f.inputs.filter(i=>i.mutation).map(i=>[i.mutation.j,i.mutation.ship]),[[1,34],[0,35]],method);
+  }
+});
+
+test('a cycle of same-ship conflicts uses a confirmed escort removal and ends in exact target order',async()=>{
+  const f=fakeSession();f.state.info.ships[35].api_ship_id=1002;f.state.info.ships[34].api_ship_id=1001;
+  await restoreOrganization(f.session,{fleet:1,ships:[35,34,3,4]});
+  assert.deepEqual(f.state.info.fleets[0].api_ship,[35,34,3,4]);
+  assert(f.inputs.some(i=>i.mutation?.ship===-1));
+  for(const snapshot of f.snapshots){
+    const masters=snapshot[0].map(id=>f.state.info.ships[id].api_ship_id);
+    assert.equal(new Set(masters).size,masters.length);
+  }
+  assert.equal(f.observations.filter(o=>o.kind==='orgdetach').length,f.inputs.filter(i=>i.mutation?.ship===-1).length);
+  assert.equal(f.observations.filter(o=>o.kind==='cardidentity').length,f.inputs.filter(i=>i.mutation?.ship>0).length);
+});
+
+test('cross-fleet swap never transfers a conflicting flagship into the source fleet',async()=>{
+  const f=fakeSession();f.state.info.ships[6].api_ship_id=1001;
+  await restoreOrganization(f.session,{fleet:1,ships:[5,2,3,4]});
+  assert.deepEqual(f.state.info.fleets[0].api_ship,[5,2,3,4]);
+  for(const snapshot of f.snapshots)for(const fleet of snapshot){
+    const masters=fleet.map(id=>f.state.info.ships[id].api_ship_id);
+    assert.equal(new Set(masters).size,masters.length);
+  }
+});
+
+test('same-family target ships are rejected before any game input',async()=>{
+  const f=fakeSession();f.state.const.$ships[1001].api_aftershipid=1035;
+  await assert.rejects(restoreOrganization(f.session,{fleet:1,ships:[1,35]}),/Duplicate target ship family/);
+  assert.equal(f.inputs.length,0);
+});
+
+test('a conflict requiring escort removal still stops if its control is not confirmed',async()=>{
+  for(const option of ['missingDetach','wrongDetachTab','missingCommit']){
+    const f=fakeSession({[option]:true});f.state.info.ships[35].api_ship_id=1002;
+    await assert.rejects(restoreOrganization(f.session,{fleet:1,ships:[35]}));
+    assert(!f.inputs.some(i=>i.mutation),option);
+  }
+});
+
+test('a reordered replacement stops after the first step if the next confirmation is unavailable',async()=>{
+  let cards=0;
+  const f=fakeSession({observe(result,kind){if(kind==='cardidentity'&&++cards===2)result.valid=false;}});
+  f.state.info.ships[35].api_ship_id=1002;
+  await assert.rejects(restoreOrganization(f.session,{fleet:1,ships:[35,34,3,4]}),/cardidentity/);
+  assert.deepEqual(f.inputs.filter(i=>i.mutation).map(i=>[i.mutation.j,i.mutation.ship]),[[1,34]]);
+  assert.deepEqual(f.state.info.fleets[0].api_ship,[1,34,3,4]);
+});
+
+test('an unconfirmed conflict-clearing removal is never retried or followed by another change',async()=>{
+  const f=fakeSession({noStore:true});f.state.info.ships[35].api_ship_id=1002;
+  await assert.rejects(restoreOrganization(f.session,{fleet:1,ships:[35]}),/not be repeated/);
+  assert.deepEqual(f.inputs.filter(i=>i.mutation).map(i=>i.mutation.ship),[-1]);
+});
+
 test('escort removal simulation rejects flags, absent slots and preserves input',()=>{
   const f=resolvePlan(fixture(),{fleet:1,ships:[1]}).current;
   assert.deepEqual(simulateChange(f,1,2,-1).map(f=>f.ships),[[1,2,4],[5,6]]);
