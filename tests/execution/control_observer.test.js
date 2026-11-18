@@ -19,6 +19,25 @@ function equipment(phase='picker'){
 const store={info:{equips:{7:{api_slotitem_id:1}},ships:{11:{api_slot:[-1,-1]},22:{api_slot:[7,-1],api_slot_ex:0}}},const:{$equips:{1:{api_type:[0,0,1,10]}}}};
 const context={shipId:11,slot:0,itemId:7,sourceShipId:null,page:1,row:0,t3:10};
 
+test('ship picker failure describes the screen and slot control without ship identities',()=>{
+  const slot=button('organization.slot.1',{visible:false});
+  const s={version:1,valid:true,blocked:false,scene:'organization',fleet:1,controls:[slot],organization:{phase:'base',slot:1,targetFleet:1}};
+  const result=observeControls(s,'picker',{fleet:1,targetSlot:1},store);
+  assert.equal(result.valid,false);assert.equal(result.picker.phase,'base');assert.equal(result.picker.fleetMatched,true);
+  assert.equal(result.picker.slotMatched,true);assert.equal(result.picker.targetControlCount,1);
+  assert.equal(result.picker.targetAttached,true);assert.equal(result.picker.targetVisible,false);
+  const blocked=observeControls({...s,blocked:true},'picker',{fleet:1,targetSlot:1},store);
+  assert.equal(blocked.valid,false);assert.equal(blocked.picker.blocked,true);assert.equal(blocked.picker.phase,'base');
+  const row=button('organization.row.0');
+  const picker={...s,organization:{phase:'picker',slot:1,targetFleet:1,sourceCount:1,
+    rows:[{shipId:123456789,expectedId:987654321,control:row}],filters:Array.from({length:8},()=>({state:false})),
+    sort:1,page:{valid:true,activePage:1}}};
+  const mismatch=observeControls(picker,'picker',{fleet:1,targetSlot:1},store);
+  assert.equal(mismatch.valid,false);assert.equal(mismatch.picker.visibleRows,1);assert.equal(mismatch.picker.identitiesValid,false);
+  assert.equal(mismatch.picker.filterValid,true);assert.equal(mismatch.picker.sortValid,true);
+  assert(!JSON.stringify(mismatch).includes('123456789'));assert(!JSON.stringify(mismatch).includes('987654321'));
+});
+
 test('base confirmation requires a pinned aircraft and exact destination',()=>{
  const snapshot={airbase:{itemId:7}},control=button('airbase.confirm',{area:6,base:3,slot:1,itemId:7});
  const mutation={path:'api_req_air_corps/set_plane',area:6,base:3,slot:1,item:7};

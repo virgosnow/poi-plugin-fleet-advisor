@@ -126,7 +126,11 @@ class Session {
     const options={stableFrames,captureAllowanceMs,reuseLastFrame};
     const diagnostic=(stage,detail)=>{
       // A diagnostic sink must never change recognition or operation safety.
-      try{this.onDiagnostic({phase:'control-recognition',stage,context:this.diagnosticContext||null,...detail});}catch(_){}
+      const lastControl=this.lastInput?.controlId;
+      const pickerContext=kind==='picker'?{phase:'organization',operation:'ship-picker',
+        fleet:Number.isInteger(arg?.fleet)?arg.fleet:null,slot:Number.isInteger(arg?.targetSlot)?arg.targetSlot+1:null,
+        lastControl:typeof lastControl==='string'&&/^organization\.(slot|sort|filter|page)\.\d+$|^organization\.sort$/.test(lastControl)?lastControl:null}:null;
+      try{this.onDiagnostic({phase:'control-recognition',stage,context:this.diagnosticContext||pickerContext,...detail});}catch(_){}
     };
     try{return await this.untilOnce(kind,arg,predicate,timeoutMs,options);}
     catch(first){
@@ -226,7 +230,7 @@ class Session {
     }
     if(mutation)this.pendingMutation=true;
     await this.bounded(this.host.input({x, y, kind, mutation, actionId: ++this.actionId}));
-    this.lastInput={action:this.actionId,at:this.now(),kind,x,y,path:mutation?.path||'',probed:false};
+    this.lastInput={action:this.actionId,at:this.now(),kind,x,y,path:mutation?.path||'',controlId,probed:false};
     this.metrics.inputMs+=this.now()-started;
     this.metrics.inputs++;
     const waitMs=(settleMs===100?40:settleMs)+this.operationWaitMs;

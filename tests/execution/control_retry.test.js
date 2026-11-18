@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {Session}=require('../../src/execution/session');
+const {observeControls}=require('../../src/execution/control_observer');
 function fixture({validAfter=Infinity,control=true,driftAt=Infinity,deadline=10000}={}){
   let time=0,reads=0,inputs=0,captures=0,checks=0;const events=[],diagnostics=[];
   const host={check(){checks++;if(time>=driftAt)throw Error('state drift');},cancel(){},
@@ -47,6 +48,21 @@ test('equipment picker timeout includes bounded structural reasons without inven
   const picker=f.diagnostics[0].diagnostics.checks[0].observed.picker;
   assert.equal(picker.sourceCount,0);assert.equal(picker.modeReady,false);assert.equal(picker.pageValid,false);
   assert(!JSON.stringify(picker).includes('999'));assert(!JSON.stringify(picker).includes('private'));
+});
+test('ship picker timeout records the last control and bounded screen diagnostics across retries',async()=>{
+  const f=fixture();
+  const slot={id:'organization.slot.1',attached:true,visible:true,rendered:true,enabled:true,point:{x:10,y:20}};
+  const snapshot={version:1,valid:true,blocked:false,scene:'organization',fleet:1,controls:[slot],
+    organization:{phase:'base',slot:1,targetFleet:1,secret:'private'}};
+  f.session.observer.read=async(kind,arg)=>observeControls(snapshot,kind,arg,{});
+  await f.session.input(10,20,null,'click',{settleMs:0,controlId:'organization.slot.1'});
+  await assert.rejects(f.session.until('picker',{fleet:1,targetSlot:1},undefined,100),{code:'OBSERVATION_TIMEOUT'});
+  assert.deepEqual(f.diagnostics.map(d=>d.stage),['retry','retry-timeout']);
+  const first=f.diagnostics[0];assert.deepEqual(first.context,{phase:'organization',operation:'ship-picker',fleet:1,slot:2,lastControl:'organization.slot.1'});
+  assert.equal(first.diagnostics.checks[0].observed.picker.phase,'base');
+  assert.equal(first.diagnostics.checks[0].observed.picker.targetVisible,true);
+  assert.equal(f.diagnostics[1].diagnostics.controlRetry.first.checks[0].observed.picker.slotMatched,true);
+  assert(!JSON.stringify(f.diagnostics).includes('private'));assert.equal(f.inputs,1);
 });
 test('failure to write retry diagnostics does not interrupt recognition',async()=>{
   const f=fixture({validAfter:120});f.session.onDiagnostic=()=>{throw Error('log unavailable');};

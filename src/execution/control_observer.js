@@ -15,6 +15,23 @@ function checkInterruption(snapshot){
 }
 const sortModes={1:'level',2:'type',3:'new',4:'damage',5:'repair',6:'morale'};
 const pageResult=p=>p?{valid:p.valid,labels:p.labels,centers:p.centers,activePage:p.activePage,y:p.y,...(p.itemIds?{itemIds:p.itemIds}:{})}:invalid('Picker page unavailable');
+function shipPickerDiagnostic(s,arg,details={}){
+  const o=s?.organization,controls=Array.isArray(s?.controls)?s.controls:[];
+  const target=Number.isInteger(arg.targetSlot)?controls.filter(c=>c?.id==='organization.slot.'+arg.targetSlot):[];
+  const control=target.length===1?target[0]:null;
+  const flag=(value)=>typeof value==='boolean'?value:null;
+  return {scene:typeof s?.scene==='string'?s.scene:null,phase:typeof o?.phase==='string'?o.phase:null,
+    snapshotValid:flag(s?.valid),snapshotVersion:Number.isInteger(s?.version)?s.version:null,blocked:flag(s?.blocked),
+    fleetMatched:Number.isInteger(s?.fleet)&&Number.isInteger(arg.fleet)?s.fleet===arg.fleet:null,
+    targetFleetMatched:Number.isInteger(o?.targetFleet)&&Number.isInteger(arg.fleet)?o.targetFleet===arg.fleet:null,
+    slotMatched:Number.isInteger(o?.slot)&&Number.isInteger(arg.targetSlot)?o.slot===arg.targetSlot:null,
+    targetControlCount:target.length,targetAttached:flag(control?.attached),targetVisible:flag(control?.visible),
+    targetRendered:flag(control?.rendered),targetEnabled:flag(control?.enabled),targetUnclipped:flag(control?.unclipped),
+    sourceCount:Number.isInteger(o?.sourceCount)?o.sourceCount:null,visibleRows:details.visibleRows??null,
+    pageValid:flag(o?.page?.valid),activePage:Number.isInteger(o?.page?.activePage)?o.page.activePage:null,
+    filterCount:Array.isArray(o?.filters)?o.filters.length:null,filterValid:details.filterValid??null,
+    sortValid:details.sortValid??null,identitiesValid:details.identitiesValid??null};
+}
 function baseSlotsMatch(a,store,arg,after=false){
   const bases=(store?.info?.airbase||[]).filter(row=>row.api_area_id===arg.area&&row.api_rid===arg.base),observed=bases[0]?.api_plane_info||[];
   return bases.length===1&&Array.isArray(arg.beforeSlots)&&arg.beforeSlots.length===4&&
@@ -39,7 +56,10 @@ function baseStockAvailable(store,id,verifiedInventory){
 }
 function observeControls(snapshot,kind,arg={},store){
   checkInterruption(snapshot);
-  if(!snapshot?.valid||snapshot.blocked||snapshot.version!==1)return invalid(snapshot?.reason||'Game controls unavailable');
+  if(!snapshot?.valid||snapshot.blocked||snapshot.version!==1){
+    const result=invalid(snapshot?.reason||'Game controls unavailable');
+    return kind==='picker'?{...result,picker:shipPickerDiagnostic(snapshot,arg)}:result;
+  }
   const s=snapshot,e=s.equipment,o=s.organization;
   const orgTab={valid:s.scene==='organization'&&s.fleet===arg.fleet,selected:[s.fleet]};
   const equipBase=s.scene==='equipment'&&e?.phase==='base';
@@ -240,7 +260,10 @@ function observeControls(snapshot,kind,arg={},store){
     const filter=observeControls(s,'filterstate',arg,store),sort=observeControls(s,'sortread',arg,store),page=pageResult(o?.page);
     const rows=o?.rows?.filter(r=>r.control.visible)||[];
     const identities=rows.length===Math.min(10,o?.sourceCount-((page.activePage||1)-1)*10)&&rows.every(r=>Number.isSafeInteger(r.shipId)&&r.shipId>0&&r.shipId===r.expectedId);
-    return {valid:!!(orgTab.valid&&o?.phase==='picker'&&sort.valid&&filter.valid&&identities),tab:orgTab,sort,filter,page};
+    const valid=!!(orgTab.valid&&o?.phase==='picker'&&sort.valid&&filter.valid&&identities);
+    return {valid,tab:orgTab,sort,filter,page,...(!valid?{picker:shipPickerDiagnostic(s,arg,{
+      visibleRows:o?.phase==='picker'?rows.length:null,filterValid:filter.valid,sortValid:sort.valid,
+      identitiesValid:o?.phase==='picker'?identities:null})}:{})};
   }
   if(kind==='cardidentity'){
     if(!orgTab.valid||o?.phase!=='confirm'||o.selectedShip!==arg.shipId||o.confirmFleet!==arg.fleet||o.confirmSlot!==arg.slot||!ready(o.commit))return invalid('Exact ship confirmation unavailable or disabled');
