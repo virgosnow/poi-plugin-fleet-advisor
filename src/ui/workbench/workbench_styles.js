@@ -180,6 +180,7 @@ ${require('../components/ship_card_styles').layout}.paa-wb-left .paa-wb-section-
 @container(max-width:780px){.paa-workbench .paa-wb-left .paa-map-scroll>svg{max-height:290px}}
 /* Shared left-panel type hierarchy: section 13px, body 12px, annotation 11px. */
 .paa-wb-left{font-size:12px}.paa-wb-left :is(h3,h4,summary),.paa-wb-left .paa-wb-arrival>span,.paa-wb-left .paa-wb-progress>span:first-child{font-size:13px;font-weight:600;line-height:20px}.paa-wb-left :is(small,.paa-muted),.paa-wb-left .paa-wb-rule-heading>span,.paa-wb-left .paa-wb-route-rules-scroll>a{font-size:11px}.paa-wb-left .paa-wb-route-picker h3{font-size:14px;font-weight:400}.paa-wb-left .paa-wb-enemies{font-size:12px}
+.paa-resource-guidance{margin-top:8px;color:var(--paa-muted);font-size:11px;line-height:1.55}.paa-resource-guidance p{margin:3px 0}
 .paa-wb-route-status{padding:11px 12px;border:1px solid var(--paa-line);border-radius:8px;background:var(--paa-soft);gap:10px}.paa-wb-route-status>div{display:block}.paa-wb-route-status>.paa-wb-arrival{display:flex;padding:0;border:0;border-radius:0;background:transparent}.paa-wb-route-status>.paa-wb-route-requirements{margin:0;padding-top:10px}.paa-wb-route-status>.paa-wb-route-requirements>summary{color:var(--paa-text)}
 @container(min-width:781px){
   .paa-workbench[data-kind=normal] .paa-wb-right>.paa-wb-command-area{padding:0}
@@ -360,15 +361,18 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-route-trigger .paa-wb-route-name{font-weight:400}.paa-route-trigger .paa-wb-route-path{flex:1}
 .paa-route-panel{container:paa-routes / inline-size}
 .paa-route-list{gap:8px}.paa-route-group{display:flex;flex-direction:column;gap:4px}
+.paa-route-task-section{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.paa-training-guidance{margin:0;color:var(--paa-muted);font-size:12px;line-height:1.5}
 .paa .paa-wb-route-picker .paa-area-anchor[data-has-selection=true] .paa-route-trigger{padding-right:66px}
 .paa .paa-wb-route-picker .paa-area-anchor[data-mute-hover=true] .paa-route-trigger:hover:not(:disabled):not([aria-expanded=true]){border-color:var(--paa-line);color:var(--paa-text)}
 .paa .paa-route-clear{position:absolute;right:31px;top:50%;transform:translateY(-50%);z-index:1;display:grid;place-items:center;width:26px;height:26px;min-height:0;padding:0;border:0;border-radius:50%;background:transparent;color:var(--paa-muted)}
 .paa .paa-route-clear:hover,.paa .paa-route-clear:focus-visible{background:var(--paa-soft);color:var(--paa-text)}
-.paa .paa-route-phase-toggle{display:flex;align-items:center;gap:7px;min-height:30px;padding:4px 8px;border:0;border-radius:5px;background:transparent;color:var(--paa-muted);font-size:12px;font-weight:500;text-align:left}
+.paa .paa-route-phase-toggle{display:flex;align-items:center;gap:7px;min-width:0;min-height:30px;padding:4px 8px;border:0;border-radius:5px;background:transparent;color:var(--paa-muted);font-size:12px;line-height:20px;font-weight:500;text-align:left}
 .paa .paa-route-phase-toggle:hover{background:var(--paa-soft);color:var(--paa-text)}
-.paa-route-phase-toggle small{color:var(--paa-accent);font-size:11px;font-weight:400}
-.paa-route-phase-toggle .paa-route-phase-count{margin-left:auto;color:var(--paa-muted)}
-.paa-route-phase-toggle .paa-fleet-chevron{display:inline-block;font-size:17px;line-height:16px}.paa-route-phase-toggle .paa-fleet-chevron[data-open=true]{transform:rotate(90deg)}
+.paa-route-phase-toggle small{color:var(--paa-accent);font-size:11px;font-weight:400;line-height:20px}
+.paa-route-phase-toggle .paa-route-phase-label{min-width:0;line-height:20px}
+.paa-route-phase-toggle .paa-route-phase-count{flex:none;margin-left:auto;color:var(--paa-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.paa-route-phase-toggle .paa-fleet-chevron{display:block;flex:none;width:14px;height:14px}.paa-route-phase-toggle .paa-fleet-chevron[data-open=true]{transform:rotate(90deg)}
 .paa-route-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 @container paa-routes (max-width:340px){.paa-route-options{grid-template-columns:minmax(0,1fr)}}
 .paa .paa-route-option{display:flex;flex-direction:column;gap:3px;text-align:left;padding:7px 10px;min-height:44px;line-height:20px;white-space:normal}

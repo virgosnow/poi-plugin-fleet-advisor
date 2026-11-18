@@ -13,8 +13,8 @@ test('reviewed catalog covers all 37 maps, all 43 objectives and two optional un
     assert.equal(options.length,m.routes.length,key);
     assert.equal(new Set(options.map(o=>o.key)).size,options.length);
     assert.equal(new Set(options.map(o=>o.name)).size,options.length,key);
-    assert(options.length>=2,key);
-    for(const r of options){assert.match(r.name,/^[\p{Script=Han}]+$/u);assert(r.templates?.length);assert(r.fleetRequirement);assert(r.summary);}
+    assert(options.length>=(m.category==='resource'?1:2),key);
+    for(const r of options){assert.match(r.name,/^[\p{Script=Han}·]+$/u);assert(r.templates?.length);assert(r.fleetRequirement);assert(r.summary);}
     const policy=guidePolicy(area,m.target,m.phase||undefined);
     assert(policy,key);assert(policy.templates.length>0);
     assert(m.source.startsWith('https://wikiwiki.jp/'));
@@ -25,6 +25,13 @@ test('each catalog objective exposes a broadly compatible option built from actu
   for(const [key,entry] of Object.entries(catalog.maps)){
     const area=key.split(':')[0],phase=entry.phase||undefined;
     const options=P.recommendedOptions(area,entry.target,phase),fallback=options.filter(option=>option.fallback);
+    // Resource objectives must pass through the resource node and often have
+    // multiple retreat points; an unrestricted fallback could miss the reward.
+    if(entry.category==='resource'){
+      assert.equal(fallback.length,0,key);
+      assert(options.every(option=>option.resource&&option.resourceGoal),key);
+      continue;
+    }
     assert.equal(fallback.length,1,key);
     assert.equal(fallback[0].name,'自适应路线');assert.deepEqual(fallback[0].fleetRequirement,require('../../../data/normal_routes/'+area+'.json').sortieRequirement);
     assert.equal(fallback[0].templates,null);assert.equal(fallback[0].strategy,undefined);

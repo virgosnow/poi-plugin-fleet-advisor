@@ -14,6 +14,45 @@ function aviationFixture(escorts=[13,14]){
   return store;
 }
 const scheme=ids=>({fleet:1,ships:ids.map(id=>({id,slots:[-1,-1],ex:-1}))});
+test('2-2 transport farming routes reach B with carriers or aviation battleships',()=>{
+ const store=aviationFixture([13,14]),options=plans.recommendedOptions('2-2','B');
+ const carrier=options.find(option=>option.id==='2-2-transport-carriers');
+ const aviation=options.find(option=>option.id==='2-2-transport-aviation-battleships');
+ assert(carrier&&aviation);assert.deepEqual(carrier.paths,[['C','B']]);assert.deepEqual(aviation.paths,[['C','B']]);
+ const result=recommendNormalFleet(store,{area:'2-2',target:'B',airGoal:'ignore'});
+ const row=result.recommendations.find(item=>item.routeKey===carrier.key);assert(row);
+ assert(row.route.ships.filter(ship=>[7,11,18].includes(ship.stype)).length>=3);
+ assert.equal(row.pathChance.probability,1);
+ for(const types of [[7,11,18,4,13,14],[10,10,3,2,2,2]]){
+   const route={area:'2-2',targetNodes:['B'],ships:types.map((stype,i)=>({instanceId:i+1,stype,name:'测试舰'+i}))};
+   assert.equal(plans.planningPath(route,['C','B']).chance.probability,1,JSON.stringify(types));
+ }
+ const encounters=require('../../../data/sortie/encounters/2-2.json').nodes.B.phases;
+ const patterns=Object.values(encounters).flatMap(phase=>phase.patterns||[]);
+ assert(patterns.length&&patterns.every(pattern=>pattern.enemyShips.filter(ship=>ship.name.startsWith('輸送ワ級')).length===2));
+});
+test('2-1 dual-target route reaches A with three carriers and contains both target types',()=>{
+ const store=aviationFixture([13,14]),options=plans.recommendedOptions('2-1','A');
+ const option=options.find(row=>row.id==='2-1-dual-carriers');assert(option);
+ assert.deepEqual(option.paths,[['C','B','A']]);
+ const result=recommendNormalFleet(store,{area:'2-1',target:'A',airGoal:'ignore'});
+ const row=result.recommendations.find(item=>item.routeKey===option.key);assert(row);
+ assert(row.route.ships.filter(ship=>[7,11,18].includes(ship.stype)).length>=3);
+ assert.equal(row.pathChance.probability,1);
+ const formations=Object.values(require('../../../data/sortie/encounters/2-1.json').nodes.A.phases).flatMap(phase=>phase.patterns||[]);
+ assert(formations.length&&formations.every(pattern=>pattern.enemyShips.filter(ship=>ship.name.startsWith('輸送ワ級')).length===2&&
+   pattern.enemyShips.some(ship=>ship.name.startsWith('軽母ヌ級'))));
+});
+test('transport farming route names are localized',()=>{
+ const {setLocale}=require('../../../src/shared/i18n'),{routeName}=require('../../../src/ui/maps/map_localization');
+ const options=plans.recommendedOptions('2-2','B');
+ const carrier=options.find(option=>option.id==='2-2-transport-carriers');
+ const aviation=options.find(option=>option.id==='2-2-transport-aviation-battleships');
+ try{
+   setLocale('ja-JP');assert.equal(routeName(carrier),'輸送艦狩り・空母');assert.equal(routeName(aviation),'輸送艦狩り・航戦');
+   setLocale('zh-TW');assert.equal(routeName(carrier),'運輸艦空母流');assert.equal(routeName(aviation),'運輸艦航戰流');
+ }finally{setLocale('zh-CN');}
+});
 test('1-4 preset identities bind their reviewed hulls and never include the I detour',()=>{
  const catalog=plans.routeOptions('1-4'),options=catalog.filter(o=>o.recommend!==false&&!o.fallback);
  assert.equal(options.length,6);assert.equal(plans.recommendedOptions('1-4').filter(o=>!o.fallback).length,6);

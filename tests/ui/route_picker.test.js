@@ -24,6 +24,68 @@ function harness(props){
   const all=(node,p)=>!node||typeof node!=='object'?[]:[...(p(node)?[node]:[]),...node.children.flatMap(c=>all(c,p))];
   render();return {render,all:p=>all(tree,p),find:p=>all(tree,p)[0],open(){all(tree,n=>n.props['aria-haspopup']==='dialog')[0].props.onClick();render();}};
 }
+test('task routes are collapsed by default and expand independently of normal routes in every locale',()=>{
+  const plans=require('../../src/domain/routes/route_plans'),{setLocale}=require('../../src/shared/i18n');
+  const options=create.pickerOptions('2-2','boss',plans.recommendedOptions('2-2','boss'));
+  const calls=[],ui=harness({area:'2-2',options,value:'',onChange:key=>calls.push(key)});
+  try{for(const [locale,label] of [['zh-CN','输送舰任务'],['ja-JP','補給艦任務'],['zh-TW','運輸艦任務']]){
+    setLocale(locale);ui.open();const toggle=()=>ui.find(n=>n.props.className==='paa-route-phase-toggle paa-route-task-toggle');
+    assert(toggle().children.some(n=>n?.children?.includes(label)));assert.equal(toggle().props['aria-expanded'],false);
+    assert.equal(ui.all(n=>n.props.className==='paa-route-task-heading').length,0);
+    const task=()=>ui.find(n=>n.props.key==='guide:2-2-transport-carriers');assert(task());assert.equal(task().props.tabIndex,-1);
+    const previous=calls.length;task().props.onClick();assert.equal(calls.length,previous);
+    toggle().props.onClick();ui.render();assert.equal(toggle().props['aria-expanded'],true);assert.equal(task().props.tabIndex,0);
+    task().props.onClick();ui.render();assert.equal(calls.at(-1),'guide:2-2-transport-carriers');
+  }}finally{setLocale('zh-CN');}
+  const fromTask=create.pickerOptions('2-2','B',plans.recommendedOptions('2-2','B'));
+  assert(fromTask.some(row=>row.routeTarget==='boss'&&!row.routeCategory));
+  assert(fromTask.some(row=>row.routeTarget==='B'&&row.routeCategory==='quest'));
+  assert.equal(create.pickerOptions('1-4','boss',plans.recommendedOptions('1-4')).some(row=>row.routeCategory==='quest'),false);
+});
+test('a selected task route stays visible in the trigger while its group opens collapsed',()=>{
+  const plans=require('../../src/domain/routes/route_plans'),options=create.pickerOptions('2-2','B',plans.recommendedOptions('2-2','B'));
+  const key='guide:2-2-transport-carriers',ui=harness({area:'2-2',options,value:key,onChange(){}});
+  assert.match(ui.find(n=>n.props.className==='paa-wb-route-name').children.join(''),/输送舰空母流/);
+  ui.open();const toggle=ui.find(n=>n.props.className==='paa-route-phase-toggle paa-route-task-toggle');
+  assert.equal(toggle.props['aria-expanded'],false);
+  const selected=ui.find(n=>n.props.key===key);assert.equal(selected.props['aria-selected'],true);assert.equal(selected.props.tabIndex,-1);
+});
+test('2-1 combined quest routes have a localized collapsed section',()=>{
+  const plans=require('../../src/domain/routes/route_plans'),{setLocale}=require('../../src/shared/i18n');
+  const options=create.pickerOptions('2-1','boss',plans.recommendedOptions('2-1','boss'));
+  const ui=harness({area:'2-1',options,value:'',onChange(){}});
+  try{for(const [locale,label] of [['zh-CN','空母与输送舰任务'],['ja-JP','空母・補給艦任務'],['zh-TW','空母與運輸艦任務']]){
+    setLocale(locale);ui.open();const toggle=ui.find(n=>n.props.className==='paa-route-phase-toggle paa-route-task-toggle');
+    assert(toggle.children.some(n=>n?.children?.includes(label)));assert.equal(toggle.props['aria-expanded'],false);
+    ui.open();
+  }}finally{setLocale('zh-CN');}
+});
+test('5-2 training routes are grouped and initially folded in all locales',()=>{
+  const plans=require('../../src/domain/routes/route_plans'),{setLocale}=require('../../src/shared/i18n');
+  const options=create.pickerOptions('5-2','boss',plans.recommendedOptions('5-2','boss'));
+  const ui=harness({area:'5-2',options,value:'',onChange(){}});
+  try{for(const [locale,label] of [['zh-CN','练级路线'],['ja-JP','レベリングルート'],['zh-TW','練級路線']]){
+    setLocale(locale);ui.open();const toggle=ui.find(n=>n.props.className==='paa-route-phase-toggle paa-route-task-toggle');
+    assert(toggle.children.some(n=>n?.children?.includes(label)));assert.equal(toggle.props['aria-expanded'],false);
+    assert.equal(ui.find(n=>n.props.key==='guide:5-2-training-submarine').props.tabIndex,-1);
+    ui.open();
+  }}finally{setLocale('zh-CN');}
+});
+test('resource routes have their own collapsed group beside quest routes in all locales',()=>{
+  const plans=require('../../src/domain/routes/route_plans'),{setLocale}=require('../../src/shared/i18n');
+  const options=create.pickerOptions('2-1','boss',plans.recommendedOptions('2-1','boss'));
+  const calls=[],ui=harness({area:'2-1',options,value:'',onChange:key=>calls.push(key)});
+  try{for(const [locale,label] of [['zh-CN','资源路线'],['ja-JP','資源回収ルート'],['zh-TW','資源路線']]){
+    setLocale(locale);ui.open();const toggles=ui.all(n=>n.props.className==='paa-route-phase-toggle paa-route-task-toggle');
+    assert.equal(toggles.length,2);const toggle=toggles.find(row=>row.children.some(n=>n?.children?.includes(label)));
+    assert(toggle);assert.equal(toggle.props['aria-expanded'],false);
+    toggle.props.onClick();ui.render();assert.equal(ui.find(n=>n.props.key==='guide:2-1-resource-torpedo').props.tabIndex,0);
+    ui.find(n=>n.props.key==='guide:2-1-resource-torpedo').props.onClick();ui.render();
+    assert.equal(calls.at(-1),'guide:2-1-resource-torpedo');
+    ui.open();const reopened=ui.all(n=>n.props.className==='paa-route-phase-toggle paa-route-task-toggle').find(row=>row.children.some(n=>n?.children?.includes(label)));
+    reopened.props.onClick();ui.render();ui.open();
+  }}finally{setLocale('zh-CN');}
+});
 test('route popup groups stages, highlights selection and keeps clear in the trigger',()=>{
   const options=require('../../src/domain/routes/route_plans').recommendedOptions('7-3'),calls=[];
   const props={options,value:options[0].key,currentPhase:'gauge2',onChange:v=>calls.push(v)},ui=harness(props);

@@ -141,7 +141,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const routeCombatGeneration=React.useRef(0),routeCombatContext=React.useRef(null),routeCombatSnapshot=React.useRef(null),routeRequests=React.useRef(new Map());
     // Non-serializable, snapshot-bound results from the initial route assessment.
     const preparedRoutes=React.useRef(new Map());
-    const handledNavigation=React.useRef(null);
+    const handledNavigation=React.useRef(null),pendingRouteTarget=React.useRef(null),pendingRouteApply=React.useRef(null);
     // Store references must stay outside serializable drafts (hot reload backs
     // drafts up on disk); an old or restored draft simply gets reassessed.
     const routeDraftCombatSnapshots=React.useRef(new WeakMap());
@@ -231,6 +231,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     };
     const changeArea=value=>{
       if(value===area)return;
+      pendingRouteTarget.current=null;
       // Retire pending recommendations before clearing the old map's draft.
       operation.current++;routeCache.current=null;prepared.current=false;
       invalidateRouteCombat();
@@ -390,7 +391,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     };
     React.useEffect(()=>{if(popupList.current)popupList.current.scrollTop=0;setShipWindow(0);},[popup,basePopup,search,equipmentCategory,equipmentGroup,equipmentSort,shipType,shipLock,shipSort]);
     const choosePlan=(row,key=conditionKey,selectedRoute='')=>{
-      const current=getStore(),next=W.merge(current,slots,row.scheme,{preservePositions:kind!=='normal'}),
+      const current=getStore(),next=W.merge(current,slots,row.scheme,{preservePositions:kind!=='normal'||area==='5-2'&&target==='C'}),
         nextRoute=row.routeKey||selectedRoute||'';
       if(!row.planningOnly)getController().preview('fleet',W.scheme(next,fleet));
       const inspection=W.inspect(getController(),current,next,{...settings,phase:phaseForRoute(nextRoute)});
@@ -418,8 +419,12 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     };
     const cacheKey=(requestedGoal=goal,requestedPhase=phase)=>JSON.stringify([kind,area,target,requestedPhase,purpose,missionId,requestedGoal,fleet,excluded,filterKey,landBaseItems,
       slots.map((s,i)=>s&&(s.pin||Object.keys(s.keep).length)?[i,s.id,s.pin,Object.keys(s.keep).map(k=>[k,k==='ex'?s.ex:s.slots[k]])]:null),...(selectedQuests.length?[selectedQuests]:[])]);
-    const normalHolds=rows=>W.recommendationHolds(rows,{preservePositions:false}).filter(Boolean).map(hold=>
-      ({...hold,keep:Object.fromEntries(Object.entries(hold.keep).sort(([a],[b])=>a.localeCompare(b)))})).sort((a,b)=>a.id-b.id);
+    const normalHolds=rows=>{
+      const training=area==='5-2'&&target==='C';
+      const holds=W.recommendationHolds(rows,{preservePositions:training}).map(hold=>hold&&
+        ({...hold,keep:Object.fromEntries(Object.entries(hold.keep).sort(([a],[b])=>a.localeCompare(b)))}));
+      return training?holds:holds.filter(Boolean).sort((a,b)=>a.id-b.id);
+    };
     const preparedRoute=(key,current,rows=slots)=>{
       const entry=preparedRoutes.current.get(key);
       if(!entry||entry.info!==current.info||entry.master!==current.const||
@@ -562,7 +567,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           const onProgress=value=>{if(progressActive&&alive.current&&token===operation.current)publishCalculation(progress.update(value),progress);};
           const searchStart=timings?performance.now():0;
           if(kind==='normal')found=await requestNormalRoute(service,{...query,area,target,phase:requestedPhase||undefined,...(routeOnly?{routeKey:requestedRoute}:{}),
-            ...(planningItems.length?{landBaseEquipmentIds:planningItems}:{}),airGoal:'superiority',heldSlots:W.recommendationHolds(slots,{preservePositions:false})},signature,initialStore,sourceFingerprint,onProgress);
+            ...(planningItems.length?{landBaseEquipmentIds:planningItems}:{}),airGoal:'superiority',heldSlots:W.recommendationHolds(slots,{preservePositions:area==='5-2'&&target==='C'})},signature,initialStore,sourceFingerprint,onProgress);
           else {const {snapshotId}=service.createSnapshot();found=await service.recommendExpeditionFleet({...query,snapshotId,limit:3,missionId,goal:requestedGoal,heldSlots:W.recommendationHolds(slots),
               ...(slots[0]&&(slots[0].pin||Object.keys(slots[0].keep).length)?{fixedFlagshipId:slots[0].id}:{})},onProgress);}
           if(timings)timings.push({name:'workbench.search',ms:performance.now()-searchStart});
@@ -890,6 +895,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       });
     React.useEffect(()=>{onActivity?.(previous=>previous[kind]===calculating?previous:{...previous,[kind]:calculating});},[calculating,kind,onActivity]);
     React.useEffect(()=>()=>onActivity?.(previous=>previous[kind]?{...previous,[kind]:false}:previous),[kind,onActivity]);
+    React.useEffect(()=>{
+      const pending=pendingRouteTarget.current;
+      if(!pending||disabled||hidden||pending.area!==area||pending.target!==target||!routeOptions.some(option=>option.key===pending.key))return;
+      pendingRouteTarget.current=null;pendingRouteApply.current?.(pending.key,pending.prepared);
+    },[kind,area,target,disabled,hidden,routeOptions]);
     if(hidden)return hiddenPage(h,page.current,{className:'paa-workbench','data-kind':kind,hidden});
     if(!data)return h('div',{className:'paa-workbench','data-kind':kind},operationFeedback,
       busy?h('button',{type:'button',ref:stopButtonRef,disabled:stopping,onClick:event=>{if(!stopping)onStop?.(event);}},t(stopping?'正在停止…':'停止操作')):null);
@@ -982,8 +992,18 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       commit(next);setPopup(null);
       if(replacing&&(kind!=='normal'||prepared.current||mapRoute))return refreshEquipment(next,{activate:kind==='normal'&&!prepared.current});
     };
-    const changeRoute=value=>{
-        if(disabled||routeOptions.some(option=>option.key===value&&(option.fallback||['notFound','unconfirmed'].includes(option.status))))return;
+    const pickerRouteOptions=kind==='normal'?require('../components/route_picker').pickerOptions(area,target,routeOptions,selectionSettings,store):[];
+    const changeRoute=(value,fromTargetChange=false)=>{
+        if(disabled||pickerRouteOptions.some(option=>option.key===value&&(option.fallback||['notFound','unconfirmed'].includes(option.status))))return;
+        const pickerOption=pickerRouteOptions.find(option=>option.key===value);
+        if(value&&pickerOption?.routeTarget&&pickerOption.routeTarget!==target){
+          // Save the old route before changing the target; then finish the
+          // selection on the next render with the correct target settings.
+          changeRoute('');
+          pendingRouteTarget.current={area,target:pickerOption.routeTarget,key:value,prepared:prepared.current};
+          operation.current++;routeCache.current=null;invalidateRouteCombat();setChoices([]);setReport({valid:false});
+          setTarget(pickerOption.routeTarget);setPhase('');setCombatDeferredPhase('');setRoutePhaseAnchor('');return;
+        }
         const nextPhase=routeOptions.find(option=>option.key===value)?.phase||phaseForRoute(value);
         if(value&&nextPhase!==effectivePhase){
           // A gauge is a fresh composition: don't carry a saved fleet, fixed
@@ -1043,9 +1063,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         }
         inspectSelection(value);setMapRoute(value);setNodeId(null);
         if((!combatDeferredPhase||combatDeferredPhase!==phaseForRoute(value))&&prepared.current&&
-          (draftContext===conditionKey||!slots.some(Boolean)))return complete(style,true,value);
+          (fromTargetChange||draftContext===conditionKey||!slots.some(Boolean)))return complete(style,true,value);
       };
-    const normalRouteControl=kind==='normal'?h(RoutePicker,{options:routeOptions,value:mapRoute,area,disabled,hidden,
+    pendingRouteApply.current=changeRoute;
+    const normalRouteControl=kind==='normal'?h(RoutePicker,{options:pickerRouteOptions,value:mapRoute,area,disabled,hidden,
       currentPhase:require('../../domain/routes/route_plans').currentPhase(area,store),onChange:changeRoute}):null;
     const routeNeighbor=require('../components/route_picker').routeNeighbor;
     const previousRoute=kind==='normal'?routeNeighbor(routeOptions,mapRoute,effectivePhase,-1):null;
@@ -1105,6 +1126,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
                 ...(routeRequirements.length?{type:'button',disabled,'aria-expanded':routeRulesOpen,'aria-controls':`${kind}-route-requirements`,onClick:()=>setRouteRulesOpen(open=>!open)}:{role:'status'})},
                 h('span',null,t(arrival.label)),h('strong',null,arrivalIcon(arrival.tone),mapRoute?arrivalValue(arrival):'—')),
             !routeIssue&&!routeSearchFailed?arrivalNote(h,arrival):null,
+            selectedRoute?.training?h('p',{className:'paa-training-guidance'},t(selectedRoute.id==='5-2-training-submarine'?'C点空袭后撤退；潜艇可能经过漩涡。':'C点空袭后撤退；5舰以上可选轮形阵，未装备弹幕的旗舰仍可能受伤。')):null,
+            selectedRoute?.resource?require('../components/resource_route_summary')(h,{store,scheme:W.scheme(slots,fleet),route:report.route,option:selectedRoute,ready:!dirty&&report.valid}):null,
             reasons.length?h('div',{className:'paa-wb-route-warnings','data-tone':routeIssue?'bad':undefined,role:'region',tabIndex:0,'aria-label':t('路线条件')},...reasons.map((reason,i)=>{
               const detail=routeIssue?.warningDetails?.find(item=>item.text===reason);
               return h('p',{key:i},detail?formatBlockedRoute(detail):t(reason));

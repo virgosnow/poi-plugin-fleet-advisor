@@ -928,5 +928,41 @@
     "source": "航战巡洋流",
     "ja": "航戦・巡洋艦編成",
     "zhTW": "航戰巡洋流"
+  },
+  "guide:2-2-transport-carriers": {
+    "source": "输送舰空母流",
+    "ja": "輸送艦狩り・空母",
+    "zhTW": "運輸艦空母流"
+  },
+  "guide:2-2-transport-aviation-battleships": {
+    "source": "输送舰航战流",
+    "ja": "輸送艦狩り・航戦",
+    "zhTW": "運輸艦航戰流"
+  },
+  "guide:2-1-dual-carriers": {
+    "source": "双目标空母流",
+    "ja": "空母・輸送艦狩り",
+    "zhTW": "雙目標空母流"
+  },
+  "guide:2-1-dual-aviation-battleships": {
+    "source": "双目标航战流",
+    "ja": "航戦・輸送艦狩り",
+    "zhTW": "雙目標航戰流"
+  },
+  "guide:2-1-resource-torpedo": {"source":"喷火·雷巡省铝","ja":"バーナー・雷巡","zhTW":"噴火·雷巡省鋁"},
+  "guide:2-1-resource-carrier": {"source":"喷火·轻母开幕","ja":"バーナー・軽空","zhTW":"噴火·輕母開幕"},
+  "guide:2-1-resource-daily": {"source":"喷火·日常兼顾","ja":"バーナー・任務","zhTW":"噴火·日常兼顧"},
+  "guide:2-4-resource-nails": {"source":"开发资材·固定路线","ja":"開発資材・固定","zhTW":"開發資材·固定路線"},
+  "guide:2-4-resource-both": {"source":"水桶与开发资材","ja":"バケツ・開発資材","zhTW":"水桶與開發資材"},
+  "guide:7-4-resource-submarines": {"source":"油铝·潜艇周回","ja":"燃料・ボーキ潜水艦","zhTW":"油鋁·潛艇周回"},
+  "guide:5-2-training-submarine": {
+    "source": "潜艇空袭练级",
+    "ja": "潜水艦レベリング",
+    "zhTW": "潛艇空襲練級"
+  },
+  "guide:5-2-training-barrage": {
+    "source": "弹幕护航练级",
+    "ja": "噴進弾幕レベリング",
+    "zhTW": "彈幕護航練級"
   }
 }

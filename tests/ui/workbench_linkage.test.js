@@ -195,6 +195,13 @@ function harness(kind='normal',automaticFilters,storeView=store=>store){
   return {render,find,control,chooseGoal,get,set,service,calls,store,effects,refs};
 }
 
+test('workbench preserves hook order when hidden and shown',()=>{
+  for(const kind of ['normal','expedition']){
+    const h=harness(kind),count=hidden=>{const start=h.effects.length;h.render({hidden});return h.effects.slice(start).map(entry=>String(entry.fn));};
+    assert.deepEqual(count(true),count(false),`${kind} must call the same effects before its hidden return`);
+  }
+});
+
 test('importing a fleet preserves exact ships and equipment and evaluates the actual route',()=>{
   for(const kind of ['normal','expedition']){
     const h=harness(kind),store=h.store,target=kind==='normal'?1:2;
@@ -1547,6 +1554,80 @@ test('overview task navigation selects map and phase and preserves same-map sele
   assert.deepEqual(h.get('selectedQuests'),['B131','B143']);
   tasks=h.find(tree,node=>node.type?.name==='QuestSection');assert.equal(tasks.props.key,2);
   assert.equal(h.calls.fleet+h.calls.equipment,0,'navigation does not start a recommendation or game operation');
+});
+
+test('transport quest navigation keeps the selected non-boss encounter as its target',()=>{
+  const h=harness(),q=require('../../data/quests/requirements.json').quests.find(row=>row.code==='Bd5');
+  h.store.questState={known:true,tasks:[{api_no:q.ids[0],api_title:q.title,api_state:2}]};
+  const intent={kind:'normal',area:'2-2',target:'B',node:'B',code:'Bd5',id:1};
+  h.render({navigationIntent:intent});
+  h.effects.filter(item=>String(item.fn).includes('handledNavigation.current===intent.id')).at(-1).fn();
+  h.render({navigationIntent:intent});
+  assert.equal(h.get('area'),'2-2');assert.equal(h.get('target'),'B');
+  assert.deepEqual(h.get('selectedQuests'),['Bd5']);
+  assert.equal(h.calls.fleet+h.calls.equipment,0,'navigation never performs a game operation');
+});
+
+test('switching between regular and task routes changes target and restores each route draft',()=>{
+  const h=harness(),plans=require('../../src/domain/routes/route_plans');
+  h.set('area','2-2');h.set('target','boss');h.set('phase','');
+  const regular=plans.recommendedOptions('2-2','boss').find(o=>!o.fallback);
+  const task=plans.recommendedOptions('2-2','B').find(o=>o.id==='2-2-transport-carriers');
+  const initial=[{...W.entry(h.store,2),preselected:true,preselectionComplete:false},null,null,null,null,null];
+  h.set('mapRoute',regular.key);h.set('slots',initial);
+  const select=key=>{let tree=h.render();h.find(tree,n=>n.type?.name==='RoutePicker').props.onChange(key);
+    h.render();h.effects.filter(item=>String(item.fn).includes('pendingRouteTarget.current')).at(-1).fn();return h.render();};
+  let tree=select(task.key);assert.equal(h.get('target'),'B');assert.equal(h.get('mapRoute'),task.key);
+  assert.deepEqual(h.get('slots'),initial);assert(h.find(tree,n=>n.type?.name==='RoutePicker').props.options.some(o=>o.key===regular.key));
+  const changed=[{...W.entry(h.store,1),preselected:true,preselectionComplete:false},null,null,null,null,null];
+  h.set('slots',changed);tree=select(regular.key);
+  assert.equal(h.get('target'),'boss');assert.equal(h.get('mapRoute'),regular.key);assert.deepEqual(h.get('slots'),initial);
+  tree=select(task.key);assert.equal(h.get('target'),'B');assert.equal(h.get('mapRoute'),task.key);assert.deepEqual(h.get('slots'),changed);
+  assert.equal(h.calls.fleet+h.calls.equipment,0,'switching preselected drafts does not operate the game');
+});
+
+test('switching a completed regular route to a task route recalculates for its target',async()=>{
+  const h=harness(),plans=require('../../src/domain/routes/route_plans'),queries=[];
+  h.set('area','2-2');h.set('target','boss');h.set('phase','');
+  const regular=plans.recommendedOptions('2-2','boss').find(o=>!o.fallback);
+  const task=plans.recommendedOptions('2-2','B').find(o=>o.id==='2-2-transport-carriers');
+  h.set('mapRoute',regular.key);h.set('slots',[W.entry(h.store,2),null,null,null,null,null]);
+  h.service.recommendNormalFleet=args=>{queries.push(args);return {routeResults:[{...task,status:'notFound',chance:null}],recommendations:[]};};
+  h.find(h.render(),n=>n.type?.name==='RoutePicker').props.onChange(task.key);
+  h.render();h.effects.filter(item=>String(item.fn).includes('pendingRouteTarget.current')).at(-1).fn();
+  for(let i=0;i<60&&!queries.length;i++)await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(queries.length,1);assert.equal(queries[0].target,'B');assert.equal(queries[0].routeKey,task.key);
+  assert.equal(h.calls.fleet+h.calls.equipment,0,'recommendation does not operate the game');
+});
+test('resource selection changes to the multi-endpoint objective without executing or losing the draft',()=>{
+  const h=harness(),plans=require('../../src/domain/routes/route_plans');
+  h.set('area','2-4');h.set('target','boss');h.set('phase','');
+  const item=plans.recommendedOptions('2-4','R1').find(row=>row.id==='2-4-resource-both');
+  const initial=[{...W.entry(h.store,2),preselected:true,preselectionComplete:false},null,null,null,null,null];h.set('slots',initial);
+  h.find(h.render(),node=>node.type?.name==='RoutePicker').props.onChange(item.key);
+  h.render();h.effects.filter(effect=>String(effect.fn).includes('pendingRouteTarget.current')).at(-1).fn();const tree=h.render();
+  assert.equal(h.get('target'),'R1');assert.equal(h.get('mapRoute'),item.key);assert.deepEqual(h.get('slots'),initial);
+  const note=h.find(tree,node=>node.props.className==='paa-resource-guidance');assert(note);
+  assert.equal(h.calls.fleet+h.calls.equipment,0);
+});
+test('5-2 training route explicitly describes the retreat and flagship risks',()=>{
+  const h=harness(),plans=require('../../src/domain/routes/route_plans');
+  h.set('area','5-2');h.set('target','C');h.set('phase','');
+  const option=plans.recommendedOptions('5-2','C').find(row=>row.id==='5-2-training-barrage');
+  h.set('mapRoute',option.key);const note=h.find(h.render(),node=>node.props.className==='paa-training-guidance');
+  assert(note);assert.match(note.children.join(''),/C点空袭后撤退/);assert.match(note.children.join(''),/旗舰仍可能受伤/);
+  assert.equal(h.calls.fleet+h.calls.equipment,0);
+});
+test('5-2 one-click training keeps a manually selected flagship in position',async()=>{
+  const h=harness(),plans=require('../../src/domain/routes/route_plans'),queries=[];
+  h.set('area','5-2');h.set('target','C');h.set('phase','');
+  h.set('mapRoute',plans.recommendedOptions('5-2','C').find(row=>row.id==='5-2-training-barrage').key);
+  h.set('slots',[{...W.entry(h.store,2),pin:true,preselected:true,preselectionComplete:false},null,null,null,null,null]);
+  h.service.recommendNormalFleet=args=>{queries.push(args);return {routeResults:[],recommendations:[],reason:'fixture'};};
+  await h.find(h.render(),node=>node.props.className==='paa-wb-complete').props.onClick();
+  assert.equal(queries.length,1);assert.equal(queries[0].target,'C');
+  assert.equal(queries[0].heldSlots[0].id,2);assert.notEqual(queries[0].heldSlots[0].holdPosition,false);
+  assert.equal(h.get('slots')[0].id,2);assert.equal(h.calls.fleet+h.calls.equipment,0);
 });
 
 test('overview task navigation selects expedition and ignores stale tasks',()=>{

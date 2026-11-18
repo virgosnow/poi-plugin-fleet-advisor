@@ -147,6 +147,7 @@ function guideReady(policy,area,phase,store,scheme,rows,route,profile){
   // every preset. Explicit physical-path queries must still compare strong
   // legal fleets outside those examples on the same combat-readiness basis.
   if(rows.some(row=>!guideShipAllowed(policy,area,phase,row))||!['known','possible'].includes(profile?.status))return false;
+  if(['training','resource'].includes(policy.category))return true;
   const counts=type=>rows.filter(row=>type.includes(row.stype)).length;
   const destroyers=scheme.ships.filter(entry=>Number(store.const.$ships[
     store.info.ships[entry.id].api_ship_id]?.api_stype)===2);

@@ -5,13 +5,13 @@ const W=require('../../src/ui/workbench/workbench_model');
 const P=require('../../src/domain/routes/route_plans');
 const {evaluateNormalRoute}=require('../../src/domain/routes/normal_routes');
 
-function routeFor(area,types){
+function routeFor(area,types,target='boss'){
   const state=fixture();
   for(const key of Object.keys(state.info.ships)){
     if(+key>types.length){delete state.info.ships[key];delete state.const.$ships[key];}
     else state.const.$ships[key].api_stype=types[+key-1];
   }
-  return evaluateNormalRoute(state,{area,scheme:{fleet:1,ships:types.map((_,index)=>index+1)}});
+  return evaluateNormalRoute(state,{area,target,scheme:{fleet:1,ships:types.map((_,index)=>index+1)}});
 }
 const edgeMap=rows=>Object.fromEntries(rows.map(row=>[row.from+'>'+row.to,row.probability]));
 const option=(paths,phase)=>({nodes:paths[0],paths,...phase?{phase}:{}});
@@ -66,6 +66,16 @@ test('different upstream history never produces a false common-edge probability'
 test('1-1 three-ship map label uses the sourced 70 percent boss probability',()=>{
   const route=routeFor('1-1',[2,2,2]);
   assert.deepEqual(edgeMap(W.routeEdgeProbabilities(route,{nodes:[...'AC']})),{'A>C':.7});
+});
+
+test('5-2 mixed submarine fleet shows the 70/30 start split on the training routes',()=>{
+  const route=routeFor('5-2',[13,14,14,14,14,14],'C');
+  const selected=P.recommendedOptions('5-2','C').find(row=>row.id==='5-2-training-submarine');
+  assert(selected);
+  const edges=edgeMap(W.routeEdgeProbabilities(route,selected));
+  assert(Math.abs(edges['start>A']-.7)<1e-9);
+  assert(Math.abs(edges['start>B']-.3)<1e-9);
+  assert.equal(P.optionPlanning(route,selected).chance.probability,1,'both start paths reach C');
 });
 
 test('unknown three-way random exit uses 50 percent, never an invented uniform third',()=>{

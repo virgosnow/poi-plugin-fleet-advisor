@@ -269,7 +269,7 @@ function previewForMap(area,{target='boss',phase,paths,encounterStage='unknown'}
   if(overviewCache.has(key))return overviewCache.get(key);
   const map=routeMaps.get(area),data=encounters.get(area);
   if(!map||!data)return {area,status:'unavailable',routePaths:[],examples:[]};
-  const route={targetNodes:target==='boss'?(phase?map.bossPhases?.[phase]||map.bossNodes:map.bossNodes):[target],phase,encounterStage,
+  const route={targetNodes:require('./target_nodes').targetNodes(area,target,phase?map.bossPhases?.[phase]||map.bossNodes:map.bossNodes),phase,encounterStage,
     pointAssessments:map.branchPoints.filter(p=>!phase||!p.phase||p.phase===phase).map(p=>({from:p.from,phase:p.phase,
       assessment:{status:'unknown',destinations:p.destinations}}))};
   const profile=profileForRoute(area,route,paths),graph=previewGraph(map,route,data);

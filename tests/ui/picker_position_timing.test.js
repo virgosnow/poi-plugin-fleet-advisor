@@ -20,7 +20,7 @@ function geometry(){
       addEventListener:(name,fn)=>listeners.set(`document:${name}`,fn),removeEventListener(){}};
   const root={ownerDocument:doc,getBoundingClientRect:()=>({left:200,right:400,bottom:100,width:200}),
     closest:()=>({getBoundingClientRect:()=>({left:140,width:400})}),contains:()=>false};
-  const focus={count:0,focus(){this.count++;}},panel={style:{},querySelector:selector=>selector==='input[type=search]'?focus:null};
+  const focus={count:0,focus(){this.count++;}},panel={style:{},querySelector:selector=>selector==='input[type=search]'?focus:null,querySelectorAll:()=>[]};
   return {root,panel,focus,listeners};
 }
 test('map, expedition and route panels are positioned in layout effects before passive effects',()=>{

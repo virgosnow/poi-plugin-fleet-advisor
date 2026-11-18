@@ -256,9 +256,19 @@ function evaluatePoint(rules,ships,metrics,prepared){
     const rule=prepared?prepared[index].rule:effectiveRule(sourceRule);
     const matches=prepared?prepared[index].match(ships,metrics):predicate(rule.when,ships,metrics);
     if(matches===false)continue;
-    if(matches===null)return {status:'unknown',destinations:[...new Set(rules.flatMap(r=>
-      r.to?[r.to]:(r.choices||[]).map(choice=>choice.to)))],reason:'前置条件无法确认',
-      unconfirmedCondition:rule.when,rule:rule.note||null};
+    if(matches===null){
+      // If both outcomes of an unresolved predicate lead to the same proven
+      // destination, the destination is fixed even though the condition is
+      // still unknown. Do not apply this to tentative or unreviewed rules.
+      if(rule.to&&!rule.conditionUnknown&&!rule.tentative&&!rule.uncertain){
+        const rest=evaluatePoint(rules.slice(index+1),ships,metrics,prepared?.slice(index+1));
+        if(rest.status==='fixed'&&rest.destinations.length===1&&rest.destinations[0]===rule.to)
+          return {status:'fixed',destinations:[rule.to],rule:rule.note||null};
+      }
+      return {status:'unknown',destinations:[...new Set(rules.flatMap(r=>
+        r.to?[r.to]:(r.choices||[]).map(choice=>choice.to)))],reason:'前置条件无法确认',
+        unconfirmedCondition:rule.when,rule:rule.note||null};
+    }
     if(rule.conditionUnknown)return {status:'unknown',destinations:rule.to?[rule.to]:(rule.choices||[]).map(choice=>choice.to),
       reason:rule.conditionUnknownReason||rule.note||'该点带路条件未收录',conditionUnknown:true};
     if(rule.tentative){
@@ -438,7 +448,7 @@ function evaluateNormalRouteCore(store,{area,target='boss',fleet=1,scheme,phase}
     lineOfSight:metrics.lineOfSight,airControl,
     bossNodes:map.bossNodes,terminalNodes:map.terminalNodes,source:map.source,
     message:map.terminalNodes.length?'该海域没有 Boss，请指定终点点位':'尚未确认该海域的 Boss 点'};
-  const targetNodes=target==='boss'?bossNodes:[target];
+  const targetNodes=require('./target_nodes').targetNodes(area,target,bossNodes);
   const pointAssessments=map.branchPoints.filter(point=>!phase||!point.phase||point.phase===phase)
     .map(point=>{
       const fixed=map.fixedEdges?.[`${point.from}#${phase}`]??map.fixedEdges?.[point.from];

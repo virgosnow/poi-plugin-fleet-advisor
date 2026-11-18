@@ -3,6 +3,619 @@
   "reviewedAt": "2026-10-29",
   "method": "舰种结构与带路遍历，结合沿途敌情并对照 Wiki 取舍；不把编成偏好当作游戏带路规则。",
   "maps": {
+    "2-1:R1": {
+      "source": "https://wikiwiki.jp/kancolle/南西諸島海域/2-1",
+      "routingSource": "https://zh.kcwiki.cn/wiki/%E5%8D%97%E8%A5%BF%E7%BE%A4%E5%B2%9B%E6%B5%B7%E5%9F%9F/2-1",
+      "target": "R1",
+      "targetNodes": [
+        "D",
+        "F"
+      ],
+      "category": "resource",
+      "phase": null,
+      "minLevel": 1,
+      "routes": [
+        {
+          "id": "2-1-resource-torpedo",
+          "name": "喷火·雷巡省铝",
+          "nodes": [
+            "C",
+            "E",
+            "D"
+          ],
+          "paths": [
+            [
+              "C",
+              "E",
+              "D"
+            ],
+            [
+              "C",
+              "E",
+              "F"
+            ]
+          ],
+          "pathLabel": "C→E→D / C→E→F",
+          "templates": [
+            [
+              [
+                16
+              ],
+              [
+                4
+              ],
+              [
+                4
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "count": {
+                  "stypes": [
+                    16
+                  ],
+                  "exact": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    4
+                  ],
+                  "exact": 2
+                }
+              },
+              {
+                "shipCount": {
+                  "exact": 3
+                }
+              }
+            ]
+          },
+          "resourceGoal": {
+            "kind": "burner"
+          },
+          "summary": "C点战斗后经E点取得高速建造材；D或F点战斗后撤退。",
+          "priority": "优先",
+          "key": "guide:2-1-resource-torpedo"
+        },
+        {
+          "id": "2-1-resource-carrier",
+          "name": "喷火·轻母开幕",
+          "nodes": [
+            "C",
+            "E",
+            "D"
+          ],
+          "paths": [
+            [
+              "C",
+              "E",
+              "D"
+            ],
+            [
+              "C",
+              "E",
+              "F"
+            ]
+          ],
+          "pathLabel": "C→E→D / C→E→F",
+          "templates": [
+            [
+              [
+                16
+              ],
+              [
+                7
+              ],
+              [
+                7
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "count": {
+                  "stypes": [
+                    16
+                  ],
+                  "exact": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    7
+                  ],
+                  "exact": 2
+                }
+              },
+              {
+                "shipCount": {
+                  "exact": 3
+                }
+              }
+            ]
+          },
+          "resourceGoal": {
+            "kind": "burner"
+          },
+          "summary": "C点战斗后经E点取得高速建造材；D或F点战斗后撤退，注意飞机损耗。",
+          "priority": "优先",
+          "key": "guide:2-1-resource-carrier"
+        }
+      ]
+    },
+    "2-1:R2": {
+      "source": "https://wikiwiki.jp/kancolle/南西諸島海域/2-1",
+      "routingSource": "https://zh.kcwiki.cn/wiki/%E5%8D%97%E8%A5%BF%E7%BE%A4%E5%B2%9B%E6%B5%B7%E5%9F%9F/2-1",
+      "target": "R2",
+      "targetNodes": [
+        "H"
+      ],
+      "category": "resource",
+      "phase": null,
+      "minLevel": 1,
+      "routes": [
+        {
+          "id": "2-1-resource-daily",
+          "name": "喷火·日常兼顾",
+          "nodes": [
+            "C",
+            "E",
+            "H"
+          ],
+          "paths": [
+            [
+              "C",
+              "E",
+              "H"
+            ]
+          ],
+          "pathLabel": "C→E→H",
+          "templates": [
+            [
+              [
+                16
+              ],
+              [
+                3
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "count": {
+                  "stypes": [
+                    16
+                  ],
+                  "exact": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    3
+                  ],
+                  "exact": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    2
+                  ],
+                  "exact": 4
+                }
+              }
+            ]
+          },
+          "strategy": {
+            "minimumSpeed": "fast"
+          },
+          "resourceGoal": {
+            "kind": "burner"
+          },
+          "summary": "高速水母、轻巡和四驱逐经E点取得高速建造材后到Boss。",
+          "priority": "优先",
+          "key": "guide:2-1-resource-daily"
+        }
+      ]
+    },
+    "2-4:R1": {
+      "source": "https://wikiwiki.jp/kancolle/南西諸島海域/2-4",
+      "routingSource": "https://zh.kcwiki.cn/wiki/%E5%8D%97%E8%A5%BF%E7%BE%A4%E5%B2%9B%E6%B5%B7%E5%9F%9F/2-4",
+      "target": "R1",
+      "targetNodes": [
+        "A",
+        "I"
+      ],
+      "category": "resource",
+      "phase": null,
+      "minLevel": 1,
+      "routes": [
+        {
+          "id": "2-4-resource-nails",
+          "name": "开发资材·固定路线",
+          "nodes": [
+            "B",
+            "G",
+            "H",
+            "I"
+          ],
+          "paths": [
+            [
+              "B",
+              "G",
+              "H",
+              "I"
+            ],
+            [
+              "B",
+              "C",
+              "G",
+              "H",
+              "I"
+            ]
+          ],
+          "pathLabel": "B→G→H→I / B→C→G→H→I",
+          "templates": [
+            [
+              [
+                20,
+                22
+              ],
+              [
+                7
+              ],
+              [
+                7
+              ],
+              [
+                16
+              ],
+              [
+                3,
+                4,
+                16,
+                17,
+                20,
+                22
+              ],
+              [
+                3,
+                4,
+                16,
+                17,
+                20,
+                22
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "shipCount": {
+                  "exact": 6
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    20,
+                    22
+                  ],
+                  "min": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    7
+                  ],
+                  "exact": 2
+                }
+              }
+            ]
+          },
+          "resourceGoal": {
+            "kind": "nail"
+          },
+          "summary": "G点取得开发资材，I点战斗后撤退；C点漩涡损耗需计入。",
+          "priority": "优先",
+          "key": "guide:2-4-resource-nails"
+        },
+        {
+          "id": "2-4-resource-both",
+          "name": "水桶与开发资材",
+          "nodes": [
+            "B",
+            "C",
+            "F",
+            "A"
+          ],
+          "paths": [
+            [
+              "B",
+              "C",
+              "F",
+              "A"
+            ],
+            [
+              "B",
+              "C",
+              "G",
+              "H",
+              "I"
+            ]
+          ],
+          "pathLabel": "B→C→F→A / B→C→G→H→I",
+          "templates": [
+            [
+              [
+                11,
+                18
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                3,
+                4,
+                16,
+                17
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "shipCount": {
+                  "exact": 6
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    13,
+                    14
+                  ],
+                  "exact": 2
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    3,
+                    4,
+                    16,
+                    17
+                  ],
+                  "exact": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    11,
+                    18
+                  ],
+                  "exact": 3
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    7
+                  ],
+                  "exact": 0
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    20,
+                    22
+                  ],
+                  "exact": 0
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    2
+                  ],
+                  "max": 1
+                }
+              }
+            ]
+          },
+          "resourceGoal": {
+            "kind": "bucketNail"
+          },
+          "summary": "随机前往水桶A或开发资材G；经G点时在I点战斗后撤退。",
+          "priority": "优先",
+          "key": "guide:2-4-resource-both"
+        }
+      ]
+    },
+    "7-4:O": {
+      "source": "https://wikiwiki.jp/kancolle/南西海域/7-4",
+      "routingSource": "https://zh.kcwiki.cn/wiki/%E5%8D%97%E8%A5%BF%E6%B5%B7%E5%9F%9F/7-4",
+      "target": "O",
+      "targetNodes": [
+        "O"
+      ],
+      "category": "resource",
+      "phase": null,
+      "minLevel": 1,
+      "routes": [
+        {
+          "id": "7-4-resource-submarines",
+          "name": "油铝·潜艇周回",
+          "nodes": [
+            "C",
+            "D",
+            "F",
+            "J",
+            "K",
+            "M",
+            "O"
+          ],
+          "paths": [
+            [
+              "C",
+              "D",
+              "F",
+              "J",
+              "K",
+              "M",
+              "O"
+            ]
+          ],
+          "pathLabel": "C→D→F→J→K→M→O",
+          "templates": [
+            [
+              [
+                13,
+                14
+              ]
+            ],
+            [
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ]
+            ],
+            [
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ]
+            ],
+            [
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ]
+            ],
+            [
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ]
+            ],
+            [
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "allStypes": [
+              13,
+              14
+            ]
+          },
+          "resourceGoal": {
+            "kind": "oilBauxite"
+          },
+          "summary": "F点选择J方向；O点领取燃油和铝土。需核对索敌及J点对潜风险。",
+          "priority": "优先",
+          "key": "guide:7-4-resource-submarines"
+        }
+      ]
+    },
     "1-1": {
       "source": "https://wikiwiki.jp/kancolle/鎮守府海域/1-1",
       "routingSource": "https://zh.kcwiki.cn/wiki/%E9%95%87%E5%AE%88%E5%BA%9C%E6%B5%B7%E5%9F%9F/1-1",
@@ -1726,6 +2339,202 @@
         }
       ]
     },
+    "2-1:A": {
+      "source": "https://wikiwiki.jp/kancolle/南西諸島海域/2-1",
+      "routingSource": "https://zh.kcwiki.cn/wiki/%E5%8D%97%E8%A5%BF%E7%BE%A4%E5%B2%9B%E6%B5%B7%E5%9F%9F/2-1",
+      "target": "A",
+      "category": "quest",
+      "questKind": "carrierTransport",
+      "phase": null,
+      "minLevel": 1,
+      "routes": [
+        {
+          "id": "2-1-dual-carriers",
+          "name": "双目标空母流",
+          "nodes": [
+            "C",
+            "B",
+            "A"
+          ],
+          "paths": [
+            [
+              "C",
+              "B",
+              "A"
+            ]
+          ],
+          "pathLabel": "C→B→A",
+          "templates": [
+            [
+              [
+                7,
+                11,
+                18
+              ],
+              [
+                7,
+                11,
+                18
+              ],
+              [
+                7,
+                11,
+                18
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "count": {
+              "stypes": [
+                7,
+                11,
+                18
+              ],
+              "min": 3
+            }
+          },
+          "summary": "三艘空母系固定前往 A 点，同时遭遇空母和输送舰；注意 C 点的水面战斗。",
+          "priority": "优先",
+          "key": "guide:2-1-dual-carriers"
+        },
+        {
+          "id": "2-1-dual-aviation-battleships",
+          "name": "双目标航战流",
+          "nodes": [
+            "C",
+            "B",
+            "A"
+          ],
+          "paths": [
+            [
+              "C",
+              "B",
+              "A"
+            ]
+          ],
+          "pathLabel": "C→B→A",
+          "templates": [
+            [
+              [
+                10
+              ],
+              [
+                10
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "count": {
+              "stypes": [
+                10
+              ],
+              "min": 2
+            }
+          },
+          "summary": "两艘航空战舰固定前往 A 点，同时遭遇空母和输送舰；注意 C 点的水面战斗。",
+          "priority": "优先",
+          "key": "guide:2-1-dual-aviation-battleships"
+        }
+      ]
+    },
     "2-1": {
       "source": "https://wikiwiki.jp/kancolle/南西諸島海域/2-1",
       "routingSource": "https://zh.kcwiki.cn/wiki/%E5%8D%97%E8%A5%BF%E7%BE%A4%E5%B2%9B%E6%B5%B7%E5%9F%9F/2-1",
@@ -2132,6 +2941,209 @@
           "summary": "成熟潜水舰降低消耗，沿途反潜与偏航风险仍需承担。",
           "priority": "备用",
           "key": "guide:2-1-submarines"
+        }
+      ]
+    },
+    "2-2:B": {
+      "source": "https://wikiwiki.jp/kancolle/南西諸島海域/2-2",
+      "routingSource": "https://zh.kcwiki.cn/wiki/%E5%8D%97%E8%A5%BF%E7%BE%A4%E5%B2%9B%E6%B5%B7%E5%9F%9F/2-2",
+      "target": "B",
+      "category": "quest",
+      "questKind": "transport",
+      "phase": null,
+      "minLevel": 1,
+      "routes": [
+        {
+          "id": "2-2-transport-carriers",
+          "name": "输送舰空母流",
+          "nodes": [
+            "C",
+            "B"
+          ],
+          "paths": [
+            [
+              "C",
+              "B"
+            ]
+          ],
+          "pathLabel": "C→B",
+          "templates": [
+            [[7], [7], [7]],
+            [[7], [7], [7], [13, 14]],
+            [[7], [7], [7], [13, 14], [13, 14]],
+            [[7], [7], [7], [13, 14], [13, 14], [13, 14]],
+            [[7], [7], [7], [13, 14], [2], [2]],
+            [[7, 11, 18], [7, 11, 18], [7, 11, 18]],
+            [[7, 11, 18], [7, 11, 18], [7, 11, 18], [4, 13, 14]],
+            [[7, 11, 18], [7, 11, 18], [7, 11, 18], [4, 13, 14], [4, 13, 14]],
+            [
+              [
+                7,
+                11,
+                18
+              ],
+              [
+                7,
+                11,
+                18
+              ],
+              [
+                7,
+                11,
+                18
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "count": {
+              "stypes": [
+                7,
+                11,
+                18
+              ],
+              "min": 3
+            }
+          },
+          "summary": "三艘空母系固定前往 B 点；搭配潜艇或雷巡可强化开幕，击沉后可继续前往 A 点获取铝土。",
+          "priority": "优先",
+          "key": "guide:2-2-transport-carriers"
+        },
+        {
+          "id": "2-2-transport-aviation-battleships",
+          "name": "输送舰航战流",
+          "nodes": [
+            "C",
+            "B"
+          ],
+          "paths": [
+            [
+              "C",
+              "B"
+            ]
+          ],
+          "pathLabel": "C→B",
+          "templates": [
+            [[10], [10]],
+            [[10], [10], [4, 13, 14]],
+            [[10], [10], [4, 13, 14], [4, 13, 14]],
+            [
+              [
+                10
+              ],
+              [
+                10
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ],
+              [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                11,
+                13,
+                14,
+                16,
+                18,
+                20
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "count": {
+              "stypes": [
+                10
+              ],
+              "min": 2
+            }
+          },
+          "summary": "两艘航空战舰固定前往 B 点，可根据库存搭配其他舰娘。",
+          "priority": "优先",
+          "key": "guide:2-2-transport-aviation-battleships"
         }
       ]
     },
@@ -7853,6 +8865,634 @@
             "requireFixedArrival": true
           },
           "key": "guide:5-1-05"
+        }
+      ]
+    },
+    "5-2:C": {
+      "source": "https://wikiwiki.jp/kancolle/南方海域/5-2",
+      "routingSource": "https://zh.kcwiki.cn/wiki/%E5%8D%97%E6%96%B9%E6%B5%B7%E5%9F%9F/5-2",
+      "target": "C",
+      "category": "training",
+      "phase": null,
+      "minLevel": 1,
+      "routes": [
+        {
+          "id": "5-2-training-submarine",
+          "name": "潜艇空袭练级",
+          "nodes": [
+            "B",
+            "C"
+          ],
+          "paths": [
+            [
+              "B",
+              "C"
+            ],
+            [
+              "A",
+              "B",
+              "C"
+            ]
+          ],
+          "pathLabel": "(A→)B→C",
+          "templates": [
+            [
+              [
+                13,
+                14
+              ]
+            ],
+            [
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ]
+            ],
+            [
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ]
+            ],
+            [
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ]
+            ],
+            [
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ]
+            ],
+            [
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ],
+              [
+                13,
+                14
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "allStypes": [
+              13,
+              14
+            ]
+          },
+          "summary": "潜艇不会受到 C 点航空攻击；初手可能经过 A 点漩涡，C 点战斗后撤退。",
+          "priority": "优先",
+          "key": "guide:5-2-training-submarine"
+        },
+        {
+          "id": "5-2-training-barrage",
+          "name": "弹幕护航练级",
+          "nodes": [
+            "B",
+            "C"
+          ],
+          "paths": [
+            [
+              "B",
+              "C"
+            ],
+            [
+              "A",
+              "B",
+              "C"
+            ]
+          ],
+          "pathLabel": "(A→)B→C",
+          "templates": [
+            [
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ]
+            ],
+            [
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ]
+            ],
+            [
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ]
+            ],
+            [
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ]
+            ],
+            [
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ]
+            ],
+            [
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ]
+            ],
+            [
+              [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                22
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ]
+            ],
+            [
+              [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                22
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ]
+            ],
+            [
+              [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                22
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ]
+            ],
+            [
+              [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                22
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ]
+            ],
+            [
+              [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7,
+                8,
+                9,
+                10,
+                11,
+                12,
+                13,
+                14,
+                15,
+                16,
+                17,
+                18,
+                19,
+                20,
+                21,
+                22
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ],
+              [
+                6,
+                7,
+                10,
+                11,
+                16,
+                18
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "any": [
+              {
+                "allStypes": [
+                  6,
+                  7,
+                  10,
+                  11,
+                  16,
+                  18
+                ]
+              },
+              {
+                "all": [
+                  {
+                    "shipCount": {
+                      "min": 2
+                    }
+                  },
+                  {
+                    "count": {
+                      "stypes": [
+                        6,
+                        7,
+                        10,
+                        11,
+                        16,
+                        18
+                      ],
+                      "min": 1
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "summary": "为护航舰逐舰配制并核对喷进弹幕，C 点空袭后撤退；非弹幕旗舰仍可能受伤。",
+          "priority": "优先",
+          "key": "guide:5-2-training-barrage"
         }
       ]
     },

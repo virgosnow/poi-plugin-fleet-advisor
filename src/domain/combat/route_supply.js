@@ -40,7 +40,7 @@ function createSupplyTracker(store,scheme){
     const first=ships[0][key];
     return [key,ships.every(s=>s[key]===first)?first:ships.reduce((sum,s)=>sum+s[key],0)/ships.length];
   }));
-  return {snapshot,estimates,advance(node,area){
+  return {snapshot,individual:()=>ships.map(ship=>({fuel:ship.fuel,ammo:ship.ammo,capacity:{...ship.capacity}})),estimates,advance(node,area){
     const rule=whirlpoolParameters(node),before=snapshot();
     if(!rule){const used=consumption(node,area);for(const ship of ships)Object.assign(ship,advanceSupply(ship,used));return used;}
     for(const ship of ships){

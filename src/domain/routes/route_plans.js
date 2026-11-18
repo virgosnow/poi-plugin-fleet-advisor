@@ -148,7 +148,7 @@ function routeOptions(area,target='boss',phase){
   const guidePaths=(guide?.routes||[]).filter(g=>optionPaths(g).every(nodes=>paths.some(p=>p.nodes.join('>')===nodes.join('>'))));
   // Physical paths remain explicit query targets, not another preset list.
   const used=new Set(guidePaths.map(p=>p.key));
-  const fallback=paths.length?{key:`fallback:${area}:${target}:${phase||'default'}`,name:'自适应路线',nodes:paths[0].nodes,
+  const fallback=paths.length&&guide?.category!=='resource'?{key:`fallback:${area}:${target}:${phase||'default'}`,name:'自适应路线',nodes:paths[0].nodes,
     paths:paths.map(p=>p.nodes),pathLabel:'按舰队寻找可达路线',fallback:true,fleetRequirement:mapFor(area).sortieRequirement}:null;
   const choices=[...guidePaths,...(fallback?[fallback]:[]),...paths.filter(p=>!used.has(p.nodes.join('>'))).map(p=>({nodes:p.nodes,name:'自选路线',recommend:false,fleetRequirement:mapFor(area).sortieRequirement}))];
   return choices.map(p=>({key:p.key||p.nodes.join('>'),id:p.id,
@@ -160,6 +160,8 @@ function routeOptions(area,target='boss',phase){
     ...(p.strategy?{strategy:p.strategy}:{}),
     ...(p.fleetRequirement?{fleetRequirement:p.fleetRequirement}:{}),
     ...(p.summary?{summary:p.summary,priority:p.priority}:{}),
+    ...(guide?.category==='training'?{training:true}:{}),
+    ...(guide?.category==='resource'?{resource:true,resourceGoal:p.resourceGoal||null}:{}),
     ...(phase?{phase}:{}),basis:guidePaths.includes(p)?'guide':'inferred',source:guidePaths.includes(p)?guide.source:null,
     ...(mapFor(area).phaseNotes?.[phase]?{phaseNote:mapFor(area).phaseNotes[phase]}:{}),
     ...(p.recommend===false?{recommend:false}:{}),templates:p.templates||null}));

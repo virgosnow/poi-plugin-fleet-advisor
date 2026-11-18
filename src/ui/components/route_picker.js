@@ -7,6 +7,7 @@ const {pickerPlacement}=require('./picker_placement');
 const {t,useLocale}=require('../../shared/i18n');
 const localized=require('../maps/map_localization');
 const routeBlocked=option=>['notFound','unconfirmed'].includes(option?.status);
+const specialRoute=option=>['quest','training','resource'].includes(option?.routeCategory);
 const combatScore=option=>{
   const {status,balance}=option?.combat||{};
   if(routeBlocked(option)||!['estimated','ready'].includes(status)||
@@ -29,13 +30,16 @@ function routeGroups(options,currentPhase){
       (phase.startsWith('gauge')?`第 ${phase.slice(5)} 阶段`:'推荐路线'),options:[]});
     groups.get(phase).options.push(option);
   }
-  for(const group of groups.values())group.options.sort(compareCombat);
+  for(const group of groups.values())group.options.sort((a,b)=>Number(specialRoute(a))-Number(specialRoute(b))||compareCombat(a,b));
   return [...groups.values()].sort((a,b)=>Number(b.phase===currentPhase)-Number(a.phase===currentPhase));
 }
 module.exports=function createRoutePicker(React){
   const h=React.createElement,placementEffect=React.useLayoutEffect||React.useEffect;
   return function RoutePicker({options=[],value='',onChange,currentPhase,disabled=false,hidden=false,area}){
     useLocale(React);
+    const chevron=open=>h('svg',{className:'paa-fleet-chevron', 'data-open':open,viewBox:'0 0 16 16',
+      width:14,height:14,fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
+      h('path',{d:'m6 3 5 5-5 5'}));
     const [open,setOpen]=React.useState(false),anchor=React.useRef(null),trigger=React.useRef(null),panel=React.useRef(null),pointerInside=React.useRef(false);
     const [expanded,setExpanded]=React.useState({});
     const [muteHover,setMuteHover]=React.useState(false);
@@ -58,7 +62,8 @@ module.exports=function createRoutePicker(React){
       const pointerEnd=()=>{pointerInside.current=false;};
       const escape=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}};
       place();
-      const selected=dialog.querySelector('[aria-selected=true]:not(:disabled)')||dialog.querySelector('[role=option]:not(:disabled)');
+      const visibleOptions=[...dialog.querySelectorAll('[role=option]:not(:disabled)')].filter(option=>!option.closest('[aria-hidden=true]'));
+      const selected=visibleOptions.find(option=>option.getAttribute('aria-selected')==='true')||visibleOptions[0]||dialog.querySelector('.paa-route-phase-toggle');
       if(!picker.isHover())selected?.focus({preventScroll:true});
       const list=dialog.querySelector('.paa-route-list');
       if(selected&&list)list.scrollTop+=selected.getBoundingClientRect().top-list.getBoundingClientRect().top-30;
@@ -86,9 +91,11 @@ module.exports=function createRoutePicker(React){
     // but it is never a manual option or a shortcut destination.
     const selected=options.find(o=>o.key===value),groups=routeGroups(options.filter(o=>!o.fallback),currentPhase);
     const context=[area,currentPhase,selected?.phase].join(':');
-    const isExpanded=group=>groups.length===1||(expanded.context===context&&Object.hasOwn(expanded.phases,group.phase)?
+    const isExpanded=group=>groups.length===1||(expanded.context===context&&Object.hasOwn(expanded.phases||{},group.phase)?
       expanded.phases[group.phase]:group.phase===currentPhase||group.phase===selected?.phase||!currentPhase&&group===groups[0]);
-    const toggle=group=>setExpanded({context,phases:{...(expanded.context===context?expanded.phases:{}),[group.phase]:!isExpanded(group)}});
+    const taskExpanded=(group,kind)=>expanded.context===context&&expanded.tasks?.[`${group.phase}:${kind}`]===true;
+    const toggle=group=>setExpanded({context,tasks:expanded.context===context?expanded.tasks||{}:{},phases:{...(expanded.context===context?expanded.phases||{}:{}),[group.phase]:!isExpanded(group)}});
+    const toggleTasks=(group,kind)=>setExpanded({context,phases:expanded.context===context?expanded.phases||{}:{},tasks:{...(expanded.context===context?expanded.tasks||{}:{}),[`${group.phase}:${kind}`]:!taskExpanded(group,kind)}});
     const path=routeFormula;
     return h('div',{className:'paa-area-picker paa-wb-route-picker','data-kind':'route'},
       h('div',{className:'paa-area-anchor',ref:anchor,'data-has-selection':!!value,'data-mute-hover':muteHover||undefined,onKeyDown:keys,
@@ -112,23 +119,48 @@ module.exports=function createRoutePicker(React){
           h('div',{className:'paa-area-regions paa-route-list',role:'listbox','aria-label':t('推荐路线')},
             ...groups.map(group=>{
               const expanded=isExpanded(group),id=`paa-routes-${area}-${group.phase}`;
-              const rows=group.options.map(option=>h('button',{key:option.key,type:'button',className:'paa-route-option',role:'option',disabled:routeBlocked(option),tabIndex:expanded&&!routeBlocked(option)?0:-1,'aria-selected':option.key===value,onClick:()=>{if(expanded&&!routeBlocked(option))choose(option.key);}},
+              const row=(option,visible=expanded)=>h('button',{key:option.key,type:'button',className:'paa-route-option',role:'option',disabled:routeBlocked(option),tabIndex:visible&&!routeBlocked(option)?0:-1,'aria-selected':option.key===value,onClick:()=>{if(visible&&!routeBlocked(option))choose(option.key);}},
                 h('span',{className:'paa-route-option-head'},h('span',null,localized.routeName(option)),
                   combatScore(option)?renderCombatBalance.renderTier(h,option.combat):
                     h('small',null,t(option.status==='notFound'?'上次未找到方案':option.status==='unconfirmed'?'方案待确认':option.status==='notSearched'?'选择后计算':option.combat?.status==='pending'?'计算中':option.combat?'暂不可评估':''))),
-                h('span',{className:'paa-route-option-path'},path(option)==='无可达分支'?t('map.noRoute'):path(option))));
+                h('span',{className:'paa-route-option-path'},path(option)==='无可达分支'?t('map.noRoute'):path(option)));
+              const regular=group.options.filter(option=>!specialRoute(option));
+              const sections=['quest','training','resource'].map(kind=>({kind,options:group.options.filter(option=>option.routeCategory===kind)})).filter(section=>section.options.length);
               return h('section',{key:group.phase,role:'group','aria-label':localized.phaseLabel(group.label),className:'paa-route-group'},
                 groups.length>1?h('button',{type:'button',className:'paa-route-phase-toggle','aria-expanded':expanded,'aria-controls':id,onClick:()=>toggle(group)},
-                  h('span',{className:'paa-fleet-chevron','data-open':expanded,'aria-hidden':true},'›'),
-                  h('span',null,localized.phaseLabel(group.label)),group.phase===currentPhase?h('small',null,t('当前阶段')):null,
+                  chevron(expanded),
+                  h('span',{className:'paa-route-phase-label'},localized.phaseLabel(group.label)),group.phase===currentPhase?h('small',null,t('当前阶段')):null,
                   h('small',{className:'paa-route-phase-count'},t('map.routeCount',{count:group.options.length}))):null,
                 h('div',{id,className:'paa-collapse','data-open':expanded,'aria-hidden':!expanded,inert:expanded?undefined:''},
-                  h('div',{className:'paa-collapse-clip'},h('div',{className:'paa-route-options'},...rows))));
+                  h('div',{className:'paa-collapse-clip'},
+                    regular.length?h('div',{className:'paa-route-options'},...regular.map(option=>row(option))):null,
+                    ...sections.map(({kind,options})=>{const taskOpen=taskExpanded(group,kind),taskId=`${id}-${kind}`;
+                      return h('div',{key:kind,className:'paa-route-task-section'},
+                        h('button',{type:'button',className:'paa-route-phase-toggle paa-route-task-toggle','aria-expanded':taskOpen,'aria-controls':taskId,onClick:()=>toggleTasks(group,kind)},
+                          chevron(taskOpen),
+                          h('span',{className:'paa-route-phase-label'},t(kind==='resource'?'资源路线':kind==='training'?'练级路线':options.every(option=>option.questKind==='transport')?'输送舰任务':
+                            options.every(option=>option.questKind==='carrierTransport')?'空母与输送舰任务':'任务路线')),
+                          h('small',{className:'paa-route-phase-count'},t('map.routeCount',{count:options.length}))),
+                        h('div',{id:taskId,className:'paa-collapse','data-open':taskOpen,'aria-hidden':!taskOpen,inert:taskOpen?undefined:''},
+                          h('div',{className:'paa-collapse-clip'},h('div',{className:'paa-route-options'},...options.map(option=>row(option,expanded&&taskOpen))))));})))) ;
             })),
           !groups.length?h('p',{className:'paa-muted'},t('当前没有推荐路线')):null):null));
   };
 };
 module.exports.routeGroups=routeGroups;
+// Only expose authored special targets beside the normal objective. Keep the
+// workbench's calculation options scoped to its actual target.
+module.exports.pickerOptions=(area,target,options,settings,store)=>{
+  const catalog=require('../../../data/normal_route_guides.json').maps;
+  const taskEntries=Object.entries(catalog).filter(([key,entry])=>key.startsWith(`${area}:`)&&['quest','training','resource'].includes(entry.category)).map(([,entry])=>entry);
+  const taskTargets=[...new Set(taskEntries.map(entry=>entry.target))];
+  if(!taskTargets.length||target!=='boss'&&!taskTargets.includes(target))return options;
+  const tag=(rows,current)=>rows.map(row=>{const entry=taskEntries.find(item=>item.target===current);return {...row,routeTarget:current,
+    ...entry?{routeCategory:entry.category,questKind:entry.questKind}:{}};});
+  const extraTargets=target==='boss'?taskTargets:['boss',...taskTargets.filter(item=>item!==target)];
+  const plans=require('../../domain/routes/route_plans');
+  return [...tag(options,target),...extraTargets.flatMap(item=>tag(plans.recommendedOptions(area,item,undefined,settings,store).filter(row=>!row.fallback),item))];
+};
 // Follow the same order and availability as the picker, without crossing gauges.
 module.exports.routeNeighbor=(options,value,phase,direction)=>{
   const rows=routeGroups(options.filter(option=>!option.fallback&&(option.phase||'')===(phase||'')),phase)[0]?.options||[];
