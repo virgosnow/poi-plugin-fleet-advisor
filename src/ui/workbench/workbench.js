@@ -126,7 +126,6 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const [equipmentGroup,setEquipmentGroup]=React.useState('all'),[equipmentSort,setEquipmentSort]=React.useState('default');
     const [landBaseDrafts,setLandBaseDrafts]=React.useState({}),[basePopup,setBasePopup]=React.useState(null);
     const [baseClock,setBaseClock]=React.useState(()=>Date.now());
-    const [shipWindow,setShipWindow]=React.useState(0);
     const [questFocusOpen,setQuestFocusOpen]=React.useState(false);
     const {ref:questFocusRef,change:changeQuestFocus}=useQuestFocus(questFocusOpen,hidden,setQuestFocusOpen);
     const locale=useLocale(React);
@@ -389,7 +388,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       updateLandBases(bases=>airbaseEditor.changeTarget(bases,rid,wave,value).map(base=>base.rid===rid?
         {...base,targetsLocked:true,...(value?{mode:1,modePlanned:true}:{})}:base));
     };
-    React.useEffect(()=>{if(popupList.current)popupList.current.scrollTop=0;setShipWindow(0);},[popup,basePopup,search,equipmentCategory,equipmentGroup,equipmentSort,shipType,shipLock,shipSort]);
+    React.useEffect(()=>{if(popupList.current)popupList.current.scrollTop=0;},[popup,basePopup,search,equipmentCategory,equipmentGroup,equipmentSort,shipType,shipLock,shipSort]);
     const choosePlan=(row,key=conditionKey,selectedRoute='')=>{
       const current=getStore(),next=W.merge(current,slots,row.scheme,{preservePositions:kind!=='normal'||area==='5-2'&&target==='C'}),
         nextRoute=row.routeKey||selectedRoute||'';
@@ -1223,7 +1222,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         sort:equipmentSort,setSort:setEquipmentSort,store,currentEquipment:baseCurrent,disabled,listRef:popupList,
         onClose:()=>setBasePopup(null),onPick:pickBase,onClear:()=>pickBase({id:0})}):
       popup&&popup.slot===undefined?ShipPicker({index:popup.index,rows:popupRows,search,setSearch,shipLock,setShipLock,shipType,setShipType,
-        shipSort,setShipSort,replacementType,replacementTypeLabel,disabled,onClose:()=>setPopup(null),onPick:pick,listRef:popupList,store,kind,windowScroll:shipWindow,onWindowScroll:setShipWindow}):
+        shipSort,setShipSort,replacementType,replacementTypeLabel,disabled,onClose:()=>setPopup(null),onPick:pick,listRef:popupList,store,kind}):
       popup?EquipmentPicker({index:popup.index,slot:popup.slot,rows:popupRows,search,setSearch,group:equipmentGroup,setGroup:setEquipmentGroup,
         category:equipmentCategory,setCategory:setEquipmentCategory,sort:equipmentSort,setSort:setEquipmentSort,store,currentEquipment,disabled,listRef:popupList,
         onClose:()=>setPopup(null),onPick:pick,onClear:()=>pick({id:-1}),onAuto:slots[popup.index].keep[popup.slot]?()=>{const next=slots.slice(),s=next[popup.index];

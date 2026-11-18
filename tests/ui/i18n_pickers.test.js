@@ -7,17 +7,17 @@ const React={createElement:(type,props,...children)=>({type,props:props||{},chil
 const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
 const text=node=>walk(node).flatMap(n=>n.children.filter(c=>typeof c==='string'));
 test('picker locale changes only displayed strings, not identities or selection constraints',()=>{
- const shipPicker=createShipPicker(React),equipmentPicker=createEquipmentPicker(React);
+ const pickerReact={...React},renderShipPicker=require('../helpers/ship_picker_react')(pickerReact),shipPicker=createShipPicker(pickerReact),equipmentPicker=createEquipmentPicker(React);
  const store={info:{ships:{1:{api_ship_id:9,api_lv:42,api_cond:49,api_nowhp:8,api_maxhp:20}},equips:{}},const:{$ships:{9:{api_aftershipid:'10',api_afterlv:50}},$equips:{}}};
  const row={id:1,name:'日向改二',type:'驱逐',level:42,fleet:1};
  try{
   i18n.setLocale('ja-JP');
-  const a=shipPicker({index:0,rows:[row],store,kind:'normal'}),nodes=walk(a);
+  const a=renderShipPicker(()=>shipPicker({index:0,rows:[row],store,kind:'normal'})),nodes=walk(a);
   assert(nodes.some(n=>n.props['aria-label']==='艦娘を変更'));assert(text(a).includes('日向改二'));
   assert(nodes.some(n=>n.props['data-ship-index']===0&&n.props.key===1));
   assert(text(a).some(s=>s.includes('中破')));
   const b=equipmentPicker({index:0,slot:0,rows:[],store});assert(walk(b).some(n=>n.props['aria-label']==='装備を変更'));
-  i18n.setLocale('zh-TW');const c=shipPicker({index:0,rows:[row],store,kind:'normal'});
+  i18n.setLocale('zh-TW');const c=renderShipPicker(()=>shipPicker({index:0,rows:[row],store,kind:'normal'}));
   assert(walk(c).some(n=>n.props['aria-label']==='更換艦娘'));assert(text(c).includes('日向改二'));
   assert.deepEqual(createShipPicker.matchesLock(store,1,'all'),true);
  }finally{i18n.setLocale('zh-CN');}
@@ -51,8 +51,8 @@ test('unknown game reward names remain original even if they equal a resource la
  }finally{i18n.setLocale('zh-CN');}
 });
 test('ship picker does not translate unknown game-defined ship types even on a catalog collision',()=>{
- const Picker=createShipPicker(React),state={info:{ships:{1:{api_ship_id:9,api_lv:10,api_cond:49,api_nowhp:8,api_maxhp:20}}},const:{$ships:{9:{api_stype:99}},$shipTypes:{99:{api_name:'驱逐'}}}};
- try{i18n.setLocale('ja-JP');const tree=Picker({index:0,rows:[{id:1,name:'原名',type:'驱逐',level:10}],store:state,kind:'normal'});
+ const pickerReact={...React},renderShipPicker=require('../helpers/ship_picker_react')(pickerReact),Picker=createShipPicker(pickerReact),state={info:{ships:{1:{api_ship_id:9,api_lv:10,api_cond:49,api_nowhp:8,api_maxhp:20}}},const:{$ships:{9:{api_stype:99}},$shipTypes:{99:{api_name:'驱逐'}}}};
+ try{i18n.setLocale('ja-JP');const tree=renderShipPicker(()=>Picker({index:0,rows:[{id:1,name:'原名',type:'驱逐',level:10}],store:state,kind:'normal'}));
   const line=walk(tree).find(n=>n.type==='small'&&n.children.some(c=>typeof c==='string'&&c.includes('Lv.10')));assert.match(line.children[0],/^驱逐 ·/);
  }finally{i18n.setLocale('zh-CN');}
 });

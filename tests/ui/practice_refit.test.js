@@ -7,9 +7,10 @@ function setup(){
  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
   useRef:value=>refs[ri++]||(refs[ri-1]={current:value}),useState(initial){const i=si++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];}};
  const service={preview:()=>({}),createSnapshot:()=>({snapshotId:'x'}),recommendPracticeFleet:(args,onProgress)=>{request=args;return new Promise((yes,no)=>{resolve=yes;reject=no;});}};
+ const renderShipPicker=require('../helpers/ship_picker_react')(React);
  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>service});
  const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
- const render=()=>{si=0;ri=0;return Page({kind:'practice',automaticOperations:false});};
+ const render=()=>{si=0;ri=0;return renderShipPicker(()=>Page({kind:'practice',automaticOperations:false}));};
  const clickReplacement=()=>{let tree=render();walk(tree).filter(n=>n.props.className==='paa-wb-replace')[1].props.onClick();tree=render();
   const popup=walk(tree).find(n=>n.props['aria-label']==='替换舰娘'),row=walk(popup).find(n=>n.type==='button'&&n.props.key===3);assert(row,'replacement ship is available');return row.props.onClick();};
  return {store,states,render,walk,clickReplacement,get request(){return request;},get resolve(){return resolve;},get reject(){return reject;}};

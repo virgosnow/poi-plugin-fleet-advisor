@@ -23,8 +23,16 @@ function currentStatus(ship,row){
 // selection and the action applied to a pick stay with the owning page.
 function createShipPicker(React){
   const h=React.createElement;
-  return function ShipPicker({index,rows=[],search,setSearch,shipLock,setShipLock,shipType,setShipType,
-    shipSort,setShipSort,replacementType,replacementTypeLabel,disabled,onClose,onPick,listRef,store,kind,windowScroll=0,onWindowScroll=()=>{}}){
+  // Scrolling must update this child alone: the owning workbench also derives
+  // fleet, route, combat and candidate data during its render.
+  function ShipPickerList({rows,store,kind,disabled,onPick,listRef,resetKey}){
+    const [start,setStart]=React.useState(0),pending=React.useRef(null),portraitCache=React.useRef(null);
+    const graphs=store?.const?.$shipgraph,server=store?.info?.server?.ip;
+    if(!portraitCache.current||portraitCache.current.graphs!==graphs||portraitCache.current.server!==server||portraitCache.current.rows!==rows)
+      portraitCache.current={graphs,server,rows,graphIndex:Array.isArray(graphs)?new Map(graphs.filter(Boolean).map(g=>[Number(g.api_id),g])):null,urls:new Map()};
+    const placementEffect=React.useLayoutEffect||React.useEffect;
+    placementEffect(()=>{if(listRef?.current)listRef.current.scrollTop=0;pending.current=null;setStart(0);},[resetKey]);
+    placementEffect(()=>{if(pending.current==null)return;listRef?.current?.querySelector(`[data-ship-index="${pending.current}"]`)?.focus();pending.current=null;},[start]);
     const t=i18n.t,knownTypes=require('../workbench/workbench_model').TYPES;
     const displayType=(id,label)=>Object.hasOwn(knownTypes,Number(id))?t(label):store?.const?.$shipTypes?.[id]?.api_name===label?label:t(label);
     const localStatus=value=>{
@@ -34,20 +42,34 @@ function createShipPicker(React){
       if(remodel)return t('下一改造 Lv.{level}{achieved}',{level:remodel[1],achieved:remodel[2]?t('（已达）'):''});
       return t(value);
     };
-    const graphs=store?.const?.$shipgraph,graphIndex=Array.isArray(graphs)?new Map(graphs.filter(Boolean).map(g=>[Number(g.api_id),g])):null;
-    const urls=new Map(),{shipPortrait,damageState}=require('../../application/models/portrait');
-    const portrait=row=>{const ship=store?.info?.ships?.[row.id],key=`${ship?.api_ship_id}:${damageState(ship)||'normal'}`;
-      if(!urls.has(key))urls.set(key,shipPortrait(store,ship,undefined,graphIndex,require('../models/presentation_model').portraitUrl));
-      const image=urls.get(key);return require('./ship_portrait')(h,{name:row.name,...image,portrait:image.portrait||row.portrait},
+    const {shipPortrait,damageState}=require('../../application/models/portrait');
+    const portrait=row=>{const ship=store?.info?.ships?.[row.id],key=`${ship?.api_ship_id}:${damageState(ship)||'normal'}`,cache=portraitCache.current;
+      if(!cache.urls.has(key))cache.urls.set(key,shipPortrait(store,ship,undefined,cache.graphIndex,require('../models/presentation_model').portraitUrl));
+      const image=cache.urls.get(key);return require('./ship_portrait')(h,{name:row.name,...image,portrait:image.portrait||row.portrait},
         {props:{className:'paa-wb-portrait'},lazy:true});};
-    const visible=rows,start=Math.min(Math.max(0,Math.floor(windowScroll/ROW_STEP)-OVERSCAN),Math.max(0,visible.length-WINDOW_SIZE)),end=Math.min(visible.length,start+WINDOW_SIZE);
+    const first=Math.min(start,Math.max(0,rows.length-WINDOW_SIZE)),end=Math.min(rows.length,first+WINDOW_SIZE);
+    const windowStart=top=>Math.min(Math.max(0,Math.floor(top/ROW_STEP)-OVERSCAN),Math.max(0,rows.length-WINDOW_SIZE));
     const keys=e=>{if(e.key!=='Tab')return;const current=e.target.closest?.('button[data-ship-index]');if(!current)return;
       let next=Number(current.dataset.shipIndex)+(e.shiftKey?-1:1);
-      while(next>=0&&next<visible.length&&(disabled||visible[next].unavailable))next+=e.shiftKey?-1:1;
-      if(next<0||next>=visible.length||next>=start&&next<end)return;
-      e.preventDefault();const list=e.currentTarget,top=Math.max(0,(next-(e.shiftKey?0:4))*ROW_STEP);list.scrollTop=top;onWindowScroll(top);
-      list.ownerDocument.defaultView.requestAnimationFrame(()=>list.querySelector(`button[data-ship-index="${next}"]`)?.focus());
+      while(next>=0&&next<rows.length&&(disabled||rows[next].unavailable))next+=e.shiftKey?-1:1;
+      if(next<0||next>=rows.length||next>=first&&next<end)return;
+      e.preventDefault();pending.current=next;const top=Math.max(0,(next-(e.shiftKey?0:4))*ROW_STEP);
+      e.currentTarget.scrollTop=top;setStart(windowStart(top));
     };
+    return h('div',{className:'paa-wb-popup-list','aria-label':t('舰娘列表'),ref:listRef,
+      onScroll:e=>setStart(windowStart(e.currentTarget.scrollTop)),onKeyDown:keys},
+      first?h('div',{'aria-hidden':true,style:{height:first*ROW_STEP}}):null,...rows.slice(first,end).map((row,offset)=>{
+      const ship=store?.info?.ships?.[row.id],master=store?.const?.$ships?.[ship?.api_ship_id];
+      const detail=row.unavailable||(kind==='practice'?nextRemodel(master,ship):currentStatus(ship,row));
+      return h('button',{key:row.id,type:'button','data-ship-index':first+offset,disabled:disabled||!!row.unavailable,onClick:()=>onPick(row),style:{height:53,minHeight:53,boxSizing:'border-box',overflow:'hidden'}},
+        portrait(row),h('span',{style:{minWidth:0,overflow:'hidden'}},h('strong',{style:{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}},row.name),h('small',{style:{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}},`${displayType(master?.api_stype,row.type)} · Lv.${row.level} · ${localStatus(detail)}`)));
+    }),end<rows.length?h('div',{'aria-hidden':true,style:{height:(rows.length-end)*ROW_STEP}}):null,
+      !rows.length?h('p',{className:'paa-muted'},t('没有匹配舰娘，请调整筛选或搜索。')):null);
+  }
+  return function ShipPicker({index,rows=[],search,setSearch,shipLock,setShipLock,shipType,setShipType,
+    shipSort,setShipSort,replacementType,replacementTypeLabel,disabled,onClose,onPick,listRef,store,kind}){
+    const t=i18n.t,knownTypes=require('../workbench/workbench_model').TYPES;
+    const displayType=(id,label)=>Object.hasOwn(knownTypes,Number(id))?t(label):store?.const?.$shipTypes?.[id]?.api_name===label?label:t(label);
     return h('div',{className:'paa-wb-popup-shade','data-picker':'ship',onClick:onClose},
       h('section',{className:'paa-wb-popup','data-picker':'ship',role:'dialog','aria-modal':true,'aria-label':t('替换舰娘'),onClick:e=>e.stopPropagation()},
         h('div',{className:'paa-wb-section-head'},h('h3',null,t('第 {n} 位 · 选择舰娘',{n:index+1})),h('span',{className:'paa-ship-picker-count'},t('{n} 艘',{n:rows.length})),h('button',{type:'button',onClick:onClose},t('关闭'))),
@@ -63,15 +85,7 @@ function createShipPicker(React){
           h('div',{className:'paa-wb-ship-filter-row',role:'group','aria-label':t('锁定筛选')},h('span',null,t('锁定')),
             h('div',{className:'paa-wb-ship-filter-options'},...[['all','全部'],['locked','已锁定'],['unlocked','未锁定']].map(([key,label])=>
               h('button',{key,type:'button','aria-pressed':shipLock===key,onClick:()=>setShipLock(key)},t(label)))))),
-        h('div',{className:'paa-wb-popup-list','aria-label':t('舰娘列表'),ref:listRef,onScroll:e=>onWindowScroll(e.currentTarget.scrollTop),onKeyDown:keys},
-          start?h('div',{'aria-hidden':true,style:{height:start*ROW_STEP}}):null,...visible.slice(start,end).map((row,offset)=>{
-          const ship=store?.info?.ships?.[row.id],master=store?.const?.$ships?.[ship?.api_ship_id];
-          const detail=row.unavailable||(kind==='practice'?nextRemodel(master,ship):currentStatus(ship,row));
-          return h('button',{key:row.id,type:'button','data-ship-index':start+offset,disabled:disabled||!!row.unavailable,onClick:()=>onPick(row),style:{height:53,minHeight:53,boxSizing:'border-box',overflow:'hidden'}},
-            portrait(row),h('span',{style:{minWidth:0,overflow:'hidden'}},h('strong',{style:{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}},row.name),h('small',{style:{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}},`${displayType(master?.api_stype,row.type)} · Lv.${row.level} · ${localStatus(detail)}`)));
-        }),
-          end<visible.length?h('div',{'aria-hidden':true,style:{height:(visible.length-end)*ROW_STEP}}):null,
-          !rows.length?h('p',{className:'paa-muted'},t('没有匹配舰娘，请调整筛选或搜索。')):null)));
+        h(ShipPickerList,{rows,store,kind,disabled,onPick,listRef,resetKey:JSON.stringify([index,search,shipType,shipLock,shipSort])})));
   };
 }
 module.exports=createShipPicker;

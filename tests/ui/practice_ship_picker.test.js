@@ -8,8 +8,9 @@ test('level 99 remains selectable manually as a training target and fleet member
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},useRef:value=>({current:value}),
     useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
   const renderTraining=require('../helpers/training_picker_react')(React);
+  const renderShipPicker=require('../helpers/ship_picker_react')(React);
   const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({valid:true})})});
-  const render=()=>{i=0;return renderTraining(()=>Page({kind:'practice',automaticOperations:true,onApply:()=>{applied++;}}));};
+  const render=()=>{i=0;return renderShipPicker(()=>renderTraining(()=>Page({kind:'practice',automaticOperations:true,onApply:()=>{applied++;}})));};
   const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
   let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-training-trigger').props.onClick();tree=render();
   const training=walk(tree).find(n=>n.props.className==='paa-practice-training-option'&&n.props.key===1);
@@ -47,8 +48,9 @@ test('practice uses the shared picker and remembers the lock filter until cleare
   store.practiceState={known:true,opponents:[],revision:1};store.questState={known:true,tasks:[]};
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},useRef:value=>({current:value}),
     useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+  const renderShipPicker=require('../helpers/ship_picker_react')(React);
   const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
-  const render=()=>{i=0;return Page({kind:'practice',automaticOperations:false});};
+  const render=()=>{i=0;return renderShipPicker(()=>Page({kind:'practice',automaticOperations:false}));};
   const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
   const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join('');
   const find=(tree,predicate)=>walk(tree).find(predicate);

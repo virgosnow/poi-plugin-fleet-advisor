@@ -176,11 +176,12 @@ function harness(kind='normal',automaticFilters,storeView=store=>store){
   const service={createSnapshot:()=>({snapshotId:'test'}),preview:(...args)=>controller.preview(...args),
     recommendNormalFleet:()=>{calls.fleet++;return {recommendations:[plan(2,'guide:3-5-01'),plan(1,'guide:3-5-05')]};},
     recommendNormalEquipment:args=>{calls.equipment++;return {scheme:args.scheme};}};
+  const renderShipPicker=require('../helpers/ship_picker_react')(React);
   const Workbench=require('../../src/ui/workbench/workbench')(React,{getController:()=>service,getStore:()=>storeView(store)});
   const names=[...String(Workbench).split('React.useRef')[0].matchAll(/\[\s*(\w+)\s*,\s*\w+\s*\]\s*=\s*React\.useState\(/g)].map(m=>m[1]);
   const stateIndex=name=>{const index=names.indexOf(name);assert(index>=0,'Unknown workbench state: '+name);return index;};
   const get=name=>state[stateIndex(name)],set=(name,value)=>{state[stateIndex(name)]=value;};
-  const render=(props={})=>{index=0;refIndex=0;return Workbench({kind,busy:false,automaticFilters,automaticOperations:true,...props});};
+  const render=(props={})=>{index=0;refIndex=0;return renderShipPicker(()=>Workbench({kind,busy:false,automaticFilters,automaticOperations:true,...props}));};
   const find=(node,predicate)=>{if(!node||typeof node!=='object')return;return predicate(node)?node:node.children?.map(n=>find(n,predicate)).find(Boolean);};
   const control=(tree,label)=>{
     if(['参考路线','攻略流派'].includes(label)){
