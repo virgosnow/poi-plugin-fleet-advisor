@@ -30,6 +30,18 @@ test('multiple recorded enemy formations retain a conservative phase-aware refer
   assert.equal(enemyFormation(formations,[{submarine:true}],'battle'),'単横');
   assert.equal(enemyFormation({formation:[]},[],'battle'),undefined);
 });
+test('optional transport objectives count sunk transports across the same battle samples',()=>{
+  const f=fixture({count:6,type:2,fire:70,torpedo:50,armor:35,hp:60});
+  const option=plans.recommendedOptions('2-2','B').find(row=>row.id==='2-2-transport-carriers');
+  const map=previewForMap('2-2',{target:'B',paths:plans.optionPaths(option)});
+  const p={...map,referenceOnly:false,selectedPathsVerified:true,incomplete:false,truncated:false};
+  const result=assess(f,p,{route:{area:'2-2',targetNodes:['B']},objectiveEnemyIds:[1513,1526]});
+  assert.equal(result.status,'estimated',result.reasons?.join('；'));
+  const target=result.diagnostics.target;assert(target?.objective);assert.equal(target.objective.seen,target.visits*2);
+  assert(target.objective.sunk<=target.objective.seen);assert(target.objective.allSunk<=target.visits);
+  const ordinary=assess(f,p,{route:{area:'2-2',targetNodes:['B']}});
+  assert.equal(ordinary.diagnostics.target.objective,undefined,'ordinary forecasts retain their original shape');
+});
 test('1-6 terminal resource consumption cannot affect a later battle',()=>{
   const nodes=new Map([['E',{}],['F',{}],['B',{}]]),path=['A','E','G','F','B','N'];
   assert.equal(laterBattleExists(path,path.indexOf('N'),nodes),false);

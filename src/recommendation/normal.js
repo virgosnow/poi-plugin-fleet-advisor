@@ -38,6 +38,7 @@ const {questRequirements,createQuestChecker,createQuestPrecheck,questSeeds}=requ
 const {adaptiveHullGroups,flagshipRouteSeeds,confirmedRouteEvidence,bestPathDiagnostics}=require('./normal_route_search');
 const airRaidTraining=require('./loadout/air_raid_training');
 const resourceRoutes=require('./resource_routes');
+const transportFarming=require('./transport_farming');
 const {guideHull,guidePolicy,guideReady,guideSeeds,guideShipAllowed,guideSource,oneOneSeeds,specialFleetSeeds,specialPositionLocks}=require('./strategies');
 const previewForSnapshot=(store,area,options={})=>previewForMap(area,{...options,encounterStage:encounterStage(store,area,options.phase)});
 
@@ -658,7 +659,8 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       // favor combat strength; one particular branch is only a small tie-break.
       (option.arrivalMode==='boss'?rankedChance.min*100:0)-planned.losShortfall*1e9+
       (seed.guideSuitable?3e9:0)+trainingEscorts*1e10+pathScores(seed,option).rank-seed.scores.routePriority*1e8+
-      (option.resourceGoal?resourceRoutes.estimate(store,seed.scheme,seed.route,option).utility*1000:0);
+      (option.resourceGoal?resourceRoutes.estimate(store,seed.scheme,seed.route,option).utility*1000:0)-
+      (transportFarming.applies(option)?transportFarming.estimate(store,seed.scheme,seed.route,option,pathScores(seed,option)).penalty:0);
     cached.set(key,rank);return rank;
   };
   const perPathSeeds=requestedRoutes.flatMap(option=>seeds.filter(s=>pathRank(s,option,true)>-Infinity)
@@ -1059,6 +1061,29 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       }
     }
   }
+  for(const option of requestedRoutes.filter(transportFarming.applies)){
+    const seenShapes=new Set(),bases=candidates.filter(row=>validFor(row,option)).sort((a,b)=>pathRank(b,option)-pathRank(a,option))
+      .filter(executable).filter(row=>{const key=row.route.ships.map(ship=>ship.stype).sort((a,b)=>a-b).join(',');
+        if(seenShapes.has(key))return false;seenShapes.add(key);return true;}).slice(0,6);
+    for(const base of bases){
+      const allowed=equipmentForFleet(inventory,base.scheme.ships,args.automaticFilters);
+      const variants=transportFarming.variants(store,base.scheme,allowed,args.heldSlots,24);if(!variants.length)continue;
+      const baseline=transportFarming.combatReference(store,base.scheme,base.route,
+        profileForRoute(area,base.route,routeProfilePaths(base.route,option)),args.landBases);
+      if(!baseline)continue;
+      for(const proposal of variants){
+        const trial=evaluateCandidate(proposal.ships.map(entry=>ctx.byId.get(entry.id)),proposal,true);
+        if(!trial||!validFor(trial,option)||!executable(trial))continue;
+        const before=strictChance(base,option),after=strictChance(trial,option);
+        if(after.min+1e-9<before.min||planning(trial,option).losShortfall>planning(base,option).losShortfall||
+          pathScores(trial,option).airRankingTier<pathScores(base,option).airRankingTier||
+          (pathScores(trial,option).openingTorpedoCount??0)<(pathScores(base,option).openingTorpedoCount??0))continue;
+        const combat=transportFarming.combatReference(store,trial.scheme,trial.route,
+          profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),args.landBases);
+        if(transportFarming.preservesCombat(baseline,combat))candidates.push(trial);
+      }
+    }
+  }
   const routeResults=requestedRoutes.map(option=>{
     const possible=candidates.filter(row=>row.profile?.routePaths?.some(p=>routePlans.optionPaths(option).some(nodes=>p.nodes.join('>')===nodes.join('>')))&&pathRank(row,option)>-Infinity);
     const viable=possible.filter(row=>reachable(row,option)&&(!option.strategy||routePlans.strategyAssessment(row.route,option).eligible))
@@ -1074,6 +1099,22 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
         const rank=new Map(samples.map(({row,risk})=>[row,pathRank(row,option)-risk*1e8]));
         samples.sort((a,b)=>rank.get(b.row)-rank.get(a.row));
         const selected=new Set(finalists);viable.splice(0,viable.length,...samples.map(row=>row.row),...viable.filter(row=>!selected.has(row)));
+      }
+    }
+    if(transportFarming.applies(option)){
+      // Compare distinct hull groups: six nearly identical loadouts should
+      // not crowd a cheaper viable fleet out of the bounded combat check.
+      const seenShapes=new Set(),finalists=viable.filter(executable).filter(row=>{
+        const key=row.route.ships.map(ship=>ship.stype).sort((a,b)=>a-b).join(',');
+        if(seenShapes.has(key))return false;seenShapes.add(key);return true;
+      }).slice(0,6);
+      const samples=finalists.map(row=>({row,combat:transportFarming.combatReference(store,row.scheme,row.route,
+        profileForRoute(area,row.route,routeProfilePaths(row.route,option)),args.landBases)}));
+      if(samples.length>1&&samples.every(sample=>sample.combat)){
+        const rank=new Map(samples.map(({row,combat})=>[row,pathRank(row,option)+combat.sunk/combat.seen*200000+
+          combat.allSunk/combat.visits*300000-combat.severe*60000]));
+        samples.sort((a,b)=>rank.get(b.row)-rank.get(a.row));
+        const selected=new Set(finalists);viable.splice(0,viable.length,...samples.map(sample=>sample.row),...viable.filter(row=>!selected.has(row)));
       }
     }
     const item=viable.find(executable),chance=item?strictChance(item,option):null;
@@ -1125,7 +1166,7 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
         (combatPriorityCount?'；2-3 六潜艇默认优先雷击输出，制空状态仍按实际配装计算':'')},
     recommendations:options.map((item,i)=>{
       const option=requestedRoutes.find(o=>o.key===item.routeKey);
-      let scheme=option.fallback?item.scheme:orderEquipment(store,item.scheme,args.heldSlots);
+      let scheme=option.fallback||transportFarming.applies(option)?item.scheme:orderEquipment(store,item.scheme,args.heldSlots);
       if(scheme!==item.scheme)ctx.preview.preview('fleet',scheme);
       let route=scheme===item.scheme?item.route:routes.evaluateSearchRoute(store,{area,target,phase,fleet:ctx.fleet,scheme});
       let profile=scheme===item.scheme?item.profile:profileForRoute(area,route,item.profile.routePaths?.map(p=>p.nodes));
@@ -1138,7 +1179,7 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       perf.stage('selection.fleet-order',()=>{
       // Reuse the existing equipped-winner evaluator. No new batch, hull
       // generation, or specialist fitting chain is started for these trials.
-      for(const proposal of option.fallback||option.resourceGoal?[]:auxiliaryVariants(store,scheme,equipmentForFleet(inventory,scheme.ships,args.automaticFilters),{profile,heldSlots:args.heldSlots})){
+      for(const proposal of option.fallback||option.resourceGoal||transportFarming.applies(option)?[]:auxiliaryVariants(store,scheme,equipmentForFleet(inventory,scheme.ships,args.automaticFilters),{profile,heldSlots:args.heldSlots})){
         auxiliaryRefinement.tried++;const trial=evaluateCandidate(scheme.ships.map(e=>ctx.byId.get(e.id)),proposal.scheme,true);
         if(!trial)continue;
         const next=pathScores(trial,option);
@@ -1152,7 +1193,7 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
         scheme=trial.scheme;route=trial.route;profile=profileForRoute(area,route,routeProfilePaths(route,option));scores=next;
         auxiliaryRefinement.improved++;perf.count('loadout.auxiliary.accepted');
       }
-      for(const choice of option.fallback?[]:fleetOrderChoices(store,scheme,profile,scheme.ships.map(e=>ctx.byId.get(e.id)),
+      for(const choice of option.fallback||transportFarming.applies(option)?[]:fleetOrderChoices(store,scheme,profile,scheme.ships.map(e=>ctx.byId.get(e.id)),
         {locked:positionLocks,air:scores})){
         fleetOrdering.tried++;
         const trial=evaluateCandidate(choice.scheme.ships.map(e=>ctx.byId.get(e.id)),choice.scheme,true);
@@ -1170,6 +1211,7 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       return {rank:i+1,routeKey:item.routeKey,selectedPath:item.selectedPath,pathChance:item.pathChance,
       scheme,route:{...route,fixedArrivalCondition:routes.fixedArrivalCondition(route)},profile,
       ...(option.resourceGoal?{resourceEstimate:resourceRoutes.estimate(store,scheme,route,option)}:{}),
+      ...(transportFarming.applies(option)?{transportRecovery:transportFarming.recovery(store,scheme)}:{}),
       ...(orderReason?{fleetOrder:{reason:orderReason}}:{}),scores,donorShipIds:item.donorShipIds,
       routeAfterEquipPending:item.routeAfterEquipPending,
       note:'舰娘与装备来自快照；可组合建议水上战、对潜、对地、制空与索敌换装，借装来源见 donorShipIds；Boss 前弹药按满补给估算，随机路线显示范围'};}),
@@ -1246,7 +1288,7 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
       // bonus on a cached score when the same candidate is evaluated again.
       const equipmentAirGoal=area==='7-4'&&target==='O'&&selectedRoute?.resourceGoal?'ignore':'superiority';
       const scored=scoreRoute(route,profile,rows,equipmentAirGoal,area,store,candidate);
-      const scores=scored.airPriority==='combat'?{...scored}:scored;
+      const scores={...scored};
       const pathChance=selectedRoute?routePlans.optionPlanning(route,selectedRoute).chance:null;
       // Fleet ranking mostly uses observed hull stats. For a fixed set of
       // hulls, also compare the actual weapon changes in surface encounters.
@@ -1341,6 +1383,19 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
     .sort((a,b)=>b.scores.rank-a.scores.rank).slice(0,4)){
     for(const proposal of resourceRoutes.variants(store,seed.scheme,allowedInventory,heldSlots,selectedRoute.resourceGoal.kind))evaluate(proposal);
   }
+  if(transportFarming.applies(selectedRoute))for(const seed of candidates.filter(row=>row.planning?.chance?.probability>0)
+    .sort((a,b)=>b.scores.rank-a.scores.rank).slice(0,3)){
+    const proposals=transportFarming.variants(store,seed.scheme,allowedInventory,heldSlots,24);if(!proposals.length)continue;
+    const baseline=transportFarming.combatReference(store,seed.scheme,seed.route,seed.profile,landBases);if(!baseline)continue;
+    for(const proposal of proposals){
+      const trial=evaluate(proposal);if(!trial)continue;
+      const combat=transportFarming.combatReference(store,trial.scheme,trial.route,trial.profile,landBases);
+      if(trial.planning.chance.min<seed.planning.chance.min||trial.planning.losShortfall>seed.planning.losShortfall||
+        trial.scores.airRankingTier<seed.scores.airRankingTier||
+        (trial.scores.openingTorpedoCount??0)<(seed.scores.openingTorpedoCount??0)||
+        !transportFarming.preservesCombat(baseline,combat))candidates.pop();
+    }
+  }
   const rank=row=>{
     if(!selectedRoute)return (row.evidence?.pathChance.probability||0)*1e13+row.scores.rank;
     const chance=routePlans.strategyAssessment(row.route,selectedRoute)?.chance||routePlans.optionPlanning(row.route,selectedRoute).chance;
@@ -1348,7 +1403,8 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
     return (chance.max>0?1e15:0)+(row.planning.losShortfall===0?1e14:0)+arrival*1e13+
       (selectedRoute.arrivalMode==='boss'?chance.min*1e11:0)+
       -row.planning.losShortfall*1e9+row.scores.rank-row.scores.routePriority*1e8+
-      (selectedRoute.resourceGoal?resourceRoutes.estimate(store,row.scheme,row.route,selectedRoute).utility*1000:0);
+      (selectedRoute.resourceGoal?resourceRoutes.estimate(store,row.scheme,row.route,selectedRoute).utility*1000:0)-
+      (transportFarming.applies(selectedRoute)?transportFarming.estimate(store,row.scheme,row.route,selectedRoute,row.scores).penalty:0);
   };
   const baselineEligible=baselineCandidate&&(selectedRoute?
     routePlans.fleetRequirementAssessment(baselineCandidate.route,selectedRoute).eligible&&
@@ -1383,7 +1439,7 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
     throw error('INVALID_QUERY',(selectedRoute?.strategy?strategyFailure(store,ctx,selectedRoute,inventory,heldSlots):'当前舰娘及保留装备未配出到达率可确认的方案。')+
       (diagnostics?.warnings.length?'\n'+diagnostics.warnings.join('\n'):''));
   }
-  for(const proposal of selectedRoute?.resourceGoal?[]:auxiliaryVariants(store,chosen.scheme,inventory,{profile:chosen.profile,heldSlots})){
+  for(const proposal of selectedRoute?.resourceGoal||transportFarming.applies(selectedRoute)?[]:auxiliaryVariants(store,chosen.scheme,inventory,{profile:chosen.profile,heldSlots})){
     const trial=evaluate(proposal.scheme);if(!trial)continue;
     if(!preservesCombat(trial))continue;
     if(selectedRoute&&(!routePlans.fleetRequirementAssessment(trial.route,selectedRoute).eligible||
@@ -1398,7 +1454,7 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
       rank(trial)<=rank(chosen))continue;
     chosen=trial;perf.count('loadout.auxiliary.accepted');
   }
-  const ordered=orderEquipment(store,chosen.scheme,heldSlots);
+  const ordered=transportFarming.applies(selectedRoute)?chosen.scheme:orderEquipment(store,chosen.scheme,heldSlots);
   const orderedCandidate=ordered===chosen.scheme?chosen:evaluate(ordered);
   const checked=orderedCandidate&&preservesCombat(orderedCandidate)?orderedCandidate:chosen;
   return {scheme:checked.scheme,variants:candidates.length,selectedPath:selectedRoute?(routePlans.optionPaths(selectedRoute).length>1?checked.planning.nodes:selectedRoute.nodes):checked.evidence.selectedPath,

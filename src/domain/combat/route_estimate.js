@@ -149,7 +149,7 @@ function combineBranches(readings){
     '总评价在所选分支内按参考概率加权；逐点明细为综合较不利分支的参考场景'])],
     diagnostics:{...conservative.diagnostics,representativePath:conservative.path,branches:summary}};
 }
-function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,_singleBranch=false}={}){
+function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,objectiveEnemyIds,_singleBranch=false}={}){
   if(!scheme?.ships?.length||scheme.ships.length>6)return unknown('舰队资料不足');
   if(!profile||profile.referenceOnly||!profile.selectedPathsVerified)return unknown('所选路线尚未核对');
   if(!Number.isInteger(samples)||samples<LIMITS.samples||samples>64||samples%2)return unknown('参考场景数量无效');
@@ -160,7 +160,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       const rows=[];
       for(let i=0;i<profile.routePaths.length;i++){
         const result=evaluateRoute(store,scheme,{...profile,routePaths:[profile.routePaths[i]]},
-          {route,airPower,landBases,now,seed,samples,_singleBranch:true});
+          {route,airPower,landBases,now,seed,samples,objectiveEnemyIds,_singleBranch:true});
         if(result.status!=='estimated')return result;
         rows.push({probability:chances[i],result});
       }
@@ -367,6 +367,8 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   const destination=chosen.path.nodes.at(-1);
   const targetBattle=prepared.find(step=>step.target&&step.id===destination);
   const targetResults=targetBattle?{id:destination,visits:0,sVictories:0,severe:0,flagshipDamage:0,fleetDamage:0,includeNight:targetBattle.prep.includeNight||targetBattle.prep.kind==='nightBattle'}:null;
+  const objectiveIds=Array.isArray(objectiveEnemyIds)&&objectiveEnemyIds.length?new Set(objectiveEnemyIds):null;
+  if(targetResults&&objectiveIds)targetResults.objective={seen:0,sunk:0,allSunk:0};
   let objectiveProgress=0,ran=0,completed=0,stoppedBeforeTarget=0;
   const batches=[{progress:0,count:0},{progress:0,count:0}];
   for(let sample=0;sample<samples;sample++){
@@ -398,6 +400,12 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
         targetProgress=hp.every(value=>value>0)?Math.max(0,Math.min(1,.7*flagship+.3*result.enemyLost)):0;
         targetResults.visits++;targetResults.sVictories+=Number(targetCleared);targetResults.severe+=Number(result.severe);
         targetResults.flagshipDamage+=flagship;targetResults.fleetDamage+=result.enemyLost;
+        if(targetResults.objective){
+          const indices=step.prep.foes.flatMap((foe,index)=>objectiveIds.has(foe.id)?[index]:[]);
+          const sunk=indices.filter(index=>result.enemyHp[index]===0).length;
+          targetResults.objective.seen+=indices.length;targetResults.objective.sunk+=sunk;
+          targetResults.objective.allSunk+=Number(indices.length>0&&sunk===indices.length);
+        }
       }
       step.observed.visits++;
       step.observed.loss+=fleet.reduce((sum,ship,i)=>sum+Math.max(0,(before[i]-hp[i])/ship.hp),0)/fleet.length;
