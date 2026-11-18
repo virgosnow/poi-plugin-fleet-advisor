@@ -40,7 +40,7 @@ function reasonText(reason){
     default:return '';
   }
 }
-function structuredEvaluator(store,kind,value){
+function structuredEvaluator(store,kind,value,targetFleet){
   const settings=normalizeGroup(kind,value),masters=store.const?.$ships||{};
   // Names like zwei/due/Mk.II are not reliable remodel indicators. Use the
   // master's incoming remodel edges, including reversible conversions.
@@ -48,6 +48,9 @@ function structuredEvaluator(store,kind,value){
   const repairing=new Set((store.info.repairs||[]).map(d=>Number(typeof d==='object'?d.api_ship_id:d)));
   const away=new Set((store.info.fleets||[]).filter(f=>Number(f.api_mission?.[0]||0)!==0).flatMap(f=>f.api_ship||[]));
   const fleetShips=new Set((store.info.fleets||[]).flatMap(f=>f.api_ship||[]).map(Number).filter(id=>id>0));
+  const target=Number.isInteger(targetFleet)&&targetFleet>=1&&targetFleet<=4?store.info.fleets?.[targetFleet-1]:null;
+  // Only the target's idle members are exempt; an away fleet remains busy.
+  const targetShips=new Set(target&&Array.isArray(target.api_mission)&&Number(target.api_mission[0])===0?(target.api_ship||[]).map(Number):[]);
   return id=>{
     const ship=store.info.ships[id],master=masters[ship?.api_ship_id];if(!ship||!master)return [{code:'missingShip'}];
     const reasons=[];
@@ -59,12 +62,12 @@ function structuredEvaluator(store,kind,value){
     if(settings.excludeUnlocked&&Number(ship.api_locked)===0)reasons.push({code:'unlocked'});
     if(settings.excludeHeavyDamage&&Number(ship.api_maxhp)>0&&Number(ship.api_nowhp)/Number(ship.api_maxhp)<=.25)reasons.push({code:'heavyDamage'});
     if(settings.excludeFatigued&&Number(ship.api_cond)<40)reasons.push({code:'fatigued'});
-    if(settings.excludeFleetShips&&fleetShips.has(Number(id)))reasons.push({code:'fleetShips'});
+    if(settings.excludeFleetShips&&fleetShips.has(Number(id))&&!targetShips.has(Number(id)))reasons.push({code:'fleetShips'});
     return reasons;
   };
 }
-function evaluator(store,kind,value){
-  const evaluate=structuredEvaluator(store,kind,value);
+function evaluator(store,kind,value,targetFleet){
+  const evaluate=structuredEvaluator(store,kind,value,targetFleet);
   return id=>evaluate(id).map(reasonText);
 }
 // Optional future planning when busy ships are explicitly included. Only the
@@ -85,7 +88,7 @@ function planningStore(store,settings){
 // Inspect the full owned roster, not the already-filtered search pool. The
 // context's availability is authoritative (including manual ship overrides).
 function shipRequirementWarningDetails(store,requirements,ctx,settings,{compact=false}={}){
-  const reasons=structuredEvaluator(store,'normal',settings),rows=[...ctx.byId.values()];
+  const reasons=structuredEvaluator(store,'normal',settings,ctx.fleet),rows=[...ctx.byId.values()];
   const away=new Set(store.info.fleets.filter(f=>Number(f.api_mission?.[0]||0)!==0).flatMap(f=>f.api_ship||[]));
   const repair=new Set((store.info.repairs||[]).map(d=>Number(typeof d==='object'?d.api_ship_id:d)));
   const family=row=>typeof row.master.api_yomi==='string'&&row.master.api_yomi.trim()?

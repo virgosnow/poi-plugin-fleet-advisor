@@ -11,6 +11,31 @@ function source(){
   s.info.ships[4].api_lv=29;s.info.ships[5].api_cond=39;s.info.ships[6].api_nowhp=5;s.info.ships[7].api_locked=0;
   return s;
 }
+test('target fleet members bypass only the fleet-membership exclusion',()=>{
+  const s=source();s.info.fleets[0].api_ship=[2,5];s.info.fleets[1].api_ship=[3];
+  for(const kind of ['normal','expedition','practice']){
+    const settings={...F.DEFAULTS[kind],excludeFleetShips:true};
+    assert.deepEqual(F.evaluator(s,kind,settings,1)(2),[]);
+    assert(F.evaluator(s,kind,settings,1)(3).includes('编队内的舰娘'));
+    assert.deepEqual(F.evaluator(s,kind,settings,1)(5),['士气低于 40']);
+    assert(F.evaluator(s,kind,settings,2)(2).includes('编队内的舰娘'));
+    s.info.fleets[0].api_mission=[1,1];
+    assert(F.evaluator(s,kind,settings,1)(2).includes('远征中'));
+    assert(F.evaluator(s,kind,settings,1)(2).includes('编队内的舰娘'));
+    s.info.fleets[0].api_mission=[0,0];
+  }
+  const W=require('../../src/ui/workbench/workbench_model');
+  assert.deepEqual(W.prepareReplacementCandidates(s,{kind:'practice',fleet:1}).find(row=>row.id===2).preferenceReasons,[]);
+  assert(W.prepareReplacementCandidates(s,{kind:'practice',fleet:2}).find(row=>row.id===2).preferenceReasons.includes('编队内的舰娘'));
+  const {context}=require('../../src/recommendation/context');
+  for(const defaultFleet of [1,2]){
+    const settings={...F.DEFAULTS[defaultFleet===1?'normal':'expedition'],excludeFleetShips:true};
+    const first=context(s,{fleet:1,automaticFilters:settings},defaultFleet);
+    const second=context(s,{fleet:2,automaticFilters:settings},defaultFleet);
+    assert.equal(first.byId.get(2).available,true);assert.equal(first.byId.get(3).available,false);
+    assert.equal(second.byId.get(2).available,false);assert.equal(second.byId.get(3).available,true);
+  }
+});
 test('independent defaults, remodel graph, inclusive level boundary and sortie-specific exclusions',()=>{
   const s=source(),normal=F.evaluator(s,'normal'),exp=F.evaluator(s,'expedition');
   assert.deepEqual(normal(1),['未改造']);assert.deepEqual(normal(2),[]);assert.deepEqual(normal(3),[]);

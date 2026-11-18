@@ -4,6 +4,19 @@ const fixture=require('../helpers/workbench_fixture'),W=require('../../src/ui/wo
 const {Controller}=require('../../src/application/controller');
 const {recommendNormalEquipment}=require('../../src/recommendation/index');
 
+test('departure changes the expedition target without clearing its draft',()=>{
+  const h=harness('expedition');
+  h.store.info.fleets[1].api_mission=[0,0,0];h.store.info.fleets[2].api_mission=[0,0,0];
+  h.set('slots',[W.entry(h.store,2),null,null,null,null,null]);
+  const before=JSON.stringify(h.get('slots'));
+  const observe=()=>{h.render();const effect=h.effects.filter(item=>String(item.fn).includes('afterExpeditionDeparture')).at(-1);return effect.fn();};
+  let stop=observe();stop();
+  h.store.info.fleets[1].api_mission[0]=1;
+  stop=observe();stop();
+  assert.equal(h.get('fleet'),3);assert.equal(JSON.stringify(h.get('slots')),before);
+  assert.equal(h.calls.fleet,0);assert.equal(h.calls.equipment,0);
+});
+
 test('equipment-only recommendation keeps exact hulls, gaps, pins and manually reserved equipment',()=>{
   const store=fixture();
   store.const.$equips[500]={api_id:500,api_name:'测试主炮',api_type:[0,0,1,1],api_houg:5};

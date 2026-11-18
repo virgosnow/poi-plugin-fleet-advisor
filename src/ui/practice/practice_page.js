@@ -274,7 +274,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const replacementShip=popup?.slot===undefined&&slots[popup?.index]?store.info.ships[slots[popup.index].id]:null;
     const replacementType=replacementShip&&store.const.$ships[replacementShip.api_ship_id]?.api_stype;
     const replacementTypeLabel=W.TYPES[replacementType]||store.const.$shipTypes?.[replacementType]?.api_name||'未知舰种';
-    const selection={kind:'practice',filters:automaticFilters};
+    const selection={kind:'practice',filters:automaticFilters,fleet};
     const pickRows=popup?(popup.slot===undefined?W.replacementCandidates(store,slots,popup.index,search,'all',selection,shipPickerCache.current.get(store,selection),{sortFirstFleet:false})
       .filter(row=>(shipType==='all'||(shipType.startsWith('type:')?String(row.typeId)===shipType.slice(5):shipPicker.shipGroup(row.typeId)===shipType))&&shipPicker.matchesLock(store,row.id,shipLock))
       .sort((a,b)=>shipSort==='level-asc'?a.level-b.level||a.id-b.id:shipSort==='morale-desc'?b.cond-a.cond||b.level-a.level||a.id-b.id:

@@ -201,10 +201,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(paused||working)return;
       // Precompute only plain data; images are requested lazily on opening.
       const host=grid.current?.ownerDocument?.defaultView;let idle;
-      const prepare=()=>{try{pickerCache.current.get(getStore(),{kind,filters:selectionSettings});}catch(_){}};
+      const prepare=()=>{try{pickerCache.current.get(getStore(),{kind,filters:selectionSettings,fleet});}catch(_){}};
       const timer=setTimeout(()=>{if(host?.requestIdleCallback)idle=host.requestIdleCallback(prepare,{timeout:1200});else prepare();},200);
       return()=>{clearTimeout(timer);if(idle!==undefined)host?.cancelIdleCallback?.(idle);};
-    },[paused,working,revision,filterKey,kind]);
+    },[paused,working,revision,filterKey,kind,fleet]);
     const commit=(next,inspection)=>{
       const unchanged=report.valid&&report.settingsKey===JSON.stringify(settings)&&
         (kind!=='normal'||report.route?.encounterStage===require('../../domain/combat/encounter_stage').encounterStage(getStore(),area,effectivePhase))&&
@@ -288,11 +288,24 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       initialized.current=true;
       try{const service=getController(),{snapshotId}=service.createSnapshot();
         setCatalog(kind==='normal'?service.listNormalMaps({snapshotId}).maps:kind==='expedition'?service.listExpeditions({snapshotId}).missions:[]);
-        const available=(getStore().info?.fleets||[]).map((f,i)=>({fleet:i+1,busy:Number(f.api_mission?.[0])!==0}))
-          .filter(f=>(kind!=='expedition'||f.fleet>1)&&!f.busy);
-        if(available.length)setFleet(previous=>available.some(f=>f.fleet===previous)?previous:available[0].fleet);
+        if(kind==='expedition')setFleet(previous=>require('./fleet_target_selection').initialExpeditionFleet(getStore().info?.fleets,previous));
       }catch(e){setError(e.message);}
     },[paused]);
+    const expeditionFleetStates=React.useRef(null);
+    React.useEffect(()=>{
+      if(kind!=='expedition'||paused)return;
+      const observe=()=>{
+        const fleets=getStore().info?.fleets||[];
+        // Copy mission state because poi can mutate the same fleet objects.
+        const next=fleets.map(f=>({api_mission:Array.isArray(f?.api_mission)?f.api_mission.slice():null}));
+        if(expeditionFleetStates.current){
+          const target=require('./fleet_target_selection').afterExpeditionDeparture(expeditionFleetStates.current,next,fleet);
+          if(target!==fleet){setFleet(target);setReport({valid:false});}
+        }
+        expeditionFleetStates.current=next;
+      };
+      observe();const timer=setInterval(observe,1000);return()=>clearInterval(timer);
+    },[kind,paused,revision,fleet]);
     React.useEffect(()=>{if(kind==='normal')invalidateRouteCombat();},[revision,filterKey,fleet]);
     React.useEffect(()=>{
       if(kind!=='normal'||paused||!routeCombatSnapshot.current)return;
@@ -959,7 +972,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     else if(working&&['complete','route','equipment'].includes(activity)&&!pendingShipView.current)pendingShipView.current=slots.map(shipCard);
     const shipCards=pendingShipView.current||slots.map(shipCard);
     const popupRows=popup&&!paused&&!resumePending.current?(popup.slot===undefined?(()=>{
-      const selection={kind,filters:selectionSettings},prepared=pickerCache.current.get(store,selection);
+      const selection={kind,filters:selectionSettings,fleet},prepared=pickerCache.current.get(store,selection);
       const key=JSON.stringify([slots.map(slot=>slot?.id||null),popup.index,search,shipType,shipLock,shipSort]);
       if(pickerRowsCache.current?.prepared===prepared&&pickerRowsCache.current.key===key)return pickerRowsCache.current.rows;
       const rows=W.replacementCandidates(store,slots,popup.index,search,'all',selection,prepared,{sortFirstFleet:false})

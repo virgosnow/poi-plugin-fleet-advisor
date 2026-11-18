@@ -27,7 +27,7 @@ function roster(store,slots=[],index=-1,search='',{deferPortraits=false}={}){
 // The owned roster and automatic-exclusion reasons do not depend on the
 // selected draft position. They can be prepared while the workbench is idle.
 function prepareReplacementCandidates(store,selection,{deferPortraits=false}={}){
-  const excluded=selection?require('../../config/recommendation_filters').evaluator(store,selection.kind,selection.filters):()=>[];
+  const excluded=selection?require('../../config/recommendation_filters').evaluator(store,selection.kind,selection.filters,selection.fleet):()=>[];
   return roster(store,[], -1,'',{deferPortraits}).map(row=>({...row,familyKey:family(store,row.id),
     searchText:normalizeName(row.name+' '+row.type+' '+row.id).toLowerCase(),preferenceReasons:excluded(row.id)}));
 }

@@ -86,7 +86,7 @@ function buildContext(store,{fleet,fixedShipIds,excludedShipIds,automaticFilters
   const expeditionShips=new Set(store.info.fleets.filter(f=>Number(f.api_mission?.[0])!==0)
     .flatMap(f=>f.api_ship||[]).filter(id=>id>0));
   const tiers=remodelTierLookup(store.const.$ships);
-  const filtered=selectionFilters.evaluator(store,defaultFleet===2?'expedition':'normal',automaticFilters);
+  const filtered=selectionFilters.evaluator(store,defaultFleet===2?'expedition':'normal',automaticFilters,selected);
   const roster=Object.entries(store.info.ships).map(([key,ship])=>{
     const id=Number(key),master=store.const.$ships[ship.api_ship_id];
     if(!master)return null;

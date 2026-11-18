@@ -405,7 +405,7 @@ class FleetAdvisorService {
     const input=kind==='expedition'?require('../domain/fleet/expedition_planning_store')(filtered,args.fleet??2):reserveLandBaseEquipment(filtered,args.landBaseEquipmentIds);
     const result=await this.recommendations.run(method,input,{...args,automaticFilters:filters},onProgress);
     pageQueries.verifyConstraints(result,args,false,snapshot.store);
-    const reason=selectionFilters.structuredEvaluator(snapshot.store,kind,filters),counts={},details={};
+    const reason=selectionFilters.structuredEvaluator(snapshot.store,kind,filters,args.fleet??(kind==='expedition'?2:1)),counts={},details={};
     let excluded=0;
     for(const id of Object.keys(snapshot.store.info.ships)){
       if(args.fixedShipIds?.includes(Number(id)))continue;
