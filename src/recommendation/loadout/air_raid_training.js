@@ -5,7 +5,13 @@
 const {projectShip}=require('../../domain/fleet/fleet_metrics');
 const {rocketBarrage}=require('../../domain/combat/anti_air_cutin');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
+const {evaluatePoint}=require('../../domain/routes/normal_routes');
+const {radarShipCount}=require('../../domain/combat/route_supply');
+const startRules=require('../../../data/normal_routes/5-2.json').machineRules.start;
 const SUBMARINES=new Set([13,14]),BARRAGE_SHIPS=new Set([6,7,10,11,16,18]);
+// These are actual surface radars; type 51 submarine equipment has no
+// whirlpool mitigation even when its name contains 電探.
+const RADARS=new Set([12,13,93]);
 const launcher=item=>String(item?.master?.api_name||'').replace(/\s/g,'')==='12cm30連装噴進砲改二';
 const antiAirItem=item=>{
   const type=Number(item?.master?.api_type?.[2]),icon=Number(item?.master?.api_type?.[3]);
@@ -14,8 +20,38 @@ const antiAirItem=item=>{
 const rate=(store,entry)=>rocketBarrage(projectShip(store,entry.id,entry),store)?.rate;
 const validRate=value=>Number.isFinite(value)&&value>=1;
 const stype=(store,id)=>Number(store.const.$ships[store.info.ships[id]?.api_ship_id]?.api_stype);
+function whirlpoolChance(store,scheme){
+  const ships=scheme.ships.map(entry=>({stype:stype(store,entry.id)}));
+  const result=evaluatePoint(startRules,ships,{});
+  if(result.status==='fixed')return result.destinations.includes('A')?1:0;
+  if(result.status==='random')return result.probabilities?.find(row=>row.to==='A')?.probability??0;
+  return 0; // Do not trade a slot for an unconfirmed route.
+}
+function trainingFuelEstimate(store,scheme){
+  const chance=whirlpoolChance(store,scheme),count=Math.min(6,radarShipCount(store,scheme.ships));
+  const reduction=[0,.25,.4,.5,.55,.58,.6][count];
+  // 5-2 A loses 30% of starting fuel, capped at 70 per ship; C's
+  // air raid uses 6% of maximum fuel. This is a full-supply reference.
+  return scheme.ships.reduce((sum,entry)=>{
+    const master=store.const.$ships[store.info.ships[entry.id]?.api_ship_id],fuel=Number(master?.api_fuel_max||0);
+    return sum+fuel*.06+chance*Math.min(70,Math.floor(fuel*.3*(1-reduction)+1e-9));
+  },0);
+}
 const pinnedFlagship=(scheme,args)=>args.fixedShipIds?.includes(scheme.ships[0]?.id)||
   args.heldSlots?.some(entry=>entry?.id===scheme.ships[0]?.id&&entry.pin);
+function flagshipNeedsCover(store,scheme){
+  const flagship=scheme.ships[0];
+  return !!flagship&&!SUBMARINES.has(stype(store,flagship.id))&&!validRate(rate(store,flagship));
+}
+function orderTrainingSubmarines(store,scheme,locked){
+  const positions=scheme.ships.map((_,index)=>index).filter(index=>index>0&&!locked.has(index));
+  const entries=positions.map(index=>scheme.ships[index]);
+  const ordered=entries.filter(entry=>!SUBMARINES.has(stype(store,entry.id)))
+    .concat(entries.filter(entry=>SUBMARINES.has(stype(store,entry.id))));
+  if(entries.every((entry,index)=>entry===ordered[index]))return scheme;
+  const ships=scheme.ships.slice();positions.forEach((index,i)=>{ships[index]=ordered[i];});
+  return {...scheme,ships};
+}
 function assessTraining(store,scheme,args={}){
   if(!scheme?.ships?.length)return false;
   return scheme.ships.every((entry,index)=>{
@@ -82,12 +118,48 @@ function fitTraining(store,scheme,inventory,args={}){
   // After protecting all escorts, use spare equipment on a capable flagship
   // when possible. A shortage leaves its original held equipment untouched.
   if(escortFlagship&&BARRAGE_SHIPS.has(ships[0].type))fitProtection(ships[0].entry);
+  // A radar on a different ship reduces the whole fleet's A-point loss.
+  // Only fill free, unlocked slots after barrage is secured. Avoid extra
+  // equipment when the reviewed start rules show that A is unreachable.
+  if(whirlpoolChance(store,next)>0){
+    const needed=Math.max(0,3-radarShipCount(store,next.ships));
+    const radars=inventory.filter(item=>RADARS.has(Number(item.master.api_type?.[2]))&&!used.has(item.id));
+    const carriesRadar=entry=>radarShipCount(store,[entry])>0;
+    const candidates=ships.filter(({entry})=>!carriesRadar(entry)).map(({entry,index})=>{
+      const keep=holds.get(entry.id)||{},positions=[];
+      if(!keep.ex&&entry.ex<=0&&store.info.ships[entry.id].api_slot_ex!==0)positions.push('ex');
+      // Equipment layouts must remain gap-free, including manually held slots.
+      const slot=entry.slots.findIndex(id=>id<=0);
+      if(slot>=0&&!keep[slot])positions.push(slot);
+      const options=radars.flatMap(item=>{const position=positions.find(pos=>allowed(entry,item,pos));return position===undefined?[]:[{item,position}];})
+        .sort((a,b)=>Number(b.item.sourceShipId===entry.id)-Number(a.item.sourceShipId===entry.id)||
+          Number(b.item.master.api_tyku||0)-Number(a.item.master.api_tyku||0)||a.item.id-b.item.id);
+      return {entry,index,options};
+    }).filter(row=>row.options.length).sort((a,b)=>a.options.length-b.options.length||a.index-b.index);
+    // Augmenting matches avoid wasting the only compatible radar of another
+    // ship. Equipment instances remain unique and respect borrowing rules.
+    const assigned=new Map(),choices=new Map();
+    function match(row,seen){
+      for(const option of row.options){
+        const id=option.item.id;if(seen.has(id))continue;seen.add(id);
+        const previous=assigned.get(id);
+        if(!previous||match(previous,seen)){assigned.set(id,row);choices.set(row,option);return true;}
+      }
+      return false;
+    }
+    let count=0;for(const row of candidates){if(count>=needed)break;if(match(row,new Set()))count++;}
+    for(const [row,option] of choices){
+      if(option.position==='ex')row.entry.ex=option.item.id;else row.entry.slots[option.position]=option.item.id;
+      used.add(option.item.id);
+    }
+  }
   // A non-barrage flagship remains vulnerable even with escorts. Give it
   // compatible surplus anti-air guns without claiming guaranteed cover.
   const flagship=ships[0];
   if(flagship&&!SUBMARINES.has(flagship.type)&&(!BARRAGE_SHIPS.has(flagship.type)||escortFlagship)){
     const entry=flagship.entry,keep=holds.get(entry.id)||{};
     for(const slot of entry.slots.map((_,index)=>index)){
+      if(keep[slot]&&entry.slots[slot]<=0)break;
       if(keep[slot]||entry.slots[slot]>0)continue;
       const item=guns.filter(candidate=>!launcher(candidate)&&allowed(entry,candidate,slot))
         .sort((a,b)=>Number(b.master.api_tyku||0)-Number(a.master.api_tyku||0)||a.id-b.id)[0];
@@ -96,4 +168,4 @@ function fitTraining(store,scheme,inventory,args={}){
   }
   return next.ships.every(gapFree)&&assessTraining(store,next,args)?next:null;
 }
-module.exports={assessTraining,fitTraining};
+module.exports={assessTraining,fitTraining,whirlpoolChance,trainingFuelEstimate,flagshipNeedsCover,orderTrainingSubmarines};

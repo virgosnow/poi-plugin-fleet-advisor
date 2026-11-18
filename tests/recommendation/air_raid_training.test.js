@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture');
-const {fitTraining,assessTraining}=require('../../src/recommendation/loadout/air_raid_training');
+const {fitTraining,assessTraining,whirlpoolChance}=require('../../src/recommendation/loadout/air_raid_training');
 const {emptyLoadout,availableEquipment}=require('../../src/recommendation/loadout/loadout_policy');
 const {equipmentForFleet}=require('../../src/recommendation/loadout/equipment_borrowing');
 const {rocketBarrage}=require('../../src/domain/combat/anti_air_cutin');
@@ -22,6 +22,72 @@ function setup(types){
   return store;
 }
 const empty=(store,ids,held=[])=>emptyLoadout(store,{fleet:1,ships:ids.map(id=>({id}))},held);
+function radarStock(store){
+  store.const.$equips[501]={api_id:501,api_name:'水面電探',api_type:[0,0,12,12],api_tyku:3};
+  store.const.$equips[502]={api_id:502,api_name:'潜水艦搭載電探',api_type:[0,0,51,51],api_tyku:0};
+  for(let id=201;id<=206;id++)store.info.equips[id]={api_id:id,api_slotitem_id:501,api_level:0};
+  store.info.equips[207]={api_id:207,api_slotitem_id:502,api_level:0};
+  for(const type of [3,6,7,10,11,16,18])if(store.const.$shipTypes[type])store.const.$shipTypes[type].api_equip_type[12]=1;
+  for(const type of [13,14])if(store.const.$shipTypes[type])store.const.$shipTypes[type].api_equip_type[51]=1;
+}
+test('5-2 training radar choices follow the actual start branch and do not confuse submarine equipment with radar',()=>{
+  for(const [types,chance] of [[[13],.35],[[13,14,13],.55],[[13,14,13,14],.7],[[7,7],0],[[7,7,7,7,7],.65]]){
+    const store=setup(types);radarStock(store);const scheme=empty(store,types.map((_,i)=>10+i));
+    assert(Math.abs(whirlpoolChance(store,scheme)-chance)<1e-9);
+    if(types.every(type=>[13,14].includes(type))){
+      const fitted=fitTraining(store,scheme,availableEquipment(store),{});assert(fitted);
+      assert(fitted.ships.every(entry=>entry.slots.every(id=>id<=0)),'submarine radar does not reduce whirlpool losses');
+    }
+  }
+});
+test('mixed training fits at most three different radar carriers after protecting escorts',()=>{
+  const store=setup([3,7,6,13,14]);radarStock(store);
+  const held=[{id:10,pin:true,slots:[-1,-1,-1,-1],ex:-1,keep:{}}];
+  const args={area:'5-2',target:'C',routeKey:'guide:5-2-training-barrage',fixedShipIds:[10],heldSlots:held};
+  const fitted=fitTraining(store,empty(store,[10,11,12,13,14],held),availableEquipment(store),args);
+  assert(fitted);assert(assessTraining(store,fitted,args));
+  assert.equal(require('../../src/domain/combat/route_supply').radarShipCount(store,fitted.ships),3);
+  for(const entry of fitted.ships.slice(1,3))assert.equal(rocketBarrage(projectShip(store,entry.id,entry),store).rate,1);
+  const items=fitted.ships.flatMap(ship=>ship.slots.concat(ship.ex)).filter(id=>id>0);assert.equal(items.length,new Set(items).size);
+  const refreshed=recommendNormalEquipment(store,{scheme:fitted,area:'5-2',target:'C',routeKey:args.routeKey,heldSlots:held});
+  assert.equal(require('../../src/domain/combat/route_supply').radarShipCount(store,refreshed.scheme.ships),3);
+});
+test('one-click mixed training retains radar mitigation in its final recommendation',()=>{
+  const store=setup([3,7,6,13]);radarStock(store);
+  const held=[{id:10,pin:true,slots:[-1,-1,-1,-1],ex:-1,keep:{}},
+    {id:13,pin:true,slots:[-1,-1,-1,-1],ex:-1,keep:{}}];
+  const args={area:'5-2',target:'C',routeKey:'guide:5-2-training-barrage',fixedShipIds:[10,13],heldSlots:held};
+  const result=recommendNormalFleet(store,args),row=result.recommendations.find(item=>item.routeKey===args.routeKey);
+  assert(row);assert.equal(row.scheme.ships[0].id,10);assert(assessTraining(store,row.scheme,args));
+  assert(whirlpoolChance(store,row.scheme)>0);
+  assert(require('../../src/domain/combat/route_supply').radarShipCount(store,row.scheme.ships)>0);
+});
+test('radars are not fitted on a route without a whirlpool and held empty slots are respected',()=>{
+  const safe=setup([7,7]);radarStock(safe);
+  safe.const.$equips[501].api_tyku=0; // Keep radars out of barrage-only AA fitting.
+  const noWhirlpool=fitTraining(safe,empty(safe,[10,11]),availableEquipment(safe),{});
+  assert(noWhirlpool);assert.equal(require('../../src/domain/combat/route_supply').radarShipCount(safe,noWhirlpool.ships),0);
+  const store=setup([3,7,13]);radarStock(store);
+  const held=[{id:10,pin:true,slots:[-1,-1,-1,-1],ex:-1,keep:{0:true}}],args={fixedShipIds:[10],heldSlots:held};
+  const fitted=fitTraining(store,empty(store,[10,11,12],held),availableEquipment(store),args);
+  assert(fitted);assert.equal(fitted.ships[0].slots[0],-1);
+  assert(!fitted.ships[0].slots.some(id=>id>=201&&id<=206));assert(assessTraining(store,fitted,args));
+});
+test('radar fitting respects expansion slots, manual locks and equipment borrowing',()=>{
+  const store=setup([3,7,13]);radarStock(store);
+  store.info.ships[10].api_slot_ex=-1;store.const.$exslotEquips=[12];
+  store.info.ships[1].api_slot=[201,-1];store.info.fleets[1].api_ship=[1];
+  for(const id of [203,204,205,206])delete store.info.equips[id];
+  const held=[{id:10,pin:true,slots:[-1,-1,-1,-1],ex:-1,keep:{}}],args={fixedShipIds:[10],heldSlots:held};
+  const inventory=equipmentForFleet(availableEquipment(store),[10,11,12],{borrowIdleShips:true,borrowFleetShips:false});
+  const fitted=fitTraining(store,empty(store,[10,11,12],held),inventory,args);
+  assert(fitted);assert(!fitted.ships.flatMap(ship=>ship.slots.concat(ship.ex)).includes(201));
+  assert.equal(require('../../src/domain/combat/route_supply').radarShipCount(store,fitted.ships),1);
+  assert(assessTraining(store,fitted,args));
+  const locked=[{...held[0],keep:{ex:true}}];
+  const blocked=fitTraining(store,empty(store,[10,11,12],locked),inventory,{fixedShipIds:[10],heldSlots:locked});
+  assert(blocked);assert.equal(blocked.ships[0].ex,-1);
+});
 test('submarine training reaches C while retaining the selected flagship and ignoring air superiority',()=>{
   const store=setup([13,14,13]),before=JSON.stringify(store);
   const args={area:'5-2',target:'C',routeKey:'guide:5-2-training-submarine',airGoal:'superiority',fixedShipIds:[10],
@@ -84,6 +150,45 @@ for(const launchers of [1,2,3])test(`non-barrage flagship can train with ${launc
   assert(assessTraining(store,row.scheme,args));
   for(const entry of row.scheme.ships.slice(1))assert.equal(rocketBarrage(projectShip(store,entry.id,entry),store).rate,1);
 });
+test('a vulnerable training flagship uses only the submarine needed for circular formation, last',()=>{
+  const store=setup([3,7,7,7,13,14]);
+  for(let id=104;id<=106;id++)delete store.info.equips[id];
+  const held=[{id:10,pin:true,slots:[-1,-1,-1,-1],ex:-1,keep:{}}];
+  const args={area:'5-2',target:'C',routeKey:'guide:5-2-training-barrage',fixedShipIds:[10],heldSlots:held};
+  const result=recommendNormalFleet(store,args),row=result.recommendations.find(item=>item.routeKey===args.routeKey);
+  assert(row);assert.equal(row.scheme.ships.length,5);assert.equal(row.scheme.ships[0].id,10);
+  assert(row.scheme.ships.slice(1,4).every(ship=>store.const.$ships[store.info.ships[ship.id].api_ship_id].api_stype===7));
+  assert([13,14].includes(store.const.$ships[store.info.ships[row.scheme.ships[4].id].api_ship_id].api_stype));
+  assert(assessTraining(store,row.scheme,args));assert.equal(whirlpoolChance(store,row.scheme),.35);
+});
+test('a manually locked submarine position is preserved and other submarines move to the end',()=>{
+  const {orderTrainingSubmarines}=require('../../src/recommendation/loadout/air_raid_training');
+  const store=setup([3,13,7,14,7,6]),scheme=empty(store,[10,11,12,13,14,15]);
+  const reordered=orderTrainingSubmarines(store,scheme,new Map([[0,10],[1,11]]));
+  assert.deepEqual(reordered.ships.map(ship=>ship.id),[10,11,12,14,15,13]);
+  assert.deepEqual(scheme.ships.map(ship=>ship.id),[10,11,12,13,14,15]);
+});
+test('two escorts plus two submarines reach circular formation without moving a pinned submarine',()=>{
+  const store=setup([3,7,7,13,14,13]);
+  for(let id=103;id<=106;id++)delete store.info.equips[id];
+  const held=[{id:10,pin:true,slots:[-1,-1,-1,-1],ex:-1,keep:{}},
+    {id:13,pin:true,slots:[-1,-1,-1,-1],ex:-1,keep:{}}];
+  const args={area:'5-2',target:'C',routeKey:'guide:5-2-training-barrage',fixedShipIds:[10,13],heldSlots:held};
+  const row=recommendNormalFleet(store,args).recommendations.find(item=>item.routeKey===args.routeKey);
+  assert(row);assert.equal(row.scheme.ships.length,5);assert.equal(row.scheme.ships[1].id,13);
+  assert.deepEqual(row.scheme.ships.slice(2,4).map(ship=>store.const.$ships[store.info.ships[ship.id].api_ship_id].api_stype),[7,7]);
+  assert([13,14].includes(store.const.$ships[store.info.ships[row.scheme.ships[4].id].api_ship_id].api_stype));
+  assert(assessTraining(store,row.scheme,args));
+});
+test('if enough barrage escorts exist, no submarine is added solely for formation',()=>{
+  const store=setup([3,7,7,7,7,13,14]);
+  for(let id=105;id<=106;id++)delete store.info.equips[id];
+  const held=[{id:10,pin:true,slots:[-1,-1,-1,-1],ex:-1,keep:{}}];
+  const args={area:'5-2',target:'C',routeKey:'guide:5-2-training-barrage',fixedShipIds:[10],heldSlots:held};
+  const row=recommendNormalFleet(store,args).recommendations.find(item=>item.routeKey===args.routeKey);
+  assert(row);assert.equal(row.scheme.ships.length,5);
+  assert(row.scheme.ships.slice(1).every(ship=>store.const.$ships[store.info.ships[ship.id].api_ship_id].api_stype===7));
+});
 test('a solo barrage-capable flagship can train with one launcher',()=>{
   const store=setup([7]);for(const id of Object.keys(store.info.ships))if(Number(id)!==10)delete store.info.ships[id];
   for(let id=102;id<=106;id++)delete store.info.equips[id];
@@ -93,6 +198,18 @@ test('a solo barrage-capable flagship can train with one launcher',()=>{
   const result=recommendNormalFleet(store,args),row=result.recommendations.find(item=>item.routeKey===args.routeKey);
   assert(row);assert.equal(row.scheme.ships.length,1);assert.equal(row.scheme.ships[0].id,10);
   assert.equal(rocketBarrage(projectShip(store,10,row.scheme.ships[0]),store).rate,1);
+});
+test('barrage escorts favor lower expected fuel when protection and fleet size are equal',()=>{
+  const store=setup([3,7,7,11,11]);
+  for(const id of [11,12]){store.const.$ships[id].api_fuel_max=25;store.const.$ships[id].api_bull_max=25;}
+  for(const id of [13,14]){store.const.$ships[id].api_fuel_max=90;store.const.$ships[id].api_bull_max=90;store.info.ships[id].api_lv=90;}
+  for(let id=103;id<=106;id++)delete store.info.equips[id];
+  const held=[{id:10,pin:true,slots:[-1,-1,-1,-1],ex:-1,keep:{}}];
+  const args={area:'5-2',target:'C',routeKey:'guide:5-2-training-barrage',fixedShipIds:[10],heldSlots:held};
+  const result=recommendNormalFleet(store,args),row=result.recommendations.find(item=>item.routeKey===args.routeKey);
+  assert(row);assert.equal(row.scheme.ships.length,3);assert.equal(row.scheme.ships[0].id,10);
+  assert.deepEqual(new Set(row.scheme.ships.slice(1).map(ship=>ship.id)),new Set([11,12]));
+  assert(assessTraining(store,row.scheme,args));
 });
 test('no launcher cannot produce an unprotected escort recommendation',()=>{
   const store=setup([3,7]);for(let id=101;id<=106;id++)delete store.info.equips[id];

@@ -77,6 +77,10 @@ function guideSeeds(ctx,policy,sorterLimit=6){
       return (Number.isFinite(bAsw-aAsw)?bAsw-aAsw:0)||battle(b)-battle(a);
     }
   ];
+  // C-point training has no surface battle: include economical escorts in
+  // the bounded seed pool instead of considering only high combat power.
+  if(policy.area==='5-2'&&policy.target==='C')sorters.unshift((a,b)=>a.fuel-b.fuel||a.ammo-b.ammo||
+    Number(b.stype===7)-Number(a.stype===7)||b.level-a.level||a.id-b.id);
   const results=[];
   for(const slots of policy.templates)for(const compare of sorters.slice(0,sorterLimit)){
     const rows=ctx.fixed.map(id=>ctx.byId.get(id));
@@ -94,6 +98,35 @@ function guideSeeds(ctx,policy,sorterLimit=6){
     if(complete)results.push(rows);
   }
   return results;
+}
+// Submarines are immune to the C-point raid and can fill the minimum five
+// ships for circular formation after fitting the available barrage escorts.
+function trainingFormationSeeds(ctx){
+  const fixed=ctx.fixed.map(id=>ctx.byId.get(id));
+  if(!fixed.length||fixed.length>=5)return [];
+  const surface=new Set([6,7,10,11,16,18]),submarine=new Set([13,14]);
+  const eligible=ctx.roster.filter(row=>!ctx.fixed.includes(row.id));
+  const escorts=eligible.filter(row=>surface.has(row.stype));
+  const subs=eligible.filter(row=>submarine.has(row.stype));
+  const sorts=[(a,b)=>a.fuel-b.fuel||b.level-a.level||a.id-b.id,
+    (a,b)=>b.power-a.power||a.id-b.id,
+    (a,b)=>Number(b.master.api_slot_num||0)-Number(a.master.api_slot_num||0)||num(b.ship.api_taiku)-num(a.ship.api_taiku)||a.id-b.id];
+  const output=[];
+  for(const compare of sorts)for(let count=1;count<=4;count++){
+    const rows=fixed.slice(),start=rows.slice(1).filter(row=>surface.has(row.stype)).length;
+    if(start>count)continue;
+    for(const row of escorts.slice().sort(compare)){
+      if(rows.length>=5||rows.slice(1).filter(item=>surface.has(item.stype)).length>=count)break;
+      if(!hasDuplicateShipFamily([...rows,row]))rows.push(row);
+    }
+    if(rows.slice(1).filter(row=>surface.has(row.stype)).length<count)continue;
+    for(const row of subs.slice().sort((a,b)=>a.fuel-b.fuel||a.level-b.level||a.id-b.id)){
+      if(rows.length>=5)break;
+      if(!hasDuplicateShipFamily([...rows,row]))rows.push(row);
+    }
+    if(rows.length===5)output.push(rows);
+  }
+  return output;
 }
 function oneOneSeeds(ctx){
   const fixed=ctx.fixed.map(id=>ctx.byId.get(id));
@@ -219,4 +252,4 @@ function specialFleetSeeds(ctx,policies,heldSlots,night){
 }
 
 
-module.exports={guideHull,guidePolicy,guideReady,guideSeeds,guideShipAllowed,guideSource,oneOneSeeds,remainingSlots,specialFleetSeeds,specialPositionLocks};
+module.exports={guideHull,guidePolicy,guideReady,guideSeeds,guideShipAllowed,guideSource,oneOneSeeds,remainingSlots,specialFleetSeeds,specialPositionLocks,trainingFormationSeeds};

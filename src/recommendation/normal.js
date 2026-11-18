@@ -39,7 +39,7 @@ const {adaptiveHullGroups,flagshipRouteSeeds,confirmedRouteEvidence,bestPathDiag
 const airRaidTraining=require('./loadout/air_raid_training');
 const resourceRoutes=require('./resource_routes');
 const transportFarming=require('./transport_farming');
-const {guideHull,guidePolicy,guideReady,guideSeeds,guideShipAllowed,guideSource,oneOneSeeds,specialFleetSeeds,specialPositionLocks}=require('./strategies');
+const {guideHull,guidePolicy,guideReady,guideSeeds,guideShipAllowed,guideSource,oneOneSeeds,specialFleetSeeds,specialPositionLocks,trainingFormationSeeds}=require('./strategies');
 const previewForSnapshot=(store,area,options={})=>previewForMap(area,{...options,encounterStage:encounterStage(store,area,options.phase)});
 
 // Combat-first submarine fleets may use spare aircraft slots, but an air
@@ -495,6 +495,8 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
   if(area==='1-1'&&target==='boss')for(const rows of oneOneSeeds(ctx)){
     evaluate(rows);guideSeedKeys.add(idsKey(rows));
   }
+  if(area==='5-2'&&target==='C'&&args.heldSlots?.[0]?.pin&&requestedRoutes.some(option=>option.id==='5-2-training-barrage'))
+    for(const rows of trainingFormationSeeds(ctx)){evaluate(rows);guideSeedKeys.add(idsKey(rows));}
   for(const option of requestedRoutes)if(option.templates)for(const rows of guideSeeds(ctx,{...policy,minLevel:policy?.minLevel||1,templates:option.templates,fleetRequirement:option.fleetRequirement})){
     evaluate(rows);guideSeedKeys.add(idsKey(rows));
   }
@@ -654,11 +656,17 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
     const trainingEscorts=option.id==='5-2-training-barrage'&&args.heldSlots?.[0]?.pin?
       seed.scheme.ships.slice(1).filter(entry=>
         [6,7,10,11,16,18].includes(Number(store.const.$ships[store.info.ships[entry.id]?.api_ship_id]?.api_stype))).length:0;
+    const trainingFuel=area==='5-2'&&target==='C'?airRaidTraining.trainingFuelEstimate(store,seed.scheme):0;
+    const trainingFlag=option.id==='5-2-training-barrage'&&args.heldSlots?.[0]?.pin&&trainingEscorts>0&&
+      airRaidTraining.flagshipNeedsCover(store,seed.scheme);
+    const autoSubs=trainingFlag?seed.scheme.ships.slice(1).filter(entry=>!ctx.fixed.includes(entry.id)&&
+      [13,14].includes(Number(store.const.$ships[store.info.ships[entry.id]?.api_ship_id]?.api_stype))).length:0;
+    const extraSubs=Math.max(0,autoSubs-Math.max(0,5-(seed.scheme.ships.length-autoSubs)));
     const rank=!possible?-Infinity:(rankedChance.max>0?1e15:0)+(planned.losShortfall===0?1e14:0)+arrival*1e13+
       // Merged branches share a Boss objective. Once overall arrival is equal,
       // favor combat strength; one particular branch is only a small tie-break.
       (option.arrivalMode==='boss'?rankedChance.min*100:0)-planned.losShortfall*1e9+
-      (seed.guideSuitable?3e9:0)+trainingEscorts*1e10+pathScores(seed,option).rank-seed.scores.routePriority*1e8+
+      (seed.guideSuitable?3e9:0)+trainingEscorts*1e10+(trainingFlag&&seed.scheme.ships.length>=5?8e9:0)-extraSubs*2e9-trainingFuel*1e6+pathScores(seed,option).rank-seed.scores.routePriority*1e8+
       (option.resourceGoal?resourceRoutes.estimate(store,seed.scheme,seed.route,option).utility*1000:0)-
       (transportFarming.applies(option)?transportFarming.estimate(store,seed.scheme,seed.route,option,pathScores(seed,option)).penalty:0);
     cached.set(key,rank);return rank;
@@ -1179,7 +1187,7 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       perf.stage('selection.fleet-order',()=>{
       // Reuse the existing equipped-winner evaluator. No new batch, hull
       // generation, or specialist fitting chain is started for these trials.
-      for(const proposal of option.fallback||option.resourceGoal||transportFarming.applies(option)?[]:auxiliaryVariants(store,scheme,equipmentForFleet(inventory,scheme.ships,args.automaticFilters),{profile,heldSlots:args.heldSlots})){
+      for(const proposal of area==='5-2'&&target==='C'||option.fallback||option.resourceGoal||transportFarming.applies(option)?[]:auxiliaryVariants(store,scheme,equipmentForFleet(inventory,scheme.ships,args.automaticFilters),{profile,heldSlots:args.heldSlots})){
         auxiliaryRefinement.tried++;const trial=evaluateCandidate(scheme.ships.map(e=>ctx.byId.get(e.id)),proposal.scheme,true);
         if(!trial)continue;
         const next=pathScores(trial,option);
@@ -1208,6 +1216,15 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
         scheme=trial.scheme;route=trial.route;profile=profileForRoute(area,route,routeProfilePaths(route,option));scores=next;
         orderReason=choice.reason;fleetOrdering.improved++;if(choice.protection)fleetOrdering.protected++;break;
       }});
+      if(option.id==='5-2-training-barrage'){
+        const ordered=airRaidTraining.orderTrainingSubmarines(store,scheme,positionLocks);
+        if(ordered!==scheme){
+          const trial=evaluateCandidate(ordered.ships.map(entry=>ctx.byId.get(entry.id)),ordered,true);
+          if(trial&&validFor(trial,option)&&executable(trial)){
+            scheme=trial.scheme;route=trial.route;profile=profileForRoute(area,route,routeProfilePaths(route,option));scores=pathScores(trial,option);
+          }
+        }
+      }
       return {rank:i+1,routeKey:item.routeKey,selectedPath:item.selectedPath,pathChance:item.pathChance,
       scheme,route:{...route,fixedArrivalCondition:routes.fixedArrivalCondition(route)},profile,
       ...(option.resourceGoal?{resourceEstimate:resourceRoutes.estimate(store,scheme,route,option)}:{}),
