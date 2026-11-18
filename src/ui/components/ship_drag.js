@@ -29,6 +29,9 @@ module.exports=function shipDrag(root,onSwap,disabled=false){
       // Preserve the grab offset even if the page scrolled since pointerdown.
       const rect=drag.rect,ghost=drag.card.cloneNode(true);
       ghost.classList.add('paa-drag-ghost');ghost.setAttribute('aria-hidden','true');
+      // The floating copy lives outside .paa, so its disclosure styles do not
+      // apply. Omit stats entirely without changing the original card state.
+      ghost.querySelectorAll('.paa-fleet-ship-stats').forEach(stats=>stats.closest('.paa-collapse')?.remove());
       ghost.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));
       Object.assign(ghost.style,{position:'fixed',width:rect.width+'px',height:rect.height+'px',left:rect.left+'px',top:rect.top+'px',pointerEvents:'none',zIndex:'2147483000'});
       const style=window.getComputedStyle(root.closest('.paa'));for(const name of ['bg','card','line','text','muted','accent','soft','good','bad'])ghost.style.setProperty('--paa-'+name,style.getPropertyValue('--paa-'+name));

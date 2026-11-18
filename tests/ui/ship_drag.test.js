@@ -8,7 +8,10 @@ function fixture(){
   const cards=Array.from({length:6},(_,i)=>({dataset:{fleetSlot:String(i),empty:'false'},classList:classes(),
     closest(selector){return selector==='[data-fleet-slot]'?this:null;},
     getBoundingClientRect(){return {left:i%2*210,top:Math.floor(i/2)*210-scroll,width:200,height:200};},
-    cloneNode(){return {classList:classes(),style:{setProperty(){}},setAttribute(){},querySelectorAll:()=>[],appendChild(){},remove(){ghosts.splice(ghosts.indexOf(this),1);}};}}));
+    cloneNode(){const detail={removed:false,remove(){this.removed=true;}};
+      return {detail,classList:classes(),style:{setProperty(){}},setAttribute(){},
+        querySelectorAll:selector=>selector==='.paa-fleet-ship-stats'?[{closest:s=>s==='.paa-collapse'?detail:null}]:[],
+        appendChild(){},remove(){ghosts.splice(ghosts.indexOf(this),1);}};}}));
   const root={contains:card=>cards.includes(card),closest:()=>root,
     querySelectorAll:()=>cards.filter(c=>c.classList.contains('is-drop-target')),
     addEventListener:(type,fn)=>listeners.set('root:'+type,fn),removeEventListener:type=>listeners.delete('root:'+type)};
@@ -28,6 +31,16 @@ function fixture(){
     scrollTo(value,notify=true){scroll=value;if(notify)listeners.get('scroll')?.fn();},
     target:()=>cards.findIndex(c=>c.classList.contains('is-drop-target'))};
 }
+
+test('the floating card omits ship attributes without changing the original card',()=>{
+  for(const open of [false,true]){
+    const f=fixture();f.cards[0].attributesOpen=open;
+    f.pointer('pointerdown',40,40);f.pointer('pointermove',250,60);
+    assert.equal(f.ghosts[0].detail.removed,true);
+    assert.equal(f.cards[0].attributesOpen,open);
+    f.pointer('pointercancel',250,60);f.dispose();
+  }
+});
 
 test('scrolling both ways retargets a stationary drag and preserves its floating position',()=>{
   const f=fixture();f.pointer('pointerdown',40,40);f.pointer('pointermove',250,60);
