@@ -1,0 +1,47 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {damageState,shipPortrait}=require('../../src/application/models/portrait');
+const render=require('../../src/ui/components/ship_portrait');
+const h=(type,props,...children)=>({type,props:props||{},children:children.flat()});
+const ship=hp=>({api_ship_id:123,api_nowhp:hp,api_maxhp:40});
+test('damage indicators use observed HP thresholds and reject missing or invalid HP',()=>{
+  for(const [hp,expected] of [[40,null],[31,null],[30,'small'],[21,'small'],[20,'medium'],[11,'medium'],[10,'heavy'],[0,'heavy']])
+    assert.equal(damageState(ship(hp)),expected,String(hp));
+  for(const value of [undefined,null,NaN,-1])assert.equal(damageState({...ship(20),api_nowhp:value}),null);
+  assert.equal(damageState({...ship(20),api_maxhp:0}),null);
+});
+test('only medium and heavy damage use the host damaged banner, keyed to the owned ship',()=>{
+  const store={info:{server:{ip:'game'}},const:{$shipgraph:[{api_id:123,api_version:['7']}]}};
+  const calls=[],resolver=(...args)=>{calls.push(args);return args[2]?'damaged.png':'normal.png';};
+  for(const [hp,want] of [[40,'normal.png'],[30,'normal.png'],[20,'damaged.png'],[10,'damaged.png'],[40,'normal.png']]){
+    const result=shipPortrait(store,ship(hp),resolver);assert.equal(result.portrait,want);assert.equal(result.normalPortrait,'normal.png');
+  }
+  assert(calls.some(args=>args[0]===123&&args[1]==='banner'&&args[2]===true&&args[3]==='game'&&args[4]==='7'));
+});
+test('damage badge and smoke preserve the portrait action and fall back when damaged art is unavailable',()=>{
+  let clicks=0;const row={name:'舰娘',portrait:'damaged.png',normalPortrait:'normal.png',damage:'heavy'};
+  const node=render(h,row,{tag:'button',props:{className:'paa-wb-portrait',onClick:()=>clicks++}});
+  assert.equal(node.props['data-damage'],'heavy');node.props.onClick();assert.equal(clicks,1);
+  const image=node.children.find(child=>child?.type==='img'),smoke=node.children.find(child=>child?.props.className==='paa-portrait-smoke'),badge=node.children.find(child=>child?.props.className==='paa-portrait-damage');
+  assert(smoke);assert.equal(smoke.props['aria-hidden'],true);assert.equal(badge.children[0],'大破');
+  const element={src:'damaged.png',dataset:{},style:{}};image.props.onError({currentTarget:element});assert.equal(element.src,'normal.png');
+  image.props.onError({currentTarget:element});assert.equal(element.style.display,'none');
+  const mild=render(h,{...row,damage:'small',portrait:'normal.png'});
+  assert(!mild.children.some(child=>child?.props.className==='paa-portrait-smoke'));
+  assert.equal(mild.children.find(child=>child?.props.className==='paa-portrait-damage').children[0],'小破');
+  const undamaged=render(h,{...row,damage:null});assert(!undamaged.children.some(child=>child?.props.className==='paa-portrait-damage'));
+});
+test('current fleet and editable cards observe damage per instance and clear it after repair',()=>{
+  const store=require('../helpers/workbench_fixture')();
+  store.info.ships[1].api_nowhp=20;store.info.ships[1].api_maxhp=40;
+  store.info.ships[2].api_ship_id=store.info.ships[1].api_ship_id;
+  store.info.ships[2].api_nowhp=10;store.info.ships[2].api_maxhp=40;
+  store.info.fleets[0].api_ship=[1,2];
+  const V=require('../../src/ui/models/presentation_model'),F=require('../../src/application/models/current_fleet_model');
+  const scheme={fleet:1,ships:[{id:1,slots:[-1,-1],ex:-1},{id:2,slots:[-1,-1],ex:-1}]};
+  assert.deepEqual(V.fleetRows(store,scheme).map(row=>row.damage),['medium','heavy']);
+  assert.deepEqual(F.inspect(store,1).ships.map(row=>row.damage),['medium','heavy']);
+  store.info.ships[1].api_nowhp=40;store.info.ships[2].api_nowhp=30;
+  assert.deepEqual(V.fleetRows(store,scheme).map(row=>row.damage),[null,'small']);
+  assert.deepEqual(F.inspect(store,1).ships.map(row=>row.damage),[null,'small']);
+});

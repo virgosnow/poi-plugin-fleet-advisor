@@ -40,7 +40,7 @@ function rosterRows(store){
 const nodeKind={start:'出发',battle:'水上战',nightBattle:'夜战',asw:'对潜战',
   aerialCombat:'航空战',aerialRaid:'空袭',noBattle:'无战斗',resources:'资源',transport:'运输卸载',
   item:'资源',whirlpool:'涡潮',activeBranch:'能动分岐',airRecon:'航空侦察',unknown:'资料不足'};
-const {portraitUrl}=require('../../application/models/portrait');
+const {portraitUrl,shipPortrait}=require('../../application/models/portrait');
 function fleetRows(store,scheme){
   return (scheme?.ships||[]).map((entry,index)=>{
     const ship=store.info?.ships?.[entry.id],master=store.const?.$ships?.[ship?.api_ship_id];
@@ -62,7 +62,7 @@ function fleetRows(store,scheme){
     if(extra>0)gear.push(equipmentRow(extra,'ex'));
     return {id:entry.id,name:master?.api_name||`舰娘 #${entry.id}`,level:ship?.api_lv||'?',
       type:store.const?.$shipTypes?.[master?.api_stype]?.api_name||'',flagship:index===0,
-      portrait:portraitUrl(store,ship?.api_ship_id),gear,gearIcons};
+      ...shipPortrait(store,ship),gear,gearIcons};
   });
 }
 const {routeReasons}=require('../../application/models/route_reasons');
@@ -85,4 +85,4 @@ function mapLayout(preview){
     x:28+d*(width-56)/Math.max(1,layers-1),y:height/2+(i-(group.length-1)/2)*66})));
   return {width,height,nodes,edges:(preview.edges||[]).filter(e=>depth.has(e.from)&&depth.has(e.to))};
 }
-module.exports={equipmentIconUrl,equipmentItem,equipmentMasterItem,equipmentTooltip,equipmentTooltipProps,withAirPower,withGunFit,rosterRows,nodeKind,portraitUrl,fleetRows,routeReasons,mapLayout};
+module.exports={equipmentIconUrl,equipmentItem,equipmentMasterItem,equipmentTooltip,equipmentTooltipProps,withAirPower,withGunFit,rosterRows,nodeKind,portraitUrl,shipPortrait,fleetRows,routeReasons,mapLayout};

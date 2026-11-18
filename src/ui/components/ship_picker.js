@@ -35,12 +35,11 @@ function createShipPicker(React){
       return t(value);
     };
     const graphs=store?.const?.$shipgraph,graphIndex=Array.isArray(graphs)?new Map(graphs.filter(Boolean).map(g=>[Number(g.api_id),g])):null;
-    const urls=new Map(),portraitUrl=require('../models/presentation_model').portraitUrl;
-    const portrait=row=>{const id=store?.info?.ships?.[row.id]?.api_ship_id;
-      if(!urls.has(id))urls.set(id,row.portrait||portraitUrl(store,id,undefined,graphIndex));
-      const url=urls.get(id);return h('div',{className:'paa-wb-portrait'},h('span',null,row.name.slice(0,2)),
-      url?h('img',{src:url,alt:'',draggable:false,loading:'lazy',decoding:'async',
-        onError:e=>{e.currentTarget.style.display='none';}}):null);};
+    const urls=new Map(),{shipPortrait,damageState}=require('../../application/models/portrait');
+    const portrait=row=>{const ship=store?.info?.ships?.[row.id],key=`${ship?.api_ship_id}:${damageState(ship)||'normal'}`;
+      if(!urls.has(key))urls.set(key,shipPortrait(store,ship,undefined,graphIndex,require('../models/presentation_model').portraitUrl));
+      const image=urls.get(key);return require('./ship_portrait')(h,{name:row.name,...image,portrait:image.portrait||row.portrait},
+        {props:{className:'paa-wb-portrait'},lazy:true});};
     const visible=rows,start=Math.min(Math.max(0,Math.floor(windowScroll/ROW_STEP)-OVERSCAN),Math.max(0,visible.length-WINDOW_SIZE)),end=Math.min(visible.length,start+WINDOW_SIZE);
     const keys=e=>{if(e.key!=='Tab')return;const current=e.target.closest?.('button[data-ship-index]');if(!current)return;
       let next=Number(current.dataset.shipIndex)+(e.shiftKey?-1:1);

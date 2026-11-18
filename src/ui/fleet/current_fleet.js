@@ -73,9 +73,9 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
     const {store,reading}=data,{fleets,current}=headings,air=reading.metrics.airPower,los=reading.metrics.lineOfSight;
     const losValue=c=>Number.isFinite(los?.scoresByCoefficient?.[c])?los.scoresByCoefficient[c].toFixed(1):'—';
     const losDetail=T.los(los,null,{current:true});
-    const portrait=row=>h(row.unknown?'div':'button',row.unknown?{className:'paa-wb-portrait'}:{type:'button',className:'paa-wb-portrait paa-fleet-portrait-toggle',disabled:busy,
+    const portrait=row=>require('../components/ship_portrait')(h,row,{tag:row.unknown?'div':'button',props:row.unknown?{className:'paa-wb-portrait'}:{type:'button',className:'paa-wb-portrait paa-fleet-portrait-toggle',disabled:busy,
       'aria-expanded':!!shipDetails[row.id],'aria-controls':`paa-fleet-stats-${row.id}`,'aria-label':t('{name}：属性',{name:row.name}),'data-tooltip':shipDetails[row.id]?undefined:t('查看属性'),
-      onClick:event=>shipDetailsView.toggle(setShipDetails,row.id,event)},h('span',null,row.name.slice(0,2)),row.portrait?h('img',{src:row.portrait,alt:'',draggable:false,onError:e=>{e.currentTarget.style.display='none';}}):null);
+      onClick:event=>shipDetailsView.toggle(setShipDetails,row.id,event)}});
     const supply=ship=>{
       const state=ship.supply.state,label=state==='full'?t('已补给'):state==='low'?t('待补给'):t('待同步');
       const aircraft=ship.equipment.filter(eq=>eq.capacity!==undefined).map(eq=>t('第 {n} 槽舰载机：{current} / {max}',{n:eq.slot+1,current:show(eq.planes),max:show(eq.capacity)}));
@@ -90,8 +90,8 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
           const fleet=fleets[n-1];
           return h('button',{key:n,type:'button','data-source-fleet':n,'aria-pressed':sourceFleet===n,'data-selected':sourceFleet===n,disabled:busy,onClick:()=>selectSource(()=>setSourceFleet(n))},
             h('span',{className:'paa-source-title'},h('strong',null,t('第 {n} 舰队',{n})),fleet.name?h('span',{className:'paa-fleet-choice-name','data-tooltip':fleet.name},fleet.name):null,h('small',null,t('{n} 艘',{n:fleet.ids.length}))),
-            h('span',{className:'paa-source-ships'},...fleet.ids.slice(0,6).map(id=>{const ship=store.info?.ships?.[id],master=store.const?.$ships?.[ship?.api_ship_id],name=master?.api_name||`#${id}`,url=ship?V.portraitUrl(store,ship.api_ship_id):null;
-              return h('span',{key:id,className:'paa-source-portrait','data-tooltip':name},h('span',null,name.slice(0,2)),url?h('img',{src:url,alt:'',draggable:false,onError:e=>{e.currentTarget.style.display='none';}}):null);
+            h('span',{className:'paa-source-ships'},...fleet.ids.slice(0,6).map(id=>{const ship=store.info?.ships?.[id],master=store.const?.$ships?.[ship?.api_ship_id],name=master?.api_name||`#${id}`;
+              return require('../components/ship_portrait')(h,{name,...V.shipPortrait(store,ship)},{tag:'span',props:{key:id,className:'paa-source-portrait','data-tooltip':name}});
             })),h('span',{className:'paa-fleet-choice-state','data-state':fleet.state,'data-supply':fleet.supplyNeeded||undefined},h('span',{'data-tooltip':fleet.mission||undefined},fleet.mission||t(fleet.displayStatus)),fleet.remaining?h('time',null,t(fleet.remaining)):null));
         }))),
         h(OverviewQuests,{state:store,questState,onNavigate:onNavigateQuest,disabled:busy}))),
