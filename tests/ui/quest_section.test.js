@@ -322,6 +322,20 @@ test('reading, scrolling and selecting content never collapses populated or empt
   }
 });
 
+test('clicking folded preselected names or missing-task text opens the entire related task panel',()=>{
+  for(const kind of ['normal','expedition','practice'])for(const selected of [['B141'],['missing']]){
+    const ui=harness({kind,selectedQuests:selected},{status:'ready',tasks:[task()]}),clicks=cardClicks(ui);
+    assert(ui.find(n=>n.props.className==='paa-quest-content paa-quest-selected-compact'));
+    const compactChild={closest:()=>null};
+    clicks.select();clicks.dispatch(compactChild);assert.equal(clicks.forwarded,0,'selecting text must not open the panel');
+    clicks.clearSelection();clicks.dispatch({nodeType:3,parentElement:compactChild});
+    assert.equal(clicks.forwarded,1,kind);assert.equal(ui.find(n=>n.type==='details').props.open,true);
+    assert(!ui.find(n=>n.props.className==='paa-quest-content paa-quest-selected-compact'));
+    assert.deepEqual(selected,selected[0]==='B141'?['B141']:['missing'],'opening must preserve preselection');
+    clicks.dispatch(clicks.content);assert.equal(clicks.forwarded,1,'expanded content must remain independent');
+  }
+});
+
 test('cancelled or secondary pointer clicks on card whitespace do not toggle it',()=>{
   const ui=harness({}, {status:'ready',tasks:[]}),clicks=cardClicks(ui);
   clicks.dispatch(undefined,{defaultPrevented:true});clicks.dispatch(undefined,{button:1});clicks.dispatch(undefined,{button:2});
@@ -337,7 +351,7 @@ test('related tasks show their lightweight count while folded and perform no fle
   props.mapId='2-5';ui.render();assert.equal(ui.calls.length,0);assert.equal(ui.countCalls.length,2);
   ui.toggle(true);assert.equal(ui.calls.length,1);
   assert.equal(ui.calls[0].mapId,'2-5');assert.equal(ui.calls[0].slots,props.slots);
-  assert.match(ui.text(),/相关任务1 件/);
+  assert.equal(ui.find(n=>n.props.className==='paa-quest-count').children.join(''),'1 件');
   ui.render();assert.equal(ui.calls.length,1,'unrelated rerenders reuse the current evaluation');
   ui.toggle(false);props.slots=[{id:5,slots:[18],ex:-1}];ui.render();assert.equal(ui.calls.length,1);assert.equal(ui.countCalls.length,2,'equipment changes do not recompute the task count');
   const folded=ui.find(n=>n.props.className==='paa-quest-content paa-quest-main-content');
@@ -421,6 +435,33 @@ test('toggling task preselection leaves card ordering unchanged',()=>{
   }
 });
 
+test('ongoing-task filter works consistently in three pages and languages without changing selections',()=>{
+  const {setLocale}=require('../../src/shared/i18n');
+  try{for(const [locale,label,empty] of [['zh-CN','仅显示进行中','暂无进行中的相关任务'],
+    ['ja-JP','進行中のみ表示','進行中の関連任務はありません'],['zh-TW','僅顯示進行中','目前沒有進行中的相關任務']]){
+    setLocale(locale);
+    for(const kind of ['normal','expedition','practice']){
+      const selected=['A','C'],rows=[task({id:101,code:'A',state:1}),task({id:102,code:'B',state:'2'}),task({id:103,code:'C',state:3})];
+      const ui=harness({kind,defaultOpen:true,selectedQuests:selected,onToggleQuest(){}},{status:'ready',tasks:rows});
+      const checkbox=()=>ui.find(n=>n.type==='input'&&n.props.type==='checkbox');
+      const order=()=>ui.all(n=>n.type==='article').map(n=>n.props['data-quest-id']);
+      assert(ui.text().includes(label));assert.equal(checkbox().props.checked,false);
+      const summary=ui.find(n=>n.type==='summary'),filter=summary.children.find(n=>n?.props?.className==='paa-quest-active-filter');
+      assert(filter,`${kind}: filter shares the heading row`);
+      assert.equal(ui.find(n=>n.props.className==='paa-quest-filters'),undefined);
+      let stopped=0;filter.props.onClick({stopPropagation(){stopped++;}});filter.props.onKeyDown({stopPropagation(){stopped++;}});
+      assert.equal(stopped,2,'filter pointer and keyboard input must not toggle the disclosure');
+      assert.deepEqual(order(),[103,102,101]);
+      checkbox().props.onChange({target:{checked:true}});ui.render();
+      assert.equal(checkbox().props.checked,true);assert.deepEqual(order(),[102]);assert.deepEqual(selected,['A','C']);
+      assert(!ui.text().includes('任务资料待同步或已变化'));
+      rows[1].state=3;ui.render();assert.deepEqual(order(),[]);assert(ui.text().includes(empty));
+      checkbox().props.onChange({target:{checked:false}});ui.render();assert.deepEqual(order(),[102,103,101]);
+      assert.deepEqual(selected,['A','C']);
+    }
+  }}finally{setLocale('zh-CN');}
+});
+
 test('task cards display the game state instead of coarse progress and keep achieved tasks preselected',()=>{
   for(const kind of ['normal','expedition','practice']){
     const rows=[task({id:101,code:'A',state:2,progressFlag:0}),task({id:102,code:'B',state:2,progressFlag:1}),
@@ -429,11 +470,33 @@ test('task cards display the game state instead of coarse progress and keep achi
     const card=id=>ui.find(n=>n.props['data-quest-id']===id);
     const value=id=>card(id).children.find(n=>n?.props?.className==='paa-quest-header')?.children
       .find(n=>n?.props?.className==='paa-quest-meta')?.children.find(n=>n?.props?.className==='paa-quest-state');
-    for(const id of [101,102,103,105]){assert.equal(value(id).children[0],'进行中');assert.equal(value(id).props['data-status'],'active');}
-    assert.equal(value(104).children[0],'已达成');assert.equal(value(104).props['data-status'],'complete');
+    for(const id of [101,102,103,105]){assert.equal(value(id).children.at(-1),'进行中');assert.equal(value(id).props['data-status'],'active');}
+    assert.equal(value(104).children.at(-1),'已达成');assert.equal(value(104).props['data-status'],'complete');
     assert(!ui.find(n=>n.props.className==='paa-quest-progress'));
     assert.equal(card(104).props['aria-checked'],true);assert.equal(ui.all(n=>n.type==='article')[0].props['data-quest-id'],104);
   }
+});
+
+test('task status icons remain distinct, decorative and localized on every workbench',()=>{
+  const {setLocale}=require('../../src/shared/i18n');
+  try{for(const [locale,labels] of [['zh-CN',['可受领','进行中','已达成']],
+    ['ja-JP',['受注可能','進行中','達成済み']],['zh-TW',['可承接','進行中','已達成']]]){
+    setLocale(locale);
+    for(const kind of ['normal','expedition','practice']){
+      const rows=[1,2,3].map((state,index)=>task({id:101+index,code:'A'+index,state}));
+      const ui=harness({kind,defaultOpen:true},{status:'ready',tasks:rows});
+      const icons=[];
+      for(let index=0;index<3;index++){
+        const card=ui.find(node=>node.props['data-quest-id']===101+index);
+        const state=card.children.find(node=>node?.props?.className==='paa-quest-header').children[1].children[0];
+        assert.equal(state.children.at(-1),labels[index]);
+        const icon=state.children[0];assert.equal(icon.type,'svg');assert.equal(icon.props['aria-hidden'],true);
+        assert.equal(icon.props.focusable,'false');assert.equal(icon.children[0].type,'circle');
+        icons.push(icon.children[1].props.d);
+      }
+      assert.equal(new Set(icons).size,3);
+    }
+  }}finally{setLocale('zh-CN');}
 });
 
 test('period badges distinguish task types and expose numbers only on hover in all three workbenches',()=>{

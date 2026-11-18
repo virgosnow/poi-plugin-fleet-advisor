@@ -14,6 +14,15 @@ function harness(props,options){
   render();return {render,find:p=>walk(tree,p)[0],all:p=>walk(tree,p)};
 }
 
+test('current fleet task overview uses the shared accessible status icon',()=>{
+  const state={questState:{known:true,tasks:[task('B131')]}};
+  const ui=harness({state}),status=ui.find(node=>node.props.className==='paa-quest-state');
+  assert(status);assert.equal(status.props['data-status'],'active');
+  assert.equal(status.children[0].type,'svg');assert.equal(status.children[0].props['aria-hidden'],true);
+  assert.equal(status.children.at(-1),'进行中');
+});
+
+
 test('overview task context menu opens both reviewed wiki links in the default browser',async()=>{
   const i18n=require('../../src/shared/i18n'),opened=[],navigated=[];
   const state={questState:{known:true,tasks:[task('B131')]}};

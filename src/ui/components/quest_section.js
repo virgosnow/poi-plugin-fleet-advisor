@@ -48,9 +48,9 @@ module.exports=function createQuestSection(React,options={}){
   const toggleCardSpace=event=>{
     if(event.defaultPrevented||event.button!==undefined&&event.button!==0)return;
     const card=event.currentTarget,target=event.target?.nodeType===3?event.target.parentElement:event.target;
-    // Keep summary activation native, and leave the entire reading/scrolling
-    // region alone. Forward only the card's surrounding whitespace once.
-    if(!target||target.closest?.('summary, .paa-quest-content'))return;
+    // A folded list of preselected task names is part of the open target.
+    // Keep the expanded reading/scrolling area and its controls independent.
+    if(!target||target.closest?.('summary, .paa-quest-content:not(.paa-quest-selected-compact), button, a, input, select, textarea'))return;
     if(card.ownerDocument?.getSelection?.()?.isCollapsed===false)return;
     card.querySelector(':scope > details > summary')?.click();
   };
@@ -59,6 +59,7 @@ module.exports=function createQuestSection(React,options={}){
   const countRelatedQuests=options.countRelatedQuests||((input)=>require('../../domain/quests/quest_requirements').countRelatedQuests(input));
   return function QuestSection({state,slots,deckId,kind='normal',mapId,missionId,questState,selectedQuests=[],onToggleQuest,onClearQuests,onNavigateQuest,disabled=false,paused=false,defaultOpen=false,open:controlledOpen,onOpenChange,readOnly=false,listTasks,countTasks}){
     const [internalOpen,setOpen]=React.useState(!!defaultOpen),open=controlledOpen===undefined?internalOpen:!!controlledOpen;
+    const [activeOnly,setActiveOnly]=React.useState(false);
     const wiki=useWikiMenu({enabled:open&&!paused,openExternal:options.openExternal});
     const last=React.useRef(null),lastCount=React.useRef(null);
     const displayQuestState=questState??state?.questState;
@@ -78,6 +79,7 @@ module.exports=function createQuestSection(React,options={}){
     const unavailable=incomplete&&displayQuestState?.known!==true;
     const tasks=ready&&Array.isArray(related.tasks)?related.tasks.filter(task=>task&&[1,2,3].includes(Number(task.state)))
       .sort((a,b)=>Number(b.state)-Number(a.state)):[];
+    const visibleTasks=activeOnly?tasks.filter(task=>Number(task.state)===2):tasks;
     const service=options.getController?.(),counts=tasks.length?service?.getQuestGoalProgressForTasks?.(tasks):null;
     const [progressRevision,setProgressRevision]=React.useState(0);void progressRevision;
     if(React.useEffect)React.useEffect(()=>options.subscribe?.(event=>{if(event?.type==='questProgress')setProgressRevision(n=>n+1);}),[]);
@@ -146,6 +148,10 @@ module.exports=function createQuestSection(React,options={}){
     return h('section',{className:'paa-quest-section','aria-label':t('相关任务'),onClick:toggleCardSpace},
       h('details',{className:'paa-quest-disclosure',open,onToggle:event=>{const next=Boolean(event.currentTarget.open);setOpen(next);onOpenChange?.(next);}},
         h('summary',{'aria-controls':contentId.current},h('span',null,t('相关任务')),
+          compactSelection&&open&&ready?h('label',{className:'paa-quest-active-filter',
+            onClick:event=>event.stopPropagation(),onKeyDown:event=>event.stopPropagation()},
+            h('input',{type:'checkbox',checked:activeOnly,onChange:event=>setActiveOnly(event.target.checked)}),
+            h('span',null,t('仅显示进行中'))):null,
           compactSelection&&count?.status==='ready'?h('span',{className:'paa-quest-count'},t('{n} 件',{n:count.count})+(selectedQuests.length?t(' · 预选 {n}',{n:selectedQuests.length}):'')):
             selectedQuests.length?h('span',{className:'paa-quest-count'},t(compactSelection?'预选 {n}':'已选 {n}',{n:selectedQuests.length})):open&&ready?h('span',{className:'paa-quest-count'},t('{n} 项',{n:tasks.length})):null,
           h('svg',{className:'paa-quest-expand-icon',viewBox:'0 0 16 16','aria-hidden':true},h('path',{d:open?'m4 3 4 3 4-3M4 13l4-3 4 3':'m4 6 4-4 4 4M4 10l4 4 4-4'})))),
@@ -166,7 +172,8 @@ module.exports=function createQuestSection(React,options={}){
         open||related?(
         !ready||incomplete&&!tasks.length?h('p',{className:'paa-quest-empty'},t('任务资料正在后台同步')):
           !tasks.length?h('p',{className:'paa-quest-empty'},t('暂无可受领或进行中的相关任务')):
-            h('div',{className:'paa-quest-list',role:'region','aria-label':t('相关任务要求'),tabIndex:0},...tasks.map(taskView))):null),
+          !visibleTasks.length?h('p',{className:'paa-quest-empty'},t('暂无进行中的相关任务')):
+            h('div',{className:'paa-quest-list',role:'region','aria-label':t('相关任务要求'),tabIndex:0},...visibleTasks.map(taskView))):null),
       wiki.element);
   };
 };

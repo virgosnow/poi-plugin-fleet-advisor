@@ -13,6 +13,7 @@ const PERIODS={
   '限时季常':['quarterly','季常'],'限时年常':['yearly','年常']
 };
 const STATES={1:['available','可受领'],2:['active','进行中'],3:['complete','已达成']};
+const STATUS_ICONS={available:'M8 5v6M5 8h6',active:'M8 4.5V8l2.4 1.5',complete:'m5.1 8 2 2 3.8-4'};
 
 module.exports=React=>{
   const h=React.createElement;
@@ -25,7 +26,9 @@ module.exports=React=>{
     },
     status(value){
       const state=STATES[Number(value)];if(!state)return null;
-      return h('span',{className:'paa-quest-state','data-status':state[0]},t(state[1]));
+      return h('span',{className:'paa-quest-state','data-status':state[0]},
+        h('svg',{className:'paa-quest-state-icon',viewBox:'0 0 16 16','aria-hidden':true,focusable:'false'},
+          h('circle',{cx:8,cy:8,r:6.25}),h('path',{d:STATUS_ICONS[state[0]]})),t(state[1]));
     }
   };
 };
