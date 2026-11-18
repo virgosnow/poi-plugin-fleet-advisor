@@ -4,6 +4,7 @@ const {listPracticeQuests}=require('./practice_quests');
 const {describeFleetRequirements}=require('./fleet_requirements');
 const crypto=require('node:crypto');
 const data=require('../../../data/quests/requirements.json');
+const {normalizeName}=require('../../shared/name_matching');
 const missions=require('../../../data/expedition_rewards.json').missions;
 const guides=require('../../../data/normal_route_guides.json').maps;
 const rewardCatalog=require('../../../data/quests/rewards.json').quests;
@@ -41,7 +42,43 @@ function mapDestination(area,goal){
   const target=goal.kind==='reachNode'&&goal.node?String(goal.node):map.bossNodes?.length?'boss':map.terminalNodes?.[0]||'boss';
   return {kind:'normal',area,target,...(phase?{phase}:{}),label:area};
 }
-function destinations(goal,category){
+// Recommend a specific encounter, not merely a map which contains this enemy
+// somewhere. The 1-6 transport encounter, for example, is on a different
+// branch from its usual terminal route. Each candidate is checked against all
+// recorded enemy formations at the selected node before it is offered.
+// Encounter references: https://wikiwiki.jp/kancolle/西方海域/4-2 (L),
+// https://wikiwiki.jp/kancolle/南西諸島海域/2-2 (B), /2-1 (A),
+// https://wikiwiki.jp/kancolle/鎮守府海域/1-4 (L), /1-5 (J).
+const sinkCandidates={
+  carrier:[['1-4','L','boss'],['2-1','A','A'],['4-2','L','boss']],
+  transport:[['2-2','B','B'],['2-1','A','A'],['4-2','L','boss']],
+  submarine:[['1-5','J','boss']]
+};
+function knownLocked(state,area){
+  const id=Number(area.replace('-','')),rows=state?.info?.maps;
+  return !rows?.[id]&&rows?.[11]?.api_id===11&&state?.const?.$maps?.[id]?.api_id===id;
+}
+function sinkEncounterMatches(goal,area,node){
+  if(relation(goal,{mapId:area})!==true)return false;
+  const validNames=new Set((data.enemyTargets?.[area]?.[goal.enemyGroup]||[])
+    .filter(name=>!(goal.excludedNames||[]).some(excluded=>normalizeName(name).startsWith(normalizeName(excluded))))
+    .map(normalizeName));
+  const encounter=require(`../../../data/sortie/encounters/${area}.json`).nodes?.[node];
+  const patterns=Object.values(encounter?.phases||{}).flatMap(phase=>phase.patterns||[]);
+  return patterns.length>0&&patterns.every(pattern=>[...(pattern.enemyShips||[]),...(pattern.escortFleet?.enemyShips||[])]
+    .some(ship=>typeof ship.name==='string'&&validNames.has(normalizeName(ship.name))));
+}
+function sinkDestination(goal,state,companions=[]){
+  const other=goal.enemyGroup==='carrier'?'transport':goal.enemyGroup==='transport'?'carrier':null;
+  const together=other&&companions.some(item=>item.enemyGroup===other&&sinkEncounterMatches(item,'2-1','A'));
+  const candidates=together?[['2-1','A','A'],...(sinkCandidates[goal.enemyGroup]||[])]:sinkCandidates[goal.enemyGroup]||[];
+  for(const [area,node,target] of candidates){
+    if(!maps.has(area)||knownLocked(state,area)||!sinkEncounterMatches(goal,area,node))continue;
+    return {...mapDestination(area,goal),target,...target!=='boss'?{node,label:`${area} ${node}点`}:{},suggested:true};
+  }
+  return null;
+}
+function destinations(goal,category,state,companions=[]){
   if(category==='D'){
     const ids=goal.anyMissionIds||[goal.missionId];
     if(ids.includes('any'))return [{kind:'expedition',missionId:null,label:'任意远征'}];
@@ -51,8 +88,8 @@ function destinations(goal,category){
   if(goal.anyTargets)return goal.anyTargets.map(target=>mapDestination(String(target.map),{...goal,...target})).filter(Boolean);
   if(goal.map&&goal.map!=='any')return [mapDestination(String(goal.map),goal)].filter(Boolean);
   if(goal.kind==='sinkEnemy'){
-    const area=Object.keys(data.enemyTargets||{}).find(id=>maps.has(id)&&relation(goal,{mapId:id})===true);
-    return area?[{...mapDestination(area,goal),suggested:true}]:[];
+    const destination=sinkDestination(goal,state,companions);
+    return destination?[destination]:[];
   }
   return [{kind:'normal',area:null,target:null,label:'任意海域'}];
 }
@@ -87,6 +124,10 @@ function listOverviewQuests({state,questState,now=Date.now()}={}){
   if(!snapshot.known)return {status:'unknown',tasks:[]};
   const seen=new Set(),tasks=[];let equipmentByName;
   const practice=new Map(listPracticeQuests({state,questState:snapshot,now}).tasks.map(task=>[task.id,task]));
+  // A completed quest no longer accumulates kills. Only active, structured
+  // objectives can justify suggesting the shared carrier/transport encounter.
+  const activeSinks=snapshot.tasks.filter(live=>Number(live?.api_state)===2)
+    .flatMap(live=>findDefinition(live,now)?.goals||[]).filter(goal=>goal.kind==='sinkEnemy');
   // Build once per current store, only when a reward has a literal name. Do
   // not cache across snapshots: poi may update the master table in place.
   const lookup=name=>{
@@ -102,7 +143,7 @@ function listOverviewQuests({state,questState,now=Date.now()}={}){
     if(!['B','C','D','F'].includes(category)||category==='F'&&!definition)continue;
     seen.add(id);
     const practiceTask=category==='C'?practice.get(id):null;
-    const goals=practiceTask?practiceTask.goals.map(goal=>({...goal,key:goal.key,count:goal.count,label:goal.label,known:!!goal.kind,destinations:practiceTask.supported&&['practice','practiceWin'].includes(goal.kind)?[{kind:'practice',label:'演习'}]:goal.map||goal.anyTargets?destinations(goal,'B'):[]})):definition?(definition.goals||[]).map(goal=>({...goal,...category==='F'?{known:true}:{key:crypto.createHash('sha256').update(JSON.stringify(goal)).digest('hex'),count:Math.max(1,Number(goal.count)||1)},label:goalLabel(goal,{}),destinations:category==='F'?[]:destinations(goal,category)})):
+    const goals=practiceTask?practiceTask.goals.map(goal=>({...goal,key:goal.key,count:goal.count,label:goal.label,known:!!goal.kind,destinations:practiceTask.supported&&['practice','practiceWin'].includes(goal.kind)?[{kind:'practice',label:'演习'}]:goal.map||goal.anyTargets?destinations(goal,'B',state):[]})):definition?(definition.goals||[]).map(goal=>({...goal,...category==='F'?{known:true}:{key:crypto.createHash('sha256').update(JSON.stringify(goal)).digest('hex'),count:Math.max(1,Number(goal.count)||1)},label:goalLabel(goal,{}),destinations:category==='F'?[]:destinations(goal,category,state,status===2?activeSinks:[])})):
       [{label:'目标条件待确认',destinations:[]}];
     tasks.push({id,code:practiceTask?.supported?practiceTask.code:definition?.code||null,title:live.api_title||definition?.title||`任务 ${id}`,gameTitle:typeof live.api_title==='string'?live.api_title:'',description:gameDescription(live.api_detail),source:definition?.source,
       category,state:status,progressFlag:live.api_progress_flag==null?null:Number(live.api_progress_flag),period:practiceTask?.period||definition?.period||null,fleetRequirements:definition?describeFleetRequirements(definition.fleet):null,goals,rewards:rewards(live,state,definition,lookup)});

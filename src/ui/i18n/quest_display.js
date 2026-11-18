@@ -182,6 +182,7 @@ function structuredGoal(goal,period){
 }
 function destination(row){
   if(!row||typeof row.label!=='string'||getLocale()==='zh-CN')return row?.label||'';
+  if(row.kind==='normal'&&row.node)return t('quest.node',{map:row.area,node:row.node});
   if(row.kind==='practice')return t('quest.practice');
   if(row.kind==='expedition'&&Object.hasOwn(row,'missionId'))return row.missionId===null?t('quest.anyExpedition'):
     t('quest.expeditionNumber',{id:require('../../domain/quests/quest_requirements').missionNumber(row.missionId)});

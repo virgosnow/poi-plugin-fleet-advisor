@@ -189,3 +189,58 @@ test('every structured target maps to a related mission or an actual map path',(
   }
   assert(checked>=800);
 });
+
+test('enemy-kill recommendations target a documented encounter on a real route',()=>{
+  const {normalizeName}=require('../../../src/shared/name_matching');
+  const targets=require('../../../data/quests/requirements.json').enemyTargets;
+  const {previewForMap}=require('../../../src/domain/routes/sortie_profile');
+  for(const quest of [...catalog,...event.quests])for(const goal of quest.goals||[]){
+    if(goal.kind!=='sinkEnemy')continue;
+    const [row]=destinations(goal,quest.category);assert(row,quest.code);
+    const map=require(`../../../data/normal_routes/${row.area}.json`);
+    const node=row.target==='boss'?map.bossNodes[0]:row.target;
+    assert(previewForMap(row.area,{target:row.target}).routePaths.some(path=>path.nodes.includes(node)),quest.code);
+    const valid=new Set(targets[row.area][goal.enemyGroup]
+      .filter(name=>!(goal.excludedNames||[]).some(excluded=>normalizeName(name).startsWith(normalizeName(excluded))))
+      .map(normalizeName));
+    const encounter=require(`../../../data/sortie/encounters/${row.area}.json`).nodes[node];
+    const patterns=Object.values(encounter.phases).flatMap(phase=>phase.patterns||[]);
+    assert(patterns.length,quest.code);
+    assert(patterns.every(pattern=>(pattern.enemyShips||[]).some(ship=>valid.has(normalizeName(ship.name)))),quest.code);
+  }
+  assert.deepEqual(destinations(byCode('Bd5').goals[0],'B')[0],
+    {kind:'normal',area:'2-2',target:'B',node:'B',label:'2-2 B点',suggested:true});
+  assert.equal(destinations(byCode('Bd4').goals[0],'B')[0].area,'1-4');
+  assert.equal(destinations(byCode('Bd8').goals[0],'B')[0].area,'1-5');
+});
+
+test('enemy-kill recommendations use an unlocked alternate encounter when the preferred map is locked',()=>{
+  const goal=byCode('Bd5').goals[0],state={info:{maps:{11:{api_id:11},21:{api_id:21}}},
+    const:{$maps:{21:{api_id:21},22:{api_id:22},42:{api_id:42}}}};
+  assert.deepEqual(destinations(goal,'B',state),[
+    {kind:'normal',area:'2-1',target:'A',node:'A',label:'2-1 A点',suggested:true}]);
+  const task=listOverviewQuests({state,questState:{known:true,tasks:[live('Bd5')]}}).tasks[0];
+  assert.deepEqual(task.goals[0].destinations,destinations(goal,'B',state));
+  delete state.info.maps[21];
+  assert.deepEqual(destinations(goal,'B',state),[],'do not recommend a map known to be locked');
+  assert.deepEqual(destinations({...goal,excludedNames:['輸送ワ級']},'B'),[],
+    'do not recommend encounters containing only excluded targets');
+});
+
+test('active carrier and transport objectives both suggest the shared 2-1 A encounter',()=>{
+  const active=query([live('Bd4'),live('Bd5'),live('Bd8')]);
+  const row=code=>active.tasks.find(task=>task.code===code).goals[0].destinations[0];
+  for(const code of ['Bd4','Bd5'])assert.deepEqual(row(code),
+    {kind:'normal',area:'2-1',target:'A',node:'A',label:'2-1 A点',suggested:true});
+  assert.equal(row('Bd8').area,'1-5');
+  const completed=query([live('Bd4',3),live('Bd5')]);
+  assert.equal(completed.tasks.find(task=>task.code==='Bd5').goals[0].destinations[0].area,'2-2',
+    'already completed objectives cannot motivate a combined recommendation');
+  const locked={info:{maps:{11:{api_id:11},14:{api_id:14},22:{api_id:22}}},
+    const:{$maps:{14:{api_id:14},21:{api_id:21},22:{api_id:22}}}};
+  const fallback=listOverviewQuests({state:locked,questState:{known:true,tasks:[live('Bd4'),live('Bd5')]}});
+  assert.equal(fallback.tasks.find(task=>task.code==='Bd4').goals[0].destinations[0].area,'1-4');
+  assert.equal(fallback.tasks.find(task=>task.code==='Bd5').goals[0].destinations[0].area,'2-2');
+  assert.equal(destinations(byCode('Bd5').goals[0],'B',{},[{kind:'sinkEnemy',enemyGroup:'carrier',excludedNames:['軽母ヌ級']}])[0].area,'2-2',
+    'the combined encounter must satisfy the other objective too');
+});

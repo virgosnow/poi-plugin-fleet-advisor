@@ -22,7 +22,6 @@ test('current fleet task overview uses the shared accessible status icon',()=>{
   assert.equal(status.children.at(-1),'进行中');
 });
 
-
 test('overview task context menu opens both reviewed wiki links in the default browser',async()=>{
   const i18n=require('../../src/shared/i18n'),opened=[],navigated=[];
   const state={questState:{known:true,tasks:[task('B131')]}};
@@ -56,6 +55,40 @@ test('overview task goals navigate separately without changing game state',()=>{
   assert.equal(JSON.stringify(state),before);
   const disabled=Component({state,disabled:true,onNavigate:()=>{throw Error('disabled');}});
   assert(walk(disabled,node=>node.type==='button').every(node=>node.props.disabled));
+});
+
+test('transport task navigation retains its verified encounter and localized node label',()=>{
+  const i18n=require('../../src/shared/i18n');
+  const state={questState:{known:true,tasks:[task('Bd5')]},info:{maps:{11:{api_id:11},21:{api_id:21}}},
+    const:{$maps:{21:{api_id:21},22:{api_id:22},42:{api_id:42}}}};
+  const before=JSON.stringify(state);
+  try{for(const [locale,label] of [['zh-CN','2-1 A点'],['ja-JP','2-1 Aマス'],['zh-TW','2-1 A點']]){
+    i18n.setLocale(locale);const calls=[],ui=harness({state,onNavigate:value=>calls.push(value)});
+    const button=ui.find(node=>node.props.className==='paa-overview-quest-target');
+    assert(strings(button).includes(label));button.props.onClick();
+    assert.equal(calls[0].area,'2-1');assert.equal(calls[0].target,'A');assert.equal(calls[0].code,'Bd5');
+    assert.equal(JSON.stringify(state),before);
+  }}finally{i18n.setLocale('zh-CN');}
+});
+
+test('transport task offers the short 2-2 B encounter in every locale',()=>{
+  const i18n=require('../../src/shared/i18n'),state={questState:{known:true,tasks:[task('Bd5')]}};
+  try{for(const [locale,label] of [['zh-CN','2-2 B点'],['ja-JP','2-2 Bマス'],['zh-TW','2-2 B點']]){
+    i18n.setLocale(locale);const calls=[],ui=harness({state,onNavigate:value=>calls.push(value)});
+    const button=ui.find(node=>node.props.className==='paa-overview-quest-target');
+    assert(strings(button).includes(label));button.props.onClick();
+    assert.equal(calls[0].area,'2-2');assert.equal(calls[0].target,'B');
+  }}finally{i18n.setLocale('zh-CN');}
+});
+test('simultaneous active carrier and transport tasks navigate to 2-1 A without changing game state',()=>{
+  const calls=[],state={questState:{known:true,tasks:[task('Bd4'),task('Bd5')]}},before=JSON.stringify(state);
+  const ui=harness({state,onNavigate:value=>calls.push(value)});
+  const buttons=ui.all(node=>node.props.className==='paa-overview-quest-target');
+  assert.equal(buttons.length,2);
+  for(const button of buttons){assert(strings(button).includes('2-1 A点'));button.props.onClick();}
+  assert.deepEqual(calls.map(({area,target,code})=>({area,target,code})),[
+    {area:'2-1',target:'A',code:'Bd4'},{area:'2-1',target:'A',code:'Bd5'}]);
+  assert.equal(JSON.stringify(state),before);
 });
 
 test('practice tab displays accepted tasks and navigates to the matching practice quest',()=>{
