@@ -582,18 +582,18 @@ test('picker typing and disclosures reuse fleet and route derivations until the 
   }finally{W.mapOverview=original;}
 });
 
-test('normal polling ignores unrelated modernization but refreshes a changed draft ship',()=>{
+test('normal polling never reinspects after modernization, including a draft ship',()=>{
   const h=harness(),originalInterval=global.setInterval,originalClear=global.clearInterval;
   h.set('slots',[W.entry(h.store,1),null,null,null,null,null]);h.render();
-  const effect=[...h.effects].reverse().find(entry=>String(entry.fn).includes('normalDraftWatchKey')&&String(entry.fn).includes('setInterval'));
+  const effect=[...h.effects].reverse().find(entry=>String(entry.fn).includes('const next=getStore()')&&String(entry.fn).includes('setInterval'));
   assert(effect);let tick,stop;
   try{
     global.setInterval=fn=>{tick=fn;return 1;};global.clearInterval=()=>{};
     stop=effect.fn();assert.equal(typeof tick,'function');
     h.store.info.ships={...h.store.info.ships,2:{...h.store.info.ships[2],api_karyoku:[35,40]}};
     tick();assert.equal(h.get('revision'),0,'unrelated modernization must not inspect or rerun combat');
-    h.store.info.ships[1].api_karyoku=[30,40];tick();assert.equal(h.get('revision'),1,'selected hull changes must be inspected');
-    tick();assert.equal(h.get('revision'),1,'unchanged data must not repeatedly invalidate');
+    h.store.info.ships[1].api_karyoku=[30,40];tick();assert.equal(h.get('revision'),0,'selected hull changes also wait for an explicit action');
+    tick();assert.equal(h.get('revision'),0,'unchanged data must not repeatedly invalidate');
   }finally{stop?.();global.setInterval=originalInterval;global.clearInterval=originalClear;}
 });
 
@@ -612,11 +612,13 @@ test('workbench discards an asynchronous forecast if a draft ship changes before
     await new Promise(resolve=>setTimeout(resolve,390));assert.equal(typeof finish,'function');
     h.store.info.ships[1].api_karyoku=[90,90];finish({status:'estimated',balance:{ratio:.5}});
     await new Promise(resolve=>setImmediate(resolve));
-    assert.equal(h.get('combatRevision'),0,'a forecast for the old hull must never be published');
+    assert.equal(h.get('combatRevision'),1);
+    const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join(' ');
+    assert.match(text(h.render()),/一键补全后计算/,'a forecast for the old hull must never be published');
   }finally{cleanup?.();}
 });
 
-test('in-place game, map and draft equipment changes invalidate retained derivations',()=>{
+test('game data changes do not recalculate a retained draft until explicitly edited',()=>{
   const h=harness(),original=W.mapOverview;let calculations=0;
   h.set('area','3-5');h.store.info.maps={35:{api_gauge_type:1,api_required_defeat_count:5,api_defeat_count:1}};
   h.store.info.useitems={95:{api_count:2}};h.store.info.resources={api_fuel:10};
@@ -627,7 +629,7 @@ test('in-place game, map and draft equipment changes invalidate retained derivat
   try{
     const readProgress=()=>h.find(h.render(),n=>n.props.className==='paa-wb-progress-value').children.join('');
     assert.match(readProgress(),/剩余 4/);assert.equal(calculations,1);
-    h.store.info.maps[35].api_defeat_count=2;assert.match(readProgress(),/剩余 3/);
+    h.store.info.maps[35].api_defeat_count=2;assert.match(readProgress(),/剩余 4/);
     h.store.info.useitems[95].api_count=3;h.render();
     h.store.info.resources.api_fuel=11;h.render();
     h.store.info.fleets[0].api_ship[0]=2;h.render();
@@ -635,7 +637,9 @@ test('in-place game, map and draft equipment changes invalidate retained derivat
     h.store.const.$ships[2].api_soku=5;h.render();
     h.store.info.equips[600].api_level=2;h.render();
     h.store.const.$equips[600].api_name='变化的装备';h.render();
-    assert.equal(calculations,9);
+    assert.equal(calculations,1);
+    h.set('slots',[...h.get('slots')]);assert.match(readProgress(),/剩余 3/);
+    assert.equal(calculations,2,'an explicit draft edit uses the latest data');
   }finally{W.mapOverview=original;}
 });
 
@@ -647,12 +651,13 @@ test('in-place mission master updates invalidate expedition income without a new
   finally{W.income=original;}
 });
 
-test('in-place selected map gauge changes invalidate the derived current phase',()=>{
+test('map gauge changes wait for an explicit route calculation',()=>{
   const h=harness();h.set('area','7-3');h.store.info.maps={73:{api_gauge_num:1}};h.render();
   const phase=()=>h.refs.find(ref=>ref.current?.dependencies?.[1]==='7-3'&&ref.current?.dependencies?.[0]==='normal');
   assert.equal(phase().current.value,'gauge1');
   h.store.info.maps[73].api_gauge_num=2;h.render();
-  assert.equal(phase().current.value,'gauge2');
+  assert.equal(phase().current.value,'gauge1');
+  h.set('revision',1);h.render();assert.equal(phase().current.value,'gauge2');
 });
 
 test('map node selection never replaces route-level combat assessment or its two threat cards',()=>{
@@ -1808,7 +1813,7 @@ test('task observations refresh on resume without running route inspection or ch
   }finally{global.setInterval=oldInterval;global.clearInterval=oldClear;}
 });
 
-test('in-place gauge progress changes refresh the route and boss even when the fleet is unchanged',async()=>{
+test('gauge progress is reflected in the route and boss only after explicit inspection',async()=>{
   const h=harness(),oldInterval=global.setInterval,oldClear=global.clearInterval,callbacks=[];
   global.setInterval=fn=>{callbacks.push(fn);return 1;};global.clearInterval=()=>{};
   try{
@@ -1818,15 +1823,16 @@ test('in-place gauge progress changes refresh the route and boss even when the f
     const settings={kind:'normal',fleet:1,area:'4-5',target:'boss',phase:'',missionId:1,revision:0};
     h.set('report',W.inspect(h.service,h.store,slots,settings));h.render();
     assert.equal(h.get('report').route.encounterStage,'before');
-    const poll=h.effects.filter(e=>String(e.fn).includes('let previousStage=')).at(-1),cleanup=poll.fn();
+    const poll=h.effects.filter(e=>String(e.fn).includes('const next=getStore()')).at(-1),cleanup=poll.fn();
     h.store.info.maps[45].api_defeat_count=4;callbacks.at(-1)();
-    assert.equal(h.get('revision'),1,'a mutable progress update must not leave the old report active');
+    assert.equal(h.get('revision'),0,'a game update must not start route analysis');
+    h.set('revision',1);
     h.render();let inspect=h.effects.filter(e=>String(e.fn).includes('resumePending.current=false;setReport(next)')).at(-1);
     let stop=inspect.fn();await new Promise(resolve=>setTimeout(resolve,110));stop?.();
     assert.equal(h.get('report').route.encounterStage,'final');
     assert.equal(W.displayBossFlagship(h.get('report').profile,'T').enemies[0].apiId,1613);
     h.store.info.maps[45].api_defeat_count=5;callbacks.at(-1)();
-    assert.equal(h.get('revision'),2);
+    assert.equal(h.get('revision'),1);h.set('revision',2);
     h.render();inspect=h.effects.filter(e=>String(e.fn).includes('resumePending.current=false;setReport(next)')).at(-1);
     stop=inspect.fn();await new Promise(resolve=>setTimeout(resolve,110));stop?.();
     assert.equal(h.get('report').route.encounterStage,'after');
@@ -1992,6 +1998,7 @@ test('ground power and AA bonus values appear in anchored tooltips',()=>{
   assert(rocket);assert(!h.find(edited,n=>n.props['data-mechanism']==='ground'&&n.children.includes('对地攻击')));
   assert.match(rocket.props['data-tooltip'],/\n\n北方/);
   h.store.const.$equips[600].api_name='大発動艇(八九式中戦車&陸戦隊)';h.store.const.$equips[600].api_type=[0,0,24,24];
+  h.set('slots',[...h.get('slots')]);
   const mixed=h.render(),landing=h.find(mixed,n=>n.props['data-mechanism']==='ground'&&n.children.includes('对地·登陆／火箭'));
   assert(landing);assert(!h.find(mixed,n=>n.props['data-mechanism']==='ground'&&n!==landing));
   assert(h.find(landing,n=>n.props['data-equipment-icon']===20));assert(h.find(landing,n=>n.props['data-equipment-icon']===31));
@@ -2062,6 +2069,7 @@ test('speed badges expose four color tiers and distinct filled bars, with no emp
     assert(!h.find(tree,n=>n.props.className==='paa-wb-ship-speed'),'speed only belongs in the mechanism row');
   }
   delete h.store.info.ships[2].api_soku;delete h.store.const.$ships[2].api_soku;
+  h.set('slots',[...h.get('slots')]);
   const unknown=h.find(h.render(),n=>n.props['data-mechanism']==='speed');
   assert(unknown.children.includes('速力待确认'));assert.equal(h.find(unknown,n=>n.type==='svg').props['data-tier'],0);
   assert.equal(h.calls.fleet+h.calls.equipment,0,'display updates never launch a recommendation');
@@ -2135,6 +2143,7 @@ test('illumination and smoke keep their text and show distinct decorative auxili
   assert.equal(lightIcon.props.style.backgroundColor,'currentColor');
   assert.match(badge.props['data-tooltip'],/探照灯.*集火/);
   store.const.$equips[600].api_name='発煙装置(煙幕)';store.const.$equips[600].api_type=[0,0,54,0];
+  h.set('slots',[...h.get('slots')]);
   const smoke=h.find(h.render(),n=>n.props['data-mechanism']==='smoke');assert(smoke.children.includes('烟幕'));
   const smokeIcon=h.find(smoke,n=>n.props.className==='paa-wb-mechanism-icon');
   assert(smokeIcon);assert.equal(smokeIcon.props['aria-hidden'],true);assert.equal(smokeIcon.props['data-equipment-icon'],54);
@@ -2280,10 +2289,11 @@ test('special attack tags follow formation positions and expose formation and bl
   const reordered=slots.slice();[reordered[1],reordered[2]]=[reordered[2],reordered[1]];h.set('slots',reordered);
   badge=h.find(h.render(),n=>n.props['data-mechanism']==='special-shelling');
   assert.equal(badge.props['data-state'],'blocked');assert.match(badge.props['data-tooltip'],/第 2 位需指定战舰/);
-  [reordered[0],reordered[3]]=[reordered[3],reordered[0]];h.set('slots',reordered);
+  [reordered[0],reordered[3]]=[reordered[3],reordered[0]];h.set('slots',reordered.slice());
   assert(!h.find(h.render(),n=>n.props['data-mechanism']==='special-shelling'));
   Object.assign(store.const.$ships[4],{api_name:'金剛改二丙',api_stype:8});
   Object.assign(store.const.$ships[3],{api_name:'比叡改二丙',api_stype:8});
+  h.set('slots',[...h.get('slots')]);
   badge=h.find(h.render(),n=>n.props['data-mechanism']==='special-night');
   assert.equal(badge.props['data-category'],'special');assert.match(badge.props['data-tooltip'],/单纵阵／梯形阵/);
   assert.equal(h.calls.fleet+h.calls.equipment,0);
@@ -2298,6 +2308,7 @@ test('French and submarine special tags keep gold category and only mark the com
   assert(badge.children.includes('Richelieu级齐射'));assert.equal(badge.props['data-category'],'special');
   assert.match(badge.props['data-tooltip'],/^参考发动率：待确认/);assert.match(badge.props['data-tooltip'],/复纵阵/);
   for(const id of [1,2])Object.assign(store.info.ships[id],{api_lv:99,api_lucky:[40,99]});
+  h.set('slots',[...h.get('slots')]);
   let frenchTree=h.render();badge=h.find(frenchTree,n=>n.props['data-mechanism']==='special-shelling');
   assert.match(badge.props['data-tooltip'],/^参考发动率：65.0%/);
   assert(!h.find(h.find(frenchTree,n=>n.props['data-ship-id']===2),n=>n.props['data-mechanism']==='special-shelling'));
@@ -2305,6 +2316,7 @@ test('French and submarine special tags keep gold category and only mark the com
   Object.assign(store.const.$ships[2],{api_name:'Maryland改',api_stype:9});
   Object.assign(store.const.$ships[3],{api_name:'長門改二',api_stype:9});
   Object.assign(store.info.ships[3],{api_lv:99,api_lucky:[40,99]});
+  h.set('slots',[...h.get('slots')]);
   badge=h.find(h.render(),n=>n.props['data-mechanism']==='special-shelling');
   assert.match(badge.props['data-tooltip'],/^参考发动率：63.0%（待验证）/);
   Object.assign(store.const.$ships[1],{api_name:'迅鯨改',api_stype:20});
@@ -2323,6 +2335,7 @@ test('French and submarine special tags keep gold category and only mark the com
   badge=h.find(h.render(),n=>n.props['data-mechanism']==='special-submarine');
   assert.match(badge.props['data-tooltip'],/^参考发动率：76.0%（待验证）/);
   delete store.info.ships[3].api_lucky;
+  h.set('slots',[...h.get('slots')]);
   badge=h.find(h.render(),n=>n.props['data-mechanism']==='special-submarine');
   assert.match(badge.props['data-tooltip'],/^参考发动率：待确认\n要求阵型：[^\n]+\n缺少第 3 位运/);
   assert.equal(h.calls.fleet+h.calls.equipment,0);

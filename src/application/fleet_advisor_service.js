@@ -43,8 +43,13 @@ function observedState(state,shipIds=[]) {
 }
 
 class FleetAdvisorService {
-  constructor({controller,getStore,storageDir,hostLocale,now=()=>Date.now(),createRecommendationWorker,prepareRecommendationWorker,releaseRecommendationWorker,readQuests}) {
+  constructor({controller,getStore,storageDir,hostLocale,now=()=>Date.now(),createRecommendationWorker,prepareRecommendationWorker,releaseRecommendationWorker,readQuests,eventTarget=globalThis.window}) {
     this.controller=controller;this.getStore=getStore;this.now=now;this.storageDir=storageDir;
+    this.sortieReturnObserver=new (require('../infrastructure/sync/sortie_return').SortieReturnObserver)({now});
+    try{this.sortieReturnObserver.observe(null,getStore());}catch(_){/* Store may not be ready at startup. */}
+    this.sortieEventTarget=eventTarget;
+    this.onSortieResponse=event=>{try{this.sortieReturnObserver.observe(event.detail,getStore());}catch(_){}};
+    this.onSortieSessionStart=()=>this.sortieReturnObserver.reset();
     this.readQuests=readQuests;
     this.snapshots=new Snapshots(getStore,now);
     this.computationSettings=computationSettings.normalizePreferences();
@@ -75,6 +80,8 @@ class FleetAdvisorService {
     catch(e){this.mcpEnabled=false;this.persistenceReady=false;this.storageError=e.message;}
     // Reconcile older cache files with the shared budget after loading settings.
     this.cacheReady=this.recommendations.maintain(()=>this.maintainDiskCache()).catch(e=>({error:e.message}));
+    eventTarget?.addEventListener?.('game.response',this.onSortieResponse);
+    eventTarget?.addEventListener?.('game.start',this.onSortieSessionStart);
   }
   load() {
     if(!fs.existsSync(this.stateFile))return;
@@ -143,6 +150,7 @@ class FleetAdvisorService {
     if(name)job.diagnosticLog=name;
   }
   subscribe(listener){this.listeners.add(listener);return()=>this.listeners.delete(listener);}
+  getSortieReturn(){return {revision:this.sortieReturnObserver.revision,at:this.sortieReturnObserver.returnAt};}
   setRecommendationPageActive(kind,active){
     if(this.disposed||!['normal','expedition'].includes(kind))return;
     if(active)this.recommendationPages.add(kind);else this.recommendationPages.delete(kind);
@@ -556,6 +564,8 @@ class FleetAdvisorService {
     return {jobId,state:'stopping'};
   }
   stop(){if(this.activeJobId)return this.cancelJob({jobId:this.activeJobId});return this.controller.stop();}
-  async dispose(){this.disposed=true;if(this.activeJobId)this.controller.stop();await this.recommendations.dispose();if(this.bridge)await this.bridge.close();await this.questProgress.pending;this.controller.dispose();}
+  async dispose(){this.disposed=true;this.sortieEventTarget?.removeEventListener?.('game.response',this.onSortieResponse);
+    this.sortieEventTarget?.removeEventListener?.('game.start',this.onSortieSessionStart);
+    if(this.activeJobId)this.controller.stop();await this.recommendations.dispose();if(this.bridge)await this.bridge.close();await this.questProgress.pending;this.controller.dispose();}
 }
 module.exports={FleetAdvisorService,observedState};

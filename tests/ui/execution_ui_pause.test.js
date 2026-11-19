@@ -59,8 +59,8 @@ for(const kind of ['normal','expedition'])test(`${kind} application freezes calc
   store={...store,info:{...store.info,ships:{...store.info.ships}}};h.render({hidden:true});
   assert.equal(h.intervals.filter(timer=>timer.active).length,0);assert.equal(h.flushChecks(),0);
   assert.deepEqual([inspect,summary,rows].map(spy=>spy.mock.callCount()),before);
-  h.render({hidden:false});assert.equal(h.flushChecks(),1);
-  assert.deepEqual([inspect,summary,rows].map(spy=>spy.mock.callCount()),before.map(n=>n+1));
+  h.render({hidden:false});assert.equal(h.flushChecks(),kind==='normal'?0:1);
+  assert.deepEqual([inspect,summary,rows].map(spy=>spy.mock.callCount()),kind==='normal'?before:before.map(n=>n+1));
 });
 
 test('workbench coalesces battle data updates until return while quest state stays live',t=>{
@@ -68,20 +68,36 @@ test('workbench coalesces battle data updates until return while quest state sta
   t.mock.method(mapLoading,'exports',()=>()=>({status:'ready'}));
   let store=fixture();store.info.basic.api_member_id=1;store.sortie={sortieStatus:[false,false,false,false]};
   const controller=new Controller({getStore:()=>store}),service={getRecommendationFilters:()=>({}),createSnapshot:()=>({snapshotId:'readonly'}),listNormalMaps:()=>({maps:[]}),preview:(...args)=>controller.preview(...args)};
-  const inspect=t.mock.method(W,'inspect'),h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
+  const inspect=t.mock.method(W,'inspect'),rows=t.mock.method(V,'fleetRows'),overview=t.mock.method(W,'mapOverview'),
+    h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
   h.render({kind:'normal',busy:false,hidden:false});h.set('slots',[W.entry(store,1),W.entry(store,2),null,null,null,null]);h.set('choices',[{key:'completed'}]);h.render();h.flushChecks();
-  const oldRevision=h.get('revision'),oldInspections=inspect.mock.callCount(),slots=h.get('slots');
+  const oldRevision=h.get('revision'),oldInspections=inspect.mock.callCount(),oldOverviews=overview.mock.callCount(),slots=h.get('slots');
   const poll=()=>{const timer=h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));assert(timer);timer.fn();h.render();};
   const questState={known:true,tasks:[{api_no:203,api_state:2}]};
   for(let i=0;i<3;i++){
-    store={...store,questState,sortie:{sortieStatus:[true,false,false,false]},info:{...store.info,ships:{...store.info.ships},maps:{...store.info.maps}}};poll();
+    const ships={...store.info.ships,1:{...store.info.ships[1],api_nowhp:30-i,api_maxhp:40}};
+    if(i===0)delete ships[7];
+    if(i===1)ships[90]={...ships[2],api_id:90};
+    store={...store,questState,sortie:{sortieStatus:[true,false,false,false]},info:{...store.info,ships,maps:{...store.info.maps}}};poll();
     assert.equal(h.get('revision'),oldRevision);assert.equal(h.get('questState'),questState);assert.equal(h.get('slots'),slots);
     assert.equal(h.flushChecks(),0);assert.equal(inspect.mock.callCount(),oldInspections);
+    assert.equal(overview.mock.callCount(),oldOverviews,'HP and inventory changes during sortie must not analyze routes');
     assert(!find(h.tree,n=>n.props.className==='paa-wb-calculating'));
   }
-  store={...store,sortie:{sortieStatus:[false,false,false,false]}};poll();assert.equal(h.get('revision'),oldRevision+1);
-  assert.equal(h.flushChecks(),1);assert.equal(inspect.mock.callCount(),oldInspections+1);
-  poll();assert.equal(h.get('revision'),oldRevision+1);assert.equal(h.flushChecks(),0);
+  const oldRows=rows.mock.callCount();
+  store={...store,sortie:{sortieStatus:[false,false,false,false]}};poll();assert.equal(h.get('returnRefresh'),0);
+  assert.equal(h.flushChecks(),0);assert.equal(inspect.mock.callCount(),oldInspections);
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
+  store={...store,sortieReturnRevision:1,sortieReturnAt:now};poll();assert.equal(h.get('returnRefresh'),0,'wait for the port packet to reach the store');
+  now+=300;poll();assert.equal(h.get('returnRefresh'),1);
+  assert.equal(h.get('revision'),oldRevision);assert.equal(h.flushChecks(),0);assert.equal(inspect.mock.callCount(),oldInspections);
+  assert.equal(rows.mock.callCount(),oldRows+1,'return refreshes visible ships once');
+  assert.equal(overview.mock.callCount(),oldOverviews,'return must not recalculate route analysis');
+  poll();assert.equal(h.get('returnRefresh'),1);assert.equal(rows.mock.callCount(),oldRows+1);
+  h.render({hidden:true});store={...store,sortieReturnRevision:2};h.render({hidden:false});
+  assert.equal(h.get('returnRefresh'),2,'a return while hidden refreshes once when the page is shown');
+  assert.equal(rows.mock.callCount(),oldRows+2);assert.equal(inspect.mock.callCount(),oldInspections);
+  assert.equal(overview.mock.callCount(),oldOverviews);
 });
 
 test('airbase changes refresh the selected map while keeping the draft',t=>{
@@ -97,7 +113,7 @@ test('airbase changes refresh the selected map while keeping the draft',t=>{
   store.info.airbase[0].api_distance.api_base=7;
   const timer=h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));
   assert(timer);timer.fn();h.render();h.flushChecks();
-  assert.equal(h.get('revision'),oldRevision+1);assert.equal(h.get('slots'),draft);
+  assert.equal(h.get('revision'),oldRevision);assert.equal(h.get('slots'),draft);
   assert(find(h.tree,n=>n.props['aria-label']==='航程 7'));
   h.render({busy:true});store.info.airbase[0].api_distance.api_base=9;h.render({busy:true});
   assert(find(h.tree,n=>n.props['aria-label']==='航程 7'),'execution keeps the displayed state fixed');
@@ -105,7 +121,22 @@ test('airbase changes refresh the selected map while keeping the draft',t=>{
   assert(find(h.tree,n=>n.props['aria-label']==='航程 9'));
 });
 
-test('workbench does not defer an account change during a sortie',t=>{
+test('a changed draft after sortie refreshes its portrait and marks the old forecast for explicit recalculation',t=>{
+  const mapLoading=require.cache[require.resolve('../../src/ui/maps/map_loading')]||require('../../src/ui/maps/map_loading')&&require.cache[require.resolve('../../src/ui/maps/map_loading')];
+  t.mock.method(mapLoading,'exports',()=>()=>({status:'ready'}));
+  let store=fixture();store.info.basic.api_member_id=1;Object.assign(store.info.ships[1],{api_nowhp:40,api_maxhp:40});
+  const controller=new Controller({getStore:()=>store}),service={getRecommendationFilters:()=>({}),createSnapshot:()=>({snapshotId:'readonly'}),listNormalMaps:()=>({maps:[]}),preview:(...args)=>controller.preview(...args)};
+  const inspect=t.mock.method(W,'inspect'),h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
+  h.render({kind:'normal',busy:false,hidden:false});h.set('area','1-1');h.set('slots',[W.entry(store,1),null,null,null,null,null]);
+  h.set('mapRoute',require('../../src/domain/routes/route_plans').recommendedOptions('1-1')[0].key);h.render();h.flushChecks();
+  assert(h.get('report').valid);const before=inspect.mock.callCount();
+  store.info.ships[1].api_nowhp=10;store={...store,sortieReturnRevision:1};
+  const timer=h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));timer.fn();h.render();
+  assert.equal(inspect.mock.callCount(),before);assert.match(text(h.tree),/一键补全后计算/);
+  assert(find(h.tree,n=>n.props.className==='paa-portrait-damage'&&n.children.includes('大破')));
+});
+
+test('an account change is not mistaken for a sortie return',t=>{
   const mapLoading=require.cache[require.resolve('../../src/ui/maps/map_loading')]||require('../../src/ui/maps/map_loading')&&require.cache[require.resolve('../../src/ui/maps/map_loading')];
   t.mock.method(mapLoading,'exports',()=>()=>({status:'ready'}));
   let store=fixture();store.info.basic.api_member_id=1;store.sortie={sortieStatus:[true,false,false,false]};
@@ -113,7 +144,7 @@ test('workbench does not defer an account change during a sortie',t=>{
   h.render({kind:'normal',busy:false,hidden:false});const previous=h.get('revision');
   store={...store,info:{...store.info,basic:{...store.info.basic,api_member_id:2}}};
   const timer=h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));assert(timer);timer.fn();h.render();
-  assert.equal(h.get('revision'),previous+1);
+  assert.equal(h.get('revision'),previous);assert.equal(h.get('returnRefresh'),0);
 });
 
 test('a never-opened workbench does not build catalogs, validate or calculate until shown',t=>{

@@ -18,6 +18,19 @@ function state(){
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'paa-mcp-test-'));
 const clean=dir=>{if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('unsafe test cleanup');fs.rmSync(dir,{recursive:true,force:true});};
 
+test('service observes sortie returns and detaches its listeners on disposal',async()=>{
+  const dir=temp(),listeners=new Map(),store=state();
+  const eventTarget={addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:(name,fn)=>{if(listeners.get(name)===fn)listeners.delete(name);}};
+  const service=new FleetAdvisorService({controller:{dispose(){},stop(){}},getStore:()=>store,storageDir:dir,eventTarget,now:()=>1234});
+  try{
+    const emit=path=>listeners.get('game.response')({detail:{path:'/kcsapi/'+path,body:{}}});
+    emit('api_port/port');assert.equal(service.getSortieReturn().revision,0);
+    emit('api_req_map/start');emit('api_port/port');
+    assert.deepEqual(service.getSortieReturn(),{revision:1,at:1234});
+    emit('api_port/port');assert.equal(service.getSortieReturn().revision,1);
+  }finally{await service.dispose();assert.equal(listeners.size,0);clean(dir);}
+});
+
 test('equipment queries allow borrowing from repair docks without making repairing hulls available',()=>{
   const store=state();
   store.info.ships[2]={...store.info.ships[1],api_id:2,api_slot:[102,-1],api_slot_ex:103,api_situation:2};
