@@ -191,7 +191,7 @@ ${require('../components/ship_card_styles').layout}.paa-wb-left .paa-wb-section-
   .paa-workbench[data-kind=normal] .paa-wb-right>.paa-wb-command-area{padding:0}
   .paa-workbench[data-kind=normal] .paa-wb-command-row :is(button,select){height:36px;min-height:36px}
 }
-${require('../components/ship_card_styles').actions}.paa-wb-execution-card{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;border-radius:inherit;background:color-mix(in srgb,var(--paa-card) 76%,transparent);pointer-events:none;overflow:hidden}
+${require('../components/ship_card_styles').actions}.paa-wb-execution-card{position:absolute;inset:-8px 0 0;z-index:2;display:flex;align-items:center;justify-content:center;border-radius:inherit;background:color-mix(in srgb,var(--paa-card) 76%,transparent);pointer-events:none;overflow:hidden}
 .paa-wb-execution-card::after{content:'';position:absolute;bottom:0;left:0;height:3px;width:var(--paa-execution-progress);background:var(--paa-accent);transition:width .2s ease}
 .paa-wb-execution-label{display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);padding:9px 13px;border:1px solid var(--paa-line);border-radius:8px;background:var(--paa-card);color:var(--paa-muted);font-size:13px;font-weight:600;line-height:1.5;text-align:center}
 .paa-wb-execution-card[data-state=active]{background:color-mix(in srgb,var(--paa-card) 66%,transparent);box-shadow:inset 0 0 0 1px var(--paa-accent)}
