@@ -20,6 +20,13 @@ test('ship picker presents status or next remodel in a single secondary line',()
  assert.equal(picker.nextRemodel({api_aftershipid:'0'},store.info.ships[1]),'无后续改造');
  assert.equal(picker.nextRemodel({},store.info.ships[1]),'改造等级待确认');
  assert.equal(picker.matchesLock(store,1,'all'),true);
+ const byRemodel=render(()=>ShipPicker({index:0,rows:[{...row,remodelExperience:{status:'remaining',remaining:1200}}],store,kind:'practice',shipSort:'remodel-exp'}));
+ assert(walk(byRemodel).some(n=>n.type==='option'&&n.props.value==='remodel-exp'));
+ assert(walk(byRemodel).some(n=>n.type==='option'&&n.props.value==='remodel-exp-desc'));
+ assert(!walk(byRemodel).some(n=>n.type==='option'&&n.props.value==='morale-desc'));
+ assert.match(walk(byRemodel).find(n=>n.type==='small').children[0],/还需 1,200 经验/);
+ const normal=render(()=>ShipPicker({index:0,rows:[row],store,kind:'normal'}));
+ assert(walk(normal).some(n=>n.type==='option'&&n.props.value==='morale-desc'));
  assert.equal(picker.matchesLock(store,1,'locked'),false);
  assert.equal(picker.matchesLock(store,1,'unlocked'),false,'unknown lock state is not treated as unlocked');
  store.info.ships[1].api_locked=0;assert.equal(picker.matchesLock(store,1,'unlocked'),true);

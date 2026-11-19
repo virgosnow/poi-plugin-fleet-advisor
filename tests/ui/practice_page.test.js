@@ -407,6 +407,15 @@ test('practice training targets can be searched and selected without altering th
    const text=node=>walk(node).flatMap(n=>n.children||[]).filter(x=>typeof x==='string').join(' ');
    assert.match(text(option(tree,1)),/下一改造 Lv\.60/);assert.doesNotMatch(text(option(tree,1)),/已达/);
    assert.match(text(option(tree,2)),/无后续改造/);assert.match(text(option(tree,3)),/下一改造 Lv\.40（已达）/);assert.match(text(option(tree,4)),/改造等级待确认/);
+   store.info.ships[1].api_exp=[122500,5000,0];
+   store.const.$ships[8].api_aftershipid='9';store.const.$ships[8].api_afterlv=55;store.info.ships[8].api_exp=[123000,4500,10];
+   walk(tree).find(n=>n.type==='select'&&n.props['aria-label']==='排序方式').props.onChange({target:{value:'remodel-exp'}});tree=render();
+   assert.deepEqual(walk(tree).filter(n=>n.props.className==='paa-practice-training-option').slice(0,2).map(n=>n.props.key),[8,1]);
+   assert.match(text(option(tree,1)),/还需 59,000 经验/);
+   walk(tree).find(n=>n.type==='select'&&n.props['aria-label']==='排序方式').props.onChange({target:{value:'remodel-exp-desc'}});tree=render();
+   assert.deepEqual(walk(tree).filter(n=>n.props.className==='paa-practice-training-option').slice(0,2).map(n=>n.props.key),[1,8]);
+   assert.match(text(option(tree,8)),/还需 26,500 经验/);
+   walk(tree).find(n=>n.type==='select'&&n.props['aria-label']==='排序方式').props.onChange({target:{value:'level-asc'}});tree=render();
    walk(option(tree,2)).find(n=>n.type==='input').props.onChange();tree=render();
    assert.equal(walk(option(tree,2)).find(n=>n.type==='input').props.checked,true);
    assert.match(text(trigger(tree)),/测试舰2/);assert.equal(states[0][0].id,ship.id);assert.equal(requests.length,0);
@@ -489,6 +498,26 @@ test('training picker shares hover guard and filters and sorts the full roster w
  let stopped=false;walk(tree).find(n=>n.props['aria-label']==='移除翔鶴').props.onClick({stopPropagation(){stopped=true;}});tree=render();
  assert(stopped);assert.match(walk(tree).find(n=>n.props.className==='paa-practice-training-trigger').props['aria-label'],/无特别指定/);
  assert(walk(tree).some(n=>n.props.className==='paa-practice-training-panel'),'removing a portrait does not toggle the picker');
+});
+
+test('practice replacement picker sorts by experience remaining for remodeling',()=>{
+ const store=fixture(),states=[];let i=0;store.practiceState={known:true,opponents:[],revision:1};store.questState={known:true,tasks:[]};
+ store.info.ships={1:store.info.ships[1],2:store.info.ships[2],3:store.info.ships[3]};
+ for(const id of [1,2]){store.info.ships[id].api_lv=10;store.const.$ships[id].api_aftershipid='9';store.const.$ships[id].api_afterlv=20;}
+ store.info.ships[1].api_exp=[4600,900,0];store.info.ships[2].api_exp=[5300,200,0];store.const.$ships[3].api_aftershipid='0';
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},useRef:value=>({current:value}),
+  useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+ const walk=n=>n&&typeof n==='object'?[n,...(n.children||[]).flatMap(walk)]:[],render=()=>{i=0;return Page({kind:'practice'});};
+ let tree=render();walk(tree).find(n=>n.props.className==='paa-wb-empty').props.onClick();tree=render();
+ walk(tree).find(n=>n.type==='select'&&n.props['aria-label']==='排序方式').props.onChange({target:{value:'remodel-exp'}});tree=render();
+ const list=walk(tree).find(n=>typeof n.type==='function'&&n.type.name==='ShipPickerList');
+ assert.deepEqual(list.props.rows.map(row=>row.id),[2,1,3]);
+ assert.equal(list.props.rows[0].remodelExperience.remaining,13700);
+ walk(tree).find(n=>n.type==='select'&&n.props['aria-label']==='排序方式').props.onChange({target:{value:'remodel-exp-desc'}});tree=render();
+ const descending=walk(tree).find(n=>typeof n.type==='function'&&n.type.name==='ShipPickerList');
+ assert.deepEqual(descending.props.rows.map(row=>row.id),[1,2,3]);
+ assert.equal(states[0].filter(Boolean).length,0,'sorting does not change the draft');
 });
 
 test('training picker renders a bounded window and resets it when reopened by click or hover',t=>{

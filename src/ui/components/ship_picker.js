@@ -25,7 +25,7 @@ function createShipPicker(React){
   const h=React.createElement;
   // Scrolling must update this child alone: the owning workbench also derives
   // fleet, route, combat and candidate data during its render.
-  function ShipPickerList({rows,store,kind,disabled,onPick,listRef,resetKey}){
+  function ShipPickerList({rows,store,kind,disabled,onPick,listRef,resetKey,shipSort}){
     const [start,setStart]=React.useState(0),pending=React.useRef(null),portraitCache=React.useRef(null);
     const graphs=store?.const?.$shipgraph,server=store?.info?.server?.ip;
     if(!portraitCache.current||portraitCache.current.graphs!==graphs||portraitCache.current.server!==server||portraitCache.current.rows!==rows)
@@ -61,8 +61,9 @@ function createShipPicker(React){
       first?h('div',{'aria-hidden':true,style:{height:first*ROW_STEP}}):null,...rows.slice(first,end).map((row,offset)=>{
       const ship=store?.info?.ships?.[row.id],master=store?.const?.$ships?.[ship?.api_ship_id];
       const detail=row.unavailable||(kind==='practice'?nextRemodel(master,ship):currentStatus(ship,row));
+      const exp=kind==='practice'&&(shipSort==='remodel-exp'||shipSort==='remodel-exp-desc')&&!row.unavailable?(row.remodelExperience?.status==='remaining'?' · '+t('还需 {value} 经验',{value:row.remodelExperience.remaining.toLocaleString()}):row.remodelExperience?.status==='unknown'?' · '+t('经验待确认'):''):'';
       return h('button',{key:row.id,type:'button','data-ship-index':first+offset,disabled:disabled||!!row.unavailable,onClick:()=>onPick(row),style:{height:53,minHeight:53,boxSizing:'border-box',overflow:'hidden'}},
-        portrait(row),h('span',{style:{minWidth:0,overflow:'hidden'}},h('strong',{style:{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}},row.name),h('small',{style:{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}},`${displayType(master?.api_stype,row.type)} · Lv.${row.level} · ${localStatus(detail)}`)));
+        portrait(row),h('span',{style:{minWidth:0,overflow:'hidden'}},h('strong',{style:{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}},row.name),h('small',{style:{whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'}},`${displayType(master?.api_stype,row.type)} · Lv.${row.level} · ${localStatus(detail)}${exp}`)));
     }),end<rows.length?h('div',{'aria-hidden':true,style:{height:(rows.length-end)*ROW_STEP}}):null,
       !rows.length?h('p',{className:'paa-muted'},t('没有匹配舰娘，请调整筛选或搜索。')):null);
   }
@@ -77,7 +78,7 @@ function createShipPicker(React){
           h('input',{autoFocus:true,type:'search',value:search,'aria-label':t('搜索候选'),placeholder:t('舰名 / 舰种 / ID'),onChange:e=>setSearch(e.target.value)}),
           h('select',{'aria-label':t('排序方式'),value:shipSort,onChange:e=>setShipSort(e.target.value)},
             h('option',{value:'level-desc'},t('等级从高到低')),h('option',{value:'level-asc'},t('等级从低到高')),
-            h('option',{value:'morale-desc'},t('士气从高到低')),h('option',{value:'name'},t('舰名排序')))),
+            kind==='practice'?[h('option',{key:'remodel-exp',value:'remodel-exp'},t('距改造经验由少到多')),h('option',{key:'remodel-exp-desc',value:'remodel-exp-desc'},t('距改造经验由多到少'))]:h('option',{value:'morale-desc'},t('士气从高到低')),h('option',{value:'name'},t('舰名排序')))),
         h('div',{className:'paa-wb-ship-filters'},
           h('div',{className:'paa-wb-ship-filter-row',role:'group','aria-label':t('舰种筛选')},h('span',null,t('舰种')),
             h('div',{className:'paa-wb-ship-filter-options'},...[['all','全部'],...(replacementType!=null?[[`type:${replacementType}`,t('同舰种：{type}',{type:displayType(replacementType,replacementTypeLabel)})]]:[]),...SHIP_GROUPS].map(([key,label])=>
@@ -85,7 +86,7 @@ function createShipPicker(React){
           h('div',{className:'paa-wb-ship-filter-row',role:'group','aria-label':t('锁定筛选')},h('span',null,t('锁定')),
             h('div',{className:'paa-wb-ship-filter-options'},...[['all','全部'],['locked','已锁定'],['unlocked','未锁定']].map(([key,label])=>
               h('button',{key,type:'button','aria-pressed':shipLock===key,onClick:()=>setShipLock(key)},t(label)))))),
-        h(ShipPickerList,{rows,store,kind,disabled,onPick,listRef,resetKey:JSON.stringify([index,search,shipType,shipLock,shipSort])})));
+        h(ShipPickerList,{rows,store,kind,disabled,onPick,listRef,shipSort,resetKey:JSON.stringify([index,search,shipType,shipLock,shipSort])})));
   };
 }
 module.exports=createShipPicker;

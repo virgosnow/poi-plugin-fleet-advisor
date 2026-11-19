@@ -10,6 +10,7 @@ const practiceForecast=require('../../domain/combat/practice_forecast');
 const practiceResources=require('../../domain/combat/practice_resources');
 const practiceExperience=require('../../domain/combat/practice_experience');
 const {projectShip,airPower}=require('../../domain/fleet/fleet_metrics');
+const {remodelExperience,compareRemodelExperience}=require('../../domain/fleet/remodel_experience');
 const metricTooltips=require('../models/metric_tooltips');
 const details=require('../components/ship_details'),statIcon=require('../components/stat_icon'),collapse=require('../components/collapse');
 const drag=require('../components/ship_drag');
@@ -25,6 +26,7 @@ const {practiceDataKey}=require('./practice_signature');
 const {createCalculationProgress,createProgressComponent}=require('../components/calculation_progress');
 const empty=()=>Array(6).fill(null);
 const TRAINING_ROW_STEP=53,TRAINING_OVERSCAN=4,TRAINING_VISIBLE=8;
+const isRemodelSort=sort=>sort==='remodel-exp'||sort==='remodel-exp-desc';
 const rankText=rank=>`${rank}${t(['SS','S','A','B'].includes(rank)?'胜':'败')}`;
 const {listPracticeQuests:practiceTasks,countPracticeQuests}=require('../../domain/quests/practice_quests');
 module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
@@ -58,7 +60,9 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       const next=Number(master?.api_aftershipid),level=Number(master?.api_afterlv);
       if(master?.api_aftershipid==null)return t('改造等级待确认');
       if(next<=0)return t('无后续改造');
-      return Number.isFinite(level)&&level>0?t('下一改造 Lv.{level}{ready}',{level,ready:Number(ship?.api_lv)>=level?t('（已达）'):''}):t('改造等级待确认');
+      const label=Number.isFinite(level)&&level>0?t('下一改造 Lv.{level}{ready}',{level,ready:Number(ship?.api_lv)>=level?t('（已达）'):''}):t('改造等级待确认');
+      if(isRemodelSort(sort)&&row.remodelExperience?.status==='remaining')return `${label} · ${t('还需 {value} 经验',{value:row.remodelExperience.remaining.toLocaleString()})}`;
+      return isRemodelSort(sort)&&row.remodelExperience?.status==='unknown'?`${label} · ${t('经验待确认')}`:label;
     };
     return h('div',{className:'paa-practice-training-list',ref:listRef,onScroll:event=>setScroll(event.currentTarget.scrollTop),onKeyDown:keys},
       h('div',{className:'paa-practice-training-window',style:{height:rows.length*TRAINING_ROW_STEP}},...rows.slice(start,end).map((row,offset)=>{
@@ -157,14 +161,14 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       const master=store.const.$ships[ship.api_ship_id];if(!master)return null;
       const remodel=shipPicker.nextRemodel(master,ship);
       const id=Number(ship.api_id),typeId=Number(master.api_stype);
-      return {id,name:master.api_name||'舰娘',level:Number(ship.api_lv)||0,remodel,typeId,locked:ship.api_locked==null?null:Number(ship.api_locked)===1,
+      return {id,name:master.api_name||'舰娘',level:Number(ship.api_lv)||0,remodel,typeId,remodelExperience:isRemodelSort(trainingSort)?remodelExperience(master,ship):null,locked:ship.api_locked==null?null:Number(ship.api_locked)===1,
         type:W.TYPES[typeId]||store.const.$shipTypes?.[typeId]?.api_name||'未知舰种',cond:Number(ship.api_cond)||0,masterId:ship.api_ship_id};
     }).filter(Boolean);
     const trainingQuery=normalizeName(trainingSearch).toLowerCase();
     const trainingMatches=trainingRows.filter(row=>(!trainingQuery||normalizeName(`${row.name} ${row.type} ${W.TYPES[row.typeId]?t(W.TYPES[row.typeId]):row.type} ${row.id} ${row.level} ${row.remodel}`).toLowerCase().includes(trainingQuery))&&
       (trainingType==='all'||shipPicker.shipGroup(row.typeId)===trainingType)&&
       (!trainingLock||row.locked===true))
-      .sort((a,b)=>trainingSort==='level-asc'?a.level-b.level||a.id-b.id:trainingSort==='morale-desc'?b.cond-a.cond||b.level-a.level||a.id-b.id:
+      .sort((a,b)=>isRemodelSort(trainingSort)?compareRemodelExperience(a,b,trainingSort==='remodel-exp-desc'):trainingSort==='level-asc'?a.level-b.level||a.id-b.id:
         trainingSort==='name'?a.name.localeCompare(b.name,'ja')||b.level-a.level||a.id-b.id:b.level-a.level||a.id-b.id);
     const selectedNames=trainingShipIds.map(id=>trainingRows.find(row=>row.id===id)?.name||t('舰娘资料待同步'));
     const trainingLabel=selectedNames.length?selectedNames.join('、'):t('无特别指定');
@@ -272,7 +276,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const selection={kind:'practice',filters:automaticFilters,fleet};
     const pickRows=popup?(popup.slot===undefined?W.replacementCandidates(store,slots,popup.index,search,'all',selection,shipPickerCache.current.get(store,selection),{sortFirstFleet:false})
       .filter(row=>(shipType==='all'||(shipType.startsWith('type:')?String(row.typeId)===shipType.slice(5):shipPicker.shipGroup(row.typeId)===shipType))&&shipPicker.matchesLock(store,row.id,shipLock))
-      .sort((a,b)=>shipSort==='level-asc'?a.level-b.level||a.id-b.id:shipSort==='morale-desc'?b.cond-a.cond||b.level-a.level||a.id-b.id:
+      .map(row=>isRemodelSort(shipSort)?{...row,remodelExperience:remodelExperience(store.const.$ships[store.info.ships[row.id]?.api_ship_id],store.info.ships[row.id])}:row)
+      .sort((a,b)=>isRemodelSort(shipSort)?compareRemodelExperience(a,b,shipSort==='remodel-exp-desc'):shipSort==='level-asc'?a.level-b.level||a.id-b.id:
         shipSort==='name'?a.name.localeCompare(b.name,'ja')||b.level-a.level||a.id-b.id:b.level-a.level||a.id-b.id):
       W.equipmentOptions(store,slots,popup.index,popup.slot,search)):[];
     const currentEquipment=popup?.slot!==undefined?(popup.slot==='ex'?slots[popup.index]?.ex:slots[popup.index]?.slots[popup.slot]):null;
@@ -389,7 +394,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
                 onPointerDown:()=>{editingTrainingSearch.current=true;},onCompositionStart:()=>{editingTrainingSearch.current=true;},
                 onBlur:()=>{editingTrainingSearch.current=false;},onChange:e=>{editingTrainingSearch.current=true;setTrainingSearch(e.target.value);}}),
               h('select',{'aria-label':t('排序方式'),value:trainingSort,onChange:e=>setTrainingSort(e.target.value)},
-                ...[['level-asc','等级从低到高'],['level-desc','等级从高到低'],['morale-desc','士气从高到低'],['name','舰名排序']].map(([key,label])=>h('option',{key,value:key},t(label)))),
+                ...[['level-asc','等级从低到高'],['level-desc','等级从高到低'],['remodel-exp','距改造经验由少到多'],['remodel-exp-desc','距改造经验由多到少'],['name','舰名排序']].map(([key,label])=>h('option',{key,value:key},t(label)))),
               h('div',{className:'paa-practice-training-checks'},
                 h('label',null,h('input',{type:'checkbox','aria-label':t('已锁定'),checked:trainingLock,onChange:e=>setTrainingLock(e.target.checked)}),t('已锁定')))),
             h('div',{className:'paa-practice-training-tabs',role:'group','aria-label':t('舰种筛选')},

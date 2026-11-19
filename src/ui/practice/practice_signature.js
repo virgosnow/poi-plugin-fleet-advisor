@@ -19,7 +19,8 @@ function practiceDataKey(store,slots,fleet,{picker=false}={}){
   });
   const template=REFERENCE_EQUIPMENT_IDS.map(id=>constants.$equips?.[id]);
   const inventory=picker?[rosterSignature(store,{}),Object.entries(info.equips||{}).map(([id,item])=>
-    [id,item,constants.$equips?.[item.api_slotitem_id]])]:null;
+    [id,item,constants.$equips?.[item.api_slotitem_id]]),Object.entries(info.ships||{}).map(([id,ship])=>
+    [id,ship?.api_exp?.[0],constants.$ships?.[ship?.api_ship_id]?.api_afterlv])]:null;
   return JSON.stringify([draftDataKey(store,slots,{area:'',fleet,missionId:0}),info.fleets,info.airbase,info.airbaseRelocations,
     permissions,practice.known,practice.revision,opponents,template,store.selectorTables,inventory]);
 }

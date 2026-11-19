@@ -19,4 +19,7 @@ test('open picker signatures track in-place changes to inventory and other ships
   const key=()=>practiceDataKey(store,[entry],1,{picker:true}),before=key();
   store.info.ships[2].api_locked=0;assert.notEqual(key(),before);
   const roster=key();store.info.equips[500]={api_slotitem_id:22,api_level:0};assert.notEqual(key(),roster);
+  const inventory=key();store.info.ships[2].api_exp=[12345,100,0];assert.notEqual(key(),inventory);
+  const exp=key();store.info.ships[2].api_exp[0]++;assert.notEqual(key(),exp);
+  const afterExp=key();store.const.$ships[2].api_afterlv=60;assert.notEqual(key(),afterExp);
 });

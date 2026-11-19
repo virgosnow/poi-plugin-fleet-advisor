@@ -22,6 +22,15 @@ test('picker locale changes only displayed strings, not identities or selection 
   assert.deepEqual(createShipPicker.matchesLock(store,1,'all'),true);
  }finally{i18n.setLocale('zh-CN');}
 });
+test('practice remodel experience sorting is localized',()=>{
+ const pickerReact={...React},render=require('../helpers/ship_picker_react')(pickerReact),Picker=createShipPicker(pickerReact);
+ const store={info:{ships:{1:{api_ship_id:9,api_lv:42}}},const:{$ships:{9:{api_aftershipid:'10',api_afterlv:50}}}};
+ const row={id:1,name:'日向',type:'驱逐',level:42,remodelExperience:{status:'remaining',remaining:1200}};
+ try{for(const [locale,option,descending,detail] of [['zh-CN','距改造经验由少到多','距改造经验由多到少','还需 1,200 经验'],['zh-TW','距改造經驗由少到多','距改造經驗由多到少','還需 1,200 經驗'],['ja-JP','改装までの経験値が少ない順','改装までの経験値が多い順','改装まであと 1,200 EXP']]){
+  i18n.setLocale(locale);const tree=render(()=>Picker({index:0,rows:[row],store,kind:'practice',shipSort:'remodel-exp'}));
+  assert(text(tree).includes(option));assert(text(tree).includes(descending));assert(text(tree).some(value=>value.includes(detail)));
+ }}finally{i18n.setLocale('zh-CN');}
+});
 test('destroyer and coastal defense filters have separate localized choices',()=>{
  const pickerReact={...React},render=require('../helpers/ship_picker_react')(pickerReact),Picker=createShipPicker(pickerReact);
  const store={info:{ships:{}},const:{$ships:{}}};
