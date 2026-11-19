@@ -96,11 +96,20 @@ function destinations(goal,category,state,companions=[]){
 function rewardItem(item,state,lookup){
   const kind=Number(item?.api_kind??item?.kind),id=Number(item?.api_mst_id??item?.id),count=Number(item?.api_count??item?.count),level=Number(item?.api_slotitem_level??item?.level??0);
   if(!Number.isSafeInteger(count)||count<=0||!Number.isSafeInteger(level)||level<0||level>10)return null;
+  // These quest reward IDs are presentation tokens, not use-item inventory.
+  // B170: https://wikiwiki.jp/kancolle/任務/出撃任務 (戦果+800).
+  // B211/B214 use the +2/+12 equipment-capacity cards respectively.
+  if(kind===13&&id===898)return {name:'战果',count:800*count,rewardType:'ranking'};
+  if(kind===13&&(id===902||id===912))return {name:'装备栏位',count:(id===902?2:12)*count,rewardType:'capacity'};
+  // Quest reward 5 aliases the material stored in poi under ID 2.
+  if(kind===13&&id===5)return {name:'高速建造材',count,kind,id:2};
+  // The repair team is a slot item even when the quest API calls it a use item.
+  if(kind===13&&id===50)return {name:'应急修理人员',count,kind,id,equipmentMasterId:42,iconType:14};
   if(item?.name){
     const master=lookup?lookup(item.name):Object.values(state?.const?.$equips||{}).find(row=>row?.api_name===item.name);
     return {name:item.name,count,...level?{level}:{},...master&&Number.isFinite(Number(master.api_type?.[3]))?{iconType:Number(master.api_type[3])}:{}};
   }
-  if(kind===18)return {name:'战果',count};
+  if(kind===18)return {name:'战果',count,rewardType:'ranking'};
   if(!Number.isSafeInteger(kind)||!Number.isSafeInteger(id)||id<=0)return null;
   const master=kind===12?state?.const?.$equips?.[id]:kind===13?state?.const?.$useitems?.[id]:kind===11?state?.const?.$ships?.[id]:null;
   const fallback={11:'舰娘',12:'装备',13:'道具',14:'家具'}[kind]||'奖励';

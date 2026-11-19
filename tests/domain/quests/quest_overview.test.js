@@ -56,6 +56,28 @@ test('game rewards distinguish observed resources, selections and unknown data',
   assert.equal(rewards({api_bonus_flag:2},state).shipBonus,true);
 });
 
+test('special quest rewards have the same semantic amounts in game choices and the local catalog',()=>{
+  const {rewards}=require('../../../src/domain/quests/quest_overview');
+  const read=(id,code)=>rewards({api_no:id},{},{code}).choices.flat();
+  const cases=[['B170',949,898,'战果',800,'ranking'],['B211',0,902,'装备栏位',2,'capacity'],['B214',0,912,'装备栏位',12,'capacity']];
+  const catalog=require('../../../data/quests/rewards.json').quests||require('../../../data/quests/rewards.json');
+  for(const [code,fallback,id,name,count,rewardType] of cases){
+    const questId=catalog[code]?.id||fallback,local=read(questId,code).find(row=>row.rewardType===rewardType);
+    assert.deepEqual(local,{name,count,rewardType},code);
+    const actual=rewards({api_select_rewards:[[{api_kind:13,api_mst_id:id,api_count:1}]]},{}).choices[0][0];
+    assert.deepEqual(actual,local,code);
+  }
+  for(const [id,expected] of [[5,{name:'高速建造材',count:3,kind:13,id:2}],
+    [50,{name:'应急修理人员',count:3,kind:13,id:50,equipmentMasterId:42,iconType:14}]]){
+    const actual=rewards({api_select_rewards:[[{api_kind:13,api_mst_id:id,api_count:3}]]},{}).choices[0][0];
+    assert.deepEqual(actual,expected);
+  }
+  const local=rewards({api_no:catalog.Bd7.id},{},{code:'Bd7'}).fixed;
+  assert(local.some(row=>row.name==='高速建造材'&&row.id===2));
+  const repair=rewards({api_no:catalog.B11.id},{},{code:'B11'});
+  assert([...repair.fixed,...repair.choices.flat()].some(row=>row.equipmentMasterId===42));
+});
+
 test('fixed, selectable and limited equipment rewards match task identity; game choices take priority',()=>{
   const state={const:{$equips:{103:{api_name:'固定装备',api_type:[0,0,0,5]},165:{api_name:'选项甲'},178:{api_name:'选项乙'}}}};
   const list=tasks=>listOverviewQuests({state,questState:{known:true,tasks},now:Date.parse('2026-11-01T00:00:00Z')}).tasks;

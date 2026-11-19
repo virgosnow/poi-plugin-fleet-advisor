@@ -126,6 +126,32 @@ test('task reward items have inventory tooltips alongside equipment on all workb
   }
 });
 
+test('special rewards use localized amounts and the correct inventory on every workbench',()=>{
+  const {setLocale}=require('../../src/shared/i18n');
+  const {equipmentOwnedCount}=require('../../src/ui/components/tooltip');
+  const {rewardOwnedCount}=require('../../src/ui/models/reward_inventory');
+  const state={info:{resources:[0,0,0,0,8],equips:{1:{api_slotitem_id:42},2:{api_slotitem_id:42},3:{api_slotitem_id:10}}},
+    const:{$equips:{42:{api_id:42,api_name:'応急修理要員',api_type:[0,0,14,14],api_houg:0}}}};
+  const fixed=[{name:'高速建造材',count:3,kind:13,id:2},{name:'应急修理人员',count:1,kind:13,id:50,equipmentMasterId:42,iconType:14},
+    {name:'战果',count:800,rewardType:'ranking'},{name:'装备栏位',count:12,rewardType:'capacity'}];
+  const labels={'zh-CN':['高速建造材','应急修理人员','战果 +800','装备栏位 +12'],
+    'zh-TW':['高速建造材','應急修理人員','戰果 +800','裝備欄位 +12'],
+    'ja-JP':['高速建造材','応急修理要員','戦果 +800','装備枠 +12']};
+  try{for(const [locale,expected] of Object.entries(labels)){setLocale(locale);
+    for(const kind of ['normal','expedition','practice']){
+      const ui=harness({kind,state,defaultOpen:true},{status:'ready',tasks:[task({rewards:{resources:[],fixed,choices:[],reference:true}})]});
+      const rows=ui.all(n=>n.props.className==='paa-overview-reward-item');
+      for(const label of expected)assert(ui.text().includes(label),`${locale} ${kind} ${label}`);
+      assert.equal(JSON.parse(rows[0].props['data-tooltip-content']).rewardItemId,2);
+      assert.equal(JSON.parse(rows[1].props['data-tooltip-content']).equipmentMasterId,42);
+      assert(rows[1].children.some(child=>child?.type==='img'&&child.props.src));
+      for(const row of rows.slice(2)){assert.equal(row.props['data-tooltip-content'],undefined);assert(row.children.some(child=>child?.type==='svg'));}
+    }
+  }}finally{setLocale('zh-CN');}
+  assert.equal(rewardOwnedCount(state,2),8);assert.equal(equipmentOwnedCount(state,42),2);
+  assert.equal(equipmentOwnedCount({info:{}},42),null);
+});
+
 test('wiki links reject untrusted metadata and search with the original task title',()=>{
   const {links}=require('../../src/ui/components/quest_wiki_links');
   const result=links({title:'fallback',gameTitle:'特務「艦隊」&任務',source:{url:'https://wikiwiki.jp.evil.test/kancolle/x',crossCheckUrl:'javascript:alert(1)'}});

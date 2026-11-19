@@ -12,17 +12,21 @@ module.exports=React=>{
   return function questRewards(task,state,lookup){
     const {resources,fixed,choices,reference,shipBonus}=task.rewards;
     const itemView=(item,key)=>{
-      const master=item.kind===12?state?.const?.$equips?.[item.id]:item.kind?null:lookup?.(item.name);
-      let equipment=master?equipmentMasterItem(master,{api_level:item.level||0,...item.kind===12?{api_slotitem_id:item.id}:{}},0,null,state?.const?.$equipTypes):null;
+      const equipmentId=item.equipmentMasterId??(item.kind===12?item.id:null);
+      const master=equipmentId?state?.const?.$equips?.[equipmentId]:item.kind?null:lookup?.(item.name);
+      let equipment=master?equipmentMasterItem(master,{api_level:item.level||0,...equipmentId?{api_slotitem_id:equipmentId}:{}},0,null,state?.const?.$equipTypes):null;
+      if(equipment&&item.equipmentMasterId)equipment={...equipment,name:questDisplay.reward(item),tooltip:questDisplay.reward(item),displayTitle:null};
       // A name-only master record is not evidence that every stat is zero.
       if(equipment&&!['api_houg','api_raig','api_baku','api_tyku','api_tais','api_saku','api_houm','api_houk','api_souk','api_leng','api_distance'].some(key=>master[key]!==undefined&&Number.isFinite(Number(master[key]))))
         equipment={...equipment,stats:undefined};
-      const useItemId=!equipment?rewardItemId(item,state):null;
-      const tooltip=equipment?equipmentTooltipProps(equipment):item.kind===12?equipmentTooltipProps({name:item.name,masterId:item.id}):
+      const useItemId=!equipment&&!equipmentId&&!item.rewardType?rewardItemId(item,state):null;
+      const tooltip=equipment?equipmentTooltipProps(equipment):equipmentId?equipmentTooltipProps({name:questDisplay.reward(item),masterId:equipmentId}):
         useItemId?{'data-tooltip':questDisplay.reward(item),'data-tooltip-content':JSON.stringify({kind:'reward-item',title:questDisplay.reward(item),rewardItemId:useItemId,sections:[]})}:{};
       const icon=equipmentIconUrl(item.iconType??master?.api_type?.[3]);
-      return h('span',{className:'paa-overview-reward-item',key,...tooltip,...tooltip['data-tooltip']?{tabIndex:0}:{}},icon?h('img',{src:icon,alt:'',draggable:false,onError:event=>{event.currentTarget.style.display='none';}}):useItemId||resourceIcon.resourceSource(item.name)?h(ResourceIcon,{name:item.name,itemId:useItemId,size:15}):null,
-        h('span',null,questDisplay.reward(item),item.level?` ★${item.level}`:'',` ×${item.count}`));};
+      const symbol=item.rewardType?h('svg',{width:15,height:15,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
+        item.rewardType==='ranking'?h('path',{d:'M12 3l2.5 5.1 5.6.8-4.1 4 .9 5.6-4.9-2.6-4.9 2.6.9-5.6-4.1-4 5.6-.8L12 3z'}):h('path',{d:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6m-3-3h6'})):null;
+      return h('span',{className:'paa-overview-reward-item',key,...tooltip,...tooltip['data-tooltip']?{tabIndex:0}:{}},icon?h('img',{src:icon,alt:'',draggable:false,onError:event=>{event.currentTarget.style.display='none';}}):symbol|| (useItemId||resourceIcon.resourceSource(item.name)?h(ResourceIcon,{name:item.name,itemId:useItemId,size:15}):null),
+        h('span',null,questDisplay.reward(item),item.level?` ★${item.level}`:'',item.rewardType?` +${item.count}`:` ×${item.count}`));};
     const hasDetails=fixed.length>0||choices.length>0||shipBonus||!reference;
     return h('div',{className:'paa-overview-rewards','aria-label':t('报酬')},h('span',{className:'paa-quest-row-label'},t('报酬')),h('div',{className:'paa-overview-reward-summary','data-has-details':Boolean(hasDetails)},
       hasDetails?h('div',{className:'paa-overview-reward-details'},

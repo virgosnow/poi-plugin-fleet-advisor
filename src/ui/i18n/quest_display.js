@@ -65,6 +65,7 @@ const rows={
  'quest.item.boxMedium':['家具箱（中）','家具箱（中）'],
  'quest.item.boxLarge':['家具箱（大）','家具箱（大）'],
  'quest.item.ranking':['戦果','戰果'],
+ 'quest.item.repairTeam':['応急修理要員','應急修理人員'],
  'quest.item.arsenal':['工廠資源','工廠資源'],'quest.item.slots':['装備枠','裝備欄位'],'quest.item.medal':['勲章','勳章'],
  'quest.item.newArmament':['新型兵装資材','新型兵裝資材'],
  'quest.factoryCategory':['工廠','工廠'],'quest.factoryEquip':['旗艦の第{slots}スロットに {name}{level}を装備','旗艦第{slots}格裝備 {name}{level}'],
@@ -240,7 +241,7 @@ function check(raw){
   return raw;
 }
 function reward(item){
-  const name=item?.name||'',key={'高速修复材':'quest.item.buckets','高速建造材':'quest.item.build','开发资材':'quest.item.dev','改修资材':'quest.item.screw','家具箱（小）':'quest.item.boxSmall','家具箱（中）':'quest.item.boxMedium','家具箱（大）':'quest.item.boxLarge','战果':'quest.item.ranking','工厂资源':'quest.item.arsenal','装备栏位':'quest.item.slots','勋章':'quest.item.medal'}[name];
+  const name=item?.name||'',key={'高速修复材':'quest.item.buckets','高速建造材':'quest.item.build','开发资材':'quest.item.dev','改修资材':'quest.item.screw','家具箱（小）':'quest.item.boxSmall','家具箱（中）':'quest.item.boxMedium','家具箱（大）':'quest.item.boxLarge','战果':'quest.item.ranking','应急修理人员':'quest.item.repairTeam','工厂资源':'quest.item.arsenal','装备栏位':'quest.item.slots','勋章':'quest.item.medal'}[name];
   return key&&getLocale()!=='zh-CN'?t(key):name;
 }
 module.exports={goal,structuredGoal,destination,check,reward,fleetRule};
