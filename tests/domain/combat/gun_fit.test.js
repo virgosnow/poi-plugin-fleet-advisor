@@ -61,8 +61,11 @@ test('recommendation and equipment hover use the same loadout-dependent fit incr
    assert.equal(value.rankGuns(s,entry(102,-1),candidates,1,0)[0].id,102,'ranking cache must account for already fitted guns');
  });
  s.const.$equips[202].api_houg=26;
+ Object.assign(s.const.$equips[201],{api_souk:1,api_houk:2,api_leng:2});
  const fitted=V.withGunFit(s,entry(100,101),V.equipmentItem(s,101,1));
  assert.equal(fitted.gunFit.known,true);assert.deepEqual(fitted.stats.filter(([name])=>name==='命中'),[['命中','+2.9（+2.9）']]);
+ assert.deepEqual(fitted.stats.map(row=>row[0]),['火力','装甲','命中','回避','射程']);
+ assert.deepEqual(fitted.statKeys,['firepower','armor','accuracy','evasion','range']);
  assert(!fitted.stats.some(([name])=>name==='适重'));
  const tooltip=JSON.parse(V.equipmentTooltipProps(fitted)['data-tooltip-content']);
  assert.deepEqual(tooltip.notes,['括号内为昼战适重']);

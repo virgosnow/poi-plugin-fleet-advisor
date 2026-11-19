@@ -1,5 +1,6 @@
 'use strict';
 const path=require('path'),{pathToFileURL}=require('url');
+const {orderStats}=require('./equipment_stats_order');
 const equipmentIcons=new Map(require('../../../data/equip_icon_index.json').icons.map(icon=>
   [icon.t3,pathToFileURL(path.join(__dirname,'../../../data/icons',icon.file)).href]));
 const equipmentIconUrl=type=>equipmentIcons.get(Number(type))||null;
@@ -20,11 +21,11 @@ function equipmentMasterItem(master,item={},id=0,slot=null,typeNames){
   for(const [key,label,statKey]of fields){const n=Number(master[key]);if(Number.isFinite(n)&&n!==0){values.push([label,`${n>0?'+':''}${n}`]);statKeys.push(statKey);}}
   if(Number(master.api_leng)>0){values.push(['射程',({1:'短',2:'中',3:'长',4:'超长',5:'超超长'}[master.api_leng]||String(master.api_leng))]);statKeys.push('range');}
   if(Number(master.api_distance)>0){values.push(['航程',String(master.api_distance)]);statKeys.push('flightRange');}
-  const stats=values.map(row=>row.join(' '));
+  const sorted=orderStats(values,statKeys),stats=sorted.values.map(row=>row.join(' '));
   const typeId=Number(master.api_type?.[2]);
   const masterId=Number(item.api_slotitem_id??master.api_id);
   return {id,masterId:Number.isSafeInteger(masterId)&&masterId>0?masterId:null,slot,extra,name,aircraftType:typeId,equipmentTypeId:Number.isSafeInteger(typeId)&&typeId>0?typeId:null,
-    equipmentTypeName:typeNames?.[typeId]?.api_name||null,stats:values,statKeys,statsSummary:stats.map(s=>s.replace(' ','')).join(' '),statsText:stats.length?'基础属性：'+stats.join(' · '):'',icon:equipmentIconUrl(master.api_type?.[3]),
+    equipmentTypeName:typeNames?.[typeId]?.api_name||null,stats:sorted.values,statKeys:sorted.keys,statsSummary:stats.map(s=>s.replace(' ','')).join(' '),statsText:stats.length?'基础属性：'+stats.join(' · '):'',icon:equipmentIconUrl(master.api_type?.[3]),
     displayTitle:{name,slot,extra,improvement:Number(item.api_level)||0,proficiency:Number(item.api_alv)||0},
     tooltip:(slot===null?'':`${extra?'增设':`${Number(slot)+1} 槽`} · `)+name+(item.api_level>0?` ★${item.api_level}`:'')+(item.api_alv>0?` · 熟练度 ${item.api_alv}`:'')};
 }
@@ -48,7 +49,8 @@ function withGunFit(store,entry,item){
     stats.push(row);statKeys.push(key||null);
   }
   stats.push(['命中',accuracy]);statKeys.push('accuracy');
-  return {...item,gunFit:result,stats,statKeys,statsSummary:stats.map(row=>row.join('')).join(' '),
+  const sorted=orderStats(stats,statKeys);
+  return {...item,gunFit:result,stats:sorted.values,statKeys:sorted.keys,statsSummary:sorted.values.map(row=>row.join('')).join(' '),
     gunFitNote:result.known?(hasFit?`括号内为昼战适重${result.estimated?'（预估）':''}`:result.estimated?'适重预估':''):'适重待确认'};
 }
 

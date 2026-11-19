@@ -216,6 +216,19 @@ test('workbench preserves hook order when hidden and shown',()=>{
   }
 });
 
+test('drag swaps keep attribute expansion at each fleet position',()=>{
+  for(const kind of ['normal','expedition'])for(const firstOpen of [true,false]){
+    const h=harness(kind),slots=[W.entry(h.store,1),W.entry(h.store,2),W.entry(h.store,3),null,null,null];
+    h.set('slots',slots);h.set('attributeDetails',{1:firstOpen,2:true,3:!firstOpen});
+    const tree=h.render(),grid=require('../helpers/ship_drag_grid')([1,2,3]);
+    h.find(tree,n=>n.props.className==='paa-wb-ships').props.ref.current=grid.root;
+    const effect=h.effects.filter(item=>String(item.fn).includes('shipDrag(grid.current')).at(-1);
+    const dispose=effect.fn();grid.swap(0,2);dispose();
+    assert.deepEqual(h.get('slots').filter(Boolean).map(slot=>slot.id),[3,2,1]);
+    assert.deepEqual(h.get('attributeDetails'),{1:!firstOpen,2:true,3:firstOpen});
+  }
+});
+
 test('importing a fleet preserves exact ships and equipment and evaluates the actual route',()=>{
   for(const kind of ['normal','expedition']){
     const h=harness(kind),store=h.store,target=kind==='normal'?1:2;
@@ -556,12 +569,32 @@ test('normal and expedition ship portraits reveal attributes for the same visibl
     assert.equal(button(tree,3).props['aria-expanded'],false);assert.equal(detail(tree,1).props.inert,undefined);
     assert.equal(button(tree,1).props['data-tooltip'],undefined);assert.equal(button(tree,2).props['data-tooltip'],undefined);assert.equal(button(tree,3).props['data-tooltip'],'查看属性');
     const attrs=h.find(detail(tree,1),n=>n.props.className==='paa-fleet-ship-stats');
-    assert.equal(attrs.props['aria-label'],'舰娘当前属性');assert.match(attrs.props['data-tooltip'],/尚未应用/);
+    assert.equal(attrs.props['aria-label'],'草稿配装属性');assert.equal(attrs.props['data-tooltip'],undefined);
     assert(h.find(attrs,n=>n.type==='dd'&&n.children.includes(20)));
     assert(h.find(attrs,n=>n.type==='dt'&&h.find(n,x=>x.type==='svg'&&x.props.className==='paa-stat-icon')));
     button(tree,2).props.onClick(event(2));tree=h.render();assert.equal(button(tree,1).props['aria-expanded'],false);
     assert.equal(button(tree,2).props['aria-expanded'],false);assert.equal(button(tree,1).props['data-tooltip'],'查看属性');assert.equal(JSON.stringify(h.get('slots')),draft);
     assert.equal(h.calls.equipment+h.calls.fleet,0);assert.equal(button(h.render({busy:true}),1).props.disabled,true);
+  }
+});
+
+test('normal and expedition ship attributes update immediately with draft equipment',()=>{
+  for(const kind of ['normal','expedition']){
+    const h=harness(kind);Object.assign(h.store.const.$ships[1],{api_ctype:1,api_aftershipid:'0'});
+    h.store.const.$equips[1]={api_id:1,api_name:'测试炮',api_type:[0,0,1,1],api_houg:5};
+    h.store.info.equips[101]={api_id:101,api_slotitem_id:1,api_level:0};
+    h.set('slots',[W.entry(h.store,1),null,null,null,null,null]);
+    const findStats=tree=>h.find(tree,n=>n.props['aria-label']==='草稿配装属性');
+    const fire=tree=>h.find(findStats(tree),n=>n.type==='div'&&n.children[0]?.type==='dt'&&n.children[0].children.includes('火力')).children[1].children[0];
+    let tree=h.render();h.find(tree,n=>n.props['aria-controls']===`paa-workbench-stats-${kind}-1`).props.onClick({currentTarget:{closest:()=>null}});
+    tree=h.render();assert.equal(fire(tree),20);
+    h.set('slots',[{...W.entry(h.store,1),slots:[101,-1]},null,null,null,null,null]);tree=h.render();assert.equal(fire(tree),25);
+    assert.deepEqual(h.store.info.ships[1].api_slot,[-1,-1],'preview does not change real equipment');
+    h.find(tree,n=>n.props['aria-controls']===`paa-workbench-stats-${kind}-1`).props.onClick({currentTarget:{closest:()=>null}});
+    assert.equal(fire(h.render()),25,'closing retains the last visible draft value');
+    h.set('slots',[W.entry(h.store,1),null,null,null,null,null]);tree=h.render();assert.equal(fire(tree),25,'hidden cards retain their last visible value');
+    h.find(tree,n=>n.props['aria-controls']===`paa-workbench-stats-${kind}-1`).props.onClick({currentTarget:{closest:()=>null}});
+    assert.equal(fire(h.render()),20,'reopening uses the latest draft');
   }
 });
 

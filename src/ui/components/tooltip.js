@@ -72,6 +72,7 @@ function equipmentOwnedCount(store,masterId){
   return Object.values(inventory).reduce((count,item)=>count+(Number(item?.api_slotitem_id)===id?1:0),0);
 }
 const BLUE_FIELDS={火力:'api_houg',雷装:'api_raig',爆装:'api_baku',对空:'api_tyku',对潜:'api_tais',索敌:'api_saku',命中:'api_houm',回避:'api_houk',装甲:'api_souk'};
+const {orderStats}=require('../../application/models/equipment_stats_order');
 function addBlueStats(content,store){
   const blue=equipmentBlueBonus(store,content.blueBonusContext);
   if(!blue)return null;
@@ -84,6 +85,15 @@ function addBlueStats(content,store){
       const base=master?.[BLUE_FIELDS[row.label]],known=typeof base==='number'&&Number.isFinite(base);
       section.rows.push([row.label,known?(base>=0?`+${base}`:String(base)):'—','','']);
       section.statKeys=section.statKeys||[];section.statKeys.push([null,null]);
+    }
+    const values=[],keys=[];
+    for(const [i,row] of section.rows.entries())for(let j=0;j<row.length;j+=2)if(row[j]){
+      values.push([row[j],row[j+1]]);keys.push(section.statKeys?.[i]?.[j/2]||null);
+    }
+    const sorted=orderStats(values,keys);section.rows=[];section.statKeys=[];
+    for(let i=0;i<sorted.values.length;i+=2){
+      section.rows.push([...sorted.values[i],...(sorted.values[i+1]||['',''])]);
+      section.statKeys.push([sorted.keys[i]||null,sorted.keys[i+1]||null]);
     }
   }
   return blue;

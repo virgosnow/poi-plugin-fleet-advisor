@@ -92,7 +92,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     useLocale(React);
     const observed=React.useRef(null),previewRef=React.useRef(null),handledNavigation=React.useRef(null);
     if(!busy||!observed.current)observed.current=getStore();
-    const grid=React.useRef(null),popupList=React.useRef(null),forecastCache=React.useRef(null),opponentList=React.useRef(null),store=observed.current,practice=store.practiceState||{},quest=store.questState||{};
+    const grid=React.useRef(null),popupList=React.useRef(null),forecastCache=React.useRef(null),opponentList=React.useRef(null),attributeCache=React.useRef(new Map()),store=observed.current,practice=store.practiceState||{},quest=store.questState||{};
+    React.useEffect(()=>{details.retainStats(attributeCache.current,slots);},[slots]);
     React.useEffect(()=>{if(!hidden&&!busy&&!working)setSelectedQuests(current=>withoutClaimed(current,quest));},[quest,hidden,busy,working]);
     const trainingAnchor=React.useRef(null),trainingDialog=React.useRef(null),trainingTrigger=React.useRef(null),trainingPointerInside=React.useRef(false),trainingList=React.useRef(null),editingTrainingSearch=React.useRef(false);
     const calculationChannel=React.useRef({value:'',listeners:new Set()}),progressTimer=React.useRef(null);
@@ -122,7 +123,10 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       if(next.practiceState?.revision!==previous.practiceState?.revision||next.questState!==previous.questState||
         ['ships','equips','fleets','resources'].some(key=>next.info?.[key]!==previous.info?.[key])||nextSignature!==signature){
         previous=next;signature=nextSignature;setRevision(v=>v+1);}},1000);return()=>clearInterval(timer);},[hidden,busy,slots,fleet,popup,trainingOpen]);
-    React.useEffect(()=>drag(grid.current,(a,b)=>setSlots(previous=>{const next=previous.slice();[next[a],next[b]]=[next[b],next[a]];return next;}),hidden||busy||working),[hidden,busy,working,slots]);
+    React.useEffect(()=>drag(grid.current,(a,b)=>{
+      setAttributeDetails(previous=>details.swapPositions(previous,slots[a]?.id,slots[b]?.id));
+      setSlots(previous=>{const next=previous.slice();[next[a],next[b]]=[next[b],next[a]];return next;});
+    },hidden||busy||working),[hidden,busy,working,slots]);
     React.useEffect(()=>{if(popupList.current)popupList.current.scrollTop=0;},[popup,search,shipType,shipLock,shipSort,equipmentGroup,equipmentCategory,equipmentSort]);
     // An opponent must be selected explicitly before generating a recommendation.
     const opponents=practice.opponents||[],selected=opponents.find(o=>o.id===opponentId)||null;
@@ -350,8 +354,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
           h('div',{className:'paa-wb-identity'},h('strong',null,row.name),h('small',null,`${index===0?t('旗舰'):t('第 {n} 位',{n:index+1})} · ${W.TYPES[master.api_stype]?t(W.TYPES[master.api_stype]):row.type} · Lv.${row.level}`)),
           h('div',{className:'paa-wb-ship-actions'},h('button',{type:'button',className:'paa-wb-replace',disabled,onClick:()=>choose(index)},t('换船')),
             h('button',{type:'button',className:'paa-wb-remove',disabled,onClick:()=>setSlots(previous=>previous.filter((_,i)=>i!==index).concat(null))},t('移除')))),
-        collapse(h,{open:attributeDetails[slot.id],id:detailId},h('dl',{className:'paa-fleet-ship-stats','aria-label':t('舰娘当前属性'),'data-tooltip':t('舰娘当前属性，未计入本页尚未应用的配装')},
-          ...details.stats(ship).map(s=>h('div',{key:s.label},h('dt',null,statIcon.react(React,s.label),t(s.label)),h('dd',null,s.value??'—')))))),
+        collapse(h,{open:attributeDetails[slot.id],id:detailId},h('dl',{className:'paa-fleet-ship-stats','aria-label':t('草稿配装属性')},
+          ...details.displayStats(attributeCache.current,store,slot,attributeDetails[slot.id]).map(s=>h('div',{key:s.label},h('dt',null,statIcon.react(React,s.label),t(s.label)),h('dd',null,s.value??'—')))))),
         h('div',{className:'paa-wb-mechanisms','aria-label':t('当前配装机制')},...badges((mechanisms.get(slot.id)||[]).filter(b=>!['special-shelling','special-night','special-submarine','smoke'].includes(b.key)))),
         h('div',{className:'paa-wb-gears'},...slot.slots.map((_,i)=>gear(i)),ship.api_slot_ex!==0?gear('ex'):h('div',{className:'paa-wb-gear-unopened'},t('增 · 未开启'))),
         h(ExecutionCard,{running:!!(busy&&!hidden&&executionPlan?.fleet===fleet&&executionPlan.targets?.[index]===slot.id),stopping,fleet,index,ship:slot.id}));

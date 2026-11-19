@@ -122,6 +122,10 @@ test('equipment blue bonus uses current ship and complete draft, including syner
  // The same radar enables the gun synergy, so removing either participant changes the total.
  const radar=V.withBlueContext(entry,V.equipmentItem(store,102,1));
  assert(equipmentBlueBonus(store,radar.blueBonusContext).values.some(x=>x.label==='雷装'&&x.value===6));
+ const radarData=V.equipmentTooltipProps(radar)['data-tooltip-content'];
+ const radarTip=doc.createElement('div');renderStructured(doc,radarTip,radarData,store);
+ assert.deepEqual(all(radarTip).filter(n=>n.tag==='dt').map(n=>n.textContent),['火力','雷装','索敌','回避'],
+   'bonus-only attributes appear in their fixed positions before base scouting');
  const preview=V.withBlueContext({...entry,slots:[-1,102]},V.equipmentItem(store,101,0));
  assert.deepEqual(equipmentBlueBonus(store,preview.blueBonusContext).values,result.values);
  const noRadar=V.withBlueContext({...entry,slots:[101,-1]},V.equipmentItem(store,101,0));
@@ -154,7 +158,7 @@ test('blue accuracy and gun fit retain separately identified values in one attri
   ['zh-TW','藍色括號內為裝備加成（含聯動）','綠色括號內為晝戰適重炮命中加成'],
   ['ja-JP','青い括弧内は装備ボーナス（組合せ含む）','緑の括弧内は昼戦の主砲フィット命中補正']]){
   i18n.setLocale(locale);const tip=doc.createElement('div');renderStructured(doc,tip,data,store);
-  const accuracy=all(tip).find(n=>n.tag==='dd'&&n.className.includes('is-blue'));
+  const accuracy=all(tip).find(n=>n.tag==='dd'&&n.children.some(child=>child.className==='paa-tooltip-mixed-positive'));
   assert(accuracy.children.some(n=>n.className==='paa-tooltip-mixed-positive'&&n.textContent==='+6'));
   assert(accuracy.children.some(n=>n.className==='paa-tooltip-fit-positive'&&n.textContent==='（+5）'));
   assert(accuracy.children.some(n=>n.className==='paa-tooltip-blue-bonus-value'&&n.textContent==='（+1）'));
@@ -162,7 +166,7 @@ test('blue accuracy and gun fit retain separately identified values in one attri
  }}finally{i18n.setLocale('zh-CN');}
  Object.assign(item,{stats:[['命中','-5（-5）']],gunFit:{known:true,delta:-5},gunFitNote:'括号内为昼战适重（预估）'});
  const penalty=doc.createElement('div');renderStructured(doc,penalty,V.equipmentTooltipProps(item)['data-tooltip-content'],store);
- const accuracy=all(penalty).find(n=>n.tag==='dd'&&n.className.includes('is-blue'));
+ const accuracy=all(penalty).find(n=>n.tag==='dd'&&n.children.some(child=>child.className==='paa-tooltip-mixed-negative'));
  assert(accuracy.children.some(n=>n.className==='paa-tooltip-mixed-negative'&&n.textContent==='-4'));
  assert(accuracy.children.some(n=>n.className==='paa-tooltip-fit-negative'&&n.textContent==='（-5）'));
  assert(accuracy.children.some(n=>n.className==='paa-tooltip-blue-bonus-value'&&n.textContent==='（+1）'));
@@ -341,7 +345,9 @@ test('tooltip alignment and fit color use semantic identifiers when labels chang
   assert(row[i].className.includes('paa-tooltip-align-'+align));
  }
  const data=JSON.parse(V.equipmentTooltipProps({name:'主砲',stats:[['命中','-1（+5）'],['火力','+3']],gunFit:{known:true,delta:5}})['data-tooltip-content']);
- data.sections[0].rows[0][0]='命中率';
+ const accuracyRow=data.sections[0].statKeys.findIndex(keys=>keys.includes('accuracy'));
+ const accuracyColumn=data.sections[0].statKeys[accuracyRow].indexOf('accuracy');
+ data.sections[0].rows[accuracyRow][accuracyColumn*2]='命中率';
  const gear=doc.createElement('div');assert(renderStructured(doc,gear,JSON.stringify(data)));
  assert.match(all(gear).find(n=>n.tag==='dd'&&n.textContent==='-1（+5）').className,/is-fit-positive/);
 });

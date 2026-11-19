@@ -4,7 +4,7 @@ module.exports=function shipDrag(root,onSwap,disabled=false){
   if(!root||disabled)return ()=>{};
   const document=root.ownerDocument,window=document.defaultView;
   let drag=null;
-  const clear=()=>{if(!drag)return;drag.ghost?.remove();drag.card.classList.remove('is-dragging');
+  const clear=()=>{if(!drag)return;drag.ghost?.remove();drag.card.classList.remove('is-dragging');root.classList.remove('is-ship-dragging');
     root.querySelectorAll('.is-drop-target').forEach(x=>x.classList.remove('is-drop-target'));drag=null;};
   const down=e=>{
     const card=e.target.closest('[data-fleet-slot]');
@@ -29,14 +29,17 @@ module.exports=function shipDrag(root,onSwap,disabled=false){
       // Preserve the grab offset even if the page scrolled since pointerdown.
       const rect=drag.rect,ghost=drag.card.cloneNode(true);
       ghost.classList.add('paa-drag-ghost');ghost.setAttribute('aria-hidden','true');
-      // The floating copy lives outside .paa, so its disclosure styles do not
-      // apply. Omit stats entirely without changing the original card state.
-      ghost.querySelectorAll('.paa-fleet-ship-stats').forEach(stats=>stats.closest('.paa-collapse')?.remove());
+      // The floating copy lives outside .paa, so closed disclosure styles do
+      // not apply. Remove only collapsed stats; keep expanded stats visible.
+      ghost.querySelectorAll('.paa-fleet-ship-stats').forEach(stats=>{
+        const disclosure=stats.closest('.paa-collapse');
+        if(disclosure?.dataset.open!=='true')disclosure?.remove();
+      });
       ghost.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));
       Object.assign(ghost.style,{position:'fixed',width:rect.width+'px',height:rect.height+'px',left:rect.left+'px',top:rect.top+'px',pointerEvents:'none',zIndex:'2147483000'});
       const style=window.getComputedStyle(root.closest('.paa'));for(const name of ['bg','card','line','text','muted','accent','soft','good','bad'])ghost.style.setProperty('--paa-'+name,style.getPropertyValue('--paa-'+name));
       const hint=document.createElement('span');hint.className='paa-drag-hint';ghost.appendChild(hint);
-      document.body.appendChild(ghost);drag.ghost=ghost;drag.hint=hint;drag.card.classList.add('is-dragging');
+      document.body.appendChild(ghost);drag.ghost=ghost;drag.hint=hint;drag.card.classList.add('is-dragging');root.classList.add('is-ship-dragging');
     }
     drag.ghost.style.transform=`translate(${e.clientX-drag.x}px,${e.clientY-drag.y}px) rotate(1deg)`;
     updateTarget();

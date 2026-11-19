@@ -2,6 +2,18 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const V=require('../../src/ui/models/presentation_model');
 
+test('equipment attributes follow the same relative order as ship attributes',()=>{
+  const master={api_name:'全属性',api_type:[0,0,7,7],api_houg:1,api_raig:2,api_baku:3,api_tyku:4,api_souk:5,
+    api_tais:6,api_saku:7,api_houm:8,api_houk:9,api_leng:2,api_distance:4};
+  const item=V.equipmentMasterItem(master);
+  assert.deepEqual(item.stats.map(row=>row[0]),['火力','雷装','爆装','对空','装甲','对潜','索敌','命中','回避','射程','航程']);
+  assert.deepEqual(item.statKeys,['firepower','torpedo','bomber','antiAir','armor','antiSubmarine','lineOfSight','accuracy','evasion','range','flightRange']);
+  const data=JSON.parse(V.equipmentTooltipProps({...item,airPowerText:'5'})['data-tooltip-content']);
+  assert.deepEqual(data.sections[0].rows.flatMap(row=>[row[0],row[2]]).filter(Boolean),[...item.stats.map(row=>row[0]),'制空值']);
+  const shuffled=V.equipmentTooltipProps({name:'test',stats:[['射程','中'],['回避','+1'],['火力','+2'],['未知','?']]});
+  assert.deepEqual(JSON.parse(shuffled['data-tooltip-content']).sections[0].rows,[['火力','+2','回避','+1'],['射程','中','未知','?']]);
+});
+
 test('equipment hover attributes preserve negative stats and distinguish interceptor stats without polluting names',()=>{
   const master={api_name:'测试装备',api_type:[0,0,2,2],api_houg:3,api_houk:-2,api_houm:1,api_tyku:0,api_leng:2,api_saku:undefined};
   const state={info:{equips:{1:{api_slotitem_id:101,api_level:6}}},const:{$equips:{101:master}}};

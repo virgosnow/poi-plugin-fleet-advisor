@@ -1,5 +1,6 @@
 'use strict';
 const {equipmentIconUrl}=require('../../application/models/equipment_detail');
+const {orderStats}=require('../../application/models/equipment_stats_order');
 const {shipName}=require('../shell/model');
 const {t}=require('../../shared/i18n');
 require('../i18n/workbench_catalog');
@@ -7,11 +8,12 @@ const equipmentTypes=require('../i18n/equipment_types');
 function equipmentTooltip(item){return item?[item.tooltip||item.name,equipmentTypes.line(item.equipmentTypeId??item.aircraftType,item.equipmentTypeName),item.statsText].filter(Boolean).join('\n'):'';}
 function equipmentTooltipProps(item,notes=[]){
   if(!item)return {'data-tooltip':t('空槽')};
-  const values=[...(item.stats||[]),...(item.airPowerText!==undefined?[['制空值',item.airPowerText]]:[])],rows=[],statKeys=[];
+  const input=[...(item.stats||[]),...(item.airPowerText!==undefined?[['制空值',item.airPowerText]]:[])],rows=[],statKeys=[];
   // Older callers can provide plain label/value pairs. New equipment models
   // carry stable stat IDs so translation never controls fit highlighting.
-  const keys=[...(item.stats||[]).map((row,index)=>item.statKeys?.[index]||(row[0]==='命中'?'accuracy':null)),
+  const inputKeys=[...(item.stats||[]).map((row,index)=>item.statKeys?.[index]||(row[0]==='命中'?'accuracy':null)),
     ...(item.airPowerText!==undefined?['airPower']:[])];
+  const {values,keys}=orderStats(input,inputKeys);
   const fitDelta=item.gunFit?.known?Number(item.gunFit.delta):0,roundedFit=Number.isFinite(fitDelta)?Number(fitDelta.toFixed(1)):0;
   for(let i=0;i<values.length;i+=2){
     rows.push([...values[i],...(values[i+1]||['',''])]);

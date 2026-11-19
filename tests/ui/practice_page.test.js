@@ -1,6 +1,50 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture'),W=require('../../src/ui/workbench/workbench_model');
+test('practice drag keeps attribute expansion at each fleet position',()=>{
+ for(const firstOpen of [true,false]){
+  const store=fixture(),states=[],refs=[],effects=[];let i=0,j=0;
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:fn=>effects.push(fn),
+   useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+  states[0]=[W.entry(store,1),W.entry(store,2),W.entry(store,3),null,null,null];states[3]={1:firstOpen,2:true,3:!firstOpen};
+  const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+  const tree=Page({automaticOperations:false}),grid=require('../helpers/ship_drag_grid')([1,2,3]);
+  walk(tree).find(node=>node.props.className==='paa-wb-ships').props.ref.current=grid.root;
+  const effect=effects.find(fn=>String(fn).includes('drag(grid.current'));const dispose=effect();grid.swap(0,2);dispose();
+  assert.deepEqual(states[0].filter(Boolean).map(slot=>slot.id),[3,2,1]);
+  assert.deepEqual(states[3],{1:!firstOpen,2:true,3:firstOpen});
+ }
+});
+test('practice ship attributes follow the draft equipment in every supported language',()=>{
+ const {setLocale}=require('../../src/shared/i18n'),store=fixture(),states=[],refs=[];let i=0,j=0;
+ Object.assign(store.const.$ships[2],{api_ctype:1,api_aftershipid:'0'});
+ store.const.$equips[1]={api_id:1,api_name:'测试炮',api_type:[0,0,1,1],api_houg:5};
+ store.info.equips[101]={api_id:101,api_slotitem_id:1,api_level:0};
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
+  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+ const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+ const render=()=>{i=0;j=0;return Page({automaticOperations:false});};
+ try{
+  states[0]=[W.entry(store,2),null,null,null,null,null];let tree=render();
+  walk(tree).find(n=>n.props['aria-controls']==='paa-practice-stats-2').props.onClick({currentTarget:{closest:()=>null}});
+  const fire=(tree,label)=>walk(walk(tree).find(n=>n.props['aria-label']===label)).find(n=>n.type==='div'&&n.children[0]?.type==='dt'&&n.children[0].children.includes('火力')).children[1].children[0];
+  tree=render();assert.equal(fire(tree,'草稿配装属性'),20);
+  states[0]=[{...W.entry(store,2),slots:[101,-1]},null,null,null,null,null];
+  for(const [locale,label] of [['zh-CN','草稿配装属性'],['zh-TW','草稿配裝屬性'],['ja-JP','装備案の能力値']]){
+   setLocale(locale);const localized=render();assert.equal(fire(localized,label),25);
+   assert.equal(walk(localized).find(n=>n.props['aria-label']===label).props['data-tooltip'],undefined);
+  }
+  setLocale('zh-CN');tree=render();
+  walk(tree).find(n=>n.props['aria-controls']==='paa-practice-stats-2').props.onClick({currentTarget:{closest:()=>null}});
+  assert.equal(fire(render(),'草稿配装属性'),25,'closing retains the last visible draft value');
+  states[0]=[W.entry(store,2),null,null,null,null,null];tree=render();assert.equal(fire(tree,'草稿配装属性'),25);
+  walk(tree).find(n=>n.props['aria-controls']==='paa-practice-stats-2').props.onClick({currentTarget:{closest:()=>null}});
+  assert.equal(fire(render(),'草稿配装属性'),20,'reopening uses the latest draft');
+  assert.deepEqual(store.info.ships[2].api_slot,[-1,-1]);
+ }finally{setLocale('zh-CN');}
+});
 test('practice application retains an equivalent current equipment instance',()=>{
  const store=fixture(),states=[],refs=[];let i=0,j=0,applied;
  store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};

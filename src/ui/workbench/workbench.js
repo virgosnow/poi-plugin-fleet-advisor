@@ -132,7 +132,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const [questFocusOpen,setQuestFocusOpen]=React.useState(false);
     const {ref:questFocusRef,change:changeQuestFocus}=useQuestFocus(questFocusOpen,hidden,setQuestFocusOpen);
     const locale=useLocale(React);
-    const grid=React.useRef(null),alive=React.useRef(true),positions=React.useRef(new Map()),popupList=React.useRef(null);
+    const grid=React.useRef(null),alive=React.useRef(true),positions=React.useRef(new Map()),popupList=React.useRef(null),attributeCache=React.useRef(new Map());
+    React.useEffect(()=>{shipDetailsView.retainStats(attributeCache.current,slots);},[slots]);
     const resultViews=React.useRef(new Map());
     const pendingShipView=React.useRef(null);
     const asyncCombat=React.useRef(null);
@@ -386,6 +387,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       positions.current=new Map([...grid.current.querySelectorAll('[data-ship-id]')].map(card=>{
         const box=card.getBoundingClientRect();return [card.dataset.shipId,{x:box.x-origin.x,y:box.y-origin.y}];
       }));
+      setAttributeDetails(previous=>shipDetailsView.swapPositions(previous,slots[a]?.id,slots[b]?.id));
       const next=slots.slice();[next[a],next[b]]=[next[b],next[a]];invalidateRouteChoices();commit(next);
     },disabled),[slots,disabled,fleet]);
     React.useEffect(()=>{
@@ -1039,7 +1041,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           planes!==undefined?h('span',{className:'paa-wb-aircraft-count','data-planes':planes??'unknown','aria-label':planes===null?t('满载数量未知'):t('满载 {count} 架',{count:planes})},t('{count} 架',{count:planes??'—'})):null,
           s.keep[k]?h('span',{className:'paa-wb-kept'},t('定')):null);
       };
-      const detailsId=`paa-workbench-stats-${kind}-${s.id}`,ship=store.info.ships[s.id];
+      const detailsId=`paa-workbench-stats-${kind}-${s.id}`;
       return h('article',{key:s.id,className:'paa-wb-ship','data-preselected':kind==='normal'&&!!s.preselected||undefined,'data-fleet-slot':i,'data-ship-id':s.id},
         kind==='normal'&&s.preselected?h('span',{className:'paa-wb-preselected'},t('预选')):null,
         h('div',{className:'paa-fleet-ship-heading'},h('div',{className:'paa-wb-ship-head'},portrait(row,false,{disabled,'aria-expanded':!!attributeDetails[s.id],
@@ -1047,7 +1049,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           h('div',{className:'paa-wb-ship-actions'},
             h('button',{type:'button',className:'paa-wb-replace',disabled:disabled,onClick:()=>open(i),'data-tooltip':t('替换舰娘')},t('换船')),
             h('button',{type:'button',className:'paa-wb-remove',disabled:disabled,onClick:remove,'data-tooltip':t('从当前编成移除')},t('移除')))),
-          collapse(h,{open:attributeDetails[s.id],id:detailsId},h('dl',{className:'paa-fleet-ship-stats','aria-label':t('舰娘当前属性'),'data-tooltip':t('舰娘当前属性，未计入本页尚未应用的配装')},...shipDetailsView.stats(ship).map(stat=>h('div',{key:stat.label},h('dt',null,statIcon.react(React,stat.label),t(stat.label)),h('dd',null,stat.value===null?'—':stat.value)))))),
+          collapse(h,{open:attributeDetails[s.id],id:detailsId},h('dl',{className:'paa-fleet-ship-stats','aria-label':t('草稿配装属性')},...shipDetailsView.displayStats(attributeCache.current,store,s,attributeDetails[s.id]).map(stat=>h('div',{key:stat.label},h('dt',null,statIcon.react(React,stat.label),t(stat.label)),h('dd',null,stat.value===null?'—':stat.value)))))),
         h('div',{className:'paa-wb-mechanisms','aria-label':t(kind==='expedition'?'当前远征状态':'当前配装机制')},...mechanismBadges(mechanisms.get(s.id))),
         h('div',{className:'paa-wb-gears'},...s.slots.map((_,k)=>gearSlot(k)),store.info.ships[s.id].api_slot_ex!==0?gearSlot('ex'):h('div',{className:'paa-wb-gear-unopened'},t('增 · 未开启'))),
         h(ExecutionCard,{running:!!(busy&&!hidden&&executionPlan?.fleet===fleet&&executionPlan.targets?.[i]===s.id),stopping,fleet,index:i,ship:s.id}));
