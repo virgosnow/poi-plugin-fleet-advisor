@@ -582,6 +582,40 @@ test('picker typing and disclosures reuse fleet and route derivations until the 
   }finally{W.mapOverview=original;}
 });
 
+test('normal polling ignores unrelated modernization but refreshes a changed draft ship',()=>{
+  const h=harness(),originalInterval=global.setInterval,originalClear=global.clearInterval;
+  h.set('slots',[W.entry(h.store,1),null,null,null,null,null]);h.render();
+  const effect=[...h.effects].reverse().find(entry=>String(entry.fn).includes('normalDraftWatchKey')&&String(entry.fn).includes('setInterval'));
+  assert(effect);let tick,stop;
+  try{
+    global.setInterval=fn=>{tick=fn;return 1;};global.clearInterval=()=>{};
+    stop=effect.fn();assert.equal(typeof tick,'function');
+    h.store.info.ships={...h.store.info.ships,2:{...h.store.info.ships[2],api_karyoku:[35,40]}};
+    tick();assert.equal(h.get('revision'),0,'unrelated modernization must not inspect or rerun combat');
+    h.store.info.ships[1].api_karyoku=[30,40];tick();assert.equal(h.get('revision'),1,'selected hull changes must be inspected');
+    tick();assert.equal(h.get('revision'),1,'unchanged data must not repeatedly invalidate');
+  }finally{stop?.();global.setInterval=originalInterval;global.clearInterval=originalClear;}
+});
+
+test('workbench discards an asynchronous forecast if a draft ship changes before it returns',async()=>{
+  const h=harness(),plans=require('../../src/domain/routes/route_plans');
+  h.set('area','1-1');h.set('mapRoute',plans.recommendedOptions('1-1')[0].key);
+  const slots=[W.entry(h.store,1),null,null,null,null,null];h.set('slots',slots);
+  const settings={kind:'normal',fleet:1,area:'1-1',target:'boss',phase:'',missionId:1,revision:0};
+  h.set('report',W.inspect(h.service,h.store,slots,settings));
+  assert(h.get('report').valid);
+  let finish;h.service.assessWorkbenchCombat=()=>new Promise(resolve=>{finish=resolve;});
+  h.render();
+  const effect=[...h.effects].reverse().find(entry=>String(entry.fn).includes('service.assessWorkbenchCombat({store,report'));
+  assert(effect);const cleanup=effect.fn();
+  try{
+    await new Promise(resolve=>setTimeout(resolve,390));assert.equal(typeof finish,'function');
+    h.store.info.ships[1].api_karyoku=[90,90];finish({status:'estimated',balance:{ratio:.5}});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(h.get('combatRevision'),0,'a forecast for the old hull must never be published');
+  }finally{cleanup?.();}
+});
+
 test('in-place game, map and draft equipment changes invalidate retained derivations',()=>{
   const h=harness(),original=W.mapOverview;let calculations=0;
   h.set('area','3-5');h.store.info.maps={35:{api_gauge_type:1,api_required_defeat_count:5,api_defeat_count:1}};

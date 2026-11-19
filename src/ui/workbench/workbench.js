@@ -43,7 +43,7 @@ function gaugeDisplay(gauge){
   const total=gauge.total!==null?t(' · 总计 {total} {unit}',{total:gauge.total,unit}):'';
   return {label,detail,title:t('第 {stage} 阶段 · {label} · {detail}{total}',{stage:gauge.stage,label,detail:explanation,total})};
 }
-const {draftDataKey,normalSnapshotKey}=require('./state_signature');
+const {draftDataKey,normalSnapshotKey,normalDraftWatchKey}=require('./state_signature');
 module.exports=function createWorkbench(React,{getController,getStore,subscribe,setQuestPageActive}){
   const expeditionView=require('../expedition/expedition_view')(React);
   const h=React.createElement,EquipmentIcon=require('../components/equipment_icon')(React);
@@ -110,6 +110,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const [shipType,setShipType]=React.useState('all'),[draftContext,setDraftContext]=React.useState(null);
     const [pathIndex,setPathIndex]=React.useState(0),[nodeId,setNodeId]=React.useState(null);
     const [revision,setRevision]=React.useState(0);
+    const [pickerRevision,setPickerRevision]=React.useState(0);
+    const [combatRevision,setCombatRevision]=React.useState(0);
     const [activity,setActivity]=React.useState(''),[notice,setNotice]=React.useState('');
     const [mapRoute,setMapRoute]=React.useState('');
     const [mapExpanded,setMapExpanded]=React.useState(false);
@@ -132,6 +134,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const grid=React.useRef(null),alive=React.useRef(true),positions=React.useRef(new Map()),popupList=React.useRef(null);
     const resultViews=React.useRef(new Map());
     const pendingShipView=React.useRef(null);
+    const asyncCombat=React.useRef(null);
     const pickerCache=React.useRef(null),pickerRowsCache=React.useRef(null);
     if(!pickerCache.current)pickerCache.current=createShipPickerCache();
     const calculationChannel=React.useRef({value:'',listeners:new Set()});
@@ -317,6 +320,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       let previous=getStore();
       let previousStage=kind==='normal'?require('../../domain/combat/encounter_stage').encounterStage(previous,area,effectivePhase):null;
       let previousAirbase=kind==='normal'?airbaseView.signature(previous,area):'';
+      const watchOptions={area,fleet,missionId,landBases:landBaseEntry?.bases};
+      let previousDraft=kind==='normal'?normalDraftWatchKey(previous,slots,watchOptions):null;
+      const pickerKey=state=>popup||basePopup?JSON.stringify([state.info?.ships,state.info?.equips,state.info?.fleets,state.info?.repairs,state.info?.airbase]):null;
+      let previousPicker=pickerKey(previous);
       const inSortie=state=>Array.isArray(state?.sortie?.sortieStatus)&&state.sortie.sortieStatus.some(Boolean);
       let deferred=inSortie(previous);
       // A hidden page may have missed task-list responses. Show the latest
@@ -333,9 +340,21 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         if(ongoing&&sameAccount){deferred=true;return;}
         const stage=kind==='normal'?require('../../domain/combat/encounter_stage').encounterStage(next,area,effectivePhase):null;
         const nextAirbase=kind==='normal'?airbaseView.signature(next,area):'';
-        if(deferred||stage!==previousStage||nextAirbase!==previousAirbase||['ships','equips','fleets','repairs','basic','maps'].some(k=>next.info?.[k]!==previous.info?.[k])||next.const!==previous.const||next.expeditionProgress!==previous.expeditionProgress){previous=next;previousStage=stage;previousAirbase=nextAirbase;deferred=ongoing;setRevision(x=>x+1);}
+        const nextDraft=kind==='normal'?normalDraftWatchKey(next,slots,watchOptions):null;
+        const nextPicker=pickerKey(next);
+        const changed=kind==='normal'?nextDraft!==previousDraft||next.const!==previous.const:
+          ['ships','equips','fleets','repairs','basic','maps'].some(k=>next.info?.[k]!==previous.info?.[k])||next.const!==previous.const||next.expeditionProgress!==previous.expeditionProgress;
+        // A changed candidate inventory must retire precomputed recommendations,
+        // even when the displayed draft and its forecast are still valid.
+        if(kind==='normal'&&['ships','equips'].some(k=>next.info?.[k]!==previous.info?.[k])){
+          routeCache.current=null;
+          if(routeCombatSnapshot.current)invalidateRouteCombat();
+        }
+        if(deferred||stage!==previousStage||nextAirbase!==previousAirbase||changed)setRevision(x=>x+1);
+        else if(nextPicker!==previousPicker){observed.current=next;setPickerRevision(x=>x+1);}
+        previous=next;previousStage=stage;previousAirbase=nextAirbase;previousDraft=nextDraft;previousPicker=nextPicker;deferred=ongoing;
       },1000);return()=>clearInterval(timer);
-    },[paused,kind,area,effectivePhase]);
+    },[paused,kind,area,effectivePhase,slots,fleet,missionId,popup,basePopup,landBaseEntry]);
     React.useEffect(()=>{
       if(paused)return;
       // Prepared route changes already inspected the exact merged draft.
@@ -500,9 +519,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             if(!checked.valid||issue)throw Error(checked.error||issue?.message||'联合配装未满足所选路线');
             return {slots:updated,report:checked};
           }:undefined,
-          selectLandBaseCombat,onTiming:timings?rows=>timings.push(...rows):undefined,
+          selectLandBaseCombat:selectLandBaseCombat?(args=>selectLandBaseCombat(args,()=>!cancelled())):undefined,
+          onTiming:timings?rows=>timings.push(...rows):undefined,
           onPrepared:(option,result)=>prepared.set(option.key,{...result,info:initialInfo,master:initialMaster,
-            fingerprint:sourceFingerprint,baseSignature,signature})},{merge:W.merge,inspect:W.inspect}),
+            fingerprint:sourceFingerprint,baseSignature,signature})},{merge:W.merge,inspect:W.inspect,
+              ...(typeof service?.assessWorkbenchCombat==='function'?{assess:args=>service.assessWorkbenchCombat(args,()=>!cancelled())}:{})}),
         publish:(requested,result,combat)=>{
           if(sourceFingerprint!==null&&normalSnapshotKey(getStore(),area)!==sourceFingerprint){invalidateRouteCombat();return;}
           const options=choicesFor(result).map(option=>{
@@ -522,8 +543,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const complete=async(requestedStyle=style,automatic=false,requestedRoute=mapRoute,requestedGoal=goal)=>{
       if(disabled)return;
       const proposeLandBases=kind==='normal'?require('../../application/land_base_proposal_cache').createLandBaseProposalCache():null;
-      const selectLandBaseCombat=kind==='normal'?require('../../application/land_base_combat_choice').createLandBaseCombatSelector():null;
       const diagnosticService=kind==='normal'?getController():null;
+      const localBaseSelector=kind==='normal'?require('../../application/land_base_combat_choice').createLandBaseCombatSelector():null;
+      const selectLandBaseCombat=kind==='normal'?(args,isCurrent)=>typeof diagnosticService?.selectWorkbenchLandBaseCombat==='function'?
+        diagnosticService.selectWorkbenchLandBaseCombat(args,isCurrent):localBaseSelector(args):null;
       const timings=diagnosticService?.getExperimentalSettings?.()?.performanceDebug?[]:null;
       let combatRequest=null;
       const token=++operation.current,key=JSON.stringify([kind,area,target,phase,'clear',requestedStyle,missionId,requestedGoal,filterKey,...(selectedQuests.length?[selectedQuests]:[])]);
@@ -674,7 +697,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               const plans=require('../../domain/routes/route_plans');
               const routeNodes=plans.orderedPathNodes(plans.fleetPaths(checked.route,option));
               proposal=proposeLandBases(baseStore,{area,routeNodes,scheme:W.scheme(merged,fleet),bases:planningBases});
-              proposal=selectLandBaseCombat({store:baseStore,report:checked,option,proposal}).proposal;}
+              proposal=(await selectLandBaseCombat({store:baseStore,report:checked,option,proposal},()=>alive.current&&token===operation.current)).proposal;
+              if(!alive.current||token!==operation.current)return;}
             if(timings)timings.push({name:'workbench.finalBase',ms:performance.now()-finalStart});
             finalBaseProposal=proposal;}
         }
@@ -785,10 +809,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     // fleet or route. Keep the expensive fleet/map derivation across those
     // renders; revision and resume still invalidate mutable game snapshots.
     const data=retain(view,paused||resumePending.current,[kind,slots,paused?'':draftDataKey(store,slots,{area,fleet,missionId}),fleet,catalog,area,target,phase,effectivePhase,missionId,revision,
-      filterKey,conditionKey,store.info,store.const,store.const?.$ships,store.const?.$equips,store.const?.$shipgraph,
+      filterKey,conditionKey,kind==='normal'?null:store.info,store.const,store.const?.$ships,store.const?.$equips,store.const?.$shipgraph,
       store.const?.$equipShip,store.const?.$exslotEquips,store.const?.$exslotEquipShips,store.const?.$exslotEquipLimits,
       store.selectorTables,store.expeditionProgress,report,mapRoute,choices,batchRouteChoices,
-      routeDrafts,routeCombatResults,combatDeferredPhase,working,prepared.current,landBaseEntry],()=>{
+      routeDrafts,routeCombatResults,combatDeferredPhase,working,prepared.current,landBaseEntry,combatRevision],()=>{
       const rows=V.fleetRows(store,W.scheme(slots,fleet));
       const rowById=new Map(rows.map(s=>[s.id,s]));
       const expeditionStatus=kind==='expedition'?E.fleetStatus(store,slots):null;
@@ -834,8 +858,19 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const reusableCombat=preparedCandidate&&preparedCandidate.report===report&&!dirty&&!preselecting&&!working&&
         preparedCandidate.combat?.reasonCode!=='timeBudgetExceeded'&&
         JSON.stringify(preparedCandidate.landBaseProposal?.bases||null)===JSON.stringify(routeBases||null)?preparedCandidate.combat:null;
+      const combatKey=JSON.stringify([selectedRoute?.key,selectedRoute?.phase,
+        selectedRoute?require('../../domain/routes/route_plans').optionPaths(selectedRoute):null,routeBases]);
+      const asyncAvailable=typeof getController()?.assessWorkbenchCombat==='function';
+      // A recommended candidate's completed forecast remains valid for the
+      // displayed draft even if unrelated candidate inventory later changes.
+      if(reusableCombat&&asyncAvailable)asyncCombat.current={report,key:combatKey,value:reusableCombat};
+      const asyncValue=!dirty&&!preselecting&&!working&&asyncCombat.current?.report===report&&
+        asyncCombat.current?.key===combatKey?asyncCombat.current.value:null;
+      const requestCombat=kind==='normal'&&asyncAvailable&&!paused&&!working&&!dirty&&!preselecting&&report.valid&&
+        selectedRoute&&(!combatDeferredPhase||combatDeferredPhase!==effectivePhase)&&!reusableCombat&&!asyncValue;
       const combat=kind==='normal'&&(!combatDeferredPhase||combatDeferredPhase!==effectivePhase)?
-        reusableCombat||assessCombat({store,report,option:selectedRoute,dirty:dirty||preselecting||working,landBases:routeBases}):
+        reusableCombat||(requestCombat?{status:'pending',reasons:['正在核对当前编成与路线']}:
+          asyncValue||assessCombat({store,report,option:selectedRoute,dirty:dirty||preselecting||working,landBases:routeBases})):
         currentDraftCombat||{status:'awaitingCompletion'};
       if(selectedRoute&&combat?.balance&&!dirty&&!preselecting&&!working)selectedRoute.combat=combat;
       const fallbackThreat=item=>item&&rows.length?{...item,status:'partial',warnings:['尚未按当前舰队核对']} : item;
@@ -873,9 +908,30 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       }
       const plannedBases=kind==='normal'?(routeBases||[]).filter(base=>base.modePlanned||base.slots?.some(slot=>slot.planned)):[];
       const changeSummary=rows.length&&!dirty&&report.valid?W.changeSummary(store,slots,fleet,plannedBases.length?{landBase:{bases:plannedBases}}:undefined):'';
-      return {contextKey:conditionKey,effectivePhase,changeSummary,rows,rowById,expeditionStatus,mission,map,expedition,rate,income,dirty,overview,mapProfile,finalStageNotice,speedReading,speedRequirement,mechanisms,combat,currentDraftCombat,threat,targetThreat,targetNonCombat,progress,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,routeSearchFailed,reasons,checks,summary};
+      return {contextKey:conditionKey,effectivePhase,changeSummary,rows,rowById,expeditionStatus,mission,map,expedition,rate,income,dirty,overview,mapProfile,finalStageNotice,speedReading,speedRequirement,mechanisms,combat,combatKey,requestCombat,currentDraftCombat,threat,targetThreat,targetNonCombat,progress,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,routeSearchFailed,reasons,checks,summary};
     });
     const {changeSummary,rows,rowById,expeditionStatus,mission,map,expedition,rate,income,dirty,overview,mapProfile,finalStageNotice,speedReading,speedRequirement,mechanisms,combat,currentDraftCombat,threat,targetThreat,targetNonCombat,progress,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,routeSearchFailed,reasons,checks,summary}=data||{rows:[],dirty:false,routeOptions:[]};
+    React.useEffect(()=>{
+      if(!data?.requestCombat||paused)return;
+      let active=true;
+      const watchOptions={area,fleet,missionId,landBases:routeBases};
+      const sourceKey=normalDraftWatchKey(store,slots,watchOptions),baseKey=airbaseView.signature(store,area);
+      const isCurrent=()=>{
+        if(!active)return false;
+        const current=getStore();
+        return current.const===store.const&&normalDraftWatchKey(current,slots,watchOptions)===sourceKey&&
+          airbaseView.signature(current,area)===baseKey;
+      };
+      // Coalesce short bursts; a superseded queued job is skipped before it starts.
+      const timer=setTimeout(()=>{
+        if(!isCurrent())return;
+        const service=getController();
+        Promise.resolve(service.assessWorkbenchCombat({store,report,option:selectedRoute,landBases:routeBases},isCurrent))
+          .then(value=>{if(isCurrent()){asyncCombat.current={report,key:data.combatKey,value};setCombatRevision(x=>x+1);}})
+          .catch(()=>{if(isCurrent()){asyncCombat.current={report,key:data.combatKey,value:{status:'unknown',reasons:['战力资料暂无法计算']}};setCombatRevision(x=>x+1);}});
+      },350);
+      return()=>{active=false;clearTimeout(timer);};
+    },[paused,report,data?.requestCombat,data?.combatKey]);
     React.useEffect(()=>{
       if(!paused&&!resumePending.current&&kind==='normal'&&mapRoute&&!routeOptions.some(o=>o.key===mapRoute))setMapRoute('');
     },[paused,kind,area,target,phase,mapRoute,store.info?.maps]);
@@ -1034,8 +1090,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           const usable=!!currentInspection?.valid&&!W.draftRouteIssue(currentInspection,selectedRoute,true)&&
             currentArrival.usable===true;
           const reading=usable?(!combatDeferredPhase||combatDeferredPhase!==effectivePhase?
-            currentInspection===report&&combat?.status!=='pending'?combat:
-              assessCombat({store:current,report:currentInspection,option:selectedRoute,dirty:false,landBases:routeBases}):currentDraftCombat):null;
+            currentInspection===report&&combat?.status!=='pending'?combat:null:currentDraftCombat):null;
           const draftCombat=reading||null;
           const saved={slots,excluded,prepared:prepared.current,draftContext,pathIndex,nodeId,routeRulesOpen,error,notice,usable,revision,fleet,combat:draftCombat,
             landBaseEntry:landBaseEntry?{...landBaseEntry,bases:routeBases}:null,

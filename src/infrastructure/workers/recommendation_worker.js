@@ -3,7 +3,7 @@ const workerStarted=performance.now();
 const perf=require('../../shared/performance_trace');
 const reapingDiagnostics=require('../../shared/reaping_diagnostics');
 const {Worker,isMainThread,parentPort,workerData}=require('worker_threads');
-const METHODS=new Set(['recommendNormalFleet','recommendNormalEquipment','recommendExpeditionFleet','recommendExpeditionEquipment','recommendPracticeFleet']);
+const METHODS=new Set(['recommendNormalFleet','recommendNormalEquipment','recommendExpeditionFleet','recommendExpeditionEquipment','recommendPracticeFleet','assessWorkbenchCombat','selectWorkbenchLandBaseCombat']);
 const cancelled=()=>Object.assign(Error('推荐计算已取消'),{code:'RECOMMENDATION_CANCELLED'});
 
 // The existing worker computes success while ONE child computes great success.
@@ -60,7 +60,11 @@ async function runRecommendation(workerData,started=workerStarted,onProgress){
   try{
     if(!METHODS.has(workerData.method))throw Error('Unsupported recommendation method');
     progress?.({stage:workerData.method.includes('Equipment')?'equipment':workerData.method==='recommendExpeditionFleet'?'expedition':workerData.method==='recommendPracticeFleet'?'practice':'prepare'});
-    const result=workerData.method==='recommendNormalFleet'?await require('../cache/recommendation_cache').cachedRecommendationAsync(
+    const result=workerData.method==='assessWorkbenchCombat'?
+      require('../../application/combat_assessment').assessCombat({...workerData.args,store:workerData.store}):
+      workerData.method==='selectWorkbenchLandBaseCombat'?
+        require('../../application/land_base_combat_choice').createLandBaseCombatSelector()({...workerData.args,store:workerData.store}):
+      workerData.method==='recommendNormalFleet'?await require('../cache/recommendation_cache').cachedRecommendationAsync(
       workerData.cacheDir,workerData.method,workerData.store,workerData.args,async(scope,cache)=>{
         const {pool,recommend}=perf.stage('search.setup',()=>{
           const {RecommendationPool}=require('./recommendation_pool');
@@ -117,14 +121,14 @@ class RecommendationWorker {
     const tracked=task.finally(()=>{this.queued--;this.prepare();});
     this.pending=tracked.catch(()=>{});return tracked;
   }
-  run(method,store,args,onProgress){
+  run(method,store,args,onProgress,isCurrent){
     if(this.closed)return Promise.reject(cancelled());
     if(!METHODS.has(method))return Promise.reject(Error('Unsupported recommendation method'));
     const requested=this.getDiagnostics(),diagnostics=requested?{level:requested.level==='modules'?'modules':'stages'}:null;
     const queuedAt=diagnostics?performance.now():0,generation=this.generation;
     // Serialize heavy work from different tabs/MCP callers to avoid CPU spikes.
     return this.enqueue(()=>{
-      if(generation!==this.generation)throw cancelled();
+      if(generation!==this.generation||isCurrent&&!isCurrent())throw cancelled();
       return new Promise((resolve,reject)=>{
         const settings=require('../../config/computation_settings').normalize(this.getSettings());
         const started=diagnostics?performance.now():0;

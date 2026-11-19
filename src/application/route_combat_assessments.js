@@ -32,9 +32,10 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         const proposal=typeof landBases==='function'?landBases(option,merged,report):landBases;
         const planned=onTiming?performance.now():0;
         if(selectLandBaseCombat&&proposal){
-          const selected=selectLandBaseCombat({store,report,option,proposal});
+          const selected=await selectLandBaseCombat({store,report,option,proposal});
           outcomes[option.key]={...selected.assessment,landBaseProposal:selected.proposal};
-        }else outcomes[option.key]=assess({store,report,option,dirty:false,landBases:proposal?.bases||proposal});
+        }else outcomes[option.key]=await assess({store,report,option,dirty:false,landBases:proposal?.bases||proposal});
+        if(isCancelled())return null;
         let chosen=outcomes[option.key].landBaseProposal||proposal;
         if(refineLandBaseEquipment&&chosen?.bases?.some(base=>base.targets?.some(Boolean))){
           // One bounded feedback step: the fitted fleet can change where base
@@ -54,7 +55,8 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
             if(isCancelled())return null;
             if(!refined)throw Error('联合配装未完成');
             if(!refined.report?.valid)throw Error(refined.report?.error||'联合配装核对失败');
-            const reading=assess({store,report:refined.report,option,dirty:false,landBases:chosen.bases});
+            const reading=await assess({store,report:refined.report,option,dirty:false,landBases:chosen.bases});
+            if(isCancelled())return null;
             // The previous fleet and its previous base proposal remain a
             // candidate. A missing or worse forecast cannot silently replace
             // them merely because the new outfit has a higher air tier.
@@ -62,7 +64,8 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
             merged=refined.slots;report=refined.report;
             outcomes[option.key]={...reading,landBaseProposal:chosen};
             if(pass||!selectLandBaseCombat)break;
-            const reviewed=selectLandBaseCombat({store,report,option,proposal:chosen});
+            const reviewed=await selectLandBaseCombat({store,report,option,proposal:chosen});
+            if(isCancelled())return null;
             if(!reviewed.proposal?.bases?.some(base=>base.targets?.some(Boolean))||
               JSON.stringify(reviewed.proposal.bases)===JSON.stringify(chosen.bases))break;
             chosen=reviewed.proposal;
@@ -74,11 +77,12 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
           await yieldControl();if(isCancelled())return null;
           const finalProposal=outcomes[option.key].landBaseProposal||proposal;
           let refined;
-          try{refined=assess({store,report,option,dirty:false,landBases:finalProposal?.bases||finalProposal,samples:64});}
+          try{refined=await assess({store,report,option,dirty:false,landBases:finalProposal?.bases||finalProposal,samples:64});}
           catch(_error){/* keep the completed first pass */}
           if(refined?.status==='estimated')outcomes[option.key]={...refined,
             ...(outcomes[option.key].landBaseProposal?{landBaseProposal:outcomes[option.key].landBaseProposal}:{})};
         }
+        if(isCancelled())return null;
         onPrepared?.(option,{slots:merged,report,combat:outcomes[option.key],
           landBaseProposal:outcomes[option.key].landBaseProposal||proposal});
         if(onTiming)onTiming([{name:'route.inspect',ms:inspected-started},{name:'route.base',ms:planned-inspected},

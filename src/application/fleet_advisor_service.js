@@ -394,6 +394,15 @@ class FleetAdvisorService {
   async recommendNormalFleet(args,onProgress){
     return this.recommendWithFilters('recommendNormalFleet','normal',args,onProgress);
   }
+  // The visible draft forecast is pure and must not block poi's renderer.
+  // Work on an immutable business snapshot and discard queued stale requests.
+  async runWorkbenchCombat(method,{store,...input},isCurrent){
+    const snapshot=JSON.parse(JSON.stringify(require('./snapshots').businessState(store)));
+    const args=JSON.parse(JSON.stringify(input));
+    return this.recommendations.run(method,snapshot,args,undefined,isCurrent);
+  }
+  assessWorkbenchCombat(input,isCurrent){return this.runWorkbenchCombat('assessWorkbenchCombat',input,isCurrent);}
+  selectWorkbenchLandBaseCombat(input,isCurrent){return this.runWorkbenchCombat('selectWorkbenchLandBaseCombat',input,isCurrent);}
   async recommendPracticeFleet({snapshotId,...args},onProgress){
     const snapshot=this.snapshots.get(snapshotId),settings=this.getRecommendationFilters().practice;
     return {snapshotId,...await this.recommendations.run('recommendPracticeFleet',snapshot.store,{...args,settings},onProgress)};

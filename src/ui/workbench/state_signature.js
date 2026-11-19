@@ -19,4 +19,28 @@ function normalSnapshotKey(store,area){
   const id=Number(String(area).replace('-',''));
   return JSON.stringify([require('../../application/snapshots').fingerprint(store),store.info?.maps?.[id],store.const?.$maps?.[id]]);
 }
-module.exports={draftDataKey,normalSnapshotKey};
+// A draft depends on its own hulls and equipment, fleet assignments and the
+// owners of equipment it intends to use; unrelated hull stats do not affect it.
+// Capture values, not object identities, because poi can mutate in place.
+function normalDraftWatchKey(store,slots,{area,fleet,missionId,landBases=[]}){
+  const items=new Set();
+  for(const slot of slots){
+    if(!slot)continue;
+    const ship=store.info?.ships?.[slot.id];
+    for(const id of [...slot.slots||[],slot.ex,...ship?.api_slot||[],ship?.api_slot_ex])
+      if(Number(id)>0)items.add(Number(id));
+  }
+  for(const base of landBases||[])for(const slot of base?.slots||[])
+    if(Number(slot.itemId)>0)items.add(Number(slot.itemId));
+  const equipment=[...items].map(id=>{const item=store.info?.equips?.[id];
+    return [id,item,store.const?.$equips?.[item?.api_slotitem_id]];});
+  const owners=[];
+  if(items.size)for(const [shipId,ship] of Object.entries(store.info?.ships||{})){
+    const held=[...ship?.api_slot||[],ship?.api_slot_ex].map((id,index)=>[index,id]).filter(([,id])=>items.has(Number(id)));
+    if(held.length)owners.push([shipId,held]);
+  }
+  const bases=(store.info?.airbase||[]).map(base=>[base.api_area_id,base.api_rid,
+    (base.api_plane_info||[]).map(plane=>[plane.api_squadron_id,plane.api_slotid]).filter(([,id])=>items.has(Number(id)))]).filter(row=>row[2].length);
+  return JSON.stringify([draftDataKey(store,slots,{area,fleet,missionId}),store.info?.fleets,equipment,owners,bases]);
+}
+module.exports={draftDataKey,normalSnapshotKey,normalDraftWatchKey};

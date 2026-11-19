@@ -57,6 +57,17 @@ test('batch yields and discards partial results if the request becomes stale',as
   assert.equal(result,null);assert.equal(yields,2);assert.equal(assessments,1);
 });
 
+test('asynchronous route forecast is discarded when the draft changes while it runs',async()=>{
+  let finish,cancelled=false,published=0;
+  const run=createRouteCombatAssessor({merge:()=>[],inspect:()=>({valid:true}),yieldControl:async()=>{},
+    assess:()=>new Promise(resolve=>{finish=resolve;})});
+  const pending=run({slots:[],options:[{key:'a',row:{scheme:{}}}],isCancelled:()=>cancelled,
+    onPrepared:()=>published++});
+  await new Promise(resolve=>setImmediate(resolve));assert(finish);
+  cancelled=true;finish({status:'estimated'});
+  assert.equal(await pending,null);assert.equal(published,0);
+});
+
 test('exceptions in one route do not prevent independent routes being checked',async()=>{
   const run=createRouteCombatAssessor({merge:(_s,_old,scheme)=>{if(scheme.bad)throw Error('失效');return [];},
     inspect:()=>({valid:true}),assess:()=>({status:'estimated'}),yieldControl:async()=>{}});
