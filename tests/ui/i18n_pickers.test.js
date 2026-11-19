@@ -22,6 +22,15 @@ test('picker locale changes only displayed strings, not identities or selection 
   assert.deepEqual(createShipPicker.matchesLock(store,1,'all'),true);
  }finally{i18n.setLocale('zh-CN');}
 });
+test('destroyer and coastal defense filters have separate localized choices',()=>{
+ const pickerReact={...React},render=require('../helpers/ship_picker_react')(pickerReact),Picker=createShipPicker(pickerReact);
+ const store={info:{ships:{}},const:{$ships:{}}};
+ try{for(const [locale,destroyer,coastal] of [['zh-CN','驱逐','海防'],['zh-TW','驅逐艦','海防艦'],['ja-JP','駆逐艦','海防艦']]){
+  i18n.setLocale(locale);const tree=render(()=>Picker({index:0,rows:[],store,kind:'practice'}));
+  assert(text(tree).includes(destroyer));assert(text(tree).includes(coastal));
+  assert.equal(createShipPicker.shipGroup(2),'destroyer');assert.equal(createShipPicker.shipGroup(1),'coastal');
+ }}finally{i18n.setLocale('zh-CN');}
+});
 test('map picker preserves game map names and mission resource search across locales',()=>{
  const picker=require('../../src/ui/components/area_picker');
  const Stub={...React,useState:initial=>[typeof initial==='function'?initial():initial,()=>{}],useRef:initial=>({current:initial}),useEffect:()=>{}};

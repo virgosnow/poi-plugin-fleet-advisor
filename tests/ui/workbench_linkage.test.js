@@ -1448,8 +1448,8 @@ test('ship picker filters by lock and broad ship groups and sorts without changi
   assert.equal(h.get('shipLock'),'locked');assert.equal(h.get('shipType'),'all');
   assert.equal(h.control(h.render(),'排序方式').props.value,'level-desc');assert.equal(ids()[0],4);
   button('锁定筛选','已锁定').props.onClick();assert.deepEqual(ids(),[4,2]);
-  button('锁定筛选','全部').props.onClick();button('舰种筛选','驱逐／海防').props.onClick();
-  assert(ids().every(id=>[1,2].includes(h.store.const.$ships[h.store.info.ships[id].api_ship_id].api_stype)));
+  button('锁定筛选','全部').props.onClick();button('舰种筛选','驱逐').props.onClick();
+  assert(ids().every(id=>h.store.const.$ships[h.store.info.ships[id].api_ship_id].api_stype===2));
   h.control(h.render(),'排序方式').props.onChange({target:{value:'level-asc'}});
   const levels=ids().map(id=>h.store.info.ships[id].api_lv);assert.deepEqual(levels,levels.slice().sort((a,b)=>a-b));
   h.control(h.render(),'搜索候选').props.onChange({target:{value:'朝潮'}});assert.deepEqual(ids(),[2]);
@@ -1477,7 +1477,7 @@ test('ship picker remembers the lock filter across empty slots and replacements'
     assert.equal(dialog.props['data-picker'],'ship');assert.equal(h.get('shipType'),'type:2');assert.equal(h.get('shipLock'),'locked');
     assert.equal(button('舰种筛选','同舰种：驱逐').props['aria-pressed'],true);
     assert(ids().includes(2));assert(!ids().includes(3));assert(!ids().includes(7));
-    button('舰种筛选','驱逐／海防').props.onClick();assert(ids().includes(7));
+    button('舰种筛选','海防').props.onClick();assert(ids().includes(7));assert(!ids().includes(2));
     h.find(h.render(),n=>n.props.className==='paa-wb-empty').props.onClick();
     assert.equal(h.get('shipType'),'all');assert.equal(h.get('shipLock'),'locked');assert.equal(ids().length,3);
     for(const [label,expected] of [['已锁定',[2,4,7]],['未锁定',[1,3,5,6,8]]]){
@@ -1529,7 +1529,7 @@ test('broad ship filters include related types and retain unknown types under au
   const h=harness();for(const [id,type] of [[1,1],[2,2],[3,6],[4,10],[5,18],[6,14],[7,22],[8,99]])h.store.const.$ships[id].api_stype=type;
   h.set('popup',{index:0});const ids=()=>h.find(h.render(),n=>n.props.className==='paa-wb-popup-list').children.filter(n=>n?.type==='button').map(n=>n.props.key).sort((a,b)=>a-b);
   const filter=label=>h.find(h.control(h.render(),'舰种筛选'),n=>n.type==='button'&&n.children.includes(label)).props.onClick();
-  for(const [label,expected] of [['驱逐／海防',[1,2]],['巡洋舰',[3]],['战舰',[4]],['空母',[5]],['潜艇',[6]],['辅助舰',[7,8]],['全部',[1,2,3,4,5,6,7,8]]]){
+  for(const [label,expected] of [['驱逐',[2]],['海防',[1]],['巡洋舰',[3]],['战舰',[4]],['空母',[5]],['潜艇',[6]],['辅助舰',[7,8]],['全部',[1,2,3,4,5,6,7,8]]]){
     filter(label);assert.deepEqual(ids(),expected,label);
   }
 });

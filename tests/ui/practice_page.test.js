@@ -446,6 +446,7 @@ test('practice training targets can be searched and selected without altering th
 test('training picker shares hover guard and filters and sorts the full roster without changing selections',()=>{
  const store=fixture(),states=[];let i=0;store.practiceState={known:true,opponents:[],revision:1};store.questState={known:true,tasks:[]};
  store.info.ships={1:store.info.ships[1],2:store.info.ships[2]};store.info.ships[1].api_lv=1;store.info.ships[2].api_lv=90;store.info.fleets[0].api_ship=[1,2,-1,-1,-1,-1];
+ store.const.$ships[1].api_stype=1;
  store.const.$ships[2].api_name='翔鶴';store.info.ships[1].api_locked=1;store.info.ships[2].api_locked=0;
  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},useRef:value=>({current:value}),
    useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
@@ -473,8 +474,10 @@ test('training picker shares hover guard and filters and sorts the full roster w
  filter('已锁定',true);
  assert.deepEqual(options().map(n=>n.props.key),[1]);
  filter('已锁定',false);
- let types=walk(tree).find(n=>n.props['aria-label']==='舰种筛选');walk(types).find(n=>n.type==='button'&&n.children.includes('驱逐／海防')).props.onClick();tree=render();
+ let types=walk(tree).find(n=>n.props['aria-label']==='舰种筛选');walk(types).find(n=>n.type==='button'&&n.children.includes('驱逐')).props.onClick();tree=render();
  assert.deepEqual(options().map(n=>n.props.key),[2]);
+ types=walk(tree).find(n=>n.props['aria-label']==='舰种筛选');walk(types).find(n=>n.type==='button'&&n.children.includes('海防')).props.onClick();tree=render();
+ assert.deepEqual(options().map(n=>n.props.key),[1]);
  walk(tree).find(n=>n.props['aria-label']==='排序方式').props.onChange({target:{value:'level-desc'}});tree=render();
  types=walk(tree).find(n=>n.props['aria-label']==='舰种筛选');walk(types).find(n=>n.type==='button'&&n.children.includes('全部')).props.onClick();tree=render();
  assert.deepEqual(options().map(n=>n.props.key),[2,1],'manual sorting remains available');
