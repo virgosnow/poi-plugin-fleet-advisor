@@ -192,6 +192,24 @@ test('practice hides special attack badges while retaining ordinary combat mecha
    assert.match(nodes.find(n=>n.props['data-mechanism']==='night-contact').props['data-tooltip'],/均衡时条件待确认/);
  }
 });
+test('practice opponent list reserves five noninteractive rows until data arrives',()=>{
+ const store=fixture(),states=[];let i=0;
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},useRef:value=>({current:value}),
+   useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+ const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+ const render=()=>{i=0;return Page({kind:'practice',automaticOperations:false});};
+ const rows=count=>Array.from({length:count},(_,index)=>({id:100+index,index:index+1,name:`对手${index+1}`}));
+ for(const [known,count,shown,placeholders] of [[false,2,0,5],[true,0,0,5],[true,2,2,3],[true,5,5,0],[true,6,6,0]]){
+   store.practiceState={known,opponents:rows(count),revision:count};const nodes=walk(render());
+   assert.equal(nodes.filter(n=>n.props.className==='paa-practice-opponent-select').length,shown);
+   const empty=nodes.filter(n=>n.props.className==='paa-practice-opponent-placeholder');assert.equal(empty.length,placeholders);
+   assert(empty.every(n=>n.props['aria-hidden']===true&&!n.props.onClick&&n.children.length===0));
+   if(!known){assert(nodes.some(n=>n.props.className==='paa-practice-cache-note paa-muted'||n.props.className==='paa-muted paa-practice-cache-note'));
+     assert.equal(nodes.find(n=>n.props.className==='paa-wb-complete').props.disabled,true);}
+ }
+});
+
 test('practice page displays observed opponents, preserves manual drafts and keeps unknowns explicit',async()=>{
  const store=fixture(),states=[];let i=0;
  store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',level:100,ships:[{masterId:1,level:55}]}],revision:1};

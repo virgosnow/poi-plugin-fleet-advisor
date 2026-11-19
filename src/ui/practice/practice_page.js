@@ -402,10 +402,10 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         h('section',{className:'paa-practice-block paa-practice-opponent-section'},h('div',{className:'paa-practice-opponent-header'},h('h3',null,t('演习对手')),
           h('button',{type:'button',className:'paa-practice-opponent-clear',disabled:disabled||!selected,'aria-label':t('取消选择演习对手'),onClick:()=>{
             if(disabled||!selected)return;selectionRef.current={opponentId:null,opponentKey};setOpenOpponents({});setOpponentId(0);}},t('取消选择'))),
-        practice.known?h('p',{className:'paa-muted paa-practice-cache-note'},t('舰队可能随时变化，显示最近同步的资料。')):null,
-        !practice.known?h('p',{className:'paa-muted'},t('等待游戏空闲后同步演习对手。')):h('div',{className:'paa-practice-opponent-layout','data-open':!!selected&&!!openOpponents[selected.id],'data-has-opponents':opponents.length>0},
+        h('p',{className:'paa-muted paa-practice-cache-note'},t(practice.known?'舰队可能随时变化，显示最近同步的资料。':'等待游戏空闲后同步演习对手。')),
+        h('div',{className:'paa-practice-opponent-layout','data-open':practice.known&&!!selected&&!!openOpponents[selected.id],'data-has-opponents':practice.known&&opponents.length>0},
         h('div',{className:'paa-practice-opponents',ref:opponentList},
-        h('span',{className:'paa-practice-opponent-indicator','aria-hidden':true}),...opponents.map(o=>{
+        h('span',{className:'paa-practice-opponent-indicator','aria-hidden':true}),...(practice.known?opponents:[]).map(o=>{
           const master=store.const.$ships[o.flagship],img=master?V.portraitUrl(store,o.flagship):null;
           const rank=/^(SS|S|A|B|C|D|E)$/.test(o.rank||'')?o.rank:null,win=rank&&['SS','S','A','B'].includes(rank);
           const result=rank?rankText(rank):null,open=o.id===selected?.id&&!!openOpponents[o.id],detailId='paa-practice-opponent-detail',shipCount=Array.isArray(o.ships)?o.ships.length:null;
@@ -425,9 +425,10 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
               'aria-label':t('{verb}{name}的舰队，{count}',{verb:t(open?'收起':'展开'),name:o.name||t('第 {n} 位对手',{n:o.index}),count:shipCount===null?t('舰船数量待同步'):t('{n} 艘',{n:shipCount})}),onClick:event=>{event?.stopPropagation?.();chooseOpponent(o);}},
               h('span',{className:'paa-practice-opponent-count','aria-hidden':true},shipCount===null?'—':t('{n}艘',{n:shipCount})),
               h('svg',{viewBox:'0 0 16 16','aria-hidden':true},h('path',{d:'m6 4 4 4-4 4'})))));
-        })),
-        h('aside',{id:'paa-practice-opponent-detail',className:'paa-practice-enemy-detail','data-open':!!selected&&!!openOpponents[selected.id],
-          'aria-hidden':!selected||!openOpponents[selected.id],inert:!selected||!openOpponents[selected.id]?'':undefined},
+        }),...Array.from({length:Math.max(0,5-(practice.known?opponents.length:0))},(_,index)=>
+          h('div',{key:`placeholder-${index}`,className:'paa-practice-opponent-placeholder','aria-hidden':true}))),
+        h('aside',{id:'paa-practice-opponent-detail',className:'paa-practice-enemy-detail','data-open':practice.known&&!!selected&&!!openOpponents[selected.id],
+          'aria-hidden':!practice.known||!selected||!openOpponents[selected.id],inert:!practice.known||!selected||!openOpponents[selected.id]?'':undefined},
           h('div',{className:'paa-practice-enemy-content'},!enemy.known?h('p',{className:'paa-muted'},t('对手舰队资料待同步。')):
             h('div',{className:'paa-practice-enemy-ships','aria-label':t('对手编成')},...enemy.ships.map(enemyShip)))))),
         h('section',{className:'paa-practice-block paa-practice-forecast-section'},h('h3',null,t('战况预测')),forecast?.status==='estimated'?

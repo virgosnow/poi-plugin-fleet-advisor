@@ -92,6 +92,7 @@ ${trainingPoolOverflowRules}
 .paa-practice-opponent-indicator{position:absolute;left:0;top:0;z-index:0;pointer-events:none;visibility:hidden;border-radius:8px;background:rgba(101,153,220,.14);box-shadow:inset 0 0 0 1px #6f9edc}
 .paa-practice-opponent-indicator[data-ready=true]{visibility:visible;transition:transform .26s cubic-bezier(.2,.65,.3,1)}
 .paa-practice-opponent-indicator[data-ready=true][data-tracking=true]{transition:none}
+.paa-practice-opponent-placeholder{height:52px;min-width:0;pointer-events:none}
 .paa-practice-opponent-item{position:relative;z-index:1;min-width:0;border-radius:8px}.paa-practice-opponent-row{box-sizing:border-box;display:flex;align-items:center;gap:4px;min-width:0;height:52px;padding-right:5px}
 /* Keep the selected row's result aligned with rows that still show a toggle. */
 .paa-practice-opponent-item[data-selected=true] .paa-practice-opponent-row::after{content:'';flex:none;width:34px}
@@ -126,6 +127,7 @@ ${trainingPoolOverflowRules}
 .paa-practice-enemy-index{flex:0 0 12px;color:var(--paa-muted);font-size:11px;line-height:1;text-align:center;font-variant-numeric:tabular-nums}
 .paa-practice-enemy-identity{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}.paa-practice-enemy-identity strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.paa-practice-enemy-identity small{overflow:hidden;text-overflow:ellipsis;color:var(--paa-muted);font-size:11px;white-space:nowrap}
 @container practice-opponents (max-width:350px){
+ .paa-practice-opponent-placeholder{height:48px}
  .paa-practice-opponent-row{height:48px}
  .paa .paa-practice-opponent-select{height:48px;min-height:48px;padding-block:2px}
  .paa-practice-opponent-layout[data-open=true] .paa-practice-opponent-portrait{display:none}
