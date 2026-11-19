@@ -196,6 +196,10 @@ async function restoreOrganization(session, scheme) {
     }
     for (let count = 0; ; count++) {
       if (count > 8) throw new Error('Filter change limit exceeded');
+      if (Array.isArray(read.filter?.states) && read.filter.states.length === 8 && read.filter.states.every(v => v === 0)) {
+        // Record the exceptional but valid control state without ship identities.
+        try { session.onDiagnostic?.({phase:'organization-filter',stage:'all-disabled',fleet:plan.fleet,slot:i+1,states:read.filter.states.slice()}); } catch (_) {}
+      }
       const next = P.nextFilter(read.filter.states, desired.mask);
       if (next < 0) break;
       const previous = read.filter.states.slice(); previous[next] ^= 1;

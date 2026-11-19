@@ -26,8 +26,8 @@ function rosterFromStore(state) {
   }).sort((a, b) => b.id - a.id);
 }
 function rosterRevision(roster) { return JSON.stringify(roster.map(s => [s.id, s.masterId, s.stype, s.name, s.level, s.situation])); }
-function validateMask(mask) {
-  if (!Array.isArray(mask) || mask.length !== 8 || mask.some(v => v !== 0 && v !== 1) || !mask.includes(1)) throw new Error('Invalid ship filter observation');
+function validateMask(mask, {allowEmpty = false} = {}) {
+  if (!Array.isArray(mask) || mask.length !== 8 || mask.some(v => v !== 0 && v !== 1) || (!allowEmpty && !mask.includes(1))) throw new Error('Invalid ship filter observation');
   return mask.slice();
 }
 function desiredMask(roster, targetIds) {
@@ -41,7 +41,9 @@ function desiredMask(roster, targetIds) {
   return { fallback, mask: Array.from({length: 8}, (_, i) => fallback || groups.has(i) ? 1 : 0) };
 }
 function nextFilter(observed, desired) {
-  validateMask(observed); validateMask(desired);
+  // The game may have every group switched off. Enable a desired group first;
+  // the destination mask and the final list must still contain a group.
+  validateMask(observed, {allowEmpty: true}); validateMask(desired);
   const enable = desired.findIndex((v, i) => v === 1 && observed[i] === 0);
   return enable >= 0 ? enable : desired.findIndex((v, i) => v !== observed[i]);
 }

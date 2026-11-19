@@ -37,6 +37,9 @@ test('filter enables destination before disabling existing group',()=>{
   assert.equal(P.nextFilter([1,0,0,0,0,0,0,0],[0,0,0,0,1,0,0,0]),4);
   assert.equal(P.nextFilter([1,0,0,0,1,0,0,0],[0,0,0,0,1,0,0,0]),0);
   assert.equal(P.nextFilter([0,0,0,0,1,0,0,0],[0,0,0,0,1,0,0,0]),-1);
+  assert.equal(P.nextFilter([0,0,0,0,0,0,0,0],[0,0,0,0,1,0,0,0]),4);
+  assert.throws(()=>P.nextFilter([0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0]));
+  assert.throws(()=>P.locate(P.rosterFromStore(fixture()),1,[0,0,0,0,0,0,0,0]));
   assert.throws(()=>P.nextFilter([1],[1]));
 });
 
@@ -154,6 +157,18 @@ function fakeSession(options={}) {
     }};
   return {session,inputs,state,snapshots,observations};
 }
+test('organization recovers from all ship filters switched off before selecting a ship',async()=>{
+  const f=fakeSession({mask:[0,0,0,0,0,0,0,0],fleets:[[1],[5,6]]});
+  const diagnostics=[];f.session.onDiagnostic=event=>diagnostics.push(event);
+  const out=await restoreOrganization(f.session,{fleet:1,ships:[35]});
+  assert.equal(out.changed,1);
+  assert.equal(f.state.info.fleets[0].api_ship[0],35);
+  assert.deepEqual(f.inputs.filter(input=>input.y===166).map(input=>input.x),[889]);
+  const picker=f.observations.filter(observation=>observation.kind==='picker');
+  assert(picker.length>=2,'filter must be observed again after enabling it');
+  assert(f.inputs.findIndex(input=>input.y===166)<f.inputs.findIndex(input=>input.x===870),'filter is enabled before selecting a row');
+  assert.deepEqual(diagnostics,[{phase:'organization-filter',stage:'all-disabled',fleet:1,slot:1,states:[0,0,0,0,0,0,0,0]}]);
+});
 test('full restoration uses differential filters without resetting page one',async()=>{
   const f=fakeSession({page:2,fleets:[[1],[5,6]]});
   const out=await restoreOrganization(f.session,{fleet:1,ships:[35]});
