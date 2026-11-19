@@ -21,7 +21,7 @@ function harness(structured,tooltipText='测试提示',getStore){
     getAttribute:()=>null,setAttribute(){},removeAttribute(){}};
   const other={closest:()=>null};
   doc.body={appendChild(node){currentTip=node;node.isConnected=true;}};
-  doc.createElement=()=>({...events(),style:{setProperty(){}},children:[],appendChild(child){this.children.push(child);},
+  doc.createElement=()=>({...events(),style:{setProperty(key,value){this[key]=value;}},children:[],appendChild(child){this.children.push(child);},
     setAttribute(){},querySelector:()=>null,contains(n){return n===this;},getBoundingClientRect:()=>({width:100,height:40}),
     remove(){this.isConnected=false;if(currentTip===this)currentTip=null;}});
   Object.assign(win,{innerWidth:1000,innerHeight:800,setTimeout,clearTimeout,getComputedStyle:()=>({getPropertyValue:()=>''}),
@@ -29,6 +29,13 @@ function harness(structured,tooltipText='测试提示',getStore){
   let cleanup;useTooltip({useEffect:fn=>{cleanup=fn();}},{current:page},'test',getStore);
   return {page,doc,win,target,other,popovers,get tip(){return currentTip;},cleanup};
 }
+
+test('portal tooltip inherits positive and negative colors from its page theme',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const h=harness(true);
+  h.win.getComputedStyle=()=>({getPropertyValue:key=>({'--paa-good':'#087a59','--paa-bad':'#b42336'})[key]||''});
+  h.page.emit('pointerover',{target:h.target,buttons:0});t.mock.timers.tick(350);
+  assert.equal(h.tip.style['--paa-good'],'#087a59');assert.equal(h.tip.style['--paa-bad'],'#b42336');h.cleanup();
+});
 
 test('equipment inventory is read when the delayed tooltip opens',t=>{
   t.mock.timers.enable({apis:['setTimeout']});

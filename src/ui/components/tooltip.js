@@ -27,9 +27,12 @@ registerCatalog('ja',{'tooltip.equipmentOwned':'所持 {count} 個'});
 registerCatalog('zh-CN',{'tooltip.itemOwnedUnknown':'持有数量待确认'});
 registerCatalog('zh-TW',{'tooltip.itemOwnedUnknown':'持有數量待確認'});
 registerCatalog('ja',{'tooltip.itemOwnedUnknown':'所持数は要確認'});
-registerCatalog('zh-CN',{'tooltip.blueUnknown':'部分装备加成待确认','tooltip.fitAndBlue':'括号依次为适重和装备加成（含联动）','tooltip.fitAndBlueEstimate':'括号依次为适重（预估）和装备加成（含联动）'});
-registerCatalog('zh-TW',{'tooltip.blueUnknown':'部分裝備加成待確認','tooltip.fitAndBlue':'括號依次為適重和裝備加成（含聯動）','tooltip.fitAndBlueEstimate':'括號依次為適重（預估）和裝備加成（含聯動）'});
-registerCatalog('ja',{'tooltip.blueUnknown':'一部の装備ボーナスは要確認','tooltip.fitAndBlue':'括弧内は順にフィット補正と装備ボーナス（組合せ含む）','tooltip.fitAndBlueEstimate':'括弧内は順にフィット補正（推定）と装備ボーナス（組合せ含む）'});
+registerCatalog('zh-CN',{'tooltip.blueUnknown':'部分装备加成待确认','tooltip.blueLegend':'蓝色括号内为装备加成（含联动）',
+  'tooltip.fitPositiveLegend':'绿色括号内为昼战适重炮命中加成','tooltip.fitNegativeLegend':'红色括号内为昼战适重炮命中减成','tooltip.fitEstimated':'（预估）'});
+registerCatalog('zh-TW',{'tooltip.blueUnknown':'部分裝備加成待確認','tooltip.blueLegend':'藍色括號內為裝備加成（含聯動）',
+  'tooltip.fitPositiveLegend':'綠色括號內為晝戰適重炮命中加成','tooltip.fitNegativeLegend':'紅色括號內為晝戰適重炮命中減成','tooltip.fitEstimated':'（預估）'});
+registerCatalog('ja',{'tooltip.blueUnknown':'一部の装備ボーナスは要確認','tooltip.blueLegend':'青い括弧内は装備ボーナス（組合せ含む）',
+  'tooltip.fitPositiveLegend':'緑の括弧内は昼戦の主砲フィット命中補正','tooltip.fitNegativeLegend':'赤い括弧内は昼戦の主砲フィット命中ペナルティ','tooltip.fitEstimated':'（推定）'});
 let nextId=0;
 // Some labels need help only when their rendered text is actually clipped.
 function tooltipAllowed(node){return !node?.hasAttribute?.('data-tooltip-overflow')||node.scrollWidth>node.clientWidth;}
@@ -91,6 +94,7 @@ function renderStructured(doc,tip,raw,store){
   if(!content||!Array.isArray(content.sections)||content.sections.some(s=>!Array.isArray(s.columns)||!Array.isArray(s.rows)||s.rows.some(r=>!Array.isArray(r))))return false;
   const blue=content.kind==='equipment'&&content.blueBonusContext?addBlueStats(content,store):null;
   const blueValues=new Map((blue?.values||[]).map(row=>[row.label,row.value]));
+  let shownFit=null;
   const text=(tag,cls,value)=>{const el=doc.createElement(tag);el.className=cls;el.textContent=String(value??'—');return el;};
   tip.className+=' paa-tooltip-structured'+(content.compact?' paa-tooltip-compact':'')+(content.kind==='equipment'?' paa-tooltip-equipment':'');
   if(content.title&&content.kind!=='reward-item'){
@@ -124,12 +128,25 @@ function renderStructured(doc,tip,raw,store){
         if(icon)label.prepend(icon);pair.appendChild(label);
         const statKey=s.statKeys?.[rowIndex]?.[i/2]||(values[i]==='命中'?'accuracy':null);
         const fitTone=statKey==='accuracy'&&['positive','negative'].includes(s.fitTone)?s.fitTone:null;
+        const fitMatch=fitTone&&String(values[i+1]).match(/^(.*?)(（[+-]?\d+(?:\.\d+)?）)$/);
+        if(fitMatch)shownFit=fitTone;
         const amount=blueValues.get(values[i]);
         const tone=amount?' is-blue':fitTone?' is-fit-'+fitTone:/^[−-]/.test(String(values[i+1]))?' is-negative':'';
         let statValue=typeof values[i+1]==='string'?values[i+1].replace(/（待确认）$/,`（${t('待确认')}）`):values[i+1];
         if(amount){const match=String(statValue).match(/^([+-]?\d+(?:\.\d+)?)(.*)$/),total=match?Number((Number(match[1])+amount).toFixed(1)):null;
           statValue=(total===null?String(statValue):(total>=0?`+${total}`:String(total))+match[2])+`（${amount>0?'+':''}${amount}）`;}
-        pair.appendChild(text('dd','paa-tooltip-equipment-value'+tone,typeof statValue==='string'?t(statValue):statValue));
+        const value=text('dd','paa-tooltip-equipment-value'+tone,typeof statValue==='string'?t(statValue):statValue);
+        // A single accuracy value can contain both modifiers. Keep the fit
+        // bracket distinct when the rest of the value is blue for equipment.
+        if(amount&&fitMatch){
+          const suffix=`（${amount>0?'+':''}${amount}）`,combined=String(statValue),fitStart=combined.length-suffix.length-fitMatch[2].length;
+          value.className+=' has-mixed-bonuses';
+          value.textContent='';
+          value.appendChild(text('span','paa-tooltip-mixed-'+fitTone,combined.slice(0,fitStart)));
+          value.appendChild(text('span','paa-tooltip-fit-'+fitTone,fitMatch[2]));
+          value.appendChild(text('span','paa-tooltip-blue-bonus-value',suffix));
+        }
+        pair.appendChild(value);
         list.appendChild(pair);
       }
       section.appendChild(list);if(s.note)section.appendChild(text('div','paa-tooltip-notes',mechanismDisplay.text(s.note)));tip.appendChild(section);continue;
@@ -143,8 +160,10 @@ function renderStructured(doc,tip,raw,store){
     appendRows('tbody',s.rows);if(s.footer)appendRows('tfoot',[s.footer]);
     section.appendChild(table);if(s.note)section.appendChild(text('div','paa-tooltip-notes',mechanismDisplay.text(s.note)));tip.appendChild(section);
   }
-  const notes=metricDisplay.notes(content).map((note,index)=>blueValues.has('命中')&&String(content.notes?.[index]||'').startsWith('括号内为昼战适重')?
-    t(String(content.notes[index]).includes('预估')?'tooltip.fitAndBlueEstimate':'tooltip.fitAndBlue'):note).filter(Boolean);
+  const notes=metricDisplay.notes(content).filter((note,index)=>!shownFit||!String(content.notes?.[index]||'').startsWith('括号内为昼战适重')).filter(Boolean);
+  if(blueValues.size)notes.push(t('tooltip.blueLegend'));
+  if(shownFit)notes.push(t(shownFit==='positive'?'tooltip.fitPositiveLegend':'tooltip.fitNegativeLegend')+
+    ((content.notes||[]).some(note=>String(note).startsWith('括号内为昼战适重')&&String(note).includes('预估'))?t('tooltip.fitEstimated'):''));
   if(blue&&!blue.known)notes.push(t('tooltip.blueUnknown'));
   if(notes.length)tip.appendChild(text('div','paa-tooltip-section paa-tooltip-notes',notes.join('\n')));
   return true;
@@ -350,7 +369,7 @@ module.exports=function useTooltip(React,root,scope,getStore){
       const structured=shownContent&&renderStructured(doc,tip,shownContent,store);
       if(!structured)renderContent(doc,tip,shownText,target.dataset.mechanism);
       const theme=win.getComputedStyle(page);
-      for(const key of ['--paa-card','--paa-text','--paa-line'])tip.style.setProperty(key,theme.getPropertyValue(key));
+      for(const key of ['--paa-card','--paa-text','--paa-line','--paa-good','--paa-bad'])tip.style.setProperty(key,theme.getPropertyValue(key));
       const content=structured?JSON.parse(shownContent):null;
       const columns=structured?Math.max(0,...content.sections.map(s=>s.columns.length)):0;
       tip.style.maxWidth=(structured?structuredWidth(content,win.innerWidth):Math.max(40,Math.min(360,win.innerWidth-16)))+'px';tip.style.maxHeight=Math.max(40,Math.min(structured?480:Infinity,win.innerHeight-16))+'px';

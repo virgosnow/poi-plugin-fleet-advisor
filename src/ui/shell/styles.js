@@ -72,9 +72,12 @@ module.exports=`
 .paa-tooltip-equipment-label{display:inline-flex;align-items:center;gap:4px;min-width:0;margin:0;font-weight:400;opacity:.8;white-space:normal;overflow-wrap:anywhere}
 .paa-stat-icon{display:inline-block;width:14px;height:14px;flex:none;vertical-align:middle}
 .paa-tooltip-equipment-value{margin:0;min-width:0;text-align:right;font-weight:500;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.paa-tooltip-equipment-value.has-mixed-bonuses{white-space:nowrap}
 .paa-tooltip-equipment-value.is-negative{color:#e68e99}
 .paa-tooltip-equipment-value.is-fit-positive{color:var(--paa-good,#80d8b4)}.paa-tooltip-equipment-value.is-fit-negative{color:var(--paa-bad,#e68e99)}
 .paa-tooltip-equipment-value.is-blue{color:#81baff}
+.paa-tooltip-equipment-value .paa-tooltip-fit-positive{color:var(--paa-good,#80d8b4)}.paa-tooltip-equipment-value .paa-tooltip-fit-negative{color:var(--paa-bad,#e68e99)}
+.paa-tooltip-mixed-positive{color:#81c9da;color:color-mix(in srgb,#81baff 50%,var(--paa-good,#80d8b4) 50%)}.paa-tooltip-mixed-negative{color:#b4a4cc;color:color-mix(in srgb,#81baff 50%,var(--paa-bad,#e68e99) 50%)}
 .paa-tooltip-equipment-type{margin:0 0 4px;font-size:11px;line-height:18px;opacity:.8;overflow-wrap:anywhere}
 .paa-tooltip-equipment-owned{display:inline-block;margin-left:10px;white-space:nowrap;color:var(--paa-text)}
 .paa-tooltip-equipment .paa-tooltip-heading{display:flex;align-items:center;gap:5px}.paa-tooltip-equipment-icon{width:20px;height:20px;flex:none;object-fit:contain}
