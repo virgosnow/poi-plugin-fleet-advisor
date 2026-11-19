@@ -164,6 +164,8 @@ node tools/package/smoke_package.js "dist/$packageName"
 
 源码测试、发行包检查、poi 只读验证和实际游戏操作是不同的证据，应分别报告。现场工具须先确认其行为和授权；热更新遵循 [工程约定](../AGENTS.md) 的安全流程并保留草稿。推送和发布需单独授权。
 
+开发时可用 Node.js 22 运行 `node tools/dev/poi-hot-reload.cjs probe` 检查游戏画面，运行 `node tools/dev/poi-hot-reload.cjs dry-run` 检查更新范围，再运行 `node tools/dev/poi-hot-reload.cjs apply` 更新。默认连接本机 CDP 9222；`--cdp-port` 可指定其他端口，`--source-root` 可指定源码目录。实际更新前会再次检查母港和插件任务，并要求 MCP 可用以确认没有正在执行的任务。更新器备份并恢复草稿，不执行游戏编成；现场仍需核对输出及游戏状态。
+
 插件数据位于 `~/.poi-plugin-fleet-advisor/`，运行与诊断日志位于其 `recommendation-cache/logs/`。账号快照、凭据、缓存、日志、原始网页、临时产物和历史备份不提交。数据导入、性能测量和发行包工具分别见 [`tools/data/`](../tools/data/)、[`tools/bench/`](../tools/bench/) 和 [`tools/package/`](../tools/package/)。
 
 ## 六、总架构图
