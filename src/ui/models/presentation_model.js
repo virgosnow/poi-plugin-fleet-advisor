@@ -19,12 +19,13 @@ function equipmentTooltipProps(item,notes=[]){
   }
   return require('./metric_tooltips').attributes({kind:'equipment',title:item.tooltip||item.name,compact:true,
     equipmentTitle:item.displayTitle||null,
+    blueBonusContext:item.blueBonusContext||null,
     equipmentMasterId:item.masterId??null,equipmentTypeId:item.equipmentTypeId??item.aircraftType??null,equipmentTypeName:item.equipmentTypeName||null,equipmentIcon:item.icon||null,sections:values.length?
     [{layout:'equipment-stats',columns:['属性','数值','属性','数值'],rows,statKeys,numeric:[1,3],fitTone:roundedFit>0?'positive':roundedFit<0?'negative':null}]:[],notes:[...notes,item.airPowerBasis,item.gunFitNote,
       item.stats?.length?'':item.stats?'无属性加成':'装备属性资料待同步'].filter(Boolean)},
     [equipmentTooltip(item),item.airPowerText!==undefined?`制空值：${item.airPowerText}`:'',...notes].filter(Boolean).join('\n'));
 }
-const {equipmentMasterItem,equipmentItem,withAirPower,withGunFit}=require('../../application/models/equipment_detail');
+const {equipmentMasterItem,equipmentItem,withAirPower,withGunFit,withBlueContext}=require('../../application/models/equipment_detail');
 
 function rosterRows(store){
   const busy=new Set((store.info?.fleets||[]).filter(f=>Number(f.api_mission?.[0])!==0)
@@ -53,7 +54,7 @@ function fleetRows(store,scheme){
       const tooltip=`${extra?'增设':`${slot+1} 槽`} · ${name}`+
         (item?.api_level>0?` ★${item.api_level}`:'')+
         (item?.api_alv>0?` · 熟练度 ${item.api_alv}`:'');
-      gearIcons.push(withGunFit(store,entry,equipmentItem(store,id,slot))||{id,slot,extra,name,tooltip,
+      gearIcons.push(withBlueContext(entry,withGunFit(store,entry,equipmentItem(store,id,slot)),slot)||{id,slot,extra,name,tooltip,
         icon:equipmentIconUrl(equipment?.api_type?.[3])});
       return tooltip;
     };
@@ -85,4 +86,4 @@ function mapLayout(preview){
     x:28+d*(width-56)/Math.max(1,layers-1),y:height/2+(i-(group.length-1)/2)*66})));
   return {width,height,nodes,edges:(preview.edges||[]).filter(e=>depth.has(e.from)&&depth.has(e.to))};
 }
-module.exports={equipmentIconUrl,equipmentItem,equipmentMasterItem,equipmentTooltip,equipmentTooltipProps,withAirPower,withGunFit,rosterRows,nodeKind,portraitUrl,shipPortrait,fleetRows,routeReasons,mapLayout};
+module.exports={equipmentIconUrl,equipmentItem,equipmentMasterItem,equipmentTooltip,equipmentTooltipProps,withAirPower,withGunFit,withBlueContext,rosterRows,nodeKind,portraitUrl,shipPortrait,fleetRows,routeReasons,mapLayout};

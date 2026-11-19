@@ -18,6 +18,8 @@ test('current fleet observes real equipment and combines combat and expedition b
   assert(ship.badges.find(b=>b.key==='expedition-income').detail.includes('舰队收益加成'));
   assert(!ship.badges.find(b=>b.key==='expedition-income').detail.includes('左侧'));
   assert.deepEqual(ship.equipment.map(e=>e.id),[101,102,103]);assert.equal(JSON.stringify(s),before);
+  assert.deepEqual(ship.equipment[0].item.blueBonusContext,{shipId:1,slots:[101,102],ex:103,slot:0,equipmentId:101});
+  assert.equal(ship.equipment[2].item.blueBonusContext.slot,'ex');
   s.info.ships[1]={...s.info.ships[1],api_nowhp:40,api_cond:20,api_slot:[-1,-1],api_slot_ex:0};
   const next=F.inspect(s,1);assert.equal(next.ships[0].health,'完好');assert.equal(next.expedition.sparkled,0);assert.equal(next.expedition.drums,0);assert.equal(next.bonusPercent,0);
   assert(!next.ships[0].badges.some(b=>b.key==='expedition-income'));assert.equal(next.ships[0].equipment.length,2);

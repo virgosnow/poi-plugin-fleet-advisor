@@ -6,6 +6,7 @@ const mechanismDisplay=require('../i18n/mechanism_display');
 const metricDisplay=require('../i18n/metric_display');
 const equipmentTypes=require('../i18n/equipment_types');
 const {rewardOwnedCount}=require('../models/reward_inventory');
+const {equipmentBlueBonus}=require('../models/equipment_blue_bonus');
 const statIcon=require('./stat_icon');
 registerCatalog('ja',{'位置':'位置','槽位':'スロット','节点':'マス','分岐':'分岐','系数':'係数','速力':'速力','预计结果':'予測結果',
   '类型':'種類','阵型':'陣形','攻击阶段':'攻撃段階','舰娘':'艦娘','提速装备':'増速装備','战前制空':'戦闘前制空値','敌方制空':'敵制空値',
@@ -26,6 +27,9 @@ registerCatalog('ja',{'tooltip.equipmentOwned':'所持 {count} 個'});
 registerCatalog('zh-CN',{'tooltip.itemOwnedUnknown':'持有数量待确认'});
 registerCatalog('zh-TW',{'tooltip.itemOwnedUnknown':'持有數量待確認'});
 registerCatalog('ja',{'tooltip.itemOwnedUnknown':'所持数は要確認'});
+registerCatalog('zh-CN',{'tooltip.blueUnknown':'部分装备加成待确认','tooltip.fitAndBlue':'括号依次为适重和装备加成（含联动）','tooltip.fitAndBlueEstimate':'括号依次为适重（预估）和装备加成（含联动）'});
+registerCatalog('zh-TW',{'tooltip.blueUnknown':'部分裝備加成待確認','tooltip.fitAndBlue':'括號依次為適重和裝備加成（含聯動）','tooltip.fitAndBlueEstimate':'括號依次為適重（預估）和裝備加成（含聯動）'});
+registerCatalog('ja',{'tooltip.blueUnknown':'一部の装備ボーナスは要確認','tooltip.fitAndBlue':'括弧内は順にフィット補正と装備ボーナス（組合せ含む）','tooltip.fitAndBlueEstimate':'括弧内は順にフィット補正（推定）と装備ボーナス（組合せ含む）'});
 let nextId=0;
 // Some labels need help only when their rendered text is actually clipped.
 function tooltipAllowed(node){return !node?.hasAttribute?.('data-tooltip-overflow')||node.scrollWidth>node.clientWidth;}
@@ -64,10 +68,29 @@ function equipmentOwnedCount(store,masterId){
   if(!Number.isSafeInteger(id)||id<1||!inventory||typeof inventory!=='object'||Array.isArray(inventory))return null;
   return Object.values(inventory).reduce((count,item)=>count+(Number(item?.api_slotitem_id)===id?1:0),0);
 }
+const BLUE_FIELDS={火力:'api_houg',雷装:'api_raig',爆装:'api_baku',对空:'api_tyku',对潜:'api_tais',索敌:'api_saku',命中:'api_houm',回避:'api_houk',装甲:'api_souk'};
+function addBlueStats(content,store){
+  const blue=equipmentBlueBonus(store,content.blueBonusContext);
+  if(!blue)return null;
+  if(blue.values.length){
+    let section=content.sections.find(s=>s.layout==='equipment-stats');
+    if(!section){section={layout:'equipment-stats',columns:['属性','数值','属性','数值'],rows:[],statKeys:[],numeric:[1,3]};content.sections.unshift(section);}
+    const existing=new Set(section.rows.flatMap(row=>[row[0],row[2]]).filter(Boolean));
+    const raw=store?.info?.equips?.[content.blueBonusContext.equipmentId],master=store?.const?.$equips?.[raw?.api_slotitem_id];
+    for(const row of blue.values)if(!existing.has(row.label)){
+      const base=master?.[BLUE_FIELDS[row.label]],known=typeof base==='number'&&Number.isFinite(base);
+      section.rows.push([row.label,known?(base>=0?`+${base}`:String(base)):'—','','']);
+      section.statKeys=section.statKeys||[];section.statKeys.push([null,null]);
+    }
+  }
+  return blue;
+}
 function renderStructured(doc,tip,raw,store){
   let content;try{content=JSON.parse(raw);}catch(_){return false;}
   if(content?.kind==='mechanism')return renderStructuredMechanism(doc,tip,content);
   if(!content||!Array.isArray(content.sections)||content.sections.some(s=>!Array.isArray(s.columns)||!Array.isArray(s.rows)||s.rows.some(r=>!Array.isArray(r))))return false;
+  const blue=content.kind==='equipment'&&content.blueBonusContext?addBlueStats(content,store):null;
+  const blueValues=new Map((blue?.values||[]).map(row=>[row.label,row.value]));
   const text=(tag,cls,value)=>{const el=doc.createElement(tag);el.className=cls;el.textContent=String(value??'—');return el;};
   tip.className+=' paa-tooltip-structured'+(content.compact?' paa-tooltip-compact':'')+(content.kind==='equipment'?' paa-tooltip-equipment':'');
   if(content.title&&content.kind!=='reward-item'){
@@ -101,8 +124,11 @@ function renderStructured(doc,tip,raw,store){
         if(icon)label.prepend(icon);pair.appendChild(label);
         const statKey=s.statKeys?.[rowIndex]?.[i/2]||(values[i]==='命中'?'accuracy':null);
         const fitTone=statKey==='accuracy'&&['positive','negative'].includes(s.fitTone)?s.fitTone:null;
-        const tone=fitTone?' is-fit-'+fitTone:/^[−-]/.test(String(values[i+1]))?' is-negative':'';
-        const statValue=typeof values[i+1]==='string'?values[i+1].replace(/（待确认）$/,`（${t('待确认')}）`):values[i+1];
+        const amount=blueValues.get(values[i]);
+        const tone=amount?' is-blue':fitTone?' is-fit-'+fitTone:/^[−-]/.test(String(values[i+1]))?' is-negative':'';
+        let statValue=typeof values[i+1]==='string'?values[i+1].replace(/（待确认）$/,`（${t('待确认')}）`):values[i+1];
+        if(amount){const match=String(statValue).match(/^([+-]?\d+(?:\.\d+)?)(.*)$/),total=match?Number((Number(match[1])+amount).toFixed(1)):null;
+          statValue=(total===null?String(statValue):(total>=0?`+${total}`:String(total))+match[2])+`（${amount>0?'+':''}${amount}）`;}
         pair.appendChild(text('dd','paa-tooltip-equipment-value'+tone,typeof statValue==='string'?t(statValue):statValue));
         list.appendChild(pair);
       }
@@ -117,7 +143,10 @@ function renderStructured(doc,tip,raw,store){
     appendRows('tbody',s.rows);if(s.footer)appendRows('tfoot',[s.footer]);
     section.appendChild(table);if(s.note)section.appendChild(text('div','paa-tooltip-notes',mechanismDisplay.text(s.note)));tip.appendChild(section);
   }
-  if(content.notes?.filter(Boolean).length)tip.appendChild(text('div','paa-tooltip-section paa-tooltip-notes',metricDisplay.notes(content).filter(Boolean).join('\n')));
+  const notes=metricDisplay.notes(content).map((note,index)=>blueValues.has('命中')&&String(content.notes?.[index]||'').startsWith('括号内为昼战适重')?
+    t(String(content.notes[index]).includes('预估')?'tooltip.fitAndBlueEstimate':'tooltip.fitAndBlue'):note).filter(Boolean);
+  if(blue&&!blue.known)notes.push(t('tooltip.blueUnknown'));
+  if(notes.length)tip.appendChild(text('div','paa-tooltip-section paa-tooltip-notes',notes.join('\n')));
   return true;
 }
 function position(rect,size,viewport){

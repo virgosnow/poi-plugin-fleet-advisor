@@ -459,7 +459,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
           calculationOverlay()))),
       popup&&popup.slot===undefined?ShipPicker({index:popup.index,rows:pickRows,search,setSearch,shipLock,setShipLock,shipType,setShipType,shipSort,setShipSort,replacementType,replacementTypeLabel,disabled,onClose:()=>setPopup(null),onPick:pick,listRef:popupList,store,kind:'practice'}):
       popup?EquipmentPicker({index:popup.index,slot:popup.slot,rows:pickRows,search,setSearch,group:equipmentGroup,setGroup:setEquipmentGroup,
-        category:equipmentCategory,setCategory:setEquipmentCategory,sort:equipmentSort,setSort:setEquipmentSort,store,currentEquipment,disabled,listRef:popupList,
+        category:equipmentCategory,setCategory:setEquipmentCategory,sort:equipmentSort,setSort:setEquipmentSort,store,currentEquipment,shipEntry:slots[popup.index],disabled,listRef:popupList,
         onClose:()=>setPopup(null),onPick:pick,onClear:()=>pick({id:-1})}):null);
   };
 };

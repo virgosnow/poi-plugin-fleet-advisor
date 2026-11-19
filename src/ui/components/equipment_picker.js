@@ -1,7 +1,7 @@
 'use strict';
 require('../shared_catalog');
 const i18n=require('../../shared/i18n');
-const {equipmentTooltipProps}=require('../models/presentation_model');
+const {equipmentTooltipProps,withBlueContext}=require('../models/presentation_model');
 const statIcon=require('./stat_icon');
 
 // Equipment categories follow the game's filters. Each category belongs to a
@@ -37,7 +37,7 @@ function filterRows(rows,group,category,sort,store){
 function createEquipmentPicker(React){
   const h=React.createElement,EquipmentIcon=require('./equipment_icon')(React);
   return function EquipmentPicker({index,slot,rows=[],search,setSearch,group='all',setGroup,category='all',setCategory,
-    sort='default',setSort,store,currentEquipment,disabled,onClose,onPick,onClear,onAuto,listRef,title}){
+    sort='default',setSort,store,currentEquipment,shipEntry,disabled,onClose,onPick,onClear,onAuto,listRef,title}){
     const t=i18n.t;
     const categories=new Map();
     for(const row of rows)if((group==='all'||groupForCategory(row.categoryId)===group)&&!categories.has(String(row.categoryId)))
@@ -65,14 +65,14 @@ function createEquipmentPicker(React){
           h('div',{className:'paa-wb-ship-filter-row',role:'group','aria-label':t('装备细类')},h('span',null,t('细分')),
             h('div',{className:'paa-wb-ship-filter-options'},choice('all','全部',category==='all',()=>setCategory('all')),
               ...[...categories].map(([key,label])=>choice(key,label,String(category)===key,()=>setCategory(key)))))),
-        h('div',{className:'paa-wb-popup-list',ref:listRef},...visible.map(row=>
+        h('div',{className:'paa-wb-popup-list',ref:listRef},...visible.map(raw=>{const row=withBlueContext(shipEntry,raw,slot);return (
           h('button',{key:row.id,type:'button',className:'paa-wb-equipment-option','aria-current':row.id===currentEquipment?'true':undefined,
             ...equipmentTooltipProps(row),disabled:disabled||!!row.unavailable,onClick:()=>onPick(row)},
             h(EquipmentIcon,{item:row}),h('span',{className:'paa-wb-equipment-label'},h('span',{className:'paa-wb-equipment-name'},h('strong',null,row.name),
               row.stars>0||row.proficiency>0?h('span',{className:'paa-wb-equipment-quality'},[row.stars>0?`★${row.stars}`:'',row.proficiency>0?t('熟练 {n}',{n:row.proficiency}):''].filter(Boolean).join(' · ')):null),
               sort!=='default'?h('span',{className:'paa-wb-equipment-stats'},`${t(STAT_LABELS[sort])} ${statValue(row,sort,store)}`):row.statsSummary?h('span',{className:'paa-wb-equipment-stats'},i18n.getLocale()==='zh-CN'||!Array.isArray(row.stats)?row.statsSummary:row.stats.map(([label,value])=>`${t(label)}${value}`).join(' ')):null,
               h('span',{className:'paa-wb-equipment-count'},t('可用 {n}',{n:row.count||1})),
-              row.id===currentEquipment?h('span',{className:'paa-wb-equipment-current'},t('当前')):null))),
+              row.id===currentEquipment?h('span',{className:'paa-wb-equipment-current'},t('当前')):null)))}),
           !visible.length?h('p',{className:'paa-muted'},t('没有匹配装备，请调整筛选或搜索。')):null),
         h('div',{className:'paa-wb-popup-bottom'},h('span',{className:'paa-muted'},t('{n} 种配置',{n:visible.length})),
           onClear?h('button',{type:'button',disabled,onClick:onClear},t('清空此槽')):null,

@@ -52,4 +52,10 @@ function withGunFit(store,entry,item){
     gunFitNote:result.known?(hasFit?`括号内为昼战适重${result.estimated?'（预估）':''}`:result.estimated?'适重预估':''):'适重待确认'};
 }
 
-module.exports={equipmentIconUrl,equipmentMasterItem,equipmentItem,withAirPower,withGunFit};
+// Keep only draft identity in the DOM; the blue bonus is calculated on hover.
+function withBlueContext(entry,item,slot=item?.slot){
+  if(!item||!entry?.id||!Array.isArray(entry.slots)||!Number.isInteger(Number(item.id))||Number(item.id)<=0)return item;
+  if(slot!=='ex'&&(!Number.isInteger(slot)||slot<0||slot>=entry.slots.length))return item;
+  return {...item,blueBonusContext:{shipId:entry.id,slots:entry.slots.slice(),ex:entry.ex??-1,slot,equipmentId:item.id}};
+}
+module.exports={equipmentIconUrl,equipmentMasterItem,equipmentItem,withAirPower,withGunFit,withBlueContext};

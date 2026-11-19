@@ -74,6 +74,7 @@ module.exports=`
 .paa-tooltip-equipment-value{margin:0;min-width:0;text-align:right;font-weight:500;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .paa-tooltip-equipment-value.is-negative{color:#e68e99}
 .paa-tooltip-equipment-value.is-fit-positive{color:var(--paa-good,#80d8b4)}.paa-tooltip-equipment-value.is-fit-negative{color:var(--paa-bad,#e68e99)}
+.paa-tooltip-equipment-value.is-blue{color:#81baff}
 .paa-tooltip-equipment-type{margin:0 0 4px;font-size:11px;line-height:18px;opacity:.8;overflow-wrap:anywhere}
 .paa-tooltip-equipment-owned{display:inline-block;margin-left:10px;white-space:nowrap;color:var(--paa-text)}
 .paa-tooltip-equipment .paa-tooltip-heading{display:flex;align-items:center;gap:5px}.paa-tooltip-equipment-icon{width:20px;height:20px;flex:none;object-fit:contain}

@@ -87,7 +87,7 @@ test('equipment card rows, picker items and icon tooltips share signed base stat
  const store=fixture();store.info.equips[101]={api_id:101,api_slotitem_id:501,api_level:6,api_alv:7};
  store.const.$equips[501]={api_name:'<测试飞机>',api_type:[0,0,7,7],api_houg:2,api_baku:11,api_houk:-2,api_tyku:0,api_leng:3,api_distance:5};
  const card=V.fleetRows(store,{ships:[{id:1,slots:[101],ex:0}]}).flatMap(s=>s.gearIcons)[0];
- const picker=V.equipmentItem(store,101,0);assert.deepEqual(card,picker);
+ const picker=V.equipmentItem(store,101,0);assert.deepEqual(card,{...picker,blueBonusContext:{shipId:1,slots:[101],ex:0,slot:0,equipmentId:101}});
  const props=V.equipmentTooltipProps(card),data=JSON.parse(props['data-tooltip-content']);
  assert.equal(data.equipmentTypeId,7);assert.match(props['data-tooltip'],/装备类型：舰上爆击机/);
  assert.equal(data.equipmentIcon,card.icon);
@@ -106,6 +106,73 @@ test('equipment card rows, picker items and icon tooltips share signed base stat
  assert.match(data.title,/★6.*熟练度 7/);assert.match(props['data-tooltip'],/爆装 \+11/);
  const icon=require('../../src/ui/components/equipment_icon')({createElement:(type,props,...children)=>({type,props,children})})({item:card});
  assert.equal(icon.props['data-tooltip-content'],props['data-tooltip-content']);
+});
+
+test('equipment blue bonus uses current ship and complete draft, including synergy and candidate replacement',()=>{
+ const {equipmentBlueBonus}=require('../../src/ui/models/equipment_blue_bonus');
+ const i18n=require('../../src/shared/i18n'),store=fixture();
+ store.info.ships[1].api_ship_id=543;store.info.ships[1].api_slot=[101,102];
+ store.const.$ships[543]={api_id:543,api_name:'長波改二',api_ctype:38,api_stype:2,api_aftershipid:'0',api_slot_num:2};
+ store.info.equips[101]={api_slotitem_id:267,api_level:0};store.info.equips[102]={api_slotitem_id:28,api_level:0};
+ store.const.$equips[267]={api_name:'D型改二',api_type:[0,0,1,1],api_houg:3,api_raig:0,api_houk:0};
+ store.const.$equips[28]={api_name:'水上電探',api_type:[0,0,12,11],api_saku:5};
+ const entry={id:1,slots:[101,102],ex:-1},item=V.withBlueContext(entry,V.equipmentItem(store,101,0));
+ const result=equipmentBlueBonus(store,item.blueBonusContext);
+ assert.equal(result.known,true);assert.equal(result.values.find(x=>x.label==='火力').value,6);assert.equal(result.values.find(x=>x.label==='雷装').value,6);
+ // The same radar enables the gun synergy, so removing either participant changes the total.
+ const radar=V.withBlueContext(entry,V.equipmentItem(store,102,1));
+ assert(equipmentBlueBonus(store,radar.blueBonusContext).values.some(x=>x.label==='雷装'&&x.value===6));
+ const preview=V.withBlueContext({...entry,slots:[-1,102]},V.equipmentItem(store,101,0));
+ assert.deepEqual(equipmentBlueBonus(store,preview.blueBonusContext).values,result.values);
+ const noRadar=V.withBlueContext({...entry,slots:[101,-1]},V.equipmentItem(store,101,0));
+ assert.equal(equipmentBlueBonus(store,noRadar.blueBonusContext).values.find(x=>x.label==='火力').value,3);
+ assert(!equipmentBlueBonus(store,noRadar.blueBonusContext).values.some(x=>x.label==='雷装'));
+ const data=JSON.stringify(JSON.parse(V.equipmentTooltipProps(item)['data-tooltip-content']));
+ try{for(const locale of ['zh-CN','zh-TW','ja-JP']){
+  i18n.setLocale(locale);const tip=doc.createElement('div');renderStructured(doc,tip,data,store);
+  assert(all(tip).some(n=>n.tag==='dd'&&n.className.includes('is-blue')&&n.textContent==='+9（+6）'));
+  assert(all(tip).some(n=>n.tag==='dd'&&n.className.includes('is-blue')&&n.textContent==='+6（+6）'));
+  assert(!all(tip).some(n=>n.className==='paa-tooltip-blue-bonus'));
+ }}finally{i18n.setLocale('zh-CN');}
+ const unknown={...store,const:{...store.const,$equips:{...store.const.$equips,28:{...store.const.$equips[28],api_id:9999}}},
+   info:{...store.info,equips:{...store.info.equips,102:{api_slotitem_id:9999,api_level:0}}}};
+ unknown.const.$equips[9999]=unknown.const.$equips[28];
+ assert.equal(equipmentBlueBonus(unknown,item.blueBonusContext).known,false);
+ assert.equal(equipmentBlueBonus(store,null),null);
+});
+
+test('blue accuracy and gun fit retain separately identified values in one attribute',()=>{
+ const i18n=require('../../src/shared/i18n'),store=fixture();
+ store.info.ships[1].api_ship_id=963;store.const.$ships[963]={api_id:963,api_name:'test',api_ctype:1,api_stype:2,api_aftershipid:'0',api_slot_num:2};
+ store.info.equips[101]={api_slotitem_id:3,api_level:0};store.const.$equips[3]={api_name:'gun',api_type:[0,0,1,1],api_houg:1,api_houm:0,api_houk:0};
+ const item=V.withBlueContext({id:1,slots:[101,-1],ex:-1},V.equipmentItem(store,101,0));
+ Object.assign(item,{stats:[['命中','+5（+5）']],statKeys:['accuracy'],gunFit:{known:true,delta:5},gunFitNote:'括号内为昼战适重'});
+ const data=V.equipmentTooltipProps(item)['data-tooltip-content'];
+ try{for(const [locale,note]of [['zh-CN','括号依次为适重和装备加成（含联动）'],['zh-TW','括號依次為適重和裝備加成（含聯動）'],['ja-JP','括弧内は順にフィット補正と装備ボーナス（組合せ含む）']]){
+  i18n.setLocale(locale);const tip=doc.createElement('div');renderStructured(doc,tip,data,store);
+  assert(all(tip).some(n=>n.tag==='dd'&&n.className.includes('is-blue')&&n.textContent==='+6（+5）（+1）'));
+  assert(all(tip).some(n=>n.textContent===note));
+ }}finally{i18n.setLocale('zh-CN');}
+});
+
+test('equipment blue bonus includes anti-submarine equipment bonuses',()=>{
+ const {equipmentBlueBonus}=require('../../src/ui/models/equipment_blue_bonus'),store=fixture();
+ store.info.ships[1].api_ship_id=894;store.const.$ships[894]={api_id:894,api_name:'test',api_ctype:1,api_stype:2,api_aftershipid:'0',api_slot_num:2};
+ store.info.equips[101]={api_slotitem_id:19,api_level:0};store.const.$equips[19]={api_name:'sonar',api_type:[0,0,14,14],api_tais:4};
+ const item=V.withBlueContext({id:1,slots:[101,-1],ex:-1},V.equipmentItem(store,101,0));
+ assert(equipmentBlueBonus(store,item.blueBonusContext).values.some(row=>row.label==='对潜'&&row.value===1));
+});
+
+test('equipment picker carries the selected ship and slot without assigning ship bonuses to land bases',()=>{
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()})};
+ const Picker=require('../../src/ui/components/equipment_picker')(React),entry={id:1,slots:[101,-1],ex:-1};
+ const props={index:0,slot:1,store:fixture(),rows:[{id:102,name:'test',categoryId:4,category:'主炮'}],
+  search:'',setSearch(){},setGroup(){},setCategory(){},setSort(){},onClose(){},onPick(){}};
+ const find=(node,predicate)=>!node||typeof node!=='object'?null:predicate(node)?node:(node.children||[]).map(child=>find(child,predicate)).find(Boolean);
+ const row=find(Picker({...props,shipEntry:entry}),n=>n.props?.className==='paa-wb-equipment-option');
+ assert.deepEqual(JSON.parse(row.props['data-tooltip-content']).blueBonusContext,{shipId:1,slots:[101,-1],ex:-1,slot:1,equipmentId:102});
+ const base=find(Picker(props),n=>n.props?.className==='paa-wb-equipment-option');
+ assert.equal(JSON.parse(base.props['data-tooltip-content']).blueBonusContext,null);
 });
 
 test('equipment type is localized at render time and missing or new types use safe fallbacks',()=>{
