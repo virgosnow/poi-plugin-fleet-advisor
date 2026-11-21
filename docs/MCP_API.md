@@ -35,6 +35,7 @@ Call `initialize`, send `notifications/initialized`, then use `tools/list` and `
 - `fleet`: 1-based fleet number. Expedition recommendation/equipment fitting targets fleets 2–4. Only normal fleets of up to six ships are supported.
 - `scheme`: an inline candidate. Required for equipment fitting and fleet evaluation; optional-source evaluations use the observed fleet when absent. Its `fleet` must match any supplied fleet argument.
 - Game presets contain hull membership, not historical equipment. Unsynchronized or missing presets remain unknown.
+- The saved `excludeHeavyDamage` setting retains its existing name for compatibility and excludes both moderate and heavy damage (HP at or below 50%) from automatic selection. Diagnostics distinguish `moderateDamage` and `heavyDamage`.
 - Result, calculation, local quest data and log caches share one disk limit. Recommendations can populate local computation caches.
 - Queries/recommendations/evaluations are read-only. The service has no tool to launch a sortie, dispatch an expedition, fight or buy resources.
 
@@ -87,6 +88,7 @@ All successful tool calls return data in MCP `result.structuredContent`; `conten
 | `get_status` | dataReady, mcpEnabled, activeJobId, recommendationFilters, capabilities, mcpHttp |
 | `get_contract` | version=2, schemeSchema, semantics, workflow and limits |
 | `create_snapshot` | snapshotId, capturedAt, expiresAt, shipCount, equipmentCount, fleets, resources |
+| `query_useitems` | snapshotId, synced, total, items (catalog id, game name, count), nextCursor; null count means unknown. Without ids, lists observed entries; explicit ids include zero-count items when inventory is available. Does not include resources stored separately by poi. |
 | `query_fleets` | items: number, exists, ids, state, mission, remaining/returnAt, composition, totals, signals, issues, unknown |
 | `query_fleet_presets` | synced, items: id, name, ids |
 | `query_fleet_status` | source, heading, scheme, ships (equipment, aircraft, stats, badges), metrics, speed, expedition, bonusPercent, warnings; candidate statsSource labels observed raw stats |
@@ -184,6 +186,20 @@ Capture account data already observed by poi. Does not refresh the game. Subsequ
 Effect: **read-only**.
 
 Parameters: `{}`.
+
+#### `fleet_advisor_query_useitems`
+
+Read observed use-item inventory, including special armament materials. synced=false means the inventory was unavailable; counts may be null. Without ids, lists observed inventory entries; explicit ids also return zero for absent entries when synced. This does not include resources stored separately by poi.
+
+Effect: **read-only**.
+
+| Parameter | Type / allowed values | Required | Meaning / constraints |
+| --- | --- | --- | --- |
+| `snapshotId` | uuid | yes | Immutable snapshot ID from create_snapshot. Sliding TTL: 15 minutes. |
+| `limit` | integer | no | Default 50. minimum=1; maximum=100 |
+| `cursor` | string | no | Opaque nextCursor; retain all other query arguments when paging. |
+| `ids` | array<integer> | no | Use-item catalog IDs, not equipment instance IDs. maxItems=100 |
+| `name` | string | no | Game item name substring, simplified/traditional matching. |
 
 #### `fleet_advisor_query_quests`
 

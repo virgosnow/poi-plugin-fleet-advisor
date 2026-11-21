@@ -171,7 +171,7 @@ test('all read-only MCP tools have a reproducible complete Markdown parameter re
   const generator=require('../../tools/dev/generate-mcp-reference');
   const doc=fs.readFileSync(path.join(__dirname,'../../docs/MCP_API.md'),'utf8');
   assert.equal(doc.slice(doc.indexOf(generator.marker)),generator.reference());
-  assert.equal(TOOL_DEFS.length,20);assert(TOOL_DEFS.every(tool=>tool.readOnly));
+  assert.equal(TOOL_DEFS.length,21);assert(TOOL_DEFS.every(tool=>tool.readOnly));
   for(const tool of TOOL_DEFS)assert(doc.includes('\n#### `'+tool.name+'`\n'));
 });
 test('two independent HTTP clients query, recommend and refit without write tools',async t=>{
@@ -194,10 +194,12 @@ test('two independent HTTP clients query, recommend and refit without write tool
   };
   const a=client(),b=client();
   for(const c of [a,b])await c.rpc('initialize',{protocolVersion:'2026-07-28',capabilities:{},clientInfo:{name:'offline-test',version:'1'}});
-  assert.equal((await a.rpc('tools/list')).tools.length,20);
+  assert.equal((await a.rpc('tools/list')).tools.length,21);
   const resource=(await b.rpc('resources/list')).resources[0];
   assert.equal(JSON.parse((await b.rpc('resources/read',{uri:resource.uri})).contents[0].text).version,'2');
   const {snapshotId}=await a.tool('create_snapshot'),args={snapshotId};
+  const useitems=await a.tool('query_useitems',{...args,ids:[75]});
+  assert.equal(useitems.items[0].id,75);
   assert.equal((await b.tool('query_fleets',args)).items.length,4);
   assert((await b.tool('query_fleet_presets',args)).synced);
   assert.equal((await b.tool('query_fleet_status',{...args,presetId:1})).ships.length,3);

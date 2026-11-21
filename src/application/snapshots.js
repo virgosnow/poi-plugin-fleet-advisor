@@ -62,7 +62,7 @@ function businessState(state) {
     throw error('STORE_NOT_READY','poi 尚未提供完整的舰队、舰娘、装备和主数据');
   return {info:{basic:info.basic||null,ships:info.ships,equips:info.equips,fleets:info.fleets,
     repairs:info.repairs||[],airbase:info.airbase||[],airbaseRelocations:info.airbaseRelocations||[],resources:info.resources||null,maps:info.maps||{},
-    presets:info.presets||null,useitems:info.useitems||{},server:info.server||null},
+    presets:info.presets||null,useitems:info.useitems??null,server:info.server||null},
     const:{$ships:masters.$ships,$equips:masters.$equips,$shipTypes:masters.$shipTypes||{},
       $missions:masters.$missions||{},$maps:masters.$maps||{},$useitems:masters.$useitems||{},
       $equipShip:masters.$equipShip||{},$exslotEquips:masters.$exslotEquips||[],
@@ -130,6 +130,20 @@ class Snapshots {
     if(!item||item.expiresAt<=this.now())throw error('SNAPSHOT_EXPIRED','快照不存在或已过期，请重新读取账号');
     item.expiresAt=this.now()+TTL_MS;
     return item;
+  }
+  queryUseitems(query) {
+    const snapshot=this.get(query.snapshotId),s=snapshot.store,items=s.info.useitems,masters=s.const.$useitems;
+    const synced=!!items&&typeof items==='object'&&!Array.isArray(items);
+    const name=query.name?normalizeName(query.name):null;
+    const ids=query.ids?new Set(query.ids):null;
+    const keys=ids?[...ids]:Object.keys(synced?items:{}).map(Number);
+    const rows=keys.filter(integer).map(id=>{
+      const row=synced?items[id]:null,value=row?.api_count;
+      return {id,name:masters[id]?.api_name||null,count:!synced?null:row==null?0:
+        Number.isSafeInteger(value)&&value>=0?value:null};
+    }).filter(row=>!name||(row.name&&normalizeName(row.name).includes(name)))
+      .sort((a,b)=>a.id-b.id);
+    return {...paginate(snapshot,'useitems',rows,query),synced};
   }
   queryShips(query) {
     const snapshot=this.get(query.snapshotId),s=snapshot.store,name=query.name?normalizeName(query.name):null;

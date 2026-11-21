@@ -487,6 +487,7 @@ class FleetAdvisorService {
     return pageQueries.recommendationArgs(store,{...args,scheme:candidate.scheme});
   }
   createSnapshot(){return this.snapshots.create();}
+  queryUseitems(query){return this.snapshots.queryUseitems(query);}
   queryShips(query){return this.snapshots.queryShips(query);}
   queryEquipment(query){return this.snapshots.queryEquipment(query);}
   evaluateFleet(args){

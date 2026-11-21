@@ -131,6 +131,26 @@ test('immutable snapshots page all equipment without duplication and match simpl
   assert.throws(()=>snapshots.queryEquipment({snapshotId:created.snapshotId,name:'发烟装置',cursor:page.nextCursor}),/游标/);
 });
 
+test('use-item queries preserve snapshot inventory and distinguish missing data from zero',()=>{
+  const data=state();
+  data.const.$useitems={75:{api_name:'新型砲熕兵装資材'},77:{api_name:'新型航空兵装資材'},94:{api_name:'新型兵装資材'}};
+  data.info.useitems={75:{api_count:13},77:{api_count:14},94:{api_count:25}};
+  const snapshots=new Snapshots(()=>data),snapshotId=snapshots.create().snapshotId;
+  data.info.useitems[75].api_count=99;
+  const page=snapshots.queryUseitems({snapshotId,name:'新型',limit:2});
+  assert.equal(page.synced,true);
+  assert.deepEqual(page.items.map(({id,count})=>[id,count]),[[75,13],[77,14]]);
+  assert.deepEqual(snapshots.queryUseitems({snapshotId,name:'新型',limit:2,cursor:page.nextCursor}).items.map(x=>x.id),[94]);
+  assert.throws(()=>snapshots.queryUseitems({snapshotId,name:'航空',cursor:page.nextCursor}),/游标/);
+  assert.deepEqual(snapshots.queryUseitems({snapshotId,ids:[75,77,94,100]}).items.map(x=>x.count),[13,14,25,0]);
+  delete data.info.useitems;
+  const missing=snapshots.queryUseitems({snapshotId:snapshots.create().snapshotId,ids:[75,77]});
+  assert.equal(missing.synced,false);assert.deepEqual(missing.items.map(x=>x.count),[null,null]);
+  data.info.useitems={75:{api_count:-1}};
+  const invalid=snapshots.queryUseitems({snapshotId:snapshots.create().snapshotId,ids:[75]});
+  assert.equal(invalid.items[0].count,null);
+});
+
 test('MCP evaluation exposes candidate metrics and rejects invalid numeric conditions',async()=>{
   const dir=temp();
   try{
