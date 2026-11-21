@@ -82,7 +82,7 @@ test('practice imports a live fleet as a draft and immediately reevaluates it',(
  assert.equal(states[1],1);assert(calls>0);assert.equal(JSON.stringify(store),before);
  assert(walk(tree).some(n=>n.props['data-ship-id']===2));
 });
-test('practice forecast invalidates when draft equipment changes in place',()=>{
+test('practice forecast becomes stale without recalculation when draft equipment changes in place',()=>{
  const store=fixture(),states=[],refs=[];let i=0,j=0,calls=0;
  store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};
  store.const.$equips[501]={api_id:501,api_name:'测试炮',api_type:[0,0,1,1],api_houg:1};
@@ -98,7 +98,9 @@ test('practice forecast invalidates when draft equipment changes in place',()=>{
   let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
   states[0]=[{...W.entry(store,2)},null,null,null,null,null];render();assert.equal(calls,1);
   render();assert.equal(calls,1,'unchanged data keeps the forecast cache');
-  store.const.$equips[501].api_houg=2;render();assert.equal(calls,2,'in-place equipment changes invalidate the forecast');
+  store.const.$equips[501].api_houg=2;const stale=render();assert.equal(calls,1,'in-place equipment changes do not recalculate');
+  assert(walk(stale).some(n=>n.children.includes('对手或舰娘资料已变化，请重新补全或调整编成。')));
+  states[0]=states[0].slice();render();assert.equal(calls,2,'an explicit draft edit recalculates');
   assert.equal(states[0][0].id,2,'the draft remains selected');
  }finally{forecast.estimate=old;}
 });
@@ -117,6 +119,28 @@ test('practice poll detects an in-place fleet change without clearing its draft'
   store.info.ships[2].api_nowhp--;tick();assert.equal(states[6],revision+1);
   assert.equal(states[0][0].id,2);cleanup();
  }finally{global.setInterval=oldSet;global.clearInterval=oldClear;}
+});
+
+test('practice refresh keeps its forecast for unrelated changes and identical opponent sync',()=>{
+ const store=fixture(),states=[],refs=[];let i=0,j=0,calls=0;
+ store.practiceState={known:true,revision:1,opponents:[{id:10,name:'对手',ships:[{masterId:1,level:50}]}]};
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
+  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const forecast=require('../../src/domain/combat/practice_forecast'),original=forecast.estimate;
+ forecast.estimate=()=>{calls++;return {status:'unknown',reason:'test'};};
+ try{
+  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+  const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+  const render=()=>{i=0;j=0;return Page({kind:'practice'});};
+  let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
+  states[0]=[W.entry(store,2),null,null,null,null,null];render();assert.equal(calls,1);
+  store.info.ships={...store.info.ships,3:{...store.info.ships[3],api_lv:99}};store.info.equips={...store.info.equips,999:{api_slotitem_id:9}};
+  store.info.resources=[1,2,3,4];store.practiceState={...store.practiceState,revision:2,opponents:structuredClone(store.practiceState.opponents)};
+  render();assert.equal(calls,1,'unrelated inventory and an identical sync do not repeat the forecast');
+  store.practiceState.opponents[0].ships[0].level++;tree=render();assert.equal(calls,1,'a changed opponent marks the forecast stale');
+  assert(walk(tree).some(n=>n.children.includes('对手或舰娘资料已变化，请重新补全或调整编成。')));
+  assert.equal(states[0][0].id,2);states[0]=states[0].slice();render();assert.equal(calls,2,'a manual edit calculates using the current opponent');
+ }finally{forecast.estimate=original;}
 });
 
 test('practice can inspect an away fleet but warns that it cannot be applied, in every language',()=>{
@@ -356,7 +380,7 @@ test('practice preserves restored formation until an observed opponent list actu
  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
  const update=()=>{stateIndex=0;refIndex=0;effects=[];Page({kind:'practice',hidden:true});const effect=effects.find(fn=>String(fn).includes('lastOpponentList.current'));assert(effect);effect();};
  update();store.practiceState={known:true,opponents:[{id:10}],revision:2};update();assert.deepEqual(calls,[]);
- store.practiceState={known:true,opponents:[{id:20}],revision:3};update();assert.deepEqual(calls,[[16,{}],[17,'auto'],[0,Array(6).fill(null)],[4,null],[8,'']]);
+ store.practiceState={known:true,opponents:[{id:20}],revision:3};update();assert.deepEqual(calls,[[16,{}],[17,'auto'],[4,null],[8,'']],'background opponent rotation retains the draft');
 });
 
 test('selecting another practice opponent keeps the connected panel open and updates it immediately',()=>{

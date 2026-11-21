@@ -23,3 +23,10 @@ test('open picker signatures track in-place changes to inventory and other ships
   const exp=key();store.info.ships[2].api_exp[0]++;assert.notEqual(key(),exp);
   const afterExp=key();store.const.$ships[2].api_afterlv=60;assert.notEqual(key(),afterExp);
 });
+test('closed practice pickers ignore unrelated inventory and resource changes',()=>{
+  const store=fixture(),entry={id:1,slots:[-1,-1],ex:-1};
+  const key=()=>practiceDataKey(store,[entry],1),before=key();
+  store.info.resources=[1,2,3,4];store.info.ships={...store.info.ships,2:{...store.info.ships[2],api_lv:90}};
+  store.info.equips={...store.info.equips,500:{api_slotitem_id:22}};
+  assert.equal(key(),before);
+});

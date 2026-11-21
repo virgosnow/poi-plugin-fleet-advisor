@@ -59,8 +59,8 @@ for(const kind of ['normal','expedition'])test(`${kind} application freezes calc
   store={...store,info:{...store.info,ships:{...store.info.ships}}};h.render({hidden:true});
   assert.equal(h.intervals.filter(timer=>timer.active).length,0);assert.equal(h.flushChecks(),0);
   assert.deepEqual([inspect,summary,rows].map(spy=>spy.mock.callCount()),before);
-  h.render({hidden:false});assert.equal(h.flushChecks(),kind==='normal'?0:1);
-  assert.deepEqual([inspect,summary,rows].map(spy=>spy.mock.callCount()),kind==='normal'?before:before.map(n=>n+1));
+  h.render({hidden:false});assert.equal(h.flushChecks(),0);
+  assert.deepEqual([inspect,summary,rows].map(spy=>spy.mock.callCount()),before,'returning to a hidden page alone does not recalculate');
 });
 
 test('workbench coalesces battle data updates until return while quest state stays live',t=>{
@@ -98,6 +98,79 @@ test('workbench coalesces battle data updates until return while quest state sta
   assert.equal(h.get('returnRefresh'),2,'a return while hidden refreshes once when the page is shown');
   assert.equal(rows.mock.callCount(),oldRows+2);assert.equal(inspect.mock.callCount(),oldInspections);
   assert.equal(overview.mock.callCount(),oldOverviews);
+});
+
+test('normal gauge updates independently of route and battle calculations while preserving drafts',async t=>{
+  const mapLoading=require.cache[require.resolve('../../src/ui/maps/map_loading')]||require('../../src/ui/maps/map_loading')&&require.cache[require.resolve('../../src/ui/maps/map_loading')];
+  t.mock.method(mapLoading,'exports',()=>()=>({status:'ready'}));
+  let store=fixture();store.info.basic.api_member_id=1;store.sortie={sortieStatus:[false,false,false,false]};
+  store.info.maps={11:{api_id:11},16:{api_id:16,api_gauge_num:1,api_required_defeat_count:7,api_defeat_count:2}};
+  const controller=new Controller({getStore:()=>store});let combat=0;
+  const service={getRecommendationFilters:()=>({}),createSnapshot:()=>({snapshotId:'readonly'}),listNormalMaps:()=>({maps:[]}),
+    preview:(...args)=>controller.preview(...args),assessWorkbenchCombat:()=>{combat++;return Promise.resolve({status:'estimated'});}};
+  const inspect=t.mock.method(W,'inspect'),overview=t.mock.method(W,'mapOverview');
+  const h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
+  h.render({kind:'normal',busy:false,hidden:false});h.set('area','1-6');h.set('target','N');
+  h.set('mapRoute',W.mapOverview('1-6','N').options[0].key);
+  h.set('slots',[W.entry(store,1),null,null,null,null,null]);h.render();h.flushChecks();
+  const forecast=h.timeouts.find(timer=>timer.active&&timer.ms===350);
+  assert(forecast,'a real selected route must schedule the initial forecast');
+  forecast.active=false;forecast.fn();await Promise.resolve();h.render();
+  assert.equal(combat,1,'the initial forecast completed before gauge updates');
+  const draft=h.get('slots'),before=[inspect.mock.callCount(),overview.mock.callCount(),combat];
+  const progress=()=>text(find(h.tree,n=>n.props.className==='paa-wb-progress-value'));
+  const poll=()=>{const timer=h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));assert(timer);timer.fn();h.render();};
+  assert.match(progress(),/剩余 5/);
+  // The map can arrive in place or after the port packet; neither is a draft edit.
+  store.info.maps[16].api_defeat_count=3;poll();assert.match(progress(),/剩余 4/);
+  store={...store,sortieReturnRevision:1,sortieReturnAt:Date.now()-1000};poll();
+  store={...store,info:{...store.info,maps:{...store.info.maps,16:{...store.info.maps[16],api_defeat_count:4}}}};
+  poll();assert.match(progress(),/剩余 3/);
+  assert.equal(h.get('slots'),draft);assert.equal(h.flushChecks(),0);
+  assert.deepEqual([inspect.mock.callCount(),overview.mock.callCount(),combat],before);
+  const version=h.get('progressRevision');store.info.maps[35]={api_defeat_count:2};poll();assert.equal(h.get('progressRevision'),version,'other maps do not refresh this bar');
+  store.info.maps[16].api_defeat_count=0;store.info.maps[16].api_cleared=1;poll();assert.match(progress(),/剩余 7/,'monthly reset overrides historical clear');
+  store.info.maps[16].api_defeat_count=7;poll();assert.match(progress(),/已完成/);
+  assert.equal(h.get('slots'),draft);assert.deepEqual([inspect.mock.callCount(),overview.mock.callCount(),combat],before);
+  h.render({hidden:true});store.info.maps[16].api_defeat_count=1;h.render({hidden:false});assert.match(progress(),/剩余 6/);
+  assert.equal(h.get('slots'),draft);assert.deepEqual([inspect.mock.callCount(),overview.mock.callCount(),combat],before);
+});
+
+test('normal multi-stage gauges follow updated stage and preserve unknown transport progress',t=>{
+  const mapLoading=require.cache[require.resolve('../../src/ui/maps/map_loading')]||require('../../src/ui/maps/map_loading')&&require.cache[require.resolve('../../src/ui/maps/map_loading')];
+  t.mock.method(mapLoading,'exports',()=>()=>({status:'ready'}));
+  const store=fixture();store.info.maps={11:{api_id:11},73:{api_id:73,api_gauge_num:1,api_required_defeat_count:3,api_defeat_count:1}};
+  const service={getRecommendationFilters:()=>({}),createSnapshot:()=>({snapshotId:'readonly'}),listNormalMaps:()=>({maps:[]})};
+  const overview=t.mock.method(W,'mapOverview'),h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
+  h.render({kind:'normal',busy:false,hidden:false});h.set('area','7-3');h.render();h.flushChecks();
+  const bars=()=>h.tree&&function walk(n){return !n||typeof n!=='object'?[]:[...(n.props.className==='paa-wb-progress'?[n]:[]),...(n.children||[]).flatMap(walk)];}(h.tree);
+  const poll=()=>{const timer=h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));timer.fn();h.render();};
+  assert.match(text(bars()[0]),/剩余 2/);assert.match(text(bars()[1]),/未开始/);
+  const before=overview.mock.callCount();Object.assign(store.info.maps[73],{api_gauge_num:2,api_required_defeat_count:4,api_defeat_count:1});poll();
+  assert.match(text(bars()[0]),/已完成/);assert.match(text(bars()[1]),/剩余 3/);assert.equal(overview.mock.callCount(),before);
+  store.info.maps[56]={api_id:56,api_gauge_num:1,api_required_defeat_count:280,api_defeat_count:100};h.set('area','5-6');h.render();h.flushChecks();
+  assert.match(text(bars()[0]),/进度未知/,'kill counts must not be shown as TP');
+  const transportBefore=overview.mock.callCount();store.info.maps[56].api_gauge_num=2;poll();
+  assert.match(text(bars()[0]),/已完成/);assert.equal(overview.mock.callCount(),transportBefore);
+});
+
+test('expedition keeps calculations and draft while unrelated data changes and updates selected morale',t=>{
+  const mapLoading=require.cache[require.resolve('../../src/ui/maps/map_loading')]||require('../../src/ui/maps/map_loading')&&require.cache[require.resolve('../../src/ui/maps/map_loading')];
+  t.mock.method(mapLoading,'exports',()=>()=>({status:'ready'}));
+  let store=fixture();store.info.basic.api_member_id=1;
+  const controller=new Controller({getStore:()=>store}),service={getRecommendationFilters:()=>({}),createSnapshot:()=>({snapshotId:'readonly'}),
+    listExpeditions:()=>({missions:[]}),preview:(...args)=>controller.preview(...args)};
+  const inspect=t.mock.method(W,'inspect'),income=t.mock.method(W,'income');
+  const h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
+  h.render({kind:'expedition',busy:false,hidden:false});h.set('slots',[W.entry(store,1),null,null,null,null,null]);h.render();h.flushChecks();
+  const draft=h.get('slots'),before=[inspect.mock.callCount(),income.mock.callCount()],revision=h.get('revision');
+  const poll=()=>{const timer=h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));assert(timer);timer.fn();h.render();};
+  store={...store,info:{...store.info,ships:{...store.info.ships,2:{...store.info.ships[2],api_lv:90}},equips:{...store.info.equips},maps:{...store.info.maps}}};poll();
+  assert.equal(h.get('revision'),revision);assert.equal(h.get('slots'),draft);assert.deepEqual([inspect.mock.callCount(),income.mock.callCount()],before);
+  store.info.ships[1].api_cond=49;poll();assert(text(h.tree).includes('士气 49'));
+  assert.equal(h.get('slots'),draft);assert.equal(h.flushChecks(),0);assert.deepEqual([inspect.mock.callCount(),income.mock.callCount()],before,'draft display updates without recalculating expedition conditions or income');
+  store.info.fleets[2].api_mission=[1,1,0,0];poll();assert.equal(h.get('slots'),draft);
+  assert.deepEqual([inspect.mock.callCount(),income.mock.callCount()],before,'fleet status updates do not recalculate');
 });
 
 test('airbase changes refresh the selected map while keeping the draft',t=>{
