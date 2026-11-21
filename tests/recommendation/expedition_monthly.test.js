@@ -55,6 +55,23 @@ function drumFixture(missionId,drums=DATA.missions[missionId].gs.max+4){
   return {store,spec,scheme:{fleet:2,ships:types.map((_,i)=>({id:i+1}))}};
 }
 
+for(const missionId of [44,142])test(`${missionId} great-success search refits sparkling candidates even when a non-sparkling current outfit is already eligible`,()=>{
+  const {store,spec}=drumFixture(missionId);
+  const types=Object.entries(spec.fleetCompos[0]).flatMap(([key,n])=>Array(n).fill(type[key]));
+  for(let i=0;i<types.length;i++){
+    const id=i+11;hull(store,id,types[i],{firepower:80,antiAir:70,asw:60,los:50},4,20);
+    store.info.ships[id].api_cond=60;
+  }
+  // The initial cheap fleet is already dispatchable with its current drums.
+  for(let i=0;i<types.length;i++){store.info.ships[i+1].api_slot[0]=3000+i;}
+  const before=JSON.stringify(store);
+  const result=recommendExpeditionFleet(store,{missionId,fleet:2,goal:'great',limit:1});
+  const row=result.recommendations[0];
+  assert(row?.evaluation.eligible);assert.equal(row.evaluation.greatSuccess.estimatedPercent,100);
+  assert.equal(row.evaluation.greatSuccess.drums,spec.gs.max);assert.equal(row.income.bonus,.2);
+  assert.equal(JSON.stringify(store),before);
+});
+
 test('expedition borrowing follows the candidate fleet for search and equipment refits',()=>{
   const {store,scheme}=drumFixture(21);
   hull(store,99,2,{},4);store.info.ships[99].api_slot=[4000,-1,-1,4003];

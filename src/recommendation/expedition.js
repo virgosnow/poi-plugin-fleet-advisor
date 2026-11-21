@@ -224,13 +224,27 @@ function searchExpeditionFleet(store,args,shared={}){
   const quests=questRequirements(args.questCodes||[]);
   const questMatches=createQuestChecker(store,quests);
   const questSeedRows=quests.length?questSeeds(store,ctx,args,quests):[];
-  const options=spec.fleetCompos||[{}],compositions=options.map(compo=>Object.entries(compo).map(([type,count])=>[type,count,prepared.typeKeys.get(type)])),seen=new Set(),valid=[],rejected=[];
+  const options=spec.fleetCompos||[{}],compositions=options.map(compo=>Object.entries(compo).map(([type,count])=>[type,count,prepared.typeKeys.get(type)])),seen=new Set(),valid=[],rejected=[],sparkleRejected=new Map(),incomeRejected=new Map();
   const family=row=>metadata.get(row.id).family,cost=row=>metadata.get(row.id).cost;
   const weights=EXPEDITION_WEIGHTS;
   let evaluated=0,rescueAttempted=false;
   const hullKey=row=>row.scheme.ships.map(s=>s.id).sort((a,b)=>a-b).join(',');
   const retainRejected=row=>{
     row={...row,gap:gapScore(row.evaluation)};
+    // Monthly candidates are judged before drums and stat gear are fitted.
+    // Keep a separate beam for each sparkle count, so a dispatch-ready but
+    // low-probability current outfit cannot crowd out a better refittable fleet.
+    if(goal==='great'&&spec.totals){
+      const count=row.evaluation.greatSuccess.sparkledCount,key=hullKey(row),beam=sparkleRejected.get(count)||[];
+      const at=beam.findIndex(other=>hullKey(other)===key);
+      if(at<0)beam.push(row);else if(gapOrder(row,beam[at])<0)beam[at]=row;
+      beam.sort((a,b)=>gapOrder(a,b)||b.incomePotential-a.incomePotential||a.cost.fuel+a.cost.ammo-b.cost.fuel-b.cost.ammo);
+      if(beam.length>4)beam.length=4;sparkleRejected.set(count,beam);
+      const rewardBeam=incomeRejected.get(count)||[],old=rewardBeam.findIndex(other=>hullKey(other)===key);
+      if(old<0)rewardBeam.push(row);else if(gapOrder(row,rewardBeam[old])<0)rewardBeam[old]=row;
+      rewardBeam.sort((a,b)=>b.incomeCapacity-a.incomeCapacity||gapOrder(a,b)||a.cost.fuel+a.cost.ammo-b.cost.fuel-b.cost.ammo);
+      if(rewardBeam.length>4)rewardBeam.length=4;incomeRejected.set(count,rewardBeam);
+    }
     // Reordering the same hull set must not consume the entire fitting beam.
     const key=hullKey(row),at=rejected.findIndex(r=>hullKey(r)===key);
     if(at>=0){const order=gapOrder(row,rejected[at]);if(order>0||order===0&&row.evaluation.greatSuccess.estimatedPercent<=rejected[at].evaluation.greatSuccess.estimatedPercent)return;rejected.splice(at,1);}
@@ -239,7 +253,7 @@ function searchExpeditionFleet(store,args,shared={}){
     if(rejected.length>16)rejected.pop();
   };
   const engagement=expeditionRepair.typeOf(missionId);
-  const candidateRow=(scheme,evaluation,ordered)=>({scheme,evaluation,incomePotential:incomeSearch.potential(ordered),
+  const candidateRow=(scheme,evaluation,ordered)=>({scheme,evaluation,incomePotential:incomeSearch.potential(ordered),incomeCapacity:incomeSearch.summary(ordered).slots,
     repair:engagement?expeditionRepair.repairReference(store,scheme.ships,missionId,evaluation):null,
     cost:{fuel:ordered.reduce((n,r)=>n+r.fuel*rates.fuel,0),ammo:ordered.reduce((n,r)=>n+r.ammo*rates.ammo,0),unit:'fullSupplyEquivalent',source:rates.source}});
   // Several deterministic cost/attribute trade-offs cover alternative
@@ -375,6 +389,8 @@ function searchExpeditionFleet(store,args,shared={}){
     take(valid.slice().sort((a,b)=>probabilityOrder(a,b)||margin(b)-margin(a)||oldOrder(a,b)));
   }
   if(spec.totals||!shortlist.length)take(rejected);
+  if(goal==='great'&&spec.totals)for(const [,beam] of [...sparkleRejected,...incomeRejected].sort((a,b)=>b[0]-a[0]))
+    for(const row of beam){const key=row.scheme.ships.map(s=>s.id).join(',');if(!candidateKeys.has(key)){candidateKeys.add(key);shortlist.push(row);}}
   const selected=new Set(),distinct=[];
   // Inventory and preview indexes belong to this immutable search only.
   // Reuse them while fitting the bounded shortlist, never for live actions.
@@ -432,7 +448,7 @@ function searchExpeditionFleet(store,args,shared={}){
     usage.get(a).count-usage.get(b).count||usage.get(a).combat-usage.get(b).combat||
     usage.get(a).borrowed-usage.get(b).borrowed||usage.get(a).special-usage.get(b).special||oldOrder(a,b));
   const available=distinct.filter(r=>r.evaluation.eligible),closest=!available.length&&distinct[0];
-  const publicRow=({gap,...row})=>row;
+  const publicRow=({gap,incomeCapacity,...row})=>row;
   return {missionId,goal,fleet:ctx.fleet,recommendations:available.slice(0,limit).map((row,i)=>{
     const pool=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
     const improved=refineExpeditionEquipment(store,row,{missionId,heldSlots:args.heldSlots,inventory:pool,preview:ctx.preview,questMatches});
