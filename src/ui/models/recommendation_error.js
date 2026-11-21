@@ -45,7 +45,7 @@ registerCatalog('zh-TW',{
   '未找到同时满足所选演习任务和固定舰娘的编成，请检查舰娘、装备与筛选设置':'未找到同時滿足所選演習任務和指定艦娘的編成，請檢查艦娘、裝備與篩選設定',
   '等级低于 {level}':'等級低於 {level}','未改造':'未改造','远征中':'遠征中','入渠中':'入渠中','未锁定':'未鎖定','大破':'大破','士气低于 40':'士氣低於 40','第一舰队成员':'第一艦隊成員','舰娘不存在':'艦娘不存在','{reason} {count} 艘':'{reason} {count} 艘'
 });
-const labels={missingShip:'舰娘不存在',unremodeled:'未改造',expedition:'远征中',repairing:'入渠中',unlocked:'未锁定',heavyDamage:'大破',fatigued:'士气低于 40',firstFleet:'第一舰队成员',fleetShips:'编队内的舰娘'};
+const labels={missingShip:'舰娘不存在',unremodeled:'未改造',expedition:'远征中',repairing:'入渠中',unlocked:'未锁定',moderateDamage:'中破',heavyDamage:'大破',fatigued:'士气低于 40',firstFleet:'第一舰队成员',fleetShips:'编队内的舰娘'};
 const practiceLabels={PRACTICE_CAPACITY_INVALID:'演习舰队规模应为 1 至 6 艘',PRACTICE_DRAFT_INVALID:'舰队草稿格式无效',PRACTICE_TRAINING_INVALID:'目标练级舰娘须为不重复的舰娘实例 ID',
   PRACTICE_FIXED_OVER_CAPACITY:'当前已选 {count} 艘舰娘，超过设定的 {capacity} 艘；请调整舰队规模或移除舰娘',
   PRACTICE_POSITION_OVER_CAPACITY:'已选舰娘的舰位超过 {capacity} 艘，请调整舰队',

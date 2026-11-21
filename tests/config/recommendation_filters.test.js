@@ -44,7 +44,7 @@ test('independent defaults, remodel graph, inclusive level boundary and sortie-s
   assert.deepEqual(exp(1),[]);assert.deepEqual(exp(5),['士气低于 40']);assert.deepEqual(exp(6),['大破']);
   assert.deepEqual(F.evaluator(s,'expedition',{excludeHeavyDamage:false})(6),[]);
   assert.equal(F.normalizeGroup('expedition',{minLevel:5}).excludeHeavyDamage,true,'older saved settings adopt the new default');
-  s.info.ships[6].api_nowhp=6;assert.deepEqual(F.evaluator(s,'expedition')(6),[]);s.info.ships[6].api_nowhp=5;
+  s.info.ships[6].api_nowhp=6;assert.deepEqual(F.evaluator(s,'expedition')(6),['中破']);s.info.ships[6].api_nowhp=5;
   assert.deepEqual(normal(8),[],'no remodel available is eligible');
   s.info.fleets[0].api_ship=[8];assert.deepEqual(F.evaluator(s,'expedition')(8),['编队内的舰娘']);
   assert.deepEqual(F.evaluator(s,'normal')(8),[]);
@@ -53,6 +53,22 @@ test('independent defaults, remodel graph, inclusive level boundary and sortie-s
     assert(F.evaluator(s,kind)(8).includes('远征中'));assert(F.evaluator(s,kind)(2).includes('入渠中'));assert(F.evaluator(s,kind)(3).includes('入渠中'));
     const relaxed=F.evaluator(s,kind,{...F.DEFAULTS[kind],excludeExpedition:false,excludeRepairing:false,excludeFleetShips:false});
     assert.deepEqual(relaxed(8),[]);assert.deepEqual(relaxed(2),[]);
+  }
+});
+test('damage exclusion covers moderate and heavy damage without changing the saved switch or manual selection',()=>{
+  const s=source(),{context}=require('../../src/recommendation/context');
+  for(const kind of ['normal','expedition','practice']){
+    const settings={...F.DEFAULTS[kind],minLevel:0,excludeUnremodeled:false,excludeFleetShips:false};
+    const evaluate=F.evaluator(s,kind,settings);
+    for(const [hp,expected] of [[11,[]],[10,['中破']],[6,['中破']],[5,['大破']],[1,['大破']],[null,[]]]){
+      s.info.ships[6].api_nowhp=hp;assert.deepEqual(evaluate(6),expected,`${kind}: HP ${hp}/20`);
+    }
+    s.info.ships[6].api_nowhp=10;
+    assert.deepEqual(F.evaluator(s,kind,{...settings,excludeHeavyDamage:false})(6),[]);
+    const options={fleet:kind==='expedition'?2:1,automaticFilters:settings};
+    assert.equal(context(s,options,options.fleet).byId.get(6).available,false);
+    assert.equal(context(s,{...options,fixedShipIds:[6]},options.fleet).byId.get(6).available,true);
+    assert.equal(F.normalizeGroup(kind,{excludeHeavyDamage:false}).excludeHeavyDamage,false);
   }
 });
 test('fleet search filters automatic choices while manual candidates remain visible with reasons',()=>{
@@ -223,7 +239,7 @@ test('snapshot worker searches only the observed phase while the UI retains the 
   assert(!nodes(tree).some(n=>n.props['aria-label']==='远征默认目标'));
   const helps=nodes(tree).filter(n=>n.props['data-tooltip']);
   assert.deepEqual(helps.map(n=>n.props['aria-label']),['出击设置说明','远征设置说明','演习设置说明']);
-  const damaged=nodes(tree).find(n=>n.props['aria-label']==='远征设置：排除大破舰');
+  const damaged=nodes(tree).find(n=>n.props['aria-label']==='远征设置：排除中大破舰');
   assert.equal(damaged.props.checked,true);damaged.props.onChange({target:{checked:false}});assert.equal(changed.expedition.excludeHeavyDamage,false);
   assert(helps.every(n=>n.type==='button'&&n.props.className==='paa-settings-help'));
   assert(nodes(tree).filter(n=>n.props.className==='paa-selection-options').every(n=>!nodes(n).some(c=>c.props.className==='paa-settings-help')),'individual filters have no question marks');
@@ -234,6 +250,7 @@ test('snapshot worker searches only the observed phase while the UI retains the 
   assert(inputs(disabledBorrowing).every(n=>n.props.disabled));
   const strings=nodes(tree).flatMap(n=>n.children.filter(c=>typeof c==='string'));
   assert.equal(strings.filter(s=>s==='排除以下舰娘').length,3);
+  assert.equal(strings.filter(s=>s==='中大破').length,3);
   assert(!strings.some(s=>/^排除.*舰$/.test(s)));assert.equal(strings.filter(s=>s==='编队内的舰娘').length,3);
   assert.equal(strings.filter(s=>s==='疲劳（士气 < 40）').length,3);
   for(const [title,checked] of [['出击设置',false],['远征设置',true],['演习设置',true]]){

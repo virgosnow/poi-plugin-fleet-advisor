@@ -33,6 +33,7 @@ function reasonText(reason){
     case 'expedition':return '远征中';
     case 'repairing':return '入渠中';
     case 'unlocked':return '未锁定';
+    case 'moderateDamage':return '中破';
     case 'heavyDamage':return '大破';
     case 'fatigued':return '士气低于 40';
     case 'firstFleet':return '第一舰队成员';
@@ -60,7 +61,11 @@ function structuredEvaluator(store,kind,value,targetFleet){
     if(settings.excludeExpedition&&away.has(Number(id)))reasons.push({code:'expedition'});
     if(settings.excludeRepairing&&(repairing.has(Number(id))||ship.api_situation===2))reasons.push({code:'repairing'});
     if(settings.excludeUnlocked&&Number(ship.api_locked)===0)reasons.push({code:'unlocked'});
-    if(settings.excludeHeavyDamage&&Number(ship.api_maxhp)>0&&Number(ship.api_nowhp)/Number(ship.api_maxhp)<=.25)reasons.push({code:'heavyDamage'});
+    // Keep the persisted key for compatibility; the option now covers both
+    // moderate and heavy damage. Preserve the actual condition in diagnostics.
+    const hp=ship.api_nowhp==null?NaN:Number(ship.api_nowhp),maxHp=Number(ship.api_maxhp);
+    if(settings.excludeHeavyDamage&&Number.isFinite(hp)&&hp>=0&&maxHp>0&&hp/maxHp<=.5)
+      reasons.push({code:hp/maxHp<=.25?'heavyDamage':'moderateDamage'});
     if(settings.excludeFatigued&&Number(ship.api_cond)<40)reasons.push({code:'fatigued'});
     if(settings.excludeFleetShips&&fleetShips.has(Number(id))&&!targetShips.has(Number(id)))reasons.push({code:'fleetShips'});
     return reasons;
