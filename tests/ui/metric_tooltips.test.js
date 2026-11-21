@@ -108,6 +108,18 @@ test('equipment card rows, picker items and icon tooltips share signed base stat
  assert.equal(icon.props['data-tooltip-content'],props['data-tooltip-content']);
 });
 
+test('equipment icon fallback appears only when its image is unavailable',()=>{
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children})};
+ const Icon=require('../../src/ui/components/equipment_icon')(React),item={name:'天山',icon:'file:///plane.png'};
+ const icon=Icon({item}),fallback=icon.children[0],image=icon.children[1];
+ assert.equal(fallback.props.hidden,true);assert.equal(image.props.draggable,false);
+ const text={hidden:true},element={style:{display:''},previousElementSibling:text};
+ image.props.onError({currentTarget:element});assert.equal(element.style.display,'none');assert.equal(text.hidden,false);
+ image.props.onLoad({currentTarget:element});assert.equal(element.style.display,'');assert.equal(text.hidden,true);
+ assert.equal(Icon({item:{name:'天山'}}).children[0].props.hidden,false);
+ assert.notEqual(Icon({item:{...item,icon:'file:///other.png'}}).children[1].props.key,image.props.key);
+});
+
 test('equipment blue bonus uses current ship and complete draft, including synergy and candidate replacement',()=>{
  const {equipmentBlueBonus}=require('../../src/ui/models/equipment_blue_bonus');
  const i18n=require('../../src/shared/i18n'),store=fixture();

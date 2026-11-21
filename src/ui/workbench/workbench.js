@@ -1082,10 +1082,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           (equipmentInstance?.api_alv>0?' · '+t('熟练度 {level}',{level:equipmentInstance.api_alv}):'')):'';
         const equipment=store.const.$equips[store.info.equips[item?.id]?.api_slotitem_id];
         const planes=aircraftCapacity(master,equipment,k);
+        const tooltip=V.equipmentTooltipProps(item,[planes!==undefined?t('满载 {count} 架',{count:planes??t('未知')}):'',s.keep[k]?t('一键补全时保留'):''].filter(Boolean));
         return h('button',{key:k,type:'button',disabled:disabled||preselecting,className:'paa-wb-gear'+(s.keep[k]?' kept':''),
-          ...V.equipmentTooltipProps(item,[planes!==undefined?t('满载 {count} 架',{count:planes??t('未知')}):'',s.keep[k]?t('一键补全时保留'):''].filter(Boolean)),onClick:()=>open(i,k)},
+          ...tooltip,'data-tooltip-focus-only':true,'data-equipment-tooltip-group':item?true:undefined,onClick:()=>open(i,k)},
           h('span',{className:'paa-wb-slot-label'},k==='ex'?t('增'):Number(k)+1),item?h(EquipmentIcon,{item}):h('span',{className:'paa-wb-gear-empty'},'＋'),
-          h('span',{className:'paa-wb-gear-name'},item?displayName:t('空槽')),
+          h('span',{className:'paa-wb-gear-name',...(item?tooltip:{})},item?displayName:t('空槽')),
           planes!==undefined?h('span',{className:'paa-wb-aircraft-count','data-planes':planes??'unknown','aria-label':planes===null?t('满载数量未知'):t('满载 {count} 架',{count:planes})},t('{count} 架',{count:planes??'—'})):null,
           s.keep[k]?h('span',{className:'paa-wb-kept'},t('定')):null);
       };

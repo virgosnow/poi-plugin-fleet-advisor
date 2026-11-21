@@ -332,7 +332,10 @@ test('changing the workbench display language preserves the ship draft and recom
     setLocale('ja-JP');let tree=h.render();
     assert(findComplete(tree).children.includes('一括補完'));
     assert(h.find(tree,n=>n.props.className==='paa-wb-ship'));
-    assert.equal(h.find(tree,n=>n.props.className==='paa-wb-gear-name').children[0],'Test Plane ★3 · 熟練度 7');
+    const gearName=h.find(tree,n=>n.props.className==='paa-wb-gear-name'),gear=h.find(tree,n=>n.props.className==='paa-wb-gear');
+    assert.equal(gearName.children[0],'Test Plane ★3 · 熟練度 7');
+    assert(gearName.props['data-tooltip-content']);assert.equal(gear.props['data-tooltip-focus-only'],true);
+    assert.equal(gear.children[0].props['data-tooltip'],undefined);
     assert.match(h.find(tree,n=>n.props.className==='paa-wb-progress').props['data-tooltip'],/第1段階.*K マス/);
     assert.equal(h.find(tree,n=>n.props.className==='paa-wb-progress-value').children[0],'残り 3 / 4');
     assert.equal(JSON.stringify(h.get('slots')),before);

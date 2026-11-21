@@ -8,8 +8,10 @@ module.exports=function createEquipmentIcon(React){
     const tooltip=equipmentTooltip(item);
     return h('span',{className:'paa-equipment-icon'+(item.extra?' is-expansion':''),
       ...equipmentTooltipProps(item),'aria-label':tooltip,tabIndex:0},
-      h('span',{'aria-hidden':true},item.name.slice(0,2)),
-      item.icon?h('img',{src:item.icon,alt:'',onError:e=>{e.currentTarget.style.display='none';}}):null,
+      h('span',{'aria-hidden':true,hidden:!!item.icon},item.name.slice(0,2)),
+      item.icon?h('img',{key:item.icon,src:item.icon,alt:'',draggable:false,
+        onLoad:e=>{e.currentTarget.style.display='';if(e.currentTarget.previousElementSibling)e.currentTarget.previousElementSibling.hidden=true;},
+        onError:e=>{e.currentTarget.style.display='none';if(e.currentTarget.previousElementSibling)e.currentTarget.previousElementSibling.hidden=false;}}):null,
       item.extra?h('small',{'aria-hidden':true},t('增')):null);
   };
 };

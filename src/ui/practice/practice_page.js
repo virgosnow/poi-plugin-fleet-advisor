@@ -346,9 +346,10 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       const ship=store.info.ships[slot.id],master=store.const.$ships[ship?.api_ship_id],row=rowById.get(slot.id);if(!ship||!master||!row)return h('div',{key:slot.id,className:'paa-wb-empty'},t('舰娘资料待同步'));
       const detailId=`paa-practice-stats-${slot.id}`;
       const gear=k=>{const eq=row.gearIcons.find(x=>x.slot===k),type=store.const.$equips[store.info.equips[eq?.id]?.api_slotitem_id],capacity=aircraftCapacity(master,type,k);
-        return h('button',{key:k,type:'button',disabled,className:'paa-wb-gear',...V.equipmentTooltipProps(eq),onClick:()=>choose(index,k)},
+        const tooltip=V.equipmentTooltipProps(eq);
+        return h('button',{key:k,type:'button',disabled,className:'paa-wb-gear',...tooltip,'data-tooltip-focus-only':true,'data-equipment-tooltip-group':eq?true:undefined,onClick:()=>choose(index,k)},
           h('span',{className:'paa-wb-slot-label'},k==='ex'?t('增'):k+1),eq?h(EquipmentIcon,{item:eq}):h('span',{className:'paa-wb-gear-empty'},'＋'),
-          h('span',{className:'paa-wb-gear-name'},eq?eq.tooltip.replace(/^.*? · /,''):t('空槽')),capacity!==undefined?h('span',{className:'paa-wb-aircraft-count'},t('{n} 架',{n:capacity??'—'})):null);};
+          h('span',{className:'paa-wb-gear-name',...(eq?tooltip:{})},eq?eq.tooltip.replace(/^.*? · /,''):t('空槽')),capacity!==undefined?h('span',{className:'paa-wb-aircraft-count'},t('{n} 架',{n:capacity??'—'})):null);};
       return h('article',{key:slot.id,className:'paa-wb-ship','data-fleet-slot':index,'data-ship-id':slot.id},h('div',{className:'paa-fleet-ship-heading'},
         h('div',{className:'paa-wb-ship-head'},require('../components/ship_portrait')(h,row,{tag:'button',props:{type:'button',className:'paa-wb-portrait paa-fleet-portrait-toggle',disabled,'aria-expanded':!!attributeDetails[slot.id],
           'aria-controls':detailId,'aria-label':t('{name}：属性',{name:row.name}),'data-tooltip':attributeDetails[slot.id]?undefined:t('查看属性'),onClick:e=>details.toggle(setAttributeDetails,slot.id,e)}}),

@@ -167,10 +167,11 @@ function render(h,EquipmentIcon,store,area,editor){
               target.label===`${target.id} 点`?t('airbase.node',{node:target.id}):target.label===`${target.id} 点 · Boss`?t('airbase.nodeBoss',{node:target.id}):target.label)))))):null;
         const slots=h('div',{className:'paa-airbase-slots'},...base.slots.map(slot=>
           h(editor?'button':'div',{type:editor?'button':undefined,className:'paa-airbase-slot',key:slot.number,disabled:editor?(editor.disabled||slot.unknown||slot.relocating):undefined,
+            ...(slot.item?{...V.equipmentTooltipProps(slot.item),'data-tooltip-focus-only':true,'data-equipment-tooltip-group':true}:{}),
             onClick:editor?()=>editor.onEditSlot(base.id,slot.number):undefined,'aria-label':editor?t('airbase.slot',{name:baseName(base),slot:slot.number,item:slotName(slot)}):undefined},
             h('span',{className:'paa-airbase-slot-number'},slot.number),
             slot.item?h(EquipmentIcon,{item:slot.item}):h('span',{className:'paa-airbase-slot-empty','aria-hidden':true},'—'),
-            h('span',{className:'paa-airbase-slot-name',title:slotName(slot)},slotName(slot)),
+            h('span',{className:'paa-airbase-slot-name',...(slot.item?V.equipmentTooltipProps(slot.item):{title:slotName(slot)})},slotName(slot)),
             slot.relocating?h('span',{className:'paa-airbase-slot-state',role:'status',
               'data-tooltip':t('转场时间取决于基地整备等级，最终状态以游戏数据为准')},relocationText(slot)):
               slot.count?h('span',{className:'paa-airbase-slot-count','aria-label':t('airbase.loaded',{count:slot.count})},slot.count):null)));
