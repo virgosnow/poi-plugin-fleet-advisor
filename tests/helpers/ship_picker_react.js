@@ -1,10 +1,10 @@
 'use strict';
 // Render the independently stateful virtual list without borrowing the
 // workbench's hooks. Reset its hooks when the dialog unmounts.
-module.exports=function inlineShipPickerList(React){
+module.exports=function inlinePickerList(React,componentName='ShipPickerList'){
   const create=React.createElement;let states=[],refs=[],effects=[],seen=false;
   React.createElement=(type,props,...children)=>{
-    if(typeof type!=='function'||type.name!=='ShipPickerList')return create(type,props,...children);
+    if(typeof type!=='function'||type.name!==componentName)return create(type,props,...children);
     seen=true;let stateIndex=0,refIndex=0,effectIndex=0;
     const oldState=React.useState,oldRef=React.useRef,oldLayout=React.useLayoutEffect,oldEffect=React.useEffect;
     React.useState=initial=>{const i=stateIndex++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;

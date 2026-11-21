@@ -190,11 +190,12 @@ function harness(kind='normal',automaticFilters,storeView=store=>store){
     recommendNormalFleet:()=>{calls.fleet++;return {recommendations:[plan(2,'guide:3-5-01'),plan(1,'guide:3-5-05')]};},
     recommendNormalEquipment:args=>{calls.equipment++;return {scheme:args.scheme};}};
   const renderShipPicker=require('../helpers/ship_picker_react')(React);
+  const renderEquipmentPicker=require('../helpers/ship_picker_react')(React,'EquipmentPickerTable');
   const Workbench=require('../../src/ui/workbench/workbench')(React,{getController:()=>service,getStore:()=>storeView(store)});
   const names=[...String(Workbench).split('React.useRef')[0].matchAll(/\[\s*(\w+)\s*,\s*\w+\s*\]\s*=\s*React\.useState\(/g)].map(m=>m[1]);
   const stateIndex=name=>{const index=names.indexOf(name);assert(index>=0,'Unknown workbench state: '+name);return index;};
   const get=name=>state[stateIndex(name)],set=(name,value)=>{state[stateIndex(name)]=value;};
-  const render=(props={})=>{index=0;refIndex=0;return renderShipPicker(()=>Workbench({kind,busy:false,automaticFilters,automaticOperations:true,...props}));};
+  const render=(props={})=>{index=0;refIndex=0;return renderShipPicker(()=>renderEquipmentPicker(()=>Workbench({kind,busy:false,automaticFilters,automaticOperations:true,...props})));};
   const find=(node,predicate)=>{if(!node||typeof node!=='object')return;return predicate(node)?node:node.children?.map(n=>find(n,predicate)).find(Boolean);};
   const control=(tree,label)=>{
     if(['参考路线','攻略流派'].includes(label)){
@@ -404,7 +405,7 @@ test('editing a base aircraft creates a local draft without modifying the observ
   const before=JSON.stringify(store),tree=h.render();
   h.find(tree,n=>n.type==='button'&&n.props.className==='paa-airbase-slot').props.onClick();
   const popup=h.find(h.render(),n=>n.props['aria-label']==='替换装备');assert(popup);
-  h.find(popup,n=>n.type==='button'&&n.props.key===1001).props.onClick();
+  h.find(popup,n=>n.props['data-equipment-index']===0).props.onClick();
   const draft=h.get('landBaseDrafts')['6-4'].bases[0].slots[0];
   assert.equal(draft.itemId,1001);assert.equal(draft.planned,true);assert.equal(draft.locked,true);
   assert.equal(JSON.stringify(store),before);assert.equal(h.calls.equipment+h.calls.fleet,0);
@@ -2644,38 +2645,38 @@ test('equipment popup groups and filters categories without hiding equipment bey
   h.store.const.$equips[2000]={api_id:2000,api_name:'测试电探',api_type:[0,0,12,11],api_saku:3};
   h.store.info.equips[999]={api_id:999,api_slotitem_id:2000};
   h.set('slots',[W.entry(h.store,1)]);h.set('popup',{index:0,slot:0});
-  let tree=h.render(),list=h.find(tree,n=>n.props.className==='paa-wb-popup-list');
-  assert.equal(list.children.filter(n=>n?.type==='button').length,82);
+  let tree=h.render();
+  assert.equal(h.find(tree,n=>n.type==='table'&&n.props.className==='paa-equipment-table').props['aria-rowcount'],83);
   let categories=h.find(tree,n=>n.props['aria-label']==='装备细类');
-  assert(h.find(categories,n=>n.type==='button'&&n.children[0]==='舰上战斗机'));
-  h.find(categories,n=>n.type==='button'&&n.children[0]==='电探').props.onClick();
-  tree=h.render();list=h.find(tree,n=>n.props.className==='paa-wb-popup-list');
-  const buttons=list.children.filter(n=>n?.type==='button');assert.equal(buttons.length,1);
-  buttons[0].props.onClick();assert.equal(h.get('slots')[0].slots[0],999);assert(h.get('slots')[0].keep[0]);
+  assert(h.find(categories,n=>n.type==='option'&&n.children[0]==='舰上战斗机'));
+  const radar=h.find(categories,n=>n.type==='option'&&n.children[0]==='电探').props.value;
+  categories.props.onChange({target:{value:radar}});
+  tree=h.render();assert.equal(h.find(tree,n=>n.type==='table').props['aria-rowcount'],2);
+  h.find(tree,n=>n.props['data-equipment-index']===0).props.onClick();
+  assert.equal(h.get('slots')[0].slots[0],999);assert(h.get('slots')[0].keep[0]);
   assert.equal(h.get('popup'),null);
   h.store.info.equips[998]={api_id:998,api_slotitem_id:2000}; // same configuration, different instance
   tree=h.render();h.find(tree,n=>n.props.className==='paa-wb-gear kept').props.onClick();
   tree=h.render();categories=h.find(tree,n=>n.props['aria-label']==='装备细类');
-  assert.equal(h.find(categories,n=>n.type==='button'&&n.children[0]==='电探').props['aria-pressed'],true);
-  list=h.find(tree,n=>n.props.className==='paa-wb-popup-list');
-  const option=list.children.find(n=>n?.type==='button');
-  assert.equal(option.props.className,'paa-wb-equipment-option');assert.match(option.props['data-tooltip'],/测试电探/);
-  const stats=h.find(option,n=>n.props.className==='paa-wb-equipment-stats');
-  assert(stats);assert.equal(stats.children[0],'索敌+3');
+  assert.equal(categories.props.value,radar);
+  const option=h.find(tree,n=>n.props['data-equipment-index']===0);
+  assert.equal(option.props.className,'paa-wb-equipment-option');
+  const stats=h.find(tree,n=>n.type==='td'&&n.props['data-column']==='los');
+  assert.equal(h.find(stats,n=>n.props.className==='paa-equipment-stat-value').children[0],'+3');
   assert.equal(option.props['aria-current'],'true');assert(h.find(option,n=>n.props.className==='paa-wb-equipment-current'));
-  assert.equal(list.children.filter(n=>n?.props?.['aria-current']==='true').length,1);
-  assert(!h.find(option,n=>n.type==='small'));assert.equal(h.find(option,n=>n.type==='strong').children[0],'测试电探');
+  assert.equal(h.find(tree,n=>n.type==='table').props['aria-rowcount'],2);
+  assert.equal(h.find(option,n=>n.type==='strong').children[0],'测试电探');
   h.set('popup',null);tree=h.render();h.find(tree,n=>n.props.className==='paa-wb-gear').props.onClick();
   tree=h.render();categories=h.find(tree,n=>n.props['aria-label']==='装备细类');
-  assert.equal(h.find(categories,n=>n.type==='button'&&n.children[0]==='全部').props['aria-pressed'],true,'empty slot resets the category');
+  assert.equal(categories.props.value,'all','empty slot resets the category');
   assert(!h.find(tree,n=>n.props.className==='paa-wb-equipment-current'),'empty slot must not highlight another slot or a duplicate');
   h.store.info.equips[101].api_level=6;h.store.info.equips[101].api_alv=7;
-  tree=h.render();const upgraded=h.find(tree,n=>n.props.className==='paa-wb-equipment-quality');
+  tree=h.render();const upgraded=h.find(tree,n=>n.props.className==='paa-equipment-quality');
   assert.equal(upgraded.children[0],'★6 · 熟练 7');
   h.store.info.equips[101].api_level=0;tree=h.render();
-  assert.equal(h.find(tree,n=>n.props.className==='paa-wb-equipment-quality').children[0],'熟练 7');
+  assert.equal(h.find(tree,n=>n.props.className==='paa-equipment-quality').children[0],'熟练 7');
   h.store.info.equips[101].api_alv=0;tree=h.render();
-  assert(!h.find(tree,n=>n.props.className==='paa-wb-equipment-quality'));
+  assert(!h.find(tree,n=>n.props.className==='paa-equipment-quality'));
 });
 
 test('route details render separate combinations and clear current-rule highlights when the draft changes',()=>{

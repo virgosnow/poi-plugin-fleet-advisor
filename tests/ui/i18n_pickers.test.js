@@ -80,10 +80,16 @@ test('conditionally rendered picker functions do not add hooks to the parent wor
  assert.doesNotThrow(()=>createShipPicker(NoHooks)({index:0,rows:[],store:state,kind:'normal'}));
  assert.doesNotThrow(()=>createEquipmentPicker(NoHooks)({index:0,slot:0,rows:[],store:state}));
 });
-test('equipment summary translates stat labels without changing values or item name',()=>{
- const Picker=createEquipmentPicker(React),state={info:{equips:{}},const:{$equips:{}}};
+test('equipment table translates controls and stat headers without changing values or item names',()=>{
+ const equipmentReact={...React},render=require('../helpers/ship_picker_react')(equipmentReact,'EquipmentPickerTable');
+ const Picker=createEquipmentPicker(equipmentReact),state={info:{equips:{}},const:{$equips:{7:{api_raig:5,api_tais:6}}}};
  const row={id:7,masterId:7,name:'試製装備',categoryId:1,statsSummary:'雷装+5 对潜+6',stats:[['雷装','+5'],['对潜','+6']],count:1};
- try{i18n.setLocale('ja-JP');const tree=Picker({index:0,slot:0,rows:[row],store:state});
-  assert(text(tree).includes('試製装備'));assert(text(tree).includes('雷装+5 対潜+6'));
+ try{for(const [locale,label,columns] of [['ja-JP','装備を検索','表示する能力値'],['zh-TW','搜尋裝備','顯示屬性欄']]){
+  i18n.setLocale(locale);
+  const tree=render(()=>Picker({index:0,slot:0,rows:[row],store:state,shipEntry:{id:1,slots:[-1]}}));
+  assert(walk(tree).some(n=>n.props.placeholder===label));
+  assert(walk(tree).some(n=>n.props['aria-label']===columns));
+  assert(text(tree).includes('試製装備'));assert(text(tree).includes('+5'));assert(text(tree).includes('+6'));
+ }
  }finally{i18n.setLocale('zh-CN');}
 });

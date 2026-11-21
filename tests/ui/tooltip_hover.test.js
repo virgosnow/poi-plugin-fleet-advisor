@@ -47,6 +47,29 @@ test('equipment inventory is read when the delayed tooltip opens',t=>{
   assert.equal(type.children.find(n=>n.className==='paa-tooltip-equipment-owned').textContent,'持有 2 件');
   h.cleanup();
 });
+test('focus-only equipment rows ignore pointer hover but remain available to keyboard focus',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const h=harness(false,'装备详情');
+  h.target.hasAttribute=key=>key==='data-tooltip-focus-only';
+  h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});t.mock.timers.tick(350);
+  assert.equal(h.tip,null,'row whitespace and slot numbers do not open equipment details');
+  h.page.emit('focusin',{type:'focusin',target:h.target,buttons:0});t.mock.timers.tick(350);
+  assert(h.tip,'keyboard focus retains access to equipment details');h.cleanup();
+});
+test('equipment tooltip stays open across the icon, name and gap without extending to the row',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const h=harness(false,'装备详情');
+  h.target.hasAttribute=key=>key==='data-tooltip-focus-only';
+  h.target.closest=selector=>['[data-tooltip]','[data-equipment-tooltip-group]'].includes(selector)?h.target:null;
+  const icon={getBoundingClientRect:()=>({left:20,right:40,top:20,bottom:40})};
+  const name={getBoundingClientRect:()=>({left:48,right:108,top:22,bottom:38})};
+  h.target.querySelector=selector=>selector.startsWith('.paa-equipment-icon')?icon:selector.startsWith('.paa-wb-gear-name')?name:null;
+  const move=(x,y)=>h.page.emit('pointermove',{type:'pointermove',target:h.target,buttons:0,clientX:x,clientY:y});
+  move(30,30);t.mock.timers.tick(350);const tip=h.tip;assert(tip);
+  move(44,30);t.mock.timers.tick(350);assert.strictEqual(h.tip,tip,'the gap keeps the same tooltip');
+  move(70,30);t.mock.timers.tick(350);assert.strictEqual(h.tip,tip,'the name keeps the same tooltip');
+  move(120,30);t.mock.timers.tick(500);assert.equal(h.tip,null,'blank space remains outside the trigger');
+  move(44,45);t.mock.timers.tick(350);assert.equal(h.tip,null,'the gap does not extend below the label');
+  h.cleanup();
+});
 test('reward item inventory is read when the delayed tooltip opens',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   const store={info:{useitems:{59:{api_count:1}}}},h=harness(true,'伊良湖',()=>store);

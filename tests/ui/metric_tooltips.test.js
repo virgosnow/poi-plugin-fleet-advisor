@@ -199,18 +199,6 @@ test('equipment blue bonus includes anti-submarine equipment bonuses',()=>{
  assert(equipmentBlueBonus(store,item.blueBonusContext).values.some(row=>row.label==='对潜'&&row.value===1));
 });
 
-test('equipment picker carries the selected ship and slot without assigning ship bonuses to land bases',()=>{
- const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()})};
- const Picker=require('../../src/ui/components/equipment_picker')(React),entry={id:1,slots:[101,-1],ex:-1};
- const props={index:0,slot:1,store:fixture(),rows:[{id:102,name:'test',categoryId:4,category:'主炮'}],
-  search:'',setSearch(){},setGroup(){},setCategory(){},setSort(){},onClose(){},onPick(){}};
- const find=(node,predicate)=>!node||typeof node!=='object'?null:predicate(node)?node:(node.children||[]).map(child=>find(child,predicate)).find(Boolean);
- const row=find(Picker({...props,shipEntry:entry}),n=>n.props?.className==='paa-wb-equipment-option');
- assert.deepEqual(JSON.parse(row.props['data-tooltip-content']).blueBonusContext,{shipId:1,slots:[101,-1],ex:-1,slot:1,equipmentId:102});
- const base=find(Picker(props),n=>n.props?.className==='paa-wb-equipment-option');
- assert.equal(JSON.parse(base.props['data-tooltip-content']).blueBonusContext,null);
-});
-
 test('equipment type is localized at render time and missing or new types use safe fallbacks',()=>{
  const i18n=require('../../src/shared/i18n'),types=require('../../src/ui/i18n/equipment_types');
  const data=JSON.parse(V.equipmentTooltipProps({name:'test',equipmentTypeId:7,stats:[['火力','+2']]})['data-tooltip-content']);

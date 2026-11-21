@@ -32,7 +32,7 @@ function equipmentOptions(store,slots,index,slot,search='',reservedEquipment=[])
     const raw=store.info.equips[id],master={...store.const.$equips[raw.api_slotitem_id],api_id:raw.api_slotitem_id};
     const category=categories.get(R.filterType(master,rules))||
       {categoryId:14,category:labels[14],categoryOrder:rules.equipFilterCategories.length,typeOrder:999};
-    return {...withGunFit(store,ship,item(store,id,slot)),source:owners.get(id)||null,...category,masterId:raw.api_slotitem_id,
+    return {...item(store,id,slot),source:owners.get(id)||null,...category,masterId:raw.api_slotitem_id,
       sortNo:Number(master.api_sortno)||raw.api_slotitem_id,stars:Number(raw.api_level||0),proficiency:Number(raw.api_alv||0)};
   }).filter(e=>e.name);
   const configurationKey=e=>{const raw=store.info.equips[e.id];return [raw.api_slotitem_id,Number(raw.api_level||0),Number(raw.api_alv||0)].join(':');};
@@ -47,7 +47,7 @@ function equipmentOptions(store,slots,index,slot,search='',reservedEquipment=[])
     const key=configurationKey(candidate);
     if(!groups.has(key))groups.set(key,{...candidate,count:availableCounts.get(key)});
   }
-  return [...groups.values()].map(e=>({...e,tooltip:e.tooltip+(e.count>1?` · 可用 ${e.count} 件`: '')}))
+  return [...groups.values()].map(e=>({...withGunFit(store,ship,e),tooltip:e.tooltip+(e.count>1?` · 可用 ${e.count} 件`: '')}))
     .sort((a,b)=>a.categoryOrder-b.categoryOrder||a.typeOrder-b.typeOrder||a.sortNo-b.sortNo||
       a.masterId-b.masterId||b.stars-a.stars||b.proficiency-a.proficiency||a.id-b.id);
 }

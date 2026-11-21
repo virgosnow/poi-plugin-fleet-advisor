@@ -36,6 +36,18 @@ registerCatalog('ja',{'tooltip.blueUnknown':'一部の装備ボーナスは要�
 let nextId=0;
 // Some labels need help only when their rendered text is actually clipped.
 function tooltipAllowed(node){return !node?.hasAttribute?.('data-tooltip-overflow')||node.scrollWidth>node.clientWidth;}
+function equipmentHoverContains(group,x,y){
+  if(!Number.isFinite(x)||!Number.isFinite(y))return false;
+  const icon=group.querySelector('.paa-equipment-icon,.paa-equipment-row-icon');
+  const name=group.querySelector('.paa-wb-gear-name,.paa-equipment-row-label strong,.paa-airbase-slot-name');
+  if(!icon||!name)return false;
+  const a=icon.getBoundingClientRect(),b=name.getBoundingClientRect();
+  const inside=r=>x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;
+  if(inside(a)||inside(b))return true;
+  const left=a.right<=b.left?a.right:b.right<=a.left?b.right:null;
+  const right=a.right<=b.left?b.left:b.right<=a.left?a.left:null;
+  return left!==null&&x>=left&&x<=right&&y>=Math.max(a.top,b.top)&&y<=Math.min(a.bottom,b.bottom);
+}
 // An SVG group can include a clipped, full-size game texture atlas. Browsers
 // include that image in its client bounds despite the visible clip, so map
 // tooltip placement must use the node's own circular hit/marker geometry.
@@ -407,7 +419,11 @@ module.exports=function useTooltip(React,root,scope,getStore){
         else {hide();return;}
       }
       if(event.buttons){hide();return;}
-      const next=event.target.closest?.('[data-tooltip]');
+      const pointer=event.type?.startsWith('pointer'),group=pointer?event.target.closest?.('[data-equipment-tooltip-group]'):null;
+      const inGroup=group&&equipmentHoverContains(group,event.clientX,event.clientY);
+      let next=event.target.closest?.('[data-tooltip]');
+      if(inGroup)next=group;
+      if(pointer&&!inGroup&&next?.hasAttribute?.('data-tooltip-focus-only')){scheduleLeave();return;}
       if(!next||!page.contains(next)||!next.dataset.tooltip||!tooltipAllowed(next)){scheduleLeave();return;}
       if(next===target){cancelLeave();return;}
       hide();target=next;
