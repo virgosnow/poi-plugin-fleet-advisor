@@ -27,6 +27,35 @@ async function main() {
     if(type!==''&&type!=='0')throw new Error('Unsupported archive entry');
     fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,data);
   }
+  // npm can temporarily replace the installed directory while poi still has
+  // the old panel mounted. Exercise loaded views and map data with the packed
+  // source and data directories temporarily unavailable.
+  const fixture=require('../../tests/helpers/workbench_fixture')();
+  fixture.info.fleets[0].api_ship=[1,2];
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
+    useState:value=>[typeof value==='function'?value():value,()=>{}],useRef:value=>({current:value}),useEffect:()=>{}};
+  const CurrentFleet=require(path.join(root,'package/src/ui/fleet/current_fleet.js'))(React,{getStore:()=>fixture});
+  const controller=new (require(path.join(root,'package/src/application/controller.js')).Controller)({getStore:()=>fixture});
+  const viewDeps={getStore:()=>fixture,getController:()=>controller,subscribe:()=>()=>{}};
+  const Workbench=require(path.join(root,'package/src/ui/workbench/workbench.js'))(React,viewDeps);
+  const Practice=require(path.join(root,'package/src/ui/practice/practice_page.js'))(React,viewDeps);
+  const routeData=require(path.join(root,'package/src/shared/route_data.js'));
+  const formations=require(path.join(root,'package/src/ui/maps/node_formations.js'));
+  const {invokeTool}=require(path.join(root,'package/src/bridge/service_api.js'));
+  const src=path.join(root,'package/src'),dataDir=path.join(root,'package/data');
+  fs.renameSync(src,src+'.update-test');
+  try{
+    fs.renameSync(dataDir,dataDir+'.update-test');
+    try{
+      const tree=CurrentFleet({});
+      const find=node=>node&&typeof node==='object'&&(node.props?.['aria-controls']==='paa-fleet-stats-1'||(node.children||[]).some(find));
+      if(!find(tree))throw Error('Packed fleet portrait did not render during a simulated update');
+      if(!Workbench({kind:'normal'})||!Workbench({kind:'expedition'})||!Practice({}))throw Error('Packed workbench did not render during a simulated update');
+      if(routeData.getRoute('7-5').area!=='7-5'||routeData.getEncounter('7-5').area!=='7-5')throw Error('Packed map data unavailable during update');
+      if(!Array.isArray(formations.nodeFormations('1-1','A')))throw Error('Packed formations unavailable during update');
+      if(invokeTool({getStatus:()=>({ready:true})},'fleet_advisor_get_status',{}).ready!==true)throw Error('Packed bridge unavailable during update');
+    }finally{fs.renameSync(dataDir+'.update-test',dataDir);}
+  }finally{fs.renameSync(src+'.update-test',src);}
   const deny=path.join(root,'deny-network.cjs');
   fs.writeFileSync(deny,"const no=()=>{throw Error('Network forbidden in package smoke');}; for(const p of ['http','https']){require(p).request=no;require(p).get=no;}require('net').connect=no;require('net').createConnection=no;global.fetch=no;\n");
   worker=new Worker(path.join(root,'package/src/vision/worker.js'),{execArgv:['--require',deny]});

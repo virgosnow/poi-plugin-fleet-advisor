@@ -1,4 +1,5 @@
 'use strict';
+const landBaseRecommendation=require('../recommendation/land_base');
 // Per-completion cache: reuse only when every planning input still agrees.
 // poi may update nested objects in place, so object identity alone is unsafe.
 function snapshotKey(store){
@@ -13,7 +14,7 @@ function argumentsKey(options){
   // The planner uses the proposed fleet only to reserve equipment instances.
   return JSON.stringify([rest,equipment]);
 }
-function createLandBaseProposalCache(recommend=require('../recommendation/land_base').recommendLandBases){
+function createLandBaseProposalCache(recommend=landBaseRecommendation.recommendLandBases){
   let snapshot=null;const entries=new Map();
   return (store,options)=>{
     const current=snapshotKey(store);

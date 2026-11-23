@@ -1,4 +1,5 @@
 'use strict';
+const questRequirements=require('../../domain/quests/quest_requirements');
 // Only call goal() for labels produced by our quest definitions. Unknown
 // api_detail and all player/game names must bypass these formatters.
 const {t,registerCatalog,getLocale}=require('../../shared/i18n');
@@ -153,7 +154,7 @@ function structuredGoal(goal,period){
   if(!goal?.kind||getLocale()==='zh-CN')return goal?.label||'';
   const count=Number(goal.count||1),rankText=goal.rankMin==='win'?t('quest.win'):goal.rankMin==='S'?t('quest.sRank'):
     goal.rankMin&&goal.rankMin!=='any'?t('quest.rank',{rank:goal.rankMin}):'';
-  const {missionNumber}=require('../../domain/quests/quest_requirements');
+  const {missionNumber}=questRequirements;
   let place=goal.map==='any'?t('quest.anyMap'):goal.map||'';
   if(goal.node)place=t('quest.node',{map:place,node:goal.node});
   else if(goal.phase)place=t('quest.phase',{map:place,phase:goal.phase});
@@ -186,7 +187,7 @@ function destination(row){
   if(row.kind==='normal'&&row.node)return t('quest.node',{map:row.area,node:row.node});
   if(row.kind==='practice')return t('quest.practice');
   if(row.kind==='expedition'&&Object.hasOwn(row,'missionId'))return row.missionId===null?t('quest.anyExpedition'):
-    t('quest.expeditionNumber',{id:require('../../domain/quests/quest_requirements').missionNumber(row.missionId)});
+    t('quest.expeditionNumber',{id:questRequirements.missionNumber(row.missionId)});
   if(row.kind==='normal'&&Object.hasOwn(row,'area')&&row.area===null)return t('quest.anyMap');
   return row.label;
 }

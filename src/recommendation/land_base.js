@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../shared/route_data');
 // A bounded, read-only land-base proposal. It never changes game equipment.
 // Radius and combat calculations are delegated to the shared base evaluator.
 const {maps}=require('../../data/sortie/land_base/maps.json');
@@ -62,7 +63,7 @@ function inventory(store,{area,bases,scheme,baseRid}={}){
 }
 function nodesFor(area,routeNodes){
   const map=mapFor(area);if(!map||!Array.isArray(routeNodes))return [];
-  let nodes;try{nodes=require(`../../data/sortie/encounters/${area}.json`).nodes||{};}catch(_){return [];}
+  let nodes;try{nodes=routeData.getEncounter(area).nodes||{};}catch(_){return [];}
   return unique(routeNodes.filter(id=>typeof id==='string')).map((id,index)=>{
     const data=nodes[id],radius=land.nodeRadius(area,id);
     if(!data||!['battle','asw','aerialRaid','aerialCombat'].includes(data.kind)||radius===null)return null;

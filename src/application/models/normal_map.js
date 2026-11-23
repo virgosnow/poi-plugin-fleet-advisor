@@ -1,11 +1,20 @@
 'use strict';
+const routePlans=require('../../domain/routes/route_plans');
+const encounterStageRules=require('../../domain/combat/encounter_stage');
+const sortieProfile=require('../../domain/routes/sortie_profile');
+const routeThreats=require('../../domain/routes/route_threats');
+const normalRoutes=require('../../domain/routes/normal_routes');
+const routeReasons=require('./route_reasons');
+const routeAir=require('../../domain/routes/route_air');
+const landBaseRecommendation=require('../../recommendation/land_base');
+const routeData=require('../../shared/route_data');
 // Shared route projections for workbench and application queries.
 const {withArrivalNotes}=require('./route_notes');
 function mapOverview(area,target='boss',phase,settings,store){
-  const activePhase=phase||(target==='boss'?require('../../domain/routes/route_plans').currentPhase(area,store):undefined);
-  const encounterStage=require('../../domain/combat/encounter_stage').encounterStage(store,area,activePhase);
-  const profile=require('../../domain/routes/sortie_profile').previewForMap(area,{target,phase:activePhase,encounterStage});
-  const options=require('../../domain/routes/route_plans').recommendedOptions(area,target,phase,settings,store);
+  const activePhase=phase||(target==='boss'?routePlans.currentPhase(area,store):undefined);
+  const encounterStage=encounterStageRules.encounterStage(store,area,activePhase);
+  const profile=sortieProfile.previewForMap(area,{target,phase:activePhase,encounterStage});
+  const options=routePlans.recommendedOptions(area,target,phase,settings,store);
   return {profile,options};
 }
 // Labels describe the conditional roll at this branch, never the cumulative
@@ -13,7 +22,7 @@ function mapOverview(area,target='boss',phase,settings,store){
 // use its own visited nodes; conflicting histories must not invent one number.
 function routeEdgeProbabilities(route,option){
   if(!route?.area||!route.ships?.length||!option||option.phase&&option.phase!==route.phase)return [];
-  const plans=require('../../domain/routes/route_plans'),edges=new Map();
+  const plans=routePlans,edges=new Map();
   const paths=option.fallback?plans.displayFleetPaths(route,option):plans.optionPaths(option);
   const branches=paths.map(nodes=>({nodes,...plans.planningPath(route,nodes,
     {allowTentative:false,includeLosRequirements:false})}));
@@ -39,9 +48,9 @@ function routeEdgeProbabilities(route,option){
 }
 function selectedMapProfile(overview,selection,actual,route,hasFleet=!!route?.ships?.length,store){
   const option=overview.options.find(o=>o.key===selection);
-  if(option?.phase){const encounterStage=require('../../domain/combat/encounter_stage').encounterStage(store,overview.profile.area,option.phase);
-    overview={...overview,profile:require('../../domain/routes/sortie_profile').previewForMap(overview.profile.area,{phase:option.phase,encounterStage})};}
-  const plans=require('../../domain/routes/route_plans');
+  if(option?.phase){const encounterStage=encounterStageRules.encounterStage(store,overview.profile.area,option.phase);
+    overview={...overview,profile:sortieProfile.previewForMap(overview.profile.area,{phase:option.phase,encounterStage})};}
+  const plans=routePlans;
   const requested=option?plans.optionPaths(option):[selection?selection.split('>'):[]];
   const current=route?.area===overview.profile.area&&route.ships?.length&&(!option?.phase||option.phase===route.phase);
   // The full style is a preview only for an empty draft. A blocked fleet or
@@ -59,13 +68,13 @@ function selectedMapProfile(overview,selection,actual,route,hasFleet=!!route?.sh
     edgeProbabilities:hasFleet&&current?routeEdgeProbabilities(route,option):[],
     referenceOnly:!paths.length||!selected.some(p=>actual?.area===overview.profile.area&&actual.routePaths?.includes(p)),pathCount:selected.length,
     routePaths:selected,examples:selected.map(p=>p.nodes),threat:selected.length?
-      require('../../domain/routes/route_threats').routeThreat(overview.profile.mapPreview.nodes,selected):overview.profile.threat};
+      routeThreats.routeThreat(overview.profile.mapPreview.nodes,selected):overview.profile.threat};
 }
 // Use the recorded final formations, not differences in air power. A boss
 // belonging to another gauge is not the selected gauge's final encounter.
 function finalStageNotice(profile){
   if(!/^\d-\d$/.test(profile?.area||'')||!profile.routePaths?.length)return '';
-  let data;try{data=require(`../../../data/sortie/encounters/${profile.area}.json`);}catch(_){return '';}
+  let data;try{data=routeData.getEncounter(profile.area);}catch(_){return '';}
   const targets=new Set(profile.targetNodes||[]);
   if(!data.gauges?.some(g=>g.mechanism==='bossSunk'&&targets.has(g.bossNode)))return '';
   const changed=profile.routePaths.some(path=>(path.nodes||[]).some(id=>{
@@ -73,14 +82,14 @@ function finalStageNotice(profile){
     const patterns=Object.values(node.phases||{}).flatMap(group=>group.patterns||[]);
     if(patterns.some(row=>row.finalForm===true))return true;
     const cross=data.crossCheck?.nodes?.[id]?.kcwikiVariants||[];
-    return require('../../domain/combat/encounter_stage').applyCrosscheckEvidence(profile.area,id,cross,patterns)
+    return encounterStageRules.applyCrosscheckEvidence(profile.area,id,cross,patterns)
       .some(row=>row.finalForm===true&&!row.evidenceConflict);
   }));
   return !changed?'':profile.encounterStage==='final'?'当前为斩杀阶段，敌方编成与平时不同':'斩杀阶段敌方编成会变化';
 }
 function mapProgress(store,area){
-  const map=require(`../../../data/normal_routes/${area}.json`);
-  const catalog=require(`../../../data/sortie/encounters/${area}.json`).gauges||[];
+  const map=routeData.getRoute(area);
+  const catalog=routeData.getEncounter(area).gauges||[];
   if(!catalog.length)return null;
   const phaseKeys=Object.keys(map.bossPhases||{}).sort((a,b)=>Number(a.replace('gauge',''))-Number(b.replace('gauge','')));
   const gauges=phaseKeys.length?phaseKeys.flatMap(key=>map.bossPhases[key].map(node=>
@@ -136,12 +145,12 @@ function displayBossFlagship(profile,nodeId){
 // Describe the current fitted fleet, independently of a full recommendation search.
 function draftRouteIssue(report,selected,ready){
   if(!ready||!report?.route?.ships?.length||!selected)return null;
-  const plans=require('../../domain/routes/route_plans'),details=plans.routeDiagnostics(report.route,selected,{structured:true});
+  const plans=routePlans,details=plans.routeDiagnostics(report.route,selected,{structured:true});
   const route=report.route,strategy=plans.strategyAssessment(route,selected);
   const knownSpeed=['observed','computed','estimated'].includes(route.speed?.status);
   const knownRadar=(route.ships||[]).every(s=>typeof s.radarEquipped==='boolean');
   const unmetSpeed=!!strategy&&knownSpeed&&!strategy.speedMet,unmetRadar=!!strategy&&knownRadar&&!strategy.radarMet;
-  const fleetCondition=selected.fleetRequirement?require('../../domain/routes/normal_routes').predicate(selected.fleetRequirement,route.ships,{}):true;
+  const fleetCondition=selected.fleetRequirement?normalRoutes.predicate(selected.fleetRequirement,route.ships,{}):true;
   const unmetFleet=fleetCondition===false,impossible=details.chance?.max===0;
   if(!impossible&&!unmetSpeed&&!unmetRadar&&!unmetFleet)return null;
   const relevant=details.blocked.filter(p=>p.reasonCode!=='strategySpeed'||knownSpeed)
@@ -205,7 +214,7 @@ function routeArrivalResult(report,selected,ready,target='boss'){
   const label='按既定路线抵达目标';
   if(!selected)return {label,value:'请选择路线',note:'',tone:'pending',warnings:[]};
   if(!ready||!report.route)return {label,value:'待核对编成',note:'',tone:'pending',warnings:[]};
-  const plans=require('../../domain/routes/route_plans'),route=report.route,nodes=selected.nodes;
+  const plans=routePlans,route=report.route,nodes=selected.nodes;
   const fleet=plans.fleetRequirementAssessment(route,selected);
   if(!fleet.eligible)return {label,value:'编成条件未满足',note:fleet.description,tone:'warning',warnings:plans.routeDiagnostics(route,selected).warnings};
   const strategy=plans.strategyAssessment(route,selected);
@@ -264,7 +273,7 @@ function routeArrivalResult(report,selected,ready,target='boss'){
   const playerChoice=displayRoute.pointAssessments?.some(p=>['start',...nodes.slice(0,-1)].includes(p.from)&&plans.isPlayerChoice(p.assessment));
   const profile={...report.profile,routePaths:[{nodes}],examples:[nodes]};
   const warnings=chance.probability===1?[]:route.ships?.length?plans.routeDiagnostics(route,selected).warnings:
-    [...new Set(require('./route_reasons').routeReasons({route:displayRoute,profile}))];
+    [...new Set(routeReasons.routeReasons({route:displayRoute,profile}))];
   const percent=n=>n>0&&n<0.001?'<0.1%':n<1&&n>0.999?'>99.9%':`${Math.round(n*1000)/10}%`;
   // On branching maps the selected line is one possible journey. The graph
   // verdict includes the other Boss-bound branches, including hidden/dead exits.
@@ -332,7 +341,7 @@ function routeSpeedSummary(points,option){
   return {hint:lines.join('；'),detail:lines.join('\n')};
 }
 function losSummary(report,profile,routeNodes){
-  const los=report.metrics?.lineOfSight,route=report.route,plans=require('../../domain/routes/route_plans');
+  const los=report.metrics?.lineOfSight,route=report.route,plans=routePlans;
   const area=route?.area||profile?.area,selected=Array.isArray(routeNodes)&&routeNodes.length>0;
   const paths=selected?(Array.isArray(routeNodes[0])?routeNodes:[routeNodes]):[];
   const planned=selected&&route?.area?plans.optionPlanning(route,{nodes:paths[0],paths}):null;
@@ -380,10 +389,10 @@ function fleetSummary(report,profile,routeNodes,{store,landBases}={}){
   const air=report.metrics?.airPower;
   const paths=Array.isArray(routeNodes)?routeNodes.length?(Array.isArray(routeNodes[0])?routeNodes:[routeNodes]):[]:null;
   const airProfile=paths?{...profile,routePaths:paths.map(nodes=>({nodes})),examples:paths}:profile;
-  const {routeAirReference,withLandBases,estimateRouteAir}=require('../../domain/routes/route_air');
+  const {routeAirReference,withLandBases,estimateRouteAir}=routeAir;
   let reference=routeAirReference(report.route||{},profile?.area,airProfile);
   if(store&&landBases?.some(base=>base.targets?.some(Boolean))){
-    const check=require('../../recommendation/land_base').validatePlan(store,{area:profile?.area,bases:landBases,scheme:report.scheme});
+    const check=landBaseRecommendation.validatePlan(store,{area:profile?.area,bases:landBases,scheme:report.scheme});
     reference=check.valid?withLandBases(store,reference,landBases,profile?.area):
       {...reference,status:'unknown',superiority:null,supremacy:null,reason:check.issues.join('；')};
   }

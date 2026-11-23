@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../shared/route_data');
 const perf=require('../shared/performance_trace');
 // Bounded normal-map search, batch evaluation and final loadout validation.
 const {withEquipmentIndexCache,snapshotMemo}=require('../domain/fleet/equipment_planner');
@@ -575,7 +576,7 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
   // hulls, then run preview and the full route evaluator on each result.
   // Search speed-constrained hull compositions as well as their current speed.
   // Re-evaluate the real engine allocation; virtual speed never reaches the UI.
-  if(JSON.stringify(require(`../../data/normal_routes/${area}.json`).machineRules).includes('speed')){
+  if(JSON.stringify(routeData.getRoute(area).machineRules).includes('speed')){
     for(const wanted of ['fast','fastPlus','fastest']){
       const missing=requestedRoutes.filter(o=>!o.strategy&&!seeds.some(s=>routePlans.optionPaths(o).some(nodes=>routePlans.planningPath(s.route,nodes,{allowTentative:false}).chance.probability>0)));
       if(!missing.length)break;

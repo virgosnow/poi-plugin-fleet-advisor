@@ -1,4 +1,5 @@
 'use strict';
+const mcpTools=require('./mcp_tools');
 const http=require('http'),crypto=require('crypto');
 const {handleMcpPost}=require('./mcp_http');
 const {publicError}=require('./service_api');
@@ -41,7 +42,7 @@ class McpHttpServer {
       fail(415,'UNSUPPORTED_MEDIA_TYPE','Content-Type must be application/json');return;
     }
     const revision=request.headers['mcp-protocol-version'];
-    if(revision&&!require('./mcp_tools').SUPPORTED_PROTOCOL_VERSIONS.includes(revision)){
+    if(revision&&!mcpTools.SUPPORTED_PROTOCOL_VERSIONS.includes(revision)){
       fail(400,'UNSUPPORTED_PROTOCOL_VERSION','Unsupported MCP-Protocol-Version');return;
     }
     const buffers=[];let length=0;

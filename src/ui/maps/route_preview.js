@@ -1,4 +1,5 @@
 'use strict';
+const nodeFormations=require('./node_formations');
 const V=require('../models/presentation_model');
 const {t}=require('../../shared/i18n');
 const localized=require('./map_localization');
@@ -192,7 +193,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
       filter:highlight?`url(#${highlight==='muted'?mutedTint:tint})`:undefined,onError:onAssetError})));
   };
   const approximate=layout.real&&layout.edges.some(e=>activeEdges.has(`${e.from}>${e.to}`)&&!e.sprite);
-  const formations=nodePopup&&!textOnly&&nodeId?require('./node_formations').nodeFormations(profile.area,nodeId,profile.encounterStage,profile.phase):[];
+  const formations=nodePopup&&!textOnly&&nodeId?nodeFormations.nodeFormations(profile.area,nodeId,profile.encounterStage,profile.phase):[];
   const selectedFormation=formations[Math.min(Math.max(0,formationIndex),formations.length-1)];
   const focusedAirbases=focus?airTargets.get(focus.id)||[]:[];
   const focusOffRoute=focusedAirbases.length&&profile.highlightPaths?.length&&!active.has(focus.id);
@@ -214,7 +215,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
         h('div',{className:'paa-map-airstrike-heading'},h('strong',null,localized.airbaseName(base)),
           h('span',null,t('map.wave',{waves:waves.join('、')})),h('span',null,`${t(base.air.label)} ${t(base.air.value)}`),
           h('span',{className:'paa-map-airstrike-state','data-tooltip':t('按当前飞机数量与所选敌方编成例估算首波制空状态')},
-            localized.airState(require('./node_formations').landBaseAirState(base.air,selectedFormation)))),
+            localized.airState(nodeFormations.landBaseAirState(base.air,selectedFormation)))),
         h('div',{className:'paa-map-airstrike-slots'},...base.slots.map(slot=>h('div',{key:slot.number,className:'paa-map-airstrike-slot'},
           h('span',{className:'paa-map-airstrike-slot-number'},slot.number),
           slot.item&&equipmentIcon?h(equipmentIcon,{item:slot.item}):h('span',{className:'paa-map-airstrike-empty'},'—'),

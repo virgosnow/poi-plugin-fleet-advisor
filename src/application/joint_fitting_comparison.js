@@ -1,4 +1,5 @@
 'use strict';
+const routePlans=require('../domain/routes/route_plans');
 // Compare like-for-like bounded reference scenarios, not real success rates.
 function valid(value){
   const journeys=value?.diagnostics?.journeys,target=value?.diagnostics?.target;
@@ -7,7 +8,7 @@ function valid(value){
     typeof target?.id==='string'&&Number.isInteger(target.visits)&&target.visits>=0&&target.visits<=journeys.samples&&
     Number.isInteger(target.sVictories)&&target.sVictories>=0&&target.sVictories<=target.visits;
 }
-function preservesRouting(before,after,option,bases,plans=require('../domain/routes/route_plans')){
+function preservesRouting(before,after,option,bases,plans=routePlans){
   if(!before?.route||!after?.route||!option)return true;
   const a=plans.optionPlanning(before.route,option),b=plans.optionPlanning(after.route,option);
   const worse=(oldValue,newValue)=>Number.isFinite(oldValue)&&(!Number.isFinite(newValue)||newValue+1e-9<oldValue);

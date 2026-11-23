@@ -1,11 +1,13 @@
 'use strict';
+const questRequirements=require('../../domain/quests/quest_requirements');
+const questOverview=require('../../domain/quests/quest_overview');
 require('../shared_catalog');
 require('../i18n/readability');
 const i18n=require('../../shared/i18n');
 const questDisplay=require('../i18n/quest_display');
 const questText=require('../i18n/quest_localization');
-const {taskSnapshot,findDefinition}=require('../../domain/quests/quest_requirements');
-const {rewards}=require('../../domain/quests/quest_overview');
+const {taskSnapshot,findDefinition}=questRequirements;
+const {rewards}=questOverview;
 
 const status=value=>['met','unmet','unknown'].includes(value)?value:'unknown';
 const text=value=>typeof value==='string'?value:typeof value==='number'&&Number.isFinite(value)?String(value):'';
@@ -55,8 +57,8 @@ module.exports=function createQuestSection(React,options={}){
     card.querySelector(':scope > details > summary')?.click();
   };
   // Evaluate while expanded or while selected tasks must remain visible.
-  const listRelatedQuests=options.listRelatedQuests||((input)=>require('../../domain/quests/quest_requirements').listRelatedQuests(input));
-  const countRelatedQuests=options.countRelatedQuests||((input)=>require('../../domain/quests/quest_requirements').countRelatedQuests(input));
+  const listRelatedQuests=options.listRelatedQuests||((input)=>questRequirements.listRelatedQuests(input));
+  const countRelatedQuests=options.countRelatedQuests||((input)=>questRequirements.countRelatedQuests(input));
   return function QuestSection({state,slots,deckId,kind='normal',mapId,missionId,questState,selectedQuests=[],onToggleQuest,onClearQuests,onNavigateQuest,disabled=false,paused=false,defaultOpen=false,open:controlledOpen,onOpenChange,readOnly=false,listTasks,countTasks}){
     const [internalOpen,setOpen]=React.useState(!!defaultOpen),open=controlledOpen===undefined?internalOpen:!!controlledOpen;
     const [activeOnly,setActiveOnly]=React.useState(false);
@@ -132,7 +134,7 @@ module.exports=function createQuestSection(React,options={}){
             const n=taskState===3&&amount?amount:Number.isSafeInteger(observed)?Math.max(0,Math.min(observed,amount||0)):0;
             if(amount)label=label.replace(/\s+\d+(?:次|回)$/,'');
             const map=kind==='normal'||kind==='practice'?label.match(/^(\d+-\d+)(.*)$/):null;
-            const targets=goal&&(goal.map||goal.anyTargets)?require('../../domain/quests/quest_overview').destinations(goal,'B'):[];
+            const targets=goal&&(goal.map||goal.anyTargets)?questOverview.destinations(goal,'B'):[];
             const content=map?[h('strong',{key:'map'},map[1]),map[2]]:[label];
             const link=(destination,children,index)=>h('button',{key:index,type:'button',className:'paa-quest-goal-link',disabled:disabled||unavailable||!task.code,onClick:()=>onNavigateQuest({...destination,code:task.code})},...children);
             const body=onNavigateQuest&&targets.length===1?link(targets[0],content,0):h('span',{className:'paa-quest-goal-text'},...content,

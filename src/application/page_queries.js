@@ -1,4 +1,9 @@
 'use strict';
+const shipMechanisms=require('../domain/combat/ship_mechanisms');
+const expeditionRules=require('../domain/expeditions/expeditions');
+const equipmentRules=require('../domain/fleet/equipment_rules');
+const questRequirements=require('../domain/quests/quest_requirements');
+const questFleetRequirements=require('../domain/quests/fleet_requirements');
 // Read-only projections shared with the pages. These model modules do not
 // instantiate React, a game host, a worker or a controller execution session.
 const F=require('./models/current_fleet_model');
@@ -32,7 +37,7 @@ function fleetStatus(store,{fleet=1,presetId,scheme},now){
     // Candidate values must compare before/after equipment against the
     // original snapshot, rather than treating a projected loadout as observed.
     model.metrics=evaluateCandidate(store,candidate.plan);
-    const mechanisms=require('../domain/combat/ship_mechanisms');
+    const mechanisms=shipMechanisms;
     model.speed=mechanisms.fleetSpeed(store,candidate.slots);
     const combat=mechanisms.fleetMechanisms(store,candidate.slots,model.speed,undefined,{conditionalGroundDouble:true});
     const expedition=E.shipBadges(E.fleetStatus(store,candidate.slots));
@@ -94,7 +99,7 @@ function evaluateRoute(store,args,settings){
 }
 function missions(store,{search='',sort='number',missionId}={}){
   if(typeof search!=='string'||!['number','short','long','fuel','ammo','steel','bauxite'].includes(sort))throw error('INVALID_QUERY','Invalid expedition search or sort');
-  const all=require('../domain/expeditions/expeditions').listExpeditions(store);
+  const all=expeditionRules.listExpeditions(store);
   if(missionId!==undefined&&!all.some(m=>m.missionId===missionId))throw error('INVALID_QUERY','Unknown missionId');
   const summaries=new Map(all.map(m=>[m.missionId,{...E.missionSummary(m,store.const.$missions[m.missionId],store.const.$useitems,
     store.expeditionProgress||{},store.info.fleets),income:E.referenceIncome(m.missionId)}]));
@@ -134,7 +139,7 @@ function recommendationArgs(store,args){
       if(!Number.isInteger(id)||id!==-1&&id<=0||id>0&&(!store.info.equips[id]||heldItems.has(id)))throw error('INVALID_QUERY','Held equipment must be an owned unique instance or -1 for empty');
       if(id>0)heldItems.add(id);
       if(id>0){
-        const rules=require('../domain/fleet/equipment_rules');
+        const rules=equipmentRules;
         if(key==='ex'&&ship.api_slot_ex===0||!rules.canEquip(store,h.id,id,key==='ex'?'ex':Number(key)))
           throw error('INVALID_QUERY','Held equipment is not legal in this ship slot');
       }
@@ -147,10 +152,10 @@ function verifyConstraints(result,args,equipmentOnly=false,store){
   const variants=[...(result.scheme?[result]:[]),...(result.recommendations||[]),
     ...(result.closestRecommendation?[result.closestRecommendation]:[]),
     ...Object.values(result.goals||{}).flatMap(g=>[...(g.recommendations||[]),...(g.closestRecommendation?[g.closestRecommendation]:[])])];
-  const quests=args.questCodes?.length?require('../domain/quests/quest_requirements').resolveQuestCodes(args.questCodes):[];
+  const quests=args.questCodes?.length?questRequirements.resolveQuestCodes(args.questCodes):[];
   for(const row of variants){
     const ships=row.scheme.ships;
-    if(quests.length&&(!store||quests.some(quest=>require('../domain/quests/fleet_requirements').evaluateFleetRequirements(quest.fleet,store,ships,row.scheme.fleet).status!=='met')))
+    if(quests.length&&(!store||quests.some(quest=>questFleetRequirements.evaluateFleetRequirements(quest.fleet,store,ships,row.scheme.fleet).status!=='met')))
       throw error('INVALID_QUERY','推荐结果未能确认满足所有已选任务，未应用编成');
     if(equipmentOnly&&JSON.stringify(ships.map(s=>s.id))!==JSON.stringify(args.scheme.ships.map(s=>s.id)))
       throw error('INVALID_QUERY','Equipment recommendation changed hulls/order; no result applied');

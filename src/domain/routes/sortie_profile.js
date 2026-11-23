@@ -4,6 +4,8 @@
 const path=require('path');
 const fs=require('fs');
 const {groupNodeEnemies,routeThreat}=require('./route_threats');
+const targetNodes=require('./target_nodes');
+const encounterStageRules=require('../combat/encounter_stage');
 const ROOT=path.join(__dirname,'../../../data');
 const routeMaps=new Map(),encounters=new Map();
 const enemyCatalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(e=>[e.apiId,e]));
@@ -74,7 +76,7 @@ function enemySummary(enemy){
 function nodeSummary(id,node,area,encounterStage='unknown',phase){
   if(!node)return {id,kind:id==='start'?'start':'unknown',enemies:[],threatStatus:id==='start'?'none':'unknown'};
   const rawPatterns=Object.entries(node.phases||{}).flatMap(([phase,group])=>(group.patterns||[]).map(pattern=>({...pattern,phase})));
-  const patterns=require('../combat/encounter_stage').filterFormations(area,id,rawPatterns,encounterStage,phase);
+  const patterns=encounterStageRules.filterFormations(area,id,rawPatterns,encounterStage,phase);
   // Preserve the flagship of the first documented main fleet before enemies
   // are grouped or sorted by threat. Resolve a pattern alias within its phase.
   let bossFlagship=null;
@@ -269,7 +271,7 @@ function previewForMap(area,{target='boss',phase,paths,encounterStage='unknown'}
   if(overviewCache.has(key))return overviewCache.get(key);
   const map=routeMaps.get(area),data=encounters.get(area);
   if(!map||!data)return {area,status:'unavailable',routePaths:[],examples:[]};
-  const route={targetNodes:require('./target_nodes').targetNodes(area,target,phase?map.bossPhases?.[phase]||map.bossNodes:map.bossNodes),phase,encounterStage,
+  const route={targetNodes:targetNodes.targetNodes(area,target,phase?map.bossPhases?.[phase]||map.bossNodes:map.bossNodes),phase,encounterStage,
     pointAssessments:map.branchPoints.filter(p=>!phase||!p.phase||p.phase===phase).map(p=>({from:p.from,phase:p.phase,
       assessment:{status:'unknown',destinations:p.destinations}}))};
   const profile=profileForRoute(area,route,paths),graph=previewGraph(map,route,data);

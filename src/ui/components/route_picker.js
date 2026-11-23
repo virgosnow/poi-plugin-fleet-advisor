@@ -1,4 +1,6 @@
 'use strict';
+const routeGuides=require('../../../data/normal_route_guides.json');
+const routePlans=require('../../domain/routes/route_plans');
 const {routeFormula}=require('../models/route_presentation');
 const renderCombatBalance=require('./combat_balance');
 const {LABELS}=require('../../domain/combat/combat_balance');
@@ -151,14 +153,14 @@ module.exports.routeGroups=routeGroups;
 // Only expose authored special targets beside the normal objective. Keep the
 // workbench's calculation options scoped to its actual target.
 module.exports.pickerOptions=(area,target,options,settings,store)=>{
-  const catalog=require('../../../data/normal_route_guides.json').maps;
+  const catalog=routeGuides.maps;
   const taskEntries=Object.entries(catalog).filter(([key,entry])=>key.startsWith(`${area}:`)&&['quest','training','resource'].includes(entry.category)).map(([,entry])=>entry);
   const taskTargets=[...new Set(taskEntries.map(entry=>entry.target))];
   if(!taskTargets.length||target!=='boss'&&!taskTargets.includes(target))return options;
   const tag=(rows,current)=>rows.map(row=>{const entry=taskEntries.find(item=>item.target===current);return {...row,routeTarget:current,
     ...entry?{routeCategory:entry.category,questKind:entry.questKind}:{}};});
   const extraTargets=target==='boss'?taskTargets:['boss',...taskTargets.filter(item=>item!==target)];
-  const plans=require('../../domain/routes/route_plans');
+  const plans=routePlans;
   return [...tag(options,target),...extraTargets.flatMap(item=>tag(plans.recommendedOptions(area,item,undefined,settings,store).filter(row=>!row.fallback),item))];
 };
 // Follow the same order and availability as the picker, without crossing gauges.

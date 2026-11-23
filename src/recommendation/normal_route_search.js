@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../shared/route_data');
 // Route-specific search seeds and path evidence; final fleet validation stays with the caller.
 const routePlans=require('../domain/routes/route_plans');
 const {previewForMap}=require('../domain/routes/sortie_profile');
@@ -22,7 +23,7 @@ function flagshipRouteSeeds(ctx,args,options,seeds){
   if(!ctx.fixed.length)return [];
   const locked=specialPositionLocks(ctx,args.heldSlots);
   if(locked.has(0))return [];
-  const map=require(`../../data/normal_routes/${args.area}.json`),nodes=new Set(['start',
+  const map=routeData.getRoute(args.area),nodes=new Set(['start',
     ...options.flatMap(option=>routePlans.optionPaths(option).flatMap(path=>path.slice(0,-1)))]);
   const types=new Set(),names=new Set();
   const scan=value=>{

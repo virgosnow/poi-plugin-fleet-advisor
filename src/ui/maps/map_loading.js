@@ -1,7 +1,8 @@
 'use strict';
+const mapResources=require('../../host/map_resources');
 const manifest=require('../../../data/sortie/maps/index.json');
 
-module.exports=function createMapLoading(React,{getStore,createCache=()=>require('../../host/map_resources').createPoiMapResources()}){
+module.exports=function createMapLoading(React,{getStore,createCache=()=>mapResources.createPoiMapResources()}){
   let cache;
   return function useMapLoading(area,active){
     const [state,setState]=React.useState(null),[attempt,setAttempt]=React.useState(0);

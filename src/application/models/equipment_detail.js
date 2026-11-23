@@ -1,4 +1,5 @@
 'use strict';
+const gunFit=require('../../domain/combat/gun_fit');
 const path=require('path'),{pathToFileURL}=require('url');
 const {orderStats}=require('./equipment_stats_order');
 const equipmentIcons=new Map(require('../../../data/equip_icon_index.json').icons.map(icon=>
@@ -35,7 +36,7 @@ function equipmentItem(store,id,slot){
 }
 function withGunFit(store,entry,item){
   if(!item||![1,2,3].includes(item.aircraftType)||!entry?.id)return item;
-  const result=require('../../domain/combat/gun_fit').fitChange(store,entry.id,entry,item.slot,item.id);
+  const result=gunFit.fitChange(store,entry.id,entry,item.slot,item.id);
   if(!result.applicable)return item;
   const rounded=n=>Number(n.toFixed(1));
   const signed=n=>`${rounded(n)>=0?'+':''}${rounded(n)}`;

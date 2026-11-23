@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../../shared/route_data');
 // Build battle inputs from individual documented formations. This module does
 // not guess a missing identity, merge alternative fleets, or decide which
 // multi-gauge phase or HQ-level restriction applies to a player.
@@ -72,7 +73,7 @@ function formationRecords(node,lookup=catalog){
 function mapData(area){
   if(!/^\d-\d$/.test(area||''))return null;
   if(!encounters.has(area)){
-    try{encounters.set(area,require(`../../../data/sortie/encounters/${area}.json`));}
+    try{encounters.set(area,routeData.getEncounter(area));}
     catch(error){if(error.code!=='MODULE_NOT_FOUND')throw error;encounters.set(area,null);}
   }
   return encounters.get(area);

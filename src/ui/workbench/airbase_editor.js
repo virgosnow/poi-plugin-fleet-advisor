@@ -1,4 +1,6 @@
 'use strict';
+const routePlans=require('../../domain/routes/route_plans');
+const landBaseRecommendation=require('../../recommendation/land_base');
 // Editable planning data never mutates the observed game snapshot.
 const {maps}=require('../../../data/sortie/land_base/maps.json');
 const V=require('../models/presentation_model');
@@ -37,7 +39,7 @@ function rebaseDraft(store,area,bases){
 }
 function routeTargets(option,profile,route){
   if(!option)return [];
-  const plans=require('../../domain/routes/route_plans'),ids=plans.orderedPathNodes(route?plans.fleetPaths(route,option):plans.optionPaths(option));
+  const plans=routePlans,ids=plans.orderedPathNodes(route?plans.fleetPaths(route,option):plans.optionPaths(option));
   const nodes=new Map((profile?.mapPreview?.nodes||[]).map(node=>[node.id,node]));
   return ids.map(id=>nodes.get(id)).filter(node=>node&&['battle','asw','aerialCombat','aerialRaid'].includes(node.kind))
     .map(node=>({id:node.id,label:`${node.id} 点${node.boss?' · Boss':''}`}));
@@ -58,7 +60,7 @@ function constrainAutoTargets(bases,paths){
 const category=type=>[47,48,49,53,57,58,59,91,94].includes(type)?[12,'陆上机']:
   [6,45].includes(type)?[1,'舰上战斗机']:[7,8,56].includes(type)?[2,'舰爆／舰攻']:[3,'侦察机／水上机'];
 function equipmentOptions(store,area,bases,scheme,rid,slotId,search=''){
-  const planner=require('../../recommendation/land_base'),base=(bases||[]).find(row=>row.rid===rid);
+  const planner=landBaseRecommendation,base=(bases||[]).find(row=>row.rid===rid);
   const current=base?.slots?.find(slot=>slot.slotId===slotId)?.itemId;
   const used=new Set((bases||[]).flatMap(row=>(row.slots||[]).filter(slot=>row.rid!==rid||slot.slotId!==slotId).map(slot=>slot.itemId)).filter(id=>id>0));
   const term=normalizeName(search).toLowerCase(),groups=new Map();
@@ -94,7 +96,7 @@ function equipmentOptions(store,area,bases,scheme,rid,slotId,search=''){
     .sort((a,b)=>a.categoryId-b.categoryId||a.sortNo-b.sortNo||b.stars-a.stars||b.proficiency-a.proficiency||a.id-b.id);
 }
 function replaceSlot(store,bases,rid,slotId,itemId){
-  const planner=require('../../recommendation/land_base');
+  const planner=landBaseRecommendation;
   const destination=(bases||[]).find(base=>base.rid===rid),target=destination?.slots?.find(slot=>slot.slotId===slotId);
   const source=(bases||[]).flatMap(base=>(base.slots||[]).map(slot=>({base,slot})))
     .find(row=>row.base.rid!==rid&&row.slot.itemId===itemId&&itemId>0);

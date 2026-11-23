@@ -1,4 +1,5 @@
 'use strict';
+const recommendationFilters=require('../../config/recommendation_filters');
 require('../shared_catalog');
 require('../i18n/readability');
 const i18n=require('../../shared/i18n');
@@ -13,7 +14,7 @@ module.exports=React=>{
     const locale=i18n.getLocale(),t=i18n.t;
     return h('section',{className:'paa-selection-settings','aria-label':t('全局推荐排除')},
     h('div',{className:'paa-selection-grid'},...['normal','expedition','practice'].map(kind=>{
-      const group=value[kind]||require('../../config/recommendation_filters').normalizeGroup(kind),title=kind==='normal'?'出击设置':kind==='practice'?'演习设置':'远征设置';
+      const group=value[kind]||recommendationFilters.normalizeGroup(kind),title=kind==='normal'?'出击设置':kind==='practice'?'演习设置':'远征设置';
       const change=(key,v)=>onChange({...value,[kind]:{...group,[key]:v}},kind+'.'+key);
       const hint='readability.borrowHelp';
       return h('section',{className:'paa-settings-card',key:kind},h('div',{className:'paa-settings-section-head'},h('div',{className:'paa-settings-label'},h('h3',null,t(title)),feedback(React,undefined,{label:t(title),text:t(hint)}))),

@@ -1,4 +1,5 @@
 'use strict';
+const controlReader=require('./control_reader');
 const {RequestMonitor}=require('../execution/request_monitor');
 const {readStore}=require('./store');
 const {Pixels}=require('../vision/pixels');
@@ -117,7 +118,7 @@ class PoiHost {
     const frame=frames[0],identity=frame.processId+':'+frame.routingId;
     if(this.controlFrame&&this.controlFrame!==identity)throw Error('Game frame changed during control recognition');
     this.controlFrame=identity;
-    const read=require('./control_reader').readControlSnapshot;
+    const read=controlReader.readControlSnapshot;
     const result=await frame.executeJavaScript('('+read.toString()+')()');
     this.check();
     if(!result||!Number.isFinite(result.documentId))throw Error('Game control document unavailable');

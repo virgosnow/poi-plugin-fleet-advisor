@@ -1,4 +1,10 @@
 'use strict';
+const recommendationFilters=require('../../config/recommendation_filters');
+const equivalentEquipment=require('./equivalent_equipment');
+const expeditionPlanningStore=require('../../domain/fleet/expedition_planning_store');
+const fleetPlan=require('../../domain/fleet/fleet_plan');
+const normalRoutes=require('../../domain/routes/normal_routes');
+const fleetMetrics=require('../../domain/fleet/fleet_metrics');
 const V=require('../models/presentation_model');
 const {normalizeName}=require('../../shared/name_matching');
 const {profileForRoute}=require('../../domain/routes/sortie_profile');
@@ -27,7 +33,7 @@ function roster(store,slots=[],index=-1,search='',{deferPortraits=false}={}){
 // The owned roster and automatic-exclusion reasons do not depend on the
 // selected draft position. They can be prepared while the workbench is idle.
 function prepareReplacementCandidates(store,selection,{deferPortraits=false}={}){
-  const excluded=selection?require('../../config/recommendation_filters').evaluator(store,selection.kind,selection.filters,selection.fleet):()=>[];
+  const excluded=selection?recommendationFilters.evaluator(store,selection.kind,selection.filters,selection.fleet):()=>[];
   return roster(store,[], -1,'',{deferPortraits}).map(row=>({...row,familyKey:family(store,row.id),
     searchText:normalizeName(row.name+' '+row.type+' '+row.id).toLowerCase(),preferenceReasons:excluded(row.id)}));
 }
@@ -48,7 +54,7 @@ function changeSummary(store,slots,fleet,options){
   const reordered=after.some((id,i)=>before.includes(id)&&before.indexOf(id)!==i);
   const owners=new Map(),borrowed=new Set();let equipmentSlots=0;
   for(const s of Object.values(store.info.ships))for(const id of [...(s.api_slot||[]),s.api_slot_ex])if(id>0)owners.set(id,s.api_id);
-  const effective=require('./equivalent_equipment').equivalentEquipmentScheme(store,slots,fleet,options);
+  const effective=equivalentEquipment.equivalentEquipmentScheme(store,slots,fleet,options);
   for(const s of effective.ships){
     const old=store.info.ships[s.id];if(!old)continue;
     [...s.slots,s.ex].forEach((id,i)=>{
@@ -97,16 +103,16 @@ function inspect(service,store,slots,settings){
   const out={scheme:candidate,settingsKey:JSON.stringify(settings),valid:false,profile:null,route:null,metrics:null,expedition:null,error:''};
   const evaluate=(source,hypothetical=false)=>{
     if(!candidate.ships.length)throw Error('先选择要固定的舰娘，或一键补全');
-    const planning=kind==='expedition'?require('../../domain/fleet/expedition_planning_store')(source,fleet):source;
-    const plan=planning===store&&!hypothetical?service.preview('fleet',candidate):require('../../domain/fleet/fleet_plan').createFleetPlanner(()=>planning).preview('fleet',candidate);
+    const planning=kind==='expedition'?expeditionPlanningStore(source,fleet):source;
+    const plan=planning===store&&!hypothetical?service.preview('fleet',candidate):fleetPlan.createFleetPlanner(()=>planning).preview('fleet',candidate);
     out.plan=plan;out.valid=true;
     if(kind==='normal'){
-      const routes=require('../../domain/routes/normal_routes');
+      const routes=normalRoutes;
       out.route=routes.evaluateNormalRoute(source,{area,target,phase:phase||undefined,fleet,scheme:candidate});
       out.route.fixedArrivalCondition=routes.fixedArrivalCondition(out.route);
       out.profile=profileForRoute(area,out.route);
     }
-    out.metrics=require('../../domain/fleet/fleet_metrics').evaluateCandidate(source,plan);
+    out.metrics=fleetMetrics.evaluateCandidate(source,plan);
     if(kind==='expedition')out.expedition=expeditions.evaluateExpedition(source,fleet,missionId,candidate);
     out.valid=true;out.planningOnly=hypothetical;
   };

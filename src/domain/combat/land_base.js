@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../../shared/route_data');
 // Base aviation is a bounded battle reference, not a prediction of the game's
 // hidden random rolls. Inputs are owned equipment instances and explicit targets.
 // Rules: data/sortie/land_base/mechanics.json and its linked community sources.
@@ -100,7 +101,7 @@ function inspectSquadron(store,base){
 }
 function nodeRadius(area,nodeId){
   try{
-    const n=require(`../../../data/sortie/encounters/${area}.json`).nodes?.[nodeId];
+    const n=routeData.getEncounter(area).nodes?.[nodeId];
     const values=Object.values(n?.phases||{}).flatMap(phase=>(phase.patterns||[]).map(p=>p.lbasRadius));
     return values.length&&values.every(v=>finite(v)&&v===values[0])?values[0]:null;
   }catch(_){return null;}

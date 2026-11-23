@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../shared/route_data');
 // Bounded, requirement-aware seed generation. The final evaluator remains
 // authoritative: approximate partial scores must never approve a fleet.
 const {resolveQuestCodes}=require('../domain/quests/quest_requirements');
@@ -10,7 +11,7 @@ const {SHIP_GROUPS}=require('../domain/routes/normal_routes');
 // after fitting; a negative or unknown rule must not eliminate any candidate.
 function routeCoverageAnchors(area,routes,phase){
   if(!area||!routes?.length)return [];
-  const map=require(`../../data/normal_routes/${area}.json`),seen=new Set(),anchors=[];
+  const map=routeData.getRoute(area),seen=new Set(),anchors=[];
   const add=(types=[],prefixes=[],minimum=1,flagship=false)=>{
     const sortedTypes=[...new Set(types.map(Number))].sort((a,b)=>a-b),names=[...new Set(prefixes)].sort();
     if(!sortedTypes.length&&!names.length)return;

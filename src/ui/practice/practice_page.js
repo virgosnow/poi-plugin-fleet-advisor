@@ -1,4 +1,6 @@
 'use strict';
+const portraitModel=require('../../application/models/portrait');
+const equivalentEquipment=require('../workbench/equivalent_equipment');
 require('../i18n/readability');
 const {t,registerCatalog,useLocale}=require('../../shared/i18n');
 const localeCatalog=require('../i18n/expedition_practice');
@@ -15,6 +17,7 @@ const metricTooltips=require('../models/metric_tooltips');
 const details=require('../components/ship_details'),statIcon=require('../components/stat_icon'),collapse=require('../components/collapse');
 const drag=require('../components/ship_drag');
 const shipPicker=require('../components/ship_picker');
+const shipPortrait=require('../components/ship_portrait');
 const usePickerToggle=require('../components/picker_hover');
 const useOpponentMotion=require('./opponent_motion');
 const {normalizeName}=require('../../shared/name_matching');
@@ -53,7 +56,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       const top=Math.max(0,next*TRAINING_ROW_STEP-(event.shiftKey?0:TRAINING_ROW_STEP*3));
       listRef.current.scrollTop=top;setScroll(top);
     };
-    const portrait=ship=>{const cache=portraitCache.current.urls,key=`${ship?.api_ship_id}:${require('../../application/models/portrait').damageState(ship)||'normal'}`;
+    const portrait=ship=>{const cache=portraitCache.current.urls,key=`${ship?.api_ship_id}:${portraitModel.damageState(ship)||'normal'}`;
       if(!cache.has(key))cache.set(key,V.shipPortrait(store,ship,undefined,graphs));return cache.get(key);};
     const displayRemodel=row=>{
       const ship=store.info.ships[row.id],master=store.const.$ships[ship?.api_ship_id];
@@ -69,7 +72,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         const index=start+offset,checked=selected.has(row.id),image=portrait(store.info.ships[row.id]);
         return h('label',{key:row.id,className:'paa-practice-training-option','data-index':index,'data-selected':checked,style:{top:index*TRAINING_ROW_STEP}},
           h('input',{type:'checkbox',checked,disabled:false,onChange:()=>onChange(previous=>checked?previous.filter(id=>id!==row.id):previous.concat(row.id))}),
-          require('../components/ship_portrait')(h,{name:row.name,...image},{tag:'span',props:{className:'paa-wb-portrait'},lazy:true}),
+          shipPortrait(h,{name:row.name,...image},{tag:'span',props:{className:'paa-wb-portrait'},lazy:true}),
           h('span',{className:'paa-practice-training-identity'},h('strong',{className:'paa-practice-training-name'},row.name),
             h('small',null,`${W.TYPES[row.typeId]?t(W.TYPES[row.typeId]):row.type} · Lv.${row.level} · ${displayRemodel(row)}`)),
           row.locked?h('svg',{className:'paa-practice-training-lock','data-locked':true,viewBox:'0 0 16 16',role:'img','aria-label':t('已锁定')},
@@ -351,7 +354,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
           h('span',{className:'paa-wb-slot-label'},k==='ex'?t('增'):k+1),eq?h(EquipmentIcon,{item:eq}):h('span',{className:'paa-wb-gear-empty'},'＋'),
           h('span',{className:'paa-wb-gear-name',...(eq?tooltip:{})},eq?eq.tooltip.replace(/^.*? · /,''):t('空槽')),capacity!==undefined?h('span',{className:'paa-wb-aircraft-count'},t('{n} 架',{n:capacity??'—'})):null);};
       return h('article',{key:slot.id,className:'paa-wb-ship','data-fleet-slot':index,'data-ship-id':slot.id},h('div',{className:'paa-fleet-ship-heading'},
-        h('div',{className:'paa-wb-ship-head'},require('../components/ship_portrait')(h,row,{tag:'button',props:{type:'button',className:'paa-wb-portrait paa-fleet-portrait-toggle',disabled,'aria-expanded':!!attributeDetails[slot.id],
+        h('div',{className:'paa-wb-ship-head'},shipPortrait(h,row,{tag:'button',props:{type:'button',className:'paa-wb-portrait paa-fleet-portrait-toggle',disabled,'aria-expanded':!!attributeDetails[slot.id],
           'aria-controls':detailId,'aria-label':t('{name}：属性',{name:row.name}),'data-tooltip':attributeDetails[slot.id]?undefined:t('查看属性'),onClick:e=>details.toggle(setAttributeDetails,slot.id,e)}}),
           h('div',{className:'paa-wb-identity'},h('strong',null,row.name),h('small',null,`${index===0?t('旗舰'):t('第 {n} 位',{n:index+1})} · ${W.TYPES[master.api_stype]?t(W.TYPES[master.api_stype]):row.type} · Lv.${row.level}`)),
           h('div',{className:'paa-wb-ship-actions'},h('button',{type:'button',className:'paa-wb-replace',disabled,onClick:()=>choose(index)},t('换船')),
@@ -388,7 +391,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             onClick:trainingPicker.click,onKeyDown:event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();trainingPicker.click();}}},
             h('span',{className:'paa-practice-training-title'},t('优先培养舰娘'),h('span',{className:'paa-area-chevron','aria-hidden':true})),
             trainingShipIds.length?h('span',{className:'paa-practice-training-portraits','data-count':Math.min(trainingShipIds.length,6),'data-overflow':trainingShipIds.length>6||undefined,'aria-label':trainingLabel},
-              ...trainingShipIds.slice(0,6).map((id,index)=>{const ship=store.info.ships[id];return require('../components/ship_portrait')(h,{name:selectedNames[index],...V.shipPortrait(store,ship)},
+              ...trainingShipIds.slice(0,6).map((id,index)=>{const ship=store.info.ships[id];return shipPortrait(h,{name:selectedNames[index],...V.shipPortrait(store,ship)},
                 {tag:'span',fallbackText:selectedNames[index],props:{className:'paa-practice-training-portrait',key:id},extra:[h('button',{type:'button',className:'paa-practice-training-remove',disabled,'aria-label':t('移除{name}',{name:selectedNames[index]}),
                   onClick:event=>{event.stopPropagation();setTrainingShipIds(previous=>previous.filter(shipId=>shipId!==id));}},'×')]});}),
               ...[0,1,2,3,4,5,6].map(limit=>trainingShipIds.length>limit?h('span',{className:`paa-practice-training-more paa-practice-training-more-${limit}`,key:`more-${limit}`,'aria-hidden':true},`+${trainingShipIds.length-limit}`):null)):
@@ -456,7 +459,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             if(imported.status!=='ready'){setMessage(({empty:'空舰队',unsynced:'舰队资料未同步',unsupported:'超过六艘'})[imported.status]||'舰队资料未同步');return;}setSlots(imported.slots);setPopup(null);setMessage('');}})),
         automaticOperations||busy?h('div',{className:'paa-wb-apply-controls'},h(FleetTargetPicker,{value:fleet,disabled,hidden,onChange:setFleet,
           options:[1,2,3,4].map(n=>{const f=store.info?.fleets?.[n-1],unavailable=!f||!Array.isArray(f.api_mission),away=f&&!unavailable&&Number(f.api_mission[0])!==0;return {value:n,label:t('第 {n} 舰队',{n})+(unavailable?t('（未同步）'):away?t('（远征中）'):''),disabled:unavailable||away};})}),
-          h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:disabled||targetUnavailable||!preview||filled.some(slot=>!store.info?.ships?.[slot.id]),'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):undefined,onClick:e=>{if(busy){if(!stopping)onStop?.(e);}else if(!disabled&&!targetUnavailable&&preview)onApply?.(require('../workbench/equivalent_equipment').equivalentEquipmentScheme(getStore(),slots,fleet));}},t(busy?(stopping?'正在停止…':'停止操作'):'应用编成'))):null)),
+          h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:disabled||targetUnavailable||!preview||filled.some(slot=>!store.info?.ships?.[slot.id]),'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):undefined,onClick:e=>{if(busy){if(!stopping)onStop?.(e);}else if(!disabled&&!targetUnavailable&&preview)onApply?.(equivalentEquipment.equivalentEquipmentScheme(getStore(),slots,fleet));}},t(busy?(stopping?'正在停止…':'停止操作'):'应用编成'))):null)),
         operationFeedback,message?h('p',{className:'paa-fleet-warning',role:'status'},message.key?t(message.key,{reason:formatError(message.reason)}):formatError(message)):null,
         !message&&filled.some(slot=>slot.imported)&&!preview?h('p',{className:'paa-fleet-warning',role:'status'},t('导入舰队当前仅供参考，暂不可应用')):null,
         h('div',{className:'paa-wb-fleet-results','aria-busy':working},

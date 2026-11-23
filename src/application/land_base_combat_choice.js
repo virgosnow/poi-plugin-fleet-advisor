@@ -1,4 +1,8 @@
 'use strict';
+const combatAssessment=require('./combat_assessment');
+const landBaseRecommendation=require('../recommendation/land_base');
+const routePlans=require('../domain/routes/route_plans');
+const snapshots=require('./snapshots');
 const {outcomes}=require('./joint_fitting_comparison');
 const {sortBases}=require('../recommendation/land_base_order');
 // Keep the forecast used for route ordering and the aircraft/targets ultimately
@@ -23,10 +27,10 @@ function hasForwardSupport(bases,target){
     base.targets.slice(0,2).some(node=>typeof node==='string'&&node&&node!==target):
     base.targets.slice(0,2).length===2&&base.targets.slice(0,2).every(node=>typeof node==='string'&&node&&node!==target));
 }
-function createLandBaseCombatSelector({assess=require('./combat_assessment').assessCombat,
-  prioritize=(...args)=>require('../recommendation/land_base').prioritizeTargets(...args),
-  aircraft=(...args)=>require('../recommendation/land_base').aircraftAlternatives(...args),
-  paths=require('../domain/routes/route_plans'),now=()=>performance.now(),budgetMs=5000}={}){
+function createLandBaseCombatSelector({assess=combatAssessment.assessCombat,
+  prioritize=(...args)=>landBaseRecommendation.prioritizeTargets(...args),
+  aircraft=(...args)=>landBaseRecommendation.aircraftAlternatives(...args),
+  paths=routePlans,now=()=>performance.now(),budgetMs=5000}={}){
   const cache=new Map();
   return function select({store,report,option,proposal}){
     const bases=sortBases(store,Array.isArray(proposal)?proposal:proposal?.bases);
@@ -39,7 +43,7 @@ function createLandBaseCombatSelector({assess=require('./combat_assessment').ass
     // selected map and base sync state. Missing inputs disable reuse.
     let key=null,cacheVersion=null;
     try{const area=report.route?.area,id=Number(String(area).replace('-',''));
-      cacheVersion=JSON.stringify([require('./snapshots').fingerprint(store),store.info.maps?.[id],store.const.$maps?.[id],store.airbaseSync]);
+      cacheVersion=JSON.stringify([snapshots.fingerprint(store),store.info.maps?.[id],store.const.$maps?.[id],store.airbaseSync]);
       key=JSON.stringify([cacheVersion,option.key,report.scheme,report.route,bases,warnings]);}catch(_){/* incomplete snapshot: do not cache */}
     if(key&&cache.has(key))return cache.get(key);
     const started=now(),original=assess({store,report,option,dirty:false,landBases:bases,cacheVersion,bypassCache:!key});

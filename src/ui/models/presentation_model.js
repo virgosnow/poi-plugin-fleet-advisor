@@ -1,4 +1,5 @@
 'use strict';
+const metricTooltips=require('./metric_tooltips');
 const {equipmentIconUrl}=require('../../application/models/equipment_detail');
 const {orderStats}=require('../../application/models/equipment_stats_order');
 const {shipName}=require('../shell/model');
@@ -19,7 +20,7 @@ function equipmentTooltipProps(item,notes=[]){
     rows.push([...values[i],...(values[i+1]||['',''])]);
     statKeys.push([keys[i]||null,keys[i+1]||null]);
   }
-  return require('./metric_tooltips').attributes({kind:'equipment',title:item.tooltip||item.name,compact:true,
+  return metricTooltips.attributes({kind:'equipment',title:item.tooltip||item.name,compact:true,
     equipmentTitle:item.displayTitle||null,
     blueBonusContext:item.blueBonusContext||null,
     equipmentMasterId:item.masterId??null,equipmentTypeId:item.equipmentTypeId??item.aircraftType??null,equipmentTypeName:item.equipmentTypeName||null,equipmentIcon:item.icon||null,sections:values.length?

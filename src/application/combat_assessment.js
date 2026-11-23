@@ -1,4 +1,5 @@
 'use strict';
+const landBaseRecommendation=require('../recommendation/land_base');
 // The assessment follows the inspected draft and its selected, feasible paths;
 // it never uses map-overview paths as proof of reachability. Cache only for an
 // immutable inspection and the same store references, never across snapshots.
@@ -31,7 +32,7 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
           // was explicitly found. Per-path uncertainty is retained unchanged.
           const selected={...profile,incomplete:false,truncated:false,selectedPathsVerified:true};
           const baseCheck=landBases?.some(base=>base.targets?.some(Boolean))?
-            require('../recommendation/land_base').validatePlan(store,{area:report.route.area,bases:landBases,scheme:report.scheme}):null;
+            landBaseRecommendation.validatePlan(store,{area:report.route.area,bases:landBases,scheme:report.scheme}):null;
           value=baseCheck&&!baseCheck.valid?{status:'unknown',reasons:baseCheck.issues}:
             evaluate(store,report.scheme,selected,{route:report.route,airPower:report.metrics?.airPower,landBases,...(samples?{samples}:{})});
         }

@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../../shared/route_data');
 const {taskSnapshot,findDefinition,goalLabel,relation}=require('./quest_requirements');
 const {listPracticeQuests}=require('./practice_quests');
 const {describeFleetRequirements}=require('./fleet_requirements');
@@ -37,7 +38,7 @@ const missionId=value=>{
 };
 function mapDestination(area,goal){
   if(!maps.has(area))return null;
-  const map=require(`../../../data/normal_routes/${area}.json`);
+  const map=routeData.getRoute(area);
   const phase=Number.isInteger(Number(goal.phase))&&map.bossPhases?.[`gauge${goal.phase}`]?`gauge${goal.phase}`:undefined;
   const target=goal.kind==='reachNode'&&goal.node?String(goal.node):map.bossNodes?.length?'boss':map.terminalNodes?.[0]||'boss';
   return {kind:'normal',area,target,...(phase?{phase}:{}),label:area};
@@ -63,7 +64,7 @@ function sinkEncounterMatches(goal,area,node){
   const validNames=new Set((data.enemyTargets?.[area]?.[goal.enemyGroup]||[])
     .filter(name=>!(goal.excludedNames||[]).some(excluded=>normalizeName(name).startsWith(normalizeName(excluded))))
     .map(normalizeName));
-  const encounter=require(`../../../data/sortie/encounters/${area}.json`).nodes?.[node];
+  const encounter=routeData.getEncounter(area).nodes?.[node];
   const patterns=Object.values(encounter?.phases||{}).flatMap(phase=>phase.patterns||[]);
   return patterns.length>0&&patterns.every(pattern=>[...(pattern.enemyShips||[]),...(pattern.escortFleet?.enemyShips||[])]
     .some(ship=>typeof ship.name==='string'&&validNames.has(normalizeName(ship.name))));

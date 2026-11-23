@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../../shared/route_data');
 const crypto=require('node:crypto');
 const {findDefinition,taskSnapshot}=require('../../domain/quests/quest_requirements');
 const {listOverviewQuests,missionId}=require('../../domain/quests/quest_overview');
@@ -20,17 +21,30 @@ const post=(body,key)=>typeof body==='string'?new URLSearchParams(body).get(key)
 const voyageKey=(id,end)=>`${Number(id)}:${Number(end)||0}`;
 const ranks={SS:4,S:4,A:3,B:2,C:1,D:0,E:-1};
 function sufficient(rank,minimum){return ranks[String(rank).toUpperCase()]!==undefined&&(minimum==='any'||ranks[String(rank).toUpperCase()]>=({win:2,S:4,A:3,B:2,C:1,D:0,E:-1}[minimum]??99));}
-function matchesBossLocation(goal,sortie){
+function matchesBossLocation(goal,sortie,store){
   if(goal.map&&goal.map!==sortie.map&&goal.map!=='any')return false;
   if(!goal.phase&&!goal.node)return true;
-  if(!Number.isInteger(sortie.phase)||sortie.phase<1||goal.phase&&goal.phase!==sortie.phase)return false;
-  if(!Number.isInteger(sortie.boss)||sortie.node!==sortie.boss)return false;
-  // The API's numeric cell ID describes a route segment, not a Wiki letter.
-  // Only match a named boss when the observed phase has exactly that boss.
+  // The current gauge can be later than the boss being visited. Prefer the
+  // observed destination over the gauge, which describes map progress.
   try{
     if(!/^[1-7]-[1-6]$/.test(sortie.map))return false;
-    const bosses=require(`../../../data/normal_routes/${sortie.map}.json`).bossPhases?.[`gauge${sortie.phase}`];
-    return Array.isArray(bosses)&&bosses.length===1&&(!goal.node||bosses[0]===goal.node);
+    const phases=routeData.getRoute(sortie.map).bossPhases||{};
+    const targetPhase=goal.phase||sortie.phase;
+    if(!Number.isInteger(targetPhase)||targetPhase<1)return false;
+    if(Number.isInteger(sortie.phase)&&!Array.isArray(phases[`gauge${sortie.phase}`]))return false;
+    if(goal.phase&&Number.isInteger(sortie.phase)&&sortie.phase<goal.phase)return false;
+    const bosses=phases[`gauge${targetPhase}`];
+    if(!Array.isArray(bosses)||bosses.length!==1||goal.node&&bosses[0]!==goal.node)return false;
+    const route=store?.fcd?.map?.[sortie.map]?.route?.[sortie.node];
+    if(Array.isArray(route)&&typeof route[1]==='string'&&route[1]){
+      if(route[1]!==bosses[0])return false;
+      const matching=Object.entries(phases).filter(([,nodes])=>Array.isArray(nodes)&&nodes.includes(route[1]));
+      return matching.length===1||sortie.phase===targetPhase;
+    }
+    // A numeric boss segment can point to an older boss even after a new
+    // gauge unlocks. Without the route map it is ambiguous on these maps.
+    const allBosses=new Set(Object.values(phases).flatMap(nodes=>Array.isArray(nodes)?nodes:[]));
+    return allBosses.size===1&&sortie.phase===targetPhase&&Number.isInteger(sortie.boss)&&sortie.node===sortie.boss;
   }catch(_){return false;}
 }
 function observeEnemies(sortie,ids,combined){
@@ -113,7 +127,7 @@ class QuestProgressObserver {
       const node=Number(live.currentNode),boss=Number(live.bossSpot),changed=Number.isInteger(node)&&node>0&&node!==prior.node;
       this.sortie={...prior,deck,prepared:prepared(prior.prepared),
         node:Number.isInteger(node)&&node>0?node:prior.node,boss:Number.isInteger(boss)&&boss>0?boss:prior.boss,
-        ...changed?{consumed:false,eventId:null,nodeSeenAt:snapshot.capturedAt}:{}};
+        ...changed?{consumed:false,eventId:null,colorNo:null,nodeSeenAt:snapshot.capturedAt}:{}};
       // poi may have received the result while this plugin was disabled. Only
       // consume its real result when map, node, timestamp and voyage agree.
       const battle=store?.battle?.result;
@@ -153,7 +167,7 @@ class QuestProgressObserver {
       {kind:'battleWin',match:goal=>!goal.bossOnly&&(goal.map===s.map||goal.map==='any')&&sufficient(rank,goal.rankMin||'win')}
     ];
     if(Array.isArray(s.enemyShips))rules.push({kind:'sinkEnemy',match:goal=>knownSinks(goal,s.enemyShips,rank,result)});
-    if(boss)rules.push({kind:'bossWin',allowLocation:true,match:goal=>matchesBossLocation(goal,s)&&sufficient(rank,goal.rankMin||'win')},
+    if(boss)rules.push({kind:'bossWin',allowLocation:true,match:goal=>matchesBossLocation(goal,s,store)&&sufficient(rank,goal.rankMin||'win')},
       {kind:'sortie',match:goal=>goal.anyTargets?.some(target=>target.map===s.map&&!target.phase&&!target.node)&&sufficient(rank,goal.rankMin||'win')});
     // 7-4 has one kill-count gauge. A previously observed final remaining
     // kill plus the server's flagship-sunk flag proves this sortie cleared it.
@@ -225,7 +239,7 @@ class QuestProgressObserver {
         // A result's main-fleet IDs alone cannot prove the enemy had no escort.
         // Require an observed non-combined battle packet first.
         if(combined||Array.isArray(s.enemyShips))observeEnemies(s,body.api_ship_id,combined);
-        this.battleResult(store,body.api_win_rank,s.boss!==null&&s.node===s.boss||s.eventId===5,body);
+        this.battleResult(store,body.api_win_rank,s.boss!==null&&s.node===s.boss||s.eventId===5||s.colorNo===5,body);
       }else if(api==='/kcsapi/api_req_mission/start'){
         const deck=Number(post(detail.postBody,'api_deck_id')),id=Number(post(detail.postBody,'api_mission_id'));
         const mission=store?.info?.fleets?.[deck-1]?.api_mission;
@@ -256,16 +270,17 @@ class QuestProgressObserver {
       if(api!=='/kcsapi/api_req_mission/start'&&api!=='/kcsapi/api_req_mission/result')this.remember(store);
     }catch(e){/* A partial game event must never affect gameplay. */}
   }
-  node(body,store){if(!this.sortie)return;const node=Number(body?.api_no),boss=Number(body?.api_bosscell_no),event=Number(body?.api_event_id);
+  node(body,store){if(!this.sortie)return;const node=Number(body?.api_no),boss=Number(body?.api_bosscell_no),event=Number(body?.api_event_id),color=Number(body?.api_color_no);
     if(Number.isInteger(node)&&node>0&&this.sortie.node===node)return;
     this.sortie.node=Number.isInteger(node)&&node>0?node:null;
     this.sortie.nodeSeenAt=this.now();
     if(Number.isInteger(boss)&&boss>0)this.sortie.boss=boss;
     this.sortie.eventId=Number.isInteger(event)&&event>0?event:null;
+    this.sortie.colorNo=Number.isInteger(color)&&color>0?color:null;
     this.sortie.consumed=false;
     this.sortie.enemyShips=undefined;
     if(this.sortie.node!==null){
-      const s=this.sortie,isBoss=s.eventId===5||s.boss!==null&&s.node===s.boss;
+      const s=this.sortie,isBoss=s.eventId===5||s.colorNo===5||s.boss!==null&&s.node===s.boss;
       const rules=[];
       if(isBoss)rules.push({kind:'bossReach',match:goal=>goal.map===s.map||goal.map==='any'});
       // The only port-coloured node on 1-6 is its destination; on 7-4 it is

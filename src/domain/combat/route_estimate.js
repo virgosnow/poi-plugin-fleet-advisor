@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../../shared/route_data');
 // Bounded reference scenarios for the current fleet and selected paths only.
 // This is a relative battle comparison, NOT a measured victory/retreat rate.
 const {performance}=require('perf_hooks');
@@ -198,7 +199,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   candidates.sort((a,b)=>pathScore(b)-pathScore(a)||a.index-b.index);
   const chosen=candidates[0],reference=withLandBases(store,routeAirReference(route||{},profile.area,{...profile,encounterStage}),landBases,profile.area);
   const airEstimate=estimateRouteAir(airPower,reference);
-  const map=require(`../../../data/sortie/encounters/${profile.area}.json`);
+  const map=routeData.getEncounter(profile.area);
   const special=battle.deriveFleetSpecial(store,scheme.ships);
   const specialReady=special.status!=='unknown'&&special.available===true;
   const nightContact=require('./practice_night_contact').friendly(store,scheme);

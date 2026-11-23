@@ -1,4 +1,7 @@
 'use strict';
+const landBaseDefense=require('../../domain/combat/land_base_defense');
+const landBaseCombat=require('../../domain/combat/land_base');
+const landBaseRecommendation=require('../../recommendation/land_base');
 const {maps}=require('../../../data/sortie/land_base/maps.json');
 const V=require('../models/presentation_model');
 const {t,registerCatalog}=require('../../shared/i18n');
@@ -58,8 +61,8 @@ function airValue(store,base,planned){
   const defense=planned?.targets?.some(Boolean)?false:
     Number(planned?.modePlanned?planned.mode:base.api_action_kind)===2;
   const label=defense?'防空制空':'出击制空';
-  const reading=defense?require('../../domain/combat/land_base_defense').defenseAirPower(store,input):
-    require('../../domain/combat/land_base').inspectSquadron(store,input);
+  const reading=defense?landBaseDefense.defenseAirPower(store,input):
+    landBaseCombat.inspectSquadron(store,input);
   const power=Array.isArray(slots)&&slots.length===4?reading.airPower:null;
   const value=Number.isFinite(power?.min)&&Number.isFinite(power?.max)?
     power.min===power.max?`${power.min}`:`${power.min}–${power.max}`:'待确认';
@@ -72,7 +75,7 @@ function model(store,area,draft){
   return {...view,locked:!view.bases.length&&store.airbaseSync?.complete===true&&Array.isArray(store.info?.airbase),bases:view.bases.map(base=>{
     const planned=draft?.find(row=>row.rid===Number(base.api_rid));
     const changed=planned?.slots?.some(slot=>slot.planned||slot.locked);
-    const plannedRange=changed?require('../../recommendation/land_base').inspectSquadron(store,planned):null;
+    const plannedRange=changed?landBaseRecommendation.inspectSquadron(store,planned):null;
     const distance=changed?(Number.isFinite(plannedRange?.range)?plannedRange.range:null):range(base),planes=Array.isArray(base.api_plane_info)?base.api_plane_info:[];
     const byNumber=new Map(planes.filter(p=>Number.isInteger(p?.api_squadron_id)&&p.api_squadron_id>0)
       .map(p=>[p.api_squadron_id,p]));

@@ -4,7 +4,8 @@ const fs=require('fs'),os=require('os'),path=require('path');
 const {QuestProgress,cycle}=require('../../src/infrastructure/persistence/quest_progress');
 const {QuestProgressObserver}=require('../../src/infrastructure/quests/quest_progress_observer');
 const {listOverviewQuests}=require('../../src/domain/quests/quest_overview');
-const catalog=[...require('../../data/quests/requirements.json').quests,...require('../../data/quests/limited/2026-halloween.json').quests];
+const catalog=[...require('../../data/quests/requirements.json').quests,...require('../../data/quests/limited/2026-halloween.json').quests,
+  ...require('../../data/quests/limited/2026-saury-preparation.json').quests];
 function fixture(t,codes=['B2','Bd7','Dw2','D1']){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-quest-progress-'));
   t.after(()=>{assert(path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(dir,{recursive:true,force:true});});
@@ -351,19 +352,99 @@ test('1-6 port arrival credits the matching goal only once without assuming nume
   send('api_req_map/next',{api_no:15,api_color_no:8});send('api_req_map/next',{api_no:15,api_color_no:8});await f.progress.pending;
   assert.equal(f.progress.get(f.store,task,goal),1);
 });
-test('multi-stage boss results use the observed sortie phase and never assume an unknown phase',async t=>{
+test('multi-stage boss results use the observed route and reject invalid or mismatched stages',async t=>{
   const f=fixture(t,['Bq8']);const task=f.task('Bq8'),first=task.goals.find(g=>g.map==='7-2'&&g.phase===1),second=task.goals.find(g=>g.map==='7-2'&&g.phase===2);
   const observer=new QuestProgressObserver({progress:f.progress,now:f.now});
   const run=phase=>{f.store.info.maps=phase?{72:{api_gauge_num:phase}}:{};
-    observer.observe({path:'/kcsapi/api_req_map/start',postBody:{api_deck_id:1,api_maparea_id:7,api_mapinfo_no:2},body:{api_no:8,api_bosscell_no:8,api_event_id:5}},f.store);
+    f.store.fcd={map:{'7-2':{route:phase===1?{7:['F','G']}:{15:['L','M']}}}};
+    const node=phase===1?7:15;
+    observer.observe({path:'/kcsapi/api_req_map/start',postBody:{api_deck_id:1,api_maparea_id:7,api_mapinfo_no:2},body:{api_no:node,api_bosscell_no:7,api_event_id:5}},f.store);
     observer.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:'S'}},f.store);};
   run(1);await f.progress.pending;assert.equal(f.progress.get(f.store,task,first),1);assert.equal(f.progress.get(f.store,task,second),0);
   run(2);await f.progress.pending;assert.equal(f.progress.get(f.store,task,first),1);assert.equal(f.progress.get(f.store,task,second),1);
-  run(null);run(3);await f.progress.pending;assert.equal(f.progress.get(f.store,task,first),1);assert.equal(f.progress.get(f.store,task,second),1);
+  run(null);await f.progress.pending;assert.equal(f.progress.get(f.store,task,second),2,'a uniquely mapped boss identifies its phase even if gauge data is absent');
+  run(3);await f.progress.pending;assert.equal(f.progress.get(f.store,task,first),1);assert.equal(f.progress.get(f.store,task,second),2);
   f.store.info.maps={72:{api_gauge_num:2}};
+  f.store.fcd={map:{'7-2':{route:{8:['A','B']}}}};
   observer.observe({path:'/kcsapi/api_req_map/start',postBody:{api_deck_id:1,api_maparea_id:7,api_mapinfo_no:2},body:{api_no:8,api_bosscell_no:9,api_event_id:5}},f.store);
   observer.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:'S'}},f.store);await f.progress.pending;
-  assert.equal(f.progress.get(f.store,task,second),1,'a different boss cannot be credited to the selected phase');
+  assert.equal(f.progress.get(f.store,task,second),2,'a different boss cannot be credited to the selected phase');
+});
+test('B175 credits the 7-3 P boss reached through a different API route segment',async t=>{
+  const f=fixture(t,['B175']);f.store.info.maps={73:{api_gauge_num:2}};
+  f.store.fcd={map:{'7-3':{route:{5:['C','E'],18:['G','P']}}}};
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now}),task=f.task('B175'),goal=task.goals.find(g=>g.map==='7-3');
+  const send=(api,body,postBody)=>observer.observe({path:'/kcsapi/'+api,body,postBody},f.store);
+  send('api_req_map/start',{api_no:3,api_bosscell_no:5},{api_deck_id:1,api_maparea_id:7,api_mapinfo_no:3});
+  send('api_req_map/next',{api_no:18,api_color_no:5});
+  send('api_req_sortie/battle',{api_ship_ke:[1595,1592,1622,1576,1576]});
+  send('api_req_sortie/battleresult',{api_win_rank:'S'});
+  await f.progress.pending;assert.equal(f.progress.get(f.store,task,goal),1);
+});
+test('B175 does not infer P from an unverified route, wrong stage, E boss, or A rank',async t=>{
+  for(const {phase,route,node,rank} of [
+    {phase:2,route:null,node:18,rank:'S'},
+    {phase:1,route:{18:['G','P']},node:18,rank:'S'},
+    {phase:2,route:{5:['C','E']},node:5,rank:'S'},
+    {phase:2,route:{18:['G','P']},node:18,rank:'A'}
+  ]){
+    const f=fixture(t,['B175']);f.store.info.maps=phase?{73:{api_gauge_num:phase}}:{};
+    if(route)f.store.fcd={map:{'7-3':{route}}};
+    const observer=new QuestProgressObserver({progress:f.progress,now:f.now}),task=f.task('B175'),goal=task.goals.find(g=>g.map==='7-3');
+    const send=(api,body,postBody)=>observer.observe({path:'/kcsapi/'+api,body,postBody},f.store);
+    send('api_req_map/start',{api_no:3,api_bosscell_no:5},{api_deck_id:1,api_maparea_id:7,api_mapinfo_no:3});
+    send('api_req_map/next',{api_no:node,api_color_no:5});
+    send('api_req_sortie/battleresult',{api_win_rank:rank});
+    await f.progress.pending;assert.equal(f.progress.get(f.store,task,goal),0,JSON.stringify({phase,route,node,rank}));
+  }
+});
+test('7-2 first boss remains countable after the second gauge is unlocked',async t=>{
+  const f=fixture(t,['Bq8']);f.store.info.maps={72:{api_gauge_num:2}};
+  f.store.fcd={map:{'7-2':{route:{7:['F','G'],15:['L','M']}}}};
+  const task=f.task('Bq8'),first=task.goals.find(g=>g.map==='7-2'&&g.node==='G'),second=task.goals.find(g=>g.map==='7-2'&&g.node==='M');
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now});
+  observer.observe({path:'/kcsapi/api_req_map/start',postBody:{api_deck_id:1,api_maparea_id:7,api_mapinfo_no:2},body:{api_no:3,api_bosscell_no:7}},f.store);
+  observer.observe({path:'/kcsapi/api_req_map/next',body:{api_no:7,api_color_no:5}},f.store);
+  observer.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:'S'}},f.store);
+  await f.progress.pending;assert.equal(f.progress.get(f.store,task,first),1);assert.equal(f.progress.get(f.store,task,second),0);
+});
+test('a matching numeric boss segment alone cannot identify the current multi-gauge boss',async t=>{
+  const f=fixture(t,['B175']);f.store.info.maps={73:{api_gauge_num:2}};
+  const task=f.task('B175'),goal=task.goals.find(g=>g.map==='7-3'),observer=new QuestProgressObserver({progress:f.progress,now:f.now});
+  observer.observe({path:'/kcsapi/api_req_map/start',postBody:{api_deck_id:1,api_maparea_id:7,api_mapinfo_no:3},body:{api_no:3,api_bosscell_no:5}},f.store);
+  observer.observe({path:'/kcsapi/api_req_map/next',body:{api_no:5,api_color_no:5}},f.store);
+  observer.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:'S'}},f.store);
+  await f.progress.pending;assert.equal(f.progress.get(f.store,task,goal),0);
+});
+test('every catalogued multi-gauge boss objective matches its mapped boss, including earlier gauges',async t=>{
+  const maps={
+    '7-2':{current:2,nodes:{G:[7],M:[15]}},
+    '7-3':{current:2,nodes:{E:[5,8],P:[18,23,24,25]}},
+    '7-5':{current:3,nodes:{K:[11],Q:[19],T:[24,25]}},
+    '5-6':{current:3,nodes:{G:[11],N:[27],Z:[43]}}
+  };
+  let checked=0;
+  for(const definition of catalog)for(const [index,goal] of (definition.goals||[]).entries()){
+    const map=maps[goal.map];if(goal.kind!=='bossWin'||!map||!goal.phase)continue;
+    const boss=require(`../../data/normal_routes/${goal.map}.json`).bossPhases[`gauge${goal.phase}`][0];
+    assert(map.nodes[boss],`${definition.code}: ${goal.map} ${boss}`);
+    for(const segment of map.nodes[boss]){
+      const f=fixture(t,[definition.code]),task=f.task(definition.code),area=Number(goal.map.replace('-',''));
+      f.store.info.maps={[area]:{api_gauge_num:map.current}};
+      f.store.fcd={map:{[goal.map]:{route:Object.fromEntries(Object.entries(map.nodes).flatMap(([name,ids])=>ids.map(id=>[id,['previous',name]])))}}};
+      const observer=new QuestProgressObserver({progress:f.progress,now:f.now});
+      // The task is prepared directly to isolate location matching from its
+      // independently tested ship requirements.
+      observer.sortie={map:goal.map,phase:map.current,node:segment,boss:1,consumed:false,
+        prepared:[{task,definition,period:cycle(task.period,f.now())}]};
+      observer.battleResult(f.store,'S',true);await f.progress.pending;
+      assert.equal(f.progress.get(f.store,task,task.goals[index]),1,`${definition.code}: ${goal.map} ${boss} (${segment})`);
+      for(const other of task.goals.filter((_,i)=>i!==index&&_.map===goal.map&&_.kind==='bossWin'))
+        assert.equal(f.progress.get(f.store,task,other),0,`${definition.code}: other boss on ${goal.map}`);
+      checked++;
+    }
+  }
+  assert(checked>=36,`Expected the multi-gauge catalog to be covered, got ${checked}`);
 });
 test('7-4 port arrival credits the O-node goal independently of the numeric API segment',async t=>{
   const f=fixture(t,['B175']),observer=new QuestProgressObserver({progress:f.progress,now:f.now}),task=f.task('B175'),goal=task.goals.find(g=>g.kind==='reachNode');

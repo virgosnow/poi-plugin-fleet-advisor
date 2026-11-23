@@ -1,4 +1,8 @@
 'use strict';
+const sessionHandoff=require('./src/infrastructure/sync/session_handoff');
+const questSync=require('./src/infrastructure/quests/quest_sync');
+const controlObserver=require('./src/execution/control_observer');
+const pluginBrand=require('./src/ui/shell/plugin_brand');
 // Build marker for diagnostics; verify file hashes AND the mounted component
 // alongside this value when updating without restarting poi.
 exports.HOT_PROBE='unified-borrow-2026-09-22-name-variants';
@@ -69,7 +73,7 @@ async function tickQuests(){
       if(pendingHandoff.sessionKey!==session)pendingHandoff=null;
       else if(rawQuestReader?.verifiedSessionKey===session){
         const value=pendingHandoff,observer=questObserver,generation=sessionGeneration;pendingHandoff=null;
-        await require('./src/infrastructure/sync/session_handoff').restoreHandoff({value,reader,quest:observer,basic:basicDataSync,
+        await sessionHandoff.restoreHandoff({value,reader,quest:observer,basic:basicDataSync,
           getStore:()=>readStore(window),isCurrent:()=>questReader===reader&&questObserver===observer&&
             sessionGeneration===generation&&rawQuestReader?.verifiedSessionKey===session}).catch(()=>{});
       }
@@ -101,7 +105,7 @@ const currentStore=()=>{
 };
 exports.pluginDidLoad=()=>{
   if(service)return;
-  require('./src/ui/shell/plugin_brand').register(require('@fortawesome/fontawesome-svg-core').library,window.document);
+  pluginBrand.register(require('@fortawesome/fontawesome-svg-core').library,window.document);
   expeditionProgress=new (require('./src/infrastructure/persistence/expedition_progress').ExpeditionProgress)(path.join(os.homedir(),'.poi-plugin-fleet-advisor'),{
     getStore:()=>readStore(window)});
   questObserver=new (require('./src/infrastructure/quests/quest_observer').QuestObserver)({getState:()=>readStore(window)});
@@ -128,7 +132,7 @@ exports.pluginDidLoad=()=>{
     getQuestState:()=>({known:questObserver.hasFreshComplete()}),
     read:async options=>{
       const observer=questObserver,reader=questReader;
-      return require('./src/infrastructure/quests/quest_sync').syncQuests({observer,reader,service,
+      return questSync.syncQuests({observer,reader,service,
         isCurrent:()=>questObserver===observer&&questReader===reader,...options});
     }});
   practiceSync=new (require('./src/infrastructure/practice/practice_sync').PracticeSync)({reader:questReader,observer:practiceObserver,getStore:()=>readStore(window),isActive:()=>questPages.has('practice')||practiceSync?.listDirty===true});
@@ -162,7 +166,7 @@ exports.pluginDidLoad=()=>{
   expeditionProgress.view(readStore(window));
   controller=new Controller({getStore:currentStore,
     createHost:()=>new PoiHost({window,remote:require('@electron/remote'),getStore:currentStore}),
-    createObserver:(host,mode)=>mode==='controls'?new(require('./src/execution/control_observer').ControlObserver)(host):
+    createObserver:(host,mode)=>mode==='controls'?new(controlObserver.ControlObserver)(host):
       new WorkerObserver({createWorker:filename=>host.createObserverWorker(filename)}),
     onProgress:value=>service?.progress(value),onDiagnostic:value=>service?.recordDiagnostic(value)});
   service=new FleetAdvisorService({controller,getStore:currentStore,hostLocale:window.language,
@@ -187,11 +191,11 @@ exports.pluginDidLoad=()=>{
 exports.pluginWillUnload=()=>{const previous=service,progress=expeditionProgress,computeHost=recommendationHost;
   recommendationHost=null;
   try{
-    const handoff=require('./src/infrastructure/sync/session_handoff').captureHandoff({reader:rawQuestReader,quest:questObserver,basic:basicDataSync});
-    if(handoff){if(window.__fleetAdvisorUpdateBusy)require('./src/infrastructure/sync/session_handoff').watchGap(window,handoff);window[syncHandoff]=handoff;}
+    const handoff=sessionHandoff.captureHandoff({reader:rawQuestReader,quest:questObserver,basic:basicDataSync});
+    if(handoff){if(window.__fleetAdvisorUpdateBusy)sessionHandoff.watchGap(window,handoff);window[syncHandoff]=handoff;}
     else delete window[syncHandoff];
   }catch(error){delete window[syncHandoff];}
-  require('./src/ui/shell/plugin_brand').unregister(window.document);
+  pluginBrand.unregister(window.document);
   if(progressListener)window.removeEventListener('game.response',progressListener);
   if(requestListener)window.removeEventListener('game.request',requestListener);
   if(networkListener){window.removeEventListener('network.error',networkListener);window.removeEventListener('network.invalid.result',networkListener);}

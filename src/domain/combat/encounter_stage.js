@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../../shared/route_data');
 
 // These gauges reset monthly; api_cleared is a historical unlock marker.
 const MONTHLY=new Set(['1-5','1-6','2-5','3-5','4-5','5-5','5-6','6-5','7-2','7-3','7-4','7-5']);
@@ -10,7 +11,7 @@ function encounterStage(store,area,phase){
   const row=store?.info?.maps?.[Number(area.replace('-',''))];
   if(!row)return 'unknown';
   let phases=[],active=-1;
-  try{phases=Object.keys(require(`../../../data/normal_routes/${area}.json`).bossPhases||{});}
+  try{phases=Object.keys(routeData.getRoute(area).bossPhases||{});}
   catch(_){return 'unknown';}
   if(phases.length){
     const selected=phases.indexOf(phase);active=Number(row.api_gauge_num)-1;
@@ -49,7 +50,7 @@ const crosscheckEvidence=require('../../../data/sortie/crosscheck_evidence.json'
 function applyCrosscheckEvidence(area,node,variants,primaryPatterns){
   const records=crosscheckEvidence.nodes?.[area]?.[node]||[];
   if(!primaryPatterns&&records.some(record=>record.wikiwikiPattern!=null)){
-    try{primaryPatterns=Object.values(require(`../../../data/sortie/encounters/${area}.json`).nodes[node].phases||{}).flatMap(phase=>phase.patterns||[]);}
+    try{primaryPatterns=Object.values(routeData.getEncounter(area).nodes[node].phases||{}).flatMap(phase=>phase.patterns||[]);}
     catch(_){primaryPatterns=[];}
   }
   const key=row=>{

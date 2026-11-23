@@ -1,4 +1,5 @@
 'use strict';
+const toolValidation=require('./tool_validation');
 // Shared bridge API surface: the tool dispatch table and the public error
 // mapping live here so http_server (HTTP server) and mcp_http (MCP protocol)
 // can both depend on them without a module cycle.
@@ -35,7 +36,7 @@ const publicError=reason=>{
     retryable:RETRYABLE.has(code),nextAction:NEXT_ACTION[code]||null};
 };
 function invokeTool(service,name,args){
-  require('./tool_validation').validateToolArguments(name,args);
+  toolValidation.validateToolArguments(name,args);
   return METHODS[name](service,args);
 }
 module.exports={METHODS,publicError,invokeTool};

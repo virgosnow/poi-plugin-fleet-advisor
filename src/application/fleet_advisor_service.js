@@ -1,7 +1,13 @@
 'use strict';
+const sortieReturn=require('../infrastructure/sync/sortie_return');
+const questQueries=require('./quest_queries');
+const expeditionIncome=require('../domain/expeditions/expedition_income');
+const snapshotModule=require('./snapshots');
+const expeditionPlanningStore=require('../domain/fleet/expedition_planning_store');
+const landBaseRecommendation=require('../recommendation/land_base');
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {Controller}=require('./controller');
-const {Snapshots,fingerprint,businessState,error}=require('./snapshots');
+const {Snapshots,fingerprint,businessState,error}=snapshotModule;
 const {validateSchemeShape}=require('./scheme_validation');
 const {QuestProgress}=require('../infrastructure/persistence/quest_progress');
 const {QuestProgressObserver}=require('../infrastructure/quests/quest_progress_observer');
@@ -45,7 +51,7 @@ function observedState(state,shipIds=[]) {
 class FleetAdvisorService {
   constructor({controller,getStore,storageDir,hostLocale,now=()=>Date.now(),createRecommendationWorker,prepareRecommendationWorker,releaseRecommendationWorker,readQuests,eventTarget=globalThis.window}) {
     this.controller=controller;this.getStore=getStore;this.now=now;this.storageDir=storageDir;
-    this.sortieReturnObserver=new (require('../infrastructure/sync/sortie_return').SortieReturnObserver)({now});
+    this.sortieReturnObserver=new (sortieReturn.SortieReturnObserver)({now});
     try{this.sortieReturnObserver.observe(null,getStore());}catch(_){/* Store may not be ready at startup. */}
     this.sortieEventTarget=eventTarget;
     this.onSortieResponse=event=>{try{this.sortieReturnObserver.observe(event.detail,getStore());}catch(_){}};
@@ -211,7 +217,7 @@ class FleetAdvisorService {
   getQuestGoalProgress(task,goal){return this.questProgress.get(this.getStore(),task,goal);}
   async queryQuests(args={}){
     const read=typeof this.readQuests==='function'?await this.readQuests():{status:'unavailable'};
-    return require('./quest_queries').queryQuests(read,args,this.now());
+    return questQueries.queryQuests(read,args,this.now());
   }
   getQuestGoalProgressForTasks(tasks){return this.questProgress.getMany(this.getStore(),tasks);}
   getQuestProgressError(){return this.questProgress.error||this.questProgress.lastError;}
@@ -386,7 +392,7 @@ class FleetAdvisorService {
     const candidate=scheme?pageQueries.resolveCandidate(snapshot.store,scheme):null;
     const resolved=candidate?.scheme||pageQueries.fleetStatus(snapshot.store,{fleet},this.now()).scheme;
     return {snapshotId,...expeditions.evaluateExpedition(snapshot.store,fleet,missionId,resolved),
-      income:require('../domain/expeditions/expedition_income').missionIncome(snapshot.store,resolved.ships,missionId)};
+      income:expeditionIncome.missionIncome(snapshot.store,resolved.ships,missionId)};
   }
   async recommendExpeditionFleet(args,onProgress){
     return this.recommendWithFilters('recommendExpeditionFleet','expedition',args,onProgress);
@@ -405,7 +411,7 @@ class FleetAdvisorService {
   // The visible draft forecast is pure and must not block poi's renderer.
   // Work on an immutable business snapshot and discard queued stale requests.
   async runWorkbenchCombat(method,{store,...input},isCurrent){
-    const snapshot=JSON.parse(JSON.stringify(require('./snapshots').businessState(store)));
+    const snapshot=JSON.parse(JSON.stringify(snapshotModule.businessState(store)));
     const args=JSON.parse(JSON.stringify(input));
     return this.recommendations.run(method,snapshot,args,undefined,isCurrent);
   }
@@ -419,7 +425,7 @@ class FleetAdvisorService {
     const snapshot=this.snapshots.get(args.snapshotId),filters=this.getRecommendationFilters()[kind];
     args=pageQueries.recommendationArgs(snapshot.store,args);
     const filtered=selectionFilters.planningStore(snapshot.store,filters);
-    const input=kind==='expedition'?require('../domain/fleet/expedition_planning_store')(filtered,args.fleet??2):reserveLandBaseEquipment(filtered,args.landBaseEquipmentIds);
+    const input=kind==='expedition'?expeditionPlanningStore(filtered,args.fleet??2):reserveLandBaseEquipment(filtered,args.landBaseEquipmentIds);
     const result=await this.recommendations.run(method,input,{...args,automaticFilters:filters},onProgress);
     pageQueries.verifyConstraints(result,args,false,snapshot.store);
     const reason=selectionFilters.structuredEvaluator(snapshot.store,kind,filters,args.fleet??(kind==='expedition'?2:1)),counts={},details={};
@@ -453,7 +459,7 @@ class FleetAdvisorService {
     args={...this.equipmentRecommendationArgs(snapshot.store,args),automaticFilters:this.getRecommendationFilters().normal};
     let ids=args.landBaseEquipmentIds||[];
     if(args.landBases!==undefined){
-      const check=require('../recommendation/land_base').validatePlan(snapshot.store,{area:args.area,bases:args.landBases,scheme:original});
+      const check=landBaseRecommendation.validatePlan(snapshot.store,{area:args.area,bases:args.landBases,scheme:original});
       if(!check.valid)throw error('INVALID_QUERY','基地航空队方案无法用于配装：'+check.issues.join('；'));
       // The ordinary equipment tool starts from empty unlocked slots. During
       // joint base fitting the supplied fleet is also a valuable, already
@@ -464,7 +470,7 @@ class FleetAdvisorService {
     const input=reserveLandBaseEquipment(snapshot.store,ids);
     const result=pageQueries.verifyConstraints(await this.recommendations.run('recommendNormalEquipment',input,args,onProgress),args,true);
     if(args.landBases!==undefined){
-      const check=require('../recommendation/land_base').validatePlan(snapshot.store,{area:args.area,bases:args.landBases,scheme:result.scheme});
+      const check=landBaseRecommendation.validatePlan(snapshot.store,{area:args.area,bases:args.landBases,scheme:result.scheme});
       if(!check.valid)throw error('INVALID_QUERY','基地航空队与舰队配装冲突：'+check.issues.join('；'));
     }
     return {snapshotId:args.snapshotId,...result,evaluation:pageQueries.evaluateRoute(snapshot.store,
@@ -473,7 +479,7 @@ class FleetAdvisorService {
   async recommendExpeditionEquipment(args,onProgress){
     const snapshot=this.snapshots.get(args.snapshotId);
     const scheme=args.scheme;
-    const input=require('../domain/fleet/expedition_planning_store')(snapshot.store,scheme?.fleet);
+    const input=expeditionPlanningStore(snapshot.store,scheme?.fleet);
     args={...this.equipmentRecommendationArgs(input,{...args,scheme}),automaticFilters:this.getRecommendationFilters().expedition};
     return {snapshotId:args.snapshotId,...pageQueries.verifyConstraints(await this.recommendations.run('recommendExpeditionEquipment',input,args,onProgress),args,true)};
   }

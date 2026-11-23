@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../../shared/route_data');
 const {previewForMap}=require('./sortie_profile');
 const {evaluatePoint,predicate,preparePredicate,preparePoint,bossArrivalChance:bossChance}=require('./normal_routes');
 const {effectiveRule,isPlayerChoice}=require('./route_policy');
@@ -7,7 +8,7 @@ const {calculationTable}=require('../../shared/calculation_cache');
 // from presentation trees returned to callers.
 const copyExpression=value=>value===undefined?null:JSON.parse(JSON.stringify(value));
 const maps=new Map();
-const mapFor=area=>{if(!maps.has(area))maps.set(area,require(`../../../data/normal_routes/${area}.json`));return maps.get(area);};
+const mapFor=area=>{if(!maps.has(area))maps.set(area,routeData.getRoute(area));return maps.get(area);};
 // Static rule parsing is shared only within a synchronous search step/batch.
 // Fleet facts are never cached here; edits and later jobs start a new scope.
 let planningCache=null;

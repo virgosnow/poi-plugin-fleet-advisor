@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../../shared/route_data');
 // Normal-hit, full-supply references. No assumed criticals, support fleets,
 // Tokai sorties or favorable engagement. These are not sortie success rates.
 // https://wikiwiki.jp/kancolle/戦闘について/与ダメージの算定に関わる要素の考察#AntiSubmarine
@@ -90,7 +91,7 @@ function submarineEncounters(profile){
   if(!profile.area||!paths.length)return [];
   const selected=new Set(paths.flat());
   if(!encounters.has(profile.area)){
-    try{encounters.set(profile.area,require(`../../../data/sortie/encounters/${profile.area}.json`));}
+    try{encounters.set(profile.area,routeData.getEncounter(profile.area));}
     catch(_){return [];}
   }
   const data=encounters.get(profile.area);

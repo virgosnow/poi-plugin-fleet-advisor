@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../shared/route_data');
 // Experimental offline prototype, not yet wired into recommendation or UI.
 // Its fleet power proxies still need target-capability checks and calibration;
 // these values are not probabilities, damage or search-ranking weights.
@@ -21,7 +22,7 @@ function enemyDemand(enemy){
 function mapData(area){
   if(!/^\d-\d$/.test(area||''))return null;
   if(!encounters.has(area)){
-    try{encounters.set(area,require(`../../data/sortie/encounters/${area}.json`));}
+    try{encounters.set(area,routeData.getEncounter(area));}
     catch(error){if(error.code!=='MODULE_NOT_FOUND')throw error;encounters.set(area,null);}
   }
   return encounters.get(area);

@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../shared/route_data');
 // Resource nodes are valued separately from combat and retreat risk. All
 // numbers below are estimates, not measured sortie or resource probabilities.
 const {canEquip,acceptsOtherSlot}=require('../domain/fleet/equipment_rules');
@@ -27,7 +28,7 @@ function oilBauxite(store,scheme){
   return {fuel:Math.min(200,fuel),bauxite:Math.min(120,bauxite)};
 }
 function pathCost(store,scheme,area,nodes){
-  const raw=require(`../../data/sortie/encounters/${area}.json`).nodes,tracker=createSupplyTracker(store,scheme);
+  const raw=routeData.getEncounter(area).nodes,tracker=createSupplyTracker(store,scheme);
   for(const id of nodes)tracker.advance(raw[id],area);
   const remaining=tracker.individual();
   const cost=key=>remaining.every(ship=>Number.isFinite(ship[key])&&Number.isFinite(ship.capacity[key]))?

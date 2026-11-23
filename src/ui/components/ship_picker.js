@@ -1,6 +1,10 @@
 'use strict';
+const workbenchModel=require('../workbench/workbench_model');
+const portraitModel=require('../../application/models/portrait');
+const presentationModel=require('../models/presentation_model');
 require('../shared_catalog');
 const i18n=require('../../shared/i18n');
+const renderShipPortrait=require('./ship_portrait');
 const SHIP_GROUPS=[['destroyer','驱逐',[2]],['coastal','海防',[1]],['cruiser','巡洋舰',[3,4,5,6,21]],['battleship','战舰',[8,9,10,12]],['carrier','空母',[7,11,18]],['submarine','潜艇',[13,14]],['other','辅助舰',[16,17,19,20,22]]];
 const ROW_STEP=57,WINDOW_SIZE=20,OVERSCAN=4;
 const shipGroup=type=>SHIP_GROUPS.find(group=>group[2].includes(Number(type)))?.[0]||'other';
@@ -33,7 +37,7 @@ function createShipPicker(React){
     const placementEffect=React.useLayoutEffect||React.useEffect;
     placementEffect(()=>{if(listRef?.current)listRef.current.scrollTop=0;pending.current=null;setStart(0);},[resetKey]);
     placementEffect(()=>{if(pending.current==null)return;listRef?.current?.querySelector(`[data-ship-index="${pending.current}"]`)?.focus();pending.current=null;},[start]);
-    const t=i18n.t,knownTypes=require('../workbench/workbench_model').TYPES;
+    const t=i18n.t,knownTypes=workbenchModel.TYPES;
     const displayType=(id,label)=>Object.hasOwn(knownTypes,Number(id))?t(label):store?.const?.$shipTypes?.[id]?.api_name===label?label:t(label);
     const localStatus=value=>{
       const fleet=/^第 (\d+) 舰队$/.exec(value||'');
@@ -42,10 +46,10 @@ function createShipPicker(React){
       if(remodel)return t('下一改造 Lv.{level}{achieved}',{level:remodel[1],achieved:remodel[2]?t('（已达）'):''});
       return t(value);
     };
-    const {shipPortrait,damageState}=require('../../application/models/portrait');
+    const {shipPortrait,damageState}=portraitModel;
     const portrait=row=>{const ship=store?.info?.ships?.[row.id],key=`${ship?.api_ship_id}:${damageState(ship)||'normal'}`,cache=portraitCache.current;
-      if(!cache.urls.has(key))cache.urls.set(key,shipPortrait(store,ship,undefined,cache.graphIndex,require('../models/presentation_model').portraitUrl));
-      const image=cache.urls.get(key);return require('./ship_portrait')(h,{name:row.name,...image,portrait:image.portrait||row.portrait},
+      if(!cache.urls.has(key))cache.urls.set(key,shipPortrait(store,ship,undefined,cache.graphIndex,presentationModel.portraitUrl));
+      const image=cache.urls.get(key);return renderShipPortrait(h,{name:row.name,...image,portrait:image.portrait||row.portrait},
         {props:{className:'paa-wb-portrait'},lazy:true});};
     const first=Math.min(start,Math.max(0,rows.length-WINDOW_SIZE)),end=Math.min(rows.length,first+WINDOW_SIZE);
     const windowStart=top=>Math.min(Math.max(0,Math.floor(top/ROW_STEP)-OVERSCAN),Math.max(0,rows.length-WINDOW_SIZE));
@@ -69,7 +73,7 @@ function createShipPicker(React){
   }
   return function ShipPicker({index,rows=[],search,setSearch,shipLock,setShipLock,shipType,setShipType,
     shipSort,setShipSort,replacementType,replacementTypeLabel,disabled,onClose,onPick,listRef,store,kind}){
-    const t=i18n.t,knownTypes=require('../workbench/workbench_model').TYPES;
+    const t=i18n.t,knownTypes=workbenchModel.TYPES;
     const displayType=(id,label)=>Object.hasOwn(knownTypes,Number(id))?t(label):store?.const?.$shipTypes?.[id]?.api_name===label?label:t(label);
     return h('div',{className:'paa-wb-popup-shade','data-picker':'ship',onClick:onClose},
       h('section',{className:'paa-wb-popup','data-picker':'ship',role:'dialog','aria-modal':true,'aria-label':t('替换舰娘'),onClick:e=>e.stopPropagation()},

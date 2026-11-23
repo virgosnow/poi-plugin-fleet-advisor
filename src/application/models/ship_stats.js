@@ -1,4 +1,8 @@
 'use strict';
+const fleetMetrics=require('../../domain/fleet/fleet_metrics');
+const equipmentBonuses=require('../../domain/combat/equipment_bonuses');
+const openingAsw=require('../../domain/combat/opening_asw');
+const panelProjection=require('../../domain/combat/panel_projection');
 const fields=[['火力','api_karyoku'],['雷装','api_raisou'],['对空','api_taiku'],['装甲','api_soukou'],
   ['对潜','api_taisen'],['索敌','api_sakuteki'],['回避','api_kaihi'],['运','api_lucky']];
 const equipmentFields={火力:['api_houg','firePower'],雷装:['api_raig','torpedo'],对空:['api_tyku','antiAir'],
@@ -22,10 +26,10 @@ function draftStats(store,entry){
   const before={slots:ship.api_slot,ex:ship.api_slot_ex},after={slots:entry.slots,ex:entry.ex};
   if(sameItems(before,after))return observed;
   try{
-    const {projectShip}=require('../../domain/fleet/fleet_metrics');
-    const {combatBonuses}=require('../../domain/combat/equipment_bonuses');
-    const {aswStats}=require('../../domain/combat/opening_asw');
-    const {projectPanel}=require('../../domain/combat/panel_projection');
+    const {projectShip}=fleetMetrics;
+    const {combatBonuses}=equipmentBonuses;
+    const {aswStats}=openingAsw;
+    const {projectPanel}=panelProjection;
     const current=projectShip(store,entry.id),draft=projectShip(store,entry.id,after);
     const oldBonus=combatBonuses(store,current),newBonus=combatBonuses(store,draft);
     const bonusKnown=oldBonus.known&&newBonus.known;

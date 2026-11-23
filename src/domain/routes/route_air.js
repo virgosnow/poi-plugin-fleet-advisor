@@ -1,4 +1,5 @@
 'use strict';
+const routeData=require('../../shared/route_data');
 const perf=require('../../shared/performance_trace');
 // Route-local encounter thresholds. Enemy alternatives are compared, never added
 // together. Air-state borders and sequential slot losses share the same data.
@@ -120,7 +121,7 @@ function encounterAir(area,encounterStage='unknown',gaugePhase){
   const key=area+'|'+encounterStage+'|'+(gaugePhase||'');
   if(cache.has(key))return cache.get(key);
   if(!/^\d-\d$/.test(area||''))return null;
-  let data;try{data=require(`../../../data/sortie/encounters/${area}.json`);}catch(_){return null;}
+  let data;try{data=routeData.getEncounter(area);}catch(_){return null;}
   const value={source:data.source?.url||null,nodes:new Map(Object.entries(data.nodes).map(([id,node])=>[id,nodeAir(area,id,node,data.crossCheck?.nodes?.[id],encounterStage,gaugePhase)]))};
   cache.set(key,value);return value;
 }
