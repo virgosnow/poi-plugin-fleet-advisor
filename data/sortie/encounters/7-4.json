@@ -1032,7 +1032,7 @@
               "enemyAirPowerNote": null,
               "airStatus": "verified",
               "airSuperiority": 173,
-              "airSupremacy": 343,
+              "airSupremacy": 345,
               "hqLevelRange": null,
               "appearanceRate": null,
               "finalForm": null,
@@ -3501,7 +3501,7 @@
       "recorded": 343,
       "expected": 345,
       "enemyAirPower": 115,
-      "message": "空确线 343 与敌制空 115×3=345 不符；保留原值并标注，待核查"
+      "message": "日文原表空确线 343 与敌制空 115×3=345 不符；中文表同编成记为 345，已裁定采用 345"
     }
   ],
   "coverageCheck": {

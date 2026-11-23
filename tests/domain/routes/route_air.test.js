@@ -19,6 +19,21 @@ test('3-5 uses the same generic node calculation for both routes',()=>{
   assert.deepEqual(['FGK','BDHK'].map(path=>reference('3-5',path).superiority),[35,381]);
 });
 
+test('7-4 coastal-defense route retains reviewed E raid data instead of reporting unknown',()=>{
+  const area='7-4',data=require('../../../data/sortie/encounters/7-4.json');
+  const pattern=data.nodes.E.phases.base.patterns.find(p=>p.pattern===1);
+  assert.deepEqual([pattern.enemyAirPower,pattern.airSuperiority,pattern.airSupremacy],[115,173,345]);
+  assert.equal(data.validation.find(row=>row.node==='E'&&row.pattern===1).recorded,343);
+  const row=require('../../../data/sortie/adjudications.json').entries.find(e=>e.area===area&&e.node==='E'&&e.pattern===1&&e.kind==='airLineInconsistency');
+  assert.equal(row.status,'resolved');assert.equal(row.kcwiki,345);
+  for(const stage of ['before','final','after','unknown']){
+    const route=routeAirReference({},area,{examples:[['A','B','E','J','P']],encounterStage:stage});
+    assert.equal(route.status,'known',`${stage}: ${route.reason}`);
+    assert.equal(route.nodes.find(n=>n.id==='E').issues.length,0);
+    assert(route.enemyAirPower>=214,stage);
+  }
+});
+
 test('7-5 includes both sourced air raid variants and the corrected R air line',()=>{
   const a=reference('7-5','A'),r=reference('7-5','R'),q=reference('7-5','Q');
   assert.equal(a.status,'known');assert.deepEqual([a.enemyAirPower,a.superiority,a.supremacy],[335,503,1005]);

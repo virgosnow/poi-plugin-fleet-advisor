@@ -3717,10 +3717,13 @@
         "airSupremacy"
       ],
       "wikiwiki": 343,
-      "kcwiki": null,
+      "kcwiki": 345,
       "computed": 345,
-      "status": "pending",
-      "note": "原表自相矛盾：敌制空115×规则值345≠记载343；保留原值待核查"
+      "enemyAirPower": 115,
+      "apiIds": [1777, 1510, 1591, 1575, 1575, 1575],
+      "status": "resolved",
+      "note": "中日表敌舰编成和敌制空115一致；中文表空确345与计算一致，日文原表记为343。",
+      "source": "https://m.kcwiki.cn/wiki/7-4"
     },
     {
       "area": "7-4",
