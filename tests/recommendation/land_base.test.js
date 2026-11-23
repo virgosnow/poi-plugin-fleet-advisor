@@ -128,6 +128,22 @@ test('en-route and boss teams both retain three- and four-land-attacker alternat
  assert(split.length>0,'mixed ASW and surface waves can still consider refits');
  for(const plan of split){assert.deepEqual(plan[1].targets,['B','I']);assert(plan[1].slots.some(slot=>slot.itemId===5));}
 });
+test('7-4 can compare four available land attackers on both boss waves',()=>{
+ const s=setup();s.info.ships={};s.airbaseSync={complete:true,relocationsComplete:true};
+ s.info.airbase=s.info.airbase.filter(b=>b.api_area_id===7);
+ const slots=[3,20,21,0].map((id,i)=>({api_squadron_id:i+1,api_slotid:id,api_count:id?18:0,api_max_count:18,api_state:id?1:0}));
+ s.info.airbase[0].api_plane_info=slots;
+ const draft=base.sourceBases(s,'7-4');draft[0].targets=['P','P'];
+ const options={area:'7-4',routeNodes:['A','B','E','J','P'],bases:draft,scheme:{ships:[]}};
+ const alternatives=base.aircraftAlternatives(s,options);
+ const four=alternatives.find(plan=>plan[0].slots.every(slot=>
+  s.const.$equips[s.info.equips[slot.itemId]?.api_slotitem_id]?.api_type[2]===47));
+ assert(four,'four distinct land attackers are an actual candidate');
+ assert.deepEqual(four[0].targets,['P','P']);assert(base.validatePlan(s,{...options,bases:four}).valid);
+ assert.equal(new Set(four[0].slots.map(slot=>slot.itemId)).size,4);
+ draft[0].slots[1].locked=true;
+ for(const plan of base.aircraftAlternatives(s,options))assert.equal(plan[0].slots[1].itemId,20);
+});
 test('inventory excludes fleet and other base donors and nonready owned slots',()=>{
  const s=setup(),rows=base.inventory(s,{area:'6-5',baseRid:1}),ids=rows.map(r=>r.itemId);
  assert(ids.includes(1));assert(ids.includes(6));for(const id of [2,3,4,5])assert(!ids.includes(id));

@@ -159,3 +159,45 @@ test('overwhelming disadvantage accepts one forward wave from the only sortie sq
  const input=args();input.report.route.area='6-4';input.proposal.bases=one(['M','M']);
  assert.deepEqual(selector(input).proposal.bases[0].targets,['C','M']);
 });
+
+test('7-4 prioritizes S per sortie over more arrivals, including rank-zero forecasts',()=>{
+ const one=(targets,slots=[])=>[{rid:1,targets,slots}];
+ const initial=one(['P','P'],['original']),split=one(['E','P'],['original']),four=one(['P','P'],['four']);
+ const readings=new Map([[initial,[25,5]],[split,[29,2]],[four,[24,9]]]);
+ const selector=createLandBaseCombatSelector({paths,now:()=>0,
+  prioritize:()=>({changed:true,bases:split}),aircraft:(_s,{bases})=>bases===initial?[four]:[],
+  assess:({landBases})=>{const [arrival,s]=readings.get(landBases);const r=result(arrival,s);r.balance={rank:0};r.diagnostics.target.id='P';return r;}});
+ const input=args();input.report.route.area='7-4';input.proposal.bases=initial;
+ const chosen=selector(input);assert.strictEqual(chosen.proposal.bases,four);
+ assert.equal(chosen.assessment.diagnostics.target.sVictories,9);
+ assert(!chosen.proposal.warnings.some(t=>t.includes('支援道中')));
+});
+
+test('7-4 keeps both boss waves when a split raises arrival but lowers S',()=>{
+ const one=targets=>[{rid:1,targets}],initial=one(['P','P']),split=one(['E','P']);let calls=0;
+ const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:true,bases:split}),
+  aircraft:()=>[],assess:()=>{const r=++calls===1?result(25,6):result(29,3);r.balance={rank:0};r.diagnostics.target.id='P';return r;}});
+ const input=args();input.report.route.area='7-4';input.proposal.bases=initial;
+ assert.strictEqual(selector(input).proposal.bases,initial);
+});
+
+test('7-4 second aircraft fit also prefers S over arrivals',()=>{
+ const one=slots=>[{rid:1,targets:['P','P'],slots}],initial=one([1]),first=one([2]),second=one([3]);
+ const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:false}),
+  aircraft:(_s,{bases})=>bases===initial?[first]:bases===first?[second]:[],
+  assess:({landBases})=>{const values=landBases===initial?[20,2]:landBases===first?[22,4]:[21,7];
+   const r=result(...values);r.diagnostics.target.id='P';return r;}});
+ const input=args();input.report.route.area='7-4';input.proposal.bases=initial;
+ assert.strictEqual(selector(input).proposal.bases,second);
+});
+
+test('7-4 can restore an unlocked split to both boss waves without overriding a target lock',t=>{
+ const planner=require('../../src/recommendation/land_base');t.mock.method(planner,'validatePlan',()=>({valid:true,issues:[]}));
+ const initial=[{rid:1,targets:['E','P']}];
+ const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:false}),aircraft:()=>[],
+  assess:({landBases})=>{const r=result(25,landBases[0].targets[0]==='P'?8:3);r.diagnostics.target.id='P';return r;}});
+ const input=args();input.report.route.area='7-4';input.proposal.bases=initial;
+ assert.deepEqual(selector(input).proposal.bases[0].targets,['P','P']);
+ const locked=args();locked.report.route.area='7-4';locked.proposal.bases=[{rid:1,targets:['E','P'],targetsLocked:true}];
+ assert.deepEqual(selector(locked).proposal.bases[0].targets,['E','P']);
+});
