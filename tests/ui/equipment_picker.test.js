@@ -49,8 +49,6 @@ test('equipment blue totals and sorting follow the candidate and existing draft 
   assert.match(text(row),/D型改二/);
   assert.equal(text(walk(row).find(n=>n.props['data-column']==='fire')),'+9（+6）');
   assert.equal(text(walk(row).find(n=>n.props['data-column']==='torpedo')),'+6（+6）','bonus-only numbers remain visible');
-  const name=walk(row).find(n=>n.type==='strong');
-  assert.deepEqual(JSON.parse(name.props['data-tooltip-content']).blueBonusContext,{shipId:1,slots:[-1,102],ex:-1,slot:0,equipmentId:101});
   row=first(renderDraft([-1,-1]));
   assert.match(text(row),/比較装備/,'without the draft radar, base seven beats six');
   assert.deepEqual(store.info.equips[101],{api_slotitem_id:267,api_level:0});
@@ -73,10 +71,7 @@ test('equipment picker displays a table, available counts, current, and draft ac
   assert.match(text(option),/舰攻/);assert.match(text(option),/★2/);assert.match(text(option),/熟练 7/);assert.match(text(option),/当前/);
   assert.equal(text(find(n=>n.type==='td'&&n.props['data-column']==='count')),'3');
   const itemRow=find(n=>n.type==='tr'&&n.props['aria-rowindex']===2);
-  assert.equal(option.props['data-tooltip-focus-only'],true);
-  assert(find(n=>n.props.className==='paa-equipment-row-icon').props['data-tooltip-content']);
-  assert(find(n=>n.type==='strong'&&text(n)==='舰攻').props['data-tooltip-content']);
-  assert(!walk(itemRow).some(n=>n.type==='td'&&n.props['data-tooltip']));
+  assert(!walk(itemRow).some(n=>n.props['data-tooltip']||n.props['data-tooltip-content']||n.props.title));
   option.props.onClick();assert.deepEqual(calls.pop(),['pick',1]);
   find(n=>n.type==='button'&&text(n)==='炮装').props.onClick();assert.deepEqual(calls.splice(0),[['group','gun'],['category','all']]);
   find(n=>n.type==='button'&&text(n)==='清空此槽').props.onClick();find(n=>n.type==='button'&&text(n)==='交给自动配装').props.onClick();
