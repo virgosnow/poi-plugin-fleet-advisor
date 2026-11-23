@@ -40,6 +40,7 @@ const {adaptiveHullGroups,flagshipRouteSeeds,confirmedRouteEvidence,bestPathDiag
 const airRaidTraining=require('./loadout/air_raid_training');
 const resourceRoutes=require('./resource_routes');
 const transportFarming=require('./transport_farming');
+const dualTarget=require('./dual_target_farming');
 const {guideHull,guidePolicy,guideReady,guideSeeds,guideShipAllowed,guideSource,oneOneSeeds,specialFleetSeeds,specialPositionLocks,trainingFormationSeeds}=require('./strategies');
 const previewForSnapshot=(store,area,options={})=>previewForMap(area,{...options,encounterStage:encounterStage(store,area,options.phase)});
 
@@ -500,7 +501,7 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
   }
   if(area==='5-2'&&target==='C'&&args.heldSlots?.[0]?.pin&&requestedRoutes.some(option=>option.id==='5-2-training-barrage'))
     for(const rows of trainingFormationSeeds(ctx)){evaluate(rows);guideSeedKeys.add(idsKey(rows));}
-  for(const option of requestedRoutes)if(option.templates)for(const rows of guideSeeds(ctx,{...policy,minLevel:policy?.minLevel||1,templates:option.templates,fleetRequirement:option.fleetRequirement})){
+  for(const option of requestedRoutes)if(option.templates)for(const rows of guideSeeds(ctx,{...policy,minLevel:policy?.minLevel||1,templates:dualTarget.templates(option),fleetRequirement:option.fleetRequirement})){
     evaluate(rows);guideSeedKeys.add(idsKey(rows));
   }
   for(const rows of guideSeeds(ctx,policy)){
@@ -671,7 +672,8 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       (option.arrivalMode==='boss'?rankedChance.min*100:0)-planned.losShortfall*1e9+
       (seed.guideSuitable?3e9:0)+trainingEscorts*1e10+(trainingFlag&&seed.scheme.ships.length>=5?8e9:0)-extraSubs*2e9-trainingFuel*1e6+pathScores(seed,option).rank-seed.scores.routePriority*1e8+
       (option.resourceGoal?resourceRoutes.estimate(store,seed.scheme,seed.route,option).utility*1000:0)-
-      (transportFarming.applies(option)?transportFarming.estimate(store,seed.scheme,seed.route,option,pathScores(seed,option)).penalty:0);
+      (transportFarming.applies(option)?transportFarming.estimate(store,seed.scheme,seed.route,option,pathScores(seed,option)).penalty:0)-
+      (dualTarget.applies(option)?dualTarget.cost(store,seed.scheme,seed.route,option,pathScores(seed,option)).penalty:0);
     cached.set(key,rank);return rank;
   };
   const perPathSeeds=requestedRoutes.flatMap(option=>seeds.filter(s=>pathRank(s,option,true)>-Infinity)
@@ -1128,6 +1130,34 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
         const selected=new Set(finalists);viable.splice(0,viable.length,...samples.map(sample=>sample.row),...viable.filter(row=>!selected.has(row)));
       }
     }
+    if(dualTarget.applies(option)){
+      const eligible=viable.filter(executable);
+      const rawRank=row=>pathRank(row,option)+dualTarget.cost(store,row.scheme,row.route,option,pathScores(row,option)).penalty;
+      // Retain both a strong reference and economical, different hull shapes;
+      // compare only equally valid, fully fitted and executable candidates.
+      const shape=row=>row.route.ships.map(ship=>ship.stype).sort((a,b)=>a-b).join(',');
+      const shapes=[...new Set(eligible.map(shape))].slice(0,6);
+      const lightBySize=[2,3,4,5,6].map(size=>eligible.filter(row=>row.route.ships.length===size&&
+        (option.id==='2-1-dual-aviation-battleships'?
+          row.route.ships.filter(ship=>ship.stype===10).length===2&&row.route.ships.every(ship=>[2,3,4,10,13,14].includes(ship.stype)):
+          row.route.ships.filter(ship=>ship.stype===7).length>=3)));
+      const balancedRank=row=>rawRank(row)-dualTarget.cost(store,row.scheme,row.route,option,pathScores(row,option)).value*100000;
+      const ordered=[eligible.slice().sort((a,b)=>rawRank(b)-rawRank(a))[0],
+        ...lightBySize.map(rows=>rows.slice().sort((a,b)=>rawRank(b)-rawRank(a))[0]),
+        ...lightBySize.map(rows=>rows.slice().sort((a,b)=>balancedRank(b)-balancedRank(a))[0]),
+        ...lightBySize.map(rows=>rows[0]),
+        ...shapes.map(key=>eligible.filter(row=>shape(row)===key).sort((a,b)=>rawRank(b)-rawRank(a))[0]),
+        ...shapes.map(key=>eligible.find(row=>shape(row)===key))].filter(Boolean);
+      const finalists=[...new Set(ordered)].slice(0,12);
+      const readings=finalists.map(row=>({row,rawRank:rawRank(row),airTier:pathScores(row,option).airRankingTier,
+        cost:dualTarget.cost(store,row.scheme,row.route,option,pathScores(row,option)).value,
+        combat:dualTarget.combatReference(store,row.scheme,row.route,profileForRoute(area,row.route,routeProfilePaths(row.route,option)),args.landBases)}));
+      const chosen=dualTarget.choose(readings);
+      // If any reference is unavailable, preserve the original combat-first
+      // order rather than presenting a cheap but unverified fleet as safer.
+      const preferred=chosen?.map(value=>value.row)||finalists.slice().sort((a,b)=>rawRank(b)-rawRank(a));
+      if(preferred.length){const selected=new Set(preferred);viable.splice(0,viable.length,...preferred,...viable.filter(row=>!selected.has(row)));}
+    }
     const item=viable.find(executable),chance=item?strictChance(item,option):null;
     const closest=item||possible.slice().sort((a,b)=>pathRank(b,option)-pathRank(a,option))[0]||seeds[0];
     const diagnostics=routePlans.routeDiagnostics(closest?.route||initial,option);
@@ -1177,7 +1207,7 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
         (combatPriorityCount?'；2-3 六潜艇默认优先雷击输出，制空状态仍按实际配装计算':'')},
     recommendations:options.map((item,i)=>{
       const option=requestedRoutes.find(o=>o.key===item.routeKey);
-      let scheme=option.fallback||transportFarming.applies(option)?item.scheme:orderEquipment(store,item.scheme,args.heldSlots);
+      let scheme=option.fallback||transportFarming.applies(option)||dualTarget.applies(option)?item.scheme:orderEquipment(store,item.scheme,args.heldSlots);
       if(scheme!==item.scheme)ctx.preview.preview('fleet',scheme);
       let route=scheme===item.scheme?item.route:routes.evaluateSearchRoute(store,{area,target,phase,fleet:ctx.fleet,scheme});
       let profile=scheme===item.scheme?item.profile:profileForRoute(area,route,item.profile.routePaths?.map(p=>p.nodes));
@@ -1190,7 +1220,7 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       perf.stage('selection.fleet-order',()=>{
       // Reuse the existing equipped-winner evaluator. No new batch, hull
       // generation, or specialist fitting chain is started for these trials.
-      for(const proposal of area==='5-2'&&target==='C'||option.fallback||option.resourceGoal||transportFarming.applies(option)?[]:auxiliaryVariants(store,scheme,equipmentForFleet(inventory,scheme.ships,args.automaticFilters),{profile,heldSlots:args.heldSlots})){
+      for(const proposal of area==='5-2'&&target==='C'||option.fallback||option.resourceGoal||transportFarming.applies(option)||dualTarget.applies(option)?[]:auxiliaryVariants(store,scheme,equipmentForFleet(inventory,scheme.ships,args.automaticFilters),{profile,heldSlots:args.heldSlots})){
         auxiliaryRefinement.tried++;const trial=evaluateCandidate(scheme.ships.map(e=>ctx.byId.get(e.id)),proposal.scheme,true);
         if(!trial)continue;
         const next=pathScores(trial,option);
@@ -1204,7 +1234,7 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
         scheme=trial.scheme;route=trial.route;profile=profileForRoute(area,route,routeProfilePaths(route,option));scores=next;
         auxiliaryRefinement.improved++;perf.count('loadout.auxiliary.accepted');
       }
-      for(const choice of option.fallback||transportFarming.applies(option)?[]:fleetOrderChoices(store,scheme,profile,scheme.ships.map(e=>ctx.byId.get(e.id)),
+      for(const choice of option.fallback||transportFarming.applies(option)||dualTarget.applies(option)?[]:fleetOrderChoices(store,scheme,profile,scheme.ships.map(e=>ctx.byId.get(e.id)),
         {locked:positionLocks,air:scores})){
         fleetOrdering.tried++;
         const trial=evaluateCandidate(choice.scheme.ships.map(e=>ctx.byId.get(e.id)),choice.scheme,true);

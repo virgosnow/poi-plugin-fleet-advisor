@@ -42,6 +42,21 @@ test('optional transport objectives count sunk transports across the same battle
   const ordinary=assess(f,p,{route:{area:'2-2',targetNodes:['B']}});
   assert.equal(ordinary.diagnostics.target.objective,undefined,'ordinary forecasts retain their original shape');
 });
+test('2-1 combat references track the carrier and transports separately',()=>{
+  const f=fixture({count:6,type:2,fire:70,torpedo:50,armor:35,hp:60});
+  for(const [i,name,type] of [[0,'深海棲艦戦 Mark.II',6],[1,'深海棲艦攻',8],[2,'深海棲艦爆',7]])
+    f.store.const.$equips[200+i]={api_id:200+i,api_name:name,api_type:[0,0,type],api_baku:type===7?6:0,api_raig:type===8?6:0};
+  const option=plans.recommendedOptions('2-1','A').find(row=>row.id==='2-1-dual-carriers');
+  const map=previewForMap('2-1',{target:'A',paths:plans.optionPaths(option)});
+  const p={...map,referenceOnly:false,selectedPathsVerified:true,incomplete:false,truncated:false};
+  const result=assess(f,p,{route:{area:'2-1',targetNodes:['A']},objectiveEnemyGroups:{carrier:[1523],transport:[1513,1526]}});
+  assert.equal(result.status,'estimated',result.reasons?.join('；'));
+  const target=result.diagnostics.target,groups=target.objectiveGroups;
+  assert.equal(groups.carrier.seen,target.visits);assert.equal(groups.transport.seen,target.visits*2);
+  for(const group of Object.values(groups))assert(group.sunk<=group.seen);
+  const ordinary=assess(f,p,{route:{area:'2-1',targetNodes:['A']}});
+  assert.equal(ordinary.diagnostics.target.objectiveGroups,undefined);
+});
 test('1-6 terminal resource consumption cannot affect a later battle',()=>{
   const nodes=new Map([['E',{}],['F',{}],['B',{}]]),path=['A','E','G','F','B','N'];
   assert.equal(laterBattleExists(path,path.indexOf('N'),nodes),false);

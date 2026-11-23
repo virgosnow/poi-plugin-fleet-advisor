@@ -11,11 +11,12 @@ const {carrierStrike,openingAirStrike,openingTorpedo}=require('./scoring');
 
 // Fleet shapes live in the reviewed catalog; routing remains in normal_routes.
 const catalog=require('../../data/normal_route_guides.json').maps;
+const dualTarget=require('./dual_target_farming');
 const guideSource=area=>catalog[area]?.source||Object.entries(catalog).find(([key])=>key.startsWith(area+':'))?.[1].source;
 const guidePolicy=(area,target='boss',phase)=>{
   const entry=catalog[area+':'+(phase||target)]||catalog[area+':'+target]||catalog[area];
   if(!entry||entry.target!==target)return null;
-  const templates=[...new Map(entry.routes.flatMap(r=>(r.templates||[]).map(t=>[JSON.stringify(t),t]))).values()];
+  const templates=[...new Map(entry.routes.flatMap(r=>dualTarget.templates(r).map(t=>[JSON.stringify(t),t]))).values()];
   return {...entry,area,phase,templates,minShips:Math.min(...templates.map(t=>t.length))};
 };
 const guideShipAllowed=(policy,area,phase,row)=>row.level>=(row.stype===1&&policy.coastalMinLevel||policy.minLevel||1);
@@ -81,6 +82,13 @@ function guideSeeds(ctx,policy,sorterLimit=6){
   // the bounded seed pool instead of considering only high combat power.
   if(policy.area==='5-2'&&policy.target==='C')sorters.unshift((a,b)=>a.fuel-b.fuel||a.ammo-b.ammo||
     Number(b.stype===7)-Number(a.stype===7)||b.level-a.level||a.id-b.id);
+  if(policy.area==='2-1'&&policy.target==='A')sorters.unshift(
+    (a,b)=>a.fuel-b.fuel||a.ammo-b.ammo||b.power-a.power||a.id-b.id,
+    (a,b)=>a.stype===10&&b.stype===10?(a.fuel+a.ammo-Math.min(a.level,80))-(b.fuel+b.ammo-Math.min(b.level,80))||b.power-a.power:
+      b.power-a.power||a.fuel-b.fuel||a.id-b.id,
+    (a,b)=>a.stype===10&&b.stype===10?aviation(b)-aviation(a)||b.power-a.power:
+      b.power-a.power||a.fuel-b.fuel||a.id-b.id,
+    (a,b)=>Number(b.stype===7)-Number(a.stype===7)||b.power-a.power||a.fuel-b.fuel||a.id-b.id);
   const results=[];
   for(const slots of policy.templates)for(const compare of sorters.slice(0,sorterLimit)){
     const rows=ctx.fixed.map(id=>ctx.byId.get(id));

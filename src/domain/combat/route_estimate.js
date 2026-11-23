@@ -150,7 +150,7 @@ function combineBranches(readings){
     '总评价在所选分支内按参考概率加权；逐点明细为综合较不利分支的参考场景'])],
     diagnostics:{...conservative.diagnostics,representativePath:conservative.path,branches:summary}};
 }
-function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,objectiveEnemyIds,_singleBranch=false}={}){
+function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,objectiveEnemyIds,objectiveEnemyGroups,_singleBranch=false}={}){
   if(!scheme?.ships?.length||scheme.ships.length>6)return unknown('舰队资料不足');
   if(!profile||profile.referenceOnly||!profile.selectedPathsVerified)return unknown('所选路线尚未核对');
   if(!Number.isInteger(samples)||samples<LIMITS.samples||samples>64||samples%2)return unknown('参考场景数量无效');
@@ -161,7 +161,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       const rows=[];
       for(let i=0;i<profile.routePaths.length;i++){
         const result=evaluateRoute(store,scheme,{...profile,routePaths:[profile.routePaths[i]]},
-          {route,airPower,landBases,now,seed,samples,objectiveEnemyIds,_singleBranch:true});
+          {route,airPower,landBases,now,seed,samples,objectiveEnemyIds,objectiveEnemyGroups,_singleBranch:true});
         if(result.status!=='estimated')return result;
         rows.push({probability:chances[i],result});
       }
@@ -370,6 +370,8 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   const targetResults=targetBattle?{id:destination,visits:0,sVictories:0,severe:0,flagshipDamage:0,fleetDamage:0,includeNight:targetBattle.prep.includeNight||targetBattle.prep.kind==='nightBattle'}:null;
   const objectiveIds=Array.isArray(objectiveEnemyIds)&&objectiveEnemyIds.length?new Set(objectiveEnemyIds):null;
   if(targetResults&&objectiveIds)targetResults.objective={seen:0,sunk:0,allSunk:0};
+  if(targetResults&&objectiveEnemyGroups)targetResults.objectiveGroups=Object.fromEntries(
+    Object.keys(objectiveEnemyGroups).map(key=>[key,{seen:0,sunk:0}]));
   let objectiveProgress=0,ran=0,completed=0,stoppedBeforeTarget=0;
   const batches=[{progress:0,count:0},{progress:0,count:0}];
   for(let sample=0;sample<samples;sample++){
@@ -406,6 +408,11 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
           const sunk=indices.filter(index=>result.enemyHp[index]===0).length;
           targetResults.objective.seen+=indices.length;targetResults.objective.sunk+=sunk;
           targetResults.objective.allSunk+=Number(indices.length>0&&sunk===indices.length);
+        }
+        if(targetResults.objectiveGroups)for(const [key,ids] of Object.entries(objectiveEnemyGroups)){
+          const indices=step.prep.foes.flatMap((foe,index)=>ids.includes(foe.id)?[index]:[]);
+          targetResults.objectiveGroups[key].seen+=indices.length;
+          targetResults.objectiveGroups[key].sunk+=indices.filter(index=>result.enemyHp[index]===0).length;
         }
       }
       step.observed.visits++;
