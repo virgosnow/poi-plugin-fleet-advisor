@@ -29,6 +29,9 @@ module.exports=function shipDrag(root,onSwap,disabled=false){
       // Preserve the grab offset even if the page scrolled since pointerdown.
       const rect=drag.rect,ghost=drag.card.cloneNode(true);
       ghost.classList.add('paa-drag-ghost');ghost.setAttribute('aria-hidden','true');
+      const page=root.closest('.paa');
+      if(page?.dataset?.windowsFont)ghost.setAttribute('data-windows-font',page.dataset.windowsFont);
+      if(page?.lang)ghost.setAttribute('lang',page.lang);
       // The floating copy lives outside .paa, so closed disclosure styles do
       // not apply. Remove only collapsed stats; keep expanded stats visible.
       ghost.querySelectorAll('.paa-fleet-ship-stats').forEach(stats=>{
@@ -37,7 +40,7 @@ module.exports=function shipDrag(root,onSwap,disabled=false){
       });
       ghost.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));
       Object.assign(ghost.style,{position:'fixed',width:rect.width+'px',height:rect.height+'px',left:rect.left+'px',top:rect.top+'px',pointerEvents:'none',zIndex:'2147483000'});
-      const style=window.getComputedStyle(root.closest('.paa'));for(const name of ['bg','card','line','text','muted','accent','soft','good','bad'])ghost.style.setProperty('--paa-'+name,style.getPropertyValue('--paa-'+name));
+      const style=window.getComputedStyle(page);for(const name of ['bg','card','line','text','muted','accent','soft','good','bad'])ghost.style.setProperty('--paa-'+name,style.getPropertyValue('--paa-'+name));
       const hint=document.createElement('span');hint.className='paa-drag-hint';ghost.appendChild(hint);
       document.body.appendChild(ghost);drag.ghost=ghost;drag.hint=hint;drag.card.classList.add('is-dragging');root.classList.add('is-ship-dragging');
     }

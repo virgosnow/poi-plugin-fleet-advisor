@@ -81,7 +81,7 @@ module.exports=`
 .paa-tooltip-equipment-type{margin:0 0 4px;font-size:11px;line-height:18px;opacity:.8;overflow-wrap:anywhere}
 .paa-tooltip-equipment-owned{display:inline-block;margin-left:10px;white-space:nowrap;color:var(--paa-text)}
 .paa-tooltip-equipment .paa-tooltip-heading{display:flex;align-items:center;gap:5px}.paa-tooltip-equipment-icon{width:20px;height:20px;flex:none;object-fit:contain}
-.paa-tooltip-equipment{padding:6px 8px}.paa-tooltip-equipment .paa-tooltip-heading{margin-bottom:4px}.paa-tooltip-equipment .paa-tooltip-equipment-stats{grid-template-columns:repeat(auto-fit,minmax(min(94px,100%),1fr));gap:3px 8px}.paa-tooltip-equipment .paa-tooltip-equipment-stat{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:1px;padding:2px 5px;line-height:1.35}.paa-tooltip-equipment .paa-tooltip-equipment-value{text-align:left}.paa-tooltip-equipment .paa-tooltip-section+.paa-tooltip-section{margin-top:4px;padding-top:4px}
+.paa-tooltip-equipment{padding:6px 8px;pointer-events:none}.paa-tooltip-equipment .paa-tooltip-heading{margin-bottom:4px}.paa-tooltip-equipment .paa-tooltip-equipment-stats{grid-template-columns:repeat(auto-fit,minmax(min(94px,100%),1fr));gap:3px 8px}.paa-tooltip-equipment .paa-tooltip-equipment-stat{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:1px;padding:2px 5px;line-height:1.35}.paa-tooltip-equipment .paa-tooltip-equipment-value{text-align:left}.paa-tooltip-equipment .paa-tooltip-section+.paa-tooltip-section{margin-top:4px;padding-top:4px}
 @media(max-width:320px){.paa-tooltip-equipment-stats{column-gap:10px}.paa-tooltip-equipment-stat{padding-inline:4px;gap:4px}}
 .paa-tooltip-notes{font-size:11px;line-height:1.5;opacity:.75;white-space:pre-line}
 .paa-tooltip-compact .paa-tooltip-data-table th,.paa-tooltip-compact .paa-tooltip-data-table td{padding-top:3px;padding-bottom:3px}
@@ -210,4 +210,11 @@ module.exports+=`
 .paa summary *,.paa summary::before,.paa summary::after,.paa summary::marker,.paa button[aria-expanded] *,.paa button[aria-expanded]::before,.paa button[aria-expanded]::after{cursor:inherit}
 .paa button[aria-expanded]:disabled{cursor:default}
 .paa .paa-area-picker .paa-area-trigger:hover:not(:disabled){color:var(--paa-text)}
+/* poi assigns a font to every element. Scope the Windows locale font to the
+   plugin, including its detached tooltip and drag preview, without changing poi. */
+:is(.paa,.paa-tooltip,.paa-drag-ghost)[data-windows-font="zh-CN"]{--paa-font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif}
+:is(.paa,.paa-tooltip,.paa-drag-ghost)[data-windows-font="zh-TW"]{--paa-font-family:"Microsoft JhengHei UI","Microsoft JhengHei","Microsoft YaHei UI",sans-serif}
+:is(.paa,.paa-tooltip,.paa-drag-ghost)[data-windows-font="ja-JP"]{--paa-font-family:"Yu Gothic UI","Yu Gothic","Meiryo UI","Microsoft YaHei UI",sans-serif}
+:is(.paa,.paa-tooltip,.paa-drag-ghost)[data-windows-font],:is(.paa,.paa-tooltip,.paa-drag-ghost)[data-windows-font] *{font-family:var(--paa-font-family)}
+.paa[data-windows-font] .paa-map-probability-text{font-family:var(--paa-font-family)!important}
 `;

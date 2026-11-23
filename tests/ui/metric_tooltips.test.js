@@ -166,23 +166,23 @@ test('blue accuracy and gun fit retain separately identified values in one attri
  Object.assign(item,{stats:[['命中','+5（+5）']],statKeys:['accuracy'],gunFit:{known:true,delta:5},gunFitNote:'括号内为昼战适重'});
  const data=V.equipmentTooltipProps(item)['data-tooltip-content'];
  try{for(const [locale,blueNote,fitNote]of [
-  ['zh-CN','蓝色括号内为装备加成（含联动）','绿色括号内为昼战适重炮命中加成'],
-  ['zh-TW','藍色括號內為裝備加成（含聯動）','綠色括號內為晝戰適重炮命中加成'],
-  ['ja-JP','青い括弧内は装備ボーナス（組合せ含む）','緑の括弧内は昼戦の主砲フィット命中補正']]){
+  ['zh-CN','蓝色数字为装备加成（含联动）','绿色数字为昼战适重炮命中加成'],
+  ['zh-TW','藍色數字為裝備加成（含聯動）','綠色數字為晝戰適重炮命中加成'],
+  ['ja-JP','青い数値は装備ボーナス（組合せ含む）','緑の数値は昼戦の主砲フィット命中補正']]){
   i18n.setLocale(locale);const tip=doc.createElement('div');renderStructured(doc,tip,data,store);
   const accuracy=all(tip).find(n=>n.tag==='dd'&&n.children.some(child=>child.className==='paa-tooltip-mixed-positive'));
   assert(accuracy.children.some(n=>n.className==='paa-tooltip-mixed-positive'&&n.textContent==='+6'));
-  assert(accuracy.children.some(n=>n.className==='paa-tooltip-fit-positive'&&n.textContent==='（+5）'));
-  assert(accuracy.children.some(n=>n.className==='paa-tooltip-blue-bonus-value'&&n.textContent==='（+1）'));
+  assert(accuracy.children.some(n=>n.className==='paa-tooltip-fit-positive'&&n.textContent==='（+5'));
+  assert(accuracy.children.some(n=>n.className==='paa-tooltip-blue-bonus-value'&&n.textContent==='+1）'));
   assert(all(tip).some(n=>n.className.includes('paa-tooltip-notes')&&n.textContent.includes(blueNote)&&n.textContent.includes(fitNote)));
  }}finally{i18n.setLocale('zh-CN');}
  Object.assign(item,{stats:[['命中','-5（-5）']],gunFit:{known:true,delta:-5},gunFitNote:'括号内为昼战适重（预估）'});
  const penalty=doc.createElement('div');renderStructured(doc,penalty,V.equipmentTooltipProps(item)['data-tooltip-content'],store);
  const accuracy=all(penalty).find(n=>n.tag==='dd'&&n.children.some(child=>child.className==='paa-tooltip-mixed-negative'));
  assert(accuracy.children.some(n=>n.className==='paa-tooltip-mixed-negative'&&n.textContent==='-4'));
- assert(accuracy.children.some(n=>n.className==='paa-tooltip-fit-negative'&&n.textContent==='（-5）'));
- assert(accuracy.children.some(n=>n.className==='paa-tooltip-blue-bonus-value'&&n.textContent==='（+1）'));
- assert(all(penalty).some(n=>n.className.includes('paa-tooltip-notes')&&n.textContent.includes('红色括号内为昼战适重炮命中减成（预估）')));
+ assert(accuracy.children.some(n=>n.className==='paa-tooltip-fit-negative'&&n.textContent==='（-5'));
+ assert(accuracy.children.some(n=>n.className==='paa-tooltip-blue-bonus-value'&&n.textContent==='+1）'));
+ assert(all(penalty).some(n=>n.className.includes('paa-tooltip-notes')&&n.textContent.includes('红色数字为昼战适重炮命中减成（预估）')));
 });
 
 test('fit legends follow the visible adjustment and retain estimated status in every language',()=>{

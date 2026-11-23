@@ -1,5 +1,9 @@
 'use strict';
+const pluginTitle=require('../../host/plugin_title');
+const recommendationFilterConfig=require('../../config/recommendation_filters');
+const experimentalSettingsConfig=require('../../config/experimental_settings');
 const M=require('./model'),css=require('./styles');
+const {windowsFontLocale}=require('./typography');
 const {t,useLocale,setLocale,registerCatalog}=require('../../shared/i18n');
 const shellCatalog=require('../i18n/shell');
 require('../i18n/readability');
@@ -37,7 +41,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     useTooltip(React,tooltipRoot,mode,getStore);
     useNavigationMotion(React,tooltipRoot,mode);
     React.useEffect(()=>{
-      require('../../host/plugin_title').syncPluginTitle({host:typeof window==='undefined'?null:window,
+      pluginTitle.syncPluginTitle({host:typeof window==='undefined'?null:window,
         document:tooltipRoot.current?.ownerDocument,React,locale});
     },[locale]);
     React.useEffect(()=>{
@@ -53,8 +57,8 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     },[]);
     const [draftEpoch,setDraftEpoch]=React.useState(0);
     const [questNavigation,setQuestNavigation]=React.useState(null);
-    const [recommendationFilters,setRecommendationFilters]=React.useState(()=>getController()?.getRecommendationFilters?.()||require('../../config/recommendation_filters').normalize());
-    const [experimentalSettings,setExperimentalSettings]=React.useState(()=>getController()?.getExperimentalSettings?.()||require('../../config/experimental_settings').normalize());
+    const [recommendationFilters,setRecommendationFilters]=React.useState(()=>getController()?.getRecommendationFilters?.()||recommendationFilterConfig.normalize());
+    const [experimentalSettings,setExperimentalSettings]=React.useState(()=>getController()?.getExperimentalSettings?.()||experimentalSettingsConfig.normalize());
     const copyMcpAddress=async text=>{
       const document=tooltipRoot.current?.ownerDocument,navigator=document?.defaultView?.navigator;
       try{await navigator.clipboard.writeText(text);}
@@ -103,7 +107,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       const refresh=()=>{
         const service=getController();if(!service)return;
         const current=getMcpStatus();setMcpEnabledState(current.mcpEnabled);
-        const experiments=current.experimentalSettings||service.getExperimentalSettings?.()||require('../../config/experimental_settings').normalize();
+        const experiments=current.experimentalSettings||service.getExperimentalSettings?.()||experimentalSettingsConfig.normalize();
         setExperimentalSettings(previous=>JSON.stringify(previous)===JSON.stringify(experiments)?previous:experiments);
         const http=current.mcpHttp||null;setMcpHttp(previous=>JSON.stringify(previous)===JSON.stringify(http)?previous:http);
         const id=current.activeJobId;
@@ -197,7 +201,8 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     const stopping=status.state==='stopping'||externalJob?.state==='stopping';
     const feedback=running||['error','success','stopped'].includes(status.state)?h(ExecutionFeedback,
       {running,busy,stopping,status,job:externalJob,detail,copied,onCopy:copyDetail,progressRef}):null;
-    return h('section',{className:'paa',ref:tooltipRoot,'aria-label':t('舰队参谋')},
+    return h('section',{className:'paa',ref:tooltipRoot,'aria-label':t('舰队参谋'),lang:locale,
+      'data-windows-font':windowsFontLocale(locale,typeof process==='object'?process.platform:undefined)},
       h('style',null,css),
       h('div',{className:'paa-masthead','data-running':running},
       h('nav',{className:'paa-tabs','aria-label':t('编成方式')},

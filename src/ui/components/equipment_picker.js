@@ -152,8 +152,8 @@ function createEquipmentPicker(React){
         h('span',{className:'paa-equipment-stat'+(value.bonus?' is-blue':value.fit?' '+fitClass:'')},
           h('span',{className:hasValue?'paa-equipment-stat-value':'paa-equipment-stat-empty'},hasValue?(key==='range'?String(value.total):signed(value.total)):'—'),
           h('span',{className:'paa-equipment-stat-modifiers'},
-            value.fit?h('span',{className:fitClass},formatBonus(value.fit)):null,
-            value.bonus?h('span',{className:'is-blue'},formatBonus(value.bonus)):null)));
+            value.fit?h('span',{className:fitClass},value.bonus?'（'+signed(value.fit):formatBonus(value.fit)):null,
+            value.bonus?h('span',{className:'is-blue'},value.fit?signed(value.bonus)+'）':formatBonus(value.bonus)):null)));
     };
     const renderRow=(row,index)=>{
       const blue=blueFor(row),current=row.id===currentEquipment;

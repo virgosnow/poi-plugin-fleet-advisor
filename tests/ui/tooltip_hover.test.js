@@ -9,11 +9,24 @@ test('enemy-name tooltips activate only when their text is truncated',()=>{
   assert.equal(useTooltip.tooltipAllowed(node(false,60,60)),true);
 });
 
+test('equipment hover rectangle includes padding but avoids the slot and adjacent status',()=>{
+  const icon={getBoundingClientRect:()=>({left:20,right:40,top:22,bottom:42,width:20})};
+  const name={getBoundingClientRect:()=>({left:45,right:100,top:24,bottom:40,width:55})};
+  const status={getBoundingClientRect:()=>({left:105,right:125,width:20})};
+  const group={getBoundingClientRect:()=>({left:0,right:140,top:20,bottom:44}),
+    querySelector:selector=>selector.startsWith('.paa-equipment-icon')?icon:name,querySelectorAll:()=>[status]};
+  assert(useTooltip.equipmentHoverContains(group,18,20.5));
+  assert(useTooltip.equipmentHoverContains(group,103,43.5));
+  assert(!useTooltip.equipmentHoverContains(group,17,30),'slot number is outside');
+  assert(!useTooltip.equipmentHoverContains(group,104,30),'adjacent status is outside');
+  assert(!useTooltip.equipmentHoverContains(group,50,44),'adjacent row is outside');
+});
+
 function harness(structured,tooltipText='测试提示',getStore){
   const events=()=>({listeners:{},addEventListener(type,fn){(this.listeners[type]??=[]).push(fn);},
     removeEventListener(type,fn){this.listeners[type]=(this.listeners[type]||[]).filter(f=>f!==fn);},
     emit(type,event={}){for(const fn of this.listeners[type]||[])fn(event);}});
-  const rect={left:20,top:20,bottom:50,width:100,height:30},doc=events(),win=events(),popovers=[];let currentTip=null;
+  const rect={left:20,right:120,top:20,bottom:50,width:100,height:30},doc=events(),win=events(),popovers=[];let currentTip=null;
   const page={...events(),ownerDocument:doc,parentElement:null,contains:n=>n===target||popovers.includes(n),querySelectorAll:()=>popovers};
   const target={dataset:{tooltip:tooltipText,...(structured?{tooltipContent:JSON.stringify({sections:[]})}:{})},
     isConnected:true,getClientRects:()=>[rect],closest:selector=>selector==='[data-tooltip]'?target:null,
@@ -22,7 +35,7 @@ function harness(structured,tooltipText='测试提示',getStore){
   const other={closest:()=>null};
   doc.body={appendChild(node){currentTip=node;node.isConnected=true;}};
   doc.createElement=()=>({...events(),style:{setProperty(key,value){this[key]=value;}},children:[],appendChild(child){this.children.push(child);},
-    setAttribute(){},querySelector:()=>null,contains(n){return n===this;},getBoundingClientRect:()=>({width:100,height:40}),
+    attributes:{},setAttribute(key,value){this.attributes[key]=value;},querySelector:()=>null,contains(n){return n===this;},getBoundingClientRect:()=>({width:100,height:40}),
     remove(){this.isConnected=false;if(currentTip===this)currentTip=null;}});
   Object.assign(win,{innerWidth:1000,innerHeight:800,setTimeout,clearTimeout,getComputedStyle:()=>({getPropertyValue:()=>''}),
     MutationObserver:class{observe(){}disconnect(){}}});doc.defaultView=win;
@@ -37,15 +50,66 @@ test('portal tooltip inherits positive and negative colors from its page theme',
   assert.equal(h.tip.style['--paa-good'],'#087a59');assert.equal(h.tip.style['--paa-bad'],'#b42336');h.cleanup();
 });
 
-test('equipment inventory is read when the delayed tooltip opens',t=>{
+test('detached tooltips follow the current Windows language and leave other platforms unchanged',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const h=harness(false);
+  h.page.dataset={windowsFont:'ja-JP'};h.page.lang='ja-JP';
+  h.page.emit('pointerover',{target:h.target,buttons:0});t.mock.timers.tick(350);
+  assert.equal(h.tip.attributes['data-windows-font'],'ja-JP');assert.equal(h.tip.attributes.lang,'ja-JP');
+  h.page.emit('focusout',{});h.page.dataset.windowsFont='zh-TW';h.page.lang='zh-TW';
+  h.page.emit('pointerover',{target:h.target,buttons:0});t.mock.timers.tick(350);
+  assert.equal(h.tip.attributes['data-windows-font'],'zh-TW');assert.equal(h.tip.attributes.lang,'zh-TW');
+  h.page.emit('focusout',{});delete h.page.dataset.windowsFont;
+  h.page.emit('pointerover',{target:h.target,buttons:0});t.mock.timers.tick(350);
+  assert.equal(h.tip.attributes['data-windows-font'],undefined);h.cleanup();
+});
+
+test('equipment inventory is read when its tooltip opens',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   const store={info:{equips:{1:{api_slotitem_id:35}}}},h=harness(true,'装备',()=>store);
   h.target.dataset.tooltipContent=JSON.stringify({kind:'equipment',equipmentMasterId:35,sections:[]});
-  h.page.emit('pointerover',{target:h.target,buttons:0});store.info.equips[2]={api_slotitem_id:35};
-  t.mock.timers.tick(350);assert(h.tip);
+  store.info.equips[2]={api_slotitem_id:35};h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});
+  assert(h.tip,'equipment details open immediately');
   const type=h.tip.children.find(n=>n.className==='paa-tooltip-equipment-type');
   assert.equal(type.children.find(n=>n.className==='paa-tooltip-equipment-owned').textContent,'持有 2 件');
   h.cleanup();
+});
+test('equipment details close after a short delay even if the pointer enters the panel',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const h=harness(true,'装备');
+  h.target.dataset.tooltipContent=JSON.stringify({kind:'equipment',sections:[]});
+  h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});
+  const tip=h.tip;assert(tip);
+  h.page.emit('pointerout',{target:h.target,relatedTarget:tip});
+  tip.emit('pointerenter');t.mock.timers.tick(79);assert.equal(h.tip,tip);
+  t.mock.timers.tick(1);assert.equal(h.tip,null,'hovering the panel cannot keep equipment details open');
+  h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});assert(h.tip);
+  h.tip.emit('pointerenter');t.mock.timers.tick(80);assert.equal(h.tip,null);h.cleanup();
+});
+test('briefly leaving and returning to equipment cancels the close without flicker',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const h=harness(true,'装备');
+  h.target.dataset.tooltipContent=JSON.stringify({kind:'equipment',sections:[]});
+  h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});
+  const tip=h.tip;assert(tip);h.page.emit('pointerout',{target:h.target,relatedTarget:h.other});
+  t.mock.timers.tick(40);h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});
+  t.mock.timers.tick(80);assert.equal(h.tip,tip);
+  h.page.emit('pointerout',{target:h.target,relatedTarget:h.other});t.mock.timers.tick(80);assert.equal(h.tip,null);
+  h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});assert(h.tip);assert.notEqual(h.tip,tip);h.cleanup();
+});
+test('moving directly between equipment switches the shown detail immediately',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const h=harness(true,'装备一');
+  h.target.dataset.tooltipContent=JSON.stringify({kind:'equipment',title:'装备一',sections:[]});
+  const second={...h.target,dataset:{tooltip:'装备二',tooltipContent:JSON.stringify({kind:'equipment',title:'装备二',sections:[]})}};
+  second.closest=selector=>selector==='[data-tooltip]'?second:null;
+  h.page.contains=node=>node===h.target||node===second;
+  h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});const first=h.tip;assert(first);
+  h.page.emit('pointermove',{type:'pointermove',target:second,buttons:0});
+  assert(h.tip);assert.notEqual(h.tip,first);assert.equal(h.tip.children[0].textContent,'装备二');h.cleanup();
+});
+test('equipment details remain available for keyboard focus until focus leaves',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const h=harness(true,'装备');
+  h.target.dataset.tooltipContent=JSON.stringify({kind:'equipment',sections:[]});
+  h.page.emit('focusin',{type:'focusin',target:h.target,buttons:0});t.mock.timers.tick(350);
+  const tip=h.tip;assert(tip);t.mock.timers.tick(1000);assert.equal(h.tip,tip);
+  h.page.emit('focusout',{});assert.equal(h.tip,null);h.cleanup();
 });
 test('focus-only equipment rows ignore pointer hover but remain available to keyboard focus',t=>{
   t.mock.timers.enable({apis:['setTimeout']});const h=harness(false,'装备详情');
@@ -55,19 +119,20 @@ test('focus-only equipment rows ignore pointer hover but remain available to key
   h.page.emit('focusin',{type:'focusin',target:h.target,buttons:0});t.mock.timers.tick(350);
   assert(h.tip,'keyboard focus retains access to equipment details');h.cleanup();
 });
-test('equipment tooltip stays open across the icon, name and gap without extending to the row',t=>{
-  t.mock.timers.enable({apis:['setTimeout']});const h=harness(false,'装备详情');
+test('equipment tooltip stays open throughout the expanded rectangle and closes outside it',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const h=harness(true,'装备详情');
+  h.target.dataset.tooltipContent=JSON.stringify({kind:'equipment',sections:[]});
   h.target.hasAttribute=key=>key==='data-tooltip-focus-only';
   h.target.closest=selector=>['[data-tooltip]','[data-equipment-tooltip-group]'].includes(selector)?h.target:null;
   const icon={getBoundingClientRect:()=>({left:20,right:40,top:20,bottom:40})};
   const name={getBoundingClientRect:()=>({left:48,right:108,top:22,bottom:38})};
   h.target.querySelector=selector=>selector.startsWith('.paa-equipment-icon')?icon:selector.startsWith('.paa-wb-gear-name')?name:null;
   const move=(x,y)=>h.page.emit('pointermove',{type:'pointermove',target:h.target,buttons:0,clientX:x,clientY:y});
-  move(30,30);t.mock.timers.tick(350);const tip=h.tip;assert(tip);
-  move(44,30);t.mock.timers.tick(350);assert.strictEqual(h.tip,tip,'the gap keeps the same tooltip');
-  move(70,30);t.mock.timers.tick(350);assert.strictEqual(h.tip,tip,'the name keeps the same tooltip');
-  move(120,30);t.mock.timers.tick(500);assert.equal(h.tip,null,'blank space remains outside the trigger');
-  move(44,45);t.mock.timers.tick(350);assert.equal(h.tip,null,'the gap does not extend below the label');
+  move(30,30);const tip=h.tip;assert(tip);
+  move(44,20.5);assert.strictEqual(h.tip,tip,'expanded top edge and gap retain the tooltip');
+  move(113,49.5);assert.strictEqual(h.tip,tip,'the name has padding on the right and bottom');
+  move(115,30);t.mock.timers.tick(80);assert.equal(h.tip,null,'blank space remains outside the trigger');
+  move(44,49.8);assert.equal(h.tip,null,'the rectangle remains inside its row');
   h.cleanup();
 });
 test('reward item inventory is read when the delayed tooltip opens',t=>{

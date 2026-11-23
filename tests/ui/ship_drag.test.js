@@ -9,7 +9,7 @@ function fixture(){
     closest(selector){return selector==='[data-fleet-slot]'?this:null;},
     getBoundingClientRect(){return {left:i%2*210,top:Math.floor(i/2)*210-scroll,width:200,height:200};},
     cloneNode(){const detail={dataset:{open:String(!!this.attributesOpen)},removed:false,remove(){this.removed=true;}};
-      return {detail,classList:classes(),style:{setProperty(){}},setAttribute(){},
+      return {detail,classList:classes(),style:{setProperty(){}},attributes:{},setAttribute(key,value){this.attributes[key]=value;},
         querySelectorAll:selector=>selector==='.paa-fleet-ship-stats'?[{closest:s=>s==='.paa-collapse'?detail:null}]:[],
         appendChild(){},remove(){ghosts.splice(ghosts.indexOf(this),1);}};}}));
   const root={classList:classes(),contains:card=>cards.includes(card),closest:()=>root,
@@ -54,6 +54,13 @@ test('the floating card preserves expanded attributes and hides collapsed attrib
     assert.equal(f.cards[0].attributesOpen,open);
     f.pointer('pointercancel',250,60);f.dispose();
   }
+});
+
+test('the detached drag preview keeps the plugin language and Windows font',()=>{
+  const f=fixture();f.root.dataset={windowsFont:'ja-JP'};f.root.lang='ja-JP';
+  f.pointer('pointerdown',40,40);f.pointer('pointermove',250,60);
+  assert.equal(f.ghosts[0].attributes['data-windows-font'],'ja-JP');assert.equal(f.ghosts[0].attributes.lang,'ja-JP');
+  f.pointer('pointercancel',250,60);f.dispose();
 });
 
 test('scrolling both ways retargets a stationary drag and preserves its floating position',()=>{

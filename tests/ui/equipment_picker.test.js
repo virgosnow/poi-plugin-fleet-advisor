@@ -56,6 +56,22 @@ test('equipment blue totals and sorting follow the candidate and existing draft 
   assert.equal(read(101).values.find(value=>value.label==='火力').value,6);
 });
 
+test('equipment table combines fit and blue bonuses while preserving their colors',()=>{
+  const state=fixture();
+  state.info.ships[1].api_ship_id=963;
+  state.const.$ships[963]={api_id:963,api_name:'test',api_ctype:1,api_stype:2,api_aftershipid:'0',api_slot_num:2};
+  state.info.equips[101]={api_slotitem_id:3,api_level:0};
+  state.const.$equips[3]={api_name:'gun',api_type:[0,0,1,1],api_houg:1,api_houm:0,api_houk:0};
+  const render=harness(),entry={id:1,slots:[-1,-1],ex:-1};
+  for(const [fit,fitText,tone] of [[5,'（+5','is-fit-positive'],[-5,'（-5','is-fit-negative']]){
+    const row={id:101,masterId:3,name:'gun',categoryId:4,gunFit:{known:true,delta:fit}};
+    const tree=render({rows:[row],store:state,shipEntry:entry,sort:'accuracy:desc'});
+    const cell=walk(tree).find(n=>n.type==='td'&&n.props['data-column']==='accuracy');
+    assert(walk(cell).some(n=>n.props.className===tone&&text(n)===fitText));
+    assert(walk(cell).some(n=>n.props.className==='is-blue'&&text(n)==='+1）'));
+  }
+});
+
 test('equipment picker displays a table, available counts, current, and draft actions',()=>{
   const calls=[],render=harness();
   const tree=render({index:1,slot:2,search:'',group:'air',category:'2',sort:'aa:desc',currentEquipment:1,

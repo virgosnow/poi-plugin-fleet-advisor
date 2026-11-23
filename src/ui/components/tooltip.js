@@ -1,5 +1,6 @@
 'use strict';
 const {CLOSE_DELAY}=require('./hover_timing');
+const EQUIPMENT_CLOSE_DELAY=80;
 const {EVENT:POINTER_GUARD}=require('./tooltip_pointer_guard');
 const {t,registerCatalog,subscribe:subscribeLocale}=require('../../shared/i18n');
 const mechanismDisplay=require('../i18n/mechanism_display');
@@ -33,6 +34,12 @@ registerCatalog('zh-TW',{'tooltip.blueUnknown':'部分裝備加成待確認','to
   'tooltip.fitPositiveLegend':'綠色括號內為晝戰適重炮命中加成','tooltip.fitNegativeLegend':'紅色括號內為晝戰適重炮命中減成','tooltip.fitEstimated':'（預估）'});
 registerCatalog('ja',{'tooltip.blueUnknown':'一部の装備ボーナスは要確認','tooltip.blueLegend':'青い括弧内は装備ボーナス（組合せ含む）',
   'tooltip.fitPositiveLegend':'緑の括弧内は昼戦の主砲フィット命中補正','tooltip.fitNegativeLegend':'赤い括弧内は昼戦の主砲フィット命中ペナルティ','tooltip.fitEstimated':'（推定）'});
+registerCatalog('zh-CN',{'tooltip.blueMixedLegend':'蓝色数字为装备加成（含联动）',
+  'tooltip.fitPositiveMixedLegend':'绿色数字为昼战适重炮命中加成','tooltip.fitNegativeMixedLegend':'红色数字为昼战适重炮命中减成'});
+registerCatalog('zh-TW',{'tooltip.blueMixedLegend':'藍色數字為裝備加成（含聯動）',
+  'tooltip.fitPositiveMixedLegend':'綠色數字為晝戰適重炮命中加成','tooltip.fitNegativeMixedLegend':'紅色數字為晝戰適重炮命中減成'});
+registerCatalog('ja',{'tooltip.blueMixedLegend':'青い数値は装備ボーナス（組合せ含む）',
+  'tooltip.fitPositiveMixedLegend':'緑の数値は昼戦の主砲フィット命中補正','tooltip.fitNegativeMixedLegend':'赤い数値は昼戦の主砲フィット命中ペナルティ'});
 let nextId=0;
 // Some labels need help only when their rendered text is actually clipped.
 function tooltipAllowed(node){return !node?.hasAttribute?.('data-tooltip-overflow')||node.scrollWidth>node.clientWidth;}
@@ -41,12 +48,14 @@ function equipmentHoverContains(group,x,y){
   const icon=group.querySelector('.paa-equipment-icon,.paa-equipment-row-icon');
   const name=group.querySelector('.paa-wb-gear-name,.paa-equipment-row-label strong,.paa-airbase-slot-name');
   if(!icon||!name)return false;
-  const a=icon.getBoundingClientRect(),b=name.getBoundingClientRect();
-  const inside=r=>x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom;
-  if(inside(a)||inside(b))return true;
-  const left=a.right<=b.left?a.right:b.right<=a.left?b.right:null;
-  const right=a.right<=b.left?b.left:b.right<=a.left?a.left:null;
-  return left!==null&&x>=left&&x<=right&&y>=Math.max(a.top,b.top)&&y<=Math.min(a.bottom,b.bottom);
+  const a=icon.getBoundingClientRect(),b=name.getBoundingClientRect(),row=group.getBoundingClientRect();
+  const extras=[...(group.querySelectorAll?.('.paa-wb-aircraft-count,.paa-wb-kept,.paa-airbase-slot-state')||[])]
+    .map(node=>node.getBoundingClientRect()).filter(rect=>rect.width>0&&rect.left>=b.right);
+  const left=Math.max(row.left+1,a.left-2),right=Math.min(row.right-2,b.right+6,...extras.map(rect=>rect.left-2));
+  return x>=left&&x<=right&&y>=row.top+.5&&y<=row.bottom-.5;
+}
+function equipmentTooltipTarget(node){
+  try{return JSON.parse(node?.dataset?.tooltipContent||'null')?.kind==='equipment';}catch(_){return false;}
 }
 // An SVG group can include a clipped, full-size game texture atlas. Browsers
 // include that image in its client bounds despite the visible clip, so map
@@ -116,7 +125,7 @@ function renderStructured(doc,tip,raw,store){
   if(!content||!Array.isArray(content.sections)||content.sections.some(s=>!Array.isArray(s.columns)||!Array.isArray(s.rows)||s.rows.some(r=>!Array.isArray(r))))return false;
   const blue=content.kind==='equipment'&&content.blueBonusContext?addBlueStats(content,store):null;
   const blueValues=new Map((blue?.values||[]).map(row=>[row.label,row.value]));
-  let shownFit=null;
+  let shownFit=null,shownMixed=false;
   const text=(tag,cls,value)=>{const el=doc.createElement(tag);el.className=cls;el.textContent=String(value??'—');return el;};
   tip.className+=' paa-tooltip-structured'+(content.compact?' paa-tooltip-compact':'')+(content.kind==='equipment'?' paa-tooltip-equipment':'');
   if(content.title&&content.kind!=='reward-item'){
@@ -158,15 +167,14 @@ function renderStructured(doc,tip,raw,store){
         if(amount){const match=String(statValue).match(/^([+-]?\d+(?:\.\d+)?)(.*)$/),total=match?Number((Number(match[1])+amount).toFixed(1)):null;
           statValue=(total===null?String(statValue):(total>=0?`+${total}`:String(total))+match[2])+`（${amount>0?'+':''}${amount}）`;}
         const value=text('dd','paa-tooltip-equipment-value'+tone,typeof statValue==='string'?t(statValue):statValue);
-        // A single accuracy value can contain both modifiers. Keep the fit
-        // bracket distinct when the rest of the value is blue for equipment.
         if(amount&&fitMatch){
           const suffix=`（${amount>0?'+':''}${amount}）`,combined=String(statValue),fitStart=combined.length-suffix.length-fitMatch[2].length;
+          shownMixed=true;
           value.className+=' has-mixed-bonuses';
           value.textContent='';
           value.appendChild(text('span','paa-tooltip-mixed-'+fitTone,combined.slice(0,fitStart)));
-          value.appendChild(text('span','paa-tooltip-fit-'+fitTone,fitMatch[2]));
-          value.appendChild(text('span','paa-tooltip-blue-bonus-value',suffix));
+          value.appendChild(text('span','paa-tooltip-fit-'+fitTone,fitMatch[2].slice(0,-1)));
+          value.appendChild(text('span','paa-tooltip-blue-bonus-value',suffix.slice(1)));
         }
         pair.appendChild(value);
         list.appendChild(pair);
@@ -183,8 +191,9 @@ function renderStructured(doc,tip,raw,store){
     section.appendChild(table);if(s.note)section.appendChild(text('div','paa-tooltip-notes',mechanismDisplay.text(s.note)));tip.appendChild(section);
   }
   const notes=metricDisplay.notes(content).filter((note,index)=>!shownFit||!String(content.notes?.[index]||'').startsWith('括号内为昼战适重')).filter(Boolean);
-  if(blueValues.size)notes.push(t('tooltip.blueLegend'));
-  if(shownFit)notes.push(t(shownFit==='positive'?'tooltip.fitPositiveLegend':'tooltip.fitNegativeLegend')+
+  if(blueValues.size)notes.push(t(shownMixed?'tooltip.blueMixedLegend':'tooltip.blueLegend'));
+  if(shownFit)notes.push(t(shownMixed?(shownFit==='positive'?'tooltip.fitPositiveMixedLegend':'tooltip.fitNegativeMixedLegend'):
+    (shownFit==='positive'?'tooltip.fitPositiveLegend':'tooltip.fitNegativeLegend'))+
     ((content.notes||[]).some(note=>String(note).startsWith('括号内为昼战适重')&&String(note).includes('预估'))?t('tooltip.fitEstimated'):''));
   if(blue&&!blue.known)notes.push(t('tooltip.blueUnknown'));
   if(notes.length)tip.appendChild(text('div','paa-tooltip-section paa-tooltip-notes',notes.join('\n')));
@@ -364,12 +373,12 @@ module.exports=function useTooltip(React,root,scope,getStore){
   React.useEffect(()=>{
     const page=root.current;if(!page)return;
     const doc=page.ownerDocument,win=doc.defaultView;
-    let tip=null,target=null,anchor=null,previousDescription=null,timer=null,leaveTimer=null,descriptionAdded=false,shownText=null,shownContent=null,pointerGuard=null,pendingPopover=null,lastPointer=null;
+    let tip=null,target=null,anchor=null,previousDescription=null,timer=null,leaveTimer=null,descriptionAdded=false,shownText=null,shownContent=null,pointerGuard=null,pendingPopover=null,lastPointer=null,equipmentTip=false;
     const popoverTimers=new Set();
     const hide=()=>{
       if(timer!==null){win.clearTimeout(timer);timer=null;}
       if(leaveTimer!==null){win.clearTimeout(leaveTimer);leaveTimer=null;}
-      tip?.remove();tip=null;shownText=null;shownContent=null;
+      tip?.remove();tip=null;shownText=null;shownContent=null;equipmentTip=false;
       if(anchor&&descriptionAdded){if(previousDescription===null)anchor.removeAttribute('aria-describedby');else anchor.setAttribute('aria-describedby',previousDescription);}
       target=null;anchor=null;descriptionAdded=false;
     };
@@ -379,13 +388,15 @@ module.exports=function useTooltip(React,root,scope,getStore){
     const cancelLeave=()=>{if(leaveTimer!==null){win.clearTimeout(leaveTimer);leaveTimer=null;}};
     const scheduleLeave=()=>{
       if(!tip){hide();return;}
-      if(leaveTimer===null)leaveTimer=win.setTimeout(hide,CLOSE_DELAY);
+      if(leaveTimer===null)leaveTimer=win.setTimeout(hide,equipmentTip?EQUIPMENT_CLOSE_DELAY:CLOSE_DELAY);
     };
     const visible=node=>node?.isConnected&&page.contains(node)&&node.getClientRects().length>0&&!node.closest('[hidden],[inert],[aria-hidden="true"]');
     const display=()=>{
       timer=null;
       if(!visible(target)||!visible(anchor)||!target.dataset.tooltip||!tooltipAllowed(target)){hide();return;}
       tip=doc.createElement('div');tip.className='paa-tooltip';tip.id=`paa-tip-${++nextId}`;tip.setAttribute('role','tooltip');
+      if(page.dataset?.windowsFont)tip.setAttribute('data-windows-font',page.dataset.windowsFont);
+      if(page.lang)tip.setAttribute('lang',page.lang);
       shownText=target.dataset.tooltip;shownContent=target.dataset.tooltipContent;
       let store;try{store=getStore?.();}catch(_){/* An unavailable inventory must not block the tooltip. */}
       const structured=shownContent&&renderStructured(doc,tip,shownContent,store);
@@ -393,12 +404,13 @@ module.exports=function useTooltip(React,root,scope,getStore){
       const theme=win.getComputedStyle(page);
       for(const key of ['--paa-card','--paa-text','--paa-line','--paa-good','--paa-bad'])tip.style.setProperty(key,theme.getPropertyValue(key));
       const content=structured?JSON.parse(shownContent):null;
+      equipmentTip=content?.kind==='equipment';
       const columns=structured?Math.max(0,...content.sections.map(s=>s.columns.length)):0;
       tip.style.maxWidth=(structured?structuredWidth(content,win.innerWidth):Math.max(40,Math.min(360,win.innerWidth-16)))+'px';tip.style.maxHeight=Math.max(40,Math.min(structured?480:Infinity,win.innerHeight-16))+'px';
       if(structured){
         if(columns>=4||content.kind==='equipment')tip.style.width=tip.style.maxWidth;
       }
-      tip.addEventListener('pointerenter',cancelLeave);
+      tip.addEventListener('pointerenter',()=>{if(equipmentTip)scheduleLeave();else cancelLeave();});
       tip.addEventListener('pointerleave',event=>{if(!target?.contains(event.relatedTarget))scheduleLeave();});
       const attack=tip.querySelector('.paa-tooltip-attack-indexed');
       if(attack){
@@ -429,10 +441,11 @@ module.exports=function useTooltip(React,root,scope,getStore){
       hide();target=next;
       const control=event.target.closest('button,input,select');
       anchor=control&&next.contains(control)?control:next.querySelector('button,input,select')||next;
-      // Do not restart the timer as the pointer moves within the same control.
-      timer=win.setTimeout(display,350);
+      // Equipment follows the pointer immediately; other hints keep their delay.
+      if(pointer&&equipmentTooltipTarget(next))display();
+      else timer=win.setTimeout(display,350);
     };
-    const leave=event=>{if(target?.contains(event.relatedTarget)||tip?.contains(event.relatedTarget))return;scheduleLeave();};
+    const leave=event=>{if(target?.contains(event.relatedTarget)||(!equipmentTip&&tip?.contains(event.relatedTarget)))return;scheduleLeave();};
     const dismiss=event=>{if(!tip?.contains(event.target))hide();};
     const guardPointer=event=>{if(Number.isFinite(event.detail?.x)&&Number.isFinite(event.detail?.y)){pointerGuard=event.detail;hide();}};
     // Track real pointer clicks while a lightweight picker is open. React can
@@ -473,6 +486,7 @@ module.exports=function useTooltip(React,root,scope,getStore){
 module.exports.position=position;
 module.exports.anchorRect=anchorRect;
 module.exports.tooltipAllowed=tooltipAllowed;
+module.exports.equipmentHoverContains=equipmentHoverContains;
 module.exports.equipmentOwnedCount=equipmentOwnedCount;
 module.exports.renderContent=renderContent;
 module.exports.renderStructured=renderStructured;
