@@ -933,10 +933,15 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(reusableCombat&&asyncAvailable)asyncCombat.current={report,key:combatKey,value:reusableCombat};
       const asyncValue=!dirty&&!preselecting&&!working&&asyncCombat.current?.report===report&&
         asyncCombat.current?.key===combatKey?asyncCombat.current.value:null;
+      // A recreated inspection is still the same battle when its relevant
+      // content is unchanged. Reuse the service's completed result before
+      // showing a pending state or starting another background worker.
+      const cachedCombat=kind==='normal'&&selectedRoute&&!dirty&&!preselecting&&!working&&report.valid?
+        getController()?.getCachedWorkbenchCombat?.({store,report,option:selectedRoute,landBases:routeBases}):null;
       const requestCombat=kind==='normal'&&asyncAvailable&&!paused&&!working&&!dirty&&!preselecting&&report.valid&&
-        selectedRoute&&(!combatDeferredPhase||combatDeferredPhase!==effectivePhase)&&!reusableCombat&&!asyncValue;
+        selectedRoute&&(!combatDeferredPhase||combatDeferredPhase!==effectivePhase)&&!reusableCombat&&!asyncValue&&!cachedCombat;
       const combat=kind==='normal'&&(!combatDeferredPhase||combatDeferredPhase!==effectivePhase)?
-        reusableCombat||(requestCombat?{status:'pending',reasons:['正在核对当前编成与路线']}:
+        reusableCombat||cachedCombat||(requestCombat?{status:'pending',reasons:['正在核对当前编成与路线']}:
           asyncValue||assessCombat({store,report,option:selectedRoute,dirty:dirty||preselecting||working,landBases:routeBases})):
         currentDraftCombat||{status:'awaitingCompletion'};
       if(selectedRoute&&combat?.balance&&!dirty&&!preselecting&&!working)selectedRoute.combat=combat;

@@ -655,6 +655,22 @@ test('workbench discards an asynchronous forecast if a draft ship changes before
   }finally{cleanup?.();}
 });
 
+test('a content-cached draft forecast renders immediately without scheduling a worker',()=>{
+  const h=harness(),plans=require('../../src/domain/routes/route_plans');
+  h.set('area','1-1');h.set('mapRoute',plans.recommendedOptions('1-1')[0].key);
+  const slots=[W.entry(h.store,1),null,null,null,null,null];h.set('slots',slots);
+  const settings={kind:'normal',fleet:1,area:'1-1',target:'boss',phase:'',missionId:1,revision:0};
+  h.set('report',W.inspect(h.service,h.store,slots,settings));assert(h.get('report').valid);
+  let requests=0,captured;h.service.assessWorkbenchCombat=()=>{requests++;throw Error('cached battle should not start a worker');};
+  const {WorkbenchCombatCache,key}=require('../../src/application/workbench_combat_cache'),cache=new WorkbenchCombatCache();
+  h.service.getCachedWorkbenchCombat=input=>{captured=input;return cache.get(input);};
+  h.render();assert(key(captured));cache.putKey(key(captured),{status:'estimated',balance:{label:'明显优势',blueShare:.7}});
+  h.set('report',W.inspect(h.service,h.store,slots,settings));
+  const tree=h.render();assert(h.find(tree,n=>n.props.className==='paa-combat-balance'));
+  const effect=[...h.effects].reverse().find(entry=>String(entry.fn).includes('service.assessWorkbenchCombat({store,report'));
+  assert(effect);assert.equal(effect.fn(),undefined);assert.equal(requests,0);
+});
+
 test('game data changes do not recalculate a retained draft until explicitly edited',()=>{
   const h=harness(),original=W.mapOverview;let calculations=0;
   h.set('area','3-5');h.store.info.maps={35:{api_gauge_type:1,api_required_defeat_count:5,api_defeat_count:1}};

@@ -27,6 +27,7 @@ const {PerformanceLogs}=require('../infrastructure/cache/performance_logs');
 const {DiagnosticLogs}=require('../infrastructure/cache/diagnostic_logs');
 const {atomicWriteSync}=require('../infrastructure/persistence/atomic_write');
 const {inspectCache,maintainCache}=require('../infrastructure/cache/recommendation_cache');
+const {WorkbenchCombatCache,key:workbenchCombatKey}=require('./workbench_combat_cache');
 
 const JOB_RETENTION_MS=24*60*60*1000;
 const TERMINAL=new Set(['succeeded','failed','cancelled','interrupted']);
@@ -51,6 +52,7 @@ function observedState(state,shipIds=[]) {
 class FleetAdvisorService {
   constructor({controller,getStore,storageDir,hostLocale,now=()=>Date.now(),createRecommendationWorker,prepareRecommendationWorker,releaseRecommendationWorker,readQuests,eventTarget=globalThis.window}) {
     this.controller=controller;this.getStore=getStore;this.now=now;this.storageDir=storageDir;
+    this.workbenchCombatCache=new WorkbenchCombatCache();
     this.sortieReturnObserver=new (sortieReturn.SortieReturnObserver)({now});
     try{this.sortieReturnObserver.observe(null,getStore());}catch(_){/* Store may not be ready at startup. */}
     this.sortieEventTarget=eventTarget;
@@ -264,6 +266,7 @@ class FleetAdvisorService {
   async clearRecommendationCache(kind){
     if(!['results','calculations','gameData','logs','all'].includes(kind))throw error('INVALID_QUERY','无效的缓存类别');
     const maintenance=await this.recommendations.maintain(async()=>{
+      if(['results','calculations','all'].includes(kind))this.workbenchCombatCache?.clear();
       const operations=[];
       if(kind!=='gameData')operations.push(()=>maintainCache(this.recommendations.cacheDir,{clear:kind}));
       if(kind==='gameData'||kind==='all')operations.push(()=>this.questProgress.clearCache());
@@ -415,7 +418,14 @@ class FleetAdvisorService {
     const args=JSON.parse(JSON.stringify(input));
     return this.recommendations.run(method,snapshot,args,undefined,isCurrent);
   }
-  assessWorkbenchCombat(input,isCurrent){return this.runWorkbenchCombat('assessWorkbenchCombat',input,isCurrent);}
+  getCachedWorkbenchCombat(input){return this.workbenchCombatCache?.get(input)||null;}
+  async assessWorkbenchCombat(input,isCurrent){
+    const key=workbenchCombatKey(input),cached=key&&this.workbenchCombatCache?.getKey(key);
+    if(cached&&(!isCurrent||isCurrent()))return cached;
+    const result=await this.runWorkbenchCombat('assessWorkbenchCombat',input,isCurrent);
+    if(key&&(!isCurrent||isCurrent())&&workbenchCombatKey(input)===key)this.workbenchCombatCache?.putKey(key,result);
+    return result;
+  }
   selectWorkbenchLandBaseCombat(input,isCurrent){return this.runWorkbenchCombat('selectWorkbenchLandBaseCombat',input,isCurrent);}
   async recommendPracticeFleet({snapshotId,...args},onProgress){
     const snapshot=this.snapshots.get(snapshotId),settings=this.getRecommendationFilters().practice;
@@ -571,7 +581,7 @@ class FleetAdvisorService {
     return {jobId,state:'stopping'};
   }
   stop(){if(this.activeJobId)return this.cancelJob({jobId:this.activeJobId});return this.controller.stop();}
-  async dispose(){this.disposed=true;this.sortieEventTarget?.removeEventListener?.('game.response',this.onSortieResponse);
+  async dispose(){this.disposed=true;this.workbenchCombatCache?.clear();this.sortieEventTarget?.removeEventListener?.('game.response',this.onSortieResponse);
     this.sortieEventTarget?.removeEventListener?.('game.start',this.onSortieSessionStart);
     if(this.activeJobId)this.controller.stop();await this.recommendations.dispose();if(this.bridge)await this.bridge.close();await this.questProgress.pending;this.controller.dispose();}
 }
