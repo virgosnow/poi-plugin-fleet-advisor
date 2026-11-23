@@ -151,6 +151,7 @@ test('overview hides game descriptions while retaining all available rewards',()
   const state={questState:{known:true,tasks:[observed]},const:{$equips:{35:{api_name:'测试装备'}}}},ui=harness({state});
   const card=ui.find(node=>node.type==='article'),description=walk(card,n=>n.props.className==='paa-overview-quest-description')[0];
   assert.equal(description,undefined);assert.doesNotMatch(strings(card),/指定艦隊を編成/);
+  assert.equal(walk(card,n=>n.type==='h4')[0].props['data-tooltip'],'指定艦隊を編成！\n敵艦隊に勝利せよ！');
   assert(walk(card,n=>n.props['aria-label']==='燃料 300').length);assert(walk(card,n=>n.props['aria-label']==='铝土 200').length);
   assert.equal(ui.find(n=>n.props.className==='paa-overview-reward-toggle'),undefined);
   const details=ui.find(n=>n.props.className==='paa-overview-reward-details');assert.match(strings(details),/任选其一/);
@@ -164,8 +165,14 @@ test('game descriptions stay hidden across locales and missing rewards remain un
   try{for(const locale of ['zh-CN','zh-TW','ja-JP']){
     i18n.setLocale(locale);const ui=harness({state}),description=ui.find(n=>n.props.className==='paa-overview-quest-description');
     assert.equal(description,undefined);assert.doesNotMatch(strings(ui.find(n=>n.type==='article')),/艦隊を編成/);
+    assert.equal(ui.find(n=>n.type==='h4').props['data-tooltip'],'艦隊を編成！\n出撃せよ！');
     assert(ui.find(n=>n.props.className==='paa-overview-rewards-unknown'),locale);
   }}finally{i18n.setLocale('zh-CN');}
+});
+
+test('overview tooltip preserves already-decoded angle brackets as game text',()=>{
+  const state={questState:{known:true,tasks:[{...task('B131'),api_detail:'「&lt;甲&gt;」を選択<br>出撃！'}]}};
+  const ui=harness({state});assert.equal(ui.find(n=>n.type==='h4').props['data-tooltip'],'「<甲>」を選択\n出撃！');
 });
 
 test('ship rewards remain marked unknown when only other fixed rewards are known',()=>{

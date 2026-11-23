@@ -161,4 +161,4 @@ function listOverviewQuests({state,questState,now=Date.now()}={}){
   tasks.sort((a,b)=>a.id-b.id);
   return {status:'ready',tasks};
 }
-module.exports={listOverviewQuests,destinations,missionId,rewards};
+module.exports={listOverviewQuests,destinations,missionId,rewards,gameDescription};

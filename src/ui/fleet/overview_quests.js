@@ -6,6 +6,7 @@ const questDisplay=require('../i18n/quest_display');
 const questText=require('../i18n/quest_localization');
 const {listOverviewQuests}=require('../../domain/quests/quest_overview');
 const collapse=require('../components/collapse');
+const {titleTooltip}=require('../components/quest_title_tooltip');
 module.exports=function createOverviewQuests(React,{getController=()=>null,subscribe=()=>()=>{},openExternal}={}){
   const h=React.createElement,rewardView=require('../components/quest_rewards')(React),badges=require('../components/quest_badges')(React),useWikiMenu=require('../components/quest_wiki_menu')(React);
   function OverviewQuests({state,questState,onNavigate,disabled=false}){
@@ -90,7 +91,7 @@ module.exports=function createOverviewQuests(React,{getController=()=>null,subsc
               onKeyDown:event=>{if(event.target?.closest?.('button,a,input,select,textarea'))return;
                 if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10')wiki.open(event,task,true);}},
               h('div',{className:'paa-overview-quest-header'},
-                h('div',{className:'paa-overview-quest-heading'},periodBadge,h('h4',!periodBadge&&number?{'data-tooltip':t('quest.number',{number}),tabIndex:0}:null,task.title)),
+                h('div',{className:'paa-overview-quest-heading'},periodBadge,h('h4',titleTooltip(task.description,{plain:true,number,hasBadge:!!periodBadge}),task.title)),
                 h('div',{className:'paa-overview-quest-meta'},badges.status(task.state))),
               h('div',{className:'paa-quest-requirements'},h('span',{className:'paa-quest-row-label'},t('编成')),
                 h('ul',null,...(requirements===null?[t('readability.fleetUnknown')]:requirements.length?requirements.map(questDisplay.fleetRule):[t('readability.fleetUnrestricted')]).map((label,index)=>h('li',{key:index},label)))),

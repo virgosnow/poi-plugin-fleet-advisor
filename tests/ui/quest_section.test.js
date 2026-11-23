@@ -54,6 +54,31 @@ test('quest cards toggle selection by click and keyboard without a separate butt
   article().props.onKeyDown({key:'Enter',repeat:false,preventDefault(){}});assert.deepEqual(selected,[]);
 });
 
+test('quest title exposes the original game description in all workbenches and locales',()=>{
+  const {setLocale}=require('../../src/shared/i18n');
+  const description='【編成】<b>艦隊</b>を編成！<br>出撃 &amp; 勝利 &#x2605;';
+  try{for(const locale of ['zh-CN','zh-TW','ja-JP'])for(const kind of ['normal','expedition','practice']){
+    setLocale(locale);const selected=[],ui=harness({kind,defaultOpen:true,selectedQuests:selected,onToggleQuest:code=>selected.push(code)},
+      {status:'ready',tasks:[task({description})]});
+    const title=ui.find(n=>n.type==='h4'),card=ui.find(n=>n.type==='article');
+    assert.equal(title.props['data-tooltip'],'【編成】艦隊を編成！\n出撃 & 勝利 ★');
+    assert.equal(title.props.tabIndex,0);assert(!ui.text().includes('艦隊を編成！'),'description stays inside the hover panel');
+    const target={closest:selector=>selector==='[data-tooltip]'||selector==='[data-quest-description]'?{}:null};
+    card.props.onKeyDown({key:'Enter',target,preventDefault(){},repeat:false});assert.deepEqual(selected,['B141']);
+    assert.equal(ui.find(n=>n.props.className==='paa-quest-period').props['data-tooltip'].includes('B141'),true);
+  }}finally{setLocale('zh-CN');}
+});
+
+test('title hover keeps a no-period task number and uses only available game descriptions',()=>{
+  const ui=harness({defaultOpen:true},{status:'ready',tasks:[task({period:'limited',description:'任務内容<br>敵艦隊を撃破！'})]});
+  const title=ui.find(n=>n.type==='h4');assert.equal(title.props['data-tooltip'],'任務内容\n敵艦隊を撃破！\n\n任务编号：B141');
+  const missing=harness({defaultOpen:true},{status:'ready',tasks:[task({period:'weekly',description:''})]});
+  assert.equal(missing.find(n=>n.type==='h4').props['data-tooltip'],undefined);
+  const compact=harness({kind:'normal',selectedQuests:['B141']},{status:'ready',tasks:[task({description:'原文<br>続き'})]});
+  const name=compact.find(n=>n.type==='li'&&n.props['data-tooltip']);assert.equal(name.props['data-tooltip'],'原文\n続き');
+  assert.equal(name.props.tabIndex,undefined,'folded task titles do not introduce inert tab stops');
+});
+
 test('right click opens the selected task wiki menu without changing its preselection',()=>{
   for(const kind of ['normal','expedition','practice']){
     const selected=[],props={kind,defaultOpen:true,selectedQuests:selected,onToggleQuest:code=>selected.push(code)};
