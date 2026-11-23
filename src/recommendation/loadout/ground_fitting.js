@@ -116,7 +116,7 @@ function groundLoadoutsCore(store,scheme,inventory,{profile,heldSlots=[],airRefe
   const prepared=groundInventory(store,inventory),contextFor=groundContexts(store,profile,airReference);
   const carrierVariants=carrierGroundLoadout(store,{fleet:scheme.fleet,ships:entries},prepared,locks,contextFor);
   if(carrierVariants.length)entries=carrierVariants[0].ships;
-  const escorts=aswEscortIds(store,entries,aswEscortLimit(profile,store));
+  const escorts=aswEscortIds(store,entries,aswEscortLimit(profile,store),profile);
   const protectedItem=(entry,id)=>protectedTypes.has(type(master(id)))&&
     (escorts.has(entry.id)||![14,15,40,44].includes(type(master(id))))&&!dedicated(master(id));
   const {ground,guns,scouts,utility,raw,legal,eligible,inventoryById}=prepared;

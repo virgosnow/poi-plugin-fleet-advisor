@@ -46,7 +46,11 @@ function aswEscortLimit(profile,store){
 // Its escort credit must not multiply ASW priority across a long surface route.
 const aswEncounterWeight=profile=>Math.max(profile?.counts?.asw?.maximum||0,
   Math.min(1,(profile?.counts?.mixedAsw?.maximum||0)*0.25));
-function aswEscortIds(store,entries,limit){
+function coastalAswPriority(store,entries,profile){
+  return profile?.area==='7-4'&&profile.targetNodes?.includes('P')&&entries.filter(entry=>
+    Number(store.const.$ships[store.info.ships[entry.id]?.api_ship_id]?.api_stype)===1).length>=3;
+}
+function aswEscortIds(store,entries,limit,profile){
   const rows=entries.filter(entry=>{
     const sm=store.const.$ships[store.info.ships[entry.id].api_ship_id];
     return [1,2,3,4,21,22].includes(Number(sm?.api_stype))||limit===Infinity&&
@@ -54,13 +58,14 @@ function aswEscortIds(store,entries,limit){
   });
   if(!limit)return new Set();
   if(limit>=rows.length)return new Set(rows.map(entry=>entry.id));
+  const coastal=coastalAswPriority(store,entries,profile);
   return new Set(rows.map(entry=>{
     const ship=store.info.ships[entry.id],sm=store.const.$ships[ship.api_ship_id];
     const before={slots:ship.api_slot,ex:ship.api_slot_ex};
     const reading=snapshotMemo(store,'loadoutOpeningAsw',JSON.stringify(entry),()=>
       openingASW(store,{id:entry.id,ship,master:sm,before,after:entry}));
-    return {id:entry.id,score:(reading.eligible?10000:0)+(reading.totalAswEstimate||0)};
-  }).sort((a,b)=>b.score-a.score||a.id-b.id).slice(0,limit).map(row=>row.id));
+    return {id:entry.id,coastal:coastal&&Number(sm.api_stype)===1,score:(reading.eligible?10000:0)+(reading.totalAswEstimate||0)};
+  }).sort((a,b)=>Number(b.coastal)-Number(a.coastal)||b.score-a.score||a.id-b.id).slice(0,limit).map(row=>row.id));
 }
 
 function availableEquipment(store){
@@ -134,7 +139,7 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
   const dayFit=!profile?.counts?.surface||Math.max(0,(profile.counts.surface.maximum||0)-(profile.counts.night?.maximum||0))>0;
   const used=new Set(entries.flatMap(s=>s.slots.concat(s.ex)).filter(id=>id>0));
   const limit=profile?aswEscortLimit(profile,store):area==='1-5'?Infinity:2;
-  const escorts=aswEscortIds(store,entries,asw?limit:0);
+  const escorts=aswEscortIds(store,entries,asw?limit:0,profile);
   // Keep a repairable escort seed for mixed bosses. Surface fitting also
   // compares the two-gun kit; forcing it here can remove the only LoS slot
   // before the route-specific fitting stage ever sees these stronger hulls.
@@ -366,4 +371,4 @@ function explainLoadout(store,entry,{kind='normal',area,fleetEntries=[entry]}={}
   entry.slots.forEach(describe);if(ship.api_slot_ex!==0)describe(entry.ex,'ex');
   return {role,rows};
 }
-module.exports={availableEquipment,emptyLoadout,completeCombatLoadout,explainLoadout,aswEscortLimit,aswEscortIds,submarineObjective,aswEncounterWeight};
+module.exports={availableEquipment,emptyLoadout,completeCombatLoadout,explainLoadout,aswEscortLimit,aswEscortIds,coastalAswPriority,submarineObjective,aswEncounterWeight};

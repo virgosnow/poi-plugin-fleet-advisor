@@ -324,7 +324,7 @@ function surfaceLoadoutCore(store,scheme,inventory,area,phase,profile,heldSlots)
   const original=scheme;
   // Retire excess automatic ASW kits before restoring surface weapons. Manual
   // slots remain authoritative, even when they exceed the automatic budget.
-  const limit=aswEscortLimit(profile,store),escorts=aswEscortIds(store,scheme.ships,limit);
+  const limit=aswEscortLimit(profile,store),escorts=aswEscortIds(store,scheme.ships,limit,profile);
   const held=new Map(heldSlots.filter(Boolean).map(entry=>[entry.id,entry.keep||{}]));
   let trimmed=false;
   const cleared={...scheme,ships:scheme.ships.map(entry=>({...entry,slots:entry.slots.map((id,k)=>{

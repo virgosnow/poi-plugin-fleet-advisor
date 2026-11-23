@@ -323,17 +323,19 @@ function calculateBatch(store,batch,onProgress){
         continue;
       }
       if(kind==='asw'&&batch.finalAsw){
-        const limit=aswEscortLimit(seed.profile,store),escorts=aswEscortIds(store,seed.scheme.ships,limit);
+        const limit=aswEscortLimit(seed.profile,store),escorts=aswEscortIds(store,seed.scheme.ships,limit,seed.profile);
         for(const variant of fitAswLoadouts(store,seed.scheme,inventory,{profile:seed.profile,escorts,heldSlots:args.heldSlots})){
           const surface=surfaceLoadout(store,variant,inventory,area,phase,seed.profile,args.heldSlots)||variant;
-          attempts++;const candidate=evaluate(rows,surface);singles.push(candidate);
-          if(!candidate||!seed.option)continue;
-          const plan=routePlans.optionPlanning(candidate.route,seed.option);
-          if(plan.losShortfall>0){
-            const fitted=gearVariant(store,candidate.scheme,inventory,'los',seed.profile,area,phase,{heldSlots:args.heldSlots,maxPlacements:24,allowCombatLoss:true,
-              stopWhen:value=>{const route=routes.evaluateSearchRoute(store,{area,target:args.target||'boss',phase,fleet:ctx.fleet,scheme:holdDraftEquipment(store,value,args.heldSlots)});
-                const check=routePlans.optionPlanning(route,seed.option);return check.chance.max>0&&check.losShortfall===0;}});
-            if(fitted){attempts++;singles.push(evaluate(rows,fitted));}
+          for(const outfit of surface===variant?[variant]:[variant,surface]){
+            attempts++;const candidate=evaluate(rows,outfit);singles.push(candidate);
+            if(!candidate||!seed.option)continue;
+            const plan=routePlans.optionPlanning(candidate.route,seed.option);
+            if(plan.losShortfall>0){
+              const fitted=gearVariant(store,candidate.scheme,inventory,'los',seed.profile,area,phase,{heldSlots:args.heldSlots,maxPlacements:24,allowCombatLoss:true,
+                stopWhen:value=>{const route=routes.evaluateSearchRoute(store,{area,target:args.target||'boss',phase,fleet:ctx.fleet,scheme:holdDraftEquipment(store,value,args.heldSlots)});
+                  const check=routePlans.optionPlanning(route,seed.option);return check.chance.max>0&&check.losShortfall===0;}});
+              if(fitted){attempts++;singles.push(evaluate(rows,fitted));}
+            }
           }
         }
         continue;
@@ -940,7 +942,7 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
     if(!row)return [];
     const profile=profileForRoute(area,row.route,routeProfilePaths(row.route,option)),limit=aswEscortLimit(profile,store);
     if(!Number.isFinite(limit))return [];
-    const escorts=aswEscortIds(store,row.scheme.ships,limit);
+    const escorts=aswEscortIds(store,row.scheme.ships,limit,profile);
     const excess=row.scheme.ships.some(entry=>!escorts.has(entry.id)&&entry.slots.some(id=>
       [14,15,40].includes(Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]))));
     return excess?[{scheme:row.scheme,profile,scores:pathScores(row,option)}]:[];
@@ -1328,7 +1330,7 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
     if(air)evaluate(air);
   }
   if(fittingOptions.asw&&aswCombat.requiresAswPackages(initial.profile))for(const fitted of fitAswLoadouts(store,base,inventory,{profile:initial.profile,
-    escorts:aswEscortIds(store,base.ships,aswEscortLimit(initial.profile,store)),heldSlots})){
+    escorts:aswEscortIds(store,base.ships,aswEscortLimit(initial.profile,store),initial.profile),heldSlots})){
     evaluate(fitted);
     const surface=surfaceLoadout(store,fitted,inventory,area,phase,initial.profile,heldSlots);if(surface)evaluate(surface);
   }

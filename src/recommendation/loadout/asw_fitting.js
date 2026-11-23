@@ -77,6 +77,55 @@ function fitAviationPackage(store,scheme,original,inventory,keep){
   return [original,...beam].sort(compare)[0];
 }
 
+// On the 7-4 coastal route the DEs can cover the submarine pack, leaving a
+// destroyer with enough ASW for a two-gun/sonar outfit. Generate a complete
+// legal outfit; never assume a sonar alone reaches the opening-ASW threshold.
+function coastalHybrid(store,scheme,inventory,heldSlots,profile){
+  const policy=require('./loadout_policy');
+  if(!policy.coastalAswPriority(store,scheme.ships,profile))return null;
+  const held=new Map((heldSlots||[]).filter(Boolean).map(row=>[row.id,row.keep||{}]));
+  const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
+  let best=null,bestScore=-Infinity;
+  for(const original of scheme.ships){
+    const ship=store.info.ships[original.id],sm=store.const.$ships[ship.api_ship_id],keep=held.get(original.id)||{};
+    if(Number(sm.api_stype)!==2||original.slots.length!==3)continue;
+    const usedElsewhere=new Set(scheme.ships.filter(row=>row.id!==original.id).flatMap(row=>row.slots.concat(row.ex)).filter(id=>id>0));
+    if(original.ex>0)usedElsewhere.add(original.ex);
+    const available=inventory.filter(item=>{
+      if(usedElsewhere.has(item.id))return false;
+      try{return original.slots.some((_,k)=>canEquip(store,original.id,item.id,k)&&
+        (!item.sourceShipId||item.sourceShipId===original.id||acceptsOtherSlot(store,original.id,item.id,k)));}catch(_){return false;}
+    });
+    const guns=available.filter(row=>[1,2,3].includes(kind(row.master))).sort((a,b)=>
+      Number(b.master.api_houg||0)-Number(a.master.api_houg||0)||a.id-b.id).slice(0,8);
+    const sonars=available.filter(row=>[14,40].includes(kind(row.master))).sort((a,b)=>
+      Number(b.master.api_tais||0)-Number(a.master.api_tais||0)||a.id-b.id).slice(0,8);
+    const visit=(slot,entry,used,gunCount,sonarCount)=>{
+      if(slot===3){
+        if(gunCount!==2||sonarCount!==1||!require('./night_equipment').doubleAttack(store,entry))return;
+        const attack=reading(store,entry);if(attack.status!=='known'||attack.opening!==true)return;
+        const fire=entry.slots.reduce((sum,id)=>sum+Number(master(id)?.api_houg||0),0);
+        const changes=entry.slots.filter((id,k)=>id!==original.slots[k]).length;
+        const score=fire*100+(attack.power||0)-changes*.01;
+        if(score>bestScore){bestScore=score;best={...scheme,ships:scheme.ships.map(row=>row.id===entry.id?entry:row)};}
+        return;
+      }
+      const old=original.slots[slot];
+      const pool=keep[slot]?inventory.filter(row=>row.id===old):[...guns,...sonars];
+      for(const item of pool){
+        const t=kind(item.master),gun=[1,2,3].includes(t),sonar=[14,40].includes(t);
+        if(!gun&&!sonar||gun&&gunCount>=2||sonar&&sonarCount>=1||used.has(item.id))continue;
+        try{if(!canEquip(store,original.id,item.id,slot)||item.sourceShipId&&item.sourceShipId!==original.id&&
+          !acceptsOtherSlot(store,original.id,item.id,slot))continue;}catch(_){continue;}
+        const next={...entry,slots:entry.slots.slice()};next.slots[slot]=item.id;
+        visit(slot+1,next,new Set([...used,item.id]),gunCount+Number(gun),sonarCount+Number(sonar));
+      }
+    };
+    visit(0,{...original,slots:original.slots.slice()},usedElsewhere,0,0);
+  }
+  return best;
+}
+
 function fitAswLoadouts(store,scheme,inventory,options){
   const timing=perf.begin('loadout.asw');
   try{return fitAswLoadoutsCore(store,scheme,inventory,options);}finally{perf.end(timing);}
@@ -84,6 +133,7 @@ function fitAswLoadouts(store,scheme,inventory,options){
 function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[]}={}){
   if(!submarineEncounters(profile).length||!escorts?.size)return [];
   const held=new Map(heldSlots.filter(Boolean).map(e=>[e.id,e.keep||{}]));
+  const coastal=require('./loadout_policy').coastalAswPriority(store,scheme.ships,profile);
   const pure=profile.counts?.surface?.maximum===0&&profile.counts?.air?.maximum===0;
   const aviation=new Set(pure?scheme.ships.filter(e=>escorts.has(e.id)&&![1,2,3,4,21,22].includes(
     Number(store.const.$ships[store.info.ships[e.id].api_ship_id].api_stype))).map(e=>e.id):[]);
@@ -109,7 +159,8 @@ function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[]
     for(const original of current.ships.filter(e=>escorts.has(e.id)&&!aviation.has(e.id))){
       const keep=held.get(original.id)||{},usedElsewhere=new Set(current.ships.filter(e=>e.id!==original.id).flatMap(e=>e.slots.concat(e.ex)).filter(id=>id>0));
       const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
-      const positions=original.slots.map((_,k)=>k).filter(k=>!keep[k]&&!protectedTypes.has(kind(master(original.slots[k]))));
+      const positions=original.slots.map((_,k)=>k).filter(k=>!keep[k]&&!protectedTypes.has(kind(master(original.slots[k])))&&
+        !(coastal&&[12,13,93].includes(kind(master(original.slots[k])))));
       if(!positions.length)continue;
       const legal=(item,k)=>{try{return !usedElsewhere.has(item.id)&&canEquip(store,original.id,item.id,k)&&
         (!item.sourceShipId||item.sourceShipId===original.id||acceptsOtherSlot(store,original.id,item.id,k));}catch(_){return false;}};
@@ -149,7 +200,9 @@ function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[]
     const filled=require('./loadout_policy').completeCombatLoadout(store,current,inventory,{area:profile.area,asw:false,profile,heldSlots});
     filled.ships=filled.ships.map(entry=>escorts.has(entry.id)?entry:scheme.ships.find(e=>e.id===entry.id));
     if(JSON.stringify(filled)!==JSON.stringify(scheme)&&!results.some(r=>JSON.stringify(r)===JSON.stringify(filled)))results.push(filled);
+    const hybrid=coastalHybrid(store,filled,inventory,heldSlots,profile);
+    if(hybrid&&!results.some(r=>JSON.stringify(r)===JSON.stringify(hybrid)))results.push(hybrid);
   }
   return results;
 }
-module.exports={fitAswLoadouts,aswCandidates};
+module.exports={fitAswLoadouts,aswCandidates,coastalHybrid};

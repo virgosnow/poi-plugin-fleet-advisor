@@ -388,6 +388,20 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
     result.verdict==='possibleRandom'?1:0;
   const mixedBoss=aswCombat.submarineEncounters(profile).some(node=>node.boss);
   const primaryAsw=submarineObjective(profile,store)||aswCombat.submarineEncounters(profile).some(node=>node.boss&&node.formations.some(e=>e.length>=2));
+  // This five-ship coastal route relies on a destroyer for surface cleanup at
+  // the optional Boss night battle. Credit a usable two-gun opening-ASW fit,
+  // but leave the normal route, air and submarine-readiness guards intact.
+  let coastalNightBonus=0;
+  if(require('./loadout/loadout_policy').coastalAswPriority(store,scheme.ships,profile)){
+    const {doubleAttack}=require('./loadout/night_equipment');
+    for(const entry of scheme.ships){
+      const row=rows.find(value=>value.id===entry.id);
+      if(Number(row?.stype)!==2||!doubleAttack(store,entry)||aswCombat.reading(store,entry).opening!==true)continue;
+      const panel=combatValue.plannedStats(store,entry);
+      if(Number.isFinite(panel.firePower)&&Number.isFinite(panel.torpedo))
+        coastalNightBonus=Math.max(coastalNightBonus,Math.min(180,Math.max(0,panel.firePower+panel.torpedo))*25);
+    }
+  }
   // A road escort shortfall matters, but cannot be priced like failing the
   // whole fleet's objective. Otherwise a small ASW improvement buys a huge
   // loss of boss firepower. Pure ASW / repeated heavy mixed bosses retain
@@ -410,7 +424,7 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
     oneOneHeavy*2000-oneOneSubRisk*5000:
     effectiveStrength*20-sortieCost*(difficulty.enabled?difficulty.costWeight:0.01)-readinessPenalty;
   return {rank:airRankingTier*1e10+routePriority*1e8+
-      (nightSupport?.supportTier||0)*1e7+specialBonus+groundAttack.bonus*100+
+      (nightSupport?.supportTier||0)*1e7+specialBonus+groundAttack.bonus*100+coastalNightBonus+
       (profile?.counts?.night?.maximum>=2&&!nightSupport?.zuiunEquipped?Math.max(0,Math.min(2,nightSupport?.flareCarriers||0)-1)*1000:0)+combatScore+probability-
       (submarineCombatPriority?0:airScore.airGoalShortfall*10000)+antiAir.value*20,
     ...airScore,airRankingTier,...submarineCombatPriority?{airPriority:'combat'}:{},...jet?{jetAviation:jet}:{},antiAirDefense:antiAir,aircraftRisk,opportunisticSupremacy:supremacyPreference>0,nightSupport,specialAttack,groundAttack,

@@ -195,6 +195,47 @@ test('7-4 mixed boss outfits effective escorts while preserving surface weapons 
   assert.equal(JSON.stringify(store),before);
 });
 
+test('7-4 coastal route assigns ASW to escorts and considers destroyer two-gun opening ASW',()=>{
+  const store=mixedAswFixture();
+  for(const id of [3,4,5])store.const.$ships[id].api_stype=1;
+  store.const.$ships[1].api_stype=7;store.const.$ships[1].api_name='大鷹改';
+  store.const.$shipTypes[7]={api_equip_type:{1:1,12:1,14:1,15:1}};
+  for(const ship of Object.values(store.info.ships))ship.api_sakuteki=[120,120];
+  store.info.basic.api_level=40;
+  const scheme={fleet:1,ships:[1,2,3,4,5].map(id=>({id,slots:[-1,-1,-1],ex:0}))};
+  const args={scheme,area:'7-4',routeKey:'guide:7-4-04',airGoal:'ignore'};
+  const row=require('../../src/recommendation/index').recommendNormalEquipment(store,args);
+  const types=entry=>entry.slots.map(id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type[2]);
+  const {availableEquipment}=require('../../src/recommendation/loadout/loadout_policy');
+  const {coastalHybrid}=require('../../src/recommendation/loadout/asw_fitting');
+  const profile=require('../../src/domain/routes/sortie_profile').previewForMap('7-4',{paths:[['A','B','E','J','P']]});
+  const hybrid=coastalHybrid(store,row.scheme,availableEquipment(store),[],profile);assert(hybrid);
+  const destroyer=hybrid.ships.find(entry=>entry.id===2);
+  assert.equal(types(destroyer).filter(t=>t===1).length,2);
+  assert.equal(types(destroyer).filter(t=>t===14).length,1);
+  const attack=require('../../src/domain/combat/asw_combat').reading(store,destroyer);
+  assert.equal(attack.opening,true);
+  for(const id of [3,4,5])assert(types(row.scheme.ships.find(entry=>entry.id===id)).some(t=>t===14));
+  new Controller({getStore:()=>store}).preview('fleet',row.scheme);
+});
+
+test('7-4 hybrid fit respects locked gear and never invents opening ASW',()=>{
+  const store=mixedAswFixture();for(const id of [3,4,5])store.const.$ships[id].api_stype=1;
+  store.const.$ships[1].api_stype=7;store.const.$ships[1].api_name='大鷹改';
+  const scheme={fleet:1,ships:[1,2,3,4,5].map(id=>({id,slots:[-1,-1,-1],ex:0}))};
+  const profile=require('../../src/domain/routes/sortie_profile').previewForMap('7-4',{paths:[['A','B','E','J','P']]});
+  const {availableEquipment,aswEscortIds}=require('../../src/recommendation/loadout/loadout_policy');
+  const {coastalHybrid}=require('../../src/recommendation/loadout/asw_fitting');
+  const inventory=availableEquipment(store);
+  assert.deepEqual([...aswEscortIds(store,scheme.ships,3,profile)].sort(),[3,4,5]);
+  assert(coastalHybrid(store,scheme,inventory,[],profile));
+  const locked=structuredClone(scheme);locked.ships[1].slots[2]=58100;
+  assert.equal(coastalHybrid(store,locked,inventory,[{id:2,keep:{2:true}}],profile),null);
+  const low=structuredClone(store);low.info.ships[2].api_taisen=[20,20];
+  assert.equal(coastalHybrid(low,scheme,availableEquipment(low),[],profile),null);
+  assert.equal(coastalHybrid(store,scheme,inventory,[],{...profile,area:'6-5'}),null);
+});
+
 test('a submarine-free night lane retains stronger destroyers instead of following other lanes ASW priorities',()=>{
   const store=mixedAswFixture();store.info.basic.api_level=1;
   for(const sm of Object.values(store.const.$ships))sm.api_stype=2;
