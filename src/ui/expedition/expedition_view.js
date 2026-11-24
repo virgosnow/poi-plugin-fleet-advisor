@@ -63,7 +63,8 @@ module.exports=React=>{
     h('div',{className:'paa-exp-condition-caption'},t('当前 / 要求')),
     h('div',{className:'paa-exp-conditions'},...conditions.map((c,i)=>h('div',{className:'paa-exp-condition','data-satisfied':c.sat,'data-type':c.type,key:i},
       h('span',{className:'paa-exp-condition-label'},h('span',{'aria-hidden':true},c.sat===undefined?'·':c.sat?'✓':'!'),t(c.label)),h('strong',null,conditionValue(c,checks,mission),c.deficit>0?t('（差 {n}）',{n:c.deficit}):null),
-      c.type==='flagshipType'&&c.detail?h('small',{className:'paa-exp-condition-detail'},conditionDetail(c,checks)):null))));
+      c.uncertain?h('small',{className:'paa-exp-condition-detail'},t('按保守下限不达标')):
+        c.type==='flagshipType'&&c.detail?h('small',{className:'paa-exp-condition-detail'},conditionDetail(c,checks)):null))));
   const readyIcon=ready=>h('svg',{className:'paa-exp-ready-icon',viewBox:'0 0 16 16',width:14,height:14,fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
     ready===false?[h('path',{key:'outline',d:'M8 2 15 14H1Z'}),h('path',{key:'mark',d:'M8 6v4m0 2v.1'})]:
       [h('circle',{key:'outline',cx:8,cy:8,r:6}),h('path',{key:'mark',d:ready?'m5 8 2 2 4-4':'M5 8h6'})]);

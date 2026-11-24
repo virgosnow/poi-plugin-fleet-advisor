@@ -46,14 +46,15 @@ function requirements(evaluation,mission){
   return checks.map(c=>{
     if(c.type==='fleetCompo')return {type:c.type,label:'舰种组合',sat:c.sat,value:c.detail.map(r=>r.parts.map(p=>`${TYPES[p.estype]||p.estype} ${p.actual} / ${p.need}`).join(' · ')).join(' 或 ')};
     if(c.type==='flagshipType')return {type:c.type,label:LABELS[c.type],sat:c.sat,value:TYPES[c.right]||c.right,detail:c.left?`当前旗舰：${c.left}`:'尚未选择旗舰'};
-    if(c.left!=null)return {type:c.type,label:LABELS[c.type]||c.type,sat:c.sat,value:`${c.estimated?'≥ ':''}${c.left} / ${c.right}`,
-      ...(c.sat===false&&Number.isFinite(c.left)&&Number.isFinite(c.right)?{deficit:Math.max(0,Math.round((c.right-c.left)*10)/10)}:{}),
+    if(c.left!=null)return {type:c.type,label:LABELS[c.type]||c.type,sat:c.sat,uncertain:!!c.uncertain,value:`${c.estimated?'≥ ':''}${c.left} / ${c.right}`,
+      ...(c.sat===false&&!c.uncertain&&Number.isFinite(c.left)&&Number.isFinite(c.right)?{deficit:Math.max(0,Math.round((c.right-c.left)*10)/10)}:{}),
       detail:'当前 / 至少'+(typeof c.detail==='string'&&c.detail?` · ${c.detail}`:'')};
     return {type:c.type,label:LABELS[c.type]||c.type,sat:c.sat,value:c.sat?'满足':'未满足',detail:c.detail||''};
   });
 }
 function missingConditions(evaluation){
   return (evaluation?.checks||[]).filter(c=>c.sat===false).map(c=>{
+    if(c.uncertain)return `${LABELS[c.type]||c.type}不达标`;
     if(c.type==='flagshipType')return `旗舰需为${TYPES[c.right]||c.right}`;
     if(c.type==='resupply')return '需要补给';
     if(c.type==='fleetCompo'){

@@ -125,7 +125,7 @@ const EXPEDITION_WEIGHTS=[0,0.05,0.12,0.25,0.5,1,2,4];
 const gapScore=evaluation=>{
   const gaps=expeditions.requirementGaps(evaluation);
   return {hard:gaps.filter(g=>!g.type.startsWith('total')&&g.type!=='levelSum').length,
-    ratio:gaps.reduce((n,g)=>n+(g.missing!==undefined?g.missing/Math.max(1,g.required):g.type==='fleetCompo'?
+    ratio:gaps.reduce((n,g)=>n+((g.missing??g.missingToGuarantee)!==undefined?(g.missing??g.missingToGuarantee)/Math.max(1,g.required):g.type==='fleetCompo'?
       Math.min(...g.detail.map(option=>option.parts.reduce((sum,p)=>sum+Math.max(0,p.need-p.actual)/Math.max(1,p.need),0))):1),0),count:gaps.length};
 };
 const gapOrder=(a,b)=>a.gap.hard-b.gap.hard||a.gap.ratio-b.gap.ratio||a.gap.count-b.gap.count;

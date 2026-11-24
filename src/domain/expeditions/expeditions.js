@@ -96,7 +96,7 @@ function checkNorm(spec,fleetView,compiled){
   if(spec.totals)for(const [key,need] of Object.entries(spec.totals)){
     const lower=Math.round(ships.reduce((n,s)=>n+s[key],0)*10)/10,uncertain=ships.some(s=>s.statReadings?.[key]?.upper===null);
     checks.push({type:'total'+key[0].toUpperCase()+key.slice(1),...ge(lower,need),
-      ...(uncertain?{estimated:true,detail:'按可确认的保守下限核对；部分飞机或加成资料待确认'}:{})});
+      ...(uncertain?{estimated:true,uncertain:lower<need,detail:'按可确认的保守下限核对；部分飞机或加成资料待确认'}:{})});
   }
   const unsupplied=ships.filter(s=>!s.resupplied);
   checks.push({type:'resupply',sat:unsupplied.length===0,detail:unsupplied.map(s=>s.name).join(', ')||null});
@@ -193,7 +193,9 @@ function listExpeditions(store){
 }
 function requirementGaps(evaluation){
   return evaluation.checks.filter(c=>!c.sat).map(c=>({type:c.type,
-    ...(Number.isFinite(c.left)&&Number.isFinite(c.right)?{actual:c.left,required:c.right,missing:Math.max(0,Math.round((c.right-c.left)*10)/10)}:{}),
+    ...(Number.isFinite(c.left)&&Number.isFinite(c.right)?{actual:c.left,required:c.right,
+      [c.uncertain?'missingToGuarantee':'missing']:Math.max(0,Math.round((c.right-c.left)*10)/10)}:{}),
+    ...(c.uncertain?{uncertain:true}:{}),
     ...(c.detail?{detail:c.detail}:{})}));
 }
 module.exports={evaluateExpedition,createEvaluator,listExpeditions,expeditionFleet,isESType,STYPE,DATA,requirementGaps};

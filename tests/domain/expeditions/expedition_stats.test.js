@@ -33,6 +33,27 @@ test('aircraft dispatch ASW uses full slot capacity, zero slots and conservative
   assert.equal(projected.asw.lower,55);assert.equal(projected.asw.upper,null);
   assert.equal(projected.los.lower,20);assert.equal(projected.los.upper,null,'do not count unverified aircraft LoS as certain');
 });
+test('seaplane improvement contributes to the LoS lower bound independently of slot capacity',()=>{
+  const f=fixture(),plane=f.gear(550,10,{api_saku:6},4);
+  for(let i=0;i<3;i++){
+    const slots=[-1,-1,-1];slots[i]=plane;
+    const projected=f.read(slots).los;
+    assert.equal(projected.lower,22,`slot capacity ${f.store.const.$ships[543].api_maxeq[i]}`);
+    assert.equal(projected.upper,null);
+  }
+  f.ship.api_slot=[plane,-1,-1];f.ship.api_sakuteki=[26,100];
+  assert.equal(readShipStats(f.store,1).los.lower,22,'worn plane uses the same confirmed improvement');
+});
+test('new aircraft categories do not invent a confirmed aircraft ASW contribution',()=>{
+  for(const type of [47,48,49,53,91,94]){
+    const f=fixture(),plane=f.gear(550,type,{api_tais:10,api_saku:10});
+    const stats=f.read([plane,-1,-1]);
+    assert.equal(stats.asw.lower,50,`type ${type}`);
+    assert.equal(stats.asw.upper,null);
+    assert.equal(stats.los.lower,20);
+    assert.equal(stats.los.upper,null);
+  }
+});
 test('monthly evaluator caches full outfits, rather than only drum count, without modifying the snapshot',()=>{
   const f=fixture(),gun=f.gear(1,1,{api_houg:10}),sonar=f.gear(47,14,{api_tais:10});
   const before=JSON.stringify(f.store),evaluate=createEvaluator(f.store,1,101);

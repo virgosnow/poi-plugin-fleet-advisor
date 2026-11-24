@@ -144,6 +144,35 @@ test('fresh Wiki dispatch thresholds include expedition 15/16 levels and D2 LoS 
   first.api_sakuteki[0]=30;assert.equal(evaluateExpedition(snapshot,1,132).eligible,true);
 });
 
+test('expedition LoS never relies on uncertain aircraft at a marginal threshold',()=>{
+  for(const type of [6,7,8,9,10,11,25,26,41,45,47,48,49,53,56,57,58,59,91,94]){
+    const f=build([[1,{level:60}],[2,{level:60}],[2,{level:60}],[2,{level:60}],[2,{level:60}]]);
+    const snapshot=store(f.fleets,f.ships,f.equips,{...masters,1:{...masters[1],api_name:'神通改二',api_ctype:0,api_aftershipid:'0'}}),id=f.fleets[0].api_ship[0],ship=f.ships[id];
+    const plane=990001,masterId=550;
+    f.equips[plane]={api_slotitem_id:masterId,api_level:0,api_alv:0};
+    snapshot.const.$equips[masterId]={api_id:masterId,api_name:'测试飞机',api_type:[0,0,type,type],api_saku:10};
+    for(const s of Object.values(f.ships)){s.api_taisen=[80,100];s.api_sakuteki=[10,30];}
+    ship.api_sakuteki=[28,40];ship.api_slot[0]=plane;
+    const observed=evaluateExpedition(snapshot,1,102),check=observed.checks.find(row=>row.type==='totalLos');
+    assert.equal(check.right,60);assert.equal(check.left,58,`type ${type}`);
+    assert.equal(check.sat,false,`type ${type} must not turn an uncertain marginal fleet into a pass`);
+    assert.equal(observed.eligible,false);assert.equal(check.estimated,true);assert.equal(check.uncertain,true);
+    const gap=require('../../../src/domain/expeditions/expeditions').requirementGaps(observed).find(row=>row.type==='totalLos');
+    assert.equal(gap.missingToGuarantee,2);assert.equal(gap.missing,undefined);assert.equal(gap.uncertain,true);
+    ship.api_sakuteki=[30,40];
+    const sufficient=evaluateExpedition(snapshot,1,102);
+    assert.equal(sufficient.checks.find(row=>row.type==='totalLos').left,60,`type ${type} safe lower bound`);
+    assert.equal(sufficient.eligible,true,`type ${type}: confirmed non-aircraft LoS meets threshold`);
+    assert.equal(sufficient.checks.find(row=>row.type==='totalLos').uncertain,false);
+    const ids=f.fleets[0].api_ship.filter(value=>value>0);
+    ship.api_slot[0]=-1;ship.api_sakuteki=[18,40];
+    const scheme={fleet:1,ships:ids.map((shipId,i)=>({id:shipId,slots:i===0?[plane,-1,-1,-1]:[-1,-1,-1,-1],ex:0}))};
+    const drafted=evaluateExpedition(snapshot,1,102,scheme);
+    assert.equal(drafted.checks.find(row=>row.type==='totalLos').left,58,`draft type ${type}`);
+    assert.equal(drafted.eligible,false,`draft type ${type}`);
+  }
+});
+
 test('probability capped at 100, and level 127 + four sparkles is below full probability',()=>{
   const evaluate=level=>{const f=build([[2,{level,morale:50}],...Array.from({length:5},(_,i)=>[2,{morale:i<3?50:49}])]);return evaluateExpedition(store(f.fleets,f.ships,f.equips,masters),1,101).greatSuccess;};
   const almost=evaluate(127),full=evaluate(128);

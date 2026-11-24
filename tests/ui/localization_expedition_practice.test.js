@@ -6,6 +6,19 @@ const nodes=node=>node&&typeof node==='object'?[node,...(node.children||[]).flat
 const text=node=>typeof node==='string'||typeof node==='number'?String(node):(node?.children||[]).map(text).join(' ');
 const view=require('../../src/ui/expedition/expedition_view')(React);
 
+test('uncertain expedition aircraft LoS is displayed as failing the conservative check',()=>{
+  const check={type:'totalLos',left:58,right:60,sat:false,estimated:true,uncertain:true};
+  const args={mission:null,master:{},expedition:{eligible:false,checks:[check]},income:null,hasShips:true};
+  try{
+    i18n.setLocale('zh-CN');const zh=text(view.overview(args));
+    assert.match(zh,/≥ 58 \/ 60/);assert.match(zh,/按保守下限不达标/);
+    assert.doesNotMatch(zh,/差 2|待确认/);
+    i18n.setLocale('ja-JP');assert.match(text(view.overview(args)),/保守的な下限値では条件未達成/);
+    i18n.setLocale('zh-TW');assert.match(text(view.overview(args)),/按保守下限未達標/);
+    assert.equal(check.sat,false);
+  }finally{i18n.setLocale('zh-CN');}
+});
+
 test('expedition locale changes preserve conditions, probabilities, duration and game names',()=>{
   try{
     const args={mission:null,master:{api_time:95,api_win_item1:[999,1]},useItems:{999:{api_name:'特製「試験」装備'}},

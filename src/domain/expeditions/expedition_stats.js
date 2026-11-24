@@ -6,7 +6,10 @@ const {aswStats}=require('../combat/opening_asw');
 const {projectPanel}=require('../combat/panel_projection');
 const FIELDS={firepower:['api_karyoku','api_houg','firePower'],antiAir:['api_taiku','api_tyku','antiAir'],
   asw:['api_taisen','api_tais',null],los:['api_sakuteki','api_saku','scout']};
-const AIR=new Set([6,7,8,9,10,11,25,26,41,45,56,57,58,59]);
+// Include the newer aircraft categories as well as base-only types so an
+// unfamiliar plane never contributes its full panel LoS to a dispatch gate.
+const AIR=new Set([6,7,8,9,10,11,25,26,41,45,47,48,49,53,56,57,58,59,91,94]);
+const UNVERIFIED_ASW_AIR=new Set([47,48,49,53,91,94]);
 const first=v=>Number(Array.isArray(v)?v[0]:v),tenth=v=>Math.floor((v+1e-9)*10)/10;
 const state=s=>({slots:s.api_slot||[],ex:s.api_slot_ex});
 const ids=s=>(s.slots||[]).concat(s.ex).filter(id=>id>0);
@@ -29,7 +32,7 @@ function improvement(item,key){
   if(key==='asw')factor=[14,15,40].includes(type)?1:0;
   if(key==='los'){
     factor=[10,12,13,93].includes(type)?1:0;
-    if(!factor&&[9,11,39].includes(type))known=false;
+    if(!factor&&[9,11,39,94].includes(type))known=false;
   }
   return {value:tenth(factor*root),known};
 }
@@ -60,6 +63,7 @@ function readShipStats(store,id,loadout){
         const star=Number(item.instance?.api_level||0),supported=[7,8,10,11,25].includes(item.type);
         const airImp=tenth((supported?(value>=7?1:value===5?.5:0):0)*Math.sqrt(star));
         lower-=value;
+        if(UNVERIFIED_ASW_AIR.has(item.type)){known=false;continue;}
         if(Number.isFinite(count)&&count>=0){
           lower+=count===0?0:Math.floor((value+airImp)*(.65+.1*Math.sqrt(Math.max(0,count-2))));
           if(count>0&&![25,26].includes(item.type))known=false;
