@@ -16,6 +16,24 @@ function item(store,id,master,type,stats){
   store.const.$equips[master]={api_id:master,api_name:'远征测试装备'+master,api_type:[0,0,type,0],...stats};
   store.info.equips[id]={api_id:id,api_slotitem_id:master,api_level:0};
 }
+test('combat expedition favors shorter dock time without changing ordinary expeditions or fixed ships',()=>{
+  const store=empty(),base={firepower:100,antiAir:100,asw:100,los:100};
+  for(let id=1;id<=7;id++){
+    const shipType=id===1?3:2;hull(store,id,shipType,base,2,20);
+    store.const.$shipTypes[shipType]={api_equip_type:{}};
+    Object.assign(store.info.ships[id],{api_lv:id===7?60:99,api_maxhp:40,api_nowhp:40,api_cond:49});
+    store.const.$ships[id].api_taik=[40,40];
+  }
+  const before=JSON.stringify(store),args={missionId:105,fleet:2,goal:'success',fixedFlagshipId:1,limit:1};
+  const row=recommendExpeditionFleet(store,args).recommendations[0];
+  assert(row?.evaluation.eligible);assert(row.scheme.ships.some(s=>s.id===7),'a shorter-repair alternative is selected');
+  assert.equal(row.repair.time.status,'reference');assert(row.repair.time.totalSeconds>0);
+  const fixed=recommendExpeditionFleet(store,{...args,fixedShipIds:[2,3,4,5,6]}).recommendations[0];
+  assert(fixed?.evaluation.eligible);assert(fixed.scheme.ships.some(s=>s.id===6),'a held choice cannot be replaced');
+  const ordinary=recommendExpeditionFleet(store,{missionId:1,fleet:2,goal:'success',fixedFlagshipId:1,limit:1}).recommendations[0];
+  assert(ordinary?.evaluation.eligible);assert(!ordinary.scheme.ships.some(s=>s.id===7),'ordinary expeditions do not apply the repair preference');
+  assert.equal(JSON.stringify(store),before);
+});
 function concealedHullFixture(){
   const s=empty();
   for(const type of [2,3,5])s.const.$shipTypes[type]={api_equip_type:{14:1}};
@@ -285,6 +303,24 @@ test('attribute fitting admits radar that supplies only a required blue synergy,
   assert(result.scheme.ships.find(s=>s.id===543).slots.includes(2001));
 });
 
+test('expedition fitting never uses aircraft to reach attribute thresholds, including a locked aircraft',()=>{
+  const store=empty();store.const.$shipTypes[2]={api_equip_type:{14:1,25:1}};
+  for(let id=1;id<=4;id++)hull(store,id,2,{firepower:20,antiAir:20,asw:44},2);
+  item(store,2000,69,25,{api_tais:99});item(store,2001,47,14,{api_tais:4});
+  store.info.ships[1].api_slot[0]=2000;store.info.ships[1].api_taisen=[143,999];
+  const scheme={fleet:2,ships:[1,2,3,4].map(id=>({id}))};
+  const locked=[{id:1,slots:[2000,-1],keep:{0:true}}];
+  const fitted=recommendExpeditionEquipment(store,{missionId:101,scheme,heldSlots:locked});
+  assert(fitted.evaluation.eligible);
+  assert.equal(fitted.scheme.ships.find(s=>s.id===1).slots[0],2000,'manual plane lock is respected');
+  assert(fitted.scheme.ships.some(s=>s.slots.includes(2001)),'the sonar supplies the missing ASW');
+  assert.equal(fitted.evaluation.checks.find(c=>c.type==='totalAsw').left,180);
+  const scarce=structuredClone(store);delete scarce.info.equips[2001];
+  const withoutSonar=recommendExpeditionEquipment(scarce,{missionId:101,scheme,heldSlots:locked});
+  assert.equal(withoutSonar.evaluation.eligible,false);
+  assert.equal(withoutSonar.evaluation.checks.find(c=>c.type==='totalAsw').left,176);
+});
+
 test('mandatory drums reserve scarce ASW-compatible slots instead of filling the first three carriers',()=>{
   const store=empty(),types=[2,2,3,16,7,7];
   types.forEach((type,i)=>hull(store,i+1,type,{antiAir:40,los:30},type===16?4:2));
@@ -332,7 +368,7 @@ test('combat expedition candidate generation retains lower repair-cost hulls',()
   assert.equal(row.income.repair.status,'reference');assert(row.income.repair.steel>0);
 });
 
-test('combat II retains high-stat alternatives that reach the reported no-damage line',()=>{
+test('combat II recommendations use the same fixed repair scenario above and below 220 percent',()=>{
   const store=empty(),strong={firepower:130,antiAir:140,asw:120,los:80};
   for(const typeId of [2,3,5,9])store.const.$shipTypes[typeId]={api_equip_type:{}};
   [5,3,2,2,2,5,9].forEach((typeId,index)=>{const id=index+1,stats=id===6?{...strong,firepower:50}:id===7?{...strong,firepower:100}:strong;
@@ -341,6 +377,6 @@ test('combat II retains high-stat alternatives that reach the reported no-damage
   });
   store.const.$missions[105]={api_use_fuel:.5,api_use_bull:.5};
   const result=recommendExpeditionFleet(store,{missionId:105,fleet:2,goal:'success',limit:1,fixedShipIds:[1,2,3,4,5]}),row=result.recommendations[0];
-  assert(row,JSON.stringify(result.closestRecommendation?.shortfalls));assert(row.scheme.ships.some(ship=>ship.id===7),JSON.stringify(row.scheme));
-  assert.equal(row.income.repair.protectedLine,true);
+  assert(row,JSON.stringify(result.closestRecommendation?.shortfalls));assert(row.scheme.ships.some(ship=>ship.id===6),JSON.stringify(row.scheme));
+  assert.equal(row.income.repair.protectedLine,false);assert(row.income.repair.fuel>0);
 });

@@ -12,6 +12,9 @@ const expeditionIncome=require('../domain/expeditions/expedition_income');
 const expeditionLoadout=require('../domain/expeditions/expedition_loadout');
 const expeditionRepair=require('../domain/expeditions/expedition_repair');
 const {context,holdDraftEquipment,idsKey,num,schemeOf,shipCost,shipFamilyKey,usableSlots}=require('./context');
+// A planning preference, not a resource cost or a predicted repair bill.
+// One hour of additional dock occupancy is weighted like 15 resource units.
+const REPAIR_HOUR_WEIGHT=15;
 
 function missionRates(store,missionId){
   const m=store.const.$missions?.[missionId];
@@ -73,13 +76,19 @@ function prepareExpeditionSearch(store,args,spec,missionId){
   const statsOf=row=>({firepower:num(row.ship.api_karyoku),antiAir:num(row.ship.api_taiku),asw:num(row.ship.api_taisen),los:num(row.ship.api_sakuteki)});
   const statKeys=Object.keys(spec.totals||{});
   const engagement=expeditionRepair.typeOf(missionId);
+  const timeByShip=new Map(engagement?pool.map(row=>[row.id,expeditionRepair.repairTimeReference(store,[{id:row.id}],missionId)]):[]);
+  const knownTimes=[...timeByShip.values()].filter(time=>time?.status==='reference'&&time.totalSeconds>0).map(time=>time.totalSeconds).sort((a,b)=>a-b);
+  // Missing observations must not make a ship look free to repair. A neutral
+  // roster median is used only for ordering; it is never reported as a time.
+  const unknownSeconds=knownTimes.length?knownTimes[Math.floor(knownTimes.length/2)]:0;
   const metadata=new Map(pool.map(row=>{
     const stats=statsOf(row),incomeGroup=incomeSearch.capacity.get(row.id)*2+Number(Number(row.ship.api_ship_id)===487);
     // A per-hull risk reference makes cheaper alternatives survive candidate
     // generation; final ranking recalculates with the full fitted fleet.
     const repair=engagement?expeditionRepair.repairReference(store,[{id:row.id}],missionId,{checks:[]}):null;
     const risk=repair?.status==='reference'?(repair.fuel+repair.steel)*(engagement===1?.5:1):0;
-    return [row.id,{row,family:shipFamilyKey(row),cost:shipCost(row,rates.fuel,rates.ammo)+risk,stats,
+    const time=timeByShip.get(row.id),timePenalty=engagement?(time?.status==='reference'?time.totalSeconds:unknownSeconds)/3600*REPAIR_HOUR_WEIGHT:0;
+    return [row.id,{row,family:shipFamilyKey(row),cost:shipCost(row,rates.fuel,rates.ammo)+risk+timePenalty,timePenalty,stats,
       vector:statKeys.map(key=>stats[key]),level:row.level/3,incomeGroup,sparkled:Number(row.ship.api_cond)>=50}];
   }));
   const types=new Set((spec.fleetCompos||[{}]).flatMap(Object.keys));if(spec.flagshipType)types.add(spec.flagshipType);
@@ -260,7 +269,8 @@ function searchExpeditionFleet(store,args,shared={}){
   // compositions and aggregate stat requirements without factorial search.
   const flagshipEligible=row=>row.level>=spec.flagshipLevel&&
     (!spec.flagshipType||members.get(spec.flagshipType).has(row.id));
-  const eligibleFlags=pool.filter(row=>flagshipEligible(row)&&(args.fixedFlagshipId===undefined||row.id===args.fixedFlagshipId));
+  const eligibleFlags=pool.filter(row=>flagshipEligible(row)&&(args.fixedFlagshipId===undefined||row.id===args.fixedFlagshipId))
+    .sort((a,b)=>cost(a)-cost(b)||a.id-b.id);
   if(args.fixedFlagshipId!==undefined&&!eligibleFlags.length)throw error('INVALID_QUERY','固定旗舰不满足远征旗舰等级或舰种要求');
   const nearFullFlags=goal==='great'&&spec.gs.kind==='flagship'?[0,1,2,3,4,5,6].flatMap(flashes=>{
     // Solve sqrt(L) + L/10 >= 100 - 16 - 15 * flashes.
@@ -358,7 +368,8 @@ function searchExpeditionFleet(store,args,shared={}){
   // reason to spend hundreds of additional resources on a heavy hull.
   const sparkleCost=row=>economicComparison&&goal==='success'?20*row.evaluation.greatSuccess.sparkledCount:0;
   const repairCost=row=>row.repair?.status==='reference'?row.repair.fuel+row.repair.steel:0;
-  const candidateCost=row=>row.cost.fuel+row.cost.ammo+repairCost(row)+sparkleCost(row);
+  const timePenalty=row=>row.scheme.ships.reduce((sum,ship)=>sum+(metadata.get(ship.id)?.timePenalty||0),0);
+  const candidateCost=row=>row.cost.fuel+row.cost.ammo+repairCost(row)+timePenalty(row)+sparkleCost(row);
   const oldOrder=(a,b)=>probabilityOrder(a,b)||sparkleOrder(a,b)||
     (goal==='great'?a.evaluation.greatSuccess.sparkledCount-b.evaluation.greatSuccess.sparkledCount:0)||
     (goal==='great'?a.scheme.ships.length-b.scheme.ships.length:0)||
@@ -380,8 +391,7 @@ function searchExpeditionFleet(store,args,shared={}){
   };
   take(valid);if(incomeSearch.active)take(valid.slice().sort((a,b)=>probabilityOrder(a,b)||sparkleOrder(a,b)||estimatedNet(b)-estimatedNet(a)||oldOrder(a,b)));
   if(engagement===2){
-    // Keep a small high-stat beam: a more expensive fleet can reach the
-    // community-observed no-damage line and actually cost less to repair.
+    // Retain a high-stat beam to avoid losing alternatives during fitting.
     const margin=row=>{
       const checks=row.evaluation.checks.filter(c=>c.type.startsWith('total')&&Number(c.right)>0);
       return checks.length?Math.min(...checks.map(c=>Math.min(2.2,c.left/c.right))):0;
@@ -441,7 +451,7 @@ function searchExpeditionFleet(store,args,shared={}){
     }
   }
   const net=row=>{const value=expeditionLoadout.planningNet(row.income,missionId,goal==='great'?row.evaluation.greatSuccess.estimatedPercent/100:0);
-    return value===undefined?undefined:value-sparkleCost(row);};
+    return value===undefined?undefined:value-sparkleCost(row)-timePenalty(row);};
   const usage=new Map(distinct.map(row=>[row,expeditionLoadout.cargoUse(store,row.scheme.ships,inventory)]));
   distinct.sort((a,b)=>Number(b.evaluation.eligible)-Number(a.evaluation.eligible)||
     (!a.evaluation.eligible&&!b.evaluation.eligible?gapOrder(a,b):0)||probabilityOrder(a,b)||sparkleOrder(a,b)||(net(a)!==undefined&&net(b)!==undefined?net(b)-net(a):0)||
@@ -457,7 +467,7 @@ function searchExpeditionFleet(store,args,shared={}){
     ...(closest?{closestRecommendation:{...publicRow(closest),rank:1,status:'closest',departureReady:false,shortfalls:expeditions.requirementGaps(closest.evaluation)}}:{}),
     search:{kind:'boundedHeuristic',evaluated,compositions:options.length,globalOptimal:false,
       ...(spec.totals?{fitted:distinct.length,rescue:rescueAttempted}:{}),
-      reason:'满足出航与大成功目标后，比较至20%加成为止的净收益；优先大发并节省装备，不追逐额外收益'+(engagement?'，并参考交战损伤的修理消耗':'')},
+      reason:'满足出航与大成功目标后，比较至20%加成为止的净收益；优先大发并节省装备，不追逐额外收益'+(engagement?'，并参考交战损伤的修理消耗与入渠时间':'')},
     ...(available.length?{}:{reason:quests.length?'本轮未找到同时满足已选任务和远征条件的编成，请调整勾选任务或固定舰娘。':closest?'未找到达标方案，已提供最接近的参考编成；请调整未满足的出航条件':'未找到可预览的参考编成；请检查可用舰娘、排除设置与固定舰娘'})};
 }
 // Fit only the chosen hulls. Mandatory drums and the selected probability

@@ -25,34 +25,57 @@ test('monthly improvement truncates each item to a tenth and differs from combat
   const item={instance:{api_level:9},master:{api_type:[0,0,1,16]},type:1};
   assert.equal(improvement(item,'antiAir').value,3);assert.equal(improvement(item,'firepower').value,1.5);
 });
-test('aircraft dispatch ASW uses full slot capacity, zero slots and conservative proficiency bounds',()=>{
+test('expedition attributes exclude aircraft regardless of slot capacity',()=>{
   const f=fixture(),gyro=f.gear(69,25,{api_tais:10}),plane=f.gear(16,8,{api_tais:9,api_saku:4});
   f.ship.api_onslot=[0,0,0];
-  assert.deepEqual([f.read([gyro,-1,-1]).asw.lower,f.read([-1,gyro,-1]).asw.lower,f.read([-1,-1,gyro]).asw.lower],[56,56,50]);
+  assert.deepEqual([f.read([gyro,-1,-1]).asw.lower,f.read([-1,gyro,-1]).asw.lower,f.read([-1,-1,gyro]).asw.lower],[50,50,50]);
   const projected=f.read([plane,-1,-1]);
-  assert.equal(projected.asw.lower,55);assert.equal(projected.asw.upper,null);
-  assert.equal(projected.los.lower,20);assert.equal(projected.los.upper,null,'do not count unverified aircraft LoS as certain');
+  assert.equal(projected.asw.lower,50);assert.equal(projected.asw.upper,50);
+  assert.equal(projected.los.lower,20);assert.equal(projected.los.upper,20);
 });
-test('seaplane improvement contributes to the LoS lower bound independently of slot capacity',()=>{
+test('seaplane improvement is excluded from expedition LoS',()=>{
   const f=fixture(),plane=f.gear(550,10,{api_saku:6},4);
   for(let i=0;i<3;i++){
     const slots=[-1,-1,-1];slots[i]=plane;
     const projected=f.read(slots).los;
-    assert.equal(projected.lower,22,`slot capacity ${f.store.const.$ships[543].api_maxeq[i]}`);
-    assert.equal(projected.upper,null);
+    assert.equal(projected.lower,20,`slot capacity ${f.store.const.$ships[543].api_maxeq[i]}`);
+    assert.equal(projected.upper,20);
   }
   f.ship.api_slot=[plane,-1,-1];f.ship.api_sakuteki=[26,100];
-  assert.equal(readShipStats(f.store,1).los.lower,22,'worn plane uses the same confirmed improvement');
+  assert.equal(readShipStats(f.store,1).los.lower,20,'worn plane and its improvement are excluded');
 });
-test('new aircraft categories do not invent a confirmed aircraft ASW contribution',()=>{
+test('new aircraft categories are excluded from expedition attributes',()=>{
   for(const type of [47,48,49,53,91,94]){
     const f=fixture(),plane=f.gear(550,type,{api_tais:10,api_saku:10});
     const stats=f.read([plane,-1,-1]);
     assert.equal(stats.asw.lower,50,`type ${type}`);
-    assert.equal(stats.asw.upper,null);
+    assert.equal(stats.asw.upper,50);
     assert.equal(stats.los.lower,20);
-    assert.equal(stats.los.upper,null);
+    assert.equal(stats.los.upper,20);
   }
+});
+test('worn aircraft raw stats and blue bonuses are removed before expedition checks',()=>{
+  const f=fixture();f.store.const.$ships[543].api_stype=7;
+  const plane=f.gear(16,9,{api_houg:3,api_tyku:2,api_tais:4,api_saku:6},10);
+  f.ship.api_slot=[plane,-1,-1];f.ship.api_karyoku=[45,100];f.ship.api_taiku=[32,100];
+  f.ship.api_taisen=[54,100];f.ship.api_sakuteki=[29,100];
+  const worn=readShipStats(f.store,1),draft=f.read([-1,-1,-1]);
+  for(const [key,expected]of Object.entries({firepower:40,antiAir:30,asw:50,los:20})){
+    assert.equal(worn[key].lower,expected,key);assert.equal(draft[key].lower,expected,key);
+  }
+});
+test('aircraft negative bonuses remain conservative when positive aircraft stats are excluded',()=>{
+  const f=fixture();f.store.const.$ships[543].api_stype=7;
+  const plane=f.gear(420,9,{api_houg:2},0);
+  f.ship.api_slot=[plane,-1,-1];f.ship.api_karyoku=[40,100];
+  assert.equal(readShipStats(f.store,1).firepower.lower,38,'ignore +2 aircraft firepower but retain -2 blue penalty');
+  assert.equal(f.read([-1,-1,-1]).firepower.lower,40,'a draft without the plane has no penalty');
+});
+test('unknown negative raw aircraft attributes do not produce a false pass',()=>{
+  const f=fixture(),plane=f.gear(16,9,{api_houg:-1},0);
+  f.ship.api_slot=[plane,-1,-1];f.ship.api_karyoku=[39,100];
+  const stat=readShipStats(f.store,1).firepower;
+  assert.equal(stat.lower,0);assert.equal(stat.upper,null);
 });
 test('monthly evaluator caches full outfits, rather than only drum count, without modifying the snapshot',()=>{
   const f=fixture(),gun=f.gear(1,1,{api_houg:10}),sonar=f.gear(47,14,{api_tais:10});

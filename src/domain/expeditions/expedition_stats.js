@@ -6,10 +6,8 @@ const {aswStats}=require('../combat/opening_asw');
 const {projectPanel}=require('../combat/panel_projection');
 const FIELDS={firepower:['api_karyoku','api_houg','firePower'],antiAir:['api_taiku','api_tyku','antiAir'],
   asw:['api_taisen','api_tais',null],los:['api_sakuteki','api_saku','scout']};
-// Include the newer aircraft categories as well as base-only types so an
-// unfamiliar plane never contributes its full panel LoS to a dispatch gate.
+// These aircraft categories do not provide positive expedition attributes.
 const AIR=new Set([6,7,8,9,10,11,25,26,41,45,47,48,49,53,56,57,58,59,91,94]);
-const UNVERIFIED_ASW_AIR=new Set([47,48,49,53,91,94]);
 const first=v=>Number(Array.isArray(v)?v[0]:v),tenth=v=>Math.floor((v+1e-9)*10)/10;
 const state=s=>({slots:s.api_slot||[],ex:s.api_slot_ex});
 const ids=s=>(s.slots||[]).concat(s.ex).filter(id=>id>0);
@@ -37,12 +35,15 @@ function improvement(item,key){
   return {value:tenth(factor*root),known};
 }
 function readShipStats(store,id,loadout){
-  const ship=store.info.ships[id],master=store.const.$ships[ship.api_ship_id],before=state(ship),after=loadout||before;
-  const worn=items(store,before),fitted=items(store,after),same=ids(before).slice().sort((a,b)=>a-b).join()===ids(after).slice().sort((a,b)=>a-b).join();
+  const ship=store.info.ships[id],master=store.const.$ships[ship.api_ship_id],before=state(ship),requested=loadout||before;
+  const worn=items(store,before),requestedItems=items(store,requested);
+  const aircraftIds=new Set(requestedItems.filter(e=>AIR.has(e.type)).map(e=>e.id));
+  const after={slots:(requested.slots||[]).map(eid=>aircraftIds.has(eid)?-1:eid),ex:aircraftIds.has(requested.ex)?-1:requested.ex};
+  const fitted=items(store,after),same=ids(before).slice().sort((a,b)=>a-b).join()===ids(after).slice().sort((a,b)=>a-b).join();
   const target={id,ship,master,before,after,items:fitted},out={};
   for(const [key,[api,raw,blue]]of Object.entries(FIELDS)){
     const observed=first(ship[api]),reasons=[];let panel=observed;
-    if(!Number.isFinite(observed)||[...worn,...fitted].some(e=>!e.master))reasons.push('舰娘或装备属性资料不完整');
+    if(!Number.isFinite(observed)||[...worn,...requestedItems].some(e=>!e.master))reasons.push('舰娘或装备属性资料不完整');
     else if(!same){
       if(key==='asw'){
         const stats=aswStats(store,target);panel=stats.total;
@@ -54,25 +55,27 @@ function readShipStats(store,id,loadout){
         if(projected.value===null)reasons.push('无法完整还原本体与装备蓝字');else panel=projected.value;
       }
     }
+    let aircraftPenalty=0;
+    if(!reasons.length&&aircraftIds.size){
+      const aircraft=requestedItems.filter(e=>aircraftIds.has(e.id));
+      const rawValues=aircraft.map(e=>Number(e.master[raw]||0));
+      if(rawValues.some(v=>!Number.isFinite(v)||v<0))reasons.push('航空装备存在无法保守排除的负属性');
+      else if(key==='asw'){
+        const full=aswStats(store,{...target,after:requested,items:requestedItems});
+        if(full.total===null)reasons.push('无法确认航空装备的对潜负加成');
+        else aircraftPenalty=Math.min(0,full.total-panel-rawValues.reduce((n,v)=>n+v,0));
+      }else{
+        const full=combatBonuses(store,{...target,after:requested,items:requestedItems},{stat:blue});
+        const without=combatBonuses(store,target,{stat:blue});
+        if(!full.known||!without.known)reasons.push('无法确认航空装备的负加成');
+        else aircraftPenalty=Math.min(0,full[blue]-without[blue]);
+      }
+    }
     if(reasons.length){out[key]={lower:0,upper:null,status:'lowerBound',reasons};continue;}
-    let lower=panel,known=true;
+    let lower=panel+aircraftPenalty,known=true;
     for(const item of fitted){
-      const value=Number(item.master[raw]||0),air=AIR.has(item.type),imp=improvement(item,key);
-      if(air&&key==='asw'&&value>0){
-        const count=Number(master.api_maxeq?.[item.slot]??ship.api_onslot?.[item.slot]);
-        const star=Number(item.instance?.api_level||0),supported=[7,8,10,11,25].includes(item.type);
-        const airImp=tenth((supported?(value>=7?1:value===5?.5:0):0)*Math.sqrt(star));
-        lower-=value;
-        if(UNVERIFIED_ASW_AIR.has(item.type)){known=false;continue;}
-        if(Number.isFinite(count)&&count>=0){
-          lower+=count===0?0:Math.floor((value+airImp)*(.65+.1*Math.sqrt(Math.max(0,count-2))));
-          if(count>0&&![25,26].includes(item.type))known=false;
-          if(count>0&&star&&(!supported||[4,6].includes(value)))known=false;
-        }else known=false;
-      }else if(air&&['antiAir','los'].includes(key)&&value>0){
-        lower-=value;known=false;
-        if(key==='los'&&item.type===10)lower+=imp.value;
-      }else{lower+=imp.value;if(!imp.known)known=false;}
+      const imp=improvement(item,key);
+      lower+=imp.value;if(!imp.known)known=false;
     }
     lower=Math.max(0,Math.round(lower*10)/10);
     out[key]={lower,upper:known?lower:null,status:known?'known':'lowerBound',

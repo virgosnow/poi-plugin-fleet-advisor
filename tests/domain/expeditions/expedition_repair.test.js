@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {typeOf,knownTypeOf,repairReference}=require('../../../src/domain/expeditions/expedition_repair');
+const {typeOf,knownTypeOf,repairReference,repairTimeReference}=require('../../../src/domain/expeditions/expedition_repair');
 test('engagement classification matches known I and II missions and leaves unknown IDs unclassified',()=>{
  for(const id of [104,113,43,132])assert.equal(knownTypeOf(id),1);
  for(const id of [105,114,115,46,133,141,142])assert.equal(knownTypeOf(id),2);
@@ -20,21 +20,35 @@ const check=(ratio)=>({checks:Object.entries(require('../../../data/expedition_r
 test('combat expedition damage scenarios use bounded affected counts and hull repair costs',()=>{
  const s=store(),before=JSON.stringify(s),one=repairReference(s,rows(),104),two=repairReference(s,rows(),105,check(1));
  assert.equal(typeOf(1),0);assert.equal(repairReference(s,rows(),1),null);
- assert.equal(one.type,1);assert.equal(two.type,2);assert.equal(one.fuel,115);assert.equal(one.steel,218);
- assert.equal(two.fuel,230);assert.equal(two.steel,435);assert.match(one.note,/最多 3 艘/);assert.match(two.note,/非实际损伤概率/);
+ assert.equal(one.type,1);assert.equal(two.type,2);assert.equal(one.fuel,90);assert.equal(one.steel,170);
+ assert.equal(two.fuel,695);assert.equal(two.steel,1305);assert.match(one.note,/全队.*10%/);assert.match(two.note,/全队.*75%/);
  assert.equal(JSON.stringify(s),before);
 });
-test('combat II reports the observed 220 percent line only when every required stat reaches it',()=>{
+test('combat II uses the chosen damage scenario even when required stats exceed 220 percent',()=>{
  const s=store(),safe=repairReference(s,rows(),105,check(2.2)),short=repairReference(s,rows(),105,check(2.19));
- assert.equal(safe.protectedLine,true);assert.equal(safe.fuel,0);assert.equal(safe.steel,0);assert.match(safe.note,/已有无伤报告/);
- assert.equal(short.protectedLine,false);assert(short.fuel>0);
+ assert.equal(safe.protectedLine,false);assert.equal(safe.fuel,short.fuel);assert.equal(safe.steel,short.steel);
+ assert.match(safe.note,/全队.*75%/);assert(short.fuel>0);
+});
+test('additional dock time uses level, hull type and bounded reference damage',()=>{
+ const s=store(),entry=[{id:1}];
+ Object.assign(s.info.ships[1],{api_lv:99,api_maxhp:40,api_nowhp:40});s.const.$ships[1].api_stype=2;
+ assert.equal(repairTimeReference(s,entry,104).totalSeconds,4*635+30);
+ assert.equal(repairTimeReference(s,entry,105).totalSeconds,30*635+30);
+ s.const.$ships[1].api_stype=1;assert.equal(repairTimeReference(s,entry,104).totalSeconds,4*635*.5+30);
+ Object.assign(s.info.ships[1],{api_lv:12,api_nowhp:35});s.const.$ships[1].api_stype=5;
+ assert.equal(repairTimeReference(s,entry,104).totalSeconds,4*120*1.5,'already damaged ships do not add a second dock start');
+ Object.assign(s.info.ships[1],{api_lv:1,api_nowhp:40});s.const.$ships[1].api_stype=9;s.const.$ships[1].api_name='Гангут';
+ assert.equal(repairTimeReference(s,entry,104).totalSeconds,4*10*1.5+30);
+ s.const.$ships[1].api_name='大和';assert.equal(repairTimeReference(s,entry,104).totalSeconds,4*10*2+30);
+ delete s.info.ships[1].api_nowhp;assert.equal(repairTimeReference(s,entry,104).status,'unknown');
+ assert.equal(repairTimeReference(s,entry,1),null);
 });
 test('repair costs are included separately in fuel and steel net income and above-cap planning',()=>{
  const s=store(),entries=rows(),income=missionIncome(s,entries,104),fuel=income.rows.find(row=>row.name==='燃料'),steel=income.rows.find(row=>row.name==='钢材');
- assert.equal(income.repair.status,'reference');assert.equal(fuel.repairCost,115);assert.equal(steel.repairCost,218);
+ assert.equal(income.repair.status,'reference');assert.equal(fuel.repairCost,90);assert.equal(steel.repairCost,170);
  assert.equal(fuel.net,fuel.success-fuel.cost-fuel.repairCost);assert.equal(steel.greatNet,steel.great-steel.cost-steel.repairCost);
  const before=planningNet(income,104);income.bonus=.21;const capped=planningNet(income,104);
  assert(Number.isFinite(before));assert(Number.isFinite(capped));
- const noRepair={...income,repair:null};assert.equal(planningNet(noRepair,104)-capped,333);
+ const noRepair={...income,repair:null};assert.equal(planningNet(noRepair,104)-capped,260);
  delete s.info.ships[1].api_maxhp;delete s.const.$ships[1].api_taik;assert.equal(missionIncome(s,entries,104).repair.status,'unknown');
 });

@@ -23,8 +23,8 @@ function fitStatEquipment(store,entries,inventory,held,spec,readStats=createStat
   const borrowed=id=>Number(!!owners.get(id)&&!selected.has(owners.get(id)));
   for(const item of inventory){
     const instance=store.info.equips[item.id],type=Number(item.master.api_type?.[2]);
-    const useful=needs.some(([key])=>Number(item.master[FIELDS[key][1]]||0)>0&&
-      (!AIR.has(type)||['firepower','asw'].includes(key))||improvement({...item,type,instance},key).value>0);
+    if(AIR.has(type))continue;
+    const useful=needs.some(([key])=>Number(item.master[FIELDS[key][1]]||0)>0||improvement({...item,type,instance},key).value>0);
     if(!useful&&!maySupplyBlue({...item,type,instance}))continue;
     const key=[instance.api_slotitem_id,instance.api_level||0,instance.api_alv||0].join(':');
     if(!groups.has(key))groups.set(key,[]);groups.get(key).push(item);

@@ -93,12 +93,26 @@ function fleetStatus(store,slots){
   return {ships,count:ships.length,sparkled:ships.filter(s=>s.morale!==null&&s.morale>=50).length,
     unknownMorale:ships.some(s=>s.morale===null),drums:ships.reduce((n,s)=>n+s.drums,0),carriers:ships.filter(s=>s.drums>0).length};
 }
+function moraleBadge(value){
+  const morale=Number.isFinite(value)?value:null;
+  const category=morale===null?'support':morale<20?'morale-red':morale<40?'morale-tired':morale>=50?'morale':'support';
+  return {key:'expedition-morale',category,state:morale===null?'unknown':'ready',
+    label:morale===null?'士气':morale<20?`红脸 ${morale}`:morale<40?`疲劳 ${morale}`:morale>=50?`✦ 有闪 ${morale}`:`士气 ${morale}`,
+    detail:tooltip(morale===null?'发动情况：待确认':morale>=50?'士气 ≥50 时固定计入有闪':'当前未计入有闪',
+      morale===null?'士气：待确认。':`士气：${morale}`,morale>=50?'提高远征大成功概率。':'')};
+}
+function withMoraleBadges(store,slots,mechanisms){
+  const result=new Map(mechanisms);
+  for(const slot of slots){
+    if(!slot||!store.info?.ships?.[slot.id])continue;
+    const existing=result.get(slot.id)||[];
+    result.set(slot.id,[moraleBadge(store.info.ships[slot.id].api_cond),...existing.filter(b=>b.key!=='expedition-morale')]);
+  }
+  return result;
+}
 function shipBadges(status,{incomeDetail='改修与特大发组合统一计入左侧实际收益。'}={}){
   return new Map(status.ships.map(s=>[s.id,[
-    {key:'expedition-morale',category:s.morale!==null&&s.morale>=50?'morale':'support',state:s.morale===null?'unknown':'ready',
-      label:s.morale===null?'士气':s.morale>=50?`✦ 有闪 ${s.morale}`:`士气 ${s.morale}`,
-      detail:tooltip(s.morale===null?'发动情况：待确认':s.morale>=50?'士气 ≥50 时固定计入有闪':'当前未计入有闪',
-        s.morale===null?'士气：待确认。':`士气：${s.morale}`,s.morale>=50?'提高远征大成功概率。':'')},
+    moraleBadge(s.morale),
     ...(s.drums?[{key:'expedition-drums',category:'support',state:'ready',label:`运输桶 ${s.drums}`,detail:tooltip('携带时固定计入',`运输桶：${s.drums} 个`,'计入远征运输桶要求。')}]:[]),
     ...(s.equipmentIncome+s.innateIncome>0?[{key:'expedition-income',category:'income',state:'ready',
       label:`基础收益 +${s.equipmentIncome+s.innateIncome}%`,
@@ -185,4 +199,4 @@ function unlockText(missionId,masters={},progress={}){
   const items=unlockItems(missionId,masters,progress);
   return [UNLOCKS.missions[missionId]?'解锁条件（全部满足）':null,...items.map(item=>item.text)].filter(Boolean).join('\n');
 }
-module.exports={TYPES,missionSummary,rewardItems,rateText,requirements,missingConditions,baseRewardRows,probabilityDetails,fleetStatus,shipBadges,durationText,incomeText,incomeBreakdown,unlockItems,unlockText,downstreamPaths,missionChain,referenceIncome};
+module.exports={TYPES,missionSummary,rewardItems,rateText,requirements,missingConditions,baseRewardRows,probabilityDetails,fleetStatus,moraleBadge,withMoraleBadges,shipBadges,durationText,incomeText,incomeBreakdown,unlockItems,unlockText,downstreamPaths,missionChain,referenceIncome};

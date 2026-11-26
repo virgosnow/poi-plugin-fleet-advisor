@@ -10,7 +10,7 @@ function effectGroups(store,inventory){
   }
   return [...groups.values()].map(rows=>({rows,values:Object.fromEntries(Object.keys(FIELDS).map(key=>{
     const item=rows[0],type=Number(item.master.api_type?.[2]);
-    const value=AIR.has(type)&&['antiAir','los'].includes(key)?0:Number(item.master[FIELDS[key][1]]||0)+
+    const value=AIR.has(type)?0:Number(item.master[FIELDS[key][1]]||0)+
       improvement({...item,type,instance:store.info.equips[item.id]},key).value;
     return [key,value];
   }))}));

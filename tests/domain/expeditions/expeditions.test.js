@@ -156,14 +156,14 @@ test('expedition LoS never relies on uncertain aircraft at a marginal threshold'
     const observed=evaluateExpedition(snapshot,1,102),check=observed.checks.find(row=>row.type==='totalLos');
     assert.equal(check.right,60);assert.equal(check.left,58,`type ${type}`);
     assert.equal(check.sat,false,`type ${type} must not turn an uncertain marginal fleet into a pass`);
-    assert.equal(observed.eligible,false);assert.equal(check.estimated,true);assert.equal(check.uncertain,true);
+    assert.equal(observed.eligible,false);assert.equal(check.estimated,undefined);assert.equal(check.uncertain,undefined);
     const gap=require('../../../src/domain/expeditions/expeditions').requirementGaps(observed).find(row=>row.type==='totalLos');
-    assert.equal(gap.missingToGuarantee,2);assert.equal(gap.missing,undefined);assert.equal(gap.uncertain,true);
+    assert.equal(gap.missing,2);assert.equal(gap.uncertain,undefined);
     ship.api_sakuteki=[30,40];
     const sufficient=evaluateExpedition(snapshot,1,102);
     assert.equal(sufficient.checks.find(row=>row.type==='totalLos').left,60,`type ${type} safe lower bound`);
     assert.equal(sufficient.eligible,true,`type ${type}: confirmed non-aircraft LoS meets threshold`);
-    assert.equal(sufficient.checks.find(row=>row.type==='totalLos').uncertain,false);
+    assert.equal(sufficient.checks.find(row=>row.type==='totalLos').uncertain,undefined);
     const ids=f.fleets[0].api_ship.filter(value=>value>0);
     ship.api_slot[0]=-1;ship.api_sakuteki=[18,40];
     const scheme={fleet:1,ships:ids.map((shipId,i)=>({id:shipId,slots:i===0?[plane,-1,-1,-1]:[-1,-1,-1,-1],ex:0}))};
