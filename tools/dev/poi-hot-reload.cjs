@@ -2,13 +2,18 @@
 // Development-only CDP client. Never sends game input or calls game handlers.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const DEFAULT_ROOT=path.resolve(__dirname,'../..');
-const USAGE='Usage: node tools/dev/poi-hot-reload.cjs <probe|dry-run|apply> [--cdp-port PORT] [--source-root PATH]';
+const USAGE='Usage: node tools/dev/poi-hot-reload.cjs <probe|dry-run|apply> [--maintenance] [--cdp-port PORT] [--source-root PATH]';
 function parseArgs(args){
   if(args.length===1&&['-h','--help'].includes(args[0]))return {help:true};
   const mode=args[0];if(!['probe','dry-run','apply'].includes(mode))throw Error(USAGE);
-  let port=9222,sourceRoot=DEFAULT_ROOT;const seen=new Set();
-  for(let i=1;i<args.length;i+=2){
-    const key=args[i],value=args[i+1];
+  let port=9222,sourceRoot=DEFAULT_ROOT,maintenance=false;const seen=new Set();
+  for(let i=1;i<args.length;){
+    const key=args[i++];
+    if(key==='--maintenance'){
+      if(seen.has(key))throw Error(USAGE);
+      seen.add(key);maintenance=true;continue;
+    }
+    const value=args[i++];
     if(!['--cdp-port','--source-root'].includes(key)||seen.has(key)||!value||value.startsWith('--'))throw Error(USAGE);
     seen.add(key);
     if(key==='--cdp-port'){
@@ -16,7 +21,7 @@ function parseArgs(args){
       port=Number(value);
     }else sourceRoot=path.resolve(value);
   }
-  return {mode,port,sourceRoot};
+  return {mode,port,sourceRoot,maintenance};
 }
 function uniqueTarget(tabs,predicate,label){
   const matches=tabs.filter(predicate);
@@ -28,6 +33,13 @@ function uniqueTarget(tabs,predicate,label){
 function ensureHome(probe){
   if(probe?.valid!==true||probe.scene!=='home'||probe.blocked!==false)
     throw Error(`Game is not confirmed at idle home: ${probe?.reason||probe?.scene||'unknown'}`);
+}
+function maintenanceTarget(tabs,probe){
+  if(probe?.valid!==false||probe?.blocked!==true||probe?.reason!=='Game renderer unavailable in game frames')
+    throw Error('Maintenance mode requires an unavailable game renderer; other states remain blocked');
+  const target=uniqueTarget(tabs,t=>t.type==='webview'&&/^https:\/\/play\.games\.dmm\.com\/game\/kancolle(?:[/?#]|$)/.test(t.url),'game webview');
+  if(!target.id)throw Error('Game webview identity is unavailable');
+  return {id:target.id,url:target.url};
 }
 function ensureReport(report,apply=false){
   if(!report?.ok)throw Error(`Hot reload failed: ${report?.error||'invalid response'}`);
@@ -119,7 +131,8 @@ async function run(options,deps={listTargets,probeGame,readJobStatus,reload,writ
   if(options.help){deps.write(USAGE);return;}
   const tabs=await deps.listTargets(options.port),probe=await deps.probeGame(tabs,options.sourceRoot);
   if(options.mode==='probe'){deps.write({probe});return;}
-  ensureHome(probe);
+  const maintenance=options.maintenance?maintenanceTarget(tabs,probe):null;
+  if(!maintenance)ensureHome(probe);
   const job=await deps.readJobStatus();
   // Dry runs can diagnose unavailable MCP; an actual update fails closed
   // unless an independent live status read confirms there is no active job.
@@ -129,7 +142,11 @@ async function run(options,deps={listTargets,probeGame,readJobStatus,reload,writ
   if(options.mode==='dry-run')return;
   ensureIdle(job);
   const freshTabs=await deps.listTargets(options.port),freshProbe=await deps.probeGame(freshTabs,options.sourceRoot);
-  ensureHome(freshProbe);ensureIdle(await deps.readJobStatus());
+  if(maintenance){
+    const fresh=maintenanceTarget(freshTabs,freshProbe);
+    if(fresh.id!==maintenance.id||fresh.url!==maintenance.url)throw Error('Game webview changed during maintenance preflight');
+  }else ensureHome(freshProbe);
+  ensureIdle(await deps.readJobStatus());
   const result=await deps.reload(freshTabs,options.sourceRoot,false);
   deps.write({stage:'apply',...result});ensureReport(result,true);
 }

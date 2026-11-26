@@ -34,7 +34,7 @@
 ## poi 后台热更新
 
 - poi 启动时需加 `--remote-debugging-port=9222`，例如 `& 'D:\Game\poi\poi.exe' --remote-debugging-port=9222`；路径和端口以现场为准。端口仅供本机访问，与 MCP 端口无关。已运行的 poi 无法通过再次启动补加参数；需要重启时先和用户确认。
-- 先完成相关离线测试，确认插件已启用且面板打开，没有自动操作、计算或其他 AI 正在使用调试器。只读检查 `src/host/control_reader.js` 的 `readControlSnapshot`，确认游戏处于 `valid: true`、`scene: 'home'`、`blocked: false`；不能确认时不要更新。
+- 先完成相关离线测试，确认插件已启用且面板打开，没有自动操作、计算或其他 AI 正在使用调试器。通常只读检查 `src/host/control_reader.js` 的 `readControlSnapshot`，确认游戏处于 `valid: true`、`scene: 'home'`、`blocked: false`。游戏维护期间允许更新：用户已确认维护且游戏渲染器不可用时，可使用显式 `--maintenance`，但仍须确认游戏 webview 身份稳定、插件无活动任务、草稿保留及游戏状态未变；其他未知画面或阻断状态不适用。
 - 推荐使用 Node.js 22 或更新版本运行 `node tools/dev/poi-hot-reload.cjs probe`、`node tools/dev/poi-hot-reload.cjs dry-run`，确认母港、运行状态、安装路径、`changedFiles` 和 `workbenchDrafts` 后，再运行 `node tools/dev/poi-hot-reload.cjs apply`。命令默认使用当前项目源码和本机 CDP 端口 9222，可通过 `--source-root PATH` 和 `--cdp-port PORT` 指定；`apply` 会重新执行预检并在写入前再次确认空闲母港和无任务。确认无任务需要启用插件的 MCP 服务；MCP 禁用时可探测和预检，但无法确认无任务时不会执行更新。
 - 工具通过 CDP 在 poi 主窗口执行 `tools/dev/hot-reload.js`；也可手动用 `curl.exe --noproxy '*' http://127.0.0.1:9222/json/list` 找主窗口（`page` 且 URL 以 `/index.html` 结尾），再用现有 CDP 客户端执行。不要把更新器注入 `index-plugin.html` 或游戏 `webview`。更新器按 `package.json` 的 `files` 清单备份、停用插件、复制并校验文件，再启用插件并恢复草稿；`changedFiles` 仅列出内容不同的文件，清单之外的旧文件不会自动删除。依赖、入口或目录布局变化时使用完整本地安装。
 - 更新结果须确认 `ok`、`freshComponent`、`preview`、`draftPreserved`、`gameUnchanged`、`debuggerDetached` 均为 `true`，再做相关只读检查；出错时检查 `rollback` 和备份，勿盲目重试。备份可能含草稿，不提交或公开。不要手动调用 `pluginDidLoad`、覆盖安装目录或执行实际编成；只读检查不等于实机操作验收。
