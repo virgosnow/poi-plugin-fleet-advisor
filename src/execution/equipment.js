@@ -49,6 +49,7 @@ async function restoreEquipment(session,scheme) {
   const guard=createEquipmentGuard(data),{expected}=guard;
   let changing=new Set(),changes=0;
   session.validate=()=>guard.validate(changing);
+  session.validateRecovery=()=>guard.validate(new Set());
   const screen=await enterScreen(session,'equipment');
   const tab=[Math.round(222+(plan.fleet-1)*45.7),175];
   // Navigation already read this tab on its two confirmed base-screen frames.

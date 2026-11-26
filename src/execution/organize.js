@@ -130,6 +130,12 @@ async function restoreOrganization(session, scheme) {
     if (!changing && !same(fleets(host.getStore()), expected)) throw new Error('Fleet state changed outside this run');
   };
   session.validate = assertState;
+  // A failed preflight can leave `changing` set even though no input was
+  // submitted. Recovery must still compare the entire expected fleet state.
+  session.validateRecovery=()=>{
+    if (P.rosterRevision(P.rosterFromStore(host.getStore())) !== plan.revision) throw new Error('Roster changed during run');
+    if (!same(fleets(host.getStore()),expected)) throw new Error('Fleet state changed outside this run');
+  };
   const commit = async (slot, ship, point) => {
     assertState();
     const after = simulateChange(expected, plan.fleet, slot, ship);

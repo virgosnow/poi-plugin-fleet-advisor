@@ -65,9 +65,10 @@ test('a second base can continue against the verified inventory while background
   const seen=[],navigation=[];t.mock.method(landBase,'enterBase',async(_session,area,base)=>navigation.push(['enter',area,base]));
   t.mock.method(landBase,'selectBase',async(_session,area,base,previous)=>navigation.push(['tab',area,previous,base]));
   t.mock.method(landBase,'closeBase',async(_session,area,base)=>navigation.push(['close',area,base]));
-  t.mock.method(landBase,'configureOpenBase',async(_session,{base,verifiedInventory})=>{
+  t.mock.method(landBase,'configureOpenBase',async(_session,{base,verifiedInventory,onCheckpoint})=>{
     seen.push(structuredClone(verifiedInventory));const row=store.info.airbase.find(x=>x.api_rid===base.rid).api_plane_info[0];
-    row.api_slotid=base.slots[0].itemId;row.api_state=1;store.airbaseSync.complete=false;return {ok:true,changed:1};
+    row.api_slotid=base.slots[0].itemId;row.api_state=1;store.airbaseSync.complete=false;
+    onCheckpoint({inventory:require('../../src/domain/fleet/land_base_inventory').baseInventory(store.info),operation:{kind:'set',slotId:1,itemId:base.slots[0].itemId,previousId:0},area:6,base:base.rid});return {ok:true,changed:1};
   });
   const result=await c.run('fleet',{},options);assert.equal(result.changed,2);
   assert.equal(seen[1].find(x=>x.base===1).slots[0].item,7);

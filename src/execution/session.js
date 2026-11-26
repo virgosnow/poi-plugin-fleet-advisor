@@ -10,6 +10,7 @@ class Session {
     this.host = host; this.observer = observer;
     this.controlMode=typeof observer.read==='function';
     this.allowControlFallback=options.allowControlFallback===true;
+    this.restartControlStage=options.restartControlStage===true;
     this.pendingMutation=false;
     this.now = options.now || (() => performance.now());
     this.deadline = this.now() + (options.timeoutMs || 180000);
@@ -135,6 +136,13 @@ class Session {
     try{return await this.untilOnce(kind,arg,predicate,timeoutMs,options);}
     catch(first){
       if(!this.controlMode||first.code!=='OBSERVATION_TIMEOUT')throw first;
+      if(this.controlRecoveryActive)throw first;
+      if(this.restartControlStage&&!this.pendingMutation){
+        this.check();
+        first.restartFromHome=true;
+        diagnostic('restart-requested',{diagnostics:first.diagnostics});
+        throw first;
+      }
       // A fresh read is safe even while waiting to confirm a submitted input;
       // never repeat that input or relax the ordinary host/state guards.
       this.check();

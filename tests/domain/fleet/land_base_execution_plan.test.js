@@ -32,3 +32,11 @@ test('replacement is executable, but removal and immediate reuse of a displaced 
  const reuse=fixture();reuse.options.bases[0].slots=[3,2,1,0].map((itemId,i)=>({slotId:i+1,itemId}));
  assert.throws(()=>assertExecutable(planLandBases(reuse.store,reuse.options)),/需要转场/);
 });
+test('replanning retains a confirmed plane relocating in its exact destination but cannot move it',()=>{
+ const {store,options}=fixture();const base=store.info.airbase[0];
+ base.api_plane_info[2].api_slotid=3;base.api_plane_info[2].api_state=2;
+ store.info.airbaseRelocations=[{itemId:3}];
+ assert.deepEqual(planLandBases(store,options).bases[0].operations,[{kind:'swap',slotId:1,sourceSlotId:2,itemId:2}]);
+ options.bases[0].slots=[2,3,1,0].map((itemId,i)=>({slotId:i+1,itemId}));
+ assert.throws(()=>planLandBases(store,options),/转场|尚未就绪/);
+});

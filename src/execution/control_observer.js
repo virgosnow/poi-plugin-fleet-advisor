@@ -96,6 +96,18 @@ function observeControls(snapshot,kind,arg={},store){
     if(!Array.isArray(arg.checks)||!arg.checks.length||arg.checks.length>8||arg.checks.some(c=>!c||c.kind==='batch'||typeof c.kind!=='string'))throw Error('Invalid observation batch');
     const results=arg.checks.map(c=>observeControls(s,c.kind,c.arg,store));return {valid:results.every(r=>r.valid),results};
   }
+  if(kind==='airbase-recovery'){
+    if(s.scene==='home'||s.scene==='airbase-sortie-choice')return {valid:true,scene:s.scene};
+    if(s.scene==='airbase-area')return s.area===arg.area?{valid:true,scene:s.scene}:invalid('Base area changed');
+    if(s.scene==='airbase'){
+      const a=s.airbase,rows=a?.models;
+      const clean=a?.area===arg.area&&Array.isArray(rows)&&rows.length>0&&new Set(rows.map(row=>row.base)).size===rows.length&&
+        rows.every(row=>Number.isInteger(row.base)&&Number.isInteger(row.mode)&&Number.isInteger(row.pendingMode)&&row.nameChanged===false&&
+          (row.pendingMode===-1||row.pendingMode===row.mode))&&rows.some(row=>row.base===a.base&&row.mode===a.mode);
+      return clean?{valid:true,scene:s.scene,area:a.area,base:a.base}:invalid('Base panel has unconfirmed pending changes');
+    }
+    return invalid('Base recovery screen unavailable');
+  }
   if(kind==='airbase-navigation'){
     const allowed={'sortie':'home','choose-sortie':'airbase-sortie-choice','open':'airbase-area'};
     const areaStage=Number.isInteger(arg.area)&&arg.area>=1&&arg.area<=9&&arg.stage==='area';

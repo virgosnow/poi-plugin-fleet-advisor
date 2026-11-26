@@ -98,6 +98,17 @@ test('base tab switches require the exact area, unique target and no pending edi
   assert.equal(observeControls(duplicate,'airbase-tab',{area:6,base:2},store).valid,false);
   assert.equal(observeControls(s,'airbase-tab',{area:7,base:2},store).valid,false);
 });
+test('base recovery permits only a verified area or a panel with no pending mode or name edits',()=>{
+  const s={version:1,valid:true,blocked:false,scene:'airbase',airbase:{phase:'picker',area:6,base:1,mode:0,models:[
+    {base:1,mode:0,pendingMode:-1,nameChanged:false},{base:2,mode:1,pendingMode:1,nameChanged:false}]}};
+  assert.equal(observeControls(s,'airbase-recovery',{area:6},store).valid,true);
+  for(const mutate of [x=>x.airbase.models[0].pendingMode=1,x=>x.airbase.models[1].nameChanged=true,
+    x=>x.airbase.mode=2,x=>x.airbase.models=undefined,x=>x.airbase.area=7]){
+    const bad=clone(s);mutate(bad);assert.equal(observeControls(bad,'airbase-recovery',{area:6},store).valid,false);
+  }
+  assert.equal(observeControls({...s,scene:'airbase-area',area:6},'airbase-recovery',{area:6},store).valid,true);
+  assert.equal(observeControls({...s,scene:'airbase-area',area:7},'airbase-recovery',{area:6},store).valid,false);
+});
 
 test('base action completion requires the panel to close and poi to observe the exact mode',()=>{
   const s={version:1,valid:true,blocked:false,scene:'airbase-area',area:6,controls:[]},live={info:{airbase:[{api_area_id:6,api_rid:1,api_action_kind:1}]}};

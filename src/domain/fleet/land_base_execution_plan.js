@@ -40,11 +40,15 @@ function planLandBases(store,{area,bases}={}){
       if(wanted){
         if(claimed.has(wanted))throw Error('基地方案重复使用同一架飞机');claimed.add(wanted);
         const plane=items[wanted],master=masters[plane?.api_slotitem_id],source=owner.get(wanted);
+        // A previously confirmed placement can still be relocating when a
+        // stage is replanned. It is safe only when it is already in this exact
+        // target slot; it must never be moved or borrowed while in transit.
+        const alreadyPlaced=source?.areaId===map.baseAreaId&&source.rid===target.rid&&source.slot===i+1&&existing.itemId===wanted&&source.state===2;
         if(!plane||!eligiblePlane(master))throw Error('飞机实例资料不足或不可配备');
-        if(busy.has(wanted)||fleetItems.has(wanted))throw Error('飞机正在转场或由舰娘占用');
+        if((busy.has(wanted)&&!alreadyPlaced)||fleetItems.has(wanted))throw Error('飞机正在转场或由舰娘占用');
         if(source&&source.areaId===map.baseAreaId&&source.rid!==target.rid)
           throw Error('同海域跨队飞机交换暂不支持自动应用，请先在游戏中直接交换');
-        if(source&&(source.areaId!==map.baseAreaId||source.state!==1))throw Error('飞机由其他基地占用或尚未就绪');
+        if(source&&(source.areaId!==map.baseAreaId||(source.state!==1&&!alreadyPlaced)))throw Error('飞机由其他基地占用或尚未就绪');
       }
       return wanted;
     });

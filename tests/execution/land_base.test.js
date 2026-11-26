@@ -51,6 +51,28 @@ test('base action cycles locally and submits exactly once when the panel closes'
   assert.deepEqual(calls,['airbase-action-start','airbase-action','airbase.action','airbase-action','airbase-action','airbase.action',
     'airbase-action','airbase.close','airbase-action-done','confirm']);
 });
+test('an interrupted local base mode change remains marked pending without submitting',async()=>{
+  let submitted=0,reads=0;const session={until:async(kind,_arg,predicate)=>{
+    if(kind==='airbase-action'&&++reads===2)throw Object.assign(new Error('control unavailable'),{code:'CONTROL_RECOGNITION_UNAVAILABLE'});
+    const result={valid:true,point:{x:10,y:20}};assert(predicate(result));return result;
+  },input:async(_x,_y,mutation)=>{if(mutation)submitted++;},confirmMutation:()=>{}};
+  await assert.rejects(changeBaseAction(session,{area:6,base:3,currentMode:0,mode:2}),{code:'CONTROL_RECOGNITION_UNAVAILABLE'});
+  assert.equal(session.landBaseLocalEditPending,true);assert.equal(submitted,0);
+});
+test('a mode-tag input is safe to recover only if rejected before dispatch',async()=>{
+  for(const dispatched of [false,true]){
+    const session={actionId:4,until:async(_kind,_arg,predicate)=>{const r={valid:true,point:{x:10,y:20}};assert(predicate(r));return r;},
+      input:async()=>{if(dispatched)session.actionId++;throw Object.assign(new Error('control unavailable'),{code:'CONTROL_RECOGNITION_UNAVAILABLE'});}};
+    await assert.rejects(changeBaseAction(session,{area:6,base:3,currentMode:0,mode:1}),{code:'CONTROL_RECOGNITION_UNAVAILABLE'});
+    assert.equal(session.landBaseLocalEditPending,dispatched);
+  }
+});
+test('a later rejected mode-tag preflight does not clear an earlier local edit',async()=>{
+  let mode=0;const session={actionId:1,until:async(_kind,_arg,predicate)=>{const r={valid:true,point:{x:10,y:20}};assert(predicate(r));return r;},
+    input:async()=>{if(mode===0){mode++;session.actionId++;return;}throw Object.assign(new Error('control unavailable'),{code:'CONTROL_RECOGNITION_UNAVAILABLE'});}};
+  await assert.rejects(changeBaseAction(session,{area:6,base:3,currentMode:0,mode:2}),{code:'CONTROL_RECOGNITION_UNAVAILABLE'});
+  assert.equal(session.landBaseLocalEditPending,true);
+});
 test('stock plane placement searches categories, confirms the exact row and submits once',async()=>{
   const calls=[],point={x:10,y:20},ctx={...context,slot:4};let category=0,page=1;
   const session={until:async(kind,arg,predicate)=>{calls.push(kind);let result={valid:true,point};
@@ -94,7 +116,26 @@ test('open-base configuration keeps pinned full inventory through sequential sto
     assert(predicate(result));return result;},input:async(x,y,mutation,kind,options)=>{
       if(options.controlId==='airbase.confirm'){const slot=planes.find(row=>row.api_squadron_id===mutation.slot);slot.api_slotid=mutation.item;slot.api_state=1;
         store.airbaseSync.complete=false;submits++;}},confirmMutation:()=>{}};
-  assert.deepEqual(await configureOpenBase(session,{area:'6-4',base:target}),{ok:true,changed:2});assert.equal(submits,2);
+  assert.deepEqual(await configureOpenBase(session,{area:'6-4',base:target}),{ok:true,changed:2,panelOpen:true});assert.equal(submits,2);
+});
+test('replanning after a confirmed relocating placement submits only the remaining plane',async()=>{
+  const planes=[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:0,api_state:0}));
+  const store={airbaseSync:{complete:true,relocationsComplete:true},info:{ships:{},airbaseRelocations:[],
+    equips:{7:{api_slotitem_id:1},8:{api_slotitem_id:1}},airbase:[{api_area_id:6,api_rid:1,api_action_kind:0,api_plane_info:planes}]},
+    const:{$equips:{1:{api_type:[0,0,47]}}}};
+  const target={areaId:6,rid:1,mode:0,slots:[7,8,0,0].map((itemId,i)=>({slotId:i+1,itemId}))},point={x:10,y:20},sent=[];
+  let failed=false,checkpoint;
+  const session={host:{getStore:()=>store},until:async(kind,arg,predicate)=>{
+    if(kind==='airbase-slot'&&arg.slot===2&&!failed){failed=true;throw Object.assign(new Error('control unavailable'),{code:'CONTROL_RECOGNITION_UNAVAILABLE'});}
+    const result=kind==='airbase-catalog'?{valid:true,category:0,page:1,targetPage:1,targetRow:0,categories:[],pages:[]}:
+      {valid:true,point,state:kind==='airbase-stock-done'?2:undefined};assert(predicate(result));return result;
+  },input:async(_x,_y,mutation,_kind,options)=>{if(options.controlId==='airbase.confirm'){
+    sent.push(mutation.item);const slot=planes[mutation.slot-1];slot.api_slotid=mutation.item;slot.api_state=2;store.airbaseSync.complete=false;
+  }},confirmMutation:()=>{}};
+  await assert.rejects(configureOpenBase(session,{area:'6-4',base:target,onCheckpoint:event=>{checkpoint=event.inventory;}}),{code:'CONTROL_RECOGNITION_UNAVAILABLE'});
+  assert.deepEqual(sent,[7]);assert.equal(checkpoint[0].slots[0].item,7);
+  const result=await configureOpenBase(session,{area:'6-4',base:target,verifiedInventory:checkpoint});
+  assert.equal(result.changed,1);assert.deepEqual(sent,[7,8]);
 });
 test('unsupported removal is rejected before any base input',async()=>{
   const store={airbaseSync:{complete:true,relocationsComplete:true},info:{ships:{},airbaseRelocations:[],
@@ -117,7 +158,7 @@ test('replacement configures the pinned warehouse plane and retains the observed
   },input:async(x,y,mutation,kind,options)=>{if(options.controlId==='airbase.confirm'){
     assert.equal(mutation.item,8);planes[0].api_slotid=8;planes[0].api_state=2;store.info.airbaseRelocations=[{itemId:7}];submits++;
   }},confirmMutation:()=>{}};
-  assert.deepEqual(await configureOpenBase(session,{area:'6-4',base:target}),{ok:true,changed:1});
+  assert.deepEqual(await configureOpenBase(session,{area:'6-4',base:target}),{ok:true,changed:1,panelOpen:true});
   assert.equal(submits,1);assert.equal(planes[0].api_state,2);
 });
 test('an unconfirmed replacement is never submitted twice or confirmed',async()=>{

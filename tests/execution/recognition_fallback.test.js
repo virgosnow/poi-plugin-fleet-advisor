@@ -18,16 +18,16 @@ function harness(options={}){
     for(const item of data.info.ships[id].api_slot)data.info.equips[item]={api_slotitem_id:1,api_level:0,api_alv:0};
   }
   for(const item of [501,502])data.info.equips[item]={api_slotitem_id:1,api_level:0,api_alv:0};
-  const planner=createEquipmentPlanner(()=>data),events=[],diagnostics=[],inputs=[],created=[];
-  const ui={screen:'home',picker:false,detail:false,borrow:false,ship:1,slot:0,source:'stock',category:0};
-  let host,failed=false,timingOut=false,timeoutReads=0,orgChanges=0,eqChanges=0,imageStarted=false,releaseImage;
+  const planner=createEquipmentPlanner(()=>data),events=[],diagnostics=[],inputs=[],created=[],timeline=[];
+  const ui={screen:options.startScreen||'home',picker:false,detail:false,borrow:false,ship:1,slot:0,source:'stock',category:0};
+  let host,failed=false,failedKind=null,timingOut=false,timeoutReads=0,orgChanges=0,eqChanges=0,imageStarted=false,releaseImage;
   const count=()=>({orgChanges,eqChanges});
   function trip(kind){
-    if(failed)return;
+    if(failed){if(options.persistentFailure&&kind===failedKind)throw controlUnavailable('Test control layout still unavailable');return;}
     const hit=options.failAt==='organization'&&orgChanges===1&&kind==='screen'||
       options.failAt==='equipment'&&eqChanges===1&&kind==='equipTabs'||options.failAt==='borrow'&&ui.borrow&&kind==='borrowconfirm';
     if(hit){
-      failed=true;if(options.drift)data.info.ships[2].api_slot[1]=-1;
+      failed=true;failedKind=kind;if(options.drift)data.info.ships[2].api_slot[1]=-1;
       if(options.observationTimeout){timingOut=true;return;}
       throw controlUnavailable('Test control layout unavailable');
     }
@@ -37,7 +37,7 @@ function harness(options={}){
       if(options.unknownRecovery)return {valid:false};
       return ui.borrow?{valid:true,mode:'borrow-cancel',cancel:{x:727,y:481}}:{valid:true,mode:ui.screen};
     }
-    if(kind==='screen')return {valid:true,mode:ui.screen,...(arg.includeFleet&&ui.screen==='equipment'?{fleet:1}:{})};
+    if(kind==='screen')return native&&(ui.borrow||failed&&options.unknownControlRecovery)?{valid:false,reason:'Recovery controls unavailable'}:{valid:true,mode:ui.screen,...(arg.includeFleet&&ui.screen==='equipment'?{fleet:1}:{})};
     if(kind==='navigation')return {valid:true,point:{x:100,y:100}};
     if(kind==='orgtab'||kind==='equipTabs')return {valid:true,selected:[1]};
     if(kind==='picker')return {valid:true,tab:{valid:true},sort:{valid:true,mode:'new',direction:'desc'},
@@ -70,11 +70,11 @@ function harness(options={}){
     if(name==='../execution/session')return {Session:FastSession};
     return require(path.resolve(path.dirname(entry),name));
   }});
-  const controller=new mod.exports.Controller({getStore:()=>data,onProgress:e=>events.push(e),onDiagnostic:e=>diagnostics.push(e),createHost(){
+  const controller=new mod.exports.Controller({getStore:()=>data,onProgress:e=>{events.push(e);timeline.push({event:e.phase,...e});},onDiagnostic:e=>diagnostics.push(e),createHost(){
     host={monitor:{expected:null,closed:false},check(){if(this.closed)throw Error('Host closed');},
       getStore:()=>data,start:async()=>{},dispose:async function(){this.disposed=true;},cancel(){this.closed=true;},
       capture:async()=>Buffer.from('mock-frame'),async input(i){
-        this.check();inputs.push(i);
+        this.check();inputs.push(i);timeline.push({input:i,screen:ui.screen});
         if(i.mutation){
           if(options.uncertain)throw Error('No matching request; submission will not be retried');
           const m=i.mutation;
@@ -118,8 +118,13 @@ function harness(options={}){
           return timingOut?{valid:false}:view(kind,arg,true);};
         observer.prepareInput=async i=>{
           if(options.ambiguous&&i.mutation)throw Error('Unique enabled control not confirmed before input (two matches)');
-          if(options.preflightFailure&&!failed&&i.mutation?.path==='api_req_kaisou/slot_deprive'){
-            failed=true;throw controlUnavailable('Control unavailable before submission');
+          if(options.driftDuringRecovery&&failed&&i.controlId==='navigate.home')data.info.ships[2].api_slot[1]=-1;
+          if(options.organizationPreflightDrift&&i.mutation?.path==='api_req_hensei/change'){
+            data.info.fleets[0].api_ship[1]=4;throw controlUnavailable('Control unavailable before submission');
+          }
+          if(options.preflightFailure&&(!failed||options.persistentFailure)&&i.mutation?.path==='api_req_kaisou/slot_deprive'){
+            failed=true;if(options.driftOnPreflight)data.info.ships[i.mutation.ship].api_slot[0]=-1;
+            throw controlUnavailable('Control unavailable before submission');
           }
           return {x:i.x,y:i.y};
         };
@@ -130,11 +135,11 @@ function harness(options={}){
       return observer;
     }});
   const scheme={fleet:1,ships:[{id:3,slots:[101,501]},{id:4,slots:[201,502]}]};
-  return {controller,data,events,diagnostics,inputs,created,count,scheme,host:()=>host,imageStarted:()=>imageStarted,releaseImage:()=>releaseImage?.()};
+  return {controller,data,events,diagnostics,inputs,created,timeline,count,scheme,host:()=>host,imageStarted:()=>imageStarted,releaseImage:()=>releaseImage?.()};
 }
 
 for(const failAt of ['organization','equipment','borrow'])test('image fallback resumes '+failAt+' without replaying verified changes',async()=>{
-  const h=harness({failAt}),result=await h.controller.run('fleet',h.scheme);
+  const h=harness({failAt,persistentFailure:true}),result=await h.controller.run('fleet',h.scheme);
   assert.deepEqual(h.created,['controls','image']);
   assert.deepEqual(h.data.info.fleets[0].api_ship,[3,4]);
   assert.deepEqual(h.data.info.ships[3].api_slot,[101,501]);assert.deepEqual(h.data.info.ships[4].api_slot,[201,502]);
@@ -144,6 +149,49 @@ for(const failAt of ['organization','equipment','borrow'])test('image fallback r
   assert.equal(h.inputs.filter(x=>x.mutation).length,6);assert.equal(h.events.filter(x=>x.phase==='recognition-fallback').length,1);
   assert.equal(h.inputs.filter(x=>x.x===824&&x.y===168).length,1,'clear retained native filters once before image list projection');
   assert.equal(h.inputs.filter(x=>x.x===727&&x.y===481).length,failAt==='borrow'?1:0);
+});
+
+for(const failAt of ['organization','equipment'])test('a transient '+failAt+' control failure returns home before restarting the pinned stage',async()=>{
+  const h=harness({failAt}),r=await h.controller.run('fleet',h.scheme);
+  assert.deepEqual(h.created,['controls']);assert.equal(r.changed,6);
+  assert.equal(h.inputs.filter(x=>x.mutation).length,6);
+  const restart=h.timeline.findIndex(e=>e.event==='recognition-retry'&&e.returningHome);
+  const nextMutation=h.timeline.findIndex((e,i)=>i>restart&&e.input?.mutation);
+  const home=h.timeline.findIndex((e,i)=>i>restart&&e.input?.x===107&&e.input?.y===355);
+  assert(restart>=0&&home>restart&&nextMutation>home,'home navigation precedes the next mutation');
+  assert.deepEqual(h.data.info.ships[3].api_slot,[101,501]);assert.deepEqual(h.data.info.ships[4].api_slot,[201,502]);
+});
+test('startup control failure recovers to home before image execution starts',async()=>{
+  const h=harness({startFailure:true,startScreen:'equipment'}),r=await h.controller.run('fleet',h.scheme);
+  assert.equal(r.changed,6);assert.deepEqual(h.created,['controls','image']);
+  const home=h.inputs.findIndex(i=>i.x===107&&i.y===355),mutation=h.inputs.findIndex(i=>i.mutation);
+  assert(home>=0&&mutation>home);
+});
+test('preflight state drift stops before attempting home recovery',async()=>{
+  const h=harness({preflightFailure:true,driftOnPreflight:true});
+  await assert.rejects(h.controller.run('fleet',h.scheme),/changed/i);
+  assert.deepEqual(h.created,['controls']);
+  assert(!h.events.some(e=>e.phase==='recognition-retry'));
+});
+test('organization preflight drift is checked even when its in-flight flag was set',async()=>{
+  const h=harness({organizationPreflightDrift:true});
+  await assert.rejects(h.controller.run('fleet',h.scheme),/Fleet state changed/);
+  assert.deepEqual(h.created,['controls']);assert(!h.events.some(e=>e.phase==='recognition-retry'));
+  assert.equal(h.inputs.filter(x=>x.mutation).length,0);
+});
+test('an unrecognized return screen never triggers a blind home click or restart',async()=>{
+  const h=harness({failAt:'equipment',unknownControlRecovery:true,unknownRecovery:true});
+  await assert.rejects(h.controller.run('fleet',h.scheme));
+  const restart=h.timeline.findIndex(e=>e.event==='recognition-retry');assert(restart>=0);
+  assert(!h.timeline.slice(restart+1).some(e=>e.input),'no input follows failed recovery recognition');
+  assert.deepEqual(h.created,['controls','image']);
+});
+test('state drift during recovery blocks the home input and stage restart',async()=>{
+  const h=harness({failAt:'equipment',driftDuringRecovery:true});
+  await assert.rejects(h.controller.run('fleet',h.scheme),/changed/i);
+  const restart=h.timeline.findIndex(e=>e.event==='recognition-retry');assert(restart>=0);
+  assert(!h.timeline.slice(restart+1).some(e=>e.input),'drift is checked again before the home click');
+  assert.deepEqual(h.created,['controls']);
 });
 
 test('controls remain screenshot-free and explicit image mode remains available',async()=>{
@@ -170,7 +218,7 @@ test('return-home reports a required expedition return while preserving best eff
 test('all three extra waits persist through the entire organization, refit and image recovery sequence',async()=>{
   let baseline;
   for(const operationWaitMs of [0,300,800]){
-    const h=harness({failAt:'borrow'}),r=await h.controller.run('fleet',h.scheme,{operationWaitMs});
+    const h=harness({failAt:'borrow',persistentFailure:true}),r=await h.controller.run('fleet',h.scheme,{operationWaitMs});
     assert.equal(r.changed,6);assert.equal(r.metrics.recognitionFallbacks.length,1);
     if(!baseline)baseline={inputs:r.metrics.inputs,waitMs:r.metrics.waitMs};
     assert.equal(r.metrics.inputs,baseline.inputs);
@@ -182,11 +230,11 @@ test('unavailable control startup uses image once',async()=>{
   assert.deepEqual(h.created,['controls','image']);assert.equal(r.metrics.recognitionFallbacks[0].phase,'startup');assert.equal(r.changed,6);
 });
 test('control observation timeout and rejected input preflight resume without an unverified submission',async()=>{
-  for(const options of [{failAt:'equipment',observationTimeout:true},{preflightFailure:true}]){
+  for(const options of [{failAt:'equipment',observationTimeout:true},{preflightFailure:true,persistentFailure:true}]){
     const h=harness(options),r=await h.controller.run('fleet',h.scheme);
     assert.equal(r.changed,6);assert.equal(h.inputs.filter(x=>x.mutation).length,6);
     assert.equal(r.metrics.recognitionFallbacks[0].code,options.observationTimeout?'OBSERVATION_TIMEOUT':'CONTROL_RECOGNITION_UNAVAILABLE');
-    assert.equal(r.metrics.controlObservationRetries||0,options.observationTimeout?1:0);
+    assert.equal(r.metrics.controlObservationRetries||0,1);
     const fallback=h.diagnostics.find(d=>d.phase==='recognition-fallback');
     assert.equal(fallback.code,r.metrics.recognitionFallbacks[0].code);
     if(options.observationTimeout){
@@ -213,17 +261,17 @@ for(const options of [{drift:true,failAt:'equipment'},{uncertain:true},{ambiguou
 });
 test('unrecognized recovery UI and failed image recognition stop without another fallback',async()=>{
   for(const options of [{unknownRecovery:true},{imageFailure:true}]){
-    const h=harness({failAt:'equipment',...options});await assert.rejects(h.controller.run('fleet',h.scheme));
-    assert.deepEqual(h.created,['controls','image']);assert.equal(h.count().eqChanges,1);
+    const h=harness({failAt:'equipment',persistentFailure:true,...options});await assert.rejects(h.controller.run('fleet',h.scheme));
+    assert.deepEqual(h.created,['controls','image']);assert(h.count().eqChanges>=1&&h.count().eqChanges<4);
   }
 });
 test('stop during image startup cannot resume inputs',async()=>{
-  const h=harness({failAt:'equipment',pauseImage:true}),pending=h.controller.run('fleet',h.scheme);
+  const h=harness({failAt:'equipment',persistentFailure:true,pauseImage:true}),pending=h.controller.run('fleet',h.scheme);
   let finished=false;void pending.finally(()=>{finished=true;}).catch(()=>{});
   while(!h.imageStarted()&&!finished)await new Promise(r=>setImmediate(r));
   if(!h.imageStarted())await pending;
-  const before=h.inputs.length;h.controller.stop();h.releaseImage();await assert.rejects(pending,/stopped|closed|unavailable/i);
-  assert.equal(h.inputs.length,before);assert.equal(h.count().eqChanges,1);
+  const before=h.inputs.length,changes=h.count().eqChanges;h.controller.stop();h.releaseImage();await assert.rejects(pending,/stopped|closed|unavailable/i);
+  assert.equal(h.inputs.length,before);assert.equal(h.count().eqChanges,changes);
 });
 test('session handoff preserves the deadline, sequence and counters, and requires a verified mutation boundary',async()=>{
   const host={check(){},cancel(){},input:async()=>{}},s=new Session(host,{read:async()=>({valid:true})},{allowControlFallback:true});

@@ -76,7 +76,18 @@ async function changeBaseAction(session,{area,base,currentMode,mode}={}){
   let current=currentMode;
   while(current!==mode){
     const tag=await session.until('airbase-action',{area,base,mode:current},reading=>reading.valid,6000);
-    await session.input(tag.point.x,tag.point.y,undefined,'click',{settleMs:0,controlId:'airbase.action'});
+    // The tag change is local until the panel closes. Never navigate away on
+    // a retry while this unsubmitted edit could be committed implicitly.
+    const alreadyPending=!!session.landBaseLocalEditPending;
+    session.landBaseLocalEditPending=true;
+    const actionBefore=session.actionId;
+    try{await session.input(tag.point.x,tag.point.y,undefined,'click',{settleMs:0,controlId:'airbase.action'});}
+    catch(error){
+      // A rejected preflight cannot have changed the local tag. Once input
+      // has started, its outcome is uncertain and recovery must stop.
+      if(Number.isSafeInteger(actionBefore)&&session.actionId===actionBefore)session.landBaseLocalEditPending=alreadyPending;
+      throw error;
+    }
     current=(current+1)%5;
     await session.until('airbase-action',{area,base,mode:current},reading=>reading.valid,6000);
   }
@@ -85,6 +96,7 @@ async function changeBaseAction(session,{area,base,currentMode,mode}={}){
   await session.input(600,360,{path:'api_req_air_corps/set_action',area,base,mode},'click',{settleMs:0,controlId:'airbase.close'});
   await session.until('airbase-action-done',{area,base,mode},reading=>reading.valid,10000);
   session.confirmMutation();
+  session.landBaseLocalEditPending=false;
   return {ok:true,changed:1};
 }
 
@@ -145,7 +157,7 @@ async function placeStockAircraft(session,context){
 // A single-base transaction for a currently open base panel. Validate every
 // requested operation before the first click; unsupported removal must not be
 // discovered only after other planes have already been moved.
-async function configureOpenBase(session,{area,base:target,resumeSlot=0,verifiedInventory}={}){
+async function configureOpenBase(session,{area,base:target,resumeSlot=0,verifiedInventory,onCheckpoint}={}){
   const initial=session.host.getStore(),currentInventory=baseInventory(initial.info);
   const verified=Array.isArray(verifiedInventory)&&currentInventory&&JSON.stringify(verifiedInventory)===JSON.stringify(currentInventory);
   const planning=initial.airbaseSync?.complete===true?initial:verified?
@@ -176,11 +188,13 @@ async function configureOpenBase(session,{area,base:target,resumeSlot=0,verified
     }else throw Error('不支持的基地操作');
     const after=baseInventory(session.host.getStore().info);
     if(!after||JSON.stringify(after)!==JSON.stringify(universe))throw Error('基地状态未按预期更新，请先核对后再重试');
+    onCheckpoint?.({inventory:after,operation:op,area:base.areaId,base:base.rid});
     changed++;
   }
   if(base.modeChange){
-    await changeBaseAction(session,{area:base.areaId,base:base.rid,currentMode:base.currentMode,mode:base.mode});changed++;
+    await changeBaseAction(session,{area:base.areaId,base:base.rid,currentMode:base.currentMode,mode:base.mode});
+    onCheckpoint?.({inventory:baseInventory(session.host.getStore().info),operation:{kind:'mode',mode:base.mode},area:base.areaId,base:base.rid});changed++;
   }
-  return {ok:true,changed};
+  return {ok:true,changed,panelOpen:!base.modeChange};
 }
 module.exports={enterBase,openBaseFromArea,selectBase,closeBase,moveAircraftToEmptySlot,swapAircraftPositions,changeBaseAction,placeStockAircraft,configureOpenBase};

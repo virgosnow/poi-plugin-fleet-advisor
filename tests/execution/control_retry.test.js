@@ -13,13 +13,19 @@ function fixture({validAfter=Infinity,control=true,driftAt=Infinity,deadline=100
   return {session,events,diagnostics,get time(){return time;},get reads(){return reads;},get inputs(){return inputs;},get captures(){return captures;},get checks(){return checks;}};
 }
 test('a transient control timeout retries the same observation with fresh reads and no input',async()=>{
-  const f=fixture({validAfter:120});f.session.pendingMutation=true;
+  const f=fixture({validAfter:120});f.session.pendingMutation=true;f.session.restartControlStage=true;
   const result=await f.session.until('screen',{},r=>r.valid,100);
   assert.equal(result.valid,true);assert.equal(f.session.metrics.controlObservationRetries,1);
   assert.equal(f.events[0].phase,'recognition-retry');assert.equal(f.inputs,0);assert.equal(f.captures,0);
   assert.deepEqual(f.diagnostics.map(d=>d.stage),['retry','retry-resolved']);
   assert.equal(f.diagnostics[0].diagnostics.checks[0].kind,'screen');
   assert.equal(f.session.pendingMutation,true,'the retry does not confirm or resubmit a pending mutation');
+});
+test('a control timeout at a verified boundary requests stage restart without retrying in place',async()=>{
+  const f=fixture({validAfter:120});f.session.restartControlStage=true;
+  await assert.rejects(f.session.until('picker',{},r=>r.valid,100),e=>e.code==='OBSERVATION_TIMEOUT'&&e.restartFromHome===true);
+  assert.equal(f.inputs,0);assert.equal(f.captures,0);assert(f.time<200);
+  assert.deepEqual(f.diagnostics.map(d=>d.stage),['restart-requested']);
 });
 test('two control timeouts retain both diagnostics for the guarded fallback',async()=>{
   const f=fixture();let error;try{await f.session.until('screen',{},r=>r.valid,100);}catch(e){error=e;}
