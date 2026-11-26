@@ -70,7 +70,8 @@ module.exports=function createOverviewQuests(React,{getController=()=>null,subsc
         h('div',{className:'paa-overview-goal-content'},content),choices.length!==1?status:null);
     };
     const categoryName=category==='F'?(i18n.getLocale()==='zh-CN'?'工厂':t('quest.factoryCategory')):t(category==='B'?'出击':category==='C'?'演习':'远征');
-    return h('section',{className:'paa-overview-quests','aria-label':t('进行中的任务'),ref:root},
+    return h('section',{className:'paa-overview-quests','aria-label':t('进行中的任务'),ref:root,
+      'data-detail-focus':expanded&&openByLayout[layout]===true||undefined},
       h('div',{className:'paa-overview-quests-heading','data-open':expanded},h('h3',null,
         h('button',{type:'button',className:'paa-overview-quests-toggle',disabled,'aria-expanded':expanded,'aria-controls':'paa-overview-tasks-content',
           onClick:()=>setOpenByLayout(previous=>({...previous,[layout]:!expanded}))},h('span',null,t('进行中的任务')),

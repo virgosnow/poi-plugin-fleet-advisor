@@ -342,7 +342,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
         'data-tooltip':t('放大海域地图'),'aria-label':t('放大海域地图'),'aria-haspopup':'dialog'},
         h('svg',{viewBox:'0 0 24 24',width:18,height:18,'aria-hidden':true,fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round'},
           h('circle',{cx:10,cy:10,r:6.5}),h('path',{d:'m15 15 5 5 M7 10h6 M10 7v6'}))):null,
-      onExpand?h('div',{className:'paa-map-route-controls','aria-label':t('切换路线')},
+      onExpand||onPreviousRoute||onNextRoute?h('div',{className:'paa-map-route-controls','aria-label':t('切换路线')},
         ...[[onPreviousRoute,'上一条路线','m5 13 7-7 7 7'],[onNextRoute,'下一条路线','m5 11 7 7 7-7']].map(([action,label,path])=>
           h('button',{key:label,type:'button',disabled:disabled||!action,onClick:action||undefined,'aria-label':t(label),'data-tooltip':t(label)},
             h('svg',{viewBox:'0 0 24 24',width:18,height:18,fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:path}))))):null,

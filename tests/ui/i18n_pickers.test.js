@@ -56,8 +56,10 @@ test('execution progress localizes stable phase while preserving original identi
  const display=require('../../src/ui/i18n/execution');const state={info:{ships:{8:{api_ship_id:9,api_lv:42}}},const:{$ships:{9:{api_name:'大和改二'}}}};
  try{
   i18n.setLocale('ja-JP');assert.equal(display.progress({phase:'organized',slot:1,ship:8},state),'1番艦 · 大和改二 · Lv.42を編成済み');
+  assert.equal(display.progress({phase:'recognition-retry',returningHome:true},state),'操作部品を認識できないため、母港に戻ってから再試行します');
   assert.equal(display.progress({phase:'equipment',detail:'original game detail'},state),'original game detail');
   i18n.setLocale('zh-TW');assert.equal(display.progress({phase:'organized',slot:1,ship:8},state),'第 1 位 · 已編入 大和改二 · Lv.42');
+  assert.equal(display.progress({phase:'recognition-retry',returningHome:true},state),'操作元件辨識失敗，返回母港後重試');
  }finally{i18n.setLocale('zh-CN');}
 });
 test('unknown game reward names remain original even if they equal a resource label',()=>{

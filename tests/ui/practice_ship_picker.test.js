@@ -71,7 +71,7 @@ test('practice uses the shared picker and remembers the lock filter until cleare
   const type=find(dialog,n=>n.props['aria-label']==='舰种筛选');
   assert.equal(find(type,n=>n.type==='button'&&text(n).startsWith('同舰种')).props['aria-pressed'],true);
   find(dialog,n=>n.type==='button'&&text(n)==='关闭').props.onClick();tree=render();
-  find(tree,n=>n.type==='button'&&text(n)==='一键清空').props.onClick();tree=render();
+  find(tree,n=>n.type==='button'&&n.props.className==='paa-wb-quiet'&&text(n)==='一键清空').props.onClick();tree=render();
   find(tree,n=>n.props.className==='paa-wb-empty').props.onClick();tree=render();
   lock=find(tree,n=>n.props['aria-label']==='锁定筛选');
   assert.equal(find(lock,n=>n.type==='button'&&text(n)==='已锁定').props['aria-pressed'],true);

@@ -1,6 +1,46 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture'),W=require('../../src/ui/workbench/workbench_model');
+test('practice morale badges show all states and retain their value during application',()=>{
+ const store=fixture(),states=[],refs=[];let i=0,j=0;
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
+  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+ const walk=n=>n&&typeof n==='object'?[n,...(n.children||[]).flatMap(walk)]:[];
+ const render=busy=>{i=0;j=0;return Page({kind:'practice',busy,automaticOperations:false});};
+ states[0]=[W.entry(store,1),W.entry(store,2),W.entry(store,3),W.entry(store,4),null,null];
+ [19,20,40,50].forEach((value,index)=>{store.info.ships[index+1].api_cond=value;});
+ const labels=tree=>walk(tree).filter(n=>n.props['data-mechanism']==='expedition-morale').map(n=>n.children.find(c=>typeof c==='string'));
+ assert.deepEqual(labels(render(false)),['红脸 19','疲劳 20','士气 40','✦ 有闪 50']);
+ store.info.ships[1].api_cond=49;assert.deepEqual(labels(render(true)),['红脸 19','疲劳 20','士气 40','✦ 有闪 50']);
+ assert.equal(labels(render(false))[0],'士气 49');
+});
+test('opponent details and forecast can stay open together',()=>{
+ const store=fixture(),states=[],refs=[];let i=0,j=0;
+ store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};
+ const React={Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
+  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const forecast=require('../../src/domain/combat/practice_forecast'),old=forecast.estimate;
+ forecast.estimate=()=>({status:'estimated',samples:100,rows:[{label:'S',count:80,percent:80},{label:'A',count:20,percent:20}]});
+ try{
+  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+  const walk=n=>n&&typeof n==='object'?[n,...(n.children||[]).flatMap(walk)]:[],render=()=>{i=0;j=0;return Page({kind:'practice',automaticOperations:false});};
+  let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
+  states[0]=[W.entry(store,1),null,null,null,null,null];tree=render();
+  let details=walk(tree).find(n=>n.props.className==='paa-practice-forecast-detail');assert(details);
+  details.props.onToggle({currentTarget:{open:true}});tree=render();
+  assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-opponent-layout').props['data-open'],true);
+  assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-forecast-detail').props.open,true);
+  const heading=walk(walk(tree).find(n=>n.props.className==='paa-practice-forecast-detail')).find(n=>n.type==='summary');
+  assert(!walk(heading).some(n=>n.props.className==='paa-practice-forecast-summary'));
+  const compact=walk(tree).find(n=>n.props['data-quest-focus-key']==='forecast');
+  assert.equal(walk(compact).find(n=>n.props.className==='paa-quest-focus-value').children[0],'S胜 80% · A胜 20%');
+  walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();tree=render();
+  walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();tree=render();
+  assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-opponent-layout').props['data-open'],true);
+  assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-forecast-detail').props.open,true);
+ }finally{forecast.estimate=old;}
+});
 test('practice drag keeps attribute expansion at each fleet position',()=>{
  for(const firstOpen of [true,false]){
   const store=fixture(),states=[],refs=[],effects=[];let i=0,j=0;
@@ -417,7 +457,8 @@ test('selecting another practice opponent keeps the connected panel open and upd
  assert.equal(expanded(rows[0]),false);assert.equal(expanded(rows[1]),true);
  assert(walk(panel(tree)).some(node=>node.children?.includes('对手舰队资料待同步。')));
  select(rows[1]).props.onClick();tree=render();rows=items(tree);
- assert.equal(select(rows[1]).props['aria-pressed'],true);assert.equal(expanded(rows[1]),true);
+ assert.equal(select(rows[1]).props['aria-pressed'],true);assert.equal(expanded(rows[1]),false);
+ assert.equal(walk(toggle(rows[1])).find(node=>node.props.className==='paa-practice-opponent-count').children[0],'—');
  toggle(rows[0]).props.onClick();tree=render();rows=items(tree);
  assert.equal(panel(tree).props['data-open'],true);
  assert.equal(expanded(rows[0]),true);assert.equal(expanded(rows[1]),false);
@@ -432,10 +473,23 @@ test('selecting another practice opponent keeps the connected panel open and upd
  assert.equal(select(rows[1]).props['aria-pressed'],true,'a newer choice cancels the previous transition');
  rows[0].props.onClick();tree=render();rows=items(tree);
  states[0]=[{id:1,slots:[-1,-1],ex:-1},null,null,null,null,null];tree=render();
- const clear=walk(tree).find(node=>node.props['aria-label']==='取消选择演习对手');clear.props.onClick();tree=render();rows=items(tree);
+ assert(!walk(tree).some(node=>node.props.className==='paa-practice-lineup-toggle'));
+ select(items(tree)[0]).props.onClick();tree=render();
+ assert.equal(panel(tree).props['data-open'],false);
+ assert.equal(select(items(tree)[0]).props['aria-pressed'],true);
+ assert.equal(walk(toggle(items(tree)[0])).find(node=>node.props.className==='paa-practice-opponent-count').children[0],'1艘');
+ assert.equal(states[0][0].id,1);
+ toggle(items(tree)[0]).props.onClick();tree=render();
+ assert.equal(panel(tree).props['data-open'],true);
+ assert.equal(states[0][0].id,1,'reopening the same opponent preserves the draft');
+ const card=walk(tree).find(node=>node.props.className==='paa-practice-block paa-practice-opponent-section');
+ assert.equal(card.props.onClick,undefined,'opponent background has no cancellation handler');
+ const clear=walk(tree).find(node=>node.props['aria-label']==='取消选择演习对手');
+ assert.equal(clear.props.disabled,false);clear.props.onClick();tree=render();rows=items(tree);
  assert(rows.every(row=>select(row).props['aria-pressed']===false),'all opponents remain unselected');
- assert.equal(panel(tree).props['aria-hidden'],true);assert.equal(states[0][0].id,1,'clearing selection preserves the fleet draft');
  assert.equal(walk(tree).find(node=>node.props['aria-label']==='取消选择演习对手').props.disabled,true);
+ assert.equal(panel(tree).props['aria-hidden'],true);assert.equal(states[0][0].id,1,'clearing selection preserves the fleet draft');
+ assert(walk(panel(tree)).some(node=>node.props['aria-label']==='对手编成'),'closing animation retains the previous lineup');
  assert.equal(walk(tree).find(node=>node.props.className==='paa-wb-complete').props.disabled,true,'clearing the opponent disables completion');
  rows[1].props.onClick();tree=render();rows=items(tree);
  assert.equal(expanded(rows[1]),true);assert.deepEqual(states[0],Array(6).fill(null),'selecting a new opponent clears the old draft');
@@ -517,6 +571,11 @@ test('practice training targets can be searched and selected without altering th
    opponents(tree)[1].props.onClick();tree=render();assert.equal(states[17],'auto');
    assert.deepEqual(states[0],Array(6).fill(null),'切换对手清空舰队草稿');
    assert.match(text(trigger(tree)),/测试舰2/,'切换对手保留练级目标');
+   const clearTraining=walk(tree).find(n=>n.props.className==='paa-practice-training-clear');
+   assert.equal(clearTraining.props.disabled,false);let stopped=false;
+   clearTraining.props.onClick({stopPropagation(){stopped=true;}});tree=render();
+   assert(stopped);assert.match(trigger(tree).props['aria-label'],/无特别指定/);
+   assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-training-clear').props.disabled,true);
  }finally{forecast.recommendFormation=originalRecommend;forecast.estimate=originalEstimate;}
 });
 

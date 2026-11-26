@@ -12,11 +12,23 @@ test('expedition type and repair warning appear before fleet selection in all lo
   try{for(const [locale,labels] of cases){i18n.setLocale(locale);
     [1,104,105,999].forEach((id,index)=>{
       const row=find(view.overview({mission:{missionId:id},hasShips:false}),n=>n.props.className==='paa-exp-engagement');
+      if(index===0){assert.equal(row,undefined,'ordinary expeditions do not repeat the no-combat label');return;}
       assert.equal(text(row.children[0]),labels[index]);assert.equal(row.props['data-type'],index===3?'unknown':index);
       assert.equal(Boolean(row.children[1]),index===1||index===2);
       if(row.children[1])assert.equal(text(row.children[1]),labels[4]);
     });
   }}finally{i18n.setLocale('zh-CN');}
+});
+test('running expedition status carries the executing fleet flag',()=>{
+  const view=create(React),mission={missionId:1},fleets=[{api_mission:[0,0,0]},{api_mission:[1,1,5000]},{api_mission:[1,1,8000]}];
+  const tree=view.overview({mission,fleets,hasShips:false}),status=find(tree,n=>n.props.className==='paa-exp-status-value');
+  assert.equal(status.props['data-state'],'running');
+  assert.deepEqual(status.children.filter(n=>n?.props?.className==='paa-exp-fleet-flag').map(n=>n.children[1].children[0]),['2']);
+  assert(status.children.includes('第 2 舰队远征中'));
+  const clock=find(tree,n=>typeof n.type==='function'&&n.type.name==='ExpeditionClock');
+  assert.deepEqual(clock.props.running,{number:2,end:5000});
+  const idle=view.overview({mission,fleets:[],hasShips:false});
+  assert.equal(find(idle,n=>n.props.className==='paa-exp-fleet-flag'),undefined);
 });
 test('expedition goal heading sits within the segmented control',()=>{
   const changes=[],tree=create(React).goal({value:'great',onChange:value=>changes.push(value)});
@@ -74,6 +86,17 @@ test('disabled, selected-text, cancelled and non-primary clicks do not activate 
   f.dispatch();assert.equal(f.forwards,1);
 });
 
+test('the condition card can be focused for scrolling and scrollbar clicks do not collapse it',()=>{
+  const f=fixture();assert.equal(f.card.props.tabIndex,0);
+  const root={ownerDocument:{getSelection:()=>({isCollapsed:true}),defaultView:{getComputedStyle:()=>({direction:'ltr'})}},
+    offsetWidth:300,clientWidth:284,scrollHeight:500,clientHeight:150,getBoundingClientRect:()=>({left:10,right:310}),
+    querySelector:()=>f.summary};
+  f.details.open=true;f.card.props.onClick({target:{closest:()=>null},currentTarget:root,button:0,clientX:305});
+  assert.equal(f.details.open,true);assert.equal(f.forwards,0);
+  f.card.props.onClick({target:{closest:()=>null},currentTarget:root,button:0,clientX:200});
+  assert.equal(f.details.open,false);assert.equal(f.forwards,1);
+});
+
 test('income column headers show complementary integer probabilities without a separate probability row',()=>{
   const view=create(React),all=(n,p)=>!n||typeof n!=='object'?[]:[...(p(n)?[n]:[]),...n.children.flatMap(c=>all(c,p))];
   const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join('');
@@ -94,26 +117,20 @@ test('income column headers show complementary integer probabilities without a s
 
 test('resource breakdown follows available outcomes and adds exactly to net income without negative zero',()=>{
   const view=create(React),all=(n,p)=>!n||typeof n!=='object'?[]:[...(p(n)?[n]:[]),...n.children.flatMap(c=>all(c,p))];
-  const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join('');
   const income={rows:[{name:'燃料',base:0,success:0,great:0,cost:5,net:-5,greatNet:-5},
     {name:'弹药',base:30,success:31,great:47,cost:0,net:31,greatNet:47}]},before=JSON.stringify(income);
   for(const rate of [0,50,100,null]){
     const tree=view.overview({rate,income,hasShips:true,master:{api_win_item1:[3,1]}});
-    const groups=all(tree,n=>n.props.className==='paa-exp-formula-group'),outcomes=rate===0?['success']:rate===100?['great']:['success','great'];
-    assert.equal(groups.length,2);
-    groups.forEach((group,index)=>{
-      const rows=all(group,n=>n.props.className==='paa-exp-formula-row');
-      assert.deepEqual(rows.map(row=>row.props['data-outcome']),outcomes);
-      for(const row of rows){
-        const outcome=row.props['data-outcome'],terms=all(row,n=>n.props.className==='paa-exp-formula-term');
-        assert.deepEqual(terms.map(term=>term.props['data-kind']),outcome==='great'?['base','great','bonus','cost']:['base','bonus','cost']);
-        const sum=terms.reduce((total,term)=>{const value=text(term),amount=Number(value.match(/\d+$/)[0]);return total+(value.startsWith('−')?-amount:amount);},0);
-        const expected=income.rows[index][outcome==='success'?'net':'greatNet'];
-        assert.equal(sum,expected);assert.equal(text(all(row,n=>n.type==='strong')[0]),`= ${expected>0?'+':''}${expected}`);
-        assert.equal(terms.at(-1).props['data-negative'],index===0);
-        assert(!text(row).includes('-0'));
-      }
-    });
+    const values=all(tree,n=>n.props.className==='paa-exp-income-value'),outcomes=rate===0?['success']:rate===100?['great']:['success','great'];
+    assert.equal(values.length,2*outcomes.length);
+    income.rows.forEach((resource,index)=>outcomes.forEach((outcome,offset)=>{
+      const tip=values[index*outcomes.length+offset].props['data-tooltip'],lines=tip.split('\n');
+      assert(lines.every(line=>!line.endsWith('：0')),'zero components are omitted');
+      const sum=lines.reduce((total,line)=>total+Number(line.split('：')[1]),0);
+      const expected=resource[outcome==='success'?'net':'greatNet'];
+      assert.equal(sum,expected);
+      assert(!tip.includes('-0'));
+    }));
   }
   assert.equal(JSON.stringify(income),before);
 });
@@ -126,8 +143,24 @@ test('combat expedition income labels repair as a reference and separates it fro
   const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join('');
   assert(find(tree,node=>node.type==='h4'&&text(node)==='参考净收益'));
   assert(find(tree,node=>node.props['data-tooltip']===income.repair.note&&text(node)==='含修理参考'));
-  const fuel=find(tree,node=>node.props.className==='paa-exp-formula-group'&&node.props['aria-label']==='燃料单次收益明细');
-  const repair=find(fuel,node=>node.props['data-kind']==='repair');assert.equal(text(repair),'− 修理参考 12');
+  const fuel=find(tree,node=>node.props.className==='paa-exp-income-value'&&node.props['data-tooltip']?.startsWith('基础收益：+100'));
+  assert.equal(fuel.props['data-tooltip'],'基础收益：+100\n补给消耗：-20\n修理消耗：-12');
+  assert.equal(fuel.props['data-tooltip-fast'],'true');
+  const great=find(tree,node=>node.props.className==='paa-exp-income-value'&&node.props['data-tooltip']?.includes('大成功加成：+50'));
+  assert.equal(great.props['data-tooltip'].split('\n').reduce((sum,line)=>sum+Number(line.split('：')[1]),0),118);
+  const steel=find(tree,node=>node.props.className==='paa-exp-income-value'&&node.props['data-tooltip']?.includes('修理消耗：-18'));
+  assert.equal(steel.props['data-tooltip'].split('\n').reduce((sum,line)=>sum+Number(line.split('：')[1]),0),-18);
   const unknown=create(React).overview({rate:0,income:{...income,repair:{status:'unknown',reason:'耐久待确认'}},hasShips:true,mission:{missionId:104}});
   assert(find(unknown,node=>node.props['data-tooltip']==='耐久待确认'&&text(node)==='修理待确认'));
+});
+test('repair hover explains additional total dock time in all supported languages',()=>{
+  const i18n=require('../../src/shared/i18n');
+  const income={repair:{status:'reference',type:1,protectedLine:false,time:{status:'reference',totalSeconds:3690}},rows:[]};
+  const examples=[['zh-CN','新增入渠时间合计：1小时2分（可并行；未使用高速修复）'],
+    ['zh-TW','新增入渠時間合計：1小時2分（可並行；未使用高速修復）'],
+    ['ja-JP','追加の入渠時間合計：1時間2分（並行可能・高速修復なし）']];
+  try{for(const [locale,expected] of examples){
+    i18n.setLocale(locale);const tree=create(React).overview({rate:50,income,hasShips:true,mission:{missionId:104}});
+    assert(find(tree,node=>node.props['data-tooltip']?.includes(expected)),locale);
+  }}finally{i18n.setLocale('zh-CN');}
 });

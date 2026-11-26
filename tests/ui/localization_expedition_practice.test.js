@@ -6,15 +6,62 @@ const nodes=node=>node&&typeof node==='object'?[node,...(node.children||[]).flat
 const text=node=>typeof node==='string'||typeof node==='number'?String(node):(node?.children||[]).map(text).join(' ');
 const view=require('../../src/ui/expedition/expedition_view')(React);
 
-test('uncertain expedition aircraft LoS is displayed as failing the conservative check',()=>{
-  const check={type:'totalLos',left:58,right:60,sat:false,estimated:true,uncertain:true};
+test('all morale states are localized with their values',()=>{
+  const E=require('../../src/application/models/expedition_model'),display=require('../../src/ui/i18n/mechanism_display');
+  require('../../src/ui/components/mechanism_badges')(React);
+  try{
+    i18n.setLocale('ja-JP');assert.deepEqual([19,39,49,50].map(n=>display.label(E.moraleBadge(n))),['赤疲労 19','疲労 39','士気 49','✦ キラ 50']);
+    i18n.setLocale('zh-TW');assert.deepEqual([19,39,49,50].map(n=>display.label(E.moraleBadge(n))),['紅臉 19','疲勞 39','士氣 49','✦ 有閃 50']);
+  }finally{i18n.setLocale('zh-CN');}
+});
+
+test('running expeditions distinguish active fleets from historical monthly completion',()=>{
+  const status=require('../../src/ui/expedition/status_text');
+  const regular={runningFleets:[3],monthly:false,completion:'completed'};
+  try{
+    i18n.setLocale('zh-CN');assert.equal(status(regular),'第 3 舰队远征中');
+    assert.equal(status({...regular,monthly:true}),'第 3 舰队远征中 · 本期曾完成');
+    assert.equal(status({...regular,monthly:true,completion:'incomplete'}),'第 3 舰队远征中 · 本期尚未完成');
+    assert.equal(status({...regular,monthly:true,completion:'unknown'}),'第 3 舰队远征中 · 本期完成状态待同步');
+    assert.equal(status({...regular,runningFleets:[]}), '已完成');
+    assert.equal(status.availability({...regular,runningFleets:[],unlocked:true}),'可进行');
+    assert.equal(status.availability({...regular,runningFleets:[],unlocked:false,completion:'locked'}),'待解锁');
+    assert.equal(status.availability({...regular,runningFleets:[],unlocked:false,completion:'unknown'}),'待同步');
+    assert.equal(status.availability({...regular,runningFleets:[],unlocked:true,monthly:true}),'本期已完成');
+    i18n.setLocale('ja-JP');assert.equal(status({...regular,monthly:true}),'第3艦隊が遠征中 · 今期達成歴あり');
+    assert.equal(status.availability({...regular,runningFleets:[],unlocked:true}),'実施可能');
+    assert.equal(status.availability({...regular,runningFleets:[],unlocked:false,completion:'locked'}),'解放待ち');
+    i18n.setLocale('zh-TW');assert.equal(status({...regular,monthly:true}),'第 3 艦隊遠征中 · 本期曾完成');
+    assert.equal(status.availability({...regular,runningFleets:[],unlocked:true}),'可進行');
+    assert.equal(status.availability({...regular,runningFleets:[],unlocked:false,completion:'locked'}),'待解鎖');
+  }finally{i18n.setLocale('zh-CN');}
+});
+
+test('resource value tooltips localize the per-trip and hourly breakdown',()=>{
+  const args={mission:{missionId:43},master:{api_time:120},hasShips:true,rate:80,incomeUnit:'hour',
+    income:{repair:{status:'reference',type:1,protectedLine:false},rows:[{name:'燃料',base:80,success:100,great:150,cost:30,net:65,greatNet:115,repairCost:5}]}};
+  try{
+    i18n.setLocale('ja-JP');const ja=nodes(view.overview(args)).find(n=>n.props.className==='paa-exp-income-value').props['data-tooltip'];
+    assert.equal(ja,'基本報酬：+40\n報酬加算：+10\n補給消費：-15\n修理消費：-2.5');
+    const jaNote=nodes(view.overview(args)).find(n=>n.props['data-tooltip']?.includes('参考条件'));
+    assert.match(jaNote.props['data-tooltip'],/全艦.*10%/);
+    i18n.setLocale('zh-TW');const tw=nodes(view.overview(args)).find(n=>n.props.className==='paa-exp-income-value').props['data-tooltip'];
+    assert.equal(tw,'基礎收益：+40\n收益加成：+10\n補給消耗：-15\n修理消耗：-2.5');
+    const twNote=nodes(view.overview({...args,income:{...args.income,repair:{status:'reference',type:2,protectedLine:false}}}))
+      .find(n=>n.props['data-tooltip']?.includes('參考情境'));
+    assert.match(twNote.props['data-tooltip'],/全隊.*75%/);
+  }finally{i18n.setLocale('zh-CN');}
+});
+
+test('expedition attributes label aircraft exclusion in every supported language',()=>{
+  const check={type:'totalLos',left:58,right:60,sat:false};
   const args={mission:null,master:{},expedition:{eligible:false,checks:[check]},income:null,hasShips:true};
   try{
     i18n.setLocale('zh-CN');const zh=text(view.overview(args));
-    assert.match(zh,/≥ 58 \/ 60/);assert.match(zh,/按保守下限不达标/);
-    assert.doesNotMatch(zh,/差 2|待确认/);
-    i18n.setLocale('ja-JP');assert.match(text(view.overview(args)),/保守的な下限値では条件未達成/);
-    i18n.setLocale('zh-TW');assert.match(text(view.overview(args)),/按保守下限未達標/);
+    assert.match(zh,/58 \/ 60/);assert.match(zh,/远征属性不计航空装备/);
+    assert.match(zh,/差 2/);assert.doesNotMatch(zh,/待确认/);
+    i18n.setLocale('ja-JP');assert.match(text(view.overview(args)),/遠征の能力値に航空装備を含めない/);
+    i18n.setLocale('zh-TW');assert.match(text(view.overview(args)),/遠征屬性不計航空裝備/);
     assert.equal(check.sat,false);
   }finally{i18n.setLocale('zh-CN');}
 });

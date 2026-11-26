@@ -22,6 +22,17 @@ test('equipment hover rectangle includes padding but avoids the slot and adjacen
   assert(!useTooltip.equipmentHoverContains(group,50,44),'adjacent row is outside');
 });
 
+test('equipment icon remains hoverable when its name is visually hidden',()=>{
+  const icon={getBoundingClientRect:()=>({left:102,right:122,top:22,bottom:42,width:20})};
+  const name={getBoundingClientRect:()=>({left:98,right:99,top:20,bottom:21,width:1})};
+  const hiddenCount={getBoundingClientRect:()=>({left:122,right:123,width:1})};
+  const group={getBoundingClientRect:()=>({left:98,right:126,top:20,bottom:46}),
+    querySelector:selector=>selector.startsWith('.paa-equipment-icon')?icon:name,querySelectorAll:()=>[hiddenCount]};
+  assert(useTooltip.equipmentHoverContains(group,103,30));
+  assert(useTooltip.equipmentHoverContains(group,121,30));
+  assert(!useTooltip.equipmentHoverContains(group,127,30));
+});
+
 function harness(structured,tooltipText='测试提示',getStore){
   const events=()=>({listeners:{},addEventListener(type,fn){(this.listeners[type]??=[]).push(fn);},
     removeEventListener(type,fn){this.listeners[type]=(this.listeners[type]||[]).filter(f=>f!==fn);},
@@ -42,6 +53,15 @@ function harness(structured,tooltipText='测试提示',getStore){
   let cleanup;useTooltip({useEffect:fn=>{cleanup=fn();}},{current:page},'test',getStore);
   return {page,doc,win,target,other,popovers,get tip(){return currentTip;},cleanup};
 }
+
+test('tooltips opt in to larger text without changing the default',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const h=harness(false);
+  h.page.emit('pointerover',{target:h.target,buttons:0});t.mock.timers.tick(350);
+  assert.equal(h.tip.attributes['data-tooltip-size'],undefined);
+  h.page.emit('focusout',{});h.target.dataset.tooltipSize='large';
+  h.page.emit('pointerover',{target:h.target,buttons:0});t.mock.timers.tick(350);
+  assert.equal(h.tip.attributes['data-tooltip-size'],'large');h.cleanup();
+});
 
 test('portal tooltip inherits positive and negative colors from its page theme',t=>{
   t.mock.timers.enable({apis:['setTimeout']});const h=harness(true);
@@ -103,6 +123,18 @@ test('moving directly between equipment switches the shown detail immediately',t
   h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});const first=h.tip;assert(first);
   h.page.emit('pointermove',{type:'pointermove',target:second,buttons:0});
   assert(h.tip);assert.notEqual(h.tip,first);assert.equal(h.tip.children[0].textContent,'装备二');h.cleanup();
+});
+test('fast plain value tooltips switch immediately and close like equipment',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const h=harness(false,'收益一');
+  h.target.dataset.tooltipFast='true';
+  const second={...h.target,dataset:{tooltip:'收益二',tooltipFast:'true'}};
+  second.closest=selector=>selector==='[data-tooltip]'?second:null;
+  h.page.contains=node=>node===h.target||node===second;
+  h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});const first=h.tip;assert(first);
+  h.page.emit('pointermove',{type:'pointermove',target:second,buttons:0});const next=h.tip;
+  assert(next);assert.notEqual(next,first);
+  h.page.emit('pointerout',{target:second,relatedTarget:h.other});t.mock.timers.tick(79);assert.equal(h.tip,next);
+  t.mock.timers.tick(1);assert.equal(h.tip,null);h.cleanup();
 });
 test('equipment details remain available for keyboard focus until focus leaves',t=>{
   t.mock.timers.enable({apis:['setTimeout']});const h=harness(true,'装备');

@@ -144,7 +144,7 @@ function render(h,EquipmentIcon,store,area,editor){
   };
   const heading=h('div',{className:'paa-airbase-heading'},h('h3',null,t('基地航空队')),
     h('span',null,t('airbase.maxSortie',{number:view.map.maxSortieSquadrons})));
-  return h('section',{className:'paa-airbase','aria-label':t('基地航空队')},
+  return h('section',{className:'paa-airbase','data-base-count':view.bases.length,'aria-label':t('基地航空队')},
     !view.bases.length?h('div',null,heading,h('div',{className:'paa-airbase-placeholder','data-state':view.locked?'locked':'pending'},
       h('div',{className:'paa-airbase-skeleton','aria-hidden':true},
         h('span',{className:'paa-airbase-skeleton-title'}),h('span',null)),
@@ -152,7 +152,11 @@ function render(h,EquipmentIcon,store,area,editor){
         view.locked?h('svg',{viewBox:'0 0 24 24',width:16,height:16,fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
           h('rect',{x:5,y:10,width:14,height:11,rx:2}),h('path',{d:'M8 10V7a4 4 0 0 1 8 0v3'})):null,
         h('span',null,t(view.locked?'待解锁':'基地航空队待同步'))))):
-    h('details',{className:'paa-airbase-disclosure'},
+    h('details',{className:'paa-airbase-disclosure',open:editor?.expanded,
+      onToggle:editor?.onExpandedChange?event=>{
+        const open=event.currentTarget.open;
+        if(open!==editor.expanded)editor.onExpandedChange(open);
+      }:undefined},
       h('summary',null,heading,
         h('div',{className:'paa-airbase-summary-collapse'},
           h('div',{className:'paa-airbase-summary'},...view.bases.map(base=>

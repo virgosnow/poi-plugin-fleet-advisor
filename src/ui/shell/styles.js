@@ -38,6 +38,7 @@ module.exports=`
 .paa-map-node.active[data-boss] text.paa-map-node-label{fill:#ff7f90}
 .paa-map-edge:not(.active){opacity:.3}
 .paa-tooltip{margin:0;inset:auto;overflow:auto;position:fixed;z-index:2147483647;pointer-events:auto;box-sizing:border-box;background:var(--paa-card,#222e3e);color:var(--paa-text,#e6edf7);border:1px solid var(--paa-line,#3b4a60);border-radius:6px;padding:8px 10px;box-shadow:0 4px 18px #0004;font:12px/1.5 system-ui,sans-serif;white-space:pre-line;overflow-wrap:anywhere}
+.paa-tooltip[data-tooltip-size=large]{font-size:14px;line-height:1.5}
 .paa-tooltip-aa-grid{display:grid;grid-template-columns:minmax(0,24fr) minmax(0,28fr) minmax(0,48fr);column-gap:10px;margin-top:4px;white-space:normal;align-items:baseline}
 .paa-tooltip-section+.paa-tooltip-section{border-top:1px solid var(--paa-line,#3b4a60);margin-top:7px;padding-top:7px}
 .paa-tooltip-attack-group{white-space:normal;min-width:0}.paa-tooltip-attack-group+.paa-tooltip-attack-group{margin-top:8px}
@@ -203,6 +204,7 @@ module.exports+=require('../practice/practice_styles');
 module.exports+=require('../components/section_heading_styles');
 module.exports+=require('../components/quest_section_styles');
 module.exports+=require('../components/disclosure_styles');
+module.exports+=require('../components/panel_layout_styles');
 
 // Keep disclosure feedback consistent across pages and poi's host styles.
 module.exports+=`

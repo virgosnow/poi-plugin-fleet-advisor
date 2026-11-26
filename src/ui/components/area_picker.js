@@ -4,6 +4,7 @@ const i18n=require('../../shared/i18n');
 const REGIONS=['','镇守府海域','南西诸岛海域','北方海域','西方海域','南方海域','中部海域','南西海域'];
 const REGION_ORDER=new Map([1,2,3,7,4,5,6].map((world,index)=>[world,index]));
 const {missionSummary,referenceIncome}=require('../expedition/expedition_model');
+const statusText=require('../expedition/status_text');
 const {engagement}=require('../expedition/engagement_display');
 const usePickerToggle=require('./picker_hover');
 const {panelWidth,panelOffset,pickerPlacement}=require('./picker_placement');
@@ -83,7 +84,6 @@ module.exports=function createAreaPicker(React){
     };
     const visible=expedition?sortMissions(filterMissions(catalog,brief,{query,region,masters:missionMasters}),brief,order):
       region==='all'?catalog:catalog.filter(map=>map.area.startsWith(`${region}-`));
-    const statusText=summary=>[summary.runningFleets.length?t('第 {n} 舰队远征中',{n:summary.runningFleets.join('、')}):'',t(summary.completion==='locked'?'未解锁':summary.completion==='completed'?(summary.monthly?'本期已完成':'已完成'):summary.completion==='incomplete'?(summary.monthly?'本期未完成':'未完成'):'完成状态待同步：登录游戏后自动读取')].filter(Boolean).join(' · ');
     const duration=summary=>{const n=summary.minutes;if(!Number.isFinite(n)||n<=0)return '—';const h=Math.floor(n/60),m=n%60;return h&&m?t('{h}时{m}分',{h,m}):h?t('{h}时',{h}):t('{m}分',{m});};
     const statusIcon=(summary,showFleet=false)=>summary.status==='running'&&showFleet?
       h('span',{className:'paa-mission-running-fleet','data-state':'running','aria-label':statusText(summary)},t('{n}队',{n:summary.runningFleets.join('/')})):

@@ -24,6 +24,7 @@ module.exports=`
 .paa-quest-focus-rows{display:none;flex:none;flex-direction:column;gap:6px;min-width:0}.paa-wb-left[data-quest-focus=true]>.paa-quest-focus-rows{display:flex}
 .paa .paa-quest-focus-row{display:flex;align-items:center;gap:8px;min-width:0;min-height:32px;padding:5px 16px;border:1px solid var(--paa-line);border-radius:7px;background:var(--paa-card);color:var(--paa-text);font-size:14px;line-height:22px;text-align:left}
 .paa .paa-quest-focus-row:hover{background:var(--paa-soft);border-color:var(--paa-accent)}.paa-quest-focus-row>span:first-child{flex:none;font-weight:600}.paa-quest-focus-value{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;color:var(--paa-muted);font-size:12px}.paa-quest-focus-row svg{flex:none;width:16px;height:16px;fill:none;stroke:var(--paa-muted);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.paa-quest-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .paa .paa-wb-left[data-quest-focus=true]>.paa-quest-section{display:flex;flex:1;flex-direction:column;min-height:0;padding-right:4px;overflow:hidden;cursor:default}
 .paa .paa-wb-left[data-quest-focus=true]>.paa-quest-section>.paa-quest-disclosure{margin-right:12px}
 .paa .paa-wb-left[data-quest-focus=true]>.paa-quest-section :is(.paa-quest-selection,.paa-quest-empty){margin-right:12px}
@@ -33,8 +34,24 @@ module.exports=`
    compress and the task card grows into the released space. */
 @supports (interpolate-size:allow-keywords){
  .paa-workbench .paa-wb-left[data-quest-transition]{position:relative;interpolate-size:allow-keywords;transition:height .38s cubic-bezier(.22,.7,.3,1);overflow:clip}
- .paa-workbench .paa-wb-left[data-quest-transition]>:not(.paa-quest-focus-rows):not(.paa-quest-section){flex:0 0 auto;height:auto;min-height:0;overflow:clip;opacity:1;transition:height .38s cubic-bezier(.22,.7,.3,1),margin-bottom .38s cubic-bezier(.22,.7,.3,1),padding-top .38s cubic-bezier(.22,.7,.3,1),padding-bottom .38s cubic-bezier(.22,.7,.3,1),border-top-width .38s cubic-bezier(.22,.7,.3,1),border-bottom-width .38s cubic-bezier(.22,.7,.3,1),opacity .2s ease}
+ .paa-workbench .paa-wb-left[data-quest-transition]>:not(.paa-quest-focus-rows):not(.paa-quest-section){flex:0 0 auto;box-sizing:border-box;height:var(--paa-quest-origin-height,auto);min-height:0;overflow:clip;opacity:1;transition:height .38s cubic-bezier(.22,.7,.3,1),margin-bottom .38s cubic-bezier(.22,.7,.3,1),padding-top .38s cubic-bezier(.22,.7,.3,1),padding-bottom .38s cubic-bezier(.22,.7,.3,1),border-top-width .38s cubic-bezier(.22,.7,.3,1),border-bottom-width .38s cubic-bezier(.22,.7,.3,1),opacity .2s ease}
  .paa-workbench .paa-wb-left[data-quest-transition][data-quest-focus=true]>:not(.paa-quest-focus-rows):not(.paa-quest-section){height:0;margin-bottom:-12px;padding-top:0;padding-bottom:0;border-top-width:0;border-bottom-width:0;opacity:0;pointer-events:none}
+ /* Narrow expedition layouts normally use display:contents. Retain the real
+    panel and its width until task focus has finished opening or closing. */
+ .paa .paa-workbench[data-kind=expedition] .paa-wb-left:is([data-quest-focus=true],[data-quest-transition]){display:flex;flex-direction:column;align-self:stretch}
+ /* Each collapsed child must cancel the current gap, including at shorter
+    window heights, so removing the transition does not move the task card. */
+ .paa .paa-workbench[data-kind=expedition] .paa-wb-left[data-quest-transition][data-quest-focus=true]>:not(.paa-quest-focus-rows):not(.paa-quest-section){margin-bottom:calc(-1 * var(--paa-exp-quest-gap,12px))}
+ @media(max-height:960px){.paa-workbench[data-kind=expedition] .paa-wb-left{--paa-exp-quest-gap:8px}}
+ @media(max-height:780px){.paa-workbench[data-kind=expedition] .paa-wb-left{--paa-exp-quest-gap:6px}}
+ .paa .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition]>.paa-practice-opponent-section{display:flex;flex-direction:column}
+ .paa .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition] .paa-practice-opponent-layout{display:flex;flex-direction:column;flex:0 0 var(--paa-quest-opponent-layout-height,auto);height:var(--paa-quest-opponent-layout-height,auto);min-height:0}
+ .paa .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition] .paa-practice-opponents{flex:1 0 auto;grid-auto-rows:minmax(52px,1fr)}
+ .paa .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition] :is(.paa-practice-opponent-row,.paa-practice-opponent-select){height:100%}
+ /* A shrinking column must not wrap its pickers into side-by-side columns. */
+ .paa-workbench:is([data-kind=normal],[data-kind=expedition]) .paa-wb-left[data-quest-transition]>.paa-wb-context-controls{flex-wrap:nowrap}
+ .paa-workbench:is([data-kind=normal],[data-kind=expedition]) .paa-wb-left[data-quest-transition]>.paa-wb-context-controls>.paa-area-picker,
+ .paa-workbench[data-kind=expedition] .paa-wb-left[data-quest-transition]>.paa-wb-context-controls>.paa-exp-goal-field{flex:0 0 auto}
  /* Place summaries after the collapsing sections until the transition ends,
     so every section moves upward together rather than being pushed down. */
  .paa-workbench .paa-wb-left[data-quest-transition]>.paa-quest-focus-rows{order:1;display:flex;height:0;min-height:0;overflow:visible;opacity:0;pointer-events:none;transition:height .38s cubic-bezier(.22,.7,.3,1),margin-bottom .38s cubic-bezier(.22,.7,.3,1),opacity .2s ease}
@@ -51,6 +68,7 @@ module.exports=`
  .paa .paa-wb-left[data-quest-transition]>.paa-quest-section>.paa-quest-content:last-child{display:flex!important;flex:1;flex-direction:column;min-height:0;overflow:hidden;opacity:1;transition:opacity .22s ease,visibility 0s linear}
  .paa .paa-wb-left[data-quest-transition]>.paa-quest-section>.paa-quest-content:last-child[hidden]{opacity:0;visibility:hidden;transition:opacity .22s ease,visibility 0s linear .22s}
 }
+.paa-workbench .paa-wb-left[data-quest-preparing],.paa-workbench .paa-wb-left[data-quest-preparing] *{transition:none!important}
 @media(prefers-reduced-motion:reduce){.paa-workbench .paa-wb-left[data-quest-transition],.paa-workbench .paa-wb-left[data-quest-transition] *{transition:none!important}}
 .paa-quest-list:focus-visible{outline:2px solid var(--paa-accent);outline-offset:2px;border-radius:3px}
 .paa-quest-item{position:relative;padding:8px;min-width:0;border:1px solid transparent;border-radius:7px;cursor:pointer}

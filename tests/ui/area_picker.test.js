@@ -449,7 +449,9 @@ test('selected expedition displays monthly prerequisites first and item rewards 
   for(const incomeUnit of ['trip','hour']){
     const tree=view.overview({...props,incomeUnit}),income=all(tree,n=>n.props.className==='paa-exp-income')[0];
     assert.equal(tree.children[0].props.className,'paa-exp-unlock');
-    assert.match(text(tree.children[0]),/未解锁/);assert.match(all(tree,n=>n.props['data-mission-id']===42)[0].props['aria-label'],/42 ミ船団護衛\(一号船団\)（本期未完成）/);
+    assert.equal(all(tree.children[0],n=>n.type==='details'||n.type==='summary').length,0);
+    assert.equal(all(tree.children[0],n=>n.props['aria-label']==='远征链').length,1);
+    assert.match(text(tree.children[0]),/待解锁/);assert.match(all(tree,n=>n.props['data-mission-id']===42)[0].props['aria-label'],/42 ミ船団護衛\(一号船団\)（本期未完成）/);
     const items=all(income,n=>n.props.className==='paa-exp-income-row paa-exp-item-row');
     assert.equal(items.length,2);assert.match(text(items[0]),/开发资材.*0 ~ 2/);
     assert.match(text(items[1]),/高速修复材.*—/);
@@ -457,7 +459,7 @@ test('selected expedition displays monthly prerequisites first and item rewards 
     assert.equal(text(items[1].children[0]).trim(),'高速修复材');
     assert.deepEqual(items[0].children.filter(n=>n?.props?.role==='cell').map(text),['0 ~ 2 /次']);
     assert.deepEqual(items[1].children.filter(n=>n?.props?.role==='cell').map(text),['—']);
-    assert.equal(all(income,n=>n.props['data-tooltip']||n.props.title).length,0);
+    assert(all(income,n=>n.props.className==='paa-exp-income-value'&&n.props['data-tooltip']).length>0);
     assert.equal(all(income,n=>n.props.className==='paa-exp-income-row paa-exp-income-heading')[0].children.filter(Boolean).length,2,'zero chance shows only ordinary success, including item rewards');
     for(const row of all(income,n=>n.props.role==='row'))assert.equal(row.children.filter(Boolean).length,2);
   }
@@ -470,6 +472,9 @@ test('selected expedition displays monthly prerequisites first and item rewards 
   missionProgress.records[42].period='2026-09';assert.match(all(view.overview(props),n=>n.props['data-mission-id']===42)[0].props['aria-label'],/本期待同步/);
   const regular=view.overview({mission:{missionId:1},master:{api_time:15},rate:null,hasShips:false});
   assert(all(regular,n=>n.props['aria-label']==='远征链').length,'ordinary missions can show their direct relationships');
+  const noChain=view.overview({mission:{missionId:999},master:{api_time:15},rate:null,hasShips:false});
+  assert(all(noChain,n=>n.props.className==='paa-exp-unlock').length,'the status remains visible without chain data');
+  assert.equal(all(noChain,n=>n.props['aria-label']==='远征链').length,0);
   assert.equal(all(regular,n=>n.props.className==='paa-exp-income-table')[0].props['data-columns'],2);
   for(const rate of [null,80,99.999,100]){
     const tree=view.overview({...props,rate}),table=all(tree,n=>n.props.className==='paa-exp-income-table')[0];
@@ -477,6 +482,25 @@ test('selected expedition displays monthly prerequisites first and item rewards 
     assert.equal(table.props['data-great-available'],Number.isFinite(rate)?rate>0:'unknown');
     assert.deepEqual(all(table,n=>n.props.className==='paa-exp-item-condition').map(text),rate===100?['0 ~ 2 /次','1 /次']:['0 ~ 2 /次','0 ~ 2 /次','—','1 /次']);
   }
+});
+
+test('expedition heading and successors describe availability while prerequisites retain completion',()=>{
+  const React={Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()})};
+  const view=require('../../src/ui/expedition/expedition_view')(React),all=(n,p)=>!n||typeof n!=='object'?[]:[...(p(n)?[n]:[]),...(n.children||[]).flatMap(c=>all(c,p))];
+  const text=n=>typeof n==='string'||typeof n==='number'?String(n):(n?.children||[]).map(text).join(' ');
+  const mission={missionId:4},masters={2:{},3:{},4:{},6:{}},period='2026-10';
+  const records={2:{state:2,period},3:{state:2,period},4:{state:2,period},6:{state:2,period}};
+  const progress={period,records,list:{period,ids:[2,3,4,6],catalogIds:[2,3,4,6]}};
+  const render=(extra={})=>view.overview({mission,master:masters[4],missionMasters:masters,missionProgress:progress,hasShips:false,...extra});
+  const find=(tree,id)=>all(tree,n=>n.props['data-mission-id']===id)[0];
+  let tree=render();assert.match(text(tree.children[0]),/远征状态.*可进行/);
+  assert.match(text(find(tree,2)),/已完成/);assert.match(text(find(tree,3)),/已完成/);
+  assert.match(text(find(tree,6)),/可进行/);assert.match(find(tree,6).props['aria-label'],/可进行/);
+  delete records[6];progress.list.ids=[2,3,4];tree=render();assert.match(text(find(tree,6)),/待解锁/);
+  progress.list.period='2026-09';tree=render();assert.match(text(find(tree,6)),/待同步/);
+  progress.list.period=period;progress.list.ids=[2,3,4,6];records[6]={state:0,period};
+  tree=render({fleets:[{api_mission:[0]},{api_mission:[1,6]}]});assert.match(text(find(tree,6)),/远征中/);
+  assert.match(find(tree,6).props['aria-label'],/第 2 舰队远征中/);
 });
 
 test('100 percent great success shows only its net rewards and additive breakdown in trip and hourly views',()=>{
@@ -489,36 +513,34 @@ test('100 percent great success shows only its net rewards and additive breakdow
       rate:100,goal:'success',hasShips:true,income,incomeUnit};
     const tree=view.overview(props),table=all(tree,n=>n.props.className==='paa-exp-income-table')[0];
     assert.deepEqual(all(table,n=>n.props.role==='columnheader').map(n=>text(n).replace(/\s+/g,' ')),['奖励','大成功 100%']);
-    assert.equal(all(table,n=>n.props.role==='cell')[0].children[0],incomeUnit==='hour'?'+60':'+120');
+    assert.equal(text(all(table,n=>n.props.role==='cell')[0]),incomeUnit==='hour'?'+60':'+120');
     assert.equal(all(table,n=>n.props.role==='cell')[0].children.length,1,'the selected unit applies to resource values without repeating it on every row');
     for(const row of all(table,n=>n.props.role==='row'))assert.equal(row.children.filter(Boolean).length,2);
-    const details=all(tree,n=>n.props['aria-label']==='燃料单次收益明细')[0];
-    const formula=all(details,n=>n.props.className==='paa-exp-formula-row')[0];
-    assert.equal(formula.props['data-outcome'],'great');
-    assert.deepEqual(all(formula,n=>n.props.className==='paa-exp-formula-term').map(text),['基础 80','+ 大成功 40','+ 加成 30','− 补给 30']);
-    assert.equal(all(formula,n=>n.type==='strong')[0].children[0],'= +120');
-    assert.equal(all(formula,n=>n.props['data-kind']==='cost')[0].props['data-negative'],true);
+    const value=all(table,n=>n.props.className==='paa-exp-income-value')[0];
+    assert.equal(value.props.tabIndex,0);assert.equal(value.props['data-tooltip-size'],'large');
+    assert.equal(value.props['data-tooltip'],incomeUnit==='hour'?
+      '基础收益：+40\n收益加成：+15\n大成功加成：+20\n补给消耗：-15':
+      '基础收益：+80\n收益加成：+30\n大成功加成：+40\n补给消耗：-30');
+    assert.equal(all(tree,n=>n.props.className==='paa-exp-income-details').length,0);
     const mixed=view.overview({...props,rate:99.999,goal:'great'}),mixedTable=all(mixed,n=>n.props.className==='paa-exp-income-table')[0];
     assert.deepEqual(all(mixedTable,n=>n.props.role==='columnheader').map(n=>text(n).replace(/\s+/g,' ')),['奖励','成功 0%','大成功 100%']);
-    assert.equal(all(mixedTable,n=>n.props.role==='cell')[0].children[0],incomeUnit==='hour'?'+35':'+70');
+    assert.equal(text(all(mixedTable,n=>n.props.role==='cell')[0]),incomeUnit==='hour'?'+35':'+70');
   }
 });
 
-test('fixed income details show compact formulas for both outcomes without inventing missing values',()=>{
+test('income values expose per-outcome hover details without inventing missing values',()=>{
   const React={Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()})};
   const view=require('../../src/ui/expedition/expedition_view')(React),all=(n,p)=>!n||typeof n!=='object'?[]:[...(p(n)?[n]:[]),...(n.children||[]).flatMap(c=>all(c,p))];
   const text=n=>typeof n==='string'||typeof n==='number'?String(n):(n?.children||[]).map(text).join('');
   const income={rows:[{name:'燃料',base:80,net:70,greatNet:120,success:100,great:150,cost:30},{name:'弹药',base:null,net:null,greatNet:null,success:null,great:null,cost:null}]};
   const tree=view.overview({mission:{missionId:43},master:{api_time:120},rate:80,hasShips:true,income,incomeUnit:'hour'});
   assert.equal(all(tree,n=>n.props.className==='paa-exp-resource-details').length,0);
-  const details=all(tree,n=>n.props.className==='paa-exp-income-details')[0];assert(details);
-  const fuel=all(details,n=>n.props['aria-label']==='燃料单次收益明细')[0],rows=all(fuel,n=>n.props.className==='paa-exp-formula-row');
-  assert.deepEqual(rows.map(r=>r.props['data-outcome']),['success','great']);
-  assert.equal(text(rows[0]),'成功基础 80+ 加成 20− 补给 30= +70');
-  assert.equal(text(rows[1]),'大成功基础 80+ 大成功 40+ 加成 30− 补给 30= +120');
-  const unknown=all(details,n=>n.props['aria-label']==='弹药单次收益明细')[0];
-  assert(all(unknown,n=>n.type==='strong').every(n=>n.props['data-missing']===true));
-  assert(all(unknown,n=>n.props['data-kind']==='cost').every(n=>text(n)==='− 补给 —'));
+  assert.equal(all(tree,n=>n.props.className==='paa-exp-income-details').length,0);
+  const values=all(tree,n=>n.props.className==='paa-exp-income-value');
+  assert.equal(values[0].props['data-tooltip'],'基础收益：+40\n收益加成：+10\n补给消耗：-15');
+  assert.match(values[1].props['data-tooltip'],/大成功加成：\+20/);
+  assert.match(values[2].props['data-tooltip'],/补给消耗：—/);
+  assert.match(values[2].props['data-tooltip'],/收益加成：—/);
 });
 
 test('great-success column remains distinct for unknown probability and preserves zero, loss and item semantics',()=>{
@@ -557,7 +579,7 @@ test('expedition chain shows direct predecessors and successors without implying
   assert.deepEqual(downstreamPaths(103).map(row=>row.map(item=>item.missionId)),[[44],[104,105],[115]]);
   const calls=[],tree=view.overview({mission:{missionId:103},master:{api_reset_type:1},missionMasters:{104:{api_disp_no:'A5',api_name:'测试远征',api_reset_type:1}},missionProgress:{period:'2026-10',records:{104:{state:2,period:'2026-10'}}},onMissionChange:id=>calls.push(id)});
   const region=all(tree,n=>n.props['aria-label']==='远征链')[0];assert(region);
-  const link=all(region,n=>n.props['data-mission-id']===104)[0];assert(link);assert.equal(link.props['aria-label'],'✓ A5 测试远征（本期已完成）');assert.equal(link.props['data-completed'],true);link.props.onClick();assert.deepEqual(calls,[104]);
+  const link=all(region,n=>n.props['data-mission-id']===104)[0];assert(link);assert.equal(link.props['aria-label'],'A5 测试远征（本期已完成）');assert.equal(link.props['data-available'],undefined);link.props.onClick();assert.deepEqual(calls,[104]);
   assert.equal(all(region,n=>n.props['aria-current']==='true').length,0,'the selected mission is already shown in the picker');
   const multi=view.overview({mission:{missionId:104},master:{api_reset_type:1}}),chain=all(multi,n=>n.props['aria-label']==='远征链')[0];
   assert.deepEqual(all(chain,n=>n.props['data-mission-id']).map(n=>n.props['data-mission-id']),[103,112,105]);
@@ -576,13 +598,16 @@ test('empty drafts show local base rewards and actual drafts show net income wit
     const tree=view.overview({...props,incomeUnit}),table=all(tree,n=>n.props.role==='table')[0];
     assert.equal(table.props['aria-label'],'远征基础奖励');assert.equal(table.props['data-preview'],true);
     assert.match(text(tree),/基础奖励.*未扣补给 · 未计加成/);
-    assert.equal(all(table,n=>n.props.role==='cell')[0].children[0],incomeUnit==='hour'?'+133.3':'+200');
+    assert.equal(text(all(table,n=>n.props.role==='cell')[0]),incomeUnit==='hour'?'+133.3':'+200');
+    const tip=all(table,n=>n.props.className==='paa-exp-income-value')[0].props['data-tooltip'];
+    assert.match(tip,incomeUnit==='hour'?/基础收益：\+133.3/:/基础收益：\+200/);
+    assert.match(tip,/收益加成：—/);assert.match(tip,/补给消耗：—/);
     assert.equal(all(tree,n=>n.props.className==='paa-exp-income-bonus').length,0);
   }
   const income={bonus:.224,rows:[{name:'燃料',net:214,greatNet:336,success:244,great:366,cost:30}]};
   const tree=view.overview({...props,hasShips:true,rate:100,income}),table=all(tree,n=>n.props.role==='table')[0];
   assert.equal(table.props['data-preview'],false);assert.equal(table.props['aria-label'],'扣补给后的远征收益');
-  assert.equal(all(table,n=>n.props.role==='cell')[0].children[0],'+336');
+  assert.equal(text(all(table,n=>n.props.role==='cell')[0]),'+336');
   assert.equal(all(tree,n=>n.props.className==='paa-exp-income-bonus').length,0);
   assert(!text(tree).includes('资源已扣补给'));
   const status={count:1,sparkled:1,drums:0,carriers:0};

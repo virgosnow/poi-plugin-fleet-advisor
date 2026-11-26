@@ -8,12 +8,13 @@ const collapse=require('../components/collapse');
 const shipDetailsView=require('../components/ship_details');
 const statIcon=require('../components/stat_icon');
 const shipPortrait=require('../components/ship_portrait');
+const unopenedExpansionSlot=require('../components/unopened_expansion_slot');
 const show=n=>Number.isFinite(n)?n:'—';
 const fraction=p=>`${show(p?.current)} / ${show(p?.max)}`;
 module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
-  const h=React.createElement,EquipmentIcon=require('../components/equipment_icon')(React),badges=require('../components/mechanism_badges')(React);
+  const h=React.createElement,EquipmentIcon=require('../components/equipment_icon')(React),badges=require('../components/mechanism_badges')(React),BadgeRow=require('../components/mechanism_badge_row')(React);
   const OverviewQuests=require('./overview_quests')(React,{getController,subscribe});
-  return function CurrentFleet({hidden=false,busy=false,stopping=false,onStop,stopButtonRef,operationFeedback,onNavigateQuest}){
+  return function CurrentFleet({hidden=false,busy=false,stopping=false,onStop,stopButtonRef,operationFeedback,onNavigateQuest,onViewFleet}){
     const t=i18n.t;
     const [sourceFleet,setSourceFleet]=React.useState(1);
     const [revision,setRevision]=React.useState(0),[now,setNow]=React.useState(()=>Date.now());
@@ -89,8 +90,11 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
         h('div',{className:'paa-scheme-library paa-current-fleets'},h('div',{className:'paa-fleet-section-heading'},h('h3',null,t('舰队总览'))),
         h('div',{className:'paa-source-list'},...[1,2,3,4].map(n=>{
           const fleet=fleets[n-1];
-          return h('button',{key:n,type:'button','data-source-fleet':n,'aria-pressed':sourceFleet===n,'data-selected':sourceFleet===n,disabled:busy,onClick:()=>selectSource(()=>setSourceFleet(n))},
-            h('span',{className:'paa-source-title'},h('strong',null,t('第 {n} 舰队',{n})),fleet.name?h('span',{className:'paa-fleet-choice-name','data-tooltip':fleet.name},fleet.name):null,h('small',null,t('{n} 艘',{n:fleet.ids.length}))),
+          return h('button',{key:n,type:'button','data-source-fleet':n,'aria-pressed':sourceFleet===n,'data-selected':sourceFleet===n,disabled:busy,onClick:()=>{
+            selectSource(()=>setSourceFleet(n));
+            onViewFleet?.();
+          }},
+            h('span',{className:'paa-source-title'},h('strong',{'data-tooltip':fleet.name||undefined},t('第 {n} 舰队',{n})),h('small',null,t('{n} 艘',{n:fleet.ids.length}))),
             h('span',{className:'paa-source-ships'},...fleet.ids.slice(0,6).map(id=>{const ship=store.info?.ships?.[id],master=store.const?.$ships?.[ship?.api_ship_id],name=master?.api_name||`#${id}`;
               return shipPortrait(h,{name,...V.shipPortrait(store,ship)},{tag:'span',props:{key:id,className:'paa-source-portrait','data-tooltip':name}});
             })),h('span',{className:'paa-fleet-choice-state','data-state':fleet.state,'data-supply':fleet.supplyNeeded||undefined},h('span',{'data-tooltip':fleet.mission||undefined},fleet.mission||t(fleet.displayStatus)),fleet.remaining?h('time',null,t(fleet.remaining)):null));
@@ -118,11 +122,11 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
               !ship.unknown?h('div',{className:'paa-fleet-ship-actions'},h('span',{className:'paa-fleet-health','data-health':ship.health,'data-tooltip':t('耐久：{hp}',{hp:fraction(ship.hp)})+(ship.repair?.api_complete_time>0?'\n'+t('入渠剩余：{time}',{time:t(F.countdown(ship.repair.api_complete_time,now))}):''),tabIndex:0},t(ship.repair?'入渠中':ship.health)),supply(ship)):null),
               !ship.unknown?h('div',{className:'paa-fleet-ship-state'},
                 collapse(h,{open:shipDetails[ship.id],id:`paa-fleet-stats-${ship.id}`},h('dl',{className:'paa-fleet-ship-stats','aria-label':t('当前面板属性')},...ship.stats.map(s=>h('div',{key:s.label},h('dt',null,statIcon.react(React,s.label),t(s.label)),h('dd',null,show(s.value))))))):null),
-            h('div',{className:'paa-wb-mechanisms','aria-label':t('战斗与远征机制')},...badges(ship.badges)),
+            h(BadgeRow,{className:'paa-wb-mechanisms',label:t('战斗与远征机制'),'aria-label':t('战斗与远征机制')},...badges(ship.badges)),
             h('div',{className:'paa-wb-gears'},...(ship.equipment||[]).map(eq=>h('div',{key:eq.slot,className:'paa-wb-gear',...V.equipmentTooltipProps(eq.id>0&&!eq.item?{name:t('装备资料待同步')}:eq.item),'data-tooltip-focus-only':true,'data-equipment-tooltip-group':eq.item?true:undefined,tabIndex:0},
               h('span',{className:'paa-wb-slot-label'},eq.slot==='ex'?t('增'):eq.slot+1),eq.item?h(EquipmentIcon,{item:eq.item}):h('span',{className:'paa-wb-gear-empty'},eq.id>0?'?':'＋'),
               h('span',{className:'paa-wb-gear-name',...(eq.id>0?V.equipmentTooltipProps(eq.item||{name:t('装备资料待同步')}):{})},eq.item?eq.item.tooltip.replace(/^.*? · /,''):eq.id>0?t('装备 #{id}',{id:eq.id}):t('空槽')),
-              eq.capacity!==undefined?h('span',{className:'paa-wb-aircraft-count','data-tooltip':t('当前搭载 / 最大搭载')},t('{current} / {max} 架',{current:show(eq.planes),max:show(eq.capacity)})):null)),!ship.unknown&&!ship.expansion?h('div',{className:'paa-wb-gear-unopened'},t('增 · 未开启')):null))))))));
+              eq.capacity!==undefined?h('span',{className:'paa-wb-aircraft-count','data-tooltip':t('当前搭载 / 最大搭载')},t('{current} / {max} 架',{current:show(eq.planes),max:show(eq.capacity)})):null)),!ship.unknown&&!ship.expansion?unopenedExpansionSlot(h,t):null))))))));
     page.current=rendered;return rendered;
   };
 };

@@ -1,0 +1,650 @@
+'use strict';
+
+module.exports=`
+.paa {
+  display:flex;
+  flex-direction:column;
+  min-block-size:100%;
+}
+.paa-masthead { flex:none }
+.paa-workspace,.paa-workspace-content,.paa-workspace-content>.paa-workbench:not([hidden]) {
+  display:flex;
+  flex-direction:column;
+  flex:1 0 auto;
+  min-inline-size:0;
+}
+.paa-workbench>.paa-wb-columns { flex:1; margin-block-end:0 }
+.paa-workbench .paa-wb-columns :is(.paa-wb-left,.paa-wb-right) { min-block-size:0 }
+.paa-narrow-panes { display:none }
+@container (max-width:780px) {
+  .paa[data-narrow-pane] .paa-narrow-panes { display:flex; flex:none; gap:4px; margin-bottom:8px }
+  .paa .paa-narrow-panes>button { flex:1; min-width:0; padding-block:3px }
+  .paa .paa-narrow-panes>button[aria-pressed=true] { border-color:var(--paa-accent); background:var(--paa-soft) }
+  .paa[data-narrow-pane] .paa-workbench>.paa-wb-columns { display:flex; flex-direction:column; align-items:stretch }
+  .paa[data-narrow-pane=fleet] .paa-workbench>.paa-wb-columns>.paa-wb-left { display:none!important }
+  .paa[data-narrow-pane=details] .paa-workbench:not(.paa-current-status)>.paa-wb-columns>.paa-wb-right { display:contents }
+  .paa[data-narrow-pane=details] .paa-workbench .paa-wb-right>.paa-wb-fleet-results,
+  .paa[data-narrow-pane=details] .paa-current-status .paa-wb-right { display:none }
+  .paa[data-narrow-pane=fleet] .paa-workbench>.paa-wb-columns>.paa-wb-right,
+  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-fleet-results,
+  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-fleet-results-content,
+  .paa[data-narrow-pane=fleet] .paa-current-status .paa-fleet-status-body {
+    display:flex;
+    flex:1;
+    flex-direction:column;
+  }
+  .paa[data-narrow-pane=fleet] .paa-current-status .paa-fleet-status-body { gap:6px; align-self:stretch }
+  .paa[data-narrow-pane=fleet] .paa-current-status .paa-fleet-heading { order:0 }
+  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-ships { flex:1 }
+}
+
+/* Keep section headings available while long details scroll in place. */
+.paa .paa-workbench[data-kind] .paa-wb-left :is(
+  .paa-wb-route-rules-scroll,.paa-wb-route-warnings,.paa-balance-details,.paa-airbase-list,
+  .paa-exp-requirements-content,.paa-exp-chain,.paa-practice-forecast
+) {
+  max-height:clamp(120px,calc(var(--paa-workspace-height,100vh) - 360px),55vh);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+}
+.paa .paa-current-status .paa-overview-quests-list {
+  max-height:clamp(100px,calc(var(--paa-workspace-height,100vh) - 400px),55vh);
+  overflow-y:auto;
+  scrollbar-gutter:stable;
+}
+@container (min-width:781px) {
+  /* Let the task panel and its list use the remaining height of this column. */
+  .paa .paa-current-status .paa-fleet-selector-body { flex:1 1 0;align-self:stretch;min-height:0 }
+  .paa .paa-current-status .paa-current-fleets { flex:0 0 auto }
+  .paa .paa-current-status .paa-overview-quests {
+    display:flex;flex-direction:column;flex:0 1 auto;min-height:0;
+    transition:flex-grow .38s cubic-bezier(.22,.7,.3,1);
+  }
+  .paa .paa-current-status .paa-overview-quests:has(>.paa-collapse[data-open=true]) { flex-grow:1 }
+  .paa .paa-current-status .paa-overview-quests>.paa-collapse { flex:0 1 0;transition-property:grid-template-rows,margin-top,visibility,flex-grow }
+  .paa .paa-current-status .paa-overview-quests>.paa-collapse[data-open=true] { flex-grow:1 }
+  .paa .paa-current-status .paa-overview-quests>.paa-collapse>.paa-collapse-clip { display:flex;flex-direction:column;min-height:0 }
+  .paa .paa-current-status .paa-overview-quests-list { flex:1 1 auto;min-height:0;max-height:none }
+}
+@container (max-width:780px) {
+  .paa[data-narrow-pane=details] .paa-current-status .paa-overview-quests {
+    display:flex;flex-direction:column;flex:0 1 auto;min-height:0;
+    transition:flex-grow .38s cubic-bezier(.22,.7,.3,1);
+  }
+  .paa[data-narrow-pane=details] .paa-current-status .paa-overview-quests:has(>.paa-collapse[data-open=true]) { flex-grow:1 }
+  .paa[data-narrow-pane=details] .paa-current-status .paa-overview-quests>.paa-collapse { flex:0 1 0;transition-property:grid-template-rows,margin-top,visibility,flex-grow }
+  .paa[data-narrow-pane=details] .paa-current-status .paa-overview-quests>.paa-collapse[data-open=true] { flex-grow:1 }
+  .paa[data-narrow-pane=details] .paa-current-status .paa-overview-quests>.paa-collapse>.paa-collapse-clip { display:flex;flex-direction:column;min-height:0 }
+  .paa[data-narrow-pane=details] .paa-current-status .paa-overview-quests-list { flex:1 1 auto;min-height:0;max-height:none }
+}
+.paa .paa-workbench[data-kind] .paa-wb-left[data-quest-focus=true] .paa-quest-list {
+  overflow-y:auto;
+  scrollbar-gutter:stable;
+}
+
+/* Expanded result sections stay within the available workspace height. */
+.paa .paa-workbench[data-kind]:not([data-kind=normal]):not([data-kind=expedition]):not([data-kind=practice]) .paa-wb-left:not([data-quest-focus=true]):has(
+  .paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open],
+  .paa-exp-requirements[open],.paa-practice-forecast-detail[open]
+) {
+  align-self:start;
+  max-height:var(--paa-workspace-height,calc(100vh - 132px));
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+}
+@container (max-width:780px) {
+  .paa .paa-workbench[data-kind]:not([data-kind=normal]):not([data-kind=expedition]):not([data-kind=practice]) .paa-wb-left:not([data-quest-focus=true]):has(
+    .paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open],
+    .paa-exp-requirements[open],.paa-practice-forecast-detail[open]
+  ) {
+    display:flex;
+    flex-direction:column;
+    align-self:stretch;
+    max-height:calc(var(--paa-workspace-height,100vh) - 130px);
+  }
+}
+
+@container (min-width:781px) {
+  /* Give the details column a gentle share of additional window width. */
+  .paa .paa-workbench { --paa-wb-columns:clamp(420px,calc(14% + 268px),540px) minmax(0,1fr) }
+  .paa-workbench>.paa-wb-columns { align-items:stretch }
+  .paa-workbench>.paa-wb-columns>.paa-wb-left { align-self:stretch }
+  .paa-workbench>.paa-wb-columns>.paa-wb-right {
+    min-block-size:min-content;
+    max-block-size:var(--paa-workspace-height,none);
+  }
+  .paa-current-status .paa-fleet-status-body,
+  .paa-workbench .paa-wb-fleet-results,
+  .paa-workbench .paa-wb-fleet-results-content {
+    flex:1;
+    display:flex;
+    flex-direction:column;
+    min-height:0;
+  }
+  .paa .paa-workbench .paa-wb-ships { flex:1 }
+  .paa-current-status .paa-fleet-status-body { gap:6px }
+  .paa .paa-workbench[data-kind=normal] .paa-wb-columns>.paa-wb-right { min-block-size:0 }
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-ships {
+  min-height:0;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+}
+
+/* Reserve the bottom of the normal-map panel for related tasks. */
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) {
+  --paa-base-section-gap:12px;
+  display:flex;
+  flex-direction:column;
+  align-self:stretch;
+  height:var(--paa-workspace-height,calc(100vh - 132px));
+  max-height:var(--paa-workspace-height,calc(100vh - 132px));
+  min-height:0;
+  overflow:visible;
+  gap:var(--paa-section-gap,var(--paa-base-section-gap));
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+  > .paa-wb-calculation-region > .paa-wb-calculation-content { gap:var(--paa-section-gap,var(--paa-base-section-gap)) }
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+  > :is(.paa-wb-context-controls,.paa-wb-map-section,.paa-quest-section) { flex:0 0 auto }
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) > .paa-wb-calculation-region {
+  flex:1 1 auto;
+  min-height:0;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]) .paa-quest-selected-compact {
+  max-height:min(120px,15vh);
+  overflow-y:auto;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left .paa-map-scroll>svg:not(.zoomed) { max-height:var(--paa-map-adaptive-height,min(235px,24vh)) }
+.paa .paa-workbench[data-kind=normal] .paa-threat-cards { margin-top:4px; gap:4px }
+.paa .paa-workbench[data-kind=normal] .paa-threat-card { padding:3px }
+.paa .paa-workbench[data-kind=normal] .paa-threat-enemy .paa-wb-portrait { width:34px; height:20px }
+@container (max-width:780px) {
+  .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) {
+    height:calc(var(--paa-workspace-height,100vh) - 100px);
+    max-height:calc(var(--paa-workspace-height,100vh) - 100px);
+  }
+}
+/* Keep related tasks at the bottom in expedition and practice as well. */
+.paa .paa-workbench:is([data-kind=expedition],[data-kind=practice]) .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) {
+  display:flex;
+  flex-direction:column;
+  align-self:stretch;
+  box-sizing:border-box;
+  height:var(--paa-workspace-height,calc(100vh - 132px));
+  max-height:var(--paa-workspace-height,calc(100vh - 132px));
+  min-height:0;
+  overflow:visible;
+}
+.paa .paa-workbench:is([data-kind=expedition],[data-kind=practice]) .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-quest-section {
+  flex:0 0 auto;
+  margin-top:auto;
+  max-height:min(200px,30vh);
+  overflow-y:auto;
+}
+/* Preserve the bottom anchor throughout the existing task-focus animation. */
+.paa .paa-workbench:is([data-kind=normal],[data-kind=expedition],[data-kind=practice]) .paa-wb-left[data-quest-transition]>.paa-quest-section { margin-top:auto }
+.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition],
+.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition]>.paa-wb-calculation-region>.paa-wb-calculation-content {
+  gap:var(--paa-section-gap,var(--paa-base-section-gap,12px));
+}
+.paa .paa-workbench:is([data-kind=normal],[data-kind=expedition],[data-kind=practice]) .paa-wb-left[data-quest-transition]:not([data-quest-focus=true]) {
+  height:var(--paa-workspace-height,calc(100vh - 132px));
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition]:not([data-quest-focus=true])>.paa-quest-focus-rows {
+  margin-bottom:calc(-1 * var(--paa-section-gap,var(--paa-base-section-gap,12px)));
+}
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-wb-calculation-region,
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>:is(.paa-practice-opponent-section,.paa-practice-forecast-section) {
+  flex:0 1 auto;
+  min-height:0;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+}
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section { min-height:110px }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section { min-height:52px }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section { flex:2.2 1 0 }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section { flex:1 1 0 }
+/* Distribute the extra height inside the cards as well as between them. */
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section { display:flex;flex-direction:column }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) .paa-practice-opponent-layout { display:flex;flex-direction:column;flex:1 0 auto }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) .paa-practice-opponents { flex:1 0 auto;grid-auto-rows:minmax(52px,1fr) }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) :is(.paa-practice-opponent-row,.paa-practice-opponent-select) { height:100% }
+.paa .paa-practice-forecast-detail[open] { height:100% }
+.paa .paa-practice-forecast-detail[open]::details-content { block-size:calc(100% - 22px) }
+.paa .paa-practice-forecast-detail[open]>div,.paa .paa-practice-forecast-detail[open] .paa-practice-forecast { height:100% }
+.paa .paa-practice-forecast-detail[open]>div { box-sizing:border-box;padding-top:10px }
+.paa .paa-practice-forecast-detail[open] .paa-practice-pie { height:min(100%,112px);min-height:92px;width:auto;aspect-ratio:1 }
+@container practice-forecast (max-width:260px) {
+  .paa .paa-practice-forecast-detail[open] .paa-practice-pie { height:92px }
+}
+/* Measure the natural minimum without the live card's stretched height. */
+.paa .paa-practice-forecast-section[data-forecast-measure] .paa-practice-forecast-detail[open] { height:auto }
+.paa .paa-practice-forecast-section[data-forecast-measure] .paa-practice-forecast-detail[open]::details-content { block-size:auto;transition:none }
+.paa .paa-practice-forecast-section[data-forecast-measure] .paa-practice-forecast-detail[open]>div,
+.paa .paa-practice-forecast-section[data-forecast-measure] .paa-practice-forecast-detail[open] .paa-practice-forecast { height:auto }
+.paa .paa-practice-forecast-section[data-forecast-measure] .paa-practice-forecast-detail[open] .paa-practice-pie { height:92px }
+@media (max-height:780px) {
+  .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section { min-height:40px }
+}
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-context { flex:0 0 auto }
+.paa .paa-workbench[data-kind=practice] .paa-practice-opponent-header { position:sticky;top:0;z-index:10;background:var(--paa-card) }
+/* A sticky heading must stay beneath the execution and calculation veils. */
+.paa .paa-workspace[aria-busy=true] .paa-workbench[data-kind=practice] .paa-practice-opponent-header,
+.paa .paa-workbench[data-kind=practice][data-calculating=true] .paa-practice-opponent-header { z-index:0 }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left :is(.paa-practice-opponent-section,.paa-practice-forecast-section)::-webkit-scrollbar { width:9px }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left :is(.paa-practice-opponent-section,.paa-practice-forecast-section)::-webkit-scrollbar-track {
+  border:3px solid transparent;border-radius:8px;background:color-mix(in srgb,var(--paa-muted) 15%,transparent);background-clip:padding-box;
+}
+.paa .paa-workbench[data-kind=practice] .paa-wb-left :is(.paa-practice-opponent-section,.paa-practice-forecast-section)::-webkit-scrollbar-thumb {
+  min-height:32px;border:2px solid transparent;border-radius:8px;background:color-mix(in srgb,var(--paa-muted) 65%,transparent);background-clip:padding-box;
+}
+/* The income card owns the spare height; expanding departure conditions uses
+   that spare space while keeping the other sections and their content intact. */
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+  >.paa-wb-calculation-region { flex:1 1 auto }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+  >.paa-wb-calculation-region>.paa-wb-calculation-content { height:100%; min-height:0 }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+  >.paa-wb-calculation-region>.paa-wb-calculation-content>.paa-exp-income { flex:1 0 auto }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+  >.paa-wb-calculation-region>.paa-wb-calculation-content>:is(.paa-exp-unlock,.paa-exp-time) { flex:0 0 auto }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+  .paa-exp-outcome:has(.paa-exp-requirements[open]) {
+  display:flex;flex-direction:column;flex:0 1 auto;min-height:90px;overflow:hidden;
+}
+.paa .paa-workbench[data-kind=expedition] .paa-exp-requirements[open] { display:flex;flex-direction:column;flex:1 1 auto;min-height:0 }
+.paa .paa-workbench[data-kind=expedition] .paa-exp-requirements[open]>summary { position:relative;flex:none;z-index:1;background:var(--paa-card) }
+.paa .paa-workbench[data-kind=expedition] .paa-exp-requirements[open]::details-content { display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:clip }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-outcome:has(.paa-exp-requirements[open]) .paa-exp-requirements-content {
+  flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;
+}
+.paa .paa-workbench[data-kind=expedition] .paa-exp-requirements-content::-webkit-scrollbar { width:9px }
+.paa .paa-workbench[data-kind=expedition] .paa-exp-requirements-content::-webkit-scrollbar-track {
+  border:3px solid transparent;border-radius:8px;background:color-mix(in srgb,var(--paa-muted) 15%,transparent);background-clip:padding-box;
+}
+.paa .paa-workbench[data-kind=expedition] .paa-exp-requirements-content::-webkit-scrollbar-thumb {
+  min-height:32px;border:2px solid transparent;border-radius:8px;background:color-mix(in srgb,var(--paa-muted) 65%,transparent);background-clip:padding-box;
+}
+/* Keep the status and duration compact while the conditions are expanded. */
+.paa .paa-workbench[data-kind=expedition] .paa-wb-calculation-content:has(.paa-exp-requirements[open])>:is(.paa-exp-unlock,.paa-exp-time) { padding-block:7px }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-calculation-content:has(.paa-exp-requirements[open])>.paa-exp-unlock .paa-exp-section-head { margin-bottom:0 }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-calculation-content:has(.paa-exp-requirements[open])>.paa-exp-unlock .paa-exp-chain,
+.paa .paa-workbench[data-kind=expedition] .paa-wb-calculation-content:has(.paa-exp-requirements[open])>.paa-exp-time .paa-exp-engagement[data-type="0"] { display:none }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-calculation-content:has(.paa-exp-requirements[open])>.paa-exp-time .paa-exp-engagement { margin-top:4px;padding-top:4px }
+@container (max-width:780px) {
+  .paa .paa-workbench:is([data-kind=normal],[data-kind=expedition],[data-kind=practice]) .paa-wb-left[data-quest-transition]:not([data-quest-focus=true]) {
+    height:calc(var(--paa-workspace-height,100vh) - 100px);
+  }
+  .paa .paa-workbench:is([data-kind=expedition],[data-kind=practice]) .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) {
+    height:calc(var(--paa-workspace-height,100vh) - 100px);
+    max-height:calc(var(--paa-workspace-height,100vh) - 100px);
+  }
+}
+/* Six fleet positions keep the same two-column grid at every panel size. */
+.paa-wb-fleet-results-content,.paa-fleet-status-body { container: paa-cards / inline-size }
+.paa .paa-workbench[data-kind] .paa-wb-ships {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+@supports(grid-template-rows:subgrid) {
+  .paa .paa-workbench .paa-wb-ships { grid-auto-rows:auto auto minmax(min-content,1fr) }
+}
+/* The current fleet can contain fewer than six ships. Reserve three rows so
+   a single card cannot stretch to the height of the whole fleet panel. */
+@container paa-cards (min-width:0px) {
+  .paa .paa-current-status .paa-fleet-status-body>.paa-wb-ships {
+    flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+    grid-template-rows:repeat(3,minmax(min-content,1fr));
+  }
+  .paa .paa-current-status .paa-fleet-status-body>.paa-wb-ships>.paa-wb-ship {
+    display:flex;flex-direction:column;grid-row:auto;grid-template-rows:none;
+  }
+  .paa .paa-current-status .paa-wb-ship :is(.paa-fleet-ship-heading,.paa-wb-ship-head,.paa-wb-gears) { align-self:stretch }
+}
+/* All six positions share one height, based on the available fleet area.
+   Equipment lists scroll only when their bounded card cannot fit them. */
+.paa .paa-workbench[data-kind] .paa-wb-ships {
+  --paa-ship-card-min:124px;--paa-ship-card-max:300px;
+  /* The nearest query container is the card area, not the whole workbench.
+     Keep this outside width queries so narrow right columns still fill it. */
+  flex:1 1 0;
+  grid-template-rows:repeat(3,minmax(var(--paa-ship-card-min),1fr));
+  grid-auto-rows:minmax(var(--paa-ship-card-min),1fr);
+  min-height:0;overflow-y:auto;overscroll-behavior:contain;
+}
+.paa .paa-workbench[data-kind] .paa-wb-ships>:is(.paa-wb-ship,.paa-wb-empty) {
+  grid-row:auto;min-height:var(--paa-ship-card-min);max-height:var(--paa-ship-card-max);
+}
+.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship {
+  display:flex;flex-direction:column;grid-template-rows:none;container:paa-ship-card / size;
+}
+.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship :is(.paa-fleet-ship-heading,.paa-wb-mechanisms) { flex-shrink:0 }
+.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship .paa-wb-gears { flex:0 1 auto;min-height:0;max-height:204px;overflow-y:auto;overscroll-behavior:contain }
+.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship .paa-wb-gears:has(>:nth-child(6)) { row-gap:0 }
+.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship .paa-wb-gears:has(>:nth-child(6))>.paa-wb-gear-unopened { padding-block:0 }
+.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship :is(.paa-fleet-ship-heading,.paa-wb-ship-head,.paa-wb-gears) { align-self:stretch }
+/* Keep every equipment slot actionable while an attribute panel is open. */
+.paa .paa-workbench[data-kind] .paa-wb-ship:has(.paa-fleet-portrait-toggle[aria-expanded=true]) .paa-fleet-ship-heading {
+  flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+}
+.paa .paa-workbench .paa-wb-ship:has(.paa-fleet-portrait-toggle[aria-expanded=true]) .paa-wb-gears {
+  display:flex;flex:0 0 auto;flex-wrap:nowrap;align-items:center;gap:4px;overflow-x:auto;overscroll-behavior:contain;
+}
+.paa .paa-workbench .paa-wb-ship:has(.paa-fleet-portrait-toggle[aria-expanded=true]) .paa-wb-gear {
+  position:relative;flex:0 0 28px;width:28px;min-width:28px;min-height:28px;padding:3px;justify-content:center;
+}
+.paa .paa-workbench .paa-wb-ship:has(.paa-fleet-portrait-toggle[aria-expanded=true]) .paa-wb-gear :is(.paa-wb-slot-label,.paa-wb-gear-name,.paa-wb-aircraft-count) {
+  position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+}
+.paa .paa-workbench .paa-wb-ship:has(.paa-fleet-portrait-toggle[aria-expanded=true]) .paa-wb-kept { position:absolute;right:0;bottom:0;font-size:9px }
+.paa .paa-workbench .paa-wb-ship:has(.paa-fleet-portrait-toggle[aria-expanded=true]) .paa-wb-gear-unopened {
+  display:flex;justify-content:center;flex:0 0 28px;width:28px;height:28px;padding:3px;
+}
+.paa .paa-wb-ships>.paa-wb-empty { min-width:0 }
+@container paa-cards (max-width:575px) {
+  .paa .paa-wb-ships .paa-wb-ship-head {
+    grid-template-columns:48px minmax(0,1fr) auto;
+    column-gap:5px;
+  }
+  .paa .paa-wb-ships .paa-wb-ship-head>.paa-wb-portrait { width:48px }
+  .paa .paa-wb-ships .paa-wb-ship-actions>button { min-width:0; padding-inline:4px }
+}
+@media (max-height:1100px) {
+  .paa .paa-workbench .paa-wb-ships { gap:8px;--paa-ship-gear-gap:2px;--paa-ship-gear-margin:5px }
+  .paa .paa-workbench .paa-wb-ships>.paa-wb-ship { padding-block:8px }
+  .paa .paa-workbench .paa-wb-ships .paa-wb-mechanisms { margin-top:6px }
+  .paa .paa-workbench .paa-wb-ships .paa-wb-gears { margin-top:5px; gap:2px }
+}
+@media (max-height:960px) {
+  .paa { padding:10px }
+  .paa .paa-tabs { margin-bottom:9px }
+  .paa .paa-workbench .paa-wb-ships { gap:8px;--paa-ship-gear-gap:1px;--paa-ship-gear-margin:4px }
+  .paa .paa-wb-ships>.paa-wb-ship { padding:8px }
+  .paa .paa-workbench[data-kind=normal] .paa-wb-ships>.paa-wb-ship { padding-block:5px }
+  .paa .paa-wb-ships .paa-wb-gears { margin-top:4px; gap:1px }
+  .paa .paa-wb-ships .paa-wb-gear { min-height:21px; padding-block:0 }
+  .paa .paa-wb-ships .paa-wb-gear-unopened { padding-block:0 }
+  .paa .paa-wb-left .paa-map-scroll>svg:not(.zoomed) { max-height:clamp(145px,28vh,248px) }
+  .paa .paa-wb-columns { gap:10px }
+  .paa .paa-workbench[data-kind] .paa-wb-left { gap:8px }
+  .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) { --paa-base-section-gap:8px }
+  .paa .paa-workbench[data-kind] .paa-wb-right { gap:8px }
+  .paa .paa-workbench[data-kind=expedition] .paa-exp-shortfalls { display:none }
+  .paa .paa-wb-ships>button.paa-wb-empty { min-height:104px }
+}
+@container (max-width:780px) {
+  .paa .paa-wb-left .paa-map-scroll>svg:not(.zoomed) { max-height:clamp(145px,21vh,240px) }
+}
+@media (max-height:780px) {
+  .paa .paa-workbench .paa-wb-ships>.paa-wb-ship { padding-block:5px }
+  .paa .paa-wb-ships .paa-wb-ship-head { grid-template-rows:minmax(28px,auto); min-height:28px }
+  .paa .paa-wb-ships .paa-wb-ship-head>.paa-wb-portrait { height:28px }
+  .paa .paa-wb-ships .paa-wb-gears { grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:4px }
+  .paa .paa-wb-ships .paa-wb-gear .paa-equipment-icon { width:16px; height:16px; flex-basis:16px }
+  .paa .paa-wb-ships .paa-wb-gear .paa-wb-gear-empty { width:16px; flex-basis:16px }
+  .paa .paa-wb-left .paa-map-scroll>svg:not(.zoomed) { max-height:clamp(116px,26vh,205px) }
+  .paa .paa-workbench[data-kind] .paa-wb-left { padding-block:8px; gap:6px }
+  .paa .paa-workbench[data-kind=expedition] .paa-wb-left [data-result-region=expedition]>.paa-wb-calculation-content { gap:7px }
+  .paa .paa-workbench[data-kind=expedition] .paa-wb-left :is(.paa-exp-time,.paa-exp-outcome,.paa-exp-income,.paa-exp-unlock) { padding-block:7px }
+  .paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-income-row { min-height:29px; padding-block:2px }
+  .paa .paa-exp-engagement { margin-top:4px; padding-top:4px }
+  .paa .paa-workbench[data-kind=normal] .paa-wb-route-status { gap:5px; padding-block:6px }
+  .paa .paa-wb-route-status>.paa-wb-arrival { flex-direction:row; align-items:center; justify-content:space-between }
+  .paa .paa-wb-threat { padding-block:6px 2px }
+  .paa .paa-threat-cards { grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr)); gap:5px; margin-top:5px }
+  .paa .paa-threat-card { padding:4px }
+  .paa .paa-threat-enemy .paa-wb-portrait { width:34px; height:23px }
+  .paa .paa-practice-opponent-layout[data-has-opponents=true] { min-height:216px }
+  .paa .paa-practice-opponent-row,.paa .paa-practice-opponent-placeholder,
+  .paa .paa-practice-opponent-select { height:41px; min-height:41px }
+  .paa .paa-fleet-metric { height:44px; padding-block:3px }
+  @container (max-width:600px) {
+    .paa[data-narrow-pane] .paa-narrow-panes { margin-bottom:5px }
+    .paa .paa-practice-opponent-layout[data-has-opponents=true] { min-height:190px }
+    .paa .paa-practice-opponent-row,.paa .paa-practice-opponent-placeholder,
+    .paa .paa-practice-opponent-select { height:36px; min-height:36px }
+    .paa[data-narrow-pane=fleet] .paa-wb-ships .paa-wb-gear { min-height:19px }
+    .paa[data-narrow-pane=fleet] .paa-practice-resources { padding-block:3px }
+  }
+}
+@container (max-width:600px) {
+  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-right { padding:6px; gap:6px }
+  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-fleet-results-content { gap:6px }
+  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-command-area { padding-block:5px }
+  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-metric { min-height:30px; padding-block:3px }
+  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-metric>small:not(.paa-practice-resource-items) { display:none }
+  .paa[data-narrow-pane=fleet] .paa-practice-resource-items { flex-wrap:wrap; overflow:visible }
+}
+
+/* Grow content uniformly across the fleet when the viewport has room. */
+@media (min-height:850px) {
+  @container paa-cards (min-width:700px) {
+    .paa .paa-workbench .paa-wb-ships {
+      --paa-ship-content-growth:clamp(0px,calc((var(--paa-workspace-height,0px) - 820px) * .035),3px);
+      --paa-ship-space-growth:0px;
+    }
+    .paa .paa-workbench .paa-wb-ships .paa-wb-ship-head {
+      grid-template-columns:calc(64px + var(--paa-ship-content-growth) * 4) minmax(0,1fr) max-content;
+      grid-template-rows:minmax(calc(37px + var(--paa-ship-content-growth) * 2),auto);
+    }
+    .paa .paa-workbench .paa-wb-ships .paa-wb-ship-head>.paa-wb-portrait {
+      width:calc(64px + var(--paa-ship-content-growth) * 4);
+      height:calc(37px + var(--paa-ship-content-growth) * 2);
+    }
+    .paa .paa-workbench .paa-wb-ships .paa-wb-identity strong { font-size:calc(13px + var(--paa-ship-content-growth)) }
+    .paa .paa-workbench .paa-wb-ships .paa-wb-identity small { font-size:calc(11px + var(--paa-ship-content-growth) * .67) }
+    .paa .paa-workbench .paa-wb-ships .paa-wb-gear {
+      font-size:calc(11px + var(--paa-ship-content-growth));
+      min-height:calc(24px + var(--paa-ship-content-growth));
+    }
+    .paa .paa-workbench .paa-wb-ships .paa-wb-gears {
+      row-gap:calc(var(--paa-ship-gear-gap,3px) + var(--paa-ship-space-growth));
+      margin-top:calc(var(--paa-ship-gear-margin,8px) + var(--paa-ship-space-growth) * .5);
+    }
+    .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship .paa-wb-gears:has(>:nth-child(6)) { row-gap:0 }
+    .paa .paa-workbench .paa-wb-ships .paa-wb-gear .paa-equipment-icon {
+      width:calc(20px + var(--paa-ship-content-growth));height:calc(20px + var(--paa-ship-content-growth));
+    }
+    .paa .paa-workbench .paa-wb-ships .paa-wb-gear .paa-equipment-icon img {
+      width:calc(16px + var(--paa-ship-content-growth));height:calc(16px + var(--paa-ship-content-growth));
+    }
+    .paa .paa-workbench .paa-wb-ships .paa-wb-mechanism { font-size:calc(10px + var(--paa-ship-content-growth) * .5) }
+  }
+}
+/* Keep the heading, mechanisms, and equipment equally separated in every card. */
+.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship>.paa-wb-mechanisms,
+.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship>.paa-wb-gears { margin-top:6px }
+/* Compact the shared card spacing when the available height is small. */
+@media (max-height:780px) {
+  .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship { padding-block:2px }
+  .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship>.paa-wb-mechanisms,
+  .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship>.paa-wb-gears { margin-top:3px }
+  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-gear { min-height:20px;padding-block:0 }
+  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-identity strong { line-height:16px }
+  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-identity small { line-height:14px }
+}
+@media (max-height:700px) {
+  @container (max-width:780px) {
+    .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-ships { row-gap:4px }
+    .paa[data-narrow-pane=fleet] .paa-workbench[data-kind] .paa-wb-right { padding-block:4px }
+    .paa[data-narrow-pane=fleet] .paa-current-status .paa-fleet-heading { min-height:28px;padding-block:0 }
+    .paa[data-narrow-pane=fleet] .paa-current-status .paa-fleet-status-body { gap:4px }
+  }
+}
+.paa .paa-wb-ships .paa-wb-mechanisms { position:relative;min-width:0;flex-wrap:nowrap }
+.paa .paa-mechanism-visible,.paa .paa-mechanism-measure-row { display:flex;align-items:flex-start;gap:4px;min-width:0;white-space:nowrap }
+.paa .paa-mechanism-visible { overflow:hidden }
+.paa .paa-mechanism-visible>.paa-wb-mechanism,.paa .paa-mechanism-measure-row>.paa-wb-mechanism { flex:none;white-space:nowrap }
+.paa .paa-mechanism-measure { position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;width:max-content }
+.paa .paa-mechanism-short { display:none }
+.paa .paa-mechanism-compact .paa-mechanism-label { display:none }
+.paa .paa-mechanism-compact .paa-mechanism-short { display:inline }
+.paa .paa-mechanism-more { flex:none;min-width:0;min-height:20px;padding:2px 2px;border:1px solid var(--paa-line);border-radius:4px;background:var(--paa-soft);color:var(--paa-text);font-size:9px;line-height:1.35;cursor:pointer }
+.paa .paa-mechanism-popover { position:fixed;inset:auto;margin:0;display:flex;flex-wrap:wrap;align-content:start;gap:5px;max-width:min(380px,calc(100vw - 16px));max-height:min(300px,calc(100vh - 16px));overflow:auto;padding:8px;border:1px solid var(--paa-line);border-radius:6px;background:var(--paa-card);color:var(--paa-text);box-shadow:0 4px 16px #0006;z-index:10000 }
+/* A fifth normal slot shares this card's available height without changing
+   the size or spacing of other ships' equipment. */
+.paa .paa-workbench[data-kind] .paa-wb-ship:not(:has(.paa-fleet-portrait-toggle[aria-expanded=true])):has(>.paa-wb-gears>:nth-child(6))>.paa-wb-gears {
+  flex:1 1 0;max-height:none;row-gap:0;align-content:space-between;
+}
+/* Pair the last slots first, keeping the common four equipment names wide. */
+@container paa-ship-card (max-height:258px) and (min-width:180px) {
+  .paa .paa-workbench[data-kind] .paa-wb-ship:not(:has(.paa-fleet-portrait-toggle[aria-expanded=true]))>.paa-wb-gears:has(>:nth-child(6)) {
+    grid-template-columns:repeat(2,minmax(0,1fr));column-gap:6px;
+  }
+  .paa .paa-workbench[data-kind] .paa-wb-ship:not(:has(.paa-fleet-portrait-toggle[aria-expanded=true]))>.paa-wb-gears:has(>:nth-child(6))>:nth-child(-n+4) {
+    grid-column:1 / -1;
+  }
+}
+/* A shorter card needs all equipment slots in two columns. */
+@container paa-ship-card (max-height:190px) and (min-width:180px) {
+  .paa .paa-workbench[data-kind] .paa-wb-ship:not(:has(.paa-fleet-portrait-toggle[aria-expanded=true]))>.paa-wb-gears:has(>:nth-child(6))>:nth-child(-n+4) {
+    grid-column:auto;
+  }
+}
+
+/* Keep the original triggers in view when a neighboring result expands. */
+.paa .paa-map-focus-summary { display:none }
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open]) {
+  gap:8px;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open]) > .paa-wb-calculation-region > .paa-wb-calculation-content {
+  gap:8px;
+}
+.paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open]) .paa-wb-map-section>:not(.paa-map-focus-summary),
+.paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open]) .paa-airbase:not(:has(details[open])) :is(.paa-airbase-summary-collapse,.paa-airbase-placeholder),
+.paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-airbase-disclosure[open]) .paa-wb-threat>:not(.paa-wb-section-head),
+.paa-wb-left:has(.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open]) .paa-wb-route-status>:not(.paa-wb-arrival) {
+  display:none;
+}
+.paa .paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open]) .paa-map-focus-summary {
+  display:block;
+  width:100%;
+  text-align:start;
+}
+.paa .paa-wb-left:has(.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open]) .paa-wb-route-status>.paa-wb-arrival {
+  flex-direction:row;
+  align-items:center;
+  justify-content:space-between;
+  padding-block:4px;
+}
+
+/* Keep a compact map visible beside expanded route, battle or airbase details. */
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open])) .paa-wb-map-section {
+  padding-block:6px;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open])) .paa-wb-map-section>.paa-route-preview {
+  display:block;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open])) .paa-map-focus-summary,
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open])) .paa-map-legend {
+  display:none;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open])) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
+  max-height:clamp(80px,12vh,110px);
+}
+/* Leave room for both result headings and related tasks in short windows. */
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase-disclosure[open]) .paa-airbase-list {
+  max-height:clamp(60px,calc(var(--paa-workspace-height,100vh) - 510px),55vh);
+}
+@container (max-width:780px) {
+  @media (max-height:780px) {
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section :is(.paa-map-legend,.paa-wb-progress-list) { display:none }
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed),
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open])) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
+      max-height:clamp(55px,9vh,70px);
+    }
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase-disclosure[open]) .paa-airbase-list {
+      max-height:clamp(28px,calc(var(--paa-workspace-height,100vh) - 510px),60px);
+    }
+  }
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
+  transition:max-height .38s cubic-bezier(.22,.7,.3,1);
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition],
+.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] > .paa-wb-calculation-region > .paa-wb-calculation-content {
+  transition:gap .38s cubic-bezier(.22,.7,.3,1);
+}
+@media(prefers-reduced-motion:reduce) {
+  .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition],
+  .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] > .paa-wb-calculation-region > .paa-wb-calculation-content,
+  .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) { transition:none }
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) > .paa-wb-calculation-region {
+  display:flex;
+  overflow:hidden;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) > .paa-wb-calculation-region > .paa-wb-calculation-content {
+  flex:1;
+  min-height:0;
+  gap:8px;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) .paa-wb-route-status {
+  flex:1 1 0;
+  min-height:0;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) .paa-wb-route-status>.paa-wb-route-requirements[data-open=true] {
+  flex:1 1 auto;
+  min-height:0;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) .paa-wb-route-rules-scroll {
+  height:100%;
+  max-height:none;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) .paa-wb-route-warnings {
+  max-height:clamp(40px,10vh,100px);
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) .paa-wb-threat {
+  flex:0 0 auto;
+  padding-block:6px;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) .paa-wb-threat .paa-wb-section-head {
+  margin-bottom:0;
+}
+
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-unlock .paa-exp-section-head {
+  margin-bottom:0;
+}
+
+.paa .paa-practice-forecast-detail { margin-top:0 }
+.paa .paa-practice-forecast-detail>summary {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:0;
+  position:sticky;
+  top:0;
+  z-index:1;
+  background:var(--paa-card);
+}
+.paa .paa-practice-forecast-detail>summary::after {
+  content:'';
+  flex:none;
+  width:7px;
+  height:7px;
+  margin:0 3px 0 auto;
+  border:solid currentColor;
+  border-width:0 1px 1px 0;
+  transform:rotate(45deg);
+}
+.paa-practice-forecast-detail[open]>summary::after { transform:rotate(225deg) }
+.paa-current-status .paa-current-fleets { transition:padding .38s cubic-bezier(.22,.7,.3,1) }
+.paa-current-status .paa-current-fleets .paa-source-ships {
+  max-height:24px;opacity:1;overflow:hidden;
+  transition:max-height .38s cubic-bezier(.22,.7,.3,1),opacity .22s ease,margin .38s cubic-bezier(.22,.7,.3,1);
+}
+.paa-current-status .paa-fleet-selector-body:has(.paa-overview-quests[data-detail-focus=true]) .paa-current-fleets { padding-block:6px }
+.paa-current-status .paa-fleet-selector-body:has(.paa-overview-quests[data-detail-focus=true]) .paa-current-fleets .paa-source-ships {
+  max-height:0;opacity:0;margin-block:-2.5px;
+}
+@media (prefers-reduced-motion:reduce) {
+  .paa .paa-current-status .paa-overview-quests,.paa-current-status .paa-current-fleets,
+  .paa-current-status .paa-current-fleets .paa-source-ships { transition:none }
+}
+`;

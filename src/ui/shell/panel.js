@@ -59,6 +59,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     const [questNavigation,setQuestNavigation]=React.useState(null);
     const [recommendationFilters,setRecommendationFilters]=React.useState(()=>getController()?.getRecommendationFilters?.()||recommendationFilterConfig.normalize());
     const [experimentalSettings,setExperimentalSettings]=React.useState(()=>getController()?.getExperimentalSettings?.()||experimentalSettingsConfig.normalize());
+    const [narrowPanes,setNarrowPanes]=React.useState({});
     const copyMcpAddress=async text=>{
       const document=tooltipRoot.current?.ownerDocument,navigator=document?.defaultView?.navigator;
       try{await navigator.clipboard.writeText(text);}
@@ -72,6 +73,20 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     };
     const active=React.useRef(false),stopped=React.useRef(false),mounted=React.useRef(true),progressRef=React.useRef(''),executionPlan=React.useRef(null);
     const stopButton=React.useRef(null),returnFocus=React.useRef(null),workspace=React.useRef(null),questNavigationId=React.useRef(0),running=busy||!!externalJob;
+    React.useEffect(()=>{
+      const root=tooltipRoot.current,content=workspace.current,host=root?.ownerDocument.defaultView;
+      if(!content||!host?.ResizeObserver)return;
+      const update=()=>{
+        const top=content.getBoundingClientRect().top-root.getBoundingClientRect().top+root.scrollTop-root.clientTop;
+        const available=Math.floor(root.clientHeight-top-parseFloat(host.getComputedStyle(root).paddingBottom));
+        if(available>0)content.style.setProperty('--paa-workspace-height',`${available}px`);
+      };
+      const observer=new host.ResizeObserver(update),masthead=root.querySelector('.paa-masthead');
+      observer.observe(root);
+      if(masthead)observer.observe(masthead);
+      update();
+      return ()=>observer.disconnect();
+    },[]);
     React.useEffect(()=>{
       const document=workspace.current?.ownerDocument||tooltipRoot.current?.ownerDocument;if(!document)return;
       if(running){
@@ -123,12 +138,13 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       if(running||active.current||getMcpStatus?.()?.activeJobId)return;
       reset();setCopied('');setSettingsFeedbacks({});setMcpCopied(false);
       setPortDraft(String(getMcpStatus?.()?.mcpHttp?.wanted||''));
-      setQuestNavigation(null);setMode('manual');setDraftEpoch(value=>value+1);
+      setQuestNavigation(null);setNarrowPanes({});setMode('manual');setDraftEpoch(value=>value+1);
       workspace.current?.closest('.paa')?.scrollIntoView({block:'start'});
     };
     const fail=error=>{setStatus({state:'error',title:'未能完成',text:error.message,errorCode:error.code});setDetail(error.stack||error.message);};
     const navigateQuest=destination=>{
       if(running||active.current||!destination?.code||!['normal','expedition','practice'].includes(destination.kind))return;
+      setNarrowPanes(previous=>({...previous,[destination.kind]:'details'}));
       setQuestNavigation({...destination,id:++questNavigationId.current});setMode(destination.kind);reset();
     };
     const copyDetail=async text=>{
@@ -201,7 +217,13 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     const stopping=status.state==='stopping'||externalJob?.state==='stopping';
     const feedback=running||['error','success','stopped'].includes(status.state)?h(ExecutionFeedback,
       {running,busy,stopping,status,job:externalJob,detail,copied,onCopy:copyDetail,progressRef}):null;
+    const narrowPane=running?'fleet':narrowPanes[mode]||(mode==='manual'?'fleet':'details');
+    const switchNarrowPane=pane=>{
+      setNarrowPanes(previous=>({...previous,[mode]:pane}));
+      if(tooltipRoot.current)tooltipRoot.current.scrollTop=0;
+    };
     return h('section',{className:'paa',ref:tooltipRoot,'aria-label':t('舰队参谋'),lang:locale,
+      'data-narrow-pane':mode==='settings'?undefined:narrowPane,
       'data-windows-font':windowsFontLocale(locale,typeof process==='object'?process.platform:undefined)},
       h('style',null,css),
       h('div',{className:'paa-masthead','data-running':running},
@@ -224,7 +246,14 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
           settingFeedback(React,settingsFeedbacks.reset))]:[])))),
       h('div',{className:'paa-workspace','aria-busy':running},
       h('div',{className:'paa-workspace-content',ref:workspace,tabIndex:-1},
-      ...['normal','practice','expedition','manual'].map(kind=>h(kind==='manual'?CurrentFleet:kind==='practice'?PracticePage:Workbench,{key:`${kind}:${draftEpoch}`,kind,locale,automaticFilters:recommendationFilters[kind],automaticOperations:experimentalSettings.automaticOperations,hidden:mode!==kind,busy:running,stopping,onStop:stop,stopButtonRef:mode===kind?stopButton:undefined,operationFeedback:mode===kind?feedback:null,executionPlan:busy?executionPlan.current:null,onNavigateQuest:navigateQuest,...(kind!=='manual'?{onApply:(candidate,options)=>action(true,M.format(candidate),options),navigationIntent:questNavigation?.kind===kind?questNavigation:null}:{})})),
+      mode==='settings'?null:h('div',{className:'paa-narrow-panes',role:'group','aria-label':t('显示区域')},
+        ...[['details',mode==='manual'?'舰队总览':mode==='normal'?'海域':mode==='expedition'?'远征':'演习对手'],['fleet','舰娘与装备']].map(([pane,label])=>
+          h('button',{key:pane,type:'button','aria-pressed':narrowPane===pane,disabled:running,onClick:()=>switchNarrowPane(pane)},t(label)))),
+      ...['normal','practice','expedition','manual'].map(kind=>h(kind==='manual'?CurrentFleet:kind==='practice'?PracticePage:Workbench,{key:`${kind}:${draftEpoch}`,kind,locale,automaticFilters:recommendationFilters[kind],automaticOperations:experimentalSettings.automaticOperations,hidden:mode!==kind,busy:running,stopping,onStop:stop,stopButtonRef:mode===kind?stopButton:undefined,operationFeedback:mode===kind?feedback:null,executionPlan:busy?executionPlan.current:null,onNavigateQuest:navigateQuest,...(kind!=='manual'?{onApply:(candidate,options)=>action(true,M.format(candidate),options),navigationIntent:questNavigation?.kind===kind?questNavigation:null}:{
+        onViewFleet:()=>{
+          if(tooltipRoot.current?.querySelector('.paa-narrow-panes')?.getClientRects().length)switchNarrowPane('fleet');
+        },
+      })})),
       h('section',{className:'paa-settings-page',hidden:mode!=='settings','aria-label':t('设置面板')},
       h('section',{className:'paa-settings-card'},h('div',{className:'paa-settings-row'},
         h('label',{className:'paa-settings-label',htmlFor:'paa-language'},t('语言')),

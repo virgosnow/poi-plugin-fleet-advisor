@@ -34,6 +34,7 @@ test('only supported maps show their own area bases with aircraft and observed s
   assert.equal(southwest.bases[0].slots[1].name,'空槽');
   assert.equal(southwest.bases[0].slots[2].name,'资料待同步');
   const tree=view.render(h,()=>null,store,'7-4');
+  assert.equal(tree.props['data-base-count'],1);
   assert.match(text(tree),/基地航空队.*出击上限 1 队.*南西航空队.*防空/);
   assert(find(tree,node=>node.props['aria-label']==='航程 6'));
   const details=find(tree,node=>node.type==='details'&&node.props.className==='paa-airbase-disclosure');
@@ -126,6 +127,7 @@ test('folded three-base summary shows one air value and the two planned target w
   const slots=planes.map(row=>({slotId:row.api_squadron_id,itemId:row.api_slotid,count:row.api_count,maxCount:row.api_max_count,state:row.api_state}));
   const bases=[{rid:1,areaId:6,slots,targets:['M','M']},{rid:2,areaId:6,slots,targets:['C','']},{rid:3,areaId:6,slots,targets:[]}];
   const model=view.model(store,'6-5',bases),tree=view.render(h,()=>null,store,'6-5',{bases,targets:[]});
+  assert.equal(tree.props['data-base-count'],3);
   const summary=find(tree,node=>node.type==='summary'),unit=find(summary,node=>node.props.className==='paa-airbase-summary-unit');
   const air=find(unit,node=>node.props.className==='paa-airbase-air');
   assert(model.bases[0].air.power.min<model.bases[0].air.power.max);

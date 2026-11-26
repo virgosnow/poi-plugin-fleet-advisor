@@ -193,6 +193,16 @@ test('expedition status follows draft equipment and preserves unknown morale',()
   assert.match(badges.get(2)[1].label,/运输桶 1/);assert.equal(JSON.stringify(store),before);
 });
 
+test('morale badge uses the same four states at their boundaries and keeps unknown values distinct',()=>{
+  const E=require('../../src/application/models/expedition_model');
+  for(const [value,label,category] of [[0,'红脸 0','morale-red'],[19,'红脸 19','morale-red'],
+    [20,'疲劳 20','morale-tired'],[39,'疲劳 39','morale-tired'],[40,'士气 40','support'],
+    [49,'士气 49','support'],[50,'✦ 有闪 50','morale'],[100,'✦ 有闪 100','morale']]){
+    const badge=E.moraleBadge(value);assert.equal(badge.label,label);assert.equal(badge.category,category);assert.equal(badge.state,'ready');
+  }
+  for(const value of [null,undefined,NaN])assert.equal(E.moraleBadge(value).state,'unknown');
+});
+
 test('expedition ship reward badges share the drum row and use the current draft including expansion',()=>{
   const E=require('../../src/ui/expedition/expedition_model'),store=fixture();
   for(const [id,master,level] of [[101,75,0],[102,68,10],[103,193,0],[104,167,0],[105,230,0]])

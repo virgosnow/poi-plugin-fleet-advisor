@@ -76,7 +76,7 @@ function label(badge){
     if(match)return t('战爆联合·{mode}',{mode:match[1]});
   }
   const patterns={
-    'expedition-morale':[[/^✦ 有闪 (\d+)$/,'✦ 有闪 {value}'],[/^士气 (\d+)$/,'士气 {value}']],
+    'expedition-morale':[[/^✦ 有闪 (\d+)$/,'✦ 有闪 {value}'],[/^红脸 (\d+)$/,'红脸 {value}'],[/^疲劳 (\d+)$/,'疲劳 {value}'],[/^士气 (\d+)$/,'士气 {value}']],
     'expedition-drums':[[/^运输桶 (\d+)$/,'运输桶 {value}']],
     'expedition-income':[[/^基础收益 \+([\d.]+)%$/,'基础收益 +{value}%']]
   };

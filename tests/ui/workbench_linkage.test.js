@@ -263,6 +263,8 @@ test('an expedition fleet can be imported for analysis but cannot be applied whi
     if(kind==='normal'){assert(h.get('report').valid);assert.equal(h.get('report').planningOnly,true);assert(h.get('report').route);assert(h.get('slots').filter(Boolean).every(s=>s.preselected));}
     else{assert(h.get('report').valid);assert.equal(h.get('report').planningOnly,true);assert(h.get('report').expedition);}
     assert.equal(h.find(tree,n=>n.props.className==='paa-primary paa-wb-apply').props.disabled,true);
+    const planningMessage=h.find(tree,n=>n.props.className==='paa-operation-feedback'&&n.children.includes('导入舰队当前仅供参考，暂不可应用'));
+    assert.equal(!!planningMessage,kind==='normal','the expedition page omits the redundant warning');
     assert.equal(JSON.stringify(h.store),before);
   }
 });
@@ -727,13 +729,12 @@ test('map node selection never replaces route-level combat assessment or its two
   assert.equal(h.calls.fleet+h.calls.equipment,0);
 });
 
-test('combat prediction displays a compact final-stage note only on the selected relevant route',()=>{
+test('combat prediction does not reserve a line for the final-stage notice',()=>{
   const h=harness();h.set('area','3-5');
   const option=W.mapOverview('3-5').options.find(o=>require('../../src/domain/routes/route_plans').optionPaths(o).some(p=>p.includes('H')));
   assert(option);h.set('mapRoute',option.key);
   const section=()=>h.find(h.render(),n=>n.props.className==='paa-wb-threat');
-  const note=h.find(section(),n=>n.props.className==='paa-balance-stage-note');
-  assert(note);assert.match(note.children.join(''),/斩杀阶段敌方编成会变化/);
+  assert.equal(h.find(section(),n=>n.props.className==='paa-balance-stage-note'),undefined);
   h.set('area','1-1');h.set('mapRoute',W.mapOverview('1-1').options[0].key);
   assert.equal(h.find(section(),n=>n.props.className==='paa-balance-stage-note'),undefined);
 });
@@ -2226,6 +2227,16 @@ test('expedition badge icons retain a single sparkle and cover morale, transport
   assert.equal(morale.props['data-state'],'unknown');assert(findIcon(morale));assert.equal(h.calls.fleet+h.calls.equipment,0);
 });
 
+test('sortie and expedition drafts show one shared morale badge including preselected ships',()=>{
+  for(const kind of ['normal','expedition']){
+    const h=harness(kind);h.store.info.ships[1].api_cond=19;h.store.info.ships[2].api_cond=35;
+    h.set('slots',[W.entry(h.store,1),W.entry(h.store,2),null,null,null,null]);
+    const badges=[];const visit=node=>{if(!node||typeof node!=='object')return;if(node.props?.['data-mechanism']==='expedition-morale')badges.push(node);(node.children||[]).forEach(visit);};
+    visit(h.render());assert.equal(badges.length,2,kind);assert(badges[0].children.includes('红脸 19'));assert(badges[1].children.includes('疲劳 35'));
+    for(const badge of badges){assert.equal(badge.props['data-tooltip-fast'],true);assert.match(badge.props['data-tooltip'],/士气：/);}
+  }
+});
+
 test('mechanism masks reuse bundled game silhouettes and inherit each badge color',()=>{
   const fs=require('fs'),{fileURLToPath}=require('url');
   const icon=require('../../src/ui/components/mechanism_badges').createIcon({createElement:(type,props,...children)=>({type,props,children})});
@@ -2540,6 +2551,24 @@ test('map route arrows select neighboring routes without applying a fleet',()=>{
   assert.notEqual(h.get('mapRoute'),first);
   h.find(tree,n=>n.props['aria-label']==='上一条路线').props.onClick();h.render();
   assert.equal(h.get('mapRoute'),first);assert.equal(h.calls.fleet,0);
+});
+
+test('enlarged map route arrows keep the dialog open while switching and calculating',()=>{
+  const h=harness();h.set('area','1-4');h.set('mapExpanded',true);
+  let tree=h.render(),dialog=h.find(tree,n=>n.type==='dialog');
+  const next=h.find(dialog,n=>n.props['aria-label']==='下一条路线');
+  assert(next&&!next.props.disabled);next.props.onClick();tree=h.render();
+  const first=h.get('mapRoute');assert(first);dialog=h.find(tree,n=>n.type==='dialog');assert(dialog);
+  h.find(dialog,n=>n.props['aria-label']==='下一条路线').props.onClick();tree=h.render();
+  assert.notEqual(h.get('mapRoute'),first);dialog=h.find(tree,n=>n.type==='dialog');assert(dialog);
+  h.find(dialog,n=>n.props['aria-label']==='上一条路线').props.onClick();tree=h.render();
+  assert.equal(h.get('mapRoute'),first);assert(h.find(tree,n=>n.type==='dialog'));
+  let closes=0;const element={open:true,ownerDocument:{activeElement:null},close(){closes++;this.open=false;}};
+  h.find(tree,n=>n.type==='dialog').props.ref.current=element;h.set('working',true);h.render();
+  const effect=()=>h.effects.filter(e=>String(e.fn).includes('mapDialog.current')).at(-1).fn();
+  effect();assert.equal(closes,0);assert.equal(h.get('mapExpanded'),true);
+  h.render({busy:true});effect();assert.equal(closes,1);assert.equal(h.get('mapExpanded'),false);
+  assert.equal(h.calls.fleet,0);
 });
 
 test('ship cards retain editable empty slots and controls without loadout explanations or donor provenance',()=>{
@@ -3495,6 +3524,11 @@ test('merged 1-4 guidance shows the start, B fork, then D and later forks in tra
   const scroll=h.find(rules,n=>n.props.className==='paa-wb-route-rules-scroll');
   const nodes=scroll.children.filter(n=>n&&n.type==='div'&&typeof n.props.key==='string').map(n=>n.props.key);
   assert.deepEqual(nodes,['start','B','D','F','E']);
+  h.set('combatDetailsOpen',true);h.set('airbaseOpen',true);
+  h.find(h.render(),n=>n.type==='button'&&n.props.className==='paa-wb-arrival').props.onClick();
+  assert.equal(h.get('routeRulesOpen'),true);
+  assert.equal(h.get('combatDetailsOpen'),false);
+  assert.equal(h.get('airbaseOpen'),false);
 });
 
 test('a speed strategy caption follows its viable branch instead of the static strategy label',()=>{
