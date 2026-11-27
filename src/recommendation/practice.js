@@ -61,20 +61,6 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
   if(restrictedPool)ctx.roster=ctx.roster.filter(row=>targetSet.has(row.id));
   const positions=Array(capacity).fill(null);
   slots.slice(0,capacity).forEach((slot,index)=>{if(slot&&(fixed.includes(slot)||targetSet.has(slot.id)&&(!flexible||required.includes(slot.id))&&ctx.byId.get(slot.id)?.available))positions[index]=slot;});
-  // If the first training target has no fixed slot yet, promote it to flagship
-  // position (slot 0) when that position is free — flagship earns 3x base XP
-  // vs escort's 2x, making it the single highest-value position to place a
-  // target. Skip this if position 0 is pinned by a manual choice, or if the
-  // target is already placed at a pinned position the user chose explicitly.
-  if(explicitTargets&&targets.length>0&&positions[0]===null){
-    const firstTarget=restrictedPool?targets.find(id=>ctx.byId.get(id)?.available):flexible?targets.find(id=>required.includes(id)):targets[0];
-    const alreadyPinned=slots.slice(0,capacity).some(s=>s?.id===firstTarget&&(s.pin||Object.keys(s.keep||{}).length));
-    if(firstTarget&&!alreadyPinned){
-      const index=positions.findIndex(s=>s?.id===firstTarget);
-      positions[0]=index<0?{id:firstTarget}:positions[index];
-      if(index>0)positions[index]=null;
-    }
-  }
   if(!restrictedPool)for(const id of priority)if(!positions.some(s=>s?.id===id))positions[positions.indexOf(null)]={id};
   // Previous automatic choices are optional: retain their positions when
   // possible, but never let them displace a manually selected training ship.
@@ -469,8 +455,8 @@ function recommendPractice(store,args={}){
       bestMetrics.supply>0&&metrics.supply<=bestMetrics.supply*.8;
     if(better||cheaper){best=result;bestMetrics=metrics;bestRoles=candidateRoles;}
   }
-  // Compare only a small number of position-only alternatives. Keep explicit
-  // ship/gear positions and training targets, and never trade away predicted
+  // Compare a bounded set of position-only alternatives. Keep explicit
+  // ship/gear positions and all training ships, and never trade away predicted
   // S/A, overall wins, training MVP, or meaningful net XP merely for order.
   if(bestMetrics){
     const baseline=bestMetrics;

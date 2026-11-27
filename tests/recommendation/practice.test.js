@@ -37,7 +37,7 @@ test('mixed practice selects a truly equipped opening ASW escort and opening tor
   forecast.estimate=()=>({status:'unknown'});
   const opponent={ships:[{masterId:100},{masterId:101}]};
   const result=recommendPractice(s,{capacity:3,trainingShipIds:[1],opponent}).scheme;
-  assert.equal(result.ships[0].id,1,'the explicit training target remains flagship');
+  assert(result.ships.some(ship=>ship.id===1),'the explicit training target remains in the fleet');
   const escort=result.ships.find(e=>e.id===2),torpedo=result.ships.find(e=>e.id===4);
   assert(escort,'a small ASW escort is selected');assert(torpedo,'an opening torpedo hull is selected');
   assert.equal(openingASW(s,{id:2,ship:s.info.ships[2],master:s.const.$ships[2],before:{slots:s.info.ships[2].api_slot,ex:0},after:escort}).eligible,true,JSON.stringify(result));
@@ -272,17 +272,19 @@ test('training targets displace optional previous recommendations while keeping 
  assert.deepEqual(result.scheme.ships.map(ship=>ship.id),[7,8,3,1,2,4]);
  assert.equal(result.scheme.ships[2].id,3);assert.equal(JSON.stringify(slots),before);
  const existing=recommendPractice(s,{slots,trainingShipIds:[5,7]}).scheme.ships.map(ship=>ship.id);
- assert.equal(existing[0],5,'existing unpinned training ship becomes flagship');
+ assert.notEqual(existing[0],5,'an existing training ship is not promoted solely because it was selected first');
  assert.equal(existing[2],3,'manual ship keeps its original position');
  assert(existing.includes(7));assert.equal(new Set(existing).size,6);
 });
-test('training flagship promotion respects fixed ships and does not mutate the draft',()=>{
+test('training choices retain existing positions without forcing the first choice to flagship',()=>{
  const s=fixture(),entry=(id,pin=false,keep={})=>({id,slots:s.info.ships[id].api_slot.slice(),ex:-1,keep,pin});
  const slots=[entry(1),entry(2),entry(3),entry(4),entry(5),entry(6)];
  const before=JSON.stringify(slots);
- const promoted=recommendPractice(s,{slots,trainingShipIds:[5]}).scheme.ships.map(ship=>ship.id);
- assert.equal(promoted[0],5);assert.equal(promoted.filter(id=>id===5).length,1);
+ const result=recommendPractice(s,{slots,trainingShipIds:[5]}).scheme.ships.map(ship=>ship.id);
+ assert.equal(result[0],1);assert.equal(result[4],5);assert.equal(result.filter(id=>id===5).length,1);
  assert.equal(JSON.stringify(slots),before);
+ const reordered=recommendPractice(s,{slots,trainingShipIds:[5,1]}).scheme.ships.map(ship=>ship.id);
+ assert.equal(reordered[0],1);assert.equal(reordered[4],5,'an existing training flagship does not force the first target to move');
  const fixedFlagship=[entry(1,true),...slots.slice(1)];
  assert.equal(recommendPractice(s,{slots:fixedFlagship,trainingShipIds:[5]}).scheme.ships[0].id,1);
  for(const target of [entry(5,true),entry(5,false,{0:true})]){
