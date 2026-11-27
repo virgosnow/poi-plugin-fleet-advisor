@@ -78,9 +78,7 @@ test('per-node details distinguish simulated losses and unvisited or air raid no
   assert.deepEqual(body.children.map(row=>row.children.map(cellText)),[
     ['A 点','满 / 满','12.5%','40.0%','3 / 32'],['B 点','80% / 80%','1.0%','—','1 / 29'],['C 点','— / 76%','—','—','—'],
     ['D 点','满 / 80%','0.0%','0.0%','0 / 1'],['E 点','100% / 满','0.0%','0.0%','0 / 1']]);
-  assert.match(text(v.children[0]),/并非实际概率/);
-  assert.match(text(v.children[0]),/我方油弹按满补给与参考分支估算/);
-  assert.match(text(v.children[0]),/逐点损失为各舰新增损伤占最大耐久的平均/);
+  assert.equal(text(v.children[0]),'','no explanatory paragraphs are shown without summary data');
   assert.equal(v.children[1].children[0].children[0].children[4].children[0],'我方大破');
   const styles=require('../../src/ui/workbench/workbench_styles');
   assert.match(styles,/\.paa-balance-details table\{[^}]*table-layout:fixed/);
@@ -97,29 +95,43 @@ test('a newly selected stage prompts for explicit completion instead of claiming
   assert.equal(v.props.className,'paa-balance-pending');assert.equal(v.children[0].children[1].children[0],'一键补全后计算');
 });
 
-test('route details state why the target is not reached without calling scene counts a probability',()=>{
+test('route details label en-route heavy damage as reference cases',()=>{
   const v=render.renderDetails(h,{diagnostics:{journeys:{samples:32,completed:0,stoppedBeforeTarget:32},nodes:[]}});
-  assert.match(text(v.children[0]),/道中我方大破32 \/ 32/);
-  assert.match(text(v.children[0]),/从当前耐久计算/);
-  assert.match(text(v.children[0]),/并非实际概率/);
+  assert.match(text(v.children[0]),/参考场景道中大破撤退32 \/ 32/);
 });
 
-test('target victory details distinguish post-battle repairs from en-route retreat',()=>{
+test('target summary aligns values, labels night combat and removes explanatory paragraphs',()=>{
   const v=render.renderDetails(h,{diagnostics:{journeys:{samples:32,completed:32,stoppedBeforeTarget:0},
-    target:{id:'C',visits:32,sVictories:32,severe:32,includeNight:true,flagshipDamage:.4},nodes:[]}});
-  assert.match(text(v.children[0]),/道中我方大破0 \/ 32/);
-  assert.match(text(v.children[0]),/目标点 S 胜32 \/ 32（含夜战）/);
-  assert.match(text(v.children[0]),/目标点敌方旗舰平均损伤 40%/);
-  assert.match(text(v.children[0]),/目标战后我方大破仅计损耗/);
+    target:{id:'C',visits:32,sVictories:32,severe:32,includeNight:true,flagshipDamage:.4},
+    representativePath:['A','C'],supplyEstimates:[{strongChance:.1,assumedBaseRate:true}],nodes:[]}});
+  const summary=v.children[0],rows=summary.children.filter(n=>n?.props?.className==='paa-balance-summary-row');
+  assert.deepEqual(rows.map(row=>row.children.map(text)),[
+    ['道中大破撤退','0 / 32'],['目标点 S 胜（含夜战）','32 / 32'],['目标点敌方旗舰平均损伤','40%']]);
+  assert(!summary.children.some(node=>node?.type==='p'),'supplementary notes are omitted');
+  const styles=require('../../src/ui/workbench/workbench_styles');
+  assert.match(styles,/\.paa-balance-summary-row\{display:grid;grid-template-columns:minmax\(0,1fr\) max-content/);
+  assert.match(styles,/\.paa-balance-summary-row strong\{[^}]*text-align:right/);
 });
 
 test('target result is not presented as an S failure when no scenario reached it',()=>{
   const v=render.renderDetails(h,{diagnostics:{journeys:{samples:32,stoppedBeforeTarget:32},
     target:{id:'C',visits:0,sVictories:0},nodes:[]}});
-  assert.match(text(v.children[0]),/均未抵达，无法评价战果/);
+  assert.match(text(v.children[0]),/目标点 S 胜未抵达目标点/);
+  assert.doesNotMatch(text(v.children[0]),/0 \/ 0|0%/);
 });
-test('the node table distinguishes weighted branches from incomplete route probabilities',()=>{
+test('branch and supply explanations do not add extra summary text',()=>{
   const view=branchUncertain=>render.renderDetails(h,{diagnostics:{representativePath:['A','C'],branchUncertain,nodes:[]}});
-  assert.match(text(view(false).children[0]),/总评价按所选分支概率加权/);
-  assert.match(text(view(true).children[0]),/分支概率不完整.*A→C/);
+  assert.equal(text(view(false).children[0]),'');
+  assert.equal(text(view(true).children[0]),'');
+});
+
+test('summary labels and missing-target status are localized',()=>{
+  const i18n=require('../../src/shared/i18n'),original=i18n.getLocale();
+  try{for(const [locale,retreat,damage,missing] of [
+    ['zh-CN','道中大破撤退','目标点敌方旗舰平均损伤','未抵达目标点'],
+    ['ja-JP','道中大破撤退','目標マス敵旗艦の平均損傷','目標マス未到達'],
+    ['zh-TW','道中大破撤退','目標點敵方旗艦平均損傷','未抵達目標點']]){
+    i18n.setLocale(locale);assert.equal(i18n.t('combat.enroute'),retreat);
+    assert.equal(i18n.t('combat.flagshipDamageLabel'),damage);assert.equal(i18n.t('combat.targetNotReached'),missing);
+  }}finally{i18n.setLocale(original);}
 });

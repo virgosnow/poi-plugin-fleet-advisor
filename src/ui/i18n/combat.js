@@ -2,9 +2,11 @@
 // Player-facing translations; names and business identifiers are not changed.
 module.exports={
   "zhCN": {
-    "combat.enroute": "道中我方大破",
+    "combat.enroute": "道中大破撤退",
     "combat.targetS": "目标点 S 胜",
     "combat.referenceCases": "参考场景",
+    "combat.flagshipDamageLabel": "目标点敌方旗舰平均损伤",
+    "combat.targetNotReached": "未抵达目标点",
     "combat.flagshipDamage": "目标点敌方旗舰平均损伤 {percent}%",
     "combat.summaryBasis": "参考场景，并非实际概率；从当前耐久计算；逐点损失为各舰新增损伤占最大耐久的平均；我方油弹按满补给与参考分支估算。",
     "combat.afterTarget": "目标战后我方大破仅计损耗。",
@@ -25,9 +27,11 @@ module.exports={
     "combat.point": "{node} 点"
   },
   "ja": {
-    "combat.enroute": "道中の味方大破",
+    "combat.enroute": "道中大破撤退",
     "combat.targetS": "目標マス S 勝",
     "combat.referenceCases": "参考ケース",
+    "combat.flagshipDamageLabel": "目標マス敵旗艦の平均損傷",
+    "combat.targetNotReached": "目標マス未到達",
     "combat.flagshipDamage": "目標マス敵旗艦の平均損傷 {percent}%",
     "combat.summaryBasis": "参考ケースであり実際の確率ではありません。現在の耐久を基に、各マスの損失は各艦の追加損傷の最大耐久比の平均。味方の燃弾は満補給と参考分岐で推定。",
     "combat.afterTarget": "目標戦後の味方大破は損耗にのみ計上。",
@@ -71,9 +75,11 @@ module.exports={
     "combat.point": "{node} マス"
   },
   "zhTW": {
-    "combat.enroute": "道中我方大破",
+    "combat.enroute": "道中大破撤退",
     "combat.targetS": "目標點 S 勝",
     "combat.referenceCases": "參考情境",
+    "combat.flagshipDamageLabel": "目標點敵方旗艦平均損傷",
+    "combat.targetNotReached": "未抵達目標點",
     "combat.flagshipDamage": "目標點敵方旗艦平均損傷 {percent}%",
     "combat.summaryBasis": "參考情境，並非實際機率；從目前耐久計算；逐點損失為各艦新增損傷佔最大耐久的平均；我方油彈依滿補給與參考分歧估算。",
     "combat.afterTarget": "目標戰後我方大破僅計入損耗。",

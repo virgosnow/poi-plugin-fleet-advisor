@@ -50,34 +50,22 @@ function renderDetails(h,assessment){
     Number.isInteger(journeys.samples)&&journeys.samples>=journeys.stoppedBeforeTarget?
     `${journeys.stoppedBeforeTarget} / ${journeys.samples}`:null;
   const target=assessment?.diagnostics?.target;
-  const targetDamage=Number.isFinite(target?.flagshipDamage)?t('combat.flagshipDamage',{percent:(target.flagshipDamage*100).toFixed(0)}):'';
+  const targetDamage=Number.isFinite(target?.flagshipDamage)?`${(target.flagshipDamage*100).toFixed(0)}%`:'';
   const outcome=Number.isInteger(target?.visits)&&target.visits>0&&Number.isInteger(target.sVictories)&&
     target.sVictories>=0&&target.sVictories<=target.visits?
     `${target.sVictories} / ${target.visits}`:target&&target.visits===0?
-      t('combat.noTarget'):'';
+      t('combat.targetNotReached'):'';
   const percent=value=>Number.isFinite(value)&&value>=0?`${(value*100).toFixed(1)}%`:'—';
   const supply=value=>Number.isFinite(value)&&value>=0?(value>=1?t('满'):`${Math.round(value*100)}%`):'—';
-  const whirlpools=assessment?.diagnostics?.supplyEstimates||[];
-  const branch=assessment?.diagnostics?.representativePath;
-  const branchNote=Array.isArray(branch)&&branch.length?(assessment?.diagnostics?.branchUncertain?
-    t('combat.branchUncertainShort',{path:branch.join('→')}):
-    t('combat.branchShort',{path:branch.join('→')})):'';
-  const supplyNotes=whirlpools.length?[t('combat.supplyBase'),
-    ...(whirlpools.some(node=>node.strongChance)?[t('combat.supplyStrong')]:[]),
-    ...(whirlpools.some(node=>node.assumedBaseRate)?[t('combat.supplyUnknown')]:[])]:[];
   const ratio=(left,right)=>h('span',{className:'paa-balance-ratio','aria-label':`${left} / ${right}`},
     h('span',null,left),h('span',{'aria-hidden':true},'/'),h('span',null,right));
   return h('div',{className:'paa-balance-details'},
     h('div',{className:'paa-balance-summary'},
-      stopped!==null||outcome?h('div',{className:'paa-balance-summary-head'},h('span',null,t('combat.referenceCases'))):null,
+      stopped!==null||outcome||target?.visits>0&&targetDamage?h('div',{className:'paa-balance-summary-head'},h('span',null,t('combat.referenceCases'))):null,
       stopped!==null?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.enroute')),h('strong',null,stopped)):null,
-      outcome?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.targetS')),
-        h('strong',null,outcome,target?.visits>0&&target.includeNight?t('（含夜战）'):'')):null,
-      target?.visits>0&&targetDamage?h('div',{className:'paa-balance-summary-row'},h('span',null,targetDamage)):null,
-      h('p',{className:'paa-balance-summary-note'},t('combat.summaryBasis')),
-      target?.visits>0?h('p',{className:'paa-balance-summary-note'},t('combat.afterTarget')):null,
-      branchNote?h('p',{className:'paa-balance-summary-note'},branchNote):null,
-      ...supplyNotes.map((note,i)=>h('p',{key:i,className:'paa-balance-summary-note'},note))),
+      outcome?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.targetS'),target?.visits>0&&target.includeNight?t('（含夜战）'):''),
+        h('strong',null,outcome)):null,
+      target?.visits>0&&targetDamage?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.flagshipDamageLabel')),h('strong',null,targetDamage)):null),
     rows.length?h('table',{'aria-label':t('逐点敌我战况参考')},
       h('thead',null,h('tr',null,...['节点','战前油弹','我方损失','敌方损失','我方大破'].map(label=>h('th',{key:label,scope:'col'},t(label))))),
       h('tbody',null,...rows.map((row,i)=>h('tr',{key:`${row.id}:${i}`},

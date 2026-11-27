@@ -20,7 +20,7 @@ test('battle tier translation does not change the rank, source label or color id
   }finally{i18n.setLocale('zh-CN');}
 });
 
-test('battle details translate uncertainty and retain exact counts and resource values',()=>{
+test('battle details translate concise conclusions and retain exact counts and node values',()=>{
   const assessment={diagnostics:{journeys:{samples:32,stoppedBeforeTarget:5},
     target:{visits:27,sVictories:15,includeNight:true,flagshipDamage:.4},
     representativePath:['B','D'],branchUncertain:true,
@@ -29,12 +29,14 @@ test('battle details translate uncertainty and retain exact counts and resource 
   const before=JSON.stringify(assessment);
   try{
     i18n.setLocale('ja-JP');const ja=text(render.renderDetails(h,assessment));
-    for(const value of ['32','5','27','15','40%','12.5%','80%','10%','30%','B→D'])assert(ja.includes(value),value);
-    assert.match(ja,/実際の確率ではありません/);assert.match(ja,/夜戦を含む/);
-    assert.match(ja,/目標マス敵旗艦の平均損傷 40%/);assert.match(ja,/道中の味方大破/);assert.match(ja,/目標戦後の味方大破/);
+    for(const value of ['32','5','27','15','40%','12.5%','80%'])assert(ja.includes(value),value);
+    assert.match(ja,/目標マス S 勝（夜戦を含む）15 \/ 27/);
+    assert.match(ja,/目標マス敵旗艦の平均損傷40%/);assert.match(ja,/道中大破撤退/);
+    assert.doesNotMatch(ja,/10%|30%|B→D|目標戦後の味方大破/);
     i18n.setLocale('zh-TW');const tw=text(render.renderDetails(h,assessment));
-    assert.match(tw,/並非實際機率/);assert.match(tw,/含夜戰/);assert.match(tw,/5 \/ 32/);
-    assert.match(tw,/目標點敵方旗艦平均損傷 40%/);assert.match(tw,/道中我方大破/);assert.match(tw,/目標戰後我方大破/);
+    assert.match(tw,/目標點 S 勝（含夜戰）15 \/ 27/);assert.match(tw,/5 \/ 32/);
+    assert.match(tw,/目標點敵方旗艦平均損傷40%/);assert.match(tw,/道中大破撤退/);
+    assert.doesNotMatch(tw,/10%|30%|B→D|目標戰後我方大破/);
     assert.equal(JSON.stringify(assessment),before);
   }finally{i18n.setLocale('zh-CN');}
 });
