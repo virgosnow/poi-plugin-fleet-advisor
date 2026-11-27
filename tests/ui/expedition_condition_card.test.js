@@ -3,6 +3,12 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const create=require('../../src/ui/expedition/expedition_view');
 const React={Fragment:Symbol('Fragment'),createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()})};
 const find=(node,predicate)=>node&&typeof node==='object'&&(predicate(node)?node:node.children.map(child=>find(child,predicate)).find(Boolean));
+test('expedition prerequisites stay inside an animatable clipping wrapper',()=>{
+  const tree=create(React).overview({mission:{missionId:3},master:{api_time:20},hasShips:false});
+  const wrap=find(tree,node=>node.props.className==='paa-exp-chain-collapse');
+  assert(wrap);const clip=find(wrap,node=>node.props.className==='paa-exp-chain-clip');assert(clip);
+  assert(find(clip,node=>node.props.className==='paa-exp-chain'));
+});
 test('expedition type and repair warning appear before fleet selection in all locales',()=>{
   const i18n=require('../../src/shared/i18n'),view=create(React);
   const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join('');

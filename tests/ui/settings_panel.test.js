@@ -192,7 +192,7 @@ test('recommendation worker failures release the queue and disposal cancels runn
   }finally{await runner.dispose();}
 });
 
-test('home resets all draft instances and inline execution feedback preserves stop and errors',async()=>{
+test('execution overlay preserves progress, errors and diagnostics without occupying the workbench',async()=>{
   const state=[],refs=[],diagnostics=[];let index=0,refIndex=0,finish,stops=0;
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
     useState(initial){const i=index++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;
@@ -204,11 +204,13 @@ test('home resets all draft instances and inline execution feedback preserves st
   const render=()=>{index=0;refIndex=0;return Panel();};
   const home=tree=>find(tree,n=>n.props['aria-label']==='回到主页');
   const normal=tree=>workbenches(tree).find(n=>n.props.kind==='normal');
-  const feedback=tree=>{const node=normal(tree).props.operationFeedback;return node?node.type(node.props):null;};
+  const feedbackNode=tree=>find(tree,n=>typeof n.type==='function'&&n.type.name==='ExecutionFeedback')||normal(tree).props.operationFeedback;
+  const feedback=tree=>{const node=feedbackNode(tree);return node?node.type(node.props):null;};
   let tree=render();assert.equal(feedback(tree),null);
   assert.equal(workbenches(tree).find(n=>!n.props.hidden).props.kind,'manual');
   const tabs=find(tree,n=>n.props.className==='paa-tabs');
   assert.deepEqual(tabs.children.filter(n=>n.type==='button'&&n.props['aria-pressed']!==undefined).map(n=>n.children[0]),['当前舰队','常规海域','远征','演习']);
+  assert(tabs.children.filter(n=>n.props.className==='paa-mode-tab').every(n=>n.children[1].type==='svg'&&n.children[1].props['aria-hidden']===true));
   find(tree,n=>n.type==='button'&&n.children.includes('常规海域')).props.onClick();tree=render();
   assert.equal(find(tree,n=>n.props.className==='paa-activity'),undefined);
   assert.equal(find(tree,n=>n.props.className==='paa-card paa-execution'),undefined);
@@ -219,6 +221,8 @@ test('home resets all draft instances and inline execution feedback preserves st
   const running=normal(tree).props.onApply({fleet:1,ships:[1]});
   tree=render();assert.equal(feedback(tree).props['data-state'],'running');
   assert(find(tree,n=>n.props.className==='paa-run-mask'));
+  assert(find(tree,n=>n.props.className==='paa-execution-overlay'));
+  assert.equal(normal(tree).props.operationFeedback,null,'the progress does not add a workbench row');
   assert(workbenches(tree).every(n=>n.props.busy&&typeof n.props.onStop==='function'));
   assert(home(tree).props.disabled);home(tree).props.onClick();tree=render();
   assert.deepEqual(workbenches(tree).map(n=>n.props.key),original,'home cannot reset an executing operation');
@@ -226,9 +230,18 @@ test('home resets all draft instances and inline execution feedback preserves st
   assert.equal(feedback(tree).props['data-state'],'error');assert(find(feedback(tree),n=>n.props.role==='alert'));
   assert(find(feedback(tree),n=>n.type==='details'));
   assert.equal(find(tree,n=>n.props.className==='paa-run-mask'),undefined);
+  assert(find(tree,n=>n.props.className==='paa-execution-overlay'),'error remains after the mask is removed');
+  find(tree,n=>n.type==='button'&&n.children.includes('远征')).props.onClick();tree=render();
+  assert.equal(feedback(tree).props['data-state'],'error','switching pages does not dismiss an error');
+  find(tree,n=>n.type==='button'&&n.children.includes('常规海域')).props.onClick();tree=render();
+  find(feedback(tree),n=>n.props.className==='paa-operation-feedback-close').props.onClick();tree=render();
+  assert.equal(feedback(tree),null,'the player can dismiss the error');
   const success=normal(tree).props.onApply({fleet:1,ships:[1]});
   finish({ok:true,done:true,changed:2});await success;tree=render();
   assert.equal(feedback(tree).props['data-state'],'success');
+  assert(find(tree,n=>n.props.className==='paa-execution-overlay'));
+  assert.equal(normal(tree).props.operationFeedback,null,'success must not add a workbench row');
+  assert(find(feedback(tree),n=>n.props.className==='paa-operation-feedback-close'));
   const stopping=normal(tree).props.onApply({fleet:1,ships:[1]});
   tree=render();normal(tree).props.onStop({nativeEvent:{isTrusted:true,detail:0}});tree=render();
   assert.equal(stops,1);assert.equal(feedback(tree).props['data-state'],'stopping');
@@ -236,6 +249,10 @@ test('home resets all draft instances and inline execution feedback preserves st
   assert(workbenches(tree).every(n=>n.props.stopping));
   finish({ok:false,done:false});await stopping;tree=render();
   assert.equal(feedback(tree).props['data-state'],'stopped');
+  assert(find(tree,n=>n.props.className==='paa-execution-overlay'));
+  assert.equal(normal(tree).props.operationFeedback,null,'stopping must not add a workbench row');
+  find(feedback(tree),n=>n.props.className==='paa-operation-feedback-close').props.onClick();tree=render();
+  assert.equal(feedback(tree),null,'the stopped notification can be dismissed');
   find(tree,n=>n.props['aria-label']==='设置').props.onClick();tree=render();
   home(tree).props.onClick();tree=render();
   assert.equal(workbenches(tree).find(n=>!n.props.hidden).props.kind,'manual');assert.equal(feedback(tree),null);
@@ -256,7 +273,7 @@ test('panel preserves the execution error code and original stack for localized 
   let tree=render();find(tree,node=>node.type==='button'&&node.children.includes('常规海域')).props.onClick();tree=render();
   let normal=workbenches(tree).find(node=>node.props.kind==='normal');
   await normal.props.onApply({fleet:1,ships:[1]});tree=render();normal=workbenches(tree).find(node=>node.props.kind==='normal');
-  const feedback=normal.props.operationFeedback;assert.equal(feedback.props.status.errorCode,'EXPEDITION_RETURN_REQUIRED');
+  const feedback=find(tree,node=>typeof node.type==='function'&&node.type.name==='ExecutionFeedback');assert.equal(feedback.props.status.errorCode,'EXPEDITION_RETURN_REQUIRED');
   assert.equal(feedback.props.status.text,error.message);assert.equal(feedback.props.detail,error.stack);
 });
 

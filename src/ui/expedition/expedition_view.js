@@ -7,6 +7,7 @@ const E=require('./expedition_model');
 const {engagement}=require('./engagement_display');
 const {runningTime,clockIcon,createExpeditionClock}=require('./expedition_clock');
 const statusText=require('./status_text');
+const disclosureCue=require('../components/disclosure_cue');
 module.exports=React=>{
   const h=React.createElement,ResourceIcon=require('../components/resource_icon')(React);
   const ExpeditionClock=createExpeditionClock(React);
@@ -124,8 +125,8 @@ module.exports=React=>{
         statusText.availability(running?{...summary,runningFleets:[running.number]}:summary)));
     return h(React.Fragment,null,
       summary?h('section',{className:'paa-exp-unlock','aria-label':t('远征状态与前置')},
-        statusHeading('div'),hasChain?h('div',{className:'paa-exp-chain','aria-label':t('远征链')},
-          chainRow('前置',chain.before,true),chainRow('后续',chain.after)):null):null,
+        statusHeading('div'),hasChain?h('div',{className:'paa-exp-chain-collapse'},h('div',{className:'paa-exp-chain-clip'},
+          h('div',{className:'paa-exp-chain','aria-label':t('远征链')},chainRow('前置',chain.before,true),chainRow('后续',chain.after)))):null):null,
       h('section',{className:'paa-exp-time','aria-label':t('远征时间')},
         h('div',{className:'paa-exp-section-head'},h('h4',null,t('远征时间')),running?h(ExpeditionClock,{running}):
           h('span',{className:'paa-exp-duration'},clockIcon(h),duration||'—')),
@@ -134,7 +135,7 @@ module.exports=React=>{
       h('section',{className:'paa-exp-outcome','aria-label':t('出航条件'),'data-ready':expedition?.eligible,tabIndex:0,
         onClick:event=>toggleOutcomeSpace(event,disabled)},
         h('details',{key:mission?.missionId,name:'paa-expedition-detail',className:'paa-exp-requirements','aria-label':t('出航条件')},
-          h('summary',null,t('出航条件'),h('span',{className:'paa-exp-ready','data-ready':expedition?.eligible},readyIcon(expedition?.eligible),h('span',null,ready))),
+          h('summary',null,t('出航条件'),h('span',{className:'paa-exp-ready','data-ready':expedition?.eligible},readyIcon(expedition?.eligible),h('span',null,ready)),disclosureCue(h)),
           h('div',{className:'paa-exp-requirements-content'},conditionList(conditions,expedition?.checks,mission))),
         missing.length?h('div',{className:'paa-exp-shortfalls','aria-label':t('未满足的出航条件')},h('div',{className:'paa-exp-condition-caption'},t('参考编成 · 尚未满足出航条件')),conditionList(missing,expedition?.checks,mission)):null),
       h('section',{className:'paa-exp-income','data-rate':rateState,'aria-label':(incomeUnit==='hour'?t('每小时'):t('expedition.incomePerTrip'))+incomeLabel},

@@ -96,6 +96,11 @@ module.exports+=require('../workbench/workbench_styles');
 module.exports+=`
 .paa-settings-page{--paa-setting-gap:12px;--paa-setting-subgap:8px;--paa-setting-indent:12px;--paa-setting-label:168px;--paa-setting-field:190px;display:flex;flex-direction:column;gap:var(--paa-setting-gap);font-size:14px;line-height:22px}
 .paa-settings-tools{display:flex;align-items:center;flex:none;width:36px;height:36px;overflow:hidden;border:1px solid transparent;border-radius:7px;font-size:13px;transform-origin:right center;interpolate-size:allow-keywords;transition:width .2s cubic-bezier(.2,.7,.2,1),border-color .2s,background-color .2s}
+.paa .paa-masthead .paa-tabs>.paa-mode-tab{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;padding-inline:5px;font-size:15px;line-height:1.25;white-space:nowrap}
+.paa .paa-mode-tab>svg{order:-1;display:block;flex:none;width:17px;height:17px}
+@container(max-width:600px){.paa .paa-masthead .paa-tabs>.paa-mode-tab{font-size:14px;gap:4px;padding-inline:3px}.paa .paa-mode-tab>svg{width:16px;height:16px}}
+@container(max-width:500px){.paa .paa-masthead .paa-tabs>.paa-mode-tab{font-size:13px;gap:3px;padding-inline:2px}.paa .paa-mode-tab>svg{width:15px;height:15px}}
+@container(max-width:390px){.paa .paa-masthead .paa-tabs>.paa-mode-tab{flex-direction:column;gap:1px;font-size:12px;white-space:normal;overflow-wrap:anywhere}.paa .paa-mode-tab>svg{width:14px;height:14px}}
 .paa-settings-tools[data-expanded=true]{width:max-content;overflow:visible;border-color:var(--paa-line);background:var(--paa-soft);animation:paa-settings-expand .2s cubic-bezier(.2,.7,.2,1)}
 .paa-tabs .paa-settings-tools button{font-size:inherit;font-weight:500}
 .paa-tabs .paa-settings-tools>.paa-settings-toggle{flex:0 0 34px;width:34px;height:34px;min-height:34px;padding:5px;border:0}
@@ -205,6 +210,7 @@ module.exports+=require('../components/section_heading_styles');
 module.exports+=require('../components/quest_section_styles');
 module.exports+=require('../components/disclosure_styles');
 module.exports+=require('../components/panel_layout_styles');
+module.exports+=require('../components/disclosure_cue_styles');
 
 // Keep disclosure feedback consistent across pages and poi's host styles.
 module.exports+=`

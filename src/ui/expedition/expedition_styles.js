@@ -74,6 +74,22 @@ module.exports=`
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-item-condition[data-great=true][data-available=true]{color:#efc778}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-resource{gap:6px;min-width:0;overflow-wrap:anywhere}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-resource .paa-resource-icon{flex:none;width:20px!important;height:20px!important}
+/* The expanded conditions take spare space from rewards in two steps. */
+.paa .paa-workbench[data-kind=expedition] .paa-exp-income { transition:padding-block .26s ease }
+.paa .paa-workbench[data-kind=expedition] .paa-exp-income :is(.paa-exp-section-head,.paa-exp-income-table,.paa-exp-income-row,.paa-exp-income-row>strong,.paa-exp-item-condition,.paa-exp-item-condition>strong,.paa-exp-resource,.paa-resource-icon) { transition:margin .26s ease,padding .26s ease,min-height .26s ease,gap .26s ease,font-size .26s ease,line-height .26s ease,width .26s ease,height .26s ease }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-income[data-exp-reward-compact] { padding-block:6px }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-income[data-exp-reward-compact] .paa-exp-section-head { margin-bottom:2px }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-income[data-exp-reward-compact] .paa-exp-income-table { margin-top:0 }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-income[data-exp-reward-compact] .paa-exp-income-row { min-height:26px;padding-block:1px;gap:4px }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-income[data-exp-reward-compact] .paa-exp-income-heading { min-height:22px;padding-block:0 }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-income[data-exp-reward-compact=tight] .paa-exp-income-row { min-height:22px;padding-block:0;font-size:12px;line-height:18px;column-gap:4px }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-income[data-exp-reward-compact=tight] :is(.paa-exp-income-row>strong,.paa-exp-item-condition,.paa-exp-item-condition>strong) { font-size:14px;line-height:20px }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-income[data-exp-reward-compact=tight] .paa-exp-resource { gap:3px }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-income[data-exp-reward-compact=tight] .paa-exp-resource .paa-resource-icon { width:16px!important;height:16px!important }
+.paa .paa-workbench[data-kind=expedition] .paa-exp-income[data-exp-reward-probe],.paa .paa-workbench[data-kind=expedition] .paa-exp-income[data-exp-reward-probe] * { transition:none!important;animation:none!important }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left[data-exp-measure] .paa-exp-income[data-exp-reward-compact],.paa .paa-workbench[data-kind=expedition] .paa-wb-left[data-exp-measure] .paa-exp-income[data-exp-reward-compact] * { transition:none!important }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left[data-exp-measure] :is(.paa-exp-unlock,.paa-exp-time,.paa-exp-chain-collapse) { transition:none!important }
+@media(prefers-reduced-motion:reduce){.paa .paa-workbench[data-kind=expedition] .paa-exp-income,.paa .paa-workbench[data-kind=expedition] .paa-exp-income :is(.paa-exp-section-head,.paa-exp-income-table,.paa-exp-income-row,.paa-exp-income-row>strong,.paa-exp-item-condition,.paa-exp-item-condition>strong,.paa-exp-resource,.paa-resource-icon){transition:none}}
 .paa-exp-income-value[data-tooltip]{cursor:help}
 .paa-exp-income-value[data-tooltip]:focus-visible{outline:2px solid var(--paa-accent);outline-offset:3px;border-radius:2px}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-unlock-details>summary{font-size:13px;line-height:20px;font-weight:600}
@@ -87,6 +103,12 @@ module.exports=`
 .paa .paa-workbench[data-kind=expedition] .paa-exp-chain-item:is([data-completed=true],[data-available=true])>span{color:var(--paa-good)}
 .paa-exp-chain-plus,.paa-exp-chain-condition{color:var(--paa-muted);font-size:12px;line-height:20px;overflow-wrap:anywhere}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-condition{min-height:32px;padding-block:6px}
+/* Keep the heading at its normal size; only compact the scrollable list. */
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-requirements-content :is(.paa-exp-condition,.paa-exp-condition>strong,.paa-exp-condition-detail,.paa-exp-condition-caption){transition:font-size .26s ease,line-height .26s ease,min-height .26s ease,padding .26s ease}
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-requirements-content[data-exp-condition-compact] :is(.paa-exp-condition,.paa-exp-condition>strong,.paa-exp-condition-detail,.paa-exp-condition-caption){font-size:12px;line-height:18px}
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-requirements-content[data-exp-condition-compact] .paa-exp-condition{min-height:26px;padding-block:3px}
+.paa .paa-workbench[data-kind=expedition] .paa-exp-requirements-content[data-exp-condition-probe] *{transition:none!important;animation:none!important}
+@media(prefers-reduced-motion:reduce){.paa .paa-workbench[data-kind=expedition] .paa-exp-requirements-content :is(.paa-exp-condition,.paa-exp-condition>strong,.paa-exp-condition-detail,.paa-exp-condition-caption){transition:none}}
 @container(max-width:780px){
  .paa-workbench[data-kind=expedition] .paa-wb-left [data-result-region=expedition]{border:0;background:none;padding:0}
  .paa-workbench[data-kind=expedition] .paa-wb-left>.paa-wb-context-controls{padding:0 0 8px;border:0;border-radius:0;background:none}

@@ -23,6 +23,24 @@ function shouldAnimate(node,event){
   if(trigger.matches('.paa-wb-threat,.paa-exp-outcome')&&target.closest(INTERACTIVE))return false;
   return true;
 }
+function sizeExpeditionContent(node,win,prime){
+  const detail=node.querySelector?.('.paa-exp-requirements');
+  if(!detail?.open||!detail.getClientRects?.().length||node.hasAttribute?.('data-quest-transition')||
+    !win.CSS?.supports?.('interpolate-size','allow-keywords'))return;
+  const start=prime?parseFloat(win.getComputedStyle(detail,'::details-content').blockSize):null;
+  const outcome=prime?detail.closest?.('.paa-exp-outcome'):null;
+  const minimum=outcome?parseFloat(win.getComputedStyle(outcome).minHeight):null;
+  node.setAttribute('data-exp-measure','true');
+  try{
+    const height=parseFloat(win.getComputedStyle(detail,'::details-content').blockSize);
+    if(prime){
+      detail.style.setProperty('--paa-exp-prime-height',`${Number.isFinite(start)?start:0}px`);
+      if(Number.isFinite(minimum))outcome?.style.setProperty('--paa-exp-prime-min-height',`${minimum}px`);
+      node.setAttribute('data-exp-primed','true');node.removeAttribute('data-exp-measure');void detail.offsetHeight;
+    }
+    if(Number.isFinite(height)&&height>=0)detail.style.setProperty('--paa-exp-target-height',`${height}px`);
+  }finally{node.removeAttribute('data-exp-measure');node.removeAttribute('data-exp-primed');}
+}
 function listen(node){
   const win=node?.ownerDocument?.defaultView;
   if(!node||!win?.requestAnimationFrame)return ()=>{};
@@ -31,19 +49,23 @@ function listen(node){
     for(const animation of animations)animation.cancel();animations=[];};
   const click=event=>{
     if(win.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches||!shouldAnimate(node,event))return;
-    cancel();
     const target=event.target?.nodeType===3?event.target.parentElement:event.target;
     const trigger=target.closest(TRIGGERS);
+    // Capture the currently painted position before cancelling an interrupted
+    // animation, so a quick reversal starts from what the player can see.
+    const before=new Map([...node.querySelectorAll(SECTIONS)].filter(section=>section.getClientRects().length)
+      .map(section=>[section,section.getBoundingClientRect()]));
+    cancel();
     if(trigger?.matches('.paa-wb-arrival,.paa-balance-toggle,.paa-wb-threat,.paa-airbase-disclosure>summary')){
       if(mapTimer!==null)win.clearTimeout(mapTimer);
       node.setAttribute('data-map-transition','true');
       void node.offsetHeight; // Establish the old map size before the disclosure changes.
       mapTimer=win.setTimeout(()=>{node.removeAttribute('data-map-transition');mapTimer=null;},450);
     }
-    const before=new Map([...node.querySelectorAll(SECTIONS)].filter(section=>section.getClientRects().length)
-      .map(section=>[section,section.getBoundingClientRect()]));
     frame=win.requestAnimationFrame(()=>{
       frame=null;
+      const expedition=!!trigger?.matches('.paa-exp-requirements>summary,.paa-exp-outcome');
+      if(expedition)sizeExpeditionContent(node,win,true);
       for(const [section,old] of before){
         if(!section.isConnected||!section.getClientRects().length||!section.animate)continue;
         const now=section.getBoundingClientRect(),dy=old.top-now.top,extra=Math.max(0,now.height-old.height);
@@ -51,12 +73,15 @@ function listen(node){
         const start={transform:`translateY(${dy}px)`},end={transform:'translateY(0)'};
         // Reveal newly available height instead of abruptly showing the full card.
         if(extra>=1){start.clipPath=`inset(0 0 ${Math.min(extra,now.height)}px 0 round 8px)`;end.clipPath='inset(0 0 0 0 round 8px)';}
-        animations.push(section.animate([start,end],{duration:380,easing:'cubic-bezier(.22,.7,.3,1)'}));
+        animations.push(section.animate([start,end],expedition?{duration:420,easing:'cubic-bezier(.4,0,.2,1)'}:{duration:380,easing:'cubic-bezier(.22,.7,.3,1)'}));
       }
     });
   };
   node.addEventListener('click',click,true);
+  const resize=()=>sizeExpeditionContent(node,win,false);
+  win.addEventListener?.('resize',resize);
   return ()=>{node.removeEventListener('click',click,true);cancel();
+    win.removeEventListener?.('resize',resize);
     if(mapTimer!==null)win.clearTimeout(mapTimer);node.removeAttribute('data-map-transition');};
 }
 function createSectionMotion(React){
@@ -64,4 +89,4 @@ function createSectionMotion(React){
     React.useEffect(()=>hidden?undefined:listen(ref.current),[ref,hidden]);
   };
 }
-module.exports={listen,shouldAnimate,createSectionMotion};
+module.exports={listen,shouldAnimate,sizeExpeditionContent,createSectionMotion};

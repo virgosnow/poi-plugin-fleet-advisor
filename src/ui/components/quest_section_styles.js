@@ -39,6 +39,12 @@ module.exports=`
  /* Narrow expedition layouts normally use display:contents. Retain the real
     panel and its width until task focus has finished opening or closing. */
  .paa .paa-workbench[data-kind=expedition] .paa-wb-left:is([data-quest-focus=true],[data-quest-transition]){display:flex;flex-direction:column;align-self:stretch}
+ /* In the narrow practice view, keep the original section order and the
+    actual panel box until task expansion or collapse has finished. */
+ @container(max-width:780px){
+  .paa[data-narrow-pane=details] .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition]{display:flex;flex-direction:column;align-self:stretch}
+  .paa[data-narrow-pane=details] .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition]>:not(.paa-quest-focus-rows):not(.paa-quest-section){order:0}
+ }
  /* Each collapsed child must cancel the current gap, including at shorter
     window heights, so removing the transition does not move the task card. */
  .paa .paa-workbench[data-kind=expedition] .paa-wb-left[data-quest-transition][data-quest-focus=true]>:not(.paa-quest-focus-rows):not(.paa-quest-section){margin-bottom:calc(-1 * var(--paa-exp-quest-gap,12px))}
@@ -46,7 +52,7 @@ module.exports=`
  @media(max-height:780px){.paa-workbench[data-kind=expedition] .paa-wb-left{--paa-exp-quest-gap:6px}}
  .paa .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition]>.paa-practice-opponent-section{display:flex;flex-direction:column}
  .paa .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition] .paa-practice-opponent-layout{display:flex;flex-direction:column;flex:0 0 var(--paa-quest-opponent-layout-height,auto);height:var(--paa-quest-opponent-layout-height,auto);min-height:0}
- .paa .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition] .paa-practice-opponents{flex:1 0 auto;grid-auto-rows:minmax(52px,1fr)}
+ .paa .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition] .paa-practice-opponents{flex:1 0 auto;grid-auto-rows:minmax(var(--paa-practice-row-min,36px),1fr)}
  .paa .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition] :is(.paa-practice-opponent-row,.paa-practice-opponent-select){height:100%}
  /* A shrinking column must not wrap its pickers into side-by-side columns. */
  .paa-workbench:is([data-kind=normal],[data-kind=expedition]) .paa-wb-left[data-quest-transition]>.paa-wb-context-controls{flex-wrap:nowrap}

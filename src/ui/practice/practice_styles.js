@@ -34,8 +34,9 @@ module.exports=`
 .paa .paa-practice-training-trigger{position:relative;display:flex;flex:1;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:4px;width:0;min-width:0;height:102px;min-height:102px;padding:14px 16px;text-align:left;font-size:14px;line-height:22px;border:1px solid var(--paa-line);border-radius:10px;background:var(--paa-card);color:var(--paa-text)}
 .paa .paa-practice-training-trigger{cursor:pointer}.paa .paa-practice-training-trigger *{cursor:inherit}.paa .paa-practice-training-trigger[aria-disabled=true]{cursor:default}
 .paa-practice-training-title{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--paa-text)}
-.paa-practice-training-title .paa-area-chevron{position:static;flex:none;margin-left:auto;margin-right:70px}
-.paa .paa-practice-training-clear{position:absolute;z-index:31;top:13px;right:12px;min-height:24px;padding:2px 5px;border:0;background:transparent;color:var(--paa-muted);font-size:12px;line-height:20px}
+.paa-practice-training-title-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.paa-practice-training-title .paa-area-chevron{position:static;flex:none;margin-left:70px;margin-right:0}
+.paa .paa-practice-training-clear{position:absolute;z-index:31;top:26px;right:40px;transform:translateY(-50%);min-height:24px;padding:2px 5px;border:0;background:transparent;color:var(--paa-muted);font-size:12px;line-height:20px;white-space:nowrap}
 .paa .paa-practice-training-clear:hover:not(:disabled){color:var(--paa-accent);background:var(--paa-soft)}
 .paa .paa-practice-training-clear:disabled{opacity:.45}
 .paa-practice-training-portraits{container:training-portraits / inline-size;box-sizing:border-box;display:flex;align-items:center;gap:14px;width:100%;min-width:0;height:46px;padding:8px 8px 0 0;overflow:hidden}
@@ -77,7 +78,7 @@ ${trainingPoolOverflowRules}
 .paa .paa-practice-opponent-clear:disabled{opacity:.45}
 .paa-practice-block p{margin:0;font-size:12px;line-height:1.5}
 .paa-practice-block p.paa-practice-cache-note{margin:0 0 8px}
-.paa-practice-opponent-layout{position:relative;min-width:0;container:practice-opponents / inline-size;--paa-opponent-detail-width:min(232px,47%)}
+.paa-practice-opponent-layout{position:relative;min-width:0;container:practice-opponents / inline-size;--paa-opponent-detail-width:min(232px,47%);--paa-opponent-frame-offset:8px}
 /* Keep the connected opponent panel and its selection indicator under the run mask. */
 .paa-workspace[aria-busy=true] .paa-practice-opponent-layout{z-index:0}
 /* Disabled opponent buttons are already dimmed; match their text and portraits. */
@@ -92,7 +93,7 @@ ${trainingPoolOverflowRules}
 .paa-practice-opponent-layout[data-open=true] :is(.paa-practice-opponent-heading small,.paa-practice-rank>span){display:none}
 .paa .paa-practice-opponent-layout[data-open=true] .paa-practice-opponent-comment{display:block;visibility:hidden}
 .paa-practice-opponent-layout[data-open=true] .paa-practice-rank{width:20px}
-.paa-practice-opponent-indicator{position:absolute;left:0;top:0;z-index:0;pointer-events:none;visibility:hidden;border-radius:8px;background:rgba(101,153,220,.14);box-shadow:inset 0 0 0 1px #6f9edc}
+.paa-practice-opponent-indicator{position:absolute;left:calc(-1 * var(--paa-opponent-frame-offset));top:0;z-index:0;box-sizing:content-box;padding-left:var(--paa-opponent-frame-offset);pointer-events:none;visibility:hidden;border-radius:8px;background:rgba(101,153,220,.14);box-shadow:inset 0 0 0 1px #6f9edc}
 .paa-practice-opponent-indicator[data-ready=true]{visibility:visible;transition:transform .26s cubic-bezier(.2,.65,.3,1)}
 .paa-practice-opponent-indicator[data-ready=true][data-tracking=true]{transition:none}
 .paa-practice-opponent-placeholder{height:52px;min-width:0;pointer-events:none}
@@ -100,8 +101,10 @@ ${trainingPoolOverflowRules}
 /* Keep the selected row's result aligned with rows that still show a toggle. */
 .paa-practice-opponent-item[data-expanded=true] .paa-practice-opponent-row::after{content:'';flex:none;width:34px}
 .paa-practice-opponent-item:not([data-disabled=true]),.paa-practice-opponent-item:not([data-disabled=true]) *{cursor:pointer}
-.paa-practice-opponent-item:hover:not([data-selected=true]):not([data-disabled=true]){background:rgba(140,180,240,.08);box-shadow:inset 0 0 0 1px #6f9edc}
-.paa-practice-opponent-item[data-selected=true]{background:rgba(101,153,220,.14);box-shadow:inset 0 0 0 1px #6f9edc}
+.paa-practice-opponent-item:hover:not([data-selected=true]):not([data-disabled=true])::before,
+.paa-practice-opponents:not([data-motion-ready=true]) .paa-practice-opponent-item[data-selected=true]::before{content:'';position:absolute;inset:0 0 0 calc(-1 * var(--paa-opponent-frame-offset));z-index:-1;pointer-events:none;border-radius:inherit;box-shadow:inset 0 0 0 1px #6f9edc}
+.paa-practice-opponent-item:hover:not([data-selected=true]):not([data-disabled=true])::before{background:rgba(140,180,240,.08)}
+.paa-practice-opponents:not([data-motion-ready=true]) .paa-practice-opponent-item[data-selected=true]::before{background:rgba(101,153,220,.14)}
 .paa-practice-opponents[data-motion-ready=true] .paa-practice-opponent-item[data-selected=true]{background:transparent;box-shadow:none}
 .paa-practice-opponent-layout[data-open=true] .paa-practice-opponent-indicator{z-index:4;border-radius:8px 0 0 8px}
 .paa-practice-opponent-layout[data-open=true] .paa-practice-opponent-item{z-index:5}
@@ -139,8 +142,9 @@ ${trainingPoolOverflowRules}
  .paa-practice-opponent-layout[data-open=true] .paa-practice-opponent-item[data-expanded=true] .paa-practice-opponent-row::after{width:30px}
  .paa-practice-enemy-ship{padding-inline:0}.paa-practice-enemy-head{gap:4px}.paa-practice-enemy-index{flex-basis:9px}.paa-practice-enemy-portrait{width:34px;height:24px}
 }
-.paa-practice-forecast{container:practice-forecast / inline-size;display:grid;grid-template-columns:minmax(103px,calc(100% - min(232px,47%))) minmax(0,1fr);align-items:center;gap:0}.paa-practice-pie{width:92px;height:92px;margin-left:11px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
-.paa-practice-forecast-legend{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;flex:1;min-width:0}.paa-practice-forecast-legend>div{display:grid;grid-template-columns:8px 2.4em max-content;justify-content:start;align-items:center;gap:7px;font-size:14px;line-height:22px}.paa-practice-forecast-legend strong{font-size:16px;font-variant-numeric:tabular-nums;font-weight:600}.paa-practice-forecast-dot{width:8px;height:8px;border-radius:50%}
+.paa-practice-forecast{container:practice-forecast / inline-size;display:grid;grid-template-columns:max-content minmax(0,1fr);width:100%;align-items:center;gap:0}.paa-practice-pie{width:92px;height:92px;margin-left:11px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+.paa-practice-forecast-legend{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;flex:1;min-width:0;margin-left:clamp(24px,8%,40px);margin-right:11px}.paa-practice-forecast-legend>div{display:grid;grid-template-columns:8px 2.4em minmax(20px,1fr) 3em;align-items:center;gap:7px;font-size:13px;line-height:20px}.paa-practice-forecast-legend strong{font-size:14px;font-variant-numeric:tabular-nums;font-weight:600;text-align:right}.paa-practice-forecast-dot{width:8px;height:8px;border-radius:50%}.paa-practice-forecast-bar{height:5px;min-width:0;overflow:hidden;border-radius:3px;background:var(--paa-soft)}.paa-practice-forecast-bar-fill{display:block;height:100%;min-width:1px;border-radius:inherit}
+@container practice-forecast (max-width:400px){.paa-practice-forecast-legend{margin-right:7px}}
 .paa-practice-consumption-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .paa-practice-resources .paa-practice-resource-items{display:flex;align-items:center;gap:9px;min-width:0;overflow-x:auto;white-space:nowrap;font-variant-numeric:tabular-nums;scrollbar-width:thin}
 .paa-practice-resources .paa-practice-consumption-item{gap:3px;color:var(--paa-text)}

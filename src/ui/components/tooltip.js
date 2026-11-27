@@ -441,7 +441,7 @@ module.exports=function useTooltip(React,root,scope,getStore){
       if(next===target){cancelLeave();return;}
       hide();target=next;
       const control=event.target.closest('button,input,select');
-      anchor=control&&next.contains(control)?control:next.querySelector('button,input,select')||next;
+      anchor=next.dataset.tooltipAnchorSelf==='true'?next:control&&next.contains(control)?control:next.querySelector('button,input,select')||next;
       // Equipment and explicitly marked value breakdowns follow the pointer immediately.
       if(pointer&&(equipmentTooltipTarget(next)||next.dataset.tooltipFast==='true'))display();
       else timer=win.setTimeout(display,350);

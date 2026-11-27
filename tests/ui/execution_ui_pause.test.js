@@ -160,7 +160,7 @@ test('normal draft updates morale in port while keeping its draft and defers cha
   const h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
   h.render({kind:'normal',busy:false,hidden:false});h.set('slots',[W.entry(store,1),null,null,null,null,null]);h.render();h.flushChecks();
   const draft=h.get('slots'),poll=()=>{const timer=h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));assert(timer);timer.fn();h.render();};
-  assert(text(h.tree).includes('士气 49'));store.info.ships[1].api_cond=39;poll();assert(text(h.tree).includes('疲劳 39'));
+  assert(!find(h.tree,n=>n.props['data-mechanism']==='expedition-morale'));store.info.ships[1].api_cond=39;poll();assert(text(h.tree).includes('疲劳 39'));
   store.sortie={sortieStatus:[1]};store.info.ships[1].api_cond=19;poll();assert(text(h.tree).includes('疲劳 39'));
   store.sortie.sortieStatus=[];poll();assert(text(h.tree).includes('红脸 19'));assert.equal(h.get('slots'),draft);assert.equal(h.flushChecks(),0);
 });
@@ -178,7 +178,7 @@ test('expedition keeps calculations and draft while unrelated data changes and u
   const poll=()=>{const timer=h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));assert(timer);timer.fn();h.render();};
   store={...store,info:{...store.info,ships:{...store.info.ships,2:{...store.info.ships[2],api_lv:90}},equips:{...store.info.equips},maps:{...store.info.maps}}};poll();
   assert.equal(h.get('revision'),revision);assert.equal(h.get('slots'),draft);assert.deepEqual([inspect.mock.callCount(),income.mock.callCount()],before);
-  store.info.ships[1].api_cond=49;poll();assert(text(h.tree).includes('士气 49'));
+  store.info.ships[1].api_cond=39;poll();assert(text(h.tree).includes('疲劳 39'));
   assert.equal(h.get('slots'),draft);assert.equal(h.flushChecks(),0);assert.deepEqual([inspect.mock.callCount(),income.mock.callCount()],before,'draft display updates without recalculating expedition conditions or income');
   store.info.fleets[2].api_mission=[1,1,0,0];poll();assert.equal(h.get('slots'),draft);
   assert.deepEqual([inspect.mock.callCount(),income.mock.callCount()],before,'fleet status updates do not recalculate');
@@ -276,6 +276,21 @@ test('progress and elapsed time update only the feedback component and unsubscri
   assert(text(h.render()).includes('调整普通槽 2'));assert(text(h.tree).includes('1.3 秒'));assert(progressRef.current.includes('调整普通槽 2'));
   assert(text(h.render({stopping:true})).includes('正在停止后续操作'));
   h.render({running:false,busy:false,status:{state:'success',text:'配置已完成'}});assert.equal(off,1);assert.equal(h.intervals.filter(timer=>timer.active).length,0);assert(text(h.tree).includes('配置已完成'));
+});
+
+test('completed and stopped notifications auto-dismiss, while errors remain until closed',t=>{
+  let dismissed=0;const h=harness(t,require('../../src/ui/components/execution_feedback'),{getStore:()=>fixture(),subscribe:()=>()=>{}});
+  const base={running:false,busy:false,onDismiss:()=>dismissed++,progressRef:{current:''}};
+  h.render({...base,status:{state:'success',text:'完成'}});
+  let timer=h.timeouts.find(item=>item.active&&item.ms===5000);assert(timer);timer.active=false;timer.fn();assert.equal(dismissed,1);
+  h.render({running:true,status:{state:'running'}});
+  h.render({running:false,status:{state:'stopped',text:'停止'}});
+  timer=h.timeouts.find(item=>item.active&&item.ms===5000);assert(timer);
+  h.render({status:{state:'error',text:'错误'}});
+  assert.equal(timer.active,false,'changing to error cancels the old dismissal');
+  assert.equal(h.timeouts.filter(item=>item.active&&item.ms===5000).length,0,'errors never auto-dismiss');
+  h.render({status:{state:'success',text:'完成'}});timer=h.timeouts.find(item=>item.active&&item.ms===5000);assert(timer);
+  h.render({running:true,status:{state:'running'}});assert.equal(timer.active,false,'a new operation cancels the old timer');
 });
 
 test('execution errors use stable codes for Japanese and Traditional Chinese while preserving diagnostics',t=>{

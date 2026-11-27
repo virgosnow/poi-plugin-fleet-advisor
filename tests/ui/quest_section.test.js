@@ -2,6 +2,24 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const create=require('../../src/ui/components/quest_section');
 
+test('opening expedition tasks closes departure conditions and does not reopen them on return',()=>{
+  const {createQuestFocus}=require('../../src/ui/components/quest_focus');
+  for(const kind of ['expedition','normal','practice']){
+    const ref={current:null},React={useRef:()=>ref,useEffect:()=>{}},useFocus=createQuestFocus(React);
+    const detail={open:true},changes=[];
+    ref.current={ownerDocument:{defaultView:{CSS:{supports:()=>false}}},closest:()=>({dataset:{kind}}),
+      querySelector:selector=>selector==='.paa-exp-requirements'?detail:null};
+    useFocus(false,false,value=>changes.push(value)).change(true);
+    assert.deepEqual(changes,[true]);assert.equal(detail.open,kind!=='expedition');
+    useFocus(true,false,value=>changes.push(value)).change(false);
+    assert.deepEqual(changes,[true,false]);assert.equal(detail.open,kind!=='expedition');
+    if(kind==='expedition'){
+      detail.open=true;useFocus(false,false,value=>changes.push(value)).change(true);
+      assert.equal(detail.open,false,'reopened conditions also close on the next task expansion');
+    }
+  }
+});
+
 function harness(props,result,options={}){
   const hooks=[],calls=[],countCalls=[];let cursor=0,tree;
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
@@ -398,7 +416,7 @@ test('related tasks show their lightweight count while folded and perform no fle
   const props={state:{ships:{}},slots:[],deckId:1,kind:'normal',mapId:'1-5',questState:{status:'ready'}};
   const ui=harness(props,{status:'ready',tasks:[task()]});
   assert.equal(ui.find(n=>n.type==='details').props.open,false);
-  assert.equal(ui.text(),'相关任务1 件');assert.equal(ui.calls.length,0);assert.equal(ui.countCalls.length,1);
+  assert.match(ui.text(),/^相关任务1 件/);assert(ui.find(n=>n.props.className==='paa-disclosure-cue'));assert.equal(ui.calls.length,0);assert.equal(ui.countCalls.length,1);
   props.mapId='2-5';ui.render();assert.equal(ui.calls.length,0);assert.equal(ui.countCalls.length,2);
   ui.toggle(true);assert.equal(ui.calls.length,1);
   assert.equal(ui.calls[0].mapId,'2-5');assert.equal(ui.calls[0].slots,props.slots);

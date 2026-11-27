@@ -72,7 +72,7 @@ function createQuestFocus(React){
   const effect=React.useLayoutEffect||React.useEffect;
   return function useQuestFocus(open,hidden,setOpen){
     const ref=React.useRef(null);
-    if(!ref.transitionState)ref.transitionState={timer:null,collapsedHeight:null,origins:[],viewport:null,resizedClose:false,focusHeight:null,focusTop:null};
+    if(!ref.transitionState)ref.transitionState={timer:null,collapsedHeight:null,origins:[],viewport:null,resizedClose:false,remeasureClose:false,focusHeight:null,focusTop:null};
     const transitionState=ref.transitionState;
     const change=next=>{
       if(next===open)return;
@@ -80,16 +80,16 @@ function createQuestFocus(React){
       const reduced=win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
       const supported=win?.CSS?.supports?.('interpolate-size','allow-keywords');
       const width=node?.getBoundingClientRect?.().width;
-      const viewportChanged=!next&&transitionState.viewport&&
+      const viewportChanged=!next&&(transitionState.remeasureClose||transitionState.viewport&&
         (transitionState.viewport[0]!==win?.innerWidth||transitionState.viewport[1]!==win?.innerHeight||
-          Number.isFinite(width)&&Number.isFinite(transitionState.viewport[2])&&Math.abs(width-transitionState.viewport[2])>1);
+          Number.isFinite(width)&&Number.isFinite(transitionState.viewport[2])&&Math.abs(width-transitionState.viewport[2])>1));
       if(node&&win&&viewportChanged&&!reduced&&supported){
         // React first renders the actual collapsed content at the new size.
         // Its layout effect measures the new target before the next paint.
         if(transitionState.timer!==null)win.clearTimeout(transitionState.timer);
         transitionState.focusHeight=node.getBoundingClientRect().height;
         transitionState.focusTop=node.querySelector(':scope > .paa-quest-section')?.getBoundingClientRect().top;
-        clearOrigins(transitionState);transitionState.timer=null;transitionState.resizedClose=true;
+        clearOrigins(transitionState);transitionState.timer=null;transitionState.resizedClose=true;transitionState.remeasureClose=false;
         node.setAttribute('data-quest-preparing','true');node.removeAttribute('data-quest-transition');
         node.style.removeProperty('--paa-quest-collapsed-height');
         setOpen(false);return;
@@ -127,6 +127,14 @@ function createQuestFocus(React){
           transitionState.timer=null;
         },450);
       }
+      if(next&&node?.closest?.('.paa-workbench')?.dataset?.kind==='expedition'){
+        const detail=node.querySelector('.paa-exp-requirements');
+        if(detail?.open){
+          // Measure the expanded layout first, then close the native disclosure
+          // as the task view takes over. Its return target must be remeasured.
+          detail.open=false;transitionState.remeasureClose=true;
+        }
+      }else if(!next)transitionState.remeasureClose=false;
       setOpen(next);
     };
     effect(()=>{

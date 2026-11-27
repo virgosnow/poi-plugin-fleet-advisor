@@ -4,6 +4,7 @@ const landBaseCombat=require('../../domain/combat/land_base');
 const landBaseRecommendation=require('../../recommendation/land_base');
 const {maps}=require('../../../data/sortie/land_base/maps.json');
 const V=require('../models/presentation_model');
+const disclosureCue=require('../components/disclosure_cue');
 const {t,registerCatalog}=require('../../shared/i18n');
 const catalog=require('../i18n/airbase');
 registerCatalog('zh-CN',catalog.zhCN);registerCatalog('ja',catalog.ja);registerCatalog('zh-TW',catalog.zhTW);
@@ -162,8 +163,7 @@ function render(h,EquipmentIcon,store,area,editor){
           h('div',{className:'paa-airbase-summary'},...view.bases.map(base=>
             h('span',{className:'paa-airbase-summary-unit',key:base.id,title:baseName(base)},
               h('strong',null,t('airbase.unit',{number:base.id})),modeBadge(base),airMetric(base,true),targetMetric(base))))),
-        h('svg',{className:'paa-airbase-chevron',viewBox:'0 0 16 16',width:14,height:14,fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
-          h('path',{d:'m4 6 4 4 4-4'}))),
+        disclosureCue(h)),
       h('div',{className:'paa-airbase-list'},...view.bases.map(base=>{
         const targets=editor?h('div',{className:'paa-airbase-targets'},...[0,1].map(wave=>
           h('label',{key:wave,'data-tooltip':t('airbase.waveTarget',{wave:wave+1})},h('span',{className:'paa-airbase-wave','aria-hidden':true},wave+1),

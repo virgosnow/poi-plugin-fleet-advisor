@@ -59,7 +59,7 @@ test('expedition workbench preserves fixed flagship and separates conditions fro
   assert(h.find(tree,n=>n.props['aria-label']==='远征时间'));
   assert(h.find(tree,n=>n.props['aria-label']==='舰队远征状态'));
   assert(h.find(tree,n=>n.props['data-mechanism']==='expedition-morale'));
-  assert(!h.find(tree,n=>n.props['data-mechanism']==='speed'),'expedition cards focus on morale and drums');
+  assert(h.find(tree,n=>n.props['data-mechanism']==='speed'),'expedition cards retain ship speed');
   assert(!text(tree).includes('gsFlagshipHighestLevel'));
 });
 
@@ -2064,7 +2064,10 @@ test('ground power and AA bonus values appear in anchored tooltips',()=>{
   assert.equal(groundTags.length,1);assert(groundTags[0].children.includes('对地·火箭弹'));
   assert(!/集积地|炮台|离岛/.test(groundTags[0].props['data-tooltip']));assert(!groundTags[0].props['data-tooltip'].includes('配装：'));
   h.set('mapRoute','');assert.match(h.find(h.render(),n=>n.props['data-mechanism']==='ground').props['data-tooltip'],/选择路线/);
-  h.set('mapRoute','guide:3-5-01');assert(!h.find(h.render(),n=>n.props['data-mechanism']==='ground'),'switching away from the installation removes irrelevant ground tags');
+  h.set('mapRoute','guide:3-5-01');
+  const reference=h.find(h.render(),n=>n.props['data-mechanism']==='ground');
+  assert(reference,'ground capability remains visible on routes without land targets');
+  assert.match(reference.props['data-tooltip'],/当前路线无陆上敌人，以下为能力参考/);
 });
 
 test('ship mechanism tags follow the edited draft immediately without a fresh report',()=>{
@@ -2222,9 +2225,9 @@ test('expedition badge icons retain a single sparkle and cover morale, transport
   assert.match(income.props['data-tooltip'],/\n\n装备加成：\+5%/);assert.equal(income.props['data-category'],'income');assert.equal(findIcon(income).props['data-equipment-icon'],20);
   const row=h.find(tree,n=>n.props.className==='paa-wb-mechanisms');assert(row.children.includes(income));assert(row.children.some(n=>n.props?.['data-mechanism']==='expedition-drums'));
   store.info.ships[1].api_cond=49;tree=h.render();morale=h.find(tree,n=>n.props['data-mechanism']==='expedition-morale');
-  assert(morale.children.includes('士气 49'));assert(findIcon(morale));
+  assert.equal(morale,undefined,'normal morale is omitted');
   store.info.ships[1].api_cond=null;tree=h.render();morale=h.find(tree,n=>n.props['data-mechanism']==='expedition-morale');
-  assert.equal(morale.props['data-state'],'unknown');assert(findIcon(morale));assert.equal(h.calls.fleet+h.calls.equipment,0);
+  assert.equal(morale,undefined,'unknown morale is omitted');assert.equal(h.calls.fleet+h.calls.equipment,0);
 });
 
 test('sortie and expedition drafts show one shared morale badge including preselected ships',()=>{
@@ -3142,6 +3145,16 @@ test('an unselected route avoids repeated prompts without changing available fle
   assert.match(text(air),/制空/);assert.match(text(los),/索敌/);
   assert(!text(air).includes('请选择路线'));assert(!text(los).includes('请选择路线'));
   assert(h.find(tree,n=>n.type?.name==='RoutePicker'),'the route selector remains available');
+});
+
+test('route and forecast cards retain compact spacing after a recommendation',()=>{
+  const h=harness(),route=W.mapOverview('1-1').options[0];
+  const reserves=tree=>['paa-wb-route-placeholder','paa-wb-threat-placeholder'].map(name=>!!h.find(tree,n=>n.props.className===name));
+  assert.deepEqual(reserves(h.render()),[true,true]);
+  h.set('mapRoute',route.key);
+  assert.deepEqual(reserves(h.render()),[true,true],'selecting a route alone keeps the initial layout');
+  h.set('choices',[{key:route.key,status:'available'}]);
+  assert.deepEqual(reserves(h.render()),[true,true],'a recommendation retains the compact layout');
 });
 
 test('normal and expedition task focus compress the left panel and retain the draft',()=>{

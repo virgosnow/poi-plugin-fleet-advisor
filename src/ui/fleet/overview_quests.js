@@ -6,6 +6,7 @@ const questDisplay=require('../i18n/quest_display');
 const questText=require('../i18n/quest_localization');
 const {listOverviewQuests}=require('../../domain/quests/quest_overview');
 const collapse=require('../components/collapse');
+const disclosureCue=require('../components/disclosure_cue');
 const {titleTooltip}=require('../components/quest_title_tooltip');
 module.exports=function createOverviewQuests(React,{getController=()=>null,subscribe=()=>()=>{},openExternal}={}){
   const h=React.createElement,rewardView=require('../components/quest_rewards')(React),badges=require('../components/quest_badges')(React),useWikiMenu=require('../components/quest_wiki_menu')(React);
@@ -76,7 +77,7 @@ module.exports=function createOverviewQuests(React,{getController=()=>null,subsc
         h('button',{type:'button',className:'paa-overview-quests-toggle',disabled,'aria-expanded':expanded,'aria-controls':'paa-overview-tasks-content',
           onClick:()=>setOpenByLayout(previous=>({...previous,[layout]:!expanded}))},h('span',null,t('进行中的任务')),
           !expanded&&result.status==='ready'?h('small',null,t('{n} 项',{n:tasks.length})):null,
-          h('svg',{className:'paa-fleet-chevron','data-open':expanded,viewBox:'0 0 16 16',width:12,height:12,fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:'m6 3 5 5-5 5'})))),
+          disclosureCue(h))),
         expanded&&result.status==='ready'?h('div',{className:'paa-overview-quest-tabs','aria-label':t('任务类型')},
         ...[['B','出击'],['D','远征'],['C','演习'],...(tasks.some(task=>task.category==='F')?[['F','quest.factoryCategory']]:[])].map(([key,label])=>h('button',{key,type:'button',disabled,'aria-pressed':category===key,onClick:()=>setCategory(key)},key==='F'&&i18n.getLocale()==='zh-CN'?'工厂':t(label),h('span',null,tasks.filter(task=>task.category===key).length)))):null),
       collapse(h,{open:expanded,id:'paa-overview-tasks-content'},

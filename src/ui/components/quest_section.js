@@ -9,6 +9,7 @@ const questText=require('../i18n/quest_localization');
 const {taskSnapshot,findDefinition}=questRequirements;
 const {rewards}=questOverview;
 const {titleTooltip}=require('./quest_title_tooltip');
+const disclosureCue=require('./disclosure_cue');
 
 const status=value=>['met','unmet','unknown'].includes(value)?value:'unknown';
 const text=value=>typeof value==='string'?value:typeof value==='number'&&Number.isFinite(value)?String(value):'';
@@ -157,7 +158,7 @@ module.exports=function createQuestSection(React,options={}){
             h('span',null,t('仅显示进行中'))):null,
           compactSelection&&count?.status==='ready'?h('span',{className:'paa-quest-count'},t('{n} 件',{n:count.count})+(selectedQuests.length?t(' · 预选 {n}',{n:selectedQuests.length}):'')):
             selectedQuests.length?h('span',{className:'paa-quest-count'},t(compactSelection?'预选 {n}':'已选 {n}',{n:selectedQuests.length})):open&&ready?h('span',{className:'paa-quest-count'},t('{n} 项',{n:tasks.length})):null,
-          h('svg',{className:'paa-quest-expand-icon',viewBox:'0 0 16 16','aria-hidden':true},h('path',{d:open?'m4 3 4 3 4-3M4 13l4-3 4 3':'m4 6 4-4 4 4M4 10l4 4 4-4'})))),
+          disclosureCue(h))),
       compactSelection&&!open&&selectedQuests.length?h('div',{className:'paa-quest-content paa-quest-selected-compact'},
         selectedTasks.length?h('ul',{'aria-label':t('已预选任务')},...selectedTasks.map(task=>
           h('li',{key:task.id??task.code,...titleTooltip(task.description||liveTasks.get(Number(task.id))?.api_detail,{focusable:false})},text(task.title)||text(task.code)||t('任务 {id}',{id:task.id})))):null,

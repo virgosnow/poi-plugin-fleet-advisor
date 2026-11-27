@@ -67,6 +67,14 @@ module.exports=`
 .paa .paa-area-panel:is([data-kind=expedition],[data-kind=normal]) .paa-mission-area-tabs{display:flex;flex-wrap:nowrap;align-items:center;gap:2px;min-width:0;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin}
 .paa .paa-area-panel:is([data-kind=expedition],[data-kind=normal]) .paa-mission-area-tabs>button{display:inline-flex;flex:none;flex-direction:column;align-items:center;justify-content:center;min-height:40px;padding:3px 7px;border-color:transparent;background:transparent;color:var(--paa-muted);font-size:12px;font-weight:400;line-height:16px;white-space:nowrap}
 .paa .paa-area-panel[data-kind=normal] .paa-map-area-tabs>button{font-size:14px;line-height:22px}
+/* Normal-map filters share the available width; at very narrow widths they
+   wrap as a group instead of requiring a horizontal scrollbar. */
+.paa .paa-area-panel[data-kind=normal]{container:normal-map-panel / inline-size}
+.paa .paa-area-panel[data-kind=normal] .paa-map-area-tabs{display:flex;align-items:stretch;overflow-x:visible}
+.paa .paa-area-panel[data-kind=normal] .paa-map-area-tabs>button{flex:1 1 auto;min-width:0;padding-inline:2px;font-size:clamp(12px,3cqi,14px);line-height:1.25;white-space:normal;overflow-wrap:anywhere}
+.paa .paa-area-panel[data-kind=normal] .paa-area-region{min-width:0}
+@container normal-map-panel (max-width:320px){.paa .paa-area-panel[data-kind=normal] .paa-map-area-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container normal-map-panel (max-width:240px){.paa .paa-area-panel[data-kind=normal] .paa-area-maps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .paa-mission-area-number{font-size:10px;font-weight:400;line-height:12px;color:var(--paa-muted);font-variant-numeric:tabular-nums}
 .paa .paa-area-panel:is([data-kind=expedition],[data-kind=normal]) .paa-mission-area-tabs>button[aria-pressed=true]{border-color:var(--paa-line);background:var(--paa-soft);color:var(--paa-accent)}
 .paa .paa-area-panel:is([data-kind=expedition],[data-kind=normal]) .paa-mission-area-tabs>button:not([aria-pressed=true]):not(:disabled):is(:hover,:focus-visible){border-color:transparent;background:color-mix(in srgb,var(--paa-soft) 65%,transparent);color:var(--paa-text)}
@@ -118,8 +126,11 @@ ${require('../components/ship_card_styles').base}.paa button.paa-wb-empty{min-he
 @media(prefers-reduced-motion:no-preference){.paa-wb-popup-shade[data-picker=ship]{animation:paa-ship-picker-shade .16s ease-out}.paa-wb-popup[data-picker=ship]{animation:paa-ship-picker-enter .18s ease-out}}
 .paa-drag-ghost{box-shadow:0 18px 38px #0006;border:2px solid var(--paa-accent);opacity:.97;transition:none;font-family:inherit}.paa-drag-hint{position:absolute;left:50%;bottom:calc(100% + 9px);transform:translateX(-50%);white-space:nowrap;background:var(--paa-text);color:var(--paa-bg);border-radius:7px;padding:7px 11px;font-size:12px;font-weight:600;box-shadow:0 3px 10px #0003}.paa-drag-ghost button{pointer-events:none}.paa-drag-ghost .paa-wb-replace,.paa-drag-ghost .paa-wb-remove{display:none}
 /* Match the plugin pane, not the host window: poi can dock us beside the game. */
-.paa-masthead{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;margin-bottom:12px}.paa-masthead .paa-tabs{margin:0;flex:1;min-width:0}
+.paa-masthead{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;margin-bottom:10px}.paa .paa-masthead .paa-tabs{margin:0;flex:1;min-width:0}
 .paa-workspace{position:relative;isolation:isolate;min-width:0}.paa-workspace-content{position:relative}.paa-run-mask{position:absolute;inset:0;z-index:1;border-radius:12px;background:rgba(112,128,150,.18);cursor:wait;pointer-events:auto}.paa-workspace[aria-busy=true] [inert]{user-select:none}
+.paa-execution-overlay{position:fixed;z-index:4;visibility:hidden;transform:translateX(-50%);max-height:calc(100vh - 40px);overflow:auto;color:var(--paa-text);text-align:center;text-shadow:0 0 4px var(--paa-card),0 0 8px var(--paa-card);pointer-events:none}
+.paa-execution-overlay .paa-operation-feedback{font-size:14px;line-height:1.5;color:var(--paa-text)}.paa-execution-overlay .paa-operation-feedback:is([data-state=error],[data-state=success],[data-state=stopped]){padding-right:28px}.paa-execution-overlay .paa-operation-feedback[data-state=error]{color:var(--paa-bad)}.paa-execution-overlay .paa-operation-feedback[data-state=success]{color:var(--paa-good)}.paa-execution-overlay .paa-operation-feedback pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto;font-size:12px}
+.paa .paa-execution-overlay .paa-operation-feedback-close{position:absolute;right:0;top:0;width:24px;min-width:24px;height:24px;min-height:24px;padding:0;border:0;background:transparent;color:var(--paa-muted);font-size:20px;line-height:1;pointer-events:auto}.paa-execution-overlay .paa-diagnostic-disclosure{pointer-events:auto;text-align:left}
 /* Keep per-ship execution progress below the run mask while leaving the
    separate stop button above it. The regular idle and calculation layers do
    not acquire a new stacking context. */
@@ -332,10 +343,10 @@ ${require('../components/ship_card_styles').subgrid}
 .paa .paa-airbase-disclosure{margin:0}.paa .paa-airbase-disclosure>summary{position:relative;display:block;list-style:none;cursor:pointer;margin:0;padding:0 22px 0 0;color:var(--paa-text);font-weight:400}.paa .paa-airbase-disclosure>summary::-webkit-details-marker{display:none}.paa .paa-airbase-disclosure>summary:focus-visible{outline:2px solid var(--paa-accent);outline-offset:3px;border-radius:3px}.paa-airbase-disclosure .paa-airbase-heading{margin-bottom:8px}.paa-airbase-summary{display:flex;flex-wrap:wrap;gap:4px 6px;min-width:0}.paa-airbase-summary-unit{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:2px 6px;border-radius:4px;background:var(--paa-soft);color:var(--paa-muted);font-size:10px;line-height:18px;font-weight:400;white-space:nowrap}.paa-airbase-summary-unit strong{color:var(--paa-text);font-weight:600}.paa-airbase-chevron{position:absolute;right:0;top:5px;color:var(--paa-muted);transition:transform .2s}.paa-airbase-disclosure[open] .paa-airbase-chevron{transform:rotate(180deg)}.paa-airbase-summary-collapse{display:grid;grid-template-rows:1fr;min-height:0;opacity:1;visibility:visible;transition:grid-template-rows .38s cubic-bezier(.22,.7,.3,1),opacity .18s ease,visibility 0s}.paa-airbase-summary-collapse>.paa-airbase-summary{min-height:0;overflow:hidden}.paa-airbase-disclosure .paa-airbase-heading{transition:margin-bottom .38s cubic-bezier(.22,.7,.3,1)}.paa-airbase-disclosure[open] .paa-airbase-summary-collapse{grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .38s cubic-bezier(.22,.7,.3,1),opacity .18s ease,visibility 0s .38s}.paa-airbase-disclosure[open] .paa-airbase-heading{margin-bottom:0}.paa-airbase-disclosure>.paa-airbase-list{margin-top:0;padding-top:10px}
 .paa .paa-airbase-slot:is(button){width:100%;padding:1px 4px;border:1px solid transparent;border-radius:4px;background:transparent;color:var(--paa-text);text-align:left}.paa .paa-airbase-slot:is(button):hover{border-color:var(--paa-line);background:var(--paa-soft)}.paa-airbase-targets{display:flex;gap:8px;margin-top:8px}.paa-airbase-targets label{display:flex;align-items:center;gap:4px;min-width:0;font-size:11px;color:var(--paa-muted)}.paa .paa-airbase-targets select{width:auto;min-width:68px;height:26px;padding:2px 4px;font-size:11px}.paa-airbase-note{margin:4px 0 0;color:var(--paa-muted);font-size:10px;line-height:1.45}
 .paa-airbase-air{flex:none;color:var(--paa-accent);font-size:11px;line-height:18px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.paa-airbase-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:4px 6px}.paa-airbase-summary-unit{display:flex;flex-wrap:wrap;min-width:0;gap:3px;padding:2px 5px}.paa-airbase-summary-unit strong{flex:none}.paa-airbase-summary-unit .paa-airbase-mode{padding:1px 2px}.paa-airbase-summary-unit .paa-airbase-air{gap:2px;font-size:10px}.paa-airbase-summary-target{display:inline-flex;align-items:center;gap:2px;margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
+.paa-airbase-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:4px 6px}.paa-airbase-summary-unit{display:flex;flex-wrap:wrap;min-width:0;gap:3px;padding:2px 5px}.paa-airbase-summary-unit strong{flex:none}.paa-airbase-summary-unit .paa-airbase-mode{padding:1px 2px}.paa-airbase-summary-unit .paa-airbase-air{gap:2px;font-size:10px}.paa-airbase-summary-target{display:inline-flex;align-items:center;gap:2px;margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums}
 /* A single squadron fits beside the heading; multiple squadrons retain their
    individual status and target rows rather than hiding them. */
-.paa-workbench[data-kind=normal] .paa-wb-left .paa-airbase{padding-block:10px}
+.paa-workbench[data-kind=normal] .paa-wb-left .paa-airbase{padding-block:14px}
 .paa-airbase-disclosure .paa-airbase-heading{margin-bottom:4px}
 .paa .paa-airbase[data-base-count="1"] .paa-airbase-disclosure>summary{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
 .paa-airbase[data-base-count="1"] .paa-airbase-disclosure .paa-airbase-heading{margin-bottom:0}
@@ -357,11 +368,12 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-workbench[data-kind=normal] .paa-wb-route-status>.paa-wb-route-requirements[data-open=true]{grid-template-rows:1fr;padding-top:10px;margin-top:0;border-top-color:var(--paa-line);visibility:visible;transition-delay:0s}
 .paa-wb-route-requirements>.paa-wb-route-rules-clip{min-height:0;overflow:hidden;margin:0}
 @media(prefers-reduced-motion:reduce){.paa-workbench[data-kind=normal] .paa-wb-route-status>.paa-wb-route-requirements{transition:none}}
-.paa-wb-arrival-note{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--paa-muted);line-height:1.5}
+.paa-wb-arrival-note{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--paa-muted);line-height:1.5;container:paa-arrival/inline-size}
 .paa-wb-arrival-note>small{font-size:inherit;line-height:inherit}.paa-wb-arrival-note>small[data-muted=true]{opacity:.8}
-.paa-wb-arrival-paths{display:grid;grid-template-columns:minmax(0,max-content) max-content;gap:3px 16px;align-items:baseline;list-style:none;padding:0;margin:0;font-size:12px;line-height:18px}
-.paa-wb-arrival-path{display:contents}
-.paa-wb-arrival-path>span:first-child{overflow-wrap:anywhere}.paa-wb-arrival-chance{color:var(--paa-text);font-variant-numeric:tabular-nums;white-space:nowrap}
+.paa-wb-arrival-paths{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,max(166px,calc((100% - 24px)/2))),1fr));gap:3px 24px;align-items:start;list-style:none;padding:0;margin:0;font-size:12px;line-height:18px}
+.paa-wb-arrival-path{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:baseline;min-width:0}
+.paa-wb-arrival-path>span:first-child{min-width:0;overflow-wrap:anywhere}.paa-wb-arrival-chance{color:var(--paa-text);font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+@container paa-arrival (min-width:356px){.paa-wb-arrival-paths:has(>.paa-wb-arrival-path:nth-child(2))::after{content:'';position:absolute;top:2px;bottom:2px;left:50%;width:1px;transform:translateX(-50%);background:var(--paa-line);pointer-events:none}}
 .paa-workbench[data-kind=normal] .paa-wb-arrival>span{color:var(--paa-text)}
 .paa-workbench[data-kind=normal] .paa-wb-arrival>strong{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:18px;line-height:24px}
 .paa-wb-arrival-icon{flex:none;width:14px;height:14px}
@@ -410,7 +422,7 @@ ${require('../components/ship_card_styles').subgrid}
 .paa .paa-wb-threat .paa-balance-toggle[aria-expanded=true]::after{transform:rotate(225deg)}
 .paa-balance-details{padding-top:10px;font-size:11px;line-height:1.5;max-width:100%;overflow-x:auto}
 .paa-balance-details p{margin:0 0 6px;color:var(--paa-muted)}
-.paa-balance-summary{display:grid;gap:3px;margin-bottom:8px}.paa-balance-summary-head{color:var(--paa-muted);font-size:11px}.paa-balance-summary-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0}.paa-balance-summary-row strong{font-variant-numeric:tabular-nums;text-align:right}.paa-balance-details .paa-balance-summary-note{margin:0;color:var(--paa-muted)}
+.paa-balance-summary{display:grid;gap:5px;margin-bottom:8px}.paa-balance-summary-head{color:var(--paa-muted);font-size:11px}.paa-balance-summary-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;gap:12px;min-width:0}.paa-balance-summary-row strong{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .paa-balance-details table{width:100%;min-width:320px;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:left}
 .paa-balance-details :is(th,td){padding:4px;font-weight:400;white-space:nowrap;text-align:center}
 .paa-balance-details :is(th,td):first-child{width:16%;padding-left:0;text-align:left}

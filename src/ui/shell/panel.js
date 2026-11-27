@@ -10,6 +10,7 @@ require('../i18n/readability');
 registerCatalog('ja',shellCatalog.ja);registerCatalog('zh-TW',shellCatalog.zhTW);
 const createWorkbench=require('../workbench/workbench');
 const useNavigationMotion=require('./navigation_motion');
+const useExecutionFeedbackPosition=require('../components/execution_feedback_position');
 // React comes from poi's entry point, keeping a single host React instance.
 module.exports=function createPanel(React,{getController,getStore,subscribe,appendLog,getMcpStatus,setMcpEnabled,setMcpHttpPort,setQuestPageActive}){
   const log=entry=>{try{if(appendLog)appendLog(entry);}catch(e){}};
@@ -37,7 +38,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     const [settingsFeedbacks,setSettingsFeedbacks]=React.useState({});
     const reportSetting=(target,kind,text)=>setSettingsFeedbacks(previous=>({...previous,[target]:{kind,text}}));
     const [resettingSettings,setResettingSettings]=React.useState(false),[resourceBusy,setResourceBusy]=React.useState(false),[resourceEpoch,setResourceEpoch]=React.useState(0);
-    const tooltipRoot=React.useRef(null),resetInFlight=React.useRef(false);
+    const tooltipRoot=React.useRef(null),feedbackOverlay=React.useRef(null),resetInFlight=React.useRef(false);
     useTooltip(React,tooltipRoot,mode,getStore);
     useNavigationMotion(React,tooltipRoot,mode);
     React.useEffect(()=>{
@@ -118,6 +119,10 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     },[running,mode]);
     React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
     React.useEffect(()=>{
+      if(!externalJob?.jobId)return;
+      setStatus({state:'idle',title:'准备方案',text:''});setDetail('');setCopied('');progressRef.current='';
+    },[externalJob?.jobId]);
+    React.useEffect(()=>{
       if(!getMcpStatus)return;
       const refresh=()=>{
         const service=getController();if(!service)return;
@@ -145,7 +150,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     const navigateQuest=destination=>{
       if(running||active.current||!destination?.code||!['normal','expedition','practice'].includes(destination.kind))return;
       setNarrowPanes(previous=>({...previous,[destination.kind]:'details'}));
-      setQuestNavigation({...destination,id:++questNavigationId.current});setMode(destination.kind);reset();
+      setQuestNavigation({...destination,id:++questNavigationId.current});setMode(destination.kind);if(!['error','success','stopped'].includes(status.state))reset();
     };
     const copyDetail=async text=>{
       const document=tooltipRoot.current?.ownerDocument,navigator=document?.defaultView?.navigator;
@@ -215,8 +220,11 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       finally{resetInFlight.current=false;if(mounted.current)setResettingSettings(false);}
     };
     const stopping=status.state==='stopping'||externalJob?.state==='stopping';
+    const feedbackStatus=externalJob&&['error','success','stopped'].includes(status.state)?{state:'running',title:'正在执行',text:''}:status;
     const feedback=running||['error','success','stopped'].includes(status.state)?h(ExecutionFeedback,
-      {running,busy,stopping,status,job:externalJob,detail,copied,onCopy:copyDetail,progressRef}):null;
+      {running,busy,stopping,status:feedbackStatus,job:externalJob,detail,copied,onCopy:copyDetail,onDismiss:reset,progressRef}):null;
+    const floatingFeedback=running||['error','success','stopped'].includes(status.state);
+    useExecutionFeedbackPosition(React,tooltipRoot,feedbackOverlay,{mode,running,state:status.state,visible:floatingFeedback});
     const narrowPane=running?'fleet':narrowPanes[mode]||(mode==='manual'?'fleet':'details');
     const switchNarrowPane=pane=>{
       setNarrowPanes(previous=>({...previous,[mode]:pane}));
@@ -232,9 +240,15 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
           h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
             h('path',{d:'m3 10 9-7 9 7M5 9v12h5v-7h4v7h5V9'}))),
         h('span',{className:'paa-tab-indicator','aria-hidden':true}),
-        ...[['manual','当前舰队'],['normal','常规海域'],['expedition','远征'],['practice','演习']].map(([value,label])=>
-          h('button',{key:value,type:'button','aria-pressed':mode===value,disabled:busy||!!externalJob,
-            onClick:()=>{setMode(value);if(mode!=='settings')reset();}},t(label))),
+        ...[
+          ['manual','当前舰队','M3 13h18l-2 5H7l-4-5ZM7 13V9h10v4M10 9V6h4v3M4 21c1.5 0 1.5-1 3-1s1.5 1 3 1 1.5-1 3-1 1.5 1 3 1 1.5-1 3-1'],
+          ['normal','常规海域','M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm3.5 5.5L13 14l-4.5 1.5L11 10l4.5-1.5Z'],
+          ['expedition','远征','M5 21V4m0 1c3-2 5 2 8 0s5 2 6 1v9c-2 1-3-3-6-1s-5-2-8 0'],
+          ['practice','演习','M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM12 1v4m0 14v4M1 12h4m14 0h4']
+        ].map(([value,label,icon])=>
+          h('button',{key:value,type:'button',className:'paa-mode-tab','aria-pressed':mode===value,disabled:busy||!!externalJob,
+            onClick:()=>{setMode(value);if(mode!=='settings'&&!['error','success','stopped'].includes(status.state))reset();}},t(label),
+            h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,focusable:false},h('path',{d:icon})))),
         h('div',{className:'paa-settings-tools',role:'group','aria-label':t('设置操作'),'data-expanded':mode==='settings'},
         h('button',{type:'button',className:'paa-settings-toggle','aria-label':t('设置'),'data-tooltip':t('设置'),'aria-pressed':mode==='settings',disabled:busy||!!externalJob,onClick:()=>setMode('settings')},
           h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
@@ -249,7 +263,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       mode==='settings'?null:h('div',{className:'paa-narrow-panes',role:'group','aria-label':t('显示区域')},
         ...[['details',mode==='manual'?'舰队总览':mode==='normal'?'海域':mode==='expedition'?'远征':'演习对手'],['fleet','舰娘与装备']].map(([pane,label])=>
           h('button',{key:pane,type:'button','aria-pressed':narrowPane===pane,disabled:running,onClick:()=>switchNarrowPane(pane)},t(label)))),
-      ...['normal','practice','expedition','manual'].map(kind=>h(kind==='manual'?CurrentFleet:kind==='practice'?PracticePage:Workbench,{key:`${kind}:${draftEpoch}`,kind,locale,automaticFilters:recommendationFilters[kind],automaticOperations:experimentalSettings.automaticOperations,hidden:mode!==kind,busy:running,stopping,onStop:stop,stopButtonRef:mode===kind?stopButton:undefined,operationFeedback:mode===kind?feedback:null,executionPlan:busy?executionPlan.current:null,onNavigateQuest:navigateQuest,...(kind!=='manual'?{onApply:(candidate,options)=>action(true,M.format(candidate),options),navigationIntent:questNavigation?.kind===kind?questNavigation:null}:{
+      ...['normal','practice','expedition','manual'].map(kind=>h(kind==='manual'?CurrentFleet:kind==='practice'?PracticePage:Workbench,{key:`${kind}:${draftEpoch}`,kind,locale,automaticFilters:recommendationFilters[kind],automaticOperations:experimentalSettings.automaticOperations,hidden:mode!==kind,busy:running,stopping,onStop:stop,stopButtonRef:mode===kind?stopButton:undefined,operationFeedback:mode===kind&&!floatingFeedback?feedback:null,executionPlan:busy?executionPlan.current:null,onNavigateQuest:navigateQuest,...(kind!=='manual'?{onApply:(candidate,options)=>action(true,M.format(candidate),options),navigationIntent:questNavigation?.kind===kind?questNavigation:null}:{
         onViewFleet:()=>{
           if(tooltipRoot.current?.querySelector('.paa-narrow-panes')?.getClientRects().length)switchNarrowPane('fleet');
         },
@@ -302,7 +316,8 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
                 h(React.Fragment,null,h('code',null,mcpHttp.address),
                   h('button',{type:'button',onClick:()=>{void copyMcpAddress(mcpHttp.address);}},t(mcpCopied?'已复制':'复制地址'))):
                 h('span',{className:mcpEnabled&&mcpHttp?.error?'paa-error paa-agent-connection-error':'paa-muted','data-tooltip':mcpEnabled?mcpHttp?.error:undefined,role:mcpEnabled&&mcpHttp?.error?'alert':undefined},mcpEnabled?(mcpHttp?.error||t('正在准备连接…')):t('开启后显示连接地址')))))):null}))),
-      running?h('div',{className:'paa-run-mask','aria-hidden':true}):null));
+      running?h('div',{className:'paa-run-mask','aria-hidden':true}):null,
+      floatingFeedback&&feedback?h('div',{className:'paa-execution-overlay',ref:feedbackOverlay},feedback):null));
   }
   // poi can render its plugin host after every game response. This panel does
   // not consume host props; its own subscriptions update the relevant data.

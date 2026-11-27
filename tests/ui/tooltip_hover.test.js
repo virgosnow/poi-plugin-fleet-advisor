@@ -63,6 +63,14 @@ test('tooltips opt in to larger text without changing the default',t=>{
   assert.equal(h.tip.attributes['data-tooltip-size'],'large');h.cleanup();
 });
 
+test('tooltip can anchor to its portrait instead of a nested remove button',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const h=harness(false),attributes={};
+  h.target.dataset.tooltipFast='true';h.target.dataset.tooltipAnchorSelf='true';
+  h.target.querySelector=()=>({});h.target.setAttribute=(key,value)=>{attributes[key]=value};
+  h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});
+  assert(h.tip);assert.match(attributes['aria-describedby'],/^paa-tip-/);h.cleanup();
+});
+
 test('portal tooltip inherits positive and negative colors from its page theme',t=>{
   t.mock.timers.enable({apis:['setTimeout']});const h=harness(true);
   h.win.getComputedStyle=()=>({getPropertyValue:key=>({'--paa-good':'#087a59','--paa-bad':'#b42336'})[key]||''});

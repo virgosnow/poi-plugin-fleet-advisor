@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture'),W=require('../../src/ui/workbench/workbench_model');
-test('practice morale badges show all states and retain their value during application',()=>{
+test('practice morale badges show only sparkle and fatigue and retain their value during application',()=>{
  const store=fixture(),states=[],refs=[];let i=0,j=0;
  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
   useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
@@ -11,11 +11,13 @@ test('practice morale badges show all states and retain their value during appli
  states[0]=[W.entry(store,1),W.entry(store,2),W.entry(store,3),W.entry(store,4),null,null];
  [19,20,40,50].forEach((value,index)=>{store.info.ships[index+1].api_cond=value;});
  const labels=tree=>walk(tree).filter(n=>n.props['data-mechanism']==='expedition-morale').map(n=>n.children.find(c=>typeof c==='string'));
- assert.deepEqual(labels(render(false)),['红脸 19','疲劳 20','士气 40','✦ 有闪 50']);
- store.info.ships[1].api_cond=49;assert.deepEqual(labels(render(true)),['红脸 19','疲劳 20','士气 40','✦ 有闪 50']);
- assert.equal(labels(render(false))[0],'士气 49');
+ const sparkle=tree=>walk(tree).filter(n=>n.props.className==='paa-wb-portrait paa-fleet-portrait-toggle').map(n=>!!n.props['data-sparkled']);
+ let tree=render(false);assert.deepEqual(labels(tree),['红脸 19','疲劳 20','✦ 有闪 50']);assert.deepEqual(sparkle(tree),[false,false,false,true]);
+ store.info.ships[1].api_cond=50;tree=render(true);assert.deepEqual(labels(tree),['红脸 19','疲劳 20','✦ 有闪 50']);assert.deepEqual(sparkle(tree),[false,false,false,true]);
+ store.info.ships[1].api_cond=49;
+ assert.deepEqual(labels(render(false)),['疲劳 20','✦ 有闪 50']);
 });
-test('opponent details and forecast can stay open together',()=>{
+test('forecast remains visible while opponent details change',()=>{
  const store=fixture(),states=[],refs=[];let i=0,j=0;
  store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};
  const React={Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
@@ -28,17 +30,16 @@ test('opponent details and forecast can stay open together',()=>{
   let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
   states[0]=[W.entry(store,1),null,null,null,null,null];tree=render();
   let details=walk(tree).find(n=>n.props.className==='paa-practice-forecast-detail');assert(details);
-  details.props.onToggle({currentTarget:{open:true}});tree=render();
+  assert.equal(details.type,'div');assert(walk(details).some(n=>n.props.className==='paa-practice-forecast'));
+  assert.deepEqual(walk(details).filter(n=>n.props.className==='paa-practice-forecast-bar-fill').map(n=>n.props.style.width),['80%','20%']);
   assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-opponent-layout').props['data-open'],true);
-  assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-forecast-detail').props.open,true);
-  const heading=walk(walk(tree).find(n=>n.props.className==='paa-practice-forecast-detail')).find(n=>n.type==='summary');
-  assert(!walk(heading).some(n=>n.props.className==='paa-practice-forecast-summary'));
+  assert(!walk(details).some(n=>n.type==='summary'));
   const compact=walk(tree).find(n=>n.props['data-quest-focus-key']==='forecast');
   assert.equal(walk(compact).find(n=>n.props.className==='paa-quest-focus-value').children[0],'S胜 80% · A胜 20%');
   walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();tree=render();
   walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();tree=render();
   assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-opponent-layout').props['data-open'],true);
-  assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-forecast-detail').props.open,true);
+  assert(walk(tree).some(n=>n.props.className==='paa-practice-forecast'));
  }finally{forecast.estimate=old;}
 });
 test('practice drag keeps attribute expansion at each fleet position',()=>{
@@ -579,7 +580,7 @@ test('practice training targets can be searched and selected without altering th
  }finally{forecast.recommendFormation=originalRecommend;forecast.estimate=originalEstimate;}
 });
 
-test('training picker shares hover guard and filters and sorts the full roster without changing selections',()=>{
+test('training picker supports hover on blank areas and filters and sorts without changing selections',()=>{
  const store=fixture(),states=[];let i=0;store.practiceState={known:true,opponents:[],revision:1};store.questState={known:true,tasks:[]};
  store.info.ships={1:store.info.ships[1],2:store.info.ships[2]};store.info.ships[1].api_lv=1;store.info.ships[2].api_lv=90;store.info.fleets[0].api_ship=[1,2,-1,-1,-1,-1];
  store.const.$ships[1].api_stype=1;
@@ -591,7 +592,7 @@ test('training picker shares hover guard and filters and sorts the full roster w
  const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
  const render=()=>{i=0;return renderTraining(()=>Page({kind:'practice',automaticOperations:false}));};
  let tree=render(),anchor=walk(tree).find(n=>n.props.className==='paa-practice-training');
- assert.equal(typeof anchor.props.onPointerEnter,'function');assert.equal(typeof anchor.props.onPointerLeave,'function');assert.equal(typeof anchor.props.onClickCapture,'function');
+ assert.equal(typeof anchor.props.onPointerMove,'function');assert.equal(typeof anchor.props.onPointerLeave,'function');
  walk(tree).find(n=>n.props.className==='paa-practice-training-trigger').props.onClick();tree=render();
  const options=()=>walk(tree).filter(n=>n.type==='label'&&n.props.className==='paa-practice-training-option');
  const filter=(label,checked)=>{walk(tree).find(n=>n.type==='input'&&n.props['aria-label']===label).props.onChange({target:{checked}});tree=render();};
@@ -647,7 +648,52 @@ test('practice replacement picker sorts by experience remaining for remodeling',
  assert.equal(states[0].filter(Boolean).length,0,'sorting does not change the draft');
 });
 
-test('training picker renders a bounded window and resets it when reopened by click or hover',t=>{
+test('training portrait tooltips describe remodel progress and localize it',()=>{
+ const store=fixture(),states=[];let i=0;store.practiceState={known:true,opponents:[],revision:1};store.questState={known:true,tasks:[]};
+ Object.assign(store.info.ships[1],{api_lv:10,api_exp:[4600,0,0]});Object.assign(store.const.$ships[1],{api_aftershipid:'2',api_afterlv:20});
+ Object.assign(store.info.ships[2],{api_lv:30,api_exp:[0,0,0]});Object.assign(store.const.$ships[2],{api_aftershipid:'3',api_afterlv:20});
+ Object.assign(store.const.$ships[3],{api_aftershipid:'0'});states[18]=[1,2,3];
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},useRef:value=>({current:value}),
+   useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+ const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+ const render=()=>{i=0;return walk(Page({kind:'practice'})).filter(n=>n.props.className==='paa-practice-training-portrait')};
+ const locale=require('../../src/shared/i18n');
+ try{
+  locale.setLocale('zh-CN');let portraits=render();
+  assert.match(portraits[0].props['data-tooltip'],/Lv\.10\n下一改造 Lv\.20\n还需 14,400 经验/);
+  assert.match(portraits[1].props['data-tooltip'],/下一改造 Lv\.20（已达）\n还需 0 经验/);
+  assert.match(portraits[2].props['data-tooltip'],/无后续改造/);
+  assert.equal(portraits[0].props['data-tooltip-fast'],true);assert.equal(portraits[0].props['data-tooltip-anchor-self'],true);
+  store.info.ships[1].api_exp=[];portraits=render();assert.match(portraits[0].props['data-tooltip'],/经验待确认/);
+  locale.setLocale('ja-JP');portraits=render();assert.match(portraits[0].props['data-tooltip'],/次の改装 Lv\.20/);assert.match(portraits[0].props['data-tooltip'],/経験値は要確認/);
+  locale.setLocale('zh-TW');portraits=render();assert.match(portraits[0].props['data-tooltip'],/經驗待確認/);
+ }finally{locale.setLocale('zh-CN');}
+});
+
+test('empty training hint opens on hover and leaving or hovering controls cancels it',t=>{
+ t.mock.timers.enable({apis:['setTimeout']});const store=fixture(),states=[],refs=[];let i=0,j=0;
+ store.practiceState={known:true,opponents:[],revision:1};store.questState={known:true,tasks:[]};
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
+  useRef(value){const at=j++;return refs[at]||(refs[at]={current:value});},
+  useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+ const walk=n=>n&&typeof n==='object'?[n,...(n.children||[]).flatMap(walk)]:[],render=()=>{i=0;j=0;return Page({kind:'practice'});};
+ const find=(tree,cls)=>walk(tree).find(n=>n.props.className===cls),hint={classList:{contains:()=>false},closest:selector=>selector.includes('.paa-practice-training-empty-hint')?hint:null};
+ const control={classList:{contains:()=>false},closest:()=>null},mouse=target=>({pointerType:'mouse',target});let tree=render();
+ assert(find(tree,'paa-practice-training-empty-hint'));
+ let anchor=find(tree,'paa-practice-training');anchor.props.onPointerMove(mouse(hint));t.mock.timers.tick(300);
+ anchor.props.onPointerMove(mouse(control));t.mock.timers.tick(500);tree=render();
+ assert(!find(tree,'paa-practice-training-panel'),'moving to a control cancels the pending opening');
+ anchor=find(tree,'paa-practice-training');anchor.props.onPointerMove(mouse(hint));t.mock.timers.tick(300);anchor.props.onPointerLeave(mouse(hint));t.mock.timers.tick(500);tree=render();
+ assert(!find(tree,'paa-practice-training-panel'),'leaving the card cancels the pending opening');
+ find(tree,'paa-practice-training').props.onPointerMove({pointerType:'touch',target:hint});t.mock.timers.tick(500);tree=render();
+ assert(!find(tree,'paa-practice-training-panel'),'touch does not open the picker by hovering');
+ find(tree,'paa-practice-training').props.onPointerMove(mouse(hint));t.mock.timers.tick(499);tree=render();assert(!find(tree,'paa-practice-training-panel'));
+ t.mock.timers.tick(1);tree=render();assert(find(tree,'paa-practice-training-panel'),'the empty hint opens after the hover delay');
+});
+
+test('training picker opens from blank space but not portraits and resets its bounded window',t=>{
  t.mock.timers.enable({apis:['setTimeout']});
  const store=fixture(),states=[];let i=0;store.practiceState={known:true,opponents:[],revision:1};store.questState={known:true,tasks:[]};
  const template=store.info.ships[1];store.info.ships={};for(let id=1;id<=100;id++)store.info.ships[id]={...template,api_id:id,api_lv:id,api_locked:id%2};
@@ -670,9 +716,14 @@ test('training picker renders a bounded window and resets it when reopened by cl
  list=walk(tree).find(n=>n.props.className==='paa-practice-training-list');
  list.props.onScroll({currentTarget:{scrollTop:53*70}});tree=render();
  walk(tree).find(n=>n.props.className==='paa-practice-training-trigger').props.onClick();tree=render();
- walk(tree).find(n=>n.props.className==='paa-practice-training').props.onPointerEnter({pointerType:'mouse'});
+ const anchor=walk(tree).find(n=>n.props.className==='paa-practice-training');
+ const target=blank=>({classList:{contains:name=>blank&&name==='paa-practice-training-portraits'},closest:()=>null});
+ anchor.props.onPointerMove({pointerType:'mouse',target:target(true)});t.mock.timers.tick(300);
+ anchor.props.onPointerMove({pointerType:'mouse',target:target(false)});t.mock.timers.tick(600);tree=render();
+ assert(!walk(tree).some(n=>n.props.className==='paa-practice-training-list'),'a portrait cancels pending hover opening');
+ walk(tree).find(n=>n.props.className==='paa-practice-training').props.onPointerMove({pointerType:'mouse',target:target(true)});
  t.mock.timers.tick(500);tree=render();
- assert.equal(options()[0].props['data-index'],0,'hover opening also resets the virtual window before rendering');
+ assert.equal(options()[0].props['data-index'],0,'hover opening resets the virtual window before rendering');
  assert.equal(options().length,16);
  list=walk(tree).find(n=>n.props.className==='paa-practice-training-list');list.props.onScroll({currentTarget:{scrollTop:0}});tree=render();
  walk(tree).find(n=>n.type==='input'&&n.props['aria-label']==='已锁定').props.onChange({target:{checked:true}});tree=render();
