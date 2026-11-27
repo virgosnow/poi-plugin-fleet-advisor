@@ -262,7 +262,12 @@ function fleetSpeed(store,entries){
     detail:ships.map(s=>`${s.name}：${s.label}\n${s.detail}`).join('\n')};
 }
 
-function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDouble=false,practice=false}={}){
+function speedBadge(propulsion){
+  return {key:'speed',label:propulsion?.label||'速力待确认',state:['observed','computed'].includes(propulsion?.status)?'ready':'unknown',
+    detail:propulsion?.detail||'缺少速力资料',tier:SPEED_CODES[propulsion?.speed]/5||0};
+}
+
+function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDouble=false,practice=false,includeUnmatchedGround=false}={}){
   const targets=draftTargets(store,entries),aswRows=asw(store,targets).ships;
   const speedRows=(speedReading||fleetSpeed(store,entries)).ships;
   const specialAttacks=fleetSpecialAttacks(targets,entries,{store});
@@ -280,9 +285,7 @@ function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDo
     const flagship=entries?.[0]?.id===target.id;
     const add=(key,label,state,detail,extra={})=>badges.push({key,label,state,detail,...extra});
     const propulsion=speedRows.find(s=>s.shipId===target.id);
-    add('speed',propulsion?.label||'速力待确认',['observed','computed'].includes(propulsion?.status)?'ready':'unknown',
-      propulsion?.detail||'缺少速力资料');
-    badges[0].tier=SPEED_CODES[propulsion?.speed]/5||0;
+    badges.push(speedBadge(propulsion));
     const special=specialAttacks.get(target.id);if(special)badges.push(special);
     const opening=aswRows[i],synergy=aswSynergy(target);
     const aswPower=opening.eligible!==false||synergy?openingPower.aswPower(target,store,{opening:opening.eligible===true}):null;
@@ -300,7 +303,14 @@ function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDo
         tooltipData:{kind:'modes',rowHeading:'阵型',activation,notes:extraNotes},
         detail:tooltip(activation,[aswPower.detail,effect],['同航战，显示协同后的整套配装攻击力。',notes,...aswPower.reasons||[],aswPower.reason])});}
     const aaci=antiAirBadge(target,antiAir);if(aaci)badges.push(aaci);
-    const ground=groundBadge(target,store,{profile,context:groundContext,conditionalDayDouble:conditionalGroundDouble});
+    let ground=groundBadge(target,store,{profile,context:groundContext,conditionalDayDouble:conditionalGroundDouble});
+    if(!ground&&includeUnmatchedGround&&profile){
+      ground=groundBadge(target,store,{conditionalDayDouble:conditionalGroundDouble});
+      if(ground){
+        const note='当前路线无陆上敌人，以下为能力参考。';
+        ground={...ground,detail:ground.detail+'\n\n'+note,tooltipData:{...ground.tooltipData,notes:[...(ground.tooltipData?.notes||[]),note]}};
+      }
+    }
     if(ground){
       const categories=ground.categories;
       badges.push({...ground,label:categories.length>1?'对地·'+categories.map(c=>({landing:'登陆',rocket:'火箭',aircraft:'轰炸'})[c.id]||c.label.replace(/^对地·/,'')).join('／'):categories[0].label,
@@ -342,4 +352,4 @@ function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDo
   }));
 }
 
-module.exports={fleetMechanisms,fleetSpeed,aircraftCapacity,nightAttack,nightAviation,carrierNightCutIn,nightZuiunAttack,carrierDayBlocked};
+module.exports={fleetMechanisms,fleetSpeed,speedBadge,aircraftCapacity,nightAttack,nightAviation,carrierNightCutIn,nightZuiunAttack,carrierDayBlocked};

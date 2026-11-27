@@ -56,6 +56,24 @@ test('the floating card preserves expanded attributes and hides collapsed attrib
   }
 });
 
+test('the detached preview keeps rendered layout, pseudo-elements and scroll positions',()=>{
+  const {copyVisualStyles}=require('../../src/ui/components/ship_drag');
+  const props=values=>({getPropertyValue:key=>values[key]||''});
+  const sourceChild={scrollTop:12,scrollLeft:3},source={scrollTop:0,scrollLeft:0,querySelectorAll:()=>[sourceChild]};
+  const style=()=>({cssText:'',setProperty(key,value){this[key]=value;}});
+  const child={style:style(),attrs:{},setAttribute(key,value){this.attrs[key]=value;}},sheets=[];
+  const clone={style:style(),attrs:{},setAttribute(key,value){this.attrs[key]=value;},querySelectorAll:()=>[child],appendChild:node=>sheets.push(node)};
+  const win={getComputedStyle(node,pseudo){
+    if(pseudo)return props(node===sourceChild&&pseudo==='::after'?{content:'""',left:'53px',width:'1px',opacity:'0.6'}:{});
+    return props(node===source?{display:'flex',width:'240px'}:{display:'grid','grid-template-columns':'58px 1fr'});
+  }};
+  const restore=copyVisualStyles(source,clone,win,{createElement:()=>({})});
+  assert.match(clone.style.cssText,/display:flex;/);assert.match(child.style.cssText,/grid-template-columns:58px 1fr;/);
+  assert.equal(child.style.animation,'none');assert.equal(child.style['pointer-events'],'none');assert.equal(child.attrs['data-paa-ghost-style'],'1');
+  assert.match(sheets[0].textContent,/\[data-paa-ghost-style="1"\]::after/);assert.match(sheets[0].textContent,/left:53px;/);
+  restore();assert.equal(child.scrollTop,12);assert.equal(child.scrollLeft,3);
+});
+
 test('the detached drag preview keeps the plugin language and Windows font',()=>{
   const f=fixture();f.root.dataset={windowsFont:'ja-JP'};f.root.lang='ja-JP';
   f.pointer('pointerdown',40,40);f.pointer('pointermove',250,60);

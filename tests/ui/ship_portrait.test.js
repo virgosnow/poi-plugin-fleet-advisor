@@ -31,6 +31,19 @@ test('damage badge and smoke preserve the portrait action and fall back when dam
   assert.equal(mild.children.find(child=>child?.props.className==='paa-portrait-damage').children[0],'小破');
   const undamaged=render(h,{...row,damage:null});assert(!undamaged.children.some(child=>child?.props.className==='paa-portrait-damage'));
 });
+test('sparkle follows a known morale threshold and coexists with damage and portrait actions',()=>{
+  for(const [value,expected] of [[0,false],[39,false],[49,false],[50,true],[100,true],[null,false],[undefined,false],[NaN,false],['50',false]])
+    assert.equal(render.isSparkled(value),expected,String(value));
+  assert.equal(render.hasSparkle([{key:'expedition-morale',category:'morale'}]),true);
+  assert.equal(render.hasSparkle([{key:'expedition-morale',category:'morale-tired'}]),false);
+  let clicks=0;const node=render(h,{name:'舰娘',damage:'heavy',sparkled:true},{tag:'button',props:{onClick:()=>clicks++}});
+  assert.equal(node.props['data-sparkled'],true);assert(node.children.some(child=>child?.props.className==='paa-portrait-damage'));
+  const effect=node.children.find(child=>child?.props.className==='paa-portrait-sparkles');
+  assert.equal(effect.props['aria-hidden'],true);assert.equal(effect.children.length,5);
+  node.props.onClick();assert.equal(clicks,1);
+  const ordinary=render(h,{name:'舰娘',sparkled:false});assert.equal(ordinary.props['data-sparkled'],undefined);
+  assert(!ordinary.children.some(child=>child?.props.className==='paa-portrait-sparkles'));
+});
 test('current fleet and editable cards observe damage per instance and clear it after repair',()=>{
   const store=require('../helpers/workbench_fixture')();
   store.info.ships[1].api_nowhp=20;store.info.ships[1].api_maxhp=40;

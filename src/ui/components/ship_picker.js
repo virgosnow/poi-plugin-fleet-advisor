@@ -49,7 +49,7 @@ function createShipPicker(React){
     const {shipPortrait,damageState}=portraitModel;
     const portrait=row=>{const ship=store?.info?.ships?.[row.id],key=`${ship?.api_ship_id}:${damageState(ship)||'normal'}`,cache=portraitCache.current;
       if(!cache.urls.has(key))cache.urls.set(key,shipPortrait(store,ship,undefined,cache.graphIndex,presentationModel.portraitUrl));
-      const image=cache.urls.get(key);return renderShipPortrait(h,{name:row.name,...image,portrait:image.portrait||row.portrait},
+      const image=cache.urls.get(key);return renderShipPortrait(h,{name:row.name,...image,portrait:image.portrait||row.portrait,sparkled:renderShipPortrait.isSparkled(ship?.api_cond)},
         {props:{className:'paa-wb-portrait'},lazy:true});};
     const first=Math.min(start,Math.max(0,rows.length-WINDOW_SIZE)),end=Math.min(rows.length,first+WINDOW_SIZE);
     const windowStart=top=>Math.min(Math.max(0,Math.floor(top/ROW_STEP)-OVERSCAN),Math.max(0,rows.length-WINDOW_SIZE));
