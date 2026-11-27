@@ -57,6 +57,7 @@ test('merged arrival probabilities render one complete journey and one unchanged
   assert.deepEqual(arrival.warnings,[],'the full journey list replaces duplicate per-fork probability warnings');
   assert.equal(text(rows[0].children[0]),branches[0].nodes.join('→'),'the most likely journey appears first');
   assert.equal(all(tree,n=>n.type==='ul'&&n.props['aria-label']==='各路线到达概率').length,1);
+  assert(!text(tree).includes('所选合流路线'),'the header already presents the selected route total');
   for(let i=0;i<rows.length;i++){
     assert.equal(text(rows[i].children[0]),branches[i].nodes.join('→'));
     assert.equal(text(rows[i].children[1]),`${Math.round(branches[i].chance.probability*1000)/10}%`);
@@ -66,6 +67,12 @@ test('merged arrival probabilities render one complete journey and one unchanged
   assert.equal(all(tree,n=>n.type==='button').length,0,'the card retains its existing disclosure interaction');
   assert.equal(arrivalNote(h,{note:''}),null);
   assert(text(arrivalNote(h,{note:'能动分歧请按所选路线选择出口'})).includes('能动分歧'));
+});
+
+test('non-duplicated routing guidance remains visible with the journey list',()=>{
+  const rows=[{nodes:['A','B'],probability:.5,value:'50%'},{nodes:['C','D'],probability:.5,value:'50%'}];
+  const arrival=withArrivalNotes({value:'到达概率 100%'},[{kind:'probabilitySummary',text:'分支在后续节点汇合'},...rows]);
+  assert(text(arrivalNote(h,arrival)).includes('分支在后续节点汇合'));
 });
 
 test('adaptive 2-3 sums the same fleet’s Boss-bound branches and highlights each viable journey',()=>{

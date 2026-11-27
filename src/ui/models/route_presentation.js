@@ -40,7 +40,9 @@ function arrivalNote(h,arrival){
   // A non-certain journey also proves another exit, even when that exit does
   // not lead to the target and therefore has no row in the goal-path list.
   const multiple=branches.length>1||arrival.hasOtherBranches||branches.some(row=>Number.isFinite(row.probability)&&row.probability>0&&row.probability<1-1e-9);
-  const lines=allLines.filter(row=>row.kind!=='phase'&&(multiple||/^能动分[歧岐]/.test(row.text||'')));
+  const lines=allLines.filter(row=>row.kind!=='phase'&&
+    !(row.kind==='probabilitySummary'&&/^所选合流路线(?:\s|$)/.test(row.text||''))&&
+    (multiple||/^能动分[歧岐]/.test(row.text||'')));
   if(!lines.length)return null;
   const content=[];
   for(let i=0;i<lines.length;i++){

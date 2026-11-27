@@ -99,6 +99,8 @@ test('shared SVG resize callback preserves screen scale across small and expande
   assert.equal(children.get('.paa-map-probability-leader').attributes.d,
     children.get('.paa-map-probability-leader-shadow').attributes.d);
   Object.assign(dataset,markerDataset(makeMarker(true)));
+  scale=.2;assert.equal(require('../../src/ui/maps/route_probabilities').reprojectProbabilityLabels(svg),true);
+  assert.match(attributes.transform,/scale\(5\)$/,'transient resize retains a screen-sized label');
   scale=1.25;layoutProbabilityLabels(svg,layout,true,true);assert.match(attributes.transform,/scale\(0\.8\)$/);
   assert.equal(attributes['data-mode'],'inline');
   assert.equal(children.get('.paa-map-probability-background').attributes.display,'inline');

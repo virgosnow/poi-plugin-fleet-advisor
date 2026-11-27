@@ -39,7 +39,7 @@ function actualMapLayout(area,preview,selectedPath=[],asset){
     backgroundRoutes:Object.entries(map.lines).map(([key,route])=>({key,...route})),
     // Without a loading state, expose geometry only. Runtime images always
     // come from the verified persistent cache, never the development atlases.
-    image:asset?.parts?.[0]?.image,images:asset?.parts||[],
+    image:asset?.parts?.[0]?.image,images:asset?.parts||[],mutedRoutesImage:asset?.mutedRoutesImage,
     source:map.source.kind==='gamePhasedAtlas'?map.source.url:manifest.source.repository,real:true};
 }
 module.exports={actualMapLayout,bossSymbol,startSymbol,bossDisplaySymbol};

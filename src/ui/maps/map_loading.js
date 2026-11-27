@@ -3,7 +3,7 @@ const mapResources=require('../../host/map_resources');
 const manifest=require('../../../data/sortie/maps/index.json');
 
 module.exports=function createMapLoading(React,{getStore,createCache=()=>mapResources.createPoiMapResources()}){
-  let cache;
+  let cache;const useMutedRouteLayer=require('./muted_route_layer').createMutedRouteLayer(React);
   return function useMapLoading(area,active){
     const [state,setState]=React.useState(null),[attempt,setAttempt]=React.useState(0);
     const ip=area?getStore()?.info?.server?.ip:undefined;
@@ -17,6 +17,7 @@ module.exports=function createMapLoading(React,{getStore,createCache=()=>mapReso
       });
       return ()=>{alive=false;};
     },[area,active,ip,attempt]);
-    return {...(state?.area===area?state:{area,status:'loading'}),retry:()=>setAttempt(n=>n+1)};
+    const mutedRoutesImage=useMutedRouteLayer(active?area:null,state);
+    return {...(state?.area===area?state:{area,status:'loading'}),mutedRoutesImage,retry:()=>setAttempt(n=>n+1)};
   };
 };

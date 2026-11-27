@@ -1,6 +1,9 @@
 'use strict';
 
 const FONT_SIZE=11,EXPANDED_FONT_SIZE=13,HEIGHT=18,EXPANDED_HEIGHT=20,GAP=4;
+// Reuse settled positions on the same map and zoom; never retain DOM elements.
+const placementCache=new Map(),PLACEMENT_CACHE_LIMIT=24;
+const renderedOffsets=new WeakMap();
 const isStart=id=>id==='start'||String(id).startsWith('start#');
 const edgeKey=edge=>`${edge.from}>${edge.to}`;
 const sameFrom=(a,b)=>a===b||isStart(a)&&isStart(b);
@@ -300,9 +303,19 @@ function layoutProbabilityLabels(svg,layout,compact=false,fixedNodes=false){
       fromX:Number(d.probabilityFromX),fromY:Number(d.probabilityFromY),
       toX:Number(d.probabilityToX),toY:Number(d.probabilityToY)};
   });
-  const placed=placeProbabilityLabels({labels,nodes,routes:routeObstacles(layout),width:layout.width,height:layout.height,
-    scale,real:layout.real,compact,fixedNodes});
+  const routes=routeObstacles(layout);
+  const key=JSON.stringify([layout.width,layout.height,scale,layout.real,compact,fixedNodes,labels,
+    nodes.map(({id,x,y,boss,active})=>({id,x,y,boss,active})),routes]);
+  let placed=placementCache.get(key);
+  if(placed){placementCache.delete(key);placementCache.set(key,placed);}
+  else{
+    placed=placeProbabilityLabels({labels,nodes,routes,width:layout.width,height:layout.height,
+      scale,real:layout.real,compact,fixedNodes});
+    placementCache.set(key,placed);
+    if(placementCache.size>PLACEMENT_CACHE_LIMIT)placementCache.delete(placementCache.keys().next().value);
+  }
   placed.forEach((label,i)=>{
+    renderedOffsets.set(elements[i],{x:(label.x-labels[i].x)*scale,y:(label.y-labels[i].y)*scale});
     elements[i].setAttribute('transform',`translate(${label.x} ${label.y}) scale(${label.inverseScale})`);
     elements[i].setAttribute('data-mode',label.mode);
     const element=elements[i];
@@ -324,4 +337,18 @@ function layoutProbabilityLabels(svg,layout,compact=false,fixedNodes=false){
   });
 }
 
-module.exports={probabilityMarkers,layoutProbabilityLabels,placeProbabilityLabels,edgeAnchor};
+// While the chart is animating, retain each callout's screen-space offset and
+// its existing leader; solve obstacle avoidance once the size has settled.
+function reprojectProbabilityLabels(svg){
+  const elements=Array.from(svg.querySelectorAll('.paa-map-probability'));
+  if(!elements.length)return true;
+  const matrix=svg.getScreenCTM(),scale=matrix&&Math.hypot(matrix.a,matrix.b);
+  if(!(scale>0)||elements.some(element=>!renderedOffsets.has(element)))return false;
+  for(const element of elements){
+    const offset=renderedOffsets.get(element),x=Number(element.dataset.probabilityX),y=Number(element.dataset.probabilityY);
+    element.setAttribute('transform',`translate(${x+offset.x/scale} ${y+offset.y/scale}) scale(${1/scale})`);
+  }
+  return true;
+}
+
+module.exports={probabilityMarkers,layoutProbabilityLabels,reprojectProbabilityLabels,placeProbabilityLabels,edgeAnchor};

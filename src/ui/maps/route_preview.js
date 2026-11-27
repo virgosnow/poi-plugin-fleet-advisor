@@ -6,7 +6,7 @@ const localized=require('./map_localization');
 const {actualMapLayout,bossSymbol,startSymbol,bossDisplaySymbol}=require('./map_assets');
 const {positions:airbasePositions,airbaseSymbol}=require('./airbase_markers');
 const {mapPan}=require('./map_pan');
-const {probabilityMarkers,layoutProbabilityLabels}=require('./route_probabilities');
+const {probabilityMarkers,layoutProbabilityLabels,reprojectProbabilityLabels}=require('./route_probabilities');
 const {maps:landBaseMaps}=require('../../../data/sortie/land_base/maps.json');
 const {nodeRadius:landBaseNodeRadius}=require('../../domain/combat/land_base');
 // Color and shape communicate encounter types independently of route selection.
@@ -71,9 +71,10 @@ const selectionMarker=(h,node,radius,real)=>{
 // Enlarged maps use screen-sized markers, while positions and route sprites
 // still follow the map's viewBox. Never scale a node around the map origin.
 const mapGeometryRef=(layout,compact,fixedNodes)=>{
-  let observer,scaledMarkers=[];
+  let observer,scaledMarkers=[],settleTimer=null;
   return svg=>{
     observer?.disconnect();
+    if(settleTimer!==null){clearTimeout(settleTimer);settleTimer=null;}
     // React does not own these transforms. Clear them when this ref is
     // replaced, so a reused circle cannot retain the enlarged-map scale.
     for(const marker of scaledMarkers)marker.removeAttribute('transform');
@@ -86,7 +87,14 @@ const mapGeometryRef=(layout,compact,fixedNodes)=>{
         const {markerX:x,markerY:y,markerRadius:radius,markerPixels:pixels}=marker.dataset;
         marker.setAttribute('transform',`translate(${x} ${y}) scale(${pixels/(radius*scale)}) translate(${-x} ${-y})`);
       }
-      layoutProbabilityLabels(svg,layout,compact,fixedNodes);
+      const transitioning=()=>!!svg.closest?.('.paa-wb-left[data-map-transition]');
+      if(transitioning()&&reprojectProbabilityLabels(svg)){
+        if(settleTimer!==null)clearTimeout(settleTimer);
+        const settle=()=>{settleTimer=null;if(!svg.isConnected)return;
+          if(transitioning()){settleTimer=setTimeout(settle,100);return;}
+          layoutProbabilityLabels(svg,layout,compact,fixedNodes);};
+        settleTimer=setTimeout(settle,100);
+      }else layoutProbabilityLabels(svg,layout,compact,fixedNodes);
     };
     const ResizeObserver=svg.ownerDocument.defaultView.ResizeObserver;
     if(ResizeObserver){observer=new ResizeObserver(resize);observer.observe(svg);}
@@ -274,8 +282,10 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
       // at some aerial nodes. Remove those marks before drawing uniform nodes.
       // Keep the base terrain intact; route sprites are drawn after this mask.
       ...(layout.backgrounds||[]).map((frame,i)=>h('g',{key:`bg-${i}`,mask:compact&&layout.real&&i>0?`url(#${nodeMask})`:undefined},sprite(frame))),
-      ...(layout.backgroundRoutes||[]).map(route=>h('g',{key:`muted-${route.key}`,className:'paa-real-route-muted'},
-        sprite(route.sprite,route.x,route.y,'muted'))),
+      ...(layout.mutedRoutesImage?[h('image',{key:'muted-layer',className:'paa-real-route-muted-layer',
+        href:layout.mutedRoutesImage,x:0,y:0,width:layout.width,height:layout.height,style:{pointerEvents:'none'}})]:
+        (layout.backgroundRoutes||[]).map(route=>h('g',{key:`muted-${route.key}`,className:'paa-real-route-muted'},
+          sprite(route.sprite,route.x,route.y,'muted')))),
       ...layout.edges.filter(e=>!layout.real||activeEdges.has(`${e.from}>${e.to}`)).map(edge=>{
         const a=positions.get(edge.from),b=positions.get(edge.to),selected=activeEdges.has(`${edge.from}>${edge.to}`);
         if(layout.real&&edge.sprite)return h('g',{key:`${edge.from}>${edge.to}`,className:'paa-real-route'},
@@ -365,3 +375,4 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
     !nodePopup&&detail?h('div',{className:'paa-node-detail'},...detail):null);
 };
 module.exports.bossIcon=bossIcon;
+module.exports.mapGeometryRef=mapGeometryRef;

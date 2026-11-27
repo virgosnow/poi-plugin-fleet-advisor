@@ -370,6 +370,23 @@ test('multi-stage charts always include final-stage physical lines while route e
   }
 });
 
+test('a merged muted layer keeps active lines, nodes and their interactions intact',()=>{
+  const h=(type,props,...children)=>({type,props:props||{},children});
+  const collect=(tree,predicate)=>!tree||typeof tree!=='object'?[]:
+    [...(predicate(tree)?[tree]:[]),...(tree.children||[]).flat(Infinity).flatMap(child=>collect(child,predicate))];
+  const profile=require('../../src/domain/routes/sortie_profile').previewForMap('2-3');
+  profile.highlightPaths=[['A','D','G']];let selected=null;
+  const render=require('../../src/ui/maps/route_preview'),options={profile,compact:true,showDetails:false,
+    onNode:id=>{selected=id;},onBackground:()=>{selected=null;}};
+  const original=render(h,options),merged=render(h,{...options,mapAsset:{mutedRoutesImage:'data:image/png;base64,layer'}});
+  const all=(tree,cls)=>collect(tree,n=>n.props.className===cls);
+  assert(all(original,'paa-real-route-muted').length>0);assert.equal(all(merged,'paa-real-route-muted').length,0);
+  assert.equal(all(merged,'paa-real-route-muted-layer').length,1);
+  assert.equal(all(original,'paa-real-route').length,all(merged,'paa-real-route').length);
+  const nodes=collect(merged,n=>n.props.className?.includes('paa-map-node '));assert(nodes.length>0);
+  nodes[0].props.onClick({stopPropagation(){}});assert.notEqual(selected,null);
+});
+
 test('actual-map preview can be switched, enlarged and reports line-shape fallback honestly',()=>{
   const h=(type,props,...children)=>({type,props:props||{},children});
   const preview={nodes:[{id:'start',kind:'start'},{id:'C',kind:'battle'},{id:'E',kind:'battle'},
