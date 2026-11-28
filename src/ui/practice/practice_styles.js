@@ -149,7 +149,7 @@ ${trainingPoolOverflowRules}
 .paa-practice-resources .paa-practice-resource-items{display:flex;align-items:center;gap:9px;min-width:0;overflow-x:auto;white-space:nowrap;font-variant-numeric:tabular-nums;scrollbar-width:thin}
 .paa-practice-resources .paa-practice-consumption-item{gap:3px;color:var(--paa-text)}
 .paa-workbench .paa-practice-narrow-overlay{display:none}
-@container(max-width:780px){
+@container paa-pane (max-width:780px){
  .paa-workbench[data-kind=practice] .paa-wb-columns{display:flex;flex-direction:column;align-items:stretch}
  .paa-workbench[data-kind=practice] :is(.paa-wb-left,.paa-wb-right){display:contents}
  .paa-workbench[data-kind=practice] .paa-wb-left>.paa-practice-context{order:0;padding:0;border:0;background:transparent}
