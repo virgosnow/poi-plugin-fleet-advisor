@@ -1087,15 +1087,17 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const root=questFocusRef.current,veil=sharedVeil.current;
       if(!resultsPending||!root||!veil)return;
       const region=root.querySelector(`[data-result-region="${kind==='normal'?'route':'expedition'}"]`),tasks=root.querySelector(':scope > .paa-quest-section');
+      const outcome=kind==='expedition'?root.querySelector('.paa-exp-outcome'):null;
       const update=()=>{
-        const parent=veil.offsetParent||root,frame=parent.getBoundingClientRect(),end=tasks?.getBoundingClientRect(),start=region?.getClientRects().length?region.getBoundingClientRect():end;
+        const parent=veil.offsetParent||root,frame=parent.getBoundingClientRect(),end=tasks?.getBoundingClientRect();
+        const start=outcome?.getClientRects().length?outcome.getBoundingClientRect():region?.getClientRects().length?region.getBoundingClientRect():end;
         if(!start||!end)return;
         const left=Math.min(start.left,end.left),right=Math.max(start.right,end.right);
         Object.assign(veil.style,{top:`${start.top-frame.top-parent.clientTop}px`,left:`${left-frame.left-parent.clientLeft}px`,
           width:`${right-left}px`,height:`${Math.max(0,end.bottom-start.top)}px`});
       };
       update();const win=root.ownerDocument?.defaultView,observer=win?.ResizeObserver?new win.ResizeObserver(update):null;
-      observer?.observe(root);if(region)observer?.observe(region);if(tasks)observer?.observe(tasks);
+      observer?.observe(root);if(region)observer?.observe(region);if(tasks)observer?.observe(tasks);if(outcome)observer?.observe(outcome);
       win?.addEventListener('resize',update);
       return()=>{observer?.disconnect();win?.removeEventListener('resize',update);};
     },[resultsPending,kind,questFocusOpen,hidden]);
@@ -1104,7 +1106,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const stableResult=(key,...children)=>{
       if(!resultsPending||!resultViews.current.has(key))resultViews.current.set(key,children);
       return h('div',{className:'paa-wb-calculation-region','data-result-region':key,'aria-busy':!!resultsPending},
-        h('div',{className:'paa-wb-calculation-content','aria-hidden':resultsPending||undefined,inert:resultsPending?'':undefined},
+        h('div',{className:'paa-wb-calculation-content','aria-hidden':resultsPending&&key!=='expedition'||undefined,inert:resultsPending?'':undefined},
           key==='route'?airbase:null,...resultViews.current.get(key)),
         null);
     };

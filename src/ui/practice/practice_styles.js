@@ -86,7 +86,7 @@ ${trainingPoolOverflowRules}
 .paa-practice[data-calculating=true] .paa-practice-enemy-content{opacity:.45}
 /* Left-side controls and forecasts stay in place, including in narrow layouts. */
 .paa-practice[data-calculating=true] .paa-wb-left>:is(.paa-practice-context,.paa-practice-opponent-section,.paa-practice-forecast-section,.paa-quest-section){position:relative;isolation:isolate}
-.paa-practice[data-calculating=true] .paa-wb-left>:is(.paa-practice-context,.paa-practice-opponent-section,.paa-practice-forecast-section,.paa-quest-section)::after{content:'';position:absolute;inset:0;z-index:10;border-radius:10px;background:rgba(112,128,150,.18);cursor:progress;pointer-events:auto}
+.paa-practice[data-calculating=true] .paa-wb-left>:is(.paa-practice-context,.paa-practice-opponent-section,.paa-practice-forecast-section,.paa-quest-section)::after{content:'';position:absolute;inset:0;z-index:40;border-radius:10px;background:rgba(112,128,150,.18);cursor:progress;pointer-events:auto}
 .paa-practice-opponent-layout[data-has-opponents=true]{min-height:260px}
 .paa-practice-opponents{position:relative;display:grid;gap:6px;min-width:0;transition:margin-right .38s ease}
 .paa-practice-opponent-layout[data-open=true] .paa-practice-opponents{margin-right:calc(var(--paa-opponent-detail-width) + 8px)}

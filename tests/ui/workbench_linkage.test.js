@@ -1833,15 +1833,25 @@ test('left-side calculation also covers related tasks',()=>{
     assert.equal(left.children.at(-1),tasks,'related tasks retain their layout and focus behavior');
     assert.equal(result.props['aria-busy'],true);assert.equal(veil.props.role,'status');
     assert.equal(tasks.props.calculating,true,'the shared veil also disables task controls');
+    if(kind==='expedition'){
+      const content=h.find(result,n=>n.props.className==='paa-wb-calculation-content');
+      assert.equal(content.props['aria-hidden'],undefined,'expedition time and status stay visible');
+      assert.equal(content.props.inert,'','the previous result cannot be edited');
+      const goal=h.find(left,n=>n.props.className==='paa-exp-goal-field');
+      assert(goal.children[0].children[1].children.every(button=>button.props.disabled),'goal choices are disabled during calculation');
+      assert.equal(h.find(left,n=>n.type?.name==='AreaPicker').props.disabled,true);
+    }
     const regionNode={getClientRects:()=>[1],getBoundingClientRect:()=>({top:120,left:30,right:330,width:300})};
+    const outcomeNode={getClientRects:()=>[1],getBoundingClientRect:()=>({top:160,left:30,right:330,width:300})};
     const taskNode={getBoundingClientRect:()=>({top:420,bottom:480,left:30,right:330,width:300})};
     const root={clientTop:1,clientLeft:1,getBoundingClientRect:()=>({top:20,left:10}),
-      querySelector:selector=>selector.includes('data-result-region')?regionNode:taskNode,
+      querySelector:selector=>selector.includes('data-result-region')?regionNode:selector==='.paa-exp-outcome'?outcomeNode:taskNode,
       ownerDocument:{defaultView:{addEventListener(){},removeEventListener(){}}}};
     const overlay={style:{},offsetParent:root};left.props.ref.current=root;veil.props.ref.current=overlay;
     const effect=h.effects.filter(item=>String(item.fn).includes('veil.offsetParent')).at(-1);
     const cleanup=effect.fn();
-    assert.deepEqual(overlay.style,{top:'99px',left:'19px',width:'300px',height:'360px'},'one overlay reaches from the result to the bottom of the task panel');
+    assert.deepEqual(overlay.style,{top:kind==='expedition'?'139px':'99px',left:'19px',width:'300px',height:kind==='expedition'?'320px':'360px'},
+      'one overlay reaches from the result, starting at expedition departure conditions, to the bottom of the task panel');
     cleanup();left.props.ref.current=null;veil.props.ref.current=null;
     h.set('working',false);h.set('activity','');h.set('slots',[]);
     assert.equal(h.find(h.render(),n=>n.type?.name==='QuestSection').props.calculating,false);
@@ -3311,7 +3321,7 @@ test('expedition goal switches reuse the prepared pair and changed manual constr
   await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();assert.equal(calls,5,'another mission requires a new pair');
 });
 
-test('one right-side calculation overlay covers metrics and fleet cards without replacing ship slots',()=>{
+test('calculation covers fleet cards in normal and expedition workbenches without replacing ship slots',()=>{
   for(const kind of ['normal','expedition']){
     const h=harness(kind);h.set('slots',[W.entry(h.store,2),null,null,null,null,null]);
     const grid=tree=>h.find(tree,n=>n.props.className==='paa-wb-ships');

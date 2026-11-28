@@ -106,6 +106,7 @@ module.exports=`
 ${require('../components/ship_card_styles').grid}.paa-wb-fleet-results{position:relative;min-width:0}.paa-wb-fleet-results-content{display:flex;flex-direction:column;gap:12px;min-width:0}.paa-wb-fleet-results-content[aria-hidden=true]{pointer-events:none;user-select:none}
 .paa-wb-left>.paa-wb-calculation-region[aria-busy=true]{overflow:clip;isolation:isolate}
 .paa-wb-left[data-calculating=true]{position:relative}.paa-wb-left>.paa-quest-section[aria-busy=true]{opacity:.45;pointer-events:none;user-select:none}.paa-wb-left>.paa-wb-shared-calculation{z-index:3}.paa .paa-workbench .paa-wb-left[data-quest-focus=true]>.paa-wb-shared-calculation{display:flex!important;opacity:1!important;pointer-events:auto!important}
+.paa-wb-calculation-region[data-result-region=expedition][aria-busy=true] :is(.paa-exp-outcome,.paa-exp-income){opacity:.45}
 .paa-wb-fleet-overlay .paa-wb-calculation-label{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;width:208px;max-width:100%;gap:8px;padding:16px 20px;white-space:normal;text-align:center}
 .paa-wb-fleet-overlay .paa-wb-calculation-heading{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;font-size:13px;font-weight:600;line-height:18px}
 .paa-wb-fleet-overlay .paa-wb-calculation-heading .paa-wb-calculation-spinner{width:13px;height:13px;border-width:2px}

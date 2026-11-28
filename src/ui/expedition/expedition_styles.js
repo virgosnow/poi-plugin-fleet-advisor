@@ -8,6 +8,8 @@ module.exports=`
 .paa-workbench[data-kind=expedition] .paa-picker-title{flex:0 0 max-content;min-width:3.5em;color:var(--paa-text);font-size:14px;font-weight:600;line-height:22px;white-space:nowrap}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-area-picker{gap:10px}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-area-trigger{height:40px;min-height:40px;gap:8px;padding:7px 32px 7px 16px;border-radius:6px;background:var(--paa-card);color:var(--paa-text)}
+.paa-workbench[data-kind=expedition] .paa-wb-left[data-calculating=true] .paa-wb-context-controls{position:relative}
+.paa-workbench[data-kind=expedition] .paa-wb-left[data-calculating=true] .paa-wb-context-controls::after{content:'';position:absolute;inset:0;z-index:1;border-radius:8px;background:color-mix(in srgb,var(--paa-card) 55%,transparent);cursor:progress}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-area-trigger[aria-expanded=true]{border-radius:6px 6px 0 0}
 .paa-area-picker[data-kind=expedition] .paa-mission-selected-state{flex:none}
 .paa-exp-goal-field{display:flex;align-items:center;gap:10px;min-width:0}

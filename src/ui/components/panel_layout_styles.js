@@ -260,6 +260,7 @@ module.exports=`
 .paa .paa-practice-forecast-detail>div { flex:1;min-height:102px;box-sizing:border-box;padding-top:0 }
 .paa .paa-practice-forecast-detail .paa-practice-forecast { height:100% }
 .paa .paa-workbench[data-kind=practice] .paa-wb-left .paa-practice-forecast,
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section,
 .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section { scrollbar-gutter:auto }
 .paa .paa-practice-forecast-detail .paa-practice-pie { height:min(100%,112px);min-height:92px;width:auto;aspect-ratio:1 }
 @container practice-forecast (max-width:260px) {

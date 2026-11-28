@@ -47,6 +47,8 @@ test('practice recommendation blocks the retained cards with shared progress unt
  assert.equal(left.props['aria-busy'],true);assert.equal(left.props.inert,'');
  assert.equal(result.props['aria-busy'],true);assert.equal(walk(result).find(n=>n.props.className==='paa-wb-fleet-results-content').props.inert,'');
  assert(walk(result).some(n=>n.props.className==='paa-wb-calculating paa-wb-fleet-overlay'));
+ assert(walk(result).some(n=>n.props.className==='paa-wb-calculating paa-wb-fleet-overlay paa-practice-narrow-overlay'),
+   'the narrow layout has a calculation overlay anchored to the fleet cards');
  assert.equal(walk(result).filter(n=>n.props.className==='paa-wb-empty').length,6);
  await new Promise(done=>setTimeout(done,35));assert.equal(typeof report,'function');
  report({stage:'practice'});tree=render();let progress=walk(tree).find(n=>n.type?.name==='CalculationProgress');
