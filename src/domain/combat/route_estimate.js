@@ -150,7 +150,7 @@ function combineBranches(readings){
     '总评价在所选分支内按参考概率加权；逐点明细为综合较不利分支的参考场景'])],
     diagnostics:{...conservative.diagnostics,representativePath:conservative.path,branches:summary}};
 }
-function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,objectiveEnemyIds,objectiveEnemyGroups,_singleBranch=false}={}){
+function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,objectiveEnemyIds,objectiveEnemyGroups,timeBudgetMs,_singleBranch=false}={}){
   if(!scheme?.ships?.length||scheme.ships.length>6)return unknown('舰队资料不足');
   if(!profile||profile.referenceOnly||!profile.selectedPathsVerified)return unknown('所选路线尚未核对');
   if(!Number.isInteger(samples)||samples<LIMITS.samples||samples>64||samples%2)return unknown('参考场景数量无效');
@@ -161,7 +161,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       const rows=[];
       for(let i=0;i<profile.routePaths.length;i++){
         const result=evaluateRoute(store,scheme,{...profile,routePaths:[profile.routePaths[i]]},
-          {route,airPower,landBases,now,seed,samples,objectiveEnemyIds,objectiveEnemyGroups,_singleBranch:true});
+          {route,airPower,landBases,now,seed,samples,objectiveEnemyIds,objectiveEnemyGroups,timeBudgetMs,_singleBranch:true});
         if(result.status!=='estimated')return result;
         rows.push({probability:chances[i],result});
       }
@@ -170,7 +170,8 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   }
   const encounterStage=profile.encounterStage&&profile.encounterStage!=='unknown'?profile.encounterStage:
     require('./encounter_stage').encounterStage(store,profile.area,route?.phase);
-  const start=now(),timeMs=(landBases?.some(base=>base.targets?.some(Boolean))?200:LIMITS.timeMs)*samples/LIMITS.samples,
+  const defaultBudget=landBases?.some(base=>base.targets?.some(Boolean))?200:LIMITS.timeMs;
+  const start=now(),timeMs=Math.max(defaultBudget,Number.isFinite(timeBudgetMs)?timeBudgetMs:0)*samples/LIMITS.samples,
     evidence=routeEncounters({...profile,encounterStage});
   if(evidence.status==='unknown')return unknown(evidence.reasons?.join('；')||'路线敌情待确认');
   const fleet=scheme.ships.map(entry=>projectedHull(store,entry));

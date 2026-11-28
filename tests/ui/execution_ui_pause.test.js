@@ -205,6 +205,24 @@ test('airbase changes refresh the selected map while keeping the draft',t=>{
   assert(find(h.tree,n=>n.props['aria-label']==='航程 9'));
 });
 
+test('base synchronization revalidates an unavailable draft and preserves its fleet',t=>{
+  const mapLoading=require.cache[require.resolve('../../src/ui/maps/map_loading')]||require('../../src/ui/maps/map_loading')&&require.cache[require.resolve('../../src/ui/maps/map_loading')];
+  t.mock.method(mapLoading,'exports',()=>()=>({status:'ready'}));
+  let store=fixture();store.airbaseSync={complete:false,relocationsComplete:false};
+  const controller=new Controller({getStore:()=>store}),service={getRecommendationFilters:()=>({}),createSnapshot:()=>({snapshotId:'readonly'}),listNormalMaps:()=>({maps:[]}),preview:(...args)=>controller.preview(...args)};
+  const original=W.inspect;
+  t.mock.method(W,'inspect',(...args)=>store.airbaseSync.relocationsComplete?original(...args):
+    {valid:false,scheme:W.scheme(args[2],args[3].fleet),error:'飞机状态待同步'});
+  const h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
+  h.render({kind:'normal',busy:false,hidden:false});h.set('slots',[W.entry(store,1),null,null,null,null,null]);
+  h.render();h.flushChecks();assert.equal(h.get('report').valid,false);
+  const draft=h.get('slots'),revision=h.get('revision');
+  store={...store,airbaseSync:{complete:true,relocationsComplete:true}};
+  const timer=h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));
+  timer.fn();h.render();assert.equal(h.get('revision'),revision+1);h.flushChecks();
+  assert.equal(h.get('report').valid,true);assert.equal(h.get('slots'),draft);
+});
+
 test('a changed draft after sortie refreshes its portrait and marks the old forecast for explicit recalculation',t=>{
   const mapLoading=require.cache[require.resolve('../../src/ui/maps/map_loading')]||require('../../src/ui/maps/map_loading')&&require.cache[require.resolve('../../src/ui/maps/map_loading')];
   t.mock.method(mapLoading,'exports',()=>()=>({status:'ready'}));

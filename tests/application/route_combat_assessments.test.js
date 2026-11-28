@@ -16,6 +16,28 @@ test('each route assesses its own merged fleet and matching stage',async()=>{
   assert.equal(calls[0].settings.fleet,2);
 });
 
+test('the selected route is assessed and published before other routes finish',async()=>{
+  let release;const events=[];
+  const run=createRouteCombatAssessor({merge:(_store,_slots,scheme)=>scheme.ships,
+    inspect:(_service,_store,slots)=>({valid:true,scheme:{ships:slots}}),yieldControl:async()=>{},
+    assess:async({option})=>{if(option.key==='other')await new Promise(resolve=>{release=resolve;});return {status:'estimated'};}});
+  const options=['other','selected'].map(key=>({key,row:{scheme:{ships:[{id:1}]}}}));
+  const promise=run({options,priorityKey:'selected',onResult:(option,result)=>events.push([option.key,result.status])});
+  for(let i=0;i<10&&!release;i++)await new Promise(resolve=>setImmediate(resolve));
+  assert(release);assert.deepEqual(events,[['selected','estimated']]);
+  release();await promise;assert.deepEqual(events,[['selected','estimated'],['other','estimated']]);
+});
+
+test('other routes wait until the selected result has been released',async()=>{
+  let release;const events=[];const gate=new Promise(resolve=>{release=resolve;});
+  const run=createRouteCombatAssessor({merge:()=>[],inspect:()=>({valid:true}),yieldControl:async()=>{},
+    assess:({option})=>{events.push(option.key);return {status:'estimated'};}});
+  const options=['other','selected'].map(key=>({key,row:{scheme:{ships:[]}}}));
+  const pending=run({options,priorityKey:'selected',waitAfterPriority:()=>gate});
+  await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(events,['selected']);
+  release();await pending;assert.deepEqual(events,['selected','other']);
+});
+
 test('base planning receives the merged fleet inspection for each route',async()=>{
  const report={valid:true,route:{area:'6-5',ships:[{id:2}]},scheme:{ships:[{id:2}]}},seen=[];
  const run=createRouteCombatAssessor({merge:()=>[{id:2}],inspect:()=>report,

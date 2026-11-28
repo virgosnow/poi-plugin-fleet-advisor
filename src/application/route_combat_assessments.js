@@ -9,10 +9,15 @@ const {valid:validComparison,preservesRouting,improvesOrMatches}=require('./join
 function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
   yieldControl=()=>new Promise(resolve=>setTimeout(resolve,0))}={}){
   if(typeof merge!=='function'||typeof inspect!=='function')throw new TypeError('Route assessor requires merge and inspect functions');
-  return async function assessRouteChoices({store,service,slots,fleet,settings={},options,landBases,selectLandBaseCombat,refineLandBaseEquipment,onTiming,onPrepared,
+  return async function assessRouteChoices({store,service,slots,fleet,settings={},options,landBases,selectLandBaseCombat,refineLandBaseEquipment,onTiming,onPrepared,onResult,priorityKey,waitAfterPriority,
     isCancelled=()=>false}){
     const outcomes=Object.create(null);
-    for(const option of options||[]){
+    const notify=async option=>{
+      onResult?.(option,outcomes[option.key]);
+      if(option.key===priorityKey&&waitAfterPriority&&!isCancelled())await waitAfterPriority();
+    };
+    const ordered=priorityKey?[...(options||[])].sort((a,b)=>Number(b?.key===priorityKey)-Number(a?.key===priorityKey)):options||[];
+    for(const option of ordered){
       if(isCancelled())return null;
       await yieldControl();
       if(isCancelled())return null;
@@ -21,6 +26,7 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         // A bounded recommendation search not finding a candidate does not
         // prove that the route is physically impossible.
         outcomes[option.key]={status:option.status==='notFound'?'notFound':'unknown'};
+        await notify(option);
         continue;
       }
       try{
@@ -37,7 +43,7 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         }else outcomes[option.key]=await assess({store,report,option,dirty:false,landBases:proposal?.bases||proposal});
         if(isCancelled())return null;
         let chosen=outcomes[option.key].landBaseProposal||proposal;
-        if(refineLandBaseEquipment&&chosen?.bases?.some(base=>base.targets?.some(Boolean))){
+        if(refineLandBaseEquipment&&outcomes[option.key]?.status!=='unknown'&&chosen?.bases?.some(base=>base.targets?.some(Boolean))){
           // One bounded feedback step: the fitted fleet can change where base
           // support is most valuable. A changed proposal is fitted once more,
           // so the published equipment always matches the published bases.
@@ -55,6 +61,12 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
             if(isCancelled())return null;
             if(!refined)throw Error('联合配装未完成');
             if(!refined.report?.valid)throw Error(refined.report?.error||'联合配装核对失败');
+            // Keep the already compared base plan if the fleet did not
+            // change. Another full base search on the same fleet is only an
+            // extra optimization pass, not a needed consistency check.
+            if(report.scheme&&refined.report.scheme&&report.route&&refined.report.route&&
+              JSON.stringify([report.scheme,report.route,report.metrics?.airPower])===
+              JSON.stringify([refined.report.scheme,refined.report.route,refined.report.metrics?.airPower]))break;
             const reading=await assess({store,report:refined.report,option,dirty:false,landBases:chosen.bases});
             if(isCancelled())return null;
             // The previous fleet and its previous base proposal remain a
@@ -89,6 +101,8 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
           {name:'route.combat',ms:performance.now()-planned}]);
       }catch(error){
         outcomes[option.key]={status:'unknown',reasons:[error?.message||'战况暂无法计算']};
+      }finally{
+        await notify(option);
       }
     }
     return isCancelled()?null:outcomes;

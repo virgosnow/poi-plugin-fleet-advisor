@@ -83,6 +83,27 @@ test('a failed refit retains the previously checked fleet and base with a warnin
   assert(prepared[0].landBaseProposal.warnings.some(value=>value.includes('保留已核对的原配装')));
 });
 
+test('an unchanged verified fit does not repeat identical combat and base comparisons',async()=>{
+  const fleet=[{id:1,slots:[11],ex:-1}],report={valid:true,scheme:{fleet:1,ships:fleet},route:{area:'7-4',phase:'',paths:[['A','P']]},metrics:{airPower:{min:10,max:10}}};
+  const proposal={bases:[{targets:['P','P']}],warnings:[]},prepared=[];let selections=0,assessments=0,fits=0;
+  const run=createRouteCombatAssessor({merge:()=>fleet,inspect:()=>report,yieldControl:async()=>{},assess:()=>{assessments++;return reading();}});
+  const result=await run({slots:[],options:[{key:'a',row:{scheme:{ships:fleet}}}],landBases:()=>proposal,
+    selectLandBaseCombat:()=>{selections++;return {assessment:reading(),proposal};},
+    refineLandBaseEquipment:async()=>{fits++;return {slots:fleet,report:structuredClone(report)};},
+    onPrepared:(_option,value)=>prepared.push(value)});
+  assert.equal(fits,1);assert.equal(selections,1);assert.equal(assessments,0);
+  assert.equal(result.a.status,'estimated');assert.strictEqual(prepared[0].landBaseProposal,proposal);
+});
+
+test('unknown baseline does not run a joint comparison that cannot accept a result',async()=>{
+  const proposal={bases:[{targets:['P','P']}],warnings:[]};let fits=0;
+  const run=createRouteCombatAssessor({merge:()=>[],inspect:()=>({valid:true}),yieldControl:async()=>{}});
+  const result=await run({slots:[],options:[{key:'a',row:{scheme:{ships:[]}}}],landBases:()=>proposal,
+    selectLandBaseCombat:()=>({assessment:{status:'unknown',reasons:['资料不足']},proposal}),
+    refineLandBaseEquipment:async()=>{fits++;throw Error('should not run');}});
+  assert.equal(fits,0);assert.equal(result.a.status,'unknown');assert.deepEqual(result.a.reasons,['资料不足']);
+});
+
 test('a changed target after fitting causes one more fit before the final assessment',async()=>{
   const events=[],prepared=[];
   const run=createRouteCombatAssessor({merge:()=>[{id:1,item:'old'}],inspect:()=>({valid:true}),

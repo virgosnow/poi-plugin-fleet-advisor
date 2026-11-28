@@ -7,6 +7,25 @@ const {Controller}=require('../../src/application/controller');
 const W=require('../../src/ui/workbench/workbench_model');
 const plans=require('../../src/domain/routes/route_plans');
 
+test('a new request reaps a superseded active forecast before starting',async()=>{
+  const {EventEmitter}=require('node:events');let current=true,starts=0,terminations=0;
+  const worker=new RecommendationWorker({createWorker:()=>{
+    const child=new EventEmitter(),number=++starts;
+    child.terminate=async()=>{terminations++;};
+    if(number===2)setImmediate(()=>child.emit('message',{ok:true,result:{status:'estimated'}}));
+    return child;
+  }});
+  try{
+    const first=worker.run('assessWorkbenchCombat',{}, {},undefined,()=>current);
+    const rejected=assert.rejects(first,error=>error.code==='RECOMMENDATION_CANCELLED');
+    await new Promise(resolve=>setImmediate(resolve));assert.equal(starts,1);
+    current=false;
+    const second=worker.run('recommendNormalFleet',{},{});
+    assert.equal((await second).status,'estimated');await rejected;
+    assert.equal(starts,2);assert.equal(terminations,2);
+  }finally{await worker.dispose();}
+});
+
 test('workbench forecast runs off-thread on a captured snapshot and skips superseded queued jobs',async()=>{
   const store=require('../helpers/workbench_fixture')();
   Object.assign(store.info.ships[1],{api_nowhp:30,api_maxhp:30,api_soukou:[12,12],api_karyoku:[35,35],api_raisou:[30,30],

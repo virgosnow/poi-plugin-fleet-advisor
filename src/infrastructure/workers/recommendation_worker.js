@@ -60,10 +60,11 @@ async function runRecommendation(workerData,started=workerStarted,onProgress){
   try{
     if(!METHODS.has(workerData.method))throw Error('Unsupported recommendation method');
     progress?.({stage:workerData.method.includes('Equipment')?'equipment':workerData.method==='recommendExpeditionFleet'?'expedition':workerData.method==='recommendPracticeFleet'?'practice':'prepare'});
+    const workerAssessment=args=>require('../../application/combat_assessment').assessCombat({...args,timeBudgetMs:500});
     const result=workerData.method==='assessWorkbenchCombat'?
-      require('../../application/combat_assessment').assessCombat({...workerData.args,store:workerData.store}):
+      workerAssessment({...workerData.args,store:workerData.store}):
       workerData.method==='selectWorkbenchLandBaseCombat'?
-        require('../../application/land_base_combat_choice').createLandBaseCombatSelector()({...workerData.args,store:workerData.store}):
+        require('../../application/land_base_combat_choice').createLandBaseCombatSelector({assess:workerAssessment})({...workerData.args,store:workerData.store}):
       workerData.method==='recommendNormalFleet'?await require('../cache/recommendation_cache').cachedRecommendationAsync(
       workerData.cacheDir,workerData.method,workerData.store,workerData.args,async(scope,cache)=>{
         const {pool,recommend}=perf.stage('search.setup',()=>{
@@ -124,6 +125,12 @@ class RecommendationWorker {
   run(method,store,args,onProgress,isCurrent){
     if(this.closed)return Promise.reject(cancelled());
     if(!METHODS.has(method))return Promise.reject(Error('Unsupported recommendation method'));
+    // A new foreground request must not wait for a superseded background
+    // forecast. Reap only that stale job; keep the queue and other jobs intact.
+    if(this.active?.isCurrent){
+      let current=false;try{current=this.active.isCurrent();}catch(_){/* A failed freshness check is stale. */}
+      if(!current)void this.active.cancel();
+    }
     const requested=this.getDiagnostics(),diagnostics=requested?{level:requested.level==='modules'?'modules':'stages'}:null;
     const queuedAt=diagnostics?performance.now():0,generation=this.generation;
     // Serialize heavy work from different tabs/MCP callers to avoid CPU spikes.
@@ -134,7 +141,7 @@ class RecommendationWorker {
         const started=diagnostics?performance.now():0;
         const worker=this.createWorker(__filename,{workerData:{kind:'fleet-recommendation',method,store,args,cacheDir:this.cacheDir,settings,diagnostics,emitProgress:typeof onProgress==='function'}});
         let finishing=false,received=false,wasCancelled=false,completion;
-        const active={worker,cancel:()=>{wasCancelled=true;return finish(cancelled());}};
+        const active={worker,isCurrent,cancel:()=>{wasCancelled=true;return finish(cancelled());}};
         const finish=(reason,result,message)=>{
           if(finishing)return completion;finishing=true;
           completion=(async()=>{

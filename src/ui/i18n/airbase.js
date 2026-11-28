@@ -4,6 +4,7 @@ module.exports={
   "zhCN": {
     "airbase.name": "第 {number} 航空队",
     "airbase.unit": "{number} 队",
+    "airbase.syncing": "同步中",
     "airbase.mode": "{name}：{mode}",
     "airbase.metric": "{label}：{value}",
     "airbase.range": "航程 {value}",
@@ -74,6 +75,7 @@ module.exports={
     "基地航空队航程待确认": "基地航空隊の航続距離は要確認",
     "airbase.name": "第{number}航空隊",
     "airbase.unit": "第{number}部隊",
+    "airbase.syncing": "同期中",
     "airbase.mode": "{name}：{mode}",
     "airbase.metric": "{label}：{value}",
     "airbase.range": "航続距離 {value}",
@@ -149,6 +151,7 @@ module.exports={
     "基地航空队航程待确认": "基地航空隊航程待確認",
     "airbase.name": "第 {number} 航空隊",
     "airbase.unit": "第 {number} 隊",
+    "airbase.syncing": "同步中",
     "airbase.mode": "{name}：{mode}",
     "airbase.metric": "{label}：{value}",
     "airbase.range": "航程 {value}",

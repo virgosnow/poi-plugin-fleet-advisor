@@ -363,6 +363,22 @@ test('language changes invalidate only the visible airbase view cache',()=>{
   }finally{stop();setLocale('zh-CN');}
 });
 
+test('the shared calculation veil covers the airbase along with the route',()=>{
+  const h=harness();
+  h.store.info.airbase=[{api_area_id:6,api_rid:1,api_action_kind:1,api_plane_info:[]}];
+  h.set('area','6-4');h.render();
+  const region=()=>h.find(h.render(),n=>n.props['data-result-region']==='route');
+  for(const activity of ['complete','route','equipment']){
+    h.set('working',true);h.set('activity',activity);
+    const result=region(),content=h.find(result,n=>n.props.className==='paa-wb-calculation-content');
+    assert(h.find(content,n=>n.props.className==='paa-airbase'));
+    assert.equal(content.props.inert,'');
+    assert(h.find(h.render(),n=>n.props.className==='paa-wb-calculating paa-wb-shared-calculation'&&n.props.role==='status'));
+  }
+  h.set('working',false);h.set('activity','');
+  assert.equal(region().props['aria-busy'],false);
+});
+
 test('supported normal maps show the editable airbase directly below the map',()=>{
   const h=harness();
   h.store.info.airbase=[{api_area_id:6,api_rid:1,api_action_kind:1,api_distance:{api_base:5,api_bonus:0},
@@ -372,10 +388,10 @@ test('supported normal maps show the editable airbase directly below the map',()
   const fragment=left.children.find(n=>n?.children?.some?.(child=>child?.props?.className==='paa-wb-map-section'));
   assert(fragment);
   const map=fragment.children.findIndex(n=>n?.props?.className==='paa-wb-map-section');
-  assert.equal(fragment.children[map+1]?.props?.className,'paa-airbase');
-  const slot=h.find(fragment.children[map+1],n=>n.type==='button'&&n.props.className==='paa-airbase-slot');
+  const region=fragment.children[map+1];assert.equal(region?.props?.['data-result-region'],'route');
+  const slot=h.find(region,n=>n.type==='button'&&n.props.className==='paa-airbase-slot');
   assert(slot);assert.equal(slot.props.disabled,false);
-  assert(h.find(fragment.children[map+1],n=>n.type==='select'&&/第 1 波攻击点/.test(n.props['aria-label'])));
+  assert(h.find(region,n=>n.type==='select'&&/第 1 波攻击点/.test(n.props['aria-label'])));
   h.set('area','7-5');tree=h.render();assert.equal(h.find(tree,n=>n.props.className==='paa-airbase'),undefined);
   assert.equal(h.calls.equipment+h.calls.fleet,0);
 });
@@ -469,6 +485,32 @@ test('base changes during completion discard the result and preserve the fleet d
   h.store.info.airbase[1].api_plane_info[0].api_slotid=1001;
   finish({recommendations:[{routeKey:'guide:6-5-02',scheme:W.scheme([W.entry(h.store,2)],1)}]});
   await pending;assert.equal(JSON.stringify(h.get('slots')),before);assert.match(h.get('error'),/基地航空队资料已变化/);
+});
+
+test('7-4 completion does not wait for another route after the selected route is ready',async()=>{
+  const h=harness(),options=require('../../src/domain/routes/route_plans').recommendedOptions('7-4','boss').filter(o=>!o.fallback).slice(0,2);
+  h.set('area','7-4');h.set('mapRoute',options[1].key);
+  h.store.airbaseSync={complete:true,relocationsComplete:true};
+  h.store.info.airbase=[{api_area_id:7,api_rid:1,api_action_kind:0,api_distance:8,
+    api_plane_info:Array.from({length:4},(_,i)=>({api_squadron_id:i+1,api_slotid:0,api_count:0,api_max_count:18,api_state:0}))}];
+  const scheme=W.scheme([W.entry(h.store,1)],1);
+  h.service.recommendNormalFleet=async()=>({routeResults:options.map((o,i)=>({...o,status:'available',chance:{probability:1},recommendationIndex:i})),
+    recommendations:options.map(o=>({routeKey:o.key,scheme}))});
+  let release;const seen=[];
+  h.service.selectWorkbenchLandBaseCombat=async args=>{
+    seen.push(args.option.key);
+    if(args.option.key===options[0].key){assert.equal(h.get('working'),false,'background comparison starts only after the foreground finishes');await new Promise(resolve=>{release=resolve;});}
+    return {assessment:{status:'estimated'},proposal:args.proposal};
+  };
+  const completed=h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+  let settled=false;completed.then(()=>{settled=true;});
+  for(let i=0;i<100&&!release;i++)await new Promise(resolve=>setTimeout(resolve,10));
+  assert(release,'the remaining route begins in the background');
+  for(let i=0;i<40&&!settled;i++)await new Promise(resolve=>setTimeout(resolve,10));
+  try{assert(settled,'selected route completion does not wait for the other route');
+    assert.equal(seen[0],options[1].key);assert.equal(h.get('working'),false);
+    assert.equal(h.get('routeCombatResults')[options[1].key].status,'estimated','selected forecast is available while other routes are still being assessed');
+  }finally{release();await completed;}
 });
 
 test('completion uses current base aircraft instead of an unlocked stale proposal',async()=>{
@@ -777,7 +819,7 @@ test('battle comparison result appears beside its heading without hover details'
   const calculating=h.render(),region=h.find(calculating,n=>n.props['data-result-region']==='route');
   assert.equal(region.props['aria-busy'],true);
   assert.equal(h.find(region,n=>n.props.className==='paa-wb-calculation-content').props['aria-hidden'],true);
-  assert(h.find(region,n=>n.props.className==='paa-wb-calculating'));
+  assert(h.find(calculating,n=>n.props.className==='paa-wb-calculating paa-wb-shared-calculation'));
   h.set('report',{valid:false,scheme:W.scheme(slots,1),settingsKey:JSON.stringify(settings)});
   const pending=section();assert.equal(h.find(pending,n=>n.props.className==='paa-balance-tier'),undefined);
   assert(h.find(pending,n=>n.props.className==='paa-balance-pending'));
@@ -1779,19 +1821,30 @@ test('generic task navigation keeps its current destination and draft',()=>{
   assert.equal(h.get('area'),'3-5');assert.deepEqual(h.get('slots'),slots);assert.deepEqual(h.get('selectedQuests'),['B1']);
 });
 
-test('left-side calculation veils stay inside result regions and leave related tasks outside',()=>{
+test('left-side calculation also covers related tasks',()=>{
   for(const kind of ['normal','expedition']){
     const h=harness(kind);h.set('slots',[W.entry(h.store,2),null,null,null,null,null]);
     h.set('working',true);h.set('activity','complete');
     const tree=h.render(),left=h.find(tree,n=>n.props.className==='paa-wb-left');
     const tasks=h.find(left,n=>n.type?.name==='QuestSection');
     const result=h.find(left,n=>n.props['data-result-region']===(kind==='normal'?'route':'expedition'));
-    const veil=h.find(result,n=>n.props.className==='paa-wb-calculating');
+    const veil=h.find(left,n=>n.props.className==='paa-wb-calculating paa-wb-shared-calculation');
     assert(tasks&&result&&veil,kind);
-    assert.equal(left.children.at(-1),tasks,'related tasks remain a sibling of the calculation result');
-    assert(!h.find(result,n=>n===tasks),'the veil cannot extend into the task result subtree');
+    assert.equal(left.children.at(-1),tasks,'related tasks retain their layout and focus behavior');
     assert.equal(result.props['aria-busy'],true);assert.equal(veil.props.role,'status');
-    assert.equal(tasks.props['aria-hidden'],undefined);assert.equal(tasks.props.inert,undefined);
+    assert.equal(tasks.props.calculating,true,'the shared veil also disables task controls');
+    const regionNode={getClientRects:()=>[1],getBoundingClientRect:()=>({top:120,left:30,right:330,width:300})};
+    const taskNode={getBoundingClientRect:()=>({top:420,bottom:480,left:30,right:330,width:300})};
+    const root={clientTop:1,clientLeft:1,getBoundingClientRect:()=>({top:20,left:10}),
+      querySelector:selector=>selector.includes('data-result-region')?regionNode:taskNode,
+      ownerDocument:{defaultView:{addEventListener(){},removeEventListener(){}}}};
+    const overlay={style:{},offsetParent:root};left.props.ref.current=root;veil.props.ref.current=overlay;
+    const effect=h.effects.filter(item=>String(item.fn).includes('veil.offsetParent')).at(-1);
+    const cleanup=effect.fn();
+    assert.deepEqual(overlay.style,{top:'99px',left:'19px',width:'300px',height:'360px'},'one overlay reaches from the result to the bottom of the task panel');
+    cleanup();left.props.ref.current=null;veil.props.ref.current=null;
+    h.set('working',false);h.set('activity','');h.set('slots',[]);
+    assert.equal(h.find(h.render(),n=>n.type?.name==='QuestSection').props.calculating,false);
   }
 });
 
@@ -2782,7 +2835,7 @@ test('pending calculations keep result subtrees mounted under an inert loading o
     assert.deepEqual(block.children[0].children,content,'the result geometry must not be replaced by empty placeholders');
     assert.equal(block.children[0].props.inert,'','stale content cannot be clicked or focused under the overlay');
     if(key==='route'){
-      const overlay=block.children[1];assert.equal(overlay.props.role,'status');
+      const overlay=h.find(pending,n=>n.props.className==='paa-wb-calculating paa-wb-shared-calculation');assert.equal(overlay.props.role,'status');
       assert.equal(overlay.children[0].props.className,'paa-wb-calculation-label');
       assert.equal(overlay.children[0].children[1],'计算中…');
     }else assert(!block.children[1],'the right-side metrics do not render a second veil');

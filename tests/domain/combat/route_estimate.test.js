@@ -489,6 +489,12 @@ test('time budget exhaustion and an unverified path cannot generate a grade',()=
   const excess=assess(f,{...p,routePaths:Array.from({length:9},()=>p.routePaths[0])});
   assert.equal(excess.status,'unknown');assert.match(excess.reasons[0],/分支超过计算预算/);
 });
+test('a longer background time budget retains the same reference scenarios',()=>{
+  const f=fixture(),p=profile('1-1','雷巡流');let clock=0;
+  const expected=assess(f,p),reading=assess(f,p,{now:()=>clock+=4,timeBudgetMs:500});
+  assert.equal(reading.status,'estimated');assert.deepEqual(reading.balance,expected.balance);
+  assert(clock>50,'the calculation exceeded the short synchronous budget');
+});
 test('reference scenarios are reproducible for the same fleet and route',()=>{
   const f=fixture(),p=profile('1-1','雷巡流');
   const first=assess(f,p),second=assess(f,p);

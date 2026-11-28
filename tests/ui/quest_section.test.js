@@ -43,6 +43,18 @@ function task(overrides={}){
     goals:[{label:'1-5 Boss S胜 1 回'}],...overrides};
 }
 
+test('calculation disables task controls without losing the open state',()=>{
+  const props={defaultOpen:true,calculating:true},ui=harness(props,{status:'ready',tasks:[task()]});
+  const panel=ui.find(n=>n.props.className==='paa-quest-section');
+  assert.equal(panel.props['aria-busy'],true);
+  assert.equal(ui.find(n=>n.type==='details').props.inert,'');
+  assert.equal(ui.find(n=>n.props.className==='paa-quest-content paa-quest-main-content').props.inert,'');
+  props.calculating=false;ui.render();
+  assert.equal(ui.find(n=>n.type==='details').props.open,true);
+  assert.equal(ui.find(n=>n.type==='details').props.inert,undefined);
+  assert.equal(ui.find(n=>n.props.className==='paa-wb-calculating'),undefined);
+});
+
 test('known objectives are localized while game task title and unknown objective stay verbatim',()=>{
   const {setLocale}=require('../../src/shared/i18n');
   try{

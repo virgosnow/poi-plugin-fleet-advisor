@@ -24,7 +24,18 @@
     await pause(100);
     const host=hostFiber(f=>typeof f.memoizedProps?.onOpenWindow==='function');
     const plugin=find();
-    if(plugin&&host?.memoizedProps.isWindowMode?.(plugin))host.memoizedProps.onOpenWindow(plugin);
+    if(plugin&&host?.memoizedProps.isWindowMode?.(plugin)){
+      host.memoizedProps.onOpenWindow(plugin);
+      await pause(400);
+      // poi can retain an open-window flag after the old portal unmounts.
+      // Focusing that empty window does not recreate the plugin component.
+      if(!panel()){
+        const staleHost=hostFiber(f=>typeof f.memoizedProps?.onCloseWindow==='function');
+        staleHost?.memoizedProps.onCloseWindow(plugin);
+        await pause(250);
+        hostFiber(f=>typeof f.memoizedProps?.onOpenWindow==='function')?.memoizedProps.onOpenWindow(find());
+      }
+    }
   }
   const find=()=>window.getStore().plugins.find(p=>p.id===id);
   const digest=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');

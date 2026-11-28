@@ -1,6 +1,12 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {createCombatAssessment}=require('../../src/application/combat_assessment');
+
+test('an invalid inspected fleet is not reported as still calculating',()=>{
+  const assess=createCombatAssessment({plans:{optionPaths:()=>[]},profileForRoute:()=>{},evaluate:()=>{}});
+  const reading=assess({store:{},option:{key:'route'},report:{valid:false,scheme:{ships:[{id:1}]},error:'装备资料尚未同步'}});
+  assert.equal(reading.status,'unknown');assert.deepEqual(reading.reasons,['装备资料尚未同步']);
+});
 function fixture(){
   let calls=0,inspectedPaths;
   const store={info:{},const:{}},report={valid:true,scheme:{ships:[{id:1}]},route:{area:'1-4',phase:''},profile:{area:'1-4'}};

@@ -61,7 +61,7 @@ module.exports=function createQuestSection(React,options={}){
   // Evaluate while expanded or while selected tasks must remain visible.
   const listRelatedQuests=options.listRelatedQuests||((input)=>questRequirements.listRelatedQuests(input));
   const countRelatedQuests=options.countRelatedQuests||((input)=>questRequirements.countRelatedQuests(input));
-  return function QuestSection({state,slots,deckId,kind='normal',mapId,missionId,questState,selectedQuests=[],onToggleQuest,onClearQuests,onNavigateQuest,disabled=false,paused=false,defaultOpen=false,open:controlledOpen,onOpenChange,readOnly=false,listTasks,countTasks}){
+  return function QuestSection({state,slots,deckId,kind='normal',mapId,missionId,questState,selectedQuests=[],onToggleQuest,onClearQuests,onNavigateQuest,disabled=false,paused=false,calculating=false,defaultOpen=false,open:controlledOpen,onOpenChange,readOnly=false,listTasks,countTasks}){
     const [internalOpen,setOpen]=React.useState(!!defaultOpen),open=controlledOpen===undefined?internalOpen:!!controlledOpen;
     const [activeOnly,setActiveOnly]=React.useState(false);
     const wiki=useWikiMenu({enabled:open&&!paused,openExternal:options.openExternal});
@@ -149,8 +149,8 @@ module.exports=function createQuestSection(React,options={}){
     const selectedTasks=tasks.filter(task=>selectedQuests.includes(task.code));
     const missing=selectedQuests.filter(code=>!selectedTasks.some(task=>task.code===code));
     const compactSelection=kind==='normal'||kind==='expedition'||kind==='practice';
-    return h('section',{className:'paa-quest-section','aria-label':t('相关任务'),onClick:toggleCardSpace},
-      h('details',{className:'paa-quest-disclosure',open,onToggle:event=>{const next=Boolean(event.currentTarget.open);setOpen(next);onOpenChange?.(next);}},
+    return h('section',{className:'paa-quest-section','aria-label':t('相关任务'),'aria-busy':!!calculating,onClick:toggleCardSpace},
+      h('details',{className:'paa-quest-disclosure',open,inert:calculating?'':undefined,onToggle:event=>{const next=Boolean(event.currentTarget.open);setOpen(next);onOpenChange?.(next);}},
         h('summary',{'aria-controls':contentId.current},h('span',null,t('相关任务')),
           compactSelection&&open&&ready?h('label',{className:'paa-quest-active-filter',
             onClick:event=>event.stopPropagation(),onKeyDown:event=>event.stopPropagation()},
@@ -159,16 +159,16 @@ module.exports=function createQuestSection(React,options={}){
           compactSelection&&count?.status==='ready'?h('span',{className:'paa-quest-count'},t('{n} 件',{n:count.count})+(selectedQuests.length?t(' · 预选 {n}',{n:selectedQuests.length}):'')):
             selectedQuests.length?h('span',{className:'paa-quest-count'},t(compactSelection?'预选 {n}':'已选 {n}',{n:selectedQuests.length})):open&&ready?h('span',{className:'paa-quest-count'},t('{n} 项',{n:tasks.length})):null,
           disclosureCue(h))),
-      compactSelection&&!open&&selectedQuests.length?h('div',{className:'paa-quest-content paa-quest-selected-compact'},
+      compactSelection&&!open&&selectedQuests.length?h('div',{className:'paa-quest-content paa-quest-selected-compact',inert:calculating?'':undefined},
         selectedTasks.length?h('ul',{'aria-label':t('已预选任务')},...selectedTasks.map(task=>
           h('li',{key:task.id??task.code,...titleTooltip(task.description||liveTasks.get(Number(task.id))?.api_detail,{focusable:false})},text(task.title)||text(task.code)||t('任务 {id}',{id:task.id})))):null,
         missing.length?h('p',{className:'paa-quest-empty'},t('任务资料待同步或已变化：{codes}',{codes:missing.join('、')})):null):
-      !compactSelection&&selectedQuests.length?h('div',{className:'paa-quest-content paa-quest-selected'},
+      !compactSelection&&selectedQuests.length?h('div',{className:'paa-quest-content paa-quest-selected',inert:calculating?'':undefined},
         h('div',{className:'paa-quest-selection'},h('span',null,t('已选 {n} 项，补全时同时满足编成要求',{n:selectedQuests.length})),
           h('button',{type:'button',disabled,onClick:()=>onClearQuests?.()},t('清除选择'))),
         !open&&selectedTasks.length?h('div',{className:'paa-quest-list',role:'region','aria-label':t('已预选任务'),tabIndex:0},...selectedTasks.map(taskView)):null,
         missing.length?h('p',{className:'paa-quest-empty'},t('任务资料待同步或已变化：{codes}',{codes:missing.join('、')})):null):null,
-      h('div',{id:contentId.current,className:'paa-quest-content paa-quest-main-content','aria-hidden':!open,inert:open?undefined:'',hidden:!open},
+      h('div',{id:contentId.current,className:'paa-quest-content paa-quest-main-content','aria-hidden':!open,inert:open&&!calculating?undefined:'',hidden:!open},
         incomplete&&tasks.length?h('p',{className:'paa-quest-empty'},t('已观察到部分任务，正在后台核实完整列表')):null,
         compactSelection&&selectedQuests.length?h('div',{className:'paa-quest-selection'},h('span',null,t('预选 {n} 项，补全时同时满足编成要求',{n:selectedQuests.length})),
           h('button',{type:'button',disabled,onClick:()=>onClearQuests?.()},t('清除选择'))):null,

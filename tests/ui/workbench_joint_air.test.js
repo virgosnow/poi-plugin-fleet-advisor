@@ -45,9 +45,12 @@ test('completion publishes the refitted fleet with the matching selected base dr
     const find=(node,p)=>node&&typeof node==='object'&&(p(node)?node:node.children?.map(child=>find(child,p)).find(Boolean));
     render();state[pos('area')]='6-5';state[pos('mapRoute')]=option.key;
     const tree=render();await find(tree,node=>node.props.className==='paa-wb-complete').props.onClick();
-    assert.equal(fits,2);assert.equal(state[pos('error')],'');
+    assert.equal(fits,1,'the selected route finishes before the remaining routes');assert.equal(state[pos('error')],'');
     assert.equal(state[pos('slots')][0].slots[0],101);
     assert.deepEqual(state[pos('landBaseDrafts')]['6-5'].bases[0].targets,['C','C']);
+    for(let i=0;i<100&&!state[pos('batchRouteChoices')]?.[other.key];i++)await new Promise(resolve=>setTimeout(resolve,10));
+    assert.equal(fits,2,'the other route is prepared in the background');
+    assert(state[pos('batchRouteChoices')]?.[other.key]);
     const picker=find(render(),node=>node.type?.name==='RoutePicker');
     assert.equal(picker.props.onChange(other.key),undefined);
     assert.equal(fits,2,'switching an already prepared route does not refit again');
