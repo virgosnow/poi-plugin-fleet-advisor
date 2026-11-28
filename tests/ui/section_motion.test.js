@@ -13,7 +13,7 @@ function fixture(){
   const node={ownerDocument:{defaultView:win},contains:()=>true,querySelectorAll:()=>[section],querySelector:()=>detail,
     addEventListener:(name,fn)=>{callback=fn;},removeEventListener:()=>{callback=null;},
     setAttribute:name=>attributes.add(name),removeAttribute:name=>attributes.delete(name),hasAttribute:name=>attributes.has(name)};
-  const trigger={disabled:false,map:false,expedition:false,matches:selector=>selector==='.paa-wb-arrival,.paa-balance-toggle,.paa-wb-threat,.paa-airbase-disclosure>summary'&&trigger.map||selector==='.paa-exp-requirements>summary,.paa-exp-outcome'&&trigger.expedition},target={closest:()=>trigger};
+  const trigger={disabled:false,map:false,expedition:false,matches:selector=>selector==='.paa-wb-arrival,.paa-balance-toggle,.paa-wb-threat,.paa-airbase-disclosure>.paa-airbase-toggle'&&trigger.map||selector==='.paa-exp-requirements>summary,.paa-exp-outcome'&&trigger.expedition},target={closest:()=>trigger};
   const click=()=>callback({target,button:0});
   return {node,section,calls,cancels,attributes,click,detail,properties,resize:()=>resize?.(),flush:()=>{const fn=frame;frame=null;fn?.();},
     finish:()=>{const fn=timer;timer=null;fn?.();},reduce:value=>{reduce=value;},target,trigger};

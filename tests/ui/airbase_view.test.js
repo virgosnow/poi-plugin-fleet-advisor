@@ -37,9 +37,10 @@ test('only supported maps show their own area bases with aircraft and observed s
   assert.equal(tree.props['data-base-count'],1);
   assert.match(text(tree),/基地航空队.*出击上限 1 队.*南西航空队.*防空/);
   assert(find(tree,node=>node.props['aria-label']==='航程 6'));
-  const details=find(tree,node=>node.type==='details'&&node.props.className==='paa-airbase-disclosure');
-  assert(details);assert.equal(details.props.open,undefined,'the details are folded by default');
-  const summary=find(details,node=>node.type==='summary');
+  const details=find(tree,node=>node.props.className==='paa-airbase-disclosure');
+  assert(details);assert.equal(details.props['data-open'],false,'the details are folded by default');
+  const summary=find(details,node=>node.props.className==='paa-airbase-toggle');
+  assert.equal(summary.props['aria-expanded'],false);
   assert.match(text(summary),/1 队.*防空/,'the folded summary retains the squadron status');
   assert(!find(summary,node=>node.props['aria-label']==='航程 6'),'range remains in expanded details');
   assert(find(summary,node=>node.props['aria-label']==='攻击目标未指定'));
@@ -47,6 +48,24 @@ test('only supported maps show their own area bases with aircraft and observed s
   assert(find(details,node=>node.props.className==='paa-airbase-list'));
   assert.equal(find(tree,node=>node.type==='button'),undefined);
   assert.equal(JSON.stringify(store),before);
+});
+
+test('airbase disclosure exposes its state and toggles through pointer and keyboard',()=>{
+  const store=fixture();store.info.airbase=[{api_area_id:6,api_rid:1,api_plane_info:[]}];
+  const changes=[],editor={expanded:false,onExpandedChange:open=>changes.push(open)};
+  const tree=view.render(h,()=>null,store,'6-5',editor);
+  const trigger=find(tree,node=>node.props.className==='paa-airbase-toggle');
+  const body=find(tree,node=>node.props.className==='paa-collapse');
+  assert.equal(body.props['aria-hidden'],true);assert.equal(body.props.inert,'');
+  trigger.props.onClick();
+  let prevented=false,clicked=false;
+  const element={click:()=>{clicked=true;trigger.props.onClick();}};
+  trigger.props.onKeyDown({target:element,currentTarget:element,key:' ',preventDefault:()=>{prevented=true;}});
+  assert(prevented&&clicked);assert.deepEqual(changes,[true,true]);
+  const open=view.render(h,()=>null,store,'6-5',{...editor,expanded:true});
+  assert.equal(find(open,node=>node.props.className==='paa-collapse').props['aria-hidden'],false);
+  find(open,node=>node.props.className==='paa-airbase-toggle').props.onClick();
+  assert.deepEqual(changes,[true,true,false]);
 });
 
 test('missing base, partial range and unknown aircraft do not become known values',()=>{
@@ -128,7 +147,7 @@ test('folded three-base summary shows one air value and the two planned target w
   const bases=[{rid:1,areaId:6,slots,targets:['M','M']},{rid:2,areaId:6,slots,targets:['C','']},{rid:3,areaId:6,slots,targets:[]}];
   const model=view.model(store,'6-5',bases),tree=view.render(h,()=>null,store,'6-5',{bases,targets:[]});
   assert.equal(tree.props['data-base-count'],3);
-  const summary=find(tree,node=>node.type==='summary'),unit=find(summary,node=>node.props.className==='paa-airbase-summary-unit');
+  const summary=find(tree,node=>node.props.className==='paa-airbase-toggle'),unit=find(summary,node=>node.props.className==='paa-airbase-summary-unit');
   const air=find(unit,node=>node.props.className==='paa-airbase-air');
   assert(model.bases[0].air.power.min<model.bases[0].air.power.max);
   assert.equal(text(air),`制空${model.bases[0].air.power.min}`);
@@ -152,7 +171,7 @@ test('compact controls keep their labels and omit repeated transfer and resupply
   let changed;const warnings=['第 1 航空队换装后需完成转场和补给','C 点资料待确认'];
   const tree=view.render(h,()=>null,store,'6-4',{bases:[draft],targets:[{id:'C',label:'C 点'},{id:'N',label:'N 点 · Boss'}],warnings,
     onTarget:(...args)=>{changed=args;},onEditSlot(){}});
-  const summary=find(tree,node=>node.type==='summary');
+  const summary=find(tree,node=>node.props.className==='paa-airbase-toggle');
   assert(find(summary,node=>node.props['aria-label']==='第 1 波：C 点；第 2 波：N 点'));
   assert.match(text(summary),/目标C\/N/);
   assert.doesNotMatch(text(tree),/转场|补给后|需在游戏中配置/);

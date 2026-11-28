@@ -153,18 +153,19 @@ function render(h,EquipmentIcon,store,area,editor){
         view.locked?h('svg',{viewBox:'0 0 24 24',width:16,height:16,fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
           h('rect',{x:5,y:10,width:14,height:11,rx:2}),h('path',{d:'M8 10V7a4 4 0 0 1 8 0v3'})):null,
         h('span',null,t(view.locked?'待解锁':'基地航空队待同步'))))):
-    h('details',{className:'paa-airbase-disclosure',open:editor?.expanded,
-      onToggle:editor?.onExpandedChange?event=>{
-        const open=event.currentTarget.open;
-        if(open!==editor.expanded)editor.onExpandedChange(open);
-      }:undefined},
-      h('summary',null,heading,
+    h('div',{className:'paa-airbase-disclosure','data-open':!!editor?.expanded},
+      h('div',{className:'paa-airbase-toggle',role:'button',tabIndex:0,'aria-expanded':!!editor?.expanded,
+        onClick:()=>editor?.onExpandedChange?.(!editor.expanded),
+        onKeyDown:event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){
+          event.preventDefault();event.currentTarget.click();
+        }}},heading,
         h('div',{className:'paa-airbase-summary-collapse'},
           h('div',{className:'paa-airbase-summary'},...view.bases.map(base=>
             h('span',{className:'paa-airbase-summary-unit',key:base.id,title:baseName(base)},
               h('strong',null,t('airbase.unit',{number:base.id})),modeBadge(base),airMetric(base,true),targetMetric(base))))),
         disclosureCue(h)),
-      h('div',{className:'paa-airbase-list'},...view.bases.map(base=>{
+      h('div',{className:'paa-collapse','data-open':!!editor?.expanded,'aria-hidden':!editor?.expanded,inert:editor?.expanded?undefined:''},
+      h('div',{className:'paa-collapse-clip'},h('div',{className:'paa-airbase-list'},...view.bases.map(base=>{
         const targets=editor?h('div',{className:'paa-airbase-targets'},...[0,1].map(wave=>
           h('label',{key:wave,'data-tooltip':t('airbase.waveTarget',{wave:wave+1})},h('span',{className:'paa-airbase-wave','aria-hidden':true},wave+1),
             h('select',{'aria-label':t('airbase.baseWaveTarget',{name:baseName(base),wave:wave+1}),value:base.targets[wave]||'',disabled:editor.disabled,
@@ -185,6 +186,6 @@ function render(h,EquipmentIcon,store,area,editor){
         return h('div',{className:'paa-airbase-unit',key:base.id},
           h('div',{className:'paa-airbase-unit-heading'},h('strong',null,baseName(base)),
             modeBadge(base),h('span',{className:'paa-airbase-metrics'},airMetric(base),rangeMetric(base))),targets,slots);
-      }),warnings.length?h('p',{className:'paa-airbase-note',role:'status'},warnings.map(value=>t(value)).join('；')):null)));
+      }),warnings.length?h('p',{className:'paa-airbase-note',role:'status'},warnings.map(value=>t(value)).join('；')):null)))));
 }
 module.exports={model,render,signature,planningSignature,relocationLabel};

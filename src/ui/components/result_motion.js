@@ -3,7 +3,7 @@
 const fitMap=require('./map_fit').fitNow;
 const sections=['.paa-airbase','.paa-wb-route-status','.paa-wb-threat'];
 const mapSvg='.paa-wb-map-section .paa-map-scroll>svg:not(.zoomed)';
-const expanded='.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open]';
+const expanded='.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]';
 const duration=380;
 function capture(node){
   const result=new Map();

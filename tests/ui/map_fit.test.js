@@ -26,7 +26,7 @@ function harness(naturalHeight=300,{fixedTopGap=false,initialPlaceholder=false,f
   };
   const left={
     ownerDocument:{defaultView:win},closest:()=>root,hasAttribute:name=>name==='data-map-transition'&&mapTransition||name==='data-result-transition'&&resultTransition,children:[visible,visible,visible,visible],
-    querySelector(selector){if(selector==='.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open]')return routeOpen||combatOpen||airbaseOpen?visible:null;
+    querySelector(selector){if(selector==='.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]')return routeOpen||combatOpen||airbaseOpen?visible:null;
       return ({'.paa-wb-map-section':map,'.paa-wb-calculation-region':calculation,
       '.paa-wb-context-controls':context,'.paa-quest-section':quest})[selector];},
     style:{setProperty(name,value){

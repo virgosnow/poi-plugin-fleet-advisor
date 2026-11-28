@@ -4,7 +4,7 @@
 // itself. Their final layout remains in normal flow and is never rewritten.
 const TRIGGERS=[
   '.paa-wb-arrival[aria-expanded]', '.paa-balance-toggle', '.paa-wb-threat',
-  '.paa-airbase-disclosure>summary', '.paa-exp-requirements>summary',
+  '.paa-airbase-disclosure>.paa-airbase-toggle', '.paa-exp-requirements>summary',
   '.paa-exp-outcome', '.paa-practice-forecast-detail>summary',
   '.paa-practice-opponent-select', '.paa-practice-opponent-toggle',
 ].join(',');
@@ -56,7 +56,7 @@ function listen(node){
     const before=new Map([...node.querySelectorAll(SECTIONS)].filter(section=>section.getClientRects().length)
       .map(section=>[section,section.getBoundingClientRect()]));
     cancel();
-    if(trigger?.matches('.paa-wb-arrival,.paa-balance-toggle,.paa-wb-threat,.paa-airbase-disclosure>summary')){
+    if(trigger?.matches('.paa-wb-arrival,.paa-balance-toggle,.paa-wb-threat,.paa-airbase-disclosure>.paa-airbase-toggle')){
       if(mapTimer!==null)win.clearTimeout(mapTimer);
       node.setAttribute('data-map-transition','true');
       void node.offsetHeight; // Establish the old map size before the disclosure changes.

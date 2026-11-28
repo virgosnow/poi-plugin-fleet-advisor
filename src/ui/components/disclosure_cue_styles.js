@@ -4,19 +4,19 @@ module.exports=`
 .paa .paa-disclosure-cue{display:inline-flex;align-items:center;justify-content:center;gap:0;flex:none;box-sizing:border-box;padding:0;border:0;border-radius:5px;background:transparent;color:var(--paa-muted);font-size:11px;font-weight:500;line-height:16px;white-space:nowrap}
 .paa .paa-disclosure-cue svg{display:block;flex:none;transition:transform .2s}
 .paa :is(details[open]>summary,[aria-expanded=true]) .paa-disclosure-cue svg{transform:rotate(180deg)}
-.paa :is(summary,button[aria-expanded]):hover .paa-disclosure-cue{color:var(--paa-accent)}
+.paa :is(summary,button[aria-expanded],.paa-airbase-toggle):hover .paa-disclosure-cue{color:var(--paa-accent)}
 .paa .paa-airbase{container:paa-airbase / inline-size}
-.paa .paa-airbase-disclosure>summary{padding-right:0}
-.paa .paa-airbase-disclosure>summary>.paa-disclosure-cue{position:absolute;right:0;top:0}
+.paa .paa-airbase-disclosure>.paa-airbase-toggle{padding-right:0}
+.paa .paa-airbase-disclosure>.paa-airbase-toggle>.paa-disclosure-cue{position:absolute;right:0;top:0}
 .paa .paa-airbase-disclosure .paa-airbase-heading{padding-right:20px}
-.paa .paa-airbase[data-base-count="1"] .paa-airbase-disclosure>summary{grid-template-columns:auto minmax(0,1fr) auto}
+.paa .paa-airbase[data-base-count="1"] .paa-airbase-disclosure>.paa-airbase-toggle{grid-template-columns:auto minmax(0,1fr) auto}
 .paa .paa-airbase[data-base-count="1"] .paa-airbase-heading{padding-right:0;grid-column:1;grid-row:1}
 .paa .paa-airbase[data-base-count="1"] .paa-airbase-summary-collapse{grid-column:2;grid-row:1}
-.paa .paa-airbase[data-base-count="1"] .paa-airbase-disclosure>summary>.paa-disclosure-cue{position:static;grid-column:3;grid-row:1}
+.paa .paa-airbase[data-base-count="1"] .paa-airbase-disclosure>.paa-airbase-toggle>.paa-disclosure-cue{position:static;grid-column:3;grid-row:1}
 @container paa-airbase (max-width:350px){
- .paa .paa-airbase[data-base-count="1"] .paa-airbase-disclosure>summary{grid-template-columns:minmax(0,1fr) auto;row-gap:4px}
+ .paa .paa-airbase[data-base-count="1"] .paa-airbase-disclosure>.paa-airbase-toggle{grid-template-columns:minmax(0,1fr) auto;row-gap:4px}
  .paa .paa-airbase[data-base-count="1"] .paa-airbase-summary-collapse{grid-column:1 / -1;grid-row:2}
- .paa .paa-airbase[data-base-count="1"] .paa-airbase-disclosure>summary>.paa-disclosure-cue{grid-column:2;grid-row:1}
+ .paa .paa-airbase[data-base-count="1"] .paa-airbase-disclosure>.paa-airbase-toggle>.paa-disclosure-cue{grid-column:2;grid-row:1}
 }
 .paa .paa-workbench[data-kind=normal] button.paa-wb-arrival::after,
 .paa .paa-workbench[data-kind=normal] .paa-balance-toggle::after,

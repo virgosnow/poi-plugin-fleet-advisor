@@ -1,7 +1,7 @@
 'use strict';
 
 // The map takes the spare space left by the route and combat summaries.
-const expandedSelector='.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[open]';
+const expandedSelector='.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]';
 function measure(node,win,map,calculation,content){
   const svg=map.querySelector('.paa-map-scroll>svg:not(.zoomed)');
   if(!svg?.getClientRects().length||!calculation.getClientRects().length)return null;
