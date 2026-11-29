@@ -28,6 +28,9 @@ module.exports=function useExecutionFeedbackPosition(React,rootRef,overlayRef,{m
     const bar=page?.querySelector('.paa-wb-command-area'),edit=bar?.querySelector('.paa-wb-edit-controls'),apply=bar?.querySelector('.paa-wb-apply-controls'),nav=root.querySelector('.paa-masthead');
     const rect=element=>element?.getClientRects().length?element.getBoundingClientRect():null;
     const update=()=>{
+      if(state==='error'){
+        overlay.style.left='';overlay.style.top='';overlay.style.width='';overlay.style.transform='';overlay.style.visibility='visible';return;
+      }
       const p=position({bar:rect(bar),edit:rect(edit),apply:rect(apply),nav:rect(nav),viewportWidth:win.innerWidth,viewportHeight:win.innerHeight,error:state==='error'});
       overlay.style.left=p.left+'px';overlay.style.top=p.top+'px';overlay.style.width=p.width+'px';
       overlay.style.transform=p.centered?'translate(-50%,-50%)':'translateX(-50%)';overlay.style.visibility='visible';

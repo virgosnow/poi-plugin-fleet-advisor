@@ -19,6 +19,7 @@ const shipPortrait=require('../components/ship_portrait');
 const unopenedExpansionSlot=require('../components/unopened_expansion_slot');
 const {selectBadges,withSpeedBadges}=require('../components/mechanism_badge_policy');
 require('../i18n/readability');
+require('../i18n/execution');
 const statIcon=require('../components/stat_icon');
 const {assessCombat}=require('../../application/combat_assessment');
 const {assessRouteChoices}=require('../../application/route_combat_assessments');
@@ -177,11 +178,13 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const [baseClock,setBaseClock]=React.useState(()=>Date.now());
     const [questFocusOpen,setQuestFocusOpen]=React.useState(false);
     const [airbaseOpen,setAirbaseOpen]=React.useState(false);
+    const [errorCopied,setErrorCopied]=React.useState('');
     const {ref:questFocusRef,change:changeQuestFocus}=useQuestFocus(questFocusOpen,hidden,setQuestFocusOpen);
     useSectionMotion(questFocusRef,hidden);
     useExpeditionRewardFit(questFocusRef,{kind,hidden});
     useMapFit(questFocusRef,{kind,hidden,questOpen:questFocusOpen,area,route:mapRoute});
     const locale=useLocale(React);
+    React.useEffect(()=>{setErrorCopied('');},[error]);
     const grid=React.useRef(null),alive=React.useRef(true),positions=React.useRef(new Map()),popupList=React.useRef(null),attributeCache=React.useRef(new Map());
     React.useEffect(()=>{shipDetailsView.retainStats(attributeCache.current,slots);},[slots]);
     const resultViews=React.useRef(new Map());
@@ -1432,7 +1435,13 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               setSelectedQuests(current=>current.includes(code)?current.filter(item=>item!==code):[...current,code].sort());setError('');
             },onClearQuests:()=>{if(disabled)return;operation.current++;routeCache.current=null;setRouteDrafts({});setChoices([]);invalidateRouteCombat();setSelectedQuests([]);setError('');}})),
         h('section',{className:'paa-wb-right','aria-busy':working},commandControls,
-          error?h('p',{className:'paa-operation-feedback','data-state':'error',role:'alert'},formatError(error)):null,
+          error?h('div',{className:'paa-error-toast'},
+            h('button',{type:'button',className:'paa-error-toast-close','aria-label':t('关闭'),onClick:()=>{setError('');setErrorCopied('');}},'×'),
+            h('p',{className:'paa-operation-feedback','data-state':'error',role:'alert'},formatError(error)),
+            h('div',{className:'paa-error-actions'},h('button',{type:'button',onClick:async event=>{
+              const copied=await require('../components/copy_text').copyText(event.currentTarget.ownerDocument,formatError(error));
+              setErrorCopied(copied?'已复制':'复制失败');
+            }},t('复制错误')),errorCopied?h('span',{className:'paa-muted',role:'status'},t(errorCopied)):null)):null,
           kind!=='expedition'&&!dirty&&report.planningOnly?h('p',{className:'paa-operation-feedback','data-state':'warning',role:'status'},t('导入舰队当前仅供参考，暂不可应用')):null,
           operationFeedback,
           h('div',{className:'paa-wb-fleet-results','aria-busy':!!resultsPending},

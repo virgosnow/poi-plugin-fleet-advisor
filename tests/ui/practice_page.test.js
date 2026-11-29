@@ -213,7 +213,7 @@ test('practice renders recommendation errors in the currently selected language'
   walk(render()).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
   await walk(render()).find(n=>n.props.className==='paa-wb-complete').props.onClick();
   for(const [locale,expected] of [['ja',/計7隻で、6隻/],['zh-TW',/共 7 艘，超過 6 艘/],['zh-CN',/共 7 艘，超过 6 艘/]]){
-   setLocale(locale);const warning=walk(render()).find(n=>n.props.className==='paa-fleet-warning');assert.match(warning.children.join(''),expected);
+   setLocale(locale);const warning=walk(render()).find(n=>n.props['data-state']==='error');assert.match(warning.children.join(''),expected);
   }
  }finally{setLocale('zh-CN');}
 });

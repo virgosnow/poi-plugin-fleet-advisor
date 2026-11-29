@@ -228,6 +228,10 @@ test('execution overlay preserves progress, errors and diagnostics without occup
   assert.deepEqual(workbenches(tree).map(n=>n.props.key),original,'home cannot reset an executing operation');
   finish({ok:false,done:false});await running;tree=render();
   assert.equal(feedback(tree).props['data-state'],'error');assert(find(feedback(tree),n=>n.props.role==='alert'));
+  assert.equal(find(tree,n=>n.props.className==='paa-execution-overlay').props['data-state'],'error');
+  let copiedText='';const failure=feedbackNode(tree),rendered=failure.type({...failure.props,onCopy:text=>{copiedText=text;}});
+  find(rendered,n=>n.type==='button'&&n.children.includes('复制错误')).props.onClick();
+  assert.match(copiedText,/执行未返回完成状态/);
   assert(find(feedback(tree),n=>n.type==='details'));
   assert.equal(find(tree,n=>n.props.className==='paa-run-mask'),undefined);
   assert(find(tree,n=>n.props.className==='paa-execution-overlay'),'error remains after the mask is removed');

@@ -32,8 +32,10 @@ module.exports=(React,{subscribe,getStore})=>{
       !running&&['error','success','stopped'].includes(status.state)&&onDismiss?h('button',{type:'button',className:'paa-operation-feedback-close','aria-label':t('关闭'),onClick:onDismiss},'×'):null,
       h('p',{role:status.state==='error'?'alert':'status'},running&&status.state!=='error'?
         `${stopping?t('正在停止后续操作'):progress||t('正在执行编成')}${busy?t(' · {seconds} 秒',{seconds:elapsed.toFixed(1)}):''}`:status.state==='error'?displayFailure(status):t(status.text)),
+      status.state==='error'?h('div',{className:'paa-error-actions'},
+        h('button',{type:'button',onClick:()=>onCopy([displayFailure(status),detail].filter(Boolean).join('\n\n'))},t('复制错误')),
+        copied?h('span',{className:'paa-muted',role:'status'},t(copied)):null):null,
       status.state==='error'&&detail?h('details',{className:'paa-diagnostic-disclosure'},h('summary',null,t('诊断信息'),disclosureCue(h)),
-        h('button',{type:'button',onClick:()=>onCopy(detail)},t('复制诊断')),copied?h('span',{className:'paa-muted'},t(copied)):null,
         h('pre',null,detail)):null);
   };
 };

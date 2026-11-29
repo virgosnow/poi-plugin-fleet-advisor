@@ -300,8 +300,11 @@ test('failed recommendation renders structured exclusion counts in the active la
   h.service.recommendNormalFleet=()=>({recommendations:[],reason:'Chinese detail for MCP',reasonBase:'本轮未找到同时满足攻略舰种、练度、关键装备和可达路线的编成；可调整固定舰娘、装备或制空目标',selectionFilters:{details:[{code:'minimumLevel',minimum:30,count:140},{code:'expedition',count:15}]}});
   try{
     setLocale('ja');await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
-    let error=h.find(h.render(),n=>n.props.className==='paa-operation-feedback'&&n.props['data-state']==='error');
+    let tree=h.render(),toast=h.find(tree,n=>n.props.className==='paa-error-toast');assert(toast);
+    let error=h.find(tree,n=>n.props.className==='paa-operation-feedback'&&n.props['data-state']==='error');
     assert.match(error.children.join(''),/練度 30 未満 140隻/);assert.match(error.children.join(''),/遠征中 15隻/);
+    let copied='';await h.find(toast,n=>n.type==='button'&&n.children.includes('エラーをコピー')).props.onClick({currentTarget:{ownerDocument:{defaultView:{navigator:{clipboard:{writeText:async text=>{copied=text;}}}}}}});
+    assert.match(copied,/練度 30 未満 140隻/);
     setLocale('zh-TW');error=h.find(h.render(),n=>n.props.className==='paa-operation-feedback'&&n.props['data-state']==='error');
     assert.match(error.children.join(''),/等級低於 30/);assert.match(error.children.join(''),/全域排除/);
   }finally{setLocale('zh-CN');}

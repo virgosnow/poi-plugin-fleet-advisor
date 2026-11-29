@@ -153,14 +153,9 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       setQuestNavigation({...destination,id:++questNavigationId.current});setMode(destination.kind);if(!['error','success','stopped'].includes(status.state))reset();
     };
     const copyDetail=async text=>{
-      const document=tooltipRoot.current?.ownerDocument,navigator=document?.defaultView?.navigator;
-      try{await navigator.clipboard.writeText(text);setCopied('已复制到剪贴板');}
-      catch(e){
-        try{
-          const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);
-          ta.select();document.execCommand('copy');ta.remove();setCopied('已复制到剪贴板');
-        }catch(e2){setCopied('复制失败，请在下方详细信息中手动选择');}
-      }
+      const document=tooltipRoot.current?.ownerDocument;
+      const copied=await require('../components/copy_text').copyText(document,text);
+      setCopied(copied?'已复制到剪贴板':'复制失败，请在下方详细信息中手动选择');
       setTimeout(()=>setCopied(''),2500);
     };
     const action=async(execute,source,options)=>{
@@ -317,7 +312,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
                   h('button',{type:'button',onClick:()=>{void copyMcpAddress(mcpHttp.address);}},t(mcpCopied?'已复制':'复制地址'))):
                 h('span',{className:mcpEnabled&&mcpHttp?.error?'paa-error paa-agent-connection-error':'paa-muted','data-tooltip':mcpEnabled?mcpHttp?.error:undefined,role:mcpEnabled&&mcpHttp?.error?'alert':undefined},mcpEnabled?(mcpHttp?.error||t('正在准备连接…')):t('开启后显示连接地址')))))):null}))),
       running?h('div',{className:'paa-run-mask','aria-hidden':true}):null,
-      floatingFeedback&&feedback?h('div',{className:'paa-execution-overlay',ref:feedbackOverlay},feedback):null));
+      floatingFeedback&&feedback?h('div',{className:'paa-execution-overlay','data-state':feedbackStatus.state,ref:feedbackOverlay},feedback):null));
   }
   // poi can render its plugin host after every game response. This panel does
   // not consume host props; its own subscriptions update the relevant data.
