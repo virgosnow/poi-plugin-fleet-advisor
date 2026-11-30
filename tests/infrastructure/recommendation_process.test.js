@@ -37,6 +37,18 @@ test('progress messages reach the caller without finishing or reaping the runnin
   assert.deepEqual(progress,[{stage:'gear',completed:2,total:4}]);assert.equal(child.kills,0);
   child.emit('message',{ok:true,result:42});assert.equal(await result,42);await runner.dispose();
 });
+test('stopping a stale workbench request reaps only that request',async()=>{
+  const f=fixture(),runner=new RecommendationWorker({createWorker:f.createWorker});let current=true;
+  const cancelled=runner.run('recommendNormalFleet',{},{},undefined,()=>current);
+  const rejection=assert.rejects(cancelled,{code:'RECOMMENDATION_CANCELLED'});await tick();
+  assert.equal(await runner.cancelStale(),false);assert.equal(f.children[0].kills,0);
+  current=false;assert.equal(await runner.cancelStale(),true);await rejection;
+  assert.equal(f.children[0].kills,1);
+  const independent=runner.run('recommendNormalFleet',{},{});await tick();
+  assert.equal(await runner.cancelStale(),false);assert.equal(f.children[1].kills,0);
+  f.children[1].emit('message',{ready:true});f.children[1].emit('message',{ok:true,result:42});
+  assert.equal(await independent,42);await runner.dispose();
+});
 test('real recommendation workers send progress only to subscribed callers',async()=>{
   const {Worker}=require('node:worker_threads'),store=require('../helpers/workbench_fixture')();
   const model=require('../../src/ui/workbench/workbench_model');

@@ -194,6 +194,15 @@ class RecommendationWorker {
       });
     });
   }
+  // Only reap an already-invalidated UI request. An active MCP request or a
+  // current request from another page must never be cancelled by this action.
+  async cancelStale(){
+    const active=this.active;
+    if(!active?.isCurrent)return false;
+    let current=false;try{current=active.isCurrent();}catch(_){/* invalid freshness is stale */}
+    if(current||this.active!==active)return false;
+    await active.cancel();return true;
+  }
   async cancel(){
     this.generation++;
     await this.active?.cancel();

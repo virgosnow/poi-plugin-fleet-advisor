@@ -1283,6 +1283,57 @@ test('adaptive route completion finishes after its priority assessment without w
   }finally{assessment.assessRouteChoices=original;delete require.cache[workbenchPath];if(cached)require.cache[workbenchPath]=cached;}
 });
 
+test('the completion button stops a pending search without applying its late result',async()=>{
+  for(const kind of ['normal','expedition']){
+    const h=harness(kind),original=W.entry(h.store,2),late=W.entry(h.store,3);
+    h.set('slots',[original,null,null,null,null,null]);
+    let resolveSearch,isCurrent,cancellations=0;
+    const search=(_args,_progress,current)=>{isCurrent=current;return new Promise(resolve=>{resolveSearch=resolve;});};
+    if(kind==='normal')h.service.recommendNormalFleet=search;else h.service.recommendExpeditionFleet=search;
+    h.service.cancelStaleWorkbenchRecommendation=async()=>{cancellations++;assert.equal(isCurrent(),false);};
+    const button=()=>h.find(h.render(),node=>node.props.className==='paa-wb-complete');
+    const pending=button().props.onClick();
+    for(let i=0;i<50&&!resolveSearch;i++)await new Promise(resolve=>setTimeout(resolve,5));
+    assert(resolveSearch,'the test must stop a running search');
+    assert.equal(button().props.disabled,false);assert(button().children.includes('停止计算'));
+    await button().props.onClick();assert.equal(cancellations,1);assert.equal(h.get('working'),false);
+    assert.deepEqual(h.get('slots').filter(Boolean).map(ship=>ship.id),[2]);
+    resolveSearch({recommendations:[{scheme:W.scheme([late],kind==='expedition'?2:1)}]});
+    await pending;assert.deepEqual(h.get('slots').filter(Boolean).map(ship=>ship.id),[2]);
+    assert.equal(h.get('error'),'');assert(button().children.includes('一键补全'));
+  }
+});
+
+test('stopping before the search starts prevents the worker request',async()=>{
+  const h=harness();let calls=0;h.service.recommendNormalFleet=()=>{calls++;return {recommendations:[]};};
+  const button=()=>h.find(h.render(),node=>node.props.className==='paa-wb-complete');
+  const pending=button().props.onClick();await button().props.onClick();await pending;
+  assert.equal(calls,0);assert.equal(h.get('working'),false);assert.equal(h.get('error'),'');
+});
+
+test('stopping during route assessment preserves the draft and discards a late forecast',async()=>{
+  const module=require('../../src/application/route_combat_assessments'),original=module.assessRouteChoices;
+  const workbenchPath=require.resolve('../../src/ui/workbench/workbench'),cached=require.cache[workbenchPath];
+  try{
+    let finish,wasCancelled;module.assessRouteChoices=(args,deps)=>{
+      wasCancelled=args.isCancelled;
+      return module.createRouteCombatAssessor({...deps,assess:()=>new Promise(resolve=>{finish=resolve;}),yieldControl:async()=>{}})(args);
+    };
+    delete require.cache[workbenchPath];const h=harness(),plans=require('../../src/domain/routes/route_plans');
+    h.set('area','1-3');const fallback=plans.recommendedOptions('1-3').find(option=>option.fallback);
+    h.set('mapRoute',fallback.key);h.set('slots',[W.entry(h.store,2),null,null,null,null,null]);
+    h.service.recommendNormalFleet=()=>({routeResults:[{...fallback,status:'available',chance:{probability:.25},recommendationIndex:0}],
+      recommendations:[{routeKey:fallback.key,scheme:W.scheme([W.entry(h.store,3)],1)}]});
+    const button=()=>h.find(h.render(),node=>node.props.className==='paa-wb-complete');
+    const pending=button().props.onClick();
+    for(let i=0;i<50&&!finish;i++)await new Promise(resolve=>setTimeout(resolve,5));
+    assert(finish);assert.equal(h.get('working'),true);
+    await button().props.onClick();assert.equal(wasCancelled(),true);finish({status:'estimated'});
+    await pending;assert.equal(h.get('working'),false);assert.deepEqual(h.get('slots').filter(Boolean).map(ship=>ship.id),[2]);
+    assert.deepEqual(h.get('routeCombatResults'),{});assert.equal(h.get('error'),'');
+  }finally{module.assessRouteChoices=original;delete require.cache[workbenchPath];if(cached)require.cache[workbenchPath]=cached;}
+});
+
 test('automatic switching without a cached plan searches only the chosen preset',async()=>{
   const h=harness(),plans=require('../../src/domain/routes/route_plans');h.set('area','1-2');
   const guides=plans.recommendedOptions('1-2').filter(option=>!option.fallback),queries=[];
