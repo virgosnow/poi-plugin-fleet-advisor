@@ -158,7 +158,7 @@ module.exports+=`
 .paa-settings-page .paa-cache-actions button{min-width:76px;width:auto;flex:none;white-space:nowrap}
 .paa-agent-connection{display:flex;flex-direction:column;gap:var(--paa-setting-subgap)}
 .paa-experimental-mcp{margin-top:var(--paa-setting-gap);min-width:0}
-.paa-experimental-settings>.paa-settings-row+.paa-settings-row,.paa-experimental-settings>.paa-automatic-settings+.paa-settings-row{margin-top:var(--paa-setting-gap)}
+.paa-experimental-settings>.paa-settings-row+.paa-settings-row,.paa-experimental-settings>.paa-automatic-settings+.paa-settings-row,.paa-experimental-settings>.paa-experimental-mcp+.paa-settings-row{margin-top:var(--paa-setting-gap)}
 .paa-automatic-wait{margin-top:var(--paa-setting-subgap);margin-inline-start:var(--paa-setting-indent)}
 .paa-operation-wait-control{width:220px;max-width:100%;min-width:0}
 .paa-settings-page input[type=range]{display:block;appearance:auto;-webkit-appearance:auto;width:100%;height:18px;min-height:18px;margin:0;padding:0;border:0;background:transparent;box-shadow:none;accent-color:var(--paa-accent);cursor:pointer}

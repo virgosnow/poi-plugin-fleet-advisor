@@ -60,6 +60,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     const [questNavigation,setQuestNavigation]=React.useState(null);
     const [recommendationFilters,setRecommendationFilters]=React.useState(()=>getController()?.getRecommendationFilters?.()||recommendationFilterConfig.normalize());
     const [experimentalSettings,setExperimentalSettings]=React.useState(()=>getController()?.getExperimentalSettings?.()||experimentalSettingsConfig.normalize());
+    const [sauryUiEnabled,setSauryUiEnabled]=React.useState(()=>getController()?.getSauryUiEnabled?.()!==false);
     const [narrowPanes,setNarrowPanes]=React.useState({});
     const copyMcpAddress=async text=>{
       const document=tooltipRoot.current?.ownerDocument,navigator=document?.defaultView?.navigator;
@@ -258,7 +259,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       mode==='settings'?null:h('div',{className:'paa-narrow-panes',role:'group','aria-label':t('显示区域')},
         ...[['details',mode==='manual'?'舰队总览':mode==='normal'?'海域':mode==='expedition'?'远征':'演习对手'],['fleet','舰娘与装备']].map(([pane,label])=>
           h('button',{key:pane,type:'button','aria-pressed':narrowPane===pane,disabled:running,onClick:()=>switchNarrowPane(pane)},t(label)))),
-      ...['normal','practice','expedition','manual'].map(kind=>h(kind==='manual'?CurrentFleet:kind==='practice'?PracticePage:Workbench,{key:`${kind}:${draftEpoch}`,kind,locale,automaticFilters:recommendationFilters[kind],automaticOperations:experimentalSettings.automaticOperations,hidden:mode!==kind,busy:running,stopping,onStop:stop,stopButtonRef:mode===kind?stopButton:undefined,operationFeedback:mode===kind&&!floatingFeedback?feedback:null,executionPlan:busy?executionPlan.current:null,onNavigateQuest:navigateQuest,...(kind!=='manual'?{onApply:(candidate,options)=>action(true,M.format(candidate),options),navigationIntent:questNavigation?.kind===kind?questNavigation:null}:{
+      ...['normal','practice','expedition','manual'].map(kind=>h(kind==='manual'?CurrentFleet:kind==='practice'?PracticePage:Workbench,{key:`${kind}:${draftEpoch}`,kind,locale,sauryUiEnabled,automaticFilters:recommendationFilters[kind],automaticOperations:experimentalSettings.automaticOperations,hidden:mode!==kind,busy:running,stopping,onStop:stop,stopButtonRef:mode===kind?stopButton:undefined,operationFeedback:mode===kind&&!floatingFeedback?feedback:null,executionPlan:busy?executionPlan.current:null,onNavigateQuest:navigateQuest,...(kind!=='manual'?{onApply:(candidate,options)=>action(true,M.format(candidate),options),navigationIntent:questNavigation?.kind===kind?questNavigation:null}:{
         onViewFleet:()=>{
           if(tooltipRoot.current?.querySelector('.paa-narrow-panes')?.getClientRects().length)switchNarrowPane('fleet');
         },
@@ -276,6 +277,13 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       }}),
       h(ComputationSettings,{key:resourceEpoch,active:mode==='settings',disabled:running||resettingSettings,onBusyChange:setResourceBusy}),
       experimentalControls({value:experimentalSettings,disabled:running||resettingSettings,
+        extraControls:h('div',{className:'paa-settings-row'},
+          h('span',{className:'paa-settings-label'},t('秋刀鱼活动界面'),settingFeedback(React,undefined,{label:t('秋刀鱼活动界面'),text:t('关闭后隐藏活动路线、任务入口和渔场信息；已观察的渔获记录仍会保存。')})),
+          h('div',{className:'paa-settings-value'},h('button',{type:'button',role:'switch',className:'paa-switch',disabled:running||resettingSettings,
+            'aria-label':t('秋刀鱼活动界面'),'aria-checked':String(sauryUiEnabled),onClick:()=>{
+              try{setSauryUiEnabled(getController().setSauryUiEnabled(!sauryUiEnabled));reportSetting('saury','success',t('已保存'));}
+              catch(e){reportSetting('saury','error',e.message);}}},
+            h('span',{className:'paa-switch-track','aria-hidden':true},h('span',{className:'paa-switch-knob'})),h('span',{className:'paa-switch-label'},t(sauryUiEnabled?'已开启':'已关闭'))),settingFeedback(React,settingsFeedbacks.saury))),
         statuses:{automaticOperations:settingsFeedbacks['experimental.automaticOperations'],operationWaitMs:settingsFeedbacks['experimental.operationWaitMs']},onChange:value=>{
         const target='experimental.'+Object.keys(value)[0];
         try{setExperimentalSettings(getController().setExperimentalSettings(value));reportSetting(target,'success',t('已保存'));}

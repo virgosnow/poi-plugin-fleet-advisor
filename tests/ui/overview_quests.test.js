@@ -22,6 +22,14 @@ test('current fleet task overview uses the shared accessible status icon',()=>{
   assert.equal(status.children.at(-1),'进行中');
 });
 
+test('activity display setting hides the fishing task without removing ordinary tasks',()=>{
+  const q=require('../../data/quests/limited/2026-saury.json').quests[0];
+  const state={questState:{known:true,tasks:[task('B131'),{api_no:q.ids[0],api_title:q.title,api_state:2,api_category:2}]}};
+  const visible=harness({state,sauryUiEnabled:true}).render(),hidden=harness({state,sauryUiEnabled:false}).render();
+  assert.match(strings(visible),/秋刀魚/);assert.doesNotMatch(strings(hidden),/秋刀魚/);
+  assert.match(strings(hidden),/7-2/);
+});
+
 test('overview task context menu opens both reviewed wiki links in the default browser',async()=>{
   const i18n=require('../../src/shared/i18n'),opened=[],navigated=[];
   const state={questState:{known:true,tasks:[task('B131')]}};

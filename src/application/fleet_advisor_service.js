@@ -50,8 +50,9 @@ function observedState(state,shipIds=[]) {
 }
 
 class FleetAdvisorService {
-  constructor({controller,getStore,storageDir,hostLocale,now=()=>Date.now(),createRecommendationWorker,prepareRecommendationWorker,releaseRecommendationWorker,readQuests,eventTarget=globalThis.window}) {
+  constructor({controller,getStore,storageDir,hostLocale,now=()=>Date.now(),createRecommendationWorker,prepareRecommendationWorker,releaseRecommendationWorker,readQuests,isSaurySessionVerified=()=>true,eventTarget=globalThis.window}) {
     this.controller=controller;this.getStore=getStore;this.now=now;this.storageDir=storageDir;
+    this.isSaurySessionVerified=isSaurySessionVerified;
     this.workbenchCombatCache=new WorkbenchCombatCache();
     this.sortieReturnObserver=new (sortieReturn.SortieReturnObserver)({now});
     try{this.sortieReturnObserver.observe(null,getStore());}catch(_){/* Store may not be ready at startup. */}
@@ -65,6 +66,7 @@ class FleetAdvisorService {
       {getLimitBytes:()=>this.computationSettings.cacheLimitMiB*1024**2,now});
     this.questProgress=new QuestProgress(storageDir,{now,getCacheLimit:()=>this.computationSettings.cacheLimitMiB*1024**2});
     this.questProgressObserver=new QuestProgressObserver({progress:this.questProgress,now,onChange:()=>this.emit({type:'questProgress'})});
+    this.sauryHistory=new (require('../infrastructure/persistence/saury_history').SauryHistory)(storageDir,{now,getCacheLimit:()=>this.computationSettings.cacheLimitMiB*1024**2,onChange:()=>this.emit({type:'sauryHistory'})});
     this.performanceLogs=new PerformanceLogs(path.join(storageDir,'recommendation-cache'),
       {getLimitBytes:()=>this.computationSettings.cacheLimitMiB*1024**2,isEnabled:()=>this.experimentalSettings?.performanceDebug===true});
     this.recommendations=new RecommendationWorker({createWorker:createRecommendationWorker,cacheDir:path.join(storageDir,'recommendation-cache'),
@@ -78,6 +80,7 @@ class FleetAdvisorService {
     this.stateFile=path.join(storageDir,'mcp-state.json');
     this.mcpEnabled=false;this.persistenceReady=false;this.httpPort=DEFAULT_HTTP_PORT;
     this.experimentalSettings=experimentalSettings.normalize();
+    this.sauryUiEnabled=true;
     this.recommendationFilters=selectionFilters.normalize();
     // poi exposes its selected language as window.language. Persist the first
     // detected supported preference so future host changes do not overwrite a
@@ -99,6 +102,7 @@ class FleetAdvisorService {
       this.recommendationFilters=selectionFilters.normalize(saved.recommendationFilters);
       this.computationSettings=computationSettings.normalizePreferences(saved.computationSettings);
       this.experimentalSettings=experimentalSettings.normalize(saved.experimentalSettings);
+      this.sauryUiEnabled=saved.sauryUiEnabled!==false;
       if(SUPPORTED_LANGUAGES.includes(saved.language))this.language=saved.language;
       else changed=true; // Persist the host language once for legacy settings.
       this.mcpEnabled=saved.mcpEnabled===true;
@@ -135,7 +139,7 @@ class FleetAdvisorService {
       }
     }
     const record={mcpEnabled:this.mcpEnabled,httpPort:this.httpPort,language:this.language,recommendationFilters:this.recommendationFilters,
-      computationSettings:this.computationSettings,experimentalSettings:this.experimentalSettings,jobs:[...this.jobs.values()].map(job=>{
+      computationSettings:this.computationSettings,experimentalSettings:this.experimentalSettings,sauryUiEnabled:this.sauryUiEnabled,jobs:[...this.jobs.values()].map(job=>{
         if(!job.diagnosticLog)return job;
         const {diagnostics,...rest}=job;
         if(rest.error?.diagnostics){const {diagnostics:ignored,...error}=rest.error;rest.error=error;}
@@ -174,6 +178,16 @@ class FleetAdvisorService {
   getRecommendationFilters(){return selectionFilters.normalize(this.recommendationFilters);}
   getComputationSettings(){return computationSettings.normalizePreferences(this.computationSettings);}
   getExperimentalSettings(){return experimentalSettings.normalize(this.experimentalSettings);}
+  getSauryUiEnabled(){return this.sauryUiEnabled;}
+  setSauryUiEnabled(value){
+    if(!this.persistenceReady)throw error('PERSISTENCE_UNAVAILABLE','设置不可写');
+    if(typeof value!=='boolean')throw error('INVALID_QUERY','秋刀鱼活动显示设置无效');
+    const previous=this.sauryUiEnabled;this.sauryUiEnabled=value;
+    try{this.persist();}catch(e){this.sauryUiEnabled=previous;throw error('PERSISTENCE_UNAVAILABLE','秋刀鱼活动设置保存失败：'+e.message);}
+    this.emit({type:'sauryUiEnabled',value});return value;
+  }
+  getSauryHistory(area){return this.isSaurySessionVerified()?this.sauryHistory.view(this.getStore(),area):{points:[],total:0};}
+  observeSauryHistory(detail){this.sauryHistory.observe(detail,this.getStore());}
   getLanguage(){return this.language;}
   setLanguage(value){
     if(!this.persistenceReady)throw error('PERSISTENCE_UNAVAILABLE','设置不可写');
@@ -229,7 +243,8 @@ class FleetAdvisorService {
     const options={limitMiB:this.computationSettings.cacheLimitMiB};
     const first=await maintainCache(this.recommendations.cacheDir,options);
     if(!first.overLimit)return first;
-    const gameData=await this.questProgress.clearCache(),last=await maintainCache(this.recommendations.cacheDir,options);
+    const gameData=await this.questProgress.clearCache();this.sauryHistory.resetSession();
+    const last=await maintainCache(this.recommendations.cacheDir,options);
     return {removed:first.removed+gameData.removed+last.removed,failed:first.failed+gameData.failed+last.failed,
       ...(last.overLimit?{error:'部分文件被占用，缓存总占用仍超过上限'}:{})};
   }
@@ -283,7 +298,7 @@ class FleetAdvisorService {
         }
         try{this.persist();}catch(e){result.failed++;result.error=e.message;}
       }
-      if(kind==='gameData'||kind==='all')this.emit({type:'questProgress'});
+      if(kind==='gameData'||kind==='all'){this.sauryHistory.resetSession();this.emit({type:'questProgress'});this.emit({type:'sauryHistory'});}
       return result;
     });
     return {...await this.getComputationStatus(),maintenance};

@@ -47,7 +47,7 @@ function observeSession(context){
   const session=context.sessionKey;
   if(observedSession&&session!==observedSession){
     sessionGeneration++;pendingHandoff=null;pendingProgressHandoff=null;questObserver?.resetSession();questAutoRead?.resetSession();
-    practiceObserver?.resetSession();practiceSync?.reset();basicDataSync?.reset();service?.questProgressObserver?.resetSession?.();
+    practiceObserver?.resetSession();practiceSync?.reset();basicDataSync?.reset();service?.questProgressObserver?.resetSession?.();service?.sauryHistory?.resetSession?.();
   }
   observedSession=session;
 }
@@ -142,6 +142,7 @@ exports.pluginDidLoad=()=>{
     try{questReader?.observeResponse(event.detail);}catch(error){}
     try{expeditionProgress?.observe(event.detail,readStore(window));}catch(error){}
     try{if(rawQuestReader?.sessionKey&&rawQuestReader.verifiedSessionKey===rawQuestReader.sessionKey)service?.observeQuestProgress(event.detail);}catch(error){}
+    try{if(rawQuestReader?.sessionKey&&rawQuestReader.verifiedSessionKey===rawQuestReader.sessionKey)service?.observeSauryHistory(event.detail);}catch(error){}
     try{if(rawQuestReader?.sessionKey&&rawQuestReader.verifiedSessionKey===rawQuestReader.sessionKey)questObserver?.observe(event.detail,readStore(window));}catch(error){}
     try{practiceObserver?.observe(event.detail,readStore(window));}catch(error){}
     try{practiceSync?.observeResult(event.detail);}catch(error){}
@@ -155,7 +156,7 @@ exports.pluginDidLoad=()=>{
   networkListener=()=>{try{questReader?.observeFailure({suspend:true});}catch(error){}};
   startListener=()=>{
     try{sessionGeneration++;observedSession=null;pendingHandoff=null;pendingProgressHandoff=null;questReader?.observeStart();questObserver?.resetSession();questAutoRead?.resetSession();
-      practiceObserver?.resetSession();practiceSync?.reset();basicDataSync?.reset();service?.questProgressObserver?.resetSession?.();}catch(error){}
+      practiceObserver?.resetSession();practiceSync?.reset();basicDataSync?.reset();service?.questProgressObserver?.resetSession?.();service?.sauryHistory?.resetSession?.();}catch(error){}
   };
   window.addEventListener('game.response',progressListener);
   window.addEventListener('game.request',requestListener);
@@ -170,6 +171,7 @@ exports.pluginDidLoad=()=>{
       new WorkerObserver({createWorker:filename=>host.createObserverWorker(filename)}),
     onProgress:value=>service?.progress(value),onDiagnostic:value=>service?.recordDiagnostic(value)});
   service=new FleetAdvisorService({controller,getStore:currentStore,hostLocale:window.language,
+    isSaurySessionVerified:()=>!!rawQuestReader?.sessionKey&&rawQuestReader.verifiedSessionKey===rawQuestReader.sessionKey,
     readQuests:()=>questReader?questReader.readAll():Promise.resolve({status:'unavailable'}),
     // The main process owns lifecycle only; the coordinator and its existing
     // thread pool run in an independent, disposable utility process.

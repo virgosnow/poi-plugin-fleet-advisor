@@ -15,7 +15,7 @@ const fraction=p=>`${show(p?.current)} / ${show(p?.max)}`;
 module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
   const h=React.createElement,EquipmentIcon=require('../components/equipment_icon')(React),badges=require('../components/mechanism_badges')(React),BadgeRow=require('../components/mechanism_badge_row')(React);
   const OverviewQuests=require('./overview_quests')(React,{getController,subscribe});
-  return function CurrentFleet({hidden=false,busy=false,stopping=false,onStop,stopButtonRef,operationFeedback,onNavigateQuest,onViewFleet}){
+  return function CurrentFleet({hidden=false,busy=false,stopping=false,onStop,stopButtonRef,operationFeedback,onNavigateQuest,onViewFleet,sauryUiEnabled=true}){
     const t=i18n.t;
     const [sourceFleet,setSourceFleet]=React.useState(1);
     const [revision,setRevision]=React.useState(0),[now,setNow]=React.useState(()=>Date.now());
@@ -101,7 +101,7 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
               return shipPortrait(h,{name,...V.shipPortrait(store,ship),sparkled:shipPortrait.isSparkled(ship?.api_cond)},{tag:'span',props:{key:id,className:'paa-source-portrait','data-tooltip':name}});
             })),h('span',{className:'paa-fleet-choice-state','data-state':fleet.state,'data-supply':fleet.supplyNeeded||undefined},h('span',{'data-tooltip':fleet.mission||undefined},fleet.mission||t(fleet.displayStatus)),fleet.remaining?h('time',null,t(fleet.remaining)):null));
         }))),
-        h(OverviewQuests,{state:store,questState,onNavigate:onNavigateQuest,disabled:busy}))),
+        h(OverviewQuests,{state:store,questState,onNavigate:onNavigateQuest,disabled:busy,sauryUiEnabled}))),
       h('section',{className:'paa-wb-right'},
         h('div',{className:'paa-fleet-heading'},h('div',null,h('h3',null,t('第 {n} 舰队',{n:sourceFleet})),current.name?h('span',{className:'paa-muted'},current.name):null),
           h('div',{className:'paa-fleet-duty','data-state':current.state,'data-supply':current.supplyNeeded||undefined},h('span',null,t(current.displayStatus)),current.mission?h('span',null,current.mission):null,current.remaining?h('time',{'data-tooltip':current.returnAt?new Date(current.returnAt).toLocaleString(i18n.getLocale()):undefined},t(current.remaining)):null)),

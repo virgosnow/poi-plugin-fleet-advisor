@@ -4,7 +4,7 @@ const i18n=require('../../shared/i18n');
 const {OPERATION_WAITS,normalize}=require('../../config/experimental_settings');
 module.exports=React=>{
   const h=React.createElement,feedback=require('./settings_feedback');
-  return ({value,disabled,onChange,status,statuses={},mcpControls})=>{
+  return ({value,disabled,onChange,status,statuses={},mcpControls,extraControls})=>{
     const t=i18n.t;
     const waitMs=normalize(value).operationWaitMs;
     const option=(key,label,text)=>h('div',{className:'paa-settings-row'},
@@ -28,6 +28,6 @@ module.exports=React=>{
               }}),
             h('div',{className:'paa-operation-wait-ticks','aria-hidden':true},...OPERATION_WAITS.map(ms=>h('span',{key:ms,'data-selected':String(ms===waitMs)},t('{seconds} 秒',{seconds:ms/1000}))))),
             feedback(React,statuses.operationWaitMs)))),
-      mcpControls);
+      mcpControls,extraControls);
   };
 };

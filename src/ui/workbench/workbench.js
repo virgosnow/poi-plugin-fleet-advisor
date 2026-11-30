@@ -84,6 +84,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
   const mapLocalizationModule=require('../maps/map_localization');
   const resourceRouteSummary=require('../components/resource_route_summary');
   const sauryRouteSummary=require('../components/saury_route_summary');
+  const sauryHistory=require('../components/saury_history');
   const transportRecoverySummary=require('../components/transport_recovery_summary');
   const expeditionView=require('../expedition/expedition_view')(React);
   const {runningTime,createExpeditionClock}=require('../expedition/expedition_clock');
@@ -137,7 +138,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         h('span',{className:'paa-wb-rule-number'},`${number}.${i+1}`),
         h('div',null,conditionView(child,active&&child.met===true,`${number}.${i+1}`))))));
   };
-  return function Workbench({kind,busy,automaticFilters,automaticOperations=false,stopping=false,onStop,stopButtonRef,onApply,onActivity,onNavigateQuest,operationFeedback,executionPlan,hidden=false,navigationIntent}){
+  return function Workbench({kind,busy,automaticFilters,automaticOperations=false,stopping=false,onStop,stopButtonRef,onApply,onActivity,onNavigateQuest,operationFeedback,executionPlan,hidden=false,navigationIntent,sauryUiEnabled=true}){
     const selectionSettings=automaticFilters||getController()?.getRecommendationFilters?.()?.[kind];
     const defaultGoal=kind==='expedition'?'success':'great';
     const [slots,setSlots]=React.useState(blank),[fleet,setFleet]=React.useState(kind==='expedition'?2:1);
@@ -189,6 +190,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const locale=useLocale(React);
     React.useEffect(()=>{setErrorCopied('');},[error]);
     const grid=React.useRef(null),alive=React.useRef(true),positions=React.useRef(new Map()),popupList=React.useRef(null),attributeCache=React.useRef(new Map());
+    React.useEffect(()=>subscribe?.(event=>{
+      const sortie=getStore()?.sortie?.sortieStatus;
+      if(event?.type==='sauryHistory'&&kind==='normal'&&!hidden&&!busy&&!(Array.isArray(sortie)&&sortie.some(Boolean)))
+        setReturnRefresh(value=>value+1);
+    }),[kind,hidden,busy]);
     React.useEffect(()=>{shipDetailsView.retainStats(attributeCache.current,slots);},[slots]);
     const resultViews=React.useRef(new Map());
     const pendingShipView=React.useRef(null);
@@ -227,6 +233,13 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const current=getStore();progressKey.current=mapProgressKey(current,area);return W.mapProgress(current,area);
     });
     React.useEffect(()=>{if(!paused&&!working)setSelectedQuests(current=>withoutClaimed(current,questState));},[questState,paused,working]);
+    React.useEffect(()=>{
+      if(sauryUiEnabled||kind!=='normal')return;
+      const selected=routePlans.routeOptions(area,target).find(option=>option.key===mapRoute);
+      if(selected?.saury){setMapRoute('');setTarget('boss');setChoices([]);setReport({valid:false});}
+      const codes=new Set(require('../../../data/quests/limited/2026-saury.json').quests.map(quest=>quest.code));
+      setSelectedQuests(current=>current.filter(code=>!codes.has(code)));
+    },[sauryUiEnabled,kind,area,target,mapRoute]);
     React.useEffect(()=>{
       if(kind!=='normal'||paused||!(store.info?.airbaseRelocations||[]).some(row=>Number.isFinite(row.startedAt)))return;
       setBaseClock(Date.now());const timer=setInterval(()=>{
@@ -585,13 +598,15 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const clear=()=>{if(routeRequests.current.get(signature)===entry)routeRequests.current.delete(signature);};
       promise.then(clear,clear);return promise;
     };
+    let hiddenSauryKeys;
+    const routeVisible=key=>sauryUiEnabled||!(hiddenSauryKeys||(hiddenSauryKeys=new Set(routePlans.routeOptions(area,target).filter(option=>option.saury).map(option=>option.key)))).has(key);
     const startRouteCombat=(found,requestedPhase,initialStore,baseStore,baseSignature,sourceFingerprint,signature,proposeLandBases,selectLandBaseCombat,timings,planningBases,priorityKey)=>{
       const generation=++routeCombatGeneration.current,context=routeCombatContext.current,service=getController();
       const initialInfo=initialStore.info,initialMaster=initialStore.const;
       const prepared=new Map();preparedRoutes.current.clear();
       routeCombatSnapshot.current={info:initialInfo,master:initialMaster,signature};
       const routeOptions=routePlans.recommendedOptions(area,target,undefined,selectionSettings,initialStore)
-        .filter(option=>!option.fallback||found.routeResults?.some(row=>row.key===option.key&&row.status==='available'));
+        .filter(option=>routeVisible(option.key)&&(!option.fallback||found.routeResults?.some(row=>row.key===option.key&&row.status==='available')));
       const current=requestedPhase||'';
       const currentKeys=new Set(routeOptions.filter(option=>(option.phase||'')===current).map(option=>option.key));
       setBatchRouteChoices(previous=>Object.fromEntries(Object.entries(previous).filter(([key])=>!currentKeys.has(key))));
@@ -604,7 +619,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           baseSignature!==null&&airbaseView.planningSignature(currentStore)!==baseSignature){invalidateRouteCombat();return true;}
         return false;
       };
-      const choicesFor=result=>W.routeChoices(result);
+      const choicesFor=result=>W.routeChoices(result).filter(option=>routeVisible(option.key));
       let resolvePriority,releaseRemainder;const priority=new Promise(resolve=>{resolvePriority=resolve;});
       const remaining=new Promise(resolve=>{releaseRemainder=resolve;});
       const batch=runRouteCombatBatch({firstPhase:current,firstResult:found,isCancelled:cancelled,
@@ -744,7 +759,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         // Keep recent gauges available when switching back, with the same
         // snapshot, filters and manual constraints. Bound retained full fleets.
         while(routeCache.current.size>8)routeCache.current.delete(routeCache.current.keys().next().value);
-        const options=W.routeChoices(found);setChoices(previous=>previous.filter(c=>(routeOnly||['notFound','unconfirmed'].includes(c.status))&&!options.some(o=>o.key===c.key)).concat(options));
+        const options=W.routeChoices(found).filter(option=>kind!=='normal'||routeVisible(option.key));setChoices(previous=>previous.filter(c=>(routeOnly||['notFound','unconfirmed'].includes(c.status))&&!options.some(o=>o.key===c.key)).concat(options));
         let defaultRoute=null,rankedCombat=null;
         if(kind==='normal'&&(!automatic||landBases?.length)){
           setCombatDeferredPhase('');
@@ -764,7 +779,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             const byKey=new Map(options.map(option=>[option.key,option]));
             const ranked=routePlans.recommendedOptions(area,target,undefined,selectionSettings,initialStore)
               .map(option=>({...byKey.get(option.key),...option,combat:combat?.[option.key]}))
-              .filter(option=>option.row&&option.chance);
+              .filter(option=>routeVisible(option.key)&&option.row&&option.chance);
             defaultRoute=routePickerModule.routeNeighbor(ranked,'',requestedPhase,1);
           }
         }
@@ -774,9 +789,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         // arrival chance and a matching recommendation instead.
         const rescue=found.routeResults?.find(result=>result.fallback&&result.chance&&found.recommendations?.some(row=>row.routeKey===result.key));
         const preferredRoute=String(requestedRoute||'').startsWith('fallback:')?'':requestedRoute;
-        const selectedKey=rescue?.key||preferredRoute||defaultRoute||found.routeResults?.find(result=>result.chance&&
+        const selectedKey=rescue?.key||preferredRoute||defaultRoute||found.routeResults?.find(result=>routeVisible(result.key)&&result.chance&&
           found.recommendations?.some(row=>row.routeKey===result.key))?.key||
-          (!found.routeResults?.length?found.recommendations?.[0]?.routeKey:undefined);
+          (!found.routeResults?.length?found.recommendations?.find(row=>routeVisible(row.routeKey))?.routeKey:undefined);
         const routeResult=found.routeResults?.find(r=>r.key===selectedKey);
         if(kind==='normal'&&!found.recommendations?.length){
           const message=recommendationError(found,'当前条件下没有可到达的路线方案，请调整固定舰娘或目标');
@@ -1249,7 +1264,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       commit(next);setPopup(null);
       if(replacing&&(kind!=='normal'||prepared.current||mapRoute))return refreshEquipment(next,{activate:kind==='normal'&&!prepared.current});
     };
-    const pickerRouteOptions=kind==='normal'?routePickerModule.pickerOptions(area,target,routeOptions,selectionSettings,store):[];
+    const pickerRouteOptions=kind==='normal'?routePickerModule.pickerOptions(area,target,routeOptions,selectionSettings,store).filter(option=>sauryUiEnabled||!option.saury):[];
     const changeRoute=(value,fromTargetChange=false)=>{
         if(disabled||pickerRouteOptions.some(option=>option.key===value&&(option.fallback||['notFound','unconfirmed'].includes(option.status))))return;
         const pickerOption=pickerRouteOptions.find(option=>option.key===value);
@@ -1388,7 +1403,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             !routeIssue&&!routeSearchFailed?arrivalNote(h,arrival):null,
             selectedRoute?.training?h('p',{className:'paa-training-guidance'},t(selectedRoute.id==='5-2-training-submarine'?'C点空袭后撤退；潜艇可能经过漩涡。':'C点空袭后撤退；5舰以上可选轮形阵，未装备弹幕的旗舰仍可能受伤。')):null,
             selectedRoute?.resource?resourceRouteSummary(h,{store,scheme:W.scheme(slots,fleet),route:report.route,option:selectedRoute,ready:!dirty&&report.valid}):null,
-            selectedRoute?.saury?sauryRouteSummary(h,{store,option:selectedRoute}):null,
+            sauryUiEnabled&&selectedRoute?.saury?sauryRouteSummary(h,{store,option:selectedRoute}):null,
+            sauryUiEnabled?sauryHistory(h,{area,history:getController()?.getSauryHistory?.(area)}):null,
             !dirty&&report.valid?transportRecoverySummary(h,{store,scheme:W.scheme(slots,fleet),option:selectedRoute}):null,
             reasons.length?h('div',{className:'paa-wb-route-warnings','data-tone':routeIssue?'bad':undefined,role:'region',tabIndex:0,'aria-label':t('路线条件')},...reasons.map((reason,i)=>{
               const detail=routeIssue?.warningDetails?.find(item=>item.text===reason);
@@ -1442,7 +1458,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               h('div',{className:'paa-wb-threat-placeholder','aria-hidden':true})))),
           resultsPending?h('div',{ref:sharedVeil,className:'paa-wb-calculating paa-wb-shared-calculation',role:'status'},
             h('span',{className:'paa-wb-calculation-label'},h('span',{className:'paa-wb-calculation-spinner','aria-hidden':true}),t('计算中…'))):null,
-          h(QuestSection,{key:navigationIntent?.id||'default',state:store,slots,deckId:fleet,kind,onNavigateQuest,open:questFocusOpen,onOpenChange:changeQuestFocus,mapId:kind==='normal'?area:undefined,
+          h(QuestSection,{key:navigationIntent?.id||'default',state:store,slots,deckId:fleet,kind,sauryUiEnabled,onNavigateQuest,open:questFocusOpen,onOpenChange:changeQuestFocus,mapId:kind==='normal'?area:undefined,
             missionId:kind==='expedition'?missionId:undefined,questState,paused,disabled,calculating:resultsPending,selectedQuests,onToggleQuest:code=>{
               if(disabled)return;operation.current++;routeCache.current=null;setRouteDrafts({});setChoices([]);invalidateRouteCombat();
               setSelectedQuests(current=>current.includes(code)?current.filter(item=>item!==code):[...current,code].sort());setCompletedQuests(current=>current.filter(task=>task.code!==code));setError('');

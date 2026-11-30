@@ -10,7 +10,7 @@ const disclosureCue=require('../components/disclosure_cue');
 const {titleTooltip}=require('../components/quest_title_tooltip');
 module.exports=function createOverviewQuests(React,{getController=()=>null,subscribe=()=>()=>{},openExternal}={}){
   const h=React.createElement,rewardView=require('../components/quest_rewards')(React),badges=require('../components/quest_badges')(React),useWikiMenu=require('../components/quest_wiki_menu')(React);
-  function OverviewQuests({state,questState,onNavigate,disabled=false}){
+  function OverviewQuests({state,questState,onNavigate,disabled=false,sauryUiEnabled=true}){
     i18n.useLocale(React);const t=i18n.t;
     const incomplete=(questState??state?.questState)?.complete===false;
     const unavailable=incomplete&&(questState??state?.questState)?.known!==true;
@@ -33,7 +33,7 @@ module.exports=function createOverviewQuests(React,{getController=()=>null,subsc
     const wiki=useWikiMenu({enabled:expanded&&!disabled,openExternal});
     if(React.useEffect)React.useEffect(()=>subscribe(event=>{if(event?.type==='questProgress')setRevision(n=>n+1);}),[]);
     const service=getController();void revision;
-    const result=React.useMemo?React.useMemo(()=>listOverviewQuests({state,questState}),[state,questState]):listOverviewQuests({state,questState}),tasks=result.tasks;
+    const result=React.useMemo?React.useMemo(()=>listOverviewQuests({state,questState}),[state,questState]):listOverviewQuests({state,questState}),tasks=sauryUiEnabled?result.tasks:result.tasks.filter(task=>!require('../components/saury_visibility').isSauryTask(task));
     const counts=tasks.length?service?.getQuestGoalProgressForTasks?.(tasks):null;
     let equipmentByName;
     const lookup=name=>{if(!equipmentByName){equipmentByName=new Map();for(const [id,row] of Object.entries(state?.const?.$equips||{}))if(row?.api_name&&!equipmentByName.has(row.api_name))equipmentByName.set(row.api_name,row.api_id?row:{...row,api_id:Number(id)});}return equipmentByName.get(name);};

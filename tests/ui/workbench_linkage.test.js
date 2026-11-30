@@ -217,6 +217,20 @@ test('workbench preserves hook order when hidden and shown',()=>{
   }
 });
 
+test('saury switch hides route options and records, and clears only the selected special route',()=>{
+  const h=harness('normal');h.set('area','3-2');h.set('target','boss');h.set('catalog',[{area:'3-2',bossNodes:['L']}]);
+  let tree=h.render({sauryUiEnabled:true}),picker=h.find(tree,n=>n.type?.name==='RoutePicker');
+  assert(picker.props.options.some(option=>option.saury));
+  assert(h.find(tree,n=>n.props['aria-label']==='秋刀鱼出鱼记录'));
+  tree=h.render({sauryUiEnabled:false});picker=h.find(tree,n=>n.type?.name==='RoutePicker');
+  assert(picker.props.options.every(option=>!option.saury));
+  assert(!h.find(tree,n=>n.props['aria-label']==='秋刀鱼出鱼记录'));
+  h.set('slots',[W.entry(h.store,2),null,null,null,null,null]);const before=JSON.stringify(h.get('slots'));
+  h.set('target','J');h.set('mapRoute','guide:3-2-saury-j');h.render({sauryUiEnabled:false});
+  const effect=h.effects.filter(item=>String(item.fn).includes('if(sauryUiEnabled||kind')).at(-1);effect.fn();
+  assert.equal(h.get('target'),'boss');assert.equal(h.get('mapRoute'),'');assert.equal(JSON.stringify(h.get('slots')),before);
+});
+
 test('drag swaps keep attribute expansion at each fleet position',()=>{
   for(const kind of ['normal','expedition'])for(const firstOpen of [true,false]){
     const h=harness(kind),slots=[W.entry(h.store,1),W.entry(h.store,2),W.entry(h.store,3),null,null,null];

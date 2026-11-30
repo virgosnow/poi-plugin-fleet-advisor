@@ -118,6 +118,7 @@ test('settings navigation preserves drafts and MCP controls keep their actions a
   const experiments=find(settings,n=>n.props['aria-label']==='实验功能');
   const agent=find(experiments,n=>n.props['aria-label']==='AI 工具接入（MCP）');
   assert(agent,'MCP is grouped with automatic operations under experimental features');
+  assert(find(experiments.children.at(-1),n=>n.props['aria-label']==='秋刀鱼活动界面'),'activity switch comes after MCP');
   assert(!agent.props.className.includes('paa-settings-card'),'peer switches share one card');
   assert(find(experiments,n=>n.props['aria-label']==='自动操作开关'));
   assert(find(find(agent,n=>n.props.className==='paa-settings-row paa-experimental-mcp-head'),n=>n.props['aria-label']==='AI 工具接入（MCP）说明'));
@@ -152,6 +153,25 @@ test('settings navigation preserves drafts and MCP controls keep their actions a
   assert.equal(resetCalls,1);assert.equal(changes,2,'global reset never invokes Agent switch or port setters');
   assert.deepEqual(workbenches(tree).map(n=>n.props.key),keys,'reset preferences preserves fleet drafts');
   assert(find(find(tree,n=>n.props.className==='paa-settings-reset-actions'),n=>n.props['data-tooltip']==='已恢复出击、远征、演习、计算和缓存默认设置'));
+});
+test('activity display switch saves and updates mounted pages without resetting their keys',()=>{
+  const state=[];let index=0,saved=true;
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
+    useState(initial){const i=index++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;
+      return [state[i],value=>{state[i]=typeof value==='function'?value(state[i]):value;}];},
+    useRef:value=>({current:value}),useEffect:()=>{}};
+  const service={getSauryUiEnabled:()=>saved,setSauryUiEnabled:value=>(saved=value)};
+  const Panel=require('../../src/ui/shell/panel')(React,{getController:()=>service,getStore:()=>({}),subscribe:()=>()=>{}});
+  const render=()=>{index=0;return Panel();};
+  const find=(node,p)=>!node||typeof node!=='object'?undefined:p(node)?node:node.children?.map(n=>find(n,p)).find(Boolean);
+  let tree=render(),keys=workbenches(tree).map(n=>n.props.key);
+  const toggle=find(tree,n=>n.type==='button'&&n.props['aria-label']==='秋刀鱼活动界面');
+  const experiments=find(tree,n=>n.props['aria-label']==='实验功能');
+  assert(find(experiments,n=>n===toggle));
+  assert.equal(experiments.children.at(-1).props.className,'paa-settings-row');
+  assert.equal(toggle.props['aria-checked'],'true');toggle.props.onClick();tree=render();
+  assert.equal(saved,false);assert.equal(find(tree,n=>n.type==='button'&&n.props['aria-label']==='秋刀鱼活动界面').props['aria-checked'],'false');
+  assert.deepEqual(workbenches(tree).map(n=>n.props.key),keys);assert(workbenches(tree).every(n=>n.props.sauryUiEnabled===false));
 });
 
 test('real recommendation work runs off the UI thread and preserves calculation results',async()=>{

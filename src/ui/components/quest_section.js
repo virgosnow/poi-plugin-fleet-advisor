@@ -61,7 +61,7 @@ module.exports=function createQuestSection(React,options={}){
   // Evaluate while expanded or while selected tasks must remain visible.
   const listRelatedQuests=options.listRelatedQuests||((input)=>questRequirements.listRelatedQuests(input));
   const countRelatedQuests=options.countRelatedQuests||((input)=>questRequirements.countRelatedQuests(input));
-  return function QuestSection({state,slots,deckId,kind='normal',mapId,missionId,questState,selectedQuests=[],onToggleQuest,onClearQuests,onNavigateQuest,disabled=false,paused=false,calculating=false,defaultOpen=false,open:controlledOpen,onOpenChange,readOnly=false,listTasks,countTasks}){
+  return function QuestSection({state,slots,deckId,kind='normal',mapId,missionId,questState,selectedQuests=[],onToggleQuest,onClearQuests,onNavigateQuest,disabled=false,paused=false,calculating=false,defaultOpen=false,open:controlledOpen,onOpenChange,readOnly=false,listTasks,countTasks,sauryUiEnabled=true}){
     const [internalOpen,setOpen]=React.useState(!!defaultOpen),open=controlledOpen===undefined?internalOpen:!!controlledOpen;
     const [activeOnly,setActiveOnly]=React.useState(false);
     const wiki=useWikiMenu({enabled:open&&!paused,openExternal:options.openExternal});
@@ -72,7 +72,7 @@ module.exports=function createQuestSection(React,options={}){
     const count=React.useMemo(()=>!paused&&countEnabled?(kind==='practice'?countTasks:countRelatedQuests)({state,mapId,missionId,questState:displayQuestState}):lastCount.current,
       [kind,mapId,missionId,displayQuestState,state?.questState,state?.info?.quests,paused,countTasks]);
     if(countEnabled&&!paused)lastCount.current=count;
-    const needsTasks=open||selectedQuests.length>0;
+    const needsTasks=open||selectedQuests.length>0||!sauryUiEnabled;
     const related=React.useMemo(()=>needsTasks?(listTasks||listRelatedQuests)({state,slots,deckId,kind,mapId,missionId,questState:displayQuestState}):last.current,
       [needsTasks,state,slots,deckId,kind,mapId,missionId,displayQuestState,listTasks]);
     if(needsTasks)last.current=related;
@@ -81,7 +81,7 @@ module.exports=function createQuestSection(React,options={}){
     const ready=related?.status==='ready';
     const incomplete=displayQuestState?.complete===false;
     const unavailable=incomplete&&displayQuestState?.known!==true;
-    const tasks=ready&&Array.isArray(related.tasks)?related.tasks.filter(task=>task&&[1,2,3].includes(Number(task.state)))
+    const tasks=ready&&Array.isArray(related.tasks)?related.tasks.filter(task=>task&&[1,2,3].includes(Number(task.state))&&(sauryUiEnabled||!require('./saury_visibility').isSauryTask(task)))
       .sort((a,b)=>Number(b.state)-Number(a.state)):[];
     const visibleTasks=activeOnly?tasks.filter(task=>Number(task.state)===2):tasks;
     const service=options.getController?.(),counts=tasks.length?service?.getQuestGoalProgressForTasks?.(tasks):null;
@@ -156,7 +156,7 @@ module.exports=function createQuestSection(React,options={}){
             onClick:event=>event.stopPropagation(),onKeyDown:event=>event.stopPropagation()},
             h('input',{type:'checkbox',checked:activeOnly,onChange:event=>setActiveOnly(event.target.checked)}),
             h('span',null,t('仅显示进行中'))):null,
-          compactSelection&&count?.status==='ready'?h('span',{className:'paa-quest-count'},t('{n} 件',{n:count.count})+(selectedQuests.length?t(' · 预选 {n}',{n:selectedQuests.length}):'')):
+          compactSelection&&count?.status==='ready'?h('span',{className:'paa-quest-count'},t('{n} 件',{n:!sauryUiEnabled&&ready?tasks.length:count.count})+(selectedQuests.length?t(' · 预选 {n}',{n:selectedQuests.length}):'')):
             selectedQuests.length?h('span',{className:'paa-quest-count'},t(compactSelection?'预选 {n}':'已选 {n}',{n:selectedQuests.length})):open&&ready?h('span',{className:'paa-quest-count'},t('{n} 项',{n:tasks.length})):null,
           disclosureCue(h))),
       compactSelection&&!open&&selectedQuests.length?h('div',{className:'paa-quest-content paa-quest-selected-compact',inert:calculating?'':undefined},
