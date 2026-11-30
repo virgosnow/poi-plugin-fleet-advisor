@@ -1254,6 +1254,35 @@ test('completion automatically displays the adaptive result after all presets fa
   assert.equal(h.get('error'),'');
 });
 
+test('adaptive route completion finishes after its priority assessment without waiting on its own release',async()=>{
+  const assessment=require('../../src/application/route_combat_assessments'),original=assessment.assessRouteChoices;
+  const workbenchPath=require.resolve('../../src/ui/workbench/workbench'),cached=require.cache[workbenchPath];
+  try{
+    let gatePassed=false;const assessed=[];
+    assessment.assessRouteChoices=(args,deps)=>{
+      gatePassed=typeof args.waitAfterPriority==='function';
+      // A timeout only releases the regression fixture if the old deadlock
+      // returns; production must not wait on this gate for an adaptive route.
+      const wait=args.waitAfterPriority;
+      return assessment.createRouteCombatAssessor({...deps,assess:async({option})=>{
+        assessed.push(option.key);return {status:'estimated'};},yieldControl:async()=>{}})({
+          ...args,waitAfterPriority:wait?()=>Promise.race([wait(),new Promise(resolve=>setTimeout(resolve,50))]):undefined});
+    };
+    delete require.cache[workbenchPath];const h=harness(),plans=require('../../src/domain/routes/route_plans');
+    h.set('area','1-3');const routes=plans.recommendedOptions('1-3');
+    const fallback=routes.find(option=>option.fallback),guide=routes.find(option=>!option.fallback);
+    h.set('mapRoute',fallback.key);
+    const chosen=W.entry(h.store,2);
+    h.service.recommendNormalFleet=()=>({routeResults:[{...guide,status:'notFound',chance:null},
+      {...fallback,status:'available',chance:{probability:.25},recommendationIndex:0}],
+      recommendations:[{routeKey:fallback.key,scheme:W.scheme([chosen],1)}]});
+    await h.find(h.render(),node=>node.props.className==='paa-wb-complete').props.onClick();h.render();
+    assert.equal(gatePassed,false,'adaptive selection waits for the whole batch, so it cannot gate that batch');
+    assert(assessed.includes(fallback.key));assert.equal(h.get('working'),false);
+    assert.equal(h.get('mapRoute'),fallback.key);assert.equal(h.get('slots')[0].id,2);assert.equal(h.get('error'),'');
+  }finally{assessment.assessRouteChoices=original;delete require.cache[workbenchPath];if(cached)require.cache[workbenchPath]=cached;}
+});
+
 test('automatic switching without a cached plan searches only the chosen preset',async()=>{
   const h=harness(),plans=require('../../src/domain/routes/route_plans');h.set('area','1-2');
   const guides=plans.recommendedOptions('1-2').filter(option=>!option.fallback),queries=[];

@@ -625,7 +625,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const batch=runRouteCombatBatch({firstPhase:current,firstResult:found,isCancelled:cancelled,
         evaluate:(requested,result)=>assessRouteChoices({store:baseStore,service,slots,fleet,
           settings:{...settings,phase:requested},options:choicesFor(result),isCancelled:cancelled,priorityKey,
-          waitAfterPriority:priorityKey?()=>remaining:undefined,
+          // Adaptive selection waits for the complete batch below. Deferring
+          // that same batch until completion would deadlock the workbench.
+          waitAfterPriority:priorityKey&&!String(priorityKey).startsWith('fallback:')?()=>remaining:undefined,
           landBases:planningBases?.length?(option,merged,checked)=>proposeLandBases(baseStore,
             {area,routeNodes:routePlans.orderedPathNodes(routePlans.fleetPaths(checked.route,option)),
               scheme:W.scheme(merged,fleet),bases:planningBases}):undefined,
