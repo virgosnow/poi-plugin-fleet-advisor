@@ -176,7 +176,7 @@ test('service injects global preferences into workers and future planning never 
     assert(result.routeResults.length>maxRoutes);
   }
   assert.equal(P.recommendedOptions('2-3','boss',undefined,{maxRoutes:20}).filter(r=>!r.fallback).length,5);
-  assert.equal(P.recommendedOptions('1-1').filter(r=>!r.fallback).length,4);
+  assert.equal(P.recommendedOptions('1-1').filter(r=>!r.fallback&&!r.saury).length,4);
  });
 test('all stages retain every curated route regardless of progress or old route limits',()=>{
   const P=require('../../src/domain/routes/route_plans'),W=require('../../src/ui/workbench/workbench_model');

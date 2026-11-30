@@ -136,7 +136,7 @@ module.exports=function createQuestSection(React,options={}){
             const n=taskState===3&&amount?amount:Number.isSafeInteger(observed)?Math.max(0,Math.min(observed,amount||0)):0;
             if(amount)label=label.replace(/\s+\d+(?:次|回)$/,'');
             const map=kind==='normal'||kind==='practice'?label.match(/^(\d+-\d+)(.*)$/):null;
-            const targets=goal&&(goal.map||goal.anyTargets)?questOverview.destinations(goal,'B'):[];
+            const targets=goal&&(goal.map||goal.anyTargets||goal.kind==='sauryInventory')?questOverview.destinations(goal,'B',state):[];
             const content=map?[h('strong',{key:'map'},map[1]),map[2]]:[label];
             const link=(destination,children,index)=>h('button',{key:index,type:'button',className:'paa-quest-goal-link',disabled:disabled||unavailable||!task.code,onClick:()=>onNavigateQuest({...destination,code:task.code})},...children);
             const body=onNavigateQuest&&targets.length===1?link(targets[0],content,0):h('span',{className:'paa-quest-goal-text'},...content,

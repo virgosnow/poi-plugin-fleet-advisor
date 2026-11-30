@@ -57,6 +57,7 @@ function relation(goal,{mapId,missionId}){
     return goal.missionId==='any'||missionNumber(goal.missionId)===id||goal.anyMissionIds?.some(value=>missionNumber(value)===id)||false;
   }
   if(!mapId||['expeditionDepart','expeditionReturn'].includes(goal.kind))return false;
+  if(goal.kind==='sauryInventory')return !!require('../routes/saury').nodes[mapId];
   if(goal.kind==='sinkEnemy'){
     const targets=DATA.enemyTargets[mapId];
     if(!targets)return 'unknown';
@@ -71,6 +72,7 @@ function goalLabel(goal,{mapId,missionId,period}={}){
   const place=goal.node?`${map} ${goal.node}点`:goal.phase?`${map} 第${goal.phase}阶段`:map;
   const rank=goal.rankMin==='win'?'胜利':goal.rankMin==='B'?'B胜以上':goal.rankMin==='A'?'A胜以上':goal.rankMin==='S'?'S胜':goal.rankMin?`${goal.rankMin}胜以上`:'';
   switch(goal.kind){
+    case 'sauryInventory':return `持有秋刀鱼 ${goal.quantity} 条（领取不消耗）`;
     case 'factoryEquip':return `旗舰第${goal.slots.join('、')}槽装备 ${goal.name}${goal.level?` ★${goal.level}（达成时消耗）`:''}`;
     case 'factoryDiscard':return `废弃 ${goal.name} ×${goal.quantity}`;
     case 'factoryPrepare':return `准备 ${goal.items.map(item=>`${({dev:'开发资材',newArmament:'新型兵装资材',arsenal:'工厂资源'})[item.key]||item.key} ×${item.quantity}`).join('、')}（达成时消耗）`;
@@ -147,7 +149,7 @@ function listRelatedQuests({state,mapId,missionId,slots=[],deckId,questState,now
     const evaluation=evaluate(definition.fleet,slots,deckId);
     const checks=evaluation.checks.concat(resourcesChecks(definition,state));
     if(related.some(entry=>entry.relation==='unknown'))checks.push({label:'本海域目标敌舰资料待确认',status:'unknown'});
-    const goals=entries.map(({goal,relation})=>({...goal,key:crypto.createHash('sha256').update(JSON.stringify(goal)).digest('hex'),count:Math.max(1,Number(goal.count)||1),label:goalLabel(goal,{mapId,missionId}),relatedToCurrent:relation!==false}));
+    const goals=entries.map(({goal,relation})=>({...goal,...goal.kind==='sauryInventory'?{}:{key:crypto.createHash('sha256').update(JSON.stringify(goal)).digest('hex'),count:Math.max(1,Number(goal.count)||1)},label:goalLabel(goal,{mapId,missionId}),relatedToCurrent:relation!==false}));
     const completion=definition.completionChecks||[];
     if(completion.some(check=>check.kind==='noRetreatedShips'))goals.push({kind:'noRetreatedShips',label:'到达目标时所需舰娘均未退避'});
     if(completion.some(check=>check.kind==='recheckFleetAtGoal'))goals.push({kind:'recheckFleetAtGoal',label:'到达目标时仍须保持指定编成'});

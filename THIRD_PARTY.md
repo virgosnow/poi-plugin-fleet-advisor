@@ -42,7 +42,7 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 
 `data/quests/requirements.json` 的常驻出击与远征要求来自[日文 Wiki 任务](https://wikiwiki.jp/kancolle/任務)，结合[舰娘百科任务](https://zh.kcwiki.cn/wiki/任务)及[英文 Wiki Quests](https://en.kancollewiki.net/Quests)核对。各项保留原任务编号、来源链接、编成与行动要求；用户确认的保守口径另记于数据来源说明。结构化转换不改变原资料的权利归属，原始网页和完整审计输入不随插件分发。
 
-`data/quests/limited/` 中的 2026 南瓜节任务依据[日文 Wiki 新任务](https://wikiwiki.jp/kancolle/任務/新着任務)整理，游戏内部 ID 和名称对照 [KC3Kai 任务数据](https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json)。活动结束时间未确认时保留为空。
+`data/quests/limited/` 中的 2026 南瓜节及秋刀鱼收集任务依据[日文 Wiki 新任务](https://wikiwiki.jp/kancolle/任務/新着任務)整理，游戏内部 ID 和名称对照 [KC3Kai 任务数据](https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json)。活动结束时间未确认时保留为空。
 
 任务是否当前可受领或进行中，以游戏实际返回为准；Wiki 前置关系不用于推断账号的解锁状态。
 
@@ -52,6 +52,7 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 | --- | --- |
 | `data/normal_routes/*.json` | [NGA 地图配置2.0](https://bbs.nga.cn/read.php?tid=16820397)整理资料；逐图记录中文 Wiki、NGA 回复地址和哈希 |
 | `data/normal_route_guides.json` | 根据带路与敌情独立编成分析、对照[日文 Wiki](https://wikiwiki.jp/kancolle/)修订的推荐预设；逐海域保留日文 Wiki 与[舰娘百科](https://zh.kcwiki.cn/)带路来源链接；游戏规则仍以 NGA 带路数据为准 |
+| `src/domain/routes/saury.js` | [2026 秋刀鱼渔场与编成](https://zekamashi.net/kancolle-kouryaku/sannma2026-drop-hensei/)的已记录节点；装备与舰种参考[日文 Wiki 秋刀鱼祭](https://wikiwiki.jp/kancolle/アイテム/期間限定収集イベント/鎮守府秋刀魚祭り2026)，不将资料中的未确认掉率作为已知数值 |
 | `data/sortie/encounters/*.json` | [日文 Wiki](https://wikiwiki.jp/kancolle/)敌编成及血条，保留中文 Wiki 交叉核对 |
 | `data/sortie/enemy_catalog.json` | 敌舰身份、装备与属性资料 |
 | `data/sortie/enemy_accuracy.json` | [舰娘百科深海栖舰列表](https://zh.kcwiki.cn/wiki/深海栖舰列表)的等级、运和装备命中参考，按敌舰编号及日文名称与已有资料核对；保留来源差异 |

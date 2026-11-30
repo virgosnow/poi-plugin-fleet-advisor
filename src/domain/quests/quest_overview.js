@@ -80,6 +80,26 @@ function sinkDestination(goal,state,companions=[]){
   return null;
 }
 function destinations(goal,category,state,companions=[]){
+  if(goal.kind==='sauryInventory'){
+    // Prefer a multi-node route whose basic hull shape is available. This is
+    // only a cheap navigation hint; the full recommendation validates gear,
+    // player filters and combat after navigation.
+    const candidates=[['3-3','guide:3-3-01-saury',[[11,18],[7],[3],[4],[2],[2]]],
+      ['1-4','guide:1-4-01-saury',[[20],[7],[3],[2],[2],[2]]],
+      ['1-5','guide:1-5-01-saury',[[1],[1],[1],[1]]]];
+    const ships=state?.info?.ships,masters=state?.const?.$ships;
+    const busy=new Set((state?.info?.fleets||[]).filter(f=>Number(f?.api_mission?.[0])!==0)
+      .flatMap(f=>f?.api_ship||[]));
+    const repairing=new Set((state?.info?.repairs||[]).map(row=>Number(row?.api_ship_id)));
+    const roster=ships&&masters?Object.values(ships).filter(ship=>ship?.api_locked&&
+      !busy.has(ship.api_id)&&!repairing.has(Number(ship.api_id))&&
+      Number(ship.api_nowhp)>Number(ship.api_maxhp)*.5).map(ship=>Number(masters[ship.api_ship_id]?.api_stype)):null;
+    const hasShape=shape=>{if(!roster)return true;const pool=roster.slice();return shape.every(types=>{
+      const index=pool.findIndex(type=>types.includes(type));if(index<0)return false;pool.splice(index,1);return true;});};
+    for(const [area,routeKey,shape] of candidates)
+      if(!knownLocked(state,area)&&hasShape(shape))return [{kind:'normal',area,target:'boss',routeKey,label:area,suggested:true}];
+    return [];
+  }
   if(category==='D'){
     const ids=goal.anyMissionIds||[goal.missionId];
     if(ids.includes('any'))return [{kind:'expedition',missionId:null,label:'任意远征'}];
@@ -153,7 +173,7 @@ function listOverviewQuests({state,questState,now=Date.now()}={}){
     if(!['B','C','D','F'].includes(category)||category==='F'&&!definition)continue;
     seen.add(id);
     const practiceTask=category==='C'?practice.get(id):null;
-    const goals=practiceTask?practiceTask.goals.map(goal=>({...goal,key:goal.key,count:goal.count,label:goal.label,known:!!goal.kind,destinations:practiceTask.supported&&['practice','practiceWin'].includes(goal.kind)?[{kind:'practice',label:'演习'}]:goal.map||goal.anyTargets?destinations(goal,'B',state):[]})):definition?(definition.goals||[]).map(goal=>({...goal,...category==='F'?{known:true}:{key:crypto.createHash('sha256').update(JSON.stringify(goal)).digest('hex'),count:Math.max(1,Number(goal.count)||1)},label:goalLabel(goal,{}),destinations:category==='F'?[]:destinations(goal,category,state,status===2?activeSinks:[])})):
+    const goals=practiceTask?practiceTask.goals.map(goal=>({...goal,key:goal.key,count:goal.count,label:goal.label,known:!!goal.kind,destinations:practiceTask.supported&&['practice','practiceWin'].includes(goal.kind)?[{kind:'practice',label:'演习'}]:goal.map||goal.anyTargets?destinations(goal,'B',state):[]})):definition?(definition.goals||[]).map(goal=>({...goal,...category==='F'||goal.kind==='sauryInventory'?{known:true}:{key:crypto.createHash('sha256').update(JSON.stringify(goal)).digest('hex'),count:Math.max(1,Number(goal.count)||1)},label:goalLabel(goal,{}),destinations:category==='F'?[]:destinations(goal,category,state,status===2?activeSinks:[])})):
       [{label:'目标条件待确认',destinations:[]}];
     tasks.push({id,code:practiceTask?.supported?practiceTask.code:definition?.code||null,title:live.api_title||definition?.title||`任务 ${id}`,gameTitle:typeof live.api_title==='string'?live.api_title:'',description:gameDescription(live.api_detail),source:definition?.source,
       category,state:status,progressFlag:live.api_progress_flag==null?null:Number(live.api_progress_flag),period:practiceTask?.period||definition?.period||null,fleetRequirements:definition?describeFleetRequirements(definition.fleet):null,goals,rewards:rewards(live,state,definition,lookup)});

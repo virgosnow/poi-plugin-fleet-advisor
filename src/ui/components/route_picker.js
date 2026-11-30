@@ -9,7 +9,7 @@ const {pickerPlacement}=require('./picker_placement');
 const {t,useLocale}=require('../../shared/i18n');
 const localized=require('../maps/map_localization');
 const routeBlocked=option=>['notFound','unconfirmed'].includes(option?.status);
-const specialRoute=option=>['quest','training','resource'].includes(option?.routeCategory);
+const specialRoute=option=>['quest','training','resource','saury'].includes(option?.routeCategory);
 const combatScore=option=>{
   const {status,balance}=option?.combat||{};
   if(routeBlocked(option)||!['estimated','ready'].includes(status)||
@@ -127,7 +127,7 @@ module.exports=function createRoutePicker(React){
                     h('small',null,t(option.status==='notFound'?'上次未找到方案':option.status==='unconfirmed'?'方案待确认':option.status==='notSearched'?'选择后计算':option.combat?.status==='pending'?'计算中':option.combat?'暂不可评估':''))),
                 h('span',{className:'paa-route-option-path'},path(option)==='无可达分支'?t('map.noRoute'):path(option)));
               const regular=group.options.filter(option=>!specialRoute(option));
-              const sections=['quest','training','resource'].map(kind=>({kind,options:group.options.filter(option=>option.routeCategory===kind)})).filter(section=>section.options.length);
+              const sections=['quest','training','resource','saury'].map(kind=>({kind,options:group.options.filter(option=>option.routeCategory===kind)})).filter(section=>section.options.length);
               return h('section',{key:group.phase,role:'group','aria-label':localized.phaseLabel(group.label),className:'paa-route-group'},
                 groups.length>1?h('button',{type:'button',className:'paa-route-phase-toggle','aria-expanded':expanded,'aria-controls':id,onClick:()=>toggle(group)},
                   chevron(expanded),
@@ -140,7 +140,7 @@ module.exports=function createRoutePicker(React){
                       return h('div',{key:kind,className:'paa-route-task-section'},
                         h('button',{type:'button',className:'paa-route-phase-toggle paa-route-task-toggle','aria-expanded':taskOpen,'aria-controls':taskId,onClick:()=>toggleTasks(group,kind)},
                           chevron(taskOpen),
-                          h('span',{className:'paa-route-phase-label'},t(kind==='resource'?'资源路线':kind==='training'?'练级路线':options.every(option=>option.questKind==='transport')?'输送舰任务':
+                          h('span',{className:'paa-route-phase-label'},t(kind==='saury'?'秋刀鱼路线':kind==='resource'?'资源路线':kind==='training'?'练级路线':options.every(option=>option.questKind==='transport')?'输送舰任务':
                             options.every(option=>option.questKind==='carrierTransport')?'空母与输送舰任务':'任务路线')),
                           h('small',{className:'paa-route-phase-count'},t('map.routeCount',{count:options.length}))),
                         h('div',{id:taskId,className:'paa-collapse','data-open':taskOpen,'aria-hidden':!taskOpen,inert:taskOpen?undefined:''},
@@ -158,7 +158,7 @@ module.exports.pickerOptions=(area,target,options,settings,store)=>{
   const taskTargets=[...new Set(taskEntries.map(entry=>entry.target))];
   if(!taskTargets.length||target!=='boss'&&!taskTargets.includes(target))return options;
   const tag=(rows,current)=>rows.map(row=>{const entry=taskEntries.find(item=>item.target===current);return {...row,routeTarget:current,
-    ...entry?{routeCategory:entry.category,questKind:entry.questKind}:{}};});
+    ...entry&&!row.saury?{routeCategory:entry.category,questKind:entry.questKind}:{}};});
   const extraTargets=target==='boss'?taskTargets:['boss',...taskTargets.filter(item=>item!==target)];
   const plans=routePlans;
   return [...tag(options,target),...extraTargets.flatMap(item=>tag(plans.recommendedOptions(area,item,undefined,settings,store).filter(row=>!row.fallback),item))];

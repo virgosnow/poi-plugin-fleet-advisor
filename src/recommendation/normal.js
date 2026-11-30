@@ -40,6 +40,7 @@ const {adaptiveHullGroups,flagshipRouteSeeds,confirmedRouteEvidence,bestPathDiag
 const airRaidTraining=require('./loadout/air_raid_training');
 const resourceRoutes=require('./resource_routes');
 const transportFarming=require('./transport_farming');
+const sauryFarming=require('./saury_farming');
 const dualTarget=require('./dual_target_farming');
 const {guideHull,guidePolicy,guideReady,guideSeeds,guideShipAllowed,guideSource,oneOneSeeds,specialFleetSeeds,specialPositionLocks,trainingFormationSeeds}=require('./strategies');
 const previewForSnapshot=(store,area,options={})=>previewForMap(area,{...options,encounterStage:encounterStage(store,area,options.phase)});
@@ -671,7 +672,8 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       // favor combat strength; one particular branch is only a small tie-break.
       (option.arrivalMode==='boss'?rankedChance.min*100:0)-planned.losShortfall*1e9+
       (seed.guideSuitable?3e9:0)+trainingEscorts*1e10+(trainingFlag&&seed.scheme.ships.length>=5?8e9:0)-extraSubs*2e9-trainingFuel*1e6+pathScores(seed,option).rank-seed.scores.routePriority*1e8+
-      (option.resourceGoal?resourceRoutes.estimate(store,seed.scheme,seed.route,option).utility*1000:0)-
+      (option.resourceGoal?resourceRoutes.estimate(store,seed.scheme,seed.route,option).utility*1000:0)+
+      (sauryFarming.applies(option)?sauryFarming.score(store,seed.scheme)*1e7-sauryFarming.jetPenalty(pathScores(seed,option)):0)-
       (transportFarming.applies(option)?transportFarming.estimate(store,seed.scheme,seed.route,option,pathScores(seed,option)).penalty:0)-
       (dualTarget.applies(option)?dualTarget.cost(store,seed.scheme,seed.route,option,pathScores(seed,option)).penalty:0);
     cached.set(key,rank);return rank;
@@ -1074,6 +1076,23 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       }
     }
   }
+  for(const option of requestedRoutes.filter(sauryFarming.applies)){
+    const bases=candidates.filter(row=>validFor(row,option)).sort((a,b)=>pathRank(b,option)-pathRank(a,option)).filter(executable).slice(0,4);
+    for(const base of bases){
+      const allowed=equipmentForFleet(inventory,base.scheme.ships,args.automaticFilters);
+      const floor=require('./loadout/combat_floor').createCombatFloor(store,base.scheme,base.profile);
+      for(const proposal of sauryFarming.variants(store,base.scheme,allowed,args.heldSlots,24,area)){
+        const trial=evaluateCandidate(proposal.ships.map(entry=>ctx.byId.get(entry.id)),proposal,true);
+        if(!trial||!validFor(trial,option)||!executable(trial)||!floor(trial.scheme)||!sauryFarming.preservesAsw(store,base.scheme,trial.scheme,area))continue;
+        if(strictChance(trial,option).min<strictChance(base,option).min||
+          planning(trial,option).losShortfall>planning(base,option).losShortfall||
+          pathScores(trial,option).airRankingTier<pathScores(base,option).airRankingTier||
+          (pathScores(trial,option).aswCombat?.readiness??1)<(pathScores(base,option).aswCombat?.readiness??1)||
+          (pathScores(trial,option).openingTorpedoCount??0)<(pathScores(base,option).openingTorpedoCount??0))continue;
+        candidates.push(trial);
+      }
+    }
+  }
   for(const option of requestedRoutes.filter(transportFarming.applies)){
     const seenShapes=new Set(),bases=candidates.filter(row=>validFor(row,option)).sort((a,b)=>pathRank(b,option)-pathRank(a,option))
       .filter(executable).filter(row=>{const key=row.route.ships.map(ship=>ship.stype).sort((a,b)=>a-b).join(',');
@@ -1433,6 +1452,17 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
     .sort((a,b)=>b.scores.rank-a.scores.rank).slice(0,4)){
     for(const proposal of resourceRoutes.variants(store,seed.scheme,allowedInventory,heldSlots,selectedRoute.resourceGoal.kind))evaluate(proposal);
   }
+  if(sauryFarming.applies(selectedRoute))for(const seed of candidates.filter(row=>row.planning?.chance?.probability>0)
+    .sort((a,b)=>b.scores.rank-a.scores.rank).slice(0,4)){
+    const floor=require('./loadout/combat_floor').createCombatFloor(store,seed.scheme,seed.profile);
+    for(const proposal of sauryFarming.variants(store,seed.scheme,allowedInventory,heldSlots,24,area)){
+      const trial=evaluate(proposal);if(!trial)continue;
+      if(!floor(trial.scheme)||!sauryFarming.preservesAsw(store,seed.scheme,trial.scheme,area)||trial.planning.chance.min<seed.planning.chance.min||
+        trial.planning.losShortfall>seed.planning.losShortfall||trial.scores.airRankingTier<seed.scores.airRankingTier||
+        (trial.scores.aswCombat?.readiness??1)<(seed.scores.aswCombat?.readiness??1)||
+        (trial.scores.openingTorpedoCount??0)<(seed.scores.openingTorpedoCount??0))candidates.pop();
+    }
+  }
   if(transportFarming.applies(selectedRoute))for(const seed of candidates.filter(row=>row.planning?.chance?.probability>0)
     .sort((a,b)=>b.scores.rank-a.scores.rank).slice(0,3)){
     const proposals=transportFarming.variants(store,seed.scheme,allowedInventory,heldSlots,24);if(!proposals.length)continue;
@@ -1453,7 +1483,8 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
     return (chance.max>0?1e15:0)+(row.planning.losShortfall===0?1e14:0)+arrival*1e13+
       (selectedRoute.arrivalMode==='boss'?chance.min*1e11:0)+
       -row.planning.losShortfall*1e9+row.scores.rank-row.scores.routePriority*1e8+
-      (selectedRoute.resourceGoal?resourceRoutes.estimate(store,row.scheme,row.route,selectedRoute).utility*1000:0)-
+      (selectedRoute.resourceGoal?resourceRoutes.estimate(store,row.scheme,row.route,selectedRoute).utility*1000:0)+
+      (sauryFarming.applies(selectedRoute)?sauryFarming.score(store,row.scheme)*1e7-sauryFarming.jetPenalty(row.scores):0)-
       (transportFarming.applies(selectedRoute)?transportFarming.estimate(store,row.scheme,row.route,selectedRoute,row.scores).penalty:0);
   };
   const baselineEligible=baselineCandidate&&(selectedRoute?
@@ -1489,7 +1520,7 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
     throw error('INVALID_QUERY',(selectedRoute?.strategy?strategyFailure(store,ctx,selectedRoute,inventory,heldSlots):'当前舰娘及保留装备未配出到达率可确认的方案。')+
       (diagnostics?.warnings.length?'\n'+diagnostics.warnings.join('\n'):''));
   }
-  for(const proposal of selectedRoute?.resourceGoal||transportFarming.applies(selectedRoute)?[]:auxiliaryVariants(store,chosen.scheme,inventory,{profile:chosen.profile,heldSlots})){
+  for(const proposal of selectedRoute?.resourceGoal||transportFarming.applies(selectedRoute)||sauryFarming.applies(selectedRoute)?[]:auxiliaryVariants(store,chosen.scheme,inventory,{profile:chosen.profile,heldSlots})){
     const trial=evaluate(proposal.scheme);if(!trial)continue;
     if(!preservesCombat(trial))continue;
     if(selectedRoute&&(!routePlans.fleetRequirementAssessment(trial.route,selectedRoute).eligible||

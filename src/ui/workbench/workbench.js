@@ -83,6 +83,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
   const equivalentEquipment=require('./equivalent_equipment');
   const mapLocalizationModule=require('../maps/map_localization');
   const resourceRouteSummary=require('../components/resource_route_summary');
+  const sauryRouteSummary=require('../components/saury_route_summary');
   const transportRecoverySummary=require('../components/transport_recovery_summary');
   const expeditionView=require('../expedition/expedition_view')(React);
   const {runningTime,createExpeditionClock}=require('../expedition/expedition_clock');
@@ -341,6 +342,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           setWorking(false);setActivity('');setMapRoute('');setPathIndex(0);setNodeId(null);
         }
         if(changed){setTarget(nextTarget);setPhase(nextPhase);setCombatDeferredPhase(nextPhase);setRoutePhaseAnchor(nextPhase);setPurpose('clear');}
+        if(intent.routeKey)setMapRoute(intent.routeKey);
       }else if(Number(nextMission)!==missionId){changed=true;changeMission(nextMission);}
       setSelectedQuests(previous=>changed?kind==='normal'?[...new Set([...carriedQuests,intent.code])].sort():[intent.code]:
         previous.includes(intent.code)?previous:[...previous,intent.code].sort());
@@ -427,6 +429,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             setRevision(value=>value+1);
           }
           if(!returned&&!inSortie(next)&&nextMorale!==previousMorale){observed.current=next;setReturnRefresh(value=>value+1);}
+          if(!returned&&!inSortie(next)&&next.info?.useitems!==previous.info?.useitems){observed.current=next;setReturnRefresh(value=>value+1);}
           if(!inSortie(next))previousMorale=nextMorale;
           // Retire candidate caches without rerendering or launching analysis.
           // Manual completion/route selection always validates the live snapshot.
@@ -1385,6 +1388,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             !routeIssue&&!routeSearchFailed?arrivalNote(h,arrival):null,
             selectedRoute?.training?h('p',{className:'paa-training-guidance'},t(selectedRoute.id==='5-2-training-submarine'?'C点空袭后撤退；潜艇可能经过漩涡。':'C点空袭后撤退；5舰以上可选轮形阵，未装备弹幕的旗舰仍可能受伤。')):null,
             selectedRoute?.resource?resourceRouteSummary(h,{store,scheme:W.scheme(slots,fleet),route:report.route,option:selectedRoute,ready:!dirty&&report.valid}):null,
+            selectedRoute?.saury?sauryRouteSummary(h,{store,option:selectedRoute}):null,
             !dirty&&report.valid?transportRecoverySummary(h,{store,scheme:W.scheme(slots,fleet),option:selectedRoute}):null,
             reasons.length?h('div',{className:'paa-wb-route-warnings','data-tone':routeIssue?'bad':undefined,role:'region',tabIndex:0,'aria-label':t('路线条件')},...reasons.map((reason,i)=>{
               const detail=routeIssue?.warningDetails?.find(item=>item.text===reason);

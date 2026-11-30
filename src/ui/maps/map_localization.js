@@ -10,6 +10,7 @@ registerCatalog('zh-CN',catalog.zhCN);registerCatalog('ja',catalog.ja);registerC
 // fixed path or a route changed after the review catalog was prepared.
 function routeName(option){
   if(!option)return '';
+  if(option.saury)return t('秋刀鱼')+' · '+routeName({key:option.baseKey,name:option.baseName});
   const item=routeNames[option.key],name=option.name||'';
   if(item&&item.source===name){
     const locale=getLocale();

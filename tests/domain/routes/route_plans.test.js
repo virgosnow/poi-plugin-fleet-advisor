@@ -653,7 +653,7 @@ test('speed fitting can use four engine slots and replace an unheld weaker boile
 test('guide routes take precedence while physical paths remain explicit non-preset queries',()=>{
  const catalog=require('../../../data/normal_route_guides.json').maps;
  for(const [key,guide] of Object.entries(catalog)){
-  const choices=routeOptions(key.split(':')[0],guide.target,guide.phase||undefined),presets=choices.filter(r=>r.recommend!==false&&!r.fallback);
+  const choices=routeOptions(key.split(':')[0],guide.target,guide.phase||undefined),presets=choices.filter(r=>r.recommend!==false&&!r.fallback&&!r.saury);
   assert.deepEqual(presets.map(r=>r.id),guide.routes.map(r=>r.id));
   for(const r of presets){assert.equal(r.basis,'guide');assert.equal(r.source,guide.source);assert(r.key.startsWith('guide:'));}
   for(const r of choices.filter(r=>r.recommend===false)){
@@ -717,7 +717,7 @@ test('branch arrival uses all exits of the same fleet, separately from the highl
 
 test('merged guides retain every branch, remove the redundant 3-2 row and count shared prefixes once',()=>{
   const P=require('../../../src/domain/routes/route_plans'),W=require('../../../src/ui/workbench/workbench_model');
-  const options=routeOptions('3-2').filter(o=>o.recommend!==false&&!o.fallback);assert.equal(options.length,4);
+  const options=routeOptions('3-2').filter(o=>o.recommend!==false&&!o.fallback&&!o.saury);assert.equal(options.length,4);
   assert.equal(options[0].name,'两战水雷提速流');assert(!options.some(o=>o.key==='C>G>F>L'));
   assert.deepEqual(P.optionPaths(options[0]),[[...'CEFL'],[...'CGFL']]);
   const store=backupFixture([16,3,2,2,2,2]);

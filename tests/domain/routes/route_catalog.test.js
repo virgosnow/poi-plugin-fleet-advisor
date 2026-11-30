@@ -9,7 +9,7 @@ test('reviewed catalog covers all 37 maps, all 43 objectives and two optional un
   assert.equal(new Set(Object.keys(catalog.maps).map(k=>k.split(':')[0])).size,37);
   assert.equal(Object.values(catalog.maps).filter(m=>m.target==='boss'||m.target==='N').length,43);
   for(const [key,m] of Object.entries(catalog.maps)){
-    const area=key.split(':')[0],options=P.routeOptions(area,m.target,m.phase||undefined).filter(o=>o.recommend!==false&&!o.fallback);
+    const area=key.split(':')[0],options=P.routeOptions(area,m.target,m.phase||undefined).filter(o=>o.recommend!==false&&!o.fallback&&!o.saury);
     assert.equal(options.length,m.routes.length,key);
     assert.equal(new Set(options.map(o=>o.key)).size,options.length);
     assert.equal(new Set(options.map(o=>o.name)).size,options.length,key);

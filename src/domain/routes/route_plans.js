@@ -152,7 +152,7 @@ function routeOptions(area,target='boss',phase){
   const fallback=paths.length&&guide?.category!=='resource'?{key:`fallback:${area}:${target}:${phase||'default'}`,name:'自适应路线',nodes:paths[0].nodes,
     paths:paths.map(p=>p.nodes),pathLabel:'按舰队寻找可达路线',fallback:true,fleetRequirement:mapFor(area).sortieRequirement}:null;
   const choices=[...guidePaths,...(fallback?[fallback]:[]),...paths.filter(p=>!used.has(p.nodes.join('>'))).map(p=>({nodes:p.nodes,name:'自选路线',recommend:false,fleetRequirement:mapFor(area).sortieRequirement}))];
-  return choices.map(p=>({key:p.key||p.nodes.join('>'),id:p.id,
+  const results=choices.map(p=>({key:p.key||p.nodes.join('>'),id:p.id,
     name:p.name,label:`${p.name}（${p.strategy?.pathLabel||p.pathLabel||p.nodes.join('→')}）`,nodes:p.nodes,
     ...(p.paths?{paths:p.paths,pathLabel:p.pathLabel}:{}),
     ...(p.fixedPathNames?{fixedPathNames:p.fixedPathNames}:{}),
@@ -166,6 +166,7 @@ function routeOptions(area,target='boss',phase){
     ...(phase?{phase}:{}),basis:guidePaths.includes(p)?'guide':'inferred',source:guidePaths.includes(p)?guide.source:null,
     ...(mapFor(area).phaseNotes?.[phase]?{phaseNote:mapFor(area).phaseNotes[phase]}:{}),
     ...(p.recommend===false?{recommend:false}:{}),templates:p.templates||null}));
+  return [...results,...require('./saury').options(area,target,results)];
 }
 // Limit the candidate catalog before expensive fleet/equipment searches.
 // Full routeOptions and the graph remain available for route diagnostics and Boss odds.

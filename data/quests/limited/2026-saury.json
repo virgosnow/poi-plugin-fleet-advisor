@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "event": "2026 鎮守府秋刀魚祭り",
+  "startDate": "2026-11-24",
+  "endDate": null,
+  "timeZone": "Asia/Tokyo",
+  "quests": [
+    {"code":"2611B1","category":"B","period":"限时单次","ids":[866],"requireTitleMatch":true,"title":"秋刀魚漁：鎮守府秋刀魚祭り、二航戦出ます！","fleet":{},"goals":[{"kind":"sauryInventory","quantity":8}],"source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2611B1"}},
+    {"code":"2611B2","category":"B","period":"限时单次","ids":[867],"requireTitleMatch":true,"title":"秋刀魚漁：こんな量じゃ、多聞丸に怒られちゃうなぁ！","fleet":{},"goals":[{"kind":"sauryInventory","quantity":16}],"source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2611B2"}},
+    {"code":"2611B3","category":"B","period":"限时单次","ids":[868],"requireTitleMatch":true,"title":"秋刀魚漁：どんな逆境でも、大漁にしてみせます！","fleet":{},"goals":[{"kind":"sauryInventory","quantity":27}],"source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2611B3"}}
+  ]
+}

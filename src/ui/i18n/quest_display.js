@@ -160,6 +160,7 @@ function structuredGoal(goal,period){
   else if(goal.phase)place=t('quest.phase',{map:place,phase:goal.phase});
   let result;
   switch(goal.kind){
+    case 'sauryInventory':result=t('持有秋刀鱼 {count} 条（领取不消耗）',{count:goal.quantity});break;
     case 'practice':case 'practiceWin':result=t('quest.practiceCount',{when:goal.withinDay||goal.within==='sameDay'?t('quest.today'):period==='weekly'?t('quest.week'):'',rank:rankText,count});break;
     case 'factoryEquip':result=t('quest.factoryEquip',{slots:goal.slots.join('、'),name:goal.name,level:goal.level?` ★${goal.level}${t('quest.factoryConsumed')}`:''});break;
     case 'factoryDiscard':result=t('quest.factoryDiscard',{name:goal.name,count:goal.quantity});break;
