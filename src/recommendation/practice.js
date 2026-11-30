@@ -30,20 +30,35 @@ function opponentMaxArmor(enemy){
   });
   return values.some(value=>value===null)?null:Math.max(...values);
 }
-// Training preferences must not prevent editing a manually fixed fleet. If
-// there are fewer open slots than requested targets, retain the fixed hulls
-// and take as many available targets as can fit. A list over six is instead
-// an exclusive candidate pool; it does not require every entry to sail.
-function practiceTrainingPlan(store,{fleet,capacity,targets,fixed,settings}){
+// A previously selected target can become unavailable after it leaves on an
+// expedition or enters a dock. Explain which hull blocks the current plan.
+function validatePracticeShips(store,ids){
+  for(const id of ids){
+    const ship=store.info.ships[id],master=store.const.$ships[ship?.api_ship_id],name=master?.api_name||`#${id}`;
+    if(!ship||!master)throw practiceError('PRACTICE_SHIP_MISSING',`${name} 的舰娘资料不存在或尚未同步，请移除该舰或稍后重试`,{name,id});
+    const fleet=(store.info.fleets||[]).findIndex(row=>Number(row.api_mission?.[0])!==0&&(row.api_ship||[]).includes(id));
+    if(fleet>=0)throw practiceError('PRACTICE_SHIP_EXPEDITION',`${name} 正在第 ${fleet+1} 舰队远征，无法编入演习；请等待归航或取消选择`,{name,id,fleet:fleet+1});
+    if(ship.api_situation===2||(store.info.repairs||[]).some(row=>Number(typeof row==='object'?row.api_ship_id:row)===id))
+      throw practiceError('PRACTICE_SHIP_REPAIRING',`${name} 正在入渠修理，无法编入演习；请等待修理完成或取消选择`,{name,id});
+  }
+}
+// Training selections are preferences, not manual pins. Start with as many
+// distinct eligible hulls as fit, and let variants omit a target to compare
+// alternative fleets. More than six targets remains an exclusive pool.
+function practiceTrainingPlan(store,{fleet,capacity,targets,fixed,settings,variant='standard'}){
   const ids=fixed.map(slot=>slot.id),restrictedPool=targets.length>6;
   const selected=new Set(targets),remaining=targets.filter(id=>!ids.includes(id));
-  const flexible=!restrictedPool&&ids.length+remaining.length>capacity;
   if(restrictedPool&&ids.some(id=>!selected.has(id)))throw practiceError('PRACTICE_TRAINING_POOL_CONFLICT','固定舰娘不在优先培养名单中，请调整固定舰娘或培养名单');
-  let priority=restrictedPool?[]:remaining;
-  if(flexible){
-    const candidateContext=context(store,{fleet,fixedShipIds:ids,automaticFilters:settings,selectionOverrideIds:targets},1);
-    priority=remaining.filter(id=>candidateContext.byId.get(id)?.available).slice(0,Math.max(0,capacity-ids.length));
+  const omitted=/^omit-training:(\d+)$/.exec(variant),omittedId=omitted?Number(omitted[1]):null;
+  const candidateContext=context(store,{fleet,fixedShipIds:ids,automaticFilters:settings,selectionOverrideIds:targets},1);
+  const families=new Set(ids.map(id=>shipFamilyKey(candidateContext.byId.get(id)))),priority=[];
+  if(!restrictedPool)for(const id of remaining){
+    if(id===omittedId||priority.length>=capacity-ids.length)continue;
+    const row=candidateContext.byId.get(id);if(!row?.available)continue;
+    const family=shipFamilyKey(row);if(families.has(family))continue;
+    families.add(family);priority.push(id);
   }
+  const flexible=!restrictedPool&&priority.length!==remaining.length;
   return {restrictedPool,flexible,selected,priority,required:[...ids,...priority]};
 }
 function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,capacity=6,trainingShipIds}={},variant='standard'){
@@ -56,7 +71,12 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
   if(fixed.length>capacity)throw practiceError('PRACTICE_FIXED_OVER_CAPACITY',`当前已选 ${fixed.length} 艘舰娘，超过设定的 ${capacity} 艘；请调整舰队规模或移除舰娘`,{count:fixed.length,capacity});
   if(slots.slice(capacity).some(s=>s&&fixed.includes(s)))throw practiceError('PRACTICE_POSITION_OVER_CAPACITY',`已选舰娘的舰位超过 ${capacity} 艘，请调整舰队`,{capacity});
   const actual=store;store=filters.planningStore(store,options);
-  const {restrictedPool,flexible,selected:targetSet,priority,required}=practiceTrainingPlan(store,{fleet,capacity,targets,fixed,settings:options});
+  validatePracticeShips(store,ids);
+  const {restrictedPool,flexible,selected:targetSet,priority,required}=practiceTrainingPlan(store,{fleet,capacity,targets,fixed,settings:options,variant});
+  // If every preference became unavailable, explain the first stale entry.
+  // Otherwise it is just an ineligible preference, not a failed fixed ship.
+  if(!restrictedPool&&targets.length&&!ids.length&&!priority.length&&variant==='standard')validatePracticeShips(store,[targets[0]]);
+  validatePracticeShips(store,required);
   const ctx=context(store,{fleet,fixedShipIds:required,automaticFilters:options,...restrictedPool||flexible?{selectionOverrideIds:targets}:{}},1),enemy=opponentProfile(store,opponent);
   if(restrictedPool)ctx.roster=ctx.roster.filter(row=>targetSet.has(row.id));
   const positions=Array(capacity).fill(null);
@@ -64,8 +84,9 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
   if(!restrictedPool)for(const id of priority)if(!positions.some(s=>s?.id===id))positions[positions.indexOf(null)]={id};
   // Previous automatic choices are optional: retain their positions when
   // possible, but never let them displace a manually selected training ship.
+  const omitted=/^omit-training:(\d+)$/.exec(variant),omittedId=omitted?Number(omitted[1]):null;
   if(explicitTargets&&variant!=='refresh'&&variant!=='opening')for(const [index,slot] of slots.slice(0,capacity).entries()){
-    if(!slot||restrictedPool&&!targetSet.has(slot.id)||positions.some(s=>s?.id===slot.id)||!ctx.byId.get(slot.id)?.available||isAutomaticLevel99(ctx.byId.get(slot.id)?.ship)||isMarried(ctx.byId.get(slot.id)?.ship))continue;
+    if(!slot||slot.id===omittedId||restrictedPool&&!targetSet.has(slot.id)||positions.some(s=>s?.id===slot.id)||!ctx.byId.get(slot.id)?.available||isAutomaticLevel99(ctx.byId.get(slot.id)?.ship)||isMarried(ctx.byId.get(slot.id)?.ship))continue;
     if(variant===`replace:${index}`)continue;
     if(variant==='light-refresh'&&[8,9,10,12].includes(ctx.byId.get(slot.id).stype))continue;
     const family=shipFamilyKey(ctx.byId.get(slot.id));
@@ -77,7 +98,7 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
   const replacedIndex=/^replace:(\d+)$/.exec(variant);
   const replacedId=replacedIndex?slots[Number(replacedIndex[1])]?.id:undefined;
   const eligibleRoster=ctx.roster.filter(row=>!isAutomaticLevel99(row.ship)||targetSet.has(row.id));
-  const rows=eligibleRoster.filter(row=>!families.has(shipFamilyKey(row))&&
+  const rows=eligibleRoster.filter(row=>!families.has(shipFamilyKey(row))&&row.id!==omittedId&&
     (required.includes(replacedId)||row.id!==replacedId));
   const pureAsw=enemy.known&&enemy.submarines===enemy.ships.length;
   const mixedAsw=enemy.known&&enemy.submarines>0&&!pureAsw;
@@ -349,11 +370,11 @@ function recommendPractice(store,args={}){
     const capacity=args.capacity??6,plan=practiceTrainingPlan(planning,{fleet:args.fleet??1,capacity,targets,fixed,settings});
     const {restrictedPool,flexible,selected:targetSet,priority,required}=plan;
     const ctx=context(planning,{fleet:args.fleet??1,fixedShipIds:required,automaticFilters:settings,...restrictedPool||flexible?{selectionOverrideIds:targets}:{}},1),holds=Array(capacity).fill(null);
-    const questCtx={...ctx,...flexible?{fixed:fixed.map(slot=>slot.id)}:{},roster:ctx.roster.filter(row=>(!restrictedPool||targetSet.has(row.id))&&(!isAutomaticLevel99(row.ship)||required.includes(row.id)||targetSet.has(row.id)))};
+    const questCtx={...ctx,fixed:fixed.map(slot=>slot.id),roster:ctx.roster.filter(row=>(!restrictedPool||targetSet.has(row.id))&&(!isAutomaticLevel99(row.ship)||required.includes(row.id)||targetSet.has(row.id)))};
     slots.slice(0,capacity).forEach((slot,index)=>{if(slot&&(fixed.includes(slot)||!restrictedPool&&priority.includes(slot.id)))holds[index]={...slot,pin:true};});
     if(!restrictedPool)for(const id of priority)if(!holds.some(slot=>slot?.id===id)){const index=holds.indexOf(null);if(index<0)throw practiceError('PRACTICE_QUEST_CONFLICT','预选舰娘与任务条件冲突');holds[index]={id,pin:true,keep:{}};}
-    // Training targets are mandatory hulls, but unlike manual pins they may
-    // move when a selected task requires a different flagship or position.
+    // Try the preferred training hulls first, then relax them if the task
+    // needs different ships. Manual pins keep their positions and equipment.
     const relaxed=holds.map(slot=>slot&&fixed.some(item=>item.id===slot.id)?slot:null);
     let candidate=baseMeetsQuests?base:null,candidateMetrics=null;
     if(candidate&&enemy.known)try{candidateMetrics=evaluate(candidate,{samples:128});}catch(_){}
@@ -399,6 +420,8 @@ function recommendPractice(store,args={}){
   // low-power: prefer low-consumption ship types (DD/CL) over BB/CV.
   const variants=['katori','low-power'];
   variants.unshift('opening');
+  if(Array.isArray(args.trainingShipIds)&&args.trainingShipIds.length<=6)
+    variants.push(...args.trainingShipIds.map(id=>`omit-training:${id}`));
   if(!pureAsw)variants.push('balanced');
   if(!pureAsw&&(enemy.submarines>0||enemy.carriers>0))variants.push('roles');
   if(args.trainingShipIds!==undefined&&Array.isArray(args.slots)&&args.slots.some(slot=>slot&&!slot.pin&&!Object.keys(slot.keep||{}).length&&
@@ -425,7 +448,27 @@ function recommendPractice(store,args={}){
     }
     return {asw,torpedo};
   };
+  const improveOrder=(initial,initialMetrics)=>{
+    if(!initialMetrics)return {result:initial,metrics:initialMetrics};
+    let result=initial,bestMetrics=initialMetrics;
+    const candidates=require('./practice_order').practiceOrderCandidates(store,initial.scheme,args,enemy);
+    for(const scheme of candidates){
+      if(!questMatches(scheme))continue;
+      const candidate={...initial,scheme};let metrics;try{metrics=evaluate(candidate);}catch(_){continue;}
+      if(!metrics)continue;
+      const tolerance=Math.max(1,Math.abs(initialMetrics.netScore))*.005;
+      if(metrics.saRate+1e-9<initialMetrics.saRate||metrics.winRate+1e-9<initialMetrics.winRate||
+        metrics.netScore<initialMetrics.netScore-tolerance||metrics.growthWeighted<initialMetrics.growthWeighted*.995||
+        metrics.mvpRate+0.02<initialMetrics.mvpRate)continue;
+      if(metrics.netScore>bestMetrics.netScore||
+        Math.abs(metrics.netScore-bestMetrics.netScore)<=tolerance&&metrics.saRate>=bestMetrics.saRate&&metrics.winRate>=bestMetrics.winRate){
+        result=candidate;bestMetrics=metrics;
+      }
+    }
+    return {result,metrics:bestMetrics};
+  };
   let best=base,bestMetrics=null;try{bestMetrics=evaluate(base);}catch(_){}
+  ({result:best,metrics:bestMetrics}=improveOrder(best,bestMetrics));
   let bestRoles=roles(base);
   const seen=new Set([JSON.stringify(base.scheme)]);
   for(const variant of variants){
@@ -455,26 +498,9 @@ function recommendPractice(store,args={}){
       bestMetrics.supply>0&&metrics.supply<=bestMetrics.supply*.8;
     if(better||cheaper){best=result;bestMetrics=metrics;bestRoles=candidateRoles;}
   }
-  // Compare a bounded set of position-only alternatives. Keep explicit
-  // ship/gear positions and all training ships, and never trade away predicted
-  // S/A, overall wins, training MVP, or meaningful net XP merely for order.
-  if(bestMetrics){
-    const baseline=bestMetrics;
-    const candidates=require('./practice_order').practiceOrderCandidates(store,best.scheme,args,enemy);
-    for(const scheme of candidates){
-      if(!questMatches(scheme))continue;
-      const candidate={...best,scheme};let metrics;try{metrics=evaluate(candidate);}catch(_){continue;}
-      if(!metrics)continue;
-      const tolerance=Math.max(1,Math.abs(baseline.netScore))*.005;
-      if(metrics.saRate+1e-9<baseline.saRate||metrics.winRate+1e-9<baseline.winRate||
-        metrics.netScore<baseline.netScore-tolerance||metrics.growthWeighted<baseline.growthWeighted*.995||
-        metrics.mvpRate+0.02<baseline.mvpRate)continue;
-      if(metrics.netScore>bestMetrics.netScore||
-        Math.abs(metrics.netScore-bestMetrics.netScore)<=tolerance&&metrics.saRate>=bestMetrics.saRate&&metrics.winRate>=bestMetrics.winRate){
-        best=candidate;bestMetrics=metrics;
-      }
-    }
-  }
+  // Compare position alternatives before and after the fleet variants so a
+  // training target is not dropped merely to obtain a better flagship.
+  ({result:best,metrics:bestMetrics}=improveOrder(best,bestMetrics));
   return refine(best,bestMetrics);
 }
 module.exports={opponentProfile,recommendPractice};

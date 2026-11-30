@@ -29,6 +29,15 @@ test('practice failures keep numeric details when translated',()=>{
     setLocale('zh-CN');assert.match(formatError(failure),/共 7 艘，超过 6 艘/);
   }finally{setLocale('zh-CN');}
 });
+test('unavailable practice ship errors identify the name and reason in each locale',()=>{
+ const failure=practiceError({code:'PRACTICE_SHIP_EXPEDITION',details:{name:'天津風',fleet:3}},'');
+ const repairing=practiceError({code:'PRACTICE_SHIP_REPAIRING',details:{name:'天津風'}},'');
+ try{
+  setLocale('zh-CN');assert.match(formatError(failure),/天津風.*第 3 舰队远征.*取消选择/);assert.match(formatError(repairing),/天津風.*入渠修理/);
+  setLocale('ja');assert.match(formatError(failure),/天津風.*第3艦隊.*遠征中/);assert.match(formatError(repairing),/天津風.*入渠中/);
+  setLocale('zh-TW');assert.match(formatError(failure),/天津風.*第 3 艦隊遠征/);assert.match(formatError(repairing),/天津風.*入渠修理/);
+ }finally{setLocale('zh-CN');}
+});
 test('large training pool and fixed-ship conflicts are localized',()=>{
   const failure=practiceError({code:'PRACTICE_TRAINING_POOL_CONFLICT'},'');
   try{
@@ -46,5 +55,8 @@ test('practice failure details survive the real recommendation worker boundary',
     await assert.rejects(worker.run('recommendPracticeFleet',store,{fleet:1,capacity:5,
       slots:[1,2,3,4,5,6].map(id=>({...W.entry(store,id),pin:true})),trainingShipIds:[7]}),
     error=>error.code==='PRACTICE_FIXED_OVER_CAPACITY'&&error.details.count===6&&error.details.capacity===5);
+    store.info.fleets[2].api_ship=[1];store.info.fleets[2].api_mission=[1,38];
+    await assert.rejects(worker.run('recommendPracticeFleet',store,{fleet:1,capacity:6,trainingShipIds:[1]}),
+      error=>error.code==='PRACTICE_SHIP_EXPEDITION'&&error.details.name==='测试舰1'&&error.details.fleet===3);
   }finally{await worker.dispose();}
 });

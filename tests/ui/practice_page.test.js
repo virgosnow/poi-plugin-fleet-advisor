@@ -498,6 +498,30 @@ test('selecting another practice opponent keeps the connected panel open and upd
  assert.equal(select(rows[1]).props['aria-pressed'],true,'disabled cards do not change selection');
 });
 
+test('practice training list shows unavailable ships and allows removing stale selections',()=>{
+ const store=fixture(),states=[];let i=0;
+ store.practiceState={known:true,opponents:[],revision:1};store.questState={known:true,tasks:[]};
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},useRef:value=>({current:value}),
+   useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const renderTraining=require('../helpers/training_picker_react')(React);
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+ const render=()=>{i=0;return renderTraining(()=>Page({kind:'practice'}));};
+ const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+ const option=(tree,id)=>walk(tree).find(n=>n.props.className==='paa-practice-training-option'&&n.props.key===id);
+ const checkbox=row=>walk(row).find(n=>n.type==='input');
+ const text=node=>walk(node).flatMap(n=>n.children||[]).filter(x=>typeof x==='string').join(' ');
+ let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-training-trigger').props.onClick();tree=render();
+ checkbox(option(tree,1)).props.onChange();
+ store.info.fleets[2].api_ship=[1,2];store.info.fleets[2].api_mission=[1,38];store.info.repairs=[{api_ship_id:3}];store.info.ships[4].api_situation=2;
+ tree=render();assert.match(text(option(tree,1)),/远征中/);assert.equal(checkbox(option(tree,1)).props.disabled,false);
+ assert.match(text(option(tree,2)),/远征中/);assert.equal(checkbox(option(tree,2)).props.disabled,true);
+ for(const id of [3,4]){assert.match(text(option(tree,id)),/修理中/);assert.equal(checkbox(option(tree,id)).props.disabled,true);}
+ checkbox(option(tree,2)).props.onChange();tree=render();assert.equal(checkbox(option(tree,2)).props.checked,false);
+ checkbox(option(tree,1)).props.onChange();tree=render();assert.equal(checkbox(option(tree,1)).props.checked,false);assert.equal(checkbox(option(tree,1)).props.disabled,true);
+ store.info.fleets[2].api_mission=[0,0];store.info.repairs=[];store.info.ships[4].api_situation=0;tree=render();
+ for(const id of [1,2,3,4])assert.equal(checkbox(option(tree,id)).props.disabled,false);
+});
+
 test('practice training targets can be searched and selected without altering the draft',async()=>{
  const store=fixture(),states=[],requests=[],estimates=[];let i=0;
  store.practiceState={known:true,opponents:[

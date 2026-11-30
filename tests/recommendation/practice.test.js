@@ -2,6 +2,48 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture'),F=require('../../src/config/recommendation_filters');
 const {recommendPractice,opponentProfile}=require('../../src/recommendation/practice');
+test('practice training preferences select compatible copies and respect true manual pins',()=>{
+ const store=fixture();store.const.$ships[1].api_yomi=store.const.$ships[2].api_yomi='あまつかぜ';
+ const targets=[1,2,3,4,5],args={capacity:6,trainingShipIds:targets};
+ const ids=result=>result.scheme.ships.map(ship=>ship.id);
+ const automatic=ids(recommendPractice(store,args));
+ assert.equal(automatic.length,6);assert.equal(automatic.filter(id=>id===1||id===2).length,1);
+ for(const id of [3,4,5])assert(automatic.includes(id));
+ const pinned={id:2,pin:true,slots:[-1,-1],ex:-1,keep:{}};
+ const withPin=ids(recommendPractice(store,{...args,slots:[null,pinned]}));
+ assert.equal(withPin[1],2);assert(!withPin.includes(1));
+ const another={id:1,pin:true,slots:[-1,-1],ex:-1,keep:{}};
+ assert.throws(()=>recommendPractice(store,{...args,slots:[another,pinned]}),/同一舰娘/);
+ assert.deepEqual(targets,[1,2,3,4,5]);
+});
+test('practice can omit a training preference when a stronger forecast needs another ship',()=>{
+ const store=fixture(),forecast=require('../../src/domain/combat/practice_forecast'),xp=require('../../src/domain/combat/practice_experience');
+ const resources=require('../../src/domain/combat/practice_resources'),originals=[forecast.estimate,xp.estimateFromScenarios,resources.estimate];
+ store.const.$ships[100]={api_id:100,api_stype:2,api_souk:[10,30]};
+ const args={capacity:6,trainingShipIds:[1,2,3,4,5],opponent:{ships:[{masterId:100}]}};
+ try{
+  forecast.estimate=(_store,scheme)=>{const rank=scheme.ships.some(ship=>ship.id===2)?'D':'S';return {status:'estimated',samples:1,rows:[{label:rank,count:1}],xpScenarios:[{rank,ownHp:[30,30,30,30,30,30],mvpIndex:0}]};};
+  xp.estimateFromScenarios=()=>({status:'estimated',expectedTotal:600,expectedPerShip:[100,100,100,100,100,100]});
+  resources.estimate=()=>({status:'known',fuel:10,ammoDay:0,ammoNight:0,bauxite:{max:0}});
+  const ids=recommendPractice(store,args).scheme.ships.map(ship=>ship.id);
+  assert(!ids.includes(2));for(const id of [1,3,4,5])assert(ids.includes(id));
+  const held={id:2,pin:true,slots:[-1,-1],ex:-1,keep:{}};
+  assert(recommendPractice(store,{...args,slots:[held]}).scheme.ships.some(ship=>ship.id===2));
+ }finally{[forecast.estimate,xp.estimateFromScenarios,resources.estimate]=originals;}
+});
+test('previously selected practice ships explain expedition, repair and missing data',()=>{
+ const store=fixture(),args={capacity:6,trainingShipIds:[1]};
+ store.info.fleets[2].api_ship=[1];store.info.fleets[2].api_mission=[1,38];
+ assert.throws(()=>recommendPractice(store,args),e=>e.code==='PRACTICE_SHIP_EXPEDITION'&&e.details.name==='测试舰1'&&e.details.fleet===3);
+ const other=recommendPractice(store,{...args,trainingShipIds:[1,2]}).scheme.ships.map(ship=>ship.id);
+ assert(!other.includes(1));assert(other.includes(2),'an unavailable preference does not block another target');
+ assert.throws(()=>recommendPractice(store,{...args,trainingShipIds:[],slots:[{id:1,pin:true}]}),e=>e.code==='PRACTICE_SHIP_EXPEDITION');
+ store.info.fleets[2].api_mission=[0,0];store.info.repairs=[{api_ship_id:1}];
+ assert.throws(()=>recommendPractice(store,args),e=>e.code==='PRACTICE_SHIP_REPAIRING'&&e.details.name==='测试舰1');
+ store.info.repairs=[];store.info.ships[1].api_situation=2;
+ assert.throws(()=>recommendPractice(store,args),e=>e.code==='PRACTICE_SHIP_REPAIRING');
+ delete store.info.ships[1];assert.throws(()=>recommendPractice(store,args),e=>e.code==='PRACTICE_SHIP_MISSING'&&e.details.id===1);
+});
 function openingRoleFixture(){
  const s=fixture();
  for(const [id,type,fire,torp,asw] of [[1,3,20,20,10],[2,2,25,40,85],[3,11,110,0,0],[4,4,50,90,20],[5,9,120,0,0],[6,9,115,0,0],[7,2,20,30,10],[8,2,20,30,10]]){
@@ -296,12 +338,12 @@ test('training targets coexist with fixed fleets while invalid selections remain
  const s=fixture(),entry=id=>({id,slots:s.info.ships[id].api_slot.slice(),ex:-1,keep:{},pin:true});
  assert.deepEqual(recommendPractice(s,{slots:[1,2,3,4,5,6].map(entry),trainingShipIds:[7]}).scheme.ships.map(ship=>ship.id),[1,2,3,4,5,6]);
  assert.throws(()=>recommendPractice(s,{trainingShipIds:[7,7]}),/不重复/);
- assert.throws(()=>recommendPractice(s,{trainingShipIds:[999]}),/不存在.*不能编入/);
+ assert.throws(()=>recommendPractice(s,{trainingShipIds:[999]}),e=>e.code==='PRACTICE_SHIP_MISSING');
  s.info.ships[7].api_locked=0;
  assert(recommendPractice(s,{trainingShipIds:[7],settings:{excludeUnlocked:true}}).scheme.ships.some(ship=>ship.id===7),
   'an explicitly selected training ship bypasses optional automatic filters');
  s.info.repairs=[{api_ship_id:7}];
- assert.throws(()=>recommendPractice(s,{trainingShipIds:[7]}),/不能编入/);
+ assert.throws(()=>recommendPractice(s,{trainingShipIds:[7]}),e=>e.code==='PRACTICE_SHIP_REPAIRING');
 });
 
 test('pure-submarine practice fills available ASW gear while preserving explicitly held equipment',()=>{
@@ -432,6 +474,12 @@ test('practice quest selection fills a fleet satisfying task requirements and re
  assert(result.scheme.ships.some(x=>x.id===1));assert(result.scheme.ships.some(x=>x.id===2));
  const {evaluateFleetRequirements}=require('../../src/domain/quests/fleet_requirements'),{resolvePracticeCodes}=require('../../src/domain/quests/practice_quests');
  assert.equal(evaluateFleetRequirements(resolvePracticeCodes(['P368'])[0].fleet,s,result.scheme.ships,1).status,'met');
+});
+test('practice quest requirements can displace optional training preferences',()=>{
+ const s=fixture();for(const [id,name] of [[1,'天津風'],[2,'雪風'],[3,'自由舰三'],[4,'自由舰四'],[5,'自由舰五'],[6,'自由舰六'],[7,'自由舰七'],[8,'自由舰八']])s.const.$ships[id].api_name=name;
+ const result=recommendPractice(s,{trainingShipIds:[3,4,5,6,7],questCodes:['P368']});
+ const ids=result.scheme.ships.map(ship=>ship.id);
+ assert(ids.includes(1)&&ids.includes(2));assert(ids.filter(id=>[3,4,5,6,7].includes(id)).length<=4);
 });
 
 test('practice quest seeds only use a level 99 task ship when explicitly selected',()=>{

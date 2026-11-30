@@ -68,6 +68,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const keys=event=>{
       if(event.key!=='Tab')return;const label=event.target.closest?.('[data-index]');if(!label)return;
       let next=Number(label.dataset.index)+(event.shiftKey?-1:1);
+      while(next>=0&&next<rows.length&&rows[next].unavailable&&!selected.has(rows[next].id))next+=event.shiftKey?-1:1;
       if(next<0||next>=rows.length||next>=start&&next<end)return;
       event.preventDefault();pending.current=next;
       const top=Math.max(0,next*TRAINING_ROW_STEP-(event.shiftKey?0:TRAINING_ROW_STEP*3));
@@ -86,12 +87,12 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     };
     return h('div',{className:'paa-practice-training-list',ref:listRef,onScroll:event=>setScroll(event.currentTarget.scrollTop),onKeyDown:keys},
       h('div',{className:'paa-practice-training-window',style:{height:rows.length*TRAINING_ROW_STEP}},...rows.slice(start,end).map((row,offset)=>{
-        const index=start+offset,checked=selected.has(row.id),image=portrait(store.info.ships[row.id]);
-        return h('label',{key:row.id,className:'paa-practice-training-option','data-index':index,'data-selected':checked,style:{top:index*TRAINING_ROW_STEP}},
-          h('input',{type:'checkbox',checked,disabled:false,onChange:()=>onChange(previous=>checked?previous.filter(id=>id!==row.id):previous.concat(row.id))}),
+        const index=start+offset,checked=selected.has(row.id),unavailable=!!row.unavailable,image=portrait(store.info.ships[row.id]);
+        return h('label',{key:row.id,className:'paa-practice-training-option','data-index':index,'data-selected':checked,'data-unavailable':unavailable&&!checked,style:{top:index*TRAINING_ROW_STEP}},
+          h('input',{type:'checkbox',checked,disabled:unavailable&&!checked,onChange:()=>{if(!unavailable||checked)onChange(previous=>checked?previous.filter(id=>id!==row.id):previous.concat(row.id));}}),
           shipPortrait(h,{name:row.name,...image,sparkled:shipPortrait.isSparkled(row.cond)},{tag:'span',props:{className:'paa-wb-portrait'},lazy:true}),
           h('span',{className:'paa-practice-training-identity'},h('strong',{className:'paa-practice-training-name'},row.name),
-            h('small',null,`${W.TYPES[row.typeId]?t(W.TYPES[row.typeId]):row.type} · Lv.${row.level} · ${displayRemodel(row)}`)),
+            h('small',null,`${W.TYPES[row.typeId]?t(W.TYPES[row.typeId]):row.type} · Lv.${row.level} · ${row.unavailable?t(row.unavailable):displayRemodel(row)}`)),
           row.locked?h('svg',{className:'paa-practice-training-lock','data-locked':true,viewBox:'0 0 16 16',role:'img','aria-label':t('已锁定')},
             h('rect',{x:3,y:7,width:10,height:7,rx:1.5,fill:'none',stroke:'currentColor',strokeWidth:1.5}),
             h('path',{d:'M5 7V5a3 3 0 0 1 6 0v2',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round'})):null);
@@ -192,12 +193,13 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     if(!busy)moraleSnapshot.current=withMoraleBadges(store,filled,new Map());
     const targetFleet=store.info?.fleets?.[fleet-1],targetUnavailable=!targetFleet||!Array.isArray(targetFleet.api_mission)||Number(targetFleet.api_mission[0])!==0;
     const trainingSelected=new Set(trainingShipIds);
+    const trainingAvailability=new Map((trainingOpen||trainingShipIds.length?V.rosterRows(store):[]).map(row=>[row.id,row.unavailable]));
     const trainingRows=(trainingOpen||trainingShipIds.length?Object.values(store.info.ships||{}):[]).map(ship=>{
       const master=store.const.$ships[ship.api_ship_id];if(!master)return null;
       const remodel=shipPicker.nextRemodel(master,ship);
       const id=Number(ship.api_id),typeId=Number(master.api_stype);
       return {id,name:master.api_name||'舰娘',level:Number(ship.api_lv)||0,remodel,typeId,remodelExperience:isRemodelSort(trainingSort)?remodelExperience(master,ship):null,locked:ship.api_locked==null?null:Number(ship.api_locked)===1,
-        type:W.TYPES[typeId]||store.const.$shipTypes?.[typeId]?.api_name||'未知舰种',cond:Number(ship.api_cond)||0,masterId:ship.api_ship_id};
+        type:W.TYPES[typeId]||store.const.$shipTypes?.[typeId]?.api_name||'未知舰种',cond:Number(ship.api_cond)||0,masterId:ship.api_ship_id,unavailable:trainingAvailability.get(id)};
     }).filter(Boolean);
     const trainingQuery=normalizeName(trainingSearch).toLowerCase();
     const trainingMatches=trainingRows.filter(row=>(!trainingQuery||normalizeName(`${row.name} ${row.type} ${W.TYPES[row.typeId]?t(W.TYPES[row.typeId]):row.type} ${row.id} ${row.level} ${row.remodel}`).toLowerCase().includes(trainingQuery))&&
