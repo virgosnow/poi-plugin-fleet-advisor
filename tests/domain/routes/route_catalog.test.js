@@ -9,12 +9,13 @@ test('reviewed catalog covers all 37 maps, all 43 objectives and two optional un
   assert.equal(new Set(Object.keys(catalog.maps).map(k=>k.split(':')[0])).size,37);
   assert.equal(Object.values(catalog.maps).filter(m=>m.target==='boss'||m.target==='N').length,43);
   for(const [key,m] of Object.entries(catalog.maps)){
-    const area=key.split(':')[0],options=P.routeOptions(area,m.target,m.phase||undefined).filter(o=>o.recommend!==false&&!o.fallback&&!o.saury);
+    const area=key.split(':')[0],options=P.routeOptions(area,m.target,m.phase||undefined).filter(o=>o.recommend!==false&&!o.fallback&&(!o.saury||m.category==='saury'));
     assert.equal(options.length,m.routes.length,key);
     assert.equal(new Set(options.map(o=>o.key)).size,options.length);
     assert.equal(new Set(options.map(o=>o.name)).size,options.length,key);
-    assert(options.length>=(m.category==='resource'?1:2),key);
-    for(const r of options){assert.match(r.name,/^[\p{Script=Han}·]+$/u);assert(r.templates?.length);assert(r.fleetRequirement);assert(r.summary);}
+    assert(options.length>=(['resource','saury'].includes(m.category)?1:2),key);
+    for(const r of options){assert.match(r.name,m.category==='saury'?/^[\p{Script=Han}A-Z、·]+$/u:/^[\p{Script=Han}·]+$/u);assert(r.templates?.length);assert(r.fleetRequirement);assert(r.summary);}
+    if(m.category==='saury')assert.match(m.fishingSource,/^https:\/\/kankorekore\.2-d\.jp\//);
     const policy=guidePolicy(area,m.target,m.phase||undefined);
     assert(policy,key);assert(policy.templates.length>0);
     assert(m.source.startsWith('https://wikiwiki.jp/'));

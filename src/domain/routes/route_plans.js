@@ -163,6 +163,7 @@ function routeOptions(area,target='boss',phase){
     ...(p.summary?{summary:p.summary,priority:p.priority}:{}),
     ...(guide?.category==='training'?{training:true}:{}),
     ...(guide?.category==='resource'?{resource:true,resourceGoal:p.resourceGoal||null}:{}),
+    ...(guide?.category==='saury'&&guidePaths.includes(p)?{saury:true,routeCategory:'saury',sauryNodes:require('./saury').nodes[area],baseKey:p.key,baseName:p.name}:{}),
     ...(phase?{phase}:{}),basis:guidePaths.includes(p)?'guide':'inferred',source:guidePaths.includes(p)?guide.source:null,
     ...(mapFor(area).phaseNotes?.[phase]?{phaseNote:mapFor(area).phaseNotes[phase]}:{}),
     ...(p.recommend===false?{recommend:false}:{}),templates:p.templates||null}));

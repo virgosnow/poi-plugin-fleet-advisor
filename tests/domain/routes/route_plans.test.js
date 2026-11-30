@@ -653,7 +653,7 @@ test('speed fitting can use four engine slots and replace an unheld weaker boile
 test('guide routes take precedence while physical paths remain explicit non-preset queries',()=>{
  const catalog=require('../../../data/normal_route_guides.json').maps;
  for(const [key,guide] of Object.entries(catalog)){
-  const choices=routeOptions(key.split(':')[0],guide.target,guide.phase||undefined),presets=choices.filter(r=>r.recommend!==false&&!r.fallback&&!r.saury);
+  const choices=routeOptions(key.split(':')[0],guide.target,guide.phase||undefined),presets=choices.filter(r=>r.recommend!==false&&!r.fallback&&(!r.saury||guide.category==='saury'));
   assert.deepEqual(presets.map(r=>r.id),guide.routes.map(r=>r.id));
   for(const r of presets){assert.equal(r.basis,'guide');assert.equal(r.source,guide.source);assert(r.key.startsWith('guide:'));}
   for(const r of choices.filter(r=>r.recommend===false)){

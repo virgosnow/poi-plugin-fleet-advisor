@@ -9,9 +9,13 @@ const nodes={
   '3-3':['G','K','M'],'3-4':['M','P'],'3-5':['G','K'],
   '6-1':['I','K'],'6-5':['D','F','I','J','M'],'7-4':['J','P']
 };
+// Curated community farming maps. Keep the wider node registry for task
+// matching, without multiplying route presets on every possible fishing map.
+// https://kankorekore.2-d.jp/s309/
+const recommendedAreas=new Set(['1-4','1-5','3-2','3-3','3-5','6-5','7-4']);
 const applies=option=>option?.saury===true;
 function options(area,target,rows){
-  if(!nodes[area]||!(target==='boss'||area==='1-6'&&target==='N'))return [];
+  if(!recommendedAreas.has(area)||target!=='boss')return [];
   return rows.filter(row=>!row.fallback&&row.basis==='guide'&&row.recommend!==false&&
     (row.paths||[row.nodes]).some(path=>path?.some(node=>nodes[area].includes(node))))
     .map(row=>({...row,id:`${row.id}-saury`,key:`${row.key}-saury`,baseKey:row.key,baseName:row.name,name:`秋刀鱼${row.name}`,
@@ -34,4 +38,4 @@ function estimate(store,option){
   return {current,opportunities,maximum:current===null?null:Math.min(99,current+opportunities),
     uncertain:true,source:'2026-11-26'};
 }
-module.exports={nodes,applies,options,inventory,estimate};
+module.exports={nodes,recommendedAreas,applies,options,inventory,estimate};

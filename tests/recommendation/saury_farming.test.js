@@ -7,14 +7,19 @@ const {recommendedOptions}=require('../../src/domain/routes/route_plans');
 const {availableEquipment}=require('../../src/recommendation/loadout/loadout_policy');
 const {listOverviewQuests}=require('../../src/domain/quests/quest_overview');
 
-test('fishing routes reuse reviewed paths, expose fishing nodes and keep unrelated maps unchanged',()=>{
-  for(const area of ['1-4','1-5','3-3','3-5','6-5','7-4']){
+test('fishing routes cover the curated popular maps and reuse their reviewed paths',()=>{
+  const selected=['1-4','1-5','3-2','3-3','3-5','6-5','7-4'];
+  assert.deepEqual([...saury.recommendedAreas],selected);
+  for(const area of selected){
     const options=recommendedOptions(area),fish=options.filter(policy.applies);assert(fish.length,area);
     for(const option of fish){const base=options.find(row=>row.key===option.baseKey);assert(base);
       assert.deepEqual(option.paths||[option.nodes],base.paths||[base.nodes]);
       assert((option.paths||[option.nodes]).some(path=>path.some(node=>saury.nodes[area].includes(node))));}
   }
-  assert.equal(recommendedOptions('2-2').filter(policy.applies).length,0);
+  for(const area of ['1-1','1-2','1-3','1-6','2-2','3-1','3-4','6-1']){
+    const target=area==='1-6'?'N':'boss';
+    assert.equal(recommendedOptions(area,target).filter(policy.applies).length,0,area);
+  }
 });
 test('inventory ranges use only synced item data and never imply a fixed drop',()=>{
   const route=recommendedOptions('3-3').find(row=>row.key==='guide:3-3-01-saury');
@@ -24,6 +29,37 @@ test('inventory ranges use only synced item data and never imply a fixed drop',(
   delete store.info.useitems;assert.equal(saury.inventory(store),null);
   assert.equal(saury.estimate(store,route).maximum,null);
   store.info.useitems={123:{api_count:2}};store.const.$useitems={};assert.equal(saury.inventory(store),null);
+});
+test('3-2 J retreat and J-K fishing routes are selectable and recommend a fixed valid fleet',()=>{
+  const plans=require('../../src/domain/routes/route_plans');
+  const picker=require('../../src/ui/components/route_picker');
+  const {evaluateNormalRoute}=require('../../src/domain/routes/normal_routes');
+  const {recommendNormalFleet}=require('../../src/recommendation/normal');
+  const store=fixture(),types=[11,7,2,2,2,2,2,2];
+  for(const [i,type] of types.entries()){
+    const id=i+1,master=store.const.$ships[id],ship=store.info.ships[id];
+    Object.assign(master,{api_stype:type,api_ctype:100+id,api_aftershipid:'0',api_maxeq:type===2?[0,0]:[24,18]});
+    Object.assign(ship,{api_karyoku:[60,60],api_raisou:[60,60]});
+    store.const.$shipTypes[type]={api_equip_type:{1:1,6:1,8:1,14:1,39:1}};
+  }
+  store.const.$equips[501]={api_id:501,api_name:'艦上攻撃機',api_type:[0,0,8,8],api_raig:8};
+  store.const.$equips[502]={api_id:502,api_name:'三式水中探信儀',api_type:[0,0,14,14],api_tais:10};
+  for(let id=101;id<113;id++)store.info.equips[id]={api_id:id,api_slotitem_id:id<107?501:502,api_level:0};
+  store.info.useitems={68:{api_count:7}};store.const.$useitems={68:{api_name:'秋刀魚'}};
+  const available=picker.pickerOptions('3-2','boss',plans.recommendedOptions('3-2'));
+  const before=JSON.stringify(store);
+  for(const [target,path,expected] of [['J',['C','G','J'],8],['K',['C','G','J','K'],9]]){
+    const option=available.find(row=>row.key===`guide:3-2-saury-${target.toLowerCase()}`);
+    assert(option);assert.equal(option.routeTarget,target);assert.equal(option.routeCategory,'saury');
+    assert.deepEqual(option.nodes,path);assert.equal(saury.estimate(store,option).maximum,expected);
+    const result=recommendNormalFleet(store,{area:'3-2',target,routeKey:option.key,airGoal:'ignore'});
+    const row=result.recommendations.find(item=>item.routeKey===option.key);assert(row,JSON.stringify(result.reason));
+    assert.equal(row.pathChance.probability,1);
+    assert.equal(evaluateNormalRoute(store,{area:'3-2',target,scheme:row.scheme}).probability,1);
+    assert.deepEqual(row.route.ships.map(ship=>ship.stype).sort((a,b)=>a-b),[2,2,2,2,7,11]);
+    assert(picker.pickerOptions('3-2',target,plans.recommendedOptions('3-2',target)).some(item=>item.routeTarget==='boss'));
+  }
+  assert.equal(JSON.stringify(store),before);
 });
 test('route summary distinguishes known inventory from a missing synchronization',()=>{
   const render=require('../../src/ui/components/saury_route_summary');

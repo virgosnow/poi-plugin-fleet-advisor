@@ -154,7 +154,7 @@ module.exports.routeGroups=routeGroups;
 // workbench's calculation options scoped to its actual target.
 module.exports.pickerOptions=(area,target,options,settings,store)=>{
   const catalog=routeGuides.maps;
-  const taskEntries=Object.entries(catalog).filter(([key,entry])=>key.startsWith(`${area}:`)&&['quest','training','resource'].includes(entry.category)).map(([,entry])=>entry);
+  const taskEntries=Object.entries(catalog).filter(([key,entry])=>key.startsWith(`${area}:`)&&['quest','training','resource','saury'].includes(entry.category)).map(([,entry])=>entry);
   const taskTargets=[...new Set(taskEntries.map(entry=>entry.target))];
   if(!taskTargets.length||target!=='boss'&&!taskTargets.includes(target))return options;
   const tag=(rows,current)=>rows.map(row=>{const entry=taskEntries.find(item=>item.target===current);return {...row,routeTarget:current,
