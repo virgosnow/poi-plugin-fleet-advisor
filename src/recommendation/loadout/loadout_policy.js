@@ -135,6 +135,7 @@ function combatPools(inventory){
 function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=false,profile,heldSlots=[]}={}){
   const pool=combatPools(inventory),locks=new Map(heldSlots.filter(Boolean).map(s=>[s.id,s.keep||{}]));
   const entries=scheme.ships.map(s=>({...s,slots:s.slots.slice()}));
+  const initiallyEmpty=new Map(entries.map(e=>[e.id,e.slots.map(id=>id<=0)]));
   const airDemand=combatValue.airExposure(store,profile),losDemand=combatValue.losNeeded(store,profile,area);
   const dayFit=!profile?.counts?.surface||Math.max(0,(profile.counts.surface.maximum||0)-(profile.counts.night?.maximum||0))>0;
   const used=new Set(entries.flatMap(s=>s.slots.concat(s.ex)).filter(id=>id>0));
@@ -277,6 +278,45 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
       {air:airDemand,los:losDemand,asw:asw&&escorts.has(p.entry.id),auxiliary:true,oneOne:area==='1-1'}).find(i=>!used.has(i.id));
     if(!chosen)continue;
     if(p.k==='ex')p.entry.ex=chosen.id;else p.entry.slots[p.k]=chosen.id;used.add(chosen.id);
+  }
+  // Compare additional dive bombers against auto-filled radars using the
+  // existing route loss envelope. Do not replace a pre-existing/held item or
+  // trade away slots on routes with a recorded LoS gate.
+  if(!pureAsw&&area!=='1-5'&&profile&&!losDemand&&pool.divePlane.length&&
+    entries.some(e=>Number(store.const.$ships[store.info.ships[e.id]?.api_ship_id]?.api_stype)===22)){
+    const {routeAirReference,estimateRouteAir}=require('../../domain/routes/route_air');
+    const {projectShip,airPower}=require('../../domain/fleet/fleet_metrics');
+    const reference=routeAirReference({},area,profile);
+    const known=reference?.status==='known'&&reference.nodes.some(n=>!n.noAirBattle)&&
+      reference.nodes.every(n=>n.noAirBattle||n.pureSubmarines||n.antiAir?.status==='known');
+    if(known)for(const entry of entries){
+      const sm=store.const.$ships[store.info.ships[entry.id]?.api_ship_id];
+      if(Number(sm?.api_stype)!==22)continue;
+      for(let k=0;k<entry.slots.length;k++){
+        const old=entry.slots[k],oldItem=pool.byId.get(old);
+        if(!initiallyEmpty.get(entry.id)?.[k]||locks.get(entry.id)?.[k]||
+          old>0&&(!oldItem||![12,13].includes(type(oldItem.master))))continue;
+        const bomber=pool.divePlane.find(i=>!used.has(i.id)&&legal(entry,k,i));
+        if(!bomber||Number(sm.api_maxeq?.[k]||0)<=0)continue;
+        const trial=entries.map(e=>e.id===entry.id?{...e,slots:e.slots.map((id,slot)=>slot===k?bomber.id:id)}:e);
+        const air=airPower(store,trial.map(e=>projectShip(store,e.id,e)));
+        const estimate=estimateRouteAir(air,reference),slot=air.slots?.find(s=>s.shipId===entry.id&&s.slot===k);
+        if(estimate.status!=='estimated'||!slot?.planes?.[1])continue;
+        const remaining=(estimate.paths||[]).flatMap(p=>(p.steps||[]).flatMap(step=>
+          (step.aircraft||[]).filter(a=>a.shipId===entry.id&&a.slot===k).map(a=>a.planes[0])));
+        if(!remaining.length)continue;
+        const count=slot.planes[1],lower=Math.max(0,Math.min(...remaining));
+        // The lower bound is not an expected loss. Retain a modest credit for
+        // the upper outcome while strongly discounting fragile small slots.
+        const retention=.3+.7*Math.sqrt(Math.min(1,lower/count));
+        const bomberValue=Number(bomber.master.api_baku||0)*(.7*Math.sqrt(count)+.7)*retention;
+        const withoutRadar={...entry,slots:entry.slots.map((id,slot)=>slot===k?-1:id)};
+        const radarValue=oldItem?combatValue.equipmentValue(store,withoutRadar,oldItem,k,
+          {air:airDemand,los:losDemand,asw:asw&&escorts.has(entry.id),auxiliary:true})*.6:0;
+        if(bomberValue<=radarValue)continue;
+        if(old>0)used.delete(old);entry.slots[k]=bomber.id;used.add(bomber.id);
+      }
+    }
   }
   if(area!=='1-5'&&!pureAsw){
     const {fleetAntiAir}=require('../../domain/combat/anti_air_cutin'),night=require('../../domain/combat/night_cutin');
