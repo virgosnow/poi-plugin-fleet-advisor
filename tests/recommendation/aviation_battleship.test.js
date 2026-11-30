@@ -60,6 +60,28 @@ test('aviation fitting compares water bombers, safe reconnaissance and carrier b
   assert.equal(JSON.stringify([store,initial]),before);
 });
 
+test('Ise and Hyuga compare two dive bombers against shell while keeping observation and locked slots',()=>{
+  for(const [name,capacity] of [['伊勢改二',[2,2,22,22,9]],['日向改二',[2,8,24,12,11]]]){
+    const store=fixture();store.const.$ships[6001].api_name=name;
+    store.const.$ships[6001].api_maxeq=capacity;store.info.ships[1].api_onslot=capacity.slice();
+    store.info.equips[1402]={api_id:1402,api_slotitem_id:1401,api_level:0,api_alv:7};
+    const initial=base(store),before=JSON.stringify(store);
+    const variants=aviationBattleshipLoadouts(store,initial,availableEquipment(store),{area:'1-4',profile});
+    const double=variants.find(v=>v.ships[0].slots.filter(id=>type(store,id)===7).length===2);
+    assert(double,`${name} must compare two dive bombers`);
+    const slots=double.ships[0].slots;
+    assert.equal(slots.filter(id=>type(store,id)===3).length,2);
+    assert(slots.some(id=>[10,11].includes(type(store,id))),'observation must remain');
+    assert(!slots.includes(1003),'AP shell is an alternative, not a forced removal');
+    assert(variants.some(v=>v.ships[0].slots.includes(1003)),'original AP option remains available');
+    assert.equal(new Set(slots.filter(id=>id>0)).size,slots.filter(id=>id>0).length);
+    const held=[{id:1,slots:[1001,1002,-1,1003,-1],ex:-1,keep:{3:true}}];
+    const locked=aviationBattleshipLoadouts(store,initial,availableEquipment(store),{area:'1-4',profile,heldSlots:held});
+    assert(locked.every(v=>v.ships[0].slots[3]===initial.ships[0].slots[3]));
+    assert.equal(JSON.stringify(store),before);
+  }
+});
+
 test('aviation fitting preserves held items, held gaps and an explicitly held Saiun',()=>{
   const store=fixture(),held=[{id:1,slots:[1001,1002,1301,1003,-1],ex:-1,keep:{2:true,4:true}}];
   const initial=completeCombatLoadout(store,emptyLoadout(store,scheme(),held),availableEquipment(store),{area:'1-4',routeKey:'A>D>E>H>L',profile,heldSlots:held});

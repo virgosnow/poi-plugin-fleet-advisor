@@ -2,7 +2,7 @@
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 const {completeCombatLoadout}=require('./loadout_policy');
 
-// Three fleet-wide alternatives, not a Cartesian product per ship. The normal
+// Bounded fleet-wide alternatives, not a Cartesian product per ship. The normal
 // evaluator still owns route, LoS, air losses, inventory and final ranking.
 function aviationBattleshipLoadouts(store,scheme,inventory,{profile,area,heldSlots=[]}={}){
   if(!scheme.ships.some(e=>Number(store.const.$ships[store.info.ships[e.id].api_ship_id]?.api_stype)===10))return [];
@@ -10,7 +10,7 @@ function aviationBattleshipLoadouts(store,scheme,inventory,{profile,area,heldSlo
   const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
   const type=id=>Number(master(id)?.api_type?.[2]);
   const result=[],seen=new Set();
-  for(const mode of ['water','recon','dive']){
+  for(const mode of ['water','recon','dive','doubleDive']){
     const entries=scheme.ships.map(e=>({...e,slots:e.slots.slice()}));
     let used=new Set(entries.flatMap(e=>e.slots.concat(e.ex)).filter(id=>id>0));
     for(const entry of entries){
@@ -21,10 +21,10 @@ function aviationBattleshipLoadouts(store,scheme,inventory,{profile,area,heldSlo
       for(let k=0;k<entry.slots.length;k++)if(!lock[k]&&[7,9,10,11].includes(type(entry.slots[k]))){
         used.delete(entry.slots[k]);entry.slots[k]=-1;
       }
-      const place=(wanted,small=false)=>{
-        if(entry.slots.some((id,k)=>wanted.includes(type(id))&&capacity(k)>0))return true;
+      const place=(wanted,small=false,minimum=1,replaceShell=false)=>{
+        if(entry.slots.filter((id,k)=>wanted.includes(type(id))&&capacity(k)>0).length>=minimum)return true;
         const positions=entry.slots.map((id,k)=>({id,k})).filter(p=>!lock[p.k]&&capacity(p.k)>0&&
-          (p.id<=0||[9,10,11,12,13,21,24,27,35,39].includes(type(p.id)))&&
+          (p.id<=0||[9,10,11,12,13,21,24,27,35,39].includes(type(p.id))||replaceShell&&type(p.id)===19)&&
           !(wanted.includes(7)&&[10,11].includes(type(p.id))))
           .sort((a,b)=>small?capacity(a.k)-capacity(b.k):capacity(b.k)-capacity(a.k));
         const items=inventory.filter(i=>wanted.includes(Number(i.master.api_type[2]))).slice().sort((a,b)=>
@@ -41,7 +41,8 @@ function aviationBattleshipLoadouts(store,scheme,inventory,{profile,area,heldSlo
         }
         return false;
       };
-      const fitted=mode==='dive'?place([7])&&(place([10],true)||place([11])):
+      const fitted=['dive','doubleDive'].includes(mode)?place([7])&&(place([10],true)||place([11]))&&
+          (mode!=='doubleDive'||place([7],false,2,true)):
         mode==='recon'?place([10],true):place([11]);
       if(!fitted){
         entry.slots=original;

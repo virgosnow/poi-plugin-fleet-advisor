@@ -166,11 +166,11 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
     };
     const opening=pool.opening.filter(i=>/甲標的/.test(i.master.api_name||''));
     if(!pure&&stype===16&&!count([11]))assign(pool.bomber.filter(i=>type(i.master)===11));
-    // Some supply ships (such as Shimane Maru Kai) can launch dive bombers.
+    // Some supply and landing ships can launch dive bombers.
     // Preserve a mixed-route ASW escort's sonar before using its largest
     // available aircraft slot. Eligibility and borrowing still go through
     // the same per-slot checks as every other item.
-    if(!pure&&stype===22){
+    if(!pure&&[17,22].includes(stype)){
       const airSlots=positions.slice().sort((a,b)=>capacity(b)-capacity(a)||a-b);
       if(asw&&escorts.has(entry.id)&&!count([14,40]))assign(pool.sonar,airSlots.slice().reverse());
       if(!count([7]))assign(pool.divePlane,airSlots);
@@ -283,7 +283,7 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
   // existing route loss envelope. Do not replace a pre-existing/held item or
   // trade away slots on routes with a recorded LoS gate.
   if(!pureAsw&&area!=='1-5'&&profile&&!losDemand&&pool.divePlane.length&&
-    entries.some(e=>Number(store.const.$ships[store.info.ships[e.id]?.api_ship_id]?.api_stype)===22)){
+    entries.some(e=>[17,22].includes(Number(store.const.$ships[store.info.ships[e.id]?.api_ship_id]?.api_stype)))){
     const {routeAirReference,estimateRouteAir}=require('../../domain/routes/route_air');
     const {projectShip,airPower}=require('../../domain/fleet/fleet_metrics');
     const reference=routeAirReference({},area,profile);
@@ -291,7 +291,8 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
       reference.nodes.every(n=>n.noAirBattle||n.pureSubmarines||n.antiAir?.status==='known');
     if(known)for(const entry of entries){
       const sm=store.const.$ships[store.info.ships[entry.id]?.api_ship_id];
-      if(Number(sm?.api_stype)!==22)continue;
+      const stype=Number(sm?.api_stype);
+      if(![17,22].includes(stype))continue;
       for(let k=0;k<entry.slots.length;k++){
         const old=entry.slots[k],oldItem=pool.byId.get(old);
         if(!initiallyEmpty.get(entry.id)?.[k]||locks.get(entry.id)?.[k]||
@@ -309,7 +310,9 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
         // The lower bound is not an expected loss. Retain a modest credit for
         // the upper outcome while strongly discounting fragile small slots.
         const retention=.3+.7*Math.sqrt(Math.min(1,lower/count));
-        const bomberValue=Number(bomber.master.api_baku||0)*(.7*Math.sqrt(count)+.7)*retention;
+        // Landing ships such as Kumano Maru use normal gunfire in shelling;
+        // the extra carrier-style shelling credit belongs only to supply ships.
+        const bomberValue=Number(bomber.master.api_baku||0)*(.7*Math.sqrt(count)+(stype===22?.7:0))*retention;
         const withoutRadar={...entry,slots:entry.slots.map((id,slot)=>slot===k?-1:id)};
         const radarValue=oldItem?combatValue.equipmentValue(store,withoutRadar,oldItem,k,
           {air:airDemand,los:losDemand,asw:asw&&escorts.has(entry.id),auxiliary:true})*.6:0;
