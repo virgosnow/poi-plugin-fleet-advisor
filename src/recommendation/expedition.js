@@ -53,9 +53,7 @@ function addDrums(store,scheme,spec,inventory){
   return {fleet:scheme.fleet,ships:entries};
 }
 function expeditionRows(store,ctx,spec,rates){
-  return ctx.roster.filter(row=>Number(row.ship.api_fuel)>=row.fuel&&
-    Number(row.ship.api_bull)>=row.ammo&&
-    (spec.minMorale===undefined||Number(row.ship.api_cond)>=spec.minMorale))
+  return ctx.roster.filter(row=>spec.minMorale===undefined||Number(row.ship.api_cond)>=spec.minMorale)
     .sort((a,b)=>shipCost(a,rates.fuel,rates.ammo)-shipCost(b,rates.fuel,rates.ammo)||a.id-b.id);
 }
 function recommendExpeditionFleet(store,args,onProgress){
@@ -71,7 +69,7 @@ function recommendExpeditionGoals(store,args,onProgress){
 function prepareExpeditionSearch(store,args,spec,missionId){
   const ctx=context(store,args,2),rates=missionRates(store,missionId),pool=expeditionRows(store,ctx,spec,rates);
   if(ctx.fixed.some(id=>!pool.some(row=>row.id===id)))
-    throw error('INVALID_QUERY','固定舰娘未补给或士气不足，不能满足远征出航条件');
+    throw error('INVALID_QUERY','固定舰娘士气不足，不能满足远征出航条件');
   const inventory=availableEquipment(store),incomeSearch=expeditionLoadout.incomeSearch(store,pool,inventory,spec,missionId,args.heldSlots);
   const statsOf=row=>({firepower:num(row.ship.api_karyoku),antiAir:num(row.ship.api_taiku),asw:num(row.ship.api_taisen),los:num(row.ship.api_sakuteki)});
   const statKeys=Object.keys(spec.totals||{});
@@ -131,8 +129,12 @@ function prepareExpeditionSearch(store,args,spec,missionId){
     rankings:new Map(),rankingKeys:[],rankingCursor:0,fits:new Map()};
 }
 const EXPEDITION_WEIGHTS=[0,0.05,0.12,0.25,0.5,1,2,4];
+// Supply is a reversible pre-departure action, not a hull selection constraint.
+// Preserve the real evaluation and its failed resupply check for the caller.
+const planningEligible=evaluation=>Array.isArray(evaluation?.checks)&&
+  evaluation.checks.every(check=>check.sat||check.type==='resupply');
 const gapScore=evaluation=>{
-  const gaps=expeditions.requirementGaps(evaluation);
+  const gaps=expeditions.requirementGaps(evaluation).filter(g=>g.type!=='resupply');
   return {hard:gaps.filter(g=>!g.type.startsWith('total')&&g.type!=='levelSum').length,
     ratio:gaps.reduce((n,g)=>n+((g.missing??g.missingToGuarantee)!==undefined?(g.missing??g.missingToGuarantee)/Math.max(1,g.required):g.type==='fleetCompo'?
       Math.min(...g.detail.map(option=>option.parts.reduce((sum,p)=>sum+Math.max(0,p.need-p.actual)/Math.max(1,p.need),0))):1),0),count:gaps.length};
@@ -340,9 +342,9 @@ function searchExpeditionFleet(store,args,shared={}){
       }
     }
   };
-  collect(variants,flagships,row=>{if(!row.evaluation.eligible)retainRejected(row);else valid.push(row);});
+  collect(variants,flagships,row=>{if(!planningEligible(row.evaluation))retainRejected(row);else valid.push(row);});
   if(engagement===2)collect(variants.slice(-4),flagships,row=>{
-    if(!row.evaluation.eligible)retainRejected(row);else valid.push(row);
+    if(!planningEligible(row.evaluation))retainRejected(row);else valid.push(row);
   },2.2);
   shared.onProgress?.({stage:'expedition-fit'});
   // Only when hard constraints prevented the normal generator from producing
@@ -357,7 +359,7 @@ function searchExpeditionFleet(store,args,shared={}){
       const ordered=[flagship,...rows.filter(r=>r.id!==flagship.id)],key=idsKey(ordered);if(seen.has(key))continue;seen.add(key);
       const scheme=schemeOf(ctx.fleet,ordered);
       try{ctx.preview.preview('fleet',scheme);const evaluation=prepared.evaluate(scheme);evaluated++;
-        const row=candidateRow(scheme,evaluation,ordered);if(evaluation.eligible)valid.push(row);else retainRejected(row);
+        const row=candidateRow(scheme,evaluation,ordered);if(planningEligible(evaluation))valid.push(row);else retainRejected(row);
       }catch(_){/* unavailable instances are never reference candidates */}
     }
   }
@@ -424,7 +426,7 @@ function searchExpeditionFleet(store,args,shared={}){
   // Do not publish a closest reference just because the current-outfit beam
   // failed. Retry independent bare/refit rankings, including stronger flagships
   // and all eligible hulls hidden by current-panel dominance. Work stays bounded.
-  if(spec.totals&&!distinct.some(row=>row.evaluation.eligible)){
+  if(spec.totals&&!distinct.some(row=>planningEligible(row.evaluation))){
     shared.onProgress?.({stage:'expedition-rescue'});
     rescueAttempted=true;
     if(!prepared.monthlyProfiles)prepared.monthlyProfiles=require('./expedition_candidates').monthlyProfiles(store,pool,inventory,args.heldSlots,prepared.readStats);
@@ -447,17 +449,17 @@ function searchExpeditionFleet(store,args,shared={}){
     // First try a small diverse beam; widen only if it also fails.
     for(const [start,end]of [[0,12],[12,64]]){
       fitRows(alternatives.flatMap(rows=>rows.slice(start,end)));
-      if(distinct.some(row=>row.evaluation.eligible))break;
+      if(distinct.some(row=>planningEligible(row.evaluation)))break;
     }
   }
   const net=row=>{const value=expeditionLoadout.planningNet(row.income,missionId,goal==='great'?row.evaluation.greatSuccess.estimatedPercent/100:0);
     return value===undefined?undefined:value-sparkleCost(row)-timePenalty(row);};
   const usage=new Map(distinct.map(row=>[row,expeditionLoadout.cargoUse(store,row.scheme.ships,inventory)]));
-  distinct.sort((a,b)=>Number(b.evaluation.eligible)-Number(a.evaluation.eligible)||
-    (!a.evaluation.eligible&&!b.evaluation.eligible?gapOrder(a,b):0)||probabilityOrder(a,b)||sparkleOrder(a,b)||(net(a)!==undefined&&net(b)!==undefined?net(b)-net(a):0)||
+  distinct.sort((a,b)=>Number(planningEligible(b.evaluation))-Number(planningEligible(a.evaluation))||
+    (!planningEligible(a.evaluation)&&!planningEligible(b.evaluation)?gapOrder(a,b):0)||probabilityOrder(a,b)||sparkleOrder(a,b)||(net(a)!==undefined&&net(b)!==undefined?net(b)-net(a):0)||
     usage.get(a).count-usage.get(b).count||usage.get(a).combat-usage.get(b).combat||
     usage.get(a).borrowed-usage.get(b).borrowed||usage.get(a).special-usage.get(b).special||oldOrder(a,b));
-  const available=distinct.filter(r=>r.evaluation.eligible),closest=!available.length&&distinct[0];
+  const available=distinct.filter(r=>planningEligible(r.evaluation)),closest=!available.length&&distinct[0];
   const publicRow=({gap,incomeCapacity,...row})=>row;
   return {missionId,goal,fleet:ctx.fleet,recommendations:available.slice(0,limit).map((row,i)=>{
     const pool=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
@@ -481,7 +483,7 @@ function recommendExpeditionEquipment(store,args){
 }
 const createFleetPlannerFor=store=>require('../domain/fleet/fleet_plan').createFleetPlanner(()=>store);
 function refineExpeditionEquipment(store,result,{missionId,heldSlots=[],inventory,preview,questMatches=()=>true}){
-  if(!result.evaluation?.eligible)return result;
+  if(!planningEligible(result.evaluation))return result;
   let candidates=require('./loadout/equipment_economy').variants(store,result.scheme,inventory,heldSlots);
   if(!candidates.length)return result;
   let originalSteps;try{originalSteps=preview.preview('fleet',result.scheme).equipment.steps.length;}catch(_){return result;}
@@ -494,7 +496,7 @@ function refineExpeditionEquipment(store,result,{missionId,heldSlots=[],inventor
       if(plan.equipment.steps.length>originalSteps+1)continue;
       if(!questMatches(candidate.scheme))continue;
       const evaluation=expeditions.evaluateExpedition(store,candidate.scheme.fleet,missionId,candidate.scheme);
-      if(!evaluation.eligible||evaluation.greatSuccess.estimatedPercent<result.evaluation.greatSuccess.estimatedPercent||
+      if(!planningEligible(evaluation)||evaluation.greatSuccess.estimatedPercent<result.evaluation.greatSuccess.estimatedPercent||
         expeditionLoadout.bonus(store,candidate.scheme.ships)+1e-10<originalBonus)continue;
       const income=expeditionIncome.missionIncome(store,candidate.scheme.ships,missionId,evaluation);
       if(result.income&&!income)continue;
@@ -524,9 +526,9 @@ function fitExpeditionEquipment(store,{scheme,missionId,goal='success',heldSlots
   if(spec.totals&&goal==='great'&&spec.gs.kind==='drum'&&greatDrums>minimumDrums&&shared.drumTier===undefined){
     const scope={...shared,ctx,inventory,statOpportunity};
     const great=fitExpeditionEquipment(store,{scheme,missionId,goal,heldSlots,automaticFilters},{...scope,drumTier:greatDrums});
-    if(great.evaluation.eligible)return great;
+    if(planningEligible(great.evaluation))return great;
     const minimum=fitExpeditionEquipment(store,{scheme,missionId,goal,heldSlots,automaticFilters},{...scope,drumTier:minimumDrums});
-    return minimum.evaluation.eligible||gapOrder({gap:gapScore(minimum.evaluation)},{gap:gapScore(great.evaluation)})<0?minimum:great;
+    return planningEligible(minimum.evaluation)||gapOrder({gap:gapScore(minimum.evaluation)},{gap:gapScore(great.evaluation)})<0?minimum:great;
   }
   const reserved=new Map(),isDrum=id=>store.info.equips[id]?.api_slotitem_id===75;
   for(const entry of scheme.ships){
@@ -589,12 +591,12 @@ function fitExpeditionEquipment(store,{scheme,missionId,goal='success',heldSlots
   expeditionLoadout.fitIncomeEquipment(store,entries,inventory,held,spec,missionId);
   let fitted=orderEquipment(store,{fleet:ctx.fleet,ships:entries},heldSlots);ctx.preview.preview('fleet',fitted);
   let evaluation=expeditions.evaluateExpedition(store,ctx.fleet,missionId,fitted);
-  if(goal==='success'&&evaluation.eligible&&spec.gs.kind==='drum'&&evaluation.greatSuccess.estimatedPercent<100){
+  if(goal==='success'&&planningEligible(evaluation)&&spec.gs.kind==='drum'&&evaluation.greatSuccess.estimatedPercent<100){
     const optional=expeditionLoadout.optionalDrumScheme(store,fitted,inventory,held,spec);
     if(optional){
       const candidate=orderEquipment(store,optional,heldSlots);ctx.preview.preview('fleet',candidate);
       const checked=expeditions.evaluateExpedition(store,ctx.fleet,missionId,candidate);
-      if(checked.eligible&&checked.greatSuccess.estimatedPercent>evaluation.greatSuccess.estimatedPercent){fitted=candidate;evaluation=checked;}
+      if(planningEligible(checked)&&checked.greatSuccess.estimatedPercent>evaluation.greatSuccess.estimatedPercent){fitted=candidate;evaluation=checked;}
     }
   }
   const warnings=evaluation.checks.filter(c=>!c.sat&&['drums','drumCarriers'].includes(c.type))
