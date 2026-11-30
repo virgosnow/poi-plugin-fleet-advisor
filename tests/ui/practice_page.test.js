@@ -215,6 +215,9 @@ test('practice renders recommendation errors in the currently selected language'
   for(const [locale,expected] of [['ja',/計7隻で、6隻/],['zh-TW',/共 7 艘，超過 6 艘/],['zh-CN',/共 7 艘，超过 6 艘/]]){
    setLocale(locale);const warning=walk(render()).find(n=>n.props['data-state']==='error');assert.match(warning.children.join(''),expected);
   }
+  const firstErrorKey=walk(render()).find(n=>n.props.className==='paa-error-toast').props.key;
+  await walk(render()).find(n=>n.props.className==='paa-wb-complete').props.onClick();
+  assert.notEqual(walk(render()).find(n=>n.props.className==='paa-error-toast').props.key,firstErrorKey);
  }finally{setLocale('zh-CN');}
 });
 test('overview navigation selects an active practice quest without clearing the existing draft',()=>{

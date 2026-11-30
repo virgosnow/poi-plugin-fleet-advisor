@@ -152,7 +152,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const [routePhaseAnchor,setRoutePhaseAnchor]=React.useState('');
     const [excluded,setExcluded]=React.useState([]);
     const [working,setWorking]=React.useState(false),[report,setReport]=React.useState({valid:false});
-    const [error,setError]=React.useState('');
+    const [error,setErrorValue]=React.useState('');
     const [popup,setPopup]=React.useState(null),[search,setSearch]=React.useState('');
     const [equipmentCategory,setEquipmentCategory]=React.useState('all');
     const [shipType,setShipType]=React.useState('all'),[draftContext,setDraftContext]=React.useState(null);
@@ -184,6 +184,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const [completedQuests,setCompletedQuests]=React.useState([]);
     const [includeLandBase,setIncludeLandBase]=React.useState(true);
     const [calculationStopping,setCalculationStopping]=React.useState(false);
+    const [errorRevision,setErrorRevision]=React.useState(0);
+    const setError=value=>{setErrorValue(value);if(value)setErrorRevision(current=>current+1);};
     const {ref:questFocusRef,change:changeQuestFocus}=useQuestFocus(questFocusOpen,hidden,setQuestFocusOpen);
     useSectionMotion(questFocusRef,hidden);
     useExpeditionRewardFit(questFocusRef,{kind,hidden});
@@ -1485,7 +1487,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               setSelectedQuests(current=>current.includes(code)?current.filter(item=>item!==code):[...current,code].sort());setCompletedQuests(current=>current.filter(task=>task.code!==code));setError('');
             },onClearQuests:()=>{if(disabled)return;operation.current++;routeCache.current=null;setRouteDrafts({});setChoices([]);invalidateRouteCombat();setSelectedQuests([]);setCompletedQuests([]);setError('');}})),
         h('section',{className:'paa-wb-right','aria-busy':working},commandControls,
-          error?h('div',{className:'paa-error-toast'},
+          error?h('div',{className:'paa-error-toast',key:errorRevision},
             h('button',{type:'button',className:'paa-error-toast-close','aria-label':t('关闭'),onClick:()=>{setError('');setErrorCopied('');}},'×'),
             h('p',{className:'paa-operation-feedback','data-state':'error',role:'alert'},formatError(error)),
             h('div',{className:'paa-error-actions'},h('button',{type:'button',onClick:async event=>{

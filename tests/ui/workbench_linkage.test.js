@@ -317,6 +317,10 @@ test('failed recommendation renders structured exclusion counts in the active la
     let tree=h.render(),toast=h.find(tree,n=>n.props.className==='paa-error-toast');assert(toast);
     let error=h.find(tree,n=>n.props.className==='paa-operation-feedback'&&n.props['data-state']==='error');
     assert.match(error.children.join(''),/練度 30 未満 140隻/);assert.match(error.children.join(''),/遠征中 15隻/);
+    const firstErrorKey=toast.props.key;
+    await h.find(tree,n=>n.props.className==='paa-wb-complete').props.onClick();
+    tree=h.render();toast=h.find(tree,n=>n.props.className==='paa-error-toast');
+    assert.notEqual(toast.props.key,firstErrorKey,'the same error can animate again');
     let copied='';await h.find(toast,n=>n.type==='button'&&n.children.includes('エラーをコピー')).props.onClick({currentTarget:{ownerDocument:{defaultView:{navigator:{clipboard:{writeText:async text=>{copied=text;}}}}}}});
     assert.match(copied,/練度 30 未満 140隻/);
     setLocale('zh-TW');error=h.find(h.render(),n=>n.props.className==='paa-operation-feedback'&&n.props['data-state']==='error');

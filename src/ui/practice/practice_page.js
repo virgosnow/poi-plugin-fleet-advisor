@@ -101,7 +101,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
   return function PracticePage({kind='practice',hidden=false,busy=false,stopping=false,onStop,stopButtonRef,onApply,onNavigateQuest,operationFeedback,executionPlan,automaticOperations,automaticFilters,navigationIntent,sauryUiEnabled=true}){
     const [slots,setSlots]=React.useState(empty),[fleet,setFleet]=React.useState(1),[opponentId,setOpponentId]=React.useState(null);
     const [attributeDetails,setAttributeDetails]=React.useState({}),[popup,setPopup]=React.useState(null),[search,setSearch]=React.useState('');
-    const [revision,setRevision]=React.useState(0),[working,setWorking]=React.useState(false),[message,setMessage]=React.useState(''),[questsOpen,setQuestsOpen]=React.useState(false);
+    const [revision,setRevision]=React.useState(0),[working,setWorking]=React.useState(false),[message,setMessageValue]=React.useState(''),[questsOpen,setQuestsOpen]=React.useState(false);
     const [shipLock,setShipLock]=React.useState('locked'),[shipType,setShipType]=React.useState('all'),[shipSort,setShipSort]=React.useState('level-desc');
     const [equipmentGroup,setEquipmentGroup]=React.useState('all'),[equipmentCategory,setEquipmentCategory]=React.useState('all'),[equipmentSort,setEquipmentSort]=React.useState('default');
     const [openOpponents,setOpenOpponents]=React.useState({});
@@ -112,6 +112,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const [trainingLock,setTrainingLock]=React.useState(true);
     const [messageCopied,setMessageCopied]=React.useState('');
     const [completedQuests,setCompletedQuests]=React.useState([]);
+    const [errorRevision,setErrorRevision]=React.useState(0);
+    const setMessage=value=>{setMessageValue(value);if(value?.error)setErrorRevision(current=>current+1);};
     useLocale(React);
     const observed=React.useRef(null),previewRef=React.useRef(null),handledNavigation=React.useRef(null),moraleSnapshot=React.useRef(new Map());
     if(!busy||!observed.current)observed.current=getStore();
@@ -506,7 +508,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         automaticOperations||busy?h('div',{className:'paa-wb-apply-controls'},h(FleetTargetPicker,{value:fleet,disabled,hidden,onChange:setFleet,
           options:[1,2,3,4].map(n=>{const f=store.info?.fleets?.[n-1],unavailable=!f||!Array.isArray(f.api_mission),away=f&&!unavailable&&Number(f.api_mission[0])!==0;return {value:n,label:t('第 {n} 舰队',{n})+(unavailable?t('（未同步）'):away?t('（远征中）'):''),disabled:unavailable||away};})}),
           h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:disabled||targetUnavailable||!preview||filled.some(slot=>!store.info?.ships?.[slot.id]),'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):undefined,onClick:e=>{if(busy){if(!stopping)onStop?.(e);}else if(!disabled&&!targetUnavailable&&preview){const current=getStore(),questError=applySelectionError(selectedQuests,completedQuests,current.questState);if(questError){setMessage({error:true,reason:questError});setMessageCopied('');return;}setMessage('');onApply?.(equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet));}}},t(busy?(stopping?'正在停止…':'停止操作'):'应用编成'))):null)),
-        operationFeedback,message?.error?h('div',{className:'paa-error-toast'},
+        operationFeedback,message?.error?h('div',{className:'paa-error-toast',key:errorRevision},
           h('button',{type:'button',className:'paa-error-toast-close','aria-label':t('关闭'),onClick:()=>{setMessage('');setMessageCopied('');}},'×'),
           h('p',{className:'paa-operation-feedback','data-state':'error',role:'alert'},message.key?t(message.key,{reason:formatError(message.reason)}):formatError(message.reason)),
           h('div',{className:'paa-error-actions'},h('button',{type:'button',onClick:async event=>{
