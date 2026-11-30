@@ -1878,6 +1878,26 @@ test('selected task codes reach both workbench searches and reset on destination
   }
 });
 
+test('sortie and expedition guard the quest selection used by completion before applying',async()=>{
+ const catalog=require('../../data/quests/requirements.json').quests;
+ for(const kind of ['normal','expedition']){
+  const h=harness(kind),quest=catalog.find(q=>q.code===(kind==='normal'?'B48':'D1'));
+  h.store.questState={known:true,complete:true,tasks:[{api_no:quest.ids[0],api_title:quest.title,api_state:1}]};h.set('questState',h.store.questState);
+  if(kind==='normal')h.set('area','1-5');
+  h.find(h.render(),n=>n.type?.name==='QuestSection').props.onToggleQuest(quest.code);
+  if(kind==='normal'){
+   const route=require('../../src/domain/routes/route_plans').recommendedOptions('1-5').find(option=>!option.fallback);
+   h.service.recommendNormalFleet=()=>({recommendations:[{routeKey:route.key,scheme:W.scheme([W.entry(h.store,2)],1)}]});
+  }else h.service.recommendExpeditionFleet=()=>({recommendations:[{scheme:W.scheme([W.entry(h.store,2)],2)}]});
+  await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+  assert.deepEqual(h.get('completedQuests').map(task=>task.code),[quest.code],kind);
+  let applied=0;const apply=()=>h.find(h.render({onApply:()=>applied++}),n=>n.props.className==='paa-primary paa-wb-apply');
+  assert.equal(apply().props.disabled,false,kind);apply().props.onClick();
+  assert.equal(applied,0,kind);assert.match(h.get('error'),/还未接取预选任务/);assert(h.get('error').includes(quest.title));
+  h.store.questState.tasks[0].api_state=2;apply().props.onClick();assert.equal(applied,1,kind);assert.equal(h.get('error'),'');
+ }
+});
+
 test('a selected task that disappears blocks search and can still be cleared',async()=>{
   const h=harness(),quest=require('../../data/quests/limited/2026-halloween.json').quests.find(q=>q.code==='2610B1');
   h.set('area','1-3');h.store.questState={known:true,tasks:[{api_no:quest.ids[0],api_title:quest.title,api_state:2}]};
@@ -2700,17 +2720,52 @@ test('normal and expedition application keep the currently equipped equivalent i
   }
 });
 
-test('normal apply forwards only planned base configuration and omits sortie targets',()=>{
+test('normal apply can include or exclude its planned base configuration',()=>{
   const h=harness(),slots=[W.entry(h.store,1)];h.set('area','6-4');h.set('slots',slots);
   const settings={kind:'normal',fleet:1,area:'6-4',target:'boss',phase:'',missionId:1,revision:0};
   const report=W.inspect(h.service,h.store,slots,settings);assert(report.valid);h.set('report',report);
   const planned={areaId:6,rid:1,mode:1,modePlanned:true,targets:['C','N'],slots:[{slotId:1,itemId:7,planned:true}]};
   const unchanged={areaId:6,rid:2,mode:0,slots:[]};
   h.set('landBaseDrafts',{'6-4':{bases:[planned,unchanged],warnings:[]}});
-  let received;const tree=h.render({onApply:(scheme,options)=>{received={scheme,options};}});
-  const button=h.find(tree,n=>n.props.className==='paa-primary paa-wb-apply');assert(!button.props.disabled);button.props.onClick();
+  let received;const render=()=>h.render({onApply:(scheme,options)=>{received={scheme,options};}});
+  const option=tree=>h.find(tree,n=>n.props.className==='paa-wb-include-base');
+  const button=tree=>h.find(tree,n=>n.props.className==='paa-primary paa-wb-apply');
+  let tree=render(),checkbox=h.find(option(tree),n=>n.type==='input');
+  assert.equal(checkbox.props.checked,true);assert.equal(button(tree).props['data-base'],true);
+  assert(!button(tree).props.disabled);button(tree).props.onClick();
   assert.equal(received.options.landBase.area,'6-4');assert.equal(received.options.landBase.bases.length,1);
   assert.equal(received.options.landBase.bases[0].rid,1);assert(!('targets' in received.options.landBase.bases[0]));
+  checkbox.props.onChange({target:{checked:false}});tree=render();checkbox=h.find(option(tree),n=>n.type==='input');
+  assert.equal(checkbox.props.checked,false);assert.equal(button(tree).props['data-base'],false);assert.match(button(tree).props['data-tooltip'],/仅应用舰队/);
+  button(tree).props.onClick();assert.equal(received.options,undefined);assert.deepEqual(received.scheme.ships.map(s=>s.id),[1]);
+  assert.equal(h.get('landBaseDrafts')['6-4'].bases[0].slots[0].itemId,7,'the unchecked base plan is preserved');
+  checkbox.props.onChange({target:{checked:true}});tree=render();button(tree).props.onClick();assert.equal(received.options.landBase.bases[0].rid,1);
+  assert(!option(h.render({automaticOperations:false})),'the option is hidden with the application controls');
+});
+
+test('the base option appears only for a normal map with an observed or planned base',()=>{
+ const h=harness(),option=tree=>h.find(tree,n=>n.props.className==='paa-wb-include-base');
+ assert.equal(option(h.render()),undefined);
+ h.set('area','6-4');h.store.info.airbase=[{api_area_id:6,api_rid:1,api_action_kind:0,api_plane_info:[]}];
+ const checkbox=h.find(option(h.render()),n=>n.type==='input');assert.equal(checkbox.props.checked,true);
+ const expedition=harness('expedition');assert.equal(option(expedition.render()),undefined);
+});
+
+test('the base option cannot change during calculations or pending result refresh',()=>{
+ const h=harness(),slots=[W.entry(h.store,1)];h.set('area','6-4');h.set('slots',slots);
+ h.store.info.airbase=[{api_area_id:6,api_rid:1,api_action_kind:0,api_plane_info:[]}];
+ const settings={kind:'normal',fleet:1,area:'6-4',target:'boss',phase:'',missionId:1,revision:0};
+ h.set('report',W.inspect(h.service,h.store,slots,settings));
+ const option=()=>h.find(h.render(),n=>n.props.className==='paa-wb-include-base');
+ const input=()=>h.find(option(),n=>n.type==='input');
+ assert.equal(input().props.disabled,false);assert.equal(h.get('includeLandBase'),true);
+ h.set('working',true);h.set('activity','complete');assert.equal(input().props.disabled,true);assert.equal(option().props['data-disabled'],true);
+ input().props.onChange({target:{checked:false}});assert.equal(h.get('includeLandBase'),true);
+ h.set('working',false);h.set('activity','');h.set('report',{valid:false});
+ assert.equal(input().props.disabled,true,'the option stays disabled while results refresh');
+ input().props.onChange({target:{checked:false}});assert.equal(h.get('includeLandBase'),true);
+ h.set('report',W.inspect(h.service,h.store,slots,settings));assert.equal(input().props.disabled,false);
+ input().props.onChange({target:{checked:false}});assert.equal(h.get('includeLandBase'),false);
 });
 
 test('automatic operations off hides the entire application module, preserves drafts, and keeps stop available',()=>{

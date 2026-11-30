@@ -2,6 +2,8 @@
 // Display-only messages. Business state and rule identifiers are unchanged.
 const {registerCatalog}=require('../../shared/i18n');
 registerCatalog("ja",{
+  "含基地": "基地を含む",
+  "仅应用舰队编成": "艦隊編成のみを適用",
   "E点：高速建造材 ×1":"Eマス：高速建造材 ×1",
   "继续抵达 A 点：铝土 {min}～{max}":"Aマスへ進撃：ボーキ {min}～{max}",
   "含运输装备加成 +{bonus}":"輸送装備の加算 +{bonus} を含む",
@@ -220,6 +222,8 @@ registerCatalog("ja",{
   "编成不满足路线要求": "編成がルート条件を満たしていません"
 });
 registerCatalog("zh-TW",{
+  "含基地": "含基地",
+  "仅应用舰队编成": "僅套用艦隊編成",
   "E点：高速建造材 ×1":"E 點：高速建造材 ×1",
   "继续抵达 A 点：铝土 {min}～{max}":"繼續抵達 A 點：鋁土 {min}～{max}",
   "含运输装备加成 +{bonus}":"含運輸裝備加成 +{bonus}",

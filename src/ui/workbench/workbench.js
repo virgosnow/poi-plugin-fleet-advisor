@@ -27,7 +27,7 @@ const {runRouteCombatBatch}=require('./route_combat_batch');
 const {createShipPickerCache}=require('./ship_picker_cache');
 const {shipGroup,matchesLock}=require('../components/ship_picker');
 const equipmentPicker=require('../components/equipment_picker');
-const {withoutClaimed}=require('../components/quest_selection');
+const {withoutClaimed,completedSelection,applySelectionError}=require('../components/quest_selection');
 const {recommendationError,formatError}=require('../models/recommendation_error');
 const blank=()=>Array(6).fill(null),pad=rows=>rows.concat(Array(Math.max(0,6-rows.length)).fill(null));
 const {createCalculationProgress,createProgressComponent}=require('../components/calculation_progress');
@@ -179,6 +179,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const [questFocusOpen,setQuestFocusOpen]=React.useState(false);
     const [airbaseOpen,setAirbaseOpen]=React.useState(false);
     const [errorCopied,setErrorCopied]=React.useState('');
+    const [completedQuests,setCompletedQuests]=React.useState([]);
+    const [includeLandBase,setIncludeLandBase]=React.useState(true);
     const {ref:questFocusRef,change:changeQuestFocus}=useQuestFocus(questFocusOpen,hidden,setQuestFocusOpen);
     useSectionMotion(questFocusRef,hidden);
     useExpeditionRewardFit(questFocusRef,{kind,hidden});
@@ -299,7 +301,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       // Retire pending recommendations before clearing the old map's draft.
       operation.current++;routeCache.current=null;prepared.current=false;
       invalidateRouteCombat();
-      commit(blank());setChoices([]);setRouteDrafts({});setLandBaseDrafts({});setBasePopup(null);setSelectedQuests([]);setExcluded([]);setPopup(null);setNoPlan('');setSearch('');setShipLock('locked');
+      commit(blank());setChoices([]);setRouteDrafts({});setLandBaseDrafts({});setBasePopup(null);setSelectedQuests([]);setCompletedQuests([]);setExcluded([]);setPopup(null);setNoPlan('');setSearch('');setShipLock('locked');
       setWorking(false);setActivity('');
       setArea(value);const selected=catalog.find(m=>m.area===value);
       setTarget(selected?.bossNodes?.length?'boss':selected?.terminalNodes?.[0]||'boss');
@@ -310,7 +312,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       operation.current++;routeCache.current=null;prepared.current=false;resultViews.current.clear();
       setExpeditionCompleted(false);
       if(preserveDraft){setReport({valid:false});setError('');setNotice('');}else{commit(blank());setShipLock('locked');}
-      setChoices([]);setSelectedQuests([]);setExcluded([]);setPopup(null);setNoPlan('');setSearch('');
+      setChoices([]);setSelectedQuests([]);setCompletedQuests([]);setExcluded([]);setPopup(null);setNoPlan('');setSearch('');
       setWorking(false);setActivity('');
       setShipType('all');setEquipmentCategory('all');setMissionId(value);setGoal(defaultGoal);
     };
@@ -535,7 +537,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(imported.status!=='ready'){setError(({empty:'空舰队',unsynced:'舰队资料未同步',unsupported:'超过六艘'})[imported.status]||'舰队资料未同步');return;}
       const next=kind==='normal'?imported.slots.map(slot=>slot?{...slot,preselected:true,preselectionComplete:true}:slot):imported.slots;
       operation.current++;routeCache.current=null;invalidateRouteCombat();resultViews.current.clear();
-      setChoices([]);setRouteDrafts({});setExcluded([]);setPopup(null);setBasePopup(null);setNoPlan('');setPathIndex(0);setNodeId(null);
+      setChoices([]);setRouteDrafts({});setCompletedQuests([]);setExcluded([]);setPopup(null);setBasePopup(null);setNoPlan('');setPathIndex(0);setNodeId(null);
       observed.current=current;prepared.current=kind==='normal';
       // An imported fleet is a fixed draft to inspect, not a recommendation
       // for whichever curated fleet strategy happened to be selected before.
@@ -659,7 +661,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const selectLandBaseCombat=kind==='normal'?(args,isCurrent)=>typeof diagnosticService?.selectWorkbenchLandBaseCombat==='function'?
         diagnosticService.selectWorkbenchLandBaseCombat(args,isCurrent):localBaseSelector(args):null;
       const timings=diagnosticService?.getExperimentalSettings?.()?.performanceDebug?[]:null;
-      let combatRequest=null,priorityCombat=null,releaseRouteBatch=null;
+      let combatRequest=null,priorityCombat=null,releaseRouteBatch=null,completedTasks=[];
       const token=++operation.current,key=JSON.stringify([kind,area,target,phase,'clear',requestedStyle,missionId,requestedGoal,filterKey,...(selectedQuests.length?[selectedQuests]:[])]);
       const progress=createCalculationProgress();let progressActive=true,completed=false;
       const origin=conditionKey,initialStore=getStore(),requestedPhase=phaseForRoute(requestedRoute,initialStore);
@@ -698,6 +700,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             mapId:kind==='normal'?area:undefined,missionId:kind==='expedition'?missionId:undefined,questState:initialStore.questState});
           if(related.status!=='ready'||activeQuestCodes.some(code=>!related.tasks.some(task=>task.code===code)))
             throw Error('所选任务已变化或未同步，请重新选择任务');
+          completedTasks=completedSelection(activeQuestCodes,related.tasks);
         }
         const stamp=kind==='expedition'?snapshots.fingerprint(initialStore):null;
         const fullCached=routeOnly&&!questSelectionChanged?routeCache.current?.get(fullSignature):null;
@@ -818,6 +821,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         if(baseSignature!==null&&airbaseView.planningSignature(finalStore)!==baseSignature)throw Error('基地航空队资料已变化，请重新补全');
         if(sourceFingerprint!==null&&normalSnapshotKey(finalStore,area)!==sourceFingerprint)throw Error('舰队或装备资料已变化，请重新补全');
         choosePlan(row,resultKey,requestedRoute);
+        setCompletedQuests(completedTasks);
         if(finalBaseProposal)setLandBaseDrafts(previous=>({...previous,[area]:{bases:finalBaseProposal.bases,warnings:finalBaseProposal.warnings||[]}}));
         if(kind==='expedition'&&!found.recommendations?.length)setNoPlan({message:'本轮未找到达标的远征编成。',
           hint:'已显示最接近的参考编成，请检查任务及未满足的出航条件。'});
@@ -924,7 +928,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const missionMasterKey=kind==='expedition'?JSON.stringify(store.const?.$missions?.[missionId]||null):null;
     const data=retain(view,paused||resumePending.current,[kind,slots,fleet,catalog,area,target,phase,effectivePhase,missionId,revision,missionMasterKey,
       filterKey,conditionKey,report,mapRoute,choices,batchRouteChoices,
-      routeDrafts,routeCombatResults,combatDeferredPhase,working,prepared.current,landBaseEntry,combatRevision],()=>{
+      routeDrafts,routeCombatResults,combatDeferredPhase,working,prepared.current,landBaseEntry,includeLandBase,combatRevision],()=>{
       const rows=V.fleetRows(store,W.scheme(slots,fleet));
       const rowById=new Map(rows.map(s=>[s.id,s]));
       const expeditionStatus=kind==='expedition'?E.fleetStatus(store,slots):null;
@@ -1023,7 +1027,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         summary.los.tooltipContent=JSON.stringify(T.los(dirty?null:report.metrics?.lineOfSight,summary.los));
       }
       const plannedBases=kind==='normal'?(routeBases||[]).filter(base=>base.modePlanned||base.slots?.some(slot=>slot.planned)):[];
-      const changeSummary=rows.length&&!dirty&&report.valid?W.changeSummary(store,slots,fleet,plannedBases.length?{landBase:{bases:plannedBases}}:undefined):'';
+      const changeSummary=rows.length&&!dirty&&report.valid?W.changeSummary(store,slots,fleet,includeLandBase&&plannedBases.length?{landBase:{bases:plannedBases}}:undefined):'';
       const combatInputKey=kind==='normal'?normalDraftWatchKey(store,slots,{area,fleet,missionId,landBases:routeBases}):null;
       return {contextKey:conditionKey,effectivePhase,changeSummary,rows,rowById,expeditionStatus,expeditionInput:kind==='expedition'?expeditionDraftKey(store,slots):null,mission,map,expedition,rate,income,dirty,overview,mapProfile,speedReading,speedRequirement,mechanisms,combat,combatKey,combatInputKey,requestCombat,currentDraftCombat,threat,targetThreat,targetNonCombat,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,routeSearchFailed,reasons,checks,summary};
     },{revalidateOnResume:busy});
@@ -1151,6 +1155,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     if(!data)return h('div',{className:'paa-workbench','data-kind':kind},operationFeedback,
       busy?h('button',{type:'button',ref:stopButtonRef,disabled:stopping,onClick:event=>{if(!stopping)onStop?.(event);}},t(stopping?'正在停止…':'停止操作')):null);
     const mapAirbases=kind==='normal'?airbaseView.model(store,area,routeBases)?.bases||[]:[];
+    const showLandBaseOption=kind==='normal'&&(mapAirbases.length>0||!!landBaseEntry?.bases?.length);
+    const applyLandBase=showLandBaseOption&&includeLandBase&&!!landBaseEntry&&(routeBases||[]).some(base=>base.modePlanned||base.slots?.some(slot=>slot.planned));
     const selectMapNode=id=>{setNodeId(id);setMapFormationIndex(0);};
     const targetFleet=store.info?.fleets?.[fleet-1],targetUnavailable=!targetFleet||!Array.isArray(targetFleet.api_mission)||Number(targetFleet.api_mission[0])!==0;
     const applyDisabled=disabled||resumePending.current||targetUnavailable||expeditionStale||!report.valid||report.planningOnly||dirty||!rows.length;
@@ -1321,20 +1327,23 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const contextControls=h('div',{className:'paa-wb-context-controls'},
         kind==='normal'?h(AreaPicker,{maps:catalog,mapMasters:store.const.$maps,value:area,onChange:changeArea,disabled,hidden}):
         h(React.Fragment,null,h(AreaPicker,{kind:'expedition',missions:catalog,missionMasters:store.const.$missions,missionProgress:store.expeditionProgress,fleets:store.info.fleets,useItems:store.const.$useitems,value:missionId,onChange:changeMission,disabled,hidden}),expeditionView.goal({value:goal,onChange:changeGoal,disabled})),normalRouteControl);
+    const fleetTargetControl=h(FleetTargetPicker,{value:fleet,disabled,hidden,onChange:value=>{setFleet(value);setReport({valid:false});},options:[1,2,3,4].filter(n=>kind!=='expedition'||n>1).map(n=>{const f=store.info?.fleets?.[n-1],unavailable=!f||!Array.isArray(f.api_mission),away=f&&!unavailable&&Number(f.api_mission[0])!==0;return {value:n,label:t('第 {fleet} 舰队{status}',{fleet:n,status:unavailable?t('（未同步）'):away?t('（远征中）'):''}),disabled:unavailable||kind!=='expedition'&&away};})});
     const commandControls=h('div',{className:'paa-wb-command-area','data-running':!!busy},h('div',{className:'paa-wb-command-row'},h('div',{className:'paa-wb-edit-controls'},h('button',{type:'button',className:'paa-wb-complete',disabled,onClick:()=>complete()},h('svg',{width:15,height:15,viewBox:'0 0 20 20',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:'m4 16 9-9 3 3-9 9zM4 3v4M2 5h4M14 1v3M12.5 2.5h3'})),t(working&&activity==='complete'?'计算中…':'一键补全')),
-          h('button',{type:'button',className:'paa-wb-quiet',disabled,onClick:()=>{if(kind==='normal'){operation.current++;routeCache.current=null;prepared.current=false;invalidateRouteCombat();resultViews.current.clear();setExcluded([]);setPopup(null);setBasePopup(null);setLandBaseDrafts({});setSearch('');setWorking(false);setActivity('');setPhase('');setCombatDeferredPhase('');setRoutePhaseAnchor('');setPurpose('clear');setMapRoute('');setPathIndex(0);setNodeId(null);setRouteRulesOpen(false);setRouteDrafts({});}else setExpeditionCompleted(false);commit(blank());setChoices([]);setShipLock('locked');}},t('一键清空')),
+          h('button',{type:'button',className:'paa-wb-quiet',disabled,onClick:()=>{if(kind==='normal'){operation.current++;routeCache.current=null;prepared.current=false;invalidateRouteCombat();resultViews.current.clear();setExcluded([]);setPopup(null);setBasePopup(null);setLandBaseDrafts({});setSearch('');setWorking(false);setActivity('');setPhase('');setCombatDeferredPhase('');setRoutePhaseAnchor('');setPurpose('clear');setMapRoute('');setPathIndex(0);setNodeId(null);setRouteRulesOpen(false);setRouteDrafts({});}else setExpeditionCompleted(false);setCompletedQuests([]);commit(blank());setChoices([]);setShipLock('locked');}},t('一键清空')),
           h(FleetImportPicker,{store,disabled,hidden,onImport:importCurrentFleet}),
         ),
-        automaticOperations||busy?h('div',{className:'paa-wb-apply-controls'},h(FleetTargetPicker,{value:fleet,disabled,hidden,onChange:value=>{setFleet(value);setReport({valid:false});},options:[1,2,3,4].filter(n=>kind!=='expedition'||n>1).map(n=>{const f=store.info?.fleets?.[n-1],unavailable=!f||!Array.isArray(f.api_mission),away=f&&!unavailable&&Number(f.api_mission[0])!==0;return {value:n,label:t('第 {fleet} 舰队{status}',{fleet:n,status:unavailable?t('（未同步）'):away?t('（远征中）'):''}),disabled:unavailable||kind!=='expedition'&&away};})}),
+        automaticOperations||busy?h('div',{className:'paa-wb-apply-controls'},showLandBaseOption?h('div',{className:'paa-wb-apply-destination'},fleetTargetControl,
+          h('label',{className:'paa-wb-include-base','data-disabled':disabled||resultsPending},h('input',{type:'checkbox',checked:includeLandBase,disabled:disabled||resultsPending,onChange:event=>{if(!disabled&&!resultsPending)setIncludeLandBase(event.target.checked);}}),h('span',null,t('含基地')))):fleetTargetControl,
         h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,'data-warning':!!applyWarning,
-          'data-base':kind==='normal'&&!!landBaseEntry&&(routeBases||[]).some(base=>base.modePlanned||base.slots?.some(slot=>slot.planned)),disabled:busy?stopping:applyDisabled,'data-tooltip':t(busy?'停止后续操作，已发送的操作会正常完成':applyDisabled?applyHint:applyWarning?.hint||'应用舰队及已规划的基地配置；更换飞机可能消耗资源并需要转场'),onClick:event=>{if(busy){if(!stopping)return onStop?.(event);return;}if(automaticOperations&&!applyDisabled){
-          const bases=kind==='normal'&&landBaseEntry?(routeBases||[]).filter(base=>base.modePlanned||base.slots?.some(slot=>slot.planned))
+          'data-base':applyLandBase,disabled:busy?stopping:applyDisabled,'data-tooltip':t(busy?'停止后续操作，已发送的操作会正常完成':applyDisabled?applyHint:applyWarning?.hint||(applyLandBase?'应用舰队及已规划的基地配置；更换飞机可能消耗资源并需要转场':'仅应用舰队编成')),onClick:event=>{if(busy){if(!stopping)return onStop?.(event);return;}if(automaticOperations&&!applyDisabled){
+          const bases=applyLandBase?(routeBases||[]).filter(base=>base.modePlanned||base.slots?.some(slot=>slot.planned))
             .map(({areaId,rid,mode,modePlanned,slots})=>({areaId,rid,mode,modePlanned,slots})):[];
           const options=bases.length?{landBase:{area,bases}}:undefined;
-          const current=getStore();
+          const current=getStore(),questError=applySelectionError(selectedQuests,completedQuests,current.questState);
+          if(questError){setError(questError);return;}
+          setError('');
           return onApply(equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet,options),options);
-        }}},busy?t(stopping?'正在停止…':'停止操作'):t(applyWarning?.label||'应用编成')+
-          (kind==='normal'&&landBaseEntry&&(routeBases||[]).some(base=>base.modePlanned||base.slots?.some(slot=>slot.planned))?t('（含基地）'):''))):null));
+        }}},busy?t(stopping?'正在停止…':'停止操作'):t(applyWarning?.label||'应用编成'))):null));
     const runningMission=kind==='expedition'&&mission?runningTime(E.missionSummary(mission,store.const.$missions?.[missionId],store.const.$useitems,store.expeditionProgress,store.info.fleets),store.info.fleets):null;
     const rendered=h('div',{className:'paa-workbench','data-kind':kind,hidden},
       h('div',{className:'paa-wb-columns'},
@@ -1432,8 +1441,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           h(QuestSection,{key:navigationIntent?.id||'default',state:store,slots,deckId:fleet,kind,onNavigateQuest,open:questFocusOpen,onOpenChange:changeQuestFocus,mapId:kind==='normal'?area:undefined,
             missionId:kind==='expedition'?missionId:undefined,questState,paused,disabled,calculating:resultsPending,selectedQuests,onToggleQuest:code=>{
               if(disabled)return;operation.current++;routeCache.current=null;setRouteDrafts({});setChoices([]);invalidateRouteCombat();
-              setSelectedQuests(current=>current.includes(code)?current.filter(item=>item!==code):[...current,code].sort());setError('');
-            },onClearQuests:()=>{if(disabled)return;operation.current++;routeCache.current=null;setRouteDrafts({});setChoices([]);invalidateRouteCombat();setSelectedQuests([]);setError('');}})),
+              setSelectedQuests(current=>current.includes(code)?current.filter(item=>item!==code):[...current,code].sort());setCompletedQuests(current=>current.filter(task=>task.code!==code));setError('');
+            },onClearQuests:()=>{if(disabled)return;operation.current++;routeCache.current=null;setRouteDrafts({});setChoices([]);invalidateRouteCombat();setSelectedQuests([]);setCompletedQuests([]);setError('');}})),
         h('section',{className:'paa-wb-right','aria-busy':working},commandControls,
           error?h('div',{className:'paa-error-toast'},
             h('button',{type:'button',className:'paa-error-toast-close','aria-label':t('关闭'),onClick:()=>{setError('');setErrorCopied('');}},'×'),

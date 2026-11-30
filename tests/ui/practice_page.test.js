@@ -791,6 +791,26 @@ test('practice quest preselection is passed into completion and unavailable task
  store.questState={known:true,complete:false,tasks:store.questState.tasks};tree=render();await walk(tree).find(n=>n.props.className==='paa-wb-complete').props.onClick();assert.equal(requests.length,2);
 });
 
+test('practice blocks applying a completed quest plan until the selected task is accepted',async()=>{
+ const store=fixture(),states=[],refs=[];let i=0,j=0,applied=0;
+ store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:10}]}],revision:1};
+ store.questState={known:true,complete:true,tasks:[{api_no:368,api_category:3,api_state:1,api_title:'「十六駆」演習！'}]};
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
+  useRef(value){const at=j++;return refs[at]||(refs[at]={current:value});},
+  useState(value){const at=i++;if(!(at in states))states[at]=typeof value==='function'?value():value;return [states[at],next=>{states[at]=typeof next==='function'?next(states[at]):next;}];}};
+ const service={preview:()=>({}),createSnapshot:()=>({snapshotId:'test'}),recommendPracticeFleet:async()=>({scheme:{ships:[W.entry(store,1)]},enemyKnown:true})};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>service});
+ const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+ const render=()=>{i=0;j=0;return Page({kind:'practice',automaticOperations:true,onApply:()=>applied++});};
+ let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();tree=render();
+ walk(tree).find(n=>n.type?.name==='QuestSection').props.onToggleQuest('P368');tree=render();
+ await walk(tree).find(n=>n.props.className==='paa-wb-complete').props.onClick();tree=render();
+ const apply=()=>walk(render()).find(n=>n.props.className==='paa-primary paa-wb-apply');
+ assert.equal(apply().props.disabled,false);apply().props.onClick({});tree=render();
+ assert.equal(applied,0);assert.match(walk(tree).find(n=>n.props.role==='alert').children[0],/还未接取预选任务【「十六駆」演習！】/);
+ store.questState.tasks[0].api_state=2;apply().props.onClick({});assert.equal(applied,1);
+});
+
 test('a quest claimed during practice calculation does not apply a stale result or show an error',async()=>{
  const store=fixture(),states=[],refs=[];let i=0,j=0,finish,started;
  store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:10}]}],revision:1};

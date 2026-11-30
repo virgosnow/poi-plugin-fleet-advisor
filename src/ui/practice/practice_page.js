@@ -27,7 +27,7 @@ const usePickerToggle=require('../components/picker_hover');
 const useOpponentMotion=require('./opponent_motion');
 const {normalizeName}=require('../../shared/name_matching');
 const equipmentPicker=require('../components/equipment_picker');
-const {withoutClaimed}=require('../components/quest_selection');
+const {withoutClaimed,completedSelection,applySelectionError}=require('../components/quest_selection');
 const {practiceError,formatError}=require('../models/recommendation_error');
 const {createShipPickerCache}=require('../workbench/ship_picker_cache');
 const {practiceDataKey,practiceForecastKey}=require('./practice_signature');
@@ -111,6 +111,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const [selectedQuests,setSelectedQuests]=React.useState([]);
     const [trainingLock,setTrainingLock]=React.useState(true);
     const [messageCopied,setMessageCopied]=React.useState('');
+    const [completedQuests,setCompletedQuests]=React.useState([]);
     useLocale(React);
     const observed=React.useRef(null),previewRef=React.useRef(null),handledNavigation=React.useRef(null),moraleSnapshot=React.useRef(new Map());
     if(!busy||!observed.current)observed.current=getStore();
@@ -350,6 +351,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       setSlots(next);setPopup(null);setMessage('');if(replacing)return refreshEquipment(next);};
     const complete=async()=>{if(disabled||!selected)return;const startSelection={...selectionRef.current};
       const activeQuestCodes=withoutClaimed(selectedQuests,getStore().questState);
+      let completedTasks=[];
       const progress=createCalculationProgress(),channel=calculationChannel.current;
       const publish=value=>{channel.progress=progress.snapshot();channel.value=value;for(const listener of channel.listeners)listener(value);};
       publish(progress.update({stage:'prepare'}));
@@ -362,6 +364,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         const current=getStore(),related=practiceTasks({state:current,slots,deckId:fleet,questState:current.questState});
         if(related.status!=='ready'||activeQuestCodes.some(code=>!related.tasks.some(task=>task.code===code)))throw Error('所选任务已变化或尚未同步，请重新选择');
         if(activeQuestCodes.some(code=>!related.tasks.find(task=>task.code===code)?.supported))throw Error('所选演习任务的编成资料尚未收录，暂无法按任务补全');
+        completedTasks=completedSelection(activeQuestCodes,related.tasks);
       }
       const service=getController(),{snapshotId}=service.createSnapshot();
       const result=await service.recommendPracticeFleet({snapshotId,fleet,slots,opponent:selected,capacity:6,trainingShipIds,...activeQuestCodes.length?{questCodes:activeQuestCodes}: {}},value=>publish(progress.update(value)));
@@ -369,7 +372,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         if(withoutClaimed(activeQuestCodes,current.questState)!==activeQuestCodes){setSelectedQuests(previous=>withoutClaimed(previous,current.questState));return;}
         if(related.status!=='ready'||activeQuestCodes.some(code=>!related.tasks.some(task=>task.code===code)))throw Error('所选任务已变化，请重新选择');}
       if(selectionRef.current.opponentId!==startSelection.opponentId||selectionRef.current.opponentKey!==startSelection.opponentKey)return;
-      const old=new Map(slots.filter(Boolean).map(s=>[s.id,s]));setSlots(result.scheme.ships.map(s=>({...s,pin:!!old.get(s.id)?.pin,keep:old.get(s.id)?.keep||{}})).concat(Array(Math.max(0,6-result.scheme.ships.length)).fill(null)));
+      const old=new Map(slots.filter(Boolean).map(s=>[s.id,s]));setSlots(result.scheme.ships.map(s=>({...s,pin:!!old.get(s.id)?.pin,keep:old.get(s.id)?.keep||{}})).concat(Array(Math.max(0,6-result.scheme.ships.length)).fill(null)));setCompletedQuests(completedTasks);
       if(selectionRef.current.opponentId===startSelection.opponentId&&selectionRef.current.opponentKey===startSelection.opponentKey){
         let recommendation=null;try{recommendation=practiceForecast.recommendFormation(store,result.scheme,enemy);}catch(_){}
         setPracticeFormation(recommendation||'auto');
@@ -404,7 +407,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       // Keep the outgoing and incoming IDs open during the synchronous
       // selection change so the fixed panel never briefly closes.
       setOpenOpponents(previous=>({...previous,[o.id]:true}));
-      selectionRef.current={opponentId:o.id,opponentKey};setSlots(empty());setPopup(null);setMessage('');setPracticeFormation('auto');setOpponentId(o.id);
+      selectionRef.current={opponentId:o.id,opponentKey};setSlots(empty());setCompletedQuests([]);setPopup(null);setMessage('');setPracticeFormation('auto');setOpponentId(o.id);
     };
     const clearOpponent=()=>{
       if(disabled||!selected)return;
@@ -491,17 +494,17 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
           h(React.Fragment,null,h('h3',null,t('战况预测')),
             h('p',{className:'paa-muted'},t(!selected?'选择对手后查看。':!enemy.known?'对手舰队资料待同步。':!filled.length?'添加己方舰娘后查看。':forecast?.reason||'战斗资料不足。')))),
         h(QuestSection,{state:store,slots,deckId:fleet,kind:'practice',onNavigateQuest,questState:quest,paused:hidden||busy,disabled,open:questsOpen,onOpenChange:changeQuestFocus,listTasks:practiceTasks,countTasks:countPracticeQuests,
-          selectedQuests,onToggleQuest:code=>{if(!disabled){setSelectedQuests(current=>current.includes(code)?current.filter(item=>item!==code):[...current,code].sort());setMessage('');}},
-          onClearQuests:()=>{if(!disabled){setSelectedQuests([]);setMessage('');}}})),
+          selectedQuests,onToggleQuest:code=>{if(!disabled){setSelectedQuests(current=>current.includes(code)?current.filter(item=>item!==code):[...current,code].sort());setCompletedQuests(current=>current.filter(task=>task.code!==code));setMessage('');}},
+          onClearQuests:()=>{if(!disabled){setSelectedQuests([]);setCompletedQuests([]);setMessage('');}}})),
       h('section',{className:'paa-wb-right'},h('div',{className:'paa-wb-command-area','data-running':!!busy},h('div',{className:'paa-wb-command-row'},
         h('div',{className:'paa-wb-edit-controls'},h('button',{type:'button',className:'paa-wb-complete',disabled:disabled||!selected,onClick:complete},
           h('svg',{width:15,height:15,viewBox:'0 0 20 20',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:'m4 16 9-9 3 3-9 9zM4 3v4M2 5h4M14 1v3M12.5 2.5h3'})),t(working?'计算中…':'一键补全')),
-          h('button',{type:'button',className:'paa-wb-quiet',disabled,onClick:()=>{setSlots(empty());setMessage('');setShipLock('locked');}},t('一键清空')),
+          h('button',{type:'button',className:'paa-wb-quiet',disabled,onClick:()=>{setSlots(empty());setCompletedQuests([]);setMessage('');setShipLock('locked');}},t('一键清空')),
           h(FleetImportPicker,{store,disabled,hidden,onImport:number=>{const current=getStore(),imported=W.importFleet(current,number);
-            if(imported.status!=='ready'){setMessage({error:true,reason:({empty:'空舰队',unsynced:'舰队资料未同步',unsupported:'超过六艘'})[imported.status]||'舰队资料未同步'});setMessageCopied('');return;}setSlots(imported.slots);setPopup(null);setMessage('');}})),
+            if(imported.status!=='ready'){setMessage({error:true,reason:({empty:'空舰队',unsynced:'舰队资料未同步',unsupported:'超过六艘'})[imported.status]||'舰队资料未同步'});setMessageCopied('');return;}setSlots(imported.slots);setCompletedQuests([]);setPopup(null);setMessage('');}})),
         automaticOperations||busy?h('div',{className:'paa-wb-apply-controls'},h(FleetTargetPicker,{value:fleet,disabled,hidden,onChange:setFleet,
           options:[1,2,3,4].map(n=>{const f=store.info?.fleets?.[n-1],unavailable=!f||!Array.isArray(f.api_mission),away=f&&!unavailable&&Number(f.api_mission[0])!==0;return {value:n,label:t('第 {n} 舰队',{n})+(unavailable?t('（未同步）'):away?t('（远征中）'):''),disabled:unavailable||away};})}),
-          h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:disabled||targetUnavailable||!preview||filled.some(slot=>!store.info?.ships?.[slot.id]),'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):undefined,onClick:e=>{if(busy){if(!stopping)onStop?.(e);}else if(!disabled&&!targetUnavailable&&preview)onApply?.(equivalentEquipment.equivalentEquipmentScheme(getStore(),slots,fleet));}},t(busy?(stopping?'正在停止…':'停止操作'):'应用编成'))):null)),
+          h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:disabled||targetUnavailable||!preview||filled.some(slot=>!store.info?.ships?.[slot.id]),'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):undefined,onClick:e=>{if(busy){if(!stopping)onStop?.(e);}else if(!disabled&&!targetUnavailable&&preview){const current=getStore(),questError=applySelectionError(selectedQuests,completedQuests,current.questState);if(questError){setMessage({error:true,reason:questError});setMessageCopied('');return;}setMessage('');onApply?.(equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet));}}},t(busy?(stopping?'正在停止…':'停止操作'):'应用编成'))):null)),
         operationFeedback,message?.error?h('div',{className:'paa-error-toast'},
           h('button',{type:'button',className:'paa-error-toast-close','aria-label':t('关闭'),onClick:()=>{setMessage('');setMessageCopied('');}},'×'),
           h('p',{className:'paa-operation-feedback','data-state':'error',role:'alert'},message.key?t(message.key,{reason:formatError(message.reason)}):formatError(message.reason)),
