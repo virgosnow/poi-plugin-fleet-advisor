@@ -284,6 +284,47 @@ test('execution overlay preserves progress, errors and diagnostics without occup
   assert(find(tree,n=>n.props['aria-label']==='设置面板').props.hidden);
 });
 
+test('a fast execution failure keeps the run mask briefly without delaying the executor',async()=>{
+  const state=[],refs=[];let index=0,refIndex=0,stops=0,runs=0;
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
+    useState(initial){const i=index++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;return [state[i],value=>{state[i]=typeof value==='function'?value(state[i]):value;}];},
+    useRef:value=>{const i=refIndex++;return refs[i]||(refs[i]={current:value});},useEffect:()=>{}};
+  const error=Object.assign(new Error('检测到远征归港'),{code:'EXPEDITION_RETURN_REQUIRED'});
+  const controller={getExperimentalSettings:()=>({automaticOperations:true}),preview:()=>({done:false}),run:async()=>{runs++;throw error;},stop:()=>{stops++;}};
+  const Panel=require('../../src/ui/shell/panel')(React,{getController:()=>controller,getStore:()=>({}),subscribe:()=>()=>{}});
+  const find=(node,predicate)=>!node||typeof node!=='object'?null:predicate(node)?node:(node.children||[]).map(child=>find(child,predicate)).find(Boolean);
+  const render=()=>{index=0;refIndex=0;return Panel();};
+  let tree=render();find(tree,node=>node.type==='button'&&node.children.includes('常规海域')).props.onClick();tree=render();
+  const start=Date.now(),pending=workbenches(tree).find(node=>node.props.kind==='normal').props.onApply({fleet:1,ships:[1]});
+  await new Promise(resolve=>setTimeout(resolve,30));tree=render();
+  assert.equal(runs,1,'the executor was called immediately');
+  assert(find(tree,node=>node.props.className==='paa-run-mask'),'the mask remains visible for a short failure');
+  assert.equal(find(tree,node=>node.props.className==='paa-execution-overlay').props['data-state'],'running');
+  workbenches(tree).find(node=>node.props.kind==='normal').props.onStop();assert.equal(stops,0,'a completed operation cannot be stopped again during the visual delay');
+  await pending;assert(Date.now()-start>=450,'the error waits for the minimum presentation time');tree=render();
+  assert(!find(tree,node=>node.props.className==='paa-run-mask'));
+  assert.equal(find(tree,node=>node.props.className==='paa-execution-overlay').props['data-state'],'error');
+  const feedback=find(tree,node=>typeof node.type==='function'&&node.type.name==='ExecutionFeedback');
+  assert.equal(feedback.props.status.errorCode,'EXPEDITION_RETURN_REQUIRED');assert.equal(feedback.props.detail,error.stack);
+});
+
+test('an execution failure after the minimum display time is reported immediately',async()=>{
+  const state=[],refs=[];let index=0,refIndex=0,now=10000;
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
+    useState(initial){const i=index++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;return [state[i],value=>{state[i]=typeof value==='function'?value(state[i]):value;}];},
+    useRef:value=>{const i=refIndex++;return refs[i]||(refs[i]={current:value});},useEffect:()=>{}};
+  const controller={getExperimentalSettings:()=>({automaticOperations:true}),preview:()=>({done:false}),run:async()=>{now+=700;throw Error('failure');}};
+  const Panel=require('../../src/ui/shell/panel')(React,{getController:()=>controller,getStore:()=>({}),subscribe:()=>()=>{}});
+  const render=()=>{index=0;refIndex=0;return Panel();},realNow=Date.now;Date.now=()=>now;
+  const find=(node,predicate)=>!node||typeof node!=='object'?null:predicate(node)?node:(node.children||[]).map(child=>find(child,predicate)).find(Boolean);
+  try{
+    const pending=workbenches(render()).find(node=>node.props.kind==='normal').props.onApply({fleet:1,ships:[1]});
+    assert.equal(await pending,false);const tree=render();
+    assert(!find(tree,node=>node.props.className==='paa-run-mask'));
+    assert.equal(find(tree,node=>node.props.className==='paa-execution-overlay').props['data-state'],'error');assert.equal(now,10700);
+  }finally{Date.now=realNow;}
+});
+
 test('panel preserves the execution error code and original stack for localized feedback',async()=>{
   const state=[],refs=[];let index=0,refIndex=0;
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),

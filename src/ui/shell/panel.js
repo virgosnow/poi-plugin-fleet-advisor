@@ -11,6 +11,7 @@ registerCatalog('ja',shellCatalog.ja);registerCatalog('zh-TW',shellCatalog.zhTW)
 const createWorkbench=require('../workbench/workbench');
 const useNavigationMotion=require('./navigation_motion');
 const useExecutionFeedbackPosition=require('../components/execution_feedback_position');
+const MIN_FAILURE_PRESENTATION_MS=500;
 // React comes from poi's entry point, keeping a single host React instance.
 module.exports=function createPanel(React,{getController,getStore,subscribe,appendLog,getMcpStatus,setMcpEnabled,setMcpHttpPort,setQuestPageActive}){
   const log=entry=>{try{if(appendLog)appendLog(entry);}catch(e){}};
@@ -73,7 +74,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       }
       setMcpCopied(true);setTimeout(()=>setMcpCopied(false),2500);
     };
-    const active=React.useRef(false),stopped=React.useRef(false),mounted=React.useRef(true),progressRef=React.useRef(''),executionPlan=React.useRef(null);
+    const active=React.useRef(false),stopped=React.useRef(false),mounted=React.useRef(true),progressRef=React.useRef(''),executionPlan=React.useRef(null),executionSettled=React.useRef(false);
     const stopButton=React.useRef(null),returnFocus=React.useRef(null),workspace=React.useRef(null),questNavigationId=React.useRef(0),running=busy||!!externalJob;
     React.useEffect(()=>{
       const root=tooltipRoot.current,content=workspace.current,host=root?.ownerDocument.defaultView;
@@ -163,7 +164,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       if(execute&&!experimentalSettings.automaticOperations)return false;
       if(active.current||getMcpStatus?.()?.activeJobId)return false;
       stopped.current=false;
-      let outcome=status,diagnostic=detail;
+      let outcome=status,diagnostic=detail,startedAt=null;
       const reportStatus=value=>{outcome=value;setStatus(value);};
       const reportDetail=value=>{diagnostic=value;setDetail(value);};
       try {
@@ -174,7 +175,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
         if(!execute){reportStatus({state:'preview',title:plan.done?'已符合方案':'预览已就绪',text:'预览未修改游戏；执行时会重新核对实时状态。'});return true;}
         returnFocus.current=tooltipRoot.current?.ownerDocument.activeElement;
         executionPlan.current={fleet:plan.fleet||input.value.fleet,targets:plan.organization?.targets||input.value.ships.map(s=>typeof s==='number'?s:s.id)};
-        active.current=true;stopped.current=false;setBusy(true);
+        active.current=true;stopped.current=false;executionSettled.current=false;startedAt=Date.now();setBusy(true);
         reportStatus({state:'running',title:'正在执行',text:'正在准备识别与操作环境。'});
         const result=await controller.run('fleet',input.value,options);
         if(!mounted.current)return;
@@ -182,13 +183,23 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
         if(result.ok&&result.done){reportStatus({state:'success',title:result.changed?'配置已完成':'已符合方案，无需变更',text:`已完成 ${result.changed||0} 次变更${result.metrics?` · ${(result.metrics.totalMs/1000).toFixed(1)} 秒`:''}`});}
         else throw Error('执行未返回完成状态，请查看诊断信息。');
         return true;
-      }catch(error){if(mounted.current){if(stopped.current){reportStatus({state:'stopped',title:'已停止后续操作',text:'已发送的变更可能已经生效，请核对当前舰队与装备。'});reportDetail(error.stack||error.message);}else {reportStatus({state:'error',title:'未能完成',text:error.message,errorCode:error.code});reportDetail(error.stack||error.message);}}return false;}
+      }catch(error){
+        // The executor has already stopped. Keep only the presentation in its
+        // running state briefly so a fast failure cannot flash the run mask.
+        executionSettled.current=true;
+        if(startedAt!==null&&!stopped.current){
+          const remaining=MIN_FAILURE_PRESENTATION_MS-(Date.now()-startedAt);
+          if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));
+        }
+        if(mounted.current){if(stopped.current){reportStatus({state:'stopped',title:'已停止后续操作',text:'已发送的变更可能已经生效，请核对当前舰队与装备。'});reportDetail(error.stack||error.message);}else {reportStatus({state:'error',title:'未能完成',text:error.message,errorCode:error.code});reportDetail(error.stack||error.message);}}return false;
+      }
       finally{
-        active.current=false;if(mounted.current)setBusy(false);
+        active.current=false;executionSettled.current=false;if(mounted.current)setBusy(false);
         log({time:new Date().toISOString(),kind:'fleet',scheme:source.slice(0,4000),status:outcome.state+' · '+outcome.title+' · '+outcome.text,detail:diagnostic.slice(0,8000),progress:progressRef.current});
       }
     };
     const stop=event=>{
+      if(executionSettled.current)return;
       const native=event?.nativeEvent||event;
       try{getController()?.recordDiagnostic?.({phase:'execution',stage:'stop-request',source:'panel',page:mode,
         trusted:typeof native?.isTrusted==='boolean'?native.isTrusted:null,
