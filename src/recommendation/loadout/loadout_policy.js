@@ -165,6 +165,15 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
     };
     const opening=pool.opening.filter(i=>/甲標的/.test(i.master.api_name||''));
     if(!pure&&stype===16&&!count([11]))assign(pool.bomber.filter(i=>type(i.master)===11));
+    // Some supply ships (such as Shimane Maru Kai) can launch dive bombers.
+    // Preserve a mixed-route ASW escort's sonar before using its largest
+    // available aircraft slot. Eligibility and borrowing still go through
+    // the same per-slot checks as every other item.
+    if(!pure&&stype===22){
+      const airSlots=positions.slice().sort((a,b)=>capacity(b)-capacity(a)||a-b);
+      if(asw&&escorts.has(entry.id)&&!count([14,40]))assign(pool.sonar,airSlots.slice().reverse());
+      if(!count([7]))assign(pool.divePlane,airSlots);
+    }
     // SS/SSV gain opening torpedoes at level 10. A midget submarine is
     // redundant then and does not count toward a two-torpedo night cut-in.
     if(!pure&&!(sub&&Number(ship.api_lv)>=10)&&!count([22]))assign(opening);

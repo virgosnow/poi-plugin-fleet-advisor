@@ -183,8 +183,10 @@ const carrierStrike=(store,rows,scheme)=>
   aircraftStrike(store,rows,scheme,[7,11,18],[7,8,57]);
 const aviationBattleshipStrike=(store,rows,scheme)=>
   aircraftStrike(store,rows,scheme,[10],[7]);
+const supplyCarrierStrike=(store,rows,scheme)=>
+  aircraftStrike(store,rows,scheme,[22],[7]);
 const openingAirStrike=(store,rows,scheme)=>
-  carrierStrike(store,rows,scheme)+aviationBattleshipStrike(store,rows,scheme)+
+  carrierStrike(store,rows,scheme)+aviationBattleshipStrike(store,rows,scheme)+supplyCarrierStrike(store,rows,scheme)+
     seaplaneStrike(store,rows,scheme);
 function specialAttackScore(store,rows,scheme,profile){
   const badge=fleetSpecialAttacks(rows,scheme.ships).get(scheme.ships[0]?.id);
@@ -350,8 +352,9 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
     {airReference:airScore.routeAirReference,airEstimate:airScore.routeAirEstimate});
   const carrier=carrierStrike(store,rows,scheme);
   const aviationBattleship=aviationBattleshipStrike(store,rows,scheme);
+  const supplyCarrier=supplyCarrierStrike(store,rows,scheme);
   const seaplane=seaplaneStrike(store,rows,scheme);
-  const strike=carrier+aviationBattleship+seaplane;
+  const strike=carrier+aviationBattleship+supplyCarrier+seaplane;
   const aircraftRisk=survivalPenalty(store,scheme,air,airScore.routeAirReference,airScore.routeAirEstimate);
   const pureAsw=profile?.counts?.asw?.maximum>0&&profile.counts.surface.maximum===0&&profile.counts.air.maximum===0;
   // Modest combat credit for affordable AS+ fits, not another mandatory air
@@ -431,7 +434,7 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
     routePriority,routeChance:chance,assumedChance:assumed,
     graphHops:result.reachableHops||null,strengthProxy:strength,
     routeEconomy:{...difficulty,effectiveStrength,specialBonus,largeAirAttacks},
-    carrierStrikeProxy:carrier,aviationBattleshipStrikeProxy:aviationBattleship,
+    carrierStrikeProxy:carrier,aviationBattleshipStrikeProxy:aviationBattleship,supplyCarrierStrikeProxy:supplyCarrier,
     seaplaneStrikeProxy:seaplane,
     openingAirStrikeProxy:strike,
     surfaceStrengthProxy:combat.surface,nightStrengthProxy:combat.night,
