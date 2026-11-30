@@ -364,6 +364,13 @@ module.exports=`
 .paa .paa-workbench[data-kind] .paa-wb-ships {
   grid-template-columns:repeat(2,minmax(0,1fr));
 }
+/* The preselection badge and execution overlay extend 8px above a card.
+   Reserve that space inside the scrollport even before they appear, so the
+   first row is not clipped and the fleet does not jump during an operation. */
+.paa .paa-workbench:is([data-kind=normal],[data-kind=expedition],[data-kind=practice]) .paa-wb-ships {
+  box-sizing:border-box;
+  padding-block-start:8px;
+}
 @supports(grid-template-rows:subgrid) {
   .paa .paa-workbench .paa-wb-ships { grid-auto-rows:auto auto minmax(min-content,1fr) }
 }
