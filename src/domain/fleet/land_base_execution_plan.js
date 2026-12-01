@@ -53,12 +53,20 @@ function planLandBases(store,{area,bases}={}){
       return wanted;
     });
     const next=current.map(slot=>slot.itemId),operations=[];
+    // Arrange all aircraft already in this base first. Replacing a slot with
+    // stock can put its previous aircraft into relocation, so doing a stock
+    // assignment before a later same-base move can make a valid fit fail.
+    for(let i=0;i<4;i++){
+      if(next[i]===desired[i]||!desired[i])continue;
+      const from=next.indexOf(desired[i]);
+      if(from<0)continue;
+      operations.push({kind:'swap',slotId:i+1,sourceSlotId:from+1,itemId:desired[i]});
+      [next[i],next[from]]=[next[from],next[i]];
+    }
     for(let i=0;i<4;i++){
       if(next[i]===desired[i])continue;
-      const from=desired[i]?next.indexOf(desired[i]):-1;
-      if(from>=0){operations.push({kind:'swap',slotId:i+1,sourceSlotId:from+1,itemId:desired[i]});
-        [next[i],next[from]]=[next[from],next[i]];}
-      else {operations.push({kind:desired[i]?'set':'remove',slotId:i+1,itemId:desired[i],previousId:next[i]});next[i]=desired[i];}
+      operations.push({kind:desired[i]?'set':'remove',slotId:i+1,itemId:desired[i],previousId:next[i]});
+      next[i]=desired[i];
     }
     const mode=target.modePlanned?Number(target.mode):Number(matches[0].api_action_kind);
     if(!Number.isInteger(mode)||mode<0||mode>4)throw Error('基地行动状态不明');

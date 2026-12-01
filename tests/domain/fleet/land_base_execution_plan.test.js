@@ -23,14 +23,40 @@ test('relocation, duplicate claims, foreign owners and incomplete data stop the 
   x=>x.store.info.airbase[0].api_plane_info[0].api_state=2,
  ]){const x=fixture();mutate(x);assert.throws(()=>planLandBases(x.store,x.options));}
 });
-test('replacement is executable, but removal and immediate reuse of a displaced plane are not',()=>{
+test('replacement is executable but removal and unsafe reuse of a displaced plane are not',()=>{
  const {assertExecutable}=require('../../../src/domain/fleet/land_base_execution_plan');
  const replacement=fixture();replacement.options.bases[0].slots=[3,2,0,0].map((itemId,i)=>({slotId:i+1,itemId}));
  assert.doesNotThrow(()=>assertExecutable(planLandBases(replacement.store,replacement.options)));
  const removal=fixture();removal.options.bases[0].slots=[0,2,0,0].map((itemId,i)=>({slotId:i+1,itemId}));
  assert.throws(()=>assertExecutable(planLandBases(removal.store,removal.options)),/卸装/);
- const reuse=fixture();reuse.options.bases[0].slots=[3,2,1,0].map((itemId,i)=>({slotId:i+1,itemId}));
- assert.throws(()=>assertExecutable(planLandBases(reuse.store,reuse.options)),/需要转场/);
+ assert.throws(()=>assertExecutable({bases:[{operations:[{kind:'set',itemId:3,previousId:1},{kind:'set',itemId:1,previousId:0}]}]}),/需要转场/);
+});
+test('move the existing plane before replacing its slot with stock',()=>{
+ const {assertExecutable}=require('../../../src/domain/fleet/land_base_execution_plan');
+ const {store,options}=fixture();store.info.equips[4]={api_slotitem_id:1};
+ const slots=store.info.airbase[0].api_plane_info;
+ slots[2].api_slotid=3;slots[2].api_state=1;slots[3].api_slotid=4;slots[3].api_state=1;
+ store.info.equips[5]={api_slotitem_id:1};
+ options.bases[0].slots=[1,2,5,3].map((itemId,i)=>({slotId:i+1,itemId}));
+ const plan=planLandBases(store,options);
+ assert.deepEqual(plan.bases[0].operations,[
+  {kind:'swap',slotId:4,sourceSlotId:3,itemId:3},
+  {kind:'set',slotId:3,itemId:5,previousId:4}]);
+ assert.doesNotThrow(()=>assertExecutable(plan));
+});
+test('arrange a rotation and an empty destination before assigning stock',()=>{
+ const {assertExecutable}=require('../../../src/domain/fleet/land_base_execution_plan');
+ const {store,options}=fixture();store.info.equips[4]={api_slotitem_id:1};
+ store.info.airbase[0].api_plane_info[2].api_slotid=3;
+ store.info.airbase[0].api_plane_info[2].api_state=1;
+ options.bases[0].slots=[4,3,2,1].map((itemId,i)=>({slotId:i+1,itemId}));
+ const plan=planLandBases(store,options),operations=plan.bases[0].operations;
+ assert.deepEqual(operations.map(op=>op.kind),['swap','swap','set']);
+ const current=[1,2,3,0];for(const op of operations){
+  if(op.kind==='swap')[current[op.slotId-1],current[op.sourceSlotId-1]]=[current[op.sourceSlotId-1],current[op.slotId-1]];
+  else current[op.slotId-1]=op.itemId;
+ }
+ assert.deepEqual(current,[4,3,2,1]);assert.doesNotThrow(()=>assertExecutable(plan));
 });
 test('replanning retains a confirmed plane relocating in its exact destination but cannot move it',()=>{
  const {store,options}=fixture();const base=store.info.airbase[0];
