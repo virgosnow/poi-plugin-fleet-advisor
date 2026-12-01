@@ -146,14 +146,7 @@ function render(h,EquipmentIcon,store,area,editor){
   const heading=h('div',{className:'paa-airbase-heading'},h('h3',null,t('基地航空队')),
     h('span',{className:'paa-airbase-sortie-limit'},t('airbase.maxSortie',{number:view.map.maxSortieSquadrons})));
   return h('section',{className:'paa-airbase','data-base-count':view.bases.length,'aria-label':t('基地航空队'),
-    'data-expandable':!!view.bases.length&&!editor?.disabled&&typeof editor?.onExpandedChange==='function',onClick:event=>{
-      if(!view.bases.length||editor?.disabled||!editor?.onExpandedChange||event.defaultPrevented||event.button>0)return;
-      const target=event.target?.nodeType===3?event.target.parentElement:event.target;
-      if(target?.closest?.('.paa-airbase-toggle,.paa-collapse,a,button,input,select,textarea,summary,[role="button"]'))return;
-      const selection=event.currentTarget.ownerDocument?.getSelection();
-      if(selection&&!selection.isCollapsed&&event.currentTarget.contains(selection.anchorNode))return;
-      editor.onExpandedChange(!editor.expanded);
-    }},
+    'data-expandable':!!view.bases.length&&!editor?.disabled&&typeof editor?.onExpandedChange==='function'},
     !view.bases.length?!view.locked?h('div',{className:'paa-airbase-heading paa-airbase-sync-heading'},
       h('h3',null,t('基地航空队')),h('span',{className:'paa-airbase-summary-unit',role:'status','data-state':'pending'},t('airbase.syncing'))):
     h('div',null,heading,h('div',{className:'paa-airbase-placeholder','data-state':'locked'},

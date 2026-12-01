@@ -890,6 +890,11 @@ test('battle comparison result appears beside its heading without hover details'
   assert.equal(detail().props['aria-hidden'],true);assert.equal(detail().props.inert,'');
   toggle.props.onClick();assert.equal(h.find(section(),n=>n.props.className==='paa-balance-toggle').props['aria-expanded'],true);
   assert.equal(detail().props['aria-hidden'],false);assert.equal(detail().props.inert,undefined);
+  const scroller=h.find(section(),n=>n.props.className==='paa-balance-scroll');
+  assert.equal(scroller.props.role,'region');assert.equal(scroller.props.tabIndex,0);
+  assert(h.find(scroller,n=>n.props.className==='paa-balance-details'));
+  assert(h.find(scroller,n=>n.props.className==='paa-threat-cards'),'the threat cards share the same scroll area');
+  assert(h.find(scroller,n=>n.props.className==='paa-enemy-detail-card'),'expanded enemies show the detailed card');
   h.find(section(),n=>n.props.className==='paa-balance-toggle').props.onClick();
   assert.equal(detail().props['aria-hidden'],true);
   assert.equal(h.find(head,n=>n.props.className==='paa-balance-title').children[0],'战况预测');

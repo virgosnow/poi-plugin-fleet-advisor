@@ -12,6 +12,7 @@ const airbaseView=require('./airbase_view');
 const airbaseEditor=require('./airbase_editor');
 const {retain,hiddenPage}=require('../components/retained_view');
 const renderCombatBalance=require('../components/combat_balance');
+const enemyThreatCard=require('../components/enemy_threat_card');
 const collapse=require('../components/collapse');
 const disclosureCue=require('../components/disclosure_cue');
 const shipDetailsView=require('../components/ship_details');
@@ -1404,6 +1405,23 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const fishingBox=fishingHistory?h('div',{className:'paa-saury-box',role:'group','aria-label':t('秋刀鱼打捞')},
       h('span',{className:'paa-saury-box-icon','aria-hidden':true},sauryIcon(h)),
       h('div',{className:'paa-saury-box-content'},fishingHistory,fishingRates)):null;
+    const showCombatDetails=combatDetailsOpen&&!!renderCombatBalance.renderTier(h,combat);
+    const threatRows=!mapRoute?[{unselected:true}]:targetNonCombat?(threat?.enemies?.length?threat.enemies.slice(0,2).map(enemy=>({enemy,item:threat})):[{item:threat}]):
+      [{enemy:targetThreat?.enemies?.[0],item:targetThreat},{enemy:threat?.enemies?.[0],item:threat}];
+    const withThreatMechanisms=enemy=>{
+      if(enemy?.mechanisms?.length||!enemy?.apiId)return enemy;
+      const match=[...(combat?.threats?.target?.enemies||[]),...(combat?.threats?.enroute?.enemies||[])]
+        .find(row=>row.apiId===enemy.apiId&&row.mechanisms?.length);
+      return match?{...enemy,mechanisms:match.mechanisms}:enemy;
+    };
+    const threatCards=h('div',{className:'paa-threat-cards','data-detailed':showCombatDetails||undefined},h('strong',{className:'paa-threat-title'},t('最大威胁')),
+      ...threatRows.map(({enemy,item,unselected},index)=>h('div',{key:index,className:unselected?'paa-threat-empty':'paa-threat-card'},
+        enemy?showCombatDetails?enemyThreatCard.render(h,{enemy:withThreatMechanisms(enemy),store,EquipmentIcon,displayName:mapLocalization.enemyName(enemy),
+          portrait:portrait({name:mapLocalization.enemyName(enemy),portrait:V.portraitUrl(store,enemy.apiId)})}):
+          h('div',{className:'paa-threat-enemy'},portrait({name:enemy.name,portrait:V.portraitUrl(store,enemy.apiId)}),
+            h('span',{className:'paa-threat-identity'},h('span',{className:'paa-threat-name','data-tooltip':mapLocalization.enemyName(enemy),'data-tooltip-overflow':true,tabIndex:0},mapLocalization.enemyName(enemy)),
+              h('small',{className:'paa-threat-meta'},h('span',{className:'paa-threat-node'},t('{nodes} 点',{nodes:(enemy.nodes||[]).join(' / ')}))))):
+          h('span',{className:'paa-muted'},unselected?'—':t(item?.status==='none'?'无战斗':'敌情暂不可用')))));
     const rendered=h('div',{className:'paa-workbench','data-kind':kind,hidden},
       h('div',{className:'paa-wb-columns'},
         h('section',{className:'paa-wb-left',ref:questFocusRef,'data-quest-focus':questFocusOpen||undefined,'data-calculating':resultsPending||undefined},
@@ -1476,7 +1494,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             h('div',{className:'paa-wb-threat','aria-live':'polite','data-expandable':!!renderCombatBalance.renderTier(h,combat)&&!disabled,onClick:event=>{
               if(disabled||!renderCombatBalance.renderTier(h,combat)||event.defaultPrevented||event.button>0)return;
               const target=event.target?.nodeType===3?event.target.parentElement:event.target;
-              if(target.closest?.('.paa-balance-toggle,.paa-collapse,.paa-threat-cards,a,button,input,select,textarea,summary,[role="button"]'))return;
+              if(target.closest?.('.paa-balance-toggle,.paa-collapse,.paa-threat-cards,a,button,input,select,textarea,summary,[role="button"]')||showCombatDetails&&target.closest?.('.paa-balance-scroll'))return;
               const selection=event.currentTarget.ownerDocument?.getSelection();
               if(selection&&!selection.isCollapsed&&event.currentTarget.contains(selection.anchorNode))return;
               toggleCombatDetails();
@@ -1485,17 +1503,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
                   'aria-expanded':combatDetailsOpen,'aria-controls':`${kind}-combat-details`,
                   onClick:toggleCombatDetails},h('span',{className:'paa-balance-title'},t('战况预测')),renderCombatBalance.renderTier(h,combat),disclosureCue(h)):
                   h('h4',null,t('战况预测'))),
-              renderCombatBalance(h,combat,{compactUnselected:true}),
-              collapse(h,{id:`${kind}-combat-details`,open:combatDetailsOpen&&!!renderCombatBalance.renderTier(h,combat)},renderCombatBalance.renderDetails(h,combat)),
-              h('div',{className:'paa-threat-cards'},h('strong',{className:'paa-threat-title'},t('最大威胁')),
-                ...(!mapRoute?[{unselected:true}]:targetNonCombat?(threat?.enemies?.length?threat.enemies.slice(0,2).map(enemy=>({enemy,item:threat})):[{item:threat}]):
-                  [{enemy:targetThreat?.enemies?.[0],item:targetThreat},{enemy:threat?.enemies?.[0],item:threat}])
-                  .map(({enemy,item,unselected},index)=>h('div',{key:index,className:unselected?'paa-threat-empty':'paa-threat-card'},
-                    enemy?h('div',{className:'paa-threat-enemy'},portrait({name:mapLocalization.enemyName(enemy),portrait:V.portraitUrl(store,enemy.apiId)}),
-                      h('span',{className:'paa-threat-identity'},h('span',{className:'paa-threat-name','data-tooltip':mapLocalization.enemyName(enemy),'data-tooltip-overflow':true,tabIndex:0},mapLocalization.enemyName(enemy)),
-                        h('small',{className:'paa-threat-meta'},h('span',{className:'paa-threat-node'},t('{nodes} 点',{nodes:(enemy.nodes||[]).join(' / ')}))))):
-                      h('span',{className:'paa-muted'},unselected?'—':t(item?.status==='none'?'无战斗':'敌情暂不可用'))))),
-              h('div',{className:'paa-wb-threat-placeholder','aria-hidden':true})))),
+              h('div',{className:'paa-balance-scroll','data-open':showCombatDetails||undefined,
+                ...(showCombatDetails?{role:'region',tabIndex:0,'aria-label':t('战况预测')}: {})},
+                renderCombatBalance(h,combat,{compactUnselected:true}),
+                collapse(h,{id:`${kind}-combat-details`,open:showCombatDetails},renderCombatBalance.renderDetails(h,combat)),
+                threatCards,h('div',{className:'paa-wb-threat-placeholder','aria-hidden':true}))))),
           resultsPending?h('div',{ref:sharedVeil,className:'paa-wb-calculating paa-wb-shared-calculation',role:'status'},
             h('span',{className:'paa-wb-calculation-label'},h('span',{className:'paa-wb-calculation-spinner','aria-hidden':true}),t('计算中…'))):null,
           h(QuestSection,{key:navigationIntent?.id||'default',state:store,slots,deckId:fleet,kind,sauryUiEnabled,onNavigateQuest,open:questFocusOpen,onOpenChange:changeQuestFocus,mapId:kind==='normal'?area:undefined,

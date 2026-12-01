@@ -348,7 +348,8 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-workbench[data-kind=normal] .paa-wb-map-section>.paa-wb-progress-list{margin:8px 16px 0;padding:0;gap:3px}
 .paa-workbench[data-kind=normal] .paa-wb-map-section>.paa-wb-progress-list::after{content:none}
 .paa-workbench[data-kind=normal] .paa-wb-map-section>.paa-wb-progress-list>.paa-wb-progress>.paa-wb-progress-value{min-width:0;text-align:right}
-.paa-saury-box{display:flex;align-items:center;gap:8px;min-width:0;margin:6px 16px 0;padding:6px 9px;border:1px dashed var(--paa-line);border-radius:6px}
+.paa-saury-box{display:flex;align-items:center;gap:8px;min-width:0;margin:8px 16px 0;padding:8px 0 0;border-top:2px solid var(--paa-line)}
+.paa-wb-map-dialog>.paa-saury-box{margin-inline:0}
 .paa-saury-box-icon{display:flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px}.paa-saury-box-icon>.paa-saury-icon{display:block;width:18px;height:18px;overflow:visible}.paa-saury-box-content{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .paa-saury-progress progress::-webkit-progress-value{background:#d6ae50}
 .paa-saury-progress>.paa-wb-progress-value{min-width:0;white-space:nowrap}
@@ -369,7 +370,6 @@ ${require('../components/ship_card_styles').subgrid}
 /* A single squadron fits beside the heading; multiple squadrons retain their
    individual status and target rows rather than hiding them. */
 .paa-workbench[data-kind=normal] .paa-wb-left .paa-airbase{padding-block:14px}
-.paa-airbase[data-expandable=true]{cursor:pointer}.paa-airbase .paa-collapse{cursor:default}
 .paa .paa-airbase[data-expandable=true] .paa-airbase-toggle *{cursor:pointer}
 .paa-airbase-disclosure .paa-airbase-heading{margin-bottom:4px}
 .paa .paa-airbase[data-base-count="1"] .paa-airbase-disclosure>.paa-airbase-toggle{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
@@ -472,6 +472,12 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-threat-identity{display:block;flex:1;min-width:0}.paa-threat-name{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .paa-threat-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.paa-threat-card{min-width:0;border:1px solid var(--paa-line);border-radius:7px;padding:8px;display:flex;flex-direction:column;gap:6px}.paa-threat-card>strong{font-size:11px;color:var(--paa-muted);font-weight:500}.paa-threat-enemy{display:flex;align-items:center;gap:6px;min-width:0}.paa-threat-enemy .paa-wb-portrait{width:52px;height:29px;flex:none}.paa-threat-enemy>span{min-width:0;overflow-wrap:anywhere;line-height:1.3}.paa-threat-enemy small{display:block;color:var(--paa-muted);font-size:10px}.paa-map-formations details>summary{cursor:pointer;color:var(--paa-muted)}.paa-map-formations details+details{margin-top:5px}.paa-map-formations .paa-map-enemies{margin-top:5px}@container(max-width:300px){.paa-threat-cards{grid-template-columns:1fr}}
 .paa-threat-enemy small.paa-threat-meta{display:flex;min-width:0;white-space:nowrap;color:var(--paa-text)}.paa-threat-node{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.paa-balance-scroll[data-open=true]{scrollbar-color:var(--paa-muted) var(--paa-soft)}
+.paa-balance-scroll[data-open=true]::-webkit-scrollbar{width:8px;height:8px}.paa-balance-scroll[data-open=true]::-webkit-scrollbar-track{background:var(--paa-soft);border-radius:6px}.paa-balance-scroll[data-open=true]::-webkit-scrollbar-thumb{background:var(--paa-muted);border:2px solid var(--paa-soft);border-radius:6px}
+.paa-threat-cards[data-detailed=true]{grid-template-columns:minmax(0,1fr);gap:6px}.paa .paa-threat-cards[data-detailed=true]>.paa-threat-card{padding:0;border:0}
+.paa-enemy-detail-card{min-width:0;padding:8px;border:1px solid var(--paa-line);border-radius:8px;background:var(--paa-bg);font-size:11px}.paa-enemy-detail-head{display:flex;align-items:center;gap:7px;min-width:0}.paa-enemy-detail-head>.paa-wb-portrait{width:64px;height:37px}.paa-enemy-detail-identity{min-width:0;line-height:1.35}.paa-enemy-detail-identity strong{display:block;overflow-wrap:anywhere;font-size:12px;color:var(--paa-text)}.paa-enemy-detail-identity small{color:var(--paa-muted)}
+.paa-enemy-detail-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(54px,1fr));gap:4px;margin:7px 0 0}.paa-enemy-detail-stats>div{padding:3px 4px;border-radius:3px;background:var(--paa-soft);min-width:0}.paa-enemy-detail-stats dt,.paa-enemy-detail-stats dd{margin:0;line-height:1.3}.paa-enemy-detail-stats dt{color:var(--paa-muted)}.paa-enemy-detail-stats dd{color:var(--paa-text);font-variant-numeric:tabular-nums}
+.paa-enemy-detail-equipment{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:3px 8px;margin-top:7px}.paa-enemy-detail-gear{display:flex;align-items:center;gap:4px;min-width:0;line-height:1.3}.paa-enemy-detail-gear .paa-equipment-icon{width:20px;height:20px;flex:0 0 20px}.paa-enemy-detail-gear>span:not(.paa-equipment-icon){min-width:0;overflow-wrap:anywhere}.paa-enemy-detail-gear>small{margin-left:auto;color:var(--paa-muted)}.paa-enemy-detail-mechanisms{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}.paa-enemy-detail-pending{margin:0;color:var(--paa-muted)}
 .paa .paa-route-option:disabled{opacity:.48;cursor:not-allowed}.paa-route-option{min-width:0}.paa-route-option-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 6px;font-size:14px}
 .paa-route-option-head>span{min-width:0;overflow-wrap:anywhere}.paa-route-option-head small{flex:none;white-space:nowrap}
 .paa-route-option-head small,.paa-route-option-path{font-size:11px;color:var(--paa-muted);font-weight:400}

@@ -707,6 +707,24 @@ module.exports=`
   margin-bottom:0;
 }
 
+/* Let expanded battle details use the actual remaining panel height. The
+   outer scrollport remains available in very short windows. */
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):has(.paa-balance-toggle[aria-expanded=true]) > .paa-wb-calculation-region {
+  display:flex;overflow-y:auto;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-balance-toggle[aria-expanded=true]) > .paa-wb-calculation-region > .paa-wb-calculation-content {
+  flex:1 1 0;min-height:0;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-balance-toggle[aria-expanded=true]) .paa-wb-threat {
+  display:flex;flex-direction:column;flex:1 0 180px;min-height:0;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-threat .paa-balance-scroll[data-open=true] {
+  flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin;padding-right:5px;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-threat .paa-balance-scroll[data-open=true] .paa-balance-details {
+  max-height:none;overflow:visible;
+}
+
 .paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-unlock .paa-exp-section-head {
   margin-bottom:0;
 }

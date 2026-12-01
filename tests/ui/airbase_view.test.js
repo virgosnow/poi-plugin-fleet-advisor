@@ -69,20 +69,16 @@ test('airbase disclosure exposes its state and toggles through pointer and keybo
   assert.deepEqual(changes,[true,true,false]);
 });
 
-test('airbase panel background toggles without intercepting the trigger or expanded controls',()=>{
+test('airbase panel background does not toggle or interfere with its controls',()=>{
   const store=fixture();store.info.airbase=[{api_area_id:6,api_rid:1,api_plane_info:[]}];
   const changes=[],editor={expanded:true,onExpandedChange:open=>changes.push(open)};
   const tree=view.render(h,()=>null,store,'6-5',editor);
-  const event=(matches,extra={})=>({button:0,target:{closest:()=>matches},
-    currentTarget:{ownerDocument:{getSelection:()=>null},contains:()=>true},...extra});
   assert.equal(tree.props['data-expandable'],true);
-  tree.props.onClick(event(false));assert.deepEqual(changes,[false]);
-  tree.props.onClick(event(true));tree.props.onClick(event(false,{button:2}));
-  tree.props.onClick(event(false,{currentTarget:{ownerDocument:{getSelection:()=>({isCollapsed:false,anchorNode:{}})},contains:()=>true}}));
-  assert.deepEqual(changes,[false]);
+  assert.equal(tree.props.onClick,undefined,'clicking the side or scroll gutter must not collapse the panel');
+  assert.deepEqual(changes,[]);
   const disabled=view.render(h,()=>null,store,'6-5',{...editor,disabled:true});
-  assert.equal(disabled.props['data-expandable'],false);disabled.props.onClick(event(false));
-  assert.deepEqual(changes,[false]);
+  assert.equal(disabled.props['data-expandable'],false);assert.equal(disabled.props.onClick,undefined);
+  assert.deepEqual(changes,[]);
 });
 
 test('missing base, partial range and unknown aircraft do not become known values',()=>{
