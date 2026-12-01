@@ -9,7 +9,7 @@ const {evaluateFleetRequirements,createFleetRequirementEvaluator,describeFleetRe
 const {questAtDay}=require('./quest_versions');
 const crypto=require('node:crypto');
 const INDEX=new Map();
-for(const [quests,event] of [[DATA.quests,null],[FACTORY.quests,null],...LIMITED_EVENTS.map(event=>[event.quests.filter(q=>['B','C','D'].includes(q.category)),event])])
+for(const [quests,event] of [[DATA.quests,null],[FACTORY.quests,null],...LIMITED_EVENTS.map(event=>[event.quests.filter(q=>['B','C','D','F'].includes(q.category)),event])])
   for(const quest of quests)for(const id of quest.ids){
     if(!INDEX.has(id))INDEX.set(id,[]);INDEX.get(id).push({quest,event});
   }
@@ -74,9 +74,9 @@ function goalLabel(goal,{mapId,missionId,period}={}){
   const rank=goal.rankMin==='win'?'胜利':goal.rankMin==='B'?'B胜以上':goal.rankMin==='A'?'A胜以上':goal.rankMin==='S'?'S胜':goal.rankMin?`${goal.rankMin}胜以上`:'';
   switch(goal.kind){
     case 'sauryInventory':return `持有秋刀鱼 ${goal.quantity} 条（领取不消耗）`;
-    case 'factoryEquip':return `旗舰第${goal.slots.join('、')}槽装备 ${goal.name}${goal.level?` ★${goal.level}（达成时消耗）`:''}`;
+    case 'factoryEquip':return `旗舰第${goal.slots.join('、')}槽装备 ${goal.name}${goal.levelMin?` ★${goal.levelMin}以上`:goal.level?` ★${goal.level}`:''}${goal.consume||goal.level?'（达成时消耗）':''}`;
     case 'factoryDiscard':return `废弃 ${goal.name} ×${goal.quantity}`;
-    case 'factoryPrepare':return `准备 ${goal.items.map(item=>`${({dev:'开发资材',newArmament:'新型兵装资材',arsenal:'工厂资源'})[item.key]||item.key} ×${item.quantity}`).join('、')}（达成时消耗）`;
+    case 'factoryPrepare':return `准备 ${goal.items.map(item=>`${item.name||({dev:'开发资材',build:'高速建造材',saury:'秋刀鱼',airArmament:'新型航空兵装资材',newArmament:'新型兵装资材',arsenal:'工厂资源'})[item.key]||item.key}${item.levelMin?` ★${item.levelMin}以上`:''} ×${item.quantity}`).join('、')}（达成时消耗）`;
     case 'practice':case 'practiceWin':{
       const when=goal.withinDay||goal.within==='sameDay'?'本日':period==='weekly'?'本周':'';
       return `${when}演习${goal.rankMin==='any'?'':rank} ${count}次`;

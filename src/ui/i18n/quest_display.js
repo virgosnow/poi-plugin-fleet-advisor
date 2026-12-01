@@ -69,6 +69,8 @@ const rows={
  'quest.item.repairTeam':['応急修理要員','應急修理人員'],
  'quest.item.arsenal':['工廠資源','工廠資源'],'quest.item.slots':['装備枠','裝備欄位'],'quest.item.medal':['勲章','勳章'],
  'quest.item.newArmament':['新型兵装資材','新型兵裝資材'],
+ 'quest.item.airArmament':['新型航空兵装資材','新型航空兵裝資材'],'quest.item.saury':['秋刀魚','秋刀魚'],
+ 'quest.levelMinimum':[' ★{level}以上',' ★{level}以上'],
  'quest.factoryCategory':['工廠','工廠'],'quest.factoryEquip':['旗艦の第{slots}スロットに {name}{level}を装備','旗艦第{slots}格裝備 {name}{level}'],
  'quest.factoryDiscard':['{name} ×{count}を廃棄','廢棄 {name} ×{count}'],
  'quest.factoryPrepare':['{items}を準備（達成時に消費）','準備 {items}（達成時消耗）'],
@@ -162,9 +164,9 @@ function structuredGoal(goal,period){
   switch(goal.kind){
     case 'sauryInventory':result=t('持有秋刀鱼 {count} 条（领取不消耗）',{count:goal.quantity});break;
     case 'practice':case 'practiceWin':result=t('quest.practiceCount',{when:goal.withinDay||goal.within==='sameDay'?t('quest.today'):period==='weekly'?t('quest.week'):'',rank:rankText,count});break;
-    case 'factoryEquip':result=t('quest.factoryEquip',{slots:goal.slots.join('、'),name:goal.name,level:goal.level?` ★${goal.level}${t('quest.factoryConsumed')}`:''});break;
+    case 'factoryEquip':result=t('quest.factoryEquip',{slots:goal.slots.join('、'),name:goal.name,level:(goal.levelMin?t('quest.levelMinimum',{level:goal.levelMin}):goal.level?` ★${goal.level}`:'')+(goal.consume||goal.level?t('quest.factoryConsumed'):'')});break;
     case 'factoryDiscard':result=t('quest.factoryDiscard',{name:goal.name,count:goal.quantity});break;
-    case 'factoryPrepare':result=t('quest.factoryPrepare',{items:goal.items.map(item=>`${t(({dev:'quest.item.dev',newArmament:'quest.item.newArmament',arsenal:'quest.item.arsenal'})[item.key]||item.key)} ×${item.quantity}`).join('、')});break;
+    case 'factoryPrepare':result=t('quest.factoryPrepare',{items:goal.items.map(item=>`${item.name||t(({dev:'quest.item.dev',build:'quest.item.build',saury:'quest.item.saury',airArmament:'quest.item.airArmament',newArmament:'quest.item.newArmament',arsenal:'quest.item.arsenal'})[item.key]||item.key)}${item.levelMin?t('quest.levelMinimum',{level:item.levelMin}):''} ×${item.quantity}`).join('、')});break;
     case 'equippedItems':result=t('quest.equipped',{count});break;
     case 'bossWin':result=t('quest.mapGoal',{place,action:t('quest.bossWin',{rank:rankText}),count});break;
     case 'battleWin':result=t('quest.mapGoal',{place,action:t('quest.battleWin',{rank:rankText}),count});break;

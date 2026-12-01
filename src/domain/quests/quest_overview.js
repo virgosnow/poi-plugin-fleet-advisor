@@ -139,11 +139,12 @@ function rewardItem(item,state,lookup){
     ...kind===12&&Number.isFinite(Number(master?.api_type?.[3]))?{iconType:Number(master.api_type[3])}:{}};
 }
 function rewards(live,state,definition,lookup){
-  const names=['燃料','弹药','钢材','铝土'],values=live.api_get_material;
-  const resources=Array.isArray(values)&&values.length===4&&values.every(n=>Number.isSafeInteger(n)&&n>=0)?
-    values.map((amount,index)=>({name:names[index],amount})).filter(row=>row.amount>0):null;
   const entry=definition&&(eventRewards[definition.code]||rewardCatalog[definition.code]);
   const reference=entry&&(!entry.id||entry.id===Number(live.api_no))?entry:null;
+  const names=['燃料','弹药','钢材','铝土'];
+  const valid=values=>Array.isArray(values)&&values.length===4&&values.every(n=>Number.isSafeInteger(n)&&n>=0);
+  const values=valid(live.api_get_material)?live.api_get_material:reference?.resources;
+  const resources=valid(values)?values.map((amount,index)=>({name:names[index],amount})).filter(row=>row.amount>0):null;
   const fixed=(reference?.fixed||[]).map(item=>rewardItem(item,state,lookup)).filter(Boolean);
   const actual=Array.isArray(live.api_select_rewards)&&live.api_select_rewards.length?live.api_select_rewards:null;
   const source=actual||reference?.choices||[];

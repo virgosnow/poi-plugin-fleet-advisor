@@ -23,6 +23,32 @@
       ]},"min":4,"scope":"fleetTotal"}]},
       "goals":[{"kind":"practiceWin","rankMin":"A","count":4,"within":"sameDay"}],
       "source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2611C3","idSource":"https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json"}
+    },
+    {
+      "code":"2611F1","category":"F","period":"限时单次","ids":[1110],"requireTitleMatch":true,
+      "title":"秋刀魚祭り【拡張任務】新秋刀魚を美味しく料理！",
+      "fleet":{"fleetIndex":1,"allOf":[{"kind":"count","positions":[1],"min":1,"selector":{"anyOf":[
+        {"kind":"ship","name":"野埼"},{"kind":"ship","name":"南海"},
+        {"allOf":[{"kind":"ship","name":"長波"},{"kind":"level","min":100}]}
+      ]}}]},
+      "goals":[
+        {"kind":"factoryEquip","slots":[1],"name":"戦闘糧食","levelMin":4,"consume":true},
+        {"kind":"factoryDiscard","name":"熟練見張員","quantity":4},
+        {"kind":"factoryPrepare","items":[{"key":"saury","quantity":8},{"key":"build","quantity":8},{"key":"dev","quantity":32}]}
+      ],
+      "prerequisites":{"allOf":["2611B2","F17"],"complete":false},
+      "source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2611F1","idSource":"https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json","reviewedAt":"2026-12-01"}
+    },
+    {
+      "code":"2611F2","category":"F","period":"限时单次","ids":[1144],"requireTitleMatch":true,
+      "title":"超秋刀魚祭り【局戦震電持ち専用】特別拡張任務",
+      "fleet":{"fleetIndex":1,"allOf":[{"kind":"count","positions":[1],"min":1,"selector":{"kind":"ship","name":"飛龍改二"}}]},
+      "goals":[
+        {"kind":"factoryDiscard","name":"零式艦戦52型","quantity":4},
+        {"kind":"factoryPrepare","items":[{"name":"試製 震電(局地戦闘機)","levelMin":8,"quantity":1},{"name":"紫電改二","quantity":2},{"key":"saury","quantity":20},{"key":"airArmament","quantity":2},{"key":"dev","quantity":60},{"key":"arsenal","quantity":2}]}
+      ],
+      "prerequisites":{"allOf":["2611F1","2611B3"],"complete":false},
+      "source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2611F2","idSource":"https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json","reviewedAt":"2026-12-01"}
     }
   ]
 }

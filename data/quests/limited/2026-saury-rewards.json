@@ -1,13 +1,46 @@
 {
-  "source": "https://wikiwiki.jp/kancolle/任務/新着任務#id-2611C3",
+  "source": "https://wikiwiki.jp/kancolle/任務/新着任務",
   "reviewedAt": "2026-12-01",
   "quests": {
+    "2611B1": {
+      "id":866,"resources":[880,0,880,0],
+      "choices":[
+        [{"name":"补强增设","count":1},{"name":"昭南","count":1},{"name":"戦闘糧食","count":3}],
+        [{"name":"間宮","count":2},{"name":"明石","count":1},{"name":"工厂资源","count":4}]
+      ]
+    },
+    "2611B2": {
+      "id":867,"resources":[0,1440,0,1440],
+      "choices":[
+        [{"name":"战斗详报","count":1},{"name":"Vautour","count":1},{"name":"海外舰最新技术","count":4}],
+        [{"name":"熟練見張員","level":5,"count":2},{"name":"新型航空兵装资材","count":4},{"name":"改装设计图","count":1}]
+      ]
+    },
+    "2611B3": {
+      "id":868,"resources":[0,0,2550,2550],
+      "choices":[
+        [{"name":"格納庫増設","count":5},{"name":"改装设计图","count":2},{"name":"试制甲板弹射器","count":1}],
+        [{"name":"二五式大漁旗","count":1},{"name":"二六式大漁旗","count":1}]
+      ]
+    },
     "2611C3": {
-      "id": 369,
+      "id": 369,"resources":[680,680,0,680],
       "choices": [
         [{"name":"高速建造材","count":8},{"name":"高速修复材","count":6},{"name":"間宮","count":1}],
         [{"name":"勋章","count":1},{"name":"戦闘糧食","count":2},{"name":"格納庫増設","count":1}]
       ]
+    },
+    "2611F1": {
+      "id":1110,"resources":[0,0,400,400],
+      "choices":[
+        [{"name":"戦闘糧食(特別なおにぎり)","level":3,"count":1},{"name":"高速建造材","count":30}],
+        [{"name":"新型兵装资材","count":3},{"name":"高速建造材","count":48},{"name":"熟練見張員","level":9,"count":1}]
+      ]
+    },
+    "2611F2": {
+      "id":1144,"resources":[0,0,0,1000],
+      "fixed":[{"name":"震電改二(艦戦型改二)","count":1}],
+      "choices":[[{"name":"铝土","count":8800},{"name":"ネ式エンジン","count":1},{"name":"高速建造材","count":88}]]
     }
   }
 }

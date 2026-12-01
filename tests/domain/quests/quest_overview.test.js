@@ -131,6 +131,63 @@ test('salt-grilled saury practice presents the four A-rank objective and both re
   assert(task.rewards.choices[1].some(item=>item.name==='格納庫増設'));
 });
 
+test('saury collection rewards include both choices and prefer live game data',()=>{
+  const quests=require('../../../data/quests/limited/2026-saury.json').quests.filter(q=>/^2611B/.test(q.code));
+  const live=quests.map(q=>({api_no:q.ids[0],api_title:q.title,api_category:2,api_state:2}));
+  const read=tasks=>listOverviewQuests({state:{},questState:{known:true,tasks},now:Date.parse('2026-12-01T12:00:00+09:00')}).tasks;
+  const tasks=read(live),get=code=>tasks.find(task=>task.code===code);
+  assert.deepEqual(quests.map(q=>get(q.code).goals[0].quantity),[8,16,27]);
+  assert.deepEqual(quests.map(q=>get(q.code).rewards.choices.map(group=>group.length)),[[3,3],[3,3],[3,2]]);
+  assert.deepEqual(get('2611B1').rewards.resources,[{name:'燃料',amount:880},{name:'钢材',amount:880}]);
+  assert(get('2611B2').rewards.choices[1].some(item=>item.name==='熟練見張員'&&item.level===5&&item.count===2));
+  assert(get('2611B3').rewards.choices[1].some(item=>item.name==='二六式大漁旗'));
+  const actual=read([{...live[0],api_get_material:[1,2,3,4],api_select_rewards:[[{name:'游戏奖励',count:1}]]}])[0].rewards;
+  assert.deepEqual(actual.resources.map(item=>item.amount),[1,2,3,4]);
+  assert.equal(actual.choicesFromGame,true);assert.equal(actual.choices[0][0].name,'游戏奖励');
+});
+
+test('saury factory tasks identify their titles, consumptions and rewards without inventing progress',()=>{
+  const quests=require('../../../data/quests/limited/2026-saury.json').quests.filter(q=>q.category==='F');
+  const live=quests.map(q=>({api_no:q.ids[0],api_title:q.title,api_category:6,api_state:2}));
+  const read=(tasks,now='2026-12-01T12:00:00+09:00')=>listOverviewQuests({state:{},questState:{known:true,tasks},now:Date.parse(now)}).tasks;
+  const tasks=read(live),first=tasks.find(t=>t.code==='2611F1'),second=tasks.find(t=>t.code==='2611F2');
+  assert(first);assert(second);assert.deepEqual(first.rewards.choices.map(group=>group.length),[2,3]);
+  assert(first.goals.some(goal=>goal.label.includes('★4以上')&&goal.label.includes('消耗')));
+  assert(first.goals.some(goal=>goal.label.includes('秋刀鱼 ×8')&&goal.label.includes('开发资材 ×32')));
+  assert(second.goals.some(goal=>goal.label.includes('★8以上')&&goal.label.includes('秋刀鱼 ×20')));
+  assert.equal(second.rewards.fixed[0].name,'震電改二(艦戦型改二)');
+  assert(second.rewards.choices[0].some(item=>item.name==='铝土'&&item.count===8800));
+  assert(tasks.every(task=>task.goals.every(goal=>goal.known&&!goal.key&&goal.destinations.length===0)));
+  assert.equal(read([{...live[0],api_title:'其他任务'}]).length,0);
+  assert.equal(read(live,'2026-11-23T12:00:00+09:00').length,0);
+  const hidden=require('../../../src/ui/components/saury_visibility').isSauryTask;
+  assert(tasks.every(hidden),'the saury display switch also hides the new factory tasks');
+  const i18n=require('../../../src/shared/i18n'),display=require('../../../src/ui/i18n/quest_display');
+  const previous=i18n.getLocale();
+  try{
+    for(const locale of ['ja','zh-TW']){
+      i18n.setLocale(locale);
+      assert.match(display.structuredGoal(first.goals[0]),/★4以上/);
+      assert.match(display.structuredGoal(second.goals[1]),/★8以上/);
+      assert.match(display.structuredGoal(second.goals[1]),/秋刀魚 ×20/);
+    }
+  }finally{i18n.setLocale(previous);}
+});
+
+test('saury factory flagship alternatives enforce marriage and the first fleet',()=>{
+  const {createFleetRequirementEvaluator}=require('../../../src/domain/quests/fleet_requirements');
+  const quests=require('../../../data/quests/limited/2026-saury.json').quests;
+  const first=quests.find(q=>q.code==='2611F1'),second=quests.find(q=>q.code==='2611F2');
+  const state={const:{$ships:{1:{api_id:1,api_name:'長波改二'},2:{api_id:2,api_name:'南海改'},3:{api_id:3,api_name:'飛龍改三'}}},
+    info:{ships:{1:{api_id:1,api_ship_id:1,api_lv:99},2:{api_id:2,api_ship_id:2,api_lv:1},3:{api_id:3,api_ship_id:3,api_lv:1}}}};
+  const check=createFleetRequirementEvaluator(state);
+  assert.equal(check(first.fleet,[{id:1}],1).status,'unmet');
+  state.info.ships[1].api_lv=100;assert.equal(check(first.fleet,[{id:1}],1).status,'met');
+  assert.equal(check(first.fleet,[{id:2}],1).status,'met');
+  assert.equal(check(first.fleet,[{id:2}],2).status,'unmet');
+  assert.equal(check(second.fleet,[{id:3}],1).status,'met');
+});
+
 test('reference rewards are tied to known quest IDs and retain complete choices',()=>{
   const entries=require('../../../data/quests/rewards.json').quests;
   assert(Object.keys(entries).length>300);
