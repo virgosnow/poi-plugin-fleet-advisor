@@ -24,7 +24,7 @@ test('fishing routes cover the curated popular maps and reuse their reviewed pat
 test('inventory ranges use only synced item data and never imply a fixed drop',()=>{
   const route=recommendedOptions('3-3').find(row=>row.key==='guide:3-3-01-saury');
   const store={info:{useitems:{123:{api_count:98}}},const:{$useitems:{123:{api_name:'秋刀魚'}}}};
-  assert.deepEqual(saury.estimate(store,route),{current:98,opportunities:2,maximum:99,uncertain:true,source:'2026-11-26'});
+  assert.deepEqual(saury.estimate(store,route),{current:98,opportunities:2,maximum:99,uncertain:true,source:'2026-11-30'});
   store.info.useitems={};assert.equal(saury.inventory(store),0);
   delete store.info.useitems;assert.equal(saury.inventory(store),null);
   assert.equal(saury.estimate(store,route).maximum,null);

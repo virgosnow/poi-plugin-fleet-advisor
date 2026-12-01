@@ -83,8 +83,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
   const equivalentEquipment=require('./equivalent_equipment');
   const mapLocalizationModule=require('../maps/map_localization');
   const resourceRouteSummary=require('../components/resource_route_summary');
-  const sauryRouteSummary=require('../components/saury_route_summary');
   const sauryHistory=require('../components/saury_history');
+  const sauryPointTooltip=require('../components/saury_point_tooltip');
   const transportRecoverySummary=require('../components/transport_recovery_summary');
   const expeditionView=require('../expedition/expedition_view')(React);
   const {runningTime,createExpeditionClock}=require('../expedition/expedition_clock');
@@ -185,6 +185,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const [includeLandBase,setIncludeLandBase]=React.useState(true);
     const [calculationStopping,setCalculationStopping]=React.useState(false);
     const [errorRevision,setErrorRevision]=React.useState(0);
+    const [,setSauryClock]=React.useState(0);
     const setError=value=>{setErrorValue(value);if(value)setErrorRevision(current=>current+1);};
     const {ref:questFocusRef,change:changeQuestFocus}=useQuestFocus(questFocusOpen,hidden,setQuestFocusOpen);
     useSectionMotion(questFocusRef,hidden);
@@ -198,6 +199,15 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(event?.type==='sauryHistory'&&kind==='normal'&&!hidden&&!busy&&!(Array.isArray(sortie)&&sortie.some(Boolean)))
         setReturnRefresh(value=>value+1);
     }),[kind,hidden,busy]);
+    React.useEffect(()=>{
+      if(kind!=='normal'||hidden||busy||!sauryUiEnabled||!require('../../domain/routes/saury').displayAreas.has(area))return;
+      const timer=setInterval(()=>{
+        const sortie=getStore()?.sortie?.sortieStatus;
+        if(!(Array.isArray(sortie)&&sortie.some(Boolean)))setSauryClock(value=>value+1);
+      },5*60*1000);
+      timer.unref?.();
+      return()=>clearInterval(timer);
+    },[kind,hidden,busy,sauryUiEnabled,area]);
     React.useEffect(()=>{shipDetailsView.retainStats(attributeCache.current,slots);},[slots]);
     const resultViews=React.useRef(new Map());
     const pendingShipView=React.useRef(null);
@@ -1386,6 +1396,12 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           return onApply(equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet,options),options);
         }}},busy?t(stopping?'正在停止…':'停止操作'):t(applyWarning?.label||'应用编成'))):null));
     const runningMission=kind==='expedition'&&mission?runningTime(E.missionSummary(mission,store.const.$missions?.[missionId],store.const.$useitems,store.expeditionProgress,store.info.fleets),store.info.fleets):null;
+    const fishingData=kind==='normal'&&sauryUiEnabled?getController()?.getSauryHistory?.(area):null;
+    const fishingHistory=kind==='normal'&&sauryUiEnabled?sauryHistory(h,{area,history:fishingData}):null;
+    const sauryRegistry=require('../../domain/routes/saury');
+    const showFishingPoints=selectedRoute&&(selectedRoute.saury||sauryRegistry.additionalPoints[area]);
+    const sauryPoints=sauryUiEnabled&&showFishingPoints?new Map((selectedRoute.sauryNodes||sauryRegistry.nodes[area]||[]).map(node=>
+      [node,sauryPointTooltip(node,fishingData?.field?.points?.find(point=>point.node===node),fishingData?.error)])):null;
     const rendered=h('div',{className:'paa-workbench','data-kind':kind,hidden},
       h('div',{className:'paa-wb-columns'},
         h('section',{className:'paa-wb-left',ref:questFocusRef,'data-quest-focus':questFocusOpen||undefined,'data-calculating':resultsPending||undefined},
@@ -1402,14 +1418,15 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           kind==='expedition'?stableResult('expedition',expeditionView.overview({mission,master:store.const.$missions?.[missionId],missionMasters:store.const.$missions,missionProgress:store.expeditionProgress,fleets:store.info.fleets,useItems:store.const.$useitems,expedition,rate,income,goal,hasShips:rows.length>0,incomeUnit,onIncomeUnitChange:setIncomeUnit,onMissionChange:value=>changeMission(value,{preserveDraft:true}),disabled})):
           h(React.Fragment,null,h('section',{className:'paa-wb-map-section','aria-label':t('海域地图与攻略进度')},
             h('button',{type:'button',className:'paa-map-focus-summary',disabled,onClick:()=>setMapExpanded(true)},t('{area} 海域地图',{area})),
-            routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases}),
+            routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases,sauryPoints}),
             progress?h('div',{className:'paa-wb-progress-list','aria-label':t('海域攻略进度'),'data-has-current':progress.some(gauge=>gauge.isCurrent)},
               ...progress.map(gauge=>{const display=gaugeDisplay(gauge);return h('div',{key:gauge.node,className:'paa-wb-progress','data-state':gauge.state,'aria-current':gauge.isCurrent?'step':undefined,'data-tooltip':display.title},
                 h('span',{className:'paa-wb-progress-heading'},routePreview.bossIcon(h,{width:15,height:15}),display.label),
                 gauge.remaining!==null&&gauge.total!==null?h('progress',{max:gauge.total,value:gauge.remaining,'aria-label':`${display.label} · ${display.detail}`}):
                   h('span',{className:'paa-wb-progress-unknown',role:'img','aria-label':t('{label} · 进度未知',{label:display.label})}),
                 h('span',{className:'paa-wb-progress-value'},display.detail));})):
-              null),
+              null,
+            fishingHistory?h('div',{className:'paa-wb-progress-list paa-saury-progress-list','aria-label':t('秋刀鱼打捞')},fishingHistory):null),
             stableResult('route',h('div',{className:'paa-wb-route-status','data-expandable':!!routeRequirements.length&&!disabled,onClick:event=>{
               if(disabled||!routeRequirements.length||event.defaultPrevented||event.button>0)return;
               const target=event.target?.nodeType===3?event.target.parentElement:event.target;
@@ -1426,8 +1443,6 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             !routeIssue&&!routeSearchFailed?arrivalNote(h,arrival):null,
             selectedRoute?.training?h('p',{className:'paa-training-guidance'},t(selectedRoute.id==='5-2-training-submarine'?'C点空袭后撤退；潜艇可能经过漩涡。':'C点空袭后撤退；5舰以上可选轮形阵，未装备弹幕的旗舰仍可能受伤。')):null,
             selectedRoute?.resource?resourceRouteSummary(h,{store,scheme:W.scheme(slots,fleet),route:report.route,option:selectedRoute,ready:!dirty&&report.valid}):null,
-            sauryUiEnabled&&selectedRoute?.saury?sauryRouteSummary(h,{store,option:selectedRoute}):null,
-            sauryUiEnabled?sauryHistory(h,{area,history:getController()?.getSauryHistory?.(area)}):null,
             !dirty&&report.valid?transportRecoverySummary(h,{store,scheme:W.scheme(slots,fleet),option:selectedRoute}):null,
             reasons.length?h('div',{className:'paa-wb-route-warnings','data-tone':routeIssue?'bad':undefined,role:'region',tabIndex:0,'aria-label':t('路线条件')},...reasons.map((reason,i)=>{
               const detail=routeIssue?.warningDetails?.find(item=>item.text===reason);
@@ -1520,7 +1535,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onNode:selectMapNode,onBackground:()=>selectMapNode(null),disabled,
           onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,
           idSuffix:'-expanded',compact:true,fixedNodes:true,showDetails:!!nodeId,nodePopup:true,showPaths:false,
-          airbases:mapAirbases,equipmentIcon:EquipmentIcon,formationIndex:mapFormationIndex,onFormationIndex:setMapFormationIndex,
+          airbases:mapAirbases,sauryPoints,equipmentIcon:EquipmentIcon,formationIndex:mapFormationIndex,onFormationIndex:setMapFormationIndex,
           enemyPortrait:enemy=>portrait({name:enemy.name,portrait:V.portraitUrl(store,enemy.apiId)})})):null,
       noPlan?h('dialog',{ref:noPlanDialog,className:'paa-wb-no-plan-dialog','aria-labelledby':'paa-wb-no-plan-title','aria-describedby':'paa-wb-no-plan-message',
         onCancel:e=>{e.preventDefault();setNoPlan('');}},

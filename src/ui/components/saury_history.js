@@ -1,16 +1,20 @@
 'use strict';
 const {t}=require('../../shared/i18n');
-const {recommendedAreas}=require('../../domain/routes/saury');
+const {displayAreas}=require('../../domain/routes/saury');
+const {estimateField}=require('../../domain/routes/saury_field_estimate');
 module.exports=function sauryHistory(h,{area,history}){
-  if(!recommendedAreas.has(area))return null;
-  const points=history?.points||[];
-  return h('section',{className:'paa-resource-guidance','aria-label':t('秋刀鱼出鱼记录')},
-    h('strong',null,t('秋刀鱼出鱼记录')),
-    history?.error?h('p',null,t('记录读取或保存失败')):!points.length?h('p',null,t('数据不足：尚无本机记录。')):
-      h('ul',null,...points.map(row=>h('li',{key:row.node},
-        t('{node} 点：已确认 {known} 次，出鱼 {drops} 次，共 {fish} 条',{node:row.node,known:row.known,drops:row.drops,fish:row.fish}),
-        row.recent?'；'+t('最近 {count} 次出鱼 {drops} 次',{count:row.recent,drops:row.recentDrops}):'',
-        '；',row.trend==='insufficient'?t('疲弊趋势：数据不足'):row.trend==='lower'?t('疲弊趋势：近期出鱼偏少'):t('疲弊趋势：未见明显下降'),
-        row.known!==row.observations?'；'+t('{count} 次结果未确认',{count:row.observations-row.known}):''))),
-    h('p',null,t('趋势仅比较同一点最近两组各 10 次已确认战斗，样本有限；装备、战果和时间均可能影响结果，不代表真实疲弊程度或剩余数量。记录从启用插件后开始，可能不完整。')));
+  if(!displayAreas.has(area))return null;
+  const field=history?.field||estimateField([],area,Date.now());
+  const labels={active:'活跃',low:'偏少',scarce:'稀少',possiblyDepleted:'疑似枯竭',stale:'记录已过期',insufficient:'数据不足'};
+  const values={active:4,low:3,scarce:2,possiblyDepleted:1};
+  const warning=t('基于最近 48 小时最多 20 次已确认的 A/S 胜结果估算；至少需要 3 次，样本少时区间很宽。装备、战果、渔场恢复和未记录的出击可能影响结果，不能得知真实鱼量或确定当前掉率。');
+  const fieldText=history?.error?t('读取失败'):t(labels[field.status]||'数据不足');
+  const fieldTip=[t('渔场状态：{status}',{status:fieldText}),warning,t('记录集中在个别渔点时，未必能代表整个海域。'),t('最近 3 次已确认结果均未出鱼时提示疑似枯竭；也可能只是运气不好，并不代表鱼已归零。')].join('\n');
+  return h('div',{className:'paa-wb-progress paa-saury-progress paa-saury-field',role:'status',tabIndex:0,
+    'aria-label':fieldTip,'data-tooltip':fieldTip},
+    h('span',{className:'paa-wb-progress-heading'},t('渔场估算')),
+    !history?.error&&values[field.status]?h('span',{className:'paa-saury-level',role:'img','aria-label':fieldText},
+      ...[1,2,3,4].map(level=>h('i',{key:level,'data-filled':level<=values[field.status]}))):
+      h('span',{className:'paa-wb-progress-unknown','aria-hidden':true}),
+    h('span',{className:'paa-wb-progress-value'},fieldText));
 };

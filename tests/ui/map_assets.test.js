@@ -228,6 +228,25 @@ test('enlarged map highlights Boss markers 50% larger without affecting ordinary
   const node=collect(tree,n=>n.props.role==='button'&&n.props['aria-label']?.startsWith('A 点'))[0];assert.equal(node.props['data-marker-pixels'],16);
 });
 
+test('saury markers appear only on selected-route fishing nodes and retain their hover details',()=>{
+  const h=(type,props,...children)=>({type,props:props||{},children});
+  const collect=(tree,p)=>!tree||typeof tree!=='object'?[]:[...(p(tree)?[tree]:[]),...(tree.children||[]).flatMap(n=>collect(n,p))];
+  const profile=require('../../src/domain/routes/sortie_profile').previewForMap('1-1');
+  profile.routePaths=[{nodes:['A','C']}];profile.highlightPaths=[['A','C']];
+  const render=require('../../src/ui/maps/route_preview');
+  const options={profile,compact:true,showDetails:false,onNode(){},sauryPoints:new Map([['A','秋刀鱼打捞点\nA 点近期出鱼率参考：10～60%']])};
+  for(const fixedNodes of [false,true]){
+    const tree=render(h,{...options,fixedNodes}),markers=collect(tree,n=>n.props.className==='paa-map-saury-marker');
+    assert.equal(markers.length,1);assert.match(markers[0].props['data-tooltip'],/秋刀鱼打捞点/);
+    assert.match(markers[0].props['data-tooltip'],/10～60%/);assert.match(markers[0].props.transform,/translate\(/);
+    const node=collect(tree,n=>n.props.className?.startsWith('paa-map-node active')&&n.props['aria-label']?.startsWith('A 点'))[0];
+    assert(node);assert.match(node.props['aria-label'],/秋刀鱼打捞点/);
+  }
+  const pending=render(h,{...options,profile:{...profile,highlightPaths:[]}});
+  assert.equal(collect(pending,n=>n.props.className==='paa-map-saury-marker').length,1,'selected fishing points stay visible while route inspection is pending');
+  assert.equal(collect(render(h,{...options,sauryPoints:null}),n=>n.props.className==='paa-map-saury-marker').length,0);
+});
+
 test('air reconnaissance remains noncombat in the map legend and markers',()=>{
   const h=(type,props,...children)=>({type,props:props||{},children});
   const collect=(tree,predicate)=>!tree||typeof tree!=='object'?[]:

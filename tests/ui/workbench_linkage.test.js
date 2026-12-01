@@ -217,18 +217,52 @@ test('workbench preserves hook order when hidden and shown',()=>{
   }
 });
 
-test('saury switch hides route options and records, and clears only the selected special route',()=>{
+test('saury switch hides route options and field estimates, and clears only the selected special route',()=>{
   const h=harness('normal');h.set('area','3-2');h.set('target','boss');h.set('catalog',[{area:'3-2',bossNodes:['L']}]);
   let tree=h.render({sauryUiEnabled:true}),picker=h.find(tree,n=>n.type?.name==='RoutePicker');
   assert(picker.props.options.some(option=>option.saury));
-  assert(h.find(tree,n=>n.props['aria-label']==='秋刀鱼出鱼记录'));
+  assert(h.find(tree,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
   tree=h.render({sauryUiEnabled:false});picker=h.find(tree,n=>n.type?.name==='RoutePicker');
   assert(picker.props.options.every(option=>!option.saury));
-  assert(!h.find(tree,n=>n.props['aria-label']==='秋刀鱼出鱼记录'));
+  assert(!h.find(tree,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
   h.set('slots',[W.entry(h.store,2),null,null,null,null,null]);const before=JSON.stringify(h.get('slots'));
   h.set('target','J');h.set('mapRoute','guide:3-2-saury-j');h.render({sauryUiEnabled:false});
   const effect=h.effects.filter(item=>String(item.fn).includes('if(sauryUiEnabled||kind')).at(-1);effect.fn();
   assert.equal(h.get('target'),'boss');assert.equal(h.get('mapRoute'),'');assert.equal(JSON.stringify(h.get('slots')),before);
+});
+
+test('saury field uses one row and selected fishing routes mark their fishing nodes',()=>{
+  const h=harness('normal');h.set('area','3-2');h.set('catalog',[{area:'3-2',bossNodes:['L']}]);
+  h.store.const.$useitems={68:{api_name:'秋刀魚'}};h.store.info.useitems={68:{api_count:7}};
+  const now=Date.now(),rows=Array.from({length:20},(_,i)=>({at:now-i,area:'3-2',node:'J',fish:i<5?1:0}));
+  h.service.getSauryHistory=()=>({field:require('../../src/domain/routes/saury_field_estimate').estimateField(rows,'3-2',now)});
+  let tree=h.render(),map=h.find(tree,n=>n.props['aria-label']==='海域地图与攻略进度');
+  const list=h.find(map,n=>n.props.className==='paa-wb-progress-list paa-saury-progress-list');assert(list);
+  const field=h.find(list,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field');assert(field);
+  assert.equal(list.children.filter(Boolean).length,1);assert.match(JSON.stringify(field),/偏少/);
+  assert(!h.find(tree,n=>n.props.className==='paa-map-saury-marker'));
+  assert(!h.find(list,n=>n.props['aria-label']==='秋刀鱼出鱼记录'));
+  assert(!h.find(tree,n=>n.props.className==='paa-resource-guidance'));
+  h.set('target','J');h.set('mapRoute','guide:3-2-saury-j');tree=h.render();map=h.find(tree,n=>n.props['aria-label']==='海域地图与攻略进度');
+  const fish=h.find(map,n=>n.props.className==='paa-map-saury-marker');assert(fish);
+  assert.match(fish.props['data-tooltip'],/秋刀鱼打捞点/);assert.match(fish.props['data-tooltip'],/有效样本 20 次/);
+  assert(!h.find(map,n=>n.props['data-tooltip']?.includes('秋刀鱼库存：7 条')));
+  assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-map-saury-marker'));
+  assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-wb-progress-list paa-saury-progress-list'));
+});
+
+test('ordinary routes show newly reported fishing points without adding fishing presets',()=>{
+  for(const [area,target,key] of [['1-4','I','guide:1-4-01'],['1-5','H','guide:1-5-01'],['3-4','N','guide:3-4-01']]){
+    const h=harness('normal');h.set('area',area);h.set('target','boss');h.set('mapRoute',key);
+    h.set('catalog',[{area,bossNodes:[area==='1-4'?'L':area==='1-5'?'J':'P']}]);
+    const tree=h.render(),marker=h.find(tree,n=>n.props.className==='paa-map-saury-marker'&&n.props['data-tooltip']?.includes(`${target} 点`));
+    assert(marker,`${area} ${target} marker`);
+    assert(h.find(tree,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
+    assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-map-saury-marker'));
+  }
+  const h=harness('normal');h.set('area','3-4');h.set('target','boss');h.set('catalog',[{area:'3-4',bossNodes:['P']}]);
+  const picker=h.find(h.render(),n=>n.type?.name==='RoutePicker');
+  assert(picker.props.options.every(option=>!option.saury));
 });
 
 test('drag swaps keep attribute expansion at each fleet position',()=>{

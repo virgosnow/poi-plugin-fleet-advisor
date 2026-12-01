@@ -653,7 +653,7 @@ module.exports=`
 }
 @container (max-width:780px) {
   @media (max-height:780px) {
-    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section :is(.paa-map-legend,.paa-wb-progress-list) { display:none }
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section :is(.paa-map-legend,.paa-wb-progress-list:not(.paa-saury-progress-list)) { display:none }
     .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed),
     .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
       max-height:clamp(55px,9vh,70px);

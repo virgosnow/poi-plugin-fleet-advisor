@@ -1,18 +1,23 @@
 'use strict';
 
-// 2026-11-26 reports; question-marked historical nodes are excluded. These are
-// opportunities, not probabilities or a guarantee that the event is active.
+// 2026-11-26 guide, plus low-sample community reports from 2026-11-30.
+// These are opportunities, not probabilities or a guarantee the event is active.
 // https://zekamashi.net/kancolle-kouryaku/sannma2026-drop-hensei/
+// https://kanlog.info/saury2026/
 const nodes={
-  '1-1':['B','C'],'1-2':['C','E'],'1-3':['J'],'1-4':['H','J','L'],
-  '1-5':['I','J'],'1-6':['D','I','J'],'3-1':['G'],'3-2':['J','K','L'],
-  '3-3':['G','K','M'],'3-4':['M','P'],'3-5':['G','K'],
+  '1-1':['B','C'],'1-2':['C','E'],'1-3':['J'],'1-4':['H','I','J','L'],
+  '1-5':['H','I','J'],'1-6':['D','I','J'],'3-1':['G'],'3-2':['J','K','L'],
+  '3-3':['G','K','M'],'3-4':['M','N','P'],'3-5':['G','K'],
   '6-1':['I','K'],'6-5':['D','F','I','J','M'],'7-4':['J','P']
 };
 // Curated community farming maps. Keep the wider node registry for task
 // matching, without multiplying route presets on every possible fishing map.
 // https://kankorekore.2-d.jp/s309/
 const recommendedAreas=new Set(['1-4','1-5','3-2','3-3','3-5','6-5','7-4']);
+// These maps also show their fishing points with an ordinary route selected;
+// 3-4 remains outside the curated fishing-route catalog.
+const additionalPoints={'1-4':['I'],'1-5':['H'],'3-4':['N']};
+const displayAreas=new Set([...recommendedAreas,'3-4']);
 const applies=option=>option?.saury===true;
 function options(area,target,rows){
   if(!recommendedAreas.has(area)||target!=='boss')return [];
@@ -36,6 +41,6 @@ function estimate(store,option){
   const paths=option.paths||[option.nodes],counts=paths.map(path=>path.filter(node=>option.sauryNodes.includes(node)).length);
   const current=inventory(store),opportunities=counts.length?Math.max(...counts):0;
   return {current,opportunities,maximum:current===null?null:Math.min(99,current+opportunities),
-    uncertain:true,source:'2026-11-26'};
+    uncertain:true,source:'2026-11-30'};
 }
-module.exports={nodes,recommendedAreas,applies,options,inventory,estimate};
+module.exports={nodes,recommendedAreas,displayAreas,additionalPoints,applies,options,inventory,estimate};

@@ -4,6 +4,7 @@ const {atomicWriteSync}=require('./atomic_write');
 const {reserveCacheSpaceSync}=require('../cache/disk_cache_budget');
 const {DEFAULTS}=require('../../config/computation_settings');
 const {nodes,inventory}=require('../../domain/routes/saury');
+const {estimateField}=require('../../domain/routes/saury_field_estimate');
 const cells=require('../../../data/saury_cell_routes.json');
 const account=store=>{const id=store?.info?.basic?.api_member_id;return id?crypto.createHash('sha256').update(String(id)).digest('hex'):null;};
 const param=(body,key)=>typeof body==='string'?new URLSearchParams(body).get(key):body?.[key];
@@ -48,7 +49,7 @@ class SauryHistory{
       this.rows=data.rows.filter(r=>r&&Number.isFinite(r.at)&&typeof r.area==='string'&&nodes[r.area]?.includes(r.node)&&['S','A'].includes(r.rank)&&(r.fish===null||Number.isSafeInteger(r.fish)&&r.fish>=0&&r.fish<=99)).slice(-2000);
     }catch(e){if(e.code!=='ENOENT')this.error=e.message;}}
   resetSession(){this.key=null;this.rows=[];this.sortie=null;this.error=null;}
-  view(store,area){this.sync(store);return {...summarize(this.rows,area),error:this.error};}
+  view(store,area){this.sync(store);return {...summarize(this.rows,area),field:estimateField(this.rows,area,this.now()),error:this.error};}
   observe(detail,store){
     this.sync(store);if(!this.key||this.error||new Date(this.now()).getUTCFullYear()!==2026)return;
     const api=String(detail?.path||'').split('?')[0],raw=detail?.body;

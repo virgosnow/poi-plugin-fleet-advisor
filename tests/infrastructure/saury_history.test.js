@@ -27,6 +27,30 @@ test('missing, capped and ambiguous outcomes never become false misses',()=>{
   assert.equal(fishResult({api_get_eventitem:{api_id:68,api_count:1},api_get_useitem:{api_id:68,api_count:1}},store),1);
   delete store.info.useitems;assert.equal(fishResult({api_get_eventflag:0},store),null);
 });
+test('new 1-4 I, 1-5 H and 3-4 N cells persist as separate fishing observations',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-saury-new-cells-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  let time=Date.parse('2026-11-30T00:00:00Z');const tracker=new SauryHistory(dir,{now:()=>time++}),store=state('one');
+  for(const [world,map,cell,node] of [[1,4,9,'I'],[1,5,8,'H'],[3,4,14,'N']]){
+    tracker.observe({path:'/kcsapi/api_req_map/start',postBody:{api_maparea_id:world,api_mapinfo_no:map},body:{api_no:cell}},store);
+    tracker.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:'S',api_get_eventitem:{api_id:68,api_count:1}}},store);
+    const point=tracker.view(store,`${world}-${map}`).points.find(row=>row.node===node);
+    assert(point);assert.equal(point.fish,1);
+  }
+  const reloaded=new SauryHistory(dir,{now:()=>time});
+  assert.equal(reloaded.view(store,'3-4').points.find(row=>row.node==='N').fish,1);
+});
+test('confirmed fishing results silently update the field warning as they are recorded',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-saury-field-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  let time=Date.parse('2026-11-30T00:00:00Z');const tracker=new SauryHistory(dir,{now:()=>time++}),store=state('one');
+  const send=(api,body,postBody)=>tracker.observe({path:'/kcsapi/'+api,body,postBody},store);
+  const battle=body=>{send('api_req_map/start',{api_no:10},{api_maparea_id:3,api_mapinfo_no:2});send('api_req_sortie/battleresult',{api_win_rank:'S',...body});};
+  battle({api_get_eventflag:0});battle({api_get_eventflag:0});
+  assert.equal(tracker.view(store,'3-2').field.status,'insufficient');
+  battle({api_get_eventflag:0});let field=tracker.view(store,'3-2').field;
+  assert.equal(field.status,'possiblyDepleted');assert.equal(field.points.find(p=>p.node==='J').possiblyDepleted,true);
+  battle({api_get_eventitem:{api_id:68,api_count:1}});field=tracker.view(store,'3-2').field;
+  assert.notEqual(field.status,'possiblyDepleted');assert.equal(field.points.find(p=>p.node==='J').possiblyDepleted,false);
+});
 test('trend compares two complete batches on the same node and excludes unknown outcomes',()=>{
   const row=(node,fish)=>({area:'3-2',node,fish});
   const rows=[...Array.from({length:10},(_,i)=>row('J',i<6?1:0)),row('K',1),
@@ -45,11 +69,10 @@ test('activity display preference persists independently of game and other setti
   await service.dispose();service=create();assert.equal(service.getSauryUiEnabled(),false);
   assert.equal(service.setSauryUiEnabled(true),true);await service.dispose();
 });
-test('history UI displays sample limits and does not invent a status',()=>{
+test('field UI hides catch records and explains sample limits',()=>{
   const render=require('../../src/ui/components/saury_history'),h=(type,props,...children)=>({type,props:props||{},children});
   assert.equal(render(h,{area:'2-1'}),null);
   assert.match(JSON.stringify(render(h,{area:'3-2',history:{points:[]}})),/数据不足/);
-  const row={node:'J',known:1,observations:2,drops:1,fish:1,recent:1,recentDrops:1,trend:'insufficient'};
-  const view=JSON.stringify(render(h,{area:'3-2',history:{points:[row]}}));
-  assert.match(view,/疲弊趋势：数据不足/);assert.match(view,/1 次结果未确认/);assert.match(view,/不代表真实疲弊程度或剩余数量/);
+  const view=JSON.stringify(render(h,{area:'3-2',history:{points:[]}}));
+  assert.match(view,/不能得知真实鱼量/);assert.match(view,/疑似枯竭/);assert.doesNotMatch(view,/出鱼记录/);
 });

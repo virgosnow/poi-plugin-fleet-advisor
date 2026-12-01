@@ -155,7 +155,7 @@ const nodePopoverRef=focus=>{
 
 module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,disabled,
   mapMode='actual',zoomed=false,onMode,onZoom,onExpand,onPreviousRoute,onNextRoute,idSuffix='',onAssetError,assetError,mapAsset,compact=false,fixedNodes=false,showDetails=true,nodePopup=false,enemyPortrait,showPaths=true,onBackground,textOnly=false,
-  airbases=[],equipmentIcon,formationIndex=0,onFormationIndex}){
+  airbases=[],sauryPoints,equipmentIcon,formationIndex=0,onFormationIndex}){
   const compactColors={battle:'#ff767b',nightBattle:'#b180ed',asw:'#ff767b',aerialCombat:'#ff767b',aerialRaid:'#ff767b',airRecon:'#b8d16b',resources:'#9bd65c',whirlpool:'#d2baff',noBattle:'#53c9ee',activeBranch:'#53c9ee',start:'#53c9ee',unknown:'#d9e1ea'};
   const compactBackgrounds={battle:'#482d38',asw:'#482d38',nightBattle:'#3e2d5c',whirlpool:'#443c5b',aerialCombat:'#253646',aerialRaid:'#3f2d38',resources:'#30472e',airRecon:'#354329',noBattle:'#203e50',activeBranch:'#203e50',start:'#203e50'};
   const nodeColor=(kind,type)=>compact?(compactColors[canonicalKind(kind)]||type.color):type.color;
@@ -312,16 +312,17 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
         symbol=smallStart?startSymbol:bossSymbol,symbolWidth=radius*2*symbol.frame.w/symbol.frame.h,
         baseRadius=hasLandBase&&!start?landBaseNodeRadius(profile.area,node.id):null,
         radiusHint=hasLandBase&&!start?` · ${t('map.radius',{radius:baseRadius===null?t('待确认'):baseRadius})}`:'',
-        strikes=airTargets.get(node.id)||[],strikeHint=strikes.length?` · ${strikes.map(({base,waves})=>t('map.baseWave',{base:localized.airbaseName(base),waves:waves.join('、')})).join('、')}${profile.highlightPaths?.length&&!onRoute?t('（不在当前路线）'):''}`:'';
+        strikes=airTargets.get(node.id)||[],strikeHint=strikes.length?` · ${strikes.map(({base,waves})=>t('map.baseWave',{base:localized.airbaseName(base),waves:waves.join('、')})).join('、')}${profile.highlightPaths?.length&&!onRoute?t('（不在当前路线）'):''}`:'',
+        sauryTip=sauryPoints?.get(node.id),sauryRadius=compact&&!onRoute&&!fixedNodes?compactRadius(true,layout.real):radius;
         return h('g',{key:node.id,role:textOnly?'img':'button',tabIndex:disabled?-1:0,
         ...markerSize(node),
         'data-kind':node.kind||'unknown','data-boss':boss||undefined,
         style:{cursor:textOnly?'pointer':undefined,'--paa-node-color':compact?nodeColor(node.kind,type):!onRoute?'#8593a5':boss?'#ff7f90':type.color,
           '--paa-node-background':compact?(compactBackgrounds[canonicalKind(node.kind)]||'#303b4b'):!onRoute?'#253345':boss?'#293a4b':type.background},
-        'aria-label':`${node.id.startsWith('start')?t('出发'):t('map.node',{node:node.id})} · ${t(V.nodeKind[node.kind]||'资料不足')}${boss?' · Boss':''}${node.target?t('map.targetSuffix'):''}${strikeHint}`,
+        'aria-label':`${node.id.startsWith('start')?t('出发'):t('map.node',{node:node.id})} · ${t(V.nodeKind[node.kind]||'资料不足')}${boss?' · Boss':''}${node.target?t('map.targetSuffix'):''}${strikeHint}${sauryTip?' · '+t('秋刀鱼打捞点'):''}`,
         'aria-pressed':textOnly?undefined:focus?.id===node.id,
         'data-tooltip':nodePopup&&showDetails&&!textOnly&&nodeId===node.id?undefined:
-          `${node.id.startsWith('start')?t('出发点'):t('map.node',{node:node.id})} · ${boss?t('map.bossBattle'):''}${t(V.nodeKind[node.kind]||'资料不足')}${radiusHint}${strikeHint}`,
+          `${node.id.startsWith('start')?t('出发点'):t('map.node',{node:node.id})} · ${boss?t('map.bossBattle'):''}${t(V.nodeKind[node.kind]||'资料不足')}${radiusHint}${strikeHint}${sauryTip?'\n'+sauryTip:''}`,
         className:`paa-map-node${onRoute?' active':' inactive'}${node.target?' target':''}${focus?.id===node.id?' focused':''}`,
         onClick:e=>{e.stopPropagation();if(!disabled&&!textOnly)onNode(node.id);},onKeyDown:e=>{if(!disabled&&!textOnly&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onNode(node.id);}}},
         node.target&&!compact?h('circle',{cx:node.x,cy:node.y,r:radius+3,className:'paa-map-target-ring'}):null,
@@ -338,8 +339,12 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
           h('circle',{r:layout.real?11:8}),
           (boss?bossIcon(h,{x:layout.real?-8:-6,y:layout.real?-8:-6,width:layout.real?16:12,height:layout.real?16:12}):
             icon(h,type,{x:layout.real?-8:-6,y:layout.real?-8:-6,width:layout.real?16:12,height:layout.real?16:12}))):null,
+        sauryTip?h('g',{className:'paa-map-saury-marker',role:'img','aria-label':sauryTip,'data-tooltip':sauryTip,
+          transform:`translate(${node.x+radius} ${node.y-radius}) scale(${sauryRadius*.65})`},
+          h('circle',{r:1}),h('path',{d:'M -.78 0 C -.48 -.56 .10 -.62 .48 -.27 L .80 -.57 L .74 0 L .80 .57 L .48 .27 C .10 .62 -.48 .56 -.78 0 Z'}),
+          h('circle',{className:'paa-map-saury-eye',cx:-.40,cy:-.10,r:.075})):null,
         strikes.length?h('g',{className:'paa-map-airstrike-marker','aria-hidden':true,
-          transform:`translate(${node.x+radius*.88} ${node.y-radius*.88}) scale(${radius*(onRoute ? .48 : .85)})`},
+          transform:`translate(${node.x+radius*(sauryTip?-.88:.88)} ${node.y-radius*.88}) scale(${radius*(onRoute ? .48 : .85)})`},
           h('circle',{r:1}),h('path',{d:'M 0 -.77 L .16 -.57 L .13 -.15 L .7 .21 L .7 .39 L .12 .18 L .11 .59 L .3 .73 L .3 .84 L 0 .74 L -.3 .84 L -.3 .73 L -.11 .59 L -.12 .18 L -.7 .39 L -.7 .21 L -.13 -.15 L -.16 -.57 Z'})):null,
         onRoute&&!compact?h('text',{x:node.x,y:node.y+(layout.real?42:30),textAnchor:'middle',className:'paa-map-kind'},
           node.target?`${boss?'Boss':t('目标')} · ${t(type.label)}`:t(type.label)):null);}),
