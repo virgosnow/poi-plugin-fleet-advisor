@@ -17571,30 +17571,16 @@
         "distinctCompositionGroups": true,
         "allOf": [
           {
-            "allOf": [
-              {
-                "kind": "count",
-                "selector": {
-                  "kind": "shipType",
-                  "name": "揚陸艦",
-                  "stypeIds": [
-                    17
-                  ]
-                },
-                "min": 1
-              },
-              {
-                "kind": "count",
-                "selector": {
-                  "kind": "shipType",
-                  "name": "補給艦",
-                  "stypeIds": [
-                    22
-                  ]
-                },
-                "min": 1
-              }
-            ]
+            "kind": "count",
+            "selector": {
+              "kind": "shipType",
+              "name": "揚陸艦／補給艦",
+              "stypeIds": [
+                17,
+                22
+              ]
+            },
+            "min": 2
           },
           {
             "kind": "count",

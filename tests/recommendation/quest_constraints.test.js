@@ -68,6 +68,21 @@ test('normal search skips fitting candidates that cannot meet the selected quest
   assert(result.recommendations.every(row=>satisfiesQuests(store,row.scheme,quests)));
 });
 
+test('B211 can recommend a fixed-boss 1-3 fleet with two landing ships and no supply ship',()=>{
+  const store=fixture();
+  for(const [i,type] of [17,17,1,1,6,2,2,2].entries()){
+    const id=i+1;store.const.$ships[id].api_stype=type;
+    store.const.$shipTypes[type]={api_equip_type:{}};
+  }
+  const quests=questRequirements(['B211']);
+  const result=recommendNormalFleet(store,{area:'1-3',fleet:1,questCodes:['B211'],
+    excludedShipIds:[7,8]});
+  assert(result.recommendations.length,result.reason);
+  const row=result.recommendations[0];assert(satisfiesQuests(store,row.scheme,quests));
+  assert.equal(row.scheme.ships.filter(ship=>store.const.$ships[store.info.ships[ship.id].api_ship_id].api_stype===17).length,2);
+  assert.equal(require('../../src/domain/routes/normal_routes').evaluateNormalRoute(store,{area:'1-3',scheme:row.scheme}).probability,1);
+});
+
 test('seed search combines multiple quests, flagship rules and fixed positions',()=>{
   const store=storeWithShips(),quests=questRequirements(['2610B1','2610B5']);
   const args={fleet:1,fixedShipIds:[2],heldSlots:[null,{id:2,pin:true,keep:{}}]},ctx=context(store,args,1);

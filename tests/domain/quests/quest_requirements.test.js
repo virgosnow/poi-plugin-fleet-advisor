@@ -89,6 +89,37 @@ test('multi-map quest keeps every goal and marks the selected map',()=>{
   assert.match(quest.goals.find(goal=>goal.relatedToCurrent).label,/2-3/);
 });
 
+test('B211 counts landing and supply ships together alongside two coastal defense ships',()=>{
+  const {state,add}=fixture();
+  const l1=add(1,101,'扬陆一',17),l2=add(2,102,'扬陆二',17),
+    s1=add(3,103,'补给一',22),s2=add(4,104,'补给二',22),
+    d1=add(5,105,'海防一',1),d2=add(6,106,'海防二',1);
+  for(const transports of [[l1,l2],[l1,s1],[s1,s2]]){
+    const result=query(state,[...transports,d1,d2],['B211'],{mapId:'1-3'}).tasks[0];
+    assert.equal(result.status,'met');
+    assert(result.checks.some(check=>check.label.includes('扬陆舰／补给舰')&&check.status==='met'));
+    assert(!result.checks.some(check=>check.label==='补给舰 ≥1艘'));
+  }
+  assert.equal(query(state,[l1,d1,d2],['B211'],{mapId:'1-3'}).tasks[0].status,'unmet');
+  assert.equal(query(state,[l1,l2,d1],['B211'],{mapId:'1-3'}).tasks[0].status,'unmet');
+});
+
+test('other mixed-ship requirements count compatible types together',()=>{
+  const {state,add}=fixture();
+  const bv1=add(1,101,'航战一',10),bv2=add(2,102,'航战二',10),
+    s1=add(3,103,'补给一',22),s2=add(4,104,'补给二',22),
+    l1=add(5,105,'扬陆一',17),d1=add(6,106,'海防一',1),
+    d2=add(7,107,'海防二',1),d3=add(8,108,'海防三',1),
+    dd1=add(9,109,'驱逐一',2),dd2=add(10,110,'驱逐二',2);
+  const evaluate=(code,slots)=>evaluateFleetRequirements(byCode.get(code).fleet,state,slots,1).status;
+  for(const ships of [[bv1,bv2],[bv1,s1],[s1,s2]])assert.equal(evaluate('Bq3',ships),'met');
+  for(const ships of [[s1,s2],[s1,l1],[l1,d1],[d1,d2]])assert.equal(evaluate('P336',ships),'met');
+  assert.equal(evaluate('P336',[s1]),'unmet');
+  assert.equal(evaluate('B201',[d1,d2,d3]),'met');
+  assert.equal(evaluate('B201',[d1,d2,dd1,dd2]),'met');
+  assert.equal(evaluate('B201',[d1,dd1,dd2]),'unmet');
+});
+
 test('explicit ship missing is unmet; ordinary same-name remodels are accepted',()=>{
   const {state,add}=fixture();
   const slots=[add(1,999,'古鷹改二',5),add(2,998,'加古改二',5),add(3,61,'青葉',5),
