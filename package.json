@@ -53,6 +53,7 @@
     "README.md",
     "data/expedition_requirements.json",
     "data/saury_cell_routes.json",
+    "data/saury_2026_observations.json",
     "data/SAURY_CELL_LICENSE",
     "data/quests/",
     "data/normal_routes/",

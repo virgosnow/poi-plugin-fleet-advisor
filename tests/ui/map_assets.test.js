@@ -247,6 +247,25 @@ test('saury markers appear only on selected-route fishing nodes and retain their
   assert.equal(collect(render(h,{...options,sauryPoints:null}),n=>n.props.className==='paa-map-saury-marker').length,0);
 });
 
+test('saury and airstrike badges keep the same proportions on both map sizes',()=>{
+  const h=(type,props,...children)=>({type,props:props||{},children});
+  const collect=(tree,p)=>!tree||typeof tree!=='object'?[]:[...(p(tree)?[tree]:[]),...(tree.children||[]).flatMap(n=>collect(n,p))];
+  const profile=require('../../src/domain/routes/sortie_profile').previewForMap('1-1');
+  profile.routePaths=[{nodes:['A','C']}];
+  const render=require('../../src/ui/maps/route_preview');
+  for(const fixedNodes of [false,true])for(const onRoute of [false,true]){
+    const tree=render(h,{profile:{...profile,highlightPaths:onRoute?[['A','C']]:[]},compact:true,fixedNodes,showDetails:false,
+      sauryPoints:new Map([['A','秋刀鱼打捞点']]),airbases:[{id:1,name:'基地',targets:['A']}]});
+    const fish=collect(tree,n=>n.props.className==='paa-map-saury-marker')[0];
+    const plane=collect(tree,n=>n.props.className==='paa-map-airstrike-marker')[0];
+    assert(fish&&plane);
+    const scale=node=>Number(node.props.transform.match(/scale\(([^)]+)\)/)[1]);
+    assert.equal(scale(fish),scale(plane),`fixed=${fixedNodes} active=${onRoute}`);
+    assert(collect(fish,n=>n.props.className==='paa-saury-shape').length);
+    assert(collect(fish,n=>n.props.className==='paa-saury-hit').length);
+  }
+});
+
 test('air reconnaissance remains noncombat in the map legend and markers',()=>{
   const h=(type,props,...children)=>({type,props:props||{},children});
   const collect=(tree,predicate)=>!tree||typeof tree!=='object'?[]:

@@ -19,9 +19,12 @@ function estimateField(rows,area,now){
     .sort((a,b)=>a.at-b.at);
   const recent=matching.filter(row=>now-row.at<=WINDOW_MS);
   const areaSample=estimateSample(recent);
-  const status=warning(recent)?'possiblyDepleted':areaSample.rate===null?(matching.length&&!recent.length?'stale':'insufficient'):
+  const status=warning(recent)?'possiblyDepleted':areaSample.rate===null?(areaSample.total?'observing':'assumedUnfished'):
       areaSample.rate<=0.15?'scarce':areaSample.rate<=0.35?'low':'active';
-  return {status,...areaSample,points:(nodes[area]||[]).map(node=>{
+  // An explicitly assumed starting state, gradually reduced by up to two
+  // confirmed misses. This is an indicator, not an estimate of hidden stock.
+  const earlyLevel=status==='observing'?Math.max(2,4-(areaSample.total-areaSample.drops)):null;
+  return {status,...areaSample,earlyLevel,points:(nodes[area]||[]).map(node=>{
     const pointRows=recent.filter(row=>row.node===node),sample=estimateSample(pointRows);
     const previous=matching.some(row=>row.node===node);
     return {node,...sample,possiblyDepleted:warning(pointRows),stale:previous&&!pointRows.length};

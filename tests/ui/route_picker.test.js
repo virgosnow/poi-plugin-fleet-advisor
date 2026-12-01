@@ -15,6 +15,20 @@ test('map route shortcuts follow picker order, skip blocked and adaptive routes,
   assert.equal(routeNeighbor(options,'other','gauge2',1),null);
   assert.equal(routeNeighbor(options,'adaptive','gauge1',1),'b');
 });
+test('map route shortcuts stay within the selected saury or non-saury routes',()=>{
+  const {routeNeighbor}=create;
+  const options=[{key:'normal1'},{key:'fish1',saury:true},{key:'normal2'},
+    {key:'fish-blocked',saury:true,status:'notFound'}, {key:'fish2',routeCategory:'saury'},
+    {key:'fish-fallback',saury:true,fallback:true}, {key:'fish-other',saury:true,phase:'gauge2'}];
+  assert.equal(routeNeighbor(options,'normal1','',1),'normal2');
+  assert.equal(routeNeighbor(options,'normal1','',-1),'normal2');
+  assert.equal(routeNeighbor(options,'normal2','',1),'normal1');
+  assert.equal(routeNeighbor(options,'fish1','',1),'fish2');
+  assert.equal(routeNeighbor(options,'fish1','',-1),'fish2');
+  assert.equal(routeNeighbor(options,'fish2','',1),'fish1');
+  assert.equal(routeNeighbor(options.filter(row=>row.key!=='fish2'),'fish1','',1),null);
+  assert.equal(routeNeighbor(options.filter(row=>row.key!=='normal2'),'normal1','',-1),null);
+});
 function harness(props){
   let i=0,tree;const states=[];
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),

@@ -163,9 +163,12 @@ module.exports.pickerOptions=(area,target,options,settings,store)=>{
   const plans=routePlans;
   return [...tag(options,target),...extraTargets.flatMap(item=>tag(plans.recommendedOptions(area,item,undefined,settings,store).filter(row=>!row.fallback),item))];
 };
-// Follow the same order and availability as the picker, without crossing gauges.
+// Follow the picker order without crossing gauges or the selected saury category.
 module.exports.routeNeighbor=(options,value,phase,direction)=>{
-  const rows=routeGroups(options.filter(option=>!option.fallback&&(option.phase||'')===(phase||'')),phase)[0]?.options||[];
+  const selected=options.find(option=>option.key===value);
+  const isSaury=option=>option?.saury===true||option?.routeCategory==='saury';
+  const rows=routeGroups(options.filter(option=>!option.fallback&&(option.phase||'')===(phase||'')&&
+    (!selected||isSaury(option)===isSaury(selected))),phase)[0]?.options||[];
   if(!rows.length)return null;
   const current=rows.findIndex(option=>option.key===value);
   for(let step=1;step<=rows.length;step++){

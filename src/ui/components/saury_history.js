@@ -1,17 +1,22 @@
 'use strict';
 const {t}=require('../../shared/i18n');
-const {displayAreas}=require('../../domain/routes/saury');
+const {displayAreas,nodes,inventory}=require('../../domain/routes/saury');
 const {estimateField}=require('../../domain/routes/saury_field_estimate');
-module.exports=function sauryHistory(h,{area,history}){
+module.exports=function sauryHistory(h,{area,history,store}){
   if(!displayAreas.has(area))return null;
   const field=history?.field||estimateField([],area,Date.now());
-  const labels={active:'活跃',low:'偏少',scarce:'稀少',possiblyDepleted:'疑似枯竭',stale:'记录已过期',insufficient:'数据不足'};
-  const values={active:4,low:3,scarce:2,possiblyDepleted:1};
-  const warning=t('基于最近 48 小时最多 20 次已确认的 A/S 胜结果估算；至少需要 3 次，样本少时区间很宽。装备、战果、渔场恢复和未记录的出击可能影响结果，不能得知真实鱼量或确定当前掉率。');
+  const labels={active:'活跃',low:'偏少',scarce:'稀少',possiblyDepleted:'疑似枯竭',assumedUnfished:'观察中',observing:'观察中'};
+  const values={active:4,low:3,scarce:2,possiblyDepleted:1,assumedUnfished:4,observing:field.earlyLevel};
   const fieldText=history?.error?t('读取失败'):t(labels[field.status]||'数据不足');
-  const fieldTip=[t('渔场状态：{status}',{status:fieldText}),warning,t('记录集中在个别渔点时，未必能代表整个海域。'),t('最近 3 次已确认结果均未出鱼时提示疑似枯竭；也可能只是运气不好，并不代表鱼已归零。')].join('\n');
+  const current=inventory(store),points=new Map((history?.points||[]).map(point=>[point.node,point]));
+  const fieldTip=[current===null?t('秋刀鱼库存：未同步'):t('秋刀鱼库存：{count} 条',{count:current}),
+    t('本海域本机已记录渔获'),...(history?.error?[t('记录读取或保存失败')]:(nodes[area]||[]).map(node=>{
+      const point=points.get(node);
+      return !point?t('{node} 点：暂无记录',{node}):!point.known?t('{node} 点：结果未确认',{node}):
+        t('{node} 点：{count} 条',{node,count:point.fish});
+    }))].join('\n');
   return h('div',{className:'paa-wb-progress paa-saury-progress paa-saury-field',role:'status',tabIndex:0,
-    'aria-label':fieldTip,'data-tooltip':fieldTip},
+    'aria-label':t('渔场状态：{status}',{status:fieldText})+'\n'+fieldTip,'data-tooltip':fieldTip},
     h('span',{className:'paa-wb-progress-heading'},t('渔场估算')),
     !history?.error&&values[field.status]?h('span',{className:'paa-saury-level',role:'img','aria-label':fieldText},
       ...[1,2,3,4].map(level=>h('i',{key:level,'data-filled':level<=values[field.status]}))):

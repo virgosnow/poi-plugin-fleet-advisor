@@ -7,6 +7,7 @@ const {actualMapLayout,bossSymbol,startSymbol,bossDisplaySymbol}=require('./map_
 const {positions:airbasePositions,airbaseSymbol}=require('./airbase_markers');
 const {mapPan}=require('./map_pan');
 const {probabilityMarkers,layoutProbabilityLabels,reprojectProbabilityLabels}=require('./route_probabilities');
+const {glyph:sauryGlyph}=require('../components/saury_icon');
 const {maps:landBaseMaps}=require('../../../data/sortie/land_base/maps.json');
 const {nodeRadius:landBaseNodeRadius}=require('../../domain/combat/land_base');
 // Color and shape communicate encounter types independently of route selection.
@@ -313,7 +314,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
         baseRadius=hasLandBase&&!start?landBaseNodeRadius(profile.area,node.id):null,
         radiusHint=hasLandBase&&!start?` · ${t('map.radius',{radius:baseRadius===null?t('待确认'):baseRadius})}`:'',
         strikes=airTargets.get(node.id)||[],strikeHint=strikes.length?` · ${strikes.map(({base,waves})=>t('map.baseWave',{base:localized.airbaseName(base),waves:waves.join('、')})).join('、')}${profile.highlightPaths?.length&&!onRoute?t('（不在当前路线）'):''}`:'',
-        sauryTip=sauryPoints?.get(node.id),sauryRadius=compact&&!onRoute&&!fixedNodes?compactRadius(true,layout.real):radius;
+        sauryTip=sauryPoints?.get(node.id);
         return h('g',{key:node.id,role:textOnly?'img':'button',tabIndex:disabled?-1:0,
         ...markerSize(node),
         'data-kind':node.kind||'unknown','data-boss':boss||undefined,
@@ -340,9 +341,9 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
           (boss?bossIcon(h,{x:layout.real?-8:-6,y:layout.real?-8:-6,width:layout.real?16:12,height:layout.real?16:12}):
             icon(h,type,{x:layout.real?-8:-6,y:layout.real?-8:-6,width:layout.real?16:12,height:layout.real?16:12}))):null,
         sauryTip?h('g',{className:'paa-map-saury-marker',role:'img','aria-label':sauryTip,'data-tooltip':sauryTip,
-          transform:`translate(${node.x+radius} ${node.y-radius}) scale(${sauryRadius*.65})`},
-          h('circle',{r:1}),h('path',{d:'M -.78 0 C -.48 -.56 .10 -.62 .48 -.27 L .80 -.57 L .74 0 L .80 .57 L .48 .27 C .10 .62 -.48 .56 -.78 0 Z'}),
-          h('circle',{className:'paa-map-saury-eye',cx:-.40,cy:-.10,r:.075})):null,
+          transform:`translate(${node.x+radius*.88} ${node.y-radius*.88}) scale(${radius*(onRoute ? .48 : .85)})`},
+          h('circle',{className:'paa-saury-badge',r:1}),...sauryGlyph(h),
+          h('circle',{className:'paa-saury-hit',r:1.2,style:{fill:'transparent',stroke:'none',pointerEvents:'all'}})):null,
         strikes.length?h('g',{className:'paa-map-airstrike-marker','aria-hidden':true,
           transform:`translate(${node.x+radius*(sauryTip?-.88:.88)} ${node.y-radius*.88}) scale(${radius*(onRoute ? .48 : .85)})`},
           h('circle',{r:1}),h('path',{d:'M 0 -.77 L .16 -.57 L .13 -.15 L .7 .21 L .7 .39 L .12 .18 L .11 .59 L .3 .73 L .3 .84 L 0 .74 L -.3 .84 L -.3 .73 L -.11 .59 L -.12 .18 L -.7 .39 L -.7 .21 L -.13 -.15 L -.16 -.57 Z'})):null,

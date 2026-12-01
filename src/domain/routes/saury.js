@@ -14,9 +14,7 @@ const nodes={
 // matching, without multiplying route presets on every possible fishing map.
 // https://kankorekore.2-d.jp/s309/
 const recommendedAreas=new Set(['1-4','1-5','3-2','3-3','3-5','6-5','7-4']);
-// These maps also show their fishing points with an ordinary route selected;
-// 3-4 remains outside the curated fishing-route catalog.
-const additionalPoints={'1-4':['I'],'1-5':['H'],'3-4':['N']};
+// Keep 3-4's recorded fishing points even though it has no curated route.
 const displayAreas=new Set([...recommendedAreas,'3-4']);
 const applies=option=>option?.saury===true;
 function options(area,target,rows){
@@ -43,4 +41,4 @@ function estimate(store,option){
   return {current,opportunities,maximum:current===null?null:Math.min(99,current+opportunities),
     uncertain:true,source:'2026-11-30'};
 }
-module.exports={nodes,recommendedAreas,displayAreas,additionalPoints,applies,options,inventory,estimate};
+module.exports={nodes,recommendedAreas,displayAreas,applies,options,inventory,estimate};

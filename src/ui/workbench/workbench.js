@@ -85,6 +85,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
   const resourceRouteSummary=require('../components/resource_route_summary');
   const sauryHistory=require('../components/saury_history');
   const sauryPointTooltip=require('../components/saury_point_tooltip');
+  const sauryPointRates=require('../components/saury_point_rates');
+  const {icon:sauryIcon}=require('../components/saury_icon');
   const transportRecoverySummary=require('../components/transport_recovery_summary');
   const expeditionView=require('../expedition/expedition_view')(React);
   const {runningTime,createExpeditionClock}=require('../expedition/expedition_clock');
@@ -1396,12 +1398,17 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           return onApply(equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet,options),options);
         }}},busy?t(stopping?'正在停止…':'停止操作'):t(applyWarning?.label||'应用编成'))):null));
     const runningMission=kind==='expedition'&&mission?runningTime(E.missionSummary(mission,store.const.$missions?.[missionId],store.const.$useitems,store.expeditionProgress,store.info.fleets),store.info.fleets):null;
-    const fishingData=kind==='normal'&&sauryUiEnabled?getController()?.getSauryHistory?.(area):null;
-    const fishingHistory=kind==='normal'&&sauryUiEnabled?sauryHistory(h,{area,history:fishingData}):null;
+    const showFishing=kind==='normal'&&sauryUiEnabled&&selectedRoute?.saury===true;
+    const fishingData=showFishing?getController()?.getSauryHistory?.(area):null;
+    const fishingHistory=showFishing?sauryHistory(h,{area,history:fishingData,store}):null;
     const sauryRegistry=require('../../domain/routes/saury');
-    const showFishingPoints=selectedRoute&&(selectedRoute.saury||sauryRegistry.additionalPoints[area]);
-    const sauryPoints=sauryUiEnabled&&showFishingPoints?new Map((selectedRoute.sauryNodes||sauryRegistry.nodes[area]||[]).map(node=>
+    const sauryPoints=showFishing?new Map((selectedRoute.sauryNodes||sauryRegistry.nodes[area]||[]).map(node=>
       [node,sauryPointTooltip(node,fishingData?.field?.points?.find(point=>point.node===node),fishingData?.error)])):null;
+    const fishingRates=showFishing&&prepared.current&&!working&&slots.some(Boolean)?
+      sauryPointRates(h,{area,history:fishingData,store,scheme:W.scheme(slots,fleet)}):null;
+    const fishingBox=fishingHistory?h('div',{className:'paa-saury-box',role:'group','aria-label':t('秋刀鱼打捞')},
+      h('span',{className:'paa-saury-box-icon','aria-hidden':true},sauryIcon(h)),
+      h('div',{className:'paa-saury-box-content'},fishingHistory,fishingRates)):null;
     const rendered=h('div',{className:'paa-workbench','data-kind':kind,hidden},
       h('div',{className:'paa-wb-columns'},
         h('section',{className:'paa-wb-left',ref:questFocusRef,'data-quest-focus':questFocusOpen||undefined,'data-calculating':resultsPending||undefined},
@@ -1426,7 +1433,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
                   h('span',{className:'paa-wb-progress-unknown',role:'img','aria-label':t('{label} · 进度未知',{label:display.label})}),
                 h('span',{className:'paa-wb-progress-value'},display.detail));})):
               null,
-            fishingHistory?h('div',{className:'paa-wb-progress-list paa-saury-progress-list','aria-label':t('秋刀鱼打捞')},fishingHistory):null),
+            fishingBox),
             stableResult('route',h('div',{className:'paa-wb-route-status','data-expandable':!!routeRequirements.length&&!disabled,onClick:event=>{
               if(disabled||!routeRequirements.length||event.defaultPrevented||event.button>0)return;
               const target=event.target?.nodeType===3?event.target.parentElement:event.target;
@@ -1536,7 +1543,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,
           idSuffix:'-expanded',compact:true,fixedNodes:true,showDetails:!!nodeId,nodePopup:true,showPaths:false,
           airbases:mapAirbases,sauryPoints,equipmentIcon:EquipmentIcon,formationIndex:mapFormationIndex,onFormationIndex:setMapFormationIndex,
-          enemyPortrait:enemy=>portrait({name:enemy.name,portrait:V.portraitUrl(store,enemy.apiId)})})):null,
+          enemyPortrait:enemy=>portrait({name:enemy.name,portrait:V.portraitUrl(store,enemy.apiId)})}),fishingBox):null,
       noPlan?h('dialog',{ref:noPlanDialog,className:'paa-wb-no-plan-dialog','aria-labelledby':'paa-wb-no-plan-title','aria-describedby':'paa-wb-no-plan-message',
         onCancel:e=>{e.preventDefault();setNoPlan('');}},
         h('h3',{id:'paa-wb-no-plan-title'},t(kind==='expedition'?'未找到达标方案':'未找到可用方案')),
