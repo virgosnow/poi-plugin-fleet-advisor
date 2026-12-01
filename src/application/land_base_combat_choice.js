@@ -5,6 +5,7 @@ const routePlans=require('../domain/routes/route_plans');
 const snapshots=require('./snapshots');
 const {outcomes}=require('./joint_fitting_comparison');
 const {sortBases}=require('../recommendation/land_base_order');
+const conditionalNote='目标点到达样本不足，飞机组合参考舰队当前状态直接抵达目标的战斗，不含道中损伤和基地飞机损耗';
 // Keep the forecast used for route ordering and the aircraft/targets ultimately
 // shown to the player together. Comparisons are bounded reference scenarios,
 // never an assertion about a real win or retreat probability.
@@ -27,16 +28,43 @@ function hasForwardSupport(bases,target){
     base.targets.slice(0,2).some(node=>typeof node==='string'&&node&&node!==target):
     base.targets.slice(0,2).length===2&&base.targets.slice(0,2).every(node=>typeof node==='string'&&node&&node!==target));
 }
-// On 7-4 the objective is a mixed submarine/surface Boss. With a single
-// squadron, diverting a wave can leave the surface ships alive even when
-// arrivals improve. Compare S per sortie first (it already includes retreats).
-function comparePlans(a,b,bossFirst,target){
+function insufficientFlagshipEvidence(assessment){
+  const result=outcomes(assessment),samples=assessment?.diagnostics?.journeys?.samples;
+  return result&&Number.isFinite(result.flagshipSunk)&&Number.isFinite(result.targetVisits)&&Number.isInteger(samples)&&
+    result.flagshipSunk<3/samples&&result.targetVisits<8/samples;
+}
+// On 7-4 only sinking the surface flagship reduces the gauge. Compare its
+// destruction per sortie (including retreats), then S and safe arrivals.
+function comparePlans(a,b,bossFirst,target,compareBossDamage=false){
   const x=outcomes(a.assessment),y=outcomes(b.assessment);
   const bossWaves=plan=>plan.proposal.bases.reduce((sum,base)=>sum+(base.targets||[]).slice(0,2).filter(id=>id===target).length,0);
+  const flagship=bossFirst&&Number.isFinite(x.flagshipSunk)&&Number.isFinite(y.flagshipSunk)?y.flagshipSunk-x.flagshipSunk:0;
+  const canCompareConditional=bossFirst&&insufficientFlagshipEvidence(a.assessment)&&insufficientFlagshipEvidence(b.assessment)&&
+    bossWaves(a)>0&&bossWaves(b)>0;
+  const conditional=canCompareConditional&&Number.isFinite(a.conditionalFlagship?.sunk)&&Number.isFinite(b.conditionalFlagship?.sunk)?
+    b.conditionalFlagship.sunk-a.conditionalFlagship.sunk:0;
+  // A hard flagship can survive every finite scenario. A matched target-only
+  // damage reading still distinguishes a meaningful strike from fighters or
+  // a forward wave, without pretending partial damage reduces its gauge.
+  const damageDelta=canCompareConditional&&Number.isFinite(a.conditionalFlagship?.damage)&&Number.isFinite(b.conditionalFlagship?.damage)?
+    b.conditionalFlagship.damage-a.conditionalFlagship.damage:0;
+  const conditionalDamage=Math.abs(damageDelta)>=.02?damageDelta:0;
   const primary=bossFirst?y.sVictory-x.sVictory:y.arrivals-x.arrivals;
   const secondary=bossFirst?y.arrivals-x.arrivals:y.sVictory-x.sVictory;
+  // On other Boss maps, use observed target damage only to break an otherwise
+  // equal arrival/S result. Partial damage is not a victory, and the node
+  // table is not a weighted average when a route has multiple branches.
+  const observedDamage=assessment=>{
+    const diagnostics=assessment?.diagnostics,reading=diagnostics?.target;
+    if((diagnostics?.branches?.length||0)>1||!Number.isInteger(reading?.visits)||reading.visits<8||
+      !Number.isFinite(reading.flagshipDamage)||reading.flagshipDamage<0||reading.flagshipDamage>1)return null;
+    return reading.flagshipDamage;
+  };
+  const damageA=observedDamage(a.assessment),damageB=observedDamage(b.assessment);
+  const damageTie=!bossFirst&&compareBossDamage&&!primary&&!secondary&&x.targetVisits===y.targetVisits&&
+    damageA!==null&&damageB!==null&&Math.abs(damageB-damageA)>=.02?damageB-damageA:0;
   const worstA=worstEnroute(a.assessment),worstB=worstEnroute(b.assessment);
-  return primary||secondary||(bossFirst?bossWaves(b)-bossWaves(a):0)||
+  return conditional||conditionalDamage||flagship||primary||secondary||damageTie||(bossFirst?bossWaves(b)-bossWaves(a):0)||
     (worstA!==null&&worstB!==null?worstA-worstB:0);
 }
 function createLandBaseCombatSelector({assess=combatAssessment.assessCombat,
@@ -63,6 +91,16 @@ function createLandBaseCombatSelector({assess=combatAssessment.assessCombat,
     if(valid(original)&&now()-started<budgetMs){
       const nodes=paths.orderedPathNodes(paths.fleetPaths(report.route,option));
       const target=original.diagnostics.target.id,bossFirst=report.route?.area==='7-4'&&target==='P';
+      const conditionalFlagship=candidate=>{
+        const reference=assess({store,report,option,dirty:false,landBases:candidate,cacheVersion,bypassCache:!key,conditionalTarget:true});
+        const value=outcomes(reference),damage=reference?.diagnostics?.target?.flagshipDamage;
+        return value&&value.targetVisits>0&&Number.isFinite(value.flagshipSunk)?{sunk:value.flagshipSunk,
+          damage:Number.isFinite(damage)&&damage>=0&&damage<=1?damage:null}:null;
+      };
+      if(bossFirst&&insufficientFlagshipEvidence(original)){
+        best.conditionalFlagship=conditionalFlagship(bases);
+        if(best.conditionalFlagship)best.proposal.warnings=[...new Set([...warnings,conditionalNote])];
+      }
       const emergency=!bossFirst&&original.balance?.rank===0&&!hasForwardSupport(bases,target);
       const tuned=prioritize(store,{area:report.route?.area,routeNodes:nodes,bases,scheme:report.scheme,diagnostics:original.diagnostics});
       const targetPlans=tuned?.changed?[tuned.bases,...(tuned.alternatives||[])].map(candidate=>sortBases(store,candidate)):[];
@@ -75,10 +113,18 @@ function createLandBaseCombatSelector({assess=combatAssessment.assessCombat,
       }
       const tunedAircraft=tuned?.changed?aircraft(store,{...options,bases:tuned.bases}):[];
       const originalAircraft=aircraft(store,{...options,bases});
-      const alternatives=[...targetPlans.slice(0,3).map(candidate=>({candidate,warnings:tuned.warnings||[]})),
-        ...tunedAircraft.slice(0,14).map(candidate=>({candidate,warnings:[...tuned.warnings||[],
+      let alternatives=[...targetPlans.slice(0,3).map(candidate=>({candidate,warnings:tuned.warnings||[]})),
+        ...tunedAircraft.slice(0,16).map(candidate=>({candidate,warnings:[...tuned.warnings||[],
           '基地飞机组合按有限战况场景比较']})),
-        ...originalAircraft.slice(0,14).map(candidate=>({candidate,warnings:['基地飞机组合按有限战况场景比较']}))];
+        ...originalAircraft.slice(0,16).map(candidate=>({candidate,warnings:['基地飞机组合按有限战况场景比较']}))];
+      if(bossFirst)alternatives=alternatives.flatMap(entry=>{
+        const sortie=entry.candidate.filter(base=>base.targets?.some(Boolean));
+        if(sortie.length!==1||sortie[0].targetsLocked||!sortie[0].targets.includes(target)||
+          sortie[0].targets.slice(0,2).every(id=>id===target))return [entry];
+        const concentrated=entry.candidate.map(base=>base===sortie[0]?{...base,targets:[target,target]}:base);
+        return landBaseRecommendation.validatePlan(store,{...options,bases:concentrated}).valid?
+          [{...entry,candidate:concentrated},entry]:[entry];
+      });
       const seen=new Set([JSON.stringify(bases)]),all=[];let fallback=null;
       let exhausted=now()-started>=budgetMs;
       for(const {candidate,warnings:candidateWarnings} of alternatives){
@@ -100,14 +146,17 @@ function createLandBaseCombatSelector({assess=combatAssessment.assessCombat,
         const sameOutcome=Math.abs(after.arrivals-before.arrivals)<1e-9&&Math.abs(after.sVictory-before.sVictory)<1e-9;
         const improvesWorst=sameOutcome&&worstBefore!==null&&worstAfter!==null&&worstAfter<worstBefore;
         const candidatePlan={assessment:reading,proposal:{bases:candidate}};
-        const improves=comparePlans(candidatePlan,best,bossFirst,target)<0;
+        if(bossFirst&&insufficientFlagshipEvidence(reading)&&insufficientFlagshipEvidence(original))
+          candidatePlan.conditionalFlagship=conditionalFlagship(candidate);
+        const improves=comparePlans(candidatePlan,best,bossFirst,target,option.arrivalMode==='boss')<0;
         if(!emergency&&!improves)continue;
-        all.push({assessment:reading,proposal:{bases:candidate,warnings:[...new Set([...warnings,...candidateWarnings,
+        all.push({...candidatePlan,proposal:{bases:candidate,warnings:[...new Set([...warnings,...candidateWarnings,
+          ...(candidatePlan.conditionalFlagship?[conditionalNote]:[]),
           ...(emergency?['战况压倒性劣势，优先尝试基地航空队支援道中；战况仅为有限场景参考']:
             improvesWorst?['两种方案的通关参考接近，按道中风险场景择优；样本有限，不保证实战改善']:[])])]}});
       }
       // An incomplete comparison cannot identify the best candidate fairly.
-      if((!exhausted||emergency)&&all.length){all.sort((a,b)=>comparePlans(a,b,bossFirst,target));best=all[0];}
+      if((!exhausted||emergency)&&all.length){all.sort((a,b)=>comparePlans(a,b,bossFirst,target,option.arrivalMode==='boss'));best=all[0];}
       else if(emergency&&fallback)best=fallback;
       else if(emergency)best.proposal.warnings=[...new Set([...warnings,'战况压倒性劣势，但未找到可确认的道中支援方案，请检查飞机航程和手动锁定'])];
       // Refit once more against the chosen plan so both the forward and Boss
@@ -116,7 +165,7 @@ function createLandBaseCombatSelector({assess=combatAssessment.assessCombat,
       if(!exhausted&&best.proposal.bases!==bases&&valid(best.assessment)){
         const baseline=best,reference=outcomes(baseline.assessment),improved=[];
         const second=aircraft(store,{...options,bases:baseline.proposal.bases});
-        for(const candidate of second.slice(0,14)){
+        for(const candidate of second.slice(0,16)){
           if(now()-started>=budgetMs){exhausted=true;break;}
           if(emergency&&!hasForwardSupport(candidate,original.diagnostics.target.id))continue;
           const candidateKey=JSON.stringify(candidate);if(seen.has(candidateKey))continue;seen.add(candidateKey);
@@ -125,11 +174,13 @@ function createLandBaseCombatSelector({assess=combatAssessment.assessCombat,
           if(!valid(reading)||reading.diagnostics.journeys.samples!==baseline.assessment.diagnostics.journeys.samples||
             reading.diagnostics.target.id!==baseline.assessment.diagnostics.target.id)continue;
           const after=outcomes(reading);if(!reference||!after||reference.key!==after.key)continue;
-          if(comparePlans({assessment:reading,proposal:{bases:candidate}},baseline,bossFirst,target)<0)
-            improved.push({assessment:reading,proposal:{bases:candidate,warnings:[...new Set([...baseline.proposal.warnings,
+          const candidatePlan={assessment:reading,proposal:{bases:candidate}};
+          if(bossFirst&&insufficientFlagshipEvidence(reading)&&insufficientFlagshipEvidence(baseline.assessment))candidatePlan.conditionalFlagship=conditionalFlagship(candidate);
+          if(comparePlans(candidatePlan,baseline,bossFirst,target,option.arrivalMode==='boss')<0)
+            improved.push({...candidatePlan,proposal:{bases:candidate,warnings:[...new Set([...baseline.proposal.warnings,
               '基地飞机组合按有限战况场景比较'])]}});
         }
-        if(!exhausted&&improved.length){improved.sort((a,b)=>comparePlans(a,b,bossFirst,target));best=improved[0];}
+        if(!exhausted&&improved.length){improved.sort((a,b)=>comparePlans(a,b,bossFirst,target,option.arrivalMode==='boss'));best=improved[0];}
       }
       if(exhausted){incomplete=true;best.proposal.warnings=[...new Set([...best.proposal.warnings,'基地飞机组合比较超时，已保留此前方案，请重试'])];}
     }else if(valid(original)){

@@ -1,0 +1,64 @@
+'use strict';
+// Pre-reviewed equipment capabilities, not a claim that a cut-in actually
+// activates. Loadout signatures stop stale annotations being used silently.
+const annotations=require('../../../data/sortie/enemy_air_combat.json').ships;
+const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(row=>[row.apiId,row]));
+const {carrierModes}=require('./jet_aviation');
+function loadout(id){
+  const row=annotations[id],enemy=catalog.get(Number(id));
+  if(!row||!enemy||row.name!==enemy.name||row.shipType!==enemy.shipType||
+    JSON.stringify(row.equipment)!==JSON.stringify((enemy.equipment||[]).map(item=>[item.name??null,item.slotCapacity??null])))return null;
+  return row;
+}
+function enemyCapability(id){
+  const row=loadout(id);if(!row)return null;
+  if(row.spotting===true||row.carrierCutin===true&&row.carrierCiConfirmed===true)return true;
+  if(row.carrierCutin===true)return null;
+  return row.spotting===false&&row.carrierCutin===false?false:null;
+}
+// These reference rolls are deliberately not presented as observed enemy
+// activation rates: enemy LOS and the precise enemy-side formula are unknown.
+// Roll higher-priority modes first, as in the friendly spotting model.
+function modes(id,shipIndex,remaining,airState){
+  const row=loadout(id);
+  if(!row||!Array.isArray(row.types)||row.types.length!==row.equipment.length)return null;
+  if(!['disadvantage','loss'].includes(airState))return [];
+  if(row.spotting!==true&&row.carrierCutin!==true)
+    return row.spotting===null||row.carrierCutin===null?null:[];
+  const types=row.types,alive=(i)=>{
+    const n=remaining.get(`${shipIndex}:${i}`);
+    return (n===undefined?row.equipment[i][1]:n)>0;
+  };
+  const term=airState==='loss'?55:45;
+  if(row.carrierCutin===true){
+    // Some abyssal carriers lack this ability even with the same aircraft
+    // recipe. Only model verified variants; an unverified fit stays unknown.
+    // https://wikiwiki.jp/kancolle/敵艦船/テーブル
+    if(row.carrierCiConfirmed!==true)return null;
+    const active=types.filter((type,i)=>alive(i));
+    const rules={FBA:[1.25,125],BBA:[1.2,140],BA:[1.15,155]};
+    return carrierModes(active).filter(mode=>rules[mode]).map(mode=>({id:mode,
+      multiplier:rules[mode][0],hits:1,chance:Math.min(1,term/rules[mode][1])}));
+  }
+  if(!types.some((t,i)=>[10,11].includes(t)&&alive(i)))return [];
+  const mains=types.filter(t=>[1,2,3,38].includes(t)).length,
+    secondary=types.includes(4),ap=types.includes(19),radar=types.some(t=>[12,13,93].includes(t));
+  const rules=[['mainMain',mains>=2&&ap,1.5,1,150],['mainAp',mains>=1&&secondary&&ap,1.3,1,140],
+    ['mainRadar',mains>=1&&secondary&&radar,1.2,1,130],['mainSecondary',mains>=1&&secondary,1.1,1,120],
+    ['doubleAttack',mains>=2,1.2,2,130]];
+  return rules.filter(rule=>rule[1]).map(([id,,multiplier,hits,constant])=>({id,multiplier,hits,chance:Math.min(1,term/constant)}));
+}
+function enemyAirCombat(formations,kind){
+  if(kind==='aerialRaid')return {status:'known',potential:false,maxShips:0};
+  if(kind!=='battle'&&kind!=='aerialCombat')return {status:'known',potential:false,maxShips:0};
+  if(!Array.isArray(formations)||!formations.length)return {status:'unknown',potential:null,maxShips:null};
+  let unknown=false,maxShips=0;
+  for(const formation of formations){
+    const ships=[...(formation.enemyShips||[]),...(formation.escortFleet?.enemyShips||[])];
+    if(!ships.length){unknown=true;continue;}
+    let count=0;for(const ship of ships){const value=enemyCapability(ship.apiId);if(value===null)unknown=true;else if(value)count++;}
+    maxShips=Math.max(maxShips,count);
+  }
+  return {status:unknown?'partial':'known',potential:maxShips?true:unknown?null:false,maxShips:unknown?null:maxShips};
+}
+module.exports={enemyCapability,enemyAirCombat,loadout,modes};

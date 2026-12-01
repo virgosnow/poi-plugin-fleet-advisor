@@ -336,11 +336,12 @@ test('safe journeys reward flagship kills and final S victories without treating
     assert.equal(light.status,'estimated');assert.equal(heavy.status,'estimated');
     assert.equal(light.balance.label,'压倒性优势');assert.deepEqual(heavy.balance,light.balance);
     assert.deepEqual(heavy.diagnostics.journeys,{samples:32,completed:32,stoppedBeforeTarget:0});
-    assert.deepEqual(heavy.diagnostics.target,{id:'C',visits:32,sVictories:32,severe:32,flagshipDamage:1,fleetDamage:1,includeNight:true});
+    assert.deepEqual(heavy.diagnostics.target,{id:'C',visits:32,sVictories:32,flagshipSunk:32,severe:32,flagshipDamage:1,fleetDamage:1,includeNight:true});
     assert.equal(light.diagnostics.target.severe,0);assert(nightBattles>=64);
     bossHeavy=false;bossCleared=false;
     const failed=assess(f,p);
     assert.equal(failed.diagnostics.target.sVictories,0);
+    assert.equal(failed.diagnostics.target.flagshipSunk,0);
     assert(Math.abs(failed.diagnostics.target.flagshipDamage-.1)<1e-9);
     assert(failed.balance.rank<2,'easy en-route victories cannot conceal a failed boss attack');
     escortOnly=true;
@@ -350,6 +351,7 @@ test('safe journeys reward flagship kills and final S victories without treating
     const flagship=assess(f,p);
     assert(flagship.balance.rank>=2,'sinking the target flagship is progress even when escorts survive');
     assert.equal(flagship.diagnostics.target.sVictories,0,'a flagship kill is not an S victory');
+    assert.equal(flagship.diagnostics.target.flagshipSunk,32);
   }finally{battle.runScenario=original;}
 });
 test('candidate comparisons keep target random draws paired when earlier battles consume different draws',()=>{

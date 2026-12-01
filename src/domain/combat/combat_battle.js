@@ -13,6 +13,8 @@ const {nightAviation,carrierNightCutIn}=require('./ship_mechanisms');
 const nightCombat=require('./night_cutin');
 const practiceNightContact=require('./practice_night_contact');
 const landBase=require('./land_base');
+const enemyDay=require('./enemy_air_combat');
+const enemyPlanes=require('./enemy_land_air');
 const {fleetSpecialAttacks}=require('./special_attacks');
 const {groundAttackPower}=require('./combat_ground');
 const {rangeOrder}=require('./range_order');
@@ -71,6 +73,7 @@ function enemyActor(record,index,nodeKind,airReading,combined=false){
     torpedoAccuracyBonus:enemyTorpedoBonus(name),torpedoReferenceStats:enemyAccuracy[record.apiId]||null,
     range:RANGE[master?.stats?.射程]??null,submarine:type.submarine,carrier:type.carrier,
     battleship:type.battleship,installation:record.kind==='installation'||type.installation,aswCapable:possibleAsw,
+    armoredCarrier:master?.shipType==='装甲空母',
     enemyAsw:asw,nightAsw,nightAswCapable,nightCarrier,nightBase:nightCarrier&&FINITE(nativeFire)?nativeFire+torpedo:null,
     openingTorpedo:opening.eligible===true,openingUncertain:opening.status!=='known'&&torpedo>0,
     nightMode,aircraft:upper(record.aircraft),master};
@@ -297,7 +300,7 @@ function canAct(actor,hp,phase){
   if(phase==='night'&&actor.side==='own'&&actor.carrier&&actor.nightCarrierMode!=='surface'&&actor.stype!==18&&medium(actor,hp))return false;
   if(phase==='torpedo'&&medium(actor,hp))return false;
   if(phase==='openingTorpedo'&&isSevere(actor,hp))return false;
-  if(phase==='shelling'&&actor.carrier&&(actor.stype===18?isSevere(actor,hp):medium(actor,hp)))return false;
+  if(phase==='shelling'&&actor.carrier&&((actor.stype===18||actor.armoredCarrier)?isSevere(actor,hp):medium(actor,hp)))return false;
   return true;
 }
 function targetPool(actor,other,otherHp,phase){
@@ -423,6 +426,7 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
     specialUsed:!!specialUsed,damageByEnemy,damageByOwn,enemyLost:0,ownLost:own.reduce((n,s,i)=>n+(s.hp-ohp[i])/s.hp,0)/own.length};
   let partial=false,stage='',nightTarget=null,nightBonuses={own:0,enemy:0},enemyAircraftRatio=1;
   const enemyPlaneSlots=new Map();
+  let enemyDayState=null;
   const startNightContact=()=>{
     const contact=prepared.practiceNightContact;if(!contact?.states?.length)return;
     const state=contact.states.length===1?contact.states[0]:contact.states[Math.floor(rng()*contact.states.length)];
@@ -444,7 +448,7 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
       if(phase==='shelling')adjust=attacker.side==='own'?5:attacker.index<prepared.mainCount?10:-5;
       else if(phase==='torpedo'||phase==='openingTorpedo')adjust=10;
     }
-    let p;
+    let p,dayMode=null;
     if(target.s.installation&&attacker.side==='own'&&(phase==='shelling'||phase==='night')){
       const reading=attacker.ground?.[target.i],night=phase==='night';
       let special=false;
@@ -463,7 +467,7 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
       if(phase==='shelling'&&!target.s.submarine&&spotting?.length){
         for(const mode of spotting)if(FINITE(mode.chance)&&rng()<mode.chance){
           const base=scenarioPower(attacker,attackerHp,phase,formation,rng,adjust);
-          if(FINITE(base))power={power:Math.floor(base*mode.multiplier),hits:mode.hits};
+          if(FINITE(base)){power={power:Math.floor(base*mode.multiplier),hits:mode.hits};dayMode=mode.id;}
           break;
         }
       }
@@ -475,7 +479,7 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
     if(p===null||p===undefined){partial=true;return;}
     if(p===0)return;
     if(Array.isArray(trace))trace.push({stage,phase,side:attacker.side,attacker:attacker.index,
-      target:target.i,targetGroup:attacker.side==='own'&&prepared.combined?
+      target:target.i,...(dayMode?{dayMode}:{}),targetGroup:attacker.side==='own'&&prepared.combined?
         (target.i<prepared.mainCount?'main':'escort'):null});
     const spec=typeof p==='object'?p:{power:p,hits:1};
     if(!FINITE(spec.power)){partial=true;return;}
@@ -513,7 +517,21 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
     }
   };
   const ownAttack=(i,phase,power)=>fire(own[i],ohp[i],enemy,ehp,phase,prepared.ownFormation,power);
-  const enemyAttack=(i,phase,power)=>fire(enemy[i],ehp[i],own,ohp,phase,prepared.enemyFormation,power,i);
+  const enemyAttack=(i,phase,power)=>{
+    if(enemy[i].carrier&&['shelling','asw'].includes(phase)){
+      const row=enemyDay.loadout(enemy[i].id);
+      const attacks=row?.types?.flatMap((type,slot)=>[7,8,57,58].includes(type)?[slot]:[])||[];
+      // Suppress the carrier's ordinary shot as well if every known attack
+      // slot was exhausted. Unknown slot sizes cannot establish a wipeout.
+      if(attacks.length&&attacks.every(slot=>{
+        const count=enemyPlaneSlots.get(`${i}:${slot}`)??row.equipment[slot][1];
+        return count===0;
+      }))return;
+    }
+    const spotting=phase==='shelling'&&!isSevere(enemy[i],ehp[i])&&enemyDayState?
+      enemyDay.modes(enemy[i].id,i,enemyPlaneSlots,enemyDayState):null;
+    fire(enemy[i],ehp[i],own,ohp,phase,prepared.enemyFormation,power,i,ohp,spotting);
+  };
   let firedSpecial=!!specialUsed;
   const ownTurn=(i,phase,selection=()=>ehp)=>{
     const spec=prepared.special,night=phase==='night';
@@ -556,7 +574,7 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
         Number.isInteger(p.planesMax)&&FINITE(p.aircraftStat)&&Number.isInteger(p.aircraftType)){
         const key=`${launch.i}:${p.slot}`;
         const before=enemyPlaneSlots.has(key)?enemyPlaneSlots.get(key):Math.floor(p.planesMax*enemyAircraftRatio);
-        const defender=pick(defenders,rng),state=defense.states[stage==='air2'?1:0]||defense.states[0];
+        const defender=pick(defenders,rng),state=enemyDayState||defense.states[stage==='air2'?1:0]||defense.states[0];
         const remaining=fleetDefense.intercept(before,state,defense.weights[defender],defense.defense,cutin,rng,prepared.combined?.8:1);
         enemyPlaneSlots.set(key,remaining);
         const powers=enemyPlanePower(p.aircraftType,{torpedo:p.aircraftStat,bomb:p.aircraftStat},remaining);
@@ -596,6 +614,28 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
       enemyAircraftRatio=result.remainingRatio;
       for(const slot of result.enemySlots||[])if(Number.isInteger(slot.shipIndex)&&Number.isInteger(slot.slotIndex))
         enemyPlaneSlots.set(`${slot.shipIndex}:${slot.slotIndex}`,slot.count);
+    }
+    // The fleet air phase follows land-base strikes. Resolve this specific
+    // formation's surviving slots, not the highest-air-power node variant.
+    // Own air power is the same midpoint reference used elsewhere for route
+    // attrition; missing per-slot data leaves the state unknown, never zero.
+    if(prepared.kind==='battle'&&prepared.enemyDay?.slots&&Number.isFinite(prepared.enemyDay.ownAir)){
+      const slots=prepared.enemyDay.slots.filter(slot=>ehp[slot.shipIndex]>0).map(slot=>({...slot,
+        count:enemyPlaneSlots.get(`${slot.shipIndex}:${slot.slotIndex}`)??slot.count}));
+      const theirAir=enemyPlanes.power(slots,false),ours=prepared.enemyDay.ownAir;
+      if(theirAir>0)enemyDayState=ours>=theirAir*3?'supremacy':ours>=theirAir*1.5?'superiority':
+        ours>theirAir*2/3?'parity':ours>theirAir/3?'disadvantage':'loss';
+      else if(ours>0)enemyDayState='supremacy';
+      // Fighters take stage-one losses too; attacking slots are handled by
+      // fleetDefense.intercept in air() and must not be sampled twice.
+      if(['disadvantage','loss'].includes(enemyDayState)){const z={disadvantage:7,loss:10}[enemyDayState];
+        for(const slot of slots)if([6,56].includes(slot.type)&&slot.count>0&&
+          enemyDay.loadout(enemy[slot.shipIndex].id)?.carrierCiConfirmed===true){
+          const max=11-z,roll=()=>Math.floor(rng()*(max+1));
+          enemyPlaneSlots.set(`${slot.shipIndex}:${slot.slotIndex}`,slot.count-Math.floor(slot.count*(.035*roll()+.065*roll())+1e-10));
+        }
+      }
+      if(Array.isArray(trace))trace.push({stage:'airControl',phase:'airControl',side:'own',state:enemyDayState,ownAir:ours,enemyAir:theirAir});
     }
     if(prepared.ownJet){stage='jet';air(prepared.ownJet,[]);}
     stage='air';air();if(prepared.kind==='aerialCombat'){stage='air2';air(prepared.ownAirSecond||prepared.ownAir);}

@@ -21,7 +21,7 @@ const routes=require('../domain/routes/normal_routes');
 const routePlans=require('../domain/routes/route_plans');
 const {speedLoadout}=require('../domain/routes/route_speed');
 const {fitRouteLoS,selectLoSFinalists}=require('../domain/routes/route_los');
-const {emptyLoadout,completeCombatLoadout,availableEquipment,aswEscortLimit,aswEscortIds}=require('./loadout/loadout_policy');
+const {emptyLoadout,completeCombatLoadout,availableEquipment,aswEscortLimit,aswEscortIds,aswEscortAlternatives}=require('./loadout/loadout_policy');
 const {equipmentForFleet,prepareFleetEquipment,assertFleetEquipment}=require('./loadout/equipment_borrowing');
 const {profileForRoute,previewForMap}=require('../domain/routes/sortie_profile');
 const {encounterStage}=require('../domain/combat/encounter_stage');
@@ -29,7 +29,7 @@ const aswCombat=require('../domain/combat/asw_combat');
 const {fitAswLoadouts}=require('./loadout/asw_fitting');
 const selectionFilters=require('../config/recommendation_filters');
 const {routeAirReference}=require('../domain/routes/route_air');
-const {aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,schemeOf,shipFamilyKey,stableHash,usableSlots}=require('./context');
+const {aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,oaswCapableNow,schemeOf,shipFamilyKey,stableHash,usableSlots}=require('./context');
 const {airLoadout,antiGroundShips,fitGuideStrategy,gearVariant,oneOneOpeningLoadout,routingLoadout,speedHolds,strategyFailure,surfaceLoadout}=require('./fitting');
 const {combatHullRanker,plannedCombatStat,plannedTorpedoStat,scoreRoute}=require('./scoring');
 const {positionUpgrades,combineUpgrades,finalHullUpgrades}=require('./refinement');
@@ -53,6 +53,7 @@ function fitAirForPriority(store,scheme,inventory,required,reference,goal,heldSl
   const protectedAttackSlots=new Set();
   if(score?.airPriority==='combat')for(const entry of scheme.ships){
     const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id];
+    if(![13,14].includes(Number(master.api_stype)))continue;
     (entry.slots||usableSlots(store,entry.id)).map((id,slot)=>({id,slot}))
       .filter(({id})=>[5,32].includes(Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2])))
       .sort((a,b)=>(Number(master.api_maxeq?.[a.slot]||0)-Number(master.api_maxeq?.[b.slot]||0))||a.slot-b.slot)
@@ -62,6 +63,8 @@ function fitAirForPriority(store,scheme,inventory,required,reference,goal,heldSl
     protectedAttackSlots.size?{protectedAttackSlots}:undefined);
   if(!result||score?.airPriority!=='combat')return result;
   return scheme.ships.every(before=>{
+    const master=store.const.$ships[store.info.ships[before.id]?.api_ship_id];
+    if(![13,14].includes(Number(master?.api_stype)))return true;
     const after=result.ships.find(entry=>entry.id===before.id);
     return after&&count(after)>=Math.min(2,count(before));
   })?result:null;
@@ -325,8 +328,8 @@ function calculateBatch(store,batch,onProgress){
         continue;
       }
       if(kind==='asw'&&batch.finalAsw){
-        const limit=aswEscortLimit(seed.profile,store),escorts=aswEscortIds(store,seed.scheme.ships,limit,seed.profile);
-        for(const variant of fitAswLoadouts(store,seed.scheme,inventory,{profile:seed.profile,escorts,heldSlots:args.heldSlots})){
+        const limit=aswEscortLimit(seed.profile,store),escortSets=aswEscortAlternatives(store,seed.scheme.ships,limit,seed.profile);
+        for(const escorts of escortSets)for(const variant of fitAswLoadouts(store,seed.scheme,inventory,{profile:seed.profile,escorts,heldSlots:args.heldSlots})){
           const surface=surfaceLoadout(store,variant,inventory,area,phase,seed.profile,args.heldSlots)||variant;
           for(const outfit of surface===variant?[variant]:[variant,surface]){
             attempts++;const candidate=evaluate(rows,outfit);singles.push(candidate);
@@ -693,8 +696,13 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
     routes:requestedRoutes,key:gearKey,rank:(s,o)=>pathRank(s,o,true),scores:pathScores,
     hullPower:s=>s.rows.reduce((n,r)=>n+ctx.combatScore(r),0),airPotential,protectedKeys:protectedGearKeys,
     reserveKeys:new Set(reserveSeeds.map(gearKey)),enabled:area!=='1-1'}));
-  const selectedGearKeys=new Set([...shortlist.primary,...shortlist.reserve].map(gearKey));
-  const gearSeeds=[...new Map([...reserveSeeds,...shortlist.primary].filter(s=>selectedGearKeys.has(gearKey(s)))
+  const escortCarrier=seed=>seed.profile?.counts?.mixedAsw?.maximum>0&&seed.profile?.counts?.aerialRaid?.maximum>0&&
+    seed.rows.some(row=>row.stype===7&&(oaswCapableNow(store,row)||
+      /^(大鷹|雲鷹|神鷹)改(?:二)?$/.test((row.master.api_name||'').replace(/\s/g,''))));
+  const carrierDiversity=initialWantsAsw?requestedRoutes.flatMap(option=>seeds.filter(seed=>escortCarrier(seed)&&
+    Number.isFinite(pathRank(seed,option,true))).sort((a,b)=>pathRank(b,option,true)-pathRank(a,option,true)).slice(0,1)):[];
+  const selectedGearKeys=new Set([...shortlist.primary,...shortlist.reserve,...carrierDiversity].map(gearKey));
+  const gearSeeds=[...new Map([...reserveSeeds,...shortlist.primary,...carrierDiversity].filter(s=>selectedGearKeys.has(gearKey(s)))
     .map(s=>[gearKey(s),s])).values()];
   const gearKinds=airGoal==='ignore'?['los','routing']:['air','los','routing'];
   if(inventory.some(i=>[56,57].includes(Number(i.master.api_type[2]))))gearKinds.push('jets');
@@ -719,19 +727,24 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
   const gearResults=yield {kind:'gear',args,routes:requestedRoutes,gearKinds,items:gearItems(shortlist.primary)};
   gearResults.forEach((result,i)=>{variantAttempts+=result.attempts;gearByKey.set(gearKey(shortlist.primary[i]),result);});
   collectGear();
-  if(shortlist.reserve.length){
+  if(shortlist.reserve.length||carrierDiversity.length){
     const missing=requestedRoutes.filter(option=>{
       // Dedicated speed/LoS passes below retain their original search pools.
       if(option.strategy)return false;
       const ready=candidates.filter(row=>routePlans.fleetRequirementAssessment(row.route,option).eligible&&
         reachable(row,option)&&planning(row,option).losShortfall===0&&
-        (airGoal==='ignore'||pathScores(row,option).airPriority==='combat'||pathScores(row,option).airGoalTier===3))
+        (airGoal==='ignore'||(pathScores(row,option).airPolicy==='raidAware'?
+          pathScores(row,option).airRankingTier===3:pathScores(row,option).airPriority==='combat'||pathScores(row,option).airGoalTier===3)))
         .sort((a,b)=>pathRank(b,option)-pathRank(a,option)).find(executable);
       if(!ready)return true;
       const arrival=row=>option.arrivalMode==='boss'?(row.route.probability??row.route.chanceRange?.[0]??0):strictChance(row,option).min;
       return gearSeeds.some(row=>Number.isFinite(pathRank(row,option,true))&&arrival(row)>arrival(ready)+1e-9);
     });
-    const reserve=reserveForRoutes(shortlist,missing,gearKey);
+    // A strong ordinary CVL can otherwise occupy the whole bounded shortlist
+    // before a compatible opening-ASW escort carrier gets a fitted chance.
+    const primaryKeys=new Set(shortlist.primary.map(gearKey));
+    const reserve=[...new Map([...reserveForRoutes(shortlist,missing,gearKey),...carrierDiversity]
+      .filter(seed=>!primaryKeys.has(gearKey(seed))).map(seed=>[gearKey(seed),seed])).values()];
     if(reserve.length){
       gearPruning.expanded=reserve.length;
       const more=yield {kind:'gear',args,routes:requestedRoutes,gearKinds,items:gearItems(reserve)};
@@ -957,9 +970,14 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
   }
   // Restore effective ASW packages after late hull/LoS/surface refinements.
   // A native opening attack with no useful damage is not an equipped escort.
-  const aswFinalists=requestedRoutes.flatMap(option=>candidates.filter(row=>validFor(row,option))
-    .sort((a,b)=>pathRank(b,option)-pathRank(a,option)).slice(0,2).map(row=>({scheme:row.scheme,
-      profile:profileForRoute(area,row.route,routeProfilePaths(row.route,option)),scores:pathScores(row,option),option})));
+  const aswFinalists=requestedRoutes.flatMap(option=>{
+    const viable=candidates.filter(row=>validFor(row,option)).sort((a,b)=>pathRank(b,option)-pathRank(a,option));
+    const escort=viable.find(row=>row.profile?.counts?.mixedAsw?.maximum>0&&row.profile?.counts?.aerialRaid?.maximum>0&&
+      row.scheme.ships.some(entry=>{const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id];
+        return Number(master.api_stype)===7&&/^(大鷹|雲鷹|神鷹)改(?:二)?$/.test((master.api_name||'').replace(/\s/g,''));}));
+    return [...new Set([...viable.slice(0,2),...(escort?[escort]:[])])].map(row=>({scheme:row.scheme,
+      profile:profileForRoute(area,row.route,routeProfilePaths(row.route,option)),scores:pathScores(row,option),option}));
+  });
   const aswItems=aswFinalists.filter(row=>aswEscortLimit(row.profile,store)>0&&aswCombat.requiresAswPackages(row.profile));
   if(aswItems.length){
     const fitted=yield {kind:'gear',args,routes:requestedRoutes,gearKinds:['asw'],items:aswItems,finalAsw:true};
@@ -1218,12 +1236,16 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
   const options=picked;
   const confirmedCount=options.filter(item=>item.scores.airGoalTier===3).length;
   const combatPriorityCount=options.filter(item=>item.scores.airPriority==='combat').length;
+  const submarinePriorityCount=options.filter(item=>item.scores.airPriority==='combat'&&!item.scores.airPolicy).length;
+  const raidPriorityCount=options.filter(item=>item.scores.airPolicy==='raidAware').length;
   return {area,target,phase:phase||null,airGoal,fleet:ctx.fleet,
     routeResults:routeResults.map(({item,...result})=>({...result,recommendationIndex:item?options.findIndex(o=>o.routeKey===result.key):null})),
     airGoalSummary:{confirmedCount,combatPriorityCount,returnedCount:options.length,
       status:airGoal==='ignore'?'notRequested':confirmedCount?'confirmedOptions':'noConfirmedOption',
       basis:'逐槽估算所选路线的道中飞机损耗，按各战制空判定前的保守制空下限配装；不采用固定百分比余量'+
-        (combatPriorityCount?'；2-3 六潜艇默认优先雷击输出，制空状态仍按实际配装计算':'')},
+        (submarinePriorityCount?'；2-3 六潜艇默认优先雷击输出':'')+
+        (raidPriorityCount?'；空袭与水面战按舰队和敌方能力分别权衡':'')+
+        (combatPriorityCount?'，制空状态仍按实际配装计算':'')},
     recommendations:options.map((item,i)=>{
       const option=requestedRoutes.find(o=>o.key===item.routeKey);
       let scheme=option.fallback||transportFarming.applies(option)||dualTarget.applies(option)?item.scheme:orderEquipment(store,item.scheme,args.heldSlots);
@@ -1372,14 +1394,20 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
   const initial=evaluate(base);
   if(!initial)throw error('INVALID_QUERY','当前舰娘或手动装备无法生成有效配装，当前编成已保留');
   const baselineCandidate=landBases?.some(base=>base.targets?.some(Boolean))?evaluate(combatBaseline||scheme):null;
+  if(initial.scores.airPolicy==='raidAware'||baselineCandidate?.scores.airPolicy==='raidAware'){
+    const {surfaceAirTradeoffs}=require('./loadout/surface_air_tradeoff');
+    for(const seed of [base,baselineCandidate?.scheme].filter(Boolean))
+      for(const fitted of surfaceAirTradeoffs(store,seed,inventory,heldSlots))evaluate(fitted);
+  }
   const safeRecon=reconSurvivalLoadout(store,base,inventory,initial.scores.aircraftRisk,heldSlots);
   for(const fitted of [...aviationBattleshipLoadouts(store,base,inventory,{area,profile:initial.profile,heldSlots}),...(safeRecon?[safeRecon]:[])]){
     evaluate(fitted);
     const air=fitAirForPriority(store,fitted,inventory,initial.scores.airGoalRequired,initial.scores.routeAirReference,'superiority',heldSlots,initial.scores);
     if(air)evaluate(air);
   }
-  if(fittingOptions.asw&&aswCombat.requiresAswPackages(initial.profile))for(const fitted of fitAswLoadouts(store,base,inventory,{profile:initial.profile,
-    escorts:aswEscortIds(store,base.ships,aswEscortLimit(initial.profile,store),initial.profile),heldSlots})){
+  if(fittingOptions.asw&&aswCombat.requiresAswPackages(initial.profile))for(const escorts of
+    aswEscortAlternatives(store,base.ships,aswEscortLimit(initial.profile,store),initial.profile))for(const fitted of fitAswLoadouts(store,base,inventory,{profile:initial.profile,
+    escorts,heldSlots})){
     evaluate(fitted);
     const surface=surfaceLoadout(store,fitted,inventory,area,phase,initial.profile,heldSlots);if(surface)evaluate(surface);
   }
@@ -1437,6 +1465,23 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
         const check=routePlans.optionPlanning(route,selectedRoute);return check.chance.max>0&&check.losShortfall===0;}});
     if(fit)evaluate(fit);
   }
+  // A viable lower-raid-air outfit can initially lose its ASW gear while
+  // regaining surface guns. Refit escorts on a few distinct, air-viable
+  // finalists instead of comparing that incomplete intermediate loadout.
+  if(fittingOptions.asw&&aswCombat.requiresAswPackages(initial.profile)){
+    const waterCount=row=>row.scheme.ships.reduce((n,entry)=>{
+      const stype=Number(store.const.$ships[store.info.ships[entry.id]?.api_ship_id]?.api_stype);
+      if(![3,4,5,6,16,21].includes(stype))return n;
+      return n+entry.slots.filter(id=>Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2])===45).length;
+    },0);
+    const ranked=candidates.filter(row=>row.scores.airPolicy==='raidAware'&&row.scores.airRankingTier===3)
+      .sort((a,b)=>waterCount(a)-waterCount(b)||b.scores.rank-a.scores.rank);
+    const unique=new Map();for(const row of ranked){const key=waterCount(row);if(!unique.has(key))unique.set(key,row);}
+    for(const seed of [...unique.values()].slice(0,3)){
+      const escortSets=aswEscortAlternatives(store,seed.scheme.ships,aswEscortLimit(seed.profile,store),seed.profile);
+      for(const escorts of escortSets)for(const fitted of fitAswLoadouts(store,seed.scheme,inventory,{profile:seed.profile,escorts,heldSlots}))evaluate(fitted);
+    }
+  }
   const intervalPaths=selectedRoute?routePlans.optionPaths(selectedRoute):previewForSnapshot(store,area,{target,phase}).routePaths.map(p=>p.nodes);
   for(const nodes of intervalPaths){
     const finalists=selectLoSFinalists(candidates,{
@@ -1492,7 +1537,8 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
       (routePlans.strategyAssessment(baselineCandidate.route,selectedRoute)?.eligible??true)&&
       (selectedRoute.fallback?baselineCandidate.planning.chance.min>0:baselineCandidate.planning.chance.probability>0)&&
       baselineCandidate.planning.losShortfall===0:!!baselineCandidate.evidence);
-  const floor=baselineEligible?require('./loadout/combat_floor').createCombatFloor(store,baselineCandidate.scheme,baselineCandidate.profile):null;
+  const floor=baselineEligible?require('./loadout/combat_floor').createCombatFloor(store,baselineCandidate.scheme,baselineCandidate.profile,
+    {allowAswReassignment:baselineCandidate.profile?.counts?.surface?.maximum>0}):null;
   const preservesCombat=row=>!floor||floor(row.scheme)&&
     (row.scores.openingTorpedoCount??0)>=(baselineCandidate.scores.openingTorpedoCount??0);
   const rankedCandidates=floor?candidates.filter(preservesCombat):candidates;
@@ -1519,6 +1565,33 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
       bestPathDiagnostics(candidates[0].route,candidates[0].profile,target);
     throw error('INVALID_QUERY',(selectedRoute?.strategy?strategyFailure(store,ctx,selectedRoute,inventory,heldSlots):'当前舰娘及保留装备未配出到达率可确认的方案。')+
       (diagnostics?.warnings.length?'\n'+diagnostics.warnings.join('\n'):''));
+  }
+  // A carrier may trade part of an FBA outfit for fighters while another
+  // ship regains its surface role. Keep the strict baseline unless matched
+  // route/battle scenarios also support the trade; incomplete evidence is
+  // never treated as an improvement.
+  if(floor&&selectedRoute&&chosen.scores.airPolicy==='raidAware'&&landBases?.some(base=>base.targets?.some(Boolean))){
+    const comparison=require('../application/joint_fitting_comparison');
+    const assess=require('../application/combat_assessment').assessCombat;
+    const relaxed=require('./loadout/combat_floor').createCombatFloor(store,baselineCandidate.scheme,baselineCandidate.profile,
+      {allowAswReassignment:true,allowCarrierAttackTradeoff:true});
+    const trials=candidates.filter(row=>!preservesCombat(row)&&relaxed(row.scheme)&&
+      (row.scores.openingTorpedoCount??0)>=(baselineCandidate.scores.openingTorpedoCount??0)&&
+      routePlans.fleetRequirementAssessment(row.route,selectedRoute).eligible&&
+      row.planning?.losShortfall===0&&row.planning.chance?.probability>0&&rank(row)>rank(chosen))
+      .sort((a,b)=>rank(b)-rank(a)).slice(0,3);
+    const read=row=>assess({store,option:selectedRoute,report:{valid:true,scheme:row.scheme,route:row.route,
+      metrics:{airPower:row.route.airControl?.fleetAirPower}},landBases,samples:32,timeBudgetMs:1200,bypassCache:true});
+    if(trials.length){
+      const reference=read(chosen);
+      for(const trial of trials){
+        if(!comparison.preservesRouting({route:chosen.route},{route:trial.route},selectedRoute,landBases))continue;
+        const current=read(trial),before=comparison.outcomes(reference),after=comparison.outcomes(current);
+        if(!before||!after||!comparison.improvesOrMatches(reference,current)||
+          area==='7-4'&&(!Number.isFinite(before.flagshipSunk)||!Number.isFinite(after.flagshipSunk)||after.flagshipSunk<before.flagshipSunk))continue;
+        chosen=trial;break;
+      }
+    }
   }
   for(const proposal of selectedRoute?.resourceGoal||transportFarming.applies(selectedRoute)||sauryFarming.applies(selectedRoute)?[]:auxiliaryVariants(store,chosen.scheme,inventory,{profile:chosen.profile,heldSlots})){
     const trial=evaluate(proposal.scheme);if(!trial)continue;

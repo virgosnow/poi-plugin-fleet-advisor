@@ -53,19 +53,38 @@ function coastalAswPriority(store,entries,profile){
 function aswEscortIds(store,entries,limit,profile){
   const rows=entries.filter(entry=>{
     const sm=store.const.$ships[store.info.ships[entry.id].api_ship_id];
-    return [1,2,3,4,21,22].includes(Number(sm?.api_stype))||limit===Infinity&&
+    return [1,2,3,4,7,21,22].includes(Number(sm?.api_stype))||limit===Infinity&&
       ([6,7,10,16,17,19,20].includes(Number(sm?.api_stype))||sm?.api_name==='加賀改二護');
   });
   if(!limit)return new Set();
-  if(limit>=rows.length)return new Set(rows.map(entry=>entry.id));
   const coastal=coastalAswPriority(store,entries,profile);
-  return new Set(rows.map(entry=>{
+  const eligible=rows.map(entry=>{
     const ship=store.info.ships[entry.id],sm=store.const.$ships[ship.api_ship_id];
     const before={slots:ship.api_slot,ex:ship.api_slot_ex};
     const reading=snapshotMemo(store,'loadoutOpeningAsw',JSON.stringify(entry),()=>
       openingASW(store,{id:entry.id,ship,master:sm,before,after:entry}));
-    return {id:entry.id,coastal:coastal&&Number(sm.api_stype)===1,score:(reading.eligible?10000:0)+(reading.totalAswEstimate||0)};
-  }).sort((a,b)=>Number(b.coastal)-Number(a.coastal)||b.score-a.score||a.id-b.id).slice(0,limit).map(row=>row.id));
+    return {id:entry.id,coastal:coastal&&Number(sm.api_stype)===1,carrier:Number(sm.api_stype)===7,
+      opening:reading.eligible===true,score:(reading.eligible?10000:0)+(reading.totalAswEstimate||0)};
+  }).filter(row=>!row.carrier||limit===Infinity||row.opening);
+  return new Set(eligible.sort((a,b)=>Number(b.coastal)-Number(a.coastal)||b.score-a.score||a.id-b.id)
+    .slice(0,limit).map(row=>row.id));
+}
+// A capable carrier can add an opening attack without consuming the surface
+// escort budget. Compare that allocation as an alternative, not a hard rule.
+function aswEscortAlternatives(store,entries,limit,profile){
+  const primary=aswEscortIds(store,entries,limit,profile),sets=[primary];
+  if(!Number.isFinite(limit)||!limit||!(profile?.counts?.mixedAsw?.maximum>0))return sets;
+  const carrier=entries.some(entry=>{
+    const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id];
+    if(Number(master?.api_stype)!==7)return false;
+    const before={slots:ship.api_slot,ex:ship.api_slot_ex};
+    return openingASW(store,{id:entry.id,ship,master,before,after:entry}).eligible===true;
+  });
+  if(!carrier)return sets;
+  const surface=entries.filter(entry=>Number(store.const.$ships[store.info.ships[entry.id]?.api_ship_id]?.api_stype)!==7);
+  const alternative=aswEscortIds(store,surface,limit,profile);
+  if(alternative.size===primary.size&&[...alternative].some(id=>!primary.has(id)))sets.push(alternative);
+  return sets;
 }
 
 function availableEquipment(store){
@@ -423,4 +442,4 @@ function explainLoadout(store,entry,{kind='normal',area,fleetEntries=[entry]}={}
   entry.slots.forEach(describe);if(ship.api_slot_ex!==0)describe(entry.ex,'ex');
   return {role,rows};
 }
-module.exports={availableEquipment,emptyLoadout,completeCombatLoadout,explainLoadout,aswEscortLimit,aswEscortIds,coastalAswPriority,submarineObjective,aswEncounterWeight};
+module.exports={availableEquipment,emptyLoadout,completeCombatLoadout,explainLoadout,aswEscortLimit,aswEscortIds,aswEscortAlternatives,coastalAswPriority,submarineObjective,aswEncounterWeight};

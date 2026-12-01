@@ -1,0 +1,3578 @@
+{
+  "schemaVersion": 1,
+  "scope": "normal_maps",
+  "source": "Enemy loadouts and slot capacities: data/sortie/enemy_catalog.json; equipment categories: game api_mst_slotitem; null means unverified. Air state, plane survival and activation are checked separately. Equipment categories are stored by slot; null denotes absent or ambiguous master data. Carrier loadout eligibility is distinct from confirmed enemy-specific CI capability.",
+  "ships": {
+    "1501": {
+      "name": "駆逐イ級",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch単装砲",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        null,
+        null,
+        null
+      ]
+    },
+    "1502": {
+      "name": "駆逐ロ級",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        null,
+        null,
+        null
+      ]
+    },
+    "1503": {
+      "name": "駆逐ハ級",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "21inch魚雷前期型",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        5,
+        null,
+        null
+      ]
+    },
+    "1504": {
+      "name": "駆逐ニ級",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "21inch魚雷前期型",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        5,
+        null,
+        null
+      ]
+    },
+    "1505": {
+      "name": "軽巡ホ級",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "5inch単装高射砲",
+          1
+        ],
+        [
+          "深海棲艦偵察機",
+          1
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": false,
+      "types": [
+        null,
+        10,
+        null,
+        null
+      ]
+    },
+    "1506": {
+      "name": "軽巡ヘ級",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "6inch連装速射砲",
+          1
+        ],
+        [
+          "深海棲艦偵察機",
+          1
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        2,
+        10,
+        null,
+        null
+      ]
+    },
+    "1508": {
+      "name": "雷巡チ級",
+      "shipType": "重雷装巡洋艦",
+      "equipment": [
+        [
+          "5inch単装高射砲",
+          2
+        ],
+        [
+          "21inch魚雷前期型",
+          2
+        ],
+        [
+          "21inch魚雷前期型",
+          2
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": false,
+      "types": [
+        null,
+        5,
+        5,
+        null
+      ]
+    },
+    "1509": {
+      "name": "重巡リ級",
+      "shipType": "重巡洋艦",
+      "equipment": [
+        [
+          "8inch三連装砲",
+          3
+        ],
+        [
+          "21inch魚雷前期型",
+          3
+        ],
+        [
+          "深海棲艦偵察機",
+          3
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        2,
+        5,
+        10,
+        null
+      ]
+    },
+    "1510": {
+      "name": "軽母ヌ級",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "深海棲艦戦",
+          18
+        ],
+        [
+          "深海棲艦爆",
+          18
+        ],
+        [
+          "深海棲艦攻",
+          18
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        null
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1511": {
+      "name": "戦艦ル級",
+      "shipType": "戦艦",
+      "equipment": [
+        [
+          "16inch三連装砲",
+          3
+        ],
+        [
+          "12.5inch連装副砲",
+          3
+        ],
+        [
+          "深海棲艦偵察機",
+          3
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        3,
+        4,
+        10,
+        null
+      ]
+    },
+    "1512": {
+      "name": "空母ヲ級",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海棲艦戦",
+          27
+        ],
+        [
+          "深海棲艦爆",
+          27
+        ],
+        [
+          "深海棲艦攻",
+          27
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        null
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1513": {
+      "name": "輸送ワ級",
+      "shipType": "補給艦",
+      "equipment": [
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "1516": {
+      "name": "駆逐ハ級elite",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        5,
+        null,
+        null
+      ]
+    },
+    "1517": {
+      "name": "駆逐ニ級elite",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        5,
+        null,
+        null
+      ]
+    },
+    "1518": {
+      "name": "軽巡ホ級elite",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "5inch単装高射砲",
+          1
+        ],
+        [
+          "深海棲艦偵察機",
+          1
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": false,
+      "types": [
+        null,
+        10,
+        null,
+        null
+      ]
+    },
+    "1519": {
+      "name": "軽巡ヘ級elite",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "6inch連装速射砲",
+          1
+        ],
+        [
+          "深海棲艦偵察機",
+          1
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        2,
+        10,
+        null,
+        null
+      ]
+    },
+    "1520": {
+      "name": "軽巡ト級elite",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "6inch連装速射砲",
+          2
+        ],
+        [
+          "21inch魚雷前期型",
+          2
+        ],
+        [
+          "深海棲艦偵察機",
+          2
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        2,
+        5,
+        10,
+        null
+      ]
+    },
+    "1521": {
+      "name": "雷巡チ級elite",
+      "shipType": "重雷装巡洋艦",
+      "equipment": [
+        [
+          "6inch連装速射砲",
+          2
+        ],
+        [
+          "21inch魚雷後期型",
+          2
+        ],
+        [
+          "21inch魚雷後期型",
+          2
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        2,
+        5,
+        5,
+        null
+      ]
+    },
+    "1522": {
+      "name": "重巡リ級elite",
+      "shipType": "重巡洋艦",
+      "equipment": [
+        [
+          "8inch三連装砲",
+          3
+        ],
+        [
+          "6inch連装速射砲",
+          3
+        ],
+        [
+          "深海棲艦偵察機",
+          3
+        ],
+        [
+          "深海棲艦偵察機",
+          3
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        2,
+        2,
+        10,
+        10
+      ]
+    },
+    "1523": {
+      "name": "軽母ヌ級elite",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "深海棲艦戦 Mark.II",
+          24
+        ],
+        [
+          "深海棲艦爆",
+          24
+        ],
+        [
+          "深海棲艦攻",
+          24
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        null
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1524": {
+      "name": "戦艦ル級elite",
+      "shipType": "戦艦",
+      "equipment": [
+        [
+          "16inch三連装砲",
+          3
+        ],
+        [
+          "16inch三連装砲",
+          3
+        ],
+        [
+          "12.5inch連装副砲",
+          3
+        ],
+        [
+          "水上レーダ― Mark.I",
+          3
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        3,
+        3,
+        4,
+        12
+      ]
+    },
+    "1525": {
+      "name": "空母ヲ級elite",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海棲艦戦 Mark.II",
+          30
+        ],
+        [
+          "深海棲艦攻 Mark.II",
+          30
+        ],
+        [
+          "深海棲艦爆 Mark.II",
+          30
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        8,
+        7,
+        null
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1526": {
+      "name": "輸送ワ級elite",
+      "shipType": "補給艦",
+      "equipment": [
+        [
+          "5inch単装砲",
+          null
+        ],
+        [
+          "3inch単装高角砲",
+          null
+        ],
+        [
+          "3inch単装高角砲",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        1,
+        1,
+        1,
+        null
+      ]
+    },
+    "1527": {
+      "name": "重巡リ級flagship",
+      "shipType": "重巡洋艦",
+      "equipment": [
+        [
+          "8inch三連装砲",
+          4
+        ],
+        [
+          "6inch連装速射砲",
+          4
+        ],
+        [
+          "高速深海魚雷",
+          4
+        ],
+        [
+          "深海棲艦偵察機",
+          4
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        2,
+        2,
+        5,
+        10
+      ]
+    },
+    "1528": {
+      "name": "空母ヲ級flagship",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海棲艦戦 Mark.II",
+          32
+        ],
+        [
+          "深海棲艦攻 Mark.II",
+          32
+        ],
+        [
+          "深海棲艦爆 Mark.II",
+          32
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        8,
+        7,
+        null
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1529": {
+      "name": "戦艦ル級flagship",
+      "shipType": "戦艦",
+      "equipment": [
+        [
+          "16inch三連装砲",
+          5
+        ],
+        [
+          "16inch三連装砲",
+          5
+        ],
+        [
+          "深海棲艦偵察機",
+          5
+        ],
+        [
+          "水上レーダ― Mark.I",
+          5
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        3,
+        3,
+        10,
+        12
+      ]
+    },
+    "1530": {
+      "name": "潜水カ級",
+      "shipType": "潜水艦",
+      "equipment": [
+        [
+          "21inch魚雷前期型",
+          null
+        ],
+        [
+          "21inch魚雷前期型",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        5,
+        5,
+        null,
+        null
+      ]
+    },
+    "1531": {
+      "name": "潜水ヨ級",
+      "shipType": "潜水艦",
+      "equipment": [
+        [
+          "21inch魚雷後期型",
+          null
+        ],
+        [
+          "21inch魚雷後期型",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        5,
+        5,
+        null,
+        null
+      ]
+    },
+    "1532": {
+      "name": "潜水カ級elite",
+      "shipType": "潜水艦",
+      "equipment": [
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          "21inch魚雷前期型",
+          null
+        ],
+        [
+          "21inch魚雷前期型",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        5,
+        5,
+        5,
+        null
+      ]
+    },
+    "1533": {
+      "name": "潜水ヨ級elite",
+      "shipType": "潜水艦",
+      "equipment": [
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          "21inch魚雷後期型",
+          null
+        ],
+        [
+          "21inch魚雷後期型",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        5,
+        5,
+        5,
+        null
+      ]
+    },
+    "1534": {
+      "name": "潜水カ級flagship",
+      "shipType": "潜水艦",
+      "equipment": [
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          "21inch魚雷前期型",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        5,
+        5,
+        5,
+        null
+      ]
+    },
+    "1541": {
+      "name": "戦艦タ級",
+      "shipType": "高速戦艦",
+      "equipment": [
+        [
+          "16inch連装砲",
+          4
+        ],
+        [
+          "16inch連装砲",
+          4
+        ],
+        [
+          "12.5inch連装副砲",
+          4
+        ],
+        [
+          "深海棲艦偵察機",
+          4
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        3,
+        3,
+        4,
+        10
+      ]
+    },
+    "1542": {
+      "name": "戦艦タ級elite",
+      "shipType": "高速戦艦",
+      "equipment": [
+        [
+          "16inch三連装砲",
+          4
+        ],
+        [
+          "16inch連装砲",
+          4
+        ],
+        [
+          "12.5inch連装副砲",
+          4
+        ],
+        [
+          "水上レーダ― Mark.I",
+          4
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        3,
+        3,
+        4,
+        12
+      ]
+    },
+    "1543": {
+      "name": "戦艦タ級flagship",
+      "shipType": "高速戦艦",
+      "equipment": [
+        [
+          "16inch三連装砲",
+          4
+        ],
+        [
+          "16inch三連装砲",
+          4
+        ],
+        [
+          "深海棲艦偵察機",
+          4
+        ],
+        [
+          "水上レーダ― Mark.II",
+          4
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        3,
+        3,
+        10,
+        12
+      ]
+    },
+    "1545": {
+      "name": "装甲空母姫",
+      "shipType": "航空戦艦",
+      "equipment": [
+        [
+          "深海棲艦戦 Mark.II",
+          96
+        ],
+        [
+          "深海棲艦攻 Mark.II",
+          96
+        ],
+        [
+          "16inch連装砲",
+          0
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        6,
+        8,
+        3,
+        null
+      ]
+    },
+    "1548": {
+      "name": "南方棲戦姫",
+      "shipType": "航空戦艦",
+      "equipment": [
+        [
+          "16inch三連装砲",
+          0
+        ],
+        [
+          "16inch三連装砲",
+          0
+        ],
+        [
+          "深海棲艦戦 Mark.II",
+          90
+        ],
+        [
+          "深海水上レーダー",
+          0
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        3,
+        3,
+        6,
+        13
+      ]
+    },
+    "1549": {
+      "name": "護衛要塞",
+      "shipType": "要塞",
+      "equipment": [
+        [
+          "8inch三連装砲",
+          0
+        ],
+        [
+          "深海棲艦戦 Mark.II",
+          35
+        ],
+        [
+          "深海棲艦爆 Mark.II",
+          35
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        2,
+        6,
+        7,
+        null
+      ]
+    },
+    "1550": {
+      "name": "護衛要塞",
+      "shipType": "要塞",
+      "equipment": [
+        [
+          "8inch三連装砲",
+          0
+        ],
+        [
+          "深海棲艦戦 Mark.II",
+          35
+        ],
+        [
+          "深海棲艦攻 Mark.II",
+          35
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        2,
+        6,
+        8,
+        null
+      ]
+    },
+    "1551": {
+      "name": "護衛要塞",
+      "shipType": "要塞",
+      "equipment": [
+        [
+          "8inch三連装砲",
+          0
+        ],
+        [
+          "深海棲艦戦 Mark.II",
+          35
+        ],
+        [
+          "深海棲艦攻 Mark.II",
+          35
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        2,
+        6,
+        8,
+        null
+      ]
+    },
+    "1554": {
+      "name": "軽巡ホ級flagship",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "5inch単装高射砲",
+          2
+        ],
+        [
+          "深海爆雷投射機",
+          2
+        ],
+        [
+          "深海ソナー",
+          2
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": false,
+      "types": [
+        null,
+        15,
+        14,
+        null
+      ]
+    },
+    "1555": {
+      "name": "軽巡ヘ級flagship",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "6inch連装速射砲",
+          2
+        ],
+        [
+          "深海棲艦偵察機",
+          2
+        ],
+        [
+          "深海爆雷投射機",
+          2
+        ],
+        [
+          "深海ソナー",
+          2
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        2,
+        10,
+        15,
+        14
+      ]
+    },
+    "1558": {
+      "name": "輸送ワ級flagship",
+      "shipType": "補給艦",
+      "equipment": [
+        [
+          "6inch連装速射砲",
+          null
+        ],
+        [
+          "5inch単装高射砲",
+          null
+        ],
+        [
+          "5inch単装高射砲",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        2,
+        null,
+        null,
+        null
+      ]
+    },
+    "1559": {
+      "name": "雷巡チ級flagship",
+      "shipType": "重雷装巡洋艦",
+      "equipment": [
+        [
+          "6inch連装速射砲",
+          1
+        ],
+        [
+          "高速深海魚雷",
+          1
+        ],
+        [
+          "高速深海魚雷",
+          1
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        2,
+        5,
+        5,
+        null
+      ]
+    },
+    "1560": {
+      "name": "軽母ヌ級flagship",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "深海棲艦戦 Mark.II",
+          22
+        ],
+        [
+          "深海棲艦爆 Mark.II",
+          22
+        ],
+        [
+          "深海棲艦爆 Mark.II",
+          22
+        ],
+        [
+          "深海棲艦攻 Mark.II",
+          22
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        7,
+        8
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1561": {
+      "name": "戦艦レ級",
+      "shipType": "航空戦艦",
+      "equipment": [
+        [
+          "16inch三連装砲",
+          0
+        ],
+        [
+          "12.5inch連装副砲",
+          0
+        ],
+        [
+          "高速深海魚雷",
+          0
+        ],
+        [
+          "飛び魚艦爆",
+          140
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        3,
+        4,
+        5,
+        7
+      ]
+    },
+    "1562": {
+      "name": "戦艦レ級elite",
+      "shipType": "航空戦艦",
+      "equipment": [
+        [
+          "16inch三連装砲",
+          0
+        ],
+        [
+          "12.5inch連装副砲",
+          0
+        ],
+        [
+          "深海烏賊魚雷",
+          0
+        ],
+        [
+          "飛び魚艦爆",
+          180
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        3,
+        4,
+        22,
+        7
+      ]
+    },
+    "1565": {
+      "name": "空母ヲ級改flagship",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海棲艦戦 Mark.III",
+          36
+        ],
+        [
+          "深海棲艦爆 Mark.II",
+          36
+        ],
+        [
+          "深海棲艦攻 Mark.III",
+          36
+        ],
+        [
+          "深海棲艦攻 Mark.III",
+          36
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        8
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1566": {
+      "name": "重巡リ級改flagship",
+      "shipType": "重巡洋艦",
+      "equipment": [
+        [
+          "8inch三連装砲",
+          4
+        ],
+        [
+          "8inch三連装砲",
+          4
+        ],
+        [
+          "高速深海魚雷",
+          4
+        ],
+        [
+          "飛び魚偵察機",
+          4
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        2,
+        2,
+        5,
+        10
+      ]
+    },
+    "1567": {
+      "name": "戦艦ル級改flagship",
+      "shipType": "戦艦",
+      "equipment": [
+        [
+          "16inch三連装砲",
+          5
+        ],
+        [
+          "16inch三連装砲",
+          5
+        ],
+        [
+          "水上レーダ― Mark.II",
+          5
+        ],
+        [
+          "飛び魚偵察機",
+          5
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        3,
+        3,
+        12,
+        10
+      ]
+    },
+    "1571": {
+      "name": "潜水ソ級elite",
+      "shipType": "潜水艦",
+      "equipment": [
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          "3inch単装高角砲",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        5,
+        5,
+        1,
+        null
+      ]
+    },
+    "1572": {
+      "name": "潜水ソ級flagship",
+      "shipType": "潜水艦",
+      "equipment": [
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        5,
+        5,
+        5,
+        null
+      ]
+    },
+    "1573": {
+      "name": "港湾棲姫",
+      "shipType": "陸上施設",
+      "equipment": [
+        [
+          "深海棲艦戦 Mark.III",
+          80
+        ],
+        [
+          "深海棲艦爆 Mark.II",
+          80
+        ],
+        [
+          "深海棲艦攻 Mark.II",
+          80
+        ],
+        [
+          "深海棲艦攻 Mark.II",
+          80
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        6,
+        7,
+        8,
+        8
+      ]
+    },
+    "1575": {
+      "name": "駆逐イ級後期型",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "深海ソナー Mk.II",
+          null
+        ],
+        [
+          "深海爆雷投射機",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        14,
+        15,
+        null
+      ]
+    },
+    "1576": {
+      "name": "駆逐ロ級後期型",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "深海ソナー Mk.II",
+          null
+        ],
+        [
+          "深海爆雷投射機",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        14,
+        15,
+        null
+      ]
+    },
+    "1577": {
+      "name": "駆逐ハ級後期型",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          "深海爆雷投射機",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        5,
+        15,
+        null
+      ]
+    },
+    "1578": {
+      "name": "駆逐ニ級後期型",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          "深海爆雷投射機",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        5,
+        15,
+        null
+      ]
+    },
+    "1579": {
+      "name": "空母ヲ級flagship",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海猫艦戦",
+          32
+        ],
+        [
+          "深海地獄艦爆",
+          32
+        ],
+        [
+          "深海復讐艦攻",
+          27
+        ],
+        [
+          "深海復讐艦攻",
+          5
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        8
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1585": {
+      "name": "空母棲鬼",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海猫艦戦",
+          48
+        ],
+        [
+          "深海地獄艦爆",
+          48
+        ],
+        [
+          "深海復讐艦攻",
+          48
+        ],
+        [
+          "深海対空レーダ―",
+          0
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        13
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1586": {
+      "name": "空母棲姫",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海猫艦戦",
+          60
+        ],
+        [
+          "深海地獄艦爆",
+          52
+        ],
+        [
+          "深海復讐艦攻",
+          56
+        ],
+        [
+          "深海対空レーダ―",
+          0
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        13
+      ],
+      "carrierCiConfirmed": true
+    },
+    "1587": {
+      "name": "北方棲姫",
+      "shipType": "陸上施設",
+      "equipment": [
+        [
+          "5inch単装高射砲",
+          0
+        ],
+        [
+          "深海棲艦戦 Mark.III",
+          72
+        ],
+        [
+          "深海地獄艦爆",
+          64
+        ],
+        [
+          "深海棲艦攻 Mark.II",
+          36
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        null,
+        6,
+        7,
+        8
+      ]
+    },
+    "1588": {
+      "name": "北方棲姫",
+      "shipType": "陸上施設",
+      "equipment": [
+        [
+          "5inch単装高射砲",
+          0
+        ],
+        [
+          "深海猫艦戦",
+          72
+        ],
+        [
+          "深海地獄艦爆",
+          72
+        ],
+        [
+          "深海復讐艦攻",
+          40
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        null,
+        6,
+        7,
+        8
+      ]
+    },
+    "1589": {
+      "name": "北方棲姫",
+      "shipType": "陸上施設",
+      "equipment": [
+        [
+          "5inch単装高射砲",
+          0
+        ],
+        [
+          "深海棲艦戦 Mark.III",
+          64
+        ],
+        [
+          "深海地獄艦爆",
+          48
+        ],
+        [
+          "深海棲艦攻 Mark.II",
+          36
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        null,
+        6,
+        7,
+        8
+      ]
+    },
+    "1590": {
+      "name": "北方棲姫",
+      "shipType": "陸上施設",
+      "equipment": [
+        [
+          "5inch単装高射砲",
+          0
+        ],
+        [
+          "深海猫艦戦",
+          64
+        ],
+        [
+          "深海地獄艦爆",
+          68
+        ],
+        [
+          "深海復讐艦攻",
+          40
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        null,
+        6,
+        7,
+        8
+      ]
+    },
+    "1591": {
+      "name": "軽巡ツ級",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "5inch連装両用莢砲",
+          0
+        ],
+        [
+          "5inch連装両用莢砲",
+          0
+        ],
+        [
+          "深海ソナー Mk.II",
+          3
+        ],
+        [
+          "深海棲艦偵察機",
+          3
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        1,
+        1,
+        14,
+        10
+      ]
+    },
+    "1592": {
+      "name": "軽巡ツ級elite",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "5inch連装両用莢砲",
+          0
+        ],
+        [
+          "5inch連装両用莢砲",
+          0
+        ],
+        [
+          "深海ソナー Mk.II",
+          3
+        ],
+        [
+          "深海棲艦偵察機",
+          3
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        1,
+        1,
+        14,
+        10
+      ]
+    },
+    "1594": {
+      "name": "重巡ネ級",
+      "shipType": "重巡洋艦",
+      "equipment": [
+        [
+          "8inch三連装砲",
+          0
+        ],
+        [
+          "8inch三連装砲",
+          0
+        ],
+        [
+          "高速深海魚雷",
+          0
+        ],
+        [
+          "深海棲艦偵察機",
+          4
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        2,
+        2,
+        5,
+        10
+      ]
+    },
+    "1595": {
+      "name": "重巡ネ級elite",
+      "shipType": "重巡洋艦",
+      "equipment": [
+        [
+          "8inch三連装砲",
+          0
+        ],
+        [
+          "8inch三連装砲",
+          0
+        ],
+        [
+          "高速深海魚雷",
+          0
+        ],
+        [
+          "深海棲艦偵察機",
+          4
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        2,
+        2,
+        5,
+        10
+      ]
+    },
+    "1597": {
+      "name": "駆逐棲姫",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        1,
+        5,
+        null
+      ]
+    },
+    "1598": {
+      "name": "駆逐棲姫",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        1,
+        5,
+        null
+      ]
+    },
+    "1601": {
+      "name": "軽巡棲鬼",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "6inch連装速射砲",
+          0
+        ],
+        [
+          "6inch連装速射砲",
+          0
+        ],
+        [
+          "水上レーダ― Mark.II",
+          0
+        ],
+        [
+          "深海棲艦偵察機",
+          3
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        2,
+        2,
+        12,
+        10
+      ]
+    },
+    "1602": {
+      "name": "軽巡棲鬼",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "6inch連装速射砲",
+          0
+        ],
+        [
+          "6inch連装速射砲",
+          0
+        ],
+        [
+          "水上レーダ― Mark.II",
+          0
+        ],
+        [
+          "深海棲艦偵察機",
+          3
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        2,
+        2,
+        12,
+        10
+      ]
+    },
+    "1613": {
+      "name": "港湾棲姫",
+      "shipType": "陸上施設",
+      "equipment": [
+        [
+          "15inch要塞砲",
+          0
+        ],
+        [
+          "15inch要塞砲",
+          0
+        ],
+        [
+          "劣化徹甲弾",
+          0
+        ],
+        [
+          "深海復讐艦攻",
+          180
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        3,
+        3,
+        19,
+        8
+      ]
+    },
+    "1614": {
+      "name": "空母ヲ級flagship",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海猫艦戦改",
+          32
+        ],
+        [
+          "深海地獄艦爆",
+          32
+        ],
+        [
+          "深海復讐艦攻改",
+          27
+        ],
+        [
+          "深海復讐艦攻",
+          5
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        8
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1615": {
+      "name": "空母ヲ級flagship",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海猫艦戦改",
+          32
+        ],
+        [
+          "深海地獄艦爆改",
+          32
+        ],
+        [
+          "深海復讐艦攻改",
+          27
+        ],
+        [
+          "深海復讐艦攻改",
+          5
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        8
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1616": {
+      "name": "空母ヲ級改flagship",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海猫艦戦",
+          36
+        ],
+        [
+          "深海地獄艦爆",
+          36
+        ],
+        [
+          "深海復讐艦攻",
+          36
+        ],
+        [
+          "深海復讐艦攻",
+          36
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        8
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1617": {
+      "name": "空母ヲ級改flagship",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海猫艦戦改",
+          36
+        ],
+        [
+          "深海地獄艦爆",
+          36
+        ],
+        [
+          "深海復讐艦攻改",
+          36
+        ],
+        [
+          "深海復讐艦攻",
+          36
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        8
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1618": {
+      "name": "空母ヲ級改flagship",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海猫艦戦改",
+          36
+        ],
+        [
+          "深海地獄艦爆改",
+          36
+        ],
+        [
+          "深海復讐艦攻改",
+          36
+        ],
+        [
+          "深海復讐艦攻改",
+          36
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        8
+      ],
+      "carrierCiConfirmed": true
+    },
+    "1619": {
+      "name": "空母棲鬼",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海猫艦戦改",
+          48
+        ],
+        [
+          "深海地獄艦爆改",
+          48
+        ],
+        [
+          "深海復讐艦攻改",
+          48
+        ],
+        [
+          "深海対空レーダ―",
+          0
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        13
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1620": {
+      "name": "空母棲姫",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "深海猫艦戦改",
+          60
+        ],
+        [
+          "深海地獄艦爆改",
+          52
+        ],
+        [
+          "深海復讐艦攻改",
+          56
+        ],
+        [
+          "深海対空レーダ―",
+          0
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        13
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1621": {
+      "name": "駆逐イ級後期型elite",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "深海FCS+CIC",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        1,
+        14,
+        null
+      ]
+    },
+    "1622": {
+      "name": "駆逐ロ級後期型elite",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "深海FCS+CIC",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        1,
+        14,
+        null
+      ]
+    },
+    "1623": {
+      "name": "駆逐ハ級後期型elite",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "5inch連装砲",
+          null
+        ],
+        [
+          "深海FCS+CIC",
+          null
+        ],
+        [
+          "深海爆雷投射機 Mk.II",
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        1,
+        14,
+        15,
+        null
+      ]
+    },
+    "1637": {
+      "name": "PT小鬼群",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        5,
+        null,
+        null,
+        null
+      ]
+    },
+    "1638": {
+      "name": "PT小鬼群",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        5,
+        5,
+        null,
+        null
+      ]
+    },
+    "1639": {
+      "name": "PT小鬼群",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        5,
+        5,
+        null,
+        null
+      ]
+    },
+    "1640": {
+      "name": "PT小鬼群",
+      "shipType": "駆逐艦",
+      "equipment": [
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          "高速深海魚雷",
+          null
+        ],
+        [
+          null,
+          null
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        5,
+        5,
+        null,
+        null
+      ]
+    },
+    "1651": {
+      "name": "飛行場姫",
+      "shipType": "陸上施設",
+      "equipment": [
+        [
+          "深海解放陸爆Ace",
+          16
+        ],
+        [
+          "深海解放陸爆",
+          16
+        ],
+        [
+          "深海解放陸爆",
+          12
+        ],
+        [
+          "深海解放陸爆",
+          4
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        7,
+        7,
+        7,
+        7
+      ]
+    },
+    "1653": {
+      "name": "集積地棲姫",
+      "shipType": "陸上施設",
+      "equipment": [
+        [
+          "深海解放陸爆",
+          12
+        ],
+        [
+          "深海解放陸爆",
+          12
+        ],
+        [
+          "深海解放陸爆",
+          8
+        ],
+        [
+          "深海解放陸爆",
+          4
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        7,
+        7,
+        7,
+        7
+      ]
+    },
+    "1656": {
+      "name": "集積地棲姫-壊",
+      "shipType": "陸上施設",
+      "equipment": [
+        [
+          "深海解放陸爆Ace",
+          16
+        ],
+        [
+          "深海解放陸爆",
+          16
+        ],
+        [
+          "深海解放陸爆",
+          12
+        ],
+        [
+          "深海解放陸爆",
+          4
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        7,
+        7,
+        7,
+        7
+      ]
+    },
+    "1665": {
+      "name": "砲台小鬼",
+      "shipType": "沿岸砲台",
+      "equipment": [
+        [
+          "5inch沿岸設置砲",
+          null
+        ],
+        [
+          "5inch沿岸設置砲",
+          null
+        ],
+        [
+          "40mm二連装機関砲",
+          null
+        ],
+        [
+          "沿岸設置レーダー",
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        1,
+        1,
+        21,
+        13
+      ]
+    },
+    "1666": {
+      "name": "砲台小鬼",
+      "shipType": "沿岸砲台",
+      "equipment": [
+        [
+          "5inch沿岸設置砲",
+          null
+        ],
+        [
+          "40mm四連装機関砲",
+          null
+        ],
+        [
+          "40mm二連装機関砲",
+          null
+        ],
+        [
+          "沿岸設置レーダー",
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        1,
+        21,
+        21,
+        13
+      ]
+    },
+    "1667": {
+      "name": "砲台小鬼",
+      "shipType": "沿岸砲台",
+      "equipment": [
+        [
+          "5inch沿岸設置砲",
+          null
+        ],
+        [
+          "4inch連装両用砲+CIC",
+          null
+        ],
+        [
+          "40mm二連装機関砲",
+          null
+        ],
+        [
+          "沿岸設置レーダー",
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        1,
+        1,
+        21,
+        13
+      ]
+    },
+    "1671": {
+      "name": "離島棲姫",
+      "shipType": "陸上施設",
+      "equipment": [
+        [
+          "5inch沿岸設置砲",
+          0
+        ],
+        [
+          "5inch沿岸設置砲",
+          0
+        ],
+        [
+          "深海猫艦戦(爆装)",
+          32
+        ],
+        [
+          "深海猫艦戦(爆装)",
+          32
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        1,
+        1,
+        7,
+        7
+      ]
+    },
+    "1672": {
+      "name": "離島棲姫",
+      "shipType": "陸上施設",
+      "equipment": [
+        [
+          "5inch沿岸設置砲",
+          null
+        ],
+        [
+          "5inch沿岸設置砲",
+          null
+        ],
+        [
+          "40mm四連装機関砲",
+          null
+        ],
+        [
+          "沿岸設置レーダー",
+          null
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        1,
+        1,
+        21,
+        13
+      ]
+    },
+    "1762": {
+      "name": "軽母ヌ級elite",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "深海猫艦戦",
+          26
+        ],
+        [
+          "深海地獄艦爆",
+          23
+        ],
+        [
+          "深海復讐艦攻",
+          23
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        null
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1763": {
+      "name": "軽母ヌ級flagship",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "深海猫艦戦",
+          32
+        ],
+        [
+          "深海地獄艦爆",
+          29
+        ],
+        [
+          "深海復讐艦攻",
+          29
+        ],
+        [
+          "深海対空レーダ―",
+          0
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        13
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1764": {
+      "name": "軽母ヌ級flagship",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "深海猫艦戦改",
+          32
+        ],
+        [
+          "深海地獄艦爆改",
+          29
+        ],
+        [
+          "深海復讐艦攻改",
+          29
+        ],
+        [
+          "深海対空レーダ―",
+          0
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        13
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1765": {
+      "name": "軽母ヌ級改elite",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "深海攻撃哨戒鷹",
+          28
+        ],
+        [
+          "深海猫艦戦",
+          24
+        ],
+        [
+          "深海地獄艦爆",
+          18
+        ],
+        [
+          "深海復讐艦攻",
+          18
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        8,
+        6,
+        7,
+        8
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1766": {
+      "name": "軽母ヌ級改flagship",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "深海攻撃哨戒鷹改",
+          28
+        ],
+        [
+          "深海猫艦戦改",
+          28
+        ],
+        [
+          "深海地獄艦爆改",
+          20
+        ],
+        [
+          "深海復讐艦攻改",
+          20
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        8,
+        6,
+        7,
+        8
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1777": {
+      "name": "軽母ヌ級elite",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "夜猫深海艦戦",
+          26
+        ],
+        [
+          "夜深海艦爆",
+          23
+        ],
+        [
+          "夜復讐深海艦攻",
+          23
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        null
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1778": {
+      "name": "軽母ヌ級改elite",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "夜猫深海艦戦",
+          28
+        ],
+        [
+          "夜深海艦爆",
+          24
+        ],
+        [
+          "夜復讐深海艦攻",
+          18
+        ],
+        [
+          "夜復讐深海艦攻",
+          18
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        8
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1779": {
+      "name": "軽母ヌ級改flagship",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "深海猫艦戦改",
+          28
+        ],
+        [
+          "深海地獄艦爆改",
+          28
+        ],
+        [
+          "深海復讐艦攻改",
+          20
+        ],
+        [
+          "深海復讐艦攻改",
+          20
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        8,
+        8
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1862": {
+      "name": "軽巡ツ級flagship",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "5inch連装両用莢砲",
+          0
+        ],
+        [
+          "5inch連装両用莢砲",
+          0
+        ],
+        [
+          "深海ソナー Mk.II",
+          0
+        ],
+        [
+          "深海棲艦偵察機",
+          3
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        1,
+        1,
+        14,
+        10
+      ]
+    },
+    "1898": {
+      "name": "バタビア沖棲姫",
+      "shipType": "高速戦艦",
+      "equipment": [
+        [
+          "深海8inch三連装砲 Mk.9",
+          0
+        ],
+        [
+          "深海8inch三連装砲 Mk.9",
+          0
+        ],
+        [
+          "高速深海魚雷 mod.3",
+          0
+        ],
+        [
+          "深海水上偵察観測機",
+          6
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        2,
+        2,
+        5,
+        10
+      ]
+    },
+    "1899": {
+      "name": "バタビア沖棲姫",
+      "shipType": "高速戦艦",
+      "equipment": [
+        [
+          "深海8inch三連装砲 Mk.9",
+          0
+        ],
+        [
+          "深海8inch三連装砲 Mk.9",
+          0
+        ],
+        [
+          "高速深海魚雷 mod.3",
+          0
+        ],
+        [
+          "深海水上偵察観測機",
+          6
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        2,
+        2,
+        5,
+        10
+      ]
+    },
+    "1901": {
+      "name": "バタビア沖棲姫-壊",
+      "shipType": "高速戦艦",
+      "equipment": [
+        [
+          "深海8inch三連装砲 Mk.9",
+          0
+        ],
+        [
+          "深海8inch三連装砲 Mk.9",
+          0
+        ],
+        [
+          "高速深海魚雷 mod.3",
+          0
+        ],
+        [
+          "深海水上偵察観測機",
+          6
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        2,
+        2,
+        5,
+        10
+      ]
+    },
+    "1902": {
+      "name": "バタビア沖棲姫-壊",
+      "shipType": "高速戦艦",
+      "equipment": [
+        [
+          "深海8inch三連装砲 Mk.9",
+          0
+        ],
+        [
+          "深海8inch三連装砲 Mk.9",
+          0
+        ],
+        [
+          "高速深海魚雷 mod.3",
+          0
+        ],
+        [
+          "深海水上偵察観測機",
+          6
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        2,
+        2,
+        5,
+        10
+      ]
+    },
+    "1904": {
+      "name": "軽巡ヘ級改flagship",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "6inch連装速射砲",
+          null
+        ],
+        [
+          "6inch連装速射砲",
+          null
+        ],
+        [
+          "深海爆雷投射機",
+          null
+        ],
+        [
+          "深海ソナー",
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        2,
+        2,
+        15,
+        14
+      ]
+    },
+    "1905": {
+      "name": "軽巡ヘ級flagship",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "6inch連装速射砲",
+          null
+        ],
+        [
+          "6inch連装速射砲",
+          null
+        ],
+        [
+          "深海爆雷投射機",
+          null
+        ],
+        [
+          "深海ソナー",
+          null
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": false,
+      "types": [
+        2,
+        2,
+        15,
+        14
+      ]
+    },
+    "1922": {
+      "name": "集積地棲姫II",
+      "shipType": "陸上施設",
+      "equipment": [
+        [
+          "深海解放陸爆Ace",
+          12
+        ],
+        [
+          "深海解放陸爆",
+          12
+        ],
+        [
+          "深海解放陸爆",
+          12
+        ],
+        [
+          "深海解放陸爆",
+          12
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        7,
+        7,
+        7,
+        7
+      ]
+    },
+    "1925": {
+      "name": "集積地棲姫II-壊",
+      "shipType": "陸上施設",
+      "equipment": [
+        [
+          "深海解放陸爆Ace",
+          18
+        ],
+        [
+          "深海解放陸爆Ace",
+          18
+        ],
+        [
+          "深海解放陸爆",
+          18
+        ],
+        [
+          "深海解放陸爆",
+          18
+        ]
+      ],
+      "spotting": null,
+      "carrierCutin": null,
+      "types": [
+        7,
+        7,
+        7,
+        7
+      ]
+    },
+    "1971": {
+      "name": "南太平洋空母棲姫",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "夜猫深海艦戦",
+          22
+        ],
+        [
+          "夜深海艦爆",
+          22
+        ],
+        [
+          "深海地獄艦爆改",
+          22
+        ],
+        [
+          "夜復讐深海艦攻",
+          11
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        7,
+        8
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1974": {
+      "name": "南太平洋空母棲姫-壊",
+      "shipType": "正規空母",
+      "equipment": [
+        [
+          "夜猫深海艦戦",
+          23
+        ],
+        [
+          "夜深海艦爆",
+          23
+        ],
+        [
+          "深海地獄艦爆改",
+          22
+        ],
+        [
+          "夜復讐深海艦攻",
+          22
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        6,
+        7,
+        7,
+        8
+      ],
+      "carrierCiConfirmed": null
+    },
+    "1998": {
+      "name": "軽巡ト級flagship",
+      "shipType": "軽巡洋艦",
+      "equipment": [
+        [
+          "5inch連装両用莢砲",
+          0
+        ],
+        [
+          "5inch連装両用莢砲",
+          0
+        ],
+        [
+          "深海対空レーダーMark.III+FCS",
+          0
+        ],
+        [
+          "深海海猫水偵",
+          3
+        ]
+      ],
+      "spotting": true,
+      "carrierCutin": false,
+      "types": [
+        1,
+        1,
+        13,
+        10
+      ]
+    },
+    "2059": {
+      "name": "ヒ船団棲姫",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "深海戦爆複座鷹",
+          11
+        ],
+        [
+          "夜復讐深海艦攻II",
+          16
+        ],
+        [
+          "夜猫深海艦戦II",
+          2
+        ],
+        [
+          "深海戦爆複座鷹",
+          2
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        7,
+        8,
+        6,
+        7
+      ],
+      "carrierCiConfirmed": null
+    },
+    "2060": {
+      "name": "ヒ船団棲姫",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "深海戦爆複座鷹改",
+          16
+        ],
+        [
+          "夜復讐深海艦攻II",
+          12
+        ],
+        [
+          "夜猫深海艦戦II",
+          2
+        ],
+        [
+          "深海戦爆複座鷹改",
+          1
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        7,
+        8,
+        6,
+        7
+      ],
+      "carrierCiConfirmed": null
+    },
+    "2061": {
+      "name": "ヒ船団棲姫-壊",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "深海戦爆複座鷹改",
+          22
+        ],
+        [
+          "夜復讐深海艦攻II",
+          32
+        ],
+        [
+          "夜猫深海艦戦II",
+          8
+        ],
+        [
+          "深海戦爆複座鷹",
+          8
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        7,
+        8,
+        6,
+        7
+      ],
+      "carrierCiConfirmed": null
+    },
+    "2062": {
+      "name": "ヒ船団棲姫-壊",
+      "shipType": "軽空母",
+      "equipment": [
+        [
+          "深海戦爆複座鷹改",
+          22
+        ],
+        [
+          "夜復讐深海艦攻II",
+          32
+        ],
+        [
+          "夜猫深海艦戦II",
+          8
+        ],
+        [
+          "深海戦爆複座鷹改",
+          8
+        ]
+      ],
+      "spotting": false,
+      "carrierCutin": true,
+      "types": [
+        7,
+        8,
+        6,
+        7
+      ],
+      "carrierCiConfirmed": null
+    }
+  }
+}

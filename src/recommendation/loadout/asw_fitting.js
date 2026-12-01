@@ -77,6 +77,36 @@ function fitAviationPackage(store,scheme,original,inventory,keep){
   return [original,...beam].sort(compare)[0];
 }
 
+// On mixed routes a light carrier may add one ASW aircraft while retaining
+// its other fighter/attack slots. Keep each feasible slot as a separate
+// proposal; the route evaluator compares air power, ASW and combat afterward.
+function aviationOpeningVariants(store,scheme,inventory,heldSlots=[]){
+  const held=new Map(heldSlots.filter(Boolean).map(row=>[row.id,row.keep||{}])),result=[];
+  const pool=inventory.filter(item=>[7,8,25,26].includes(kind(item.master))&&
+    ([25,26].includes(kind(item.master))||Number(item.master.api_tais)>0));
+  for(const entry of scheme.ships){
+    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    if(Number(master?.api_stype)!==7||reading(store,entry).opening===true)continue;
+    const reserved=new Set(scheme.ships.flatMap(row=>row.slots.concat(row.ex)).filter(id=>id>0));
+    const keep=held.get(entry.id)||{},target={ship,master};
+    for(let slot=0;slot<entry.slots.length;slot++){
+      if(keep[slot]||capacity(target,slot)<=0)continue;
+      let best=null,bestPower=-Infinity;
+      for(const item of pool){
+        if(reserved.has(item.id))continue;
+        try{if(!canEquip(store,entry.id,item.id,slot)||item.sourceShipId&&item.sourceShipId!==entry.id&&
+          !acceptsOtherSlot(store,entry.id,item.id,slot))continue;}catch(_){continue;}
+        const fitted={...entry,slots:entry.slots.slice()};fitted.slots[slot]=item.id;
+        const assessment=reading(store,fitted);
+        if(assessment.opening!==true||assessment.status!=='known')continue;
+        if((assessment.power??0)>bestPower){best=fitted;bestPower=assessment.power??0;}
+      }
+      if(best)result.push({...scheme,ships:scheme.ships.map(row=>row.id===entry.id?best:row)});
+    }
+  }
+  return result;
+}
+
 // On the 7-4 coastal route the DEs can cover the submarine pack, leaving a
 // destroyer with enough ASW for a two-gun/sonar outfit. Generate a complete
 // legal outfit; never assume a sonar alone reaches the opening-ASW threshold.
@@ -203,6 +233,24 @@ function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[]
     const hybrid=coastalHybrid(store,filled,inventory,heldSlots,profile);
     if(hybrid&&!results.some(r=>JSON.stringify(r)===JSON.stringify(hybrid)))results.push(hybrid);
   }
+  if(!pure)for(const variant of aviationOpeningVariants(store,scheme,inventory,heldSlots)){
+    if(!results.some(row=>JSON.stringify(row)===JSON.stringify(variant)))results.push(variant);
+    // Once aviation supplies opening ASW, also let a surplus surface escort
+    // refit for guns/AA. Candidate selection must still check the complete
+    // fleet's ASW coverage, air state, inventory and held slots.
+    const policy=require('./loadout_policy'),selected=policy.aswEscortIds(store,variant.ships,
+      policy.aswEscortLimit(profile,store),profile);
+    let changed=false;
+    const freed={...variant,ships:variant.ships.map(entry=>({...entry,slots:entry.slots.map((id,k)=>{
+      const item=store.const.$equips[store.info.equips[id]?.api_slotitem_id];
+      if(!selected.has(entry.id)&&!held.get(entry.id)?.[k]&&isAswWeapon(item)){changed=true;return -1;}
+      return id;
+    })}))};
+    if(changed){
+      const fitted=policy.completeCombatLoadout(store,freed,inventory,{area:profile.area,asw:true,profile,heldSlots});
+      if(!results.some(row=>JSON.stringify(row)===JSON.stringify(fitted)))results.push(fitted);
+    }
+  }
   return results;
 }
-module.exports={fitAswLoadouts,aswCandidates,coastalHybrid};
+module.exports={fitAswLoadouts,aswCandidates,coastalHybrid,aviationOpeningVariants};

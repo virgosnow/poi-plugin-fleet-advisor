@@ -112,6 +112,8 @@ test('en-route and boss teams both retain three- and four-land-attacker alternat
    assert(shapes.some(types=>types.filter(t=>t===47).length===3&&types.includes(48)),`team ${rid}: three attackers and fighter`);
    assert(shapes.some(types=>types.filter(t=>t===47).length===3&&types.includes(49)),`team ${rid}: three attackers and scout`);
    assert(shapes.some(types=>types.filter(t=>t===47).length===4),`team ${rid}: four attackers`);
+   const original=draft.find(b=>b.rid===rid).slots.map(slot=>s.const.$equips[s.info.equips[slot.itemId]?.api_slotitem_id]?.api_type[2]);
+   assert([...shapes,original].some(types=>types.filter(t=>t===47).length===2&&types.filter(t=>t===48).length===2),`team ${rid}: two attackers and two fighters remain available`);
  }
  for(const plan of plans){
    assert(base.validatePlan(s,{...options,bases:plan}).valid);assert.deepEqual(plan.map(b=>b.targets),[['M','M'],['I','I']]);
@@ -128,6 +130,51 @@ test('en-route and boss teams both retain three- and four-land-attacker alternat
  assert(split.length>0,'mixed ASW and surface waves can still consider refits');
  for(const plan of split){assert.deepEqual(plan[1].targets,['B','I']);assert(plan[1].slots.some(slot=>slot.itemId===5));}
 });
+test('mixed enemy formations are detected for 6-4 and 7-4 en-route nodes',()=>{
+ const on64=base.nodesFor('6-4',['C','E','N']);
+ assert.equal(on64.find(node=>node.id==='C').mixedAsw,false);
+ assert.equal(on64.find(node=>node.id==='E').mixedAsw,true);
+ assert.equal(on64.find(node=>node.id==='N').ground,true);
+ for(const node of base.nodesFor('7-4',['J','L','P']))assert.equal(node.mixedAsw,true,node.id);
+});
+test('6-5 considers two attackers and two fighters even when the current base has none',()=>{
+ const s=setup();s.info.ships={};s.airbaseSync={complete:true,relocationsComplete:true};
+ s.info.airbase=s.info.airbase.filter(row=>row.api_area_id===6&&row.api_rid===1);
+ s.info.airbase[0].api_plane_info=[1,2,3,4].map((id,i)=>({api_squadron_id:i+1,api_slotid:id,api_count:18,api_max_count:18,api_state:1}));
+ s.info.equips[22]={api_slotitem_id:1022,api_alv:7,api_level:0};
+ s.const.$equips[1022]={...s.const.$equips[1020],api_name:'另一架战斗机'};
+ const draft=base.sourceBases(s,'6-5');draft[0].targets=['M','M'];
+ const options={area:'6-5',routeNodes:['I','M'],bases:draft,scheme:{ships:[]}};
+ const fit=base.aircraftAlternatives(s,options).find(plan=>{
+  const types=plan[0].slots.map(slot=>s.const.$equips[s.info.equips[slot.itemId]?.api_slotitem_id]?.api_type[2]);
+  return types.filter(type=>type===47).length===2&&types.filter(type=>type===48).length===2;
+ });
+ assert(fit,'two-fighter strike fit is an actual combat candidate');
+ assert(base.validatePlan(s,{...options,bases:fit}).valid);
+});
+test('6-4 mixed en-route battle retains land attack and patrol candidates amid carrier aircraft',()=>{
+ const s=setup();s.info.ships={};s.airbaseSync={complete:true,relocationsComplete:true};
+ s.info.airbase=s.info.airbase.filter(row=>row.api_area_id===6&&row.api_rid===1);
+ for(const id of [31,32]){
+  s.info.equips[id]={api_slotitem_id:1000+id,api_alv:7,api_level:0};
+  s.const.$equips[1000+id]={api_name:`东海${id}`,api_type:[0,0,47],api_distance:8,api_tyku:0,api_raig:0,api_baku:2,api_tais:11};
+ }
+ for(let id=101;id<=108;id++){
+  s.info.equips[id]={api_slotitem_id:1000+id,api_alv:7,api_level:0};
+  s.const.$equips[1000+id]={api_name:`舰攻${id}`,api_type:[0,0,8],api_distance:8,api_tyku:3,api_raig:22,api_baku:10,api_tais:9};
+ }
+ const draft=base.sourceBases(s,'6-4');draft[0].targets=['E','E'];draft[0].targetsLocked=true;
+ const options={area:'6-4',routeNodes:['E','N'],bases:draft,scheme:{ships:[]}};
+ const candidates=base.aircraftAlternatives(s,options);
+ const fit=candidates.find(plan=>{
+  const planes=plan[0].slots.map(slot=>s.const.$equips[s.info.equips[slot.itemId]?.api_slotitem_id]);
+  return planes.filter(item=>item?.api_tais>=7&&item.api_type[2]===47).length===2&&planes.filter(item=>item?.api_raig>0).length===2;
+ });
+ assert(fit,'a mixed surface and dedicated patrol fit is compared outside 7-4');
+ assert.deepEqual(fit[0].targets,['E','E']);assert(base.validatePlan(s,{...options,bases:fit}).valid);
+ draft[0].slots[0].locked=true;
+ for(const plan of base.aircraftAlternatives(s,options))assert.equal(plan[0].slots[0].itemId,1);
+});
 test('7-4 can compare four available land attackers on both boss waves',()=>{
  const s=setup();s.info.ships={};s.airbaseSync={complete:true,relocationsComplete:true};
  s.info.airbase=s.info.airbase.filter(b=>b.api_area_id===7);
@@ -143,6 +190,48 @@ test('7-4 can compare four available land attackers on both boss waves',()=>{
  assert.equal(new Set(four[0].slots.map(slot=>slot.itemId)).size,4);
  draft[0].slots[1].locked=true;
  for(const plan of base.aircraftAlternatives(s,options))assert.equal(plan[0].slots[1].itemId,20);
+});
+test('7-4 mixed Boss compares two land attackers with two ASW aircraft',()=>{
+ const s=setup();s.info.ships={};s.airbaseSync={complete:true,relocationsComplete:true};
+ s.info.airbase=s.info.airbase.filter(b=>b.api_area_id===7);
+ for(const id of [31,32]){
+  s.info.equips[id]={api_slotitem_id:1000+id,api_alv:7,api_level:0};
+  s.const.$equips[1000+id]={api_name:`东海${id}`,api_type:[0,0,47],api_distance:8,api_tyku:0,api_raig:0,api_baku:2,api_tais:11};
+ }
+ // A large pool of high-scoring carrier ASW aircraft must not crowd the
+ // dedicated land patrol planes out before mixed-target shapes are compared.
+ for(let id=101;id<=108;id++){
+  s.info.equips[id]={api_slotitem_id:1000+id,api_alv:7,api_level:0};
+  s.const.$equips[1000+id]={api_name:`舰攻${id}`,api_type:[0,0,8],api_distance:8,api_tyku:3,api_raig:22,api_baku:10,api_tais:9};
+ }
+ const draft=base.sourceBases(s,'7-4');draft[0].targets=['P','P'];
+ const options={area:'7-4',routeNodes:['A','B','E','J','P'],bases:draft,scheme:{ships:[]}};
+ const fit=base.aircraftAlternatives(s,options).find(plan=>{
+  const slots=plan[0].slots.map(slot=>s.const.$equips[s.info.equips[slot.itemId]?.api_slotitem_id]);
+  return slots.filter(item=>item?.api_tais>=7&&item?.api_type[2]===47).length===2&&slots.filter(item=>item?.api_raig>0).length===2;
+ });
+ assert(fit,'both ASW and surface aircraft must reach the fleet-specific comparison');
+ assert(base.validatePlan(s,{...options,bases:fit}).valid);
+ draft[0].slots[0].locked=true;
+ for(const candidate of base.aircraftAlternatives(s,options))assert.equal(candidate[0].slots[0].itemId,3);
+});
+test('7-4 boss baseline keeps at least two surface attackers when available',()=>{
+ const s=setup();s.info.ships={};s.airbaseSync={complete:true,relocationsComplete:true};
+ s.info.airbase=s.info.airbase.filter(b=>b.api_area_id===7);
+ for(const id of [22,23,24]){
+  s.info.equips[id]={api_slotitem_id:1000+id,api_alv:7,api_level:0};
+  s.const.$equips[1000+id]={api_name:`强陆战${id}`,api_type:[0,0,48],api_distance:8,api_tyku:12,api_raig:0,api_baku:0,api_tais:0};
+ }
+ const enemies=require('../../data/sortie/enemy_catalog.json').enemies;
+ const node=require('../../data/sortie/encounters/7-4.json').nodes.P;
+ const ids=new Set(Object.values(node.phases).flatMap(p=>p.patterns.flatMap(f=>f.enemyShips.map(e=>e.apiId))));
+ let index=9000;for(const enemy of enemies.filter(e=>ids.has(e.apiId)))for(const item of enemy.equipment||[]){
+  if(!(item.slotCapacity>0)||!item.name||/砲|魚雷|電探|レーダ|ソナー|爆雷|探照灯|機銃|徹甲弾|高射装置|FCS|CIC/i.test(item.name))continue;
+  s.const.$equips[index++]={api_name:item.name,api_type:[0,0,/偵察/.test(item.name)?10:6],api_tyku:5};
+ }
+ const result=base.recommendLandBases(s,{area:'7-4',routeNodes:['A','B','E','J','P'],scheme:{ships:[]}});
+ const types=result.bases[0].slots.map(slot=>s.const.$equips[s.info.equips[slot.itemId]?.api_slotitem_id]?.api_type?.[2]);
+ assert(types.filter(type=>type===47).length>=2,`surface strike fit: ${types}`);
 });
 test('inventory excludes fleet and other base donors and nonready owned slots',()=>{
  const s=setup(),rows=base.inventory(s,{area:'6-5',baseRid:1}),ids=rows.map(r=>r.itemId);

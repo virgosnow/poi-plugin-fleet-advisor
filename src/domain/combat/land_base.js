@@ -8,7 +8,7 @@ const ranges=[[0,9],[10,24],[25,39],[40,54],[55,69],[70,84],[85,99],[100,120]];
 const fighterBonus=[0,0,2,5,9,14,14,22],bomberBonus=[0,0,1,1,1,3,3,6];
 const fighters=new Set([6,45,48,56]),airCombat=new Set([6,7,8,11,45,47,48,53,56,91]);
 const scouts=new Set([9,10,41,49,59,94]),surfaceAttack=new Set([7,8,11,47,53,91]);
-const aswAttack=new Set([8,10,11,25,26,47,53,91]);
+const aswAttack=new Set([7,8,10,11,25,26,47,53,91]);
 const finite=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const critical=require('./critical_reference');
 const targetModifiers=require('./land_base_target_modifiers');

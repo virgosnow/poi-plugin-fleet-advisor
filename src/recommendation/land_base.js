@@ -8,7 +8,8 @@ const {sortBases,createBaseSorter}=require('./land_base_order');
 const {eligiblePlane}=require('../domain/fleet/airbase_relocation');
 const RECON_TYPES=new Set([9,10,41,49,59,94]);
 const SURFACE_TYPES=new Set([7,8,11,47,53,57,58,91]);
-const ASW_TYPES=new Set([7,8,10,11,25,26,47,53,57,58,91]);
+// Keep candidate eligibility consistent with the base combat model.
+const ASW_TYPES=land.aswAttack;
 const typeOf=master=>Number(master?.api_type?.[2]);
 const validId=id=>Number.isSafeInteger(Number(id))&&Number(id)>0;
 const mapFor=area=>maps.find(map=>map.id===area&&map.available);
@@ -73,8 +74,16 @@ function nodesFor(area,routeNodes){
       .map(enemy=>({armor:upper(enemy.stats?.装甲),hp:upper(enemy.stats?.耐久)}))
       .filter(enemy=>positive(enemy.armor)&&positive(enemy.hp)&&enemy.hp>0);
     const notable=map.notableNodes?.find(node=>node.id===id),boss=map.bossNodes.includes(id);
-    return {id,index,radius,kind:data.kind,boss,enemyAir:air.length?Math.max(...air):null,defenses,
-      ground:!!notable?.targetTypes?.includes('installation'),mixedAsw:!!notable?.targetTypes?.includes('submarine'),
+    // Detect a genuinely mixed enemy formation, including en-route nodes not
+    // separately annotated in the base map catalogue. Unknown enemy types do
+    // not count as either surface or submarine evidence.
+    const mixedAsw=patterns.some(pattern=>{
+      const types=[...(pattern.enemyShips||[]),...(pattern.escortFleet?.enemyShips||[])]
+        .map(ship=>enemyCatalog.get(ship.apiId)?.shipType).filter(type=>typeof type==='string'&&type);
+      return types.some(type=>/潜水/.test(type))&&types.some(type=>!/潜水/.test(type));
+    });
+    return {id,index,area,radius,kind:data.kind,boss,enemyAir:air.length?Math.max(...air):null,defenses,
+      ground:!!notable?.targetTypes?.includes('installation'),mixedAsw:!!notable?.targetTypes?.includes('submarine')||mixedAsw,
       // Start with the objective, not the node with the largest air number.
       // Forward assignments are compared with combat scenarios later.
       priority:boss?1000:(data.kind==='battle'?250:data.kind==='asw'?180:80)+Math.min(100,Math.max(0,...air)*0.2)};
@@ -179,6 +188,14 @@ function shortlist(rows,target,oldIds,score=itemScore){
   add(attackers.filter(row=>distance(row)>=target.radius),8);
   add(escorts.filter(row=>distance(row)>=target.radius),8);
   add(asw.filter(row=>distance(row)>=target.radius),5);
+  // A mixed Boss may need several dedicated patrol aircraft. High surface
+  // scores on carrier aircraft otherwise fill the generic ASW shortlist and
+  // hide available Tokai before the mixed fits are ever considered.
+  if(target.mixedAsw){
+    add(asw.filter(row=>distance(row)>=target.radius&&[47,53].includes(typeOf(row.master))),4);
+    add(attackers.filter(row=>distance(row)>=target.radius&&[47,53].includes(typeOf(row.master))&&
+      attackScore(row,target)>0),4);
+  }
   add(scouts,5);
   add(attackers,3);add(escorts,3);add(asw,3);
   const result=[...picked.values()];
@@ -203,11 +220,12 @@ function candidateFor(store,base,target,available,lockedSlots,requiredTargets=[]
     const item=store?.info?.equips?.[id],master=store?.const?.$equips?.[item?.api_slotitem_id],type=typeOf(master);
     const attack=!!master&&attackScore({master,item},target)>0;
     categories.set(id,{fighter:[6,45,48,56].includes(type),recon:RECON_TYPES.has(type),asw:ASW_TYPES.has(type)&&Number(master?.api_tais)>=7,
+      landAsw:[47,53].includes(type)&&Number(master?.api_tais)>=7,
       attack,landAttack:attack&&[47,53].includes(type),distance:Number(master?.api_distance)});
   }
   const fitsShape=(slots,remaining)=>{
     if(!shape)return true;
-    const counts={fighter:0,recon:0,attack:0,landAttack:0};
+    const counts={fighter:0,recon:0,attack:0,landAttack:0,asw:0,landAsw:0};
     for(const slot of slots){const c=categories.get(Number(slot.itemId));if(c)for(const key of Object.keys(counts))if(c[key])counts[key]++;}
     return Object.entries(shape).every(([key,wanted])=>counts[key]<=wanted&&counts[key]+remaining>=wanted);
   };
@@ -229,14 +247,15 @@ function candidateFor(store,base,target,available,lockedSlots,requiredTargets=[]
     // only the highest attack totals would prune every useful escort fighter.
     const direct=new Map(),extended=new Map(),needed=Math.max(...targets.map(node=>node.radius));
     for(const beam of next){
-      let fighters=0,recon=0,asw=0,attack=0,directRange=true;
+      let fighters=0,recon=0,asw=0,landAsw=0,attack=0,landAttack=0,directRange=true;
       for(const slot of beam.slots){const category=categories.get(Number(slot.itemId));
         if(category?.fighter)fighters++;if(category?.recon)recon++;if(category?.asw)asw++;if(category?.attack)attack++;
+        if(category?.landAsw)landAsw++;if(category?.landAttack)landAttack++;
         if(category&&(!Number.isFinite(category.distance)||category.distance<needed))directRange=false;}
       // Reserve half the beam for aircraft that can reach without extension.
       // Otherwise dozens of stronger short-range interceptors crowd out every
       // feasible Boss combination before range is checked.
-      const lane=directRange?direct:extended,key=`${fighters}:${recon}:${asw}:${attack}`;
+      const lane=directRange?direct:extended,key=`${fighters}:${recon}:${asw}:${attack}:${landAsw}:${landAttack}`;
       let group=lane.get(key);if(!group){group={rows:[],seen:new Set()};lane.set(key,group);}
       // Slot permutations of the same aircraft should not occupy all four
       // places for a composition before scouts or other aircraft can compete.
@@ -287,7 +306,14 @@ function candidateFor(store,base,target,available,lockedSlots,requiredTargets=[]
     // The bonus rewards retaining a strike capability, not every additional
     // bomber: otherwise a useful recon aircraft can never win the comparison.
     const strikeValue=entry=>entry.score+90;
-    if(usable.length)best=usable.reduce((a,b)=>strikeValue(a)>=strikeValue(b)?a:b);
+    if(usable.length){
+      // 7-4's surface flagship must be sunk for every gauge step. A single
+      // attack plane beside three fighters is a poor baseline for the later
+      // fleet-specific comparison when a stronger strike fit is available.
+      const strikes=target.area==='7-4'&&target.boss?usable.filter(entry=>
+        entry.reading.slots.filter(slot=>surfaceAttack(slot,target)).length>=2):[];
+      best=(strikes.length?strikes:usable).reduce((a,b)=>strikeValue(a)>=strikeValue(b)?a:b);
+    }
   }
   return best;
 }
@@ -500,7 +526,18 @@ function recommendLandBases(store,{area,routeNodes,scheme,bases,lockedSlots=[]}=
       // lacks their enemy armor/AA detail. Keep them manually selectable; do
       // not auto-divert a squadron based on an incomplete simulation.
       for(const target of explicit.length?[nodes.find(node=>node.id===explicit[0])]:ordered.filter(node=>node.kind!=='aerialRaid')){
-        const fit=candidateFor(store,base,target,available,lockedSlots,explicit.map(id=>nodes.find(node=>node.id===id)));if(!fit)continue;
+        const required=explicit.map(id=>nodes.find(node=>node.id===id));
+        let fit=candidateFor(store,base,target,available,lockedSlots,required);if(!fit)continue;
+        if(target.area==='7-4'&&target.boss){
+          // Reserve an offensive baseline even when the generic bounded beam
+          // is crowded by very strong fighters. The fleet-specific combat
+          // selector still compares it with other legal shapes afterwards.
+          const shapes=[{landAttack:4,attack:4,fighter:0,recon:0},
+            {landAttack:3,attack:3,fighter:1,recon:0},{landAttack:3,attack:3,fighter:0,recon:1},
+            {landAttack:2,attack:2,fighter:2,recon:0},{landAttack:2,attack:2,fighter:1,recon:1}];
+          const strikeFits=shapes.map(shape=>candidateFor(store,base,target,available,lockedSlots,required,shape)).filter(Boolean);
+          if(strikeFits.length)fit=strikeFits.reduce((a,b)=>a.score>=b.score?a:b);
+        }
         // Boss concentration is the baseline. A forward or ASW diversion is
         // considered later against actual fleet-specific combat scenarios;
         // high enemy air alone does not prove an air-raid node is worthwhile.
@@ -571,8 +608,13 @@ function aircraftAlternatives(store,{area,routeNodes,bases,scheme}={}){
     if(targets[0].kind==='asw')continue;
     const available=inventory(store,{area,bases,scheme,baseRid:base.rid});
     const evaluationCache=new Map();
-    const fits=[null,{landAttack:3,attack:3,fighter:1,recon:0},{landAttack:3,attack:3,fighter:0,recon:1},
-      {landAttack:4,attack:4,fighter:0,recon:0},{landAttack:2,attack:2,fighter:1,recon:1}]
+    const shapes=[null,{landAttack:3,attack:3,fighter:1,recon:0},{landAttack:3,attack:3,fighter:0,recon:1},
+      {landAttack:4,attack:4,fighter:0,recon:0},{landAttack:2,attack:2,fighter:1,recon:1},
+      {landAttack:2,attack:2,fighter:2,recon:0}];
+    if(targets.some(node=>node.mixedAsw))shapes.push(
+      {landAttack:2,attack:2,asw:2,landAsw:2,fighter:0,recon:0},{landAttack:3,attack:3,asw:1,fighter:0,recon:0},
+      {landAttack:2,attack:2,asw:1,fighter:1,recon:0},{landAttack:2,attack:2,asw:1,fighter:0,recon:1});
+    const fits=shapes
       .map(shape=>candidateFor(store,base,targets[0],available,[],targets.slice(1),shape,evaluationCache)).filter(Boolean);
     const current=JSON.stringify(base.slots.map(slot=>slot.itemId)),seen=new Set([current]),rows=[];
     for(const entry of fits){
@@ -583,7 +625,7 @@ function aircraftAlternatives(store,{area,routeNodes,bases,scheme}={}){
     if(rows.length)perBase.push(rows);
   }
   const result=[];
-  for(let i=0;i<5;i++)for(const rows of perBase)if(rows[i])result.push(rows[i]);
+  for(let i=0;i<10;i++)for(const rows of perBase)if(rows[i])result.push(rows[i]);
   // Compare a bounded number of reciprocal occupied-slot swaps across the
   // same world's squadrons. Preserve held slots and never infer a move to an
   // empty slot. The actual game state must still match both instances.

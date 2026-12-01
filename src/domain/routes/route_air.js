@@ -111,6 +111,7 @@ function nodeAir(area,id,node,cross,encounterStage='unknown',gaugePhase){
   const pureSubmarines=knownShips.length>0&&knownShips.every(s=>s&&['潜水艦','潜水空母'].includes(s.shipType));
   const enemyJets=knownShips.some(s=>s?.equipment?.some(e=>/噴式.*(?:戦闘|爆撃)|jet.*(?:fighter|bomber)/i.test(e.name||'')));
   return {id,kind:node.kind,boss:!!node.boss,pureSubmarines,enemyJets,antiAir:antiAirEnvelope([...patterns,...crossPatterns]),
+    enemyAirCombat:require('../combat/enemy_air_combat').enemyAirCombat([...patterns,...crossPatterns],node.kind),
     airFormations:[...patterns,...variants.map(v=>({enemyAirPower:v.air,enemyShips:(v.apiIds||[]).map(apiId=>({apiId})),
       escortFleet:v.escortApiIds?.length?{enemyShips:v.escortApiIds.map(apiId=>({apiId}))}:null}))],
     enemyAirPower:issues.length||bounds.length?null:maximum,knownEnemyAirPower:maximum,

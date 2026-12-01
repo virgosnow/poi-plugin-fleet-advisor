@@ -71,6 +71,32 @@ test('aircraft slot positions and attack capability are checked separately from 
   f.target.master.api_maxeq=[0,0,0];assert.equal(f.read().power,0);
   f.target.master.api_stype=18;f.target.master.api_name='大鳳改';assert.equal(f.read().power,0);
 });
+test('mixed-route carrier ASW alternatives keep real stock and manual slot locks',()=>{
+  const f=fixture({name:'大鷹改',stype:7});f.target.master.api_maxeq=[18,14,5];
+  f.store.const.$shipTypes[7].api_equip_type[6]=1;f.store.const.$shipTypes[7].api_equip_type[8]=1;
+  const a=f.gear(101,6,0,'战斗机甲'),b=f.gear(102,6,0,'战斗机乙'),c=f.gear(103,6,0,'战斗机丙');
+  const plane=f.gear(97,8,6,'天山');f.target.ship.api_slot=[a,b,c];
+  const scheme={fleet:1,ships:[{id:1,slots:[a,b,c],ex:0}]};
+  const inventory=Object.values(f.store.info.equips).map(item=>({id:item.api_id,master:f.store.const.$equips[item.api_slotitem_id]}));
+  const {aviationOpeningVariants}=require('../../../src/recommendation/loadout/asw_fitting');
+  const before=JSON.stringify(f.store),variants=aviationOpeningVariants(f.store,scheme,inventory,[{...scheme.ships[0],keep:{0:true}}]);
+  assert(variants.length>0);assert(variants.every(v=>v.ships[0].slots[0]===a&&v.ships[0].slots.includes(plane)));
+  assert(variants.every(v=>require('../../../src/domain/combat/asw_combat').reading(f.store,v.ships[0]).opening===true));
+  assert.equal(JSON.stringify(f.store),before);
+  const ordinary=structuredClone(f.store);ordinary.const.$ships[1].api_name='隼鷹改二';ordinary.info.ships[1].api_taisen=[20,20];
+  const ordinaryInventory=inventory.map(item=>({...item,master:ordinary.const.$equips[item.id]}));
+  assert.equal(aviationOpeningVariants(ordinary,scheme,ordinaryInventory,[]).length,0,'ineligible ordinary carrier is not claimed to have opening ASW');
+});
+test('a mixed fleet compares a carrier opening attack alongside a separately equipped escort',()=>{
+  const f=fixture({name:'Jervis改',stype:2});f.target.ship.api_taisen=[100,100];
+  f.store.const.$ships[2]={...f.target.master,api_id:2,api_name:'大鷹改',api_stype:7,api_maxeq:[18,18,18]};
+  const plane=f.gear(97,8,6,'天山');
+  f.store.info.ships[2]={...f.target.ship,api_ship_id:2,api_taisen:[120,120],api_slot:[plane,-1,-1]};
+  const entries=[{id:1,slots:[-1,-1,-1],ex:0},{id:2,slots:[plane,-1,-1],ex:0}];
+  const policy=require('../../../src/recommendation/loadout/loadout_policy');
+  const sets=policy.aswEscortAlternatives(f.store,entries,1,{area:'7-4',counts:{mixedAsw:{maximum:1}}});
+  assert.equal(sets.length,2);assert(sets[0].has(2));assert(sets[1].has(1));
+});
 
 test('missing blue-bonus coverage cannot turn a native opening attack into confirmed damage',()=>{
   const f=fixture({name:'Jervis改',stype:2});

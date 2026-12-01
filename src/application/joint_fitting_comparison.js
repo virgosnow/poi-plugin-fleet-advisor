@@ -35,7 +35,11 @@ function outcomes(reading){
   if(rows.some(row=>!Number.isFinite(row.weight)||row.weight<=0||!Number.isInteger(row.journeys?.samples)||
     !row.journeys.samples||!Number.isInteger(row.journeys.completed)||!Number.isInteger(row.target?.sVictories)))return null;
   const key=rows.map(row=>[Array.isArray(row.path)?row.path.join('>'):'',row.weight]).sort((a,b)=>a[0].localeCompare(b[0]));
+  const flagshipKnown=rows.every(row=>Number.isInteger(row.target.flagshipSunk)&&row.target.flagshipSunk>=0&&
+    Number.isInteger(row.target.visits)&&row.target.flagshipSunk<=row.target.visits);
   return {key:JSON.stringify(key),arrivals:rows.reduce((s,row)=>s+row.weight*row.journeys.completed/row.journeys.samples,0),
+    targetVisits:rows.reduce((s,row)=>s+row.weight*row.target.visits/row.journeys.samples,0),
+    flagshipSunk:flagshipKnown?rows.reduce((s,row)=>s+row.weight*row.target.flagshipSunk/row.journeys.samples,0):null,
     sVictory:rows.reduce((s,row)=>s+row.weight*row.target.sVictories/row.journeys.samples,0)};
 }
 function improvesOrMatches(before,after){

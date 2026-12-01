@@ -6,7 +6,7 @@
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(row=>[row.apiId,row]));
 const TYPES=new Set([6,7,8,11,45,56]),RECON=new Set([9,10,41,49,59,94]);
 const ATTACK=new Set([7,8,11,47,53,91]);
-const ASW=new Set([8,10,11,25,26,47,53,91]);
+const ASW=new Set([7,8,10,11,25,26,47,53,91]);
 const valid=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const name=value=>String(value||'').normalize('NFKC').replace(/[―ー－]/g,'ー').replace(/\s+/g,'');
 const indexCache=new WeakMap();

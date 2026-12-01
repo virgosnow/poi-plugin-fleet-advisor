@@ -5,7 +5,7 @@ const landBaseRecommendation=require('../recommendation/land_base');
 // immutable inspection and the same store references, never across snapshots.
 function createCombatAssessment({plans,profileForRoute,evaluate}){
   const inspections=new WeakMap();
-  return function assess({store,report,option,dirty=false,landBases,cacheVersion,bypassCache=false,samples,timeBudgetMs}){
+  return function assess({store,report,option,dirty=false,landBases,cacheVersion,bypassCache=false,samples,timeBudgetMs,conditionalTarget=false}){
     if(!option)return {status:'unselected',reasons:['请选择路线']};
     if(!report?.scheme?.ships?.length)return {status:'empty',reasons:['请选择舰娘']};
     if(dirty)return {status:'pending',reasons:['正在核对当前编成与路线']};
@@ -15,7 +15,7 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
       return {status:'pending',reasons:['正在核对当前编成与路线']};
     let cache=inspections.get(report);
     if(!cache){cache=new Map();inspections.set(report,cache);}
-    const key=JSON.stringify([option.key||null,option.phase||null,plans.optionPaths(option),landBases||null,cacheVersion||null,samples||null]);
+    const key=JSON.stringify([option.key||null,option.phase||null,plans.optionPaths(option),landBases||null,cacheVersion||null,samples||null,conditionalTarget]);
     const prior=bypassCache?null:cache.get(key);
     if(prior&&prior.info===store.info&&prior.master===store.const)return prior.value;
     let value;
@@ -32,7 +32,15 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
           // A full-graph walk can be incomplete because of another route. Only
           // clear its graph-wide flags when every selected, fleet-checked path
           // was explicitly found. Per-path uncertainty is retained unchanged.
-          const selected={...profile,incomplete:false,truncated:false,selectedPathsVerified:true};
+          let selected={...profile,incomplete:false,truncated:false,selectedPathsVerified:true};
+          // This separate reference assumes the current fleet reaches the
+          // shared destination in its present condition. It must never be
+          // presented as a route arrival or real-world victory probability.
+          if(conditionalTarget){
+            const destinations=new Set(paths.map(path=>path.at(-1)));
+            if(destinations.size!==1)return {status:'unknown',reasons:['目标点不一致']};
+            selected={...selected,routePaths:[{...profile.routePaths[0],nodes:[paths[0].at(-1)]}]};
+          }
           const baseCheck=landBases?.some(base=>base.targets?.some(Boolean))?
             landBaseRecommendation.validatePlan(store,{area:report.route.area,bases:landBases,scheme:report.scheme}):null;
           value=baseCheck&&!baseCheck.valid?{status:'unknown',reasons:baseCheck.issues}:

@@ -53,12 +53,16 @@ function oaswCapableNow(store,row){
 }
 
 function aswPotential(store,row){
-  if(![1,2,3,4,21,22].includes(row.stype))return -Infinity;
+  if(![1,2,3,4,7,21,22].includes(row.stype))return -Infinity;
   return snapshotMemo(store,'hullAswPotential',row.id,()=>{
     const before={slots:row.ship.api_slot||[],ex:row.ship.api_slot_ex};
     const bare=aswStats(store,{ship:row.ship,master:row.master,before,after:{slots:[],ex:-1}});
     // Do not retain the currently worn equipment's blue bonus in hull ranking.
-    return (bare.total??0)+(oaswCapableNow(store,row)?100:0);
+    // Escort carriers with a native opening-ASW equipment condition deserve
+    // to survive hull sampling even when their current plane is unsuitable.
+    // The actual fit and openingASW check remain authoritative.
+    const nativeCarrier=row.stype===7&&/^(大鷹|雲鷹|神鷹)改(?:二)?$/.test((row.master.api_name||'').replace(/\s/g,''));
+    return (bare.total??0)+(oaswCapableNow(store,row)?100:nativeCarrier?70:0);
   });
 }
 function context(store,args,defaultFleet){

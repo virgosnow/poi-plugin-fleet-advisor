@@ -37,6 +37,12 @@ test('the refined scenario population does not reuse the first-pass cache',()=>{
   f.assess(args);f.assess({...args,samples:64});f.assess({...args,samples:64});
   assert.equal(f.calls(),2);
 });
+test('conditional target comparison keeps its own cache and leaves the route forecast intact',()=>{
+  const f=fixture(),args={store:f.store,report:f.report,option:f.option};
+  assert.deepEqual(f.assess(args).path,['A','B']);
+  assert.deepEqual(f.assess({...args,conditionalTarget:true}).path,['B']);
+  assert.deepEqual(f.assess(args).path,['A','B']);assert.equal(f.calls(),2);
+});
 test('base aircraft and wave targets invalidate the battle reference without changing the fleet',t=>{
   const planner=require('../../src/recommendation/land_base');
   const check=t.mock.method(planner,'validatePlan',()=>({valid:true,issues:[]}));

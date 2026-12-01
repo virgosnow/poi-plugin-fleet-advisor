@@ -208,6 +208,23 @@ function backupFixture(types,names={}){
   for(const [id,name] of Object.entries(names))store.const.$ships[id].api_name=name;
   return store;
 }
+test('7-4 upper route supports a coastal defense flagship as well as three destroyers',()=>{
+  const P=require('../../../src/domain/routes/route_plans');
+  const option=routeOptions('7-4','boss').find(row=>row.key==='guide:7-4-01');
+  for(const types of [[1,10,7,3,2,2],[10,7,3,2,2,2]]){
+    const store=backupFixture(types);
+    const route=evaluateNormalRoute(store,{area:'7-4',scheme:{fleet:1,ships:types.map((_,i)=>i+1)}});
+    assert(P.fleetRequirementAssessment(route,option).eligible);
+    assert.equal(P.optionPlanning(route,option).chance.probability,1);
+  }
+  assert(option.templates.some(t=>t.some(types=>types.includes(1))),'search can construct a coastal defense fleet');
+  const store=backupFixture([1,10,7,3,2,2]);
+  const result=recommendNormalFleet(store,{area:'7-4',routeKey:option.key,fixedShipIds:[1,2,3,4,5,6],
+    heldSlots:[{id:1,pin:true,keep:{},slots:[null,null,null,null],ex:null}]});
+  const fleet=result.recommendations.find(row=>row.routeKey===option.key);
+  assert(fleet,'the route search produces a compatible fleet');
+  assert.equal(fleet.scheme.ships[0].id,1,'the coastal defense flagship remains fixed');
+});
 test('backup guide examples satisfy the current full path and declared fleet identity',()=>{
   const P=require('../../../src/domain/routes/route_plans');
   for(const [area,phase,key,types,names] of backupExamples){

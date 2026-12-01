@@ -1,0 +1,27 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {surfaceAirTradeoffs}=require('../../src/recommendation/loadout/surface_air_tradeoff');
+const {canEquip}=require('../../src/domain/fleet/equipment_rules');
+function setup(){
+ const store=require('../helpers/workbench_fixture')(),ship=store.info.ships[1],master=store.const.$ships[1];
+ Object.assign(master,{api_stype:3,api_slot_num:4,api_maxeq:[1,1,2,2]});ship.api_slot=[101,102,103,104];ship.api_onslot=[1,1,2,2];
+ store.const.$shipTypes[3]={api_equip_type:{2:1,10:1,22:1,45:1}};
+ for(const [id,type,name] of [[101,45,'水战一'],[102,45,'水战二'],[103,45,'水战三'],[104,45,'水战四'],
+  [105,2,'主炮一'],[106,2,'主炮二'],[107,10,'水侦'],[108,22,'甲標的 甲型']]){
+  store.info.equips[id]={api_id:id,api_slotitem_id:id,api_level:0,api_alv:7};
+  store.const.$equips[id]={api_id:id,api_name:name,api_type:[0,0,type,type],api_houg:type===2?8:0,api_saku:type===10?8:0};
+ }
+ const scheme={fleet:1,ships:[{id:1,slots:ship.api_slot.slice(),ex:-1}]};
+ const inventory=Object.values(store.info.equips).map(item=>({id:item.api_id,master:store.const.$equips[item.api_slotitem_id]}));
+ return {store,scheme,inventory};
+}
+test('surface cruiser can trade water fighters for two guns, scout and opening torpedo',()=>{
+ const {store,scheme,inventory}=setup(),before=JSON.stringify(store);
+ const options=surfaceAirTradeoffs(store,scheme,inventory),row=options.find(option=>option.ships[0].slots.includes(108));
+ assert(row);assert.deepEqual(new Set(row.ships[0].slots),new Set([105,106,107,108]));
+ for(const [slot,id] of row.ships[0].slots.entries())assert(canEquip(store,1,id,slot));
+ assert.equal(JSON.stringify(store),before);
+ const locked=surfaceAirTradeoffs(store,scheme,inventory,[{...scheme.ships[0],keep:{0:true}}]);
+ assert(locked.every(option=>option.ships[0].slots[0]===101));
+ assert(!locked.some(option=>option.ships[0].slots.includes(108)));
+});

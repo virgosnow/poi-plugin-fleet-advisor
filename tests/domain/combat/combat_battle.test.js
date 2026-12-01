@@ -32,6 +32,64 @@ test('day spotting adds its documented two-hit attack without changing other bat
   const noNight=prepareBattle([gun],[target],{kind:'nightBattle'});
   assert.equal(runScenario(night,()=>.1).enemyHp[0],runScenario(noNight,()=>.1).enemyHp[0]);
 });
+test('enemy spotting and carrier CI add damage only under their actual fleet air state',()=>{
+  const friendly={...ship,hp:1000,initialHp:1000,armor:0,fire:0,torpedo:0,intrinsicTorpedo:0,
+    asw:{...ship.asw,normal:false,opening:false}};
+  const slots=[{shipIndex:0,slotIndex:0,count:20,aa:5,type:6,recon:false}];
+  const run=(id,ownAir,kind='battle')=>{
+    const target={...enemy(id),hp:{min:1000,max:1000}};
+    const p=prepareBattle([friendly],[target],{kind});p.enemyDay={slots,ownAir};
+    const trace=[],out=runScenario(p,()=>.1,{trace});return {trace,out};
+  };
+  for(const id of [1527,1618]){
+    const loss=run(id,0),parity=run(id,20),superiority=run(id,40);
+    assert.equal(loss.trace.find(x=>x.phase==='airControl').state,'loss');
+    assert.equal(parity.trace.find(x=>x.phase==='airControl').state,'parity');
+    assert.equal(superiority.trace.find(x=>x.phase==='airControl').state,'superiority');
+    assert(loss.trace.some(x=>x.side==='enemy'&&x.dayMode),String(id));
+    assert(!parity.trace.some(x=>x.side==='enemy'&&x.dayMode));
+    assert(!superiority.trace.some(x=>x.side==='enemy'&&x.dayMode));
+    assert(loss.out.ownHp[0]<parity.out.ownHp[0],`${id} special damage`);
+  }
+  assert(!run(1527,0,'nightBattle').trace.some(x=>x.dayMode));
+  assert(!run(1527,0,'aerialCombat').trace.some(x=>x.dayMode));
+});
+test('enemy carrier CI uses surviving attack aircraft after fleet interception',()=>{
+  const friendly={...ship,hp:1000,initialHp:1000,armor:0,fire:0,torpedo:0,intrinsicTorpedo:0,
+    asw:{...ship.asw,normal:false,opening:false}};
+  const target={...enemy(1618),hp:{min:1000,max:1000}};
+  const attack=slot=>({slot,planesMin:27,planesMax:27,aircraftStat:5,aircraftType:slot===1?7:8,powerMin:1,powerMax:1});
+  const p=prepareBattle([friendly],[target],{enemyAir:[{status:'known',attacks:[attack(1),attack(2)]}]});
+  p.enemyDay={ownAir:0,slots:[{shipIndex:0,slotIndex:0,count:27,aa:5,type:6,recon:false}]};
+  const active=[],intercepted=[];
+  runScenario(p,()=>.1,{trace:active});
+  p.fleetAirDefense={weights:[40000],defense:0,cutins:[],states:['loss']};
+  runScenario(p,()=>.1,{trace:intercepted});
+  assert(active.some(row=>row.dayMode==='FBA'));
+  assert(intercepted.some(row=>row.phase==='airDefense'&&row.remaining===0));
+  assert(!intercepted.some(row=>row.dayMode),'depleted planes cannot participate in carrier CI');
+  const all=prepareBattle([friendly],[{...enemy(1512),hp:{min:1000,max:1000}}],{
+    enemyAir:[{status:'known',attacks:[attack(1),attack(2)]}]});
+  all.enemyDay=p.enemyDay;all.fleetAirDefense=p.fleetAirDefense;
+  const grounded=[];runScenario(all,()=>.1,{trace:grounded});
+  assert(!grounded.some(row=>row.side==='enemy'&&row.phase==='shelling'),
+    'a carrier with all bombers and torpedo planes shot down cannot fire');
+});
+test('land-base losses are applied before the formation air-state check',()=>{
+  const land=require('../../../src/domain/combat/land_base'),original=land.simulateWaves;
+  const friendly={...ship,hp:1000,initialHp:1000,armor:0,fire:0,torpedo:0,intrinsicTorpedo:0,
+    asw:{...ship.asw,normal:false,opening:false}};
+  const p=prepareBattle([friendly],[{...enemy(1527),hp:{min:1000,max:1000}}]);
+  const slot={shipIndex:0,slotIndex:0,count:100,aa:5,type:6,recon:false};
+  p.enemyDay={slots:[slot],ownAir:20};p.landBase={waves:[{}],enemySlots:[slot]};
+  try{
+    land.simulateWaves=()=>({remainingRatio:1,enemySlots:[{...slot,count:9}]});
+    const trace=[];runScenario(p,()=>.1,{trace});
+    assert.deepEqual(trace.find(row=>row.phase==='airControl'),{
+      stage:'airControl',phase:'airControl',side:'own',state:'parity',ownAir:20,enemyAir:15});
+    assert(!trace.some(row=>row.dayMode));
+  }finally{land.simulateWaves=original;}
+});
 test('day spotting remains available against surface ships in a mixed installation fleet',()=>{
   const store=fixture(),s=store.info.ships[1];
   store.const.$equips[500]={api_id:500,api_name:'测试主炮',api_type:[0,0,2,2],api_houg:0,api_raig:0,api_baku:0};

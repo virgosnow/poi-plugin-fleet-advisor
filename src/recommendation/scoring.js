@@ -39,6 +39,55 @@ function airGoalScore(result,airGoal,area,profile,store){
   return {airGoalStatus:status,airGoalRequired:required,airGoalBaseRequired:base??null,
     airGoalTier:tier,airGoalShortfall:shortfall,routeAirReference:reference,routeAirEstimate:estimate};
 }
+// Count actual equipped ships that can exploit superiority in a surface
+// engagement. This is a capability count, not an activation probability.
+function superiorityBeneficiaries(store,scheme){
+  return (scheme?.ships||[]).reduce((total,entry)=>{
+    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    if(!master)return total;
+    const types=(entry.slots||[]).map((id,slot)=>({type:Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]),
+      capacity:Number(master.api_maxeq?.[slot]??0)}));
+    const active=types.filter(row=>row.capacity>0).map(row=>row.type),stype=Number(master.api_stype);
+    const guns=types.filter(row=>[1,2,3,38].includes(row.type)).length;
+    const spotting=[3,4,5,6,8,9,10,21].includes(stype)&&(guns>=2||guns>=1&&types.some(row=>row.type===4))&&
+      active.some(type=>[10,11].includes(type));
+    const carrier=[7,11,18].includes(stype)&&jets.carrierModes(active).length>0;
+    return total+Number(spotting||carrier);
+  },0);
+}
+// Air raids have no shelling. At a surface battle, retain superiority when a
+// friendly ship benefits; otherwise parity denies verified or unknown enemy
+// special attacks. A documented enemy without either ability may permit a
+// lower state, while aircraft losses and AA remain part of the comparison.
+function raidAirPolicy(goal,profile,airScore,store,scheme){
+  const reference=airScore.routeAirReference,estimate=airScore.routeAirEstimate;
+  if(goal!=='superiority'||reference?.status!=='known'||estimate?.status!=='estimated'||!estimate.paths?.length||
+    !Array.isArray(reference.paths)||reference.paths.length!==estimate.paths.length)return null;
+  const beneficiaries=superiorityBeneficiaries(store,scheme);
+  const byId=new Map(reference.nodes.map(node=>[node.id,node]));
+  if(!reference.paths.every(path=>path.some(id=>byId.get(id)?.kind==='aerialRaid')&&
+    path.some(id=>byId.get(id)?.boss===true&&['battle','aerialCombat'].includes(byId.get(id)?.kind))))return null;
+  let min=Infinity,max=Infinity,required=0;
+  for(const path of estimate.paths){
+    if(!path.steps?.length)return null;
+    for(const step of path.steps){
+      if(!Number.isFinite(step.before?.min)||!Number.isFinite(step.before?.max)||
+        !Number.isFinite(step.required?.superiority))return null;
+      const node=byId.get(step.node);if(!node)return null;
+      const raid=node.kind==='aerialRaid',battle=['battle','aerialCombat'].includes(node.kind);
+      const high=node?.enemyAirPowerRange?.max??node?.enemyAirPower??node?.upperBound;
+      const low=node?.enemyAirPowerRange?.min??node?.enemyAirPower??node?.upperBound;
+      if((raid||battle)&&(!Number.isFinite(high)||!Number.isFinite(low)||high<0||low<0))return null;
+      const needParity=raid||battle&&!beneficiaries&&node?.enemyAirCombat?.potential!==false;
+      const canAcceptDisadvantage=battle&&!beneficiaries&&node?.enemyAirCombat?.potential===false;
+      const floor=needParity?Math.floor(high*2/3)+1:canAcceptDisadvantage?Math.floor(high/3)+1:step.required.superiority;
+      const ceiling=needParity?Math.floor(low*2/3)+1:canAcceptDisadvantage?Math.floor(low/3)+1:(step.requiredLow?.superiority??step.required.superiority);
+      min=Math.min(min,step.before.min-floor);max=Math.min(max,step.before.max-ceiling);
+      if(!raid)required=Math.max(required,floor);
+    }
+  }
+  return {tier:min>=0?3:max>=0?2:0,shortfall:Math.max(0,-min),required,beneficiaries};
+}
 function plannedCombatStat(store,row,scheme,shipKey,equipKey){
   const entry=scheme.ships.find(ship=>ship.id===row.id);
   const key={api_karyoku:'firePower',api_raisou:'torpedo',api_taiku:'antiAir',api_soukou:'armor',api_kaihi:'evasion'}[shipKey];
@@ -341,10 +390,12 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
   // Keep the measured air state and threshold in the returned score.
   const submarineCombatPriority=area==='2-3'&&airGoal==='superiority'&&rows.length===6&&
     rows.every(row=>[13,14].includes(Number(row.stype)));
-  const airRankingTier=submarineCombatPriority?0:airScore.airGoalTier;
+  const raidAir=raidAirPolicy(airGoal,profile,airScore,store,scheme);
+  const combatAirPriority=submarineCombatPriority||!!raidAir;
+  const airRankingTier=submarineCombatPriority?0:raidAir?.tier??airScore.airGoalTier;
   const protectedTorpedoes=!submarineCombatPriority||scheme.ships.every(entry=>
     (entry.slots||usableSlots(store,entry.id)).filter(id=>[5,32].includes(Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]))).length>=2);
-  const airUtility=airGoal==='ignore'||!protectedTorpedoes?0:Math.min(airMin,airScore.airGoalRequired??airMin)*0.5;
+  const airUtility=airGoal==='ignore'||!protectedTorpedoes?0:Math.min(airMin,raidAir?.required??airScore.airGoalRequired??airMin)*0.5;
   const antiAir=combatValue.antiAirScore(store,scheme,profile,airScore.routeAirReference);
   const combat=combatCapability(rows,result,profile,store,scheme,antiAir.exposure);
   const nightSupport=profile?.counts?.night?.maximum?nightReadiness(store,scheme):null;
@@ -432,8 +483,9 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
   return {rank:airRankingTier*1e10+routePriority*1e8+
       (nightSupport?.supportTier||0)*1e7+specialBonus+groundAttack.bonus*100+coastalNightBonus+
       (profile?.counts?.night?.maximum>=2&&!nightSupport?.zuiunEquipped?Math.max(0,Math.min(2,nightSupport?.flareCarriers||0)-1)*1000:0)+combatScore+probability-
-      (submarineCombatPriority?0:airScore.airGoalShortfall*10000)+antiAir.value*20,
-    ...airScore,airRankingTier,...submarineCombatPriority?{airPriority:'combat'}:{},...jet?{jetAviation:jet}:{},antiAirDefense:antiAir,aircraftRisk,opportunisticSupremacy:supremacyPreference>0,nightSupport,specialAttack,groundAttack,
+      (submarineCombatPriority?0:(raidAir?.shortfall??airScore.airGoalShortfall)*10000)+antiAir.value*20+
+      (raidAir?.tier===3?raidAir.beneficiaries*1000:0),
+    ...airScore,airRankingTier,...combatAirPriority?{airPriority:'combat'}:{},...(raidAir?{airPolicy:'raidAware'}:{}),...jet?{jetAviation:jet}:{},antiAirDefense:antiAir,aircraftRisk,opportunisticSupremacy:supremacyPreference>0,nightSupport,specialAttack,groundAttack,
     routePriority,routeChance:chance,assumedChance:assumed,
     graphHops:result.reachableHops||null,strengthProxy:strength,
     routeEconomy:{...difficulty,effectiveStrength,specialBonus,largeAirAttacks},
@@ -451,4 +503,4 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
     fullSupplyCostProxy:cost,sortieCostProxy:sortieCost};
 }
 
-module.exports={carrierStrike,combatHullRanker,openingAirStrike,openingTorpedo,plannedCombatStat,plannedTorpedoStat,scoreRoute};
+module.exports={carrierStrike,combatHullRanker,openingAirStrike,openingTorpedo,plannedCombatStat,plannedTorpedoStat,scoreRoute,raidAirPolicy,superiorityBeneficiaries};

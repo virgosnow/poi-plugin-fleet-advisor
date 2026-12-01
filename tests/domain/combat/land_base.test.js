@@ -219,6 +219,14 @@ test('ASW-capable planes can attack submarines and absent ASW capability cannot'
   const state={counts:{}};land.simulateWaves([wave],0,[enemy],[10000],()=>0,{hitDamage:power=>power,applyDamage:(t,h,d)=>h-d,state});
   assert.deepEqual(state.counts,{},'no eligible anti-submarine aircraft means no base attack or attrition');
 });
+test('ASW-capable dive bombers attack submarines in a mixed fleet',()=>{
+  const slot={itemId:101,slotId:1,count:18,type:7,aa:0,proficiency:[0,0],torpedo:0,fire:9,asw:9,stars:0};
+  const wave={rid:1,slots:[slot],reconMultiplier:1},foes=[{hp:1000,armor:0,submarine:true},{hp:1000,armor:0,submarine:false}];
+  const run=()=>{const hp=[1000,1000],trace=[];land.simulateWaves([wave],0,foes,hp,()=>0,
+    {hitDamage:power=>power,applyDamage:(_target,health,damage)=>health-damage,trace});return {hp,trace};};
+  const asw=run();assert.equal(asw.trace[0].phase,'asw');assert(asw.hp[0]<1000);assert.equal(asw.hp[1],1000);
+  slot.asw=6;const surface=run();assert.equal(surface.trace[0].phase,'air');assert.equal(surface.hp[0],1000);assert(surface.hp[1]<1000);
+});
 
 
 test('manually targeting an air raid discloses that enemy ship damage is not fully modeled',()=>{

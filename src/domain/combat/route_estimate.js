@@ -240,9 +240,9 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
         {flagship:i===0,slotRemaining:losses[i].status==='estimated'?losses[i].slots:undefined})):undefined;
       const step=airEstimate?.paths?.[pathIndex]?.steps?.find(row=>row.node===node.id&&row.round===1);
       const ownSpotting=spottingAtNode(store,projected,losses,step,observation);
-      inputs={losses,ownAir,ownAirSecond,includeNight,ownNight,ownSpotting,groundCache:new Map()};nodeInputs.set(key,inputs);
+      inputs={losses,ownAir,ownAirSecond,includeNight,ownNight,ownSpotting,step,groundCache:new Map()};nodeInputs.set(key,inputs);
     }
-    const {losses,ownAir,ownAirSecond,includeNight,ownNight,ownSpotting,groundCache}=inputs;
+    const {losses,ownAir,ownAirSecond,includeNight,ownNight,ownSpotting,step,groundCache}=inputs;
     if(ownAir.some(reading=>reading.status==='unknown')||ownAirSecond?.some(reading=>reading.status==='unknown'))return fail('己方航空装备资料不足');
     if(ownNight?.some(reading=>reading.status==='unknown'))return fail('夜战攻击资料不足');
     const allEnemies=formation.ships.concat(formation.escort),enemyAir=allEnemies.map(enemy=>enemyAirFor(node,enemy));
@@ -266,6 +266,18 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
     const prep=battle.prepareBattle(fleet,formation.ships,{kind:node.kind,
       escort:formation.escort,enemyFormation:enemyFormation(formation,fleet,node.kind),ownAir,ownAirSecond,enemyAir,ownNight,ownSpotting,hitModel:'route',includeNight,ground,
       ...(specialReady&&['battle','nightBattle'].includes(node.kind)?{special,ownFormation:special.formation}:{})});
+    // Resolve per-formation aircraft only where enemy day specials can occur.
+    // Unknown identities/slots leave the special unmodelled, not guaranteed
+    // absent. Engine comments retain this approximation without extra UI copy.
+    let formationSlots;
+    const enemyDay=require('./enemy_air_combat');
+    if(node.kind==='battle'&&allEnemies.some(enemy=>enemyDay.enemyCapability(enemy.apiId)!==false)){
+      const model=require('./enemy_land_air');
+      if(!landEnemyIndex)landEnemyIndex=model.equipmentIndex(store);
+      formationSlots=model.formationSlots({enemyShips:formation.ships,escortFleet:{enemyShips:formation.escort}},landEnemyIndex);
+      if(formationSlots&&Number.isFinite(step?.before?.min)&&Number.isFinite(step?.before?.max))
+        prep.enemyDay={slots:formationSlots,ownAir:(step.before.min+step.before.max)/2};
+    }
     if(prep.status!=='unknown'&&node.kind!=='nightBattle'&&launchingEnemyAir.some(r=>r.attacks?.length)){
       const steps=[1,...(node.kind==='aerialCombat'?[2]:[])].map(round=>
         airEstimate?.paths?.[pathIndex]?.steps?.find(row=>row.node===node.id&&row.round===round));
@@ -287,7 +299,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
     if(base.waves.length){
       const enemy=require('./enemy_land_air');
       if(!landEnemyIndex)landEnemyIndex=enemy.equipmentIndex(store);
-      const enemySlots=enemy.formationSlots({enemyShips:formation.ships,escortFleet:{enemyShips:formation.escort}},landEnemyIndex);
+      const enemySlots=formationSlots??enemy.formationSlots({enemyShips:formation.ships,escortFleet:{enemyShips:formation.escort}},landEnemyIndex);
       if(!enemySlots)return fail('基地航空战敌机逐槽资料待确认');
       const antiAir=require('../routes/route_air').antiAirEnvelope([{enemyShips:formation.ships,
         escortFleet:{enemyShips:formation.escort},formation:formation.formation}]);
@@ -368,7 +380,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   if(!attackableSteps)return unknown('所选路线只有空袭，缺少可比较的交战节点',threats);
   const destination=chosen.path.nodes.at(-1);
   const targetBattle=prepared.find(step=>step.target&&step.id===destination);
-  const targetResults=targetBattle?{id:destination,visits:0,sVictories:0,severe:0,flagshipDamage:0,fleetDamage:0,includeNight:targetBattle.prep.includeNight||targetBattle.prep.kind==='nightBattle'}:null;
+  const targetResults=targetBattle?{id:destination,visits:0,sVictories:0,flagshipSunk:0,severe:0,flagshipDamage:0,fleetDamage:0,includeNight:targetBattle.prep.includeNight||targetBattle.prep.kind==='nightBattle'}:null;
   const objectiveIds=Array.isArray(objectiveEnemyIds)&&objectiveEnemyIds.length?new Set(objectiveEnemyIds):null;
   if(targetResults&&objectiveIds)targetResults.objective={seen:0,sunk:0,allSunk:0};
   if(targetResults&&objectiveEnemyGroups)targetResults.objectiveGroups=Object.fromEntries(
@@ -402,7 +414,9 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
         // rather than converting finite samples into a guarantee of victory.
         const flagship=1-result.enemyHp[0]/step.prep.foes[0].hp;
         targetProgress=hp.every(value=>value>0)?Math.max(0,Math.min(1,.7*flagship+.3*result.enemyLost)):0;
-        targetResults.visits++;targetResults.sVictories+=Number(targetCleared);targetResults.severe+=Number(result.severe);
+        targetResults.visits++;targetResults.sVictories+=Number(targetCleared);
+        targetResults.flagshipSunk+=Number(result.enemyHp[0]===0);
+        targetResults.severe+=Number(result.severe);
         targetResults.flagshipDamage+=flagship;targetResults.fleetDamage+=result.enemyLost;
         if(targetResults.objective){
           const indices=step.prep.foes.flatMap((foe,index)=>objectiveIds.has(foe.id)?[index]:[]);

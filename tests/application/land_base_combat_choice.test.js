@@ -130,6 +130,24 @@ test('when safe arrivals tie, Boss S victory after night combat breaks the tie',
  const choice=selector(args());assert.deepEqual(choice.proposal.bases[1].targets,['F','I']);
  assert.equal(choice.assessment.diagnostics.target.sVictories,4);
 });
+test('other Boss maps break equal arrival and S results using sufficiently observed flagship damage',()=>{
+ for(const area of ['6-4','6-5']){
+  for(const mode of ['comparable','few-visits','unknown','different-visits','branches','non-boss']){
+   const original=result(mode==='few-visits'?7:12,2),candidate=result(mode==='few-visits'?7:12,2);
+   original.diagnostics.target.flagshipDamage=.2;candidate.diagnostics.target.flagshipDamage=mode==='unknown'?null:.6;
+   if(mode==='different-visits')candidate.diagnostics.target.visits--;
+   if(mode==='branches')for(const reading of [original,candidate])reading.diagnostics.branches=[
+    {path:['A','M'],weight:.5,journeys:{samples:32,completed:12},target:{visits:12,sVictories:2}},
+    {path:['B','M'],weight:.5,journeys:{samples:32,completed:12},target:{visits:12,sVictories:2}}];
+   const next=bases(['I','I']);
+   const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:true,bases:next}),
+    assess:({landBases})=>landBases===next?candidate:original});
+   const input=args();input.report.route.area=area;input.option.arrivalMode=mode==='non-boss'?'node':'boss';
+   const selected=selector(input);
+   assert.equal(selected.proposal.bases===next,mode==='comparable',`${area}: ${mode}`);
+  }
+ }
+});
 test('aircraft fits are compared for both en-route and boss without changing target waves',()=>{
  const initial=bases(['I','I']),forward=bases(['I','I']),boss=bases(['I','I']);
  initial[0].slots=['boss original'];initial[1].slots=['forward original'];
@@ -152,6 +170,15 @@ test('a second comparison can improve both squadrons without reusing one plane',
  const input=args();input.proposal.bases=initial;const chosen=selector(input);
  assert.strictEqual(chosen.proposal.bases,both);assert.equal(chosen.assessment.diagnostics.journeys.completed,12);
 });
+test('later aircraft exchanges remain eligible after two-team fit alternatives',()=>{
+ const initial=bases(['I','I']);
+ const candidates=Array.from({length:16},(_,i)=>bases(['I','I']).map((base,index)=>({...base,tag:index?i:undefined})));
+ const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:false}),
+  aircraft:(_s,{bases:current})=>current===initial?candidates:[],
+  assess:({landBases})=>landBases===candidates[15]?result(10,1):result(5,0)});
+ const input=args();input.proposal.bases=initial;
+ assert.strictEqual(selector(input).proposal.bases,candidates[15]);
+});
 test('overwhelming disadvantage accepts one forward wave from the only sortie squadron',()=>{
  const initial=result(1,0);initial.balance={rank:0};const next=result(3,0);let calls=0;
  const one=targets=>[{rid:1,targets}];const selector=createLandBaseCombatSelector({paths,now:()=>0,
@@ -171,6 +198,96 @@ test('7-4 prioritizes S per sortie over more arrivals, including rank-zero forec
  const chosen=selector(input);assert.strictEqual(chosen.proposal.bases,four);
  assert.equal(chosen.assessment.diagnostics.target.sVictories,9);
  assert(!chosen.proposal.warnings.some(t=>t.includes('支援道中')));
+});
+
+test('7-4 prioritizes flagship sinking per sortie over S and arrivals',()=>{
+ const one=slots=>[{rid:1,targets:['P','P'],slots}],initial=one(['fighters']),strike=one(['attackers']);
+ const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:false}),
+  aircraft:(_s,{bases})=>bases===initial?[strike]:[],
+  assess:({landBases})=>{const a=landBases===initial?[28,8,8]:[25,5,14],r=result(a[0],a[1]);
+   r.diagnostics.target.id='P';r.diagnostics.target.flagshipSunk=a[2];return r;}});
+ const input=args();input.report.route.area='7-4';input.proposal.bases=initial;
+ assert.strictEqual(selector(input).proposal.bases,strike);
+});
+
+test('7-4 weights flagship sinking by route branch and does not treat missing data as zero',()=>{
+ const one=slots=>[{rid:1,targets:['P','P'],slots}],initial=one(['old']),strike=one(['new']);
+ let missing=false;
+ const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:false}),
+  aircraft:(_s,{bases})=>bases===initial?[strike]:[],
+  assess:({landBases})=>{const r=result(20,5),better=landBases===strike;r.diagnostics.target.id='P';
+   r.diagnostics.target.flagshipSunk=better?12:10;
+   r.diagnostics.branches=[{path:['A','P'],weight:.7,journeys:{samples:32,completed:20},target:{visits:20,sVictories:5,flagshipSunk:better?14:10}},
+    {path:['B','P'],weight:.3,journeys:{samples:32,completed:20},target:{visits:20,sVictories:5,...(!missing?{flagshipSunk:better?8:10}:{})}}];return r;}});
+ const input=args();input.report.route.area='7-4';input.proposal.bases=initial;
+ assert.strictEqual(selector(input).proposal.bases,strike);
+ missing=true;input.store={};assert.strictEqual(selector(input).proposal.bases,initial);
+});
+
+test('7-4 compares a conditional target battle when no scenario reaches Boss',()=>{
+ const one=slots=>[{rid:1,targets:['P','P'],slots}],initial=one(['fighters']),strike=one(['four attackers']);
+ let conditionalCalls=0;
+ const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:false}),
+  aircraft:(_s,{bases})=>bases===initial?[strike]:[],assess:({landBases,conditionalTarget})=>{
+   const r=result(conditionalTarget?32:0,0);r.diagnostics.target.id='P';
+   r.diagnostics.target.flagshipSunk=conditionalTarget?(landBases===strike?8:2):0;
+   if(conditionalTarget)conditionalCalls++;return r;}});
+ const input=args();input.report.route.area='7-4';input.proposal.bases=initial;
+ const chosen=selector(input);assert.strictEqual(chosen.proposal.bases,strike);
+ assert.equal(chosen.assessment.diagnostics.journeys.completed,0,'the displayed route forecast remains unchanged');
+ assert(conditionalCalls>=2);assert(chosen.proposal.warnings.some(w=>w.includes('到达样本不足')));
+});
+test('7-4 does not prefer a few arrivals with no kills over a stronger target fit',()=>{
+ const initial=[{rid:1,targets:['P','P'],slots:['strike']}],split=[{rid:1,targets:['L','P'],slots:['strike']}];
+ const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:true,bases:split}),aircraft:()=>[],
+  assess:({landBases,conditionalTarget})=>{const splitPlan=landBases===split,r=result(conditionalTarget?32:splitPlan?3:0,0);
+   r.diagnostics.target.id='P';r.diagnostics.target.flagshipSunk=conditionalTarget?(splitPlan?2:8):0;return r;}});
+ const input=args();input.report.route.area='7-4';input.proposal.bases=initial;
+ assert.strictEqual(selector(input).proposal.bases,initial);
+});
+test('7-4 compares conditional flagship damage when all flagship kill samples tie',()=>{
+ const initial=[{rid:1,targets:['J','P'],slots:['fighter-heavy']}],strike=[{rid:1,targets:['P','P'],slots:['four attackers']}];
+ const make=(report,available=true)=>createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:false}),
+  aircraft:(_s,{bases})=>bases===initial?[strike]:[],assess:({landBases,conditionalTarget})=>{
+   const next=landBases===strike,r=result(conditionalTarget?32:next?0:1,0);r.diagnostics.target.id='P';
+   r.diagnostics.target.flagshipSunk=0;
+   if(conditionalTarget&&available)r.diagnostics.target.flagshipDamage=next?.4:.1;
+   return r;}})(report);
+ const input=args();input.report.route.area='7-4';input.proposal.bases=initial;
+ const chosen=make(input);assert.strictEqual(chosen.proposal.bases,strike);
+ assert(chosen.proposal.warnings.some(text=>text.includes('道中损伤')));
+ assert.strictEqual(make(input,false).proposal.bases,initial,'unknown damage is not invented or treated as zero');
+});
+test('7-4 does not overreact to tiny conditional damage differences',()=>{
+ const initial=[{rid:1,targets:['J','P'],slots:['one']}],candidate=[{rid:1,targets:['P','P'],slots:['two']}];
+ const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:false}),
+  aircraft:(_s,{bases})=>bases===initial?[candidate]:[],assess:({landBases,conditionalTarget})=>{
+   const next=landBases===candidate,r=result(conditionalTarget?32:next?0:1,0);r.diagnostics.target.id='P';
+   r.diagnostics.target.flagshipSunk=0;if(conditionalTarget)r.diagnostics.target.flagshipDamage=next?.409:.4;return r;}});
+ const input=args();input.report.route.area='7-4';input.proposal.bases=initial;
+ assert.strictEqual(selector(input).proposal.bases,initial);
+});
+test('7-4 uses matched flagship damage when a lone kill is based on too few boss visits',()=>{
+ const initial=[{rid:1,targets:['J','P'],slots:['one']}],candidate=[{rid:1,targets:['P','P'],slots:['two']}];
+ const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:false}),
+  aircraft:(_s,{bases})=>bases===initial?[candidate]:[],assess:({landBases,conditionalTarget})=>{
+   const next=landBases===candidate,r=result(conditionalTarget?32:next?2:3,0);r.diagnostics.target.id='P';
+   r.diagnostics.target.flagshipSunk=conditionalTarget?0:next?0:1;
+   if(conditionalTarget)r.diagnostics.target.flagshipDamage=next?.4:.1;return r;}});
+ const input=args();input.report.route.area='7-4';input.proposal.bases=initial;
+ assert.strictEqual(selector(input).proposal.bases,candidate);
+});
+test('7-4 compares a mixed refit with both concentrated and split boss waves',t=>{
+ const planner=require('../../src/recommendation/land_base');t.mock.method(planner,'validatePlan',()=>({valid:true,issues:[]}));
+ const initial=[{rid:1,targets:['J','P'],slots:['old']}],mixed=[{rid:1,targets:['J','P'],slots:['mixed']}];
+ const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:false}),
+  aircraft:(_s,{bases})=>bases===initial?[mixed]:[],assess:({landBases,conditionalTarget})=>{
+   const base=landBases[0],r=result(conditionalTarget?32:0,0);r.diagnostics.target.id='P';
+   r.diagnostics.target.flagshipSunk=0;
+   if(conditionalTarget)r.diagnostics.target.flagshipDamage=base.slots[0]==='mixed'&&base.targets[0]==='P'?.5:.1;
+   return r;}});
+ const input=args();input.report.route.area='7-4';input.proposal.bases=initial;
+ const selected=selector(input).proposal.bases[0];assert.deepEqual(selected.targets,['P','P']);assert.deepEqual(selected.slots,['mixed']);
 });
 
 test('7-4 keeps both boss waves when a split raises arrival but lowers S',()=>{
