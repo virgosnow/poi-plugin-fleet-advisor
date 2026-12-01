@@ -162,6 +162,32 @@ function routeCoverageStore(){
   return store;
 }
 
+test('B211 prefers the two-landing-ship route when stronger supply ships compete',async()=>{
+  const store=routeCoverageStore();
+  for(const [id,name,type,level] of [[1,'神州丸改',17,45],[2,'あきつ丸改',17,40],
+    [3,'稲木改二',1,95],[4,'倉橋改',1,85],[5,'最上改二特',6,70],
+    [6,'しまね丸改',22,125],[7,'速吸改',22,120]]){
+    Object.assign(store.const.$ships[id],{api_name:name,api_yomi:`ship${id}`,api_stype:type});
+    store.info.ships[id].api_lv=level;
+  }
+  const args={area:'1-3',fleet:1,questCodes:['B211'],airGoal:'ignore',
+    automaticFilters:{minLevel:0,excludeUnremodeled:false,excludeFatigued:false}};
+  const before=JSON.stringify(store),check=result=>{
+    const row=result.recommendations[0];
+    assert(row,result.reason);assert(satisfiesQuests(store,row.scheme,questRequirements(args.questCodes)));
+    assert.equal(row.route.probability,1,'a reachable 100% Boss route should beat the supply ship route');
+    assert.equal(row.route.ships.filter(ship=>ship.stype===17).length,2);
+    assert(!row.route.ships.some(ship=>ship.stype===22));
+  };
+  check(recommendNormalFleet(store,args));
+  check(await recommendNormalFleetParallel(store,args,(_batch,run)=>run()));
+  const held={...args,fixedShipIds:[6],heldSlots:[null,{id:6,pin:true,keep:{}}]};
+  const result=recommendNormalFleet(store,held),row=result.recommendations[0];
+  assert(row,result.reason);assert.equal(row.scheme.ships[1].id,6,'an explicitly pinned supply ship stays in place');
+  assert(satisfiesQuests(store,row.scheme,questRequirements(args.questCodes)));
+  assert.equal(JSON.stringify(store),before,'recommendation does not modify the account snapshot');
+});
+
 test('task route coverage retains a lower-level 2-2 tender and reaches the Boss without changing the task',async()=>{
   const store=routeCoverageStore(),before=JSON.stringify(store),args={area:'2-2',fleet:1,questCodes:['2610B2'],airGoal:'ignore',
     automaticFilters:{minLevel:0,excludeUnremodeled:false,excludeFatigued:false}};

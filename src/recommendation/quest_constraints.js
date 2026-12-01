@@ -58,10 +58,12 @@ function createQuestPrecheck(store,quests){
 function satisfiesQuests(store,scheme,quests){return createQuestChecker(store,quests)(scheme);}
 function questSeeds(store,ctx,args,quests,{limit=128,templates=[],rankPower,routes=[]}={}){
   if(!quests.length)return [];
-  const selectors=new Map();
+  const selectors=new Map(),alternativeTypes=new Set();
   function visit(node){
     if(!node||typeof node!=='object')return;
     if(node.kind==='count'||node.kind==='forbiddenCount')selectors.set(JSON.stringify(node.selector),node.selector);
+    if(node.kind==='count'&&Number(node.min)>=2&&node.selector?.kind==='shipType'&&node.selector.stypeIds?.length>1)
+      node.selector.stypeIds.forEach(type=>alternativeTypes.add(Number(type)));
     if(node.allOf)node.allOf.forEach(visit);if(node.anyOf)node.anyOf.forEach(visit);
   }
   quests.forEach(q=>visit(q.fleet));
@@ -87,6 +89,15 @@ function questSeeds(store,ctx,args,quests,{limit=128,templates=[],rankPower,rout
   if(args.fixedFlagshipId!==undefined)locks.set(0,args.fixedFlagshipId);
   const fixed=new Set(ctx.fixed),result=[],seen=new Set();
   const anchors=routeCoverageAnchors(args.area,routes,args.phase);
+  // When a task accepts several ship types for the same role, powerful ships
+  // of one type can crowd out every combination of the others. Give each
+  // available alternative a bounded search without that type; route scoring
+  // still decides which fleet is best, and fixed ships remain mandatory.
+  const pools=[pool];
+  if(routes.some(route=>route.fallback))for(const type of alternativeTypes){
+    if(pool.some(row=>row.stype===type&&!fixed.has(row.id)))
+      pools.push(pool.filter(row=>row.stype!==type||fixed.has(row.id)));
+  }
   // Resolve the static selector keys and expression tree once per search,
   // not once per partially assembled fleet in the beam.
   function compileRule(rule){
@@ -134,14 +145,14 @@ function questSeeds(store,ctx,args,quests,{limit=128,templates=[],rankPower,rout
     };
   }
   const patterns=[null,...new Map(templates.filter(t=>Array.isArray(t)&&t.length&&t.length<=6&&t.every(Array.isArray)).map(t=>[JSON.stringify(t),t])).values()];
-  for(const template of patterns){
+  for(const template of patterns)for(const candidatePool of pools){
   const templateFits=templateMatcher(template);
   const counts=new Map();let beam=[[]];
   for(let position=0;position<(template?.length||6)&&beam.length;position++){
     const next=[];
     for(const rows of beam){
       const families=new Set(rows.map(shipFamilyKey)),locked=locks.get(position);
-      for(const row of locked?[ctx.byId.get(locked)]:pool){
+      for(const row of locked?[ctx.byId.get(locked)]:candidatePool){
         if(!row||!row.available||families.has(shipFamilyKey(row))||rows.some(other=>other.id===row.id))continue;
         // A position-locked ship cannot be consumed in an earlier slot.
         if([...locks].some(([index,id])=>index!==position&&id===row.id))continue;
