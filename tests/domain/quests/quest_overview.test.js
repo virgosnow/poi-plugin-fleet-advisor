@@ -122,6 +122,15 @@ test('new preparation practices and factory task retain requirements and verifie
   assert.equal(listOverviewQuests({state:{},questState:{known:true,tasks:[{...seen[2],api_title:'不同任务'}]}}).tasks.length,0);
 });
 
+test('salt-grilled saury practice presents the four A-rank objective and both reward choices',()=>{
+  const quest=require('../../../data/quests/limited/2026-saury.json').quests.find(q=>q.code==='2611C3');
+  const live={api_no:369,api_title:quest.title,api_category:3,api_state:2,api_get_material:[680,680,0,680]};
+  const task=listOverviewQuests({state:{},questState:{known:true,tasks:[live]},now:Date.parse('2026-11-30T12:00:00+09:00')}).tasks[0];
+  assert.equal(task.code,'2611C3');assert.equal(task.goals[0].count,4);assert.equal(task.goals[0].rankMin,'A');
+  assert.equal(task.rewards.reference,true);assert.deepEqual(task.rewards.choices.map(row=>row.length),[3,3]);
+  assert(task.rewards.choices[1].some(item=>item.name==='格納庫増設'));
+});
+
 test('reference rewards are tied to known quest IDs and retain complete choices',()=>{
   const entries=require('../../../data/quests/rewards.json').quests;
   assert(Object.keys(entries).length>300);

@@ -124,6 +124,35 @@ test('opening torpedo is preferred over an automatically selected carrier, while
   assert.deepEqual(recommendPractice(s,{...args,slots:[null,manual]}).scheme.ships.map(e=>e.id),[1,3]);
  }finally{forecast.estimate=original;}
 });
+test('practice avoids optional carriers when a comparable surface fleet is available',()=>{
+ const s=openingRoleFixture(),forecast=require('../../src/domain/combat/practice_forecast');
+ const xp=require('../../src/domain/combat/practice_experience'),resources=require('../../src/domain/combat/practice_resources');
+ const originals=[forecast.estimate,xp.estimateFromScenarios,resources.estimate];
+ for(const id of Object.keys(s.info.ships))if(![1,3,5].includes(Number(id)))delete s.info.ships[id];
+ s.const.$ships[102]={api_id:102,api_name:'敌航母',api_stype:11,api_souk:[20,50]};
+ const args={capacity:2,trainingShipIds:[1],opponent:{ships:[{masterId:102}]}};
+ let surfaceRate=.98,unknown=false;
+ try{
+  forecast.estimate=(_store,scheme,_enemy,{samples})=>{
+   if(unknown)return {status:'unknown'};
+   const good=scheme.ships.some(ship=>ship.id===3)?samples:Math.round(samples*surfaceRate);
+   return {status:'estimated',samples,rows:[{label:'S',count:good},{label:'D',count:samples-good}],xpScenarios:[]};
+  };
+  xp.estimateFromScenarios=(_store,scheme)=>({status:'estimated',expectedTotal:scheme.ships.length*100,expectedPerShip:scheme.ships.map(()=>100)});
+  // Missing aircraft-loss data is not evidence that the carrier is free.
+  resources.estimate=()=>({status:'known',fuel:0,ammoDay:0,ammoNight:0,bauxite:null});
+  const ids=input=>recommendPractice(s,input).scheme.ships.map(ship=>ship.id);
+  assert.deepEqual(ids(args),[1,5],'comparable win rates prefer the surface ship');
+  assert.deepEqual(ids({...args,slots:[null,{id:3,slots:[-1,-1,-1],keep:{}}]}),[1,5],'old automatic carrier choices are reconsidered');
+  surfaceRate=.75;assert(ids(args).includes(3),'a carrier remains available when the forecast substantially improves');
+  surfaceRate=1;unknown=true;assert.deepEqual(ids(args),[1,5],'unknown forecasts do not invent zero aircraft losses');
+  s.info.ships[3].api_karyoku=[1000,1000];
+  assert.deepEqual(ids({capacity:2,trainingShipIds:[1]}),[1,5],'an unknown opponent does not automatically favour a powerful carrier');
+  assert(ids({...args,trainingShipIds:[1,3]}).includes(3),'explicit training carrier remains eligible');
+  assert(ids({...args,slots:[null,{id:3,pin:true,slots:[-1,-1,-1],keep:{}}]}).includes(3),'manually pinned carrier is retained');
+  delete s.info.ships[5];assert(ids(args).includes(3),'the remaining eligible carrier can still fill the fleet');
+ }finally{[forecast.estimate,xp.estimateFromScenarios,resources.estimate]=originals;}
+});
 test('opening roles do not displace a better or known practice forecast',()=>{
  const s=openingRoleFixture(),forecast=require('../../src/domain/combat/practice_forecast');
  const xp=require('../../src/domain/combat/practice_experience'),resources=require('../../src/domain/combat/practice_resources');
@@ -168,6 +197,27 @@ function armorChoiceFixture(armor){
  if(armor!==undefined)s.const.$ships[100].api_souk=armor;
  return s;
 }
+test('practice compares low-level super-heavy training against high-level escorts',()=>{
+ const s=armorChoiceFixture([30,90]),forecast=require('../../src/domain/combat/practice_forecast');
+ const xp=require('../../src/domain/combat/practice_experience'),resources=require('../../src/domain/combat/practice_resources');
+ const originals=[forecast.estimate,xp.estimateFromScenarios,resources.estimate];
+ Object.assign(s.const.$ships[1],{api_name:'矢矧改二乙',api_stype:3});
+ Object.assign(s.info.ships[1],{api_lv:98,api_karyoku:[140,140],api_raisou:[80,80]});
+ Object.assign(s.const.$ships[2],{api_name:'大和',api_stype:9,api_fuel_max:250,api_bull_max:300});
+ Object.assign(s.info.ships[2],{api_lv:33,api_karyoku:[80,80],api_raisou:[0,0]});
+ const args={capacity:1,trainingShipIds:[],opponent:{ships:[{masterId:100,level:100}]}};
+ let heavyGood=true;
+ try{
+  forecast.estimate=(_store,scheme,_enemy,{samples})=>({status:'estimated',samples,
+   rows:[{label:scheme.ships[0].id===2&&!heavyGood?'D':'S',count:samples}],xpScenarios:[]});
+  xp.estimateFromScenarios=()=>({status:'estimated',expectedTotal:100,expectedPerShip:[100]});
+  resources.estimate=(_store,scheme)=>({status:'known',fuel:scheme.ships[0].id===2?50:1,ammoDay:0,ammoNight:0,bauxite:{max:0}});
+  assert.equal(recommendPractice(s,args).scheme.ships[0].id,2,'comparable success lets the low-level large ship gain XP');
+  heavyGood=false;assert.equal(recommendPractice(s,args).scheme.ships[0].id,1,'do not sacrifice a materially better win chance');
+  heavyGood=true;assert.equal(recommendPractice(s,{...args,trainingShipIds:[1]}).scheme.ships[0].id,1,'explicit training target remains preferred');
+  assert.equal(recommendPractice(s,{...args,slots:[{id:1,pin:true,slots:[-1,-1],keep:{}}]}).scheme.ships[0].id,1,'manual pin remains fixed');
+ }finally{[forecast.estimate,xp.estimateFromScenarios,resources.estimate]=originals;}
+});
 test('practice excludes level 99 only from automatic choices',()=>{
  const store=armorChoiceFixture(60);store.info.ships[1].api_lv=99;store.info.ships[2].api_lv=98;
  const opponent={ships:[{masterId:100,level:80}]};
@@ -464,6 +514,51 @@ test('mixed practice gives ASW escorts space for sonar while preserving held equ
  const result=recommendPractice(s,{opponent:{ships:[{masterId:100,level:80},{masterId:100,level:80},{masterId:101,level:80}]},slots,trainingShipIds:[]});
  assert.equal(result.scheme.ships[0].slots[0],5031);
  for(const entry of result.scheme.ships.slice(0,2))assert(entry.slots.some(id=>s.const.$equips[s.info.equips[id]?.api_slotitem_id]?.api_type?.[2]===14),'each ASW escort retains a sonar slot');
+});
+
+test('combined practice quests compare a quest-compliant non-carrier fleet',()=>{
+ const s=fixture(),forecast=require('../../src/domain/combat/practice_forecast'),xp=require('../../src/domain/combat/practice_experience');
+ const resources=require('../../src/domain/combat/practice_resources'),originals=[forecast.estimate,xp.estimateFromScenarios,resources.estimate];
+ for(const [id,name] of [[1,'狭霧'],[2,'村雨改二'],[3,'曙改'],[4,'大潮改二'],[5,'翔鶴改二甲']])s.const.$ships[id].api_name=name;
+ for(const id of [1,2,3,4])s.const.$ships[id].api_stype=2;
+ Object.assign(s.const.$ships[5],{api_stype:18,api_maxeq:[34,21]});
+ Object.assign(s.const.$ships[8],{api_name:'鹿島改',api_stype:21});
+ Object.assign(s.info.ships[5],{api_lv:98,api_karyoku:[200,200],api_raisou:[0,0],api_onslot:[34,21]});
+ for(let id=9;id<=24;id++){
+  s.const.$ships[id]={...s.const.$ships[6],api_id:id,api_name:`自由舰${id}`,api_stype:3};
+  s.info.ships[id]={...s.info.ships[6],api_id:id,api_ship_id:id,api_lv:95,api_karyoku:[30,30]};
+ }
+ Object.assign(s.const.$ships[9],{api_name:'大和',api_stype:9,api_fuel_max:250,api_bull_max:300});
+ Object.assign(s.info.ships[9],{api_lv:33,api_karyoku:[85,85]});
+ s.info.ships[6].api_lv=98;
+ s.const.$ships[100]={api_id:100,api_name:'测试战舰',api_stype:9,api_souk:[30,90]};
+ let surfaceRate=1,trainerUnknown=true;
+ try{
+  forecast.estimate=(_store,scheme,_enemy,{samples})=>{
+   if(trainerUnknown&&scheme.ships.some(ship=>ship.id===8))return {status:'unknown'};
+   const good=scheme.ships.some(ship=>ship.id===5)?samples:Math.round(samples*surfaceRate);
+   return {status:'estimated',samples,rows:[{label:'S',count:good},{label:'D',count:samples-good}],xpScenarios:[]};
+  };
+  xp.estimateFromScenarios=(_store,scheme)=>({status:'estimated',expectedTotal:scheme.ships.length*100,expectedPerShip:scheme.ships.map(()=>100)});
+  resources.estimate=()=>({status:'known',fuel:0,ammoDay:0,ammoNight:0,bauxite:{max:0}});
+  const args={slots:[],capacity:6,trainingShipIds:[],questCodes:['P342','2611C2'],opponent:{ships:[{masterId:100,level:175}]}};
+  const result=recommendPractice(s,args),ships=result.scheme.ships;
+  const {evaluateFleetRequirements}=require('../../src/domain/quests/fleet_requirements'),{resolvePracticeCodes}=require('../../src/domain/quests/practice_quests');
+  for(const quest of resolvePracticeCodes(args.questCodes))assert.equal(evaluateFleetRequirements(quest.fleet,s,ships,1).status,'met');
+  assert(!ships.some(ship=>ship.id===5),'a quest-compliant surface alternative should beat the carrier at equal success');
+  assert(ships.some(ship=>ship.id===9),'a low-level super-heavy ship should be considered for training');
+  const pin={id:5,pin:true,slots:[-1,-1],ex:-1,keep:{}};
+  assert(recommendPractice(s,{...args,slots:[null,pin]}).scheme.ships.some(ship=>ship.id===5),'a manually fixed carrier is retained');
+  surfaceRate=.70;
+  assert(recommendPractice(s,args).scheme.ships.some(ship=>ship.id===5),'carrier remains available when it materially improves quest success');
+  surfaceRate=1;trainerUnknown=false;
+  xp.estimateFromScenarios=(_store,scheme)=>{const per=scheme.ships.some(ship=>ship.id===8)?120:100;
+   return {status:'estimated',expectedTotal:per*scheme.ships.length,expectedPerShip:scheme.ships.map(()=>per)};};
+  const draft=[1,2,3,4,5,6].map(id=>({id,slots:[-1,-1],ex:-1,pin:false,keep:{}}));
+  const trained=recommendPractice(s,{...args,slots:draft}).scheme.ships.map(ship=>ship.id);
+  assert(trained.includes(8)&&trained.includes(9),'keep the trainer bonus while replacing an optional high-level ship with the large trainee');
+  assert(!trained.includes(5),'an old automatic carrier does not become fixed');
+ }finally{[forecast.estimate,xp.estimateFromScenarios,resources.estimate]=originals;}
 });
 
 test('practice quest selection fills a fleet satisfying task requirements and retains manual positions',()=>{

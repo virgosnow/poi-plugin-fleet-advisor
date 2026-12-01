@@ -51,6 +51,39 @@ test('new preparation practice requirements enforce the named ships and flagship
  const pass=read('2611C2',[1,2,3,4]);assert.equal(pass.status,'met');assert.equal(pass.goals[0].rankMin,'S');assert.equal(pass.goals[0].count,3);
  assert.equal(read('2611C2',[5,1,2,3,4]).status,'unmet');assert.equal(read('2611C2',[1,2,3,5]).status,'unmet');
 });
+test('saury preparation practice switches the eligible ships after the November update',()=>{
+ const {findDefinition}=require('../../../src/domain/quests/quest_requirements');
+ const oldTime=Date.parse('2026-11-23T12:00:00+09:00'),newTime=Date.parse('2026-11-25T12:00:00+09:00');
+ const old=resolvePracticeCodes(['2611C2'],oldTime)[0],current=resolvePracticeCodes(['2611C2'],newTime)[0];
+ const names=quest=>quest.fleet.allOf.map(rule=>rule.selector.anyOf.map(x=>x.name));
+ assert(names(old).every(group=>group.includes('Ranger')&&!group.includes('しまね丸')));
+ const expected=['しまね丸','熊野丸','山汐丸','Béarn','狭霧','天霧','村雨','夕立改二','敷波','大潮','曙'];
+ assert(names(current).every(group=>JSON.stringify(group)===JSON.stringify(expected)));
+ const live={api_no:386,api_category:3,api_state:2,api_title:current.title};
+ assert.deepEqual(names(findDefinition(live,oldTime)),names(old));assert.deepEqual(names(findDefinition(live,newTime)),names(current));
+ const shipNames=['しまね丸','熊野丸','山汐丸','夕立改二','夕立改','自由舰','Béarn','狭霧','敷波'];
+ const state={const:{$ships:{}},info:{ships:{}}};shipNames.forEach((name,i)=>{const id=i+1;state.const.$ships[id]={api_id:id,api_name:name,api_stype:2};state.info.ships[id]={api_id:id,api_ship_id:id};});
+ const read=ids=>listPracticeQuests({state,slots:ids.map(id=>({id})),questState:{known:true,tasks:[live]},now:newTime}).tasks[0];
+ assert.equal(read([1,2,3,4]).status,'met');assert.equal(read([1,2,3,5]).status,'unmet');
+ assert.equal(read([6,1,2,3,4]).status,'unmet');assert.equal(read([7,8,9,4]).status,'met');
+ assert.equal(read([1,2,3,4]).goals[0].rankMin,'S');assert.equal(read([1,2,3,4]).goals[0].count,3);
+});
+test('salt-grilled saury practice uses the current ship list, remodels and A-rank objective',()=>{
+ const now=Date.parse('2026-11-30T12:00:00+09:00'),q=resolvePracticeCodes(['2611C3'],now)[0];
+ const names=['自由舰','朧改','曙改二','漣改','夕立改','夕立改二','時雨改','時雨改二','時雨改三','平安丸改','Béarn'];
+ const state={const:{$ships:{}},info:{ships:{}}};names.forEach((name,i)=>{const id=i+1;state.const.$ships[id]={api_id:id,api_name:name,api_stype:2};state.info.ships[id]={api_id:id,api_ship_id:id};});
+ const live={api_no:369,api_category:3,api_state:2,api_title:q.title};
+ const read=ids=>listPracticeQuests({state,slots:ids.map(id=>({id})),questState:{known:true,tasks:[live]},now}).tasks[0];
+ assert.equal(read([1,2,3,4,6]).status,'met','flagship need not be a named ship');
+ assert.equal(read([1,2,3,4,5]).status,'unmet','夕立 without 改二 is not enough');
+ assert.equal(read([1,2,3,4,7]).status,'unmet','時雨改 is not enough');
+ assert.equal(read([1,2,3,4,8]).status,'met');assert.equal(read([1,2,3,4,9]).status,'met');
+ assert.equal(read([1,2,3,10,11]).status,'met');assert.equal(read([1,2,3,4,6]).goals[0].rankMin,'A');
+ assert.equal(read([1,2,3,4,6]).goals[0].count,4);
+ const {findDefinition}=require('../../../src/domain/quests/quest_requirements');
+ assert.equal(findDefinition(live,now)?.code,'2611C3');assert.equal(findDefinition({...live,api_title:'其他任务'},now),null);
+ assert.equal(findDefinition(live,Date.parse('2026-11-23T12:00:00+09:00')),null);
+});
 test('elite destroyer practice requires four eligible hulls at level 70 or above',()=>{
  const state={const:{$ships:{}},info:{ships:{}}};
  [30,38,30,38,18].forEach((ctype,i)=>{const id=i+1;state.const.$ships[id]={api_id:id,api_name:`驱逐${id}`,api_stype:2,api_ctype:ctype};state.info.ships[id]={api_id:id,api_ship_id:id,api_lv:70};});

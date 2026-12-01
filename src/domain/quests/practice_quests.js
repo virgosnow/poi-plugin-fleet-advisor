@@ -6,11 +6,12 @@ const crypto=require('node:crypto');
 const events=require('../../../data/quests/limited');
 const {createFleetRequirementEvaluator,describeFleetRequirements}=require('./fleet_requirements');
 const {findDefinition,goalLabel,taskSnapshot}=require('./quest_requirements');
+const {questAtDay}=require('./quest_versions');
 const plain=v=>String(v||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 const isPracticeGoal=goal=>['practice','practiceWin'].includes(goal?.kind);
 function definitions(now=Date.now()){
  const day=new Date(now+9*60*60*1000).toISOString().slice(0,10);
- return [...DATA.quests.filter(q=>q.category==='C'),...events.filter(e=>day>=e.startDate&&(!e.endDate||day<=e.endDate)).flatMap(e=>e.quests.filter(q=>q.category==='C'))];
+ return [...DATA.quests.filter(q=>q.category==='C'),...events.filter(e=>day>=e.startDate&&(!e.endDate||day<=e.endDate)).flatMap(e=>e.quests.filter(q=>q.category==='C').map(q=>questAtDay(q,day)))];
 }
 function resolvePracticeCodes(codes,now=Date.now()){
  if(!Array.isArray(codes)||codes.some(x=>typeof x!=='string')||new Set(codes).size!==codes.length)throw Error('任务选择无效，请重新选择');

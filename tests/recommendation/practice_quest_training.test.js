@@ -16,7 +16,7 @@ function scenario(){
  return store;
 }
 function sauryScenario(){
- const store=scenario(),names=['曙改','天霧','村雨改二','大潮改二','山汐丸','第四号海防艦','Heywood L.E.','Ranger','无关舰'];
+ const store=scenario(),names=['曙改','天霧','村雨改二','大潮改二','山汐丸','狭霧','Béarn','しまね丸','无关舰'];
  names.forEach((name,index)=>{const id=30+index;store.const.$ships[id]={...store.const.$ships[6],api_id:id,api_name:name,api_yomi:name,api_aftershipid:'0'};
    store.info.ships[id]={...store.info.ships[6],api_id:id,api_ship_id:id,api_lv:60,api_locked:1};});
  store.info.fleets[0].api_ship=[31,34,35,36];return store;
@@ -34,6 +34,17 @@ test('2611C2 can use the target fleet while excluding other fleets',()=>{
  const candidate=recommendPractice(store,{...args,slots:[manual,null,null,null,null,null]});
  assert(createQuestChecker(store,resolvePracticeCodes(args.questCodes))(candidate.scheme));
  assert.equal(candidate.scheme.ships[0].id,31);assert.equal(JSON.stringify(store),original);
+});
+test('both updated saury practice quests can be satisfied together',()=>{
+ const store=sauryScenario();
+ for(const [id,name] of [[39,'敷波'],[40,'夕立改二'],[41,'朧'],[42,'時雨改二']]){
+  store.const.$ships[id]={...store.const.$ships[30],api_id:id,api_name:name,api_yomi:name,api_aftershipid:'0'};
+  store.info.ships[id]={...store.info.ships[30],api_id:id,api_ship_id:id};
+ }
+ const args={fleet:1,capacity:6,trainingShipIds:[],questCodes:['2611C2','2611C3']};
+ const result=recommendPractice(store,args),requirements=resolvePracticeCodes(args.questCodes);
+ assert(createQuestChecker(store,requirements)(result.scheme));
+ assert(result.scheme.ships.length>=4);
 });
 test('more than six training choices restrict task search to that pool and may reorder the flagship',()=>{
  const store=sauryScenario(),pool=[38,30,31,32,33,34,35,36],before=JSON.stringify(store);

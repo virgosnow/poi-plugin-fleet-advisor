@@ -120,7 +120,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const grid=React.useRef(null),popupList=React.useRef(null),forecastCache=React.useRef(null),opponentList=React.useRef(null),attributeCache=React.useRef(new Map()),closingEnemy=React.useRef(null),store=observed.current,practice=store.practiceState||{},quest=store.questState||{};
     React.useEffect(()=>{details.retainStats(attributeCache.current,slots);},[slots]);
     React.useEffect(()=>{if(!hidden&&!busy&&!working)setSelectedQuests(current=>withoutClaimed(current,quest));},[quest,hidden,busy,working]);
-    React.useEffect(()=>{if(!sauryUiEnabled)setSelectedQuests(current=>current.filter(code=>code!=='2611C2'));},[sauryUiEnabled]);
+    React.useEffect(()=>{if(!sauryUiEnabled)setSelectedQuests(current=>current.filter(code=>!['2611C2','2611C3'].includes(code)));},[sauryUiEnabled]);
     const trainingAnchor=React.useRef(null),trainingDialog=React.useRef(null),trainingTrigger=React.useRef(null),trainingPointerInside=React.useRef(false),trainingList=React.useRef(null),editingTrainingSearch=React.useRef(false);
     const calculationChannel=React.useRef({value:'',listeners:new Set()}),progressTimer=React.useRef(null);
     React.useEffect(()=>()=>clearInterval(progressTimer.current),[]);

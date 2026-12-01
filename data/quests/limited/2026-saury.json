@@ -7,6 +7,22 @@
   "quests": [
     {"code":"2611B1","category":"B","period":"限时单次","ids":[866],"requireTitleMatch":true,"title":"秋刀魚漁：鎮守府秋刀魚祭り、二航戦出ます！","fleet":{},"goals":[{"kind":"sauryInventory","quantity":8}],"source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2611B1"}},
     {"code":"2611B2","category":"B","period":"限时单次","ids":[867],"requireTitleMatch":true,"title":"秋刀魚漁：こんな量じゃ、多聞丸に怒られちゃうなぁ！","fleet":{},"goals":[{"kind":"sauryInventory","quantity":16}],"source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2611B2"}},
-    {"code":"2611B3","category":"B","period":"限时单次","ids":[868],"requireTitleMatch":true,"title":"秋刀魚漁：どんな逆境でも、大漁にしてみせます！","fleet":{},"goals":[{"kind":"sauryInventory","quantity":27}],"source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2611B3"}}
+    {"code":"2611B3","category":"B","period":"限时单次","ids":[868],"requireTitleMatch":true,"title":"秋刀魚漁：どんな逆境でも、大漁にしてみせます！","fleet":{},"goals":[{"kind":"sauryInventory","quantity":27}],"source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2611B3"}},
+    {
+      "code":"2611C3","category":"C","period":"限时周常","ids":[369],"requireTitleMatch":true,
+      "title":"【鎮守府秋刀魚祭り】秋刀魚塩焼き演習！",
+      "fleet":{"uniqueShipFamilies":true,"allOf":[{"kind":"count","selector":{"anyOf":[
+        {"kind":"ship","name":"朧"},{"kind":"ship","name":"曙"},
+        {"kind":"ship","name":"漣"},{"kind":"ship","name":"潮"},
+        {"kind":"ship","name":"夕立改二"},{"kind":"ship","name":"時雨改二"},
+        {"kind":"ship","name":"秋月"},{"kind":"ship","name":"初月"},
+        {"kind":"ship","name":"敷波"},{"kind":"ship","name":"磯風"},
+        {"kind":"ship","name":"祥鳳"},{"kind":"ship","name":"大泊"},
+        {"kind":"ship","name":"平安丸"},{"kind":"ship","name":"Béarn"},
+        {"kind":"ship","name":"Vautour"},{"kind":"ship","name":"Mogador"}
+      ]},"min":4,"scope":"fleetTotal"}]},
+      "goals":[{"kind":"practiceWin","rankMin":"A","count":4,"within":"sameDay"}],
+      "source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2611C3","idSource":"https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json"}
+    }
   ]
 }

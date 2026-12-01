@@ -12,6 +12,9 @@ const practiceError=(code,message,details)=>Object.assign(Error(message),{code,d
 const first=v=>Number(Array.isArray(v)?v[0]:v)||0;
 const isAutomaticLevel99=ship=>Number(ship?.api_lv)===99;
 const isMarried=ship=>Number(ship?.api_lv)>99;
+// Large, low-level battleships benefit from training without risking a long
+// repair. This is a search hint, not an estimate of actual repair cost.
+const isHeavyTraining=row=>!!row&&[8,9,10,12].includes(row.stype)&&row.level>1&&row.level<75&&row.fuel+row.ammo>=350;
 function opponentProfile(store,opponent){
   if(!Array.isArray(opponent?.ships)||!opponent.ships.length)return {known:false,submarines:0,carriers:0,ships:[]};
   const ships=opponent.ships.map(ship=>({...ship,master:store.const.$ships?.[ship.masterId]}));
@@ -88,7 +91,9 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
   if(explicitTargets&&variant!=='refresh'&&variant!=='opening')for(const [index,slot] of slots.slice(0,capacity).entries()){
     if(!slot||slot.id===omittedId||restrictedPool&&!targetSet.has(slot.id)||positions.some(s=>s?.id===slot.id)||!ctx.byId.get(slot.id)?.available||isAutomaticLevel99(ctx.byId.get(slot.id)?.ship)||isMarried(ctx.byId.get(slot.id)?.ship))continue;
     if(variant===`replace:${index}`)continue;
+    if(['standard','no-carrier'].includes(variant)&&[7,11,18].includes(ctx.byId.get(slot.id).stype))continue;
     if(variant==='light-refresh'&&[8,9,10,12].includes(ctx.byId.get(slot.id).stype))continue;
+    if(variant==='heavy-training')continue;
     const family=shipFamilyKey(ctx.byId.get(slot.id));
     if(positions.some(s=>s&&shipFamilyKey(ctx.byId.get(s.id))===family))continue;
     const place=positions[index]===null?index:positions.indexOf(null);
@@ -129,7 +134,7 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
     roleFits.set(row.id,result);return result;
   };
   const planeTypes=new Set(inventoryAll.map(item=>Number(item.master?.api_type?.[2])));
-  const standardStyle=['standard','katori','low-power','balanced','light-refresh'].includes(variant)||!!replacedIndex;
+  const standardStyle=['standard','katori','low-power','balanced','light-refresh','no-carrier','heavy-training'].includes(variant)||!!replacedIndex;
   const canFieldCarrier=!standardStyle&&enemy.known&&!pureAsw&&enemy.carriers>0&&planeTypes.has(6)&&[7,8,57,58].some(t=>planeTypes.has(t));
   const isCarrier=row=>!!row&&[7,11,18].includes(row.stype)&&row.master.api_maxeq?.some(n=>Number(n)>0);
   const isAsw=row=>!!row&&[1,2,3,21,22].includes(row.stype)&&first(row.ship.api_taisen)>=35;
@@ -148,10 +153,18 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
   const bbPenalty=60*lightPreference;
   const strength=row=>pureAsw?([1,2,3,4,21,22].includes(row.stype)?100+first(row.ship.api_taisen)*2:Math.max(0,first(row.ship.api_taisen))):
     first(row.ship.api_karyoku)+first(row.ship.api_raisou)*torpedoWeight+first(row.ship.api_taiku)*.3+
-    first(row.ship.api_taisen)*mixedAswWeight+([7,11,18].includes(Number(row.master.api_stype))?50:0)-
+    first(row.ship.api_taisen)*mixedAswWeight-([7,11,18].includes(Number(row.master.api_stype))?80:0)-
     ([8,9,10,12].includes(Number(row.master.api_stype))?bbPenalty:0);
   for(let n=chosen.length;n<capacity;n++){
     let candidates=rows.filter(row=>!families.has(shipFamilyKey(row)));if(!candidates.length)break;
+    if(variant==='no-carrier'||variant==='standard'&&!enemy.known){
+      const surface=candidates.filter(row=>![7,11,18].includes(row.stype));
+      if(surface.length)candidates=surface;
+    }
+    if(variant==='heavy-training'&&!chosen.some(slot=>isHeavyTraining(ctx.byId.get(slot.id)))){
+      const trainees=candidates.filter(isHeavyTraining);
+      if(trainees.length)candidates=trainees;
+    }
     // katori variant: seed available training cruisers first, before any other
     // strength-based selection. They unlock the 1.2x-1.6x XP bonus fleet-wide.
     if(variant==='katori'){
@@ -362,6 +375,13 @@ function recommendPractice(store,args={}){
     if(enemy.known)try{metrics=evaluate(result);}catch(_){}
     return refine(result,metrics);
   }
+  const targets=new Set(args.trainingShipIds||[]);
+  const optionalCarriers=result=>result.scheme.ships.filter(entry=>{
+    const master=store.const.$ships?.[store.info.ships[entry.id]?.api_ship_id];
+    return [7,11,18].includes(Number(master?.api_stype))&&!targets.has(entry.id)&&
+      !(args.slots||[]).some(slot=>slot?.id===entry.id&&(args.trainingShipIds===undefined||slot.pin||Object.keys(slot.keep||{}).length));
+  }).length;
+  const retainsTargets=(candidate,current)=>current.scheme.ships.every(entry=>!targets.has(entry.id)||candidate.scheme.ships.some(ship=>ship.id===entry.id));
   let base=recommendPracticeCandidate(store,args,'standard');
   if(quests.length){
     const baseMeetsQuests=questMatches(base.scheme);
@@ -378,6 +398,14 @@ function recommendPractice(store,args={}){
     const relaxed=holds.map(slot=>slot&&fixed.some(item=>item.id===slot.id)?slot:null);
     let candidate=baseMeetsQuests?base:null,candidateMetrics=null;
     if(candidate&&enemy.known)try{candidateMetrics=evaluate(candidate,{samples:128});}catch(_){}
+    const consider=(result,metrics)=>{
+      const fewer=candidate?optionalCarriers(result)-optionalCarriers(candidate):0;
+      const comparable=metrics&&candidateMetrics&&metrics.saRate>=candidateMetrics.saRate-.03&&metrics.winRate>=candidateMetrics.winRate-.03;
+      const reverseComparable=metrics&&candidateMetrics&&candidateMetrics.saRate>=metrics.saRate-.03&&candidateMetrics.winRate>=metrics.winRate-.03;
+      if(!candidate||metrics&&!candidateMetrics||fewer<0&&retainsTargets(result,candidate)&&(!metrics&&!candidateMetrics||comparable)||
+        metrics&&candidateMetrics&&!(fewer>0&&retainsTargets(candidate,result)&&reverseComparable)&&metrics.netScore>candidateMetrics.netScore&&
+        metrics.saRate>=candidateMetrics.saRate-.01&&metrics.winRate>=candidateMetrics.winRate-.01){candidate=result;candidateMetrics=metrics;}
+    };
     // Keep the existing strength-oriented beam, but also reserve a small
     // growth-oriented beam for an eligible training cruiser. Otherwise high
     // level variants can crowd out both low-level quest ships and XP bonuses.
@@ -393,6 +421,12 @@ function recommendPractice(store,args={}){
     const usableSeeds=(rows,limit)=>rows.filter(row=>row.length<=capacity).sort((a,b)=>b.length-a.length).slice(0,limit);
     for(const locked of [holds,...(holds.some((slot,i)=>slot&&!relaxed[i])?[relaxed]:[])]){
       const common={heldSlots:locked},main=baseMeetsQuests?[]:usableSeeds(questSeeds(planning,questCtx,common,quests),12);
+      // The strength-ranked quest beam can be saturated by carriers. Reserve
+      // a separate legal beam with optional carriers removed so that the
+      // ordinary fleet comparison actually sees a quest-compliant alternative.
+      const surfaceCtx={...questCtx,roster:questCtx.roster.filter(row=>![7,11,18].includes(row.stype)||required.includes(row.id)||targetSet.has(row.id))};
+      const surface=(!candidate||optionalCarriers(candidate)>0)&&surfaceCtx.roster.length<questCtx.roster.length?
+        usableSeeds(questSeeds(planning,surfaceCtx,common,quests),8):[];
       const growth=[];
       if(required.length<capacity){
         for(const trainer of trainers){const ctxWithTrainer={...questCtx,fixed:[...questCtx.fixed,trainer.id]};
@@ -402,12 +436,11 @@ function recommendPractice(store,args={}){
         if(!growth.length)growth.push(...usableSeeds(questSeeds(planning,questCtx,common,quests,{rankPower:growthRank}),4));
       }
       const seen=new Set();
-      for(const rows of [...main,...growth]){const key=rows.map(row=>row.id).join(',');if(seen.has(key))continue;seen.add(key);try{
+      for(const rows of [...main,...growth,...surface]){const key=rows.map(row=>row.id).join(',');if(seen.has(key))continue;seen.add(key);try{
         const draft=rows.map((row,index)=>locked[index]?.id===row.id?locked[index]:{id:row.id,pin:true,keep:{}});
         const result=recommendPracticeCandidate(store,{...args,slots:draft},'standard');if(!questMatches(result.scheme))continue;
         let metrics=null;if(enemy.known)try{metrics=evaluate(result,{samples:128});}catch(_){}
-        if(!candidate||metrics&&!candidateMetrics||metrics&&candidateMetrics&&metrics.netScore>candidateMetrics.netScore&&
-          metrics.saRate>=candidateMetrics.saRate-.01&&metrics.winRate>=candidateMetrics.winRate-.01){candidate=result;candidateMetrics=metrics;}
+        consider(result,metrics);
       }catch(_){/* A seed may conflict with equipment availability; try the next. */}}
       if(candidate)break;
     }
@@ -418,7 +451,7 @@ function recommendPractice(store,args={}){
   const pureAsw=enemy.submarines===enemy.ships.length;
   // katori: prioritise available training cruisers for the XP bonus.
   // low-power: prefer low-consumption ship types (DD/CL) over BB/CV.
-  const variants=['katori','low-power'];
+  const variants=['katori','low-power','no-carrier','heavy-training'];
   variants.unshift('opening');
   if(Array.isArray(args.trainingShipIds)&&args.trainingShipIds.length<=6)
     variants.push(...args.trainingShipIds.map(id=>`omit-training:${id}`));
@@ -483,6 +516,14 @@ function recommendPractice(store,args={}){
     if(metrics&&!bestMetrics){best=result;bestMetrics=metrics;bestRoles=candidateRoles;continue;}
     if(!metrics&&bestMetrics)continue;
     const comparable=metrics&&bestMetrics&&metrics.saRate>=bestMetrics.saRate-.03&&metrics.winRate>=bestMetrics.winRate-.03;
+    if(!retainsTargets(result,best)&&(!metrics||
+      metrics.saRate<=bestMetrics.saRate+.03&&metrics.winRate<=bestMetrics.winRate+.03))continue;
+    const fewerCarriers=optionalCarriers(result)-optionalCarriers(best);
+    if(fewerCarriers<0&&retainsTargets(result,best)&&(!metrics||comparable)){
+      best=result;bestMetrics=metrics;bestRoles=candidateRoles;continue;
+    }
+    if(fewerCarriers>0&&retainsTargets(best,result)&&(!metrics||
+      bestMetrics.saRate>=metrics.saRate-.03&&bestMetrics.winRate>=metrics.winRate-.03))continue;
     if(rolePriority>0){
       if(!metrics||comparable){best=result;bestMetrics=metrics;bestRoles=candidateRoles;}
       continue;
@@ -497,6 +538,42 @@ function recommendPractice(store,args={}){
     const cheaper=comparableSuccess&&metrics.growthWeighted>=bestMetrics.growthWeighted*.95&&
       bestMetrics.supply>0&&metrics.supply<=bestMetrics.supply*.8;
     if(better||cheaper){best=result;bestMetrics=metrics;bestRoles=candidateRoles;}
+  }
+  // Compare low-level large ships against the final best legal fleet. Doing
+  // this after the trainer/role variants lets a Katori XP bonus coexist with
+  // a large-ship trainee instead of forcing a choice between the two.
+  if(bestMetrics){
+    const settings=filters.normalizeGroup('practice',args.settings),planning=filters.planningStore(store,settings),slots=args.slots||[];
+    const fixed=slots.filter(slot=>slot&&(args.trainingShipIds===undefined||slot.pin||Object.keys(slot.keep||{}).length));
+    const ctx=context(planning,{fleet:args.fleet??1,fixedShipIds:fixed.map(slot=>slot.id),automaticFilters:settings,
+      selectionOverrideIds:args.trainingShipIds||[]},1);
+    const restricted=(args.trainingShipIds||[]).length>6;
+    const pool=ctx.roster.filter(row=>isHeavyTraining(row)&&(!restricted||targets.has(row.id))).sort((a,b)=>a.level-b.level||a.id-b.id);
+    const trainees=[],families=new Set();
+    for(const row of pool){const family=shipFamilyKey(row);if(families.has(family))continue;families.add(family);trainees.push(row);if(trainees.length===2)break;}
+    for(const trainee of trainees){
+      if(best.scheme.ships.some(entry=>entry.id===trainee.id))continue;
+      const replaceable=best.scheme.ships.map((entry,index)=>({entry,index,ship:planning.info.ships[entry.id]}))
+        .filter(({entry,ship})=>!targets.has(entry.id)&&!fixed.some(slot=>slot.id===entry.id)&&Number(ship?.api_lv)>trainee.level)
+        .sort((a,b)=>Number(b.ship.api_lv)-Number(a.ship.api_lv));
+      let trials=0;
+      for(const {index} of replaceable){
+        const proposed=best.scheme.ships.map((entry,i)=>i===index?{id:trainee.id}:entry);
+        if(!questMatches({fleet:args.fleet??1,ships:proposed}))continue;
+        if(trials++>=3)break;
+        const draft=proposed.map(entry=>{
+          const hold=fixed.find(slot=>slot.id===entry.id);
+          return hold?{...hold,pin:true}:{id:entry.id,pin:true,keep:{}};
+        });
+        try{
+          const result=recommendPracticeCandidate(store,{...args,slots:draft},'standard');
+          if(!questMatches(result.scheme))continue;
+          const metrics=evaluate(result);
+          if(metrics&&metrics.saRate>=bestMetrics.saRate-.03&&metrics.winRate>=bestMetrics.winRate-.03&&
+            metrics.netScore>bestMetrics.netScore*1.01&&metrics.growthWeighted>=bestMetrics.growthWeighted*.99){best=result;bestMetrics=metrics;}
+        }catch(_){/* A constraint or held equipment may prevent replacement. */}
+      }
+    }
   }
   // Compare position alternatives before and after the fleet variants so a
   // training target is not dropped merely to obtain a better flagship.

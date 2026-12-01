@@ -11,6 +11,7 @@ const guides=require('../../../data/normal_route_guides.json').maps;
 const rewardCatalog=require('../../../data/quests/rewards.json').quests;
 const eventRewards={...require('../../../data/quests/limited/2026-halloween-rewards.json').quests,
   ...require('../../../data/quests/limited/2026-saury-preparation-rewards.json').quests,
+  ...require('../../../data/quests/limited/2026-saury-rewards.json').quests,
   ...require('../../../data/quests/factory-rewards.json').quests};
 const itemNames={1:'高速修复材',2:'高速建造材',3:'开发资材',4:'改修资材',10:'家具箱（小）',11:'家具箱（中）',12:'家具箱（大）',59:'伊良湖'};
 // Game text is displayed as text, never inserted as HTML. Preserve its line

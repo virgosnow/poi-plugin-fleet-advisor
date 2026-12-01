@@ -24,9 +24,12 @@ test('current fleet task overview uses the shared accessible status icon',()=>{
 
 test('activity display setting hides the fishing task without removing ordinary tasks',()=>{
   const q=require('../../data/quests/limited/2026-saury.json').quests[0];
-  const state={questState:{known:true,tasks:[task('B131'),{api_no:q.ids[0],api_title:q.title,api_state:2,api_category:2}]}};
+  const practice=require('../../data/quests/limited/2026-saury.json').quests.find(row=>row.code==='2611C3');
+  const state={questState:{known:true,tasks:[task('B131'),{api_no:q.ids[0],api_title:q.title,api_state:2,api_category:2},
+    {api_no:practice.ids[0],api_title:practice.title,api_state:2,api_category:3}]}};
   const visible=harness({state,sauryUiEnabled:true}).render(),hidden=harness({state,sauryUiEnabled:false}).render();
   assert.match(strings(visible),/秋刀魚/);assert.doesNotMatch(strings(hidden),/秋刀魚/);
+  assert.equal(require('../../src/ui/components/saury_visibility').isSauryTask({code:'2611C3'}),true);
   assert.match(strings(hidden),/7-2/);
 });
 

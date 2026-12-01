@@ -1,0 +1,13 @@
+{
+  "source": "https://wikiwiki.jp/kancolle/任務/新着任務#id-2611C3",
+  "reviewedAt": "2026-12-01",
+  "quests": {
+    "2611C3": {
+      "id": 369,
+      "choices": [
+        [{"name":"高速建造材","count":8},{"name":"高速修复材","count":6},{"name":"間宮","count":1}],
+        [{"name":"勋章","count":1},{"name":"戦闘糧食","count":2},{"name":"格納庫増設","count":1}]
+      ]
+    }
+  }
+}

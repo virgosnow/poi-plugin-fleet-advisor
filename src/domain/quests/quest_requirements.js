@@ -6,6 +6,7 @@ const LIMITED_EVENTS=require('../../../data/quests/limited');
 const MISSIONS=require('../../../data/expedition_rewards.json').missions;
 const {normalizeName}=require('../../shared/name_matching');
 const {evaluateFleetRequirements,createFleetRequirementEvaluator,describeFleetRequirements}=require('./fleet_requirements');
+const {questAtDay}=require('./quest_versions');
 const crypto=require('node:crypto');
 const INDEX=new Map();
 for(const [quests,event] of [[DATA.quests,null],[FACTORY.quests,null],...LIMITED_EVENTS.map(event=>[event.quests.filter(q=>['B','C','D'].includes(q.category)),event])])
@@ -35,7 +36,7 @@ function findDefinition(task,now){
   const allowed=candidates.filter(({quest,event})=>
     (!category||quest.category===category)&&(!event||day>=event.startDate&&(!event.endDate||day<=event.endDate))&&
     (!(quest.requireTitleMatch||candidates.length>1)||titleKey(quest.title)===title));
-  return allowed.length===1?allowed[0].quest:null;
+  return allowed.length===1?questAtDay(allowed[0].quest,day):null;
 }
 function resolveQuestCodes(codes){
   if(!Array.isArray(codes)||codes.some(code=>typeof code!=='string')||new Set(codes).size!==codes.length)

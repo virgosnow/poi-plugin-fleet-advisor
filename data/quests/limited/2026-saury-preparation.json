@@ -83,19 +83,7 @@
               "anyOf": [
                 {
                   "kind": "ship",
-                  "name": "曙"
-                },
-                {
-                  "kind": "ship",
-                  "name": "天霧"
-                },
-                {
-                  "kind": "ship",
-                  "name": "村雨"
-                },
-                {
-                  "kind": "ship",
-                  "name": "大潮"
+                  "name": "しまね丸"
                 },
                 {
                   "kind": "ship",
@@ -107,15 +95,35 @@
                 },
                 {
                   "kind": "ship",
-                  "name": "第四号海防艦"
+                  "name": "Béarn"
                 },
                 {
                   "kind": "ship",
-                  "name": "Ranger"
+                  "name": "狭霧"
                 },
                 {
                   "kind": "ship",
-                  "name": "Heywood L.E."
+                  "name": "天霧"
+                },
+                {
+                  "kind": "ship",
+                  "name": "村雨"
+                },
+                {
+                  "kind": "ship",
+                  "name": "夕立改二"
+                },
+                {
+                  "kind": "ship",
+                  "name": "敷波"
+                },
+                {
+                  "kind": "ship",
+                  "name": "大潮"
+                },
+                {
+                  "kind": "ship",
+                  "name": "曙"
                 }
               ]
             },
@@ -131,19 +139,7 @@
               "anyOf": [
                 {
                   "kind": "ship",
-                  "name": "曙"
-                },
-                {
-                  "kind": "ship",
-                  "name": "天霧"
-                },
-                {
-                  "kind": "ship",
-                  "name": "村雨"
-                },
-                {
-                  "kind": "ship",
-                  "name": "大潮"
+                  "name": "しまね丸"
                 },
                 {
                   "kind": "ship",
@@ -155,15 +151,35 @@
                 },
                 {
                   "kind": "ship",
-                  "name": "第四号海防艦"
+                  "name": "Béarn"
                 },
                 {
                   "kind": "ship",
-                  "name": "Ranger"
+                  "name": "狭霧"
                 },
                 {
                   "kind": "ship",
-                  "name": "Heywood L.E."
+                  "name": "天霧"
+                },
+                {
+                  "kind": "ship",
+                  "name": "村雨"
+                },
+                {
+                  "kind": "ship",
+                  "name": "夕立改二"
+                },
+                {
+                  "kind": "ship",
+                  "name": "敷波"
+                },
+                {
+                  "kind": "ship",
+                  "name": "大潮"
+                },
+                {
+                  "kind": "ship",
+                  "name": "曙"
                 }
               ]
             },
@@ -183,8 +199,112 @@
       "source": {
         "url": "https://wikiwiki.jp/kancolle/任務/新着任務#id-2611C2",
         "crossCheckUrl": "https://zh.kcwiki.cn/wiki/任务",
-        "idSource": "https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json"
-      }
+        "idSource": "https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json",
+        "updatedAt": "2026-11-24"
+      },
+      "fleetHistory": [
+        {
+          "endDate": "2026-11-23",
+          "fleet": {
+            "uniqueShipFamilies": true,
+            "allOf": [
+              {
+                "kind": "count",
+                "selector": {
+                  "anyOf": [
+                    {
+                      "kind": "ship",
+                      "name": "曙"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "天霧"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "村雨"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "大潮"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "熊野丸"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "山汐丸"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "第四号海防艦"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "Ranger"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "Heywood L.E."
+                    }
+                  ]
+                },
+                "min": 1,
+                "scope": "fleetTotal",
+                "positions": [
+                  1
+                ]
+              },
+              {
+                "kind": "count",
+                "selector": {
+                  "anyOf": [
+                    {
+                      "kind": "ship",
+                      "name": "曙"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "天霧"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "村雨"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "大潮"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "熊野丸"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "山汐丸"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "第四号海防艦"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "Ranger"
+                    },
+                    {
+                      "kind": "ship",
+                      "name": "Heywood L.E."
+                    }
+                  ]
+                },
+                "min": 4,
+                "scope": "fleetTotal"
+              }
+            ]
+          }
+        }
+      ]
     }
   ]
 }
