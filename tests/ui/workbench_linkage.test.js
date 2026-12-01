@@ -424,7 +424,7 @@ test('changing the workbench display language preserves the ship draft and recom
     assert.equal(gearName.children[0],'Test Plane ★3 · 熟練度 7');
     assert(gearName.props['data-tooltip-content']);assert.equal(gear.props['data-tooltip-focus-only'],true);
     assert.equal(gear.children[0].props['data-tooltip'],undefined);
-    assert.match(h.find(tree,n=>n.props.className==='paa-wb-progress').props['data-tooltip'],/第1段階.*K マス/);
+    assert.equal(h.find(tree,n=>n.props.className==='paa-wb-progress').props['data-tooltip'],undefined);
     assert.equal(h.find(tree,n=>n.props.className==='paa-wb-progress-value').children[0],'残り 3 / 4');
     assert.equal(JSON.stringify(h.get('slots')),before);
     setLocale('zh-TW');tree=h.render();
@@ -3488,6 +3488,7 @@ test('progress renders one compact boss row per stage, including completed and u
   const list=h.find(h.render(),n=>n.props.className==='paa-wb-progress-list');
   assert.equal(list.children.length,2);
   const [first,second]=list.children;
+  assert.equal(first.props['data-tooltip'],undefined);assert.equal(second.props['data-tooltip'],undefined);
   assert.equal(list.props['data-has-current'],true);
   assert.equal(first.props['aria-current'],undefined);assert.equal(second.props['aria-current'],'step');
   const heading=h.find(first,n=>n.props.className==='paa-wb-progress-heading');

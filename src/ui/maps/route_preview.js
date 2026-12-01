@@ -161,7 +161,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
   const compactBackgrounds={battle:'#482d38',asw:'#482d38',nightBattle:'#3e2d5c',whirlpool:'#443c5b',aerialCombat:'#253646',aerialRaid:'#3f2d38',resources:'#30472e',airRecon:'#354329',noBattle:'#203e50',activeBranch:'#203e50',start:'#203e50'};
   const nodeColor=(kind,type)=>compact?(compactColors[canonicalKind(kind)]||type.color):type.color;
   const paths=profile?.routePaths||[],path=paths[pathIndex]?.nodes||profile?.examples?.[0]||[];
-  const actual=mapMode==='actual'?actualMapLayout(profile?.area,profile?.mapPreview,path,mapAsset):null;
+  const actual=mapMode==='actual'?actualMapLayout(profile?.area,profile?.mapPreview,path,mapAsset,profile?.phase,profile?.highlightPaths):null;
   const layout=actual||V.mapLayout(profile?.mapPreview);
   if(!layout)return h('div',{className:'paa-map-empty'},t('路线地图待确认'));
   const travels=(profile.highlightPaths||[path]).filter(nodes=>nodes.length).map(nodes=>[layout.startId||'start',...nodes]);
@@ -276,13 +276,14 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
         h('filter',{id:tint,x:'-10%',y:'-10%',width:'120%',height:'120%'},
         h('feColorMatrix',{type:'matrix',values:'0 0 0 0 0.1 0 0 0 0 0.9 0 0 0 0 1 0 0 0 1 0'}),
         h('feDropShadow',{dx:0,dy:0,stdDeviation:2,floodColor:'#00384a',floodOpacity:1}))):null,
-      compact&&layout.real?h('defs',null,h('mask',{id:nodeMask,maskUnits:'userSpaceOnUse',x:0,y:0,width:layout.width,height:layout.height},
+      layout.real&&(compact||layout.phaseFiltered)?h('defs',null,h('mask',{id:nodeMask,maskUnits:'userSpaceOnUse',x:0,y:0,width:layout.width,height:layout.height},
         h('rect',{width:layout.width,height:layout.height,fill:'white'}),
-        ...layout.nodes.map(node=>h('circle',{key:node.id,cx:node.x,cy:node.y,r:node.id.startsWith('start')?50:34,fill:'black'})))):null,
+        ...(compact?(layout.allNodes||layout.nodes):(layout.allNodes||[]).filter(node=>!positions.has(node.id)))
+          .map(node=>h('circle',{key:node.id,cx:node.x,cy:node.y,r:node.id.startsWith('start')?50:34,fill:'black'})))):null,
       // The transparent chart layer contains native circles and labels, except
       // at some aerial nodes. Remove those marks before drawing uniform nodes.
       // Keep the base terrain intact; route sprites are drawn after this mask.
-      ...(layout.backgrounds||[]).map((frame,i)=>h('g',{key:`bg-${i}`,mask:compact&&layout.real&&i>0?`url(#${nodeMask})`:undefined},sprite(frame))),
+      ...(layout.backgrounds||[]).map((frame,i)=>h('g',{key:`bg-${i}`,mask:layout.real&&(compact||layout.phaseFiltered)&&i>0?`url(#${nodeMask})`:undefined},sprite(frame))),
       ...(layout.mutedRoutesImage?[h('image',{key:'muted-layer',className:'paa-real-route-muted-layer',
         href:layout.mutedRoutesImage,x:0,y:0,width:layout.width,height:layout.height,style:{pointerEvents:'none'}})]:
         (layout.backgroundRoutes||[]).map(route=>h('g',{key:`muted-${route.key}`,className:'paa-real-route-muted'},

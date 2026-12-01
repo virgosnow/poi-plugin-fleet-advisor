@@ -24,3 +24,12 @@ test('unsupported sprites fail so the original route renderer remains available'
   const ctx={},doc={createElement:()=>({getContext:()=>ctx})};
   await assert.rejects(renderMutedRoutes(map,[{image:'a',offsetY:0,height:20}],doc,{readImage:async()=>({})}),/Unsupported map sprite/);
 });
+
+test('compositing only includes routes for the selected stage',async()=>{
+  const draws=[],sprite={frame:{x:0,y:0,w:1,h:1},spriteSourceSize:{x:0,y:0},sourceSize:{w:1,h:1}};
+  const map={width:10,height:10,lines:{early:{x:1,y:0,sprite},late:{x:2,y:0,sprite}}};
+  const ctx={save(){},restore(){},beginPath(){},rect(){},clip(){},drawImage(...args){draws.push(args);},fillRect(){}};
+  const doc={createElement:()=>({getContext:()=>ctx,toDataURL:()=>'ok'})};
+  await renderMutedRoutes(map,[{image:'atlas',offsetY:0,height:10}],doc,{readImage:async()=>({}),lineKeys:new Set(['early'])});
+  assert.equal(draws.length,1);assert.equal(draws[0][5],1);
+});

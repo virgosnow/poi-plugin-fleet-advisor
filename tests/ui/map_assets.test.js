@@ -392,7 +392,7 @@ test('6-4 left and right fleets select their corresponding physical departure po
   assert(left.nodes.find(n=>n.id===left.startId).x<right.nodes.find(n=>n.id===right.startId).x);
 });
 
-test('multi-stage charts always include final-stage physical lines while route evaluation retains its phase',()=>{
+test('charts without a selected phase retain all physical lines',()=>{
   const {previewForMap}=require('../../src/domain/routes/sortie_profile');
   for(const [area,parts,late] of [['7-2',2,'I>M'],['7-3',2,'M>P'],['7-5',3,'P>T'],['5-6',4,'X>Z']]){
     const phases=Object.keys(require(`../../data/normal_routes/${area}.json`).bossPhases);
@@ -405,6 +405,48 @@ test('multi-stage charts always include final-stage physical lines while route e
     assert.equal(data.maps[area].resources.length,parts,area);
     assert.deepEqual(data.maps[area].missingLineSprites,[],area);
     assert.equal(JSON.stringify(require(`../../data/normal_routes/${area}.json`)),before,area);
+  }
+});
+
+test('multi-gauge charts show the selected stage while preserving every recommended path',()=>{
+  const {previewForMap}=require('../../src/domain/routes/sortie_profile');
+  const plans=require('../../src/domain/routes/route_plans');
+  const cases=[['5-6','gauge1','G','N'],['5-6','gauge2','N','Z'],
+    ['7-2','gauge1','G','M'],['7-3','gauge1','E','P'],
+    ['7-5','gauge1','K','Q'],['7-5','gauge2','Q','T']];
+  for(const [area,phase,visible,hidden] of cases){
+    const preview=previewForMap(area,{phase}).mapPreview;
+    const layout=actualMapLayout(area,preview,[],undefined,phase);
+    assert(layout.nodes.some(node=>node.id===visible),`${area} ${phase} ${visible}`);
+    assert(!layout.nodes.some(node=>node.id===hidden),`${area} ${phase} ${hidden}`);
+    assert(layout.phaseFiltered);
+    for(const option of plans.recommendedOptions(area,'boss',phase))for(const path of plans.optionPaths(option)){
+      const selected=actualMapLayout(area,preview,path,undefined,phase,[path]);
+      assert(selected.phaseFiltered,`${area} ${phase} ${path}`);
+      assert(path.every(node=>selected.nodes.some(n=>n.id===node)));
+    }
+  }
+  const preview=previewForMap('7-5',{phase:'gauge2'}).mapPreview;
+  const second=actualMapLayout('7-5',preview,[],{mutedRoutesImage:'stage2',mutedRoutesPhase:'gauge2'},'gauge2');
+  assert(second.nodes.some(n=>n.id==='M'));
+  assert(second.backgroundRoutes.some(line=>line.key==='C>D'));
+  assert(second.backgroundRoutes.some(line=>line.key==='E>F'));
+  assert.equal(second.mutedRoutesImage,'stage2');
+  assert.equal(actualMapLayout('7-5',preview,[],{mutedRoutesImage:'wrong',mutedRoutesPhase:'gauge1'},'gauge2').mutedRoutesImage,undefined);
+  const later=actualMapLayout('7-5',preview,[],undefined,'gauge3');
+  assert(later.nodes.some(n=>n.id==='T'));
+});
+
+test('stage filtering masks hidden native markers in both map sizes',()=>{
+  const h=(type,props,...children)=>({type,props:props||{},children});
+  const collect=(tree,predicate)=>!tree||typeof tree!=='object'?[]:
+    [...(predicate(tree)?[tree]:[]),...(tree.children||[]).flat(Infinity).flatMap(child=>collect(child,predicate))];
+  const profile=require('../../src/domain/routes/sortie_profile').previewForMap('7-3',{phase:'gauge1'});
+  const spot=data.maps['7-3'].spots.P;
+  for(const compact of [false,true]){
+    const tree=require('../../src/ui/maps/route_preview')(h,{profile,compact});
+    assert(!collect(tree,n=>n.props.className?.includes('paa-map-node ')&&n.props['aria-label']?.startsWith('P 点')).length);
+    assert(collect(tree,n=>n.type==='mask').some(mask=>collect(mask,n=>n.type==='circle'&&n.props.cx===spot[0]&&n.props.cy===spot[1]&&n.props.fill==='black').length));
   }
 });
 

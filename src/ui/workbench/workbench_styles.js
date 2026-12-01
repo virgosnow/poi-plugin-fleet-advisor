@@ -347,6 +347,7 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-workbench[data-kind=normal] .paa-wb-map-section .paa-map-legend{border:0;padding:2px 16px 0}
 .paa-workbench[data-kind=normal] .paa-wb-map-section>.paa-wb-progress-list{margin:8px 16px 0;padding:0;gap:3px}
 .paa-workbench[data-kind=normal] .paa-wb-map-section>.paa-wb-progress-list::after{content:none}
+.paa-workbench[data-kind=normal] .paa-wb-map-section>.paa-wb-progress-list>.paa-wb-progress>.paa-wb-progress-value{min-width:0;text-align:right}
 .paa-saury-box{display:flex;align-items:center;gap:8px;min-width:0;margin:6px 16px 0;padding:6px 9px;border:1px dashed var(--paa-line);border-radius:6px}
 .paa-saury-box-icon{display:flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px}.paa-saury-box-icon>.paa-saury-icon{display:block;width:18px;height:18px;overflow:visible}.paa-saury-box-content{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .paa-saury-progress progress::-webkit-progress-value{background:#d6ae50}

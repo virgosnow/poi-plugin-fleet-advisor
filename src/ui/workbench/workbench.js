@@ -37,16 +37,11 @@ function arrivalValue(arrival){
   return arrival.probabilityText?t('到达概率 {chance}',{chance:arrival.probabilityText}):t(arrival.value);
 }
 function gaugeDisplay(gauge){
-  if(getLocale()==='zh-CN')return {label:gauge.label,detail:gauge.detail,title:gauge.title};
+  if(getLocale()==='zh-CN')return {label:gauge.label,detail:gauge.detail};
   const label=t('{nodes} 点',{nodes:gauge.node});
-  const unit=gauge.unitKind==='transport'?'TP':t(gauge.unitKind==='arrival'?'次抵达':'次击破');
   const detail=gauge.state==='locked'?t('未解锁'):gauge.state==='complete'?t('已完成'):gauge.state==='pending'?t('未开始'):
     gauge.remaining!==null?t('剩余 {remaining} / {total}{unit}',{remaining:gauge.remaining,total:gauge.total,unit:gauge.unitKind==='transport'?' TP':''}):t('进度未知');
-  const explanation=gauge.state==='locked'?t('海域尚未解锁，按本地资料显示完整进度条'):
-    gauge.state==='unknown'?t('尚未取得该阶段的有效剩余量'):
-      gauge.state==='pending'?t('后续阶段尚未开始；不代表解谜或起点已解锁'):detail;
-  const total=gauge.total!==null?t(' · 总计 {total} {unit}',{total:gauge.total,unit}):'';
-  return {label,detail,title:t('第 {stage} 阶段 · {label} · {detail}{total}',{stage:gauge.stage,label,detail:explanation,total})};
+  return {label,detail};
 }
 const {normalSnapshotKey,normalDraftWatchKey}=require('./state_signature');
 // Only fields consumed by mapProgress belong here. In-place poi updates must
@@ -266,7 +261,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const landBaseEntry=kind==='normal'?landBaseDrafts[area]:null;
     const landBases=kind==='normal'?(landBaseEntry?.bases||airbaseEditor.observedDraft(store,area)):null;
     const landBaseItems=[...new Set((landBaseEntry?.bases||[]).flatMap(base=>base.slots||[]).map(slot=>slot.itemId).filter(id=>id>0))];
-    const mapAsset=useMapLoading(kind==='normal'?area:null,!paused);
+    const phaseForRoute=(value,current=store)=>phase||(kind==='normal'?
+      routePlans.routeOptions(area,target).find(row=>row.key===value)?.phase||
+      (!value?routePhaseAnchor:'')||
+      (target==='boss'?routePlans.currentPhase(area,current):''):'')||'';
+    const mapAsset=useMapLoading(kind==='normal'?area:null,!paused,phaseForRoute(mapRoute));
     React.useEffect(()=>{
       const dialog=mapDialog.current;
       if(!mapExpanded||busy||hidden){if(dialog?.open)dialog.close();if(mapExpanded)setMapExpanded(false);return;}
@@ -281,10 +280,6 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(dialog&&!dialog.open){dialog.showModal();dialog.querySelector('button')?.focus();}
       return()=>{if(dialog?.open)dialog.close();if(opener?.isConnected)opener.focus({preventScroll:true});};
     },[noPlan,disabled,hidden]);
-    const phaseForRoute=(value,current=store)=>phase||(kind==='normal'?
-      routePlans.routeOptions(area,target).find(row=>row.key===value)?.phase||
-      (!value?routePhaseAnchor:'')||
-      (target==='boss'?routePlans.currentPhase(area,current):''):'')||'';
     const selectedMap=store.info?.maps?.[Number(String(area).replace('-',''))];
     const effectivePhase=retain(routeSelection,paused,[kind,area,target,phase,mapRoute,routePhaseAnchor,
       kind==='normal'?revision:store.info?.maps,kind==='normal'?null:selectedMap?.api_gauge_num],()=>phaseForRoute(mapRoute),
@@ -1427,7 +1422,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             h('button',{type:'button',className:'paa-map-focus-summary',disabled,onClick:()=>setMapExpanded(true)},t('{area} 海域地图',{area})),
             routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases,sauryPoints}),
             progress?h('div',{className:'paa-wb-progress-list','aria-label':t('海域攻略进度'),'data-has-current':progress.some(gauge=>gauge.isCurrent)},
-              ...progress.map(gauge=>{const display=gaugeDisplay(gauge);return h('div',{key:gauge.node,className:'paa-wb-progress','data-state':gauge.state,'aria-current':gauge.isCurrent?'step':undefined,'data-tooltip':display.title},
+              ...progress.map(gauge=>{const display=gaugeDisplay(gauge);return h('div',{key:gauge.node,className:'paa-wb-progress','data-state':gauge.state,'aria-current':gauge.isCurrent?'step':undefined},
                 h('span',{className:'paa-wb-progress-heading'},routePreview.bossIcon(h,{width:15,height:15}),display.label),
                 gauge.remaining!==null&&gauge.total!==null?h('progress',{max:gauge.total,value:gauge.remaining,'aria-label':`${display.label} · ${display.detail}`}):
                   h('span',{className:'paa-wb-progress-unknown',role:'img','aria-label':t('{label} · 进度未知',{label:display.label})}),
