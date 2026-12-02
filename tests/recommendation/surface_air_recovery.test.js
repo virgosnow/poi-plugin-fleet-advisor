@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {recoverSurfaceAir,waterOnlyBattleships,battleshipsNeedingObservation,fighterHeavyCruisers}=require('../../src/recommendation/loadout/surface_air_recovery');
+const {recoverSurfaceAir,waterOnlyBattleships,battleshipsNeedingObservation,fighterHeavyCruisers,preservesGroundEquipment}=require('../../src/recommendation/loadout/surface_air_recovery');
 function setup(){
  const store=require('../helpers/workbench_fixture')(),ship=store.info.ships[1],master=store.const.$ships[1];
  Object.assign(master,{api_stype:9,api_slot_num:5,api_maxeq:[5,5,5,8,5]});ship.api_slot=[101,102,103,104,105];
@@ -25,6 +25,7 @@ function reading(guns,{worse=false,unknown=false}={}){
 }
 test('surface recovery compares actual battle references and protects held equipment',()=>{
  const f=setup(),run=(extra={})=>recoverSurfaceAir({...f,heldSlots:extra.heldSlots||[],
+  preservesAir:()=>true,
   makeTrial:scheme=>({scheme,route:f.route,scores:f.scores}),valid:()=>true,scoreFor:row=>row.scores,
   assess:({report})=>reading(!waterOnlyBattleships(f.store,report.scheme).length,extra)});
  assert.equal(waterOnlyBattleships(f.store,f.scheme).length,1);
@@ -35,7 +36,7 @@ test('surface recovery compares actual battle references and protects held equip
 });
 test('both sides of the comparison use the same planned land-base waves',()=>{
  const f=setup(),bases=[{areaId:1,rid:1,targets:['A','A'],slots:[]}],seen=[];
- const result=recoverSurfaceAir({...f,landBases:bases,makeTrial:scheme=>({scheme,route:f.route,scores:f.scores}),
+ const result=recoverSurfaceAir({...f,landBases:bases,preservesAir:()=>true,makeTrial:scheme=>({scheme,route:f.route,scores:f.scores}),
   valid:()=>true,scoreFor:row=>row.scores,assess:args=>{seen.push(args.landBases);return reading(!waterOnlyBattleships(f.store,args.report.scheme).length);}});
  assert.notEqual(result,f.base);assert(seen.length>=2);assert(seen.every(value=>value===bases));
  assert.deepEqual(bases[0].targets,['A','A']);
@@ -48,6 +49,7 @@ test('gun-armed battleship without a fighter can gain spotting when the comparis
  }
  f.scheme.ships[0].slots=[106,107,109,110,111];
  const run=extra=>recoverSurfaceAir({...f,heldSlots:extra?.heldSlots||[],
+  preservesAir:()=>true,
   makeTrial:scheme=>({scheme,route:f.route,scores:f.scores}),valid:()=>true,scoreFor:row=>row.scores,
   assess:({report})=>reading(!battleshipsNeedingObservation(f.store,report.scheme).length,extra)});
  assert.deepEqual(battleshipsNeedingObservation(f.store,f.scheme),[1]);
@@ -69,6 +71,7 @@ test('fighter-heavy cruiser is compared with a surface fit using the chosen land
  f.scheme.ships[0].slots=[101,102,103,104];
  const bases=[{areaId:1,rid:1,targets:['A','A'],slots:[]}],seen=[];
  const run=extra=>recoverSurfaceAir({...f,landBases:extra?.noBases?[]:bases,heldSlots:extra?.heldSlots||[],
+  preservesAir:()=>true,
   makeTrial:scheme=>({scheme,route:f.route,scores:f.scores}),valid:()=>true,scoreFor:row=>row.scores,
   assess:args=>{seen.push(args.landBases);return reading(!fighterHeavyCruisers(f.store,args.report.scheme).length,extra);}});
  assert.deepEqual(fighterHeavyCruisers(f.store,f.scheme),[1]);
@@ -78,8 +81,11 @@ test('fighter-heavy cruiser is compared with a surface fit using the chosen land
  assert(seen.length>=2&&seen.every(value=>value===bases),'same actual land-base plan on both sides');
  assert.equal(run({worse:true}),f.base,'worse combat stays rejected');
  assert.equal(run({unknown:true}),f.base,'unknown combat stays rejected');
- assert.equal(run({noBases:true}),f.base,'joint cruiser tradeoff requires a selected base plan');
+ assert.notEqual(run({noBases:true}),f.base,'cruiser tradeoff also works without land bases');
  assert.equal(run({heldSlots:[{id:1,keep:{0:true,1:true,2:true,3:true}}]}),f.base,'locked equipment is preserved');
+ f.scheme.ships[0].slots=[106,109,101,108];
+ assert.deepEqual(fighterHeavyCruisers(f.store,f.scheme),[1],'a single water fighter can also crowd out a second gun');
+ assert.notEqual(run(),f.base,'the existing fighter and torpedo do not block a better balanced candidate');
 });
 test('successive surface improvements keep the first ship while repairing the second',()=>{
  const f=setup(),master=f.store.const.$ships[1];
@@ -95,7 +101,7 @@ test('successive surface improvements keep the first ship while repairing the se
  f.store.info.ships[2]={...f.store.info.ships[1],api_id:2,api_slot:[201,202,203,204]};
  f.scheme.ships[0].slots=[101,102,103,104];f.scheme.ships.push({id:2,slots:[201,202,203,204],ex:-1});
  const bases=[{areaId:1,rid:1,targets:['A','A'],slots:[]}];
- const result=recoverSurfaceAir({...f,landBases:bases,makeTrial:scheme=>({scheme,route:f.route,scores:f.scores}),
+ const result=recoverSurfaceAir({...f,landBases:bases,preservesAir:()=>true,makeTrial:scheme=>({scheme,route:f.route,scores:f.scores}),
   valid:()=>true,scoreFor:row=>row.scores,assess:({report})=>{
    const fixed=2-fighterHeavyCruisers(f.store,report.scheme).length,visits=30+fixed*3;
    return {status:'estimated',path:['A'],balance:{ratio:1+fixed},diagnostics:{journeys:{samples:64,completed:visits},
@@ -104,4 +110,14 @@ test('successive surface improvements keep the first ship while repairing the se
  assert.deepEqual(fighterHeavyCruisers(f.store,result.scheme),[]);
  assert(result.scheme.ships.every(entry=>entry.slots.some(id=>[109,113].includes(id))),
   'both ships retain their recovered torpedo role');
+});
+test('ground operations retain dedicated gear on its original ship',()=>{
+ const f=setup();f.store.info.equips[110]={api_id:110,api_slotitem_id:110};
+ f.store.const.$equips[110]={api_id:110,api_name:'WG42 (Wurfgerät 42)',api_type:[0,0,37,30]};
+ const before={ships:[{id:1,slots:[101,102,110],ex:-1}]};
+ const removed={ships:[{id:1,slots:[101,102,103],ex:-1}]};
+ const reordered={ships:[{id:1,slots:[110,102,101],ex:-1}]};
+ assert(!preservesGroundEquipment(f.store,before,removed,true));
+ assert(preservesGroundEquipment(f.store,before,reordered,true));
+ assert(preservesGroundEquipment(f.store,before,removed,false));
 });
