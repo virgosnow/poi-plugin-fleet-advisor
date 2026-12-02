@@ -27,6 +27,7 @@ const {PerformanceLogs}=require('../infrastructure/cache/performance_logs');
 const {DiagnosticLogs}=require('../infrastructure/cache/diagnostic_logs');
 const {atomicWriteSync}=require('../infrastructure/persistence/atomic_write');
 const {inspectCache,maintainCache}=require('../infrastructure/cache/recommendation_cache');
+const {selectionKey}=require('./land_base_combat_choice');
 const {WorkbenchCombatCache,key:workbenchCombatKey}=require('./workbench_combat_cache');
 
 const JOB_RETENTION_MS=24*60*60*1000;
@@ -281,7 +282,10 @@ class FleetAdvisorService {
   async clearRecommendationCache(kind){
     if(!['results','calculations','gameData','logs','all'].includes(kind))throw error('INVALID_QUERY','无效的缓存类别');
     const maintenance=await this.recommendations.maintain(async()=>{
-      if(['results','calculations','all'].includes(kind))this.workbenchCombatCache?.clear();
+      if(['results','calculations','all'].includes(kind)){
+        this.workbenchCombatCache?.clear();
+        this.emit({type:'recommendationCacheCleared'});
+      }
       const operations=[];
       if(kind!=='gameData')operations.push(()=>maintainCache(this.recommendations.cacheDir,{clear:kind}));
       if(kind==='gameData'||kind==='all')operations.push(()=>this.questProgress.clearCache());
@@ -442,7 +446,17 @@ class FleetAdvisorService {
     if(key&&(!isCurrent||isCurrent())&&workbenchCombatKey(input)===key)this.workbenchCombatCache?.putKey(key,result);
     return result;
   }
-  selectWorkbenchLandBaseCombat(input,isCurrent){return this.runWorkbenchCombat('selectWorkbenchLandBaseCombat',input,isCurrent);}
+  async selectWorkbenchLandBaseCombat(input,isCurrent){
+    // The worker is reaped after each request. Keep completed comparisons in
+    // the same bounded, clearable service cache as individual forecasts.
+    const cache=this.workbenchCombatCache,key=cache&&selectionKey(input);
+    const cached=key&&cache.getKey(key);
+    if(cached&&(!isCurrent||isCurrent()))return cached;
+    const result=await this.runWorkbenchCombat('selectWorkbenchLandBaseCombat',input,isCurrent);
+    if(key&&(!isCurrent||isCurrent())&&selectionKey(input)===key)
+      cache.putSelection(key,result);
+    return result;
+  }
   async recommendPracticeFleet({snapshotId,...args},onProgress){
     const snapshot=this.snapshots.get(snapshotId),settings=this.getRecommendationFilters().practice;
     return {snapshotId,...await this.recommendations.run('recommendPracticeFleet',snapshot.store,{...args,settings},onProgress)};

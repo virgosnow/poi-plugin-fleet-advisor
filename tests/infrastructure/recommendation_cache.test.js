@@ -81,6 +81,8 @@ test('code and data content changes invalidate persisted searches even without a
   for(const dir of ['src','data'])fs.mkdirSync(path.join(root,dir));
   for(const file of ['src/algorithm.js','data/routes.json','package.json','package-lock.json'])fs.writeFileSync(path.join(root,file),'{}');
   let version=algorithmVersion(root);
+  fs.mkdirSync(path.join(root,'src','ui'));fs.writeFileSync(path.join(root,'src','ui','layout.js'),'// changed layout');
+  assert.equal(algorithmVersion(root),version,'UI-only changes preserve existing recommendations');
   for(const file of ['src/algorithm.js','data/routes.json','package-lock.json']){
     fs.writeFileSync(path.join(root,file),'{"new":true}');const next=algorithmVersion(root);
     assert.notEqual(next,version);version=next;

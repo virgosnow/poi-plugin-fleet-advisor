@@ -43,6 +43,12 @@ class WorkbenchCombatCache{
     // Timeouts, partial inputs and other failures should be retried, not
     // turned into permanent predictions for an otherwise unchanged draft.
     if(!id||result?.status!=='estimated')return;
+    this.store(id,result);
+  }
+  putSelection(id,selection){
+    if(id&&!selection.incomplete&&selection.assessment?.status==='estimated')this.store(id,selection);
+  }
+  store(id,result){
     this.values.delete(id);this.values.set(id,JSON.stringify(result));
     while(this.values.size>this.limit)this.values.delete(this.values.keys().next().value);
   }

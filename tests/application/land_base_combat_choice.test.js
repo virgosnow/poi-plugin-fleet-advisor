@@ -318,3 +318,17 @@ test('7-4 can restore an unlocked split to both boss waves without overriding a 
  const locked=args();locked.report.route.area='7-4';locked.proposal.bases=[{rid:1,targets:['E','P'],targetsLocked:true}];
  assert.deepEqual(selector(locked).proposal.bases[0].targets,['E','P']);
 });
+
+test('a verified final Boss favors flagship kills per sortie while the same pre-final fleet favors safe arrivals',()=>{
+  const initial=[{rid:1,targets:['M','M'],slots:['fighters']}],strike=[{rid:1,targets:['M','M'],slots:['attackers']}];
+  const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:false}),
+    aircraft:(_store,{bases})=>bases===initial?[strike]:[],
+    assess:({landBases})=>{const better=landBases===strike,r=result(better?20:25,4);
+      r.diagnostics.target.flagshipSunk=better?12:4;return r;}});
+  const input=args();input.option.arrivalMode='boss';input.report.route.targetNodes=['M'];input.proposal.bases=initial;
+  for(const stage of ['before','unknown','after','final']){
+    input.report.route.encounterStage=stage;
+    assert.strictEqual(selector(input).proposal.bases,stage==='final'?strike:initial,stage);
+  }
+  input.option.arrivalMode='node';assert.strictEqual(selector(input).proposal.bases,initial);
+});

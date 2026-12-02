@@ -7,12 +7,22 @@ const {assessCombat}=require('./combat_assessment');
 const {valid:validComparison,preservesRouting,improvesOrMatches}=require('./joint_fitting_comparison');
 const {balancedHybridImprovement,preservesBranchOutcomes,preservesEnrouteParity}=require('./surface_air_comparison');
 
+async function refineBorderlineCombat(reading,input,assess){
+  if(reading?.status==='estimated'&&reading.uncertain){
+    try{
+      const refined=await assess({...input,dirty:false,samples:64});
+      if(refined?.status==='estimated')return refined;
+    }catch(_error){/* Retain the completed first pass on a transient failure. */}
+  }
+  return reading;
+}
+
 function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
   yieldControl=()=>new Promise(resolve=>setTimeout(resolve,0))}={}){
   if(typeof merge!=='function'||typeof inspect!=='function')throw new TypeError('Route assessor requires merge and inspect functions');
   return async function assessRouteChoices({store,service,slots,fleet,settings={},options,landBases,selectLandBaseCombat,refineLandBaseEquipment,onTiming,onPrepared,onResult,priorityKey,waitAfterPriority,
     isCancelled=()=>false}){
-    const outcomes=Object.create(null);
+    const outcomes=Object.create(null),inspections=new Map();
     const notify=async option=>{
       onResult?.(option,outcomes[option.key]);
       if(option.key===priorityKey&&waitAfterPriority&&!isCancelled())await waitAfterPriority();
@@ -33,7 +43,13 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
       try{
         const started=onTiming?performance.now():0;
         let merged=merge(store,slots,option.row.scheme,{preservePositions:false});
-        let report=inspect(service,store,merged,{...settings,fleet,phase:option.phase||settings.phase||''});
+        const phase=option.phase||settings.phase||'';
+        const inspectionKey=JSON.stringify([phase,merged]);
+        let report=inspections.get(inspectionKey);
+        if(!report){
+          report=inspect(service,store,merged,{...settings,fleet,phase});
+          if(report.valid)inspections.set(inspectionKey,report);
+        }
         const inspected=onTiming?performance.now():0;
         if(!report.valid){outcomes[option.key]={status:'unknown',reasons:report.error?[report.error]:[]};continue;}
         const proposal=typeof landBases==='function'?landBases(option,merged,report):landBases;
@@ -94,11 +110,10 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         if(outcomes[option.key]?.status==='estimated'&&outcomes[option.key].uncertain){
           await yieldControl();if(isCancelled())return null;
           const finalProposal=outcomes[option.key].landBaseProposal||proposal;
-          let refined;
-          try{refined=await assess({store,report,option,dirty:false,landBases:finalProposal?.bases||finalProposal,samples:64});}
-          catch(_error){/* keep the completed first pass */}
-          if(refined?.status==='estimated')outcomes[option.key]={...refined,
-            ...(outcomes[option.key].landBaseProposal?{landBaseProposal:outcomes[option.key].landBaseProposal}:{})};
+          const reading=await refineBorderlineCombat(outcomes[option.key],
+            {store,report,option,landBases:finalProposal?.bases||finalProposal},assess);
+          if(outcomes[option.key].landBaseProposal)outcomes[option.key]={...reading,landBaseProposal:finalProposal};
+          else outcomes[option.key]=reading;
         }
         if(isCancelled())return null;
         onPrepared?.(option,{slots:merged,report,combat:outcomes[option.key],
@@ -116,4 +131,4 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
 }
 
 const assessRouteChoices=(args,dependencies)=>createRouteCombatAssessor(dependencies)(args);
-module.exports={createRouteCombatAssessor,assessRouteChoices};
+module.exports={createRouteCombatAssessor,assessRouteChoices,refineBorderlineCombat};

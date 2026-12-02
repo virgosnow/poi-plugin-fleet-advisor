@@ -1,6 +1,6 @@
 'use strict';
 const landBaseRecommendation=require('../recommendation/land_base');
-// Per-completion cache: reuse only when every planning input still agrees.
+// Bounded workbench cache: reuse only when every planning input still agrees.
 // poi may update nested objects in place, so object identity alone is unsafe.
 function snapshotKey(store){
   const info=store?.info||{};

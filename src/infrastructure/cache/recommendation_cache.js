@@ -16,6 +16,9 @@ function algorithmVersion(root){
   const walk=directory=>{
     for(const entry of fs.readdirSync(directory,{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)){
       const file=path.join(directory,entry.name);
+      // Presentation code never runs in the recommendation workers. A CSS
+      // or workbench-only hot update can keep the existing calculation tables.
+      if(file===path.join(root,'src','ui'))continue;
       if(entry.isDirectory())walk(file);
       else if(/\.(js|json)$/.test(entry.name))hash.update(path.relative(root,file)).update('\0').update(fs.readFileSync(file)).update('\0');
     }

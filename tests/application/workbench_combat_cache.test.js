@@ -75,3 +75,22 @@ test('repeated route batches reuse a forecast after each candidate is inspected 
   store.info.ships[1].api_cond--;
   assert.equal((await run(args))[option.key].balance.rank,2,'changed selected hull needs a new reference');
 });
+
+test('air support comparisons survive a worker restart and retry incomplete or changed inputs',async()=>{
+  const service=Object.create(FleetAdvisorService.prototype);service.workbenchCombatCache=new WorkbenchCombatCache();
+  let calls=0,partial=false;
+  service.runWorkbenchCombat=async(_method,{proposal})=>{calls++;
+    return {assessment:{status:'estimated'},proposal:clone(proposal),incomplete:partial};};
+  const a=input();a.proposal={bases:[{rid:1,targets:['J','J']}],warnings:[]};
+  const read=()=>service.selectWorkbenchLandBaseCombat(a,()=>true);
+  const first=await read();first.proposal.bases[0].targets=[];
+  assert.deepEqual((await read()).proposal.bases[0].targets,['J','J']);assert.equal(calls,1);
+  for(const mutate of [()=>a.store.info.equips[202]={api_slotitem_id:501},()=>a.report.metrics.airPower.min++,
+    ()=>a.option.arrivalMode='boss',()=>a.proposal.bases[0].targetsLocked=true,()=>a.store.info.ships[2].api_cond++,
+    ()=>a.store.info.maps[15].api_defeat_count++]){
+    const before=calls;mutate();await read();assert.equal(calls,before+1);
+  }
+  service.workbenchCombatCache.clear();partial=true;
+  const before=calls;await read();await read();assert.equal(calls,before+2);
+  partial=false;await read();await read();assert.equal(calls,before+3);
+});
