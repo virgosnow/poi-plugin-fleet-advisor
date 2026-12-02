@@ -1,6 +1,7 @@
 'use strict';
 module.exports=`
 .paa .paa-quest-section{margin:0;padding:14px 16px;border:1px solid var(--paa-line);border-radius:10px;background:var(--paa-card);min-width:0;cursor:pointer}
+.paa .paa-quest-section:has(>.paa-quest-disclosure[open]){cursor:default}
 .paa .paa-quest-disclosure{margin:0}
 .paa .paa-workbench .paa-wb-left .paa-quest-disclosure>summary{display:flex;align-items:center;gap:8px;min-height:24px;padding:0;list-style:none;font-size:14px;font-weight:600;line-height:22px;color:var(--paa-text)}
 .paa .paa-quest-disclosure>summary,.paa .paa-quest-disclosure>summary *{cursor:pointer}
@@ -50,6 +51,13 @@ module.exports=`
  .paa .paa-workbench[data-kind=expedition] .paa-wb-left[data-quest-transition][data-quest-focus=true]>:not(.paa-quest-focus-rows):not(.paa-quest-section){margin-bottom:calc(-1 * var(--paa-exp-quest-gap,12px))}
  @media(max-height:960px){.paa-workbench[data-kind=expedition] .paa-wb-left{--paa-exp-quest-gap:8px}}
  @media(max-height:780px){.paa-workbench[data-kind=expedition] .paa-wb-left{--paa-exp-quest-gap:6px}}
+ /* Match each disappearing section's margin to the focused layout gap. */
+ .paa .paa-workbench:is([data-kind=normal],[data-kind=practice]) .paa-wb-left{--paa-quest-focus-gap:12px}
+ @media(max-height:960px){.paa .paa-workbench:is([data-kind=normal],[data-kind=practice]) .paa-wb-left{--paa-quest-focus-gap:8px}}
+ @media(max-height:780px){.paa .paa-workbench:is([data-kind=normal],[data-kind=practice]) .paa-wb-left{--paa-quest-focus-gap:6px}}
+ .paa .paa-workbench:is([data-kind=normal],[data-kind=practice]) .paa-wb-left[data-quest-transition][data-quest-focus=true]>:not(.paa-quest-focus-rows):not(.paa-quest-section){margin-bottom:calc(-1 * var(--paa-quest-focus-gap))}
+ .paa .paa-workbench:is([data-kind=normal],[data-kind=practice]) .paa-wb-left[data-quest-transition],
+ .paa .paa-workbench:is([data-kind=normal],[data-kind=practice]) .paa-wb-left[data-quest-transition] *{transition-timing-function:cubic-bezier(.4,0,.2,1)}
  .paa .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition]>.paa-practice-opponent-section{display:flex;flex-direction:column}
  .paa .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition] .paa-practice-opponent-layout{display:flex;flex-direction:column;flex:0 0 var(--paa-quest-opponent-layout-height,auto);height:var(--paa-quest-opponent-layout-height,auto);min-height:0}
  .paa .paa-workbench[data-kind=practice] .paa-wb-left[data-quest-transition] .paa-practice-opponents{flex:1 0 auto;grid-auto-rows:minmax(var(--paa-practice-row-min,36px),1fr)}

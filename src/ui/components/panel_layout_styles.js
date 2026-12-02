@@ -162,12 +162,11 @@ module.exports=`
 }
 
 /* Reserve the bottom of the normal-map panel for related tasks. */
-.paa .paa-workbench[data-kind=normal] .paa-wb-left { --paa-context-map-gap:12px }
+.paa .paa-workbench[data-kind=normal] .paa-wb-left { --paa-context-map-gap:12px;--paa-base-section-gap:12px }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true])>.paa-wb-context-controls {
   margin-bottom:calc(var(--paa-context-map-gap) - var(--paa-section-gap,var(--paa-base-section-gap,12px)));
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) {
-  --paa-base-section-gap:12px;
   display:flex;
   flex-direction:column;
   align-self:stretch;
@@ -233,6 +232,11 @@ module.exports=`
 .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition]>.paa-wb-calculation-region>.paa-wb-calculation-content {
   gap:var(--paa-section-gap,var(--paa-base-section-gap,12px));
 }
+.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition] {
+  gap:var(--paa-quest-origin-gap, var(--paa-section-gap,var(--paa-base-section-gap)));
+  transition:height .38s cubic-bezier(.4,0,.2,1),gap .38s cubic-bezier(.4,0,.2,1);
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition][data-quest-focus=true] { gap:var(--paa-quest-focus-gap,12px) }
 .paa .paa-workbench:is([data-kind=normal],[data-kind=expedition],[data-kind=practice]) .paa-wb-left[data-quest-transition]:not([data-quest-focus=true]) {
   height:var(--paa-workspace-height,calc(100vh - 132px));
 }
@@ -461,7 +465,7 @@ module.exports=`
   .paa .paa-wb-left .paa-map-scroll>svg:not(.zoomed) { max-height:clamp(145px,28vh,248px) }
   .paa .paa-wb-columns { gap:10px }
   .paa .paa-workbench[data-kind] .paa-wb-left { gap:8px }
-  .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) { --paa-base-section-gap:8px }
+  .paa .paa-workbench[data-kind=normal] .paa-wb-left { --paa-base-section-gap:8px }
   .paa .paa-workbench[data-kind=normal] .paa-wb-left { --paa-context-map-gap:8px }
   .paa .paa-workbench[data-kind] .paa-wb-right { gap:8px }
   .paa .paa-workbench[data-kind=expedition] .paa-exp-shortfalls { display:none }
@@ -489,7 +493,7 @@ module.exports=`
   .paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-income-row { min-height:29px; padding-block:2px }
   .paa .paa-exp-engagement { margin-top:4px; padding-top:4px }
   .paa .paa-workbench[data-kind=normal] .paa-wb-route-status { gap:5px; padding-block:6px }
-  .paa .paa-workbench[data-kind=normal] .paa-wb-left .paa-airbase { padding-block:6px }
+  .paa .paa-workbench[data-kind=normal] .paa-wb-left .paa-airbase { --paa-airbase-pad-block:6px }
   .paa .paa-wb-route-status>.paa-wb-arrival { flex-direction:row; align-items:center; justify-content:space-between }
   .paa .paa-wb-threat { padding-block:6px 2px }
   .paa .paa-threat-cards { grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr)); gap:5px; margin-top:5px }
@@ -644,6 +648,11 @@ module.exports=`
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-map-legend {
   display:none;
 }
+/* The legend precedes the progress bars, and saury details follow them.
+   Removing either instantly makes the map card jump during forecast expansion. */
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-balance-toggle[aria-expanded=true]) .paa-wb-map-section :is(.paa-map-legend,.paa-saury-box) {
+  display:flex;
+}
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
   max-height:clamp(80px,12vh,110px);
 }
@@ -653,7 +662,8 @@ module.exports=`
 }
 @container (max-width:780px) {
   @media (max-height:780px) {
-    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section :is(.paa-map-legend,.paa-wb-progress-list:not(.paa-saury-progress-list)) { display:none }
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section .paa-map-legend,
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase):has(.paa-balance-toggle[aria-expanded=true]) .paa-wb-map-section .paa-map-legend { display:none }
     .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed),
     .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
       max-height:clamp(55px,9vh,70px);
@@ -664,14 +674,23 @@ module.exports=`
   }
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
-  transition:max-height .38s cubic-bezier(.22,.7,.3,1);
+  transition:max-height .38s cubic-bezier(.4,0,.2,1);
+}
+/* Keep boss progress in flow while the map shrinks for the battle forecast.
+   It moves with the SVG instead of disappearing and reappearing abruptly. */
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-wb-map-section>.paa-wb-progress-list {
+  display:flex;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section {
+  transition:padding-block .38s cubic-bezier(.4,0,.2,1);
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition],
 .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] > .paa-wb-calculation-region > .paa-wb-calculation-content {
-  transition:gap .38s cubic-bezier(.22,.7,.3,1);
+  transition:gap .38s cubic-bezier(.4,0,.2,1);
 }
 @media(prefers-reduced-motion:reduce) {
   .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition],
+  .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section,
   .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] > .paa-wb-calculation-region > .paa-wb-calculation-content,
   .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) { transition:none }
 }

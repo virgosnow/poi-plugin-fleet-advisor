@@ -54,7 +54,8 @@ function fixture({disabled=false,unmet=false}={}){
   let forwards=0,selection={isCollapsed:true};
   const details={open:false};
   const root={ownerDocument:{getSelection:()=>selection},closest:()=>null,
-    querySelector:selector=>{assert.equal(selector,'.paa-exp-requirements > summary');return summary;}};
+    querySelector:selector=>{if(selector==='.paa-exp-requirements[open]')return details.open?details:null;
+      assert.equal(selector,'.paa-exp-requirements > summary');return summary;}};
   const dispatch=(target=root,options={})=>card.props.onClick({target,currentTarget:root,
     button:0,defaultPrevented:false,preventDefault(){assert.fail('Native summary activation must remain intact');},...options});
   const summary={closest:()=>summary,click(){forwards++;details.open=!details.open;dispatch(summary);}};
@@ -63,11 +64,12 @@ function fixture({disabled=false,unmet=false}={}){
     select(){selection={isCollapsed:false};},clearSelection(){selection={isCollapsed:true};}};
 }
 
-test('departure condition card whitespace activates native summary exactly once',()=>{
+test('departure condition card whitespace opens only while folded',()=>{
   const f=fixture(),summary=find(f.card,node=>node.type==='summary');
   assert.equal(summary.props.onClick,undefined);assert.equal(summary.props.onKeyDown,undefined);
   f.dispatch();assert.equal(f.forwards,1);assert.equal(f.details.open,true);
-  f.dispatch();assert.equal(f.forwards,2);assert.equal(f.details.open,false);
+  f.dispatch();assert.equal(f.forwards,1);assert.equal(f.details.open,true);
+  f.summary.click();assert.equal(f.forwards,2);assert.equal(f.details.open,false);
   f.dispatch(f.summary);assert.equal(f.forwards,2);
   assert.equal(find(f.card,node=>node.type==='details').props.open,undefined,'Native details keeps its own open state');
 });
@@ -96,11 +98,11 @@ test('the condition card can be focused for scrolling and scrollbar clicks do no
   const f=fixture();assert.equal(f.card.props.tabIndex,0);
   const root={ownerDocument:{getSelection:()=>({isCollapsed:true}),defaultView:{getComputedStyle:()=>({direction:'ltr'})}},
     offsetWidth:300,clientWidth:284,scrollHeight:500,clientHeight:150,getBoundingClientRect:()=>({left:10,right:310}),
-    querySelector:()=>f.summary};
+    querySelector:selector=>selector==='.paa-exp-requirements[open]'?(f.details.open?f.details:null):f.summary};
   f.details.open=true;f.card.props.onClick({target:{closest:()=>null},currentTarget:root,button:0,clientX:305});
   assert.equal(f.details.open,true);assert.equal(f.forwards,0);
   f.card.props.onClick({target:{closest:()=>null},currentTarget:root,button:0,clientX:200});
-  assert.equal(f.details.open,false);assert.equal(f.forwards,1);
+  assert.equal(f.details.open,true);assert.equal(f.forwards,0);
 });
 
 test('income column headers show complementary integer probabilities without a separate probability row',()=>{

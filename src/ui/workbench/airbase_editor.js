@@ -33,7 +33,9 @@ function rebaseDraft(store,area,bases){
     const live=observed.find(row=>row.rid===base.rid&&row.areaId===base.areaId);
     if(!live||!Array.isArray(base.slots))return base;
     const slots=base.slots.map(slot=>slot.locked?slot:live.slots.find(row=>row.slotId===slot.slotId)||slot);
-    return {...base,mode:base.modePlanned?base.mode:live.mode,
+    return {...live,...(base.targetsLocked?{targets:base.targets,targetsLocked:true}:{}),
+      ...(base.modeLocked?{modeLocked:true}:{}),
+      ...(base.modeLocked||base.targetsLocked&&base.modePlanned?{mode:base.mode,modePlanned:true}:{}),
       range:slots.some(slot=>slot.locked&&slot.planned)?null:live.range,slots};
   });
 }

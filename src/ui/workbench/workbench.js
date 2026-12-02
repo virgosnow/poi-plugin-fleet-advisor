@@ -13,6 +13,7 @@ const airbaseEditor=require('./airbase_editor');
 const {retain,hiddenPage}=require('../components/retained_view');
 const renderCombatBalance=require('../components/combat_balance');
 const enemyThreatCard=require('../components/enemy_threat_card');
+const {withThreatMechanisms}=require('../models/enemy_threat_evidence');
 const collapse=require('../components/collapse');
 const disclosureCue=require('../components/disclosure_cue');
 const shipDetailsView=require('../components/ship_details');
@@ -23,7 +24,7 @@ require('../i18n/readability');
 require('../i18n/execution');
 const statIcon=require('../components/stat_icon');
 const {assessCombat}=require('../../application/combat_assessment');
-const {assessRouteChoices}=require('../../application/route_combat_assessments');
+const {assessRouteChoices,refineBorderlineCombat}=require('../../application/route_combat_assessments');
 const {runRouteCombatBatch}=require('./route_combat_batch');
 const {createShipPickerCache}=require('./ship_picker_cache');
 const {shipGroup,matchesLock}=require('../components/ship_picker');
@@ -193,6 +194,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     React.useEffect(()=>{setErrorCopied('');},[error]);
     const grid=React.useRef(null),alive=React.useRef(true),positions=React.useRef(new Map()),popupList=React.useRef(null),attributeCache=React.useRef(new Map());
     React.useEffect(()=>subscribe?.(event=>{
+      if(event?.type==='recommendationCacheCleared'){
+        routeCache.current=null;basePlanner.current=null;baseSelector.current=null;
+        if(kind==='normal')invalidateRouteCombat();
+      }
       const sortie=getStore()?.sortie?.sortieStatus;
       if(event?.type==='sauryHistory'&&kind==='normal'&&!hidden&&!busy&&!(Array.isArray(sortie)&&sortie.some(Boolean)))
         setReturnRefresh(value=>value+1);
@@ -220,6 +225,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const routeCombatRelease=React.useRef(null);
     // Non-serializable, snapshot-bound results from the initial route assessment.
     const preparedRoutes=React.useRef(new Map());
+    const basePlanner=React.useRef(null),baseSelector=React.useRef(null);
     const handledNavigation=React.useRef(null),pendingRouteTarget=React.useRef(null),pendingRouteApply=React.useRef(null);
     // Store references must stay outside serializable drafts (hot reload backs
     // drafts up on disk); an old or restored draft simply gets reassessed.
@@ -385,7 +391,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     },[navigationIntent,hidden,busy,working]);
     React.useEffect(()=>{
       alive.current=true;
-      return()=>{alive.current=false;operation.current++;routeCombatGeneration.current++;};
+      return()=>{alive.current=false;operation.current++;routeCombatGeneration.current++;routeCombatRelease.current?.();};
     },[]);
     React.useEffect(()=>{
       if(paused||initialized.current)return;
@@ -414,7 +420,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     React.useEffect(()=>{
       if(kind!=='normal'||paused||!routeCombatSnapshot.current)return;
       const current=getStore(),snapshot=routeCombatSnapshot.current;
-      if(current.info!==snapshot.info||current.const!==snapshot.master)invalidateRouteCombat();
+      if(normalSnapshotKey(current)!==snapshot.fingerprint)invalidateRouteCombat();
     },[paused]);
     React.useEffect(()=>{
       if(paused)return;
@@ -468,9 +474,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           if(!inSortie(next))previousMorale=nextMorale;
           // Retire candidate caches without rerendering or launching analysis.
           // Manual completion/route selection always validates the live snapshot.
-          if(['ships','equips'].some(k=>next.info?.[k]!==previous.info?.[k])){
-            routeCache.current=null;preparedRoutes.current.clear();
-            if(routeCombatSnapshot.current){routeCombatGeneration.current++;routeCombatSnapshot.current=null;}
+          if(routeCombatSnapshot.current&&['ships','equips'].some(k=>next.info?.[k]!==previous.info?.[k])&&
+            normalSnapshotKey(next)!==routeCombatSnapshot.current.fingerprint){
+            preparedRoutes.current.clear();routeCombatGeneration.current++;routeCombatSnapshot.current=null;
           }
           if(!returned&&nextPicker!==previousPicker){observed.current=next;setPickerRevision(x=>x+1);}
           previous=next;previousPicker=nextPicker;return;
@@ -560,11 +566,14 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         {...base,targetsLocked:true,...(value?{mode:1,modePlanned:true}:{})}:base));
     };
     React.useEffect(()=>{if(popupList.current)popupList.current.scrollTop=0;},[popup,basePopup,search,equipmentCategory,equipmentGroup,equipmentSort,shipType,shipLock,shipSort]);
-    const choosePlan=(row,key=conditionKey,selectedRoute='')=>{
+    const choosePlan=(row,key=conditionKey,selectedRoute='',ready)=>{
       const current=getStore(),next=W.merge(current,slots,row.scheme,{preservePositions:kind!=='normal'||area==='5-2'&&target==='C'}),
         nextRoute=row.routeKey||selectedRoute||'';
-      if(!row.planningOnly)getController().preview('fleet',W.scheme(next,fleet));
-      const inspection=W.inspect(getController(),current,next,{...settings,phase:phaseForRoute(nextRoute)});
+      const nextSettings={...settings,phase:phaseForRoute(nextRoute)};
+      const sameInspection=ready?.report?.valid&&(row.planningOnly||!ready.report.planningOnly)&&ready.report.settingsKey===JSON.stringify(nextSettings)&&
+        JSON.stringify(ready.report.scheme)===JSON.stringify(W.scheme(next,fleet));
+      if(!sameInspection&&!row.planningOnly)getController().preview('fleet',W.scheme(next,fleet));
+      const inspection=sameInspection?ready.report:W.inspect(getController(),current,next,nextSettings);
       observed.current=current;commit(next,inspection);prepared.current=true;setDraftContext(key);setPathIndex(0);setNodeId(null);setNotice('路线与编成已同步');
       if(kind==='expedition')setExpeditionCompleted(true);
       setMapRoute(nextRoute);
@@ -587,7 +596,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       commit(next,inspection);setDraftContext(conditionKey);
       if(kind==='expedition')setExpeditionCompleted(false);
     };
-    const cacheKey=(requestedGoal=goal,requestedPhase=phase)=>JSON.stringify([kind,area,target,requestedPhase,purpose,missionId,requestedGoal,fleet,excluded,filterKey,landBaseItems,
+    const cacheKey=(requestedGoal=goal,requestedPhase=phase,reserved=landBaseItems)=>JSON.stringify([kind,area,target,requestedPhase,purpose,missionId,requestedGoal,fleet,excluded,filterKey,reserved,
       slots.map((s,i)=>s&&(s.pin||Object.keys(s.keep).length)?[i,s.id,s.pin,Object.keys(s.keep).map(k=>[k,k==='ex'?s.ex:s.slots[k]])]:null),...(selectedQuests.length?[selectedQuests]:[])]);
     const normalHolds=rows=>{
       const training=area==='5-2'&&target==='C';
@@ -597,7 +606,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     };
     const preparedRoute=(key,current,rows=slots)=>{
       const entry=preparedRoutes.current.get(key);
-      if(!entry||entry.info!==current.info||entry.master!==current.const||
+      if(!entry||
         entry.signature!==JSON.stringify([kind,area,target,purpose,missionId,goal,fleet,excluded,filterKey,normalHolds(rows),selectedQuests])||
         entry.fingerprint!==normalSnapshotKey(current,area)||
         entry.baseSignature!==null&&entry.baseSignature!==airbaseView.planningSignature(current)||
@@ -622,11 +631,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     };
     let hiddenSauryKeys;
     const routeVisible=key=>sauryUiEnabled||!(hiddenSauryKeys||(hiddenSauryKeys=new Set(routePlans.routeOptions(area,target).filter(option=>option.saury).map(option=>option.key)))).has(key);
-    const startRouteCombat=(found,requestedPhase,initialStore,baseStore,baseSignature,sourceFingerprint,signature,proposeLandBases,selectLandBaseCombat,timings,planningBases,priorityKey)=>{
+    const startRouteCombat=(found,requestedPhase,initialStore,baseStore,baseSignature,sourceFingerprint,signature,proposeLandBases,selectLandBaseCombat,timings,planningBases,priorityKey,onProgress)=>{
       const generation=++routeCombatGeneration.current,context=routeCombatContext.current,service=getController();
       const initialInfo=initialStore.info,initialMaster=initialStore.const;
       const prepared=new Map();preparedRoutes.current.clear();
-      routeCombatSnapshot.current={info:initialInfo,master:initialMaster,signature};
+      routeCombatSnapshot.current={fingerprint:sourceFingerprint};
       const routeOptions=routePlans.recommendedOptions(area,target,undefined,selectionSettings,initialStore)
         .filter(option=>routeVisible(option.key)&&(!option.fallback||found.routeResults?.some(row=>row.key===option.key&&row.status==='available')));
       const current=requestedPhase||'';
@@ -637,7 +646,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const cancelled=()=>{
         if(!alive.current||routeCombatGeneration.current!==generation)return true;
         const currentStore=getStore();
-        if(routeCombatContext.current!==context||currentStore.info!==initialInfo||currentStore.const!==initialMaster||
+        if(routeCombatContext.current!==context||
+          (currentStore.info!==initialInfo||currentStore.const!==initialMaster)&&normalSnapshotKey(currentStore)!==sourceFingerprint||
           baseSignature!==null&&airbaseView.planningSignature(currentStore)!==baseSignature){invalidateRouteCombat();return true;}
         return false;
       };
@@ -647,39 +657,38 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       routeCombatRelease.current?.();
       const release=()=>{if(routeCombatRelease.current===release)routeCombatRelease.current=null;releaseRemainder();};
       routeCombatRelease.current=release;
+      let visited=0;
+      const routeChoices=choicesFor(found),total=routeChoices.length;
       const batch=runRouteCombatBatch({firstPhase:current,firstResult:found,isCancelled:cancelled,
-        evaluate:(requested,result)=>assessRouteChoices({store:baseStore,service,slots,fleet,
-          settings:{...settings,phase:requested},options:choicesFor(result),isCancelled:cancelled,priorityKey,
+        evaluate:requested=>assessRouteChoices({store:baseStore,service,slots,fleet,
+          settings:{...settings,phase:requested},options:routeChoices,isCancelled:cancelled,priorityKey,
           // Adaptive selection waits for the complete batch below. Deferring
           // that same batch until completion would deadlock the workbench.
           waitAfterPriority:priorityKey&&!String(priorityKey).startsWith('fallback:')?()=>remaining:undefined,
-          landBases:planningBases?.length?(option,merged,checked)=>proposeLandBases(baseStore,
-            {area,routeNodes:routePlans.orderedPathNodes(routePlans.fleetPaths(checked.route,option)),
-              scheme:W.scheme(merged,fleet),bases:planningBases}):undefined,
-          refineLandBaseEquipment:planningBases?.length&&typeof service?.recommendNormalEquipment==='function'?async({option,slots:merged,proposal})=>{
-            const {snapshotId}=service.createSnapshot();
-            const result=await service.recommendNormalEquipment({snapshotId,scheme:W.scheme(merged,fleet),area,target,
-              phase:option.phase||requested||undefined,routeKey:option.fallback?undefined:option.key,
-              heldSlots:W.recommendationHolds(merged,{preservePositions:false}),landBases:proposal.bases},undefined,()=>!cancelled());
-            if(cancelled())return null;
-            const updated=W.withEquipment(merged,result.scheme);
-            const checked=W.inspect(service,baseStore,updated,{...settings,fleet,phase:option.phase||requested||''});
-            const issue=W.draftRouteIssue(checked,option,checked.valid);
-            if(!checked.valid||issue)throw Error(checked.error||issue?.message||'联合配装未满足所选路线');
-            return {slots:updated,report:checked};
+          // Compare fleets first. Only a route already selected by the player
+          // can proceed directly to its final air support assessment.
+          landBases:planningBases?.length?(option,merged,checked)=>{
+            if(option.key!==priorityKey||option.fallback)return;
+            onProgress({stage:'landBase'});
+            return proposeLandBases(baseStore,{area,routeNodes:routePlans.orderedPathNodes(routePlans.fleetPaths(checked.route,option)),
+              scheme:checked.scheme,bases:planningBases});
           }:undefined,
           selectLandBaseCombat:selectLandBaseCombat?(args=>selectLandBaseCombat(args,()=>!cancelled())):undefined,
           onTiming:timings?rows=>timings.push(...rows):undefined,
-          onPrepared:(option,result)=>{prepared.set(option.key,{...result,info:initialInfo,master:initialMaster,
+          onPrepared:(option,result)=>{prepared.set(option.key,{...result,
             fingerprint:sourceFingerprint,baseSignature,signature});if(option.key===priorityKey&&!cancelled())preparedRoutes.current=prepared;},
-          onResult:(option,result)=>{if(option.key===priorityKey&&!cancelled()){
-            setRouteCombatResults(previous=>({...previous,[option.key]:result}));
-            resolvePriority({[option.key]:result});
-          }}},{merge:W.merge,inspect:W.inspect,
+          onResult:(option,result)=>{
+            visited++;
+            if(!priorityKey||String(priorityKey).startsWith('fallback:'))onProgress({stage:'routes',completed:visited,total});
+            if(option.key===priorityKey&&!cancelled()){
+              setRouteCombatResults(previous=>({...previous,[option.key]:result}));
+              resolvePriority({[option.key]:result});
+            }
+          }},{merge:W.merge,inspect:W.inspect,
               ...(typeof service?.assessWorkbenchCombat==='function'?{assess:args=>service.assessWorkbenchCombat(args,()=>!cancelled())}:{})}),
         publish:(requested,result,combat)=>{
           if(sourceFingerprint!==null&&normalSnapshotKey(getStore(),area)!==sourceFingerprint){invalidateRouteCombat();return;}
-          const options=choicesFor(result).map(option=>{
+          const options=routeChoices.map(option=>{
             const ready=prepared.get(option.key);
             return ready&&option.row?{...option,row:{...option.row,scheme:W.scheme(ready.slots,fleet)}}:option;
           });
@@ -700,21 +709,20 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       // The new explicit search supersedes unfinished route comparisons from
       // an earlier result. Preserve the draft while retiring their workers.
       if(kind==='normal'&&!automatic&&routeCombatSnapshot.current)invalidateRouteCombat();
-      const proposeLandBases=kind==='normal'?landBaseProposalCache.createLandBaseProposalCache():null;
+      const proposeLandBases=kind==='normal'?(basePlanner.current||=landBaseProposalCache.createLandBaseProposalCache()):null;
       const diagnosticService=kind==='normal'?getController():null;
-      const localBaseSelector=kind==='normal'?landBaseCombatChoice.createLandBaseCombatSelector():null;
       const selectLandBaseCombat=kind==='normal'?(args,isCurrent)=>typeof diagnosticService?.selectWorkbenchLandBaseCombat==='function'?
-        diagnosticService.selectWorkbenchLandBaseCombat(args,isCurrent):localBaseSelector(args):null;
+        diagnosticService.selectWorkbenchLandBaseCombat(args,isCurrent):(baseSelector.current||=landBaseCombatChoice.createLandBaseCombatSelector())(args):null;
       const timings=diagnosticService?.getExperimentalSettings?.()?.performanceDebug?[]:null;
       let combatRequest=null,priorityCombat=null,releaseRouteBatch=null,completedTasks=[];
       const token=++operation.current,key=JSON.stringify([kind,area,target,phase,'clear',requestedStyle,missionId,requestedGoal,filterKey,...(selectedQuests.length?[selectedQuests]:[])]);
-      const progress=createCalculationProgress();let progressActive=true,completed=false;
+      const progress=createCalculationProgress({sortie:kind==='normal'});let progressActive=true,completed=false;
       const origin=conditionKey,initialStore=getStore(),requestedPhase=phaseForRoute(requestedRoute,initialStore);
       const activeQuestCodes=withoutClaimed(selectedQuests,initialStore.questState),questSelectionChanged=activeQuestCodes!==selectedQuests;
       const resultKey=questSelectionChanged?JSON.stringify([kind,area,target,phase,'clear',requestedStyle,missionId,requestedGoal,filterKey,
         ...(activeQuestCodes.length?[activeQuestCodes]:[])]):key;
       const planningBases=kind==='normal'?airbaseEditor.rebaseDraft(initialStore,area,landBases):null;
-      const planningItems=[...new Set((planningBases||[]).flatMap(base=>base.slots||[]).map(slot=>slot.itemId).filter(id=>id>0))];
+      const planningItems=[...new Set((planningBases||[]).flatMap(base=>base.slots||[]).map(slot=>slot.itemId).filter(id=>id>0))].sort((a,b)=>a-b);
       const initialInfo=initialStore.info,initialMaster=initialStore.const;
       let baseSignature=null,baseStore=initialStore,sourceFingerprint=null;
       try{
@@ -729,16 +737,15 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       }catch(error){setError(error?.message||'基地航空队资料读取失败，请重试');return;}
       const holds=normalHolds(slots);
       const combatSignature=JSON.stringify([kind,area,target,purpose,missionId,requestedGoal,fleet,excluded,filterKey,holds,activeQuestCodes]);
-      const previousCombat=routeCombatSnapshot.current;
-      if(kind==='normal'&&!automatic&&previousCombat&&(previousCombat.info!==initialInfo||previousCombat.master!==initialMaster||previousCombat.signature!==combatSignature))invalidateRouteCombat();
       const routeOnly=kind==='normal'&&automatic&&requestedRoute&&!String(requestedRoute).startsWith('fallback:');
-      const fullSignature=cacheKey(requestedGoal,requestedPhase);
+      const fullSignature=cacheKey(requestedGoal,requestedPhase,planningItems);
       const signature=kind==='expedition'?JSON.stringify([cacheKey('both'),revision]):routeOnly?
         JSON.stringify([fullSignature,requestedRoute]):fullSignature;
       publishCalculation(progress.update({stage:'prepare'}),progress);
       const progressTimer=startProgressTimer(progress,()=>progressActive&&alive.current&&token===operation.current);
       setWorking(true);setActivity(automatic?'route':'complete');setNotice('');setError('');setPopup(null);setNoPlan('');
       await new Promise(resolve=>setTimeout(resolve,20));
+      const onProgress=value=>{if(progressActive&&alive.current&&token===operation.current)publishCalculation(progress.update(value),progress);};
       try{
         if(!alive.current||token!==operation.current)return;
         if(activeQuestCodes.length){
@@ -753,13 +760,12 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         const cached=(!questSelectionChanged&&routeCache.current?.get(signature))||((fullCached?.found?.routeResults?.some(row=>row.key===requestedRoute)||
           fullCached?.found?.recommendations?.some(row=>row.routeKey===requestedRoute))?fullCached:null);
         let found;
-        if((automatic||kind==='expedition')&&cached&&(cached.key===signature||routeOnly&&cached.key===fullSignature)&&
-          (kind==='expedition'?cached.stamp===stamp&&cached.found.goals?.[requestedGoal]:cached.info===initialInfo&&cached.master===initialMaster&&cached.fingerprint===sourceFingerprint))found=kind==='expedition'?{...cached.found,...cached.found.goals[requestedGoal]}:cached.found;
+        if(cached&&(cached.key===signature||routeOnly&&cached.key===fullSignature)&&
+          (kind==='expedition'?cached.stamp===stamp&&cached.found.goals?.[requestedGoal]:cached.fingerprint===sourceFingerprint))found=kind==='expedition'?{...cached.found,...cached.found.goals[requestedGoal]}:cached.found;
         else{
           const service=getController();
           const query={fleet,fixedShipIds:slots.filter(s=>s&&(s.pin||Object.keys(s.keep).length)).map(s=>s.id),excludedShipIds:excluded,
             ...(activeQuestCodes.length?{questCodes:activeQuestCodes}: {})};
-          const onProgress=value=>{if(progressActive&&alive.current&&token===operation.current)publishCalculation(progress.update(value),progress);};
           const isCurrent=()=>alive.current&&token===operation.current;
           const searchStart=timings?performance.now():0;
           if(kind==='normal')found=await requestNormalRoute(service,{...query,area,target,phase:requestedPhase||undefined,...(routeOnly?{routeKey:requestedRoute}:{}),
@@ -769,13 +775,13 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           if(timings)timings.push({name:'workbench.search',ms:performance.now()-searchStart});
         }
         if(!alive.current||token!==operation.current||![origin,key].includes(latest.current))return;
-        publishCalculation(progress.update({stage:'verify'}),progress);
+        onProgress({stage:kind==='normal'?'routes':'verify'});
         const currentStore=getStore();
         // The synchronized view may recreate info on every read. For
         // expeditions compare the actual account data, including in-place
         // mutations, instead of the wrapper's object identity.
         if(kind==='expedition'?snapshots.fingerprint(currentStore)!==stamp:
-          currentStore.info!==initialInfo||currentStore.const!==initialMaster)throw Error('舰队资料已变化，请重新补全');
+          (currentStore.info!==initialInfo||currentStore.const!==initialMaster)&&normalSnapshotKey(currentStore)!==sourceFingerprint)throw Error('舰队资料已变化，请重新补全');
         if(baseSignature!==null&&airbaseView.planningSignature(currentStore)!==baseSignature)throw Error('基地航空队资料已变化，请重新补全');
         if(activeQuestCodes.length){
           const current=getStore(),related=questRequirements.listRelatedQuests({state:current,slots,deckId:fleet,
@@ -784,39 +790,42 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           if(related.status!=='ready'||activeQuestCodes.some(code=>!related.tasks.some(task=>task.code===code)))throw Error('所选任务已变化，请重新选择任务');
         }
         if(!routeCache.current)routeCache.current=new Map();
-        if(!questSelectionChanged)routeCache.current.set(signature,{key:signature,info:initialInfo,master:initialMaster,stamp,fingerprint:sourceFingerprint,found});
+        if(!questSelectionChanged)routeCache.current.set(signature,{key:signature,stamp,fingerprint:sourceFingerprint,found});
         // Keep recent gauges available when switching back, with the same
         // snapshot, filters and manual constraints. Bound retained full fleets.
         while(routeCache.current.size>8)routeCache.current.delete(routeCache.current.keys().next().value);
         const options=W.routeChoices(found).filter(option=>kind!=='normal'||routeVisible(option.key));setChoices(previous=>previous.filter(c=>(routeOnly||['notFound','unconfirmed'].includes(c.status))&&!options.some(o=>o.key===c.key)).concat(options));
+        const rescue=found.routeResults?.find(result=>result.fallback&&result.chance&&found.recommendations?.some(row=>row.routeKey===result.key));
+        const priorityKey=rescue?.key||requestedRoute;
         let defaultRoute=null,rankedCombat=null;
         if(kind==='normal'&&(!automatic||landBases?.length)){
           setCombatDeferredPhase('');
           const sortStart=timings?performance.now():0;
-          const combatBatch=startRouteCombat(found,requestedPhase,initialStore,baseStore,baseSignature,sourceFingerprint,combatSignature,proposeLandBases,selectLandBaseCombat,timings,planningBases,requestedRoute);
+          const combatBatch=startRouteCombat(found,requestedPhase,initialStore,baseStore,baseSignature,sourceFingerprint,combatSignature,proposeLandBases,selectLandBaseCombat,timings,planningBases,priorityKey,onProgress);
           combatRequest=combatBatch.all;priorityCombat=combatBatch.priority;releaseRouteBatch=combatBatch.release;
           if(timings)combatRequest.then(()=>timings.push({name:'workbench.routeSort',ms:performance.now()-sortStart}),()=>{});
           // With no player-selected route, wait for the same assessments that
           // order the picker before committing a fleet. This avoids first
           // showing a catalogue default and then jumping to the best route.
           if(landBases?.length||!requestedRoute||String(requestedRoute).startsWith('fallback:')){
-            const combat=await (requestedRoute&&!String(requestedRoute).startsWith('fallback:')?priorityCombat:combatRequest);rankedCombat=combat;
+            const combat=await (priorityKey&&!String(priorityKey).startsWith('fallback:')?priorityCombat:combatRequest);rankedCombat=combat;
             if(!alive.current||token!==operation.current||![origin,key].includes(latest.current))return;
             const assessedStore=getStore();
-            if(assessedStore.info!==initialInfo||assessedStore.const!==initialMaster)throw Error('舰队资料已变化，请重新补全');
+            if((assessedStore.info!==initialInfo||assessedStore.const!==initialMaster)&&normalSnapshotKey(assessedStore)!==sourceFingerprint)throw Error('舰队资料已变化，请重新补全');
             if(baseSignature!==null&&airbaseView.planningSignature(assessedStore)!==baseSignature)throw Error('基地航空队资料已变化，请重新补全');
-            const byKey=new Map(options.map(option=>[option.key,option]));
-            const ranked=routePlans.recommendedOptions(area,target,undefined,selectionSettings,initialStore)
-              .map(option=>({...byKey.get(option.key),...option,combat:combat?.[option.key]}))
-              .filter(option=>routeVisible(option.key)&&option.row&&option.chance);
-            defaultRoute=routePickerModule.routeNeighbor(ranked,'',requestedPhase,1);
+            if(!requestedRoute||String(requestedRoute).startsWith('fallback:')){
+              const byKey=new Map(options.map(option=>[option.key,option]));
+              const ranked=routePlans.recommendedOptions(area,target,undefined,selectionSettings,initialStore)
+                .map(option=>({...byKey.get(option.key),...option,combat:combat?.[option.key]}))
+                .filter(option=>routeVisible(option.key)&&option.row&&option.chance);
+              defaultRoute=routePickerModule.routeNeighbor(ranked,'',requestedPhase,1);
+            }
           }
         }
         // Without an explicit selection, the route catalogue can begin with a
         // route for which the search found no fleet (for example 1-5's
         // coastal-defence route). Select the first result that has both an
         // arrival chance and a matching recommendation instead.
-        const rescue=found.routeResults?.find(result=>result.fallback&&result.chance&&found.recommendations?.some(row=>row.routeKey===result.key));
         const preferredRoute=String(requestedRoute||'').startsWith('fallback:')?'':requestedRoute;
         const selectedKey=rescue?.key||preferredRoute||defaultRoute||found.routeResults?.find(result=>routeVisible(result.key)&&result.chance&&
           found.recommendations?.some(row=>row.routeKey===result.key))?.key||
@@ -839,35 +848,48 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         if(kind==='normal'&&!selectedKey&&found.routeResults?.length)
           throw Error(found.reason||found.message||'当前条件下没有可到达的路线方案，请调整固定舰娘或目标');
         if(!found.recommendations?.length&&!(kind==='expedition'&&found.closestRecommendation))throw Error(found.reason||found.message||'当前条件下没有可用方案，请调整固定舰娘或目标');
-        let row=kind==='normal'?found.recommendations.find(r=>r.routeKey===(selectedKey||found.recommendations[0]?.routeKey)):
+        const row=kind==='normal'?found.recommendations.find(r=>r.routeKey===(selectedKey||found.recommendations[0]?.routeKey)):
           found.recommendations[0]||found.closestRecommendation;
         if(!row)throw Error('所选路线没有可用方案，当前编成已保留，请调整固定舰娘或装备');
-        if(kind==='normal'&&landBases?.length){
-          const ready=preparedRoutes.current.get(row.routeKey||selectedKey);
-          if(ready)row={...row,scheme:W.scheme(ready.slots,fleet)};
-          else if(rankedCombat?.[row.routeKey||selectedKey]?.status==='unknown')
-            throw Error((rankedCombat[row.routeKey||selectedKey].reasons||[]).join('；')||'陆航与舰队配装尚未完成核对，请重试');
-        }
-        let finalBaseProposal=null;
-        if(kind==='normal'&&landBases?.length){
-          const option=options.find(candidate=>candidate.key===(row.routeKey||selectedKey));
-          if(option){const finalStart=timings?performance.now():0;
-            let proposal=rankedCombat?.[option.key]?.landBaseProposal;
-            if(!proposal){const merged=W.merge(baseStore,slots,row.scheme,{preservePositions:false});
-              const checked=W.inspect(getController(),baseStore,merged,{...settings,fleet,phase:option.phase||settings.phase||''});
+        const routeKey=row.routeKey||selectedKey;
+        const ready=combatRequest?preparedRoutes.current.get(routeKey):null;
+        let finalBaseProposal=null,correctedCombat=null;
+        if(kind==='normal'&&planningBases?.length){
+          const option=options.find(candidate=>candidate.key===routeKey);
+          if(option){
+            const selected=rankedCombat?.[routeKey];
+            if(!ready&&selected?.status==='unknown')throw Error(selected.reasons?.join('；')||'路线编成核对失败');
+            finalBaseProposal=selected?.landBaseProposal;
+            if(!finalBaseProposal){
+              onProgress({stage:'landBase'});
+              const finalStart=timings?performance.now():0;
+              const checked=ready?.report||W.inspect(getController(),baseStore,
+                W.merge(baseStore,slots,row.scheme,{preservePositions:false}),{...settings,fleet,phase:option.phase||requestedPhase||''});
               if(!checked.valid)throw Error(checked.error||'编成核对失败，已保留当前草稿');
-              const plans=routePlans;
-              const routeNodes=plans.orderedPathNodes(plans.fleetPaths(checked.route,option));
-              proposal=proposeLandBases(baseStore,{area,routeNodes,scheme:W.scheme(merged,fleet),bases:planningBases});
-              proposal=(await selectLandBaseCombat({store:baseStore,report:checked,option,proposal},()=>alive.current&&token===operation.current)).proposal;
-              if(!alive.current||token!==operation.current)return;}
-            if(timings)timings.push({name:'workbench.finalBase',ms:performance.now()-finalStart});
-            finalBaseProposal=proposal;}
+              const routeNodes=routePlans.orderedPathNodes(routePlans.fleetPaths(checked.route,option));
+              const proposal=proposeLandBases(baseStore,{area,routeNodes,scheme:checked.scheme,bases:planningBases});
+              const current=()=>alive.current&&token===operation.current&&[origin,key].includes(latest.current);
+              const corrected=await selectLandBaseCombat({store:baseStore,report:checked,option,proposal},current);
+              if(!current())return;
+              finalBaseProposal=corrected.proposal;
+              const assessment=await refineBorderlineCombat(corrected.assessment,
+                {store:baseStore,report:checked,option,landBases:finalBaseProposal.bases},
+                typeof diagnosticService?.assessWorkbenchCombat==='function'?input=>diagnosticService.assessWorkbenchCombat(input,current):assessCombat);
+              if(!current())return;
+              correctedCombat={...assessment,landBaseProposal:finalBaseProposal};
+              if(timings)timings.push({name:'workbench.finalBase',ms:performance.now()-finalStart});
+            }
+          }
         }
+        if(kind==='normal')onProgress({stage:'verify'});
         const finalStore=getStore();
         if(baseSignature!==null&&airbaseView.planningSignature(finalStore)!==baseSignature)throw Error('基地航空队资料已变化，请重新补全');
         if(sourceFingerprint!==null&&normalSnapshotKey(finalStore,area)!==sourceFingerprint)throw Error('舰队或装备资料已变化，请重新补全');
-        choosePlan(row,resultKey,requestedRoute);
+        choosePlan(row,resultKey,requestedRoute,ready);
+        if(correctedCombat){
+          if(ready)Object.assign(ready,{combat:correctedCombat,landBaseProposal:finalBaseProposal});
+          setRouteCombatResults(previous=>({...previous,[routeKey]:correctedCombat}));
+        }
         setCompletedQuests(completedTasks);
         if(finalBaseProposal)setLandBaseDrafts(previous=>({...previous,[area]:{bases:finalBaseProposal.bases,warnings:finalBaseProposal.warnings||[]}}));
         if(kind==='expedition'&&!found.recommendations?.length)setNoPlan({message:'本轮未找到达标的远征编成。',
@@ -1359,6 +1381,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           setMapRoute(value);setPopup(null);setNotice(saved.notice||'');setError(!saved.prepared||inspection.valid?(saved.error||''):inspection.error||'编成需要重新核对');return;
         }
         const current=getStore(),ready=prepared.current?preparedRoute(value,current):null;
+        if(ready&&landBases?.length&&!ready.landBaseProposal)return complete(style,true,value);
         if(ready){
           operation.current++;observed.current=current;setSlots(ready.slots);setReport(ready.report);
           setDraftContext(conditionKey);setPathIndex(0);setNodeId(null);setPopup(null);setNotice('');setError('');
@@ -1411,19 +1434,14 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const showCombatDetails=combatDetailsOpen&&!!renderCombatBalance.renderTier(h,combat);
     const threatRows=!mapRoute?[{unselected:true}]:targetNonCombat?(threat?.enemies?.length?threat.enemies.slice(0,2).map(enemy=>({enemy,item:threat})):[{item:threat}]):
       [{enemy:targetThreat?.enemies?.[0],item:targetThreat},{enemy:threat?.enemies?.[0],item:threat}];
-    const withThreatMechanisms=enemy=>{
-      if(enemy?.mechanisms?.length||!enemy?.apiId)return enemy;
-      const match=[...(combat?.threats?.target?.enemies||[]),...(combat?.threats?.enroute?.enemies||[])]
-        .find(row=>row.apiId===enemy.apiId&&row.mechanisms?.length);
-      return match?{...enemy,mechanisms:match.mechanisms}:enemy;
-    };
+    const threatNodes=showCombatDetails?new Set(threatRows.flatMap(({enemy})=>enemy?.nodes||[])):null;
     const threatCards=h('div',{className:'paa-threat-cards','data-detailed':showCombatDetails||undefined},h('strong',{className:'paa-threat-title'},t('最大威胁')),
       ...threatRows.map(({enemy,item,unselected},index)=>h('div',{key:index,className:unselected?'paa-threat-empty':'paa-threat-card'},
-        enemy?showCombatDetails?enemyThreatCard.render(h,{enemy:withThreatMechanisms(enemy),store,EquipmentIcon,displayName:mapLocalization.enemyName(enemy),
+        enemy?showCombatDetails?enemyThreatCard.render(h,{enemy:withThreatMechanisms(enemy,combat?.threats),store,EquipmentIcon,displayName:mapLocalization.enemyName(enemy),
+          nodeKinds:(enemy.nodes||[]).map(id=>mapProfile?.mapPreview?.nodes?.find(node=>node.id===id)?.kind).filter(Boolean),
           portrait:portrait({name:mapLocalization.enemyName(enemy),portrait:V.portraitUrl(store,enemy.apiId)})}):
-          h('div',{className:'paa-threat-enemy'},portrait({name:enemy.name,portrait:V.portraitUrl(store,enemy.apiId)}),
-            h('span',{className:'paa-threat-identity'},h('span',{className:'paa-threat-name','data-tooltip':mapLocalization.enemyName(enemy),'data-tooltip-overflow':true,tabIndex:0},mapLocalization.enemyName(enemy)),
-              h('small',{className:'paa-threat-meta'},h('span',{className:'paa-threat-node'},t('{nodes} 点',{nodes:(enemy.nodes||[]).join(' / ')}))))):
+          enemyThreatCard.compact(h,{enemy,displayName:mapLocalization.enemyName(enemy),
+            portrait:portrait({name:mapLocalization.enemyName(enemy),portrait:V.portraitUrl(store,enemy.apiId)})}):
           h('span',{className:'paa-muted'},unselected?'—':t(item?.status==='none'?'无战斗':'敌情暂不可用')))));
     const rendered=h('div',{className:'paa-workbench','data-kind':kind,hidden},
       h('div',{className:'paa-wb-columns'},
@@ -1441,7 +1459,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           kind==='expedition'?stableResult('expedition',expeditionView.overview({mission,master:store.const.$missions?.[missionId],missionMasters:store.const.$missions,missionProgress:store.expeditionProgress,fleets:store.info.fleets,useItems:store.const.$useitems,expedition,rate,income,goal,hasShips:rows.length>0,incomeUnit,onIncomeUnitChange:setIncomeUnit,onMissionChange:value=>changeMission(value,{preserveDraft:true}),disabled})):
           h(React.Fragment,null,h('section',{className:'paa-wb-map-section','aria-label':t('海域地图与攻略进度')},
             h('button',{type:'button',className:'paa-map-focus-summary',disabled,onClick:()=>setMapExpanded(true)},t('{area} 海域地图',{area})),
-            routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases,sauryPoints}),
+            routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases,sauryPoints,threatNodes}),
             progress?h('div',{className:'paa-wb-progress-list','aria-label':t('海域攻略进度'),'data-has-current':progress.some(gauge=>gauge.isCurrent)},
               ...progress.map(gauge=>{const display=gaugeDisplay(gauge);return h('div',{key:gauge.node,className:'paa-wb-progress','data-state':gauge.state,'aria-current':gauge.isCurrent?'step':undefined},
                 h('span',{className:'paa-wb-progress-heading'},routePreview.bossIcon(h,{width:15,height:15}),display.label),
@@ -1451,7 +1469,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               null,
             fishingBox),
             stableResult('route',h('div',{className:'paa-wb-route-status','data-expandable':!!routeRequirements.length&&!disabled,onClick:event=>{
-              if(disabled||!routeRequirements.length||event.defaultPrevented||event.button>0)return;
+              if(disabled||routeRulesOpen||!routeRequirements.length||event.defaultPrevented||event.button>0)return;
               const target=event.target?.nodeType===3?event.target.parentElement:event.target;
               if(target.closest?.('.paa-wb-arrival,.paa-wb-route-requirements,a,button,input,select,textarea,summary,[role="button"]'))return;
               const warnings=target.closest?.('.paa-wb-route-warnings');
@@ -1495,7 +1513,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
                   conditionView(r.conditionTree,r.active,String(i+1))))))))):null,
             h('div',{className:'paa-wb-route-placeholder','aria-hidden':true})),
             h('div',{className:'paa-wb-threat','aria-live':'polite','data-expandable':!!renderCombatBalance.renderTier(h,combat)&&!disabled,onClick:event=>{
-              if(disabled||!renderCombatBalance.renderTier(h,combat)||event.defaultPrevented||event.button>0)return;
+              if(disabled||combatDetailsOpen||!renderCombatBalance.renderTier(h,combat)||event.defaultPrevented||event.button>0)return;
               const target=event.target?.nodeType===3?event.target.parentElement:event.target;
               if(target.closest?.('.paa-balance-toggle,.paa-collapse,.paa-threat-cards,a,button,input,select,textarea,summary,[role="button"]')||showCombatDetails&&target.closest?.('.paa-balance-scroll'))return;
               const selection=event.currentTarget.ownerDocument?.getSelection();
@@ -1503,14 +1521,15 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               toggleCombatDetails();
             }},h('div',{className:'paa-wb-section-head'},
                 renderCombatBalance.renderTier(h,combat)?h('button',{type:'button',className:'paa-balance-toggle',disabled,
-                  'aria-expanded':combatDetailsOpen,'aria-controls':`${kind}-combat-details`,
+                  'aria-expanded':combatDetailsOpen,'aria-controls':`${kind}-combat-forecast`,
                   onClick:toggleCombatDetails},h('span',{className:'paa-balance-title'},t('战况预测')),renderCombatBalance.renderTier(h,combat),disclosureCue(h)):
                   h('h4',null,t('战况预测'))),
-              h('div',{className:'paa-balance-scroll','data-open':showCombatDetails||undefined,
+              h('div',{id:`${kind}-combat-forecast`,className:'paa-balance-scroll','data-open':showCombatDetails||undefined,
                 ...(showCombatDetails?{role:'region',tabIndex:0,'aria-label':t('战况预测')}: {})},
                 renderCombatBalance(h,combat,{compactUnselected:true}),
+                threatCards,
                 collapse(h,{id:`${kind}-combat-details`,open:showCombatDetails},renderCombatBalance.renderDetails(h,combat)),
-                threatCards,h('div',{className:'paa-wb-threat-placeholder','aria-hidden':true}))))),
+                h('div',{className:'paa-wb-threat-placeholder','aria-hidden':true}))))),
           resultsPending?h('div',{ref:sharedVeil,className:'paa-wb-calculating paa-wb-shared-calculation',role:'status'},
             h('span',{className:'paa-wb-calculation-label'},h('span',{className:'paa-wb-calculation-spinner','aria-hidden':true}),t('计算中…'))):null,
           h(QuestSection,{key:navigationIntent?.id||'default',state:store,slots,deckId:fleet,kind,sauryUiEnabled,onNavigateQuest,open:questFocusOpen,onOpenChange:changeQuestFocus,mapId:kind==='normal'?area:undefined,
@@ -1552,7 +1571,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onNode:selectMapNode,onBackground:()=>selectMapNode(null),disabled,
           onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,
           idSuffix:'-expanded',compact:true,fixedNodes:true,showDetails:!!nodeId,nodePopup:true,showPaths:false,
-          airbases:mapAirbases,sauryPoints,equipmentIcon:EquipmentIcon,formationIndex:mapFormationIndex,onFormationIndex:setMapFormationIndex,
+          airbases:mapAirbases,sauryPoints,threatNodes,equipmentIcon:EquipmentIcon,formationIndex:mapFormationIndex,onFormationIndex:setMapFormationIndex,
           enemyPortrait:enemy=>portrait({name:enemy.name,portrait:V.portraitUrl(store,enemy.apiId)})}),fishingBox):null,
       noPlan?h('dialog',{ref:noPlanDialog,className:'paa-wb-no-plan-dialog','aria-labelledby':'paa-wb-no-plan-title','aria-describedby':'paa-wb-no-plan-message',
         onCancel:e=>{e.preventDefault();setNoPlan('');}},

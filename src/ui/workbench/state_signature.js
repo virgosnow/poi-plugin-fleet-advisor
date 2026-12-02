@@ -1,5 +1,6 @@
 'use strict';
 const snapshots=require('../../application/snapshots');
+const crypto=require('node:crypto');
 // Signatures detect relevant in-place host mutations without changing drafts.
 function draftDataKey(store,slots,{area,fleet,missionId}){
   // Host snapshots can be mutated in place. Check only the six displayed hulls
@@ -16,9 +17,10 @@ function draftDataKey(store,slots,{area,fleet,missionId}){
     return [slot,ship,master,store.const?.$shipTypes?.[master?.api_stype],graph,equipment];
   })]);
 }
-function normalSnapshotKey(store,area){
-  const id=Number(String(area).replace('-',''));
-  return JSON.stringify([snapshots.fingerprint(store),store.info?.maps?.[id],store.const?.$maps?.[id]]);
+function normalSnapshotKey(store){
+  // Manual completion can reuse a whole recommendation; match the worker's
+  // complete input, including resources, map stages and item counts.
+  return crypto.createHash('sha256').update(JSON.stringify(snapshots.businessState(store))).digest('hex');
 }
 // A draft depends on its own hulls and equipment, fleet assignments and the
 // owners of equipment it intends to use; unrelated hull stats do not affect it.

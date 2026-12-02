@@ -46,9 +46,26 @@ test('map fitting is suspended across map transitions, including rapid toggles',
   assert(!f.attributes.has('data-map-transition'));f.click();assert(f.attributes.has('data-map-transition'));
   stop();assert(!f.attributes.has('data-map-transition'));
 });
+test('map resizing keeps the boss progress out of the card reveal clip',()=>{
+  const f=fixture(),stop=listen(f.node);f.trigger.map=true;f.section.matches=selector=>selector==='.paa-wb-map-section';
+  f.click();f.section.rect={top:130,height:90};f.flush();
+  assert.equal(f.calls.length,1);assert.equal(f.calls[0].keyframes[0].clipPath,undefined);
+  assert.equal(f.calls[0].options.easing,'cubic-bezier(.4,0,.2,1)');stop();
+});
 test('reduced motion and unrelated or disabled controls do not start a transition',()=>{
   const f=fixture(),stop=listen(f.node);f.reduce(true);f.click();f.flush();assert.equal(f.calls.length,0);
   f.reduce(false);f.trigger.disabled=true;f.click();f.flush();assert.equal(f.calls.length,0);
   assert.equal(shouldAnimate(f.node,{target:{closest:()=>null}}),false);
   assert.equal(shouldAnimate(f.node,{target:f.target,button:2}),false);stop();
+});
+test('expanded forecast and expedition card backgrounds do not interrupt section animations',()=>{
+  const node={contains:()=>true};
+  for(const [cardSelector,openSelector] of [['.paa-wb-threat','.paa-balance-toggle[aria-expanded=true]'],
+    ['.paa-exp-outcome','.paa-exp-requirements[open]']]){
+    let open=true;
+    const card={matches:selector=>selector===cardSelector,querySelector:selector=>selector===openSelector&&open?{}:null};
+    const target={closest:selector=>selector.includes('.paa-wb-arrival[aria-expanded]')?card:null};
+    assert.equal(shouldAnimate(node,{target,button:0}),false);
+    open=false;assert.equal(shouldAnimate(node,{target,button:0}),true);
+  }
 });

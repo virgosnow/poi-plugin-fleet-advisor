@@ -79,6 +79,7 @@ module.exports=React=>{
   const toggleOutcomeSpace=(event,disabled)=>{
     if(disabled||event.defaultPrevented||event.button!==undefined&&event.button!==0)return;
     const card=event.currentTarget,target=event.target?.nodeType===3?event.target.parentElement:event.target;
+    if(card.querySelector('.paa-exp-requirements[open]'))return;
     if(!target||target.closest?.('summary, .paa-exp-requirements-content, .paa-exp-shortfalls'))return;
     // A scrollbar belongs to the reading area, not the card's toggle target.
     if(Number.isFinite(event.clientX)&&card.scrollHeight>card.clientHeight&&card.getBoundingClientRect){

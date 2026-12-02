@@ -21,6 +21,8 @@ function shouldAnimate(node,event){
   if(!trigger||!node.contains(trigger)||trigger.disabled)return false;
   // Cards also respond to an empty-space click, but their inner controls do not.
   if(trigger.matches('.paa-wb-threat,.paa-exp-outcome')&&target.closest(INTERACTIVE))return false;
+  if(trigger.matches('.paa-wb-threat')&&trigger.querySelector?.('.paa-balance-toggle[aria-expanded=true]'))return false;
+  if(trigger.matches('.paa-exp-outcome')&&trigger.querySelector?.('.paa-exp-requirements[open]'))return false;
   return true;
 }
 function sizeExpeditionContent(node,win,prime){
@@ -51,12 +53,13 @@ function listen(node){
     if(win.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches||!shouldAnimate(node,event))return;
     const target=event.target?.nodeType===3?event.target.parentElement:event.target;
     const trigger=target.closest(TRIGGERS);
+    const mapTransition=!!trigger?.matches('.paa-wb-arrival,.paa-balance-toggle,.paa-wb-threat,.paa-airbase-disclosure>.paa-airbase-toggle');
     // Capture the currently painted position before cancelling an interrupted
     // animation, so a quick reversal starts from what the player can see.
     const before=new Map([...node.querySelectorAll(SECTIONS)].filter(section=>section.getClientRects().length)
       .map(section=>[section,section.getBoundingClientRect()]));
     cancel();
-    if(trigger?.matches('.paa-wb-arrival,.paa-balance-toggle,.paa-wb-threat,.paa-airbase-disclosure>.paa-airbase-toggle')){
+    if(mapTransition){
       if(mapTimer!==null)win.clearTimeout(mapTimer);
       node.setAttribute('data-map-transition','true');
       void node.offsetHeight; // Establish the old map size before the disclosure changes.
@@ -72,8 +75,12 @@ function listen(node){
         if(Math.abs(dy)<1&&extra<1)continue;
         const start={transform:`translateY(${dy}px)`},end={transform:'translateY(0)'};
         // Reveal newly available height instead of abruptly showing the full card.
-        if(extra>=1){start.clipPath=`inset(0 0 ${Math.min(extra,now.height)}px 0 round 8px)`;end.clipPath='inset(0 0 0 0 round 8px)';}
-        animations.push(section.animate([start,end],expedition?{duration:420,easing:'cubic-bezier(.4,0,.2,1)'}:{duration:380,easing:'cubic-bezier(.22,.7,.3,1)'}));
+        // The SVG already resizes in normal flow. Clipping the entire map
+        // card as well can slice its boss progress while the map is growing.
+        const forecast=section.matches?.('.paa-wb-threat')&&!!section.querySelector?.('.paa-balance-toggle[aria-expanded=true]');
+        if(extra>=1&&!forecast&&!(mapTransition&&section.matches?.('.paa-wb-map-section'))){start.clipPath=`inset(0 0 ${Math.min(extra,now.height)}px 0 round 8px)`;end.clipPath='inset(0 0 0 0 round 8px)';}
+        animations.push(section.animate([start,end],expedition?{duration:420,easing:'cubic-bezier(.4,0,.2,1)'}:
+          {duration:380,easing:mapTransition?'cubic-bezier(.4,0,.2,1)':'cubic-bezier(.22,.7,.3,1)'}));
       }
     });
   };

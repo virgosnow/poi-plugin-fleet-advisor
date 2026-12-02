@@ -368,7 +368,8 @@ test('an injected task list and disclosure state are used by read-only pages',()
 function cardClicks(ui){
   let forwarded=0,selection={isCollapsed:true};
   const root={ownerDocument:{getSelection:()=>selection},closest:()=>null,
-    querySelector:selector=>{assert.equal(selector,':scope > details > summary');return summary;}};
+    querySelector:selector=>{if(selector===':scope > details[open]')return ui.find(n=>n.type==='details').props.open?{}:null;
+      assert.equal(selector,':scope > details > summary');return summary;}};
   const dispatch=(target=root,options={})=>ui.find(n=>n.props.className==='paa-quest-section').props.onClick({
     target,currentTarget:root,button:0,defaultPrevented:false,
     preventDefault(){assert.fail('Native summary behavior must not be prevented');},...options});
@@ -381,12 +382,13 @@ function cardClicks(ui){
     select(){selection={isCollapsed:false};},clearSelection(){selection={isCollapsed:true};}};
 }
 
-test('the whole card whitespace toggles once while preserving native summary activation',()=>{
+test('folded card whitespace opens while expanded whitespace leaves the task list open',()=>{
   const ui=harness({}, {status:'ready',tasks:[task()]}),clicks=cardClicks(ui);
   const summary=ui.find(n=>n.type==='summary');
   assert.equal(summary.props.onClick,undefined);assert.equal(summary.props.onKeyDown,undefined);
   clicks.dispatch();assert.equal(clicks.forwarded,1);assert.equal(ui.find(n=>n.type==='details').props.open,true);
-  clicks.dispatch();assert.equal(clicks.forwarded,2);assert.equal(ui.find(n=>n.type==='details').props.open,false);
+  clicks.dispatch();assert.equal(clicks.forwarded,1);assert.equal(ui.find(n=>n.type==='details').props.open,true);
+  clicks.summary.click();assert.equal(ui.find(n=>n.type==='details').props.open,false);
   clicks.dispatch(clicks.summary);assert.equal(clicks.forwarded,2,'A summary click must not be forwarded a second time');
   assert.equal(ui.calls.length,1);
 });
@@ -399,7 +401,7 @@ test('reading, scrolling and selecting content never collapses populated or empt
     clicks.select();clicks.dispatch();
     assert.equal(clicks.forwarded,0);assert.equal(ui.find(n=>n.type==='details').props.open,true);
     clicks.clearSelection();clicks.dispatch();
-    assert.equal(clicks.forwarded,1);assert.equal(ui.find(n=>n.type==='details').props.open,false);
+    assert.equal(clicks.forwarded,0);assert.equal(ui.find(n=>n.type==='details').props.open,true);
   }
 });
 

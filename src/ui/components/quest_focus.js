@@ -49,6 +49,8 @@ function markOrigins(node){
   trainingLabel?.style.removeProperty('transition');
 }
 function captureOrigins(node,state){
+  const gap=parseFloat(node.ownerDocument?.defaultView?.getComputedStyle?.(node).rowGap);
+  if(Number.isFinite(gap))node.style.setProperty('--paa-quest-origin-gap',`${gap}px`);
   const height=node.querySelector(':scope > .paa-quest-section')?.getBoundingClientRect().height;
   if(Number.isFinite(height)&&height>0)state.collapsedHeight=height;
   state.origins=Array.from(node.children||[]).filter(child=>
@@ -123,7 +125,7 @@ function createQuestFocus(React){
         // sections so their final padding/border interpolation can finish.
         transitionState.timer=win.setTimeout(()=>{
           node.removeAttribute('data-quest-transition');node.style.removeProperty('--paa-quest-collapsed-height');
-          if(!next){clearOrigins(transitionState);transitionState.viewport=null;}
+          if(!next){clearOrigins(transitionState);node.style.removeProperty('--paa-quest-origin-gap');transitionState.viewport=null;}
           transitionState.timer=null;
         },450);
       }
@@ -158,7 +160,7 @@ function createQuestFocus(React){
         node.removeAttribute('data-quest-focus');
         transitionState.timer=win.setTimeout(()=>{
           node.removeAttribute('data-quest-transition');node.style.removeProperty('--paa-quest-collapsed-height');
-          node.style.removeProperty('--paa-quest-focus-height');clearOrigins(transitionState);
+          node.style.removeProperty('--paa-quest-focus-height');node.style.removeProperty('--paa-quest-origin-gap');clearOrigins(transitionState);
           transitionState.viewport=null;transitionState.focusHeight=null;transitionState.focusTop=null;transitionState.timer=null;
         },450);
         return;
@@ -177,7 +179,7 @@ function createQuestFocus(React){
       return()=>{observer?.disconnect();win.removeEventListener('resize',resize);node.style.removeProperty('--paa-quest-focus-height');};
     },[open,hidden]);
     React.useEffect(()=>()=>{const node=ref.current,win=node?.ownerDocument?.defaultView;if(transitionState.timer!==null)win?.clearTimeout(transitionState.timer);
-      clearOrigins(transitionState);},[]);
+      clearOrigins(transitionState);node?.style.removeProperty('--paa-quest-origin-gap');},[]);
     return {ref,change};
   };
 }

@@ -52,6 +52,7 @@ module.exports=function createQuestSection(React,options={}){
   const toggleCardSpace=event=>{
     if(event.defaultPrevented||event.button!==undefined&&event.button!==0)return;
     const card=event.currentTarget,target=event.target?.nodeType===3?event.target.parentElement:event.target;
+    if(card.querySelector(':scope > details[open]'))return;
     // A folded list of preselected task names is part of the open target.
     // Keep the expanded reading/scrolling area and its controls independent.
     if(!target||target.closest?.('summary, .paa-quest-content:not(.paa-quest-selected-compact), button, a, input, select, textarea'))return;

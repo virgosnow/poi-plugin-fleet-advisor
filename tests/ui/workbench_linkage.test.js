@@ -585,8 +585,12 @@ test('7-4 completion does not wait for another route after the selected route is
   let release;const seen=[];
   h.service.selectWorkbenchLandBaseCombat=async args=>{
     seen.push(args.option.key);
-    if(args.option.key===options[0].key){assert.equal(h.get('working'),false,'background comparison starts only after the foreground finishes');await new Promise(resolve=>{release=resolve;});}
     return {assessment:{status:'estimated'},proposal:args.proposal};
+  };
+  h.service.assessWorkbenchCombat=async({option})=>{
+    assert.equal(option.key,options[0].key);
+    assert.equal(h.get('working'),false,'background fleet comparison starts after the selected route finishes');
+    await new Promise(resolve=>{release=resolve;});return {status:'estimated'};
   };
   const completed=h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
   let settled=false;completed.then(()=>{settled=true;});
@@ -594,7 +598,7 @@ test('7-4 completion does not wait for another route after the selected route is
   assert(release,'the remaining route begins in the background');
   for(let i=0;i<40&&!settled;i++)await new Promise(resolve=>setTimeout(resolve,10));
   try{assert(settled,'selected route completion does not wait for the other route');
-    assert.equal(seen[0],options[1].key);assert.equal(h.get('working'),false);
+    assert.deepEqual(seen,[options[1].key]);assert.equal(h.get('working'),false);
     assert.equal(h.get('routeCombatResults')[options[1].key].status,'estimated','selected forecast is available while other routes are still being assessed');
   }finally{release();await completed;}
 });
@@ -623,6 +627,15 @@ test('in-place ship changes during completion discard the result and preserve th
   h.store.info.ships[1].api_nowhp=(h.store.info.ships[1].api_nowhp||10)-1;
   finish({recommendations:[{routeKey:'guide:6-5-02',scheme:W.scheme([W.entry(h.store,2)],1)}]});
   await pending;assert.equal(JSON.stringify(h.get('slots')),before);assert.match(h.get('error'),/舰队或装备资料已变化/);
+});
+
+test('recreated poi state wrappers reuse a completed fleet until the business inputs change',async()=>{
+  const h=harness('normal',undefined,store=>({...store,info:{...store.info},const:{...store.const}}));
+  const complete=()=>h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+  await complete();assert.equal(h.get('error'),'');await complete();
+  assert.equal(h.calls.fleet,1);assert.equal(h.get('error'),'');
+  h.store.info.useitems={68:{api_count:10}};await complete();
+  assert.equal(h.calls.fleet,2);assert.equal(h.get('error'),'');
 });
 
 test('switching routes does not reuse a cached fleet after in-place account changes',async()=>{
@@ -894,6 +907,8 @@ test('battle comparison result appears beside its heading without hover details'
   assert.equal(scroller.props.role,'region');assert.equal(scroller.props.tabIndex,0);
   assert(h.find(scroller,n=>n.props.className==='paa-balance-details'));
   assert(h.find(scroller,n=>n.props.className==='paa-threat-cards'),'the threat cards share the same scroll area');
+  assert(scroller.children.findIndex(n=>n?.props?.className==='paa-threat-cards')<
+    scroller.children.findIndex(n=>n?.props?.id==='normal-combat-details'),'the animated table cannot push the portraits below the fold');
   assert(h.find(scroller,n=>n.props.className==='paa-enemy-detail-card'),'expanded enemies show the detailed card');
   h.find(section(),n=>n.props.className==='paa-balance-toggle').props.onClick();
   assert.equal(detail().props['aria-hidden'],true);
@@ -905,7 +920,8 @@ test('battle comparison result appears beside its heading without hover details'
   section().props.onClick(click({closest:()=>({})}));assert.equal(detail().props['aria-hidden'],false,'nested controls and details remain independently usable');
   section().props.onClick(click({closest:()=>null},{isCollapsed:false,anchorNode:{}}));assert.equal(detail().props['aria-hidden'],false,'selecting text does not toggle');
   section().props.onClick(click({closest:()=>null},null,{button:2}));assert.equal(detail().props['aria-hidden'],false,'secondary click does not toggle');
-  section().props.onClick(click({closest:()=>null}));assert.equal(detail().props['aria-hidden'],true);
+  section().props.onClick(click({closest:()=>null}));assert.equal(detail().props['aria-hidden'],false,'expanded card whitespace does not close the forecast');
+  h.find(section(),n=>n.props.className==='paa-balance-toggle').props.onClick();assert.equal(detail().props['aria-hidden'],true);
   h.set('report',{valid:false});
   const calculating=h.render(),region=h.find(calculating,n=>n.props['data-result-region']==='route');
   assert.equal(region.props['aria-busy'],true);
@@ -1115,7 +1131,7 @@ test('default route selection waits for assessments and discards a changed game 
     for(let i=0;!finish&&i<30;i++)await new Promise(resolve=>setTimeout(resolve,5));
     assert(finish);assert.equal(h.get('working'),true);assert.equal(h.get('mapRoute'),'');
     assert.deepEqual(h.get('slots').filter(Boolean).map(s=>s.id),[2],'do not display a provisional fleet');
-    h.store.info={...h.store.info};finish({});await pending;
+    h.store.info={...h.store.info,repairs:[{api_ship_id:2}]};finish({});await pending;
     assert.equal(h.get('mapRoute'),'');assert.deepEqual(h.get('slots').filter(Boolean).map(s=>s.id),[2]);
     assert.match(h.get('error'),/资料已变化/);
   }finally{assessment.assessRouteChoices=original;delete require.cache[workbenchPath];if(cached)require.cache[workbenchPath]=cached;}
@@ -1211,7 +1227,7 @@ test('a changed snapshot during foreground completion cannot apply a stale recom
   const before=JSON.stringify(h.get('slots'));
   const pending=h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
   for(let i=0;i<40&&!finish;i++)await new Promise(resolve=>setTimeout(resolve,5));
-  assert(finish);h.store.info={...h.store.info};
+  assert(finish);h.store.info={...h.store.info,repairs:[{api_ship_id:2}]};
   finish({recommendations:[{routeKey:'guide:1-1-01',scheme:W.scheme([W.entry(h.store,3)],1)}]});
   await pending;h.render();assert.equal(h.get('error'),'舰队资料已变化，请重新补全');
   assert.equal(JSON.stringify(h.get('slots')),before);assert.deepEqual(h.get('routeCombatResults'),{});
@@ -1248,7 +1264,7 @@ test('resuming a hidden page clears completed battle results from an older snaps
   await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();h.render();
   for(let i=0;i<80&&!Object.keys(h.get('batchRouteChoices')||{}).length;i++){await new Promise(resolve=>setTimeout(resolve,10));h.render();}
   assert(Object.keys(h.get('routeCombatResults')).length);
-  h.render({hidden:true});h.store.info={...h.store.info};h.render({hidden:false});
+  h.render({hidden:true});h.store.info.ships[2].api_cond--;h.render({hidden:false});
   const effect=h.effects.filter(e=>String(e.fn).includes('snapshot=routeCombatSnapshot.current')).at(-1);
   assert(effect);effect.fn();assert.deepEqual(h.get('routeCombatResults'),{});assert.deepEqual(h.get('batchRouteChoices'),{});
 });
@@ -1323,8 +1339,11 @@ test('completion automatically displays the adaptive result after all presets fa
   assert(h.get('choices').some(choice=>choice.key===fallback.key&&choice.status==='available'));
   assert.equal(h.get('error'),'');
   await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+  assert.equal(queries.length,1);assert.equal(h.get('mapRoute'),fallback.key);
+  h.store.info.ships[2].api_cond++;
+  await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
   assert.equal(queries.length,2);assert.equal(queries[1].routeKey,undefined);
-  assert.equal(h.get('mapRoute'),guide.key,'a later successful preset replaces the temporary adaptive result');
+  assert.equal(h.get('mapRoute'),guide.key,'a fresh snapshot can replace the temporary adaptive result');
   assert.equal(h.get('error'),'');
 });
 
@@ -2266,7 +2285,7 @@ test('workbench unmount discards pending recommendations and places errors besid
   assert(!h.find(failed,n=>n.props.className==='paa-wb-error'));
 });
 
-test('second explicit completion reuses the disk result after automatic ships populate the draft',async t=>{
+test('identical manual completion skips the worker and reopening can reuse the persistent result',async t=>{
   const fs=require('fs'),os=require('os'),path=require('path');
   const {RecommendationCache}=require('../../src/infrastructure/cache/recommendation_cache');
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'paa-ui-cache-'));
@@ -2282,6 +2301,9 @@ test('second explicit completion reuses the disk result after automatic ships po
   let tree=h.render();await h.find(tree,n=>n.props.className==='paa-wb-complete').props.onClick();
   const draft=JSON.stringify(h.get('slots'));assert(h.get('slots').some(Boolean));
   tree=h.render();await h.find(tree,n=>n.props.className==='paa-wb-complete').props.onClick();
+  assert.equal(keys.length,1,'same workbench skips dispatch');assert.equal(misses,1);
+  const reopened=harness();reopened.service.recommendNormalFleet=h.service.recommendNormalFleet;
+  await reopened.find(reopened.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
   assert.equal(keys.length,2);assert.equal(keys[0],keys[1]);assert.equal(misses,1);
   assert.equal(JSON.stringify(h.get('slots')),draft);assert.equal(JSON.stringify(h.store),before);
 });
@@ -3165,6 +3187,7 @@ test('global exclusions invalidate cached and in-flight recommendations while pr
   filters={...filters,minLevel:60};tree=render();
   await h.find(tree,n=>n.props.className==='paa-wb-complete').props.onClick();
   assert.equal(h.calls.fleet,2,'new filter settings cannot reuse previous results');
+  filters={...filters,minLevel:70};
   let finish;h.service.recommendNormalFleet=()=>new Promise(resolve=>{finish=resolve;});
   tree=render();const pending=h.find(tree,n=>n.props.className==='paa-wb-complete').props.onClick();
   await new Promise(resolve=>setTimeout(resolve,30));
@@ -3474,11 +3497,11 @@ test('route card whitespace expands rules without toggling reading, selection or
   card().props.onClick(click({},null,{button:2}));assert.equal(h.get('routeRulesOpen'),true);
   const warnings={getBoundingClientRect:()=>({left:10}),clientLeft:2,clientWidth:200};
   const warningText={closest:selector=>selector==='.paa-wb-route-warnings'?warnings:selector.includes('[role="region"]')?warnings:null};
-  card().props.onClick(click(warningText,null,{clientX:80}));assert.equal(h.get('routeRulesOpen'),false,'random branch explanations also close the card');
-  card().props.onClick(click(warningText,null,{clientX:80}));assert.equal(h.get('routeRulesOpen'),true,'random branch explanations also open the card');
+  card().props.onClick(click(warningText,null,{clientX:80}));assert.equal(h.get('routeRulesOpen'),true,'expanded warnings do not close the card');
   card().props.onClick(click(warningText,null,{clientX:213}));assert.equal(h.get('routeRulesOpen'),true,'using the warning scrollbar must not toggle the card');
   card().props.onClick(click(warningText,{isCollapsed:false,anchorNode:{}},{clientX:80}));assert.equal(h.get('routeRulesOpen'),true,'selecting branch explanation text keeps the card open');
-  card().props.onClick(click());assert.equal(h.get('routeRulesOpen'),false,'the outer card also closes the requirements');
+  card().props.onClick(click());assert.equal(h.get('routeRulesOpen'),true,'expanded card whitespace does not close the requirements');
+  h.find(card(),n=>n.props.className==='paa-wb-arrival').props.onClick();assert.equal(h.get('routeRulesOpen'),false,'the heading still closes the requirements');
   const disabled=card({busy:true});assert.equal(disabled.props['data-expandable'],false);
   disabled.props.onClick(click());assert.equal(h.get('routeRulesOpen'),false);
   const fresh=harness(),empty=fresh.find(fresh.render(),node=>node.props.className==='paa-wb-route-status');assert.equal(empty.props['data-expandable'],false);
@@ -3682,7 +3705,7 @@ test('slow calculations advance the estimated total without inventing a stage or
     const gearProgress=totalPercentage(channel.value);timer.fn();
     assert(totalPercentage(channel.value)>=gearProgress);assert.match(channel.value,/规划装备/);
     for(let i=0;i<200;i++)timer.fn();
-    assert.equal(totalPercentage(channel.value),94,'elapsed time cannot finish the calculation');
+    assert.equal(totalPercentage(channel.value),72,'fleet search leaves room for route comparison and air support');
     finish(recommendationResult(h));await pending;
     assert.equal(totalPercentage(channel.value),100);assert(cleared.includes(timer));
     const completed=channel.value;timer.fn();assert.equal(channel.value,completed,'a cleared timer cannot publish stale progress');

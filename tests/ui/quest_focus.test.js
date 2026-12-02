@@ -67,18 +67,19 @@ test('closing preserves the summary height while the transition is initialized',
   assert.deepEqual(groupStyle,{});
 });
 test('opening freezes visible section heights before changing their flex layout',()=>{
-  const values={},attributes={},events=[];
+  const values={},attributes={},events=[],nodeStyles={};
   const section={classList:{contains:()=>false},getClientRects:()=>[{}],getBoundingClientRect:()=>({height:216.25}),
     style:{setProperty:(key,value)=>{values[key]=value;events.push('measure');},removeProperty:key=>delete values[key]}};
   const ignored={classList:{contains:name=>name==='paa-quest-section'},getClientRects:()=>[{}],
     getBoundingClientRect:()=>{throw Error('task card must not be frozen');}};
-  const win={CSS:{supports:()=>true},matchMedia:()=>({matches:false}),setTimeout:()=>1,clearTimeout(){}};
+  const win={CSS:{supports:()=>true},matchMedia:()=>({matches:false}),getComputedStyle:()=>({rowGap:'8px'}),setTimeout:()=>1,clearTimeout(){}};
   const node={children:[section,ignored],ownerDocument:{defaultView:win},querySelector:()=>({getBoundingClientRect:()=>({height:74})}),
-    style:{setProperty(){},removeProperty(){}},setAttribute:(name,value)=>{attributes[name]=value;events.push(name);},
+    style:{setProperty:(name,value)=>{nodeStyles[name]=value;},removeProperty:name=>{delete nodeStyles[name];}},setAttribute:(name,value)=>{attributes[name]=value;events.push(name);},
     removeAttribute:name=>{delete attributes[name];events.push('remove '+name);},get offsetHeight(){return 200;}};
   const use=createQuestFocus({useRef:()=>({current:node}),useLayoutEffect:()=>{},useEffect:()=>{}});
   use(false,false,()=>{}).change(true);
   assert.equal(values['--paa-quest-origin-height'],'216.25px');
+  assert.equal(nodeStyles['--paa-quest-origin-gap'],'8px');
   assert(events.indexOf('measure')<events.indexOf('data-quest-transition'));
   assert(events.indexOf('data-quest-preparing')<events.indexOf('data-quest-transition'));
   assert.equal(attributes['data-quest-preparing'],undefined);
