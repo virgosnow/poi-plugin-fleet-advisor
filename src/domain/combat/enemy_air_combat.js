@@ -61,4 +61,16 @@ function enemyAirCombat(formations,kind){
   }
   return {status:unknown?'partial':'known',potential:maxShips?true:unknown?null:false,maxShips:unknown?null:maxShips};
 }
-module.exports={enemyCapability,enemyAirCombat,loadout,modes};
+// Full slots, undamaged, line ahead and parallel engagement. As in the
+// battle model the special multiplier is applied after the daytime cap.
+function referenceModes(id){
+  const options=modes(id,0,new Map(),'loss');
+  if(!options?.length)return [];
+  const carrier=loadout(id).carrierCutin===true,fire=catalog.get(Number(id)).stats?.['火力'];
+  const value=Array.isArray(fire)?fire.at(-1):fire;
+  const known=Number.isFinite(value)&&value>=0&&(!carrier||Array.isArray(fire)&&fire.length>=2);
+  const base=known?require('./attack_power').cap(value+(carrier?0:5),220):null;
+  return options.map(mode=>({id:mode.id,mechanism:carrier?'空母CI':'昼战弹着',
+    power:base===null?null:Math.floor(base*mode.multiplier),hits:mode.hits}));
+}
+module.exports={enemyCapability,enemyAirCombat,loadout,modes,referenceModes};

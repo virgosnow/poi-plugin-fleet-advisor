@@ -103,6 +103,11 @@ test('1-6 noncombat destination keeps two distinct evaluated enroute threats',()
   assert.equal(result.status,'estimated',result.reasons?.join('；'));
   assert.equal(result.threats.target.status,'none');assert.equal(result.threats.enroute.enemies.length,2);
   assert.notEqual(result.threats.enroute.enemies[0].apiId,result.threats.enroute.enemies[1].apiId);
+  for(const enemy of result.threats.enroute.enemies){
+    const sameNode=result.threats.enroute.mechanismEvidence.find(row=>row.apiId===enemy.apiId&&enemy.nodes.includes(row.node));
+    assert(sameNode?.mechanisms.length,`missing assessment for ${enemy.apiId} at ${enemy.nodes}`);
+    assert.deepEqual(enemy.mechanisms,sameNode.mechanisms);
+  }
   assert(!result.reasons.some(reason=>reason.includes('N 点弹药消耗')));
 });
 test('the same real 1-1 route distinguishes strong and weak synthetic fleets',()=>{

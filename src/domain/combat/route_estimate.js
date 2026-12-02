@@ -147,7 +147,7 @@ function refineThreats(fleet,evidence,store,scheme,base,{now,start}){
     if(!ranked.length)return fallback;
     const close=ranked.length>1&&ranked[0].score-ranked[1].score<.05;
     const candidates=uniqueThreatCandidates(ranked.flatMap(row=>row.candidates||[]),2);
-    return {status:'partial',enemies:candidates.length?candidates:[ranked[0].enemy],warnings:[...new Set([
+    return {...(fallback?.mechanismEvidence?{mechanismEvidence:fallback.mechanismEvidence}:{}),status:'partial',enemies:candidates.length?candidates:[ranked[0].enemy],warnings:[...new Set([
       ...ranked[0].warnings,...(close?['参考场景中多个节点威胁接近']:[])])]};
   };
   return {...base,target:select(true,base.target),enroute:select(false,base.enroute)};
@@ -526,9 +526,10 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
         warnings:[...new Set([...(fallback?.warnings||[]),'部分节点的参考场景不足'])]};
       const candidates=uniqueThreatCandidates(ranked.flatMap(step=>step.enemies.map((foe,i)=>({
         score:step.observed.damage[i]/step.observed.visits,
-        enemy:{apiId:foe.apiId,name:foe.name,node:step.id,nodes:[step.id]}})).filter(row=>row.score>0)),2);
+        enemy:{apiId:foe.apiId,name:foe.name,node:step.id,nodes:[step.id],
+          mechanisms:fallback?.mechanismEvidence?.find(item=>item.node===step.id&&item.apiId===foe.apiId)?.mechanisms||[]}})).filter(row=>row.score>0)),2);
       if(!candidates.length)return fallback;
-      return {status:'partial',enemies:candidates,
+      return {...(fallback?.mechanismEvidence?{mechanismEvidence:fallback.mechanismEvidence}:{}),status:'partial',enemies:candidates,
         warnings:['按当前编成的逐点参考场景排序，不是实测大破率',
           ...(ranked.length>1&&ranked[0].score-ranked[1].score<.05?['多个节点的参考威胁接近']:[])]};
     };

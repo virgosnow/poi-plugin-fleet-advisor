@@ -22,7 +22,7 @@ function equipmentLookup(masters){
 function equipmentAnalysis(master,lookup){
   if(!Array.isArray(master?.equipment))return {status:'unknown',guns:0,torpedoes:0,aircraft:[]};
   let guns=0,torpedoes=0,unknown=false;const aircraft=[];
-  for(const row of master.equipment){
+  for(const [slot,row] of master.equipment.entries()){
     if(row.notEquippable)continue;
     // The catalog explicitly represents 未装備 as name:null and
     // slotCapacity:null; it is not an unidentified equipped item.
@@ -42,7 +42,7 @@ function equipmentAnalysis(master,lookup){
     if(!rows.length||rows.some(e=>!valid(e.api_baku)||!valid(e.api_raig)||
       e.api_baku!==rows[0].api_baku||e.api_raig!==rows[0].api_raig)){unknown=true;continue;}
     if(types.some(type=>Number.isFinite(type))&&types.some(type=>!AIR_ATTACKS.has(type))){unknown=true;continue;}
-    aircraft.push({bomb:rows[0].api_baku,torpedo:rows[0].api_raig,capacity:row.slotCapacity,
+    aircraft.push({name,slot,bomb:rows[0].api_baku,torpedo:rows[0].api_raig,capacity:row.slotCapacity,
       kind:types[0]===8||!Number.isFinite(types[0])&&/艦攻|攻撃機/.test(name)?'torpedo':'bomb'});
   }
   return {status:unknown?'partial':'known',guns,torpedoes,aircraft};
@@ -65,7 +65,7 @@ function severity(power,friend){
   }
   return total/8;
 }
-function candidateAttack(enemy,friend,nodeKind,lookup,reading){
+function candidateAttack(enemy,friend,nodeKind,lookup,reading,powers){
   const master=catalog.get(enemy.apiId);
   if(enemy.status!=='known'||!master||friend.status!=='known')return {status:'unknown',score:null};
   const fire=upper(enemy.fire),torpedo=upper(enemy.torpedo),equipment=reading||equipmentAnalysis(master,lookup);
@@ -84,6 +84,7 @@ function candidateAttack(enemy,friend,nodeKind,lookup,reading){
     const apply=p=>p===0&&asw.eligible===null?0:severity(p,friend);
     const min=apply(asw.powerMin),max=apply(asw.powerMax),value=apply(power);
     if(!valid(value)||!valid(min)||!valid(max))return {status:'unknown',score:null,warnings:['敌方对潜攻击力缺失']};
+    if(powers)powers.push({mechanism:'对潜攻击',min:Math.floor(asw.powerMin),max:Math.floor(asw.powerMax),hits:1});
     return {status:asw.status==='known'?'known':'partial',score:value,scoreRange:{min,max},
       mechanisms:['对潜攻击'],warnings:asw.reasons||[]};
   }
@@ -100,7 +101,7 @@ function candidateAttack(enemy,friend,nodeKind,lookup,reading){
       // An upper reference: retain original slot size and the high torpedo
       // bomber modifier. Actual plane losses, target and hit are unknown.
       const raw=(stat*Math.sqrt(aircraft.capacity)+25)*(aircraft.kind==='torpedo'?1.5:1);
-      phases.push({kind:'openingAir',power:cap(raw,170),count:nodeKind==='aerialCombat'?2:1,label:'开幕航空'});
+      phases.push({kind:'openingAir',aircraft,power:cap(raw,170),count:nodeKind==='aerialCombat'?2:1,label:'开幕航空'});
     }
     if(equipment.aircraft.length)warnings.push('航空按原始搭载及较高威力参考，未计制空与防空损失');
     if(equipment.status!=='known')warnings.push('敌舰装备细节待确认');
@@ -153,11 +154,21 @@ function candidateAttack(enemy,friend,nodeKind,lookup,reading){
   let withoutAir=0,fullAir=0;
   for(const phase of phases){const v=severity(phase.power,friend);if(v===null)return {status:'unknown',score:null};
     fullAir+=v*phase.count;if(phase.kind!=='openingAir')withoutAir+=v*phase.count;}
+  if(powers)for(const phase of phases)powers.push({mechanism:phase.label,power:phase.power,hits:phase.label==='夜战连击'?phase.count:1,
+    ...(phase.aircraft?{name:phase.aircraft.name,slot:phase.aircraft.slot,planes:phase.aircraft.capacity}:{})});
   return {status:warnings.length?'partial':'known',score:withoutAir,scoreRange:{min:withoutAir,max:fullAir},mechanisms:phases.map(p=>p.label),warnings};
 }
 function enemyThreat(enemy,fleet,nodeKind,lookup){
   const reading=equipmentAnalysis(catalog.get(enemy.apiId),lookup);
-  const rows=fleet.map(friend=>candidateAttack(enemy,friend,nodeKind,lookup,reading));
+  // Target armor changes severity, but the reference power only depends on
+  // whether the enemy is attacking a submarine or a surface ship.
+  const attackPowers=[],assessedTargets=new Set();
+  const rows=fleet.map(friend=>{
+    const submarine=friend.submarine===true,collect=!assessedTargets.has(submarine);
+    const row=candidateAttack(enemy,friend,nodeKind,lookup,reading,collect?attackPowers:null);
+    if(collect&&valid(row.score))assessedTargets.add(submarine);
+    return row;
+  });
   const known=rows.filter(row=>valid(row.score));
   if(!known.length)return {status:'unknown',score:null,mechanisms:[],warnings:['对当前舰队的攻击能力待确认']};
   const warnings=[...new Set(rows.flatMap(row=>row.warnings||[]))];
@@ -166,7 +177,7 @@ function enemyThreat(enemy,fleet,nodeKind,lookup){
     score:known.reduce((sum,row)=>sum+row.score,0)/known.length,
     scoreRange:{min:known.reduce((sum,row)=>sum+(row.scoreRange?.min??row.score),0)/known.length,
       max:known.reduce((sum,row)=>sum+(row.scoreRange?.max??row.score),0)/known.length},
-    mechanisms:[...new Set(rows.flatMap(row=>row.mechanisms||[]))],warnings:[...new Set(warnings)]};
+    mechanisms:[...new Set(rows.flatMap(row=>row.mechanisms||[]))],attackPowers,warnings:[...new Set(warnings)]};
 }
 function nodeThreat(node,fleet,lookup,cache=new Map()){
   if(!Array.isArray(node.formations)||!node.formations.length)return {status:'unknown',enemy:null,warnings:['缺少敌编成']};
@@ -195,7 +206,7 @@ function nodeThreat(node,fleet,lookup,cache=new Map()){
     const airborne=['aerialRaid','aerialCombat'].includes(node.kind);
     for(const row of known){const score=airborne?(row.scoreRange?.max??row.score):row.score;
       if(score>0)candidates.push({score,enemy:{apiId:row.enemy.apiId,name:row.enemy.name,node:node.id,nodes:[node.id],
-        mechanisms:row.mechanisms,pattern:formation.pattern,phase:formation.phase,formationKey:formation.key}});
+        mechanisms:row.mechanisms,attackPowers:row.attackPowers,pattern:formation.pattern,phase:formation.phase,formationKey:formation.key}});
     }
     const total=known.reduce((sum,row)=>sum+row.score,0);
     const high=known.reduce((sum,row)=>sum+(row.scoreRange?.max??row.score),0);
@@ -219,7 +230,7 @@ function nodeThreat(node,fleet,lookup,cache=new Map()){
   }
   return {status:partial?'partial':'estimated',score:selected.total,scoreRange:{min:strongest.total,max:strongestHigh.total},candidates,
     enemy:{apiId:selected.main.enemy.apiId,name:selected.main.enemy.name,node:node.id,nodes:[node.id],
-      mechanisms:selected.main.mechanisms,pattern:selected.pattern,phase:selected.phase,formationKey:selected.formationKey},
+      mechanisms:selected.main.mechanisms,attackPowers:selected.main.attackPowers,pattern:selected.pattern,phase:selected.phase,formationKey:selected.formationKey},
     warnings:[...new Set(warnings)]};
 }
 // The same enemy model may occur in several nodes. Merge its node labels but
@@ -270,7 +281,18 @@ function rankThreats(friendly,evidence,{equipmentMasters,rankedNodes}={}){
     const partial=evidence.status!=='known'||rows.some(n=>n.status!=='estimated')||uncertain;
     // Compare actual enemies using the same per-enemy score at each node.
     const enemies=uniqueThreatCandidates(known.flatMap(row=>row.candidates||[]),2);
-    return {status:partial?'partial':'estimated',enemies:enemies.length?enemies:[winner.enemy],
+    const evidenceByEnemy=new Map();
+    for(const {enemy} of known.flatMap(row=>row.candidates||[])){
+      if(!enemy?.apiId||!enemy.node||!enemy.mechanisms?.length)continue;
+      const key=`${enemy.node}:${enemy.apiId}`,previous=evidenceByEnemy.get(key);
+      if(!previous)evidenceByEnemy.set(key,{node:enemy.node,apiId:enemy.apiId,mechanisms:enemy.mechanisms,attackPowers:enemy.attackPowers});
+      else if(previous.attackPowers!==enemy.attackPowers){
+        previous.mechanisms=[...new Set([...previous.mechanisms,...enemy.mechanisms])];
+        previous.attackPowers=[...new Set([...previous.attackPowers,...enemy.attackPowers])];
+      }
+    }
+    const mechanismEvidence=[...evidenceByEnemy.values()];
+    return {status:partial?'partial':'estimated',enemies:enemies.length?enemies:[winner.enemy],mechanismEvidence,
       scoreRange:{min:winner.score,max:winnerHigh.scoreRange?.max??winnerHigh.score},
       warnings:[...new Set(rows.flatMap(n=>n.warnings||[]).concat(uncertain?['航空损耗参考范围内，主要威胁可能改变']:[]))]};
   };
@@ -363,11 +385,17 @@ function simulateNodeThreat(friendly,node,{store,scheme,samples=8,maxFormations=
     const ownLost=runs.reduce((sum,run)=>sum+run.ownLost,0)/samples;
     const severeFraction=severe.length/samples;
     const score=.45*ownLost+.55*severeFraction;
+    // Preserve the conditional mechanisms already assessed for this exact
+    // enemy and node when a simulated attacker replaces the static ranking.
+    const attacks=enemy=>{
+      const row=cache.get(JSON.stringify([enemy.apiId,enemy.status,enemy.kind,enemy.fire,enemy.torpedo,node.kind]));
+      return {mechanisms:row?.mechanisms||[],attackPowers:row?.attackPowers||[]};
+    };
     const candidates=damage.filter(row=>row.impact>0).map(row=>({score:row.impact,
       enemy:{apiId:row.enemy.apiId,name:row.enemy.name,node:node.id,nodes:[node.id],
-        pattern:formation.pattern,phase:formation.phase}}));
+        ...attacks(row.enemy),pattern:formation.pattern,phase:formation.phase}}));
     results.push({score,enemy:{apiId:leader.enemy.apiId,name:leader.enemy.name,node:node.id,nodes:[node.id],
-      pattern:formation.pattern,phase:formation.phase},candidates,ownLost,severeFraction});
+      ...attacks(leader.enemy),pattern:formation.pattern,phase:formation.phase},candidates,ownLost,severeFraction});
   }
   if(!results.length)return {status:'unknown',enemy:null,score:null,unresolvedCritical:true,warnings:[...warnings,...critical]};
   results.sort((a,b)=>b.score-a.score);

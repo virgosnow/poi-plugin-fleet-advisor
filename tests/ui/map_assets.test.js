@@ -228,6 +228,20 @@ test('enlarged map highlights Boss markers 50% larger without affecting ordinary
   const node=collect(tree,n=>n.props.role==='button'&&n.props['aria-label']?.startsWith('A 点'))[0];assert.equal(node.props['data-marker-pixels'],16);
 });
 
+test('both maps highlight exactly the forecast threat nodes while the forecast is open',()=>{
+  const h=(type,props,...children)=>({type,props:props||{},children});
+  const find=(node,p)=>!node||typeof node!=='object'?[]:[...(p(node)?[node]:[]),...node.children.flatMap(n=>find(n,p))];
+  const profile=require('../../src/domain/routes/sortie_profile').previewForMap('1-1');
+  const render=require('../../src/ui/maps/route_preview');
+  for(const compact of [true,false])for(const open of [true,false]){
+    const tree=render(h,{profile,compact,showDetails:false,onNode(){},threatNodes:open?new Set(['A','C']):null});
+    const rings=find(tree,n=>n.props.className==='paa-map-threat-ring');
+    assert.equal(rings.length,open?2:0);
+    const nodes=find(tree,n=>n.props['aria-label']?.includes('最大威胁'));
+    assert.deepEqual(nodes.map(n=>n.props.key).sort(),open?['A','C']:[]);
+  }
+});
+
 test('saury markers appear only on selected-route fishing nodes and retain their hover details',()=>{
   const h=(type,props,...children)=>({type,props:props||{},children});
   const collect=(tree,p)=>!tree||typeof tree!=='object'?[]:[...(p(tree)?[tree]:[]),...(tree.children||[]).flatMap(n=>collect(n,p))];

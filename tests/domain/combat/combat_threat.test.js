@@ -30,12 +30,16 @@ test('5-5 P identifies Re-class elite as the conditional threat, not Ru-class',(
   assert.equal(r.status,'partial');assert.equal(r.enroute.enemies[0].node,'P');
   assert.equal(r.enroute.enemies[0].apiId,1562);assert.match(r.enroute.enemies[0].name,/RE/);
   assert(r.enroute.enemies[0].mechanisms.includes('开幕雷击'));
+  assert(r.enroute.mechanismEvidence.some(row=>row.node==='P'&&row.apiId===1562&&row.mechanisms.includes('开幕雷击')));
+  const powers=r.enroute.mechanismEvidence.find(row=>row.node==='P'&&row.apiId===1562).attackPowers;
+  assert.deepEqual(powers.filter(row=>row.mechanism==='开幕雷击'),[{mechanism:'开幕雷击',power:143,hits:1}]);
   assert.equal(r.target.status,'none');
 });
 test('6-5 J ranks the double-attacking Tsuu among the documented night threats',()=>{
   const r=rankThreats(fleet,{status:'known',nodes:[node('6-5','J')]},{equipmentMasters:equipment});
   assert.equal(r.enroute.enemies[0].apiId,1591);assert.equal(r.enroute.enemies[0].node,'J');
   assert(r.enroute.enemies[0].mechanisms.includes('夜战连击'));
+  assert.deepEqual(r.enroute.enemies[0].attackPowers,[{mechanism:'夜战连击',power:175,hits:2}]);
   assert.equal(r.enroute.status,'partial');
 });
 test('regular Nu flagship can attack at night without using daytime carrier shelling power',()=>{
@@ -96,6 +100,7 @@ test('known enemy ASW distinguishes submarine threat and an explicit empty equip
   const enemy=enemyRecord({apiId:1501,apiIdStatus:'verified'}),sub={...surface(),submarine:true,stype:13};
   const asw=enemyThreat(enemy,[sub],'battle',equipmentLookup({1:{api_name:'5inch単装砲',api_type:[0,0,1],api_baku:0,api_raig:0}}));
   assert.equal(asw.status,'known');assert(asw.score>0);assert(asw.mechanisms.includes('对潜攻击'));
+  assert.equal(asw.attackPowers[0].mechanism,'对潜攻击');assert(asw.attackPowers[0].min>0);
   const carrier=enemyRecord({apiId:1512,apiIdStatus:'verified'});
   const noAsw=enemyThreat(carrier,[sub],'battle',equipmentLookup(equipment));
   assert.equal(noAsw.status,'known');assert.equal(noAsw.score,0);
@@ -131,6 +136,8 @@ test('air raid and air battle do not fabricate ordinary shelling or torpedo phas
   const lookup=equipmentLookup(equipment);
   for(const kind of ['aerialRaid','aerialCombat']){
     const reading=enemyThreat(carrier,fleet,kind,lookup);
+    assert(reading.attackPowers.length>0);
+    assert(reading.attackPowers.every(row=>row.mechanism==='开幕航空'&&row.hits===1&&row.planes>0&&Number.isInteger(row.slot)));
     assert.equal(reading.status,'partial');assert(reading.mechanisms.includes('开幕航空'));
     assert(!reading.mechanisms.includes('炮击'));assert(!reading.mechanisms.includes('航空炮击'));
     assert(!reading.mechanisms.includes('雷击'));
@@ -170,6 +177,8 @@ test('bounded scenarios identify 5-5 P and 6-5 J enemy threats with explicit unc
   const j=simulateNodeThreat(friendly,node('6-5','J'),{store,samples:16,maxFormations:3,seed:42});
   assert.equal(p.status,'partial');assert.equal(p.enemy.apiId,1562);assert.equal(p.enemy.node,'P');
   assert.equal(j.status,'partial');assert.equal(j.enemy.apiId,1591);assert.equal(j.enemy.node,'J');
+  assert(p.enemy.mechanisms.includes('开幕雷击'));assert(j.enemy.mechanisms.includes('夜战连击'));
+  assert(p.candidates.find(row=>row.enemy.apiId===1562).enemy.mechanisms.includes('开幕雷击'));
   assert.equal(j.unresolvedCritical,false);
   assert(p.sampledFormations<=3);assert.match(p.warnings.join(''),/不是大破或撤退概率/);
   const land=simulateNodeThreat(friendly,node('3-5','H'),{store,samples:16,maxFormations:3,seed:42});
