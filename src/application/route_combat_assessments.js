@@ -5,6 +5,7 @@
 // cannot monopolize the renderer; a changed snapshot cancels the batch.
 const {assessCombat}=require('./combat_assessment');
 const {valid:validComparison,preservesRouting,improvesOrMatches}=require('./joint_fitting_comparison');
+const {balancedHybridImprovement}=require('./surface_air_comparison');
 
 function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
   yieldControl=()=>new Promise(resolve=>setTimeout(resolve,0))}={}){
@@ -72,7 +73,9 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
             // The previous fleet and its previous base proposal remain a
             // candidate. A missing or worse forecast cannot silently replace
             // them merely because the new outfit has a higher air tier.
-            if(!preservesRouting(report,refined.report,option,chosen.bases)||!improvesOrMatches(outcomes[option.key],reading))break;
+            if(!preservesRouting(report,refined.report,option,chosen.bases)||
+              !(improvesOrMatches(outcomes[option.key],reading)||balancedHybridImprovement({store,beforeReport:report,
+                afterReport:refined.report,option,landBases:chosen.bases,before:outcomes[option.key],after:reading})))break;
             merged=refined.slots;report=refined.report;
             outcomes[option.key]={...reading,landBaseProposal:chosen};
             if(pass||!selectLandBaseCombat)break;

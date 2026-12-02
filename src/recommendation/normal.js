@@ -1280,6 +1280,7 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       const base={...item,scheme,route,profile,scores},oldPlan=planning(base,option);
       const oldChance=strictChance(base,option);
       let orderReason=item.fleetOrderReason||null;
+      let donorShipIds=item.donorShipIds,routeAfterEquipPending=item.routeAfterEquipPending;
       perf.stage('selection.fleet-order',()=>{
       // Reuse the existing equipped-winner evaluator. No new batch, hull
       // generation, or specialist fitting chain is started for these trials.
@@ -1321,12 +1322,26 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
           }
         }
       }
+      if(airGoal!=='supremacy'&&!option.resourceGoal&&!transportFarming.applies(option)&&!sauryFarming.applies(option)){
+        const before={...item,scheme,route,profile,scores};
+        const allowed=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
+        const recovered=require('./loadout/surface_air_recovery').recoverSurfaceAir({store,base:before,option,
+          inventory:allowed,heldSlots:args.heldSlots||[],landBases:args.landBases,
+          makeTrial:proposal=>{
+            const fitted=completeCombatLoadout(store,proposal,allowed,{area,asw:false,profile,heldSlots:args.heldSlots});
+            return evaluateCandidate(fitted.ships.map(entry=>ctx.byId.get(entry.id)),fitted,true);
+          },scoreFor:row=>pathScores(row,option),valid:row=>validFor(row,option)&&reachable(row,option)&&executable(row)&&
+            (!before.guideSuitable||row.guideSuitable)});
+        if(recovered!==before){scheme=recovered.scheme;route=recovered.route;
+          profile=profileForRoute(area,route,routeProfilePaths(route,option));scores=pathScores(recovered,option);
+          donorShipIds=recovered.donorShipIds;routeAfterEquipPending=recovered.routeAfterEquipPending;}
+      }
       return {rank:i+1,routeKey:item.routeKey,selectedPath:item.selectedPath,pathChance:item.pathChance,
       scheme,route:{...route,fixedArrivalCondition:routes.fixedArrivalCondition(route)},profile,
       ...(option.resourceGoal?{resourceEstimate:resourceRoutes.estimate(store,scheme,route,option)}:{}),
       ...(transportFarming.applies(option)?{transportRecovery:transportFarming.recovery(store,scheme)}:{}),
-      ...(orderReason?{fleetOrder:{reason:orderReason}}:{}),scores,donorShipIds:item.donorShipIds,
-      routeAfterEquipPending:item.routeAfterEquipPending,
+      ...(orderReason?{fleetOrder:{reason:orderReason}}:{}),scores,donorShipIds,
+      routeAfterEquipPending,
       note:'舰娘与装备来自快照；可组合建议水上战、对潜、对地、制空与索敌换装，借装来源见 donorShipIds；Boss 前弹药按满补给估算，随机路线显示范围'};}),
     search:{kind:'boundedHeuristic',attempted:seen.size,evaluated:seeds.length,
       equipmentVariantsTried:variantAttempts,poolSize:pool.length,gearPruning,combatRefinement:refinement,specialPositioning:positioning,lightening,fleetOrdering,auxiliaryRefinement,
@@ -1646,7 +1661,13 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
   }
   const ordered=transportFarming.applies(selectedRoute)?chosen.scheme:orderEquipment(store,chosen.scheme,heldSlots);
   const orderedCandidate=ordered===chosen.scheme?chosen:evaluate(ordered);
-  const checked=orderedCandidate&&preservesCombat(orderedCandidate)?orderedCandidate:chosen;
+  let checked=orderedCandidate&&preservesCombat(orderedCandidate)?orderedCandidate:chosen;
+  if(selectedRoute&&!selectedRoute.resourceGoal&&!sauryFarming.applies(selectedRoute)&&!transportFarming.applies(selectedRoute)){
+    checked=require('./loadout/surface_air_recovery').recoverSurfaceAir({store,base:checked,option:selectedRoute,
+      inventory,heldSlots,landBases,makeTrial:evaluate,scoreFor:row=>row.scores,
+      valid:row=>preservesCombat(row)&&routePlans.fleetRequirementAssessment(row.route,selectedRoute).eligible&&
+        routePlans.strategyAssessment(row.route,selectedRoute)?.eligible!==false});
+  }
   return {scheme:checked.scheme,variants:candidates.length,selectedPath:selectedRoute?(routePlans.optionPaths(selectedRoute).length>1?checked.planning.nodes:selectedRoute.nodes):checked.evidence.selectedPath,
     pathChance:selectedRoute?(routePlans.strategyAssessment(checked.route,selectedRoute)?.chance||routePlans.optionPlanning(checked.route,selectedRoute).chance):checked.evidence.pathChance};
 }
