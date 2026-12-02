@@ -220,6 +220,58 @@ test('practice renders recommendation errors in the currently selected language'
   assert.notEqual(walk(render()).find(n=>n.props.className==='paa-error-toast').props.key,firstErrorKey);
  }finally{setLocale('zh-CN');}
 });
+test('practice error panel fixes the diagnosed ship in the draft without changing game fleets',async()=>{
+ const store=fixture(),states=[],refs=[],requests=[];let i=0,j=0,applied=0;
+ store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};
+ store.info.fleets[1].api_ship=[2];store.info.fleets[1].api_mission=[0,0];
+ const before=JSON.stringify(store),diagnosed={id:2,masterId:2,name:store.const.$ships[2].api_name,level:store.info.ships[2].api_lv,fleet:2};
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
+  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const service={preview:()=>({}),createSnapshot:()=>({snapshotId:'test'}),recommendPracticeFleet:async args=>{
+  requests.push(args);if(requests.length===1)throw Object.assign(Error('no fleet'),{code:'PRACTICE_QUEST_NO_FLEET',details:{excludedFleetShips:[diagnosed]}});
+  return {scheme:{ships:args.slots.filter(Boolean)},enemyKnown:true};}};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>service});
+ const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[],render=()=>{i=0;j=0;return Page({automaticOperations:false,onApply:()=>applied++});};
+ let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
+ states[0]=[{...W.entry(store,1),pin:true,keep:{0:true}},null,null,null,null,null];
+ await walk(render()).find(n=>n.props.className==='paa-wb-complete').props.onClick();tree=render();
+ const panel=walk(tree).find(n=>n.props.className==='paa-error-toast');assert(panel);
+ const button=walk(panel).find(n=>n.props['data-practice-pin-ship']===2);assert(button);
+ const held=states[0][0];states[0]=[held,...[3,4,5,6,7].map(id=>W.entry(store,id))];
+ walk(render()).find(n=>n.props['data-practice-pin-ship']===2).props.onClick();tree=render();
+ assert.match(walk(tree).find(n=>n.props.className==='paa-practice-error-action-status').children.join(''),/草稿已满/);
+ assert.deepEqual(states[0].map(slot=>slot.id),[1,3,4,5,6,7]);
+ states[0]=[held,null,null,null,null,null];walk(render()).find(n=>n.props['data-practice-pin-ship']===2).props.onClick();
+ tree=render();assert.equal(states[0][0].id,1);assert.deepEqual(states[0][0].keep,{0:true});
+ assert.equal(states[0][1].id,2);assert.equal(states[0][1].pin,true);assert(!walk(tree).some(n=>n.props.className==='paa-error-toast'));
+ await walk(tree).find(n=>n.props.className==='paa-wb-complete').props.onClick();
+ assert.equal(requests[1].slots[1].id,2);assert.equal(requests[1].slots[1].pin,true);
+ assert.equal(applied,0);assert.equal(JSON.stringify(store),before);
+});
+test('pinning from a real quest error lets the next recommendation use an excluded fleet ship',async()=>{
+ const store=fixture(),states=[],refs=[];let i=0,j=0;
+ for(const [index,name] of ['磯波','浦波','綾波改二','敷波'].entries()){
+  const id=index+1;store.const.$ships[id].api_name=name;store.const.$ships[id].api_yomi=name;
+  store.info.ships[id].api_lv=60;store.info.ships[id].api_locked=1;
+ }
+ store.info.fleets[0].api_ship=[];store.info.fleets[1].api_ship=[3];store.info.fleets[1].api_mission=[0,0];
+ store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}]};
+ store.questState={known:true,complete:true,tasks:[{api_no:339,api_category:3,api_state:2,api_title:'「十九駆」演習!'}]};
+ const before=JSON.stringify(store);
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
+  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const service={preview:()=>({}),createSnapshot:()=>({snapshotId:'test'}),recommendPracticeFleet:async args=>require('../../src/recommendation/practice').recommendPractice(store,args)};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>service});
+ const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[],render=()=>{i=0;j=0;return Page({automaticOperations:false});};
+ let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();tree=render();
+ walk(tree).find(n=>n.type?.name==='QuestSection').props.onToggleQuest('P339');tree=render();
+ await walk(tree).find(n=>n.props.className==='paa-wb-complete').props.onClick();tree=render();
+ const button=walk(tree).find(n=>n.props['data-practice-pin-ship']===3);assert(button,'the real task error exposes a pin button');
+ button.props.onClick();tree=render();assert.equal(states[0][0].id,3);assert.equal(states[0][0].pin,true);
+ await walk(tree).find(n=>n.props.className==='paa-wb-complete').props.onClick();tree=render();
+ assert(!walk(tree).some(n=>n.props.className==='paa-error-toast'));
+ assert(states[0].some(slot=>slot?.id===3&&slot.pin));assert.equal(JSON.stringify(store),before);
+});
 test('overview navigation selects an active practice quest without clearing the existing draft',()=>{
  const store=fixture(),states=[],refs=[],effects=[];let i=0,j=0;
  store.questState={known:true,complete:true,tasks:[{api_no:371,api_category:3,api_state:2,api_title:'春です！「春雨」、演習しますっ！'}]};

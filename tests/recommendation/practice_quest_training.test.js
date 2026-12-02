@@ -21,6 +21,25 @@ function sauryScenario(){
    store.info.ships[id]={...store.info.ships[6],api_id:id,api_ship_id:id,api_lv:60,api_locked:1};});
  store.info.fleets[0].api_ship=[31,34,35,36];return store;
 }
+test('practice quest failure identifies a required ship excluded for being in another fleet',async()=>{
+ const store=scenario();
+ for(const [index,name] of ['磯波改','浦波改','綾波改二','敷波改'].entries()){
+  const id=40+index;store.const.$ships[id]={...store.const.$ships[6],api_id:id,api_name:name,api_yomi:name,api_aftershipid:'0'};
+  store.info.ships[id]={...store.info.ships[6],api_id:id,api_ship_id:id,api_lv:60,api_locked:1};
+ }
+ store.info.fleets[1].api_ship=[42];store.info.fleets[1].api_mission=[0,0];
+ const args={fleet:1,capacity:6,trainingShipIds:[],questCodes:['P339']},original=JSON.stringify(store);
+ const check=error=>{assert.equal(error.code,'PRACTICE_QUEST_NO_FLEET');
+  assert.deepEqual(error.details.excludedFleetShips,[{id:42,masterId:42,name:'綾波改二',level:60,fleet:2,
+    requirementKey:JSON.stringify([{kind:'ship',name:'綾波'},1,null])}]);return true;};
+ assert.throws(()=>recommendPractice(store,args),check);
+ const {RecommendationWorker}=require('../../src/infrastructure/workers/recommendation_worker');
+ const worker=new RecommendationWorker({getDiagnostics:()=>null});
+ try{await assert.rejects(worker.run('recommendPracticeFleet',store,args),check);}finally{await worker.dispose();}
+ const result=recommendPractice(store,{...args,settings:{excludeFleetShips:false}});
+ assert(result.scheme.ships.some(ship=>ship.id===42));
+ assert.equal(JSON.stringify(store),original);
+});
 test('2611C2 can use the target fleet while excluding other fleets',()=>{
  const store=sauryScenario();
  // Exactly three task ships are idle and unlocked by the normal settings.

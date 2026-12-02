@@ -6,6 +6,22 @@ require('../i18n/execution');
 const {t,registerCatalog,useLocale}=require('../../shared/i18n');
 const localeCatalog=require('../i18n/expedition_practice');
 registerCatalog('ja',localeCatalog.ja);registerCatalog('zh-TW',localeCatalog.zhTW);
+registerCatalog('ja',{'固定 {name} Lv.{level}（第 {fleet} 舰队）':'{name} Lv.{level}（第{fleet}艦隊）を固定',
+  '已固定 {reason}，请重新一键补全':'{reason} を固定しました。もう一度一括補完してください',
+  '已固定 {name}':'{name} を固定しました','舰娘资料已变化，请重新补全':'艦娘データが変わりました。もう一度一括補完してください',
+  '舰娘正在远征，无法固定':'遠征中の艦娘は固定できません','舰娘正在入渠，无法固定':'入渠中の艦娘は固定できません',
+  '草稿已有同舰的其他实例，请先调整':'編成案に同じ艦娘の別個体があります。先に調整してください',
+  '舰队草稿已满，请先移除一艘舰娘':'編成案が満員です。先に艦娘を外してください',
+  '任务要求的舰位已占用，请先调整草稿':'任務で指定された艦位が埋まっています。先に編成案を調整してください',
+  '请先将该舰加入优先培养名单':'先にこの艦娘を優先育成リストに追加してください'});
+registerCatalog('zh-TW',{'固定 {name} Lv.{level}（第 {fleet} 舰队）':'固定 {name} Lv.{level}（第 {fleet} 艦隊）',
+  '已固定 {reason}，请重新一键补全':'已固定 {reason}，請重新一鍵補全',
+  '已固定 {name}':'已固定 {name}','舰娘资料已变化，请重新补全':'艦娘資料已變化，請重新補全',
+  '舰娘正在远征，无法固定':'艦娘正在遠征，無法固定','舰娘正在入渠，无法固定':'艦娘正在入渠，無法固定',
+  '草稿已有同舰的其他实例，请先调整':'草稿已有同艦的其他實例，請先調整',
+  '舰队草稿已满，请先移除一艘舰娘':'艦隊草稿已滿，請先移除一艘艦娘',
+  '任务要求的舰位已占用，请先调整草稿':'任務要求的艦位已佔用，請先調整草稿',
+  '请先将该舰加入优先培养名单':'請先將該艦加入優先培養名單'});
 const W=require('../workbench/workbench_model'),V=require('../models/presentation_model');
 const {withMoraleBadges}=require('../../application/models/expedition_model');
 const {opponentProfile}=require('../../recommendation/practice');
@@ -29,6 +45,7 @@ const {normalizeName}=require('../../shared/name_matching');
 const equipmentPicker=require('../components/equipment_picker');
 const {withoutClaimed,completedSelection,applySelectionError}=require('../components/quest_selection');
 const {practiceError,formatError}=require('../models/recommendation_error');
+const {pinShip}=require('./practice_error_actions');
 const {createShipPickerCache}=require('../workbench/ship_picker_cache');
 const {practiceDataKey,practiceForecastKey}=require('./practice_signature');
 const {createCalculationProgress,createProgressComponent}=require('../components/calculation_progress');
@@ -113,6 +130,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const [messageCopied,setMessageCopied]=React.useState('');
     const [completedQuests,setCompletedQuests]=React.useState([]);
     const [errorRevision,setErrorRevision]=React.useState(0);
+    const [errorActionStatus,setErrorActionStatus]=React.useState(null);
     const setMessage=value=>{setMessageValue(value);if(value?.error)setErrorRevision(current=>current+1);};
     useLocale(React);
     const observed=React.useRef(null),previewRef=React.useRef(null),handledNavigation=React.useRef(null),moraleSnapshot=React.useRef(new Map());
@@ -352,6 +370,21 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       if(popup.slot===undefined){if(next[popup.index]?.id===row.id){setPopup(null);return;}next[popup.index]={...W.entry(store,row.id),pin:true};}
       else{const old=next[popup.index],s={...old,slots:old.slots.slice(),keep:{...old.keep,[popup.slot]:true}};if(popup.slot==='ex')s.ex=row.id;else s.slots[popup.slot]=row.id;next[popup.index]=s;}
       setSlots(next);setPopup(null);setMessage('');if(replacing)return refreshEquipment(next);};
+    const errorShips=message?.reason?.code==='PRACTICE_QUEST_NO_FLEET'&&Array.isArray(message.reason.details?.excludedFleetShips)?
+      message.reason.details.excludedFleetShips.filter(ship=>Number.isSafeInteger(ship.id)&&ship.id>0):[];
+    const pinErrorShip=ship=>{
+      if(disabled)return;
+      const result=pinShip(getStore(),slots,ship,trainingShipIds);
+      if(result.status!=='ok'){setErrorActionStatus({status:result.status,revision:errorRevision});return;}
+      setSlots(result.slots);setCompletedQuests([]);setMessageCopied('');
+      const remaining=errorShips.filter(item=>item.id!==ship.id&&(!ship.requirementKey||item.requirementKey!==ship.requirementKey));
+      if(!remaining.length){setMessage({key:'已固定 {reason}，请重新一键补全',reason:ship.name});return;}
+      setMessageValue({...message,reason:{...message.reason,details:{...message.reason.details,excludedFleetShips:remaining}}});
+      setErrorActionStatus({status:'ok',name:ship.name,revision:errorRevision});
+    };
+    const errorActionText=status=>status?.status==='ok'?t('已固定 {name}',status):t(({stale:'舰娘资料已变化，请重新补全',
+      expedition:'舰娘正在远征，无法固定',repairing:'舰娘正在入渠，无法固定',family:'草稿已有同舰的其他实例，请先调整',
+      full:'舰队草稿已满，请先移除一艘舰娘',position:'任务要求的舰位已占用，请先调整草稿',pool:'请先将该舰加入优先培养名单'})[status?.status]||'舰娘资料已变化，请重新补全');
     const complete=async()=>{if(disabled||!selected)return;const startSelection={...selectionRef.current};
       const activeQuestCodes=withoutClaimed(selectedQuests,getStore().questState);
       let completedTasks=[];
@@ -511,10 +544,12 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         operationFeedback,message?.error?h('div',{className:'paa-error-toast',key:errorRevision},
           h('button',{type:'button',className:'paa-error-toast-close','aria-label':t('关闭'),onClick:()=>{setMessage('');setMessageCopied('');}},'×'),
           h('p',{className:'paa-operation-feedback','data-state':'error',role:'alert'},message.key?t(message.key,{reason:formatError(message.reason)}):formatError(message.reason)),
-          h('div',{className:'paa-error-actions'},h('button',{type:'button',onClick:async event=>{
+          h('div',{className:'paa-error-actions paa-practice-error-actions'},...errorShips.map(ship=>h('button',{type:'button',key:ship.id,disabled,
+            'data-practice-pin-ship':ship.id,onClick:()=>pinErrorShip(ship)},t('固定 {name} Lv.{level}（第 {fleet} 舰队）',ship))),h('button',{type:'button',onClick:async event=>{
             const text=message.key?t(message.key,{reason:formatError(message.reason)}):formatError(message.reason);
             const copied=await require('../components/copy_text').copyText(event.currentTarget.ownerDocument,text);setMessageCopied(copied?'已复制':'复制失败');
-          }},t('复制错误')),messageCopied?h('span',{className:'paa-muted',role:'status'},t(messageCopied)):null)):
+          }},t('复制错误')),messageCopied?h('span',{className:'paa-muted',role:'status'},t(messageCopied)):null),
+          errorActionStatus?.revision===errorRevision?h('p',{className:'paa-practice-error-action-status',role:'status'},errorActionText(errorActionStatus)):null):
           message?h('p',{className:'paa-fleet-warning',role:'status'},message.key?t(message.key,{reason:formatError(message.reason)}):formatError(message)):null,
         !message&&filled.some(slot=>slot.imported)&&!preview?h('p',{className:'paa-fleet-warning',role:'status'},t('导入舰队当前仅供参考，暂不可应用')):null,
         h('div',{className:'paa-wb-fleet-results','aria-busy':working},

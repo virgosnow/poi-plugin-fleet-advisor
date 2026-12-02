@@ -7,6 +7,7 @@ const {equipmentForFleet,assertFleetEquipment}=require('./loadout/equipment_borr
 const {createFleetPlanner}=require('../domain/fleet/fleet_plan');
 const {openingASW}=require('../domain/combat/opening_asw');
 const {openingTorpedo}=require('./scoring');
+const practiceAir=require('./practice_air_policy');
 const filters=require('../config/recommendation_filters');
 const practiceError=(code,message,details)=>Object.assign(Error(message),{code,details});
 const first=v=>Number(Array.isArray(v)?v[0]:v)||0;
@@ -119,7 +120,7 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
     let result=null;
     try{
       const held=fixed.filter(s=>s.id!==row.id),reserved=new Set(held.flatMap(s=>Object.keys(s.keep||{}).filter(k=>s.keep[k]).map(k=>k==='ex'?s.ex:s.slots?.[k])).filter(id=>id>0));
-      const inventory=equipmentForFleet(inventoryAll,[...chosen,{id:row.id}],options).filter(item=>!reserved.has(item.id));
+      const inventory=practiceAir.usableEquipment(equipmentForFleet(inventoryAll,[...chosen,{id:row.id}],options).filter(item=>!reserved.has(item.id)));
       const own=fixed.filter(s=>s.id===row.id),blank=emptyLoadout(store,schemeOf(fleet,[{id:row.id}]),own);
       let fitted=completeCombatLoadout(store,blank,inventory,{area:'practice',asw:enemy.submarines>0,pureAsw,profile,heldSlots:own}).ships[0];
       const before={slots:row.ship.api_slot,ex:row.ship.api_slot_ex};
@@ -259,7 +260,9 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
       for(const item of gear){entry.slots[item.k]=item.id;used.add(item.id);}break;
     }
   }
-  const scheme=completeCombatLoadout(store,blank,inventory,{area:'practice',asw:enemy.submarines>0,pureAsw,profile,heldSlots:held});
+  const usable=practiceAir.usableEquipment(inventory);
+  const daySpotting=practiceAir.canConsiderDaySpotting(store,blank,usable,enemy);
+  const scheme=completeCombatLoadout(store,blank,usable,{area:'practice',asw:enemy.submarines>0,pureAsw,profile,heldSlots:held,daySpotting});
   assertFleetEquipment(scheme,inventory,options);createFleetPlanner(()=>store).preview('fleet',scheme);
   let planningOnly=false;
   if(actual!==store)try{createFleetPlanner(()=>actual).preview('fleet',scheme);}catch(_){planningOnly=true;}
@@ -330,7 +333,7 @@ function recommendPractice(store,args={}){
   const refine=(result,baseline)=>{
     if(!enemy.known||!enemy.ships.length||!baseline)return result;
     const settings=filters.normalizeGroup('practice',args.settings),planning=filters.planningStore(store,settings);
-    const inventory=equipmentForFleet(availableEquipment(planning),result.scheme.ships,settings);
+    const inventory=practiceAir.usableEquipment(equipmentForFleet(availableEquipment(planning),result.scheme.ships,settings));
     let candidates=require('./loadout/equipment_economy').variants(planning,result.scheme,inventory,args.slots||[]);
     if(!candidates.length)return result;
     const badges=require('../domain/combat/ship_mechanisms').fleetMechanisms;
@@ -444,7 +447,12 @@ function recommendPractice(store,args={}){
       }catch(_){/* A seed may conflict with equipment availability; try the next. */}}
       if(candidate)break;
     }
-    if(!candidate)throw practiceError('PRACTICE_QUEST_NO_FLEET','未找到同时满足所选演习任务和固定舰娘的编成，请检查舰娘、装备与筛选设置');
+    if(!candidate){
+      const excludedFleetShips=require('./practice_quest_diagnostics').excludedFleetShips(store,quests,ctx,questCtx.roster,settings,
+        {restrictedPool,selected:targetSet,required});
+      throw practiceError('PRACTICE_QUEST_NO_FLEET','未找到同时满足所选演习任务和固定舰娘的编成，请检查舰娘、装备与筛选设置',
+        excludedFleetShips.length?{excludedFleetShips}:undefined);
+    }
     base=candidate;
   }
   if(!enemy.known||!enemy.ships.length)return base;

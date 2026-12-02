@@ -22,6 +22,7 @@ const trainingPoolOverflowRules=Array.from({length:6},(_,i)=>5-i).flatMap(visibl
   return `@container training-portraits ${range} and (max-width:${threshold-.1}px){${row} .paa-practice-training-portrait:nth-child(n+${visible+1}){display:none}${row} .paa-practice-training-more{display:none}${row} .paa-practice-training-more-${visible}{display:inline-flex}}`;
 })).join('');
 module.exports=`
+.paa-practice-error-actions{flex-wrap:wrap}.paa .paa-practice-error-actions button[data-practice-pin-ship]{max-width:100%;white-space:normal;overflow-wrap:anywhere;border-color:var(--paa-accent);color:var(--paa-accent)}.paa-practice-error-action-status{margin:8px 0 0;color:var(--paa-muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .paa-practice .paa-wb-left{display:flex;flex-direction:column;gap:12px;padding:16px}
 @container(min-width:781px){.paa-workbench[data-kind=practice] .paa-wb-right>.paa-wb-command-area{padding:0}.paa-workbench[data-kind=practice] .paa-wb-command-row :is(button,select){height:36px;min-height:36px}}
 .paa-workbench[data-kind=practice] .paa-wb-apply-controls .paa-wb-field select{width:132px}

@@ -1,6 +1,9 @@
 'use strict';
 const {t,registerCatalog}=require('../../shared/i18n');
 registerCatalog('ja',{
+  '未找到符合演习任务的编成':'演習任務の条件を満たす編成が見つかりません',
+  '任务所需的 {name} 在第 {fleet} 舰队，被演习设置中的「编队内的舰娘」筛选排除':'任務に必要な {name} は第{fleet}艦隊に所属し、演習設定の「艦隊所属艦」除外に該当しています',
+  '可用下方按钮固定到草稿，或在设置 → 演习设置 → 排除以下舰娘中取消「编队内的舰娘」':'下のボタンで編成案に固定するか、設定 → 演習設定 → 除外する艦娘で「艦隊所属艦」を解除してください',
   '{name} 正在第 {fleet} 舰队远征，无法编入演习；请等待归航或取消选择':'{name} は第{fleet}艦隊で遠征中のため演習に編成できません。帰投を待つか選択を解除してください',
   '{name} 正在入渠修理，无法编入演习；请等待修理完成或取消选择':'{name} は入渠中のため演習に編成できません。修理を待つか選択を解除してください',
   '{name} 的舰娘资料不存在或尚未同步，请移除该舰或稍后重试':'{name} の艦娘データが存在しないか未同期です。選択を解除するか後でお試しください',
@@ -27,6 +30,9 @@ registerCatalog('ja',{
   '等级低于 {level}':'練度 {level} 未満','未改造':'未改造','远征中':'遠征中','入渠中':'入渠中','未锁定':'未ロック','大破':'大破','士气低于 40':'疲労中','第一舰队成员':'第1艦隊所属','舰娘不存在':'艦娘データなし','{reason} {count} 艘':'{reason} {count}隻'
 });
 registerCatalog('zh-TW',{
+  '未找到符合演习任务的编成':'未找到符合演習任務的編成',
+  '任务所需的 {name} 在第 {fleet} 舰队，被演习设置中的「编队内的舰娘」筛选排除':'任務所需的 {name} 在第 {fleet} 艦隊，被演習設定中的「編隊內的艦娘」篩選排除',
+  '可用下方按钮固定到草稿，或在设置 → 演习设置 → 排除以下舰娘中取消「编队内的舰娘」':'可用下方按鈕固定到草稿，或在設定 → 演習設定 → 排除以下艦娘中取消「編隊內的艦娘」',
   '{name} 正在第 {fleet} 舰队远征，无法编入演习；请等待归航或取消选择':'{name} 正在第 {fleet} 艦隊遠征，無法編入演習；請等待歸航或取消選擇',
   '{name} 正在入渠修理，无法编入演习；请等待修理完成或取消选择':'{name} 正在入渠修理，無法編入演習；請等待修理完成或取消選擇',
   '{name} 的舰娘资料不存在或尚未同步，请移除该舰或稍后重试':'{name} 的艦娘資料不存在或尚未同步，請移除該艦或稍後重試',
@@ -70,7 +76,12 @@ function recommendationError(result,fallback){
   return details.length?{kind:'recommendationError',base,details}:base;
 }
 function formatError(error){
-  if(error?.kind==='practiceError')return t(practiceLabels[error.code],error.details);
+  if(error?.kind==='practiceError'){
+    const base=t(practiceLabels[error.code],error.details),ships=error.code==='PRACTICE_QUEST_NO_FLEET'?error.details?.excludedFleetShips:[];
+    if(!Array.isArray(ships)||!ships.length)return base;
+    return [t('未找到符合演习任务的编成'),...ships.map(ship=>t('任务所需的 {name} 在第 {fleet} 舰队，被演习设置中的「编队内的舰娘」筛选排除',ship)),
+      t('可用下方按钮固定到草稿，或在设置 → 演习设置 → 排除以下舰娘中取消「编队内的舰娘」')].join('；');
+  }
   if(!error||error.kind!=='recommendationError')return t(error);
   const items=error.details.map(detail=>{
     const reason=detail.code==='minimumLevel'?t('等级低于 {level}',{level:detail.minimum}):t(labels[detail.code]||detail.code);

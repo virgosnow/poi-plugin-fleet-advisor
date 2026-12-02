@@ -151,12 +151,12 @@ function combatPools(inventory){
 
 // Complete the whole fleet together so an instance cannot be assigned twice.
 // Route-specific air/LoS/engine/ground variants may replace these utility slots.
-function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=false,profile,heldSlots=[]}={}){
+function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=false,profile,heldSlots=[],daySpotting=true}={}){
   const pool=combatPools(inventory),locks=new Map(heldSlots.filter(Boolean).map(s=>[s.id,s.keep||{}]));
   const entries=scheme.ships.map(s=>({...s,slots:s.slots.slice()}));
   const initiallyEmpty=new Map(entries.map(e=>[e.id,e.slots.map(id=>id<=0)]));
   const airDemand=combatValue.airExposure(store,profile),losDemand=combatValue.losNeeded(store,profile,area);
-  const dayFit=!profile?.counts?.surface||Math.max(0,(profile.counts.surface.maximum||0)-(profile.counts.night?.maximum||0))>0;
+  const dayFit=daySpotting&&(!profile?.counts?.surface||Math.max(0,(profile.counts.surface.maximum||0)-(profile.counts.night?.maximum||0))>0);
   const used=new Set(entries.flatMap(s=>s.slots.concat(s.ex)).filter(id=>id>0));
   const limit=profile?aswEscortLimit(profile,store):area==='1-5'?Infinity:2;
   const escorts=aswEscortIds(store,entries,asw?limit:0,profile);
@@ -256,12 +256,12 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
         if(slot===undefined||!assign(combatValue.rankGuns(store,entry,pool.guns,slot,airDemand,dayFit,asw&&escorts.has(entry.id))))break;
       }
       // Water tenders and aviation hulls need useful aircraft, not inherited cargo.
-      if(stype===10&&!count([10,11])){
+      if(daySpotting&&stype===10&&!count([10,11])){
         const airSlots=positions.slice().sort((a,b)=>capacity(b)-capacity(a)||a-b);
         const night=profile?.counts?.night?.maximum>0;
         if(night){if(!assign(pool.waterRecon,airSlots.slice().reverse()))assign(pool.seaplaneBomber,airSlots);}
         else if(!assign(pool.seaplaneBomber,airSlots))assign(pool.waterRecon,airSlots.slice().reverse());
-      }else if(stype!==10&&!count([10,11,41]))assign(area==='1-1'||stype===16?pool.bomber:pool.recon);
+      }else if(daySpotting&&stype!==10&&!count([10,11,41]))assign(area==='1-1'||stype===16?pool.bomber:pool.recon);
       if(area!=='1-1'&&[8,9,10].includes(stype)&&!count([19]))assign(pool.shell);
     }
     if(asw&&!pure&&escorts.has(entry.id)&&!count([14,40]))assign(pool.sonar);

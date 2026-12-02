@@ -47,6 +47,17 @@ test('large training pool and fixed-ship conflicts are localized',()=>{
   }finally{setLocale('zh-CN');}
 });
 
+test('practice quest failure explains which required ship was excluded and how to fix it',()=>{
+  const failure=practiceError({code:'PRACTICE_QUEST_NO_FLEET',details:{excludedFleetShips:[{name:'綾波改二',fleet:2}]}},'');
+  const generic=practiceError({code:'PRACTICE_QUEST_NO_FLEET'},'');
+  try{
+    setLocale('zh-CN');assert.match(formatError(failure),/綾波改二.*第 2 舰队.*筛选排除.*设置.*演习设置.*取消/s);
+    assert.doesNotMatch(formatError(generic),/任务所需的/);
+    setLocale('ja');assert.match(formatError(failure),/綾波改二.*第2艦隊.*演習設定.*解除/s);
+    setLocale('zh-TW');assert.match(formatError(failure),/綾波改二.*第 2 艦隊.*演習設定.*取消/s);
+  }finally{setLocale('zh-CN');}
+});
+
 test('practice failure details survive the real recommendation worker boundary',async()=>{
   const store=require('../helpers/workbench_fixture')(),W=require('../../src/ui/workbench/workbench_model');
   const {RecommendationWorker}=require('../../src/infrastructure/workers/recommendation_worker');
