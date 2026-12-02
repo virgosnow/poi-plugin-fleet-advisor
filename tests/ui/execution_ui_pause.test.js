@@ -184,6 +184,25 @@ test('expedition keeps calculations and draft while unrelated data changes and u
   assert.deepEqual([inspect.mock.callCount(),income.mock.callCount()],before,'fleet status updates do not recalculate');
 });
 
+test('expedition application keeps the left results stable until the final inspection',t=>{
+  let store=fixture();store.info.basic.api_member_id=1;
+  const controller=new Controller({getStore:()=>store}),service={getRecommendationFilters:()=>({}),
+    listExpeditions:()=>({missions:[{missionId:1,fleetCompos:[{}]}]}),preview:(...args)=>controller.preview(...args)};
+  t.mock.method(W,'inspect',(_service,_store,slots,settings)=>({valid:true,scheme:W.scheme(slots,settings.fleet),
+    settingsKey:JSON.stringify(settings),expedition:{eligible:true,checks:[],greatSuccess:{estimatedPercent:100}}}));
+  t.mock.method(W,'income',current=>({bonus:0,rows:[{name:'燃料',net:100,greatNet:current.info.ships[1].api_fuel===1?60:150}]}));
+  const h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
+  h.render({kind:'expedition',busy:false,hidden:false,automaticOperations:true});h.set('missionId',1);
+  h.set('slots',[W.entry(store,1),null,null,null,null,null]);h.render();h.flushChecks();
+  const left=()=>text(find(h.tree,n=>n.props['data-result-region']==='expedition'));
+  const before=left();assert.match(before,/全部满足/);assert.match(before,/150/);
+  h.render({busy:true});store.info.ships[1].api_fuel=1;h.render({busy:true});
+  assert.equal(left(),before,'host updates during application must not clear displayed results');
+  h.render({busy:false});assert.equal(left(),before,'resume waits for final inspection without an intermediate empty result');
+  assert.equal(find(h.tree,n=>n.props.className?.includes('paa-wb-apply')&&n.type==='button').props.disabled,true,'application remains locked until inspection');
+  assert.equal(h.flushChecks(),1);assert.match(left(),/全部满足/);assert.match(left(),/60/);
+});
+
 test('airbase changes refresh the selected map while keeping the draft',t=>{
   const mapLoading=require.cache[require.resolve('../../src/ui/maps/map_loading')]||require('../../src/ui/maps/map_loading')&&require.cache[require.resolve('../../src/ui/maps/map_loading')];
   t.mock.method(mapLoading,'exports',()=>()=>({status:'ready'}));

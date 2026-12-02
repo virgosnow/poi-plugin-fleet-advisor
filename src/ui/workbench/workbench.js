@@ -1091,7 +1091,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           stale:normalDraftWatchKey(store,slots,{area,fleet,missionId,landBases:routeBases})!==data.combatInputKey};
       }
     }
-    const expeditionStale=kind==='expedition'&&data?.expeditionInput!==expeditionDraftKey(store,slots);
+    // During execution poi may mutate the observed ship objects in place.
+    // Keep the last inspected values visible until the resume inspection has
+    // replaced them; the apply button is already locked by busy/resumePending.
+    const expeditionStale=kind==='expedition'&&!busy&&!resumePending.current&&data?.expeditionInput!==expeditionDraftKey(store,slots);
     const expedition=expeditionStale?null:data?.expedition,rate=expeditionStale?null:data?.rate,income=expeditionStale?null:data?.income;
     if(kind==='expedition'&&!paused&&data){
       const previous=expeditionPresentation.current,displayKey=expeditionDraftKey(store,slots);
