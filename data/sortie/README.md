@@ -8,11 +8,14 @@
 | --- | --- |
 | `encounters/<海域>.json` | 逐节点、阶段和编成模式的敌情，schemaVersion 2 |
 | `enemy_catalog.json` | 敌舰 ID、舰种、属性、装备、搭载和制空 |
+| `enemy_equipment.json` | 日文 Wiki 敌方装备表的属性、射程及分类，保留锚点、来源和原文哈希 |
 | `adjudications.json` | 来源差异、待确认项与裁定结果 |
 | `crosscheck_evidence.json` | 经逐条核对的中文 Wiki 敌编成制空值与阶段证据 |
 | `maps/` | 地图坐标、图片资源索引和公共图集 |
 
 每图保存来源地址、原文 SHA-256 和必要的定位字段。完整网页与抓取输入存项目外。来源与权利范围见 [THIRD_PARTY.md](../../THIRD_PARTY.md)。
+
+敌方装备结构化数据可用 `python tools/data/build-enemy-equipment.py` 从项目外暂存的 Wiki 源码重新生成；脚本校验源码哈希和字段格式。Wiki 同名装备可能具有不同属性，使用锚点匹配；图标根据装备类别映射。敌空母属性表的第二个火力数字是单纵阵、同航战下的昼战炮击火力参考。
 
 ## 敌情结构
 

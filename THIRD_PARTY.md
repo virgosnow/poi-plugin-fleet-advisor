@@ -56,6 +56,7 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 | `data/saury_cell_routes.json` | 八个海域的 API 路段到节点映射取自 [poi-plugin-yulaiyulai 1.4.1](https://www.npmjs.com/package/poi-plugin-yulaiyulai/v/1.4.1) 的地图数据；MIT License，Copyright (c) 2026 poi-plugin-yulaiyulai contributors，全文见 [SAURY_CELL_LICENSE](data/SAURY_CELL_LICENSE) |
 | `data/sortie/encounters/*.json` | [日文 Wiki](https://wikiwiki.jp/kancolle/)敌编成及血条，保留中文 Wiki 交叉核对 |
 | `data/sortie/enemy_catalog.json` | 敌舰身份、装备与属性资料 |
+| `data/sortie/enemy_equipment.json` | [日文 Wiki 敌方装备表](https://wikiwiki.jp/kancolle/敵艦船#enemy_weapon)的装备分类、属性与射程，保留来源和原文哈希 |
 | `data/sortie/enemy_accuracy.json` | [舰娘百科深海栖舰列表](https://zh.kcwiki.cn/wiki/深海栖舰列表)的等级、运和装备命中参考，按敌舰编号及日文名称与已有资料核对；保留来源差异 |
 | `data/sortie/adjudications.json` | 来源冲突、依据和裁定状态 |
 | `data/expedition_requirements.json` | 日文 Wiki 远征条件与解锁关系 |
