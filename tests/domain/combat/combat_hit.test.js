@@ -1,6 +1,19 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {evadeTerm,referenceHit}=require('../../../src/domain/combat/combat_hit');
+const {evadeTerm,referenceHit,friendlyAswHit}=require('../../../src/domain/combat/combat_hit');
+test('friendly ASW uses small sonar, improvement, morale and both formations',()=>{
+  const attacker={level:50,luck:12,condition:49,asw:{accuracy:{smallSonar:0,improvement:0}}};
+  const enemy={id:1572,torpedoReferenceStats:{luck:45}};
+  const bare=friendlyAswHit(attacker,enemy,{attackerFormation:'lineAhead'});
+  const sonar={...attacker,asw:{accuracy:{smallSonar:10,improvement:0}}};
+  assert(friendlyAswHit(sonar,enemy,{attackerFormation:'lineAhead'})>bare);
+  assert(friendlyAswHit(sonar,enemy,{attackerFormation:'lineAbreast'})>bare);
+  assert(friendlyAswHit(sonar,enemy,{attackerFormation:'lineAbreast',defenderFormation:'echelon'})<
+    friendlyAswHit(sonar,enemy,{attackerFormation:'lineAbreast',defenderFormation:'lineAhead'}));
+  assert(friendlyAswHit({...sonar,condition:10},enemy)<friendlyAswHit(sonar,enemy));
+  assert(friendlyAswHit({...attacker,asw:{accuracy:{smallSonar:0,improvement:4}}},enemy)>bare);
+  assert.equal(friendlyAswHit({...attacker,level:null},enemy),null);
+});
 test('route reference uses the documented evasion cap, fuel and morale without inventing missing stats',()=>{
   assert.equal(evadeTerm(60,0,'lineAhead',1),53);
   assert.equal(evadeTerm(60,0,'lineAhead',.72),50);

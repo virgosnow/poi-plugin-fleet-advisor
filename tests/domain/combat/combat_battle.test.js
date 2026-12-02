@@ -190,6 +190,34 @@ test('opening ASW follows range and can suppress an enemy before its torpedo att
   assert.equal(result.enemyHp[0],0);
   assert(!before.some(row=>row.stage==='openingTorpedo'&&row.side==='enemy'));
 });
+test('a damaged submarine still fires opening torpedoes, with severe damage causing only scratch',()=>{
+  const p=prepareBattle([ship],[enemy(1572)],{kind:'asw'}),sub=p.foes[0];
+  const full=scenarioPower(sub,sub.hp,'openingTorpedo','lineAhead',random(1));
+  const medium=scenarioPower(sub,sub.hp*.5,'openingTorpedo','lineAhead',random(1));
+  const severe=scenarioPower(sub,sub.hp*.25,'openingTorpedo','lineAhead',random(1));
+  assert(full>medium&&medium>0);assert.deepEqual(severe,{power:0,hits:1});
+  const trace=[];
+  // A high-HP submarine leaves the opening exchange alive but severely damaged.
+  const weakened={...enemy(1572),hp:{min:100,max:100},armor:{min:0,max:0}};
+  const attack={...ship,asw:{...ship.asw,power:100}};
+  runScenario(prepareBattle([attack],[weakened],{kind:'asw'}),()=>.1,{trace});
+  assert(trace.some(row=>row.stage==='openingTorpedo'&&row.side==='enemy'));
+});
+test('7-4 map ASW bonus changes real battle damage only for eligible hulls and nodes',()=>{
+  const sub={...enemy(1572),hp:{min:1000,max:1000},armor:{min:0,max:0}};
+  const compare=(stype,area,nodeId)=>runScenario(prepareBattle([{...ship,stype}],[sub],{kind:'asw',area,nodeId}),()=>.1).enemyHp[0];
+  assert(compare(1,'7-4','J')<compare(1,'7-4','B'));
+  assert.equal(compare(2,'7-4','J'),compare(2,'7-4','B'));
+  assert.equal(compare(1,'1-5','J'),compare(1,'7-4','B'));
+});
+test('route opening ASW actually uses sonar accuracy rather than the old fixed chance',()=>{
+  const sub={...enemy(1572),hp:{min:1000,max:1000},armor:{min:0,max:0}};
+  const hull={...ship,level:50,luck:12,evasion:60,torpedoEvasionBonus:0,
+    asw:{...ship.asw,accuracy:{smallSonar:0,improvement:0}}};
+  const sonar={...hull,asw:{...hull.asw,accuracy:{smallSonar:10,improvement:0}}};
+  const run=actor=>runScenario(prepareBattle([actor],[sub],{kind:'asw',hitModel:'route',enemyFormation:'lineAhead'}),()=>.85).enemyHp[0];
+  assert(run(sonar)<run(hull),'the same roll hits with sonar and misses without it');
+});
 test('midpoint aircraft references apply symmetrically; bounds are not treated as wipeout odds',()=>{
   const aircraft=[{status:'known',attacks:[{powerMin:0,powerMax:120,referencePowers:[60]}]}];
   const p=prepareBattle([{...ship,hasAircraft:true}],[enemy(1510)],{ownAir:aircraft,enemyAir:aircraft});

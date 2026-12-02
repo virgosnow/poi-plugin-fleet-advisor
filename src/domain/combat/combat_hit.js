@@ -23,6 +23,27 @@ const TORPEDO_BONUS=Object.freeze({
 const TORPEDO_ACCURACY_FORMATION={lineAhead:1,doubleLine:.8,diamond:.4,echelon:.72,lineAbreast:.3,
   combinedFirst:.75,combinedSecond:1,combinedThird:.4,combinedFourth:1.2};
 function enemyTorpedoBonus(name){return Object.hasOwn(TORPEDO_BONUS,name)?TORPEDO_BONUS[name]:null;}
+// Identity-checked submarine references; other enemies use an explicitly
+// conservative So-flagship reference, not a fabricated observed stat.
+// https://wikiwiki.jp/kancolle/練習ページ/1001/海域便覧 (7-1)
+const SUB_EVASION={1530:1,1531:1,1532:5,1533:5,1571:10,1572:15};
+function friendlyAswHit(attacker,defender,{attackerFormation='lineAhead',defenderFormation='lineAhead'}={}){
+  const gear=attacker.asw?.accuracy;
+  if(!finite(attacker.level)||!finite(attacker.luck)||!gear||!finite(gear.smallSonar)||!finite(gear.improvement))return null;
+  let formation=['doubleLine','echelon','lineAbreast'].includes(attackerFormation)?1.2:1;
+  if(attackerFormation==='doubleLine'&&defenderFormation==='lineAbreast'||
+     attackerFormation==='echelon'&&defenderFormation==='lineAhead'||
+     attackerFormation==='lineAbreast'&&defenderFormation==='echelon')formation=1;
+  const condition=attacker.condition;
+  const morale=finite(condition)?condition<=19?.5:condition<=29?.8:condition>=53?1.2:1:1;
+  const hit=Math.floor((80+2*Math.sqrt(attacker.level)+1.5*Math.sqrt(attacker.luck)+gear.improvement+2*gear.smallSonar)*formation*morale);
+  const evasion=SUB_EVASION[defender.id]??15,luck=defender.torpedoReferenceStats?.luck??45;
+  const factor=defenderFormation==='echelon'?1.3:defenderFormation==='lineAbreast'?1.1:1;
+  const raw=Math.floor(factor*(evasion+Math.sqrt(2*luck)));
+  const capped=raw<40?raw:raw<65?Math.floor(40+3*Math.sqrt(raw-40)):Math.floor(55+2*Math.sqrt(raw-65));
+  const avoid=defenderFormation==='echelon'?capped*1.4:capped;
+  return (Math.floor(Math.min(96,Math.max(10,hit-avoid)))+1)/100;
+}
 function evadeTerm(evasion,luck,formation='lineAhead',fuel=1,phase='shelling'){
   if(!finite(evasion)||!finite(luck)||!finite(fuel))return null;
   const torpedo=phase==='torpedo'||phase==='openingTorpedo';
@@ -57,4 +78,4 @@ function referenceHit(attacker,defender,{phase,defenderFormation='lineAhead',att
   const morale=finite(cond)?cond<=19?1.4:cond<=29?1.2:cond>=(combined?50:53)?0.7:1:1;
   return (Math.floor(Math.min(96,Math.max(10,term-avoid)*morale))+1)/100;
 }
-module.exports={evadeTerm,referenceHit,enemyTorpedoBonus};
+module.exports={evadeTerm,referenceHit,enemyTorpedoBonus,friendlyAswHit,SUB_EVASION};

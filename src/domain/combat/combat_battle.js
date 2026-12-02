@@ -18,7 +18,7 @@ const enemyPlanes=require('./enemy_land_air');
 const {fleetSpecialAttacks}=require('./special_attacks');
 const {groundAttackPower}=require('./combat_ground');
 const {rangeOrder}=require('./range_order');
-const {referenceHit,enemyTorpedoBonus}=require('./combat_hit');
+const {referenceHit,enemyTorpedoBonus,friendlyAswHit}=require('./combat_hit');
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(e=>[e.apiId,e]));
 const enemyAccuracy=require('../../../data/sortie/enemy_accuracy.json').enemies;
 const CARRIERS=new Set([7,11,18]),BATTLESHIPS=new Set([8,9,10,12]);
@@ -167,7 +167,7 @@ function deriveFleetSpecial(store,entries){
 function airByShip(readings,index){
   const value=readings?.[index];return value?.attacks||[];
 }
-function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormation,ownAir,ownAirSecond,enemyAir,ownNight,ownSpotting,hitModel,includeNight=false,escort=[],special,ground}={}){
+function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormation,ownAir,ownAirSecond,enemyAir,ownNight,ownSpotting,hitModel,includeNight=false,escort=[],special,ground,area,nodeId}={}){
   if(!Array.isArray(friendly)||!Array.isArray(enemies)||!Array.isArray(escort)||!friendly.length||!enemies.length||friendly.length>6||enemies.length>6||escort.length>6)
     return {status:'unknown',reasons:['舰队或敌编成资料不完整']};
   if(!['battle','asw','nightBattle','aerialRaid','aerialCombat'].includes(kind))
@@ -283,7 +283,7 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
       reasons.add('特殊炮击夜战攻击力待确认');
   }
   return {status:reasons.size?'partial':'estimated',kind,allies,foes,combined,mainCount,includeNight:!!includeNight,
-    enemyMain:foes.slice(0,mainCount),enemyEscort:foes.slice(mainCount),ownFormation:own,enemyFormation:enemy,special:specialEnabled?special:null,
+    enemyMain:foes.slice(0,mainCount),enemyEscort:foes.slice(mainCount),ownFormation:own,enemyFormation:enemy,special:specialEnabled?special:null,area,nodeId,
     ownAir,ownAirSecond,enemyAir,ownSpotting,hitModel,reasons:[...reasons],blockingReasonCodes:[...blockingReasons],assumptions:['按出击前补给及当前耐久',
       ...(!ownFormation?[`己方阵形尚未选择，按${own==='lineAbreast'?'单横':'单纵'}阵参考`]:[]),
       `未计支援、基地航空队与弹着观测${specialEnabled?'':'、特殊炮击'}`,
@@ -299,7 +299,6 @@ function canAct(actor,hp,phase){
   if((phase==='night'||phase==='nightAsw')&&isSevere(actor,hp))return false;
   if(phase==='night'&&actor.side==='own'&&actor.carrier&&actor.nightCarrierMode!=='surface'&&actor.stype!==18&&medium(actor,hp))return false;
   if(phase==='torpedo'&&medium(actor,hp))return false;
-  if(phase==='openingTorpedo'&&isSevere(actor,hp))return false;
   if(phase==='shelling'&&actor.carrier&&((actor.stype===18||actor.armoredCarrier)?isSevere(actor,hp):medium(actor,hp)))return false;
   return true;
 }
@@ -349,6 +348,9 @@ function scenarioPower(actor,hp,phase,formation,rng,adjust=0,nightBonus=0){
     if(actor.carrier||!FINITE(actor.torpedo))return actor.carrier?0:null;
     if(phase==='torpedo'&&actor.side==='enemy'&&actor.torpedo===0)return 0;
     if(phase==='torpedo'&&actor.side==='own'&&(!FINITE(actor.intrinsicTorpedo)||actor.intrinsicTorpedo===0))return FINITE(actor.intrinsicTorpedo)?0:null;
+    // A severely damaged ship may still launch an opening torpedo, but its
+    // torpedo power is zero and a hit can only inflict percentage scratch.
+    if(phase==='openingTorpedo'&&isSevere(actor,hp))return {power:0,hits:1};
     const base=FINITE(actor.torpedoRaw)?actor.torpedoRaw:actor.torpedo+5;
     return cap(Math.max(0,base+adjust)*(TORPEDO_FORMATION[formation]||1)*(medium(actor,hp)?.8:1),180);
   }
@@ -475,6 +477,8 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
     }
     // Combined-fleet aviation has different power terms against main/escort.
     // The per-slot input is already capped, so the correction is approximate.
+    if(attacker.side==='own'&&['openingAsw','asw','nightAsw'].includes(phase)&&FINITE(p))
+      p=Math.floor(p*require('./asw_combat').mapBonus(prepared.area,prepared.nodeId,attacker.stype));
     if(prepared.combined&&phase==='air'&&attacker.side==='own'&&FINITE(p))p=Math.max(0,p-(target.i<prepared.mainCount?10:20));
     if(p===null||p===undefined){partial=true;return;}
     if(p===0)return;
@@ -486,7 +490,8 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
     for(let hit=0;hit<(spec.hits||1)&&defenderHp[target.i]>0;hit++){
       // Only route estimation opts into the incomplete enemy hit reference;
       // other callers retain their own existing assumptions.
-      const hit=prepared.hitModel==='route'?referenceHit(attacker,target.s,
+      const hit=prepared.hitModel==='route'&&attacker.side==='own'&&['openingAsw','asw','nightAsw'].includes(phase)?
+        friendlyAswHit(attacker,target.s,{attackerFormation:formation,defenderFormation:prepared.enemyFormation}):prepared.hitModel==='route'?referenceHit(attacker,target.s,
         {phase,defenderFormation:prepared.ownFormation,attackerFormation:formation,fuel,combined:prepared.combined,attackPower:spec.power}):null;
       const enemyTorpedo=prepared.hitModel==='route'&&attacker.side==='enemy'&&['openingTorpedo','torpedo'].includes(phase);
       if(enemyTorpedo&&hit===null){partial=true;return;}

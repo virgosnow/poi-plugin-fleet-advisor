@@ -36,6 +36,29 @@ function nodeScenarioSeed(seed,sample,node){
   for(const char of String(node))hash=Math.imul(hash^char.charCodeAt(0),16777619)>>>0;
   return hash;
 }
+// Mixed encounters trade submarine suppression and evasion against surface
+// damage. Compare a small, independently seeded set instead of assuming one
+// formation for every fleet. Counts are an internal decision aid, not odds.
+function chooseMixedFormation(prep,{fuel=1,ammo=1,nodeId='',target=false,withFormation}={}){
+  if(prep.kind!=='battle'||prep.combined||prep.allies.length<4||prep.special||
+    !prep.foes.some(e=>e.submarine)||!prep.foes.some(e=>!e.submarine))return prep;
+  const candidates=['doubleLine','lineAbreast','lineAhead'].map(formation=>{
+    const candidate=withFormation?withFormation(formation):{...prep,ownFormation:formation};
+    let score=0;
+    for(let i=0;i<32;i++){
+      // Keep formation selection stable across assessment seeds and reserve
+      // those seeds for the subsequent, independent route scenarios.
+      const result=battle.runScenario(candidate,battle.random(nodeScenarioSeed(0x72a5,i,nodeId)),
+        {ammo,fuel,landBaseState:{counts:{}}});
+      if(result.status!=='estimated')return {candidate,score:Infinity};
+      score+=target?(result.enemyHp[0]>0?1:0)+.5*(1-result.enemyLost)+.15*(result.severe?1:0):
+        (result.severe?1:0)+.3*result.ownLost+.05*(1-result.enemyLost);
+    }
+    return {candidate,score};
+  });
+  candidates.sort((a,b)=>a.score-b.score);
+  return Number.isFinite(candidates[0].score)?candidates[0].candidate:prep;
+}
 function laterBattleExists(path,pathStep,nodes){return path.slice(pathStep+1).some(id=>nodes.has(id));}
 function spottingAtNode(store,targets,losses,step,context){
   const power=step?.before&&Number.isFinite(step.before.min)&&Number.isFinite(step.before.max)?(step.before.min+step.before.max)/2:null;
@@ -170,10 +193,16 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   }
   const encounterStage=profile.encounterStage&&profile.encounterStage!=='unknown'?profile.encounterStage:
     require('./encounter_stage').encounterStage(store,profile.area,route?.phase);
-  const defaultBudget=landBases?.some(base=>base.targets?.some(Boolean))?200:LIMITS.timeMs;
-  const start=now(),timeMs=Math.max(defaultBudget,Number.isFinite(timeBudgetMs)?timeBudgetMs:0)*samples/LIMITS.samples,
-    evidence=routeEncounters({...profile,encounterStage});
+  const start=now(),evidence=routeEncounters({...profile,encounterStage});
   if(evidence.status==='unknown')return unknown(evidence.reasons?.join('；')||'路线敌情待确认');
+  const hasMixed=evidence.nodes.some(node=>node.formations.some(formation=>{
+    const enemies=formation.ships.concat(formation.escort);
+    return enemies.some(enemy=>enemy.kind==='submarine')&&enemies.some(enemy=>enemy.kind!=='submarine');
+  }));
+  // Mixed-node formation comparisons add bounded scenarios. Give their
+  // background forecast the same budget already used for land-base waves.
+  const defaultBudget=hasMixed||landBases?.some(base=>base.targets?.some(Boolean))?200:LIMITS.timeMs;
+  const timeMs=Math.max(defaultBudget,Number.isFinite(timeBudgetMs)?timeBudgetMs:0)*samples/LIMITS.samples;
   const fleet=scheme.ships.map(entry=>projectedHull(store,entry));
   if(fleet.some(ship=>ship.status!=='known'))return unknown('舰娘战斗资料不足');
   const ranked=new Map();
@@ -263,7 +292,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
         return groundCache.get(cacheKey);
       });
     }):undefined;
-    const prep=battle.prepareBattle(fleet,formation.ships,{kind:node.kind,
+    const prep=battle.prepareBattle(fleet,formation.ships,{kind:node.kind,area:profile.area,nodeId:node.id,
       escort:formation.escort,enemyFormation:enemyFormation(formation,fleet,node.kind),ownAir,ownAirSecond,enemyAir,ownNight,ownSpotting,hitModel:'route',includeNight,ground,
       ...(specialReady&&['battle','nightBattle'].includes(node.kind)?{special,ownFormation:special.formation}:{})});
     // Resolve per-formation aircraft only where enemy day specials can occur.
@@ -357,7 +386,22 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       if(!formation)return unknown(`${id} 点敌编成资料不足`,threats);
       if(!rank?.enemy)warnings.add(`${id} 点按敌舰面板选取参考编成，刮伤威胁待确认`);
       if(rank?.warnings?.some(reason=>reason.includes('主要敌舰可能改变')))warnings.add(`${id} 点敌机损耗可能改变主要威胁`);
-      const {prep,allEnemies,includeNight}=prepareFor(node,formation,chosen.index);
+      let {prep,allEnemies,includeNight}=prepareFor(node,formation,chosen.index);
+      if(!specialReady){
+        const original=prep;
+        prep=chooseMixedFormation(original,{fuel:supply.fuel??1,ammo:Math.min(1,remainingAmmo*2),nodeId:node.id,target:node.target,
+          withFormation:ownFormation=>{
+            const candidate={...original,ownFormation,formationCompared:true,
+              reasons:original.reasons.filter(r=>!r.startsWith('己方阵形尚未选择')),
+              assumptions:original.assumptions.filter(r=>!r.startsWith('己方阵形尚未选择'))};
+            if(original.fleetAirDefense){
+              const steps=[1,...(node.kind==='aerialCombat'?[2]:[])].map(round=>
+                airEstimate?.paths?.[chosen.index]?.steps?.find(row=>row.node===node.id&&row.round===round));
+              candidate.fleetAirDefense=require('./fleet_air_defense').prepare(store,projected,ownFormation,steps);
+            }
+            return candidate;
+          }});
+      }
       for(const reason of prep.reasons)warnings.add(`${id} 点：${reason}`);
       if((formation.formation?.length||0)>1)warnings.add(`${id} 点有多种敌方阵形，按较高攻击修正参考`);
       if(includeNight)warnings.add('目标点敌舰仍在时按进入夜战参考');
@@ -494,7 +538,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   // forecasts or event probabilities. Unvisited nodes have no average.
   const diagnostics={journeys:{samples:ran,completed,stoppedBeforeTarget},target:targetResults,
     ...(!_singleBranch&&candidates.length>1?{branchUncertain:true,representativePath:chosen.path.nodes}:{}),
-    supplyEstimates:supplyTracker.estimates,nodes:prepared.map(step=>({id:step.id,kind:step.prep.kind,supplyBefore:step.supplyBefore,
+    supplyEstimates:supplyTracker.estimates,nodes:prepared.map(step=>({id:step.id,kind:step.prep.kind,...(step.prep.formationCompared?{formation:step.prep.ownFormation}:{}),supplyBefore:step.supplyBefore,
     visits:step.observed.visits,severe:step.observed.severe,
     ownHpLoss:step.observed.visits?step.observed.loss/step.observed.visits:null,
     enemyHpLoss:step.prep.kind==='aerialRaid'||!step.observed.visits?null:
@@ -502,4 +546,4 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   return {status:'estimated',balance,threats,reasons:[...warnings],samples:ran,uncertain,diagnostics,
     path:chosen.path.nodes,elapsedMs:now()-start};
 }
-module.exports={LIMITS,enemyFormation,groundReferenceSlots,laterBattleExists,preflightAlternatives,advanceSupply,spottingAtNode,friendlyNightContact,combineBranches,evaluateRoute};
+module.exports={LIMITS,enemyFormation,chooseMixedFormation,groundReferenceSlots,laterBattleExists,preflightAlternatives,advanceSupply,spottingAtNode,friendlyNightContact,combineBranches,evaluateRoute};

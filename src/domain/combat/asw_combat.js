@@ -49,7 +49,9 @@ function aswAttack(store,target){
   const improvements=weapons.reduce((n,e)=>n+aswImprovement(e),0);
   const penetration=items.reduce((n,e,i)=>n+(rs[i].penetration?Math.sqrt(Math.max(0,(e.raw||0)-2))+(stype===1?1:0):0),0);
   return {status:'known',power:(2*Math.sqrt(hull)+1.5*(raw+next.value)+improvements+(air?8:13))*oldSynergy*newSynergy,
-    opening,normal,hull,equipmentAsw:raw,blue:next.value,improvements,synergy:oldSynergy*newSynergy,penetration};
+    opening,normal,hull,equipmentAsw:raw,blue:next.value,improvements,synergy:oldSynergy*newSynergy,penetration,
+    accuracy:{smallSonar:items.filter(e=>roles(e).small).reduce((n,e)=>n+e.raw,0),
+      improvement:items.filter(e=>[14,15,40].includes(e.type)).reduce((n,e)=>n+1.3*Math.sqrt(Math.max(0,e.level)),0)}};
 }
 function requireItems(store,state){
   return (state?.slots||[]).map((id,slot)=>({id,slot})).concat({id:state?.ex,slot:'ex'}).filter(e=>e.id>0).map(({id,slot})=>{
