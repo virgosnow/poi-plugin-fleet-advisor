@@ -453,16 +453,17 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
   // Prioritize fleet AA and a usable surface finisher only when at least
   // three actual opening-ASW attacks remain. These are ranking weights,
   // not a claim about the chance of reaching or sinking the Boss.
-  const mixedEscort=area==='7-4'&&profile?.targetNodes?.includes('P')&&rows.some(row=>Number(row.stype)===1)&&
-    combat.openingAswCount>=3;
-  if(mixedEscort){
+  const mixedContext=require('./loadout/mixed_escort_context').mixedEscortContext(profile);
+  const mixedEscort=!!mixedContext&&(mixedContext.coastal?rows.some(row=>Number(row.stype)===1)&&combat.openingAswCount>=3:
+    combat.openingAswCount>=Math.min(2,mixedContext.submarineCount));
+  if(mixedEscort&&!mixedContext.ground){
     const {doubleAttack}=require('./loadout/night_equipment');
     for(const entry of scheme.ships){
       const row=rows.find(value=>value.id===entry.id);
       if(Number(row?.stype)!==2||!doubleAttack(store,entry)||aswCombat.reading(store,entry).opening!==true)continue;
       const panel=combatValue.plannedStats(store,entry);
       if(Number.isFinite(panel.firePower)&&Number.isFinite(panel.torpedo))
-        coastalNightBonus=Math.max(coastalNightBonus,Math.min(180,Math.max(0,panel.firePower+panel.torpedo))*80);
+        coastalNightBonus=Math.max(coastalNightBonus,Math.min(180,Math.max(0,panel.firePower+panel.torpedo))*(mixedContext.coastal?80:30));
     }
   }
   // A road escort shortfall matters, but cannot be priced like failing the
@@ -489,7 +490,7 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
   return {rank:airRankingTier*1e10+routePriority*1e8+
       (nightSupport?.supportTier||0)*1e7+specialBonus+groundAttack.bonus*100+coastalNightBonus+
       (profile?.counts?.night?.maximum>=2&&!nightSupport?.zuiunEquipped?Math.max(0,Math.min(2,nightSupport?.flareCarriers||0)-1)*1000:0)+combatScore+probability-
-      (submarineCombatPriority?0:(raidAir?.shortfall??airScore.airGoalShortfall)*10000)+antiAir.value*(mixedEscort?1000:20)+
+      (submarineCombatPriority?0:(raidAir?.shortfall??airScore.airGoalShortfall)*10000)+antiAir.value*(mixedEscort?(mixedContext.coastal?1000:120):20)+
       (raidAir?.tier===3?raidAir.beneficiaries*1000:0),
     ...airScore,airRankingTier,...combatAirPriority?{airPriority:'combat'}:{},...(raidAir?{airPolicy:'raidAware'}:{}),...jet?{jetAviation:jet}:{},antiAirDefense:antiAir,aircraftRisk,opportunisticSupremacy:supremacyPreference>0,nightSupport,specialAttack,groundAttack,
     routePriority,routeChance:chance,assumedChance:assumed,

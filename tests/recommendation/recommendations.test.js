@@ -269,6 +269,82 @@ test('7-4 mixed escort alternatives combine an AA cut-in with opening ASW and ni
   assert.deepEqual(require('../../src/recommendation/loadout/mixed_escort_roles').mixedEscortVariants(store,scheme,inventory,{profile:{...profile,area:'6-5'}}),[]);
 });
 
+test('other surface-boss routes can combine fleet AA with a two-gun opening-ASW destroyer',()=>{
+  const store=mixedAswFixture();
+  store.const.$ships[7].api_stype=5; // This policy must not require an escort ship.
+  Object.assign(store.const.$ships[2],{api_name:'初月改二',api_ctype:54,api_stype:2,api_slot_num:4,api_maxeq:[0,0,0,0]});
+  Object.assign(store.info.ships[2],{api_slot:[-1,-1,-1,-1],api_onslot:[0,0,0,0],api_taiku:[120,120]});
+  store.const.$ships[3].api_name='朝潮改二丁';
+  store.info.ships[4].api_taisen=[50,50];store.const.$shipTypes[2].api_equip_type[13]=1;
+  store.const.$equips[122]={api_id:122,api_name:'10cm連装高角砲+高射装置',api_type:[0,0,1,16],api_houg:3,api_tyku:10,api_houm:1};
+  store.const.$equips[106]={api_id:106,api_name:'13号対空電探改',api_type:[0,0,13,11],api_tyku:4,api_saku:4};
+  for(const id of [9001,9002,9003,9004])store.info.equips[id]={api_id:id,api_slotitem_id:122,api_level:0};
+  store.info.equips[9010]={api_id:9010,api_slotitem_id:106,api_level:0};
+  const scheme={fleet:1,ships:[
+    {id:7,slots:[58000,58100,58101],ex:0},{id:1,slots:[50006,50007,50008],ex:0},
+    {id:2,slots:[58002,58102,58103,9010],ex:0},{id:3,slots:[58003,58104,58105],ex:0},
+    {id:4,slots:[50002,50003,58200],ex:0}]};
+  const inventory=require('../../src/recommendation/loadout/loadout_policy').availableEquipment(store);
+  const preview=require('../../src/domain/routes/sortie_profile').previewForMap;
+  const variants=require('../../src/recommendation/loadout/mixed_escort_roles').mixedEscortVariants;
+  const hybrid=require('../../src/recommendation/loadout/asw_fitting').coastalHybrid;
+  for(const [area,path] of [['4-4',['A','E','I','K']],['6-5',['B','F','I','J','M']]]){
+    const profile=preview(area,{paths:[path]});
+    assert(hybrid(store,scheme,inventory,[],profile),area);
+    const candidates=variants(store,scheme,inventory,{profile});assert(candidates.length,area);
+    assert(candidates.some(candidate=>candidate.ships.find(row=>row.id===1).slots.some(id=>
+      [14,15,40].includes(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type[2]))),
+    area+' can move ASW to the light cruiser while keeping the two destroyer roles');
+    for(const candidate of candidates){
+      const dd=candidate.ships.find(row=>row.id===3);
+      assert(require('../../src/recommendation/loadout/night_equipment').doubleAttack(store,dd));
+      assert.equal(require('../../src/domain/combat/asw_combat').reading(store,dd).opening,true);
+      const ids=candidate.ships.flatMap(row=>row.slots.concat(row.ex)).filter(id=>id>0);
+      assert.equal(new Set(ids).size,ids.length);
+    }
+    const held=[{id:3,keep:{0:true,1:true,2:true}}];
+    const other=hybrid(store,scheme,inventory,held,profile);
+    assert(other,'a four-slot destroyer can still supply the hybrid role');
+    assert.deepEqual(other.ships.find(row=>row.id===3).slots,scheme.ships.find(row=>row.id===3).slots,
+      'held slots stay fixed while other ships are compared');
+    assert(require('../../src/recommendation/loadout/night_equipment').doubleAttack(store,other.ships.find(row=>row.id===2)));
+  }
+  const noSubs=preview('2-3',{paths:[['A','D','G','K','N']]});
+  const pureAsw=preview('1-5',{paths:[['A','D','F','G','J']]});
+  assert.equal(hybrid(store,scheme,inventory,[],noSubs),null);
+  assert.equal(hybrid(store,scheme,inventory,[],pureAsw),null);
+});
+
+test('mixed escort comparisons retain route ASW, opening torpedoes and ground attack',()=>{
+  const {preservesMixedEscort}=require('../../src/recommendation/loadout/mixed_escort_context');
+  const base={openingAswCount:3,openingTorpedoCount:1,groundAttack:{bonus:100},
+    aswCombat:{status:'known',readiness:.9,nodes:[{id:'B',readiness:.95},{id:'J',readiness:.9}]}};
+  const context={submarineCount:2,coastal:false};
+  assert(preservesMixedEscort(base,structuredClone(base),context));
+  const lessNode=structuredClone(base);lessNode.aswCombat.nodes[0].readiness=.9;
+  assert.equal(preservesMixedEscort(base,lessNode,context),false);
+  const lessGround=structuredClone(base);lessGround.groundAttack.bonus=99;
+  assert.equal(preservesMixedEscort(base,lessGround,context),false);
+  const lessTorpedo=structuredClone(base);lessTorpedo.openingTorpedoCount=0;
+  assert.equal(preservesMixedEscort(base,lessTorpedo,context),false);
+  const fewer=structuredClone(base);fewer.openingAswCount=1;
+  assert.equal(preservesMixedEscort(base,fewer,context),false);
+});
+
+test('ground-boss hybrid fitting does not consume dedicated installation equipment',()=>{
+  const store=mixedAswFixture();
+  store.const.$equips[3100]={api_id:3100,api_name:'WG42 (Wurfgerät 42)',api_type:[0,0,37,30]};
+  store.info.equips[310001]={api_id:310001,api_slotitem_id:3100,api_level:0};
+  const scheme={fleet:1,ships:[{id:1,slots:[50001,50002,50003],ex:0},
+    {id:2,slots:[310001,58000,50004],ex:0},{id:3,slots:[50005,50006,58101],ex:0}]};
+  const profile=require('../../src/domain/routes/sortie_profile').previewForMap('7-5',
+    {phase:'gauge2',paths:[['A','B','D','F','J','O','Q']]});
+  const inventory=require('../../src/recommendation/loadout/loadout_policy').availableEquipment(store);
+  const fit=require('../../src/recommendation/loadout/asw_fitting').coastalHybrid;
+  const held=[{id:3,keep:{0:true,1:true,2:true}}];
+  assert.equal(fit(store,scheme,inventory,held,profile),null,'do not replace WG42 to fit a hybrid destroyer');
+});
+
 test('a submarine-free night lane retains stronger destroyers instead of following other lanes ASW priorities',()=>{
   const store=mixedAswFixture();store.info.basic.api_level=1;
   for(const sm of Object.values(store.const.$ships))sm.api_stype=2;

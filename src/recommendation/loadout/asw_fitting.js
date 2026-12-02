@@ -107,22 +107,30 @@ function aviationOpeningVariants(store,scheme,inventory,heldSlots=[]){
   return result;
 }
 
-// A 7-4 surface-Boss fleet with an escort can benefit from a destroyer that
-// contributes both opening ASW and night damage. A single sonar is accepted
-// only when the actual hull and equipment really reach the ASW threshold.
+// On a route with submarine threats and a surface objective, compare a
+// destroyer that contributes both opening ASW and night damage. A single
+// sonar is accepted only when the real hull reaches the ASW threshold.
 function coastalHybrid(store,scheme,inventory,heldSlots,profile){
-  if(profile?.area!=='7-4'||!profile.targetNodes?.includes('P')||!scheme.ships.some(entry=>
+  const context=require('./mixed_escort_context').mixedEscortContext(profile);
+  if(!context||context.coastal&&!scheme.ships.some(entry=>
     Number(store.const.$ships[store.info.ships[entry.id]?.api_ship_id]?.api_stype)===1))return null;
   const held=new Map((heldSlots||[]).filter(Boolean).map(row=>[row.id,row.keep||{}]));
   const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
-  let best=null,bestScore=-Infinity;
-  for(const original of scheme.ships){
+  let best=null,bestScore=-Infinity,bestSlots=Infinity;
+  // Compare the least flexible hulls first; once a three-slot destroyer can
+  // fill the hybrid role, preserve four-plus-slot ships for utility and
+  // avoid enumerating their much larger slot combinations.
+  for(const original of scheme.ships.slice().sort((a,b)=>a.slots.length-b.slots.length)){
     const ship=store.info.ships[original.id],sm=store.const.$ships[ship.api_ship_id],keep=held.get(original.id)||{};
-    if(Number(sm.api_stype)!==2||original.slots.length!==3)continue;
-    const usedElsewhere=new Set(scheme.ships.filter(row=>row.id!==original.id).flatMap(row=>row.slots.concat(row.ex)).filter(id=>id>0));
-    if(original.ex>0)usedElsewhere.add(original.ex);
+    if(Number(sm.api_stype)!==2||original.slots.length<3||original.slots.length>6)continue;
+    if(bestSlots===3&&original.slots.length>3)continue;
+    const groundFlags=require('../../domain/combat/installation_attack').flags;
+    const protectedGround=new Set(context.ground?original.slots.filter(id=>groundFlags(master(id)).length):[]);
+    if(protectedGround.size>original.slots.length-3)continue;
+    const occupiedByOthers=scheme.ships.filter(row=>row.id!==original.id).flatMap(row=>row.slots.concat(row.ex)).filter(id=>id>0);
+    if(original.ex>0)occupiedByOthers.push(original.ex);
     const available=inventory.filter(item=>{
-      if(usedElsewhere.has(item.id))return false;
+      if(occupiedByOthers.includes(item.id))return false;
       try{return original.slots.some((_,k)=>canEquip(store,original.id,item.id,k)&&
         (!item.sourceShipId||item.sourceShipId===original.id||acceptsOtherSlot(store,original.id,item.id,k)));}catch(_){return false;}
     });
@@ -130,17 +138,29 @@ function coastalHybrid(store,scheme,inventory,heldSlots,profile){
       Number(b.master.api_houg||0)-Number(a.master.api_houg||0)||a.id-b.id).slice(0,8);
     const sonars=available.filter(row=>[14,40].includes(kind(row.master))).sort((a,b)=>
       Number(b.master.api_tais||0)-Number(a.master.api_tais||0)||a.id-b.id).slice(0,8);
-    const visit=(slot,entry,used,gunCount,sonarCount)=>{
-      if(slot===3){
+    const combinations=[];
+    for(let a=0;a<original.slots.length;a++)for(let b=a+1;b<original.slots.length;b++)for(let c=b+1;c<original.slots.length;c++){
+      const positions=[a,b,c];
+      if(positions.some(k=>protectedGround.has(original.slots[k])))continue;
+      if(positions.some(k=>keep[k]&&![1,2,3,14,40].includes(kind(master(original.slots[k])))))continue;
+      const cost=positions.reduce((n,k)=>n+Number(original.slots[k]>0&&!isAswWeapon(master(original.slots[k]))&&
+        ![1,2,3].includes(kind(master(original.slots[k])))),0);
+      combinations.push({positions,cost});
+    }
+    combinations.sort((a,b)=>a.cost-b.cost);
+    const visit=(step,positions,entry,used,gunCount,sonarCount)=>{
+      if(step===positions.length){
         if(gunCount!==2||sonarCount!==1||!require('./night_equipment').doubleAttack(store,entry))return;
         const attack=reading(store,entry);if(attack.status!=='known'||attack.opening!==true)return;
         const fire=entry.slots.reduce((sum,id)=>sum+Number(master(id)?.api_houg||0),0);
         const changes=entry.slots.filter((id,k)=>id!==original.slots[k]).length;
-        const score=fire*100+(attack.power||0)-changes*.01;
-        if(score>bestScore){bestScore=score;best={...scheme,ships:scheme.ships.map(row=>row.id===entry.id?entry:row)};}
+        // Preserve the more flexible four-plus-slot hull for AA or other
+        // utility when a three-slot ship can already fill this role.
+        const score=fire*100+(attack.power||0)-changes*.01-(original.slots.length-3)*10000;
+        if(score>bestScore){bestScore=score;bestSlots=original.slots.length;best={...scheme,ships:scheme.ships.map(row=>row.id===entry.id?entry:row)};}
         return;
       }
-      const old=original.slots[slot];
+      const slot=positions[step],old=original.slots[slot];
       const pool=keep[slot]?inventory.filter(row=>row.id===old):[...guns,...sonars];
       for(const item of pool){
         const t=kind(item.master),gun=[1,2,3].includes(t),sonar=[14,40].includes(t);
@@ -148,10 +168,13 @@ function coastalHybrid(store,scheme,inventory,heldSlots,profile){
         try{if(!canEquip(store,original.id,item.id,slot)||item.sourceShipId&&item.sourceShipId!==original.id&&
           !acceptsOtherSlot(store,original.id,item.id,slot))continue;}catch(_){continue;}
         const next={...entry,slots:entry.slots.slice()};next.slots[slot]=item.id;
-        visit(slot+1,next,new Set([...used,item.id]),gunCount+Number(gun),sonarCount+Number(sonar));
+        visit(step+1,positions,next,new Set([...used,item.id]),gunCount+Number(gun),sonarCount+Number(sonar));
       }
     };
-    visit(0,{...original,slots:original.slots.slice()},usedElsewhere,0,0);
+    for(const {positions} of combinations.slice(0,6)){
+      const used=new Set([...occupiedByOthers,...original.slots.filter((id,k)=>id>0&&!positions.includes(k))]);
+      visit(0,positions,{...original,slots:original.slots.slice()},used,0,0);
+    }
   }
   return best;
 }
