@@ -444,19 +444,25 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
   const routePriority=reach===0?-1:lower===1?3:result.verdict==='likelyGuaranteed'?2:
     result.verdict==='possibleRandom'?1:0;
   const mixedBoss=aswCombat.submarineEncounters(profile).some(node=>node.boss);
-  const primaryAsw=submarineObjective(profile,store)||aswCombat.submarineEncounters(profile).some(node=>node.boss&&node.formations.some(e=>e.length>=2));
+  const primaryAsw=submarineObjective(profile,store)||area!=='7-4'&&
+    aswCombat.submarineEncounters(profile).some(node=>node.boss&&node.formations.some(e=>e.length>=2));
   // This five-ship coastal route relies on a destroyer for surface cleanup at
   // the optional Boss night battle. Credit a usable two-gun opening-ASW fit,
   // but leave the normal route, air and submarine-readiness guards intact.
   let coastalNightBonus=0;
-  if(require('./loadout/loadout_policy').coastalAswPriority(store,scheme.ships,profile)){
+  // Prioritize fleet AA and a usable surface finisher only when at least
+  // three actual opening-ASW attacks remain. These are ranking weights,
+  // not a claim about the chance of reaching or sinking the Boss.
+  const mixedEscort=area==='7-4'&&profile?.targetNodes?.includes('P')&&rows.some(row=>Number(row.stype)===1)&&
+    combat.openingAswCount>=3;
+  if(mixedEscort){
     const {doubleAttack}=require('./loadout/night_equipment');
     for(const entry of scheme.ships){
       const row=rows.find(value=>value.id===entry.id);
       if(Number(row?.stype)!==2||!doubleAttack(store,entry)||aswCombat.reading(store,entry).opening!==true)continue;
       const panel=combatValue.plannedStats(store,entry);
       if(Number.isFinite(panel.firePower)&&Number.isFinite(panel.torpedo))
-        coastalNightBonus=Math.max(coastalNightBonus,Math.min(180,Math.max(0,panel.firePower+panel.torpedo))*25);
+        coastalNightBonus=Math.max(coastalNightBonus,Math.min(180,Math.max(0,panel.firePower+panel.torpedo))*80);
     }
   }
   // A road escort shortfall matters, but cannot be priced like failing the
@@ -483,7 +489,7 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
   return {rank:airRankingTier*1e10+routePriority*1e8+
       (nightSupport?.supportTier||0)*1e7+specialBonus+groundAttack.bonus*100+coastalNightBonus+
       (profile?.counts?.night?.maximum>=2&&!nightSupport?.zuiunEquipped?Math.max(0,Math.min(2,nightSupport?.flareCarriers||0)-1)*1000:0)+combatScore+probability-
-      (submarineCombatPriority?0:(raidAir?.shortfall??airScore.airGoalShortfall)*10000)+antiAir.value*20+
+      (submarineCombatPriority?0:(raidAir?.shortfall??airScore.airGoalShortfall)*10000)+antiAir.value*(mixedEscort?1000:20)+
       (raidAir?.tier===3?raidAir.beneficiaries*1000:0),
     ...airScore,airRankingTier,...combatAirPriority?{airPriority:'combat'}:{},...(raidAir?{airPolicy:'raidAware'}:{}),...jet?{jetAviation:jet}:{},antiAirDefense:antiAir,aircraftRisk,opportunisticSupremacy:supremacyPreference>0,nightSupport,specialAttack,groundAttack,
     routePriority,routeChance:chance,assumedChance:assumed,

@@ -236,6 +236,39 @@ test('7-4 hybrid fit respects locked gear and never invents opening ASW',()=>{
   assert.equal(coastalHybrid(store,scheme,inventory,[],{...profile,area:'6-5'}),null);
 });
 
+test('7-4 mixed escort alternatives combine an AA cut-in with opening ASW and night double attack',()=>{
+  const store=mixedAswFixture();
+  Object.assign(store.const.$ships[2],{api_name:'初月改二',api_ctype:54,api_stype:2,api_slot_num:4,api_maxeq:[0,0,0,0]});
+  Object.assign(store.info.ships[2],{api_slot:[-1,-1,-1,-1],api_onslot:[0,0,0,0],api_taiku:[120,120]});
+  store.const.$ships[3].api_name='朝潮改二丁';store.const.$ships[7].api_stype=1;
+  store.info.ships[4].api_taisen=[50,50];
+  store.const.$shipTypes[2].api_equip_type[13]=1;
+  store.const.$equips[122]={api_id:122,api_name:'10cm連装高角砲+高射装置',api_type:[0,0,1,16],api_houg:3,api_tyku:10,api_houm:1};
+  store.const.$equips[106]={api_id:106,api_name:'13号対空電探改',api_type:[0,0,13,11],api_tyku:4,api_saku:4};
+  for(const id of [9001,9002,9003,9004])store.info.equips[id]={api_id:id,api_slotitem_id:122,api_level:0};
+  store.info.equips[9010]={api_id:9010,api_slotitem_id:106,api_level:0};
+  const scheme={fleet:1,ships:[
+    {id:7,slots:[58000,58100,58101],ex:0},{id:1,slots:[58001,50000,50001],ex:0},
+    {id:2,slots:[58002,58102,58103,9010],ex:0},{id:3,slots:[58003,58104,58105],ex:0},
+    {id:4,slots:[50002,50003,58200],ex:0}]};
+  const profile=require('../../src/domain/routes/sortie_profile').previewForMap('7-4',{paths:[['A','B','E','J','P']]});
+  const inventory=require('../../src/recommendation/loadout/loadout_policy').availableEquipment(store);
+  const variants=require('../../src/recommendation/loadout/mixed_escort_roles').mixedEscortVariants(store,scheme,inventory,{profile});
+  assert(variants.length>0);
+  const {antiAirCutins}=require('../../src/domain/combat/anti_air_cutin'),{projectShip}=require('../../src/domain/fleet/fleet_metrics');
+  const {doubleAttack}=require('../../src/recommendation/loadout/night_equipment'),asw=require('../../src/domain/combat/asw_combat');
+  for(const candidate of variants){
+    const aa=candidate.ships.find(e=>e.id===2),hybrid=candidate.ships.find(e=>e.id===3);
+    assert(antiAirCutins(projectShip(store,aa.id,aa)).length>0);
+    assert(doubleAttack(store,hybrid),JSON.stringify(candidate.ships));assert.equal(asw.reading(store,hybrid).opening,true);
+    const ids=candidate.ships.flatMap(e=>e.slots.concat(e.ex)).filter(id=>id>0);
+    assert.equal(new Set(ids).size,ids.length);
+  }
+  const held=[{id:2,keep:{0:true,1:true,2:true,3:true}}];
+  assert.deepEqual(require('../../src/recommendation/loadout/mixed_escort_roles').mixedEscortVariants(store,scheme,inventory,{profile,heldSlots:held}),[]);
+  assert.deepEqual(require('../../src/recommendation/loadout/mixed_escort_roles').mixedEscortVariants(store,scheme,inventory,{profile:{...profile,area:'6-5'}}),[]);
+});
+
 test('a submarine-free night lane retains stronger destroyers instead of following other lanes ASW priorities',()=>{
   const store=mixedAswFixture();store.info.basic.api_level=1;
   for(const sm of Object.values(store.const.$ships))sm.api_stype=2;

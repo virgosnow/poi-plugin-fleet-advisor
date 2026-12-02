@@ -1134,6 +1134,28 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       }
     }
   }
+  // Generate a few complete AA + ASW/night alternatives for the mixed 7-4
+  // surface Boss. Keep the same hulls, quest constraints and route; do not
+  // promote a fit that loses opening torpedoes or drops below three confirmed
+  // opening-ASW ships. The regular route score compares the remaining tradeoff.
+  if(area==='7-4'&&target==='boss')for(const option of requestedRoutes.filter(o=>!o.resourceGoal&&!o.saury)){
+    const bases=candidates.filter(row=>validFor(row,option)&&reachable(row,option)).sort((a,b)=>pathRank(b,option)-pathRank(a,option))
+      .filter(executable).slice(0,2);
+    for(const base of bases){
+      const profile=profileForRoute(area,base.route,routeProfilePaths(base.route,option));
+      const allowed=equipmentForFleet(inventory,base.scheme.ships,args.automaticFilters);
+      for(const proposal of require('./loadout/mixed_escort_roles').mixedEscortVariants(store,base.scheme,allowed,{profile,heldSlots:args.heldSlots})){
+        const trial=evaluateCandidate(proposal.ships.map(entry=>ctx.byId.get(entry.id)),proposal,true);
+        if(!trial||!validFor(trial,option)||!reachable(trial,option)||!executable(trial))continue;
+        const old=pathScores(base,option),next=pathScores(trial,option);
+        if(strictChance(trial,option).min<strictChance(base,option).min||
+          planning(trial,option).losShortfall>planning(base,option).losShortfall||next.airRankingTier<old.airRankingTier||
+          next.openingAswCount<3||(next.openingTorpedoCount??0)<(old.openingTorpedoCount??0)||
+          next.aswCombat?.status!=='known'||next.aswCombat.readiness<.5)continue;
+        candidates.push(trial);
+      }
+    }
+  }
   const routeResults=requestedRoutes.map(option=>{
     const possible=candidates.filter(row=>row.profile?.routePaths?.some(p=>routePlans.optionPaths(option).some(nodes=>p.nodes.join('>')===nodes.join('>')))&&pathRank(row,option)>-Infinity);
     const viable=possible.filter(row=>reachable(row,option)&&(!option.strategy||routePlans.strategyAssessment(row.route,option).eligible))
@@ -1591,6 +1613,20 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
           area==='7-4'&&(!Number.isFinite(before.flagshipSunk)||!Number.isFinite(after.flagshipSunk)||after.flagshipSunk<before.flagshipSunk))continue;
         chosen=trial;break;
       }
+    }
+  }
+  if(area==='7-4'&&target==='boss'&&!selectedRoute?.resourceGoal&&!sauryFarming.applies(selectedRoute)){
+    const base=chosen;
+    for(const proposal of require('./loadout/mixed_escort_roles').mixedEscortVariants(store,base.scheme,inventory,{profile:base.profile,heldSlots})){
+      const trial=evaluate(proposal);if(!trial||trial.scores.openingAswCount<3||trial.scores.aswCombat?.status!=='known'||
+        trial.scores.aswCombat.readiness<.5||(trial.scores.openingTorpedoCount??0)<(base.scores.openingTorpedoCount??0))continue;
+      if(selectedRoute&&(!routePlans.fleetRequirementAssessment(trial.route,selectedRoute).eligible||
+        routePlans.strategyAssessment(trial.route,selectedRoute)?.eligible===false))continue;
+      const before=selectedRoute?base.planning.chance:base.evidence?.pathChance,
+        after=selectedRoute?trial.planning.chance:trial.evidence?.pathChance;
+      if(!before||!after||after.min<before.min||after.max<before.max||
+        (trial.planning?.losShortfall??0)>(base.planning?.losShortfall??0)||trial.scores.airRankingTier<base.scores.airRankingTier||rank(trial)<=rank(chosen))continue;
+      chosen=trial;
     }
   }
   for(const proposal of selectedRoute?.resourceGoal||transportFarming.applies(selectedRoute)||sauryFarming.applies(selectedRoute)?[]:auxiliaryVariants(store,chosen.scheme,inventory,{profile:chosen.profile,heldSlots})){

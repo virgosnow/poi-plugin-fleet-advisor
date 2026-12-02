@@ -107,12 +107,12 @@ function aviationOpeningVariants(store,scheme,inventory,heldSlots=[]){
   return result;
 }
 
-// On the 7-4 coastal route the DEs can cover the submarine pack, leaving a
-// destroyer with enough ASW for a two-gun/sonar outfit. Generate a complete
-// legal outfit; never assume a sonar alone reaches the opening-ASW threshold.
+// A 7-4 surface-Boss fleet with an escort can benefit from a destroyer that
+// contributes both opening ASW and night damage. A single sonar is accepted
+// only when the actual hull and equipment really reach the ASW threshold.
 function coastalHybrid(store,scheme,inventory,heldSlots,profile){
-  const policy=require('./loadout_policy');
-  if(!policy.coastalAswPriority(store,scheme.ships,profile))return null;
+  if(profile?.area!=='7-4'||!profile.targetNodes?.includes('P')||!scheme.ships.some(entry=>
+    Number(store.const.$ships[store.info.ships[entry.id]?.api_ship_id]?.api_stype)===1))return null;
   const held=new Map((heldSlots||[]).filter(Boolean).map(row=>[row.id,row.keep||{}]));
   const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
   let best=null,bestScore=-Infinity;
