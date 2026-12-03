@@ -66,14 +66,14 @@ function renderDetails(h,assessment){
       outcome?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.targetS'),target?.visits>0&&target.includeNight?t('（含夜战）'):''),
         h('strong',null,outcome)):null,
       target?.visits>0&&targetDamage?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.flagshipDamageLabel')),h('strong',null,targetDamage)):null),
-    rows.length?h('table',{'aria-label':t('逐点敌我战况参考')},
+    rows.length?h('div',{className:'paa-balance-table-scroll'},h('table',{'aria-label':t('逐点敌我战况参考')},
       h('thead',null,h('tr',null,...['节点','战前油弹','我方损失','敌方损失','我方大破'].map(label=>h('th',{key:label,scope:'col'},t(label))))),
       h('tbody',null,...rows.map((row,i)=>h('tr',{key:`${row.id}:${i}`},
         h('th',{scope:'row'},t('combat.point',{node:row.id})),
         h('td',null,ratio(supply(row.supplyBefore?.fuel),supply(row.supplyBefore?.ammo))),
         h('td',{className:'paa-balance-percent'},h('span',null,row.visits>0?percent(row.ownHpLoss):'—')),
         h('td',{className:'paa-balance-percent'},h('span',null,row.visits>0?percent(row.enemyHpLoss):'—')),
-        h('td',null,row.visits>0&&Number.isInteger(row.severe)?ratio(row.severe,row.visits):'—'))))):
+        h('td',null,row.visits>0&&Number.isInteger(row.severe)?ratio(row.severe,row.visits):'—')))))):
       h('p',{className:'paa-muted'},t('暂无逐点参考数据')));
 }
 module.exports=renderCombatBalance;

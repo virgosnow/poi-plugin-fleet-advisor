@@ -441,6 +441,7 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-balance-tier[data-tier=明显劣势]{--paa-balance-tone:#ce934c}
 .paa-balance-tier[data-tier=压倒性劣势]{--paa-balance-tone:var(--paa-bad)}
 .paa-balance-labels{display:flex;justify-content:space-between;align-items:center;min-width:0;height:18px;font-size:11px;line-height:18px;color:var(--paa-muted)}
+.paa-wb-threat .paa-balance-labels>span:is(:first-child,:last-child){color:var(--paa-text);font-size:12px;font-weight:500}
 .paa-balance-tier{display:inline-flex;align-items:center;gap:3px;line-height:24px;font-size:18px;font-weight:700;white-space:nowrap;color:var(--paa-balance-tone)}
 .paa-balance-tier svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
 .paa .paa-wb-threat .paa-balance-toggle{display:grid;grid-template-columns:minmax(0,1fr) auto 6px;align-items:center;gap:12px;width:100%;min-height:24px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:var(--paa-text);text-align:left;cursor:pointer}
@@ -452,12 +453,15 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-workbench[data-kind=normal] .paa-wb-threat .paa-threat-cards{cursor:default}
 .paa .paa-wb-threat .paa-balance-toggle::after{content:'';flex:none;width:6px;height:6px;margin:0 2px 0 0;border:solid var(--paa-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .26s cubic-bezier(.2,.65,.3,1)}
 .paa .paa-wb-threat .paa-balance-toggle[aria-expanded=true]::after{transform:rotate(225deg)}
-.paa-balance-details{padding-top:10px;font-size:11px;line-height:1.5;max-width:100%;overflow-x:auto}
+.paa-balance-details{padding-top:12px;font-size:11px;line-height:1.5;max-width:100%;overflow-x:auto}
 .paa-balance-details p{margin:0 0 6px;color:var(--paa-muted)}
-.paa-balance-summary{display:grid;gap:5px;margin-bottom:8px}.paa-balance-summary-head{color:var(--paa-muted);font-size:11px}.paa-balance-summary-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;gap:12px;min-width:0}.paa-balance-summary-row strong{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.paa-balance-summary{display:grid;gap:5px;margin-bottom:8px}.paa-balance-summary-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;gap:12px;min-width:0}.paa-balance-summary-row strong{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .paa-balance-details table{width:100%;min-width:320px;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:left}
+.paa-balance-scroll[data-open=true] .paa-balance-table-scroll{overflow-x:auto}
 .paa-balance-details :is(th,td){padding:4px;font-weight:400;white-space:nowrap;text-align:center}
 .paa-balance-details :is(th,td):first-child{width:16%;padding-left:0;text-align:left}
+/* The node column lines up with the portrait inside the threat card border. */
+:is(.paa-balance-scroll,.paa-forecast-preview) .paa-balance-details :is(th,td):first-child{padding-inline-start:calc(1px + var(--paa-forecast-card-padding,8px))}
 .paa-balance-details thead th:nth-child(2){width:26%}
 .paa-balance-details thead th{white-space:normal;overflow-wrap:anywhere;line-height:1.25;vertical-align:bottom}
 .paa-balance-details .paa-balance-ratio{display:inline-grid;width:11ch;max-width:100%;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:2px;align-items:baseline}
@@ -473,34 +477,59 @@ ${require('../components/ship_card_styles').subgrid}
 
 .paa-balance-track{height:9px;border-radius:5px;overflow:hidden;position:relative;background:#d4757d}
 .paa-balance-track[data-pending=true]{border:1px solid var(--paa-line);background:linear-gradient(90deg,color-mix(in srgb,#65b3d9 24%,var(--paa-card)),var(--paa-card) 45%,var(--paa-card) 55%,color-mix(in srgb,#d4757d 24%,var(--paa-card)))}
-.paa-balance-placeholder-text{min-width:0;margin:0 5px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.paa-balance-placeholder-text{min-width:0;margin:0 3px;padding-inline:2px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .paa-balance-blue{display:block;height:100%;background:#65b3d9;transition:width .3s ease}
 .paa-balance-divider{position:absolute;z-index:1;top:0;bottom:0;width:2px;background:#ffffffcc;transform:translateX(-50%);transition:left .3s ease}
 @media(prefers-reduced-motion:reduce){.paa-balance-blue,.paa-balance-divider{transition:none}}
-.paa-threat-title{grid-column:1/-1;color:var(--paa-muted);font-size:11px;font-weight:500}.paa-threat-empty{grid-column:1/-1;color:var(--paa-muted);font-size:12px}
+.paa-threat-title,.paa-balance-summary-head{display:flex;align-items:center;gap:8px;color:var(--paa-muted);color:color-mix(in srgb,var(--paa-accent) 45%,var(--paa-muted));font-size:12px;font-weight:600;line-height:16px}
+.paa-threat-title::after,.paa-balance-summary-head::after{content:'';flex:1;block-size:1px;background:linear-gradient(to right,currentColor,var(--paa-line) 65%,transparent);opacity:.5}
+.paa-threat-title{grid-column:1/-1}.paa-threat-empty{grid-column:1/-1;color:var(--paa-muted);font-size:12px}
 .paa-threat-identity{display:block;flex:1;min-width:0}.paa-threat-name{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .paa-threat-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}.paa-threat-card{min-width:0;border:1px solid var(--paa-line);border-radius:7px;padding:8px;display:flex;flex-direction:column;gap:6px}.paa-threat-card>strong{font-size:11px;color:var(--paa-muted);font-weight:500}.paa-threat-enemy{display:flex;align-items:center;gap:6px;min-width:0}.paa-threat-enemy .paa-wb-portrait{width:52px;height:29px;flex:none}.paa-threat-enemy>span{min-width:0;overflow-wrap:anywhere;line-height:1.3}.paa-threat-enemy small{display:block;color:var(--paa-muted);font-size:10px}.paa-map-formations details>summary{cursor:pointer;color:var(--paa-muted)}.paa-map-formations details+details{margin-top:5px}.paa-map-formations .paa-map-enemies{margin-top:5px}@container(max-width:300px){.paa-threat-cards{grid-template-columns:1fr}}
 .paa-threat-enemy small.paa-threat-meta{display:flex;min-width:0;white-space:nowrap;color:var(--paa-text)}.paa-threat-node{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* Give glyph overhang room inside each ellipsis clip without shifting the text. */
+.paa-threat-name,.paa-threat-node{margin-inline:-2px;padding-inline:2px}
 .paa-balance-scroll[data-open=true]{scrollbar-color:var(--paa-muted) var(--paa-soft);container:forecast / size}
-.paa-enemy-detail-nodes{display:flex;align-items:center;flex-wrap:wrap;gap:3px 5px;margin-top:2px}
+.paa-enemy-detail-nodes{grid-column:2;grid-row:2;display:flex;align-items:center;flex-wrap:wrap;gap:3px 5px}
 .paa-enemy-node-chip{display:inline-block;padding:0 6px;border:1px solid currentColor;border-radius:4px;color:var(--paa-text);color:color-mix(in srgb,var(--paa-text) 65%,#c98000);background:color-mix(in srgb,#efa914 12%,var(--paa-card));font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .paa .paa-route-preview .paa-map-node circle.paa-map-threat-ring{fill:none;stroke:#ffd477;stroke-width:2;stroke-dasharray:4 2;vector-effect:non-scaling-stroke;pointer-events:none;filter:drop-shadow(0 0 1px #342308)}
+.paa-threat-cards[data-detailed=true]>.paa-threat-card:has(>.paa-enemy-detail-card){display:contents}
 @container forecast (min-width:252px){
   .paa .paa-balance-scroll .paa-threat-cards[data-detailed=true]{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .paa-balance-scroll .paa-enemy-detail-head{flex-wrap:wrap}
+  @supports (grid-template-rows:subgrid){
+    /* Share the name, nodes, stats, mechanisms and equipment tracks across the two cards. */
+    .paa-balance-scroll .paa-enemy-detail-card{grid-row:span 5;grid-template-rows:subgrid}
+    .paa-balance-scroll .paa-enemy-detail-head{grid-row:span 2;grid-template-rows:subgrid}
+  }
 }
 @container forecast (min-height:260px){
-  .paa-balance-scroll .paa-enemy-detail-card{padding:clamp(7px,2cqh,12px);font-size:clamp(11px,2.8cqh,13px)}
-  .paa-balance-scroll .paa-enemy-detail-head>.paa-wb-portrait{width:clamp(64px,calc(40px + 9cqh),92px);height:auto;aspect-ratio:64/37}
+  .paa-balance-scroll :is(.paa-enemy-detail-card,.paa-balance-details){--paa-forecast-card-padding:clamp(7px,2cqh,12px)}
+  .paa-balance-scroll .paa-enemy-detail-card{padding-block:var(--paa-forecast-card-padding);font-size:clamp(11px,2.8cqh,13px)}
   .paa-balance-scroll .paa-enemy-detail-identity strong{font-size:clamp(12px,3cqh,15px)}
   .paa-enemy-detail-card .paa-enemy-detail-gear .paa-equipment-icon{width:clamp(24px,6cqh,30px);height:clamp(24px,6cqh,30px);flex-basis:clamp(24px,6cqh,30px)}
 }
 .paa-balance-scroll[data-open=true]::-webkit-scrollbar{width:8px;height:8px}.paa-balance-scroll[data-open=true]::-webkit-scrollbar-track{background:var(--paa-soft);border-radius:6px}.paa-balance-scroll[data-open=true]::-webkit-scrollbar-thumb{background:var(--paa-muted);border:2px solid var(--paa-soft);border-radius:6px}
 .paa .paa-threat-cards[data-detailed=true]{grid-template-columns:minmax(0,1fr);gap:6px}.paa .paa-threat-cards[data-detailed=true]>.paa-threat-card{padding:0;border:0}
 .paa .paa-workbench[data-kind=normal] .paa-wb-threat .paa-balance-scroll[data-open=true]>.paa-threat-cards[data-detailed=true]{margin-top:14px;gap:6px}
-.paa-enemy-detail-card{min-width:0;padding:6px 8px;border:1px solid var(--paa-line);border-radius:8px;background:var(--paa-bg);font-size:11px}.paa-enemy-detail-head{display:flex;align-items:center;gap:7px;min-width:0}.paa-enemy-detail-head>.paa-wb-portrait{width:64px;height:37px}.paa-enemy-detail-identity{min-width:0;line-height:1.35}.paa-enemy-detail-identity strong{display:block;overflow-wrap:anywhere;font-size:12px;color:var(--paa-text)}.paa-enemy-detail-identity small{color:var(--paa-muted)}
-.paa-enemy-detail-stats{display:flex;flex-wrap:wrap;gap:2px 9px;margin:3px 0 0}.paa-enemy-detail-stats>div{display:inline-flex;align-items:baseline;gap:3px;min-width:0}.paa-enemy-detail-stats dt,.paa-enemy-detail-stats dd{margin:0;line-height:1.4}.paa-enemy-detail-stats dt{color:var(--paa-muted)}.paa-enemy-detail-stats dd{color:var(--paa-text);font-variant-numeric:tabular-nums}
-.paa-enemy-detail-footer{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-top:4px}.paa-enemy-detail-equipment{display:flex;align-items:center;flex-wrap:wrap;gap:4px}.paa-enemy-detail-gear{display:flex;align-items:center;min-width:0}.paa-enemy-detail-gear .paa-equipment-icon{width:24px;height:24px;flex:0 0 24px}.paa-enemy-detail-mechanisms{display:flex;align-items:center;flex-wrap:wrap;gap:4px}.paa-enemy-detail-pending{margin:0;color:var(--paa-muted)}
+.paa-enemy-detail-card{display:grid;align-content:start;row-gap:4px;min-width:0;padding:6px var(--paa-forecast-card-padding,8px);border:1px solid var(--paa-line);border-radius:8px;background:var(--paa-bg);font-size:11px}
+.paa-enemy-detail-head{display:grid;grid-template-columns:min(40%,var(--paa-threat-portrait-max-width,48px)) minmax(0,1fr);align-items:start;gap:2px 7px;min-width:0}
+.paa-threat-cards .paa-wb-portrait{aspect-ratio:2}
+/* The left end of the enemy banner carries the class emblem. Keep the artwork on the right in view. */
+.paa-threat-cards .paa-wb-portrait img{object-position:right center}
+.paa-enemy-detail-head>.paa-wb-portrait{grid-column:1;grid-row:1 / 3;width:100%;height:auto}
+.paa-enemy-detail-stat-box{min-width:0;padding:3px 4px;border:1px solid var(--paa-line);border-radius:6px}
+.paa-enemy-detail-stat-box>p.paa-enemy-detail-pending{margin:0}
+@container forecast (252px <= width < 390px){
+  .paa-enemy-detail-head>.paa-wb-portrait{grid-row:1}
+  .paa-enemy-detail-nodes{grid-column:1 / -1}
+}
+.paa-enemy-detail-identity{display:contents;line-height:1.35}.paa-enemy-detail-identity strong{grid-column:2;grid-row:1;min-width:0;font-size:12px;color:var(--paa-text)}
+.paa-enemy-detail-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(2em + 4ch + 3px)),1fr));align-content:start;gap:2px 9px;overflow:clip;overflow-clip-margin:2px;margin:0}
+.paa-enemy-detail-stats>div{position:relative;display:grid;grid-template-columns:2em minmax(0,4ch);align-items:baseline;justify-content:center;gap:3px;min-width:0}
+/* Each cell draws the middle of its preceding gap. Row starts fall outside the list. */
+.paa-enemy-detail-stats>div::before{content:"";position:absolute;inset-inline-start:-5px;top:50%;width:1px;height:.65em;transform:translateY(-50%);background:var(--paa-muted);opacity:.55;pointer-events:none}
+.paa-enemy-detail-stats dt,.paa-enemy-detail-stats dd{margin:0;line-height:1.4}.paa-enemy-detail-stats dt{color:var(--paa-muted)}.paa-enemy-detail-stats dd{color:var(--paa-text);font-variant-numeric:tabular-nums}
+.paa-enemy-detail-footer{display:contents}.paa-enemy-detail-equipment,.paa-enemy-detail-mechanisms{display:flex;align-self:start;align-items:center;flex-wrap:wrap;gap:4px}.paa-enemy-detail-gear{display:flex;align-items:center;min-width:0}.paa-enemy-detail-gear .paa-equipment-icon{width:24px;height:24px;flex:0 0 24px}.paa-enemy-detail-pending{margin:0;color:var(--paa-muted)}
 .paa .paa-route-option:disabled{opacity:.48;cursor:not-allowed}.paa-route-option{min-width:0}.paa-route-option-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 6px;font-size:14px}
 .paa-route-option-head>span{min-width:0;overflow-wrap:anywhere}.paa-route-option-head small{flex:none;white-space:nowrap}
 .paa-route-option-head small,.paa-route-option-path{font-size:11px;color:var(--paa-muted);font-weight:400}

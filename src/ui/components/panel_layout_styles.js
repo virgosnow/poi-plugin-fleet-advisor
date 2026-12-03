@@ -161,10 +161,10 @@ module.exports=`
   overscroll-behavior:contain;
 }
 
-/* Reserve the bottom of the normal-map panel for related tasks. */
-.paa .paa-workbench[data-kind=normal] .paa-wb-left { --paa-context-map-gap:12px;--paa-base-section-gap:12px }
+/* Keep the task footer at the bottom while the results above it scroll. */
+.paa .paa-workbench[data-kind=normal] .paa-wb-left { --paa-context-map-gap:12px;--paa-base-section-gap:12px;--paa-detail-divider-gap:8px }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true])>.paa-wb-context-controls {
-  margin-bottom:calc(var(--paa-context-map-gap) - var(--paa-section-gap,var(--paa-base-section-gap,12px)));
+  margin-bottom:calc(var(--paa-context-map-gap) - var(--paa-base-section-gap,12px));
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) {
   display:flex;
@@ -174,10 +174,10 @@ module.exports=`
   max-height:var(--paa-workspace-height,calc(100vh - 132px));
   min-height:0;
   overflow:visible;
-  gap:var(--paa-section-gap,var(--paa-base-section-gap));
+  gap:var(--paa-base-section-gap);
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
-  > .paa-wb-calculation-region > .paa-wb-calculation-content { gap:var(--paa-section-gap,var(--paa-base-section-gap)) }
+  > .paa-wb-calculation-region > .paa-wb-calculation-content { gap:var(--paa-base-section-gap) }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
   > :is(.paa-wb-context-controls,.paa-wb-map-section,.paa-quest-section) { flex:0 0 auto }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) > .paa-wb-calculation-region {
@@ -187,16 +187,49 @@ module.exports=`
   overscroll-behavior:contain;
   scrollbar-gutter:stable;
 }
+/* In short single-column panes the map already takes any spare height. */
+@media (max-height:600px) {
+  @container (max-width:780px) {
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]):not(:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) > .paa-wb-calculation-region { flex:0 1 auto }
+  }
+}
+/* Give any room below the summaries to the forecast card itself. */
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) > [data-result-region=route] > .paa-wb-calculation-content:not(:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) {
+  min-height:100%;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-calculation-content > .paa-wb-threat {
+  flex-grow:1;
+}
+.paa-wb-threat:has(>.paa-forecast-preview) { display:flex;flex-direction:column }
+/* The preview can only spend leftover space. Its contents must never enlarge
+   the forecast or influence the map's existing height calculation. */
+.paa-forecast-preview { flex:1 0 0;min-height:0;contain:size;overflow:clip;visibility:hidden }
+.paa .paa-workbench[data-kind=normal] .paa-wb-left .paa-forecast-preview>.paa-balance-details {
+  max-height:none;overflow:visible;scrollbar-gutter:auto;padding-top:10px;
+}
+.paa-forecast-preview .paa-balance-summary { gap:2px }
+.paa-forecast-preview[data-summary] .paa-balance-summary,
+.paa-forecast-preview[data-nodes] table { visibility:visible }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]) .paa-quest-selected-compact {
   max-height:min(120px,15vh);
   overflow-y:auto;
 }
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true])>.paa-quest-section {
+  margin-top:auto;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true])>.paa-quest-section {
+  padding-block:6px;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true]) .paa-quest-selected-compact {
+  margin-top:4px;max-height:min(72px,10vh);
+}
 .paa .paa-workbench[data-kind=normal] .paa-wb-left .paa-map-scroll>svg:not(.zoomed) { max-height:var(--paa-map-adaptive-height,min(235px,24vh)) }
-.paa .paa-workbench[data-kind=normal] .paa-threat-cards { margin-top:4px; gap:4px }
+.paa .paa-workbench[data-kind=normal] .paa-threat-cards { margin-top:8px; gap:4px }
 .paa .paa-workbench[data-kind=normal] .paa-threat-card { padding:3px }
-.paa .paa-workbench[data-kind=normal] .paa-wb-route-placeholder { height:calc(var(--paa-forecast-placeholder-height,0px) * .35);pointer-events:none }
-.paa .paa-workbench[data-kind=normal] .paa-wb-threat-placeholder { height:calc(var(--paa-forecast-placeholder-height,0px) * .65);pointer-events:none }
-.paa .paa-workbench[data-kind=normal] .paa-threat-enemy .paa-wb-portrait { width:34px; height:20px }
+.paa .paa-workbench[data-kind=normal] .paa-threat-enemy { min-height:max(32px,calc(var(--paa-threat-preview-width,34px) / 2)) }
+.paa .paa-workbench[data-kind=normal] .paa-threat-enemy .paa-wb-portrait {
+  width:min(45%,var(--paa-threat-portrait-max-width,48px),var(--paa-threat-preview-width,34px));height:auto;
+}
 @container (max-width:780px) {
   .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) {
     height:calc(var(--paa-workspace-height,100vh) - 100px);
@@ -226,14 +259,14 @@ module.exports=`
   max-height:min(200px,30vh);
   overflow-y:auto;
 }
-/* Preserve the bottom anchor throughout the existing task-focus animation. */
+/* Keep the task footer anchored during its own focus animation as well. */
 .paa .paa-workbench:is([data-kind=normal],[data-kind=expedition],[data-kind=practice]) .paa-wb-left[data-quest-transition]>.paa-quest-section { margin-top:auto }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition],
 .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition]>.paa-wb-calculation-region>.paa-wb-calculation-content {
-  gap:var(--paa-section-gap,var(--paa-base-section-gap,12px));
+  gap:var(--paa-base-section-gap,12px);
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition] {
-  gap:var(--paa-quest-origin-gap, var(--paa-section-gap,var(--paa-base-section-gap)));
+  gap:var(--paa-quest-origin-gap, var(--paa-base-section-gap));
   transition:height .38s cubic-bezier(.4,0,.2,1),gap .38s cubic-bezier(.4,0,.2,1);
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition][data-quest-focus=true] { gap:var(--paa-quest-focus-gap,12px) }
@@ -241,7 +274,7 @@ module.exports=`
   height:var(--paa-workspace-height,calc(100vh - 132px));
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition]:not([data-quest-focus=true])>.paa-quest-focus-rows {
-  margin-bottom:calc(-1 * var(--paa-section-gap,var(--paa-base-section-gap,12px)));
+  margin-bottom:calc(-1 * var(--paa-base-section-gap,12px));
 }
 .paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-wb-calculation-region,
 .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>:is(.paa-practice-opponent-section,.paa-practice-forecast-section) {
@@ -624,7 +657,6 @@ module.exports=`
 .paa-wb-left:has(.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) .paa-wb-route-status>:not(.paa-wb-arrival) {
   display:none;
 }
-.paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) :is(.paa-wb-route-placeholder,.paa-wb-threat-placeholder) { display:none }
 .paa .paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) .paa-map-focus-summary {
   display:block;
   width:100%;
@@ -644,15 +676,18 @@ module.exports=`
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-wb-map-section>.paa-route-preview {
   display:block;
 }
-.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-map-focus-summary,
-.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-map-legend {
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-map-focus-summary {
   display:none;
 }
-/* Keep the legend in flow during forecast expansion. */
-.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-balance-toggle[aria-expanded=true]) .paa-wb-map-section .paa-map-legend {
-  display:flex;
+/* Collapse the map legend in flow when opening the result panels. */
+.paa-wb-map-section .paa-map-legend {
+  interpolate-size:allow-keywords;overflow:clip;
+  transition:block-size .38s cubic-bezier(.4,0,.2,1),padding-top .38s cubic-bezier(.4,0,.2,1),opacity .22s ease,visibility 0s;
 }
-.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) .paa-wb-map-section .paa-map-legend {
+  block-size:0;padding-top:0;opacity:0;visibility:hidden;transition-delay:0s,0s,0s,.38s;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase-disclosure[data-open=true]) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
   max-height:clamp(80px,12vh,110px);
 }
 /* Leave room for both result headings and related tasks in short windows. */
@@ -661,16 +696,25 @@ module.exports=`
 }
 @container (max-width:780px) {
   @media (max-height:780px) {
-    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section .paa-map-legend,
-    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase):has(.paa-balance-toggle[aria-expanded=true]) .paa-wb-map-section .paa-map-legend { display:none }
-    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed),
-    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section .paa-map-legend { display:none }
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase,.paa-airbase-disclosure[data-open=true]) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
       max-height:clamp(55px,9vh,70px);
     }
     .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase-disclosure[data-open=true]) .paa-airbase-list {
       max-height:clamp(28px,calc(var(--paa-workspace-height,100vh) - 510px),60px);
     }
   }
+}
+/* Keep the map responsive even when the player resizes with route or forecast details open. */
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true]) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
+  max-height:clamp(92px,calc(var(--paa-workspace-height,100vh) * .24),212px);
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true]) :is(.paa-wb-route-status,.paa-wb-threat) {
+  padding-block:5px;
+}
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-balance-toggle[aria-expanded=true]) .paa-wb-route-status>.paa-wb-arrival { padding-block:0 }
+.paa .paa-workbench[data-kind=normal] .paa-wb-threat>.paa-wb-section-head:has(.paa-balance-toggle[aria-expanded=true]) {
+  padding-bottom:var(--paa-detail-divider-gap);border-bottom:1px solid var(--paa-line);margin-bottom:var(--paa-detail-divider-gap);
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
   transition:max-height .38s cubic-bezier(.4,0,.2,1);
@@ -688,6 +732,7 @@ module.exports=`
   transition:gap .38s cubic-bezier(.4,0,.2,1);
 }
 @media(prefers-reduced-motion:reduce) {
+  .paa-wb-map-section .paa-map-legend,
   .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition],
   .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section,
   .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] > .paa-wb-calculation-region > .paa-wb-calculation-content,
@@ -719,7 +764,6 @@ module.exports=`
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) .paa-wb-threat {
   flex:0 0 auto;
-  padding-block:6px;
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) .paa-wb-threat .paa-wb-section-head {
   margin-bottom:0;
@@ -734,13 +778,22 @@ module.exports=`
   flex:1 1 0;min-height:0;
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-balance-toggle[aria-expanded=true]) .paa-wb-threat {
-  display:flex;flex-direction:column;flex:1 0 180px;min-height:0;
+  display:flex;flex-direction:column;flex:1 0 112px;min-height:0;
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-threat .paa-balance-scroll[data-open=true] {
   flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin;padding-right:5px;
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-threat .paa-balance-scroll[data-open=true] .paa-balance-details {
   max-height:none;overflow:visible;
+}
+/* Allow fractional-scale glyph overhang at both the heading and the numeric
+   edge without moving either column. The scrollport already has a right gutter. */
+.paa-wb-threat > .paa-forecast-preview,
+.paa-wb-threat > .paa-balance-scroll[data-open=true] > .paa-collapse > .paa-collapse-clip {
+  margin-inline:-2px;padding-inline:2px;
+}
+.paa-wb-threat > .paa-balance-scroll[data-open=true] {
+  margin-inline-start:-2px;padding-inline-start:2px;
 }
 
 .paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-unlock .paa-exp-section-head {

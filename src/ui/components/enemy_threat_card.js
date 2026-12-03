@@ -1,6 +1,7 @@
 'use strict';
 const {t,registerCatalog}=require('../../shared/i18n');
 const enemyEquipment=require('../models/enemy_equipment');
+const {enemyName}=require('../maps/map_localization');
 const enemyAirCombat=require('../../domain/combat/enemy_air_combat');
 const createMechanismIcon=require('./mechanism_badges').createIcon;
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(row=>[Number(row.apiId),row]));
@@ -11,6 +12,9 @@ registerCatalog('zh-TW',{'昼战弹着':'晝戰彈著','空母CI':'空母CI','�
 const mechanismStyles={'开幕航空':['opening-air','aviation'],'开幕雷击':['torpedo','torpedo'],'雷击':['torpedo','torpedo'],
   '炮击':['spotting','day'],'航空炮击':['opening-air','day'],'夜战攻击':['night','night'],'夜战连击':['night','night'],'对潜攻击':['asw','asw'],
   '昼战弹着':['spotting','day'],'空母CI':['carrier-ci','day']};
+const variantNote='同系共 {count} 种，卡片展示的是{name}。';
+registerCatalog('ja',{[variantNote]:'同系統の {count} 種のうち、表示中の艦型は「{name}」です。'});
+registerCatalog('zh-TW',{[variantNote]:'同系共 {count} 種，卡片顯示的是{name}。'});
 const modeNames={mainMain:'主主 CI',mainAp:'主彻 CI',mainRadar:'主电 CI',mainSecondary:'主副 CI',doubleAttack:'昼战连击'};
 registerCatalog('ja',{'满载时各航空槽的攻击力上限参考':'各航空スロットの満載時の参考上限','健在、单纵阵、同航战时的参考值':'健在・単縦陣・同航戦での参考値'});
 registerCatalog('zh-TW',{'满载时各航空槽的攻击力上限参考':'滿載時各航空格的攻擊力上限參考','健在、单纵阵、同航战时的参考值':'健在、單縱陣、同航戰時的參考值'});
@@ -34,9 +38,17 @@ function badgeTooltip(label,key,powers,special){
       mechanism:key,attacks,notes,sections:[]})};
 }
 
+function shipName(h,tag,enemy,name){
+  const known=enemy?.identityVerified===false?null:catalog.get(Number(enemy?.apiId));
+  const count=enemy?.variantCount;
+  const variant=count>1&&known?enemyName({apiId:enemy.apiId,name:known.kcwikiNameZh||known.name}):null;
+  const tooltip=variant?name+'\n'+t(variantNote,{count,name:variant}):name;
+  return h(tag,{className:'paa-threat-name','data-tooltip':tooltip,'data-tooltip-overflow':variant?undefined:true,tabIndex:0},name);
+}
+
 function compact(h,{enemy,displayName,portrait}){
   return h('article',null,h('div',{className:'paa-threat-enemy'},portrait,
-    h('span',{className:'paa-threat-identity'},h('span',{className:'paa-threat-name','data-tooltip':displayName,'data-tooltip-overflow':true,tabIndex:0},displayName),
+    h('span',{className:'paa-threat-identity'},shipName(h,'span',enemy,displayName),
       h('small',{className:'paa-threat-meta'},h('span',{className:'paa-threat-node'},t('{nodes} 点',{nodes:(enemy.nodes||[]).join(' / ')}))))));
 }
 
@@ -44,8 +56,8 @@ function compact(h,{enemy,displayName,portrait}){
 // or an invented loadout. A family aggregate is labelled as a representative.
 function render(h,{enemy,store,portrait,EquipmentIcon,displayName,nodeKinds=[]}){
   const known=enemy?.identityVerified===false?null:catalog.get(Number(enemy?.apiId));
-  const representative=Number(enemy?.variantCount)>1;
-  const name=displayName||enemy?.name||t('敌舰资料待确认');
+  const name=known&&enemy.familyKey?enemyName({apiId:enemy.apiId,name:known.kcwikiNameZh||known.name}):
+    displayName||enemy?.name||t('敌舰资料待确认');
   const stats=[['耐久','耐久'],['火力','火力'],['雷装','雷装'],['装甲','装甲'],['对空','対空']];
   const value=raw=>{const final=Array.isArray(raw)?raw.at(-1):raw;
     return typeof final==='number'&&Number.isFinite(final)&&final>=0?String(final):'—';};
@@ -63,12 +75,12 @@ function render(h,{enemy,store,portrait,EquipmentIcon,displayName,nodeKinds=[]})
   const tags=[...new Set([...special,...mechanisms])];
   return h('article',{className:'paa-enemy-detail-card','aria-label':name},
     h('div',{className:'paa-enemy-detail-head'},portrait,
-      h('div',{className:'paa-enemy-detail-identity'},h('strong',null,name),
+      h('div',{className:'paa-enemy-detail-identity'},shipName(h,'strong',enemy,name),
         h('div',{className:'paa-enemy-detail-nodes'},...[...new Set(enemy?.nodes||[])].map(node=>
-          h('span',{key:node,className:'paa-enemy-node-chip'},t('{nodes} 点',{nodes:node}))),representative?h('small',null,t('代表型号')):null))),
-    known?h('dl',{className:'paa-enemy-detail-stats','aria-label':t('敌舰属性')},...stats.map(([label,key])=>
+          h('span',{key:node,className:'paa-enemy-node-chip'},t('{nodes} 点',{nodes:node})))))),
+    h('div',{className:'paa-enemy-detail-stat-box'},known?h('dl',{className:'paa-enemy-detail-stats','aria-label':t('敌舰属性')},...stats.map(([label,key])=>
       h('div',{key},h('dt',null,t(label)),h('dd',key==='火力'&&carrierFire?{'data-tooltip':t('敌空母昼战炮击火力参考（单纵阵、同航战）'),tabIndex:0}:null,value(known.stats?.[key]))))):
-      h('p',{className:'paa-enemy-detail-pending'},t('敌舰资料待确认')),
+      h('p',{className:'paa-enemy-detail-pending'},t('敌舰资料待确认'))),
     h('div',{className:'paa-enemy-detail-footer'},h('div',{className:'paa-enemy-detail-mechanisms','aria-label':t('敌方攻击机制')},
       ...(tags.length?tags.map(label=>{const [key,category]=mechanismStyles[label]||[null,'support'];
         return h('span',{className:'paa-wb-mechanism',key:label,'data-category':category,...badgeTooltip(label,key,powers,special.includes(label)),tabIndex:0},

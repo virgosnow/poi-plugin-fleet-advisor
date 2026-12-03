@@ -1429,7 +1429,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const stockFull=showFishing&&sauryRegistry.inventory(store)>=99;
     const sauryPoints=showFishing?new Map(fishingReferences(area,fishingData?.field,fishingData?.error)
       .map(point=>[point.node,sauryPointTooltip(point,stockFull)])):null;
-    const showCombatDetails=combatDetailsOpen&&!!renderCombatBalance.renderTier(h,combat);
+    const combatTier=renderCombatBalance.renderTier(h,combat);
+    const showCombatDetails=combatDetailsOpen&&!!combatTier;
+    const previewCombatDetails=!!combatTier&&!showCombatDetails&&!!combat?.diagnostics;
     const threatRows=!mapRoute?[{unselected:true}]:targetNonCombat?(threat?.enemies?.length?threat.enemies.slice(0,2).map(enemy=>({enemy,item:threat})):[{item:threat}]):
       [{enemy:targetThreat?.enemies?.[0],item:targetThreat},{enemy:threat?.enemies?.[0],item:threat}];
     const threatNodes=showCombatDetails?new Set(threatRows.flatMap(({enemy})=>enemy?.nodes||[])):null;
@@ -1506,26 +1508,25 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
                     Number.isFinite(r.chance)?` (${Math.round(r.chance*10000)/100}%)`:null),
                     h('span',{'aria-label':[t(({matched:'当前命中',estimated:'按配装估算命中',pending:'条件待确认',tentative:'条件待确认'})[r.state]||''),r.offRoute?t('readability.routeOff'):''].filter(Boolean).join(' · ')},
                       ({matched:'✓',estimated:'≈',pending:'?',tentative:'?'})[r.state]||'',r.offRoute?' ×':'')),
-                  conditionView(r.conditionTree,r.active,String(i+1))))))))):null,
-            h('div',{className:'paa-wb-route-placeholder','aria-hidden':true})),
-            h('div',{className:'paa-wb-threat','aria-live':'polite','data-expandable':!!renderCombatBalance.renderTier(h,combat)&&!disabled,onClick:event=>{
-              if(disabled||combatDetailsOpen||!renderCombatBalance.renderTier(h,combat)||event.defaultPrevented||event.button>0)return;
+                  conditionView(r.conditionTree,r.active,String(i+1))))))))):null),
+            h('div',{className:'paa-wb-threat','aria-live':'polite','data-expandable':!!combatTier&&!disabled,onClick:event=>{
+              if(disabled||combatDetailsOpen||!combatTier||event.defaultPrevented||event.button>0)return;
               const target=event.target?.nodeType===3?event.target.parentElement:event.target;
               if(target.closest?.('.paa-balance-toggle,.paa-collapse,.paa-threat-cards,a,button,input,select,textarea,summary,[role="button"]')||showCombatDetails&&target.closest?.('.paa-balance-scroll'))return;
               const selection=event.currentTarget.ownerDocument?.getSelection();
               if(selection&&!selection.isCollapsed&&event.currentTarget.contains(selection.anchorNode))return;
               toggleCombatDetails();
             }},h('div',{className:'paa-wb-section-head'},
-                renderCombatBalance.renderTier(h,combat)?h('button',{type:'button',className:'paa-balance-toggle',disabled,
+                combatTier?h('button',{type:'button',className:'paa-balance-toggle',disabled,
                   'aria-expanded':combatDetailsOpen,'aria-controls':`${kind}-combat-forecast`,
-                  onClick:toggleCombatDetails},h('span',{className:'paa-balance-title'},t('战况预测')),renderCombatBalance.renderTier(h,combat),disclosureCue(h)):
+                  onClick:toggleCombatDetails},h('span',{className:'paa-balance-title'},t('战况预测')),combatTier,disclosureCue(h)):
                   h('h4',null,t('战况预测'))),
               h('div',{id:`${kind}-combat-forecast`,className:'paa-balance-scroll','data-open':showCombatDetails||undefined,
                 ...(showCombatDetails?{role:'region',tabIndex:0,'aria-label':t('战况预测')}: {})},
                 renderCombatBalance(h,combat,{compactUnselected:true}),
                 threatCards,
-                collapse(h,{id:`${kind}-combat-details`,open:showCombatDetails},renderCombatBalance.renderDetails(h,combat)),
-                h('div',{className:'paa-wb-threat-placeholder','aria-hidden':true}))))),
+                collapse(h,{id:`${kind}-combat-details`,open:showCombatDetails},showCombatDetails?renderCombatBalance.renderDetails(h,combat):null)),
+              previewCombatDetails?h('div',{className:'paa-forecast-preview'},renderCombatBalance.renderDetails(h,combat)):null))),
           resultsPending?h('div',{ref:sharedVeil,className:'paa-wb-calculating paa-wb-shared-calculation',role:'status'},
             h('span',{className:'paa-wb-calculation-label'},h('span',{className:'paa-wb-calculation-spinner','aria-hidden':true}),t('计算中…'))):null,
           h(QuestSection,{key:navigationIntent?.id||'default',state:store,slots,deckId:fleet,kind,sauryUiEnabled,onNavigateQuest,open:questFocusOpen,onOpenChange:changeQuestFocus,mapId:kind==='normal'?area:undefined,

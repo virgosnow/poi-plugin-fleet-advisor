@@ -910,7 +910,11 @@ test('battle comparison result appears beside its heading without hover details'
   assert(toggle);assert.equal(toggle.props['aria-expanded'],false);
   const detail=()=>h.find(section(),n=>n.props.id==='normal-combat-details');
   assert.equal(detail().props['aria-hidden'],true);assert.equal(detail().props.inert,'');
+  const preview=()=>h.find(section(),n=>n.props.className==='paa-forecast-preview');
+  assert(h.find(preview(),n=>n.props.className==='paa-balance-summary'));
+  assert.equal(h.find(detail(),n=>n.props.className==='paa-balance-details'),undefined);
   toggle.props.onClick();assert.equal(h.find(section(),n=>n.props.className==='paa-balance-toggle').props['aria-expanded'],true);
+  assert.equal(preview(),undefined);
   assert.equal(detail().props['aria-hidden'],false);assert.equal(detail().props.inert,undefined);
   const scroller=h.find(section(),n=>n.props.className==='paa-balance-scroll');
   assert.equal(scroller.props.role,'region');assert.equal(scroller.props.tabIndex,0);
@@ -3468,14 +3472,14 @@ test('an unselected route avoids repeated prompts without changing available fle
   assert(h.find(tree,n=>n.type?.name==='RoutePicker'),'the route selector remains available');
 });
 
-test('route and forecast cards retain compact spacing after a recommendation',()=>{
+test('route and forecast follow their contents with and without a recommendation',()=>{
   const h=harness(),route=W.mapOverview('1-1').options[0];
-  const reserves=tree=>['paa-wb-route-placeholder','paa-wb-threat-placeholder'].map(name=>!!h.find(tree,n=>n.props.className===name));
-  assert.deepEqual(reserves(h.render()),[true,true]);
-  h.set('mapRoute',route.key);
-  assert.deepEqual(reserves(h.render()),[true,true],'selecting a route alone keeps the initial layout');
-  h.set('choices',[{key:route.key,status:'available'}]);
-  assert.deepEqual(reserves(h.render()),[true,true],'a recommendation retains the compact layout');
+  const verify=()=>{
+    const tree=h.render();
+    assert(h.find(tree,n=>n.props.className==='paa-threat-cards'));
+    assert(!h.find(tree,n=>['paa-wb-route-placeholder','paa-wb-threat-placeholder'].includes(n.props.className)));
+  };
+  verify();h.set('mapRoute',route.key);verify();h.set('choices',[{key:route.key,status:'available'}]);verify();
 });
 
 test('normal and expedition task focus compress the left panel and retain the draft',()=>{

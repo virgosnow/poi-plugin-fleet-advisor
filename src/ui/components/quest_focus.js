@@ -114,7 +114,7 @@ function createQuestFocus(React){
         const group=!next?node.querySelector('.paa-quest-focus-rows'):null;
         if(group?.style){const height=group.getBoundingClientRect().height;
           if(Number.isFinite(height)){group.style.setProperty('transition','none');group.style.setProperty('height',`${height}px`);}}
-        node.style.setProperty('--paa-quest-collapsed-height',`${Math.max(52,transitionState.collapsedHeight||52)}px`);
+        node.style.setProperty('--paa-quest-collapsed-height',`${transitionState.collapsedHeight||52}px`);
         node.setAttribute('data-quest-transition','true');
         void node.offsetHeight; // Establish the current geometry before React changes the layout.
         if(group?.style){group.style.removeProperty('height');group.style.removeProperty('transition');void node.offsetHeight;}
@@ -146,7 +146,7 @@ function createQuestFocus(React){
         const win=node.ownerDocument.defaultView;
         if(node.closest?.('.paa-workbench')?.dataset?.kind==='normal')fitNow(node);
         captureOrigins(node,transitionState);
-        node.style.setProperty('--paa-quest-collapsed-height',`${Math.max(52,transitionState.collapsedHeight||52)}px`);
+        node.style.setProperty('--paa-quest-collapsed-height',`${transitionState.collapsedHeight||52}px`);
         node.setAttribute('data-quest-transition','true');void node.offsetHeight;
         markOrigins(node);void node.offsetHeight;
         if(Number.isFinite(transitionState.focusHeight))node.style.setProperty('--paa-quest-focus-height',`${transitionState.focusHeight}px`);

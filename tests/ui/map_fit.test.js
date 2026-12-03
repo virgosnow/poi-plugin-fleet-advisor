@@ -3,148 +3,111 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const createMapFit=require('../../src/ui/components/map_fit');
 
-function harness(naturalHeight=300,{fixedTopGap=false,initialPlaceholder=false,fractionalViewport=false}={}){
-  let frame,resize,cleanup,gap=12,reserved=0,viewportHeight=fractionalViewport?286.6:286,placeholderVisible=initialPlaceholder,removedGap=0,removedHeight=0,routeOpen=false,combatOpen=false,airbaseOpen=false,mapTransition=false,resultTransition=false;
-  const visible={getClientRects:()=>[{}]};
-  const placeholders={'.paa-wb-route-placeholder':{getBoundingClientRect:()=>({height:reserved*.35})},
-    '.paa-wb-threat-placeholder':{getBoundingClientRect:()=>({height:reserved*.65})}};
-  const content={baseHeight:248,children:[visible,visible],querySelector:selector=>placeholderVisible?placeholders[selector]||null:null,
-    getBoundingClientRect(){return {height:this.baseHeight+gap+(placeholderVisible?reserved:0)};}};
-  const svg={height:235,viewBox:{baseVal:{width:500,height:naturalHeight}},getClientRects:()=>[{}],
-    getBoundingClientRect(){return {height:this.height,width:500};}};
-  const calculation={get clientHeight(){return fractionalViewport?Math.round(viewportHeight):viewportHeight;},
-    getBoundingClientRect:()=>({height:viewportHeight}),getClientRects:()=>[{}],querySelector:()=>content};
-  const map={querySelector:()=>svg,getClientRects:()=>[{}]};
-  const root={},context={getClientRects:()=>[{}]},quest={};
-  if(fixedTopGap)context.nextElementSibling=map;
-  const win={
-    requestAnimationFrame(callback){frame=callback;return 1;},cancelAnimationFrame(){frame=null;},
-    addEventListener(){},removeEventListener(){},
-    getComputedStyle(){return {rowGap:`${gap}px`,getPropertyValue:()=> '12px'};},
-    ResizeObserver:class{constructor(callback){resize=callback;}observe(){}disconnect(){}},
-    MutationObserver:class{observe(){}disconnect(){}},
-  };
-  const left={
-    ownerDocument:{defaultView:win},closest:()=>root,hasAttribute:name=>name==='data-map-transition'&&mapTransition||name==='data-result-transition'&&resultTransition,children:[visible,visible,visible,visible],
-    querySelector(selector){if(selector==='.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]')return routeOpen||combatOpen||airbaseOpen?visible:null;
-      return ({'.paa-wb-map-section':map,'.paa-wb-calculation-region':calculation,
-      '.paa-wb-context-controls':context,'.paa-quest-section':quest})[selector];},
-    style:{setProperty(name,value){
-      const next=Number.parseFloat(value);
-      if(name==='--paa-map-adaptive-height'){
-        const rendered=Math.min(next,naturalHeight);
-        viewportHeight-=rendered-svg.height;
-        svg.height=rendered;
-      }else if(name==='--paa-section-gap'){
-        viewportHeight-=(fixedTopGap?2:3)*(next-gap);
-        gap=next;
-      }else if(name==='--paa-forecast-placeholder-height'){
-        reserved=next;
-      }else assert.fail(`Unexpected property ${name}`);
-    },removeProperty(name){if(name==='--paa-section-gap')removedGap++;if(name==='--paa-map-adaptive-height')removedHeight++;}},
-  };
-  const React={useEffect(callback){cleanup=callback();}};
-  const flush=()=>{const callback=frame;frame=null;callback();};
-  createMapFit(React)({current:left},{kind:'normal',hidden:false,questOpen:false,area:'7-5',route:'route'});
-  return {left,svg,content,calculation,flush,resize:()=>resize(),gap:()=>gap,reserved:()=>reserved,setPlaceholder:value=>{placeholderVisible=value;},removedGap:()=>removedGap,removedHeight:()=>removedHeight,cleanup:()=>cleanup(),setRouteOpen:value=>{routeOpen=value;},
-    setCombatOpen:value=>{combatOpen=value;},setAirbaseOpen:value=>{airbaseOpen=value;},setMapTransition:value=>{mapTransition=value;},setResultTransition:value=>{resultTransition=value;}};
+function harness({natural=300,rows=[],room=261,hasMap=true,portrait={width:76,height:43}}={}){
+  let frame,resize,cleanup,height=235,questHeight=52,contentHeight=260,expanded='',transition='';
+  const vars=new Map(),visible=()=>[{}],styles={getPropertyValue:key=>vars.get(key)||'',setProperty:(key,value)=>vars.set(key,value)};
+  const width=()=>parseFloat(styles.getPropertyValue('--paa-threat-preview-width'))||34;
+  const rowGrowth=()=>Math.max(0,width()/2-32);
+  const svg={viewBox:{baseVal:{width:500,height:natural}},getClientRects:visible,getBoundingClientRect:()=>({width:500,height})};
+  const map={querySelector:()=>hasMap?svg:null};
+  let forecastFill=0;
+  const naturalContentHeight=()=>contentHeight+new Set(rows).size*rowGrowth();
+  const forecastBody={parentElement:{},getBoundingClientRect:()=>({bottom:50+naturalContentHeight()-9})};
+  const content={children:[forecastBody.parentElement],querySelector:()=>forecastBody,
+    querySelectorAll:()=>rows.map(top=>({closest:()=>({getBoundingClientRect:()=>({top})})})),
+    getBoundingClientRect:()=>({top:50,height:naturalContentHeight()+forecastFill})};
+  const quest={getClientRects:visible,getBoundingClientRect:()=>({height:questHeight})};
+  const calculation={getClientRects:visible,getBoundingClientRect:()=>({top:100+(hasMap?height:0)}),querySelector:()=>content};
+  const win={getComputedStyle:()=>({paddingBottom:'8px',borderBottomWidth:'1px',rowGap:'12px'}),
+    requestAnimationFrame(fn){frame=fn;return 1;}, cancelAnimationFrame(){frame=null;},addEventListener(){},removeEventListener(){},
+    ResizeObserver:class{constructor(fn){resize=fn;}observe(){}disconnect(){}}};
+  const workbench={querySelector:selector=>selector.endsWith('>.paa-wb-portrait')&&portrait?{getBoundingClientRect:()=>portrait}:null};
+  const left={ownerDocument:{defaultView:win},closest:()=>workbench,getBoundingClientRect:()=>({bottom:100+260+52+12+9+room}),
+    hasAttribute:key=>key===transition,style:styles,querySelector:selector=>({
+      '.paa-wb-map-section':map,'.paa-wb-calculation-region':calculation,'.paa-quest-section':quest
+    })[selector]||(expanded&&selector.split(',').includes(expanded)?{}:null)};
+  function flush(){
+    const callback=frame;frame=null;callback();
+    if(hasMap)height=Math.min(natural,parseFloat(styles.getPropertyValue('--paa-map-adaptive-height'))||235);
+  }
+  createMapFit({useEffect:fn=>{cleanup=fn();}})({current:left},{kind:'normal'});
+  return {left,flush,resize:()=>{resize();flush();},height:()=>height,width,rowGrowth,cleanup:()=>cleanup(),setPortrait:value=>{portrait=value;},
+    setRoom:value=>{room=value;},setQuest:value=>{questHeight=value;},setContent:value=>{contentHeight=value;},setForecastFill:value=>{forecastFill=value;},
+    setRows:value=>{rows=value;},setExpanded:value=>{expanded=value;},setTransition:value=>{transition=value;}};
 }
 
-test('map uses spare height and gives it back when route content grows',()=>{
-  const h=harness();h.flush();assert.equal(h.svg.height,261);assert.equal(h.calculation.clientHeight,260);
-  h.resize();h.flush();assert.equal(h.svg.height,261,'a stable layout does not keep growing');
-  h.content.baseHeight+=50;h.resize();h.flush();assert.equal(h.svg.height,211);assert.equal(h.calculation.clientHeight,310);
-  h.content.baseHeight=988;h.resize();h.flush();assert.equal(h.svg.height,116,'the map keeps a usable minimum height');
+test('compact forecast spends spare height on real enemy rows after fitting the map',()=>{
+  const h=harness({natural:240,rows:[0,0]});h.flush();
+  assert.equal(h.height(),240);assert.equal(h.width(),74);assert.equal(h.rowGrowth(),5);
+  h.resize();assert.equal(h.width(),74,'resizing the portraits does not feed back into the budget');
+  h.setRows([0,50]);h.resize();assert.equal(h.width(),55,'stacked cards share the available pixels');assert.equal(h.rowGrowth(),0);
+  h.setRoom(800);h.resize();assert.equal(h.width(),74,'stop reserving space once the portrait reaches the fleet limit');
+  h.setRows([]);h.resize();assert.equal(h.rowGrowth(),0,'no space is reserved for missing enemies');
   h.cleanup();
 });
 
-test('an initial layout keeps gaps compact and reserves surplus within its cards',()=>{
-  const h=harness(200,{initialPlaceholder:true});h.flush();
-  assert.equal(h.svg.height,200);assert.equal(h.gap(),12);assert.equal(h.reserved(),61);
-  assert.equal(h.calculation.clientHeight,h.content.getBoundingClientRect().height);
-  h.resize();h.flush();assert.equal(h.gap(),12);assert.equal(h.reserved(),61,'fitting does not feed reserved height back into itself');
-  h.content.baseHeight+=30;h.resize();h.flush();assert.equal(h.reserved(),31);
-  h.content.baseHeight+=40;h.resize();h.flush();assert.equal(h.reserved(),0);assert.equal(h.gap(),12);
+test('longer tasks and route summaries reclaim portrait height before shrinking the map',()=>{
+  const h=harness({natural:240,rows:[0,0],room:261.75});h.flush();assert.equal(h.width(),74);
+  h.setQuest(65);h.resize();assert.equal(h.width(),51);
+  h.setContent(290);h.resize();assert.equal(h.height(),218);assert.equal(h.rowGrowth(),0);
+  h.setContent(988);h.resize();assert.equal(h.height(),116);
   h.cleanup();
 });
 
-test('removing the initial card reservations restores normal gap distribution',()=>{
-  const h=harness(200,{initialPlaceholder:true});h.flush();h.setPlaceholder(false);h.resize();h.flush();
-  assert.equal(h.gap(),27.25);assert.equal(h.calculation.clientHeight,h.content.getBoundingClientRect().height);h.cleanup();
-});
-
-test('reserved forecast space fits the fractional scrollport instead of rounded clientHeight',()=>{
-  const h=harness(200,{initialPlaceholder:true,fractionalViewport:true});h.flush();
-  assert.ok(h.calculation.clientHeight>h.calculation.getBoundingClientRect().height,'the fixture rounds the scrollport up');
-  assert.ok(h.content.getBoundingClientRect().height<=h.calculation.getBoundingClientRect().height,
-    'the complete forecast border remains inside the scrollport');
-  h.resize();h.flush();
-  assert.ok(h.content.getBoundingClientRect().height<=h.calculation.getBoundingClientRect().height);
+test('stretching the forecast card to the task footer does not shrink the map on subsequent fits',()=>{
+  const h=harness({rows:[0],room:280});h.flush();
+  const initialMap=h.height(),initialPortrait=h.width();
+  for(const fill of [175,360,0]){
+    h.setForecastFill(fill);h.resize();assert.equal(h.height(),initialMap);assert.equal(h.width(),initialPortrait);
+  }
+  h.setForecastFill(175);h.setContent(295);h.resize();assert.equal(h.height(),initialMap-35);
   h.cleanup();
 });
 
-test('space beyond the map natural size is shared by the section gaps',()=>{
-  const h=harness(240);h.flush();
-  assert.equal(h.svg.height,240);assert.equal(h.gap(),17.25);
-  assert.equal(h.calculation.clientHeight,h.content.getBoundingClientRect().height);
-  h.resize();h.flush();assert.equal(h.gap(),17.25,'the shared gap settles after resizing');
-  h.content.baseHeight+=60;h.resize();h.flush();
-  assert.equal(h.gap(),12);assert.equal(h.svg.height,201,'the gaps return to normal before content must scroll');
-  h.cleanup();
+test('a map still loading leaves available room for the enemies',()=>{
+  const h=harness({hasMap:false,rows:[0],room:15.8});h.flush();assert.equal(h.width(),65);
+  h.resize();assert.equal(h.width(),65);h.cleanup();
 });
 
-test('surplus is distributed only among gaps other than the fixed picker-to-map gap',()=>{
-  const h=harness(240,{fixedTopGap:true});h.flush();
-  assert.equal(h.svg.height,240);assert.equal(h.gap(),19);
-  assert.equal(h.calculation.clientHeight,h.content.getBoundingClientRect().height);
-  h.resize();h.flush();assert.equal(h.gap(),19,'fitting converges with the top gap held fixed');
-  h.content.baseHeight+=60;h.resize();h.flush();assert.equal(h.gap(),12);assert.equal(h.svg.height,201);
-  h.cleanup();
-});
-
-test('route details keep their compact map until the route is closed',()=>{
-  const h=harness();h.setRouteOpen(true);h.flush();assert.equal(h.svg.height,235);
-  h.setRouteOpen(false);h.resize();h.flush();assert.equal(h.svg.height,261);
-  h.cleanup();
-});
-
-test('combat details and map transitions do not feed intermediate heights back into map fitting',()=>{
-  const h=harness();h.setCombatOpen(true);h.flush();assert.equal(h.svg.height,235);
-  h.setCombatOpen(false);h.setMapTransition(true);h.resize();h.flush();assert.equal(h.svg.height,235);
-  h.setMapTransition(false);h.resize();h.flush();assert.equal(h.svg.height,261);h.cleanup();
-});
-
-test('result animations do not feed intermediate heights back into map fitting',()=>{
-  const h=harness();h.flush();assert.equal(h.svg.height,261);h.content.baseHeight+=50;
-  h.setResultTransition(true);h.resize();h.flush();assert.equal(h.svg.height,261);
-  h.setResultTransition(false);h.resize();h.flush();assert.equal(h.svg.height,211);h.cleanup();
-});
-
-test('airbase details keep map fitting suspended until they close',()=>{
-  const h=harness();h.setAirbaseOpen(true);h.flush();assert.equal(h.svg.height,235);
-  h.setAirbaseOpen(false);h.setMapTransition(true);h.resize();h.flush();assert.equal(h.svg.height,235);
-  h.setMapTransition(false);h.resize();h.flush();assert.equal(h.svg.height,261);h.cleanup();
-});
-
-test('the settled section gap remains available while details are open',()=>{
-  const h=harness(240);h.flush();assert.equal(h.gap(),17.25);
-  for(const setOpen of [h.setRouteOpen,h.setCombatOpen,h.setAirbaseOpen]){
-    setOpen(true);h.resize();h.flush();assert.equal(h.removedGap(),0);
-    setOpen(false);h.resize();h.flush();assert.equal(h.gap(),17.25);
+test('the compact forecast reveals only whole summary and node blocks that fit the spare space',()=>{
+  const h=harness({rows:[0,0]});let height=0,tableWidth=320;
+  const flags=new Set(),rect=(bottom,right)=>({height:bottom,bottom,right});
+  const preview={getBoundingClientRect:()=>rect(height,400),
+    querySelector:selector=>({getBoundingClientRect:()=>selector==='table'?rect(174,tableWidth):rect(76,400)}),
+    toggleAttribute:(name,on)=>on?flags.add(name):flags.delete(name)};
+  const find=h.left.querySelector;h.left.querySelector=s=>s==='.paa-forecast-preview'?preview:find(s);
+  h.flush();const mapHeight=h.height();
+  for(const [space,width,expected] of [[75,320,[]],[76,320,['data-summary']],
+    [174,320,['data-summary','data-nodes']],[225,480,['data-summary']],[40,320,[]]]){
+    height=space;tableWidth=width;h.resize();
+    assert.deepEqual([...flags],expected);assert.equal(h.height(),mapHeight);
   }
   h.cleanup();
 });
 
-test('pausing map fitting preserves the settled layout for the task closing animation',()=>{
-  const h=harness(240);h.flush();h.cleanup();
-  assert.equal(h.removedGap(),0);assert.equal(h.removedHeight(),0);
+test('expanded details and transitions preserve the settled compact dimensions',()=>{
+  const h=harness({rows:[0]});h.flush();assert.equal(h.height(),261);
+  h.setRoom(400);
+  for(const open of ['.paa-wb-route-requirements[data-open=true]','.paa-balance-toggle[aria-expanded=true]','.paa-airbase-disclosure[data-open=true]']){
+    h.setExpanded(open);h.resize();assert.equal(h.height(),261);assert.equal(createMapFit.fitNow(h.left),false);
+  }
+  h.setExpanded('');
+  for(const transition of ['data-quest-transition','data-map-transition','data-result-transition']){
+    h.setTransition(transition);h.resize();assert.equal(h.rowGrowth(),0);assert.equal(h.height(),261);
+  }
+  h.setTransition('');assert.equal(createMapFit.fitNow(h.left),true);assert.equal(h.width(),74);
+  h.cleanup();assert.equal(h.width(),74);
 });
 
-test('a resized task view can settle the map before starting its closing animation',()=>{
-  const h=harness();h.flush();h.content.baseHeight+=50;
-  assert.equal(createMapFit.fitNow(h.left),true);assert.equal(h.svg.height,211);h.cleanup();
-});
-test('preparing a resized task view leaves an expanded airbase map compact',()=>{
-  const h=harness();h.flush();h.setAirbaseOpen(true);h.content.baseHeight+=50;
-  assert.equal(createMapFit.fitNow(h.left),false);assert.equal(h.svg.height,261);h.cleanup();
+test('one portrait limit follows the fleet width and height even while the forecast is expanded',()=>{
+  const h=harness({room:800,rows:[0]});
+  const limit=()=>parseFloat(h.left.style.getPropertyValue('--paa-threat-portrait-max-width'));
+  h.flush();assert.equal(limit(),74);
+  h.setExpanded('.paa-balance-toggle[aria-expanded=true]');
+  h.setPortrait({width:64,height:28});h.resize();assert.equal(limit(),48);
+  h.setPortrait({width:48,height:37});h.resize();assert.equal(limit(),48);
+  h.setPortrait({width:64,height:37});h.resize();assert.equal(limit(),64);
+  h.setPortrait({width:0,height:0});h.resize();assert.equal(limit(),48);
+  h.setExpanded('');h.setPortrait(null);h.resize();assert.equal(limit(),48);assert.equal(h.width(),48);
+  h.cleanup();
 });

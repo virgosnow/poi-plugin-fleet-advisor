@@ -73,15 +73,18 @@ test('per-node details distinguish simulated losses and unvisited or air raid no
     {id:'C',visits:0,ownHpLoss:null,enemyHpLoss:null,severe:0,supplyBefore:{fuel:null,ammo:.76}},
     {id:'D',visits:1,ownHpLoss:0,enemyHpLoss:0,severe:0,supplyBefore:{fuel:1,ammo:.8}},
     {id:'E',visits:1,ownHpLoss:0,enemyHpLoss:0,severe:0,supplyBefore:{fuel:.9999,ammo:1}} ]}});
-  const body=v.children[1].children[1];
+  const tableScroll=v.children[1],table=tableScroll.children[0],body=table.children[1];
+  assert.equal(tableScroll.props.className,'paa-balance-table-scroll');
+  assert.equal(table.type,'table');
   const cellText=cell=>cell.children[0]?.props?.['aria-label']??cell.children[0]?.children?.[0]??cell.children[0];
   assert.deepEqual(body.children.map(row=>row.children.map(cellText)),[
     ['A 点','满 / 满','12.5%','40.0%','3 / 32'],['B 点','80% / 80%','1.0%','—','1 / 29'],['C 点','— / 76%','—','—','—'],
     ['D 点','满 / 80%','0.0%','0.0%','0 / 1'],['E 点','100% / 满','0.0%','0.0%','0 / 1']]);
   assert.equal(text(v.children[0]),'','no explanatory paragraphs are shown without summary data');
-  assert.equal(v.children[1].children[0].children[0].children[4].children[0],'我方大破');
+  assert.equal(table.children[0].children[0].children[4].children[0],'我方大破');
   const styles=require('../../src/ui/workbench/workbench_styles');
   assert.match(styles,/\.paa-balance-details table\{[^}]*table-layout:fixed/);
+  assert.match(styles,/\.paa-balance-scroll\[data-open=true\] \.paa-balance-table-scroll\{overflow-x:auto/);
   assert.match(styles,/\.paa-balance-details :is\(th,td\)\{[^}]*text-align:center/);
   assert.match(styles,/\.paa-balance-details \.paa-balance-ratio\{[^}]*grid-template-columns:minmax\(0,1fr\) auto minmax\(0,1fr\)/);
   assert.match(styles,/\.paa-balance-details td\.paa-balance-percent>span\{[^}]*text-align:right/);
@@ -97,7 +100,7 @@ test('a newly selected stage prompts for explicit completion instead of claiming
 
 test('route details label en-route heavy damage as reference cases',()=>{
   const v=render.renderDetails(h,{diagnostics:{journeys:{samples:32,completed:0,stoppedBeforeTarget:32},nodes:[]}});
-  assert.match(text(v.children[0]),/参考场景道中大破撤退32 \/ 32/);
+  assert.match(text(v.children[0]),/模拟结果道中大破撤退32 \/ 32/);
 });
 
 test('target summary aligns values, labels night combat and removes explanatory paragraphs',()=>{
@@ -111,6 +114,24 @@ test('target summary aligns values, labels night combat and removes explanatory 
   const styles=require('../../src/ui/workbench/workbench_styles');
   assert.match(styles,/\.paa-balance-summary-row\{display:grid;grid-template-columns:minmax\(0,1fr\) max-content/);
   assert.match(styles,/\.paa-balance-summary-row strong\{[^}]*text-align:right/);
+  assert.match(styles,/:is\(\.paa-balance-scroll,\.paa-forecast-preview\) \.paa-balance-details :is\(th,td\):first-child\{padding-inline-start:/);
+  const layout=styles+require('../../src/ui/components/panel_layout_styles');
+  assert.doesNotMatch(layout,/[^{}]*\.paa-balance-summary(?:-row|-head)?(?![-\w])[^{}]*\{[^}]*padding-(?:left|inline-start):/,
+    'compact and expanded reference labels share the headings’ left edge');
+});
+
+test('forecast clipping leaves paint room for glyphs without shifting the text columns',()=>{
+  const styles=require('../../src/ui/shell/styles');
+  const rules=styles.replace(/\/\*[\s\S]*?\*\//g,'').split('}').map(block=>block.split('{').slice(-2));
+  const hasRule=(selector,declaration)=>rules.some(([selectors,body])=>body&&
+    selectors.split(',').some(part=>part.trim()===selector)&&declaration.test(body));
+  for(const selector of ['.paa-wb-threat > .paa-forecast-preview',
+    '.paa-wb-threat > .paa-balance-scroll[data-open=true] > .paa-collapse > .paa-collapse-clip',
+    '.paa-threat-name','.paa-threat-node']){
+    assert.ok(hasRule(selector,/margin-inline:-([1-9]\d*)px;\s*padding-inline:\1px/),selector);
+  }
+  assert.ok(hasRule('.paa-wb-threat > .paa-balance-scroll[data-open=true]',/margin-inline-start:-([1-9]\d*)px;\s*padding-inline-start:\1px/));
+  assert.ok(hasRule('.paa-balance-placeholder-text',/padding-inline:[1-9]\d*px/));
 });
 
 test('target result is not presented as an S failure when no scenario reached it',()=>{
@@ -127,11 +148,13 @@ test('branch and supply explanations do not add extra summary text',()=>{
 
 test('summary labels and missing-target status are localized',()=>{
   const i18n=require('../../src/shared/i18n'),original=i18n.getLocale();
-  try{for(const [locale,retreat,damage,missing] of [
-    ['zh-CN','道中大破撤退','目标点敌方旗舰平均损伤','未抵达目标点'],
-    ['ja-JP','道中大破撤退','目標マス敵旗艦の平均損傷','目標マス未到達'],
-    ['zh-TW','道中大破撤退','目標點敵方旗艦平均損傷','未抵達目標點']]){
+  try{for(const [locale,heading,retreat,damage,missing] of [
+    ['zh-CN','模拟结果','道中大破撤退','目标点敌方旗舰平均损伤','未抵达目标点'],
+    ['ja-JP','シミュレーション結果','道中大破撤退','目標マス敵旗艦の平均損傷','目標マス未到達'],
+    ['zh-TW','模擬結果','道中大破撤退','目標點敵方旗艦平均損傷','未抵達目標點']]){
     i18n.setLocale(locale);assert.equal(i18n.t('combat.enroute'),retreat);
+    const view=render.renderDetails(h,{diagnostics:{journeys:{samples:32,stoppedBeforeTarget:0}}});
+    assert.equal(text(view.children[0].children[0]),heading);
     assert.equal(i18n.t('combat.flagshipDamageLabel'),damage);assert.equal(i18n.t('combat.targetNotReached'),missing);
   }}finally{i18n.setLocale(original);}
 });

@@ -4,7 +4,7 @@ module.exports={
   "zhCN": {
     "combat.enroute": "道中大破撤退",
     "combat.targetS": "目标点 S 胜",
-    "combat.referenceCases": "参考场景",
+    "combat.referenceCases": "模拟结果",
     "combat.flagshipDamageLabel": "目标点敌方旗舰平均损伤",
     "combat.targetNotReached": "未抵达目标点",
     "combat.flagshipDamage": "目标点敌方旗舰平均损伤 {percent}%",
@@ -29,7 +29,7 @@ module.exports={
   "ja": {
     "combat.enroute": "道中大破撤退",
     "combat.targetS": "目標マス S 勝",
-    "combat.referenceCases": "参考ケース",
+    "combat.referenceCases": "シミュレーション結果",
     "combat.flagshipDamageLabel": "目標マス敵旗艦の平均損傷",
     "combat.targetNotReached": "目標マス未到達",
     "combat.flagshipDamage": "目標マス敵旗艦の平均損傷 {percent}%",
@@ -77,7 +77,7 @@ module.exports={
   "zhTW": {
     "combat.enroute": "道中大破撤退",
     "combat.targetS": "目標點 S 勝",
-    "combat.referenceCases": "參考情境",
+    "combat.referenceCases": "模擬結果",
     "combat.flagshipDamageLabel": "目標點敵方旗艦平均損傷",
     "combat.targetNotReached": "未抵達目標點",
     "combat.flagshipDamage": "目標點敵方旗艦平均損傷 {percent}%",

@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {render}=require('../../src/ui/components/enemy_threat_card');
+const {render,compact}=require('../../src/ui/components/enemy_threat_card');
 const h=(type,props,...children)=>({type,props:props||{},children:children.flat()});
 const text=node=>node==null?'':typeof node==='object'?(node.children||[]).map(text).join(' '):String(node);
 const all=(node,predicate)=>!node||typeof node!=='object'?[]:[...(predicate(node)?[node]:[]),...(node.children||[]).flatMap(child=>all(child,predicate))];
@@ -11,6 +11,9 @@ test('detailed threat card shows the documented enemy equipment, stats and asses
   const body=text(view);assert.match(body,/耐久 58/);assert.match(body,/火力 40/);
   assert.doesNotMatch(body,/32 \/ 40|8inch三連装砲|21inch魚雷前期型/);
   assert.deepEqual(all(view,node=>node.props.className==='paa-wb-mechanism').map(node=>text(node).trim()),['炮击','雷击']);
+  const statBox=all(view,node=>node.props.className==='paa-enemy-detail-stat-box')[0];
+  assert.deepEqual(statBox.children.map(node=>node.type),['dl']);
+  assert.equal(all(statBox,node=>node.type==='dd').length,5);
   const footer=all(view,node=>node.props.className==='paa-enemy-detail-footer')[0];
   assert.deepEqual(footer.children.map(node=>node.props.className),['paa-enemy-detail-mechanisms','paa-enemy-detail-equipment']);
   const items=all(view,node=>node.type===icon).map(node=>node.props.item);
@@ -66,7 +69,23 @@ test('unknown identities do not borrow equipment, stats or mechanism claims from
   assert.doesNotMatch(text(view),/8inch|58|炮击/);
 });
 
-test('a multi-variant family is identified as a representative rather than a certain encounter',()=>{
-  const view=render(h,{enemy:{apiId:1509,name:'重巡RI级',nodes:['F'],variantCount:2},store:{},portrait:null,EquipmentIcon:()=>null});
-  assert.match(text(view),/代表型号/);
+test('names preserve full text and explain a grouped model on hover in either card size',()=>{
+  const {getLocale,setLocale}=require('../../src/shared/i18n'),previous=getLocale();
+  try{
+    for(const [locale,family,model] of [['zh-CN','重巡RI级','重巡RI级 flagship'],['zh-TW','重巡RI級','重巡RI級 flagship'],['ja-JP','重巡リ級','重巡リ級flagship']]){
+      setLocale(locale);
+      for(const card of [compact,render]){
+        const title=(variantCount,identityVerified=true)=>all(card(h,{enemy:{apiId:1527,nodes:['F'],variantCount,identityVerified},
+          displayName:family,EquipmentIcon:()=>null}),node=>node.props.className==='paa-threat-name')[0];
+        const grouped=title(2),single=title(1),unknown=title(2,false);
+        assert.equal(text(grouped),family);assert.equal(grouped.props.tabIndex,0);
+        const [fullName,detail]=grouped.props['data-tooltip'].split('\n');
+        assert.equal(fullName,family);assert.ok(detail.includes('2')&&detail.includes(model));
+        assert.equal(grouped.props['data-tooltip-overflow'],undefined);
+        for(const node of [single,unknown]){
+          assert.equal(node.props['data-tooltip'],family);assert.equal(node.props['data-tooltip-overflow'],true);
+        }
+      }
+    }
+  }finally{setLocale(previous);}
 });

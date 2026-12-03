@@ -1,6 +1,17 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {createQuestFocus,rows}=require('../../src/ui/components/quest_focus');
+test('normal-map related tasks stay bottom aligned when folded and through focus transitions',()=>{
+  const styles=require('../../src/ui/shell/styles');
+  assert.match(styles,/\.paa-workbench\[data-kind=normal\] \.paa-wb-left:not\(\[data-quest-focus=true\]\)>\.paa-quest-section\s*\{[^}]*margin-top:auto/);
+  assert.match(styles,/\.paa-workbench:is\([^)]*\[data-kind=normal\][^)]*\) \.paa-wb-left\[data-quest-transition\]>\.paa-quest-section\s*\{[^}]*margin-top:auto/);
+});
+test('only expanded route rules and battle details reduce the normal-map task footer and its selected list',()=>{
+  const styles=require('../../src/ui/components/panel_layout_styles');
+  const compressionRules=styles.match(/[^{}]*\.paa-wb-left[^{}]*\.paa-quest-(?:section|selected-compact)\s*\{[^{}]*(?:padding-block:6px|max-height:min\(72px,10vh\))[^{}]*\}/g);
+  assert.equal(compressionRules?.length,2);
+  for(const rule of compressionRules)assert.match(rule,/:has\(\.paa-wb-route-requirements\[data-open=true\],\.paa-balance-toggle\[aria-expanded=true\]\)/);
+});
 test('task focus uses one viewport bottom and updates when resized',()=>{
   for(const top of [100,145,210]){
     let effect,resize;const styles={},root={scrollTop:120,getBoundingClientRect:()=>({bottom:900})};
@@ -73,13 +84,14 @@ test('opening freezes visible section heights before changing their flex layout'
   const ignored={classList:{contains:name=>name==='paa-quest-section'},getClientRects:()=>[{}],
     getBoundingClientRect:()=>{throw Error('task card must not be frozen');}};
   const win={CSS:{supports:()=>true},matchMedia:()=>({matches:false}),getComputedStyle:()=>({rowGap:'8px'}),setTimeout:()=>1,clearTimeout(){}};
-  const node={children:[section,ignored],ownerDocument:{defaultView:win},querySelector:()=>({getBoundingClientRect:()=>({height:74})}),
+  const node={children:[section,ignored],ownerDocument:{defaultView:win},querySelector:()=>({getBoundingClientRect:()=>({height:38})}),
     style:{setProperty:(name,value)=>{nodeStyles[name]=value;},removeProperty:name=>{delete nodeStyles[name];}},setAttribute:(name,value)=>{attributes[name]=value;events.push(name);},
     removeAttribute:name=>{delete attributes[name];events.push('remove '+name);},get offsetHeight(){return 200;}};
   const use=createQuestFocus({useRef:()=>({current:node}),useLayoutEffect:()=>{},useEffect:()=>{}});
   use(false,false,()=>{}).change(true);
   assert.equal(values['--paa-quest-origin-height'],'216.25px');
   assert.equal(nodeStyles['--paa-quest-origin-gap'],'8px');
+  assert.equal(nodeStyles['--paa-quest-collapsed-height'],'38px');
   assert(events.indexOf('measure')<events.indexOf('data-quest-transition'));
   assert(events.indexOf('data-quest-preparing')<events.indexOf('data-quest-transition'));
   assert.equal(attributes['data-quest-preparing'],undefined);
@@ -125,8 +137,8 @@ test('a changed viewport remeasures the collapsed layout before starting the clo
   win.innerHeight=700;use(true,false,value=>{changed=value;}).change(false);
   assert.equal(changed,false);assert.equal(values['--paa-quest-origin-height'],undefined);
   assert.equal(attrs['data-quest-transition'],undefined);assert.equal(attrs['data-quest-preparing'],'true');
-  height=135;taskHeight=80;taskTop=276;use(false,false,()=>{});effects.at(-1)();
-  assert.equal(values['--paa-quest-origin-height'],'135px');assert.equal(styles['--paa-quest-collapsed-height'],'80px');
+  height=135;taskHeight=40;taskTop=276;use(false,false,()=>{});effects.at(-1)();
+  assert.equal(values['--paa-quest-origin-height'],'135px');assert.equal(styles['--paa-quest-collapsed-height'],'40px');
   assert.equal(styles['--paa-quest-rows-height'],'104px','keep the task card at its original focused position');
   assert.equal(attrs['data-quest-transition'],'true');assert.equal(attrs['data-quest-preparing'],undefined);
   assert.equal(attrs['data-quest-focus'],undefined);timer();assert.equal(values['--paa-quest-origin-height'],undefined);
