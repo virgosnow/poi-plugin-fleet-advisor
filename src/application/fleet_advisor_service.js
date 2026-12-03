@@ -466,7 +466,8 @@ class FleetAdvisorService {
     args=pageQueries.recommendationArgs(snapshot.store,args);
     const filtered=selectionFilters.planningStore(snapshot.store,filters);
     const input=kind==='expedition'?expeditionPlanningStore(filtered,args.fleet??2):reserveLandBaseEquipment(filtered,args.landBaseEquipmentIds);
-    const result=await this.recommendations.run(method,input,{...args,automaticFilters:filters},onProgress,isCurrent);
+    const result=await this.recommendations.run(method,input,{...args,automaticFilters:filters,
+      ...(kind==='normal'?{includeSaury:this.getSauryUiEnabled()}: {})},onProgress,isCurrent);
     pageQueries.verifyConstraints(result,args,false,snapshot.store);
     const reason=selectionFilters.structuredEvaluator(snapshot.store,kind,filters,args.fleet??(kind==='expedition'?2:1)),counts={},details={};
     let excluded=0;
@@ -496,7 +497,7 @@ class FleetAdvisorService {
   async recommendNormalEquipment(args,onProgress,isCurrent){
     const snapshot=this.snapshots.get(args.snapshotId);
     const original=args.landBases!==undefined?args.scheme:null;
-    args={...this.equipmentRecommendationArgs(snapshot.store,args),automaticFilters:this.getRecommendationFilters().normal};
+    args={...this.equipmentRecommendationArgs(snapshot.store,args),automaticFilters:this.getRecommendationFilters().normal,includeSaury:this.getSauryUiEnabled()};
     let ids=args.landBaseEquipmentIds||[];
     if(args.landBases!==undefined){
       const check=landBaseRecommendation.validatePlan(snapshot.store,{area:args.area,bases:args.landBases,scheme:original});

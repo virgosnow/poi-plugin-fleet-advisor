@@ -292,7 +292,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       kind==='normal'?revision:store.info?.maps,kind==='normal'?null:selectedMap?.api_gauge_num],()=>phaseForRoute(mapRoute),
       {revalidateOnResume:kind!=='normal'||busy});
     const settings={kind,fleet,area,target,phase:effectivePhase,missionId,revision};
-    const filterKey=selectionSettings?JSON.stringify(selectionSettings):null;
+    const filterKey=kind==='normal'&&!sauryUiEnabled?JSON.stringify([selectionSettings,false]):
+      selectionSettings?JSON.stringify(selectionSettings):null;
     const conditionKey=JSON.stringify([kind,area,target,phase,'clear',style,missionId,goal,filterKey,...(selectedQuests.length?[selectedQuests]:[])]);
     latest.current=conditionKey;
     routeCombatContext.current=JSON.stringify([conditionKey,fleet,excluded]);

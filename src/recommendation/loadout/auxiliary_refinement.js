@@ -24,6 +24,7 @@ function propose(store,scheme,inventory,profile,heldSlots,limit){
   const targets=scheme.ships.map(e=>value.targetFor(store,e)),special=fleetSpecialAttacks(targets,scheme.ships);
   const air=value.airExposure(store,profile),los=value.losNeeded(store,profile,profile?.area);
   const allIds=scheme.ships.flatMap(e=>[...e.slots,e.ex]).filter(id=>id>0),baseAa=value.antiAirScore(store,scheme,profile).value;
+  const spareRadar=allIds.filter(id=>RADAR.has(type(id))).length>1;
   const stock=new Map(inventory.map(i=>[i.id,i]));
   const merit=e=>{const p=value.plannedStats(store,e);return p.firePower*30+p.torpedo*16+p.armor*9+p.antiAir*3*air;};
   const candidates=[];
@@ -31,13 +32,17 @@ function propose(store,scheme,inventory,profile,heldSlots,limit){
     if(store.info.ships[entry.id].api_slot_ex===0)continue;
     const keep=holds.get(entry.id)||{},positions=entry.slots.map((_,k)=>k).concat('ex').filter(k=>
       !keep[k]&&((k==='ex'?entry.ex:entry.slots[k])<=0||AUX.has(type(k==='ex'?entry.ex:entry.slots[k]))));
-    if(!positions.length||!entry.slots.some(id=>AUX.has(type(id)))||entry.ex>0&&!AUX.has(type(entry.ex)))continue;
+    const expansionOnly=!entry.slots.some(id=>AUX.has(type(id)));
+    if(!positions.length||entry.ex>0&&!AUX.has(type(entry.ex))||
+      expansionOnly&&(!spareRadar||!RADAR.has(type(entry.ex))||keep.ex||!entry.slots.every(id=>id>0)))continue;
     const target=value.targetFor(store,entry),oldCi=fleetAntiAir([target]),oldModes=night.surfaceModes(target);
     const oldTerm=oldModes.some(m=>m.coefficient)?night.fixedTerm(target,scheme.ships[0].id===entry.id).term:null;
     const critical=special.has(entry.id)?target.items.filter(e=>RADAR.has(e.type)).map(e=>e.id):[];
     const mutable=new Set(positions.map(k=>k==='ex'?entry.ex:entry.slots[k]).filter(id=>id>0));
     const reserved=new Set(allIds.filter(id=>!mutable.has(id)));
-    const pool=inventory.filter(i=>AUX.has(Number(i.master.api_type[2]))&&!reserved.has(i.id));
+    // A surplus expansion radar can trade places with a lookout even when
+    // every main slot is reserved for weapons and aircraft.
+    const pool=inventory.filter(i=>(expansionOnly?Number(i.master.api_type[2])===39:AUX.has(Number(i.master.api_type[2])))&&!reserved.has(i.id));
     const legal=(id,k)=>{try{const i=stock.get(id);return i&&canEquip(store,entry.id,id,k)&&
       (!i.sourceShipId||i.sourceShipId===entry.id||acceptsOtherSlot(store,entry.id,id,k));}catch(_){return false;}};
     const ownBest=[],seen=new Set(),oldMerit=merit(entry);
@@ -58,7 +63,9 @@ function propose(store,scheme,inventory,profile,heldSlots,limit){
       const proposed={...scheme,ships:scheme.ships.map(e=>e.id===entry.id?trial:e)};
       const nextAa=value.antiAirScore(store,proposed,profile).value;if(nextAa<baseAa-1e-8)return;
       const gain=merit(trial)-oldMerit+(nextAa-baseAa)*20;
-      perf.count('loadout.auxiliary.screened');if(gain<=1e-8)return;
+      perf.count('loadout.auxiliary.screened');// Radar and lookout provide different combat effects. Let the full route
+      // scorer compare this trade even if raw ship stats alone favor radar.
+      if(!expansionOnly&&gain<=1e-8)return;
       ownBest.push({scheme:proposed,gain,shipId:entry.id});
       ownBest.sort((a,b)=>b.gain-a.gain);if(ownBest.length>2)ownBest.length=2;
     };

@@ -394,13 +394,15 @@ function* normalFleetSteps(store,args){
   if(args.routeKey!==undefined){
     const selected=routePlans.routeOptions(args.area,args.target||'boss',args.phase).find(o=>o.key===args.routeKey);
     if(!selected)throw error('INVALID_QUERY','Unknown routeKey for this area, target and phase');
+    if(selected.saury&&args.includeSaury===false)throw error('INVALID_QUERY','秋刀鱼活动已关闭');
     if(selected.fallback)throw error('INVALID_QUERY','自适应路线仅在预设路线均无方案时自动搜索');
     return yield* searchNormalFleet(store,{...args,phase:selected.phase||args.phase},[selected]);
   }
   // The complete catalog is cheap to browse; fleet/equipment search is scoped
   // to one gauge. Explicit phases and route keys still allow planning ahead.
   const phase=args.phase||((args.target||'boss')==='boss'?routePlans.currentPhase(args.area,store):undefined);
-  const scoped={...args,phase},options=routePlans.recommendedOptions(args.area,args.target||'boss',phase,args.automaticFilters);
+  const scoped={...args,phase},options=routePlans.recommendedOptions(args.area,args.target||'boss',phase,args.automaticFilters)
+    .filter(option=>args.includeSaury!==false||!option.saury);
   const fallback=options.find(option=>option.fallback),curated=options.filter(option=>!option.fallback);
   if(!fallback)return yield* searchNormalFleet(store,scoped,curated);
   if(!curated.length)return yield* searchNormalFleet(store,scoped,[fallback],false);
@@ -1357,8 +1359,12 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       '在本轮有界搜索中未找到到达率可确认的可用编成；不等于不存在解') })};
 }
 
-function recommendNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=[],routeKey,automaticFilters,landBases,combatBaseline}){
-  if(!phase&&routeKey)phase=routePlans.routeOptions(area,target).find(r=>r.key===routeKey)?.phase;
+function recommendNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=[],routeKey,automaticFilters,landBases,combatBaseline,includeSaury}){
+  if(routeKey&&(!phase||includeSaury===false)){
+    const selected=routePlans.routeOptions(area,target,phase).find(row=>row.key===routeKey);
+    if(selected?.saury&&includeSaury===false)throw error('INVALID_QUERY','秋刀鱼活动已关闭');
+    phase=phase||selected?.phase;
+  }
   return withEquipmentIndexCache(store,()=>searchNormalEquipment(store,{scheme,area,target,phase,heldSlots,routeKey,automaticFilters,landBases,combatBaseline}));
 }
 function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=[],routeKey,automaticFilters,landBases,combatBaseline}){

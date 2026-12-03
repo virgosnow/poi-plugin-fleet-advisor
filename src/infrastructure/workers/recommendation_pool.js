@@ -105,12 +105,12 @@ class RecommendationPool {
     const hulls=batch.kind==='hulls',fitting=['path-fit','los-fit','combat','refinement','speed-fit','speed-refit'].includes(batch.kind);
     // Finalists are few but expensive. Reuse already warm workers for small
     // fitting batches; a tiny map should not start a pool just for this stage.
-    const minimum=fitting&&this.workers.length?4:24;
-    if(this.size===1||(hulls?batch.estimatedWork<2000:batch.items.length<minimum))return fallback();
+    const minimum=(fitting||batch.finalAsw)&&this.workers.length?4:24;
+    if(this.size===1||batch.finalAsw&&!this.workers.length||(hulls?batch.estimatedWork<2000:batch.items.length<minimum))return fallback();
     // Registration is per invocation, even if a caller reuses a batch object
     // with a new phase/held-slot query after the previous invocation completed.
     batch={...batch};
-    const count=hulls?this.size:Math.min(this.size,Math.max(
+    const count=hulls?this.size:Math.min(batch.finalAsw?this.workers.length:this.size,Math.max(
       Math.ceil(batch.items.length/(fitting?2:24)),
       batch.kind==='gear'?Math.min(this.workers.length,Math.ceil(batch.items.length/2)):0));
     // Fleet sizes are uneven workloads. Give every worker an interleaved part

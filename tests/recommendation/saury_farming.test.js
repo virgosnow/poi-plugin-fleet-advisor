@@ -61,6 +61,23 @@ test('3-2 J retreat and J-K fishing routes are selectable and recommend a fixed 
   }
   assert.equal(JSON.stringify(store),before);
 });
+test('the inactive season rejects a fishing request before fleet generation',()=>{
+  const {recommendNormalFleet,recommendNormalEquipment}=require('../../src/recommendation/normal');
+  for(const run of [recommendNormalFleet,recommendNormalEquipment])
+    assert.throws(()=>run(fixture(),{area:'1-4',routeKey:'guide:1-4-light-saury',includeSaury:false}),/秋刀鱼活动已关闭/);
+});
+test('automatic fleet search honors the event setting in its worker batches',async()=>{
+  const {recommendNormalFleetParallel}=require('../../src/recommendation/normal');
+  for(const includeSaury of [false,true]){
+    const searched=new Set();
+    await recommendNormalFleetParallel(fixture(),{area:'1-4',includeSaury},(batch,local)=>{
+      for(const row of batch.routes||[])searched.add(row.key);
+      return local();
+    });
+    assert(searched.has('guide:1-4-light'));
+    assert.equal(searched.has('guide:1-4-light-saury'),includeSaury);
+  }
+});
 test('route summary distinguishes known inventory from a missing synchronization',()=>{
   const render=require('../../src/ui/components/saury_route_summary');
   const h=(type,props,...children)=>({type,props:props||{},children});
