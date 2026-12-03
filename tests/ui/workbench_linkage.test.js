@@ -237,19 +237,32 @@ test('saury field uses one row and all known nodes remain marked without a fishi
   const now=Date.now(),rows=Array.from({length:20},(_,i)=>({at:now-i,area:'3-2',node:'J',fish:i<5?1:0}));
   h.service.getSauryHistory=()=>({...require('../../src/infrastructure/persistence/saury_history').summarize(rows,'3-2'),field:require('../../src/domain/routes/saury_field_estimate').estimateField(rows,'3-2',now)});
   let tree=h.render(),map=h.find(tree,n=>n.props['aria-label']==='海域地图与攻略进度');
-  assert(h.find(map,n=>n.props.className==='paa-saury-box'));
-  assert(h.find(tree,n=>n.props['data-kind']==='saury'));
+  assert(h.find(map,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
+  assert(!h.find(tree,n=>n.props['data-kind']==='saury'));
   assert(!h.find(tree,n=>n.props.className==='paa-resource-guidance'));
   h.set('target','boss');h.set('mapRoute','guide:3-2-01');tree=h.render();map=h.find(tree,n=>n.props['aria-label']==='海域地图与攻略进度');
-  const list=h.find(map,n=>n.props.className==='paa-saury-box');assert(list);
+  const list=h.find(map,n=>n.props.className==='paa-wb-progress-list');assert(list);
   const field=h.find(list,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field');assert(field);
-  assert(h.find(list,n=>n.props.className==='paa-saury-box-icon'));assert.match(JSON.stringify(field),/偏少/);
+  assert(h.find(field,n=>n.props.className==='paa-saury-icon'));assert.match(JSON.stringify(field),/偏少/);
   assert(!h.find(list,n=>n.props['aria-label']==='秋刀鱼出鱼记录'));
   const fish=h.find(map,n=>n.props.className==='paa-map-saury-marker');assert(fish);
   assert.match(fish.props['data-tooltip'],/秋刀鱼打捞点/);assert.match(fish.props['data-tooltip'],/近期出鱼率约 25%（5\/20）/);
   assert.match(h.find(map,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field').props['data-tooltip'],/秋刀鱼库存：7 条[\s\S]*J 点：5 条/);
   assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-map-saury-marker'));
-  assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-saury-box'));
+  assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
+});
+
+test('boss and fishing progress share the list and use the selected locale',()=>{
+  const i18n=require('../../src/shared/i18n'),previous=i18n.getLocale();
+  try{for(const [locale,name,observing] of [['zh-CN','秋刀鱼','观察中'],['zh-TW','秋刀魚','觀察中'],['ja-JP','秋刀魚','観察中']]){
+    i18n.setLocale(locale);
+    const h=harness('normal');h.set('area','7-4');h.set('catalog',[{area:'7-4',bossNodes:['P']}]);
+    h.store.info.maps={74:{api_gauge_type:1,api_gauge_num:1,api_required_defeat_count:5,api_defeat_count:1}};
+    const list=h.find(h.render(),n=>n.props.className==='paa-wb-progress-list');
+    const [boss,fish]=list.children;assert(boss.props['data-state']);assert(h.find(boss,n=>n.type==='progress'));
+    assert.equal(boss.children.length,3);assert.equal(fish.children.length,3);
+    assert.equal(fish.children[0].children[1],name);assert.equal(fish.children[2].children[0],observing);
+  }}finally{i18n.setLocale(previous);}
 });
 
 test('both map sizes show rates on the fishing node and badge without a separate rate row',async()=>{
@@ -261,8 +274,9 @@ test('both map sizes show rates on the fishing node and badge without a separate
     const fish=h.find(node,n=>n.props.className==='paa-map-saury-marker');assert(fish);
     assert.equal(fish.props['data-tooltip'],'J 点 · 秋刀鱼打捞点\nS 胜出鱼率约 48%');
     assert(node.props['data-tooltip'].includes(fish.props['data-tooltip']));
-    const box=h.find(map,n=>n.props.className==='paa-saury-box');
-    assert(h.find(box,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
+    const field=h.find(map,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field');assert(field);
+    assert.equal(field.children[0].children[1],'秋刀鱼');
+    assert(!h.find(map,n=>n.props['data-kind']==='saury'));
     assert(!h.find(map,n=>n.props.className==='paa-saury-point-rates'));
   };
   const compact=()=>h.find(h.render(),n=>n.props['aria-label']==='海域地图与攻略进度');
@@ -277,14 +291,14 @@ test('ordinary routes mark known fishing points on both maps while the event is 
     h.set('catalog',[{area,bossNodes:[area==='1-4'?'L':area==='1-5'?'J':'P']}]);
     const tree=h.render();assert(require('../../src/domain/routes/saury').nodes[area].includes(target));
     assert(h.find(tree,n=>n.props.className==='paa-map-saury-marker'),`${area} ${target} marker`);
-    assert(h.find(tree,n=>n.props.className==='paa-saury-box'));
+    assert(h.find(tree,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
     h.set('mapExpanded',true);const expanded=h.render(),dialog=h.find(expanded,n=>n.type==='dialog');
-    assert(h.find(dialog,n=>n.props.className==='paa-map-saury-marker'));assert(h.find(dialog,n=>n.props.className==='paa-saury-box'));
+    assert(h.find(dialog,n=>n.props.className==='paa-map-saury-marker'));assert(h.find(dialog,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
     assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-map-saury-marker'));
   }
   const empty=harness('normal');empty.set('area','2-2');empty.set('target','boss');empty.set('catalog',[{area:'2-2',bossNodes:['K']}]);
-  const map=empty.render();assert(empty.find(map,n=>n.props['data-kind']==='saury'));
-  assert(empty.find(map,n=>n.props.className==='paa-saury-field-empty'));
+  const map=empty.render();assert(!empty.find(map,n=>n.props['data-kind']==='saury'));
+  assert(empty.find(map,n=>n.props.className==='paa-wb-progress paa-saury-field-empty'));
   assert(!empty.find(map,n=>n.props.className==='paa-saury-point-rate'));
   const h=harness('normal');h.set('area','3-4');h.set('target','boss');h.set('catalog',[{area:'3-4',bossNodes:['P']}]);
   const picker=h.find(h.render(),n=>n.type?.name==='RoutePicker');
@@ -3509,8 +3523,8 @@ test('progress renders one compact boss row per stage, including completed and u
   h.set('area','7-3');h.set('phase','gauge1');
   h.store.info.maps={73:{api_gauge_type:1,api_gauge_num:2,api_required_defeat_count:4,api_defeat_count:1}};
   const list=h.find(h.render(),n=>n.props.className==='paa-wb-progress-list');
-  assert.equal(list.children.length,2);
-  const [first,second]=list.children;
+  const bossRows=list.children.filter(row=>row?.props['data-state']);assert.equal(bossRows.length,2);
+  const [first,second]=bossRows;
   assert.equal(first.props['data-tooltip'],undefined);assert.equal(second.props['data-tooltip'],undefined);
   assert.equal(list.props['data-has-current'],true);
   assert.equal(first.props['aria-current'],undefined);assert.equal(second.props['aria-current'],'step');
@@ -3520,14 +3534,17 @@ test('progress renders one compact boss row per stage, including completed and u
   assert.equal(h.find(first,n=>n.type==='progress').props.value,0);
   assert.equal(h.find(second,n=>n.type==='progress').props.value,3);
   const icon=h.find(heading,n=>n.props.className==='paa-map-boss-icon');
-  assert.equal(icon.props.width,15);assert.equal(icon.props.height,15);
+  assert.equal(icon.props.width,18);assert.equal(icon.props.height,18);
+  const fishIcon=h.find(list,n=>n.props.className==='paa-saury-icon');
+  assert.equal(fishIcon.props.width,icon.props.width);assert.equal(fishIcon.props.height,icon.props.height);
   assert.equal(h.find(icon,n=>n.type==='image').props.href,require('../../src/ui/maps/map_assets').bossDisplaySymbol.image,'Boss progress uses the same adjusted game sprite');
   h.set('area','7-5');
   const unknown=h.find(h.render(),n=>n.props.className==='paa-wb-progress-list');
-  assert.equal(unknown.children.length,3);assert.equal(unknown.props['data-has-current'],false);
-  assert(unknown.children.every(row=>h.find(row,n=>n.props.className==='paa-wb-progress-unknown')));
+  assert.equal(unknown.children.filter(row=>row?.props['data-state']).length,3);assert.equal(unknown.props['data-has-current'],false);
+  assert(unknown.children.filter(row=>row?.props['data-state']).every(row=>h.find(row,n=>n.props.className==='paa-wb-progress-unknown')));
   h.set('area','1-1');h.set('phase','');h.store.info.maps[11]={api_cleared:1};
-  const tree=h.render();assert(!h.find(tree,n=>n.props.className==='paa-wb-progress-list'));
+  const tree=h.render(),onlyFish=h.find(tree,n=>n.props.className==='paa-wb-progress-list');
+  assert.equal(onlyFish.children.length,1);assert(h.find(onlyFish,n=>n.props.className==='paa-saury-icon'));
   const mapSection=h.find(tree,n=>n.props.className==='paa-wb-map-section');
   assert(h.find(mapSection,n=>n.props.className==='paa-route-preview'));
   assert(!h.find(tree,n=>n.props.className==='paa-wb-map-divider'),'map section border replaces the loose divider');

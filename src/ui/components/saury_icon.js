@@ -6,7 +6,7 @@ function glyph(h){
     h('circle',{className:'paa-saury-eye',cx:-.45,cy:-.08,r:.13})];
 }
 function icon(h){
-  return h('svg',{className:'paa-saury-icon',viewBox:'-1 -1 2 2',width:15,height:15,'aria-hidden':true},
+  return h('svg',{className:'paa-saury-icon',viewBox:'-1 -1 2 2',width:18,height:18,'aria-hidden':true},
     h('circle',{className:'paa-saury-badge',r:1}),...glyph(h));
 }
 module.exports={glyph,icon};

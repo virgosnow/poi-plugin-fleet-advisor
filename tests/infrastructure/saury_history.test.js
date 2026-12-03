@@ -74,23 +74,37 @@ test('activity display preference persists independently of game and other setti
 });
 test('field tooltip shows inventory and observed catches without inventing unknown results',()=>{
   const render=require('../../src/ui/components/saury_history'),h=(type,props,...children)=>({type,props:props||{},children});
-  assert.match(render(h,{area:'2-1'}).children.join(''),/暂无已确认的秋刀鱼打捞点/);
+  assert.match(JSON.stringify(render(h,{area:'2-1'})),/暂无已确认的秋刀鱼打捞点/);
   const store=state('one'),history={points:[{node:'J',known:3,fish:2},{node:'K',known:2,fish:0},{node:'L',known:0,fish:0}]};
   const view=render(h,{area:'3-2',history,store}),tip=view.props['data-tooltip'];
   assert.equal(tip,'秋刀鱼库存：0 条\n本海域本机已记录渔获\nJ 点：2 条\nK 点：0 条\nL 点：结果未确认');
-  assert.match(JSON.stringify(view),/渔场估算/);assert.doesNotMatch(tip,/48 小时|真实鱼量/);
+  assert.equal(view.children[0].children[0].props.className,'paa-saury-icon');assert.equal(view.children[0].children[1],'秋刀鱼');assert.doesNotMatch(tip,/48 小时|真实鱼量/);
   assert.match(render(h,{area:'3-2',history:{points:[]}}).props['data-tooltip'],/库存：未同步[\s\S]*J 点：暂无记录/);
   assert.match(render(h,{area:'3-2',history:{error:'failed'},store}).props['data-tooltip'],/记录读取或保存失败/);
 });
-test('field indicator starts in observation and updates with early confirmed misses',()=>{
+test('field indicator exposes the estimated status for coloring and the matching number of filled segments',()=>{
   const render=require('../../src/ui/components/saury_history'),{estimateField}=require('../../src/domain/routes/saury_field_estimate');
   const h=(type,props,...children)=>({type,props:props||{},children}),now=Date.now(),store=state('one');
-  const view=rows=>render(h,{area:'3-2',store,history:{field:estimateField(rows,'3-2',now)}});
-  const misses=Array.from({length:3},(_,i)=>({area:'3-2',node:'J',at:now-i,fish:0}));
-  const level=v=>v.children[1].children.filter(row=>row.props['data-filled']).length;
-  assert.match(view([]).props['aria-label'],/观察中/);assert.equal(level(view([])),4);
-  assert.match(view(misses.slice(0,1)).props['aria-label'],/观察中/);assert.equal(level(view(misses.slice(0,1))),3);
-  assert.equal(level(view(misses.slice(0,2))),2);
-  assert.match(view(misses).props['aria-label'],/疑似枯竭/);assert.equal(level(view(misses)),1);
-  assert.match(render(h,{area:'3-2',store,history:{error:'failed'}}).props['aria-label'],/读取失败/);
+  const cases=[
+    [[], 'assumedUnfished', '观察中', 4],
+    [[0], 'observing', '观察中', 3],
+    [[0,0], 'observing', '观察中', 2],
+    [[1,0,1], 'active', '活跃', 4],
+    [[0,1,0,0], 'low', '偏少', 3],
+    [[0,0,0,0,0,0,0,1], 'scarce', '稀少', 2],
+    [[0,0,0], 'possiblyDepleted', '疑似枯竭', 1]
+  ];
+  for(const [catches,status,label,filled] of cases){
+    const rows=catches.map((fish,i)=>({area:'3-2',node:'J',at:now-catches.length+i,fish}));
+    const field=estimateField(rows,'3-2',now);
+    const view=render(h,{area:'3-2',store,history:{field}});
+    const [,bar,value]=view.children;
+    assert.equal(bar.props['data-status'],status);
+    assert.equal(bar.props['aria-label'],label);
+    assert.equal(value.children[0],label);
+    assert.deepEqual(bar.children.map(segment=>segment.props['data-filled']),[1,2,3,4].map(i=>i<=filled));
+  }
+  const failed=render(h,{area:'3-2',store,history:{error:'failed',field:{status:'active'}}});
+  assert.equal(failed.children[1].props.className,'paa-wb-progress-unknown');
+  assert.match(failed.props['aria-label'],/读取失败/);
 });

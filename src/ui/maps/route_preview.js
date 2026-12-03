@@ -7,7 +7,7 @@ const {actualMapLayout,bossSymbol,startSymbol,bossDisplaySymbol}=require('./map_
 const {positions:airbasePositions,airbaseSymbol}=require('./airbase_markers');
 const {mapPan}=require('./map_pan');
 const {probabilityMarkers,layoutProbabilityLabels,reprojectProbabilityLabels}=require('./route_probabilities');
-const {glyph:sauryGlyph,icon:sauryLegendIcon}=require('../components/saury_icon');
+const {glyph:sauryGlyph}=require('../components/saury_icon');
 const {maps:landBaseMaps}=require('../../../data/sortie/land_base/maps.json');
 const {nodeRadius:landBaseNodeRadius}=require('../../domain/combat/land_base');
 // Color and shape communicate encounter types independently of route selection.
@@ -375,7 +375,6 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
             ...compactMarker(h,{x:0,y:0,radius:14,kind})):icon(h,type),t(type.label))),
       layout.nodes.some(node=>active.has(node.id)&&typeOf(node.kind)===TYPES.unknown)?h('span',
         {style:{'--paa-node-color':TYPES.unknown.color}},icon(h,TYPES.unknown),t('资料不足')):null,
-      sauryPoints?h('span',{'data-kind':'saury'},sauryLegendIcon(h),t('秋刀鱼打捞点')):null,
       !compact&&layout.nodes.some(node=>active.has(node.id)&&node.boss)?h('span',null,bossIcon(h),'Boss'):null),
     h('div',{className:'paa-map-caption'},h('span',null,t('青色路线与亮色节点：当前路线 · 灰色节点：其他点')),
       layout.real&&zoomed?h('span',null,t('按住鼠标左键拖动地图')):null,
