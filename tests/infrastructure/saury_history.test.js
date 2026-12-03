@@ -30,7 +30,7 @@ test('missing, capped and ambiguous outcomes never become false misses',()=>{
 test('new 1-4 I, 1-5 H and 3-4 N cells persist as separate fishing observations',t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-saury-new-cells-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   let time=Date.parse('2026-11-30T00:00:00Z');const tracker=new SauryHistory(dir,{now:()=>time++}),store=state('one');
-  for(const [world,map,cell,node] of [[1,4,9,'I'],[1,5,8,'H'],[3,4,14,'N']]){
+  for(const [world,map,cell,node] of [[1,1,2,'B'],[1,4,9,'I'],[1,5,8,'H'],[3,4,14,'N']]){
     tracker.observe({path:'/kcsapi/api_req_map/start',postBody:{api_maparea_id:world,api_mapinfo_no:map},body:{api_no:cell}},store);
     tracker.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:'S',api_get_eventitem:{api_id:68,api_count:1}}},store);
     const point=tracker.view(store,`${world}-${map}`).points.find(row=>row.node===node);
@@ -38,6 +38,9 @@ test('new 1-4 I, 1-5 H and 3-4 N cells persist as separate fishing observations'
   }
   const reloaded=new SauryHistory(dir,{now:()=>time});
   assert.equal(reloaded.view(store,'3-4').points.find(row=>row.node==='N').fish,1);
+  const cells=require('../../data/saury_cell_routes.json');
+  for(const [area,nodes] of Object.entries(require('../../src/domain/routes/saury').nodes))
+    assert(nodes.every(node=>Object.values(cells[area]).includes(node)),area);
 });
 test('confirmed fishing results silently update the field warning as they are recorded',t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-saury-field-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -71,7 +74,7 @@ test('activity display preference persists independently of game and other setti
 });
 test('field tooltip shows inventory and observed catches without inventing unknown results',()=>{
   const render=require('../../src/ui/components/saury_history'),h=(type,props,...children)=>({type,props:props||{},children});
-  assert.equal(render(h,{area:'2-1'}),null);
+  assert.match(render(h,{area:'2-1'}).children.join(''),/暂无已确认的秋刀鱼打捞点/);
   const store=state('one'),history={points:[{node:'J',known:3,fish:2},{node:'K',known:2,fish:0},{node:'L',known:0,fish:0}]};
   const view=render(h,{area:'3-2',history,store}),tip=view.props['data-tooltip'];
   assert.equal(tip,'秋刀鱼库存：0 条\n本海域本机已记录渔获\nJ 点：2 条\nK 点：0 条\nL 点：结果未确认');

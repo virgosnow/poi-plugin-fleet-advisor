@@ -5471,44 +5471,6 @@
         }
       ]
     },
-    "3-2:J": {
-      "source": "https://wikiwiki.jp/kancolle/北方海域/3-2",
-      "routingSource": "https://zh.kcwiki.cn/wiki/%E5%8C%97%E6%96%B9%E6%B5%B7%E5%9F%9F/3-2",
-      "fishingSource": "https://kankorekore.2-d.jp/s309/",
-      "target": "J",
-      "category": "saury",
-      "routes": [
-        {
-          "id": "3-2-saury-j",
-          "key": "guide:3-2-saury-j",
-          "name": "J点撤退",
-          "nodes": ["C", "G", "J"],
-          "templates": [[[11, 18], [7], [2], [2], [2], [2]]],
-          "fleetRequirement": {"all": [{"shipCount": {"exact": 6}}, {"count": {"stypes": [11, 18], "exact": 1}}, {"count": {"stypes": [7], "exact": 1}}, {"count": {"stypes": [2], "exact": 4}}]},
-          "summary": "正空或装母1、轻母1、驱逐4；J点战斗后撤退。G点燃料漩涡可用电探减轻。",
-          "priority": "优先"
-        }
-      ]
-    },
-    "3-2:K": {
-      "source": "https://wikiwiki.jp/kancolle/北方海域/3-2",
-      "routingSource": "https://zh.kcwiki.cn/wiki/%E5%8C%97%E6%96%B9%E6%B5%B7%E5%9F%9F/3-2",
-      "fishingSource": "https://kankorekore.2-d.jp/s309/",
-      "target": "K",
-      "category": "saury",
-      "routes": [
-        {
-          "id": "3-2-saury-k",
-          "key": "guide:3-2-saury-k",
-          "name": "J、K点周回",
-          "nodes": ["C", "G", "J", "K"],
-          "templates": [[[11, 18], [7], [2], [2], [2], [2]]],
-          "fleetRequirement": {"all": [{"shipCount": {"exact": 6}}, {"count": {"stypes": [11, 18], "exact": 1}}, {"count": {"stypes": [7], "exact": 1}}, {"count": {"stypes": [2], "exact": 4}}]},
-          "summary": "正空或装母1、轻母1、驱逐4；K点敌舰较强，留意损伤与制空。",
-          "priority": "优先"
-        }
-      ]
-    },
     "3-3": {
       "source": "https://wikiwiki.jp/kancolle/北方海域/3-3",
       "routingSource": "https://zh.kcwiki.cn/wiki/%E5%8C%97%E6%96%B9%E6%B5%B7%E5%9F%9F/3-3",

@@ -218,7 +218,7 @@ test('workbench preserves hook order when hidden and shown',()=>{
 });
 
 test('saury switch hides route options and field estimates, and clears only the selected special route',()=>{
-  const h=harness('normal');h.set('area','3-2');h.set('target','J');h.set('mapRoute','guide:3-2-saury-j');h.set('catalog',[{area:'3-2',bossNodes:['L']}]);
+  const h=harness('normal');h.set('area','1-4');h.set('target','boss');h.set('mapRoute','guide:1-4-light-saury');h.set('catalog',[{area:'1-4',bossNodes:['L']}]);
   let tree=h.render({sauryUiEnabled:true}),picker=h.find(tree,n=>n.type?.name==='RoutePicker');
   assert(picker.props.options.some(option=>option.saury));
   assert(h.find(tree,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
@@ -226,71 +226,66 @@ test('saury switch hides route options and field estimates, and clears only the 
   assert(picker.props.options.every(option=>!option.saury));
   assert(!h.find(tree,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
   h.set('slots',[W.entry(h.store,2),null,null,null,null,null]);const before=JSON.stringify(h.get('slots'));
-  h.set('target','J');h.set('mapRoute','guide:3-2-saury-j');h.render({sauryUiEnabled:false});
+  h.set('target','boss');h.set('mapRoute','guide:1-4-light-saury');h.render({sauryUiEnabled:false});
   const effect=h.effects.filter(item=>String(item.fn).includes('if(sauryUiEnabled||kind')).at(-1);effect.fn();
   assert.equal(h.get('target'),'boss');assert.equal(h.get('mapRoute'),'');assert.equal(JSON.stringify(h.get('slots')),before);
 });
 
-test('saury field uses one row and selected fishing routes mark their fishing nodes',()=>{
+test('saury field uses one row and all known nodes remain marked without a fishing route',()=>{
   const h=harness('normal');h.set('area','3-2');h.set('catalog',[{area:'3-2',bossNodes:['L']}]);
   h.store.const.$useitems={68:{api_name:'秋刀魚'}};h.store.info.useitems={68:{api_count:7}};
   const now=Date.now(),rows=Array.from({length:20},(_,i)=>({at:now-i,area:'3-2',node:'J',fish:i<5?1:0}));
   h.service.getSauryHistory=()=>({...require('../../src/infrastructure/persistence/saury_history').summarize(rows,'3-2'),field:require('../../src/domain/routes/saury_field_estimate').estimateField(rows,'3-2',now)});
   let tree=h.render(),map=h.find(tree,n=>n.props['aria-label']==='海域地图与攻略进度');
-  assert(!h.find(map,n=>n.props.className==='paa-saury-box'));
-  assert(!h.find(tree,n=>n.props.className==='paa-map-saury-marker'));
+  assert(h.find(map,n=>n.props.className==='paa-saury-box'));
+  assert(h.find(tree,n=>n.props['data-kind']==='saury'));
   assert(!h.find(tree,n=>n.props.className==='paa-resource-guidance'));
-  h.set('target','J');h.set('mapRoute','guide:3-2-saury-j');tree=h.render();map=h.find(tree,n=>n.props['aria-label']==='海域地图与攻略进度');
+  h.set('target','boss');h.set('mapRoute','guide:3-2-01');tree=h.render();map=h.find(tree,n=>n.props['aria-label']==='海域地图与攻略进度');
   const list=h.find(map,n=>n.props.className==='paa-saury-box');assert(list);
   const field=h.find(list,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field');assert(field);
   assert(h.find(list,n=>n.props.className==='paa-saury-box-icon'));assert.match(JSON.stringify(field),/偏少/);
   assert(!h.find(list,n=>n.props['aria-label']==='秋刀鱼出鱼记录'));
   const fish=h.find(map,n=>n.props.className==='paa-map-saury-marker');assert(fish);
-  assert.match(fish.props['data-tooltip'],/秋刀鱼打捞点/);assert.match(fish.props['data-tooltip'],/有效样本 20 次/);
+  assert.match(fish.props['data-tooltip'],/秋刀鱼打捞点/);assert.match(fish.props['data-tooltip'],/近期出鱼率约 25%（5\/20）/);
   assert.match(h.find(map,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field').props['data-tooltip'],/秋刀鱼库存：7 条[\s\S]*J 点：5 条/);
   assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-map-saury-marker'));
   assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-saury-box'));
 });
 
-test('completion shows each fishing point reference and reflects the draft without touching the game',async()=>{
-  const h=harness('normal'),key='guide:3-2-saury-j';
-  h.set('area','3-2');h.set('target','J');h.set('mapRoute',key);h.set('catalog',[{area:'3-2',bossNodes:['L']}]);
-  h.store.const.$equips[501]={api_id:501,api_name:'三式水中探信儀',api_type:[0,0,14,14]};
-  h.store.const.$shipTypes[1]={api_equip_type:{14:1}};
-  h.store.info.equips[101]={api_id:101,api_slotitem_id:501};
-  const entry={...W.entry(h.store,7),slots:[101,-1]};
-  h.service.recommendNormalFleet=()=>({recommendations:[{routeKey:key,scheme:W.scheme([entry],1)}]});
-  assert(!h.find(h.render(),n=>n.props.className==='paa-saury-point-rates'));
-  await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
-  let tree=h.render(),rates=h.find(tree,n=>n.props.className==='paa-saury-point-rates');assert(rates,JSON.stringify({error:h.get('error'),route:h.get('mapRoute'),slots:h.get('slots')}));
-  const map=h.find(tree,n=>n.props['aria-label']==='海域地图与攻略进度'),box=h.find(map,n=>n.props.className==='paa-saury-box');
-  assert(h.find(box,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
-  assert(h.find(box,n=>n.props.className==='paa-saury-point-rates'));
-  const icon=h.find(box,n=>n.props.className==='paa-saury-box-icon');assert.equal(icon.children[0].props.className,'paa-saury-icon');
-  let items=rates.children.filter(n=>n?.props?.className==='paa-saury-point-rate');
-  assert.deepEqual(items.map(n=>n.props.key),['J','K','L']);
-  assert.match(items[0].props['data-tooltip'],/S 胜统计：557\/1160/);
-  assert.match(items[0].props['data-tooltip'],/渔捞装备 1 件，海防舰与潜水母舰 1 艘/);
-  assert.match(items[0].props['data-tooltip'],/不能代表当前编成的实际掉率/);
-  h.set('mapExpanded',true);tree=h.render();const dialogBox=h.find(h.find(tree,n=>n.type==='dialog'),n=>n.props.className==='paa-saury-box');
-  assert(h.find(dialogBox,n=>n.props.className==='paa-saury-point-rates'));assert(h.find(dialogBox,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
-  h.set('target','boss');h.set('mapRoute','guide:3-2-01');tree=h.render();
-  assert(!h.find(tree,n=>n.props.className==='paa-saury-box'));assert(!h.find(tree,n=>n.props.className==='paa-map-saury-marker'));
-  h.set('target','J');h.set('mapRoute',key);tree=h.render();assert(h.find(tree,n=>n.props.className==='paa-saury-box'));
-  assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-saury-point-rates'));
+test('both map sizes show rates on the fishing node and badge without a separate rate row',async()=>{
+  const h=harness('normal'),key='guide:3-2-01';
+  h.set('area','3-2');h.set('target','boss');h.set('mapRoute',key);h.set('catalog',[{area:'3-2',bossNodes:['L']}]);
+  h.service.recommendNormalFleet=()=>({recommendations:[{routeKey:key,scheme:W.scheme([W.entry(h.store,7)],1)}]});
+  const check=map=>{
+    const node=h.find(map,n=>n.props.key==='J'&&n.props.className?.startsWith('paa-map-node '));assert(node);
+    const fish=h.find(node,n=>n.props.className==='paa-map-saury-marker');assert(fish);
+    assert.equal(fish.props['data-tooltip'],'J 点 · 秋刀鱼打捞点\nS 胜出鱼率约 48%');
+    assert(node.props['data-tooltip'].includes(fish.props['data-tooltip']));
+    const box=h.find(map,n=>n.props.className==='paa-saury-box');
+    assert(h.find(box,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
+    assert(!h.find(map,n=>n.props.className==='paa-saury-point-rates'));
+  };
+  const compact=()=>h.find(h.render(),n=>n.props['aria-label']==='海域地图与攻略进度');
+  check(compact());await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();check(compact());
+  h.set('mapExpanded',true);check(h.find(h.render(),n=>n.type==='dialog'));
+  assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-map-saury-marker'));
 });
 
-test('ordinary routes hide fishing UI while retaining the known fishing points',()=>{
+test('ordinary routes mark known fishing points on both maps while the event is enabled',()=>{
   for(const [area,target,key] of [['1-4','I','guide:1-4-01'],['1-5','H','guide:1-5-01'],['3-4','N','guide:3-4-01']]){
     const h=harness('normal');h.set('area',area);h.set('target','boss');h.set('mapRoute',key);
     h.set('catalog',[{area,bossNodes:[area==='1-4'?'L':area==='1-5'?'J':'P']}]);
     const tree=h.render();assert(require('../../src/domain/routes/saury').nodes[area].includes(target));
-    assert(!h.find(tree,n=>n.props.className==='paa-map-saury-marker'),`${area} ${target} marker`);
-    assert(!h.find(tree,n=>n.props.className==='paa-saury-box'));
+    assert(h.find(tree,n=>n.props.className==='paa-map-saury-marker'),`${area} ${target} marker`);
+    assert(h.find(tree,n=>n.props.className==='paa-saury-box'));
     h.set('mapExpanded',true);const expanded=h.render(),dialog=h.find(expanded,n=>n.type==='dialog');
-    assert(!h.find(dialog,n=>n.props.className==='paa-map-saury-marker'));assert(!h.find(dialog,n=>n.props.className==='paa-saury-box'));
+    assert(h.find(dialog,n=>n.props.className==='paa-map-saury-marker'));assert(h.find(dialog,n=>n.props.className==='paa-saury-box'));
     assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-map-saury-marker'));
   }
+  const empty=harness('normal');empty.set('area','2-2');empty.set('target','boss');empty.set('catalog',[{area:'2-2',bossNodes:['K']}]);
+  const map=empty.render();assert(empty.find(map,n=>n.props['data-kind']==='saury'));
+  assert(empty.find(map,n=>n.props.className==='paa-saury-field-empty'));
+  assert(!empty.find(map,n=>n.props.className==='paa-saury-point-rate'));
   const h=harness('normal');h.set('area','3-4');h.set('target','boss');h.set('catalog',[{area:'3-4',bossNodes:['P']}]);
   const picker=h.find(h.render(),n=>n.type?.name==='RoutePicker');
   assert(picker.props.options.every(option=>!option.saury));

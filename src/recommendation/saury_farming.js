@@ -24,6 +24,11 @@ function score(store,scheme){
   // A preference only. No numerical fishing effect has been established.
   return Math.min(count,12)+groups.size*2;
 }
+// The route scorer has already evaluated arrival, LoS, air and ASW. At
+// equal fishing utility, prefer lower estimated fuel and ammunition per trip.
+function preference(store,scheme,scores){
+  return score(store,scheme)*1e7-(scores.sortieCostProxy||0)*1e5-jetPenalty(scores);
+}
 function variants(store,scheme,inventory,heldSlots=[],limit=24,area){
   const locks=new Map(heldSlots.filter(Boolean).map(row=>[row.id,row.keep||{}]));
   const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
@@ -79,4 +84,4 @@ function preservesAsw(store,before,after,area){
   }
   return next+1e-9>=base*.8;
 }
-module.exports={applies,category,score,variants,preservesAsw,jetPenalty};
+module.exports={applies,category,score,preference,variants,preservesAsw,jetPenalty};

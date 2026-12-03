@@ -618,7 +618,7 @@ module.exports=`
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) > .paa-wb-calculation-region > .paa-wb-calculation-content {
   gap:8px;
 }
-.paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) .paa-wb-map-section>:not(.paa-map-focus-summary),
+.paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) .paa-wb-map-section>:not(.paa-map-focus-summary,.paa-saury-box),
 .paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) .paa-airbase:not(:has(.paa-airbase-disclosure[data-open=true])) :is(.paa-airbase-summary-collapse,.paa-airbase-placeholder),
 .paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-airbase-disclosure[data-open=true]) .paa-wb-threat>:not(.paa-wb-section-head),
 .paa-wb-left:has(.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) .paa-wb-route-status>:not(.paa-wb-arrival) {
@@ -645,7 +645,7 @@ module.exports=`
   display:block;
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-map-focus-summary,
-.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-map-legend {
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-map-legend:not(:has([data-kind=saury])) {
   display:none;
 }
 /* The legend precedes the progress bars, and saury details follow them.
@@ -662,8 +662,8 @@ module.exports=`
 }
 @container (max-width:780px) {
   @media (max-height:780px) {
-    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section .paa-map-legend,
-    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase):has(.paa-balance-toggle[aria-expanded=true]) .paa-wb-map-section .paa-map-legend { display:none }
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section .paa-map-legend:not(:has([data-kind=saury])),
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase):has(.paa-balance-toggle[aria-expanded=true]) .paa-wb-map-section .paa-map-legend:not(:has([data-kind=saury])) { display:none }
     .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-airbase) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed),
     .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
       max-height:clamp(55px,9vh,70px);

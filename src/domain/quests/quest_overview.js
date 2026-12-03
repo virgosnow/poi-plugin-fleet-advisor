@@ -82,24 +82,8 @@ function sinkDestination(goal,state,companions=[]){
 }
 function destinations(goal,category,state,companions=[]){
   if(goal.kind==='sauryInventory'){
-    // Prefer a multi-node route whose basic hull shape is available. This is
-    // only a cheap navigation hint; the full recommendation validates gear,
-    // player filters and combat after navigation.
-    const candidates=[['3-3','guide:3-3-01-saury',[[11,18],[7],[3],[4],[2],[2]]],
-      ['1-4','guide:1-4-01-saury',[[20],[7],[3],[2],[2],[2]]],
-      ['1-5','guide:1-5-01-saury',[[1],[1],[1],[1]]]];
-    const ships=state?.info?.ships,masters=state?.const?.$ships;
-    const busy=new Set((state?.info?.fleets||[]).filter(f=>Number(f?.api_mission?.[0])!==0)
-      .flatMap(f=>f?.api_ship||[]));
-    const repairing=new Set((state?.info?.repairs||[]).map(row=>Number(row?.api_ship_id)));
-    const roster=ships&&masters?Object.values(ships).filter(ship=>ship?.api_locked&&
-      !busy.has(ship.api_id)&&!repairing.has(Number(ship.api_id))&&
-      Number(ship.api_nowhp)>Number(ship.api_maxhp)*.5).map(ship=>Number(masters[ship.api_ship_id]?.api_stype)):null;
-    const hasShape=shape=>{if(!roster)return true;const pool=roster.slice();return shape.every(types=>{
-      const index=pool.findIndex(type=>types.includes(type));if(index<0)return false;pool.splice(index,1);return true;});};
-    for(const [area,routeKey,shape] of candidates)
-      if(!knownLocked(state,area)&&hasShape(shape))return [{kind:'normal',area,target:'boss',routeKey,label:area,suggested:true}];
-    return [];
+    return Object.entries(require('../routes/saury').farmingGuides).filter(([area])=>!knownLocked(state,area))
+      .map(([area,key])=>({kind:'normal',area,target:'boss',routeKey:key+'-saury',label:area,suggested:true}));
   }
   if(category==='D'){
     const ids=goal.anyMissionIds||[goal.missionId];

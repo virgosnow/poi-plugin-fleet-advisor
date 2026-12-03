@@ -42,7 +42,7 @@ poi 持有游戏返回的舰娘、装备、舰队等状态。插件通过宿主�
 
 带路到达率只描述路线分歧，不包含道中战斗撤退。某条路线的到达率很高，并不能证明舰队一定能安全走到 Boss；反过来，一条支线概率较低，也可能在后续合流后仍能到达目标。带路规则和路径计算见 [`src/domain/routes/`](../src/domain/routes/)。
 
-秋刀鱼路线在已有的真实路线预设上标记已记录渔点，不修改分歧图。库存来自已同步的游戏道具，资料缺失时保持未知；数量范围只表示到达、取得可掉落战果且各渔点均掉落时的上限。渔场档位与各点出鱼率区间仅由近期本机结果估算，不代表真实鱼量或已确认的游戏公式，也不假定恢复时间。打捞配装在现有可借库存和手动保留约束内尝试主动声呐、探照灯和见张员，重新检查带路、制空和先制对潜。规则及其数据日期见 [`saury.js`](../src/domain/routes/saury.js)，样本估算见 [`saury_field_estimate.js`](../src/domain/routes/saury_field_estimate.js)，配装策略见 [`saury_farming.js`](../src/recommendation/saury_farming.js)。
+秋刀鱼路线在已有的真实路线预设上标记已记录渔点，不修改分歧图。库存来自已同步的游戏道具，资料缺失时保持未知；数量范围只表示到达、取得可掉落战果且各渔点均掉落时的上限。渔场档位与各点的近期出鱼率区间取自本机记录。活动开启时所有海域显示渔点信息，各点样本不足时引用带日期的社区 S 胜观测。关闭开关后，在舰队候选搜索前过滤打捞路线。打捞配装在现有可借库存和手动保留约束内尝试主动声呐、探照灯和见张员，重新检查带路、制空和先制对潜。规则及其数据日期见 [`saury.js`](../src/domain/routes/saury.js)，样本估算见 [`saury_field_estimate.js`](../src/domain/routes/saury_field_estimate.js)，配装策略见 [`saury_farming.js`](../src/recommendation/saury_farming.js)。
 
 ### 常规海域：草稿与推荐
 

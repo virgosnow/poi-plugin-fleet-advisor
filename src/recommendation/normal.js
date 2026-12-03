@@ -678,7 +678,7 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       (option.arrivalMode==='boss'?rankedChance.min*100:0)-planned.losShortfall*1e9+
       (seed.guideSuitable?3e9:0)+trainingEscorts*1e10+(trainingFlag&&seed.scheme.ships.length>=5?8e9:0)-extraSubs*2e9-trainingFuel*1e6+pathScores(seed,option).rank-seed.scores.routePriority*1e8+
       (option.resourceGoal?resourceRoutes.estimate(store,seed.scheme,seed.route,option).utility*1000:0)+
-      (sauryFarming.applies(option)?sauryFarming.score(store,seed.scheme)*1e7-sauryFarming.jetPenalty(pathScores(seed,option)):0)-
+      (sauryFarming.applies(option)?sauryFarming.preference(store,seed.scheme,pathScores(seed,option)):0)-
       (transportFarming.applies(option)?transportFarming.estimate(store,seed.scheme,seed.route,option,pathScores(seed,option)).penalty:0)-
       (dualTarget.applies(option)?dualTarget.cost(store,seed.scheme,seed.route,option,pathScores(seed,option)).penalty:0);
     cached.set(key,rank);return rank;
@@ -1571,7 +1571,7 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
       (selectedRoute.arrivalMode==='boss'?chance.min*1e11:0)+
       -row.planning.losShortfall*1e9+row.scores.rank-row.scores.routePriority*1e8+
       (selectedRoute.resourceGoal?resourceRoutes.estimate(store,row.scheme,row.route,selectedRoute).utility*1000:0)+
-      (sauryFarming.applies(selectedRoute)?sauryFarming.score(store,row.scheme)*1e7-sauryFarming.jetPenalty(row.scores):0)-
+      (sauryFarming.applies(selectedRoute)?sauryFarming.preference(store,row.scheme,row.scores):0)-
       (transportFarming.applies(selectedRoute)?transportFarming.estimate(store,row.scheme,row.route,selectedRoute,row.scores).penalty:0);
   };
   const baselineEligible=baselineCandidate&&(selectedRoute?

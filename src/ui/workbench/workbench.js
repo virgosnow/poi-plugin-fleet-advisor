@@ -82,7 +82,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
   const resourceRouteSummary=require('../components/resource_route_summary');
   const sauryHistory=require('../components/saury_history');
   const sauryPointTooltip=require('../components/saury_point_tooltip');
-  const sauryPointRates=require('../components/saury_point_rates');
+  const sauryRegistry=require('../../domain/routes/saury');
+  const {points:fishingReferences}=require('../../domain/routes/saury_rate_reference');
   const {icon:sauryIcon}=require('../components/saury_icon');
   const transportRecoverySummary=require('../components/transport_recovery_summary');
   const expeditionView=require('../expedition/expedition_view')(React);
@@ -184,7 +185,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const [includeLandBase,setIncludeLandBase]=React.useState(true);
     const [calculationStopping,setCalculationStopping]=React.useState(false);
     const [errorRevision,setErrorRevision]=React.useState(0);
-    const [,setSauryClock]=React.useState(0);
+    const [sauryClock,setSauryClock]=React.useState(0);
+    const fishingView=React.useRef(null);
     const setError=value=>{setErrorValue(value);if(value)setErrorRevision(current=>current+1);};
     const {ref:questFocusRef,change:changeQuestFocus}=useQuestFocus(questFocusOpen,hidden,setQuestFocusOpen);
     useSectionMotion(questFocusRef,hidden);
@@ -203,7 +205,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         setReturnRefresh(value=>value+1);
     }),[kind,hidden,busy]);
     React.useEffect(()=>{
-      if(kind!=='normal'||hidden||busy||!sauryUiEnabled||!require('../../domain/routes/saury').displayAreas.has(area))return;
+      if(kind!=='normal'||hidden||busy||!sauryUiEnabled||!sauryRegistry.nodes[area])return;
       const timer=setInterval(()=>{
         const sortie=getStore()?.sortie?.sortieStatus;
         if(!(Array.isArray(sortie)&&sortie.some(Boolean)))setSauryClock(value=>value+1);
@@ -1421,17 +1423,16 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           return onApply(equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet,options),options);
         }}},busy?t(stopping?'正在停止…':'停止操作'):t(applyWarning?.label||'应用编成'))):null));
     const runningMission=kind==='expedition'&&mission?runningTime(E.missionSummary(mission,store.const.$missions?.[missionId],store.const.$useitems,store.expeditionProgress,store.info.fleets),store.info.fleets):null;
-    const showFishing=kind==='normal'&&sauryUiEnabled&&selectedRoute?.saury===true;
-    const fishingData=showFishing?getController()?.getSauryHistory?.(area):null;
+    const showFishing=kind==='normal'&&sauryUiEnabled;
+    const fishingData=retain(fishingView,hidden,[showFishing,area,store,returnRefresh,sauryClock],()=>
+      showFishing&&sauryRegistry.nodes[area]?getController()?.getSauryHistory?.(area):null);
     const fishingHistory=showFishing?sauryHistory(h,{area,history:fishingData,store}):null;
-    const sauryRegistry=require('../../domain/routes/saury');
-    const sauryPoints=showFishing?new Map((selectedRoute.sauryNodes||sauryRegistry.nodes[area]||[]).map(node=>
-      [node,sauryPointTooltip(node,fishingData?.field?.points?.find(point=>point.node===node),fishingData?.error)])):null;
-    const fishingRates=showFishing&&prepared.current&&!working&&slots.some(Boolean)?
-      sauryPointRates(h,{area,history:fishingData,store,scheme:W.scheme(slots,fleet)}):null;
+    const stockFull=showFishing&&sauryRegistry.inventory(store)>=99;
+    const sauryPoints=showFishing?new Map(fishingReferences(area,fishingData?.field,fishingData?.error)
+      .map(point=>[point.node,sauryPointTooltip(point,stockFull)])):null;
     const fishingBox=fishingHistory?h('div',{className:'paa-saury-box',role:'group','aria-label':t('秋刀鱼打捞')},
       h('span',{className:'paa-saury-box-icon','aria-hidden':true},sauryIcon(h)),
-      h('div',{className:'paa-saury-box-content'},fishingHistory,fishingRates)):null;
+      fishingHistory):null;
     const showCombatDetails=combatDetailsOpen&&!!renderCombatBalance.renderTier(h,combat);
     const threatRows=!mapRoute?[{unselected:true}]:targetNonCombat?(threat?.enemies?.length?threat.enemies.slice(0,2).map(enemy=>({enemy,item:threat})):[{item:threat}]):
       [{enemy:targetThreat?.enemies?.[0],item:targetThreat},{enemy:threat?.enemies?.[0],item:threat}];

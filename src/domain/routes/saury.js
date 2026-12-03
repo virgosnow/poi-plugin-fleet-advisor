@@ -10,16 +10,14 @@ const nodes={
   '3-3':['G','K','M'],'3-4':['M','N','P'],'3-5':['G','K'],
   '6-1':['I','K'],'6-5':['D','F','I','J','M'],'7-4':['J','P']
 };
-// Curated community farming maps. Keep the wider node registry for task
-// matching, without multiplying route presets on every possible fishing map.
-// https://kankorekore.2-d.jp/s309/
-const recommendedAreas=new Set(['1-4','1-5','3-2','3-3','3-5','6-5','7-4']);
-// Keep 3-4's recorded fishing points even though it has no curated route.
-const displayAreas=new Set([...recommendedAreas,'3-4']);
+// 2026-12-03 Kanlog S/A battle counts at each map's most sampled node:
+// 1-5 J (14027), 1-4 L (8841), 3-3 G (6377). One economical guide per map.
+// https://kanlog.info/saury2026/
+const farmingGuides={'1-5':'guide:1-5-01','1-4':'guide:1-4-light','3-3':'guide:3-3-01'};
 const applies=option=>option?.saury===true;
 function options(area,target,rows){
-  if(!recommendedAreas.has(area)||target!=='boss')return [];
-  return rows.filter(row=>!row.fallback&&row.basis==='guide'&&row.recommend!==false&&
+  if(!farmingGuides[area]||target!=='boss')return [];
+  return rows.filter(row=>row.key===farmingGuides[area]&&!row.fallback&&row.basis==='guide'&&row.recommend!==false&&
     (row.paths||[row.nodes]).some(path=>path?.some(node=>nodes[area].includes(node))))
     .map(row=>({...row,id:`${row.id}-saury`,key:`${row.key}-saury`,baseKey:row.key,baseName:row.name,name:`秋刀鱼${row.name}`,
       label:`秋刀鱼·${row.label}`,routeCategory:'saury',saury:true,sauryNodes:nodes[area],
@@ -41,4 +39,4 @@ function estimate(store,option){
   return {current,opportunities,maximum:current===null?null:Math.min(99,current+opportunities),
     uncertain:true,source:'2026-11-30'};
 }
-module.exports={nodes,recommendedAreas,displayAreas,applies,options,inventory,estimate};
+module.exports={nodes,farmingGuides,applies,options,inventory,estimate};

@@ -1,9 +1,9 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {points,observations}=require('../../../src/domain/routes/saury_rate_reference');
-const {displayAreas,nodes}=require('../../../src/domain/routes/saury');
+const {nodes}=require('../../../src/domain/routes/saury');
 test('community S-win references cover displayed maps without presenting them as fresh-ground rates',()=>{
-  for(const area of displayAreas){
+  for(const area of Object.keys(nodes)){
     assert.deepEqual(points(area).map(p=>p.node),nodes[area]);
     for(const point of points(area)){
       assert.equal(point.kind,'community');assert(point.drops>0&&point.drops<=point.total);
