@@ -4,6 +4,7 @@ const {orderCarrierUtility,orderAircraftSlots}=require('../../domain/fleet/equip
 const {snapshotMemo}=require('../../domain/fleet/equipment_planner');
 const {openingASW}=require('../../domain/combat/opening_asw');
 const {aswMode}=require('../../domain/combat/asw_capability');
+const {hasSpottingGuns}=require('../../domain/combat/day_spotting');
 const {smallCarrierSlot,carrierUtility}=require('./carrier_policy');
 const {unverifiedRelocation}=require('../../domain/fleet/airbase_relocation');
 const combatValue=require('./combat_value');
@@ -156,7 +157,7 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
   const entries=scheme.ships.map(s=>({...s,slots:s.slots.slice()}));
   const initiallyEmpty=new Map(entries.map(e=>[e.id,e.slots.map(id=>id<=0)]));
   const airDemand=combatValue.airExposure(store,profile),losDemand=combatValue.losNeeded(store,profile,area);
-  const dayFit=daySpotting&&(!profile?.counts?.surface||Math.max(0,(profile.counts.surface.maximum||0)-(profile.counts.night?.maximum||0))>0);
+  const dayFit=(daySpotting||area==='practice')&&(!profile?.counts?.surface||Math.max(0,(profile.counts.surface.maximum||0)-(profile.counts.night?.maximum||0))>0);
   const used=new Set(entries.flatMap(s=>s.slots.concat(s.ex)).filter(id=>id>0));
   const limit=profile?aswEscortLimit(profile,store):area==='1-5'?Infinity:2;
   const escorts=aswEscortIds(store,entries,asw?limit:0,profile);
@@ -256,7 +257,9 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
         if(slot===undefined||!assign(combatValue.rankGuns(store,entry,pool.guns,slot,airDemand,dayFit,asw&&escorts.has(entry.id))))break;
       }
       // Water tenders and aviation hulls need useful aircraft, not inherited cargo.
-      if(daySpotting&&stype===10&&!count([10,11])){
+      if(area==='practice'){
+        if(daySpotting&&hasSpottingGuns(store,entry)&&!count([10,11]))assign(pool.waterRecon);
+      }else if(daySpotting&&stype===10&&!count([10,11])){
         const airSlots=positions.slice().sort((a,b)=>capacity(b)-capacity(a)||a-b);
         const night=profile?.counts?.night?.maximum>0;
         if(night){if(!assign(pool.waterRecon,airSlots.slice().reverse()))assign(pool.seaplaneBomber,airSlots);}
@@ -293,8 +296,12 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
     .map(p=>({...p,options:auxiliary.filter(i=>!used.has(i.id)&&legal(p.entry,p.k,i))}));
   while(pending.length){
     pending.sort((a,b)=>a.options.filter(i=>!used.has(i.id)).length-b.options.filter(i=>!used.has(i.id)).length);
-    const p=pending.shift(),chosen=combatValue.rankEquipment(store,p.entry,pool.auxiliary,p.k,
-      {air:airDemand,los:losDemand,asw:asw&&escorts.has(p.entry.id),auxiliary:true,oneOne:area==='1-1'}).find(i=>!used.has(i.id));
+    const p=pending.shift(),ranked=combatValue.rankEquipment(store,p.entry,pool.auxiliary,p.k,
+      {air:airDemand,los:losDemand,asw:asw&&escorts.has(p.entry.id),auxiliary:true,oneOne:area==='1-1'});
+    const preferRadar=area==='practice'&&!pureAsw&&!daySpotting&&hasSpottingGuns(store,p.entry)&&
+      ![...p.entry.slots,p.entry.ex].some(id=>[12,13,93].includes(type(master(store,id))));
+    const radar=preferRadar&&ranked.find(i=>!used.has(i.id)&&[12,13].includes(type(i.master)));
+    const chosen=radar||ranked.find(i=>!used.has(i.id));
     if(!chosen)continue;
     if(p.k==='ex')p.entry.ex=chosen.id;else p.entry.slots[p.k]=chosen.id;used.add(chosen.id);
   }

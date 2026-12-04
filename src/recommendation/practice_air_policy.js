@@ -1,10 +1,10 @@
 'use strict';
-const {canEquip}=require('../domain/fleet/equipment_rules');
+const {canEquip,acceptsOtherSlot}=require('../domain/fleet/equipment_rules');
+const {hasSpottingGuns}=require('../domain/combat/day_spotting');
 const enemyLoadout=require('../domain/combat/practice_enemy_loadout');
 const enemyAir=require('../domain/combat/practice_enemy_air');
 
-// Automatic practice outfits avoid aircraft that attack (and can be wiped by
-// anti-air fire). This does not alter aircraft explicitly held by the player.
+// Held equipment lives in the scheme, independently of these automatic pools.
 function usableEquipment(inventory){
   return inventory.filter(({master})=>{
     const type=Number(master?.api_type?.[2]);
@@ -12,38 +12,82 @@ function usableEquipment(inventory){
   });
 }
 
-// Opponent equipment is hidden. This is conditional on the existing reference
-// outfit, never a claim about the actual opponent. Only stop fitting for day
-// spotting when even an intentionally optimistic fighter bound falls short.
-function canConsiderDaySpotting(store,scheme,inventory,enemy){
-  if(!enemy?.known)return true;
-  try{
-    const reference=enemyLoadout.generate(store,enemy);
-    const air=enemyAir.estimate(store,scheme,reference);
-    if(air.status!=='estimated'||!Number.isFinite(air.enemyAirPower?.min)||air.enemyAirPower.min<=0||!Number.isFinite(air.ownAirPower?.max))return true;
-    const fighters=inventory.filter(item=>[6,45,56].includes(Number(item.master?.api_type?.[2])));
-    let maxAA=0;
-    for(const item of fighters){
-      const aa=Number(item.master?.api_tyku),star=Number(store.info.equips[item.id]?.api_level||0);
-      if(!Number.isFinite(aa)||!Number.isFinite(star)||star<0)return true;
-      maxAA=Math.max(maxAA,aa+0.2*star);
-    }
-    let upper=air.ownAirPower.max;
-    for(const entry of scheme.ships){
-      const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
-      if(!master||!Array.isArray(master.api_maxeq))return true;
-      for(let slot=0;slot<entry.slots.length;slot++){
-        const count=Number(master.api_maxeq[slot]);
-        if(!Number.isFinite(count)||count<0)return true;
-        if(count===0||!fighters.length)continue;
-        if(fighters.some(item=>canEquip(store,entry.id,item.id,slot)))
-          // Assume the best fighter can be duplicated in every legal slot at
-          // maximum proficiency, even on top of held aircraft. This is an
-          // overestimate; it must not rule out a reachable air advantage.
-          upper+=Math.floor(maxAA*Math.sqrt(count)+22+Math.sqrt(12));
-      }
-    }
-    return upper>=1.5*air.enemyAirPower.min;
-  }catch(_){return true;}
+function gearType(store,id){
+  return Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]);
 }
-module.exports={usableEquipment,canConsiderDaySpotting};
+
+function secureAir(estimate){
+  return estimate?.status==='estimated'&&estimate.states?.length>0&&
+    estimate.states.every(state=>state==='superiority'||state==='supremacy');
+}
+
+// With neither side launching aircraft, a single small fighter slot can
+// enable every observer. Only spend an empty slot or a spare automatic
+// radar if the reference predicts no bauxite loss, even at the upper bound.
+function freeFighterCover(store,scheme,inventory,held,reference){
+  const used=new Set(scheme.ships.flatMap(entry=>[...entry.slots,entry.ex]));
+  const fighters=inventory.filter(item=>[6,45].includes(Number(item.master.api_type[2]))&&
+    Number(item.master.api_tyku)>0&&!used.has(item.id));
+  if(!fighters.length)return null;
+  const locks=new Map(held.map(entry=>[entry.id,entry.keep]));
+  const positions=scheme.ships.flatMap((entry,index)=>{
+    const master=store.const.$ships[store.info.ships[entry.id].api_ship_id];
+    return entry.slots.map((old,slot)=>({index,slot,old,count:master.api_maxeq?.[slot]}))
+      .filter(({old,slot,count})=>count>0&&!locks.get(entry.id)?.[slot]&&
+        (old<=0?!entry.slots.slice(0,slot).some(id=>id<=0):[12,13].includes(gearType(store,old))));
+  }).sort((a,b)=>Number(a.old>0)-Number(b.old>0)||a.count-b.count);
+  for(const {index,slot} of positions){
+    const entry=scheme.ships[index];
+    const fighter=fighters.find(item=>{
+      try{return canEquip(store,entry.id,item.id,slot)&&
+        (!item.sourceShipId||item.sourceShipId===entry.id||acceptsOtherSlot(store,entry.id,item.id,slot));}
+      catch(_){return false;}
+    });
+    if(!fighter)continue;
+    const ships=scheme.ships.slice();
+    ships[index]={...entry,slots:entry.slots.map((id,k)=>k===slot?fighter.id:id)};
+    const candidate={...scheme,ships},air=enemyAir.estimate(store,candidate,reference);
+    if(secureAir(air)&&air.bauxite?.max===0)return candidate;
+  }
+  return null;
+}
+
+function fitPracticeAir(store,blank,inventory,enemy,held,fit){
+  const withoutFighters=inventory.filter(item=>![6,45,56].includes(Number(item.master.api_type[2])));
+  const reference=enemy.known&&enemyLoadout.generate(store,enemy);
+  const baseline=reference?.status==='estimated'?enemyAir.estimate(store,blank,reference):null;
+  if(!baseline?.states?.length||baseline.status!=='estimated')return fit(withoutFighters,false);
+  // Pinned aircraft or an enemy strike can already provide air superiority.
+  if(secureAir(baseline))return fit(withoutFighters,true);
+  if(baseline.states.length===1&&baseline.states[0]==='noAirBattle'){
+    const scheme=fit(withoutFighters,true);
+    const observer=scheme.ships.some(entry=>hasSpottingGuns(store,entry)&&entry.slots.some((id,k)=>
+      [10,11].includes(gearType(store,id))&&store.const.$ships[store.info.ships[entry.id].api_ship_id].api_maxeq?.[k]>0));
+    if(observer){
+      const covered=freeFighterCover(store,scheme,inventory,held,reference);
+      if(covered)return covered;
+    }
+  }else{
+    let best=fit(inventory,true);
+    let bestAir=enemyAir.estimate(store,best,reference);
+    if(secureAir(bestAir)){
+      // The carrier fitter can fill several spare slots with fighters. Try
+      // smaller subsets, always verifying the refitted slots and their losses.
+      const fixed=new Set(blank.ships.flatMap(entry=>entry.slots));
+      const automatic=best.ships.flatMap(entry=>entry.slots).filter(id=>
+        !fixed.has(id)&&[6,45,56].includes(gearType(store,id)));
+      let low=1,high=automatic.length;
+      while(low<high){
+        const count=Math.floor((low+high)/2),allowed=new Set(automatic.slice(0,count));
+        const limited=inventory.filter(item=>![6,45,56].includes(Number(item.master.api_type[2]))||allowed.has(item.id));
+        const candidate=fit(limited,true),air=enemyAir.estimate(store,candidate,reference);
+        if(secureAir(air)&&Number.isFinite(air.bauxite?.max)&&air.bauxite.max<=bestAir.bauxite?.max){
+          best=candidate;bestAir=air;high=count;
+        }else low=count+1;
+      }
+      return best;
+    }
+  }
+  return fit(withoutFighters,false);
+}
+module.exports={usableEquipment,fitPracticeAir};

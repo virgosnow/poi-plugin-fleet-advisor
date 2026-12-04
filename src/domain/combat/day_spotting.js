@@ -6,6 +6,13 @@ const rules=[['主主 CI',1.5,1,150,'mainMain'],['主彻 CI',1.3,1,140,'mainAp']
 const constants=Object.fromEntries(rules.map(([label,,,n])=>[label,n]));
 const pct=n=>n==null?'待确认':(n*100).toFixed(1)+'%';
 function supportsShipType(shipType){return [3,4,5,6,8,9,10,16,21].includes(Number(shipType));}
+function hasSpottingGuns(store,entry){
+ const master=store.const.$ships[store.info.ships[entry.id]?.api_ship_id];
+ if(!supportsShipType(master?.api_stype))return false;
+ const types=[...entry.slots,entry.ex].map(id=>Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]));
+ const guns=types.filter(type=>[1,2,3,38].includes(type)).length;
+ return guns>=2||guns===1&&types.includes(4);
+}
 function read(target,store,flagship,context,{blocked=false,uncertain=false}={}){
  const main=target.items.filter(e=>[1,2,3,38].includes(e.type)).length,
   secondary=target.items.some(e=>e.type===4),ap=target.items.some(e=>e.type===19),radar=target.items.some(e=>[12,13,93].includes(e.type));
@@ -28,4 +35,4 @@ function read(target,store,flagship,context,{blocked=false,uncertain=false}={}){
   uncertain?'水侦／水爆槽位容量：待确认。':'',...base.reasons];
  return {ci,attacks,tooltipData:{kind:'modes',activation:rates.join('\n'),notes:notes.filter(Boolean)},detail:text(rates,power,notes)};
 }
-module.exports={read,supportsShipType};
+module.exports={read,supportsShipType,hasSpottingGuns};

@@ -122,7 +122,7 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
       const held=fixed.filter(s=>s.id!==row.id),reserved=new Set(held.flatMap(s=>Object.keys(s.keep||{}).filter(k=>s.keep[k]).map(k=>k==='ex'?s.ex:s.slots?.[k])).filter(id=>id>0));
       const inventory=practiceAir.usableEquipment(equipmentForFleet(inventoryAll,[...chosen,{id:row.id}],options).filter(item=>!reserved.has(item.id)));
       const own=fixed.filter(s=>s.id===row.id),blank=emptyLoadout(store,schemeOf(fleet,[{id:row.id}]),own);
-      let fitted=completeCombatLoadout(store,blank,inventory,{area:'practice',asw:enemy.submarines>0,pureAsw,profile,heldSlots:own}).ships[0];
+      let fitted=completeCombatLoadout(store,blank,inventory,{area:'practice',asw:enemy.submarines>0,pureAsw,profile,heldSlots:own,daySpotting:false}).ships[0];
       const before={slots:row.ship.api_slot,ex:row.ship.api_slot_ex};
       let asw=openingASW(store,{id:row.id,ship:row.ship,master:row.master,before,after:fitted}).eligible===true;
       const torpedo=openingTorpedo(store,[row],{ships:[fitted]}).count>0;
@@ -261,8 +261,8 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
     }
   }
   const usable=practiceAir.usableEquipment(inventory);
-  const daySpotting=practiceAir.canConsiderDaySpotting(store,blank,usable,enemy);
-  const scheme=completeCombatLoadout(store,blank,usable,{area:'practice',asw:enemy.submarines>0,pureAsw,profile,heldSlots:held,daySpotting});
+  const scheme=practiceAir.fitPracticeAir(store,blank,usable,enemy,held,(stock,daySpotting)=>
+    completeCombatLoadout(store,blank,stock,{area:'practice',asw:enemy.submarines>0,pureAsw,profile,heldSlots:held,daySpotting}));
   assertFleetEquipment(scheme,inventory,options);createFleetPlanner(()=>store).preview('fleet',scheme);
   let planningOnly=false;
   if(actual!==store)try{createFleetPlanner(()=>actual).preview('fleet',scheme);}catch(_){planningOnly=true;}
