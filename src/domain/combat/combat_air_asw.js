@@ -9,6 +9,7 @@ const {aviationPowers}=require('./opening_attack_power');
 const {combatBonuses}=require('./equipment_bonuses');
 const {cap}=require('./attack_power');
 const jets=require('./jet_aviation');
+const enemyEquipment=require('./enemy_equipment');
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(e=>[e.apiId,e]));
 const AIR_ATTACKS=new Set([7,8,11,57,58]);
 const MAX_SLOTS=6;
@@ -225,6 +226,28 @@ function enemyPlanePower(type,item,planes){
   if(type===57){const p=jets.jetPower(value,planes,{phase:'ordinary'});return p===null?null:[p,p];}
   const p=cap(base,170);return [p,p];
 }
+// Card references can be shown before a fleet-specific assessment exists.
+// Use original slot counts, Wiki equipment types and the same power formula.
+function openingReferences(master,nodeKinds){
+  const rows=[];
+  if(!master)return rows;
+  if(nodeKinds.some(kind=>['battle','asw','aerialCombat','aerialRaid'].includes(kind))){
+    for(const [slot,ref] of (master.equipment||[]).entries()){
+      const planes=ref.slotCapacity;
+      if(!Number.isInteger(planes)||planes<=0)continue;
+      const item=enemyEquipment.resolve(ref),type=item?.equipmentTypeId;
+      if(!AIR_ATTACKS.has(type))continue;
+      const damage={bomb:item.stats?.bomber,torpedo:item.stats?.torpedo};
+      const power=enemyPlanePower(type,damage,planes);
+      if(power)rows.push({mechanism:'开幕航空',slot,name:item.name,planes,hits:1,power:power[1]});
+    }
+  }
+  if(nodeKinds.some(kind=>kind==='battle'||kind==='asw')&&enemyOpeningTorpedo({apiId:master.apiId,status:'known'}).eligible===true){
+    const stat=master.stats?.雷装,value=Array.isArray(stat)?stat.at(-1):stat;
+    rows.push({mechanism:'开幕雷击',power:finite(value)?cap(value+5,180):null,hits:1});
+  }
+  return rows;
+}
 // Only names whose role is unambiguously non-attacking can be excluded when
 // a game equipment master is missing. Other unknown slots remain a possible
 // attack rather than being silently treated as an empty airstrike.
@@ -374,4 +397,4 @@ function aircraftAfterNode(reference,estimate,{pathIndex=0,nodeId,round=1,shipId
   }
   return {status:'estimated',slots,reason:'沿途制空及迎击损耗范围，非概率'};
 }
-module.exports={deriveFriendlyAir,deriveEnemyAir,enemyPlanePower,aircraftAfterNode,enemyOpeningTorpedo,enemyAswPower};
+module.exports={deriveFriendlyAir,deriveEnemyAir,enemyPlanePower,openingReferences,aircraftAfterNode,enemyOpeningTorpedo,enemyAswPower};

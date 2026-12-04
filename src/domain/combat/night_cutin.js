@@ -78,6 +78,18 @@ function aviationPower(target,slots,store){
   return {basePower:power,blue,fit:0,source:'calculated'};
 }
 
+// Generic equipment recipes in descending priority (Wiki 夜戦#dfcb6e1f).
+// The friendly-only submarine and destroyer recipes are handled by surfaceModes.
+function standardSurfaceMode(main,secondary,torpedo){
+  const mode=(id,label,multiplier,hits,coefficient)=>({id,label,multiplier,hits,coefficient,displayHits:hits,hitsUncertain:false});
+  if(main>=3)return mode('mainTriple','主炮×3',2,1,140);
+  if(main>=2&&secondary)return mode('mainDoubleSecondary','主炮×2＋副炮',1.75,1,130);
+  if(torpedo>=2)return mode('torpedoDouble','鱼雷×2',1.5,2,122);
+  if(main&&torpedo)return mode('mainTorpedo','主炮＋鱼雷',1.3,2,115);
+  if(main+secondary>=2)return mode('doubleAttack','双炮连击',1.2,2,null);
+  return null;
+}
+
 function surfaceModes(target){
   const items=target.items,type=Number(target.master.api_stype),level=Number(target.ship.api_lv);
   const main=items.filter(e=>[1,2,3,38].includes(e.type)).length,secondary=items.filter(e=>e.type===4).length;
@@ -88,11 +100,7 @@ function surfaceModes(target){
   const late=items.filter(e=>e.type===32&&/後期型/.test(e.master?.api_name)).length;
   if([13,14].includes(type)&&late&&items.some(e=>e.type===51))generic=mode('lateTorpedoSubRadar','后期鱼雷＋潜水电探',1.75,2,105);
   else if([13,14].includes(type)&&late>=2)generic=mode('lateTorpedoDouble','后期鱼雷×2',1.6,2,110);
-  else if(main>=3)generic=mode('mainTriple','主炮×3',2,1,140);
-  else if(main>=2&&secondary)generic=mode('mainDoubleSecondary','主炮×2＋副炮',1.75,1,130);
-  else if(torpedo>=2)generic=mode('torpedoDouble','鱼雷×2',1.5,2,122);
-  else if(main&&torpedo)generic=mode('mainTorpedo','主炮＋鱼雷',1.3,2,115);
-  else if(main+secondary>=2)generic=mode('doubleAttack','双炮连击',1.2,2,null);
+  else generic=standardSurfaceMode(main,secondary,torpedo);
   if(type===2&&!secondary){
     const radar=items.some(surfaceRadar),lookout=items.some(e=>['熟練見張員','水雷戦隊熟練見張員'].includes(compact(e.master?.api_name)));
     const skilled=items.some(e=>compact(e.master?.api_name)==='水雷戦隊熟練見張員');
@@ -139,4 +147,4 @@ function reading(target,flagship,modes,power,{zuiun=false,available=true,aviatio
       activationRows:ciRows.length?[{key:'rate',percent:total},...(rows.length>1?ciRows.map(m=>({key:'mode',id:m.id,planeCount:m.planeCount,radar:m.radar,label:m.label,percent:m.occurrence})):[])]:null}};
 }
 
-module.exports={surfaceModes,zuiunModes,surfacePower,aviationPower,reading,fixedTerm,hullStat,nightImprovement};
+module.exports={standardSurfaceMode,surfaceModes,zuiunModes,surfacePower,aviationPower,reading,fixedTerm,hullStat,nightImprovement};

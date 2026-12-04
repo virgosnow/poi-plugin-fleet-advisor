@@ -5,12 +5,15 @@ const h=(type,props,...children)=>({type,props:props||{},children:children.flat(
 const text=node=>node==null?'':typeof node==='object'?(node.children||[]).map(text).join(' '):String(node);
 const all=(node,predicate)=>!node||typeof node!=='object'?[]:[...(predicate(node)?[node]:[]),...(node.children||[]).flatMap(child=>all(child,predicate))];
 
-test('detailed threat card shows the documented enemy equipment, stats and assessed mechanisms',()=>{
-  const enemy={apiId:1509,name:'重巡RI级',nodes:['F'],mechanisms:['炮击','雷击','炮击']};
+test('detailed threat card shows documented equipment and stats without badges for routine attacks',()=>{
+  const enemy={apiId:1509,name:'重巡RI级',nodes:['F'],mechanisms:['炮击','雷击','航空炮击','夜战攻击','对潜攻击']};
   const icon=()=>null,view=render(h,{enemy,store:{const:{$equips:{}}},portrait:h('img',{alt:''}),EquipmentIcon:icon});
   const body=text(view);assert.match(body,/耐久 58/);assert.match(body,/火力 40/);
   assert.doesNotMatch(body,/32 \/ 40|8inch三連装砲|21inch魚雷前期型/);
-  assert.deepEqual(all(view,node=>node.props.className==='paa-wb-mechanism').map(node=>text(node).trim()),['炮击','雷击']);
+  const badges=all(view,node=>node.props.className==='paa-wb-mechanism');
+  assert.deepEqual(badges.map(node=>text(node).trim()),['夜战主鱼 CI']);
+  assert.deepEqual(JSON.parse(badges[0].props['data-tooltip-content']).attacks,[{label:'主炮＋鱼雷',power:96,hits:2}]);
+  assert.doesNotMatch(body,/机制待确认/);
   const statBox=all(view,node=>node.props.className==='paa-enemy-detail-stat-box')[0];
   assert.deepEqual(statBox.children.map(node=>node.type),['dl']);
   assert.equal(all(statBox,node=>node.type==='dd').length,5);
@@ -32,7 +35,7 @@ test('detailed threat card shows the documented enemy equipment, stats and asses
 
 test('verified daytime special attacks are conditional and never invented for other contexts',()=>{
   const card=(apiId,nodeKinds,identityVerified=true)=>render(h,{enemy:{apiId,identityVerified,nodes:['A']},nodeKinds,EquipmentIcon:()=>null});
-  const spotting=all(card(1527,['battle']),node=>node.props.className==='paa-wb-mechanism');
+  const spotting=all(card(1527,['battle']),node=>node.props.className==='paa-wb-mechanism'&&text(node).includes('昼战弹着'));
   assert.equal(spotting.length,1);assert.match(text(spotting[0]),/昼战弹着/);
   assert.match(spotting[0].props['data-tooltip'],/制空、载机及损伤/);
   const tooltip=JSON.parse(spotting[0].props['data-tooltip-content']);
@@ -43,7 +46,7 @@ test('verified daytime special attacks are conditional and never invented for ot
   assert(require('../../src/ui/components/tooltip').renderStructured(doc,tip,spotting[0].props['data-tooltip-content']));
   const values=node=>[node.textContent,...node.children.flatMap(values)];
   assert(values(tip).includes('攻击力'));assert(values(tip).includes('100 × 2击'));
-  assert.deepEqual(all(card(1618,['battle']),node=>node.props.className==='paa-wb-mechanism')
+  assert.deepEqual(all(card(1618,['battle']),node=>node.props.className==='paa-wb-mechanism'&&text(node).includes('空母CI'))
     .flatMap(node=>JSON.parse(node.props['data-tooltip-content']).attacks),
     [{label:'FBA',power:238,hits:1},{label:'BA',power:219,hits:1}]);
   assert.match(text(card(1618,['battle'])),/空母CI/);
@@ -88,4 +91,42 @@ test('names preserve full text and explain a grouped model on hover in either ca
       }
     }
   }finally{setLocale(previous);}
+});
+
+test('assessed opening and night specials keep their attack power and appear once',()=>{
+  const enemy={apiId:1562,nodes:['P'],mechanisms:['开幕雷击','雷击','夜战攻击','夜战连击','开幕雷击'],
+    attackPowers:[{mechanism:'开幕雷击',power:143,hits:1}]};
+  const badges=all(render(h,{enemy,EquipmentIcon:()=>null}),node=>node.props.className==='paa-wb-mechanism');
+  assert.deepEqual(badges.map(node=>text(node).trim()),['开幕雷击','夜战连击']);
+  assert.equal(JSON.parse(badges[0].props['data-tooltip-content']).attacks[0].power,143);
+});
+
+test('the concrete Ri model controls its title, night badge and hover power even with an older report',()=>{
+  const badges=card=>all(card,node=>node.props.className==='paa-wb-mechanism');
+  for(const [apiId,name,label,power] of [[1509,'重巡RI级','夜战主鱼 CI',96],[1522,'重巡RI级 elite','夜战连击',133]]){
+    const enemy={apiId,familyKey:'重巡リ級',name:'重巡RI级',nodes:['A'],variantCount:2,
+      mechanisms:['夜战连击','夜战主鱼 CI'],attackPowers:[{mechanism:label,power:1,hits:1}]};
+    const card=kinds=>render(h,{enemy,displayName:'重巡RI级',nodeKinds:kinds,EquipmentIcon:()=>null});
+    const view=card(['nightBattle']);
+    assert.equal(text(all(view,node=>node.type==='strong')[0]),name);
+    const rows=badges(view);assert.deepEqual(rows.map(node=>text(node).trim()),[label]);
+    assert.equal(rows[0].children[0].props['data-equipment-icon'],apiId===1509?5:2);
+    const tip=JSON.parse(rows[0].props['data-tooltip-content']);
+    assert.equal(tip.attacks.length,1);assert.equal(tip.attacks[0].hits,2);assert.equal(tip.attacks[0].power,power);
+    assert.ok(tip.notes[0].includes('水面目标'));assert.ok(rows[0].props['aria-label'].includes(power+' × 2击'));
+    assert.ok(badges(card(['battle'])).some(node=>text(node).includes(label)));
+    assert.equal(badges(card(['aerialRaid'])).length,0);
+  }
+});
+
+test('before fleet assessment, opening aircraft, opening torpedoes and night attacks follow model and node',()=>{
+  const badges=(apiId,nodeKinds,identityVerified=true)=>all(render(h,{enemy:{apiId,identityVerified,nodes:['A']},nodeKinds,EquipmentIcon:()=>null}),
+    node=>node.props.className==='paa-wb-mechanism');
+  const re=badges(1562,['battle']),powers=Object.fromEntries(re.map(node=>[text(node).trim(),JSON.parse(node.props['data-tooltip-content']).attacks]));
+  assert.equal(powers['开幕航空'][0].slot,3);assert.equal(powers['开幕雷击'][0].power,143);
+  assert.deepEqual(powers['夜战连击'],[{label:'双炮连击',power:354,hits:2}]);
+  assert.deepEqual(badges(1562,['aerialRaid']).map(node=>text(node).trim()),['开幕航空']);
+  assert.deepEqual(badges(1530,['asw']).map(node=>text(node).trim()),['夜战鱼雷 CI']);
+  assert.equal(badges(1501,['battle']).length,0);
+  assert.equal(badges(1562,['battle'],false).length,0);
 });

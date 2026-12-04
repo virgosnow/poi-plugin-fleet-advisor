@@ -1,24 +1,10 @@
 'use strict';
 const {equipmentIconUrl}=require('../../application/models/equipment_detail');
 const {orderStats}=require('../../application/models/equipment_stats_order');
-const data=require('../../../data/sortie/enemy_equipment.json');
-const byAnchor=new Map(data.equipment.map(row=>[row.anchor,row]));
-const byName=new Map();
-for(const row of data.equipment){
-  const key=row.name.normalize('NFKC').replace(/\s/g,''),matches=byName.get(key)||[];
-  matches.push(row);byName.set(key,matches);
-}
+const {resolve}=require('../../domain/combat/enemy_equipment');
 const fields=[['firepower','火力'],['torpedo','雷装'],['bomber','爆装'],['antiAir','对空'],
   ['antiSubmarine','对潜'],['lineOfSight','索敌'],['accuracy','命中'],['evasion','回避'],['armor','装甲']];
 
-// Anchor identifies same-name Wiki rows. Only use an exact unique name when
-// no anchor was recorded; never substitute a different same-name equipment.
-function resolve(ref){
-  if(ref?.wikiAnchor)return byAnchor.get(ref.wikiAnchor)||null;
-  if(typeof ref?.name!=='string')return null;
-  const matches=byName.get(ref.name.normalize('NFKC').replace(/\s/g,''));
-  return matches?.length===1?matches[0]:null;
-}
 function item(ref,unknownName){
   const row=resolve(ref),name=row?.name||ref?.name||unknownName;
   if(!row)return {name,icon:null};

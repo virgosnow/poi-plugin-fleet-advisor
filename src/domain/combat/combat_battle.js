@@ -14,6 +14,7 @@ const nightCombat=require('./night_cutin');
 const practiceNightContact=require('./practice_night_contact');
 const landBase=require('./land_base');
 const enemyDay=require('./enemy_air_combat');
+const enemyNight=require('./enemy_night_combat');
 const enemyPlanes=require('./enemy_land_air');
 const {fleetSpecialAttacks}=require('./special_attacks');
 const {groundAttackPower}=require('./combat_ground');
@@ -49,7 +50,6 @@ function enemyActor(record,index,nodeKind,airReading,combined=false){
   const airOnly=record.airOnly===true;
   if(record.status!=='known'||!FINITE(hp)||hp===0||airOnly&&nodeKind!=='aerialRaid'||
     !airOnly&&![armor,fire,torpedo].every(FINITE))return null;
-  const equip=(master?.equipment||[]).map(e=>e.name||'');
   const name=master?.name||record.name||'';
   const opening=enemyOpeningTorpedo(record,{nodeKind});
   const slotRemaining={};
@@ -64,17 +64,16 @@ function enemyActor(record,index,nodeKind,airReading,combined=false){
   const nightAswCapable=reNight||type.asw&&nightAsw.eligible!==false;
   const nativeFire=Array.isArray(master?.stats?.火力)?master.stats.火力[0]:master?.stats?.火力;
   const nightCarrier=type.carrier&&(/^(空母ヲ級|軽母ヌ級)(?:改)?flagship/.test(name)||/鬼|姫/.test(name));
-  const guns=equip.filter(n=>/砲/.test(n)&&!/副砲/.test(n)).length;
-  const secondaries=equip.filter(n=>/副砲/.test(n)).length;
-  const torpedoes=equip.filter(n=>/魚雷/.test(n)).length;
-  const nightMode=torpedoes>=2?{multiplier:1.5,hits:2,rate:.4}:
-    guns+secondaries>=2?{multiplier:1.2,hits:2,rate:.7}:null;
+  const recipe=enemyNight.reference(master);
+  // Keep the simulator's reference rates separate from conditional card power.
+  const nightMode=recipe?{multiplier:recipe.multiplier,hits:recipe.hits,rate:recipe.id==='doubleAttack' ? .7 : .4}:null;
   return {side:'enemy',index,id:record.apiId,name:record.name||name,hp,armor,fire,torpedo,
     torpedoAccuracyBonus:enemyTorpedoBonus(name),torpedoReferenceStats:enemyAccuracy[record.apiId]||null,
     range:RANGE[master?.stats?.射程]??null,submarine:type.submarine,carrier:type.carrier,
     battleship:type.battleship,installation:record.kind==='installation'||type.installation,aswCapable:possibleAsw,
     armoredCarrier:master?.shipType==='装甲空母',
-    enemyAsw:asw,nightAsw,nightAswCapable,nightCarrier,nightBase:nightCarrier&&FINITE(nativeFire)?nativeFire+torpedo:null,
+    enemyAsw:asw,nightAsw,nightAswCapable,nightCarrier,nightBase:nightCarrier&&FINITE(nativeFire)?nativeFire+torpedo:
+      record.kind==='installation'?recipe?.base??null:null,
     openingTorpedo:opening.eligible===true,openingUncertain:opening.status!=='known'&&torpedo>0,
     nightMode,aircraft:upper(record.aircraft),master};
 }

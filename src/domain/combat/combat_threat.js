@@ -4,6 +4,7 @@
 // Sources: wikiwiki.jp/kancolle/戦闘について, /夜戦, /戦艦レ級.
 // Unknown mechanics are surfaced as partial; they are never treated as zero.
 const {cap}=require('./attack_power');
+const enemyNight=require('./enemy_night_combat');
 const {enemyOpeningTorpedo,enemyAswPower}=require('./combat_air_asw');
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(e=>[e.apiId,e]));
 const MAX_NODES=24,MAX_FORMATIONS=16,MAX_SHIPS=6,MAX_TOTAL_FORMATIONS=128;
@@ -20,8 +21,8 @@ function equipmentLookup(masters){
   return map;
 }
 function equipmentAnalysis(master,lookup){
-  if(!Array.isArray(master?.equipment))return {status:'unknown',guns:0,torpedoes:0,aircraft:[]};
-  let guns=0,torpedoes=0,unknown=false;const aircraft=[];
+  if(!Array.isArray(master?.equipment))return {status:'unknown',aircraft:[]};
+  let unknown=false;const aircraft=[];
   for(const [slot,row] of master.equipment.entries()){
     if(row.notEquippable)continue;
     // The catalog explicitly represents 未装備 as name:null and
@@ -29,8 +30,6 @@ function equipmentAnalysis(master,lookup){
     if(row.name===null&&row.slotCapacity===null)continue;
     if(!row.name){unknown=true;continue;}
     const name=row.name;
-    if(/魚雷/.test(name))torpedoes++;
-    else if(/砲/.test(name)&&!/機銃|爆雷|迫撃/.test(name))guns++;
     // Use the game equipment class when available. Enemy land bombers and
     // the reconnaissance-model sky fortress also make aerial attacks even
     // though their names do not contain the ordinary 艦爆/艦攻 markers.
@@ -45,7 +44,7 @@ function equipmentAnalysis(master,lookup){
     aircraft.push({name,slot,bomb:rows[0].api_baku,torpedo:rows[0].api_raig,capacity:row.slotCapacity,
       kind:types[0]===8||!Number.isFinite(types[0])&&/艦攻|攻撃機/.test(name)?'torpedo':'bomb'});
   }
-  return {status:unknown?'partial':'known',guns,torpedoes,aircraft};
+  return {status:unknown?'partial':'known',aircraft};
 }
 // The following values represent an intact, normal-hit, same-engagement
 // comparison only. They are not the chance of receiving any hit or retreat.
@@ -116,8 +115,10 @@ function candidateAttack(enemy,friend,nodeKind,lookup,reading,powers){
       phases.push({power:cap(intrinsicFire+torpedo,360),count:1,label:'夜战攻击'});
       warnings.push('敌空母夜战攻击力按已知基础属性参考');
     }else{
-    const double=equipment.guns>=2&&equipment.torpedoes===0;
-    phases.push({power:cap((fire+(enemy.kind==='installation'?0:torpedo))*(double?1.2:1),360),count:double?2:1,label:double?'夜战连击':'夜战攻击'});
+      const mode=enemyNight.reference(master);
+      const base=enemy.kind==='installation'?(mode?mode.base:fire):fire+torpedo;
+      if(base===null)return {status:'unknown',score:null};
+      phases.push({power:cap(base*(mode?.multiplier??1),360),count:mode?.hits??1,label:mode?.mechanism??'夜战攻击'});
     }
     if(equipment.status!=='known')warnings.push('夜战装备细节待确认');
   }else if(aerialOnly){
@@ -154,7 +155,7 @@ function candidateAttack(enemy,friend,nodeKind,lookup,reading,powers){
   let withoutAir=0,fullAir=0;
   for(const phase of phases){const v=severity(phase.power,friend);if(v===null)return {status:'unknown',score:null};
     fullAir+=v*phase.count;if(phase.kind!=='openingAir')withoutAir+=v*phase.count;}
-  if(powers)for(const phase of phases)powers.push({mechanism:phase.label,power:phase.power,hits:phase.label==='夜战连击'?phase.count:1,
+  if(powers)for(const phase of phases)powers.push({mechanism:phase.label,power:phase.power,hits:night?phase.count:1,
     ...(phase.aircraft?{name:phase.aircraft.name,slot:phase.aircraft.slot,planes:phase.aircraft.capacity}:{})});
   return {status:warnings.length?'partial':'known',score:withoutAir,scoreRange:{min:withoutAir,max:fullAir},mechanisms:phases.map(p=>p.label),warnings};
 }

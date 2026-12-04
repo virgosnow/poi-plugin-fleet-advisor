@@ -21,6 +21,21 @@ test('three-ship fleets are forced to line ahead at all battle types',()=>{
   assert.equal(prepareBattle(squad,[enemy(1532)],{kind:'asw'}).ownFormation,'lineAbreast');
   assert.equal(prepareBattle(squad,[enemy(1532)],{kind:'asw',ownFormation:'doubleLine'}).ownFormation,'doubleLine');
 });
+test('different enemy models use the documented night recipe and normal attacks when it does not activate',()=>{
+  const {enemyThreat,equipmentLookup}=require('../../../src/domain/combat/combat_threat');
+  for(const [id,mechanism,power,hits] of [
+    [1509,'夜战主鱼 CI',96,2],[1522,'夜战连击',133,2],[1508,'夜战鱼雷 CI',108,2],
+    [1524,'夜战主副 CI',231,1],[1526,'夜战主炮 CI',36,1],[1561,'夜战主鱼 CI',295,2],[1562,'夜战连击',354,2],
+    [1665,'夜战连击',127,2],[1671,'夜战连击',223,2],[1613,'夜战连击',280,2]
+  ]){
+    const record=enemy(id),actor=prepareBattle([ship],[record],{kind:'nightBattle'}).foes[0];
+    const calc=roll=>scenarioPower(actor,actor.hp,'night','lineAhead',()=>roll,0);
+    assert.deepEqual(calc(0),{power,hits},String(id));
+    assert.equal(calc(.99).hits,1);
+    const threat=enemyThreat(record,[ship],'nightBattle',equipmentLookup({}));
+    assert.deepEqual(threat.attackPowers,[{mechanism,power,hits}],String(id));
+  }
+});
 test('day spotting adds its documented two-hit attack without changing other battle modes',()=>{
   const target={...enemy(1501),hp:{min:1000,max:1000},armor:{min:0,max:0}};
   const gun={...ship,fire:100,torpedo:0,intrinsicTorpedo:0,asw:{...ship.asw,opening:false}};
