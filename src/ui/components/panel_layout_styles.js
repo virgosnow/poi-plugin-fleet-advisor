@@ -651,7 +651,6 @@ module.exports=`
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) > .paa-wb-calculation-region > .paa-wb-calculation-content {
   gap:8px;
 }
-.paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) .paa-wb-map-section>:not(.paa-map-focus-summary),
 .paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) .paa-airbase:not(:has(.paa-airbase-disclosure[data-open=true])) :is(.paa-airbase-summary-collapse,.paa-airbase-placeholder),
 .paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-airbase-disclosure[data-open=true]) .paa-wb-threat>:not(.paa-wb-section-head),
 .paa-wb-left:has(.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) .paa-wb-route-status>:not(.paa-wb-arrival) {
@@ -679,7 +678,7 @@ module.exports=`
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-map-focus-summary {
   display:none;
 }
-/* Collapse the map legend in flow when opening the result panels. */
+/* The legend sits above the gauges. Collapse its height with them so their first frame does not jump. */
 .paa-wb-map-section .paa-map-legend {
   interpolate-size:allow-keywords;overflow:clip;
   transition:block-size .38s cubic-bezier(.4,0,.2,1),padding-top .38s cubic-bezier(.4,0,.2,1),opacity .22s ease,visibility 0s;
@@ -719,10 +718,14 @@ module.exports=`
 .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
   transition:max-height .38s cubic-bezier(.4,0,.2,1);
 }
-/* Keep boss progress in flow while the map shrinks for the battle forecast.
-   It moves with the SVG instead of disappearing and reappearing abruptly. */
-.paa .paa-workbench[data-kind=normal] .paa-wb-left:has(:is(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-wb-map-section>.paa-wb-progress-list {
-  display:var(--paa-progress-layout,flex);
+/* Collapse the shared gauge row group at its natural height, including multi-stage maps. */
+.paa-wb-progress-reveal {
+  display:grid;grid-template-rows:1fr;margin-top:8px;overflow:clip;overflow-clip-margin:4px;
+  transition:grid-template-rows .38s cubic-bezier(.4,0,.2,1),margin-top .38s cubic-bezier(.4,0,.2,1),opacity .22s ease,visibility 0s;
+}
+.paa-wb-left:is([data-quest-focus=true],:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-wb-progress-reveal {
+  grid-template-rows:0fr;margin-top:0;opacity:0;visibility:hidden;interactivity:inert;pointer-events:none;
+  transition-delay:0s,0s,0s,.38s;
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section {
   transition:padding-block .38s cubic-bezier(.4,0,.2,1);
@@ -733,6 +736,7 @@ module.exports=`
 }
 @media(prefers-reduced-motion:reduce) {
   .paa-wb-map-section .paa-map-legend,
+  .paa-wb-progress-reveal,
   .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition],
   .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section,
   .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] > .paa-wb-calculation-region > .paa-wb-calculation-content,
@@ -749,11 +753,12 @@ module.exports=`
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) .paa-wb-route-status {
   flex:1 1 0;
-  min-height:0;
+  min-height:0;gap:5px;
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) .paa-wb-route-status>.paa-wb-route-requirements[data-open=true] {
   flex:1 1 auto;
-  min-height:0;
+  /* The route summary already provides 5px between its rows. */
+  min-height:0;margin-top:calc(var(--paa-detail-divider-gap) - 5px);padding-top:var(--paa-detail-divider-gap);
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) .paa-wb-route-rules-scroll {
   height:100%;

@@ -1422,9 +1422,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           return onApply(equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet,options),options);
         }}},busy?t(stopping?'正在停止…':'停止操作'):t(applyWarning?.label||'应用编成'))):null));
     const runningMission=kind==='expedition'&&mission?runningTime(E.missionSummary(mission,store.const.$missions?.[missionId],store.const.$useitems,store.expeditionProgress,store.info.fleets),store.info.fleets):null;
-    const showFishing=kind==='normal'&&sauryUiEnabled;
+    const showFishing=kind==='normal'&&sauryUiEnabled&&!!sauryRegistry.nodes[area]?.length;
     const fishingData=retain(fishingView,hidden,[showFishing,area,store,returnRefresh,sauryClock],()=>
-      showFishing&&sauryRegistry.nodes[area]?getController()?.getSauryHistory?.(area):null);
+      showFishing?getController()?.getSauryHistory?.(area):null);
     const fishingHistory=showFishing?sauryHistory(h,{area,history:fishingData,store}):null;
     const stockFull=showFishing&&sauryRegistry.inventory(store)>=99;
     const sauryPoints=showFishing?new Map(fishingReferences(area,fishingData?.field,fishingData?.error)
@@ -1460,12 +1460,13 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           h(React.Fragment,null,h('section',{className:'paa-wb-map-section','aria-label':t('海域地图与攻略进度')},
             h('button',{type:'button',className:'paa-map-focus-summary',disabled,onClick:()=>setMapExpanded(true)},t('{area} 海域地图',{area})),
             routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases,sauryPoints,threatNodes}),
-            progress||fishingHistory?h('div',{className:'paa-wb-progress-list','aria-label':t('海域攻略进度'),'data-has-current':progress?.some(gauge=>gauge.isCurrent)},
-              ...(progress||[]).map(gauge=>{const display=gaugeDisplay(gauge);return h('div',{key:gauge.node,className:'paa-wb-progress','data-state':gauge.state,'aria-current':gauge.isCurrent?'step':undefined},
-                h('span',{className:'paa-wb-progress-heading'},routePreview.bossIcon(h,{width:18,height:18}),display.label),
-                gauge.remaining!==null&&gauge.total!==null?h('progress',{max:gauge.total,value:gauge.remaining,'aria-label':`${display.label} · ${display.detail}`}):
-                  h('span',{className:'paa-wb-progress-unknown',role:'img','aria-label':t('{label} · 进度未知',{label:display.label})}),
-                h('span',{className:'paa-wb-progress-value'},display.detail));}),fishingHistory):null),
+            progress||fishingHistory?h('div',{className:'paa-wb-progress-reveal'},
+              h('div',{className:'paa-wb-progress-list','aria-label':t('海域攻略进度'),'data-has-current':progress?.some(gauge=>gauge.isCurrent)},
+                ...(progress||[]).map(gauge=>{const display=gaugeDisplay(gauge);return h('div',{key:gauge.node,className:'paa-wb-progress','data-state':gauge.state,'aria-current':gauge.isCurrent?'step':undefined},
+                  h('span',{className:'paa-wb-progress-heading'},routePreview.bossIcon(h,{width:18,height:18}),display.label),
+                  gauge.remaining!==null&&gauge.total!==null?h('progress',{max:gauge.total,value:gauge.remaining,'aria-label':`${display.label} · ${display.detail}`}):
+                    h('span',{className:'paa-wb-progress-unknown',role:'img','aria-label':t('{label} · 进度未知',{label:display.label})}),
+                  h('span',{className:'paa-wb-progress-value'},display.detail));}),fishingHistory)):null),
             stableResult('route',h('div',{className:'paa-wb-route-status','data-expandable':!!routeRequirements.length&&!disabled,onClick:event=>{
               if(disabled||routeRulesOpen||!routeRequirements.length||event.defaultPrevented||event.button>0)return;
               const target=event.target?.nodeType===3?event.target.parentElement:event.target;
@@ -1474,7 +1475,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               if(warnings&&event.clientX>=warnings.getBoundingClientRect().left+warnings.clientLeft+warnings.clientWidth)return;
               const selection=event.currentTarget.ownerDocument?.getSelection();
               if(selection&&!selection.isCollapsed&&event.currentTarget.contains(selection.anchorNode))return;
-              toggleRouteRules();
+              // Use the header's click so the map captures its starting geometry before the route opens.
+              event.currentTarget.querySelector('.paa-wb-arrival[aria-expanded]')?.click();
             }},
               h(routeRequirements.length?'button':'div',{className:'paa-wb-arrival','data-tone':arrival.tone,
                 ...(routeRequirements.length?{type:'button',disabled,'aria-expanded':routeRulesOpen,'aria-controls':`${kind}-route-requirements`,onClick:toggleRouteRules}:{role:'status'})},

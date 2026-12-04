@@ -74,7 +74,7 @@ test('activity display preference persists independently of game and other setti
 });
 test('field tooltip shows inventory and observed catches without inventing unknown results',()=>{
   const render=require('../../src/ui/components/saury_history'),h=(type,props,...children)=>({type,props:props||{},children});
-  assert.match(JSON.stringify(render(h,{area:'2-1'})),/暂无已确认的秋刀鱼打捞点/);
+  assert.equal(render(h,{area:'2-1'}),null);
   const store=state('one'),history={points:[{node:'J',known:3,fish:2},{node:'K',known:2,fish:0},{node:'L',known:0,fish:0}]};
   const view=render(h,{area:'3-2',history,store}),tip=view.props['data-tooltip'];
   assert.equal(tip,'秋刀鱼库存：0 条\n本海域本机已记录渔获\nJ 点：2 条\nK 点：0 条\nL 点：结果未确认');

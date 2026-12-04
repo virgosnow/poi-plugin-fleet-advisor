@@ -258,8 +258,11 @@ test('boss and fishing progress share the list and use the selected locale',()=>
     i18n.setLocale(locale);
     const h=harness('normal');h.set('area','7-4');h.set('catalog',[{area:'7-4',bossNodes:['P']}]);
     h.store.info.maps={74:{api_gauge_type:1,api_gauge_num:1,api_required_defeat_count:5,api_defeat_count:1}};
-    const list=h.find(h.render(),n=>n.props.className==='paa-wb-progress-list');
+    const group=h.find(h.render(),n=>n.props.className==='paa-wb-progress-reveal');
+    const [list]=group.children;assert.equal(list.props.className,'paa-wb-progress-list');
     const [boss,fish]=list.children;assert(boss.props['data-state']);assert(h.find(boss,n=>n.type==='progress'));
+    const bossIcon=h.find(boss,n=>n.props.className==='paa-map-boss-icon'),fishIcon=h.find(fish,n=>n.props.className==='paa-saury-icon');
+    assert.equal(fishIcon.props.width,bossIcon.props.width);assert.equal(fishIcon.props.height,bossIcon.props.height);
     assert.equal(boss.children.length,3);assert.equal(fish.children.length,3);
     assert.equal(fish.children[0].children[1],name);assert.equal(fish.children[2].children[0],observing);
   }}finally{i18n.setLocale(previous);}
@@ -296,13 +299,33 @@ test('ordinary routes mark known fishing points on both maps while the event is 
     assert(h.find(dialog,n=>n.props.className==='paa-map-saury-marker'));assert(h.find(dialog,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
     assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-map-saury-marker'));
   }
-  const empty=harness('normal');empty.set('area','2-2');empty.set('target','boss');empty.set('catalog',[{area:'2-2',bossNodes:['K']}]);
-  const map=empty.render();assert(!empty.find(map,n=>n.props['data-kind']==='saury'));
-  assert(empty.find(map,n=>n.props.className==='paa-wb-progress paa-saury-field-empty'));
-  assert(!empty.find(map,n=>n.props.className==='paa-saury-point-rate'));
   const h=harness('normal');h.set('area','3-4');h.set('target','boss');h.set('catalog',[{area:'3-4',bossNodes:['P']}]);
   const picker=h.find(h.render(),n=>n.type?.name==='RoutePicker');
   assert(picker.props.options.every(option=>!option.saury));
+});
+
+test('changing areas hides the fishing row on both maps and preserves independent boss progress',()=>{
+  const h=harness('normal');
+  h.set('catalog',[{area:'1-4',bossNodes:['L']},{area:'2-2',bossNodes:['K']},{area:'2-5',bossNodes:['O']}]);
+  h.set('target','boss');h.set('mapExpanded',true);
+  h.store.info.maps={25:{api_gauge_num:1,api_required_defeat_count:4,api_defeat_count:1}};
+  for(const area of ['1-4','2-2','2-5','1-4']){
+    h.set('area',area);
+    const tree=h.render({sauryUiEnabled:true});
+    const compact=h.find(tree,n=>n.props['aria-label']==='海域地图与攻略进度');
+    const expanded=h.find(tree,n=>n.type==='dialog');
+    for(const map of [compact,expanded]){
+      assert.ok(map);
+      assert.equal(!!h.find(map,n=>n.props.className?.includes('paa-saury-field')),area==='1-4');
+      assert.equal(!!h.find(map,n=>n.props.className==='paa-map-saury-marker'),area==='1-4');
+    }
+    const list=h.find(compact,n=>n.props.className==='paa-wb-progress-list');
+    if(area==='2-2')assert.equal(list,undefined);
+    if(area==='2-5'){
+      const boss=h.find(list,n=>n.type==='progress');
+      assert.equal(boss.props.value,3);assert.equal(boss.props.max,4);
+    }
+  }
 });
 
 test('drag swaps keep attribute expansion at each fleet position',()=>{
@@ -3500,7 +3523,10 @@ test('route card whitespace expands rules without toggling reading, selection or
   h.store.const.$ships[2].api_stype=4;h.set('area','1-1');h.set('slots',slots);h.set('mapRoute',W.mapOverview('1-1').options[0].key);
   h.set('report',W.inspect(h.service,h.store,slots,settings));
   const card=props=>h.find(h.render(props),node=>node.props.className==='paa-wb-route-status');
-  const click=(target={},selection=null,extra={})=>({button:0,target,currentTarget:{ownerDocument:{getSelection:()=>selection},contains:()=>true},...extra});
+  const click=(target={},selection=null,extra={})=>({button:0,target,currentTarget:{
+    ownerDocument:{getSelection:()=>selection},contains:()=>true,
+    querySelector:selector=>selector==='.paa-wb-arrival[aria-expanded]'?{click:h.find(card(),n=>n.props.className==='paa-wb-arrival').props.onClick}:null
+  },...extra});
   assert.equal(card().props['data-expandable'],true);
   card().props.onClick(click());assert.equal(h.get('routeRulesOpen'),true,'card padding opens the requirements');
   const protectedTarget={closest:()=>({})};
@@ -3539,8 +3565,7 @@ test('progress renders one compact boss row per stage, including completed and u
   assert.equal(h.find(second,n=>n.type==='progress').props.value,3);
   const icon=h.find(heading,n=>n.props.className==='paa-map-boss-icon');
   assert.equal(icon.props.width,18);assert.equal(icon.props.height,18);
-  const fishIcon=h.find(list,n=>n.props.className==='paa-saury-icon');
-  assert.equal(fishIcon.props.width,icon.props.width);assert.equal(fishIcon.props.height,icon.props.height);
+  assert.equal(h.find(list,n=>n.props.className==='paa-saury-icon'),undefined);
   assert.equal(h.find(icon,n=>n.type==='image').props.href,require('../../src/ui/maps/map_assets').bossDisplaySymbol.image,'Boss progress uses the same adjusted game sprite');
   h.set('area','7-5');
   const unknown=h.find(h.render(),n=>n.props.className==='paa-wb-progress-list');

@@ -345,17 +345,17 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-workbench[data-kind=normal] .paa-wb-left .paa-wb-map-section{padding:8px 0 12px}
 .paa-workbench[data-kind=normal] .paa-wb-map-section>.paa-route-preview{margin:0}
 .paa-workbench[data-kind=normal] .paa-wb-map-section .paa-map-legend{border:0;padding:2px 16px 0}
-.paa-workbench[data-kind=normal] .paa-wb-map-section>.paa-wb-progress-list{margin:8px 16px 0;padding:0;gap:3px}
-.paa-workbench[data-kind=normal] .paa-wb-map-section>.paa-wb-progress-list::after{content:none}
-.paa-workbench[data-kind=normal] .paa-wb-map-section>.paa-wb-progress-list>.paa-wb-progress>.paa-wb-progress-value{min-width:0;text-align:right}
-.paa-workbench[data-kind=normal] .paa-wb-map-section>.paa-wb-progress-list:has(>.paa-saury-field)>.paa-wb-progress>.paa-wb-progress-value{margin-left:0;text-align:left}
+.paa-workbench[data-kind=normal] .paa-wb-progress-reveal>.paa-wb-progress-list{align-self:start;min-height:0;margin:0 16px;padding:0;gap:3px}
+.paa-workbench[data-kind=normal] .paa-wb-progress-reveal>.paa-wb-progress-list::after{content:none}
+.paa-workbench[data-kind=normal] .paa-wb-progress-reveal>.paa-wb-progress-list>.paa-wb-progress>.paa-wb-progress-value{min-width:0;text-align:right}
+.paa-workbench[data-kind=normal] .paa-wb-progress-reveal>.paa-wb-progress-list:has(>.paa-saury-field)>.paa-wb-progress>.paa-wb-progress-value{margin-left:0;text-align:left}
 @supports (grid-template-columns:subgrid){
-.paa-workbench[data-kind=normal] .paa-wb-map-section>.paa-wb-progress-list:has(>.paa-saury-field){--paa-progress-layout:grid;display:grid;grid-template-columns:max-content minmax(24px,1fr) max-content;column-gap:6px}
+.paa-workbench[data-kind=normal] .paa-wb-progress-reveal>.paa-wb-progress-list:has(>.paa-saury-field){display:grid;grid-template-columns:max-content minmax(24px,1fr) max-content;column-gap:6px}
 .paa-wb-progress-list:has(>.paa-saury-field)>.paa-wb-progress{display:grid;grid-column:1/-1;grid-template-columns:subgrid}
 .paa-wb-progress-list:has(>.paa-saury-field)>.paa-wb-progress>progress{width:100%}
 }
-.paa-wb-map-dialog>:is(.paa-saury-field,.paa-saury-field-empty){margin-top:8px}
-.paa-saury-field-empty{height:auto}.paa-saury-field-empty>span:last-child{min-width:0;flex-shrink:1;margin-left:0;white-space:normal}
+.paa-wb-map-dialog>.paa-saury-field{margin-top:8px}
+:is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-wb-progress:is([data-state],.paa-saury-field){filter:brightness(.92)}
 .paa-saury-progress progress::-webkit-progress-value{background:var(--paa-accent)}
 .paa-saury-progress>.paa-wb-progress-value{min-width:0;white-space:nowrap}
 .paa-wb-progress>.paa-saury-level{display:flex;flex:1;gap:3px;min-width:24px;height:6px;color:var(--paa-accent)}
