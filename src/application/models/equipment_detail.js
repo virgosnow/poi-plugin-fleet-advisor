@@ -5,13 +5,13 @@ const {orderStats}=require('./equipment_stats_order');
 const equipmentIcons=new Map(require('../../../data/equip_icon_index.json').icons.map(icon=>
   [icon.t3,pathToFileURL(path.join(__dirname,'../../../data/icons',icon.file)).href]));
 const equipmentIconUrl=type=>equipmentIcons.get(Number(type))||null;
-function withAirPower(item,reading,shipId,{current=false}={}){
+function withAirPower(item,reading,shipId){
   if(!item||![6,7,8,9,10,11,25,26,41,45,56,57,58,59].includes(item.aircraftType)||item.slot==='ex')return item;
   const participates=[6,7,8,11,26,45,56,57,58].includes(item.aircraftType);
   const slot=reading?.slots?.find(s=>s.shipId===shipId&&s.slot===item.slot&&s.itemId===item.id);
   const known=slot&&!slot.unknown&&Number.isFinite(slot.min)&&Number.isFinite(slot.max);
-  const text=!participates?'0':!reading?'待计算':!known?'待确认':slot.min===slot.max?String(slot.min):`${slot.min}–${slot.max}`;
-  return {...item,airPowerText:text,airPowerBasis:current?'制空按当前搭载':'制空按出击前满载'};
+  const text=!participates?'0':!reading?'待计算':!known?'待确认':String(slot.min);
+  return {...item,airPowerText:text};
 }
 function equipmentMasterItem(master,item={},id=0,slot=null,typeNames){
   if(!master)return null;

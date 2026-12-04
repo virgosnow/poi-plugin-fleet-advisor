@@ -9,7 +9,7 @@ const equipmentTypes=require('../i18n/equipment_types');
 function equipmentTooltip(item){return item?[item.tooltip||item.name,equipmentTypes.line(item.equipmentTypeId??item.aircraftType,item.equipmentTypeName),item.statsText].filter(Boolean).join('\n'):'';}
 function equipmentTooltipProps(item,notes=[]){
   if(!item)return {'data-tooltip':t('空槽')};
-  const input=[...(item.stats||[]),...(item.airPowerText!==undefined?[['制空值',item.airPowerText]]:[])],rows=[],statKeys=[];
+  const input=[...(item.stats||[]),...(item.airPowerText!==undefined?[['制空',item.airPowerText]]:[])],rows=[],statKeys=[];
   // Older callers can provide plain label/value pairs. New equipment models
   // carry stable stat IDs so translation never controls fit highlighting.
   const inputKeys=[...(item.stats||[]).map((row,index)=>item.statKeys?.[index]||(row[0]==='命中'?'accuracy':null)),
@@ -24,9 +24,9 @@ function equipmentTooltipProps(item,notes=[]){
     equipmentTitle:item.displayTitle||null,
     blueBonusContext:item.blueBonusContext||null,
     equipmentMasterId:item.masterId??null,equipmentTypeId:item.equipmentTypeId??item.aircraftType??null,equipmentTypeName:item.equipmentTypeName||null,equipmentIcon:item.icon||null,sections:values.length?
-    [{layout:'equipment-stats',columns:['属性','数值','属性','数值'],rows,statKeys,numeric:[1,3],fitTone:roundedFit>0?'positive':roundedFit<0?'negative':null}]:[],notes:[...notes,item.airPowerBasis,item.gunFitNote,
+    [{layout:'equipment-stats',columns:['属性','数值','属性','数值'],rows,statKeys,numeric:[1,3],fitTone:roundedFit>0?'positive':roundedFit<0?'negative':null}]:[],notes:[...notes,item.gunFitNote,
       item.stats?.length?'':item.stats?'无属性加成':'装备属性资料待同步'].filter(Boolean)},
-    [equipmentTooltip(item),item.airPowerText!==undefined?`制空值：${item.airPowerText}`:'',...notes].filter(Boolean).join('\n'));
+    [equipmentTooltip(item),item.airPowerText!==undefined?`${t('制空')}：${item.airPowerText}`:'',...notes].filter(Boolean).join('\n'));
 }
 const {equipmentMasterItem,equipmentItem,withAirPower,withGunFit,withBlueContext}=require('../../application/models/equipment_detail');
 

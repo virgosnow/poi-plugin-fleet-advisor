@@ -46,7 +46,7 @@ function harness(structured,tooltipText='测试提示',getStore){
   const other={closest:()=>null};
   doc.body={appendChild(node){currentTip=node;node.isConnected=true;}};
   doc.createElement=()=>({...events(),style:{setProperty(key,value){this[key]=value;}},children:[],appendChild(child){this.children.push(child);},
-    attributes:{},setAttribute(key,value){this.attributes[key]=value;},querySelector:()=>null,contains(n){return n===this;},getBoundingClientRect:()=>({width:100,height:40}),
+    attributes:{},setAttribute(key,value){this.attributes[key]=value;},querySelector:()=>null,querySelectorAll:()=>[],contains(n){return n===this;},getBoundingClientRect:()=>({width:100,height:40}),
     remove(){this.isConnected=false;if(currentTip===this)currentTip=null;}});
   Object.assign(win,{innerWidth:1000,innerHeight:800,setTimeout,clearTimeout,getComputedStyle:()=>({getPropertyValue:()=>''}),
     MutationObserver:class{observe(){}disconnect(){}}});doc.defaultView=win;
@@ -143,6 +143,19 @@ test('fast plain value tooltips switch immediately and close like equipment',t=>
   assert(next);assert.notEqual(next,first);
   h.page.emit('pointerout',{target:second,relatedTarget:h.other});t.mock.timers.tick(79);assert.equal(h.tip,next);
   t.mock.timers.tick(1);assert.equal(h.tip,null);h.cleanup();
+});
+test('opening the flight layer preserves the hovered squadron tooltip during map focus restoration',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});const h=harness(false,'轰炸：P 点');
+  h.target.dataset.tooltipFast='true';
+  h.target.matches=selector=>selector==='.paa-airbase-strip:hover';
+  h.page.querySelector=selector=>selector==='.paa-airstrike-layer'?{}:null;
+  h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});
+  const tip=h.tip;assert(tip);
+  h.page.emit('focusout',{type:'focusout',target:h.other});
+  h.page.emit('focusin',{type:'focusin',target:h.other,buttons:0});
+  assert.equal(h.tip,tip);
+  h.page.emit('pointerout',{target:h.target,relatedTarget:h.other});
+  t.mock.timers.tick(80);assert.equal(h.tip,null);h.cleanup();
 });
 test('equipment details remain available for keyboard focus until focus leaves',t=>{
   t.mock.timers.enable({apis:['setTimeout']});const h=harness(true,'装备');

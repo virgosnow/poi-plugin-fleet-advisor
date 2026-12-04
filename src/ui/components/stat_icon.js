@@ -21,13 +21,14 @@ const paths={
 const attributes={viewBox:'0 0 16 16',fill:'currentColor','fill-rule':'evenodd','clip-rule':'evenodd','aria-hidden':'true',focusable:'false'};
 function react(React,label){
   const d=paths[label];if(!d)return null;
-  return React.createElement('svg',{className:'paa-stat-icon',viewBox:attributes.viewBox,fill:'currentColor',fillRule:'evenodd',clipRule:'evenodd',
+  return React.createElement('svg',{className:'paa-stat-icon','data-stat':label,viewBox:attributes.viewBox,fill:'currentColor',fillRule:'evenodd',clipRule:'evenodd',
     'aria-hidden':true,focusable:false},React.createElement('path',{d}));
 }
 function dom(doc,label){
   const d=paths[label];if(!d)return null;
   const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');
-  svg.setAttribute('class','paa-stat-icon');for(const [key,value] of Object.entries(attributes))svg.setAttribute(key,value);
+  svg.setAttribute('class','paa-stat-icon');svg.setAttribute('data-stat',label);
+  for(const [key,value] of Object.entries(attributes))svg.setAttribute(key,value);
   const path=doc.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',d);svg.appendChild(path);return svg;
 }
 module.exports={react,dom};

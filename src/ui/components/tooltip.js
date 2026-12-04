@@ -28,18 +28,13 @@ registerCatalog('ja',{'tooltip.equipmentOwned':'所持 {count} 個'});
 registerCatalog('zh-CN',{'tooltip.itemOwnedUnknown':'持有数量待确认'});
 registerCatalog('zh-TW',{'tooltip.itemOwnedUnknown':'持有數量待確認'});
 registerCatalog('ja',{'tooltip.itemOwnedUnknown':'所持数は要確認'});
-registerCatalog('zh-CN',{'tooltip.blueUnknown':'部分装备加成待确认','tooltip.blueLegend':'蓝色括号内为装备加成（含联动）',
-  'tooltip.fitPositiveLegend':'绿色括号内为昼战适重炮命中加成','tooltip.fitNegativeLegend':'红色括号内为昼战适重炮命中减成','tooltip.fitEstimated':'（预估）'});
-registerCatalog('zh-TW',{'tooltip.blueUnknown':'部分裝備加成待確認','tooltip.blueLegend':'藍色括號內為裝備加成（含聯動）',
-  'tooltip.fitPositiveLegend':'綠色括號內為晝戰適重炮命中加成','tooltip.fitNegativeLegend':'紅色括號內為晝戰適重炮命中減成','tooltip.fitEstimated':'（預估）'});
-registerCatalog('ja',{'tooltip.blueUnknown':'一部の装備ボーナスは要確認','tooltip.blueLegend':'青い括弧内は装備ボーナス（組合せ含む）',
-  'tooltip.fitPositiveLegend':'緑の括弧内は昼戦の主砲フィット命中補正','tooltip.fitNegativeLegend':'赤い括弧内は昼戦の主砲フィット命中ペナルティ','tooltip.fitEstimated':'（推定）'});
-registerCatalog('zh-CN',{'tooltip.blueMixedLegend':'蓝色数字为装备加成（含联动）',
-  'tooltip.fitPositiveMixedLegend':'绿色数字为昼战适重炮命中加成','tooltip.fitNegativeMixedLegend':'红色数字为昼战适重炮命中减成'});
-registerCatalog('zh-TW',{'tooltip.blueMixedLegend':'藍色數字為裝備加成（含聯動）',
-  'tooltip.fitPositiveMixedLegend':'綠色數字為晝戰適重炮命中加成','tooltip.fitNegativeMixedLegend':'紅色數字為晝戰適重炮命中減成'});
-registerCatalog('ja',{'tooltip.blueMixedLegend':'青い数値は装備ボーナス（組合せ含む）',
-  'tooltip.fitPositiveMixedLegend':'緑の数値は昼戦の主砲フィット命中補正','tooltip.fitNegativeMixedLegend':'赤い数値は昼戦の主砲フィット命中ペナルティ'});
+registerCatalog('zh-CN',{'tooltip.blueUnknown':'部分装备加成待确认','tooltip.blueBonus':'装备加成（含联动）','tooltip.dayFit':'昼战适重'});
+registerCatalog('zh-TW',{'tooltip.blueUnknown':'部分裝備加成待確認','tooltip.blueBonus':'裝備加成（含聯動）','tooltip.dayFit':'晝戰適重'});
+registerCatalog('ja',{'tooltip.blueUnknown':'一部の装備ボーナスは要確認','tooltip.blueBonus':'装備ボーナス（組合せ含む）','tooltip.dayFit':'昼砲撃フィット'});
+registerCatalog('zh-CN',{'tooltip.includesModifiers':'包含{terms}','tooltip.modifierAnd':'和','tooltip.fitGainLegend':'适重增益','tooltip.fitLossLegend':'适重减益','tooltip.equipmentBonusLegend':'装备加成'});
+registerCatalog('zh-TW',{'tooltip.includesModifiers':'包含{terms}','tooltip.modifierAnd':'與','tooltip.fitGainLegend':'適重增益','tooltip.fitLossLegend':'適重減益','tooltip.equipmentBonusLegend':'裝備加成'});
+registerCatalog('ja',{'tooltip.includesModifiers':'{terms}を含む','tooltip.modifierAnd':'と','tooltip.fitGainLegend':'フィット加算','tooltip.fitLossLegend':'フィット減算','tooltip.equipmentBonusLegend':'装備ボーナス'});
+const equipmentLegendKeys={'is-fit-positive':'tooltip.fitGainLegend','is-fit-negative':'tooltip.fitLossLegend','is-blue':'tooltip.equipmentBonusLegend'};
 let nextId=0;
 // Some labels need help only when their rendered text is actually clipped.
 function tooltipAllowed(node){return !node?.hasAttribute?.('data-tooltip-overflow')||node.scrollWidth>node.clientWidth;}
@@ -119,13 +114,34 @@ function addBlueStats(content,store){
   }
   return blue;
 }
+function signedStat(value){return value>=0?'+'+value:String(value);}
+function equipmentValueTone(blueAmount,fitTone,value){
+  if(fitTone)return (blueAmount?' is-mixed-':' is-fit-')+fitTone;
+  if(blueAmount)return ' is-blue';
+  return /^[−-]/.test(value)?' is-negative':'';
+}
+function equipmentModifiers(text,fit,blue){
+  const group=text('span','paa-tooltip-equipment-modifiers',''),labels=[];
+  if(fit){
+    const signed=signedStat(fit);
+    group.appendChild(text('span',fit>0?'is-fit-positive':'is-fit-negative','（'+signed+(blue?'':'）')));
+    labels.push(t('tooltip.dayFit')+' '+signed);
+  }
+  if(blue){
+    const signed=signedStat(blue);
+    group.appendChild(text('span','is-blue',(fit?'\u2009':'（')+signed+'）'));
+    labels.push(t('tooltip.blueBonus')+' '+signed);
+  }
+  group.role='img';group.ariaLabel=labels.join(' · ');
+  return group;
+}
 function renderStructured(doc,tip,raw,store){
   let content;try{content=JSON.parse(raw);}catch(_){return false;}
   if(content?.kind==='mechanism')return renderStructuredMechanism(doc,tip,content);
   if(!content||!Array.isArray(content.sections)||content.sections.some(s=>!Array.isArray(s.columns)||!Array.isArray(s.rows)||s.rows.some(r=>!Array.isArray(r))))return false;
   const blue=content.kind==='equipment'&&content.blueBonusContext?addBlueStats(content,store):null;
   const blueValues=new Map((blue?.values||[]).map(row=>[row.label,row.value]));
-  let shownFit=null,shownMixed=false;
+  const modifierTones=new Set();
   const text=(tag,cls,value)=>{const el=doc.createElement(tag);el.className=cls;el.textContent=String(value??'—');return el;};
   tip.className+=' paa-tooltip-structured'+(content.compact?' paa-tooltip-compact':'')+(content.kind==='equipment'?' paa-tooltip-equipment':'');
   if(content.title&&content.kind!=='reward-item'){
@@ -137,7 +153,9 @@ function renderStructured(doc,tip,raw,store){
     tip.appendChild(heading);
   }
   if(content.kind==='equipment'){
-    const line=text('div','paa-tooltip-equipment-type',equipmentTypes.line(content.equipmentTypeId,content.equipmentTypeName));
+    const line=text('div','paa-tooltip-equipment-type',equipmentTypes.label(content.equipmentTypeId,content.equipmentTypeName));
+    const ship=store?.info?.ships?.[content.blueBonusContext?.shipId],name=store?.const?.$ships?.[ship?.api_ship_id]?.api_name;
+    if(name)line.appendChild(text('span','paa-tooltip-equipment-ship',name));
     const count=equipmentOwnedCount(store,content.equipmentMasterId);
     if(count!==null)line.appendChild(text('span','paa-tooltip-equipment-owned',t('tooltip.equipmentOwned',{count})));
     tip.appendChild(line);
@@ -152,33 +170,44 @@ function renderStructured(doc,tip,raw,store){
     if(s.title)section.appendChild(text('div','paa-tooltip-subheading',t(s.title)));
     if(s.layout==='equipment-stats'){
       const list=doc.createElement('dl');list.className='paa-tooltip-equipment-stats';
+      const annotations=new Set();
       for(const [rowIndex,values] of s.rows.entries())for(let i=0;i<values.length;i+=2){
         if(!values[i])continue;
         const pair=doc.createElement('div');pair.className='paa-tooltip-equipment-stat';
-        const label=text('dt','paa-tooltip-equipment-label',t(values[i])),icon=statIcon.dom(doc,values[i]);
-        if(icon)label.prepend(icon);pair.appendChild(label);
         const statKey=s.statKeys?.[rowIndex]?.[i/2]||(values[i]==='命中'?'accuracy':null);
-        const fitTone=statKey==='accuracy'&&['positive','negative'].includes(s.fitTone)?s.fitTone:null;
-        const fitMatch=fitTone&&String(values[i+1]).match(/^(.*?)(（[+-]?\d+(?:\.\d+)?）)$/);
-        if(fitMatch)shownFit=fitTone;
+        const iconName=statKey==='airPower'?'制空值':values[i];
+        const label=text('dt','paa-tooltip-equipment-label',t(values[i])),icon=statIcon.dom(doc,iconName);
+        if(icon)label.prepend(icon);
+        pair.appendChild(label);
+        const rawValue=String(values[i+1]??'—');
+        const fitMatch=statKey==='accuracy'&&s.fitTone&&rawValue.match(/^([+-]?\d+(?:\.\d+)?)（([+-]?\d+(?:\.\d+)?)）$/);
+        // The accuracy supplied by withGunFit already includes the fit adjustment.
+        let statValue=fitMatch?fitMatch[1]:rawValue;
+        const fit=fitMatch?Number(fitMatch[2]):0;
         const amount=blueValues.get(values[i]);
-        const tone=amount?' is-blue':fitTone?' is-fit-'+fitTone:/^[−-]/.test(String(values[i+1]))?' is-negative':'';
-        let statValue=typeof values[i+1]==='string'?values[i+1].replace(/（待确认）$/,`（${t('待确认')}）`):values[i+1];
-        if(amount){const match=String(statValue).match(/^([+-]?\d+(?:\.\d+)?)(.*)$/),total=match?Number((Number(match[1])+amount).toFixed(1)):null;
-          statValue=(total===null?String(statValue):(total>=0?`+${total}`:String(total))+match[2])+`（${amount>0?'+':''}${amount}）`;}
-        const value=text('dd','paa-tooltip-equipment-value'+tone,typeof statValue==='string'?t(statValue):statValue);
-        if(amount&&fitMatch){
-          const suffix=`（${amount>0?'+':''}${amount}）`,combined=String(statValue),fitStart=combined.length-suffix.length-fitMatch[2].length;
-          shownMixed=true;
-          value.className+=' has-mixed-bonuses';
-          value.textContent='';
-          value.appendChild(text('span','paa-tooltip-mixed-'+fitTone,combined.slice(0,fitStart)));
-          value.appendChild(text('span','paa-tooltip-fit-'+fitTone,fitMatch[2].slice(0,-1)));
-          value.appendChild(text('span','paa-tooltip-blue-bonus-value',suffix.slice(1)));
+        const base=amount&&statValue.match(/^([+-]?\d+(?:\.\d+)?)(（待确认）)?$/);
+        if(base)statValue=signedStat(Number((Number(base[1])+amount).toFixed(1)))+(base[2]||'');
+        const pending=statValue.endsWith('（待确认）');
+        const display=t(statValue.replace(/（待确认）$/,''));
+        const numeric=/^[+-]?\d+(?:\.\d+)?(?:[–～][+-]?\d+(?:\.\d+)?)?$/.test(display);
+        const tone=equipmentValueTone(base&&!base[2]?amount:0,fit?s.fitTone:null,display);
+        const range=numeric&&/[–～]/.test(display);
+        const value=text('dd','paa-tooltip-equipment-value'+tone+(range?' is-range':numeric?'':' is-text'),display);
+        const annotation=pending?text('span','paa-tooltip-equipment-pending','（'+t('待确认')+'）'):value;
+        if(pending)annotations.add(annotation.textContent);
+        if(fit||amount){
+          const modifiers=equipmentModifiers(text,fit,amount);
+          for(const part of modifiers.children)modifierTones.add(part.className);
+          annotations.add(Array.from(modifiers.children,part=>part.textContent).join(''));
+          annotation.appendChild(modifiers);
         }
+        if(pending)value.appendChild(annotation);
         pair.appendChild(value);
         list.appendChild(pair);
       }
+      // Measure the actual brackets in the rendered font. Both columns reserve
+      // the widest line, including localized pending text and fractional fit.
+      if(annotations.size)list.style.cssText='--paa-equipment-annotations:'+Array.from(annotations,line=>JSON.stringify(line)).join(' "\\a " ');
       section.appendChild(list);if(s.note)section.appendChild(text('div','paa-tooltip-notes',mechanismDisplay.text(s.note)));tip.appendChild(section);continue;
     }
     const table=doc.createElement('table');table.className='paa-tooltip-data-table';
@@ -190,11 +219,25 @@ function renderStructured(doc,tip,raw,store){
     appendRows('tbody',s.rows);if(s.footer)appendRows('tfoot',[s.footer]);
     section.appendChild(table);if(s.note)section.appendChild(text('div','paa-tooltip-notes',mechanismDisplay.text(s.note)));tip.appendChild(section);
   }
-  const notes=metricDisplay.notes(content).filter((note,index)=>!shownFit||!String(content.notes?.[index]||'').startsWith('括号内为昼战适重')).filter(Boolean);
-  if(blueValues.size)notes.push(t(shownMixed?'tooltip.blueMixedLegend':'tooltip.blueLegend'));
-  if(shownFit)notes.push(t(shownMixed?(shownFit==='positive'?'tooltip.fitPositiveMixedLegend':'tooltip.fitNegativeMixedLegend'):
-    (shownFit==='positive'?'tooltip.fitPositiveLegend':'tooltip.fitNegativeLegend'))+
-    ((content.notes||[]).some(note=>String(note).startsWith('括号内为昼战适重')&&String(note).includes('预估'))?t('tooltip.fitEstimated'):''));
+  if(modifierTones.size){
+    const [prefix,suffix]=t('tooltip.includesModifiers').split('{terms}');
+    const legend=text('div','paa-tooltip-section paa-tooltip-equipment-legend',prefix);
+    const terms=Object.entries(equipmentLegendKeys).filter(([tone])=>modifierTones.has(tone));
+    terms.forEach(([tone,key],index)=>{
+      if(index)legend.appendChild(doc.createTextNode(t('tooltip.modifierAnd')));
+      legend.appendChild(text('span',tone,t(key)));
+    });
+    if(suffix)legend.appendChild(doc.createTextNode(suffix));
+    tip.appendChild(legend);
+  }
+  const hasFitAdjustment=modifierTones.has('is-fit-positive')||modifierTones.has('is-fit-negative');
+  const notes=metricDisplay.notes(content).map((note,index)=>{
+    const source=content.notes?.[index];
+    if(content.kind==='equipment'&&String(source).startsWith('括号内为昼战适重'))
+      return hasFitAdjustment&&source.includes('预估')?t('适重预估'):'';
+    if(content.kind==='equipment'&&source==='适重预估'&&!hasFitAdjustment)return '';
+    return blueValues.size&&source==='无属性加成'?'':note;
+  }).filter(Boolean);
   if(blue&&!blue.known)notes.push(t('tooltip.blueUnknown'));
   if(notes.length)tip.appendChild(text('div','paa-tooltip-section paa-tooltip-notes',notes.join('\n')));
   return true;
@@ -206,11 +249,23 @@ function position(rect,size,viewport){
 }
 function structuredWidth(content,viewportWidth){
   const columns=Math.max(0,...content.sections.map(s=>s.columns.length));
-  const stats=content.kind==='equipment'?content.sections.filter(s=>s.layout==='equipment-stats').reduce((sum,s)=>sum+s.rows.reduce((count,row)=>{
-    for(let i=0;i<row.length;i+=2)if(row[i])count++;return count;
-  },0),0):0;
-  const limit=content.kind==='equipment'?250+35*Math.max(0,Math.min(4,stats)-2):content.compact?360:columns>=5?560:columns>=4?480:340;
+  const limit=content.kind==='equipment'?320:content.compact?360:columns>=5?560:columns>=4?480:340;
   return Math.max(40,Math.min(limit,viewportWidth-16));
+}
+function fitEquipmentStats(tip){
+  const lists=Array.from(tip.querySelectorAll('.paa-tooltip-equipment-stats'));
+  const freeSpace=list=>list.parentElement.clientWidth-list.offsetWidth;
+  const compact=lists.filter(list=>freeSpace(list)<0);
+  if(compact.length){
+    // Try tighter gutters before moving numbers or annotations to a new line.
+    tip.style.width=tip.getBoundingClientRect().width+'px';
+    for(const list of compact)list.classList.add('is-compact');
+  }
+  const space=lists.map(freeSpace);
+  lists.forEach((list,i)=>{
+    if(space[i]<0)list.classList.add('is-constrained');
+    else if(space[i]>0&&list.childElementCount>1)list.style.setProperty('--paa-stat-spare',space[i]+'px');
+  });
 }
 function renderAttackTable(doc,section,groups,kind,rowHeading){
   const single=groups.length===1&&!groups[0].title&&groups[0].rows.length===1;
@@ -403,14 +458,12 @@ module.exports=function useTooltip(React,root,scope,getStore){
       const structured=shownContent&&renderStructured(doc,tip,shownContent,store);
       if(!structured)renderContent(doc,tip,shownText,target.dataset.mechanism);
       const theme=win.getComputedStyle(page);
-      for(const key of ['--paa-card','--paa-text','--paa-line','--paa-good','--paa-bad'])tip.style.setProperty(key,theme.getPropertyValue(key));
+      for(const key of ['--paa-bg','--paa-card','--paa-text','--paa-line','--paa-good','--paa-bad','--paa-accent'])tip.style.setProperty(key,theme.getPropertyValue(key));
       const content=structured?JSON.parse(shownContent):null;
       fastTip=content?.kind==='equipment'||target.dataset.tooltipFast==='true';
       const columns=structured?Math.max(0,...content.sections.map(s=>s.columns.length)):0;
       tip.style.maxWidth=(structured?structuredWidth(content,win.innerWidth):Math.max(40,Math.min(360,win.innerWidth-16)))+'px';tip.style.maxHeight=Math.max(40,Math.min(structured?480:Infinity,win.innerHeight-16))+'px';
-      if(structured){
-        if(columns>=4||content.kind==='equipment')tip.style.width=tip.style.maxWidth;
-      }
+      if(columns>=4&&content.kind!=='equipment')tip.style.width=tip.style.maxWidth;
       tip.addEventListener('pointerenter',()=>{if(fastTip)scheduleLeave();else cancelLeave();});
       tip.addEventListener('pointerleave',event=>{if(!target?.contains(event.relatedTarget))scheduleLeave();});
       const attack=tip.querySelector('.paa-tooltip-attack-indexed');
@@ -418,14 +471,20 @@ module.exports=function useTooltip(React,root,scope,getStore){
         if(attack.querySelectorAll('thead th').length>=4)tip.style.maxWidth=Math.max(40,Math.min(440,win.innerWidth-16))+'px';
         tip.style.width=tip.style.maxWidth;
       }
-      // A popover also stays above native modal dialogs, without taking focus.
-      if(typeof tip.showPopover==='function'){tip.setAttribute('popover','manual');doc.body.appendChild(tip);tip.showPopover();}
+      // During a flight, keep new tooltips inside their dialog or document so
+      // they remain usable under the transparent animation layer.
+      if(typeof tip.showPopover==='function'&&!page.querySelector('.paa-airstrike-layer:popover-open')){tip.setAttribute('popover','manual');doc.body.appendChild(tip);tip.showPopover();}
       else (anchor.closest('dialog[open]')||doc.body).appendChild(tip);
+      if(content?.kind==='equipment')fitEquipmentStats(tip);
       const xy=position(anchorRect(anchor),tip.getBoundingClientRect(),{width:win.innerWidth,height:win.innerHeight});
       tip.style.left=xy.left+'px';tip.style.top=xy.top+'px';
       previousDescription=anchor.getAttribute('aria-describedby');anchor.setAttribute('aria-describedby',[previousDescription,tip.id].filter(Boolean).join(' '));descriptionAdded=true;
     };
     const show=event=>{
+      // Opening the flight layer can restore focus to the map while the pointer
+      // remains on the squadron; keep its tooltip until the pointer leaves.
+      if(event.type==='focusin'&&tip&&target?.matches?.('.paa-airbase-strip:hover')&&
+        page.querySelector('.paa-airstrike-layer')&&!target.contains(event.target))return;
       if(pointerGuard&&event.type?.startsWith('pointer')){
         const dx=event.clientX-pointerGuard.x,dy=event.clientY-pointerGuard.y;
         if(Number.isFinite(dx)&&Number.isFinite(dy)&&dx*dx+dy*dy>16)pointerGuard=null;
@@ -447,6 +506,7 @@ module.exports=function useTooltip(React,root,scope,getStore){
       else timer=win.setTimeout(display,350);
     };
     const leave=event=>{if(target?.contains(event.relatedTarget)||(!fastTip&&tip?.contains(event.relatedTarget)))return;scheduleLeave();};
+    const focusLeave=event=>{if(!event.target||target?.contains(event.target)||anchor?.contains(event.target))hide();};
     const dismiss=event=>{if(!tip?.contains(event.target))hide();};
     const guardPointer=event=>{if(Number.isFinite(event.detail?.x)&&Number.isFinite(event.detail?.y)){pointerGuard=event.detail;hide();}};
     // Track real pointer clicks while a lightweight picker is open. React can
@@ -471,7 +531,7 @@ module.exports=function useTooltip(React,root,scope,getStore){
     };
     const escape=event=>{if(event.key==='Escape')hide();};
     page.addEventListener('pointerover',show);page.addEventListener('pointermove',show);page.addEventListener('pointerout',leave);
-    page.addEventListener('focusin',show);page.addEventListener('focusout',hide);page.addEventListener(POINTER_GUARD,guardPointer);doc.addEventListener('pointerdown',dismiss,true);doc.addEventListener('pointerdown',trackPopover,true);doc.addEventListener('pointermove',trackPointer,true);doc.addEventListener('click',dismiss,true);doc.addEventListener('click',checkPopover,true);page.addEventListener('dragstart',hide);doc.addEventListener('keydown',escape);
+    page.addEventListener('focusin',show);page.addEventListener('focusout',focusLeave);page.addEventListener(POINTER_GUARD,guardPointer);doc.addEventListener('pointerdown',dismiss,true);doc.addEventListener('pointerdown',trackPopover,true);doc.addEventListener('pointermove',trackPointer,true);doc.addEventListener('click',dismiss,true);doc.addEventListener('click',checkPopover,true);page.addEventListener('dragstart',hide);doc.addEventListener('keydown',escape);
     win.addEventListener('blur',hide);win.addEventListener('scroll',dismiss,true);win.addEventListener('resize',hide);win.visualViewport?.addEventListener('resize',hide);
     const observer=new win.MutationObserver(()=>{if(target&&(!visible(target)||!visible(anchor)||!target.dataset.tooltip||(tip&&(shownText!==target.dataset.tooltip||shownContent!==target.dataset.tooltipContent))))hide();});
     observer.observe(page,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','inert','open','aria-hidden','data-tooltip','data-tooltip-content']});
@@ -479,7 +539,7 @@ module.exports=function useTooltip(React,root,scope,getStore){
     return()=>{
       unsubscribeLocale();observer.disconnect();hide();page.removeEventListener('pointerover',show);page.removeEventListener('pointermove',show);page.removeEventListener('pointerout',leave);
       for(const id of popoverTimers)win.clearTimeout(id);popoverTimers.clear();
-      page.removeEventListener('focusin',show);page.removeEventListener('focusout',hide);page.removeEventListener(POINTER_GUARD,guardPointer);doc.removeEventListener('pointerdown',dismiss,true);doc.removeEventListener('pointerdown',trackPopover,true);doc.removeEventListener('pointermove',trackPointer,true);doc.removeEventListener('click',dismiss,true);doc.removeEventListener('click',checkPopover,true);page.removeEventListener('dragstart',hide);doc.removeEventListener('keydown',escape);
+      page.removeEventListener('focusin',show);page.removeEventListener('focusout',focusLeave);page.removeEventListener(POINTER_GUARD,guardPointer);doc.removeEventListener('pointerdown',dismiss,true);doc.removeEventListener('pointerdown',trackPopover,true);doc.removeEventListener('pointermove',trackPointer,true);doc.removeEventListener('click',dismiss,true);doc.removeEventListener('click',checkPopover,true);page.removeEventListener('dragstart',hide);doc.removeEventListener('keydown',escape);
       win.removeEventListener('blur',hide);win.removeEventListener('scroll',dismiss,true);win.removeEventListener('resize',hide);win.visualViewport?.removeEventListener('resize',hide);
     };
   },[scope]);
@@ -492,3 +552,4 @@ module.exports.equipmentOwnedCount=equipmentOwnedCount;
 module.exports.renderContent=renderContent;
 module.exports.renderStructured=renderStructured;
 module.exports.structuredWidth=structuredWidth;
+module.exports.fitEquipmentStats=fitEquipmentStats;

@@ -4,13 +4,19 @@ const T=require('../../src/ui/models/metric_tooltips'),V=require('../../src/ui/m
 const {renderStructured,structuredWidth}=require('../../src/ui/components/tooltip');
 const fixture=require('../helpers/workbench_fixture');
 const doc={createElement:tag=>({tag,className:'',style:{},children:[],textContent:'',appendChild(child){this.children.push(child);},prepend(child){this.children.unshift(child);}}),
+ createTextNode:textContent=>({className:'',children:[],textContent}),
  createElementNS:(_ns,tag)=>({tag,className:'',children:[],setAttribute(name,value){this[name]=value;},appendChild(child){this.children.push(child);}})};
 const all=node=>[node,...node.children.flatMap(all)];
+const adjustments=tip=>all(tip).filter(n=>n.className==='paa-tooltip-equipment-modifiers');
+const visibleText=node=>node.textContent+node.children.map(visibleText).join('');
+const legendNode=tip=>all(tip).find(n=>n.className.includes('paa-tooltip-equipment-legend'));
+const legendText=tip=>{const legend=legendNode(tip);return legend?visibleText(legend):'';};
+const statValue=(tip,label)=>all(tip).find(n=>n.children[0]?.tag==='dt'&&n.children[0].textContent===label)?.children[1];
 test('equipment and route metric hover text follows locale without translating game names',()=>{
  const i18n=require('../../src/shared/i18n'),display=require('../../src/ui/i18n/metric_display'),store=fixture();
  store.info.equips[101]={api_id:101,api_slotitem_id:501,api_level:6,api_alv:7};
  store.const.$equips[501]={api_id:501,api_name:'零式水上偵察機',api_type:[0,0,10,10]};
- const item={...V.equipmentItem(store,101,1),airPowerBasis:'制空按当前搭载',gunFitNote:'适重预估'};
+ const item={...V.equipmentItem(store,101,1),gunFitNote:'适重预估'};
  const data=JSON.parse(V.equipmentTooltipProps(item)['data-tooltip-content']);
  const speed=T.speed({valueLabel:'高速',ships:[]},{detail:'C/E/G 点 · 高速+以上'});
  const los=T.los({}, {state:'索敌达标',hint:'门槛 ≥ 29 · G→H · 共 2 处'});
@@ -19,13 +25,13 @@ test('equipment and route metric hover text follows locale without translating g
   i18n.setLocale('ja-JP');let tip=render(data);
   assert.equal(V.equipmentTooltipProps(null)['data-tooltip'],'空きスロット');
   assert.equal(all(tip).find(n=>n.className==='paa-tooltip-heading').textContent,'2 スロット · 零式水上偵察機 ★6 · 熟練度 7');
-  assert.match(all(tip).find(n=>n.className.includes('paa-tooltip-notes')).textContent,/現在の搭載数/);
+  assert.equal(all(tip).find(n=>n.className.includes('paa-tooltip-notes')).textContent,'能力補正なし');
   assert.deepEqual(display.notes(speed),['C/E/G マス · 高速+以上','編成後に各艦の速力を表示します。']);
   assert.match(display.notes(los)[0],/閾値 ≥ 29 · G→H · 全 2 箇所/);
   assert.equal(display.cell({displayKind:'fleet-air'},{columnKeys:['node']},0,'A（第 2 轮）'),'A（第2回）');
   i18n.setLocale('zh-TW');tip=render(data);
   assert.equal(all(tip).find(n=>n.className==='paa-tooltip-heading').textContent,'第 2 格 · 零式水上偵察機 ★6 · 熟練度 7');
-  assert.match(all(tip).find(n=>n.className.includes('paa-tooltip-notes')).textContent,/適重為預估/);
+  assert.equal(all(tip).find(n=>n.className.includes('paa-tooltip-notes')).textContent,'無屬性加成');
   assert.match(display.notes(los)[0],/門檻 ≥ 29 · G→H · 共 2 處/);
   assert.equal(display.cell({displayKind:'fleet-air'},{columnKeys:['node']},0,'A（第 2 轮）'),'A（第 2 輪）');
  }finally{i18n.setLocale('zh-CN');}
@@ -95,10 +101,15 @@ test('equipment card rows, picker items and icon tooltips share signed base stat
  assert.deepEqual(data.sections[0].rows,[['火力','+2','爆装','+11'],['回避','-2','射程','长'],['航程','5','','']]);
  assert(data.compact);assert.equal(data.kind,'equipment');assert.deepEqual(data.sections[0].numeric,[1,3]);
  const tip=doc.createElement('div');renderStructured(doc,tip,JSON.stringify(data));
- assert.equal(tip.children[1].className,'paa-tooltip-equipment-type');assert.equal(tip.children[1].textContent,'装备类型：舰上爆击机');
+ assert.equal(tip.children[1].className,'paa-tooltip-equipment-type');assert.equal(tip.children[1].textContent,'舰上爆击机');
  assert.match(tip.className,/paa-tooltip-equipment/);assert.equal(structuredWidth(data,1200),320);assert.equal(structuredWidth(data,210),194);
  const rendered=all(tip);assert.equal(rendered.filter(n=>n.tag==='dt').length,5);
- assert.equal(rendered.filter(n=>n.tag==='svg').length,5);assert.equal(rendered.find(n=>n.tag==='img').src,card.icon);
+ const styles=require('../../src/ui/shell/styles');
+ assert.match(styles,/\.paa-tooltip-equipment-stats\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,'both columns have equal widths');
+ assert.match(styles,/\.paa-tooltip-equipment-stats\{[^}]*inline-size:max-content/,'plain stats use the width of their content');
+ assert.match(styles,/\.paa-tooltip-equipment-stats:has\(>:only-child\)\{grid-template-columns:minmax\(0,1fr\)/,'a single stat occupies one column');
+ assert.deepEqual(rendered.filter(n=>n.tag==='svg').map(n=>n['data-stat']),['火力','爆装','回避','射程','航程']);
+ assert.equal(rendered.find(n=>n.tag==='img').src,card.icon);
  assert.equal(rendered.filter(n=>n.tag==='dd').length,5);assert(!rendered.some(n=>n.tag==='th'));
  assert.deepEqual(rendered.filter(n=>n.className==='paa-tooltip-equipment-stat').map(n=>n.children.map(c=>[c.tag,c.textContent])),
    [[['dt','火力'],['dd','+2']],[['dt','爆装'],['dd','+11']],[['dt','回避'],['dd','-2']],[['dt','射程'],['dd','长']],[['dt','航程'],['dd','5']]]);
@@ -144,12 +155,15 @@ test('equipment blue bonus uses current ship and complete draft, including syner
  assert.equal(equipmentBlueBonus(store,noRadar.blueBonusContext).values.find(x=>x.label==='火力').value,3);
  assert(!equipmentBlueBonus(store,noRadar.blueBonusContext).values.some(x=>x.label==='雷装'));
  const data=JSON.stringify(JSON.parse(V.equipmentTooltipProps(item)['data-tooltip-content']));
- try{for(const [locale,note] of [['zh-CN','蓝色括号内为装备加成（含联动）'],['zh-TW','藍色括號內為裝備加成（含聯動）'],['ja-JP','青い括弧内は装備ボーナス（組合せ含む）']]){
+ try{for(const [locale,label,synergy,torpedo] of [['zh-CN','装备加成','含联动','雷装'],['zh-TW','裝備加成','含聯動','雷裝'],['ja-JP','装備ボーナス','組合せ含む','雷装']]){
   i18n.setLocale(locale);const tip=doc.createElement('div');renderStructured(doc,tip,data,store);
-  assert(all(tip).some(n=>n.tag==='dd'&&n.className.includes('is-blue')&&n.textContent==='+9（+6）'));
-  assert(all(tip).some(n=>n.tag==='dd'&&n.className.includes('is-blue')&&n.textContent==='+6（+6）'));
-  assert(all(tip).some(n=>n.className.includes('paa-tooltip-notes')&&n.textContent.includes(note)));
-  assert(!all(tip).some(n=>n.className==='paa-tooltip-blue-bonus'));
+  assert.equal(statValue(tip,'火力').textContent,'+9');assert.equal(statValue(tip,torpedo).textContent,'+6');
+  assert.match(statValue(tip,'火力').className,/\bis-blue\b/);assert.match(statValue(tip,torpedo).className,/\bis-blue\b/);
+  assert.equal(visibleText(statValue(tip,'火力')),'+9（+6）');assert.equal(visibleText(statValue(tip,torpedo)),'+6（+6）');
+  assert.equal(statValue(tip,'火力').children[0].ariaLabel,label+'（'+synergy+'） +6');
+  assert.equal(legendText(tip),{'zh-CN':'包含装备加成','zh-TW':'包含裝備加成','ja-JP':'装備ボーナスを含む'}[locale]);
+  assert(!all(tip).some(n=>n.className.includes('paa-tooltip-notes')));
+  assert(all(tip).some(n=>n.className==='paa-tooltip-equipment-ship'&&n.textContent==='長波改二'));
  }}finally{i18n.setLocale('zh-CN');}
  const unknown={...store,const:{...store.const,$equips:{...store.const.$equips,28:{...store.const.$equips[28],api_id:9999}}},
    info:{...store.info,equips:{...store.info.equips,102:{api_slotitem_id:9999,api_level:0}}}};
@@ -165,41 +179,69 @@ test('blue accuracy and gun fit retain separately identified values in one attri
  const item=V.withBlueContext({id:1,slots:[101,-1],ex:-1},V.equipmentItem(store,101,0));
  Object.assign(item,{stats:[['命中','+5（+5）']],statKeys:['accuracy'],gunFit:{known:true,delta:5},gunFitNote:'括号内为昼战适重'});
  const data=V.equipmentTooltipProps(item)['data-tooltip-content'];
- try{for(const [locale,blueNote,fitNote]of [
-  ['zh-CN','蓝色数字为装备加成（含联动）','绿色数字为昼战适重炮命中加成'],
-  ['zh-TW','藍色數字為裝備加成（含聯動）','綠色數字為晝戰適重炮命中加成'],
-  ['ja-JP','青い数値は装備ボーナス（組合せ含む）','緑の数値は昼戦の主砲フィット命中補正']]){
+ try{for(const [locale,blueLabel,fitLabel]of [
+  ['zh-CN','装备','昼战适重'],['zh-TW','裝備','晝戰適重'],['ja-JP','装備','昼砲撃フィット']]){
   i18n.setLocale(locale);const tip=doc.createElement('div');renderStructured(doc,tip,data,store);
-  const accuracy=all(tip).find(n=>n.tag==='dd'&&n.children.some(child=>child.className==='paa-tooltip-mixed-positive'));
-  assert(accuracy.children.some(n=>n.className==='paa-tooltip-mixed-positive'&&n.textContent==='+6'));
-  assert(accuracy.children.some(n=>n.className==='paa-tooltip-fit-positive'&&n.textContent==='（+5'));
-  assert(accuracy.children.some(n=>n.className==='paa-tooltip-blue-bonus-value'&&n.textContent==='+1）'));
-  assert(all(tip).some(n=>n.className.includes('paa-tooltip-notes')&&n.textContent.includes(blueNote)&&n.textContent.includes(fitNote)));
+  assert.equal(statValue(tip,'命中').textContent,'+6');
+  assert.match(statValue(tip,'命中').className,/\bis-mixed-positive\b/);
+  const group=statValue(tip,'命中').children[0];
+  assert.deepEqual(group.children.map(n=>[n.className,n.textContent]),[['is-fit-positive','（+5'],['is-blue','\u2009+1）']]);
+  assert.equal(visibleText(statValue(tip,'命中')),'+6（+5\u2009+1）');
+  assert(group.ariaLabel.includes(blueLabel));assert(group.ariaLabel.includes(fitLabel+' +5'));
+  assert.equal(legendText(tip),{'zh-CN':'包含适重增益和装备加成','zh-TW':'包含適重增益與裝備加成','ja-JP':'フィット加算と装備ボーナスを含む'}[locale]);
+  assert.deepEqual(legendNode(tip).children.filter(n=>n.tag==='span').map(n=>n.className),['is-fit-positive','is-blue']);
+  assert(!all(tip).some(n=>n.className.includes('paa-tooltip-notes')));
  }}finally{i18n.setLocale('zh-CN');}
  Object.assign(item,{stats:[['命中','-5（-5）']],gunFit:{known:true,delta:-5},gunFitNote:'括号内为昼战适重（预估）'});
  const penalty=doc.createElement('div');renderStructured(doc,penalty,V.equipmentTooltipProps(item)['data-tooltip-content'],store);
- const accuracy=all(penalty).find(n=>n.tag==='dd'&&n.children.some(child=>child.className==='paa-tooltip-mixed-negative'));
- assert(accuracy.children.some(n=>n.className==='paa-tooltip-mixed-negative'&&n.textContent==='-4'));
- assert(accuracy.children.some(n=>n.className==='paa-tooltip-fit-negative'&&n.textContent==='（-5'));
- assert(accuracy.children.some(n=>n.className==='paa-tooltip-blue-bonus-value'&&n.textContent==='+1）'));
- assert(all(penalty).some(n=>n.className.includes('paa-tooltip-notes')&&n.textContent.includes('红色数字为昼战适重炮命中减成（预估）')));
+ assert.equal(statValue(penalty,'命中').textContent,'-4');
+ assert.match(statValue(penalty,'命中').className,/\bis-mixed-negative\b/);
+ assert.equal(visibleText(statValue(penalty,'命中')),'-4（-5\u2009+1）');
+ assert.deepEqual(statValue(penalty,'命中').children[0].children.map(n=>n.className),['is-fit-negative','is-blue']);
+ assert.equal(legendText(penalty),'包含适重减益和装备加成');
+ assert.deepEqual(legendNode(penalty).children.filter(n=>n.tag==='span').map(n=>[n.textContent,n.className]),[['适重减益','is-fit-negative'],['装备加成','is-blue']]);
+ assert(all(penalty).some(n=>n.className.includes('paa-tooltip-notes')&&n.textContent==='适重预估'));
+ Object.assign(item,{stats:[['命中','+2（待确认）']],gunFit:{known:false},gunFitNote:'适重待确认'});
+ const pending=doc.createElement('div');renderStructured(doc,pending,V.equipmentTooltipProps(item)['data-tooltip-content'],store);
+ const accuracy=statValue(pending,'命中');
+ assert.equal(accuracy.textContent,'+3');
+ assert.equal(visibleText(accuracy),'+3（待确认）（+1）');
+ assert.equal(adjustments(accuracy)[0].children[0].className,'is-blue');
 });
 
-test('fit legends follow the visible adjustment and retain estimated status in every language',()=>{
+test('single unmodified guns combine the ship bonus with the marginal daytime fit in the equipped tooltip',()=>{
+ for(const [shipId,shipName,shipType,shipClass,gunId,gunName,gunType,base,fit,blue,total] of [
+   [553,'伊勢改二',10,2,290,'41cm三連装砲改二',3,5,2,3,10],
+   [970,'Gloire改',3,128,536,'15.2cm三連装主砲',2,0,-1,2,1],
+ ]){
+   const store=fixture(),entry={id:1,slots:[101,-1],ex:-1};
+   Object.assign(store.info.ships[1],{api_ship_id:shipId,api_lv:90});
+   store.const.$ships[shipId]={api_id:shipId,api_name:shipName,api_stype:shipType,api_ctype:shipClass,api_aftershipid:'0',api_slot_num:2};
+   store.info.equips[101]={api_id:101,api_slotitem_id:gunId,api_level:0};
+   store.const.$equips[gunId]={api_id:gunId,api_name:gunName,api_type:[1,1,gunType,gunType],api_houm:base};
+   const gun=V.withBlueContext(entry,V.withGunFit(store,entry,V.equipmentItem(store,101,0)));
+   assert.equal(gun.gunFit.delta,fit);
+   const tip=doc.createElement('div');renderStructured(doc,tip,V.equipmentTooltipProps(gun)['data-tooltip-content'],store);
+   const value=statValue(tip,'命中'),group=adjustments(value)[0];
+   assert.equal(value.textContent,'+'+total);
+   assert.equal(group.ariaLabel,'昼战适重 '+(fit>0?'+':'')+fit+' · 装备加成（含联动） +'+blue);
+   assert.deepEqual(group.children.map(part=>part.className),[fit>0?'is-fit-positive':'is-fit-negative','is-blue']);
+ }
+});
+
+test('inline fit modifiers show their sign and retain nonzero estimate status in every language',()=>{
  const i18n=require('../../src/shared/i18n');
- const cases=[
-  ['zh-CN','绿色括号内为昼战适重炮命中加成','红色括号内为昼战适重炮命中减成','（预估）'],
-  ['zh-TW','綠色括號內為晝戰適重炮命中加成','紅色括號內為晝戰適重炮命中減成','（預估）'],
-  ['ja-JP','緑の括弧内は昼戦の主砲フィット命中補正','赤い括弧内は昼戦の主砲フィット命中ペナルティ','（推定）']];
- try{for(const [locale,positive,negative,estimated] of cases){i18n.setLocale(locale);
-  for(const [delta,expected] of [[5,positive],[-5,negative]]){
-   const item={name:'主炮',stats:[['命中',`+1（${delta>0?'+':''}${delta}）`]],gunFit:{known:true,delta},gunFitNote:'括号内为昼战适重（预估）'};
+ try{for(const [locale,label,estimated] of [['zh-CN','昼战适重','适重预估'],['zh-TW','晝戰適重','適重為預估'],['ja-JP','昼砲撃フィット','フィット補正は推定']]){
+  i18n.setLocale(locale);
+  for(const delta of ['+5','-5']){
+   const item={name:'主炮',stats:[['命中',`+1（${delta}）`]],gunFit:{known:true,delta:Number(delta)},gunFitNote:'括号内为昼战适重（预估）'};
    const tip=doc.createElement('div');renderStructured(doc,tip,V.equipmentTooltipProps(item)['data-tooltip-content']);
-   const notes=all(tip).find(n=>n.className.includes('paa-tooltip-notes')).textContent;
-   assert.equal(notes,expected+estimated);assert(!notes.includes(locale==='ja-JP'?'青い括弧':locale==='zh-TW'?'藍色括號':'蓝色括号'));
+   assert.equal(visibleText(statValue(tip,'命中')),'+1（'+delta+'）');
+   assert.equal(statValue(tip,'命中').children[0].ariaLabel,label+' '+delta);
+   assert(all(tip).some(n=>n.className.includes('paa-tooltip-notes')&&n.textContent===estimated));
   }
   const tip=doc.createElement('div');renderStructured(doc,tip,V.equipmentTooltipProps({name:'主炮',stats:[['火力','+1']]})['data-tooltip-content']);
-  assert(!all(tip).some(n=>n.className.includes('paa-tooltip-notes')));
+  assert(!all(tip).some(n=>n.className.includes('paa-tooltip-equipment-adjustments')||n.className.includes('paa-tooltip-notes')));
  }}finally{i18n.setLocale('zh-CN');}
 });
 
@@ -215,7 +257,7 @@ test('equipment type is localized at render time and missing or new types use sa
  const i18n=require('../../src/shared/i18n'),types=require('../../src/ui/i18n/equipment_types');
  const data=JSON.parse(V.equipmentTooltipProps({name:'test',equipmentTypeId:7,stats:[['火力','+2']]})['data-tooltip-content']);
  try{
-  for(const [locale,expected] of [['zh-CN','装备类型：舰上爆击机'],['ja-JP','装備種別：艦上爆撃機'],['zh-TW','裝備類型：艦上爆擊機']]){
+  for(const [locale,expected] of [['zh-CN','舰上爆击机'],['ja-JP','艦上爆撃機'],['zh-TW','艦上爆擊機']]){
    i18n.setLocale(locale);const tip=doc.createElement('div');assert(renderStructured(doc,tip,JSON.stringify(data)));
    assert.equal(tip.children[1].textContent,expected);
   }
@@ -274,43 +316,86 @@ test('equipment tooltip stays compact with no stats without affecting other stru
  const data=JSON.parse(V.equipmentTooltipProps({name:'没有属性',stats:[]})['data-tooltip-content']);
  const tip=doc.createElement('div');assert(renderStructured(doc,tip,JSON.stringify(data)));
  assert.match(tip.className,/paa-tooltip-equipment/);assert.equal(data.notes[0],'无属性加成');
- assert.equal(structuredWidth(data,800),250);
+ assert.equal(structuredWidth(data,800),320);
  const equip=count=>({kind:'equipment',sections:[{layout:'equipment-stats',columns:['属性','数值','属性','数值'],rows:Array.from({length:count},(_,i)=>[`属性${i}`,String(i)])}]});
- assert.equal(structuredWidth(equip(1),800),250);assert.equal(structuredWidth(equip(2),800),250);
- assert.equal(structuredWidth(equip(3),800),285);assert.equal(structuredWidth(equip(4),800),320);assert.equal(structuredWidth(equip(8),800),320);
+ for(let count=1;count<=8;count++)assert.equal(structuredWidth(equip(count),800),320,'same width ceiling for '+count+' stats');
  assert.equal(structuredWidth(equip(4),320),304);
  assert.equal(structuredWidth({compact:true,sections:[{columns:['a','b','c','d'],rows:[]}]},800),360);
  assert.equal(structuredWidth({sections:[{columns:['a','b','c','d'],rows:[]}]},800),480);
 });
 
-test('equipment accuracy colors follow fit adjustment rather than total accuracy',()=>{
- const render=(accuracy,delta)=>{
-   const props=V.equipmentTooltipProps({name:'主炮',stats:[['命中',accuracy],['火力','+3']],gunFit:{known:true,delta}});
-   const data=JSON.parse(props['data-tooltip-content']),tip=doc.createElement('div');
-   assert(renderStructured(doc,tip,JSON.stringify(data)));
-   return {data,accuracy:all(tip).find(n=>n.tag==='dd'&&n.textContent===accuracy),fire:all(tip).find(n=>n.tag==='dd'&&n.textContent==='+3')};
+test('equipment layout keeps labels close, tightens gaps before wrapping and leaves a lone stat together',()=>{
+ const {fitEquipmentStats}=require('../../src/ui/components/tooltip');
+ function layout(count,available,natural,tight){
+   const classes=new Set(),style=new Map();
+   const list={childElementCount:count,parentElement:{clientWidth:available},classList:classes,
+     style:{setProperty:(key,value)=>style.set(key,value)},
+     get offsetWidth(){return classes.has('is-compact')?tight:natural;}};
+   const tip={style:{},querySelectorAll:()=>[list],getBoundingClientRect:()=>({width:available+22})};
+   fitEquipmentStats(tip);
+   return {classes:[...classes],spare:style.get('--paa-stat-spare'),width:tip.style.width};
+ }
+ assert.deepEqual(layout(1,80,65,60),{classes:[],spare:undefined,width:undefined});
+ for(let n=2;n<=8;n++)assert.deepEqual(layout(n,200,150,140),{classes:[],spare:'50px',width:undefined});
+ assert.deepEqual(layout(4,150,160,148),{classes:['is-compact'],spare:'2px',width:'172px'});
+ assert.deepEqual(layout(6,150,195,180),{classes:['is-compact','is-constrained'],spare:undefined,width:'172px'});
+});
+
+test('accuracy totals follow the fit adjustment tone even when the total has the opposite sign',()=>{
+ const render=(accuracy,delta,known=true)=>{
+   const props=V.equipmentTooltipProps({name:'主炮',stats:[['命中',accuracy],['火力','+3']],gunFit:{known,delta},gunFitNote:known?(delta===0?'适重预估':''):'适重待确认'});
+   const tip=doc.createElement('div');assert(renderStructured(doc,tip,props['data-tooltip-content']));return tip;
  };
- const positive=render('-1（+5）',5);assert.equal(positive.data.sections[0].fitTone,'positive');
- assert.match(positive.accuracy.className,/is-fit-positive/);assert.doesNotMatch(positive.accuracy.className,/is-negative/);
- const negative=render('+1（-5）',-5);assert.equal(negative.data.sections[0].fitTone,'negative');
- assert.match(negative.accuracy.className,/is-fit-negative/);assert.doesNotMatch(negative.fire.className,/is-fit/);
- const zero=render('+3',0);assert.equal(zero.data.sections[0].fitTone,null);assert.doesNotMatch(zero.accuracy.className,/is-fit/);
+ const positive=render('-1（+5）',5),negative=render('+1（-5）',-5);
+ assert.match(statValue(positive,'命中').className,/is-fit-positive/);assert.equal(statValue(positive,'命中').textContent,'-1');
+ assert.equal(visibleText(statValue(positive,'命中')),'-1（+5）');
+ assert.match(statValue(negative,'命中').className,/is-fit-negative/);assert.equal(statValue(negative,'命中').textContent,'+1');
+ assert.equal(visibleText(statValue(negative,'命中')),'+1（-5）');
+ assert.equal(legendText(positive),'包含适重增益');
+ assert.equal(legendText(negative),'包含适重减益');
+ const zero=render('+3',0);assert.deepEqual(adjustments(zero),[]);assert.equal(statValue(zero,'命中').textContent,'+3');
+ assert.equal(legendNode(zero),undefined);
+ assert(!all(zero).some(n=>n.className.includes('paa-tooltip-notes')));
+ assert.equal(statValue(zero,'命中').className,'paa-tooltip-equipment-value');
+ const unknown=render('+3（待确认）',null,false);assert.equal(statValue(unknown,'命中').textContent,'+3');
+ assert.equal(visibleText(statValue(unknown,'命中')),'+3（待确认）');
+ assert.deepEqual(adjustments(unknown),[]);assert(all(unknown).some(n=>n.textContent==='适重待确认'));
 });
 
 test('equipment hover air power belongs to its ship, destination slot and exact equipment instance',()=>{
  const store=fixture();store.info.equips[101]={api_id:101,api_slotitem_id:501,api_level:6,api_alv:7};store.const.$equips[501]={api_name:'测试舰战',api_type:[0,0,6,6],api_tyku:10};
  const item=V.equipmentItem(store,101,2),reading={status:'range',slots:[{shipId:1,slot:2,itemId:101,min:47,max:49},{shipId:2,slot:2,itemId:102,min:80,max:81}]};
  const contextual=V.withAirPower(item,reading,1),props=V.equipmentTooltipProps(contextual),data=JSON.parse(props['data-tooltip-content']);
- assert.deepEqual(data.notes,['制空按出击前满载']);
- assert.deepEqual(data.sections[0].rows,[['对空','+10','制空值','47–49']]);assert.match(props['data-tooltip'],/制空值：47–49/);assert.equal(item.airPowerText,undefined);
+ assert.deepEqual(data.notes,[]);
+ assert.deepEqual(data.sections[0].rows,[['对空','+10','制空','47']]);assert.match(props['data-tooltip'],/制空：47$/);assert.equal(item.airPowerText,undefined);
+ const tip=doc.createElement('div');renderStructured(doc,tip,props['data-tooltip-content']);
+ assert(all(tip).some(n=>n['data-stat']==='制空值'),'the conservative reading retains the aircraft icon');
  assert.equal(V.withAirPower(item,reading,2).airPowerText,'待确认','same slot on another ship does not reuse a different instance');
  assert.equal(V.withAirPower({...item,slot:1},reading,1).airPowerText,'待确认');
  assert.equal(V.withAirPower(item,null,1).airPowerText,'待计算');
- assert.equal(V.withAirPower(item,{slots:[{shipId:1,slot:2,itemId:101,min:0,max:0}]},1,{current:true}).airPowerText,'0');
+ const empty=V.withAirPower(item,{slots:[{shipId:1,slot:2,itemId:101,min:0,max:0}]},1);
+ assert.match(V.equipmentTooltipProps(empty)['data-tooltip'],/制空：0$/);
  assert.equal(V.withAirPower(item,{slots:[{shipId:1,slot:2,itemId:101,unknown:'proficiency'}]},1).airPowerText,'待确认');
  assert.equal(V.withAirPower({...item,aircraftType:10},reading,1).airPowerText,'0','non-participating reconnaissance planes have no air contribution');
  assert.equal(V.withAirPower({...item,aircraftType:1},reading,1).airPowerText,undefined,'guns do not gain an aircraft-only value');
 });
+test('Mikuma Kai Ni Toku fighter tooltip shows one air power number and only the blue legend',()=>{
+ const store=fixture(),{projectShip,airPower}=require('../../src/domain/fleet/fleet_metrics');
+ const entry={id:1,slots:[-1,101,-1,-1],ex:-1};
+ store.const.$ships[507]={api_id:507,api_name:'三隈改二特',api_stype:16,api_ctype:9,api_slot_num:4,api_maxeq:[2,3,6,2],api_aftershipid:'502'};
+ store.const.$equips[216]={api_id:216,api_name:'二式水戦改(熟練)',api_type:[5,36,45,43],api_tyku:5,api_houk:2};
+ Object.assign(store.info.ships[1],{api_ship_id:507,api_slot:entry.slots,api_onslot:[0,3,0,0]});
+ store.info.equips[101]={api_id:101,api_slotitem_id:216,api_level:0,api_alv:7};
+ const reading=airPower(store,[projectShip(store,entry.id)]);
+ assert.deepEqual([reading.min,reading.max],[33,34]);
+ const item=V.withBlueContext(entry,V.withAirPower(V.equipmentItem(store,101,1),reading,entry.id));
+ const tip=doc.createElement('div');renderStructured(doc,tip,V.equipmentTooltipProps(item)['data-tooltip-content'],store);
+ assert.equal(statValue(tip,'制空').textContent,'33');
+ assert.equal(visibleText(statValue(tip,'对空')),'+7（+2）');
+ assert.equal(visibleText(statValue(tip,'回避')),'+4（+2）');
+ assert.equal(legendText(tip),'包含装备加成');
+});
+
 test('structured tooltip renders semantic table headers, numeric columns, totals and escaped text',()=>{
  const tip=doc.createElement('div'),data={title:'<img src=x>',sections:[{title:'贡献',columns:['舰娘','制空'],rows:[['<b>测试舰</b>','10–12']],numeric:[1],footer:['合计','10–12']}],notes:['未计道中损耗。']};
  assert(renderStructured(doc,tip,JSON.stringify(data)));
@@ -349,7 +434,8 @@ test('tooltip alignment and fit color use semantic identifiers when labels chang
  const accuracyColumn=data.sections[0].statKeys[accuracyRow].indexOf('accuracy');
  data.sections[0].rows[accuracyRow][accuracyColumn*2]='命中率';
  const gear=doc.createElement('div');assert(renderStructured(doc,gear,JSON.stringify(data)));
- assert.match(all(gear).find(n=>n.tag==='dd'&&n.textContent==='-1（+5）').className,/is-fit-positive/);
+ assert.equal(statValue(gear,'命中率').textContent,'-1');
+ assert.equal(visibleText(statValue(gear,'命中率')),'-1（+5）');
 });
 
 test('tooltip headers and stat names translate without modifying the data or changing the layout',()=>{
