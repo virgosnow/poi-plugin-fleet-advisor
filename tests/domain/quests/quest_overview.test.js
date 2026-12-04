@@ -139,6 +139,10 @@ test('saury collection rewards include both choices and prefer live game data',(
   assert.deepEqual(quests.map(q=>get(q.code).goals[0].quantity),[8,16,27]);
   assert.deepEqual(quests.map(q=>get(q.code).rewards.choices.map(group=>group.length)),[[3,3],[3,3],[3,2]]);
   assert.deepEqual(get('2611B1').rewards.resources,[{name:'燃料',amount:880},{name:'钢材',amount:880}]);
+  const b1=get('2611B1').rewards.choices.flat(),b2=get('2611B2').rewards.choices.flat();
+  for(const [name,kind,id] of [['补强增设',13,64],['工厂资源',13,104],['昭南',11,895],['明石',11,182]])
+    assert(b1.some(item=>item.name===name&&item.kind===kind&&item.id===id),name);
+  assert(b2.some(item=>item.name==='Vautour'&&item.kind===11&&item.id===1053));
   assert(get('2611B2').rewards.choices[1].some(item=>item.name==='熟練見張員'&&item.level===5&&item.count===2));
   assert(get('2611B3').rewards.choices[1].some(item=>item.name==='二六式大漁旗'));
   const actual=read([{...live[0],api_get_material:[1,2,3,4],api_select_rewards:[[{name:'游戏奖励',count:1}]]}])[0].rewards;

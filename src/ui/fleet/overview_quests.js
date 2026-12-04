@@ -8,6 +8,7 @@ const {listOverviewQuests}=require('../../domain/quests/quest_overview');
 const collapse=require('../components/collapse');
 const disclosureCue=require('../components/disclosure_cue');
 const {titleTooltip}=require('../components/quest_title_tooltip');
+const {sauryProgress}=require('../models/quest_inventory_progress');
 module.exports=function createOverviewQuests(React,{getController=()=>null,subscribe=()=>()=>{},openExternal}={}){
   const h=React.createElement,rewardView=require('../components/quest_rewards')(React),badges=require('../components/quest_badges')(React),useWikiMenu=require('../components/quest_wiki_menu')(React);
   function OverviewQuests({state,questState,onNavigate,disabled=false,sauryUiEnabled=true}){
@@ -38,6 +39,7 @@ module.exports=function createOverviewQuests(React,{getController=()=>null,subsc
     let equipmentByName;
     const lookup=name=>{if(!equipmentByName){equipmentByName=new Map();for(const [id,row] of Object.entries(state?.const?.$equips||{}))if(row?.api_name&&!equipmentByName.has(row.api_name))equipmentByName.set(row.api_name,row.api_id?row:{...row,api_id:Number(id)});}return equipmentByName.get(name);};
     const goalView=(task,goal,index)=>{
+      const fish=sauryProgress(goal,state);
       const choices=goal.destinations||[],observed=goal.key?(counts?counts.get(`${task.id}:${goal.key}`):service?.getQuestGoalProgress?.(task,goal)):0;
       const count=task.state===3?goal.count:Number.isSafeInteger(observed)?Math.max(0,Math.min(observed,goal.count)):0;
       // This particular task has exactly one objective and its documented
@@ -50,7 +52,9 @@ module.exports=function createOverviewQuests(React,{getController=()=>null,subsc
       const progressText=gameConfirmed?'1 / 2':`${count} / ${goal.count}`;
       const progressDescription=gameConfirmed?t('目标进度 1/2，依据游戏任务进度'):complete?
         t('已观察目标进度 {count}/{total}',{count,total:goal.count}):count>0?t('已观察目标进度至少 {count}/{total}',{count,total:goal.count}):t('目标进度未确认');
-      const status=hasCount?h('span',{className:'paa-overview-goal-status','data-complete':complete,'data-progress':complete?'complete':gameConfirmed||count>0?'partial':'none',
+      const status=fish?h('span',{className:'paa-overview-goal-status','data-complete':fish.complete,'data-progress':fish.complete?'complete':fish.count>0?'partial':'none',
+        'data-progress-source':fish.known?'inventory':'unknown','aria-label':fish.known?t('秋刀鱼库存：{count} / {total}',fish):t('秋刀鱼库存待同步')},`${fish.known?fish.count:'—'} / ${fish.total}`):
+        hasCount?h('span',{className:'paa-overview-goal-status','data-complete':complete,'data-progress':complete?'complete':gameConfirmed||count>0?'partial':'none',
         'data-progress-source':gameConfirmed?'game':count>0?'observed':'unknown','aria-label':progressDescription,
         ...gameConfirmed?{title:t('依据游戏任务进度')}:count>0&&!complete?{title:t('根据已观察到的记录，实际进度可能更高')}:count===0?{title:t('目标进度未确认')}:{}},progressText):null;
       const button=(destination,label,key,showStatus=false)=>{
@@ -67,7 +71,7 @@ module.exports=function createOverviewQuests(React,{getController=()=>null,subsc
         choices.length>1?h(React.Fragment||'span',null,h('span',{className:'paa-overview-goal-label'},label),
           h('div',{className:'paa-overview-quest-choices'},...choices.map((destination,i)=>button(destination,questDisplay.destination(destination),i)))):
           h(React.Fragment||'span',null,h('span',{className:'paa-overview-goal-label'},label),goal.known||goal.label==='目标条件待确认'?null:h('small',null,t('目标待确认')));
-      return h('li',{key:index,className:'paa-overview-goal','data-complete':complete},
+      return h('li',{key:index,className:'paa-overview-goal','data-complete':fish?fish.complete:complete},
         h('div',{className:'paa-overview-goal-content'},content),choices.length!==1?status:null);
     };
     const categoryName=category==='F'?(i18n.getLocale()==='zh-CN'?'工厂':t('quest.factoryCategory')):t(category==='B'?'出击':category==='C'?'演习':'远征');

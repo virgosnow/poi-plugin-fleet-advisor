@@ -112,8 +112,9 @@ function rewardItem(item,state,lookup){
   // The repair team is a slot item even when the quest API calls it a use item.
   if(kind===13&&id===50)return {name:'应急修理人员',count,kind,id,equipmentMasterId:42,iconType:14};
   if(item?.name){
-    const master=lookup?lookup(item.name):Object.values(state?.const?.$equips||{}).find(row=>row?.api_name===item.name);
-    return {name:item.name,count,...level?{level}:{},...master&&Number.isFinite(Number(master.api_type?.[3]))?{iconType:Number(master.api_type[3])}:{}};
+    const typed=Number.isSafeInteger(kind)&&Number.isSafeInteger(id)&&id>0;
+    const master=typed&&kind!==12?null:lookup?lookup(item.name):Object.values(state?.const?.$equips||{}).find(row=>row?.api_name===item.name);
+    return {name:item.name,count,...typed?{kind,id}:{},...level?{level}:{},...master&&Number.isFinite(Number(master.api_type?.[3]))?{iconType:Number(master.api_type[3])}:{}};
   }
   if(kind===18)return {name:'战果',count,rewardType:'ranking'};
   if(!Number.isSafeInteger(kind)||!Number.isSafeInteger(id)||id<=0)return null;

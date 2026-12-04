@@ -153,6 +153,9 @@ module.exports=`
 .paa .paa-workbench[data-kind] .paa-quest-checks>li{font-size:12px;line-height:18px}
 /* Keep the first goal aligned with the section label and make progress easy to scan. */
 .paa .paa-overview-quest .paa-quest-requirements li,.paa .paa-overview-quest .paa-overview-reward-item,.paa .paa-quest-item .paa-overview-reward-item{line-height:20px}
+.paa .paa-overview-reward-item .paa-reward-ship-icon{position:relative;display:inline-grid;place-items:center;flex:none;width:28px;height:16px;overflow:hidden;border-radius:3px;background:var(--paa-soft);color:var(--paa-muted)}
+.paa .paa-overview-reward-item .paa-reward-ship-icon svg{width:14px;height:12px}
+.paa .paa-overview-reward-item .paa-reward-ship-icon img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .paa .paa-overview-quest .paa-overview-goal-content>.paa-overview-quest-target{align-items:center;width:calc(100% + 12px);min-height:24px;margin:-2px -6px 2px;padding:2px 6px;line-height:20px}
 .paa .paa-quest-item .paa-quest-goals li{align-items:flex-start}
 .paa .paa-quest-item .paa-quest-goals>ul{gap:6px}

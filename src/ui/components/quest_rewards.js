@@ -5,13 +5,16 @@ const questDisplay=require('../i18n/quest_display');
 const resourceIcon=require('./resource_icon');
 const {equipmentIconUrl,equipmentMasterItem,equipmentTooltipProps}=require('../models/presentation_model');
 const {rewardItemId}=require('../models/reward_inventory');
+const {portraitUrl}=require('../../application/models/portrait');
 
 // Shared visual presentation; all known rewards are immediately visible.
-module.exports=React=>{
+module.exports=(React,{resolveShipPortrait=portraitUrl}={})=>{
   const h=React.createElement,ResourceIcon=resourceIcon(React);
   return function questRewards(task,state,lookup){
     const {resources,fixed,choices,reference,shipBonus}=task.rewards;
     const itemView=(item,key)=>{
+      const ship=item.kind===11&&Number.isSafeInteger(Number(item.id))&&Number(item.id)>0;
+      const portrait=ship?resolveShipPortrait(state,Number(item.id)):null;
       const equipmentId=item.equipmentMasterId??(item.kind===12?item.id:null);
       const master=equipmentId?state?.const?.$equips?.[equipmentId]:item.kind?null:lookup?.(item.name);
       let equipment=master?equipmentMasterItem(master,{api_level:item.level||0,...equipmentId?{api_slotitem_id:equipmentId}:{}},0,null,state?.const?.$equipTypes):null;
@@ -20,12 +23,13 @@ module.exports=React=>{
       if(equipment&&!['api_houg','api_raig','api_baku','api_tyku','api_tais','api_saku','api_houm','api_houk','api_souk','api_leng','api_distance'].some(key=>master[key]!==undefined&&Number.isFinite(Number(master[key]))))
         equipment={...equipment,stats:undefined};
       const useItemId=!equipment&&!equipmentId&&!item.rewardType?rewardItemId(item,state):null;
-      const tooltip=equipment?equipmentTooltipProps(equipment):equipmentId?equipmentTooltipProps({name:questDisplay.reward(item),masterId:equipmentId}):
+      const tooltip=ship?{'data-tooltip':questDisplay.reward(item)}:equipment?equipmentTooltipProps(equipment):equipmentId?equipmentTooltipProps({name:questDisplay.reward(item),masterId:equipmentId}):
         useItemId?{'data-tooltip':questDisplay.reward(item),'data-tooltip-content':JSON.stringify({kind:'reward-item',title:questDisplay.reward(item),rewardItemId:useItemId,sections:[]})}:{};
       const icon=equipmentIconUrl(item.iconType??master?.api_type?.[3]);
       const symbol=item.rewardType?h('svg',{width:15,height:15,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
         item.rewardType==='ranking'?h('path',{d:'M12 3l2.5 5.1 5.6.8-4.1 4 .9 5.6-4.9-2.6-4.9 2.6.9-5.6-4.1-4 5.6-.8L12 3z'}):h('path',{d:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6m-3-3h6'})):null;
-      return h('span',{className:'paa-overview-reward-item',key,...tooltip,...tooltip['data-tooltip']?{tabIndex:0}:{}},icon?h('img',{src:icon,alt:'',draggable:false,onError:event=>{event.currentTarget.style.display='none';}}):symbol|| (useItemId||resourceIcon.resourceSource(item.name)?h(ResourceIcon,{name:item.name,itemId:useItemId,size:15}):null),
+      const shipIcon=ship?h('span',{className:'paa-reward-ship-icon','aria-hidden':true},h('svg',{viewBox:'0 0 24 16',fill:'currentColor'},h('path',{d:'M2 7h20l-3 5H6L2 7zm5-4h7v3H7z'})),portrait?h('img',{src:portrait,alt:'',draggable:false,onError:event=>{event.currentTarget.style.display='none';}}):null):null;
+      return h('span',{className:'paa-overview-reward-item',key,...tooltip,...tooltip['data-tooltip']?{tabIndex:0}:{}},shipIcon|| (icon?h('img',{src:icon,alt:'',draggable:false,onError:event=>{event.currentTarget.style.display='none';}}):symbol|| (useItemId||resourceIcon.resourceSource(item.name)?h(ResourceIcon,{name:item.name,itemId:useItemId,size:15}):null)),
         h('span',null,questDisplay.reward(item),item.level?` ★${item.level}`:'',item.rewardType?` +${item.count}`:` ×${item.count}`));};
     const hasDetails=fixed.length>0||choices.length>0||shipBonus||!reference;
     return h('div',{className:'paa-overview-rewards','aria-label':t('报酬')},h('span',{className:'paa-quest-row-label'},t('报酬')),h('div',{className:'paa-overview-reward-summary','data-has-details':Boolean(hasDetails)},

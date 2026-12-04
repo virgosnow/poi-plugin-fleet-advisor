@@ -5,14 +5,14 @@
     "2611B1": {
       "id":866,"resources":[880,0,880,0],
       "choices":[
-        [{"name":"补强增设","count":1},{"name":"昭南","count":1},{"name":"戦闘糧食","count":3}],
-        [{"name":"間宮","count":2},{"name":"明石","count":1},{"name":"工厂资源","count":4}]
+        [{"name":"补强增设","kind":13,"id":64,"count":1},{"name":"昭南","kind":11,"id":895,"count":1},{"name":"戦闘糧食","count":3}],
+        [{"name":"間宮","count":2},{"name":"明石","kind":11,"id":182,"count":1},{"name":"工厂资源","kind":13,"id":104,"count":4}]
       ]
     },
     "2611B2": {
       "id":867,"resources":[0,1440,0,1440],
       "choices":[
-        [{"name":"战斗详报","count":1},{"name":"Vautour","count":1},{"name":"海外舰最新技术","count":4}],
+        [{"name":"战斗详报","count":1},{"name":"Vautour","kind":11,"id":1053,"count":1},{"name":"海外舰最新技术","count":4}],
         [{"name":"熟練見張員","level":5,"count":2},{"name":"新型航空兵装资材","count":4},{"name":"改装设计图","count":1}]
       ]
     },

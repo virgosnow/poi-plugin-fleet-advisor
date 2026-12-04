@@ -33,6 +33,16 @@ test('activity display setting hides the fishing task without removing ordinary 
   assert.match(strings(hidden),/7-2/);
 });
 
+test('current fleet task overview shows actual saury inventory independently of observed battle progress',()=>{
+  const q=require('../../data/quests/limited/2026-saury.json').quests[0];
+  const state={questState:{known:true,tasks:[{api_no:q.ids[0],api_title:q.title,api_state:2,api_category:2}]},
+    info:{useitems:{68:{api_count:5}}},const:{$useitems:{68:{api_name:'秋刀魚'}},$equips:{}}};
+  const ui=harness({state}),progress=()=>ui.find(n=>n.props.className==='paa-overview-goal-status');
+  assert.equal(progress().children[0],'5 / 8');assert.equal(progress().props['data-progress-source'],'inventory');
+  state.info.useitems[68].api_count=9;ui.render();assert.equal(progress().children[0],'9 / 8');assert.equal(progress().props['data-complete'],true);
+  delete state.info.useitems;ui.render();assert.equal(progress().children[0],'— / 8');assert.equal(progress().props['data-progress-source'],'unknown');
+});
+
 test('overview task context menu opens both reviewed wiki links in the default browser',async()=>{
   const i18n=require('../../src/shared/i18n'),opened=[],navigated=[];
   const state={questState:{known:true,tasks:[task('B131')]}};

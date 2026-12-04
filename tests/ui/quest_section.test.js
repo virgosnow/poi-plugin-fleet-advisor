@@ -181,6 +181,47 @@ test('task reward items have inventory tooltips alongside equipment on all workb
   }
 });
 
+test('saury rewards show item icons, inventory tooltips and ship portraits in every locale',()=>{
+  const {setLocale}=require('../../src/shared/i18n'),catalog=require('../../data/quests/limited/2026-saury-rewards.json').quests;
+  const {rewards}=require('../../src/domain/quests/quest_overview');
+  const state={info:{useitems:{64:{api_count:2},104:{api_count:10}}},const:{$equips:{},$useitems:{}}};
+  const data=rewards({api_no:866},state,{code:'2611B1'});
+  const expected={'zh-CN':['补强增设','工厂资源'],'zh-TW':['補強增設','工廠資源'],'ja-JP':['補強増設','工廠資源']};
+  try{for(const [locale,labels] of Object.entries(expected)){setLocale(locale);
+    for(const kind of ['normal','expedition','practice']){
+      const ui=harness({kind,state,defaultOpen:true},{status:'ready',tasks:[task({rewards:data})]});
+      const rows=ui.all(n=>n.props.className==='paa-overview-reward-item');
+      for(const [index,id] of [[0,64],[5,104]]){
+        assert.equal(JSON.parse(rows[index].props['data-tooltip-content']).rewardItemId,id);
+        assert(rows[index].children.some(child=>typeof child?.type==='function'&&child.props.itemId===id));
+      }
+      for(const index of [1,4])assert(rows[index].children.some(child=>child?.props?.className==='paa-reward-ship-icon'));
+      for(const label of labels)assert(ui.text().includes(label),`${locale} ${label}`);
+    }
+  }}finally{setLocale('zh-CN');}
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()})};
+  const render=require('../../src/ui/components/quest_rewards')(React,{resolveShipPortrait:(_state,id)=>`test:${id}`});
+  const tree=render({rewards:data},state,()=>null),walk=node=>!node||typeof node!=='object'?[]:[node,...(node.children||[]).flatMap(walk)];
+  assert.deepEqual(walk(tree).filter(node=>node.type==='img'&&String(node.props.src).startsWith('test:')).map(node=>node.props.src),['test:895','test:182']);
+  assert(catalog['2611B2'].choices.flat().some(item=>item.id===1053&&item.kind===11));
+});
+
+test('saury goal displays the live inventory rather than quest progress on related task cards',()=>{
+  const {setLocale}=require('../../src/shared/i18n'),goal={kind:'sauryInventory',quantity:8,label:'持有秋刀鱼 8 条（领取不消耗）'};
+  const state={info:{useitems:{68:{api_count:5}}},const:{$equips:{},$useitems:{68:{api_name:'秋刀魚'}}}};
+  try{for(const locale of ['zh-CN','zh-TW','ja-JP']){setLocale(locale);
+    for(const kind of ['normal','expedition','practice']){
+      const ui=harness({kind,state,defaultOpen:true},{status:'ready',tasks:[task({goals:[goal]})]});
+      const progress=()=>ui.find(n=>n.props.className==='paa-quest-goal-progress');
+      assert.equal(progress().children[0],'5 / 8');assert.equal(progress().props['data-progress'],'partial');
+      state.info.useitems[68].api_count=12;ui.render();assert.equal(progress().children[0],'12 / 8');assert.equal(progress().props['data-complete'],true);
+      state.info.useitems[68].api_count=0;ui.render();assert.equal(progress().children[0],'0 / 8');
+      delete state.info.useitems;ui.render();assert.equal(progress().children[0],'— / 8');
+      state.info.useitems={68:{api_count:5}};
+    }
+  }}finally{setLocale('zh-CN');}
+});
+
 test('special rewards use localized amounts and the correct inventory on every workbench',()=>{
   const {setLocale}=require('../../src/shared/i18n');
   const {equipmentOwnedCount}=require('../../src/ui/components/tooltip');
