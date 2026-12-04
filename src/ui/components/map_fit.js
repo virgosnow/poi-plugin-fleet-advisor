@@ -2,6 +2,25 @@
 
 // Fit the map first, then use any spare height for the compact enemy portraits.
 const expandedSelector='.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]';
+const spacingProperty='--paa-forecast-heading-space';
+function fitHeadingSpace(node,free,sides,current){
+  const gap=Math.max(0,Math.min(6,Math.floor(free/sides)));
+  if(gap!==current)node.style.setProperty(spacingProperty,gap+'px');
+}
+function fitForecastPreview(node,preview,limit,current){
+  const bounds=preview.getBoundingClientRect(),bottom=Math.min(bounds.bottom,limit);
+  const sides=preview.querySelector('.paa-balance-summary-head')?4:2;
+  // Compare whole blocks at their compact height before spending any spare space.
+  let free=bottom-bounds.top+2*current,visibleSides=2;
+  for(const [selector,attribute] of [['.paa-balance-summary','data-summary'],['table','data-nodes']]){
+    const box=preview.querySelector(selector)?.getBoundingClientRect();
+    const room=box?bottom-box.bottom+sides*current:-1;
+    const visible=!!box&&box.height>0&&room>=0&&box.right<=bounds.right+1;
+    preview.toggleAttribute(attribute,visible);
+    if(visible){free=Math.min(free,room);visibleSides=sides;}
+  }
+  fitHeadingSpace(node,free,visibleSides,current);
+}
 function fit(node,win,map,calculation,content){
   if(!calculation.getClientRects().length)return false;
   const portrait=node.closest('.paa-workbench')?.querySelector('.paa-wb-ships .paa-wb-ship-head>.paa-wb-portrait');
@@ -10,7 +29,17 @@ function fit(node,win,map,calculation,content){
   const maxWidth=portraitBounds?.width>0&&portraitBounds.height>0?Math.floor(Math.min(portraitBounds.width,portraitBounds.height*64/37)):48;
   if(node.style.getPropertyValue('--paa-threat-portrait-max-width')!==maxWidth+'px')
     node.style.setProperty('--paa-threat-portrait-max-width',maxWidth+'px');
-  if(node.querySelector(expandedSelector))return false;
+  const currentGap=parseFloat(node.style.getPropertyValue(spacingProperty))||0;
+  if(node.querySelector(expandedSelector)){
+    const scroll=node.querySelector('.paa-wb-threat > .paa-balance-scroll[data-open=true]');
+    const details=scroll?.querySelector('.paa-balance-details');
+    if(details){
+      const sides=details.querySelector('.paa-balance-summary-head')?4:2;
+      const height=details.getBoundingClientRect().bottom-scroll.getBoundingClientRect().top+scroll.scrollTop;
+      fitHeadingSpace(node,scroll.clientHeight-height+sides*currentGap,sides,currentGap);
+    }
+    return false;
+  }
   const quest=node.querySelector('.paa-quest-section');
   if(!quest?.getClientRects().length)return false;
   const style=win.getComputedStyle(node);
@@ -25,11 +54,14 @@ function fit(node,win,map,calculation,content){
   // contents, bottom padding and border count against the map's budget.
   const contentBounds=content.getBoundingClientRect();
   const forecastBody=content.querySelector('.paa-wb-threat > .paa-balance-scroll');
+  const preview=node.querySelector('.paa-forecast-preview');
   let needed=contentBounds.height;
+  let cardInset=0;
   if(forecastBody){
     const cardStyle=win.getComputedStyle(forecastBody.parentElement);
-    needed=forecastBody.getBoundingClientRect().bottom-contentBounds.top+
-      (parseFloat(cardStyle.paddingBottom)||0)+(parseFloat(cardStyle.borderBottomWidth)||0);
+    cardInset=(parseFloat(cardStyle.paddingBottom)||0)+(parseFloat(cardStyle.borderBottomWidth)||0);
+    needed=forecastBody.getBoundingClientRect().bottom-contentBounds.top+cardInset;
+    needed-=2*currentGap; // Decorative spacing must not shrink the map or portraits.
   }
   const spare=budget-needed+rows*usedPerRow;
   const svg=map.querySelector('.paa-map-scroll>svg:not(.zoomed)');
@@ -45,14 +77,8 @@ function fit(node,win,map,calculation,content){
   }
   const width=rows?Math.min(maxWidth,34+Math.floor(2*Math.max(0,remaining)/rows)):34;
   if(width!==currentWidth)node.style.setProperty('--paa-threat-preview-width',width+'px');
-  const preview=node.querySelector('.paa-forecast-preview');
-  if(preview){
-    const bounds=preview.getBoundingClientRect();
-    for(const [selector,attribute] of [['.paa-balance-summary','data-summary'],['table','data-nodes']]){
-      const block=preview.querySelector(selector),box=block?.getBoundingClientRect();
-      preview.toggleAttribute(attribute,!!box&&box.height>0&&box.bottom<=bounds.bottom&&box.right<=bounds.right+1);
-    }
-  }
+  if(preview)fitForecastPreview(node,preview,calculation.getBoundingClientRect().top+budget-cardInset,currentGap);
+  else if(forecastBody)fitHeadingSpace(node,remaining-rows*Math.max(0,width/2-32),2,currentGap);
   return true;
 }
 // Used before painting a resized task view's closing transition. The panel

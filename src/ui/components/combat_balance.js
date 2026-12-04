@@ -71,9 +71,9 @@ function renderDetails(h,assessment){
       h('tbody',null,...rows.map((row,i)=>h('tr',{key:`${row.id}:${i}`},
         h('th',{scope:'row'},t('combat.point',{node:row.id})),
         h('td',null,ratio(supply(row.supplyBefore?.fuel),supply(row.supplyBefore?.ammo))),
-        h('td',{className:'paa-balance-percent'},h('span',null,row.visits>0?percent(row.ownHpLoss):'—')),
-        h('td',{className:'paa-balance-percent'},h('span',null,row.visits>0?percent(row.enemyHpLoss):'—')),
-        h('td',null,row.visits>0&&Number.isInteger(row.severe)?ratio(row.severe,row.visits):'—')))))):
+        h('td',null,row.visits>0?percent(row.ownHpLoss):'—'),
+        h('td',null,row.visits>0?percent(row.enemyHpLoss):'—'),
+        h('td',null,row.visits>0&&Number.isInteger(row.severe)?`${row.severe} / ${row.visits}`:'—')))))):
       h('p',{className:'paa-muted'},t('暂无逐点参考数据')));
 }
 module.exports=renderCombatBalance;

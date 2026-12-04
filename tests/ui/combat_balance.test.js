@@ -76,7 +76,7 @@ test('per-node details distinguish simulated losses and unvisited or air raid no
   const tableScroll=v.children[1],table=tableScroll.children[0],body=table.children[1];
   assert.equal(tableScroll.props.className,'paa-balance-table-scroll');
   assert.equal(table.type,'table');
-  const cellText=cell=>cell.children[0]?.props?.['aria-label']??cell.children[0]?.children?.[0]??cell.children[0];
+  const cellText=cell=>cell.children[0]?.props?.['aria-label']??text(cell);
   assert.deepEqual(body.children.map(row=>row.children.map(cellText)),[
     ['A 点','满 / 满','12.5%','40.0%','3 / 32'],['B 点','80% / 80%','1.0%','—','1 / 29'],['C 点','— / 76%','—','—','—'],
     ['D 点','满 / 80%','0.0%','0.0%','0 / 1'],['E 点','100% / 满','0.0%','0.0%','0 / 1']]);
@@ -85,9 +85,10 @@ test('per-node details distinguish simulated losses and unvisited or air raid no
   const styles=require('../../src/ui/workbench/workbench_styles');
   assert.match(styles,/\.paa-balance-details table\{[^}]*table-layout:fixed/);
   assert.match(styles,/\.paa-balance-scroll\[data-open=true\] \.paa-balance-table-scroll\{overflow-x:auto/);
-  assert.match(styles,/\.paa-balance-details :is\(th,td\)\{[^}]*text-align:center/);
+  assert.match(styles,/\.paa-balance-details :is\(th,td\)\{[^}]*text-align:right/);
+  assert.match(styles,/\.paa-balance-details :is\(th,td\):nth-child\(2\)\{[^}]*text-align:center/);
   assert.match(styles,/\.paa-balance-details \.paa-balance-ratio\{[^}]*grid-template-columns:minmax\(0,1fr\) auto minmax\(0,1fr\)/);
-  assert.match(styles,/\.paa-balance-details td\.paa-balance-percent>span\{[^}]*text-align:right/);
+  assert.match(styles,/\.paa-balance-details\{[^}]*font-variant-numeric:tabular-nums/);
   assert.match(styles,/\.paa-balance-details thead\{border-bottom:1px solid/);
   assert.match(styles,/\.paa-balance-details tbody tr\+tr\{border-top:1px solid/);
   assert.match(styles,/\.paa-balance-details\{[^}]*overflow-x:auto/);
@@ -114,11 +115,13 @@ test('target summary aligns values, labels night combat and removes explanatory 
   const styles=require('../../src/ui/workbench/workbench_styles');
   assert.match(styles,/\.paa-balance-summary-row\{display:grid;grid-template-columns:minmax\(0,1fr\) max-content/);
   assert.match(styles,/\.paa-balance-summary-row strong\{[^}]*text-align:right/);
-  assert.match(styles,/:is\(\.paa-balance-scroll,\.paa-forecast-preview\) \.paa-balance-details :is\(th,td\):first-child\{padding-inline-start:/);
+  assert.match(styles,/\.paa-balance-details :is\(th,td\):first-child\{[^}]*padding-inline-start:var\(--paa-result-inset\)/);
+  assert.match(styles,/\.paa-balance-details :is\(th,td\):last-child\{padding-inline-end:var\(--paa-result-inset\)/);
+  assert.match(styles,/\.paa-balance-summary-row\{[^}]*padding-inline-end:var\(--paa-result-inset\)/);
   const layout=styles+require('../../src/ui/components/panel_layout_styles');
   assert.doesNotMatch(layout,/\.paa-balance-summary(?:-row|-head)?\s*\{[^}]*padding-(?:left|inline-start):/,
     'summary headings and rows keep the same left edge');
-  assert.match(styles,/\.paa-balance-summary-row>span\{[^}]*padding-inline-start:1em/);
+  assert.match(styles,/\.paa-balance-summary-row>span\{[^}]*padding-inline-start:var\(--paa-result-inset\)/);
   assert.match(styles,/\.paa-balance-summary-row>span::before\{[^}]*content:""[^}]*border-radius:50%/);
 });
 

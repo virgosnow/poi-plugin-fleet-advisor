@@ -11,7 +11,8 @@ function harness({natural=300,rows=[],room=261,hasMap=true,portrait={width:76,he
   const svg={viewBox:{baseVal:{width:500,height:natural}},getClientRects:visible,getBoundingClientRect:()=>({width:500,height})};
   const map={querySelector:()=>hasMap?svg:null};
   let forecastFill=0;
-  const naturalContentHeight=()=>contentHeight+new Set(rows).size*rowGrowth();
+  const headingSpace=()=>parseFloat(styles.getPropertyValue('--paa-forecast-heading-space'))||0;
+  const naturalContentHeight=()=>contentHeight+new Set(rows).size*rowGrowth()+2*headingSpace();
   const forecastBody={parentElement:{},getBoundingClientRect:()=>({bottom:50+naturalContentHeight()-9})};
   const content={children:[forecastBody.parentElement],querySelector:()=>forecastBody,
     querySelectorAll:()=>rows.map(top=>({closest:()=>({getBoundingClientRect:()=>({top})})})),
@@ -31,7 +32,7 @@ function harness({natural=300,rows=[],room=261,hasMap=true,portrait={width:76,he
     if(hasMap)height=Math.min(natural,parseFloat(styles.getPropertyValue('--paa-map-adaptive-height'))||235);
   }
   createMapFit({useEffect:fn=>{cleanup=fn();}})({current:left},{kind:'normal'});
-  return {left,flush,resize:()=>{resize();flush();},height:()=>height,width,rowGrowth,cleanup:()=>cleanup(),setPortrait:value=>{portrait=value;},
+  return {left,flush,resize:()=>{resize();flush();},height:()=>height,width,rowGrowth,headingSpace,cleanup:()=>cleanup(),setPortrait:value=>{portrait=value;},
     setRoom:value=>{room=value;},setQuest:value=>{questHeight=value;},setContent:value=>{contentHeight=value;},setForecastFill:value=>{forecastFill=value;},
     setRows:value=>{rows=value;},setExpanded:value=>{expanded=value;},setTransition:value=>{transition=value;}};
 }
@@ -69,20 +70,46 @@ test('a map still loading leaves available room for the enemies',()=>{
   h.resize();assert.equal(h.width(),65);h.cleanup();
 });
 
+test('before simulation only the threat heading uses the height left after the map and portraits',()=>{
+  const h=harness({natural:240,rows:[0,0],room:261});h.flush();h.resize();
+  assert.equal(h.headingSpace(),6);assert.equal(h.height(),240);assert.equal(h.width(),74);
+  h.setRoom(241);h.resize();assert.equal(h.headingSpace(),0);assert.equal(h.height(),240);h.cleanup();
+});
+
 test('the compact forecast reveals only whole summary and node blocks that fit the spare space',()=>{
   const h=harness({rows:[0,0]});let height=0,tableWidth=320;
-  const flags=new Set(),rect=(bottom,right)=>({height:bottom,bottom,right});
-  const preview={getBoundingClientRect:()=>rect(height,400),
-    querySelector:selector=>({getBoundingClientRect:()=>selector==='table'?rect(174,tableWidth):rect(76,400)}),
+  const flags=new Set(),rect=(bottom,right,top=0)=>({top,height:Math.max(0,bottom-top),bottom,right});
+  const footer=h.left.getBoundingClientRect().bottom-9-52-12-9;
+  const top=()=>footer-height+2*h.headingSpace();
+  const preview={getBoundingClientRect:()=>rect(Math.max(footer,top()),400,top()),
+    querySelector:selector=>({getBoundingClientRect:()=>{
+      const table=selector==='table';
+      return rect(top()+(table?174:76)+2*h.headingSpace(),table?tableWidth:400,top());
+    }}),
     toggleAttribute:(name,on)=>on?flags.add(name):flags.delete(name)};
   const find=h.left.querySelector;h.left.querySelector=s=>s==='.paa-forecast-preview'?preview:find(s);
   h.flush();const mapHeight=h.height();
-  for(const [space,width,expected] of [[75,320,[]],[76,320,['data-summary']],
-    [174,320,['data-summary','data-nodes']],[225,480,['data-summary']],[40,320,[]]]){
+  for(const [space,width,expected,gap] of [[75,320,[],6],[76,320,['data-summary'],0],[90,320,['data-summary'],3],
+    [174,320,['data-summary','data-nodes'],0],[202,320,['data-summary','data-nodes'],6],[225,480,['data-summary'],6],[12,320,[],6],[4,320,[],2]]){
     height=space;tableWidth=width;h.resize();
-    assert.deepEqual([...flags],expected);assert.equal(h.height(),mapHeight);
+    for(let i=0;i<2;i++){
+      assert.deepEqual([...flags],expected);assert.equal(h.height(),mapHeight);assert.equal(h.headingSpace(),gap);h.resize();
+    }
   }
   h.cleanup();
+});
+
+test('expanded forecast adds heading space only after the full scroll content fits',()=>{
+  const h=harness();let available=228,scrollTop=0;
+  const details={querySelector:()=>({}),getBoundingClientRect:()=>({bottom:250+4*h.headingSpace()-scrollTop})};
+  const scroll={get clientHeight(){return available;},get scrollTop(){return scrollTop;},
+    getBoundingClientRect:()=>({top:50}),querySelector:()=>details};
+  const find=h.left.querySelector;
+  h.left.querySelector=s=>s==='.paa-wb-threat > .paa-balance-scroll[data-open=true]'?scroll:find(s);
+  h.setExpanded('.paa-balance-toggle[aria-expanded=true]');h.flush();assert.equal(h.headingSpace(),6);
+  available=209;h.resize();assert.equal(h.headingSpace(),2);
+  available=180;scrollTop=20;h.resize();assert.equal(h.headingSpace(),0);
+  h.resize();assert.equal(h.headingSpace(),0);h.cleanup();
 });
 
 test('expanded details and transitions preserve the settled compact dimensions',()=>{

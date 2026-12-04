@@ -58,14 +58,14 @@ test('reduced motion and unrelated or disabled controls do not start a transitio
   assert.equal(shouldAnimate(f.node,{target:{closest:()=>null}}),false);
   assert.equal(shouldAnimate(f.node,{target:f.target,button:2}),false);stop();
 });
-test('expanded forecast and expedition card backgrounds do not interrupt section animations',()=>{
+test('expanded forecast background animates on close while expedition remains unchanged',()=>{
   const node={contains:()=>true};
   for(const [cardSelector,openSelector] of [['.paa-wb-threat','.paa-balance-toggle[aria-expanded=true]'],
     ['.paa-exp-outcome','.paa-exp-requirements[open]']]){
     let open=true;
     const card={matches:selector=>selector===cardSelector,querySelector:selector=>selector===openSelector&&open?{}:null};
     const target={closest:selector=>selector.includes('.paa-wb-arrival[aria-expanded]')?card:null};
-    assert.equal(shouldAnimate(node,{target,button:0}),false);
+    assert.equal(shouldAnimate(node,{target,button:0}),cardSelector==='.paa-wb-threat');
     open=false;assert.equal(shouldAnimate(node,{target,button:0}),true);
   }
 });

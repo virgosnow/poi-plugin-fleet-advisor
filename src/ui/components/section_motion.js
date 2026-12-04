@@ -14,6 +14,18 @@ const SECTIONS=[
   '.paa-practice-opponent-section', '.paa-practice-forecast-section', '.paa-quest-section',
 ].join(',');
 const INTERACTIVE='a,button,input,select,textarea,summary,[role="button"]';
+function forecastCardClick(event,card,expanded){
+  const target=event.target?.nodeType===3?event.target.parentElement:event.target;
+  if(!target?.closest||event.defaultPrevented||event.button!=null&&event.button!==0)return false;
+  if(target.closest('.paa-balance-toggle,.paa-collapse,.paa-threat-cards,'+INTERACTIVE))return false;
+  const scroll=target.closest('.paa-balance-scroll');
+  if(expanded&&scroll){
+    if(!target.closest('.paa-combat-balance'))return false;
+    if(scroll.getBoundingClientRect&&event.clientX>=scroll.getBoundingClientRect().left+scroll.clientLeft+scroll.clientWidth)return false;
+  }
+  const selection=card.ownerDocument?.getSelection?.();
+  return !(selection&&!selection.isCollapsed&&card.contains(selection.anchorNode));
+}
 function shouldAnimate(node,event){
   const target=event.target?.nodeType===3?event.target.parentElement:event.target;
   if(!target?.closest||event.defaultPrevented||event.button!=null&&event.button!==0)return false;
@@ -21,7 +33,7 @@ function shouldAnimate(node,event){
   if(!trigger||!node.contains(trigger)||trigger.disabled)return false;
   // Cards also respond to an empty-space click, but their inner controls do not.
   if(trigger.matches('.paa-wb-threat,.paa-exp-outcome')&&target.closest(INTERACTIVE))return false;
-  if(trigger.matches('.paa-wb-threat')&&trigger.querySelector?.('.paa-balance-toggle[aria-expanded=true]'))return false;
+  if(trigger.matches('.paa-wb-threat')&&!forecastCardClick(event,trigger,!!trigger.querySelector?.('.paa-balance-toggle[aria-expanded=true]')))return false;
   if(trigger.matches('.paa-exp-outcome')&&trigger.querySelector?.('.paa-exp-requirements[open]'))return false;
   return true;
 }
@@ -96,4 +108,4 @@ function createSectionMotion(React){
     React.useEffect(()=>hidden?undefined:listen(ref.current),[ref,hidden]);
   };
 }
-module.exports={listen,shouldAnimate,sizeExpeditionContent,createSectionMotion};
+module.exports={listen,shouldAnimate,forecastCardClick,sizeExpeditionContent,createSectionMotion};
