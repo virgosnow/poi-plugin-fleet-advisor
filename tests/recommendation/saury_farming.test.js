@@ -30,6 +30,68 @@ test('inventory ranges use only synced item data and never imply a fixed drop',(
   assert.equal(saury.estimate(store,route).maximum,null);
   store.info.useitems={123:{api_count:2}};store.const.$useitems={};assert.equal(saury.inventory(store),null);
 });
+test('3-3 fishing admits both escort roles on the fixed G/M path; the ordinary guide still requires a CLT',()=>{
+  const plans=require('../../src/domain/routes/route_plans');
+  const options=recommendedOptions('3-3'),fishing=options.find(policy.northernFishing);
+  const ordinary=options.find(row=>row.key===fishing.baseKey);
+  assert.deepEqual(fishing.nodes,['A','C','G','M']);
+  for(const escort of [4,16,6]){
+    const route={ships:[11,7,3,escort,2,2].map(stype=>({stype}))};
+    assert.equal(plans.fleetRequirementAssessment(route,fishing).eligible,escort!==6);
+    assert.equal(plans.fleetRequirementAssessment(route,ordinary).eligible,escort===4);
+  }
+  assert.deepEqual(fishing.templates.map(template=>template[3]),[[4],[16]]);
+});
+test('3-3 can give either or both destroyers an active sonar while preserving the last gun and held slots',()=>{
+  const store=fixture();
+  for(const type of [2,3])store.const.$shipTypes[type]={api_equip_type:{1:1,14:1}};
+  for(const [id,type,name] of [[201,1,'小口径主砲'],[202,14,'三式水中探信儀']])
+    store.const.$equips[id]={api_id:id,api_type:[0,0,type,type],api_name:name};
+  for(let id=1;id<=8;id++)store.info.equips[id]={api_id:id,api_slotitem_id:id<=6?201:202};
+  const scheme={fleet:1,ships:[{id:1,slots:[1,2],ex:-1},{id:2,slots:[3,4],ex:-1},{id:3,slots:[5,6],ex:-1}]};
+  const inventory=availableEquipment(store),holds=[{id:2,keep:{0:true}}];
+  const variants=policy.variants(store,scheme,inventory,holds,24,'3-3');
+  const seen=new Set();
+  for(const trial of variants){
+    const [cl,first,second]=trial.ships;
+    assert.deepEqual(cl.slots,[1,2]);assert.equal(first.slots[0],3);
+    const counts=[first,second].map(entry=>entry.slots.filter(id=>id>=7).length);
+    assert(counts.every(n=>n<=1));seen.add(counts.join(','));
+    const ids=trial.ships.flatMap(entry=>entry.slots);
+    assert.equal(new Set(ids).size,ids.length);
+  }
+  assert.deepEqual([...seen].sort(),['0,1','1,0','1,1']);
+  assert.equal(policy.variants(store,scheme,inventory,holds,24,'1-4').length,0);
+});
+test('one-click 3-3 compares both fitted escort families and ranks their G and M outcomes',t=>{
+  const store=fixture(),types=[11,7,3,4,16,2,2,2];
+  for(const [index,type] of types.entries()){
+    const id=index+1;
+    Object.assign(store.const.$ships[id],{api_stype:type,api_ctype:100+id,api_aftershipid:'0',api_maxeq:[8,4]});
+    Object.assign(store.info.ships[id],{api_onslot:[8,4],api_nowhp:40,api_maxhp:40});
+    store.const.$shipTypes[type]={api_equip_type:type===2?{1:1,14:1}:{1:1}};
+  }
+  for(const [type,name] of [[1,'小口径主砲'],[14,'三式水中探信儀']]){
+    store.const.$equips[type]={api_id:type,api_type:[0,0,type,type],api_name:name,api_houg:type===1?4:0};
+    for(let i=0;i<14;i++){const id=type*100+i;store.info.equips[id]={api_id:id,api_slotitem_id:type};}
+  }
+  const compared=new Set();
+  t.mock.method(require('../../src/domain/combat/route_estimate'),'evaluateRoute',(state,scheme,profile,options)=>{
+    assert.deepEqual(profile.routePaths.map(path=>path.nodes),[['A','C','G','M']]);
+    assert.equal(options.recordNodeVictories,true);
+    const tender=scheme.ships.some(row=>types[row.id-1]===16);
+    const withSonar=scheme.ships.some(row=>row.slots.some(id=>state.info.equips[id]?.api_slotitem_id===14));
+    if(withSonar)compared.add(tender?'AV':'CLT');
+    return {status:'estimated',diagnostics:{journeys:{samples:32},nodes:[
+      {id:'G',visits:32,sVictories:tender?30:10},{id:'M',visits:30,sVictories:tender?28:9}]}};
+  });
+  const result=require('../../src/recommendation/normal').recommendNormalFleet(store,
+    {fleet:1,area:'3-3',routeKey:'guide:3-3-01-saury'}).recommendations[0];
+  assert.deepEqual([...compared].sort(),['AV','CLT']);
+  assert.deepEqual(result.fishingComparison.map(row=>row.escort),[16,4]);
+  assert.equal(result.pathChance.min,1);
+  assert(result.scheme.ships.some(row=>types[row.id-1]===16));
+});
 test('retired 3-2 destinations retain their fishing records without offering a special route',()=>{
   const picker=require('../../src/ui/components/route_picker');
   for(const target of ['boss','J','K'])assert(picker.pickerOptions('3-2',target,recommendedOptions('3-2',target)).every(option=>!option.saury));
@@ -40,16 +102,22 @@ test('the inactive season rejects a fishing request before fleet generation',()=
   for(const run of [recommendNormalFleet,recommendNormalEquipment])
     assert.throws(()=>run(fixture(),{area:'1-4',routeKey:'guide:1-4-light-saury',includeSaury:false}),/秋刀鱼活动已关闭/);
 });
-test('automatic fleet search honors the event setting in its worker batches',async()=>{
+test('ordinary and fishing requests dispatch disjoint worker batches even with the season enabled',async()=>{
   const {recommendNormalFleetParallel}=require('../../src/recommendation/normal');
-  for(const includeSaury of [false,true]){
-    const searched=new Set();
-    await recommendNormalFleetParallel(fixture(),{area:'1-4',includeSaury},(batch,local)=>{
-      for(const row of batch.routes||[])searched.add(row.key);
+  const fishing='guide:1-4-light-saury';
+  for(const args of [{includeSaury:false},{includeSaury:true},{includeSaury:true,routeKey:fishing}]){
+    const store=fixture(),searched=new Set();
+    const result=await recommendNormalFleetParallel(store,{area:'1-4',...args},(batch,local)=>{
+      for(const row of batch.routes||batch.options?.routes||[])searched.add(row.key);
+      if(args.routeKey&&['seeds','combat'].includes(batch.kind))for(const ids of batch.items){
+        const types=ids.map(id=>store.const.$ships[store.info.ships[id].api_ship_id].api_stype);
+        assert.deepEqual(types.sort(),[2,2,2,2,3],'only the fishing hull composition reaches fitting');
+      }
       return local();
     });
-    assert(searched.has('guide:1-4-light'));
-    assert.equal(searched.has('guide:1-4-light-saury'),includeSaury);
+    if(args.routeKey)assert.deepEqual([...searched],[fishing]);
+    else {assert(searched.has('guide:1-4-light'));assert(!searched.has(fishing));}
+    assert(result.routeResults.every(row=>!!row.saury===!!args.routeKey));
   }
 });
 test('route summary distinguishes known inventory from a missing synchronization',()=>{

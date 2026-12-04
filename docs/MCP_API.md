@@ -417,7 +417,7 @@ Effect: **read-only**.
 
 #### `fleet_advisor_recommend_normal_fleet`
 
-Recommend hulls/equipment for every curated route in the requested map/stage; no route-count cap. When all curated routes fail, automatically search a broad adaptive route. Adaptive routes cannot be requested directly. airGoal defaults to superiority. routeResults include notFound diagnostics and probabilities. routeKey restricts the exact non-adaptive route. Honors saved sortie filters/locks and equipment borrowing: when disabled, use only unequipped inventory and equipment owned by ships in each proposed fleet, including expansion slots. Clients cannot override this setting. Bounded search, not global optimization or victory guarantee.
+Recommend hulls/equipment for the requested map/stage. By default search all curated non-fishing routes, with adaptive fallback if they all fail. To search a seasonal fishing route, select its exact routeKey while the event setting is enabled. An explicit routeKey searches only that route; adaptive routes cannot be requested directly. airGoal defaults to superiority. routeResults include notFound diagnostics and probabilities. Honors saved sortie filters/locks and equipment borrowing: when disabled, use only unequipped inventory and equipment owned by ships in each proposed fleet, including expansion slots. Clients cannot override this setting. Bounded search, not global optimization or victory guarantee.
 
 Effect: **read-only**.
 

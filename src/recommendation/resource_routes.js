@@ -4,7 +4,8 @@ const routeData=require('../shared/route_data');
 // numbers below are estimates, not measured sortie or resource probabilities.
 const {canEquip,acceptsOtherSlot}=require('../domain/fleet/equipment_rules');
 const {createSupplyTracker}=require('../domain/combat/route_supply');
-const {planningPath}=require('../domain/routes/route_plans');
+const {planningPath,optionPlanning}=require('../domain/routes/route_plans');
+const {reconnaissanceScore}=require('../domain/routes/air_recon');
 const type=master=>Number(master?.api_type?.[2]);
 const itemMaster=(store,id)=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
 function resourceItem(master){
@@ -48,15 +49,18 @@ function estimate(store,scheme,route,option){
   const conservativeCap=key=>scheme.ships.reduce((sum,entry)=>sum+Number(store.const.$ships[store.info.ships[entry.id]?.api_ship_id]?.[key]||0),0)*.4;
   // This is a bounded ranking preference, not an exchange rate, a measured
   // retreat probability, or an asserted chance of a second bucket.
-  const value=(gross?gross.fuel+gross.bauxite*2:0)+(kind==='bucketNail'&&bonus>=4?(2+Math.min(2,bonus-4))*8:0)-
+  const value=(gross?gross.fuel+gross.bauxite*2:0)+(kind==='bucketNail'&&bonus>=4?(2+Math.min(2,bonus-4))*8:0)+
+    (kind==='reconNail'?Math.min(35.2,reconnaissanceScore(store,scheme))*4:0)-
     (fuel??conservativeCap('api_fuel_max'))-(ammo??conservativeCap('api_bull_max'))*.5;
   return {kind,gross,cost:{fuel,ammo},branches,landingCraft:bonus,
+    ...(kind==='reconNail'?{reconnaissanceScore:reconnaissanceScore(store,scheme)}:{}),
     extraBucketPossible:kind==='bucketNail'&&bonus>=4,utility:value,estimated:true};
 }
 // Emit a few progressive alternatives. Held slots, aircraft, radar and
 // reconnaissance stay intact; combat ranking and route validity are checked
 // by the caller after every proposal, so resource gear cannot hide failures.
 function variants(store,scheme,inventory,heldSlots,kind){
+  if(kind==='reconNail')return reconnaissanceVariants(store,scheme,inventory,heldSlots);
   if(!['oilBauxite','bucketNail'].includes(kind))return [];
   const held=new Map((heldSlots||[]).filter(Boolean).map(row=>[row.id,row.keep||{}]));
   const next={...scheme,ships:scheme.ships.map(row=>({...row,slots:row.slots.slice()}))};
@@ -86,6 +90,88 @@ function variants(store,scheme,inventory,heldSlots,kind){
   }
   return output;
 }
+function reconnaissanceVariants(store,scheme,inventory,heldSlots){
+  const held=new Map((heldSlots||[]).filter(Boolean).map(row=>[row.id,row.keep||{}]));
+  const next={...scheme,ships:scheme.ships.map(row=>({...row,slots:row.slots.slice()}))},output=[];
+  const aircraft=inventory.filter(row=>[10,11,41].includes(type(row.master))&&Number(row.master?.api_saku)>0)
+    .sort((a,b)=>Number(b.master.api_saku)-Number(a.master.api_saku)||a.id-b.id);
+  for(const entry of next.ships){
+    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    for(const slot of entry.slots.map((_,index)=>index)){
+      if(held.get(entry.id)?.[slot]||Number(master?.api_maxeq?.[slot]||0)<=0)continue;
+      const old=entry.slots[slot];
+      // Keep two main guns for surface/night combat; never replace torpedoes
+      // or ASW equipment just to manufacture a reconnaissance score.
+      const oldType=type(itemMaster(store,old));
+      if(old>0&&![10,11,41].includes(oldType)&&
+        (!([1,2,3,4].includes(oldType))||entry.slots.filter(id=>[1,2,3,4].includes(type(itemMaster(store,id)))).length<=2))continue;
+      const used=new Set(next.ships.flatMap(row=>row.slots.concat(row.ex)).filter(id=>id>0));
+      const candidate=aircraft.find(item=>{
+        if(used.has(item.id))return false;
+        try{return canEquip(store,entry.id,item.id,slot)&&(!item.sourceShipId||item.sourceShipId===entry.id||acceptsOtherSlot(store,entry.id,item.id,slot));}catch(_){return false;}
+      });
+      if(!candidate)continue;
+      const before=reconnaissanceScore(store,next);entry.slots[slot]=candidate.id;
+      if(reconnaissanceScore(store,next)<=before){entry.slots[slot]=old;continue;}
+      output.push({fleet:next.fleet,ships:next.ships.map(row=>({...row,slots:row.slots.slice()}))});
+      if(reconnaissanceScore(store,next)>=35.2||output.length>=12)return output;
+    }
+  }
+  return output;
+}
+// This guide has one verified path and a combat target after the two recon
+// nodes. Compare complete sorties, including retreats, on the panel's scenarios.
+function chooseReconFleet(store,eligible,baseline,option,landBases,preferS=false){
+  if(!eligible.length)return null;
+  const chances=eligible.map(row=>optionPlanning(row.route,option).chance.probability);
+  const bestChance=Math.max(...chances);
+  const routed=eligible.filter((row,index)=>chances[index]===bestChance);
+  const seen=new Set(),hulls=new Set(),different=[],alternatives=[];
+  for(const row of routed){
+    const key=JSON.stringify(row.scheme);
+    if(seen.has(key))continue;
+    seen.add(key);
+    const ships=row.scheme.ships.map(ship=>ship.id).sort((a,b)=>a-b).join(',');
+    if(different.length<3&&!hulls.has(ships)){hulls.add(ships);different.push(row);}
+    else if(alternatives.length<6)alternatives.push(row);
+    if(different.length===3&&alternatives.length===6)break;
+  }
+  const finalists=different.concat(alternatives).slice(0,6);
+  // A good scout on a balanced loadout may rank below several gun-heavy fits.
+  let bestScout=routed[0],bestRecon=-1;
+  for(const row of routed){
+    const recon=Math.min(35.2,reconnaissanceScore(store,row.scheme));
+    if(recon>bestRecon){bestScout=row;bestRecon=recon;}
+  }
+  if(!finalists.some(row=>JSON.stringify(row.scheme)===JSON.stringify(bestScout.scheme)))finalists.push(bestScout);
+  const hasBaseline=routed.includes(baseline);
+  if(hasBaseline){
+    const index=finalists.findIndex(row=>JSON.stringify(row.scheme)===JSON.stringify(baseline.scheme));
+    if(index<0)finalists.push(baseline);else finalists[index]=baseline;
+  }
+  if(finalists.length===1)return finalists[0];
+  const assess=require('../application/combat_assessment').assessCombat;
+  const readings=finalists.map(row=>{
+    const report={valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}};
+    const input={store,report,option,landBases,timeBudgetMs:800};
+    const display=assess({...input,samples:32});
+    const full=assess({...input,samples:64});
+    if(full.status!=='estimated'||full.diagnostics?.journeys?.samples!==64||!full.diagnostics.target)return null;
+    const {journeys,target}=full.diagnostics;
+    const grade=display.status==='estimated'&&!display.uncertain?display.balance.rank:full.balance.rank;
+    return {row,grade,completed:journeys.completed,wins:target.sVictories,
+      recon:Math.min(35.2,reconnaissanceScore(store,row.scheme))};
+  }).filter(Boolean);
+  const current=readings.find(reading=>reading.row===baseline);
+  if(hasBaseline&&!current&&reconnaissanceScore(store,baseline.scheme)>0)return baseline;
+  // Same routing and task constraints. Keep the fitted fleet unless a change
+  // preserves its displayed grade, recon contribution and journey survival.
+  const safe=current?readings.filter(r=>r.grade>=current.grade&&r.recon>=current.recon&&r.completed>=current.completed&&
+    (!preferS||r.wins>=current.wins)):readings;
+  safe.sort((a,b)=>(preferS?b.wins-a.wins:0)||b.grade-a.grade||b.recon*b.completed-a.recon*a.completed||b.wins-a.wins||
+    b.completed-a.completed||Number(b.row===baseline)-Number(a.row===baseline));
+  return safe[0]?.row||routed[0];
+}
 function retreatReference(store,scheme,route,profile,landBases){
   try{
     const result=require('../domain/combat/route_estimate').evaluateRoute(store,scheme,
@@ -100,4 +186,4 @@ function retreatReference(store,scheme,route,profile,landBases){
     return journeys?.samples&&Number.isFinite(journeys.stoppedBeforeTarget)?journeys.stoppedBeforeTarget/journeys.samples:null;
   }catch(_){return null;}
 }
-module.exports={resourceItem,transportCount,oilBauxite,pathCost,estimate,variants,retreatReference};
+module.exports={resourceItem,transportCount,oilBauxite,reconnaissanceScore,pathCost,estimate,variants,chooseReconFleet,retreatReference};

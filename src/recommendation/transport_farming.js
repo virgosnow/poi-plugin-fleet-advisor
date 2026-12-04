@@ -101,17 +101,20 @@ function aircraftLoss(route,scores){
   });
   return losses.every(Number.isFinite)?Math.max(...losses):null;
 }
+function aircraftSortieCost(route,scores){
+  const bauxite=aircraftLoss(route,scores);
+  const exposure=(route?.airControl?.fleetAirPower?.slots||[]).filter(slot=>[6,7,8,11,45,56,57].includes(Number(slot.aircraftType)))
+    .reduce((sum,slot)=>sum+(Number(slot.planes?.[1])||0),0);
+  return {bauxite,airReference:bauxite??exposure*.25};
+}
 function estimate(store,scheme,route,option,scores){
   if(!applies(option))return null;
   const nodes=option.nodes||[],cost=resourceRoutes.pathCost(store,scheme,route.area,nodes);
-  const bauxite=aircraftLoss(route,scores);
+  const {bauxite,airReference}=aircraftSortieCost(route,scores);
   const aPoint=recovery(store,scheme);
   // This weight is a ranking preference for repeat sorties, not an exchange
   // rate. Unknown aircraft losses do not become a claimed zero-cost outcome.
   const estimatedFuel=Number.isFinite(cost.fuel)?cost.fuel:0,estimatedAmmo=Number.isFinite(cost.ammo)?cost.ammo:0;
-  const exposure=(route?.airControl?.fleetAirPower?.slots||[]).filter(slot=>[6,7,8,11,45,56,57].includes(Number(slot.aircraftType)))
-    .reduce((sum,slot)=>sum+(Number(slot.planes?.[1])||0),0);
-  const airReference=bauxite??exposure*.25;
   return {fuel:cost.fuel,ammo:cost.ammo,bauxite,aPoint,basis:bauxite===null?'aircraft exposure':'conservative aircraft-loss envelope',
     penalty:(estimatedFuel+estimatedAmmo*.5+(airReference-aPoint.bonus)*2)*1000};
 }
@@ -129,4 +132,4 @@ function preservesCombat(before,after){
   return !!before&&!!after&&before.visits===after.visits&&before.seen===after.seen&&
     after.sunk>=before.sunk&&after.allSunk>=before.allSunk&&after.severe<=before.severe+.125;
 }
-module.exports={applies,aircraftLoss,recovery,resourceKind,variants,estimate,combatReference,preservesCombat};
+module.exports={applies,aircraftLoss,aircraftSortieCost,recovery,resourceKind,variants,estimate,combatReference,preservesCombat};

@@ -174,7 +174,7 @@ function combineBranches(readings){
     '总评价在所选分支内按参考概率加权；逐点明细为综合较不利分支的参考场景'])],
     diagnostics:{...conservative.diagnostics,representativePath:conservative.path,branches:summary}};
 }
-function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,objectiveEnemyIds,objectiveEnemyGroups,timeBudgetMs,_singleBranch=false}={}){
+function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,timeBudgetMs,_singleBranch=false}={}){
   if(!scheme?.ships?.length||scheme.ships.length>6)return unknown('舰队资料不足');
   if(!profile||profile.referenceOnly||!profile.selectedPathsVerified)return unknown('所选路线尚未核对');
   if(!Number.isInteger(samples)||samples<LIMITS.samples||samples>64||samples%2)return unknown('参考场景数量无效');
@@ -185,7 +185,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       const rows=[];
       for(let i=0;i<profile.routePaths.length;i++){
         const result=evaluateRoute(store,scheme,{...profile,routePaths:[profile.routePaths[i]]},
-          {route,airPower,landBases,now,seed,samples,objectiveEnemyIds,objectiveEnemyGroups,timeBudgetMs,_singleBranch:true});
+          {route,airPower,landBases,now,seed,samples,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,timeBudgetMs,_singleBranch:true});
         if(result.status!=='estimated')return result;
         rows.push({probability:chances[i],result});
       }
@@ -407,7 +407,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       if((formation.formation?.length||0)>1)warnings.add(`${id} 点有多种敌方阵形，按较高攻击修正参考`);
       if(includeNight)warnings.add('目标点敌舰仍在时按进入夜战参考');
       prepared.push({id,prep,ammo:remainingAmmo,supplyBefore:{...supply},target:node.target,enemies:allEnemies,
-        observed:{visits:0,severe:0,loss:0,enemyLoss:0,damage:allEnemies.map(()=>0)}});
+        observed:{visits:0,sVictories:0,severe:0,loss:0,enemyLoss:0,damage:allEnemies.map(()=>0)}});
     }
     const used=supplyTracker.advance(map.nodes[id],profile.area);
     supply=supplyTracker.snapshot();
@@ -445,14 +445,19 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       // Damage sustained during the final target battle cannot prevent a
       // battle already fought. A pre-battle stop, or damage on the way to a
       // noncombat destination, does prevent reaching the selected target.
-      if(step===targetBattle&&!result.stopped){
+      const countVictory=!result.stopped&&(step===targetBattle||recordNodeVictories&&step.prep.kind!=='aerialRaid');
+      let targetCleared=false;
+      if(countVictory){
         if(!Array.isArray(result.enemyHp)||result.enemyHp.length!==step.prep.foes.length||
           result.enemyHp.some(value=>!Number.isFinite(value)||value<0))return unknown(`${step.id} 点最终战果资料不足`,threats);
+        targetCleared=result.enemyHp.every(value=>value===0)&&hp.every(value=>value>0);
+        step.observed.sVictories+=Number(targetCleared);
+      }
+      if(step===targetBattle&&!result.stopped){
         reachedTarget=true;
         // A final-node S victory is determined after the complete battle,
         // including night combat. Heavy damage afterwards is repair cost,
         // not an en-route retreat or an automatic failure of this victory.
-        const targetCleared=result.enemyHp.every(value=>value===0)&&hp.every(value=>value>0);
         // Use both flagship damage and fleet-wide damage. Destroying escorts
         // cannot conceal an untouched boss; near-clears still differ from a
         // fleet that cannot hurt the target. Exact S results are kept apart
@@ -542,6 +547,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
     ...(!_singleBranch&&candidates.length>1?{branchUncertain:true,representativePath:chosen.path.nodes}:{}),
     supplyEstimates:supplyTracker.estimates,nodes:prepared.map(step=>({id:step.id,kind:step.prep.kind,...(step.prep.formationCompared?{formation:step.prep.ownFormation}:{}),supplyBefore:step.supplyBefore,
     visits:step.observed.visits,severe:step.observed.severe,
+    ...(recordNodeVictories&&step.prep.kind!=='aerialRaid'?{sVictories:step.observed.sVictories}:{}),
     ownHpLoss:step.observed.visits?step.observed.loss/step.observed.visits:null,
     enemyHpLoss:step.prep.kind==='aerialRaid'||!step.observed.visits?null:
       step.observed.enemyLoss/step.observed.visits}))};

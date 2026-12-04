@@ -1,6 +1,6 @@
 'use strict';
 const {canEquip,acceptsOtherSlot}=require('../domain/fleet/equipment_rules');
-const {applies}=require('../domain/routes/saury');
+const {applies,northernFishing}=require('../domain/routes/saury');
 // Jet steel is a recurring cost, not a fishing bonus. This is a bounded
 // preference; route and air checks still take priority.
 const jetPenalty=scores=>Math.max(0,Number(scores?.jetAviation?.steelPerSortie)||0)*2e6;
@@ -33,6 +33,10 @@ function variants(store,scheme,inventory,heldSlots=[],limit=24,area){
   const locks=new Map(heldSlots.filter(Boolean).map(row=>[row.id,row.keep||{}]));
   const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
   const items=inventory.filter(item=>['sonar','light','lookout'].includes(category(item.master)));
+  const fits=(item,entry,slot)=>{
+    try{return canEquip(store,entry.id,item.id,slot)&&
+      (!item.sourceShipId||item.sourceShipId===entry.id||acceptsOtherSlot(store,entry.id,item.id,slot));}catch(_){return false;}
+  };
   const copy=value=>({...value,ships:value.ships.map(row=>({...row,slots:row.slots.slice()}))});
   let current=copy(scheme);const out=[];
   const positions=current.ships.flatMap((row,index)=>[...row.slots.map((id,slot)=>({index,slot,id})),{index,slot:'ex',id:row.ex}]);
@@ -56,15 +60,42 @@ function variants(store,scheme,inventory,heldSlots=[],limit=24,area){
     const present=new Set(current.ships.flatMap(row=>[...row.slots,row.ex]).map(id=>category(master(id))).filter(Boolean));
     const choices=items.filter(item=>!used.has(item.id)&&(!passive||category(item.master)==='sonar'))
       .sort((a,b)=>Number(present.has(category(a.master)))-Number(present.has(category(b.master)))||a.id-b.id);
-    const chosen=choices.find(item=>{try{return canEquip(store,entry.id,item.id,pos.slot)&&
-      (!item.sourceShipId||item.sourceShipId===entry.id||acceptsOtherSlot(store,entry.id,item.id,pos.slot));}catch(_){return false;}});
+    const chosen=choices.find(item=>fits(item,entry,pos.slot));
     if(!chosen)continue;
     const next=copy(current),ship=next.ships[pos.index];
     if(pos.slot==='ex')ship.ex=chosen.id;else ship.slots[pos.slot]=chosen.id;
     if(depthSwap)removedDepth++;
     current=next;out.push(copy(next));if(out.length>=limit)break;
   }
-  return out;
+  if(area==='3-3'){
+    const sonars=items.filter(item=>category(item.master)==='sonar');
+    const swap=(base,index,slot)=>{
+      const entry=base.ships[index],used=new Set(base.ships.flatMap(row=>[...row.slots,row.ex]));
+      const item=sonars.find(item=>!used.has(item.id)&&fits(item,entry,slot));
+      if(!item)return null;
+      const next=copy(base);next.ships[index].slots[slot]=item.id;return next;
+    };
+    // Try either destroyer independently, and both together. Retain at least
+    // one main gun per DD and test the loss of a double attack in combat.
+    for(const base of out.length?[current,scheme]:[scheme]){
+      let combined=base,swaps=0;
+      for(const [index,entry] of base.ships.entries()){
+        if(store.const.$ships[store.info.ships[entry.id]?.api_ship_id]?.api_stype!==2)continue;
+        const guns=entry.slots.flatMap((id,slot)=>type(master(id))===1?[slot]:[]);
+        if(guns.length<2)continue;
+        const unlocked=guns.filter(slot=>!locks.get(entry.id)?.[slot])
+          .sort((a,b)=>(master(entry.slots[a]).api_houg||0)-(master(entry.slots[b]).api_houg||0));
+        let first;
+        for(const slot of unlocked){
+          const trial=swap(base,index,slot);if(!trial)continue;
+          first??=slot;out.push(trial);
+        }
+        if(first!==undefined){const trial=swap(combined,index,first);if(trial){combined=trial;swaps++;}}
+      }
+      if(swaps>1)out.push(combined);
+    }
+  }
+  return out.slice(0,limit);
 }
 // Do not trade away more than one fifth of known opening-ASW power while
 // fitting lookouts. Unknown attacks cannot authorize an ASW-weapon trade.
@@ -84,4 +115,69 @@ function preservesAsw(store,before,after,area){
   }
   return next+1e-9>=base*.8;
 }
-module.exports={applies,category,score,preference,variants,preservesAsw,jetPenalty};
+const escortType=row=>row.route.ships.some(ship=>ship.stype===16)?16:4;
+function byEscort(rows){
+  return [4,16].map(type=>rows.filter(row=>escortType(row)===type));
+}
+function representatives(rows,scoresFor){
+  if(!rows.length)return [];
+  const tier=Math.max(...rows.map(row=>scoresFor(row).airRankingTier));
+  const group=rows.filter(row=>scoresFor(row).airRankingTier===tier);
+  const strongest=group.reduce((best,row)=>scoresFor(row).rank>scoresFor(best).rank?row:best);
+  const cheapest=group.reduce((best,row)=>scoresFor(row).sortieCostProxy<scoresFor(best).sortieCostProxy?row:best);
+  const conventional=group.filter(row=>!scoresFor(row).jetAviation);
+  const strongestConventional=conventional.length?conventional.reduce((best,row)=>scoresFor(row).rank>scoresFor(best).rank?row:best):null;
+  return [...new Set([group[0],strongest,cheapest,strongestConventional].filter(Boolean))];
+}
+// Keep gun-heavy and fishing-heavy fits from each family in the same seeded
+// comparison. A G victory still counts when heavy damage stops the run at G.
+function compareNorthern(store,rows,option,scoresFor,landBases){
+  if(!rows.length)return null;
+  const tier=Math.max(...rows.map(row=>scoresFor(row).airRankingTier));
+  const finalists=new Map();
+  for(const group of byEscort(rows.filter(row=>scoresFor(row).airRankingTier===tier))){
+    const buckets=new Map();
+    for(const row of group){
+      const sonars=row.scheme.ships.reduce((n,entry)=>n+entry.slots.filter(id=>
+        category(store.const.$equips[store.info.equips[id]?.api_slotitem_id])==='sonar').length,0);
+      if(!buckets.has(sonars))buckets.set(sonars,[]);
+      buckets.get(sonars).push(row);
+    }
+    // The initial ranking includes a fishing preference. Also represent its
+    // strongest combat outfit and its cheapest hulls at this air tier.
+    for(const bucket of buckets.values())for(const row of representatives(bucket,scoresFor))
+      finalists.set(JSON.stringify(row.scheme.ships),row);
+  }
+  const {evaluateRoute}=require('../domain/combat/route_estimate');
+  const {profileForRoute}=require('../domain/routes/sortie_profile');
+  const {pathCost}=require('./resource_routes');
+  const readings=[];
+  for(const row of finalists.values()){
+    const profile=profileForRoute('3-3',row.route,[option.nodes]);
+    const result=evaluateRoute(store,row.scheme,{...profile,selectedPathsVerified:true},{
+      route:row.route,airPower:row.route.airControl?.fleetAirPower,landBases,recordNodeVictories:true,timeBudgetMs:400
+    });
+    const {nodes,journeys}=result.diagnostics||{};
+    const g=nodes?.find(node=>node.id==='G'),m=nodes?.find(node=>node.id==='M');
+    const cost=pathCost(store,row.scheme,'3-3',option.nodes);
+    if(!journeys?.samples||!Number.isInteger(g?.sVictories)||!Number.isInteger(m?.sVictories)||
+      !Number.isFinite(cost.fuel)||!Number.isFinite(cost.ammo))continue;
+    const scores=scoresFor(row),gear=score(store,row.scheme),jet=scores.jetAviation;
+    const steel=jet?(jet.steelPerSortie??(Number.isFinite(jet.steelPenalty)?jet.steelPenalty*10:null)):0;
+    if(steel===null)continue;
+    // Ranking units, not a drop-rate formula: one point for each S per
+    // departure, a modest gear/diversity preference and full-trip supply cost.
+    const {bauxite,airReference}=require('./transport_farming').aircraftSortieCost(row.route,scores);
+    const utility=(g.sVictories+m.sVictories)/journeys.samples+.025*gear-.001*(cost.fuel+cost.ammo+steel+airReference);
+    readings.push({row,utility,escort:escortType(row),gear,cost:{...cost,steel,bauxite},samples:journeys.samples,
+      G:{visits:g.visits,s:g.sVictories},M:{visits:m.visits,s:m.sVictories}});
+  }
+  readings.sort((a,b)=>b.utility-a.utility);
+  if(!readings.length)return null;
+  const families=new Set(),comparison=[];
+  for(const {row,utility,...reading} of readings){
+    if(!families.has(reading.escort)){families.add(reading.escort);comparison.push(reading);}
+  }
+  return {winner:readings[0].row,comparison};
+}
+module.exports={applies,northernFishing,byEscort,representatives,compareNorthern,category,score,preference,variants,preservesAsw,jetPenalty};

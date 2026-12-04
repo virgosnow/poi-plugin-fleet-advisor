@@ -27,6 +27,65 @@ test('7-4 resource value respects caps and does not count excluded vehicles',()=
   assert.deepEqual(resource.oilBauxite(store,scheme),{fuel:55,bauxite:36});
   assert.equal(resource.transportCount(store,scheme),3,'bucket counting uses categories, not 7-4 exclusions');
 });
+test('6-3 recon score uses aircraft and slot size rather than general LoS or improvements',()=>{
+  const store=storeFor([16,3]);
+  store.const.$ships[1].api_maxeq=[4,9];store.const.$ships[2].api_maxeq=[1,1];
+  add(store,101,701,'水偵',10,{api_saku:6});add(store,102,702,'水爆',11,{api_saku:4});
+  add(store,103,703,'大型飛行艇',41,{api_saku:12});add(store,104,704,'電探',12,{api_saku:99});
+  const scheme={fleet:1,ships:[{id:1,slots:[101,102],ex:-1},{id:2,slots:[103,104],ex:-1}]};
+  const expected=6*Math.pow(4,.25)+4*Math.pow(9,.25)+12;
+  assert(Math.abs(resource.reconnaissanceScore(store,scheme)-expected)<1e-9);
+  store.info.ships[1].api_slot=[101,102];store.info.ships[1].api_onslot=[0,1];
+  assert.equal(resource.reconnaissanceScore(store,scheme),16);
+});
+test('6-3 resource one-click selects the double-recon route and considers owned scouts',()=>{
+  const store=storeFor([16,3,2,2,2,2]);store.info.basic.api_level=1;
+  for(const ship of Object.values(store.info.ships))ship.api_sakuteki=[100,100];
+  store.const.$ships[1].api_maxeq=[12,12,12,12];store.const.$ships[1].api_slot_num=4;
+  store.info.ships[1].api_slot=[-1,-1,-1,-1];store.info.ships[1].api_onslot=[12,12,12,12];
+  for(let id=101;id<=104;id++)add(store,id,600+id,'水上偵察機',10,{api_saku:9});
+  for(let id=110;id<=125;id++)add(store,id,600+id,'主砲',1,{api_houg:5});
+  const result=recommendNormalFleet(store,{area:'6-3',target:'R1',routeKey:'guide:6-3-resource-recon',airGoal:'ignore'});
+  const row=result.recommendations.find(item=>item.routeKey==='guide:6-3-resource-recon');
+  assert(row,JSON.stringify(result.reason));
+  assert.equal(row.pathChance.probability,1);
+  assert(row.resourceEstimate.reconnaissanceScore>0,JSON.stringify(row.scheme));
+  assert.deepEqual(row.profile.routePaths[0].nodes,['A','C','E','G','H','J']);
+});
+test('6-3 autofill compares the unlocked equipped fleet and respects excluded hulls and equipment holds',t=>{
+  const store=storeFor([16,3,2,2,2,2,2]);
+  store.info.basic.api_level=1;
+  const ids=[1,2,3,4,5,6];
+  store.info.fleets[0].api_ship=ids;
+  for(const ship of Object.values(store.info.ships))ship.api_sakuteki=[100,100];
+  store.const.$ships[1].api_maxeq=[4,4];
+  store.info.ships[1].api_onslot=[4,4];
+  add(store,101,701,'水上偵察機',10,{api_saku:9});
+  add(store,102,702,'水上偵察機改',10,{api_saku:11});
+  for(let id=110;id<=126;id++)add(store,id,600+id,'主砲',1,{api_houg:5});
+  store.info.ships[1].api_slot=[110,101];
+  const equipped={fleet:1,ships:ids.map(id=>({id,slots:store.info.ships[id].api_slot.slice(),ex:-1}))};
+  const same=scheme=>JSON.stringify(scheme)===JSON.stringify(equipped);
+  const simulated=[];
+  let strongerAlternative=false;
+  t.mock.method(require('../../src/application/combat_assessment'),'assessCombat',({report,samples})=>{
+    simulated.push(report.scheme);
+    const completed=same(report.scheme)?Math.floor(samples*.75):strongerAlternative?samples:samples/2;
+    return {status:'estimated',balance:{rank:2},diagnostics:{journeys:{completed,samples},target:{sVictories:4}}};
+  });
+  const args={area:'6-3',target:'R1',fleet:1,airGoal:'ignore'};
+  assert.deepEqual(recommendNormalFleet(store,args).recommendations[0].scheme,equipped);
+  assert(simulated.some(same)&&simulated.some(s=>!same(s)));
+  assert.deepEqual(recommendNormalEquipment(store,{...args,scheme:equipped,routeKey:'guide:6-3-resource-recon'}).scheme,equipped);
+  strongerAlternative=true;
+  const improved=recommendNormalFleet(store,args).recommendations[0].scheme;
+  assert(!same(improved));
+  assert(resource.reconnaissanceScore(store,improved)>=resource.reconnaissanceScore(store,equipped));
+  const held={id:1,pin:true,holdPosition:false,keep:{0:true},slots:[101,-1],ex:-1};
+  const changed=recommendNormalFleet(store,{...args,excludedShipIds:[6],heldSlots:[held],fixedShipIds:[1]}).recommendations[0];
+  assert(changed&&!changed.scheme.ships.some(s=>s.id===6));
+  assert.equal(changed.scheme.ships.find(s=>s.id===1).slots[0],101);
+});
 test('resource swaps preserve held slots and only propose equippable owned instances',()=>{
   const store=storeFor([13,14]);add(store,101,167,'特二式内火艇',46);add(store,102,75,'ドラム缶(輸送用)',30);
   add(store,103,13,'魚雷',5,{api_raig:5});

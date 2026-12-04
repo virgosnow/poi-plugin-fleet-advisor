@@ -15,11 +15,21 @@ const nodes={
 // https://kanlog.info/saury2026/
 const farmingGuides={'1-5':'guide:1-5-01','1-4':'guide:1-4-light','3-3':'guide:3-3-01'};
 const applies=option=>option?.saury===true;
+const northernFishing=option=>option?.key==='guide:3-3-01-saury';
+// ACGM allows a seaplane tender in the torpedo cruiser's place. Generate
+// two separate templates so a higher-ranked cruiser cannot hide every tender.
+const northernRoles=[[11,18],[7],[3],[4,16],[2]];
+const northernFleet={
+  templates:[4,16].map(escort=>[[11,18],[7],[3],[escort],[2],[2]]),
+  fleetRequirement:{all:[{shipCount:{exact:6}},...northernRoles.map(stypes=>({
+    count:{stypes,exact:stypes[0]===2?2:1}
+  }))]}
+};
 function options(area,target,rows){
   if(!farmingGuides[area]||target!=='boss')return [];
   return rows.filter(row=>row.key===farmingGuides[area]&&!row.fallback&&row.basis==='guide'&&row.recommend!==false&&
     (row.paths||[row.nodes]).some(path=>path?.some(node=>nodes[area].includes(node))))
-    .map(row=>({...row,id:`${row.id}-saury`,key:`${row.key}-saury`,baseKey:row.key,baseName:row.name,name:`秋刀鱼${row.name}`,
+    .map(row=>({...row,...(area==='3-3'?northernFleet:{}),id:`${row.id}-saury`,key:`${row.key}-saury`,baseKey:row.key,baseName:row.name,name:`秋刀鱼${row.name}`,
       label:`秋刀鱼·${row.label}`,routeCategory:'saury',saury:true,sauryNodes:nodes[area],
       summary:'优先兼顾打捞装备与战斗安全；掉率和渔场衰减未确定。'}));
 }
@@ -39,4 +49,4 @@ function estimate(store,option){
   return {current,opportunities,maximum:current===null?null:Math.min(99,current+opportunities),
     uncertain:true,source:'2026-11-30'};
 }
-module.exports={nodes,farmingGuides,applies,options,inventory,estimate};
+module.exports={nodes,farmingGuides,applies,northernFishing,options,inventory,estimate};

@@ -158,7 +158,7 @@ test('service injects global preferences into workers and future planning never 
   }finally{await service.dispose();clean(dir);}
 });
 
- test('all curated routes reach the UI and the active-stage search despite legacy route budgets',()=>{
+ test('the full catalog reaches the UI and the ordinary stage search ignores legacy route budgets',()=>{
   const P=require('../../src/domain/routes/route_plans'),W=require('../../src/ui/workbench/workbench_model'),R=require('../../src/recommendation/index');
   const store=fixture(),full=P.routeOptions('2-3');assert.equal(full.filter(r=>r.recommend!==false&&!r.fallback).length,5);
   assert.equal(new Set(full.flatMap(P.optionPaths).map(p=>p.join('>'))).size,16,'all physical journeys remain queryable');
@@ -171,7 +171,7 @@ test('service injects global preferences into workers and future planning never 
     const result=R.recommendNormalFleet(store,{area,automaticFilters:{maxRoutes}});
     const fallbackSearched=result.routeResults.some(r=>r.fallback);
     assert.deepEqual(result.routeResults.map(r=>[r.phase,r.key]),P.recommendedOptions(area,'boss',P.currentPhase(area,store),{maxRoutes})
-      .filter(r=>!r.fallback||fallbackSearched).map(r=>[r.phase,r.key]));
+      .filter(r=>!r.saury&&(!r.fallback||fallbackSearched)).map(r=>[r.phase,r.key]));
     if(fallbackSearched)assert(result.routeResults.filter(r=>!r.fallback).every(r=>r.status!=='available'));
     assert(result.routeResults.length>maxRoutes);
   }

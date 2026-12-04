@@ -65,19 +65,28 @@ function aswPotential(store,row){
     return (bare.total??0)+(oaswCapableNow(store,row)?100:nativeCarrier?70:0);
   });
 }
-function context(store,args,defaultFleet){
+// How much of the HP buffer above heavy damage has already been spent?
+// This is a selection weight in combat-score units, not a retreat probability.
+function sortieDamagePenalty(ship){
+  if(ship?.api_nowhp==null||ship.api_nowhp==='')return 0;
+  const hp=Number(ship.api_nowhp),maxHp=Number(ship.api_maxhp);
+  if(!Number.isFinite(hp)||!Number.isFinite(maxHp)||maxHp<=0||hp<0||hp>=maxHp)return 0;
+  const spent=(maxHp-hp)/(maxHp-Math.floor(maxHp/4));
+  return spent*(30+70*spent);
+}
+function context(store,args,defaultFleet,forSortie=false){
   const {fleet,fixedShipIds,excludedShipIds,automaticFilters,selectionOverrideIds}=args;
   const selected=fleet??defaultFleet;
   if(!Number.isInteger(selected)||selected<1||selected>4||!store.info.fleets[selected-1])
     throw error('INVALID_QUERY','fleet 必须是已有的 1–4 舰队');
   const fixed=integerIds(fixedShipIds,'fixedShipIds'),excluded=integerIds(excludedShipIds,'excludedShipIds'),overrides=integerIds(selectionOverrideIds,'selectionOverrideIds');
   const filters=selectionFilters.normalizeGroup(defaultFleet===2?'expedition':'normal',automaticFilters);
-  const key=JSON.stringify([defaultFleet,selected,fixed,excluded,overrides,filters]);
+  const key=JSON.stringify([defaultFleet,forSortie,selected,fixed,excluded,overrides,filters]);
   // Batch-local scoring callbacks may be assigned to the wrapper. The roster,
   // filters and preview indexes belong to this immutable search, not a batch.
-  return {...snapshotMemo(store,'recommendationContexts',key,()=>buildContext(store,args,defaultFleet))};
+  return {...snapshotMemo(store,'recommendationContexts',key,()=>buildContext(store,args,defaultFleet,forSortie))};
 }
-function buildContext(store,{fleet,fixedShipIds,excludedShipIds,automaticFilters,selectionOverrideIds},defaultFleet){
+function buildContext(store,{fleet,fixedShipIds,excludedShipIds,automaticFilters,selectionOverrideIds},defaultFleet,forSortie){
   const selected=fleet??defaultFleet;
   if(!Number.isInteger(selected)||selected<1||selected>4||!store.info.fleets[selected-1])
     throw error('INVALID_QUERY','fleet 必须是已有的 1–4 舰队');
@@ -100,7 +109,8 @@ function buildContext(store,{fleet,fixedShipIds,excludedShipIds,automaticFilters
       name:master.api_name||'',fuel:Number(master.api_fuel_max||0),ammo:Number(master.api_bull_max||0),
       remodelTier:tiers(ship.api_ship_id),rarity:Number(master.api_backs||0),
       power:Number(ship.api_lv||0)*1000+tiers(ship.api_ship_id)*100+
-        Number(master.api_backs||0)*10+statSum*0.02,
+        Number(master.api_backs||0)*10+statSum*0.02-
+        (forSortie?sortieDamagePenalty(ship)*200:0), // At the heavy-damage threshold, prefer up to 20 levels of healthy alternative.
       available:!excluded.includes(id)&&!expeditionShips.has(id)&&!docked.has(id)&&ship.api_situation!==2&&
         (fixed.includes(id)||overrides.has(id)||filtered(id).length===0)};
   }).filter(Boolean);
@@ -145,4 +155,4 @@ const usableSlots=(store,id)=>{
   return (ship.api_slot||[]).slice(0,count);
 };
 
-module.exports={aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,num,oaswCapableNow,schemeOf,shipCost,shipFamilyKey,stableHash,usableSlots};
+module.exports={aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,num,oaswCapableNow,schemeOf,shipCost,shipFamilyKey,sortieDamagePenalty,stableHash,usableSlots};

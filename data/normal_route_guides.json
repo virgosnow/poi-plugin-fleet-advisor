@@ -13476,6 +13476,35 @@
         }
       ]
     },
+    "6-3:R1": {
+      "source": "https://wikiwiki.jp/kancolle/中部海域/6-3",
+      "routingSource": "https://zh.kcwiki.cn/wiki/%E4%B8%AD%E9%83%A8%E6%B5%B7%E5%9F%9F/6-3",
+      "target": "R1",
+      "targetNodes": ["J"],
+      "category": "resource",
+      "phase": null,
+      "minLevel": 70,
+      "routes": [
+        {
+          "id": "6-3-resource-recon",
+          "name": "开发资材·双点侦察",
+          "nodes": ["A", "C", "E", "G", "H", "J"],
+          "paths": [["A", "C", "E", "G", "H", "J"]],
+          "pathLabel": "A→C→E→G→H→J",
+          "templates": [[[16], [3], [2], [2], [2], [2]]],
+          "fleetRequirement": {"all": [
+            {"shipCount": {"exact": 6}},
+            {"count": {"stypes": [16], "exact": 1}},
+            {"count": {"stypes": [3], "exact": 1}},
+            {"count": {"stypes": [2], "exact": 4}}
+          ]},
+          "resourceGoal": {"kind": "reconNail"},
+          "summary": "G、H点航空侦察后，Boss取得B胜以上才能获得随机奖励。",
+          "priority": "优先",
+          "key": "guide:6-3-resource-recon"
+        }
+      ]
+    },
     "6-3": {
       "source": "https://wikiwiki.jp/kancolle/中部海域/6-3",
       "routingSource": "https://zh.kcwiki.cn/wiki/%E4%B8%AD%E9%83%A8%E6%B5%B7%E5%9F%9F/6-3",

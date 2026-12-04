@@ -8,7 +8,7 @@ const routes=require('../domain/routes/normal_routes');
 const {aswEscortLimit,submarineObjective,aswEncounterWeight}=require('./loadout/loadout_policy');
 const aswCombat=require('../domain/combat/asw_combat');
 const {routeAirReference,estimateRouteAir}=require('../domain/routes/route_air');
-const {aswPotential,num,shipCost,usableSlots}=require('./context');
+const {aswPotential,num,shipCost,sortieDamagePenalty,usableSlots}=require('./context');
 const {healthySupremacy,supportedAirGoal,smallCarrierSlot}=require('./loadout/carrier_policy');
 const jets=require('../domain/combat/jet_aviation');
 const {supportsShipType:canSpot}=require('../domain/combat/day_spotting');
@@ -113,7 +113,7 @@ function combatHullRanker(store,profile){
     const planes=[7,11,18].includes(row.stype)?(row.master.api_maxeq||[]).reduce((n,c)=>n+Math.sqrt(c||0)*12,0):0;
     const day=fire*1.5+torpedo*.8+num(row.ship.api_soukou)*.45+planes;
     const sub=aswPotential(store,row),subValue=Number.isFinite(sub)?sub:0;
-    const value=((day*(surface||(!night&&!asw?1:0)))+(fire+torpedo)*night+subValue*asw)/Math.max(1,surface+night+asw)+row.level*.25;
+    const value=((day*(surface||(!night&&!asw?1:0)))+(fire+torpedo)*night+subValue*asw)/Math.max(1,surface+night+asw)+row.level*.25-sortieDamagePenalty(row.ship);
     cache.set(row.id,value);return value;
   };
 }
@@ -485,9 +485,13 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
   // Every 1-1 enemy can attack submarines; a pair of subs is cheap but takes
   // concentrated ASW fire if the opening torpedoes leave survivors.
   const oneOneSubRisk=rows.filter(row=>[13,14].includes(row.stype)).length;
-  const combatScore=area==='1-1'?oneOneEffective*100-sortieCost*15-
+  // Charge the departure condition outside the easy-map firepower ceiling.
+  // Two fleets with capped offense can still have very different HP reserves.
+  const hasBattle=!profile?.counts||['surface','air','asw','night'].some(kind=>profile.counts[kind]?.maximum>0);
+  const departurePenalty=hasBattle?rows.reduce((sum,row)=>sum+sortieDamagePenalty(row.ship),0):0;
+  const combatScore=area==='1-1'?(oneOneEffective-departurePenalty)*100-sortieCost*15-
     oneOneHeavy*2000-oneOneSubRisk*5000:
-    effectiveStrength*20-sortieCost*(difficulty.enabled?difficulty.costWeight:0.01)-readinessPenalty;
+    (effectiveStrength-departurePenalty)*20-sortieCost*(difficulty.enabled?difficulty.costWeight:0.01)-readinessPenalty;
   return {rank:airRankingTier*1e10+routePriority*1e8+
       (nightSupport?.supportTier||0)*1e7+specialBonus+groundAttack.bonus*100+coastalNightBonus+
       (profile?.counts?.night?.maximum>=2&&!nightSupport?.zuiunEquipped?Math.max(0,Math.min(2,nightSupport?.flareCarriers||0)-1)*1000:0)+combatScore+probability-

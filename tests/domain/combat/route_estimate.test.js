@@ -277,6 +277,16 @@ test('unvisited battles do not double-penalize a retreat, while severe damage re
     assert.equal(safe.diagnostics.nodes[1].severe,0);
   }finally{battle.runScenario=original;}
 });
+test('fishing retains an S at the retreat node and gives no victory to an unvisited destination',()=>{
+  const battle=require('../../../src/domain/combat/combat_battle'),original=battle.runScenario;
+  const f=fixture(),base=profile('1-1','雷巡流');
+  battle.runScenario=prep=>({status:'estimated',ownHp:prep.allies.map(()=>1),enemyHp:prep.foes.map(()=>0),
+    enemyLost:1,severe:true,damageByEnemy:prep.foes.map(()=>0)});
+  try{
+    const result=assess(f,{...base,routePaths:[{nodes:['A','C']}]},{recordNodeVictories:true});
+    assert.deepEqual(result.diagnostics.nodes.map(node=>[node.id,node.visits,node.sVictories]),[['A',32,32],['C',0,0]]);
+  }finally{battle.runScenario=original;}
+});
 
 test('all journeys stopping before the target are not an even route despite high enemy damage',()=>{
   const battle=require('../../../src/domain/combat/combat_battle'),original=battle.runScenario;
