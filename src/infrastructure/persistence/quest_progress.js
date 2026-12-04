@@ -46,15 +46,57 @@ function cycle(period,now){
 // Same-day objectives reset independently from the task's own yearly,
 // weekly, or one-time lifecycle. Other goals retain their original cycle.
 const goalCycle=(goal,now)=>goal?.withinDay===true||goal?.within==='sameDay'?cycle('daily',now):null;
+
+const isMap=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+function readRecord(file){
+  const body=fs.readFileSync(file,'utf8'),saved=JSON.parse(body);
+  if(Number.isInteger(saved?.version)&&saved.version>1)throw Error('任务记录版本过新');
+  if(saved?.version!==1||!isMap(saved.records)||('snapshots' in saved&&!isMap(saved.snapshots)))throw new SyntaxError('任务记录格式无效');
+  return {body,saved};
+}
+async function syncDirectory(file){
+  // Windows flushes the file handle before rename and does not open directory handles this way.
+  if(process.platform==='win32')return;
+  const directory=await fs.promises.open(path.dirname(file),'r');
+  try{await directory.sync();}finally{await directory.close();}
+}
+function loadRecord(file,backup){
+  try{return readRecord(file);}catch(mainError){
+    if(mainError.code!=='ENOENT'&&!(mainError instanceof SyntaxError))throw mainError;
+    let valid;
+    try{valid=readRecord(backup);}catch(backupError){
+      if(backupError.code==='ENOENT'){
+        if(mainError.code==='ENOENT')return null;
+        throw mainError;
+      }
+      throw Error(`主文件：${mainError.message}；备份：${backupError.message}`);
+    }
+    return {...valid,fromBackup:true};
+  }
+}
+async function writeRecord(file,body){
+  const temp=`${file}.${crypto.randomUUID()}.tmp`;
+  const handle=await fs.promises.open(temp,'wx',0o600);
+  try{
+    try{await handle.writeFile(body);await handle.sync();}finally{await handle.close();}
+    for(let attempt=0;;attempt++)try{await fs.promises.rename(temp,file);break;}
+    catch(e){if(!['EBUSY','EPERM','EACCES'].includes(e.code)||attempt>=3)throw e;await new Promise(r=>setTimeout(r,40*(attempt+1)));}
+    await syncDirectory(file);
+  }finally{await fs.promises.rm(temp,{force:true});}
+}
 class QuestProgress {
   constructor(storageDir,{now=()=>Date.now(),getCacheLimit=()=>DEFAULTS.cacheLimitMiB*1024**2}={}){
     // Old progress files mix manual and observed values, so preserve them but
     // do not treat them as game observations in the new store.
     this.file=path.join(storageDir,'quest-observations.json');this.root=path.join(storageDir,'recommendation-cache');
     this.now=now;this.getCacheLimit=getCacheLimit;this.pending=Promise.resolve();this.records={};this.snapshots={};this.error=null;this.lastError=null;
-    try{const saved=JSON.parse(fs.readFileSync(this.file,'utf8'));if(saved.version!==1||!saved.records||typeof saved.records!=='object'||Array.isArray(saved.records))throw Error('格式不支持');this.records=saved.records;
-      if(saved.snapshots&&typeof saved.snapshots==='object'&&!Array.isArray(saved.snapshots))this.snapshots=saved.snapshots;}
-    catch(e){if(e.code!=='ENOENT')this.error=`任务记录读取失败：${e.message}`;}
+    this.backup=this.file+'.bak';this.lastBody=null;
+    try{
+      const record=loadRecord(this.file,this.backup);
+      if(record){this.records=record.saved.records;this.snapshots=record.saved.snapshots||{};this.lastBody=record.body;}
+      // Serve the validated backup immediately. Serialize its repair ahead of every later save.
+      if(record?.fromBackup)this.pending=writeRecord(this.file,record.body).catch(e=>{this.lastError=`任务记录主文件恢复失败：${e.message}`;});
+    }catch(e){this.error=`任务记录读取失败：${e.message}`;}
   }
   enqueue(fn){const result=this.pending.then(fn).catch(e=>{this.lastError=e.message;throw e;});this.pending=result.catch(()=>{});return result;}
   getQuestSnapshot(account){
@@ -148,22 +190,27 @@ class QuestProgress {
     });
   }
   async persist(records,snapshots=this.snapshots){
-    const body=JSON.stringify({version:1,records,...Object.keys(snapshots).length?{snapshots}:{}}),temp=`${this.file}.${crypto.randomUUID()}.tmp`;
+    const body=JSON.stringify({version:1,records,...Object.keys(snapshots).length?{snapshots}:{}});
+    const previous=this.lastBody;
     await fs.promises.mkdir(path.dirname(this.file),{recursive:true,mode:0o700});
-    const space=await reserveCacheSpace(this.root,{limitBytes:this.getCacheLimit(),replace:this.file,bytes:Buffer.byteLength(body)});
+    const space=await reserveCacheSpace(this.root,{limitBytes:this.getCacheLimit(),replace:[this.file,this.backup],
+      bytes:Buffer.byteLength(body)+Buffer.byteLength(previous??body),allowEviction:false});
     if(!space.fits)throw Error('游戏数据缓存空间不足，请清理缓存或提高上限');
-    try{
-      await fs.promises.writeFile(temp,body,{mode:0o600,flag:'wx'});
-      for(let attempt=0;;attempt++)try{await fs.promises.rename(temp,this.file);break;}
-      catch(e){if(!['EBUSY','EPERM','EACCES'].includes(e.code)||attempt>=3)throw e;await new Promise(r=>setTimeout(r,40*(attempt+1)));}
-      this.lastError=null;
-    }finally{await fs.promises.unlink(temp).catch(()=>{});}
+    if(previous!==null)await writeRecord(this.backup,previous);
+    await writeRecord(this.file,body);
+    this.lastBody=body;this.lastError=null;
+    if(previous===null){
+      // The primary is already committed. Keep memory consistent even if seeding the backup fails.
+      try{await writeRecord(this.backup,body);}catch(e){this.lastError=`任务记录备份失败：${e.message}`;}
+    }
   }
   inspectCache(){return this.enqueue(async()=>{try{const files=await cacheFiles(this.root,'gameData');return {files:files.length,bytes:files.reduce((n,f)=>n+f.size,0),...(this.error||this.lastError?{writeError:this.error||this.lastError}:{})};}catch(e){return {files:null,bytes:null,error:e.message};}});}
   clearCache(){return this.enqueue(async()=>{const files=await cacheFiles(this.root,'gameData');let removed=0,failed=0;
-    const main=files.find(f=>f.file===this.file);if(main&&!await removeCacheFile(main.file))return {removed:0,failed:1};
-    if(main)removed++;this.records={};this.snapshots={};this.error=null;this.lastError=null;
-    for(const f of files)if(f!==main){if(await removeCacheFile(f.file))removed++;else failed++;}
+    for(const file of [this.backup,this.file])if(files.some(f=>f.file===file)){
+      if(!await removeCacheFile(file))return {removed,failed:1};removed++;
+    }
+    this.records={};this.snapshots={};this.lastBody=null;this.error=null;this.lastError=null;
+    for(const f of files)if(f.file!==this.file&&f.file!==this.backup){if(await removeCacheFile(f.file))removed++;else failed++;}
     return {removed,failed};});}
 }
 module.exports={QuestProgress,accountKey,cycle};

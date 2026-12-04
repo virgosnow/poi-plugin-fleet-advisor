@@ -629,12 +629,87 @@ test('game-data cache accounts for and clears local quest progress',async t=>{
   const task=f.task('B2'),goal=task.goals[0];
   await service.questProgress.increment(f.store,task,goal);
   let status=await service.getComputationStatus();
-  assert.equal(status.cache.gameData.files,1);
-  assert.equal(status.cache.gameData.bytes,fs.statSync(service.questProgress.file).size);
+  assert.equal(status.cache.gameData.files,2);
+  assert.equal(status.cache.gameData.bytes,fs.statSync(service.questProgress.file).size+fs.statSync(service.questProgress.backup).size);
   assert.equal(service.getQuestGoalProgress(task,goal),1);
   const beforeReads=reads;assert.equal(service.getQuestGoalProgressForTasks([task]).get(`${task.id}:${goal.key}`),1);assert.equal(reads-beforeReads,1);
   status=await service.clearRecommendationCache('gameData');
   assert.equal(status.maintenance.failed,0);assert.equal(status.cache.gameData.files,0);
   assert.equal(service.getQuestGoalProgress(task,goal),0);
   await service.dispose();
+});
+
+test('first save seeds a backup, then corruption or a missing primary restores the previous complete record',async t=>{
+  const f=fixture(t),account='a'.repeat(64),task=f.task('Bd7'),goal=task.goals[0];
+  await f.progress.increment(f.store,task,goal);
+  assert.deepEqual(fs.readFileSync(f.progress.file),fs.readFileSync(f.progress.backup));
+  const snapshot={version:1,capturedAt:f.now(),complete:true,tasks:f.store.questState.tasks,claimedTaskIds:[]};
+  await f.progress.saveQuestSnapshot(account,snapshot);
+  const previous=fs.readFileSync(f.progress.file);
+  await f.progress.increment(f.store,task,goal);
+  assert.deepEqual(fs.readFileSync(f.progress.backup),previous);
+  for(const damage of [Buffer.alloc(previous.length),'{"version":1,"records":[]}',null]){
+    if(damage===null)fs.unlinkSync(f.progress.file);else fs.writeFileSync(f.progress.file,damage);
+    const reopened=new QuestProgress(f.dir,{now:f.now});
+    assert.equal(reopened.error,null);assert.equal(reopened.get(f.store,task,goal),1);
+    assert.deepEqual(reopened.getQuestSnapshot(account),snapshot);
+    await reopened.pending;assert.equal(reopened.lastError,null);
+    assert.deepEqual(fs.readFileSync(reopened.file),previous);assert.deepEqual(fs.readFileSync(reopened.backup),previous);
+  }
+});
+
+test('unreadable generations are preserved and a newer primary version is never downgraded',async t=>{
+  const f=fixture(t),p=f.progress,task=f.task('Bd7'),goal=task.goals[0];
+  for(const [primary,backup] of [['broken','truncated'],['{"version":2,"records":{}}','{"version":1,"records":{}}']]){
+    fs.writeFileSync(p.file,primary);fs.writeFileSync(p.backup,backup);
+    const reopened=new QuestProgress(f.dir);
+    assert.match(reopened.error,/读取失败/);
+    await assert.rejects(reopened.increment(f.store,task,goal),/读取失败/);
+    assert.equal(fs.readFileSync(p.file,'utf8'),primary);assert.equal(fs.readFileSync(p.backup,'utf8'),backup);
+  }
+});
+
+test('startup retries a temporarily locked primary and orders the next observation after repair',async t=>{
+  const f=fixture(t),p=f.progress,task=f.task('Bd7'),goal=task.goals[0];
+  await p.increment(f.store,task,goal);fs.writeFileSync(p.file,'broken');
+  const rename=fs.promises.rename.bind(fs.promises);let attempts=0;
+  t.mock.method(fs.promises,'rename',async(from,to)=>{
+    if(to===p.file&&++attempts===1)throw Object.assign(Error('temporarily busy'),{code:'EPERM'});
+    return rename(from,to);
+  });
+  const reopened=new QuestProgress(f.dir,{now:f.now});
+  await reopened.increment(f.store,task,goal);
+  assert.equal(attempts,3);assert.equal(reopened.get(f.store,task,goal),2);
+  assert.equal(new QuestProgress(f.dir,{now:f.now}).get(f.store,task,goal),2);
+});
+
+test('a failed primary flush cannot publish unflushed progress or advance the in-memory count',async t=>{
+  const f=fixture(t),p=f.progress,task=f.task('Bd7'),goal=task.goals[0];
+  await p.increment(f.store,task,goal);
+  const previous=fs.readFileSync(p.file),open=fs.promises.open.bind(fs.promises);
+  const syncs=[];
+  const mock=t.mock.method(fs.promises,'open',async(file,...args)=>{
+    const handle=await open(file,...args);
+    if(file.startsWith(p.file+'.')&&file.endsWith('.tmp')){
+      const sync=handle.sync.bind(handle);
+      handle.sync=async()=>{syncs.push(file);if(file.startsWith(p.backup+'.'))return sync();throw Error('simulated flush failure');};
+    }
+    return handle;
+  });
+  await assert.rejects(p.increment(f.store,task,goal),/flush failure/);mock.mock.restore();
+  assert.equal(syncs.length,2);assert.equal(p.get(f.store,task,goal),1);
+  assert.deepEqual(fs.readFileSync(p.file),previous);assert.deepEqual(fs.readFileSync(p.backup),previous);
+  assert(!fs.readdirSync(f.dir).some(name=>name.endsWith('.tmp')));
+  await p.increment(f.store,task,goal);assert.equal(p.get(f.store,task,goal),2);
+});
+
+test('quest writes do not evict unrelated data and explicit clearing cannot revive the backup',async t=>{
+  const f=fixture(t),p=f.progress,task=f.task('Bd7'),goal=task.goals[0];
+  fs.mkdirSync(p.root);
+  const unrelated=path.join(p.root,'b'.repeat(64)+'.bin'),forensic=p.file+'.corrupt-test';
+  fs.writeFileSync(unrelated,'old result');fs.utimesSync(unrelated,new Date(0),new Date(0));fs.writeFileSync(forensic,'damaged');
+  await p.increment(f.store,task,goal);
+  assert.equal(fs.readFileSync(unrelated,'utf8'),'old result');
+  await p.clearCache();assert.equal(fs.existsSync(p.backup),false);assert.equal(fs.existsSync(p.file),false);
+  assert.equal(new QuestProgress(f.dir).get(f.store,task,goal),0);assert.equal(fs.readFileSync(forensic,'utf8'),'damaged');
 });
