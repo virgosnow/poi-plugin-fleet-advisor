@@ -73,6 +73,8 @@ test('carrier utility ordering does not create an automatic gap when a later emp
   const sorted=orderCarrierUtility(store,scheme);
   assert(sorted.ships[0].slots.slice(0,3).every(id=>id>0));
   assert.deepEqual(sorted.ships[0].slots.slice(3),[-1,-1]);
+  const loneGun={fleet:1,ships:[{id:1,slots:[204,-1,-1,-1,-1],ex:-1}]};
+  assert.deepEqual(orderCarrierUtility(store,loneGun).ships[0].slots,loneGun.ships[0].slots);
 });
 
 test('light-carrier firepower utility uses the smaller slot, or the later slot on a capacity tie',()=>{

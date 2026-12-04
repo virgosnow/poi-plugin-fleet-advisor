@@ -112,7 +112,7 @@ function orderCarrierUtility(store,scheme,heldSlots=[]){
         (capacity(p.k)>capacity(to)||capacity(p.k)===capacity(to)&&p.k<to)&&
         rank(p.id)<rank(slots[to])&&legal(p.id,to)&&legal(slots[to],p.k)&&
         // Swapping with an empty slot must not introduce a compacted gap.
-        !(slots[to]<=0&&slots.some((id,k)=>k>p.k&&k!==to&&id>0)))
+        !(slots[to]<=0&&(to>p.k||slots.slice(p.k+1).some(id=>id>0))))
         .sort((a,b)=>rank(a.id)-rank(b.id)||capacity(b.k)-capacity(a.k)||a.k-b.k)[0]?.k;
       if(from===undefined)continue;
       [slots[from],slots[to]]=[slots[to],slots[from]];moved=true;
