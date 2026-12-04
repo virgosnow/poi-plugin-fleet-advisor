@@ -116,8 +116,10 @@ test('target summary aligns values, labels night combat and removes explanatory 
   assert.match(styles,/\.paa-balance-summary-row strong\{[^}]*text-align:right/);
   assert.match(styles,/:is\(\.paa-balance-scroll,\.paa-forecast-preview\) \.paa-balance-details :is\(th,td\):first-child\{padding-inline-start:/);
   const layout=styles+require('../../src/ui/components/panel_layout_styles');
-  assert.doesNotMatch(layout,/[^{}]*\.paa-balance-summary(?:-row|-head)?(?![-\w])[^{}]*\{[^}]*padding-(?:left|inline-start):/,
-    'compact and expanded reference labels share the headings’ left edge');
+  assert.doesNotMatch(layout,/\.paa-balance-summary(?:-row|-head)?\s*\{[^}]*padding-(?:left|inline-start):/,
+    'summary headings and rows keep the same left edge');
+  assert.match(styles,/\.paa-balance-summary-row>span\{[^}]*padding-inline-start:1em/);
+  assert.match(styles,/\.paa-balance-summary-row>span::before\{[^}]*content:""[^}]*border-radius:50%/);
 });
 
 test('forecast clipping leaves paint room for glyphs without shifting the text columns',()=>{

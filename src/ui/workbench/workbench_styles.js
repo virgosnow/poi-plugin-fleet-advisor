@@ -441,7 +441,7 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-balance-tier[data-tier=明显劣势]{--paa-balance-tone:#ce934c}
 .paa-balance-tier[data-tier=压倒性劣势]{--paa-balance-tone:var(--paa-bad)}
 .paa-balance-labels{display:flex;justify-content:space-between;align-items:center;min-width:0;height:18px;font-size:11px;line-height:18px;color:var(--paa-muted)}
-.paa-wb-threat .paa-balance-labels>span:is(:first-child,:last-child){color:var(--paa-text);font-size:12px;font-weight:500}
+.paa-wb-threat .paa-balance-labels>span:is(:first-child,:last-child){font-size:12px;font-weight:500}
 .paa-balance-tier{display:inline-flex;align-items:center;gap:3px;line-height:24px;font-size:18px;font-weight:700;white-space:nowrap;color:var(--paa-balance-tone)}
 .paa-balance-tier svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
 .paa .paa-wb-threat .paa-balance-toggle{display:grid;grid-template-columns:minmax(0,1fr) auto 6px;align-items:center;gap:12px;width:100%;min-height:24px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:var(--paa-text);text-align:left;cursor:pointer}
@@ -456,6 +456,8 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-balance-details{padding-top:12px;font-size:11px;line-height:1.5;max-width:100%;overflow-x:auto}
 .paa-balance-details p{margin:0 0 6px;color:var(--paa-muted)}
 .paa-balance-summary{display:grid;gap:5px;margin-bottom:8px}.paa-balance-summary-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;gap:12px;min-width:0}.paa-balance-summary-row strong{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.paa-balance-summary-row>span{position:relative;padding-inline-start:1em}
+.paa-balance-summary-row>span::before{content:"";position:absolute;inset-inline-start:1px;top:.75em;transform:translateY(-50%);width:3px;height:3px;border-radius:50%;background:var(--paa-muted)}
 .paa-balance-details table{width:100%;min-width:320px;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:left}
 .paa-balance-scroll[data-open=true] .paa-balance-table-scroll{overflow-x:auto}
 .paa-balance-details :is(th,td){padding:4px;font-weight:400;white-space:nowrap;text-align:center}
@@ -514,8 +516,8 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-enemy-detail-card{display:grid;align-content:start;row-gap:4px;min-width:0;padding:6px var(--paa-forecast-card-padding,8px);border:1px solid var(--paa-line);border-radius:8px;background:var(--paa-bg);font-size:11px}
 .paa-enemy-detail-head{display:grid;grid-template-columns:min(40%,var(--paa-threat-portrait-max-width,48px)) minmax(0,1fr);align-items:start;gap:2px 7px;min-width:0}
 .paa-threat-cards .paa-wb-portrait{aspect-ratio:2}
-/* The left end of the enemy banner carries the class emblem. Keep the artwork on the right in view. */
-.paa-threat-cards .paa-wb-portrait img{object-position:right center}
+/* Enemy banners have a class emblem on the left. Frame the face within the remaining artwork. */
+.paa-threat-cards .paa-wb-portrait img{object-position:80% center}
 .paa-enemy-detail-head>.paa-wb-portrait{grid-column:1;grid-row:1 / 3;width:100%;height:auto}
 .paa-enemy-detail-stat-box{min-width:0;padding:3px 4px;border:1px solid var(--paa-line);border-radius:6px}
 .paa-enemy-detail-stat-box>p.paa-enemy-detail-pending{margin:0}
