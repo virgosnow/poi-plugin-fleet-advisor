@@ -201,6 +201,9 @@ module.exports=`
   flex-grow:1;
 }
 .paa-wb-threat:has(>.paa-forecast-preview) { display:flex;flex-direction:column }
+.paa-wb-threat :is(.paa-threat-title,.paa-balance-summary-head) {
+  padding-block:var(--paa-forecast-heading-space,0px);
+}
 /* The preview can only spend leftover space. Its contents must never enlarge
    the forecast or influence the map's existing height calculation. */
 .paa-forecast-preview { flex:1 0 0;min-height:0;contain:size;overflow:clip;visibility:hidden }
@@ -467,13 +470,28 @@ module.exports=`
 .paa .paa-workbench .paa-wb-ship:has(.paa-fleet-portrait-toggle[aria-expanded=true]) .paa-wb-gear {
   position:relative;flex:0 0 28px;width:28px;min-width:28px;min-height:28px;padding:3px;justify-content:center;
 }
-.paa .paa-workbench .paa-wb-ship:has(.paa-fleet-portrait-toggle[aria-expanded=true]) .paa-wb-gear :is(.paa-wb-slot-label,.paa-wb-gear-name,.paa-wb-aircraft-count) {
+.paa .paa-workbench .paa-wb-ship:not([data-attribute-motion=playing]):has(.paa-fleet-portrait-toggle[aria-expanded=true]) .paa-wb-gear :is(.paa-wb-slot-label,.paa-wb-gear-name,.paa-wb-aircraft-count) {
   position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;
 }
 .paa .paa-workbench .paa-wb-ship:has(.paa-fleet-portrait-toggle[aria-expanded=true]) .paa-wb-kept { position:absolute;right:0;bottom:0;font-size:9px }
 .paa .paa-workbench .paa-wb-ship:has(.paa-fleet-portrait-toggle[aria-expanded=true]) .paa-wb-gear-unopened {
   display:flex;justify-content:center;flex:0 0 28px;width:28px;height:28px;padding:3px;
 }
+/* Only the two toggled cards use measured boxes during the transition. */
+@property --paa-ship-gear-text { syntax:"<number>";inherits:true;initial-value:1 }
+.paa .paa-wb-ship[data-attribute-motion] .paa-fleet-ship-heading .paa-collapse { transition:none }
+.paa .paa-wb-ship[data-attribute-motion=playing] .paa-fleet-ship-heading .paa-collapse {
+  grid-template-rows:1fr;margin-top:0;visibility:visible;
+}
+.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship[data-attribute-motion=playing]>:is(.paa-fleet-ship-heading,.paa-wb-gears) {
+  flex:none;min-height:0;max-height:none;overflow:clip;
+}
+.paa .paa-wb-ship[data-attribute-motion=playing]>.paa-wb-gears { position:relative }
+.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship[data-attribute-motion=playing]>.paa-wb-gears>.paa-wb-gear {
+  position:absolute;min-width:0;min-height:0;justify-content:flex-start;
+}
+.paa .paa-wb-ship[data-attribute-motion=playing] .paa-wb-slot-label { position:absolute;left:4px }
+.paa .paa-wb-ship[data-attribute-motion=playing] :is(.paa-wb-slot-label,.paa-wb-gear-name,.paa-wb-aircraft-count) { opacity:var(--paa-ship-gear-text) }
 .paa .paa-wb-ships>.paa-wb-empty { min-width:0 }
 @container paa-cards (max-width:575px) {
   .paa .paa-wb-ships .paa-wb-ship-head {
@@ -722,7 +740,8 @@ module.exports=`
 }
 /* Collapse the shared gauge row group at its natural height, including multi-stage maps. */
 .paa-wb-progress-reveal {
-  display:grid;grid-template-rows:1fr;margin-top:8px;overflow:clip;overflow-clip-margin:4px;
+  --paa-map-row-gap:5px;
+  display:grid;grid-template-rows:1fr;margin-top:calc(var(--paa-map-row-gap) + 3px);overflow:clip;overflow-clip-margin:4px;
   transition:grid-template-rows .38s cubic-bezier(.4,0,.2,1),margin-top .38s cubic-bezier(.4,0,.2,1),opacity .22s ease,visibility 0s;
 }
 .paa-wb-left:is([data-quest-focus=true],:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-wb-progress-reveal {
