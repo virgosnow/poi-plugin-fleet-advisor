@@ -1,4 +1,5 @@
 'use strict';
+const {usePortraitFit,syncSparkles}=require('./training_portraits');
 const portraitModel=require('../../application/models/portrait');
 const equivalentEquipment=require('../workbench/equivalent_equipment');
 require('../i18n/readability');
@@ -107,7 +108,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         const index=start+offset,checked=selected.has(row.id),unavailable=!!row.unavailable,image=portrait(store.info.ships[row.id]);
         return h('label',{key:row.id,className:'paa-practice-training-option','data-index':index,'data-selected':checked,'data-unavailable':unavailable&&!checked,style:{top:index*TRAINING_ROW_STEP}},
           h('input',{type:'checkbox',checked,disabled:unavailable&&!checked,onChange:()=>{if(!unavailable||checked)onChange(previous=>checked?previous.filter(id=>id!==row.id):previous.concat(row.id));}}),
-          shipPortrait(h,{name:row.name,...image,sparkled:shipPortrait.isSparkled(row.cond)},{tag:'span',props:{className:'paa-wb-portrait'},lazy:true}),
+          shipPortrait(h,{name:row.name,...image,sparkled:shipPortrait.isSparkled(row.cond)},{tag:'span',props:{className:'paa-wb-portrait',ref:syncSparkles},lazy:true}),
           h('span',{className:'paa-practice-training-identity'},h('strong',{className:'paa-practice-training-name'},row.name),
             h('small',null,`${W.TYPES[row.typeId]?t(W.TYPES[row.typeId]):row.type} · Lv.${row.level} · ${row.unavailable?t(row.unavailable):displayRemodel(row)}`)),
           row.locked?h('svg',{className:'paa-practice-training-lock','data-locked':true,viewBox:'0 0 16 16',role:'img','aria-label':t('已锁定')},
@@ -153,7 +154,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const trainingHoverMove=event=>{
       if(event.pointerType!=='mouse')return;
       const target=event.target;
-      if(target===trainingAnchor.current||target===trainingTrigger.current||target?.classList?.contains('paa-practice-training-portraits')||target?.closest?.('.paa-practice-training-empty-hint,.paa-practice-training-panel'))trainingPicker.enter(event);
+      if(target===trainingAnchor.current||target===trainingTrigger.current||target?.classList?.contains('paa-practice-training-portraits')||
+        target?.closest?.('.paa-practice-training-title,.paa-practice-training-empty-hint,.paa-practice-training-panel'))trainingPicker.enter(event);
       else{trainingPicker.cancelPendingHover();if(trainingPicker.isHover())trainingPicker.leave(event);}
     };
     const closeTraining=()=>{editingTrainingSearch.current=false;trainingPicker.dismiss();setTrainingOpen(false);trainingTrigger.current?.focus();};
@@ -207,6 +209,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         doc.removeEventListener('pointercancel',pointerEnd,true);win.removeEventListener('resize',place);doc.removeEventListener('scroll',place,true);};
     },[trainingOpen,hidden,busy,working]);
     void revision;
+    const trainingFit=usePortraitFit(React,trainingShipIds.length,hidden);
     if(hidden)return h('div',{className:'paa-workbench paa-practice','data-kind':'practice',hidden:true});
     const enemy=opponentProfile(store,selected),disabled=busy||working;
     if(selected)closingEnemy.current=enemy;
@@ -468,11 +471,11 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
           h('div',{role:'button',tabIndex:disabled?-1:0,ref:trainingTrigger,className:'paa-practice-training-trigger','aria-disabled':disabled||undefined,'aria-label':t('优先培养舰娘：{name}',{name:trainingLabel}),'aria-haspopup':'dialog','aria-expanded':trainingOpen,
             onClick:trainingPicker.click,onKeyDown:event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){event.preventDefault();trainingPicker.click();}}},
             h('span',{className:'paa-practice-training-title'},h('span',{className:'paa-practice-training-title-label'},t('优先培养舰娘')),h('span',{className:'paa-area-chevron','aria-hidden':true})),
-            trainingShipIds.length?h('span',{className:'paa-practice-training-portraits','data-count':Math.min(trainingShipIds.length,6),'data-overflow':trainingShipIds.length>6||undefined,'aria-label':trainingLabel},
-              ...trainingShipIds.slice(0,6).map((id,index)=>{const ship=store.info.ships[id];return shipPortrait(h,{name:selectedNames[index],...V.shipPortrait(store,ship),sparkled:shipPortrait.isSparkled(ship?.api_cond)},
-                {tag:'span',fallbackText:selectedNames[index],props:{className:'paa-practice-training-portrait',key:id,'data-tooltip':trainingPortraitTooltip(store.const.$ships[ship?.api_ship_id],ship,selectedNames[index]),'data-tooltip-fast':true,'data-tooltip-anchor-self':true},extra:[h('button',{type:'button',className:'paa-practice-training-remove',disabled,'aria-label':t('移除{name}',{name:selectedNames[index]}),
+            trainingShipIds.length?h('span',{className:'paa-practice-training-portraits',ref:trainingFit.row,'data-compact':trainingFit.compact||undefined,'aria-label':trainingLabel},
+              ...trainingShipIds.slice(0,trainingFit.visible).map((id,index)=>{const ship=store.info.ships[id];return shipPortrait(h,{name:selectedNames[index],...V.shipPortrait(store,ship),sparkled:shipPortrait.isSparkled(ship?.api_cond)},
+                {tag:'span',fallbackText:selectedNames[index],props:{className:'paa-practice-training-portrait',key:id,ref:syncSparkles,'data-tooltip':trainingPortraitTooltip(store.const.$ships[ship?.api_ship_id],ship,selectedNames[index]),'data-tooltip-fast':true,'data-tooltip-anchor-self':true},extra:[h('button',{type:'button',className:'paa-practice-training-remove',disabled,'aria-label':t('移除{name}',{name:selectedNames[index]}),
                   onClick:event=>{event.stopPropagation();setTrainingShipIds(previous=>previous.filter(shipId=>shipId!==id));}},'×')]});}),
-              ...[0,1,2,3,4,5,6].map(limit=>trainingShipIds.length>limit?h('span',{className:`paa-practice-training-more paa-practice-training-more-${limit}`,key:`more-${limit}`,'aria-hidden':true},`+${trainingShipIds.length-limit}`):null)):
+              trainingShipIds.length>trainingFit.visible?h('span',{className:'paa-practice-training-more',key:'more','aria-hidden':true},`+${trainingShipIds.length-trainingFit.visible}`):null):
               h('span',{className:'paa-practice-training-empty-hint'},trainingLabel)),
           h('button',{type:'button',className:'paa-practice-training-clear',disabled:disabled||!trainingShipIds.length,'aria-label':t('清空优先培养舰娘'),
             onClick:event=>{event.stopPropagation();setTrainingShipIds([]);}},t('一键清空')),

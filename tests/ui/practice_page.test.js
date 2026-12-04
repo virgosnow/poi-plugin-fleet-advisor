@@ -643,7 +643,7 @@ test('practice training targets can be searched and selected without altering th
    assert.match(trigger(tree).props['aria-label'],/测试舰1/);
    for(const id of [6,7]){walk(option(tree,id)).find(n=>n.type==='input').props.onChange();tree=render();}
    assert.equal(walk(trigger(tree)).filter(n=>n.props.className==='paa-practice-training-portrait').length,6);
-   assert.equal(walk(trigger(tree)).find(n=>n.props.className==='paa-practice-training-more paa-practice-training-more-6').children[0],'+2');
+   assert.equal(walk(trigger(tree)).find(n=>n.props.className==='paa-practice-training-more').children[0],'+2');
    for(const id of [1,2,3,4,5,6,7,8]){walk(option(tree,id)).find(n=>n.type==='input').props.onChange();tree=render();}
    assert(walk(tree).some(n=>n.props.className==='paa-practice-training-panel'),'取消选择后面板保持打开');
    assert.match(trigger(tree).props['aria-label'],/无特别指定/);assert.equal(states[0][0].id,ship.id);
@@ -761,7 +761,7 @@ test('training portrait tooltips describe remodel progress and localize it',()=>
  }finally{locale.setLocale('zh-CN');}
 });
 
-test('empty training hint opens on hover and leaving or hovering controls cancels it',t=>{
+test('training hint and title open on hover and returning to the title keeps the picker open',t=>{
  t.mock.timers.enable({apis:['setTimeout']});const store=fixture(),states=[],refs=[];let i=0,j=0;
  store.practiceState={known:true,opponents:[],revision:1};store.questState={known:true,tasks:[]};
  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
@@ -781,6 +781,15 @@ test('empty training hint opens on hover and leaving or hovering controls cancel
  assert(!find(tree,'paa-practice-training-panel'),'touch does not open the picker by hovering');
  find(tree,'paa-practice-training').props.onPointerMove(mouse(hint));t.mock.timers.tick(499);tree=render();assert(!find(tree,'paa-practice-training-panel'));
  t.mock.timers.tick(1);tree=render();assert(find(tree,'paa-practice-training-panel'),'the empty hint opens after the hover delay');
+ const title={closest:selector=>selector.split(',').includes('.paa-practice-training-title')?title:null};
+ anchor=find(tree,'paa-practice-training');anchor.props.onPointerLeave(mouse(hint));t.mock.timers.tick(200);
+ anchor.props.onPointerMove(mouse(title));t.mock.timers.tick(600);tree=render();
+ assert(find(tree,'paa-practice-training-panel'),'returning to the title cancels a pending close');
+ find(tree,'paa-practice-training').props.onPointerMove(mouse(control));t.mock.timers.tick(500);tree=render();
+ assert(!find(tree,'paa-practice-training-panel'),'hovering an independent control still dismisses the hover panel');
+ find(tree,'paa-practice-training').props.onPointerMove(mouse(title));t.mock.timers.tick(499);tree=render();
+ assert(!find(tree,'paa-practice-training-panel'));t.mock.timers.tick(1);tree=render();
+ assert(find(tree,'paa-practice-training-panel'),'the title and its descendants open the picker after the same delay');
 });
 
 test('training picker opens from blank space but not portraits and resets its bounded window',t=>{

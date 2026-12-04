@@ -1,26 +1,4 @@
 'use strict';
-// The portrait row is its own size container: reserve the badge only when
-// another selected portrait cannot fit, including on wide multi-column pages.
-const trainingSizeRules=Array.from({length:6},(_,i)=>i+1).map(total=>{
-  const threshold=total*64+(total-1)*14;
-  return `@container training-portraits (max-width:${threshold-.1}px){.paa-practice-training-portraits[data-count="${total}"] .paa-practice-training-portrait{flex-basis:48px;height:30px}}`;
-}).join('');
-const trainingOverflowRules=Array.from({length:6},(_,i)=>i+1).flatMap(total=>
-  Array.from({length:total},(_,i)=>total-1-i).flatMap(visible=>[48,64].map(width=>{
-    const next=visible+1,threshold=next===total?next*width+(next-1)*14:next*width+next*14+24;
-    const row=`.paa-practice-training-portraits[data-count="${total}"]`;
-    const largeThreshold=total*64+(total-1)*14;
-    const range=width===48?`(max-width:${largeThreshold-.1}px)`:`(min-width:${largeThreshold}px)`;
-    return `@container training-portraits ${range} and (max-width:${threshold-.1}px){${row} .paa-practice-training-portrait:nth-child(n+${visible+1}){display:none}${row} .paa-practice-training-more{display:none}${row} .paa-practice-training-more-${visible}{display:inline-flex}}`;
-  }))).join('');
-// More than six targets still show at most six portraits plus the actual
-// remaining count; reserve space for the count at every container width.
-const trainingPoolOverflowRules=Array.from({length:6},(_,i)=>5-i).flatMap(visible=>[48,64].map(width=>{
-  const next=visible+1,threshold=next*width+next*14+24,largeThreshold=6*64+5*14;
-  const range=width===48?`(max-width:${largeThreshold-.1}px)`:`(min-width:${largeThreshold}px)`;
-  const row='.paa-practice-training-portraits[data-count="6"][data-overflow="true"]';
-  return `@container training-portraits ${range} and (max-width:${threshold-.1}px){${row} .paa-practice-training-portrait:nth-child(n+${visible+1}){display:none}${row} .paa-practice-training-more{display:none}${row} .paa-practice-training-more-${visible}{display:inline-flex}}`;
-})).join('');
 module.exports=`
 .paa-practice-error-actions{flex-wrap:wrap}.paa .paa-practice-error-actions button[data-practice-pin-ship]{max-width:100%;white-space:normal;overflow-wrap:anywhere;border-color:var(--paa-accent);color:var(--paa-accent)}.paa-practice-error-action-status{margin:8px 0 0;color:var(--paa-muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .paa-practice .paa-wb-left{display:flex;flex-direction:column;gap:12px;padding:16px}
@@ -40,14 +18,11 @@ module.exports=`
 .paa .paa-practice-training-clear{position:absolute;z-index:31;top:26px;right:40px;transform:translateY(-50%);min-height:24px;padding:2px 5px;border:0;background:transparent;color:var(--paa-muted);font-size:12px;line-height:20px;white-space:nowrap}
 .paa .paa-practice-training-clear:hover:not(:disabled){color:var(--paa-accent);background:var(--paa-soft)}
 .paa .paa-practice-training-clear:disabled{opacity:.45}
-.paa-practice-training-portraits{container:training-portraits / inline-size;box-sizing:border-box;display:flex;align-items:center;gap:14px;width:100%;min-width:0;height:46px;padding:8px 8px 0 0;overflow:hidden}
+.paa-practice-training-portraits{box-sizing:border-box;display:flex;align-items:center;gap:14px;width:100%;min-width:0;height:46px;padding:8px 8px 0 0;overflow:hidden}
 .paa-practice-training-portrait{position:relative;display:flex;align-items:center;justify-content:center;flex:0 0 64px;min-width:0;height:38px;overflow:visible;border-radius:4px;background:var(--paa-soft);color:var(--paa-muted);font-size:11px;white-space:nowrap}
-.paa-practice-training-portrait img{width:100%;height:100%;object-fit:cover;border-radius:4px}.paa-practice-training-portrait>span{max-width:100%;overflow:hidden;text-overflow:ellipsis}.paa-practice-training-more{box-sizing:border-box;display:none;align-items:center;justify-content:center;flex:0 0 24px;width:24px;height:24px;border:1px solid var(--paa-line);border-radius:4px;color:var(--paa-muted);font-size:11px;line-height:1}.paa-practice-training-empty-hint{color:var(--paa-muted);font-size:13px;line-height:38px}
+.paa-practice-training-portrait img{width:100%;height:100%;object-fit:cover;border-radius:4px}.paa-practice-training-portrait>span{max-width:100%;overflow:hidden;text-overflow:ellipsis}.paa-practice-training-more{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;width:24px;height:24px;border:1px solid var(--paa-line);border-radius:4px;color:var(--paa-muted);font-size:11px;line-height:1}.paa-practice-training-empty-hint{color:var(--paa-muted);font-size:13px;line-height:38px}
 .paa-practice-training-portrait img{position:absolute;inset:0}.paa .paa-practice-training-remove{position:absolute;z-index:3;top:-8px;right:-8px;display:grid;place-items:center;width:16px;min-width:16px;height:16px;min-height:16px;padding:0;border:1px solid #ffe5e7;border-radius:50%;background:#d84c58;color:#fff;font-size:13px;line-height:1}.paa .paa-practice-training-remove:hover{background:#ee6470}
-${trainingSizeRules}
-${trainingOverflowRules}
-.paa-practice-training-portraits[data-overflow="true"] .paa-practice-training-more-6{display:inline-flex}
-${trainingPoolOverflowRules}
+.paa-practice-training-portraits[data-compact=true] .paa-practice-training-portrait{flex-basis:48px;height:30px}
 .paa .paa-practice-training-trigger[aria-expanded=true]{border-color:var(--paa-accent);border-bottom-color:var(--paa-line);border-radius:10px 10px 0 0}.paa-practice-training-trigger[aria-expanded=true] .paa-area-chevron{transform:translateY(3px) rotate(225deg)}
 .paa-practice-training-panel{position:absolute;top:calc(100% - 1px);left:0;z-index:30;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;width:min(100%,calc(100vw - 24px));max-height:560px;padding:10px;border:1px solid var(--paa-accent);border-top:1px solid var(--paa-line);border-radius:0 0 10px 10px;background:var(--paa-card);box-shadow:0 8px 24px #0005;animation:paa-picker-reveal 110ms ease-out both}
 @media (prefers-reduced-motion:reduce){.paa-practice-training-panel{animation:none}}
