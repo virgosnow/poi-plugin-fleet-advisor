@@ -2,6 +2,7 @@
 require('../shared_catalog');
 const {t}=require('../../shared/i18n');
 const mechanismDisplay=require('../i18n/mechanism_display');
+const sauryIcon=require('./saury_icon').icon;
 const {equipmentIconUrl}=require('../models/presentation_model');
 const jetIcon=require('url').pathToFileURL(require('path').join(__dirname,'../../../data/icons/material/jet-assault.svg')).href;
 // Visible bounds in the existing game equipment sprites, without their transparent margins.
@@ -28,6 +29,7 @@ const aircraftPath='M476 345 503 363 537 354 584 300 607 286 640 275 670 270 701
 function createMechanismIcon(React){
   const h=React.createElement;
   return function mechanismIcon(badge){
+    if(badge.key==='saury')return sauryIcon(h,{className:'paa-wb-mechanism-icon',size:14,framed:false});
     if(badge.key==='speed'||badge.key==='expedition-morale'&&String(badge.label).startsWith('✦'))return null;
     if(badge.key==='ground'&&badge.categories?.length>1){
       const categories=[...new Map(badge.categories.map(c=>[c.id,c])).values()];
@@ -60,19 +62,25 @@ function createMechanismIcon(React){
   };
 };
 
-const groups={ground:'ground',aaci:'air',barrage:'air',asw:'asw','asw-synergy':'asw',torpedo:'torpedo',spotting:'day','opening-air':'aviation','jet-assault':'jet','carrier-ci':'day',night:'night','night-contact':'night','night-air':'night','night-carrier-ci':'night','night-zuiun':'night','special-shelling':'special','special-night':'special','special-submarine':'special',smoke:'support',illumination:'support',speed:'speed'};
+const groups={ground:'ground',aaci:'air',barrage:'air',asw:'asw','asw-synergy':'asw',saury:'asw',torpedo:'torpedo',spotting:'day','opening-air':'aviation','jet-assault':'jet','carrier-ci':'day',night:'night','night-contact':'night','night-air':'night','night-carrier-ci':'night','night-zuiun':'night','special-shelling':'special','special-night':'special','special-submarine':'special',smoke:'support',illumination:'support',speed:'speed'};
 // Shared by editable drafts and current fleets. Keep identity and all special
 // attacks first, followed by opening, daytime and nighttime abilities.
 const order={speed:0,'expedition-morale':1,'special-shelling':2,'special-submarine':2,'special-night':2,
-  'jet-assault':9,torpedo:10,'opening-air':11,asw:12,'asw-synergy':13,aaci:14,barrage:15,smoke:16,
+  'jet-assault':9,torpedo:10,'opening-air':11,asw:12,'asw-synergy':13,saury:14,aaci:15,barrage:16,smoke:17,
   ground:20,spotting:21,'carrier-ci':22,illumination:30,'night-contact':31,
   'night-air':33,'night-carrier-ci':33,'night-zuiun':34,night:35};
 module.exports=React=>{
   const h=React.createElement,icon=createMechanismIcon(React);
   const priority=badge=>order[badge.key]??40;
   return badges=>(badges||[]).slice().sort((a,b)=>priority(a)-priority(b)).map(b=>{
-    const state={estimate:'预计',unknown:'待确认',blocked:'未就绪'}[b.state],detail=b.detail||b.label;
-    const structured=b.tooltipData&&(b.tooltipData.kind==='antiAir'?b.tooltipData.cutins?.length:Array.isArray(b.attacks)&&b.attacks.length)?
+    const state={estimate:'预计',unknown:'待确认',blocked:'未就绪'}[b.state];
+    let detail=b.detail||b.label,structured;
+    if(b.key==='saury'){
+      const rows=b.sources.map(([source,effect])=>[source,t(effect)]);
+      const title=t(b.label),note=t('各项提高出鱼率的具体数值尚未公开。');
+      detail=[title,...rows.map(row=>row.join(' · ')),note].join('\n');
+      structured=JSON.stringify({title,compact:true,sections:[{columns:[t('加成来源'),t('捕鱼效果')],rows}],notes:[note]});
+    }else structured=b.tooltipData&&(b.tooltipData.kind==='antiAir'?b.tooltipData.cutins?.length:Array.isArray(b.attacks)&&b.attacks.length)?
       JSON.stringify({kind:'mechanism',mechanism:b.key,sections:[],layout:b.tooltipData.kind,activation:b.tooltipData.activation,activationRows:b.tooltipData.activationRows,notes:b.tooltipData.notes,rowHeading:b.tooltipData.rowHeading,canDay:b.tooltipData.canDay,surfaceNight:b.tooltipData.surfaceNight,attacks:b.attacks,cutins:b.tooltipData.cutins,rate:b.tooltipData.rate,fleetRate:b.tooltipData.fleetRate,showFleetRate:b.tooltipData.showFleetRate}):undefined;
     return h('span',{key:b.variant?`${b.key}:${b.variant}`:b.key,className:'paa-wb-mechanism','data-mechanism':b.key,'data-category':b.category||groups[b.key]||'support','data-state':b.state,'data-tier':b.key==='speed'?b.tier:undefined,'data-tooltip':detail,'data-tooltip-content':structured,'data-tooltip-fast':true,tabIndex:0,'aria-label':mechanismDisplay.text(detail)},
       b.key==='speed'?h('svg',{className:'paa-wb-speed-gauge',viewBox:'0 0 19 14',width:19,height:14,'aria-hidden':true,'data-tier':b.tier},

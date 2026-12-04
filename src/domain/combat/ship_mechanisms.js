@@ -15,6 +15,7 @@ const tooltip=require('../../shared/mechanism_text'),spotting=require('./day_spo
 const openingPower=require('./opening_attack_power');
 const jets=require('./jet_aviation');
 const {assaultBadge}=require('./jet_assault_badge');
+const {fishingBadge}=require('../routes/saury_support');
 const {cap}=require('./attack_power');
 const SPEED_LABELS={slow:'低速',fast:'高速',fastPlus:'高速+',fastest:'最速'};
 const SPEED_CODES={slow:5,fast:10,fastPlus:15,fastest:20};
@@ -267,7 +268,7 @@ function speedBadge(propulsion){
     detail:propulsion?.detail||'缺少速力资料',tier:SPEED_CODES[propulsion?.speed]/5||0};
 }
 
-function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDouble=false,practice=false,includeUnmatchedGround=false}={}){
+function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDouble=false,practice=false,includeUnmatchedGround=false,includeSaury=false}={}){
   const targets=draftTargets(store,entries),aswRows=asw(store,targets).ships;
   const speedRows=(speedReading||fleetSpeed(store,entries)).ships;
   const specialAttacks=fleetSpecialAttacks(targets,entries,{store});
@@ -348,6 +349,7 @@ function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDo
     const contact=nightContact(target,{practice});if(contact)badges.push(contact);
     const nightZuiun=nightZuiunAttack(target,lighting,flagship,store);if(nightZuiun)badges.push(nightZuiun);
     const night=nightAttack(target,flagship,store);if(night)badges.push(night);
+    if(includeSaury){const fishing=fishingBadge(target);if(fishing)badges.push(fishing);}
     return [target.id,badges];
   }));
 }

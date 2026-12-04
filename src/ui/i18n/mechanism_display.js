@@ -4,7 +4,7 @@
 const {t,registerCatalog,getLocale}=require('../../shared/i18n');
 const catalog=require('./mechanism_catalog');
 registerCatalog('ja',catalog.ja);registerCatalog('zh-TW',catalog.zhTW);
-const prefixes=new Set(['攻击力','发动率','参考发动率','照明弹发动率','本舰数量','出击内成功次数','门槛','对潜','士气','潜水舰等级','速度群','提速装备','提速来源','本舰钢材消耗']);
+const prefixes=new Set(['攻击力','发动率','参考发动率','照明弹发动率','本舰数量','出击内成功次数','门槛','对潜','士气','潜水舰等级','速度群','提速装备','提速来源','本舰钢材消耗','装备加成']);
 const status=new Set(['待确认','未知','不可用','未就绪']);
 const knownReasons=new Set(['舰队舰娘资料缺失','舰队基础索敌资料不足','无法还原舰娘基础索敌','水侦／水爆索敌或容量资料不足',
   '舰娘属性缺失','舰娘火力或近代化资料缺失','舰娘雷装或近代化资料缺失','装备改修资料缺失',
@@ -12,6 +12,8 @@ const knownReasons=new Set(['舰队舰娘资料缺失','舰队基础索敌资料
 function value(raw){
   if(typeof raw!=='string')return raw;
   if(status.has(raw))return t(raw);
+  const count=raw.match(/^(\d+) (件|次)$/);
+  if(count&&getLocale()!=='zh-CN')return t(count[2]==='件'?'tooltip.itemCount':'tooltip.timesCount',{count:count[1]});
   const direct=t(raw);if(direct!==raw)return direct;
   const tentative=raw.match(/^(\d+(?:\.\d+)?%)（待验证）$/);
   if(tentative)return tentative[1]+t('（待验证）');
@@ -26,6 +28,8 @@ function value(raw){
 function line(raw){
   if(!raw||getLocale()==='zh-CN')return raw;
   const direct=t(raw);if(direct!==raw)return direct;
+  const drums=raw.match(/^运输桶：(\d+) 个$/);
+  if(drums)return t('运输桶：{count} 个',{count:drums[1]});
   const reasons=raw.split('；');
   if(reasons.length>1&&reasons.every(reason=>knownReasons.has(reason)))return reasons.map(reason=>t(reason)).join('；');
   const airRate=raw.match(/^(参考发动率|发动率|主主 CI|主彻 CI|主电 CI|主副 CI|昼战连击|FBA|BBA|BA)（(?:(\w+(?:／\w+)*) 点，)?(空优|空确|空均|空劣|空丧|制空不足)）：(.*)$/);

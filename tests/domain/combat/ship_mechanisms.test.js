@@ -17,6 +17,24 @@ function setup(name='测试舰',type=2){
   return {store,draft,equip,read,worn};
 }
 
+test('fishing support follows the current hull form, verified equipment and large light improvement',()=>{
+  const {fishingBadge}=require('../../../src/domain/routes/saury_support');
+  const read=(name,type,gear=[])=>fishingBadge({master:{api_name:name,api_stype:type},items:gear.map(([id,stars])=>({
+    instance:{api_slotitem_id:id,api_level:stars},master:{api_name:'item '+id}
+  }))});
+  for(const [name,type] of [['長門改二',9],['しまね丸改',22],['平安丸改',20],['三隈改二特',16]])assert(read(name,type));
+  for(const [name,type] of [['龍鳳改二',7],['三隈改二',6],['陸奥改二',9]])assert.equal(read(name,type),null);
+  assert.equal(read('駆逐艦',2,[[46],[149],[402],[146]]),null);
+  const gear=[[47],[47],[140,7],[140,8],[241],[439],[538],[490],[243],[491],[259]];
+  const badge=read('朝日改',19,gear);assert.equal(badge.sources.length,gear.length+1);
+  assert.deepEqual(badge.sources.slice(1,3),[['item 47','鱼群探知'],['item 47','鱼群探知']]);
+  assert.match(badge.sources[3][1],/★8 起/);assert.match(badge.sources[4][1],/加成生效/);
+  assert.equal(badge.sources[5][1],'小幅支援');assert.match(badge.sources[6][1],/易疲弊/);
+  const {store,draft}=setup('長門改二',9);
+  assert(!fleetMechanisms(store,[draft]).get(1).some(b=>b.key==='saury'));
+  assert(!fleetMechanisms(store,[draft],null,null,{practice:true}).get(1).some(b=>b.key==='saury'));
+});
+
 test('Mikuma Kai Ni Toku can spot with two guns and a seaplane bomber, including when carrying a midget submarine',()=>{
   const f=setup('三隈改二特',16);
   f.store.const.$ships[1].api_slot_num=4;

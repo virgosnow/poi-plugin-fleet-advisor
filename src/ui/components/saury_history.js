@@ -7,7 +7,7 @@ module.exports=function sauryHistory(h,{area,history,store}){
   const fishingNodes=nodes[area];
   if(!fishingNodes?.length)return null;
   const current=inventory(store),stock=current===null?t('秋刀鱼库存：未同步'):t('秋刀鱼库存：{count} 条',{count:current});
-  const heading=h('span',{className:'paa-wb-progress-heading'},sauryIcon(h),t('秋刀鱼'));
+  const heading=h('span',{className:'paa-wb-progress-heading'},sauryIcon(h,{framed:false}),t('秋刀鱼'));
   const field=history?.field||estimateField([],area,Date.now());
   const labels={active:'活跃',low:'偏少',scarce:'稀少',possiblyDepleted:'疑似枯竭',assumedUnfished:'观察中',observing:'观察中'};
   const values={active:4,low:3,scarce:2,possiblyDepleted:1,assumedUnfished:4,observing:field.earlyLevel};

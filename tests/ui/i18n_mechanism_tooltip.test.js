@@ -141,6 +141,22 @@ test('mechanism display keeps game equipment names even when they match translat
   }finally{locale.setLocale('zh-CN');}
 });
 
+test('shared mechanism badges localize carrier attacks, expedition bonuses and counted equipment',()=>{
+  const display=require('../../src/ui/i18n/mechanism_display');
+  const lines=['运输桶：3 个','装备加成：+15%','本舰数量：2 件','出击内成功次数：1 次','改修与特大发组合计入舰队收益加成。'];
+  try{
+    for(const [lang,carrier,expected] of [
+      ['zh-CN','战爆联合·FBA',lines],
+      ['ja-JP','戦爆連合・FBA',['ドラム缶：3 個','装備ボーナス：+15%','本艦の装備数：2 個','出撃中の成功回数：1 回','改修と特大発の組み合わせは艦隊の報酬ボーナスに含まれます。']],
+      ['zh-TW','戰爆聯合·FBA',['運輸桶：3 個','裝備加成：+15%','本艦數量：2 件','出擊內成功次數：1 次','改修與特大發的組合已計入艦隊收益加成。']]
+    ]){
+      locale.setLocale(lang);
+      assert.equal(display.label({key:'carrier-ci',label:'战爆联合·FBA'}),carrier);
+      assert.deepEqual(lines.map(display.line),expected);
+    }
+  }finally{locale.setLocale('zh-CN');}
+});
+
 test('spotting rates and sonar combinations localize their dynamic text',()=>{
   const display=require('../../src/ui/i18n/mechanism_display');
   const rates='参考发动率（空优）：35.4%\n昼战连击（空确）：25.4%';
