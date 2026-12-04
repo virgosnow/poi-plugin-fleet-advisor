@@ -39,12 +39,26 @@ test('physical airbases use known map coordinates and never cover node interacti
       if(fixedNodes)assert.equal(marker.props['data-marker-pixels'],9);
     }
   }
-  for(const area of ['6-4','1-1']){
-    const profile=previewForMap(area);profile.routePaths=[];profile.examples=[];
-    assert.equal(collect(render(h,{profile,compact:true}),n=>n.props.className==='paa-map-airbase').length,0);
-  }
+  assert.equal(collect(render(h,{profile:previewForMap('1-1'),compact:true}),n=>n.props.className==='paa-map-airbase').length,0);
   const schematic=previewForMap('6-5');schematic.routePaths=[];schematic.examples=[];
   assert.equal(collect(render(h,{profile:schematic,mapMode:'schematic',compact:true}),n=>n.props.className==='paa-map-airbase').length,0);
+});
+
+test('6-4 keeps a single base icon near the west departure for either fleet route',()=>{
+  const h=(type,props,...children)=>({type,props:props||{},children});
+  const find=(root,cls)=>root&&typeof root==='object'&&(root.props.className===cls?root:root.children.map(c=>find(c,cls)).find(Boolean));
+  const render=require('../../src/ui/maps/route_preview'),{previewForMap}=require('../../src/domain/routes/sortie_profile');
+  const profile=previewForMap('6-4'),west=actualMapLayout('6-4',profile.mapPreview,['A']).nodes.find(n=>n.id==='start#1');
+  for(const mapMode of ['actual','schematic'])for(const compact of [false,true])for(const first of ['A','M']){
+    const map=render(h,{profile:{...profile,routePaths:[{nodes:[first]}]},pathIndex:0,mapMode,compact});
+    const marker=find(map,'paa-map-airbase'),icon=find(marker,'paa-map-airbase-icon');
+    assert.equal(marker.props['aria-label'],'基地航空队');
+    assert.equal(marker.props.style.pointerEvents,'none');assert.deepEqual(marker.children,[icon]);
+    if(mapMode==='actual'){
+      assert(Math.abs(icon.props.x+20-west.x)<40);assert(west.y-(icon.props.y+20)>70);
+      assert(west.y-(icon.props.y+20)<150);
+    }
+  }
 });
 
 test('base-capable map nodes show the known land-base radius in both map sizes',()=>{
@@ -228,7 +242,7 @@ test('enlarged map highlights Boss markers 50% larger without affecting ordinary
   const node=collect(tree,n=>n.props.role==='button'&&n.props['aria-label']?.startsWith('A 点'))[0];assert.equal(node.props['data-marker-pixels'],16);
 });
 
-test('both maps highlight exactly the forecast threat nodes while the forecast is open',()=>{
+test('both maps keep forecast threat node hints without drawing threat rings',()=>{
   const h=(type,props,...children)=>({type,props:props||{},children});
   const find=(node,p)=>!node||typeof node!=='object'?[]:[...(p(node)?[node]:[]),...node.children.flatMap(n=>find(n,p))];
   const profile=require('../../src/domain/routes/sortie_profile').previewForMap('1-1');
@@ -236,7 +250,7 @@ test('both maps highlight exactly the forecast threat nodes while the forecast i
   for(const compact of [true,false])for(const open of [true,false]){
     const tree=render(h,{profile,compact,showDetails:false,onNode(){},threatNodes:open?new Set(['A','C']):null});
     const rings=find(tree,n=>n.props.className==='paa-map-threat-ring');
-    assert.equal(rings.length,open?2:0);
+    assert.equal(rings.length,0);
     const nodes=find(tree,n=>n.props['aria-label']?.includes('最大威胁'));
     assert.deepEqual(nodes.map(n=>n.props.key).sort(),open?['A','C']:[]);
   }
@@ -252,7 +266,8 @@ test('saury markers appear only on selected-route fishing nodes and retain their
   for(const fixedNodes of [false,true]){
     const tree=render(h,{...options,fixedNodes}),markers=collect(tree,n=>n.props.className==='paa-map-saury-marker');
     assert.equal(markers.length,1);assert.match(markers[0].props['data-tooltip'],/秋刀鱼打捞点/);
-    assert.match(markers[0].props['data-tooltip'],/10～60%/);assert.match(markers[0].props.transform,/translate\(/);
+    assert.match(markers[0].props['data-tooltip'],/10～60%/);
+    assert.equal(collect(tree,n=>n.props.className==='paa-map-node-badges').length,1);
     const node=collect(tree,n=>n.props.className?.startsWith('paa-map-node active')&&n.props['aria-label']?.startsWith('A 点'))[0];
     assert(node);assert.match(node.props['aria-label'],/秋刀鱼打捞点/);
   }
@@ -261,20 +276,23 @@ test('saury markers appear only on selected-route fishing nodes and retain their
   assert.equal(collect(render(h,{...options,sauryPoints:null}),n=>n.props.className==='paa-map-saury-marker').length,0);
 });
 
-test('saury and airstrike badges keep the same proportions on both map sizes',()=>{
+test('one to four node badges have symmetric anchors and a stable fishing tooltip on both map sizes',()=>{
   const h=(type,props,...children)=>({type,props:props||{},children});
   const collect=(tree,p)=>!tree||typeof tree!=='object'?[]:[...(p(tree)?[tree]:[]),...(tree.children||[]).flatMap(n=>collect(n,p))];
   const profile=require('../../src/domain/routes/sortie_profile').previewForMap('1-1');
   profile.routePaths=[{nodes:['A','C']}];
   const render=require('../../src/ui/maps/route_preview');
-  for(const fixedNodes of [false,true])for(const onRoute of [false,true]){
+  for(const fixedNodes of [false,true])for(const onRoute of [false,true])for(const teams of [0,1,2,3]){
     const tree=render(h,{profile:{...profile,highlightPaths:onRoute?[['A','C']]:[]},compact:true,fixedNodes,showDetails:false,
-      sauryPoints:new Map([['A','秋刀鱼打捞点']]),airbases:[{id:1,name:'基地',targets:['A']}]});
-    const fish=collect(tree,n=>n.props.className==='paa-map-saury-marker')[0];
-    const plane=collect(tree,n=>n.props.className==='paa-map-airstrike-marker')[0];
-    assert(fish&&plane);
-    const scale=node=>Number(node.props.transform.match(/scale\(([^)]+)\)/)[1]);
-    assert.equal(scale(fish),scale(plane),`fixed=${fixedNodes} active=${onRoute}`);
+      sauryPoints:new Map([['A','秋刀鱼打捞点']]),airbases:Array.from({length:teams},(_,i)=>({id:i+1,name:'基地',targets:['A','A']}))});
+    const group=collect(tree,n=>n.props.className==='paa-map-node-badges')[0],marks=group.children[0].children;
+    const fish=collect(group,n=>n.props.className==='paa-map-saury-marker')[0];
+    assert.equal(marks.length,teams+1);
+    const xy=marks.map(mark=>mark.props.transform.slice(10,-1).split(' ').map(Number));
+    if(teams){assert.equal(xy[0][0],-xy[1][0]);assert.equal(xy[0][1],xy[1][1]);}
+    if(teams===2){assert.equal(xy[2][0],0);assert(xy[2][1]>0);}
+    if(teams===3)assert.deepEqual(xy.slice(2),xy.slice(0,2).map(([x,y])=>[x,-y]));
+    assert.equal(fish.props['data-tooltip'],'秋刀鱼打捞点');
     assert(collect(fish,n=>n.props.className==='paa-saury-shape').length);
     assert(collect(fish,n=>n.props.className==='paa-saury-hit').length);
   }

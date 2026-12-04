@@ -210,6 +210,46 @@ function harness(kind='normal',automaticFilters,storeView=store=>store){
   return {render,find,control,chooseGoal,get,set,service,calls,store,effects,refs};
 }
 
+test('sortie shows fishing sources for the draft on any route and follows the seasonal switch',()=>{
+  const {setLocale}=require('../../src/shared/i18n');
+  const h=harness('normal'),s=h.store;
+  const gear=(id,masterId,name,type,stars=0)=>{
+    s.const.$equips[masterId]={api_id:masterId,api_name:name,api_type:[0,0,type,0]};
+    s.info.equips[id]={api_id:id,api_slotitem_id:masterId,api_level:stars};return id;
+  };
+  const large=gear(800,140,'96式150cm探照灯',42,8),lookout=gear(801,129,'熟練見張員',39);
+  const passive=gear(802,149,'四式水中聴音機',14);
+  s.info.ships[2].api_slot=[large,-1];
+  const destroyer={...W.entry(s,2),slots:[large,-1],ex:lookout},escort=W.entry(s,7);
+  h.set('slots',[destroyer,escort,null,null,null,null]);h.set('area','2-2');
+  const badge=(tree,id)=>h.find(h.find(tree,n=>n.props['data-ship-id']===id),n=>n.props['data-mechanism']==='saury');
+  let tree=h.render({sauryUiEnabled:true});
+  const data=JSON.parse(badge(tree,2).props['data-tooltip-content']);
+  assert.equal(badge(tree,2).props['data-category'],'asw');
+  assert.equal(badge(tree,2).props['data-tooltip-fast'],true);
+  assert(h.find(badge(tree,2),n=>n.props.className==='paa-saury-shape'));
+  assert.equal(h.find(badge(tree,2),n=>n.props.className==='paa-saury-badge'),undefined);
+  assert(h.find(badge(tree,2),n=>n.type==='svg'&&n.props.className?.includes('paa-wb-mechanism-icon')&&n.props.width===14));
+  assert.deepEqual(data.sections[0].rows,[['96式150cm探照灯 ★8','强光诱鱼，★8 改修加成生效'],['熟練見張員','瞭望鱼群']]);
+  assert.match(data.notes[0],/具体数值尚未公开/);
+  assert.match(badge(tree,7).props['aria-label'],/海防舰捕鱼支援/);
+  for(const id of [2,7])assert.equal(badge(h.render({sauryUiEnabled:false}),id),undefined);
+  try{
+    for(const [locale,label,effect] of [['zh-TW','捕魚加成','瞭望魚群'],['ja-JP','秋刀魚漁支援','魚群の見張り']]){
+      setLocale(locale);const tag=badge(h.render({sauryUiEnabled:true}),2);
+      const tip=JSON.parse(tag.props['data-tooltip-content']);
+      assert(tag.children.includes(label));assert.equal(tip.title,label);assert(tag.props['aria-label'].includes(effect));
+      assert.deepEqual(tip.sections[0].rows[1],['熟練見張員',effect]);
+    }
+  }finally{setLocale('zh-CN');}
+  h.set('slots',[{...destroyer,slots:[passive,-1],ex:-1},escort,null,null,null,null]);
+  tree=h.render({sauryUiEnabled:true});
+  assert.equal(badge(tree,2),undefined,'old worn searchlight does not leak into the new draft');
+  assert(badge(tree,7),'intrinsic support needs no equipment');
+  const expedition=harness('expedition');expedition.set('slots',[escort,null,null,null,null,null]);
+  assert.equal(badge(expedition.render({sauryUiEnabled:true}),7),undefined);
+});
+
 test('workbench preserves hook order when hidden and shown',()=>{
   for(const kind of ['normal','expedition']){
     const h=harness(kind),count=hidden=>{const start=h.effects.length;h.render({hidden});return h.effects.slice(start).map(entry=>String(entry.fn));};
@@ -260,7 +300,7 @@ test('boss and fishing progress share the list and use the selected locale',()=>
     h.store.info.maps={74:{api_gauge_type:1,api_gauge_num:1,api_required_defeat_count:5,api_defeat_count:1}};
     const group=h.find(h.render(),n=>n.props.className==='paa-wb-progress-reveal');
     const [list]=group.children;assert.equal(list.props.className,'paa-wb-progress-list');
-    const [boss,fish]=list.children;assert(boss.props['data-state']);assert(h.find(boss,n=>n.type==='progress'));
+    const [bases,boss,fish]=list.children;assert.equal(bases.props['data-state'],'pending');assert(boss.props['data-state']);assert(h.find(boss,n=>n.type==='progress'));
     const bossIcon=h.find(boss,n=>n.props.className==='paa-map-boss-icon'),fishIcon=h.find(fish,n=>n.props.className==='paa-saury-icon');
     assert.equal(fishIcon.props.width,bossIcon.props.width);assert.equal(fishIcon.props.height,bossIcon.props.height);
     assert.equal(boss.children.length,3);assert.equal(fish.children.length,3);
@@ -473,7 +513,7 @@ test('language changes invalidate only the visible airbase view cache',()=>{
   const draft=[W.entry(h.store,2),null,null,null,null,null];h.set('slots',draft);
   const stop=h.effects.find(e=>String(e.fn).includes('subscribe(setCurrent)'))?.fn();assert.equal(typeof stop,'function');
   try{
-    h.render();const view=h.refs.find(ref=>ref.current?.dependencies?.includes('6-4')&&ref.current?.value?.props?.className==='paa-airbase');
+    h.render();const view=h.refs.find(ref=>ref.current?.dependencies?.includes('6-4')&&ref.current?.value?.view?.map?.id==='6-4');
     assert(view);const before=view.current.value;
     setLocale('ja-JP');h.render();
     assert.equal(view.current.dependencies.at(-1),'ja-JP');assert.notEqual(view.current.value,before,'display cache was rebuilt');
@@ -489,7 +529,7 @@ test('the shared calculation veil covers the airbase along with the route',()=>{
   for(const activity of ['complete','route','equipment']){
     h.set('working',true);h.set('activity',activity);
     const result=region(),content=h.find(result,n=>n.props.className==='paa-wb-calculation-content');
-    assert(h.find(content,n=>n.props.className==='paa-airbase'));
+    assert(h.find(h.render(),n=>n.props.className==='paa-airbase-strips'));
     assert.equal(content.props.inert,'');
     assert(h.find(h.render(),n=>n.props.className==='paa-wb-calculating paa-wb-shared-calculation'&&n.props.role==='status'));
   }
@@ -497,7 +537,7 @@ test('the shared calculation veil covers the airbase along with the route',()=>{
   assert.equal(region().props['aria-busy'],false);
 });
 
-test('supported normal maps show the editable airbase directly below the map',()=>{
+test('supported normal maps show read-only airbase strips directly below the map',()=>{
   const h=harness();
   h.store.info.airbase=[{api_area_id:6,api_rid:1,api_action_kind:1,api_distance:{api_base:5,api_bonus:0},
     api_plane_info:[{api_squadron_id:1,api_slotid:0,api_state:0}]}];
@@ -506,11 +546,18 @@ test('supported normal maps show the editable airbase directly below the map',()
   const fragment=left.children.find(n=>n?.children?.some?.(child=>child?.props?.className==='paa-wb-map-section'));
   assert(fragment);
   const map=fragment.children.findIndex(n=>n?.props?.className==='paa-wb-map-section');
-  const region=fragment.children[map+1];assert.equal(region?.props?.['data-result-region'],'route');
-  const slot=h.find(region,n=>n.type==='button'&&n.props.className==='paa-airbase-slot');
-  assert(slot);assert.equal(slot.props.disabled,false);
-  assert(h.find(region,n=>n.type==='select'&&/第 1 波攻击点/.test(n.props['aria-label'])));
-  h.set('area','7-5');tree=h.render();assert.equal(h.find(tree,n=>n.props.className==='paa-airbase'),undefined);
+  const gauges=h.find(fragment.children[map],n=>n.props.className==='paa-wb-progress-list');
+  assert.equal(gauges.children[0].props.className,'paa-airbase-strips');
+  assert.equal(h.find(tree,n=>n.props.className==='paa-airbase-editor'),undefined);
+  assert.equal(h.find(gauges,n=>n.props.className==='paa-airbase-config'),undefined);
+  assert.equal(h.find(gauges,n=>n.type==='select'||n.props['aria-haspopup']==='dialog'),undefined);
+  h.store.info.airbase=[{...h.store.info.airbase[0],api_area_id:7}];
+  h.set('area','7-4');h.set('mapExpanded',true);
+  const dialog=enabled=>h.find(h.render({sauryUiEnabled:enabled}),n=>n.type==='dialog');
+  const shared=h.find(dialog(true),n=>n.props.className==='paa-map-dialog-gauges');
+  assert.deepEqual(shared.children.map(n=>n.props.className),['paa-airbase-strips','paa-wb-progress paa-saury-progress paa-saury-field']);
+  assert(dialog(false).children.some(n=>n?.props.className==='paa-airbase-strips'));
+  h.set('area','7-5');tree=h.render();assert.equal(h.find(tree,n=>n.props.className==='paa-airbase-strips'),undefined);
   assert.equal(h.calls.equipment+h.calls.fleet,0);
 });
 
@@ -526,6 +573,15 @@ test('both maps follow the local airbase draft and enlarged formation tabs switc
   const before=JSON.stringify(h.store);let tree=h.render();
   const collect=(n,p)=>!n||typeof n!=='object'?[]:[...(p(n)?[n]:[]),...(n.children||[]).flatMap(c=>collect(c,p))];
   assert.equal(collect(tree,n=>n.props.className==='paa-map-airstrike-marker').length,4,'two targets appear on both maps');
+  const strips=collect(tree,n=>n.props.className==='paa-airbase-strips');
+  assert.equal(strips.length,2);
+  assert(strips.every(strip=>!h.find(strip,n=>n.type==='select'||n.props['aria-haspopup']==='dialog')));
+  const row=h.find(strips[1],n=>n.props.className==='paa-airbase-strip');
+  row.props.onPointerEnter();tree=h.render();
+  assert.equal(collect(tree,n=>n.props.className==='paa-airstrike-flight').length,1);
+  assert.equal(collect(tree,n=>n.props.className==='paa-airstrike-wave').length,1);
+  const playing=h.get('airstrikePreview');row.props.onPointerEnter();assert.equal(h.get('airstrikePreview'),playing);
+  row.props.onPointerLeave();tree=h.render();assert.equal(collect(tree,n=>n.props.className==='paa-airstrike-flight').length,0);
   let dialog=h.find(tree,n=>n.type==='dialog');assert(h.find(dialog,n=>n.props['aria-label']==='攻击此点的基地航空队'));
   let tabs=collect(dialog,n=>n.props.role==='tab');assert(tabs.length>1);tabs[1].props.onClick();
   assert.equal(h.get('mapFormationIndex'),1);tree=h.render();dialog=h.find(tree,n=>n.type==='dialog');
@@ -533,21 +589,6 @@ test('both maps follow the local airbase draft and enlarged formation tabs switc
   h.find(dialog,n=>n.props.role==='button'&&n.props['aria-label']?.startsWith('N 点')).props.onClick({stopPropagation(){}});
   assert.equal(h.get('mapFormationIndex'),0);assert.equal(h.get('nodeId'),'N');
   assert.equal(JSON.stringify(h.store),before);assert.equal(h.calls.fleet+h.calls.equipment,0);
-});
-
-test('editing a base aircraft creates a local draft without modifying the observed game',()=>{
-  const h=harness(),store=h.store;h.set('area','6-4');store.airbaseSync={complete:true};
-  store.info.airbase=[{api_area_id:6,api_rid:1,api_action_kind:1,api_distance:{api_base:5,api_bonus:0},
-    api_plane_info:Array.from({length:4},(_,i)=>({api_squadron_id:i+1,api_slotid:0,api_count:0,api_max_count:18,api_state:0}))}];
-  store.info.equips[1001]={api_id:1001,api_slotitem_id:501,api_level:0,api_alv:0};
-  store.const.$equips[501]={api_id:501,api_name:'测试陆攻',api_type:[0,0,47,47],api_distance:6,api_tyku:2};
-  const before=JSON.stringify(store),tree=h.render();
-  h.find(tree,n=>n.type==='button'&&n.props.className==='paa-airbase-slot').props.onClick();
-  const popup=h.find(h.render(),n=>n.props['aria-label']==='替换装备');assert(popup);
-  h.find(popup,n=>n.props['data-equipment-index']===0).props.onClick();
-  const draft=h.get('landBaseDrafts')['6-4'].bases[0].slots[0];
-  assert.equal(draft.itemId,1001);assert.equal(draft.planned,true);assert.equal(draft.locked,true);
-  assert.equal(JSON.stringify(store),before);assert.equal(h.calls.equipment+h.calls.fleet,0);
 });
 
 test('6-5 changing to a fleet-checked lower route removes stale automatic targets but preserves manual targets with a warning',()=>{
@@ -563,11 +604,10 @@ test('6-5 changing to a fleet-checked lower route removes stale automatic target
   const draft=require('../../src/ui/workbench/airbase_editor').observedDraft(h.store,'6-5');
   draft[0].targets=['C','G'];draft[1].targets=['C','G'];draft[1].targetsLocked=true;
   h.set('landBaseDrafts',{'6-5':{bases:draft,warnings:[]}});
-  const tree=h.render(),first=h.find(tree,n=>n.type==='select'&&n.props['aria-label']==='第一队第 1 波攻击点'),
-    manual=h.find(tree,n=>n.type==='select'&&n.props['aria-label']==='第二队第 1 波攻击点');
-  assert.equal(first.props.value,'');assert.equal(manual.props.value,'C');
-  assert(h.find(manual,n=>n.type==='option'&&n.props.value==='C'&&n.props.disabled));
-  assert(h.find(tree,n=>n.props.role==='status'&&n.children.some(s=>typeof s==='string'&&s.includes('不在当前路线'))));
+  const tree=h.render(),rows=h.find(tree,n=>n.props.className==='paa-airbase-units').children;
+  assert.doesNotMatch(rows[0].props['data-tooltip'],/C 点/);
+  assert.equal(rows[1].props['data-tooltip'],'中部海域基地 · 第二队\n轰炸：C 点 → G 点\n出击制空：0');
+  assert.equal(h.find(tree,n=>n.props.className==='paa-airbase-strip-heading').props['data-tooltip'],undefined);
   assert.deepEqual(h.get('landBaseDrafts')['6-5'].bases[0].targets,['C','G'],'read-only rendering never mutates stored draft');
   assert.equal(h.calls.fleet+h.calls.equipment,0);
 });
@@ -750,7 +790,8 @@ test('normal and expedition ship portraits reveal attributes for the same visibl
     const attrs=h.find(detail(tree,1),n=>n.props.className==='paa-fleet-ship-stats');
     assert.equal(attrs.props['aria-label'],'草稿配装属性');assert.equal(attrs.props['data-tooltip'],undefined);
     assert(h.find(attrs,n=>n.type==='dd'&&n.children.includes(20)));
-    assert(h.find(attrs,n=>n.type==='dt'&&h.find(n,x=>x.type==='svg'&&x.props.className==='paa-stat-icon')));
+    assert.deepEqual(attrs.children.map(row=>h.find(row,n=>n.type==='svg').props['data-stat']),
+      ['火力','雷装','对空','装甲','对潜','索敌','回避','运']);
     button(tree,2).props.onClick(event(2));tree=h.render();assert.equal(button(tree,1).props['aria-expanded'],false);
     assert.equal(button(tree,2).props['aria-expanded'],false);assert.equal(button(tree,1).props['data-tooltip'],'查看属性');assert.equal(JSON.stringify(h.get('slots')),draft);
     assert.equal(h.calls.equipment+h.calls.fleet,0);assert.equal(button(h.render({busy:true}),1).props.disabled,true);
@@ -956,7 +997,13 @@ test('battle comparison result appears beside its heading without hover details'
   section().props.onClick(click({closest:()=>({})}));assert.equal(detail().props['aria-hidden'],false,'nested controls and details remain independently usable');
   section().props.onClick(click({closest:()=>null},{isCollapsed:false,anchorNode:{}}));assert.equal(detail().props['aria-hidden'],false,'selecting text does not toggle');
   section().props.onClick(click({closest:()=>null},null,{button:2}));assert.equal(detail().props['aria-hidden'],false,'secondary click does not toggle');
-  section().props.onClick(click({closest:()=>null}));assert.equal(detail().props['aria-hidden'],false,'expanded card whitespace does not close the forecast');
+  section().props.onClick(click({closest:()=>null}));assert.equal(detail().props['aria-hidden'],true,'expanded card whitespace closes the forecast');
+  section().props.onClick(click({closest:()=>null}));assert.equal(detail().props['aria-hidden'],false);
+  const scroll={getBoundingClientRect:()=>({left:10}),clientLeft:0,clientWidth:200};
+  const bar={closest:selector=>selector==='.paa-balance-scroll'?scroll:selector==='.paa-combat-balance'?{}:null};
+  section().props.onClick(click(bar,null,{clientX:100}));assert.equal(detail().props['aria-hidden'],true,'the comparison bar closes as well as opens');
+  section().props.onClick(click(bar,null,{clientX:100}));assert.equal(detail().props['aria-hidden'],false);
+  section().props.onClick(click(bar,null,{clientX:211}));assert.equal(detail().props['aria-hidden'],false,'scrollbar stays usable');
   h.find(section(),n=>n.props.className==='paa-balance-toggle').props.onClick();assert.equal(detail().props['aria-hidden'],true);
   h.set('report',{valid:false});
   const calculating=h.render(),region=h.find(calculating,n=>n.props['data-result-region']==='route');
@@ -1492,6 +1539,52 @@ test('a route missing from a completed recommendation is marked unknown instead 
   }
   assert.equal(h.get('routeCombatResults')[options[1].key].status,'unknown');
 });
+test('manual completion and cached forecasts stay within the selected fishing or ordinary routes',async()=>{
+  const h=harness(),plans=require('../../src/domain/routes/route_plans');
+  const guides=plans.recommendedOptions('3-3'),fish=guides.find(option=>option.saury),ordinary=guides.find(option=>!option.saury&&!option.fallback);
+  h.set('area','3-3');h.set('target','boss');h.set('mapRoute',ordinary.key);
+  const requests=[],forecasts=[];
+  h.service.recommendNormalFleet=({routeKey})=>{
+    requests.push(routeKey);
+    const option=routeKey===fish.key?fish:ordinary;
+    return {routeResults:[{...option,status:'available',chance:{probability:1},recommendationIndex:0}],
+      recommendations:[{routeKey:option.key,scheme:W.scheme([W.entry(h.store,option.saury?2:1)],1)}]};
+  };
+  h.service.assessWorkbenchCombat=async({option})=>{forecasts.push(option.key);return {status:'estimated'};};
+  const complete=async key=>{
+    h.set('mapRoute',key);
+    await h.find(h.render(),node=>node.props.className==='paa-wb-complete').props.onClick();
+    for(let i=0;i<100&&!h.get('batchRouteChoices')[key];i++)await new Promise(resolve=>setTimeout(resolve,10));
+    assert.equal(h.get('error'),'');assert.equal(h.get('mapRoute'),key);
+    assert(h.get('batchRouteChoices')[key]);
+  };
+  await complete(ordinary.key);
+  assert.equal(h.get('routeCombatResults')[fish.key],undefined);
+  await complete(fish.key);
+  assert.equal(h.get('routeCombatResults')[ordinary.key],undefined);
+  await complete(ordinary.key);
+  await complete(fish.key);
+  assert.deepEqual(requests,[undefined,fish.key]);
+  assert.deepEqual(forecasts,[ordinary.key,fish.key,ordinary.key,fish.key]);
+});
+test('selecting fishing retires the ordinary forecasts still queued behind the selected route',async()=>{
+  const h=harness(),plans=require('../../src/domain/routes/route_plans'),options=plans.recommendedOptions('3-3');
+  const regular=options.filter(option=>!option.saury&&!option.fallback),fish=options.find(option=>option.saury);
+  h.set('area','3-3');h.set('target','boss');h.set('mapRoute',regular[0].key);
+  const requests=[],forecasts=[];
+  h.service.recommendNormalFleet=({routeKey})=>{
+    requests.push(routeKey);
+    const batch=routeKey===fish.key?[fish]:regular;
+    return {routeResults:batch.map((o,i)=>({...o,status:'available',chance:{probability:1},recommendationIndex:i})),
+      recommendations:batch.map(o=>({routeKey:o.key,scheme:W.scheme([W.entry(h.store,1)],1)}))};
+  };
+  h.service.assessWorkbenchCombat=async({option})=>{forecasts.push(option.key);return {status:'estimated'};};
+  await h.find(h.render(),node=>node.props.className==='paa-wb-complete').props.onClick();
+  await h.find(h.render(),node=>node.type?.name==='RoutePicker').props.onChange(fish.key);
+  assert.equal(h.get('mapRoute'),fish.key);assert.deepEqual(requests,[undefined,fish.key]);
+  assert(!regular.slice(1).some(option=>forecasts.includes(option.key)));
+  assert(!regular.some(option=>h.get('routeCombatResults')[option.key]?.status==='pending'));
+});
 
 test('route picker prefers a matching saved draft battle result over a recommendation',()=>{
   const h=harness(),options=W.mapOverview('1-4').options;h.set('area','1-4');
@@ -1984,6 +2077,42 @@ test('resource selection changes to the multi-endpoint objective without executi
   assert.equal(h.get('target'),'R1');assert.equal(h.get('mapRoute'),item.key);assert.deepEqual(h.get('slots'),initial);
   const note=h.find(tree,node=>node.props.className==='paa-resource-guidance');assert(note);
   assert.equal(h.calls.fleet+h.calls.equipment,0);
+});
+test('6-3 route card shows node outcomes and expands into the matching score bands',()=>{
+  const h=harness('normal'),s=h.store,area='6-3',target='R1';
+  s.const.$ships[1].api_stype=16;s.const.$ships[2].api_stype=3;s.info.basic.api_level=1;
+  s.const.$shipTypes[16]={api_equip_type:{10:1}};
+  for(const ship of Object.values(s.info.ships))ship.api_sakuteki=[100,100];
+  s.const.$ships[1].api_maxeq=[6,0];s.info.ships[1].api_onslot=[6,0];
+  s.const.$equips[700]={api_id:700,api_name:'紫雲',api_type:[0,0,10,10],api_saku:8};
+  s.info.equips[70]={api_id:70,api_slotitem_id:700};s.info.ships[1].api_slot=[70,-1];
+  const slots=[1,2,3,4,5,6].map(id=>W.entry(s,id));
+  h.set('area',area);h.set('target',target);h.set('mapRoute','guide:6-3-resource-recon');h.set('slots',slots);
+  const report=W.inspect(h.service,s,slots,{kind:'normal',fleet:1,area,target,phase:'',missionId:1,revision:0});
+  assert(report.valid,report.error);h.set('report',report);
+  const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join('');
+  const card=()=>h.find(h.render(),n=>n.props.className==='paa-wb-route-status');
+  let tree=card();
+  assert.match(text(h.find(tree,n=>n.props.className==='paa-recon-summary')),/12\.52G 点 成功H 点 失败/);
+  assert(!tree.children.some(n=>n?.props?.className==='paa-resource-guidance'));
+  h.find(tree,n=>n.props.className==='paa-wb-arrival').props.onClick();
+  tree=card();
+  const details=h.find(tree,n=>n.props.className==='paa-wb-route-requirements');
+  assert.equal(details.props['data-open'],true);
+  const table=h.find(details,n=>n.type==='table'&&n.props['aria-label']==='航空侦察分歧');
+  assert(table);
+  const current=table.children[1].children.flatMap(row=>row.children.filter(cell=>cell.props['aria-current']==='true').map(text));
+  assert.deepEqual(current,['≈ x < 16','≈ 12 ≤ x < 19.2']);
+  const scroll=h.find(details,n=>n.props.className==='paa-wb-route-rules-scroll');
+  const recon=h.find(scroll,n=>n.props.className==='paa-recon-details');
+  assert(h.find(recon,n=>n===table));
+  assert.match(text(h.find(recon,n=>n.props.className==='paa-resource-guidance')),/J 点 B 胜以上/);
+  assert(!h.find(recon,n=>n.props.className==='paa-wb-rule-legend'));
+  const title=scroll.children[scroll.children.indexOf(recon)+1];
+  assert.equal(title.type,'h4');assert.equal(text(title),'详细带路规则');
+  assert(h.find(details,n=>n.props.className==='paa-wb-route-rule'),'navigation checks remain available');
+  h.set('slots',[]);tree=card();
+  assert(!text(h.find(tree,n=>n.props.className==='paa-recon-summary')).includes('12.52'));
 });
 test('5-2 training route explicitly describes the retreat and flagship risks',()=>{
   const h=harness(),plans=require('../../src/domain/routes/route_plans');
@@ -2807,6 +2936,11 @@ test('aircraft rows show full destination capacity alongside pins and update aft
     if(n.props.className==='paa-wb-aircraft-count')rows.push(n);(n.children||[]).forEach(walk);};walk(tree);return rows;};
   let tree=h.render();assert.deepEqual(quantities(tree).map(n=>n.children[0]),['18 架','4 架']);
   assert.equal(quantities(tree)[0].props['aria-label'],'满载 18 架');assert(h.find(tree,n=>n.props.className==='paa-wb-kept'));
+  const aircraft=h.find(tree,n=>n.props.className==='paa-wb-gear kept');
+  const hover=JSON.parse(aircraft.props['data-tooltip-content']);
+  assert(hover.notes.includes('一键补全时保留'));
+  assert(!hover.notes.some(note=>note.includes('满载')));
+  assert.doesNotMatch(aircraft.props['data-tooltip'],/满载/);
   h.set('slots',[{...draft,slots:[602,600,601,-1],ex:602}]);tree=h.render();
   assert.deepEqual(quantities(tree).map(n=>n.children[0]),['4 架','0 架']);
   store.const.$ships[1].api_maxeq=undefined;tree=h.render();
@@ -3536,10 +3670,12 @@ test('route card whitespace expands rules without toggling reading, selection or
   card().props.onClick(click({},null,{button:2}));assert.equal(h.get('routeRulesOpen'),true);
   const warnings={getBoundingClientRect:()=>({left:10}),clientLeft:2,clientWidth:200};
   const warningText={closest:selector=>selector==='.paa-wb-route-warnings'?warnings:selector.includes('[role="region"]')?warnings:null};
-  card().props.onClick(click(warningText,null,{clientX:80}));assert.equal(h.get('routeRulesOpen'),true,'expanded warnings do not close the card');
   card().props.onClick(click(warningText,null,{clientX:213}));assert.equal(h.get('routeRulesOpen'),true,'using the warning scrollbar must not toggle the card');
   card().props.onClick(click(warningText,{isCollapsed:false,anchorNode:{}},{clientX:80}));assert.equal(h.get('routeRulesOpen'),true,'selecting branch explanation text keeps the card open');
-  card().props.onClick(click());assert.equal(h.get('routeRulesOpen'),true,'expanded card whitespace does not close the requirements');
+  card().props.onClick(click(warningText,null,{clientX:80}));assert.equal(h.get('routeRulesOpen'),false,'warning area can also close the card');
+  card().props.onClick(click());assert.equal(h.get('routeRulesOpen'),true);
+  card().props.onClick(click());assert.equal(h.get('routeRulesOpen'),false,'expanded card whitespace closes the requirements');
+  h.find(card(),n=>n.props.className==='paa-wb-arrival').props.onClick();assert.equal(h.get('routeRulesOpen'),true);
   h.find(card(),n=>n.props.className==='paa-wb-arrival').props.onClick();assert.equal(h.get('routeRulesOpen'),false,'the heading still closes the requirements');
   const disabled=card({busy:true});assert.equal(disabled.props['data-expandable'],false);
   disabled.props.onClick(click());assert.equal(h.get('routeRulesOpen'),false);
@@ -3891,11 +4027,10 @@ test('merged 1-4 guidance shows the start, B fork, then D and later forks in tra
   const scroll=h.find(rules,n=>n.props.className==='paa-wb-route-rules-scroll');
   const nodes=scroll.children.filter(n=>n&&n.type==='div'&&typeof n.props.key==='string').map(n=>n.props.key);
   assert.deepEqual(nodes,['start','B','D','F','E']);
-  h.set('combatDetailsOpen',true);h.set('airbaseOpen',true);
+  h.set('combatDetailsOpen',true);
   h.find(h.render(),n=>n.type==='button'&&n.props.className==='paa-wb-arrival').props.onClick();
   assert.equal(h.get('routeRulesOpen'),true);
   assert.equal(h.get('combatDetailsOpen'),false);
-  assert.equal(h.get('airbaseOpen'),false);
 });
 
 test('a speed strategy caption follows its viable branch instead of the static strategy label',()=>{

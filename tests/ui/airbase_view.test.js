@@ -4,6 +4,7 @@ const view=require('../../src/ui/workbench/airbase_view');
 const fixture=require('../helpers/workbench_fixture');
 const h=(type,props,...children)=>({type,props:props||{},children:children.flat()});
 const find=(node,predicate)=>node&&typeof node==='object'&&(predicate(node)?node:(node.children||[]).map(child=>find(child,predicate)).find(Boolean));
+const strips=(store,area,editor={})=>view.strips(h,()=>null,view.model(store,area,editor.bases),editor);
 const text=node=>typeof node==='string'||typeof node==='number'?String(node):(node?.children||[]).map(text).join('');
 
 test('only supported maps show their own area bases with aircraft and observed state',()=>{
@@ -34,57 +35,30 @@ test('only supported maps show their own area bases with aircraft and observed s
   assert.equal(southwest.bases[0].slots[1].name,'空槽');
   assert.equal(southwest.bases[0].slots[2].name,'资料待同步');
   const tree=view.render(h,()=>null,store,'7-4');
-  assert.equal(tree.props['data-base-count'],1);
   assert.match(text(tree),/基地航空队.*出击上限 1 队.*南西航空队.*防空/);
   assert(find(tree,node=>node.props['aria-label']==='航程 6'));
-  const details=find(tree,node=>node.props.className==='paa-airbase-disclosure');
-  assert(details);assert.equal(details.props['data-open'],false,'the details are folded by default');
-  const summary=find(details,node=>node.props.className==='paa-airbase-toggle');
-  assert.equal(summary.props['aria-expanded'],false);
-  assert.match(text(summary),/1 队.*防空/,'the folded summary shows the observed mode');
-  assert(!find(summary,node=>node.props.className==='paa-airbase-mode'));
-  assert(!find(summary,node=>node.props['aria-label']==='航程 6'),'range remains in expanded details');
-  assert(find(summary,node=>node.props['aria-label']==='南西航空队：防空'));
-  assert(!text(summary).includes('测试陆攻'),'aircraft details appear only inside the collapsed content');
-  assert(find(details,node=>node.props.className==='paa-airbase-list'));
-  assert.equal(find(tree,node=>node.type==='button'),undefined);
+  const row=find(strips(store,'7-4'),node=>node.props.className==='paa-airbase-strip');
+  assert.equal(row.type,'div');assert.equal(row.props.onClick,undefined);
+  assert.match(row.props['aria-label'],/南西航空队.*防空.*航程 6/);
+  const icons=row.children.filter(n=>n.props.className==='paa-airbase-mini-slot');
+  assert.equal(icons.length,4);assert(icons[0].children[0].props.item.tooltip.includes('测试陆攻'));
+  const EquipmentIcon=require('../../src/ui/components/equipment_icon')({createElement:h});
+  const aircraft=EquipmentIcon(icons[0].children[0].props);
+  const name=find(aircraft,node=>node.props.className==='paa-equipment-icon-name');
+  assert.equal(text(name),'测试陆攻');
+  assert.equal(name.props['aria-hidden'],true);
+  assert.match(aircraft.props['data-tooltip'],/测试陆攻[\s\S]*14\/18/);
+  assert.equal(name.props['data-tooltip'],undefined);
+  assert(!find(EquipmentIcon({item:icons[0].children[0].props.item}),node=>node.props.className==='paa-equipment-icon-name'));
+  assert.deepEqual(icons.slice(1).map(text),['–','?','?']);
   assert.equal(JSON.stringify(store),before);
-});
-
-test('airbase disclosure exposes its state and toggles through pointer and keyboard',()=>{
-  const store=fixture();store.info.airbase=[{api_area_id:6,api_rid:1,api_plane_info:[]}];
-  const changes=[],editor={expanded:false,onExpandedChange:open=>changes.push(open)};
-  const tree=view.render(h,()=>null,store,'6-5',editor);
-  const trigger=find(tree,node=>node.props.className==='paa-airbase-toggle');
-  const body=find(tree,node=>node.props.className==='paa-collapse');
-  assert.equal(body.props['aria-hidden'],true);assert.equal(body.props.inert,'');
-  trigger.props.onClick();
-  let prevented=false,clicked=false;
-  const element={click:()=>{clicked=true;trigger.props.onClick();}};
-  trigger.props.onKeyDown({target:element,currentTarget:element,key:' ',preventDefault:()=>{prevented=true;}});
-  assert(prevented&&clicked);assert.deepEqual(changes,[true,true]);
-  const open=view.render(h,()=>null,store,'6-5',{...editor,expanded:true});
-  assert.equal(find(open,node=>node.props.className==='paa-collapse').props['aria-hidden'],false);
-  find(open,node=>node.props.className==='paa-airbase-toggle').props.onClick();
-  assert.deepEqual(changes,[true,true,false]);
-});
-
-test('airbase panel background does not toggle or interfere with its controls',()=>{
-  const store=fixture();store.info.airbase=[{api_area_id:6,api_rid:1,api_plane_info:[]}];
-  const changes=[],editor={expanded:true,onExpandedChange:open=>changes.push(open)};
-  const tree=view.render(h,()=>null,store,'6-5',editor);
-  assert.equal(tree.props['data-expandable'],true);
-  assert.equal(tree.props.onClick,undefined,'clicking the side or scroll gutter must not collapse the panel');
-  assert.deepEqual(changes,[]);
-  const disabled=view.render(h,()=>null,store,'6-5',{...editor,disabled:true});
-  assert.equal(disabled.props['data-expandable'],false);assert.equal(disabled.props.onClick,undefined);
-  assert.deepEqual(changes,[]);
 });
 
 test('missing base, partial range and unknown aircraft do not become known values',()=>{
   const store=fixture();
-  const syncing=view.render(h,()=>null,store,'6-4');
-  assert.match(text(syncing),/基地航空队同步中/);
+  const syncing=strips(store,'6-4');
+  assert.equal(syncing.children[0].children[0].type,'svg');
+  assert.match(text(syncing),/基地.*同步中/);
   assert(find(syncing,node=>node.props['data-state']==='pending'&&node.props.role==='status'));
   assert(!find(syncing,node=>node.props.className==='paa-airbase-placeholder'));
   assert(!find(syncing,node=>node.props.className==='paa-airbase-sortie-limit'));
@@ -99,11 +73,10 @@ test('missing base, partial range and unknown aircraft do not become known value
   assert.equal(base.slots[2].name,'资料待同步');
   const southwest=view.model(store,'7-4');
   assert.deepEqual(southwest.bases,[],'central bases must never be displayed for the southwest');
-  assert.match(text(view.render(h,()=>null,store,'7-4')),/基地航空队同步中/);
+  assert.match(text(strips(store,'7-4')),/基地.*同步中/);
   store.airbaseSync={complete:true};
-  const locked=view.render(h,()=>null,store,'7-4');
+  const locked=strips(store,'7-4');
   assert.match(text(locked),/待解锁/);
-  assert(find(locked,node=>node.type==='svg'&&node.props['aria-hidden']===true),'lock icon is visible');
   assert(find(locked,node=>node.props['data-state']==='locked'));
   assert.equal(find(locked,node=>node.type==='button'),undefined);
 });
@@ -141,6 +114,8 @@ test('base squadron air values follow sortie or defense plans and update with ai
   store.info.airbase=[{api_area_id:6,api_rid:1,api_action_kind:1,api_distance:2,api_plane_info:planes}];
   const before=JSON.stringify(store);let squad=view.model(store,'6-5').bases[0];
   assert.deepEqual([squad.air.label,squad.air.value],['出击制空','63']);
+  const targetOnly=strips(store,'6-5',{bases:[{rid:1,targets:['','M']}]});
+  assert.equal(find(targetOnly,n=>n.props.className==='paa-airbase-strip').props['data-tooltip'],'中部海域基地 · 第 1 航空队\n轰炸：M 点\n出击制空：63');
   const draft={rid:1,areaId:6,mode:2,modePlanned:true,targets:[],slots:planes.map(row=>({slotId:row.api_squadron_id,
     itemId:row.api_slotid,count:row.api_count,maxCount:row.api_max_count,state:row.api_state}))};
   squad=view.model(store,'6-5',[draft]).bases[0];assert.deepEqual([squad.air.label,squad.air.value],['防空制空','101']);
@@ -154,7 +129,7 @@ test('base squadron air values follow sortie or defense plans and update with ai
   assert.equal(JSON.stringify(store),before);
 });
 
-test('folded three-base summary shows only the two planned target waves',()=>{
+test('squadron strips preview on hover or keyboard focus and stop on exit',()=>{
   const store=fixture();
   store.const.$equips[501]={api_name:'测试陆攻',api_type:[0,0,47],api_tyku:3,api_raig:10,api_distance:8};
   store.info.equips[1001]={api_slotitem_id:501,api_level:0,api_alv:7};
@@ -163,26 +138,36 @@ test('folded three-base summary shows only the two planned target waves',()=>{
   const slots=planes.map(row=>({slotId:row.api_squadron_id,itemId:row.api_slotid,count:row.api_count,maxCount:row.api_max_count,state:row.api_state}));
   const bases=[{rid:1,areaId:6,slots,targets:['M','M']},{rid:2,areaId:6,slots,targets:['C','']},{rid:3,areaId:6,slots,targets:[]}];
   const model=view.model(store,'6-5',bases),tree=view.render(h,()=>null,store,'6-5',{bases,targets:[]});
-  assert.equal(tree.props['data-base-count'],3);
-  const summary=find(tree,node=>node.props.className==='paa-airbase-toggle');
-  assert(model.bases[0].air.power.min<model.bases[0].air.power.max);
-  assert(!find(summary,node=>node.props.className==='paa-airbase-air'));
-  assert.match(text(summary),/1 队.*M\/M 点.*2 队.*C\/— 点.*3 队.*防空/);
-  assert(find(summary,node=>node.props['aria-label']==='第 1 波：C 点；第 2 波：未指定'));
-  assert.doesNotMatch(text(summary),/航程/);
-  const expanded=find(tree,node=>node.props.className==='paa-airbase-list');
-  assert.match(text(expanded),new RegExp(model.bases[0].air.value));
-  assert.match(text(expanded),/航程/);
-});
-
-test('folded summary uses observed modes until a sortie or defense is planned',()=>{
-  const store=fixture();
-  store.info.airbase=[0,1,2].map((mode,index)=>({api_area_id:6,api_rid:index+1,api_action_kind:mode,api_plane_info:[]}));
-  const summary=bases=>find(view.render(h,()=>null,store,'6-5',bases?{bases,targets:[]}:undefined),node=>node.props.className==='paa-airbase-summary');
-  assert.match(text(summary()),/1 队待机.*2 队出击.*3 队防空/);
-  assert.match(text(summary([{rid:1,mode:1,modePlanned:true,targets:['A','B']},
-    {rid:2,mode:2,modePlanned:true,targets:[]},{rid:3,mode:0,modePlanned:true,targets:[]}])) ,
-    /1 队A\/B 点.*2 队防空.*3 队待机/);
+  const played=[],options={bases,onPreview:id=>played.push(id),onPreviewEnd:id=>played.push(-id)};
+  const strip=strips(store,'6-5',options),[heading,units]=strip.children;
+  assert.equal(heading.children[0].type,'svg');assert.equal(heading.children[0].props['aria-hidden'],true);
+  assert.deepEqual(heading.children[0].children.map(child=>child.type),['path']);
+  assert.equal(text(heading.children[1]),'基地');
+  assert.equal(heading.props['data-tooltip'],undefined);
+  const rows=units.children.filter(n=>n.props.className==='paa-airbase-strip');
+  assert.equal(rows.length,3);
+  assert.deepEqual(rows.map(row=>text(row.children[0])),['1出击','2出击','3防空']);
+  assert.deepEqual(rows.map(row=>row.children.filter(child=>child.props.className==='paa-airbase-mini-slot').length),[4,4,4]);
+  assert.deepEqual(rows.map(row=>row.props['data-tooltip']),[
+    `中部海域基地 · 第 1 航空队\n轰炸：M 点 ×2\n出击制空：${model.bases[0].air.value}`,
+    `中部海域基地 · 第 2 航空队\n轰炸：C 点\n出击制空：${model.bases[1].air.value}`,
+    `中部海域基地 · 第 3 航空队\n防空制空：${model.bases[2].air.value}`
+  ]);
+  rows[0].props.onPointerEnter();rows[0].props.onPointerLeave();rows[1].props.onPointerEnter();
+  rows[1].props.onFocus({currentTarget:{matches:()=>true}});rows[1].props.onBlur({currentTarget:{matches:()=>false}});
+  rows[2].props.onPointerEnter();rows[2].props.onPointerLeave();
+  rows[2].props.onFocus({currentTarget:{matches:()=>true}});rows[2].props.onBlur({currentTarget:{matches:()=>false}});
+  assert.deepEqual(played,[1,-1,2,2,-2,3,-3,3,-3]);
+  assert.equal(rows[2].props.tabIndex,0);
+  const standby=strips(store,'6-4',{...options,bases:[bases[0],{...bases[1],mode:0,modePlanned:true,targets:[]},bases[2]]});
+  const idleRow=find(standby,n=>n.props['data-mode']==='待机');
+  assert.equal(text(idleRow.children[0]),'2待机');assert.equal(idleRow.props.onPointerEnter,undefined);
+  assert.equal(strip.props.onClick,undefined);
+  assert.equal(find(strip,n=>n.props['aria-haspopup']==='dialog'),undefined);
+  const disabled=strips(store,'6-5',{...options,disabled:true});
+  assert.equal(find(disabled,n=>n.props.className==='paa-airbase-strip').props.onPointerEnter,undefined);
+  assert.equal(find(disabled,n=>n.props['data-mode']==='防空').props.onFocus,undefined);
+  assert.match(text(tree),new RegExp(model.bases[0].air.value));
 });
 
 test('compact controls keep their labels and omit repeated transfer and resupply explanations',()=>{
@@ -193,11 +178,8 @@ test('compact controls keep their labels and omit repeated transfer and resupply
   const draft={rid:1,areaId:6,mode:1,modePlanned:true,targets:['C','N'],slots:planes.map(row=>({slotId:row.api_squadron_id,
     itemId:row.api_slotid,count:row.api_count,maxCount:row.api_max_count,state:row.api_state,planned:!!row.api_slotid}))};
   let changed;const warnings=['第 1 航空队换装后需完成转场和补给','C 点资料待确认'];
-  const tree=view.render(h,()=>null,store,'6-4',{bases:[draft],targets:[{id:'C',label:'C 点'},{id:'N',label:'N 点 · Boss'}],warnings,
+  const tree=view.render(h,()=>null,store,'6-4',{bases:[draft],targets:[{id:'C',label:'C 点'},{id:'N',label:'N 点 · Boss'}],warnings:view.planWarnings(store,[draft],warnings),
     onTarget:(...args)=>{changed=args;},onEditSlot(){}});
-  const summary=find(tree,node=>node.props.className==='paa-airbase-toggle');
-  assert(find(summary,node=>node.props['aria-label']==='第 1 波：C 点；第 2 波：N 点'));
-  assert.match(text(summary),/C\/N 点/);
   assert.doesNotMatch(text(tree),/转场|补给后|需在游戏中配置/);
   assert.match(text(tree),/C 点资料待确认/,'real unknowns remain visible');
   assert(find(tree,node=>node.props['aria-label']?.startsWith('出击制空 ')));

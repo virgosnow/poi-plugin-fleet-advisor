@@ -2,6 +2,11 @@
 // Player-facing translations; names and business identifiers are not changed.
 module.exports={
   "zhCN": {
+    "airbase.shortName": "基地",
+    "airbase.region.6": "中部海域基地",
+    "airbase.region.7": "南西海域基地",
+    "airbase.unknown": "未知",
+    "airbase.origin": "基地（示意）",
     "airbase.name": "第 {number} 航空队",
     "airbase.unit": "{number} 队",
     "airbase.syncing": "同步中",
@@ -12,6 +17,7 @@ module.exports={
     "airbase.waveTarget": "第 {wave} 波攻击点",
     "airbase.baseWaveTarget": "{name}第 {wave} 波攻击点",
     "airbase.waveDetail": "第 {wave} 波：{target}",
+    "airbase.bombingTargets": "轰炸：{targets}",
     "airbase.node": "{node} 点",
     "airbase.nodeBoss": "{node} 点 · Boss",
     "airbase.offRoute": "{node} 点 · 不在当前路线",
@@ -21,6 +27,11 @@ module.exports={
     "airbase.rangeLabel": "航程"
   },
   "ja": {
+    "airbase.shortName": "基地",
+    "airbase.region.6": "中部海域基地",
+    "airbase.region.7": "南西海域基地",
+    "airbase.unknown": "不明",
+    "airbase.origin": "基地（模式）",
     "待机": "待機",
     "出击": "出撃",
     "防空": "防空",
@@ -31,6 +42,8 @@ module.exports={
     "出击制空": "出撃制空値",
     "待确认": "要確認",
     "出击方案": "出撃案",
+    "待机方案": "待機案",
+    "防空方案": "防空案",
     "状态待确认": "状態未確認",
     "资料待同步": "データ同期待ち",
     "空槽": "空きスロット",
@@ -84,6 +97,7 @@ module.exports={
     "airbase.waveTarget": "第{wave}波の攻撃先",
     "airbase.baseWaveTarget": "{name} 第{wave}波の攻撃先",
     "airbase.waveDetail": "第{wave}波：{target}",
+    "airbase.bombingTargets": "攻撃先：{targets}",
     "airbase.node": "{node} マス",
     "airbase.nodeBoss": "{node} マス · Boss",
     "airbase.offRoute": "{node} マス · 選択ルート外",
@@ -98,6 +112,11 @@ module.exports={
     "airbase.rangeLabel": "航続距離"
   },
   "zhTW": {
+    "airbase.shortName": "基地",
+    "airbase.region.6": "中部海域基地",
+    "airbase.region.7": "南西海域基地",
+    "airbase.unknown": "未知",
+    "airbase.origin": "基地（示意）",
     "待机": "待機",
     "出击": "出擊",
     "防空": "防空",
@@ -108,6 +127,8 @@ module.exports={
     "出击制空": "出擊制空",
     "待确认": "待確認",
     "出击方案": "出擊方案",
+    "待机方案": "待機方案",
+    "防空方案": "防空方案",
     "状态待确认": "狀態待確認",
     "资料待同步": "資料待同步",
     "空槽": "空槽",
@@ -161,6 +182,7 @@ module.exports={
     "airbase.waveTarget": "第 {wave} 波攻擊點",
     "airbase.baseWaveTarget": "{name}第 {wave} 波攻擊點",
     "airbase.waveDetail": "第 {wave} 波：{target}",
+    "airbase.bombingTargets": "轟炸：{targets}",
     "airbase.node": "{node} 點",
     "airbase.nodeBoss": "{node} 點 · Boss",
     "airbase.offRoute": "{node} 點 · 不在目前路線",

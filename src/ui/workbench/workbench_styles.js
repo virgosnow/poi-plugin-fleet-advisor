@@ -15,6 +15,7 @@ module.exports=`
 .paa-wb-mechanism[data-category=speed]{--mechanism-color:var(--paa-speed-color)}.paa-wb-mechanism[data-category=speed]:is([data-tier="3"],[data-tier="4"]){font-weight:600}
 .paa-fleet-metric.speed,.paa-fleet-metric.speed>strong{color:var(--paa-speed-color)}
 .paa-wb-mechanism-icon{display:block;flex:none;pointer-events:none}
+.paa-wb-mechanism-icon>.paa-saury-shape{fill:currentColor}.paa-wb-mechanism-icon>.paa-saury-eye{fill:var(--paa-bg)}
 .paa-wb-mechanism-icons{display:inline-flex;align-items:center;gap:2px;flex:none;pointer-events:none}.paa-wb-mechanism-icons>span{display:flex;align-items:center}
 .paa-wb-mechanisms{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 0;min-height:20px;align-items:flex-start;align-content:start}.paa-wb-mechanism{--mechanism-color:var(--paa-muted);display:inline-flex;align-items:center;gap:3px;max-width:100%;padding:2px 5px;border:1px solid color-mix(in srgb,var(--mechanism-color) 50%,transparent);border-radius:4px;font-size:10px;line-height:1.35;color:var(--mechanism-color);background:color-mix(in srgb,var(--mechanism-color) 8%,transparent);cursor:help}.paa-wb-mechanism[data-category=air]{--mechanism-color:var(--paa-good)}.paa-wb-mechanism[data-category=torpedo]{--mechanism-color:var(--paa-accent)}.paa-wb-mechanism[data-category=day]{--mechanism-color:#a14f54}.paa-wb-mechanism[data-category=night]{--mechanism-color:#8052b5}.paa-wb-mechanism[data-state=estimate],.paa-wb-mechanism[data-state=unknown]{border-style:dashed}.paa-wb-mechanism[data-state=blocked]{border-style:dotted;background:transparent;opacity:.7}.paa-wb-mechanism small{font-size:9px;opacity:.85}.paa-wb-mechanism:focus-visible{outline:2px solid var(--paa-accent);outline-offset:2px}
 :is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme="dark"]) .paa-wb-mechanism[data-category=day]{--mechanism-color:#d79696}:is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme="dark"]) .paa-wb-mechanism[data-category=night]{--mechanism-color:#c3a2e9}
@@ -201,6 +202,15 @@ ${require('../components/ship_card_styles').layout}.paa-wb-left .paa-wb-section-
 /* Shared left-panel type hierarchy: section 13px, body 12px, annotation 11px. */
 .paa-wb-left{font-size:12px}.paa-wb-left :is(h3,h4,summary),.paa-wb-left .paa-wb-arrival>span,.paa-wb-left .paa-wb-progress>span:first-child{font-size:13px;font-weight:600;line-height:20px}.paa-wb-left :is(small,.paa-muted),.paa-wb-left .paa-wb-rule-heading>span,.paa-wb-left .paa-wb-route-rules-scroll>a{font-size:11px}.paa-wb-left .paa-wb-route-picker h3{font-size:14px;font-weight:400}.paa-wb-left .paa-wb-enemies{font-size:12px}
 .paa-resource-guidance{margin-top:8px;color:var(--paa-muted);font-size:11px;line-height:1.55}.paa-resource-guidance p{margin:3px 0}
+.paa-wb-route-status>.paa-recon-summary{display:flex;flex-wrap:wrap;gap:3px 12px;align-items:baseline;font-size:12px;line-height:1.5;color:var(--paa-muted)}
+.paa-recon-summary span{white-space:nowrap}.paa-recon-summary b,.paa-recon-details td{font-variant-numeric:tabular-nums}
+.paa-recon-summary [data-result=success] b,.paa-recon-summary [data-result=great] b,.paa-recon-summary [data-result=mixed] b{color:var(--paa-good)}
+.paa-recon-summary [data-result=failure] b,.paa-recon-summary [data-result=noPlanes] b{color:var(--paa-bad)}
+.paa-wb-route-rules-scroll .paa-wb-route-group-title{margin:0 0 5px;color:var(--paa-text);font-size:12px;font-weight:600;line-height:1.5}
+.paa-wb-route-rules-scroll>.paa-recon-details+.paa-wb-route-group-title{margin-top:12px;padding-top:10px;border-top:1px solid var(--paa-line)}
+.paa-recon-details>.paa-resource-guidance{margin-top:5px}
+.paa-recon-details table{width:100%;border-collapse:collapse;line-height:1.55}.paa-recon-details th,.paa-recon-details td{padding:3px 4px;text-align:center;border-bottom:1px solid var(--paa-line);color:var(--paa-muted);font-weight:400}
+.paa-recon-details th:first-child{text-align:left}.paa-recon-details [data-current=true]{color:var(--paa-text);background:var(--paa-soft);font-weight:600}.paa-recon-details [aria-current] span{color:var(--paa-accent)}
 .paa-wb-route-status{padding:11px 12px;border:1px solid var(--paa-line);border-radius:8px;background:var(--paa-soft);gap:10px}.paa-wb-route-status>div{display:block}.paa-wb-route-status>.paa-wb-arrival{display:flex;padding:0;border:0;border-radius:0;background:transparent}.paa-wb-route-status>.paa-wb-route-requirements{margin:0;padding-top:10px}.paa-wb-route-status>.paa-wb-route-requirements>summary{color:var(--paa-text)}
 @container(min-width:781px){
   .paa-workbench[data-kind=normal] .paa-wb-right>.paa-wb-command-area{padding:0}
@@ -344,17 +354,20 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-workbench[data-kind=normal] .paa-wb-left :is(.paa-wb-map-section,.paa-wb-route-status,.paa-wb-threat,.paa-airbase){min-width:0;margin:0;padding:14px 16px;border:1px solid var(--paa-line);border-radius:10px;background:var(--paa-card)}
 .paa-workbench[data-kind=normal] .paa-wb-left .paa-wb-map-section{padding:8px 0 12px}
 .paa-workbench[data-kind=normal] .paa-wb-map-section>.paa-route-preview{margin:0}
-.paa-workbench[data-kind=normal] .paa-wb-map-section .paa-map-legend{border:0;padding:2px 16px 0}
-.paa-workbench[data-kind=normal] .paa-wb-progress-reveal>.paa-wb-progress-list{align-self:start;min-height:0;margin:0 16px;padding:0;gap:3px}
+.paa-workbench[data-kind=normal] .paa-wb-map-section .paa-map-legend{border:0;padding:0 16px;line-height:16px;transform:translateY(-3px)}
+.paa-workbench[data-kind=normal] .paa-wb-map-section .paa-map-legend>span{min-height:16px}
+.paa-workbench[data-kind=normal] .paa-wb-progress-reveal>.paa-wb-progress-list{align-self:start;min-height:0;margin:0 16px;padding:0;row-gap:var(--paa-map-row-gap)}
 .paa-workbench[data-kind=normal] .paa-wb-progress-reveal>.paa-wb-progress-list::after{content:none}
 .paa-workbench[data-kind=normal] .paa-wb-progress-reveal>.paa-wb-progress-list>.paa-wb-progress>.paa-wb-progress-value{min-width:0;text-align:right}
-.paa-workbench[data-kind=normal] .paa-wb-progress-reveal>.paa-wb-progress-list:has(>.paa-saury-field)>.paa-wb-progress>.paa-wb-progress-value{margin-left:0;text-align:left}
+.paa-workbench[data-kind=normal] .paa-wb-progress-reveal>.paa-wb-progress-list>.paa-saury-field>.paa-wb-progress-value{margin-left:0;text-align:left}
 @supports (grid-template-columns:subgrid){
-.paa-workbench[data-kind=normal] .paa-wb-progress-reveal>.paa-wb-progress-list:has(>.paa-saury-field){display:grid;grid-template-columns:max-content minmax(24px,1fr) max-content;column-gap:6px}
-.paa-wb-progress-list:has(>.paa-saury-field)>.paa-wb-progress{display:grid;grid-column:1/-1;grid-template-columns:subgrid}
-.paa-wb-progress-list:has(>.paa-saury-field)>.paa-wb-progress>progress{width:100%}
+.paa-workbench[data-kind=normal] .paa-wb-progress-reveal>.paa-wb-progress-list:has(>.paa-wb-progress),.paa-map-dialog-gauges{display:grid;grid-template-columns:max-content minmax(24px,1fr) max-content;column-gap:6px}
+.paa-wb-progress-list>.paa-wb-progress,.paa-wb-progress-list:has(>.paa-wb-progress)>.paa-airbase-strips,.paa-map-dialog-gauges>:is(.paa-wb-progress,.paa-airbase-strips){display:grid;grid-column:1/-1;grid-template-columns:subgrid}
+.paa-wb-progress-list>.paa-wb-progress>progress{width:100%}
+.paa-wb-progress-list:has(>.paa-wb-progress)>.paa-airbase-strips>.paa-airbase-units,.paa-map-dialog-gauges>.paa-airbase-strips>.paa-airbase-units{grid-column:2/-1}
 }
-.paa-wb-map-dialog>.paa-saury-field{margin-top:8px}
+.paa-map-dialog-gauges{margin-top:6px}
+:is(.paa-wb-map-dialog,.paa-map-dialog-gauges)>.paa-saury-field{margin-top:8px}
 :is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-wb-progress:is([data-state],.paa-saury-field){filter:brightness(.92)}
 .paa-saury-progress progress::-webkit-progress-value{background:var(--paa-accent)}
 .paa-saury-progress>.paa-wb-progress-value{min-width:0;white-space:nowrap}
@@ -388,8 +401,8 @@ ${require('../components/ship_card_styles').subgrid}
 @media(prefers-reduced-motion:reduce){.paa-airbase-chevron,.paa-airbase-summary-collapse,.paa-airbase-disclosure .paa-airbase-heading{transition:none!important}}
 .paa-airbase-placeholder{position:relative;overflow:hidden;min-height:44px;border:1px solid var(--paa-line);border-radius:7px}.paa-airbase-skeleton{display:flex;align-items:center;gap:8px;padding:14px 12px;opacity:.55}.paa-airbase-skeleton>span{display:block;height:12px;width:42%;border-radius:4px;background:var(--paa-soft)}.paa-airbase-skeleton>span.paa-airbase-skeleton-title{width:24%;height:12px}.paa-airbase-veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:6px;background:color-mix(in srgb,var(--paa-card) 80%,transparent);color:var(--paa-muted);font-size:12px;font-weight:600}.paa-airbase-veil svg{display:block}
 .paa-workbench[data-kind=normal] .paa-wb-route-status{display:flex;flex-direction:column;gap:10px}
-.paa-workbench[data-kind=normal] .paa-wb-route-status[data-expandable=true]:not(:has(.paa-wb-arrival[aria-expanded=true])){cursor:pointer}
-.paa-workbench[data-kind=normal] .paa-wb-route-status[data-expandable=true]:not(:has(.paa-wb-arrival[aria-expanded=true]))>.paa-wb-arrival-note{cursor:pointer}
+.paa-workbench[data-kind=normal] .paa-wb-route-status[data-expandable=true]{cursor:pointer}
+.paa-workbench[data-kind=normal] .paa-wb-route-status[data-expandable=true]>.paa-wb-arrival-note{cursor:pointer}
 .paa-workbench[data-kind=normal] .paa-wb-route-status[data-expandable=true]>button.paa-wb-arrival *,.paa-workbench[data-kind=normal] .paa-wb-route-status[data-expandable=true]>button.paa-wb-arrival::after{cursor:inherit}
 .paa-workbench[data-kind=normal] .paa-wb-route-status .paa-wb-route-requirements{cursor:auto}
 .paa-workbench[data-kind=normal] .paa-wb-route-status>.paa-wb-arrival{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:6px 12px;width:100%;min-height:24px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:var(--paa-text);text-align:left}
@@ -432,6 +445,7 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-route-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 @container paa-routes (max-width:340px){.paa-route-options{grid-template-columns:minmax(0,1fr)}}
 .paa .paa-route-option{display:flex;flex-direction:column;gap:3px;text-align:left;padding:7px 10px;min-height:44px;line-height:20px;white-space:normal}
+.paa .paa-route-option:not(:disabled) *{cursor:pointer}.paa .paa-route-option:disabled *{cursor:inherit}
 .paa-balance-pending{height:31px;display:flex;flex-direction:column;gap:4px;min-width:0;color:var(--paa-muted);font-size:11px}
 .paa-combat-balance{display:flex;flex-direction:column;gap:4px;min-width:0}
 .paa-balance-tier{--paa-balance-tone:#566b7e}
@@ -447,34 +461,36 @@ ${require('../components/ship_card_styles').subgrid}
 .paa .paa-wb-threat .paa-balance-toggle{display:grid;grid-template-columns:minmax(0,1fr) auto 6px;align-items:center;gap:12px;width:100%;min-height:24px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:var(--paa-text);text-align:left;cursor:pointer}
 .paa .paa-wb-threat .paa-balance-title{color:var(--paa-text)}
 .paa .paa-wb-threat .paa-balance-tier{gap:6px}
-.paa-workbench[data-kind=normal] .paa-wb-threat[data-expandable=true]:not(:has(.paa-balance-toggle[aria-expanded=true])){cursor:pointer}
+.paa-workbench[data-kind=normal] .paa-wb-threat[data-expandable=true]{cursor:pointer}
+.paa-workbench[data-kind=normal] .paa-wb-threat .paa-balance-scroll[data-open=true]{cursor:auto}
+.paa-workbench[data-kind=normal] .paa-wb-threat[data-expandable=true] .paa-combat-balance,.paa-workbench[data-kind=normal] .paa-wb-threat[data-expandable=true] .paa-combat-balance *{cursor:pointer}
 .paa-workbench[data-kind=normal] .paa-wb-threat[data-expandable=true] .paa-balance-toggle *{cursor:inherit}
 .paa-workbench[data-kind=normal] .paa-wb-threat .paa-collapse{cursor:auto}
 .paa-workbench[data-kind=normal] .paa-wb-threat .paa-threat-cards{cursor:default}
 .paa .paa-wb-threat .paa-balance-toggle::after{content:'';flex:none;width:6px;height:6px;margin:0 2px 0 0;border:solid var(--paa-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .26s cubic-bezier(.2,.65,.3,1)}
 .paa .paa-wb-threat .paa-balance-toggle[aria-expanded=true]::after{transform:rotate(225deg)}
-.paa-balance-details{padding-top:12px;font-size:11px;line-height:1.5;max-width:100%;overflow-x:auto}
+.paa-balance-details{--paa-result-inset:calc(1px + var(--paa-forecast-card-padding,8px));padding-top:12px;font-size:11px;line-height:1.5;font-variant-numeric:tabular-nums;max-width:100%;overflow-x:auto}
 .paa-balance-details p{margin:0 0 6px;color:var(--paa-muted)}
-.paa-balance-summary{display:grid;gap:5px;margin-bottom:8px}.paa-balance-summary-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;gap:12px;min-width:0}.paa-balance-summary-row strong{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
-.paa-balance-summary-row>span{position:relative;padding-inline-start:1em}
+.paa-balance-summary{display:grid;gap:5px;margin-bottom:8px}
+.paa-balance-summary-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;gap:12px;min-width:0;padding-inline-end:var(--paa-result-inset)}
+.paa-balance-summary-row strong{text-align:right;white-space:nowrap}
+.paa-balance-summary-row>span{position:relative;padding-inline-start:var(--paa-result-inset)}
 .paa-balance-summary-row>span::before{content:"";position:absolute;inset-inline-start:1px;top:.75em;transform:translateY(-50%);width:3px;height:3px;border-radius:50%;background:var(--paa-muted)}
-.paa-balance-details table{width:100%;min-width:320px;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:left}
+.paa-balance-details table{width:100%;min-width:26em;table-layout:fixed;border-collapse:collapse;font:inherit;color:var(--paa-text)}
 .paa-balance-scroll[data-open=true] .paa-balance-table-scroll{overflow-x:auto}
-.paa-balance-details :is(th,td){padding:4px;font-weight:400;white-space:nowrap;text-align:center}
-.paa-balance-details :is(th,td):first-child{width:16%;padding-left:0;text-align:left}
-/* The node column lines up with the portrait inside the threat card border. */
-:is(.paa-balance-scroll,.paa-forecast-preview) .paa-balance-details :is(th,td):first-child{padding-inline-start:calc(1px + var(--paa-forecast-card-padding,8px))}
-.paa-balance-details thead th:nth-child(2){width:26%}
+.paa-balance-details :is(th,td){padding:4px;font-weight:400;white-space:nowrap;text-align:right}
+/* Share outer text edges with the summary and center the paired fuel/ammo values on their slash. */
+.paa-balance-details :is(th,td):first-child{width:16%;padding-inline-start:var(--paa-result-inset);text-align:left}
+.paa-balance-details :is(th,td):nth-child(2){width:26%;text-align:center}
+.paa-balance-details :is(th,td):last-child{padding-inline-end:var(--paa-result-inset)}
 .paa-balance-details thead th{white-space:normal;overflow-wrap:anywhere;line-height:1.25;vertical-align:bottom}
 .paa-balance-details .paa-balance-ratio{display:inline-grid;width:11ch;max-width:100%;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:2px;align-items:baseline}
-.paa-balance-details td:last-child .paa-balance-ratio{width:7ch}
 .paa-balance-details .paa-balance-ratio>span:first-child{text-align:right}
 .paa-balance-details .paa-balance-ratio>span:last-child{text-align:left}
-.paa-balance-details td.paa-balance-percent>span{display:inline-block;width:min(6.5ch,100%);text-align:right}
 .paa-balance-details thead{border-bottom:1px solid var(--paa-line)}
 .paa-balance-details tbody tr+tr{border-top:1px solid color-mix(in srgb,var(--paa-line) 55%,transparent)}
 .paa-balance-details thead th{color:var(--paa-muted)}
-.paa-balance-details tbody th{color:var(--paa-text)}
+.paa-balance-details tbody th{font-family:ui-monospace,Consolas,monospace}
 @media(prefers-reduced-motion:reduce){.paa .paa-wb-threat .paa-balance-toggle::after{transition:none}}
 
 .paa-balance-track{height:9px;border-radius:5px;overflow:hidden;position:relative;background:#d4757d}
@@ -494,7 +510,6 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-balance-scroll[data-open=true]{scrollbar-color:var(--paa-muted) var(--paa-soft);container:forecast / size}
 .paa-enemy-detail-nodes{grid-column:2;grid-row:2;display:flex;align-items:center;flex-wrap:wrap;gap:3px 5px}
 .paa-enemy-node-chip{display:inline-block;padding:0 6px;border:1px solid currentColor;border-radius:4px;color:var(--paa-text);color:color-mix(in srgb,var(--paa-text) 65%,#c98000);background:color-mix(in srgb,#efa914 12%,var(--paa-card));font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
-.paa .paa-route-preview .paa-map-node circle.paa-map-threat-ring{fill:none;stroke:#ffd477;stroke-width:2;stroke-dasharray:4 2;vector-effect:non-scaling-stroke;pointer-events:none;filter:drop-shadow(0 0 1px #342308)}
 .paa-threat-cards[data-detailed=true]>.paa-threat-card:has(>.paa-enemy-detail-card){display:contents}
 @container forecast (min-width:252px){
   .paa .paa-balance-scroll .paa-threat-cards[data-detailed=true]{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -542,6 +557,8 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-route-panel [role=option]:focus-visible,.paa-route-phase-toggle:focus-visible{outline:2px solid var(--paa-accent);outline-offset:1px}
 .paa-map-airstrike-marker{pointer-events:none}.paa-workbench .paa-map-node .paa-map-airstrike-marker circle{fill:#3c321d;stroke:#f0c96e;stroke-width:1.4px;vector-effect:non-scaling-stroke}.paa-map-airstrike-marker path{fill:#ffe3a0;stroke:none}
 .paa-map-saury-marker{cursor:help}.paa-saury-icon>.paa-saury-badge,.paa-workbench .paa-map-node .paa-map-saury-marker>.paa-saury-badge{fill:#174557;stroke:#83d8e3;stroke-width:1.3px;vector-effect:non-scaling-stroke}.paa-saury-icon>.paa-saury-shape,.paa-map-saury-marker>.paa-saury-shape{fill:#d9f9fa;stroke:none}.paa-saury-icon>.paa-saury-eye,.paa-workbench .paa-map-node .paa-map-saury-marker>.paa-saury-eye{fill:#174557;stroke:none}
+.paa-saury-field .paa-saury-icon>.paa-saury-shape{fill:#287d90}
+:is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-saury-field .paa-saury-icon>.paa-saury-shape{fill:#83d8e3}
 .paa-wb-map-dialog .paa-map-node-popover{width:300px;max-height:min(480px,90%);gap:8px;container:paa-map-node/inline-size}.paa-wb-map-dialog .paa-map-node-popover[data-combined=true]{width:500px}
 .paa-map-node-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;padding-right:20px}.paa-map-node-radius{color:var(--paa-muted);font-size:11px;white-space:nowrap}
 .paa-map-formations,.paa-map-airstrike-details{min-width:0;display:flex;flex-direction:column;gap:6px}
@@ -563,4 +580,5 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-fleet-import{position:relative;flex:none}.paa-fleet-import-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:30;width:208px;max-height:min(240px,60vh);overflow:auto;box-sizing:border-box;padding:4px;border:1px solid var(--paa-line);border-radius:8px;background:var(--paa-card);box-shadow:0 8px 24px #0006}.paa .paa-fleet-import-menu>button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-width:0;min-height:34px;padding:5px 9px;border:0;border-radius:5px;background:transparent;color:var(--paa-text);font-size:12px;text-align:left}.paa .paa-fleet-import-menu>button:hover:not(:disabled),.paa .paa-fleet-import-menu>button:focus-visible{background:var(--paa-soft);color:var(--paa-accent)}.paa .paa-fleet-import-menu>button:disabled{opacity:.48}.paa-fleet-import-menu small{color:var(--paa-muted);white-space:nowrap;font-size:11px}
 @container(max-width:500px){.paa .paa-fleet-target-trigger{max-width:116px}}
 ${require('../components/equipment_picker_styles')}
+${require('./airbase_strip_styles')}
 `;

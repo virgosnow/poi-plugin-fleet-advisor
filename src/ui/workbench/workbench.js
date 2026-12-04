@@ -71,7 +71,6 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
   const encounterStage=require('../../domain/combat/encounter_stage');
   const questRequirements=require('../../domain/quests/quest_requirements');
   const fleetTargetSelection=require('./fleet_target_selection');
-  const landBaseMaps=require('../../../data/sortie/land_base/maps.json');
   const landBaseProposalCache=require('../../application/land_base_proposal_cache');
   const landBaseCombatChoice=require('../../application/land_base_combat_choice');
   const snapshots=require('../../application/snapshots');
@@ -79,6 +78,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
   const landBaseRecommendation=require('../../recommendation/land_base');
   const equivalentEquipment=require('./equivalent_equipment');
   const mapLocalizationModule=require('../maps/map_localization');
+  const airRecon=require('../../domain/routes/air_recon');
+  const reconView=require('../components/air_recon');
   const resourceRouteSummary=require('../components/resource_route_summary');
   const sauryHistory=require('../components/saury_history');
   const sauryPointTooltip=require('../components/saury_point_tooltip');
@@ -94,7 +95,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
   const ExecutionCard=require('../components/execution_card')(React,{subscribe,getStore});
   const QuestSection=require('../components/quest_section')(React,{getController,subscribe});
   const questFocus=require('../components/quest_focus'),useQuestFocus=questFocus.createQuestFocus(React);
-  const useSectionMotion=require('../components/section_motion').createSectionMotion(React);
+  const {createSectionMotion,forecastCardClick}=require('../components/section_motion');
+  const useSectionMotion=createSectionMotion(React);
   const useExpeditionRewardFit=require('../expedition/reward_fit').createRewardFit(React);
   const useMapFit=require('../components/map_fit')(React);
   const useResultMotion=require('../components/result_motion').createResultMotion(React);
@@ -175,10 +177,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const [expeditionCompleted,setExpeditionCompleted]=React.useState(false);
     const [attributeDetails,setAttributeDetails]=React.useState({});
     const [equipmentGroup,setEquipmentGroup]=React.useState('all'),[equipmentSort,setEquipmentSort]=React.useState('default');
-    const [landBaseDrafts,setLandBaseDrafts]=React.useState({}),[basePopup,setBasePopup]=React.useState(null);
-    const [baseClock,setBaseClock]=React.useState(()=>Date.now());
+    const [landBaseDrafts,setLandBaseDrafts]=React.useState({});
     const [questFocusOpen,setQuestFocusOpen]=React.useState(false);
-    const [airbaseOpen,setAirbaseOpen]=React.useState(false);
+    const [airstrikePreview,setAirstrikePreview]=React.useState(null);
     const [errorCopied,setErrorCopied]=React.useState('');
     const [completedQuests,setCompletedQuests]=React.useState([]);
     const [includeLandBase,setIncludeLandBase]=React.useState(true);
@@ -259,13 +260,6 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const codes=new Set(require('../../../data/quests/limited/2026-saury.json').quests.map(quest=>quest.code));
       setSelectedQuests(current=>current.filter(code=>!codes.has(code)));
     },[sauryUiEnabled,kind,area,target,mapRoute]);
-    React.useEffect(()=>{
-      if(kind!=='normal'||paused||!(store.info?.airbaseRelocations||[]).some(row=>Number.isFinite(row.startedAt)))return;
-      setBaseClock(Date.now());const timer=setInterval(()=>{
-        const now=Date.now();setBaseClock(now);
-        if(!(store.info?.airbaseRelocations||[]).some(row=>Number.isFinite(row.startedAt)&&now-row.startedAt<720000))clearInterval(timer);
-      },1000);return()=>clearInterval(timer);
-    },[kind,paused,store.info?.airbaseRelocations]);
     const landBaseEntry=kind==='normal'?landBaseDrafts[area]:null;
     const landBases=kind==='normal'?(landBaseEntry?.bases||airbaseEditor.observedDraft(store,area)):null;
     const landBaseItems=[...new Set((landBaseEntry?.bases||[]).flatMap(base=>base.slots||[]).map(slot=>slot.itemId).filter(id=>id>0))];
@@ -345,7 +339,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       // Retire pending recommendations before clearing the old map's draft.
       operation.current++;routeCache.current=null;prepared.current=false;
       invalidateRouteCombat();
-      commit(blank());setChoices([]);setRouteDrafts({});setLandBaseDrafts({});setBasePopup(null);setSelectedQuests([]);setCompletedQuests([]);setExcluded([]);setPopup(null);setNoPlan('');setSearch('');setShipLock('locked');
+      commit(blank());setChoices([]);setRouteDrafts({});setLandBaseDrafts({});setSelectedQuests([]);setCompletedQuests([]);setExcluded([]);setPopup(null);setNoPlan('');setSearch('');setShipLock('locked');
       setWorking(false);setActivity('');
       setArea(value);const selected=catalog.find(m=>m.area===value);
       setTarget(selected?.bossNodes?.length?'boss':selected?.terminalNodes?.[0]||'boss');
@@ -433,7 +427,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         if(next!==progressKey.current){progressKey.current=next;setProgressRevision(value=>value+1);}
       };
       refreshProgress(previous);
-      const pickerKey=state=>popup||basePopup?JSON.stringify([state.info?.ships,state.info?.equips,state.info?.fleets,state.info?.repairs,state.info?.airbase]):null;
+      const pickerKey=state=>popup?JSON.stringify([state.info?.ships,state.info?.equips,state.info?.fleets,state.info?.repairs,state.info?.airbase]):null;
       const moraleKey=state=>JSON.stringify(slots.map(slot=>slot?state.info?.ships?.[slot.id]?.api_cond:null));
       const baseKey=state=>JSON.stringify([state.airbaseSync,state.info?.airbaseRelocations,
         (state.info?.airbase||[]).map(base=>[base.api_area_id,base.api_rid,(base.api_plane_info||[]).map(plane=>[plane.api_slotid,plane.api_state])])]);
@@ -500,7 +494,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         else if(nextPicker!==previousPicker){observed.current=next;setPickerRevision(x=>x+1);}
         previous=next;previousPicker=nextPicker;deferred=ongoing;
       },1000);return()=>clearInterval(timer);
-    },[paused,kind,area,effectivePhase,slots,fleet,missionId,popup,basePopup,landBaseEntry]);
+    },[paused,kind,area,effectivePhase,slots,fleet,missionId,popup,landBaseEntry]);
     React.useEffect(()=>{
       if(paused)return;
       // Prepared route changes already inspected the exact merged draft.
@@ -535,11 +529,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           {transform:`translate(${old.x-x}px,${old.y-y}px)`},{transform:'translate(0,0)'}],{duration:220,easing:'ease-out'});
       });
     },[slots]);
-    React.useEffect(()=>{if(disabled){setPopup(null);setBasePopup(null);}},[disabled]);
-    React.useEffect(()=>{if(!popup&&!basePopup)return;const document=popupList.current?.ownerDocument||grid.current?.ownerDocument;if(!document)return;
-      const escape=e=>{if(e.key==='Escape'){setPopup(null);setBasePopup(null);}};
+    React.useEffect(()=>{if(disabled)setPopup(null);},[disabled]);
+    React.useEffect(()=>{if(!popup)return;const document=popupList.current?.ownerDocument||grid.current?.ownerDocument;if(!document)return;
+      const escape=e=>{if(e.key==='Escape')setPopup(null);};
       document.addEventListener('keydown',escape);return()=>document.removeEventListener('keydown',escape);
-    },[popup,basePopup]);
+    },[popup]);
     const open=(index,slot)=>{
       observed.current=getStore();
       const current=slot==='ex'?slots[index]?.ex:slots[index]?.slots[slot];
@@ -550,24 +544,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       setEquipmentGroup(category===null||category===undefined?'all':equipmentPicker.groupForCategory(category));setEquipmentSort('default');
       setShipType(type!=null?`type:${type}`:'all');setShipSort('level-desc');setPopup({index,slot});
     };
-    const openBase=(rid,slotId)=>{
-      if(disabled)return;
-      observed.current=getStore();setPopup(null);setSearch('');setEquipmentCategory('all');setEquipmentGroup('all');setEquipmentSort('default');setBasePopup({rid,slotId});
-    };
-    const updateLandBases=updater=>{
-      if(disabled||!landBases)return;
-      const next=updater(data?.routeBases||landBases);invalidateRouteCombat();
-      setLandBaseDrafts(previous=>({...previous,[area]:{bases:next,warnings:[]}}));
-    };
-    const changeBaseTarget=(rid,wave,value)=>{
-      const limit=landBaseMaps.maps.find(map=>map.id===area)?.maxSortieSquadrons||0;
-      const current=data?.routeBases||landBases;
-      const other=(current||[]).filter(base=>base.rid!==rid&&base.targets?.some(Boolean)).length;
-      if(value&&other>=limit){setLandBaseDrafts(previous=>({...previous,[area]:{bases:current,warnings:[`本海域最多出击 ${limit} 队`]}}));return;}
-      updateLandBases(bases=>airbaseEditor.changeTarget(bases,rid,wave,value).map(base=>base.rid===rid?
-        {...base,targetsLocked:true,...(value?{mode:1,modePlanned:true}:{})}:base));
-    };
-    React.useEffect(()=>{if(popupList.current)popupList.current.scrollTop=0;},[popup,basePopup,search,equipmentCategory,equipmentGroup,equipmentSort,shipType,shipLock,shipSort]);
+    React.useEffect(()=>{if(popupList.current)popupList.current.scrollTop=0;},[popup,search,equipmentCategory,equipmentGroup,equipmentSort,shipType,shipLock,shipSort]);
     const choosePlan=(row,key=conditionKey,selectedRoute='',ready)=>{
       const current=getStore(),next=W.merge(current,slots,row.scheme,{preservePositions:kind!=='normal'||area==='5-2'&&target==='C'}),
         nextRoute=row.routeKey||selectedRoute||'';
@@ -586,7 +563,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(imported.status!=='ready'){setError(({empty:'空舰队',unsynced:'舰队资料未同步',unsupported:'超过六艘'})[imported.status]||'舰队资料未同步');return;}
       const next=kind==='normal'?imported.slots.map(slot=>slot?{...slot,preselected:true,preselectionComplete:true}:slot):imported.slots;
       operation.current++;routeCache.current=null;invalidateRouteCombat();resultViews.current.clear();
-      setChoices([]);setRouteDrafts({});setCompletedQuests([]);setExcluded([]);setPopup(null);setBasePopup(null);setNoPlan('');setPathIndex(0);setNodeId(null);
+      setChoices([]);setRouteDrafts({});setCompletedQuests([]);setExcluded([]);setPopup(null);setNoPlan('');setPathIndex(0);setNodeId(null);
       observed.current=current;prepared.current=kind==='normal';
       // An imported fleet is a fixed draft to inspect, not a recommendation
       // for whichever curated fleet strategy happened to be selected before.
@@ -631,15 +608,16 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const clear=()=>{if(routeRequests.current.get(signature)===entry)routeRequests.current.delete(signature);};
       promise.then(clear,clear);return promise;
     };
-    let hiddenSauryKeys;
-    const routeVisible=key=>sauryUiEnabled||!(hiddenSauryKeys||(hiddenSauryKeys=new Set(routePlans.routeOptions(area,target).filter(option=>option.saury).map(option=>option.key)))).has(key);
+    const isFishingRoute=key=>!!key&&routeOptions.some(option=>option.key===key&&option.saury);
+    const routeVisible=key=>sauryUiEnabled||!isFishingRoute(key);
     const startRouteCombat=(found,requestedPhase,initialStore,baseStore,baseSignature,sourceFingerprint,signature,proposeLandBases,selectLandBaseCombat,timings,planningBases,priorityKey,onProgress)=>{
       const generation=++routeCombatGeneration.current,context=routeCombatContext.current,service=getController();
       const initialInfo=initialStore.info,initialMaster=initialStore.const;
       const prepared=new Map();preparedRoutes.current.clear();
       routeCombatSnapshot.current={fingerprint:sourceFingerprint};
+      const fishing=isFishingRoute(priorityKey);
       const routeOptions=routePlans.recommendedOptions(area,target,undefined,selectionSettings,initialStore)
-        .filter(option=>routeVisible(option.key)&&(!option.fallback||found.routeResults?.some(row=>row.key===option.key&&row.status==='available')));
+        .filter(option=>!!option.saury===fishing&&routeVisible(option.key)&&(!option.fallback||found.routeResults?.some(row=>row.key===option.key&&row.status==='available')));
       const current=requestedPhase||'';
       const currentKeys=new Set(routeOptions.filter(option=>(option.phase||'')===current).map(option=>option.key));
       setBatchRouteChoices(previous=>Object.fromEntries(Object.entries(previous).filter(([key])=>!currentKeys.has(key))));
@@ -653,7 +631,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           baseSignature!==null&&airbaseView.planningSignature(currentStore)!==baseSignature){invalidateRouteCombat();return true;}
         return false;
       };
-      const choicesFor=result=>W.routeChoices(result).filter(option=>routeVisible(option.key));
+      const choicesFor=result=>W.routeChoices(result).filter(option=>isFishingRoute(option.key)===fishing&&routeVisible(option.key));
       let resolvePriority,releaseRemainder;const priority=new Promise(resolve=>{resolvePriority=resolve;});
       const remaining=new Promise(resolve=>{releaseRemainder=resolve;});
       routeCombatRelease.current?.();
@@ -666,7 +644,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           settings:{...settings,phase:requested},options:routeChoices,isCancelled:cancelled,priorityKey,
           // Adaptive selection waits for the complete batch below. Deferring
           // that same batch until completion would deadlock the workbench.
-          waitAfterPriority:priorityKey&&!String(priorityKey).startsWith('fallback:')?()=>remaining:undefined,
+          waitAfterPriority:total>1&&priorityKey&&!String(priorityKey).startsWith('fallback:')?()=>remaining:undefined,
           // Compare fleets first. Only a route already selected by the player
           // can proceed directly to its final air support assessment.
           landBases:planningBases?.length?(option,merged,checked)=>{
@@ -739,7 +717,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       }catch(error){setError(error?.message||'基地航空队资料读取失败，请重试');return;}
       const holds=normalHolds(slots);
       const combatSignature=JSON.stringify([kind,area,target,purpose,missionId,requestedGoal,fleet,excluded,filterKey,holds,activeQuestCodes]);
-      const routeOnly=kind==='normal'&&automatic&&requestedRoute&&!String(requestedRoute).startsWith('fallback:');
+      const fishing=kind==='normal'&&isFishingRoute(requestedRoute);
+      const routeOnly=kind==='normal'&&(automatic||fishing)&&requestedRoute&&!String(requestedRoute).startsWith('fallback:');
       const fullSignature=cacheKey(requestedGoal,requestedPhase,planningItems);
       const signature=kind==='expedition'?JSON.stringify([cacheKey('both'),revision]):routeOnly?
         JSON.stringify([fullSignature,requestedRoute]):fullSignature;
@@ -758,7 +737,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           completedTasks=completedSelection(activeQuestCodes,related.tasks);
         }
         const stamp=kind==='expedition'?snapshots.fingerprint(initialStore):null;
-        const fullCached=routeOnly&&!questSelectionChanged?routeCache.current?.get(fullSignature):null;
+        const fullCached=routeOnly&&!fishing&&!questSelectionChanged?routeCache.current?.get(fullSignature):null;
         const cached=(!questSelectionChanged&&routeCache.current?.get(signature))||((fullCached?.found?.routeResults?.some(row=>row.key===requestedRoute)||
           fullCached?.found?.recommendations?.some(row=>row.routeKey===requestedRoute))?fullCached:null);
         let found;
@@ -1014,7 +993,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const preselecting=kind==='normal'&&!prepared.current&&slots.some(Boolean);
       const speedReading=kind==='expedition'?null:fleetSpeed(store,preselecting?[]:slots);
       const mechanisms=kind==='expedition'?withSpeedBadges(store,slots,E.shipBadges(expeditionStatus)):
-        E.withMoraleBadges(store,slots,fleetMechanisms(store,slots,preselecting?fleetSpeed(store,slots):speedReading,mapProfile,{includeUnmatchedGround:true}));
+        E.withMoraleBadges(store,slots,fleetMechanisms(store,slots,preselecting?fleetSpeed(store,slots):speedReading,mapProfile,{includeUnmatchedGround:true,includeSaury:sauryUiEnabled}));
       const referenceThreat=mapProfile&&mapRoute?W.displayThreat(mapProfile,null):null;
       const targetNodes=mapRoute?mapProfile?.targetNodes||[]:[],targetNode=targetNodes.length===1?mapProfile.mapPreview?.nodes.find(n=>n.id===targetNodes[0]):null;
       // An absent or unknown target is not evidence of a non-combat endpoint.
@@ -1037,7 +1016,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const selectedRoute=routeOptions.find(o=>o.key===mapRoute);
       const verifiedPaths=kind==='normal'&&!dirty&&report.valid&&report.route?.area===area&&selectedRoute?
         routePlans.displayFleetPaths(report.route,selectedRoute):[];
-      const routeBases=kind==='normal'?airbaseEditor.constrainAutoTargets(landBases,verifiedPaths):landBases;
+      const routeBases=kind==='normal'?landBaseRecommendation.planSortieModes(store,area,
+        airbaseEditor.constrainAutoTargets(landBases,verifiedPaths)):landBases;
       const currentDraft=routeDrafts[mapRoute],currentDraftSnapshot=currentDraft&&routeDraftCombatSnapshots.current.get(currentDraft);
       const currentDraftCombat=currentDraft?.usable&&currentDraft.revision===revision&&currentDraft.fleet===fleet&&
         Array.isArray(currentDraft.slots)&&JSON.stringify(W.scheme(currentDraft.slots,fleet))===JSON.stringify(W.scheme(slots,fleet))&&
@@ -1083,6 +1063,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           else requirementGroups.set(point.from,{...point,exits:[point.to]});
         }
       }
+      const recon=airRecon.routeReading(area,guidancePaths,store,routeReady&&!routeIssue?report.scheme:null);
       const nodeOrder=routePlans.orderedPathNodes(guidancePaths);
       const routeRequirements=[...requirementGroups.values()].sort((a,b)=>nodeOrder.indexOf(a.from)-nodeOrder.indexOf(b.from)).map(p=>({...p,to:p.exits.join(' / '),
         rules:p.rules.map(r=>({...r,offRoute:r.active&&p.exits.every(to=>!r.destinations.split('/').includes(to))}))}));
@@ -1099,19 +1080,19 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         summary.air.tooltipContent=JSON.stringify(T.air(store,dirty?null:report.metrics?.airPower,summary.air));
         summary.los.tooltipContent=JSON.stringify(T.los(dirty?null:report.metrics?.lineOfSight,summary.los));
       }
-      const plannedBases=kind==='normal'?(routeBases||[]).filter(base=>base.modePlanned||base.slots?.some(slot=>slot.planned)):[];
+      const plannedBases=landBaseEntry?(routeBases||[]).filter(base=>base.modePlanned||base.slots?.some(slot=>slot.planned)):[];
       const changeSummary=rows.length&&!dirty&&report.valid?W.changeSummary(store,slots,fleet,includeLandBase&&plannedBases.length?{landBase:{bases:plannedBases}}:undefined):'';
       const combatInputKey=kind==='normal'?normalDraftWatchKey(store,slots,{area,fleet,missionId,landBases:routeBases}):null;
-      return {contextKey:conditionKey,effectivePhase,changeSummary,rows,rowById,expeditionStatus,expeditionInput:kind==='expedition'?expeditionDraftKey(store,slots):null,mission,map,expedition,rate,income,dirty,overview,mapProfile,speedReading,speedRequirement,mechanisms,combat,combatKey,combatInputKey,requestCombat,currentDraftCombat,threat,targetThreat,targetNonCombat,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,routeSearchFailed,reasons,checks,summary};
+      return {contextKey:conditionKey,effectivePhase,changeSummary,rows,rowById,expeditionStatus,expeditionInput:kind==='expedition'?expeditionDraftKey(store,slots):null,mission,map,expedition,rate,income,dirty,overview,mapProfile,speedReading,speedRequirement,mechanisms,combat,combatKey,combatInputKey,requestCombat,currentDraftCombat,threat,targetThreat,targetNonCombat,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,recon,routeSearchFailed,reasons,checks,summary};
     },{revalidateOnResume:busy});
-    const {changeSummary,mission,map,dirty,overview,mapProfile,speedReading,speedRequirement,combat:assessedCombat,currentDraftCombat,threat,targetThreat,targetNonCombat,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,routeSearchFailed,reasons,checks,summary}=data||{dirty:false,routeOptions:[]};
+    const {changeSummary,mission,map,dirty,overview,mapProfile,speedReading,speedRequirement,combat:assessedCombat,currentDraftCombat,threat,targetThreat,targetNonCombat,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,recon,routeSearchFailed,reasons,checks,summary}=data||{dirty:false,routeOptions:[]};
     if(kind==='normal'&&!paused&&data){
       const previous=returnPresentation.current;
       if(!previous||previous.dataRows!==data.rows) returnPresentation.current={dataRows:data.rows,refresh:returnRefresh,rows:data.rows,rowById:data.rowById,mechanisms:data.mechanisms,stale:false};
       else if(previous.refresh!==returnRefresh){
         const refreshed=V.fleetRows(store,W.scheme(slots,fleet));
         returnPresentation.current={dataRows:data.rows,refresh:returnRefresh,rows:refreshed,
-          rowById:new Map(refreshed.map(row=>[row.id,row])),mechanisms:E.withMoraleBadges(store,slots,fleetMechanisms(store,slots,fleetSpeed(store,slots),data.mapProfile,{includeUnmatchedGround:true})),
+          rowById:new Map(refreshed.map(row=>[row.id,row])),mechanisms:E.withMoraleBadges(store,slots,fleetMechanisms(store,slots,fleetSpeed(store,slots),data.mapProfile,{includeUnmatchedGround:true,includeSaury:sauryUiEnabled})),
           stale:normalDraftWatchKey(store,slots,{area,fleet,missionId,landBases:routeBases})!==data.combatInputKey};
       }
     }
@@ -1190,35 +1171,24 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(!resultsPending||!resultViews.current.has(key))resultViews.current.set(key,children);
       return h('div',{className:'paa-wb-calculation-region','data-result-region':key,'aria-busy':!!resultsPending},
         h('div',{className:'paa-wb-calculation-content','aria-hidden':resultsPending&&key!=='expedition'||undefined,inert:resultsPending?'':undefined},
-          key==='route'?airbase:null,...resultViews.current.get(key)),
+          ...resultViews.current.get(key)),
         null);
     };
+    const hasRouteDetails=!!(routeRequirements?.length||recon);
+    const reconResource=selectedRoute?.resourceGoal?.kind==='reconNail';
     const toggleRouteRules=()=>{
-      if(!routeRulesOpen){setCombatDetailsOpen(false);setAirbaseOpen(false);}
+      if(!routeRulesOpen)setCombatDetailsOpen(false);
       setRouteRulesOpen(!routeRulesOpen);
     };
     const toggleCombatDetails=()=>{
-      if(!combatDetailsOpen){setRouteRulesOpen(false);setAirbaseOpen(false);}
+      if(!combatDetailsOpen)setRouteRulesOpen(false);
       setCombatDetailsOpen(!combatDetailsOpen);
     };
-    const toggleAirbase=open=>{
-      if(open){setRouteRulesOpen(false);setCombatDetailsOpen(false);}
-      setAirbaseOpen(open);
-    };
     const airbase=retain(airbaseSnapshot,paused||resumePending.current,
-      [kind,area,paused?'':airbaseView.signature(store,area),landBaseEntry,selectedRoute,mapProfile,routeBases,slots,disabled,baseClock,airbaseOpen,locale],()=>{
+      [kind,area,paused?'':airbaseView.signature(store,area),landBaseEntry,selectedRoute,mapProfile,routeBases,slots,dirty,report,locale],()=>{
         if(kind!=='normal')return null;
-        const targets=airbaseEditor.routeTargets(selectedRoute,mapProfile,!dirty&&report.valid?report.route:null),warnings=[...(landBaseEntry?.warnings||[])];
-        if(landBaseEntry&&routeBases!==landBases)warnings.push('路线或编成已变化，路线外的自动派遣已清除，请重新补全基地方案');
-        if(landBaseEntry&&routeBases?.some(base=>base.targets?.some(Boolean))){
-          const check=landBaseRecommendation.validatePlan(store,{area,bases:routeBases,scheme:W.scheme(slots,fleet)});
-          warnings.push(...check.issues);
-          if(selectedRoute&&routeBases.some(base=>base.targets?.some(node=>node&&!targets.some(target=>target.id===node))))
-            warnings.push('部分基地攻击点不在当前路线，沿途不会生效');
-        }
-        return airbaseView.render(h,EquipmentIcon,store,area,{bases:routeBases,disabled,targets,now:baseClock,
-          expanded:airbaseOpen,onExpandedChange:toggleAirbase,
-          warnings:[...new Set(warnings)],onTarget:changeBaseTarget,onEditSlot:openBase});
+        const view=airbaseView.model(store,area,routeBases);
+        return view?{view}:null;
       });
     React.useEffect(()=>{onActivity?.(previous=>previous[kind]===calculating?previous:{...previous,[kind]:calculating});},[calculating,kind,onActivity]);
     React.useEffect(()=>()=>onActivity?.(previous=>previous[kind]?{...previous,[kind]:false}:previous),[kind,onActivity]);
@@ -1227,10 +1197,16 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(!pending||disabled||hidden||pending.area!==area||pending.target!==target||!routeOptions.some(option=>option.key===pending.key))return;
       pendingRouteTarget.current=null;pendingRouteApply.current?.(pending.key,pending.prepared);
     },[kind,area,target,disabled,hidden,routeOptions]);
+    React.useEffect(()=>{setAirstrikePreview(null);},[area,mapRoute,mapExpanded,hidden,disabled,resultsPending,questFocusOpen,routeRulesOpen,combatDetailsOpen]);
     if(hidden)return hiddenPage(h,page.current,{className:'paa-workbench','data-kind':kind,hidden});
     if(!data)return h('div',{className:'paa-workbench','data-kind':kind},operationFeedback,
       busy?h('button',{type:'button',ref:stopButtonRef,disabled:stopping,onClick:event=>{if(!stopping)onStop?.(event);}},t(stopping?'正在停止…':'停止操作')):null);
-    const mapAirbases=kind==='normal'?airbaseView.model(store,area,routeBases)?.bases||[]:[];
+    const mapAirbases=airbase?.view.bases||[];
+    const strike=!disabled&&!resultsPending&&airstrikePreview?.area===area&&airstrikePreview.route===mapRoute&&airstrikePreview.expanded===mapExpanded?airstrikePreview:null;
+    const baseStrips=airbase&&airbaseView.strips(h,EquipmentIcon,airbase.view,{disabled:disabled||resultsPending,selected:strike?.id,
+      onPreview:id=>setAirstrikePreview(previous=>previous?.id===id&&previous.area===area&&previous.route===mapRoute&&previous.expanded===mapExpanded?
+        previous:{id,area,route:mapRoute,expanded:mapExpanded}),
+      onPreviewEnd:id=>setAirstrikePreview(previous=>previous?.id===id?null:previous)});
     const showLandBaseOption=kind==='normal'&&(mapAirbases.length>0||!!landBaseEntry?.bases?.length);
     const applyLandBase=showLandBaseOption&&includeLandBase&&!!landBaseEntry&&(routeBases||[]).some(base=>base.modePlanned||base.slots?.some(slot=>slot.planned));
     const selectMapNode=id=>{setNodeId(id);setMapFormationIndex(0);};
@@ -1261,7 +1237,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           (equipmentInstance?.api_alv>0?' · '+t('熟练度 {level}',{level:equipmentInstance.api_alv}):'')):'';
         const equipment=store.const.$equips[store.info.equips[item?.id]?.api_slotitem_id];
         const planes=aircraftCapacity(master,equipment,k);
-        const tooltip=V.equipmentTooltipProps(item,[planes!==undefined?t('满载 {count} 架',{count:planes??t('未知')}):'',s.keep[k]?t('一键补全时保留'):''].filter(Boolean));
+        const tooltip=V.equipmentTooltipProps(item,s.keep[k]?[t('一键补全时保留')]:[]);
         return h('button',{key:k,type:'button',disabled:disabled||preselecting,className:'paa-wb-gear'+(s.keep[k]?' kept':''),
           ...tooltip,'data-tooltip-focus-only':true,'data-equipment-tooltip-group':item?true:undefined,onClick:()=>open(i,k)},
           h('span',{className:'paa-wb-slot-label'},k==='ex'?t('增'):Number(k)+1),item?h(EquipmentIcon,{item}):h('span',{className:'paa-wb-gear-empty'},'＋'),
@@ -1300,16 +1276,6 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       pickerRowsCache.current={prepared,key,rows};return rows;
     })():W.equipmentOptions(store,slots,popup.index,popup.slot,search,landBaseItems)):[];
     const currentEquipment=popup?.slot!==undefined?(popup.slot==='ex'?slots[popup.index]?.ex:slots[popup.index]?.slots[popup.slot]):null;
-    const baseCurrent=basePopup?routeBases?.find(base=>base.rid===basePopup.rid)?.slots?.find(slot=>slot.slotId===basePopup.slotId)?.itemId:null;
-    const baseRows=basePopup&&!paused?airbaseEditor.equipmentOptions(store,area,routeBases,W.scheme(slots,fleet),basePopup.rid,basePopup.slotId,search):[];
-    const pickBase=row=>{
-      if(!basePopup||disabled)return;
-      const current=getStore();
-      if(row.id>0&&!airbaseEditor.equipmentOptions(current,area,routeBases,W.scheme(slots,fleet),basePopup.rid,basePopup.slotId).some(item=>item.id===row.id)){
-        setLandBaseDrafts(previous=>({...previous,[area]:{bases:routeBases,warnings:['飞机已不可用，请重新选择']}}));setBasePopup(null);return;
-      }
-      updateLandBases(bases=>airbaseEditor.replaceSlot(current,bases,basePopup.rid,basePopup.slotId,row.id));setBasePopup(null);
-    };
     const replacementShip=popup?.slot===undefined&&slots[popup?.index]?store.info?.ships?.[slots[popup.index].id]:null;
     const replacementType=replacementShip&&store.const?.$ships?.[replacementShip.api_ship_id]?.api_stype;
     const replacementTypeLabel=W.TYPES[replacementType]||store.const?.$shipTypes?.[replacementType]?.api_name||'未知舰种';
@@ -1362,6 +1328,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             ...(cached?.report===currentInspection?{report:currentInspection,fingerprint:cached.fingerprint}:{} )});
           setRouteDrafts(previous=>({...previous,[mapRoute]:saved}));
         }
+        if(isFishingRoute(mapRoute)!==isFishingRoute(value)){
+          // Stop deferred forecasts from the group the player just left.
+          routeCombatGeneration.current++;routeCombatRelease.current?.();
+          setRouteCombatResults(previous=>Object.fromEntries(Object.entries(previous).filter(([,result])=>result?.status!=='pending')));
+        }
         if(!value){setRoutePhaseAnchor(effectivePhase);setMapRoute('');setPathIndex(0);setNodeId(null);setNotice('');setError('');return;}
         setRoutePhaseAnchor(nextPhase);
         const saved=routeDrafts[value];
@@ -1406,7 +1377,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         h(React.Fragment,null,h(AreaPicker,{kind:'expedition',missions:catalog,missionMasters:store.const.$missions,missionProgress:store.expeditionProgress,fleets:store.info.fleets,useItems:store.const.$useitems,value:missionId,onChange:changeMission,disabled,hidden}),expeditionView.goal({value:goal,onChange:changeGoal,disabled})),normalRouteControl);
     const fleetTargetControl=h(FleetTargetPicker,{value:fleet,disabled,hidden,onChange:value=>{setFleet(value);setReport({valid:false});},options:[1,2,3,4].filter(n=>kind!=='expedition'||n>1).map(n=>{const f=store.info?.fleets?.[n-1],unavailable=!f||!Array.isArray(f.api_mission),away=f&&!unavailable&&Number(f.api_mission[0])!==0;return {value:n,label:t('第 {fleet} 舰队{status}',{fleet:n,status:unavailable?t('（未同步）'):away?t('（远征中）'):''}),disabled:unavailable||kind!=='expedition'&&away};})});
     const commandControls=h('div',{className:'paa-wb-command-area','data-running':!!busy},h('div',{className:'paa-wb-command-row'},h('div',{className:'paa-wb-edit-controls'},h('button',{type:'button',className:'paa-wb-complete','data-running':!!working,disabled:busy||calculationStopping,onClick:()=>working?stopCalculation():complete()},h('svg',{width:15,height:15,viewBox:'0 0 20 20',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},working?h('rect',{x:5,y:5,width:10,height:10,rx:1}):h('path',{d:'m4 16 9-9 3 3-9 9zM4 3v4M2 5h4M14 1v3M12.5 2.5h3'})),t(working?(calculationStopping?'正在停止…':'停止计算'):'一键补全')),
-          h('button',{type:'button',className:'paa-wb-quiet',disabled,onClick:()=>{if(kind==='normal'){operation.current++;routeCache.current=null;prepared.current=false;invalidateRouteCombat();resultViews.current.clear();setExcluded([]);setPopup(null);setBasePopup(null);setLandBaseDrafts({});setSearch('');setWorking(false);setActivity('');setPhase('');setCombatDeferredPhase('');setRoutePhaseAnchor('');setPurpose('clear');setMapRoute('');setPathIndex(0);setNodeId(null);setRouteRulesOpen(false);setRouteDrafts({});}else setExpeditionCompleted(false);setCompletedQuests([]);commit(blank());setChoices([]);setShipLock('locked');}},t('一键清空')),
+          h('button',{type:'button',className:'paa-wb-quiet',disabled,onClick:()=>{if(kind==='normal'){operation.current++;routeCache.current=null;prepared.current=false;invalidateRouteCombat();resultViews.current.clear();setExcluded([]);setPopup(null);setLandBaseDrafts({});setSearch('');setWorking(false);setActivity('');setPhase('');setCombatDeferredPhase('');setRoutePhaseAnchor('');setPurpose('clear');setMapRoute('');setPathIndex(0);setNodeId(null);setRouteRulesOpen(false);setRouteDrafts({});}else setExpeditionCompleted(false);setCompletedQuests([]);commit(blank());setChoices([]);setShipLock('locked');}},t('一键清空')),
           h(FleetImportPicker,{store,disabled,hidden,onImport:importCurrentFleet}),
         ),
         automaticOperations||busy?h('div',{className:'paa-wb-apply-controls'},showLandBaseOption?h('div',{className:'paa-wb-apply-destination'},fleetTargetControl,
@@ -1459,16 +1430,16 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           kind==='expedition'?stableResult('expedition',expeditionView.overview({mission,master:store.const.$missions?.[missionId],missionMasters:store.const.$missions,missionProgress:store.expeditionProgress,fleets:store.info.fleets,useItems:store.const.$useitems,expedition,rate,income,goal,hasShips:rows.length>0,incomeUnit,onIncomeUnitChange:setIncomeUnit,onMissionChange:value=>changeMission(value,{preserveDraft:true}),disabled})):
           h(React.Fragment,null,h('section',{className:'paa-wb-map-section','aria-label':t('海域地图与攻略进度')},
             h('button',{type:'button',className:'paa-map-focus-summary',disabled,onClick:()=>setMapExpanded(true)},t('{area} 海域地图',{area})),
-            routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases,sauryPoints,threatNodes}),
-            progress||fishingHistory?h('div',{className:'paa-wb-progress-reveal'},
+            routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases,airstrikePreview:mapExpanded?null:strike,sauryPoints,threatNodes}),
+            baseStrips||progress||fishingHistory?h('div',{className:'paa-wb-progress-reveal'},
               h('div',{className:'paa-wb-progress-list','aria-label':t('海域攻略进度'),'data-has-current':progress?.some(gauge=>gauge.isCurrent)},
-                ...(progress||[]).map(gauge=>{const display=gaugeDisplay(gauge);return h('div',{key:gauge.node,className:'paa-wb-progress','data-state':gauge.state,'aria-current':gauge.isCurrent?'step':undefined},
+                ...(baseStrips?[baseStrips]:[]),...(progress||[]).map(gauge=>{const display=gaugeDisplay(gauge);return h('div',{key:gauge.node,className:'paa-wb-progress','data-state':gauge.state,'aria-current':gauge.isCurrent?'step':undefined},
                   h('span',{className:'paa-wb-progress-heading'},routePreview.bossIcon(h,{width:18,height:18}),display.label),
                   gauge.remaining!==null&&gauge.total!==null?h('progress',{max:gauge.total,value:gauge.remaining,'aria-label':`${display.label} · ${display.detail}`}):
                     h('span',{className:'paa-wb-progress-unknown',role:'img','aria-label':t('{label} · 进度未知',{label:display.label})}),
                   h('span',{className:'paa-wb-progress-value'},display.detail));}),fishingHistory)):null),
-            stableResult('route',h('div',{className:'paa-wb-route-status','data-expandable':!!routeRequirements.length&&!disabled,onClick:event=>{
-              if(disabled||routeRulesOpen||!routeRequirements.length||event.defaultPrevented||event.button>0)return;
+            stableResult('route',h('div',{className:'paa-wb-route-status','data-expandable':hasRouteDetails&&!disabled,onClick:event=>{
+              if(disabled||!hasRouteDetails||event.defaultPrevented||event.button>0)return;
               const target=event.target?.nodeType===3?event.target.parentElement:event.target;
               if(target.closest?.('.paa-wb-arrival,.paa-wb-route-requirements,a,button,input,select,textarea,summary,[role="button"]'))return;
               const warnings=target.closest?.('.paa-wb-route-warnings');
@@ -1478,12 +1449,13 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               // Use the header's click so the map captures its starting geometry before the route opens.
               event.currentTarget.querySelector('.paa-wb-arrival[aria-expanded]')?.click();
             }},
-              h(routeRequirements.length?'button':'div',{className:'paa-wb-arrival','data-tone':arrival.tone,
-                ...(routeRequirements.length?{type:'button',disabled,'aria-expanded':routeRulesOpen,'aria-controls':`${kind}-route-requirements`,onClick:toggleRouteRules}:{role:'status'})},
-                h('span',null,t(arrival.label)),h('strong',null,arrivalIcon(arrival.tone),mapRoute?arrivalValue(arrival):'—'),routeRequirements.length?disclosureCue(h):null),
+              h(hasRouteDetails?'button':'div',{className:'paa-wb-arrival','data-tone':arrival.tone,
+                ...(hasRouteDetails?{type:'button',disabled,'aria-expanded':routeRulesOpen,'aria-controls':`${kind}-route-requirements`,onClick:toggleRouteRules}:{role:'status'})},
+                h('span',null,t(arrival.label)),h('strong',null,arrivalIcon(arrival.tone),mapRoute?arrivalValue(arrival):'—'),hasRouteDetails?disclosureCue(h):null),
             !routeIssue&&!routeSearchFailed?arrivalNote(h,arrival):null,
             selectedRoute?.training?h('p',{className:'paa-training-guidance'},t(selectedRoute.id==='5-2-training-submarine'?'C点空袭后撤退；潜艇可能经过漩涡。':'C点空袭后撤退；5舰以上可选轮形阵，未装备弹幕的旗舰仍可能受伤。')):null,
-            selectedRoute?.resource?resourceRouteSummary(h,{store,scheme:W.scheme(slots,fleet),route:report.route,option:selectedRoute,ready:!dirty&&report.valid}):null,
+            reconView.summary(h,recon),
+            selectedRoute?.resource&&!reconResource?resourceRouteSummary(h,{store,scheme:W.scheme(slots,fleet),route:report.route,option:selectedRoute,ready:!dirty&&report.valid}):null,
             !dirty&&report.valid?transportRecoverySummary(h,{store,scheme:W.scheme(slots,fleet),option:selectedRoute}):null,
             reasons.length?h('div',{className:'paa-wb-route-warnings','data-tone':routeIssue?'bad':undefined,role:'region',tabIndex:0,'aria-label':t('路线条件')},...reasons.map((reason,i)=>{
               const detail=routeIssue?.warningDetails?.find(item=>item.text===reason);
@@ -1493,12 +1465,14 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               const detail=selectedRoute.diagnostics?.briefWarningDetails?.find(item=>item.text===text);
               return h('p',{key:i},detail?formatMissingRoutingShips(detail):t(text));
             })):null,
-            routeRequirements.length?h('div',{id:`${kind}-route-requirements`,className:'paa-wb-route-requirements','data-open':routeRulesOpen,'aria-hidden':!routeRulesOpen,inert:routeRulesOpen?undefined:''},
+            hasRouteDetails?h('div',{id:`${kind}-route-requirements`,className:'paa-wb-route-requirements','data-open':routeRulesOpen,'aria-hidden':!routeRulesOpen,inert:routeRulesOpen?undefined:''},
               h('div',{className:'paa-wb-route-rules-clip'},
               h('div',{key:`${area}:${phase}:${mapRoute}`,className:'paa-wb-route-rules-scroll',role:'region',tabIndex:0,'aria-label':t('详细带路规则')},
               selectedRoute?.source?h('a',{href:selectedRoute.source,target:'_blank',rel:'noopener noreferrer'},t('攻略来源')):h('small',{className:'paa-muted'},t('推定路线')),
+              reconView.details(h,recon,reconResource?resourceRouteSummary(h,{store,scheme:report.scheme,route:report.route,option:selectedRoute,ready:!dirty&&report.valid}):null),
+              recon&&routeRequirements.length>0?h('h4',{className:'paa-wb-route-group-title'},t('详细带路规则')):null,
               selectedRoute?.phaseNote?h('small',{className:'paa-muted'},selectedRoute.phaseNote):null,
-              h('small',{className:'paa-muted'},t('readability.routeGuide')),
+              routeRequirements.length>0?h('small',{className:'paa-muted'},t('readability.routeGuide')):null,
               h('small',{className:'paa-wb-rule-legend'},...[
                 ['matched','✓','当前命中'],['estimated','≈','按配装估算命中'],['pending','?','条件待确认'],['offRoute','×','readability.routeOff']
               ].filter(([state])=>routeRequirements.some(point=>point.rules.some(rule=>state==='offRoute'?rule.offRoute:rule.state===state||(state==='pending'&&rule.state==='tentative'))))
@@ -1512,11 +1486,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
                       ({matched:'✓',estimated:'≈',pending:'?',tentative:'?'})[r.state]||'',r.offRoute?' ×':'')),
                   conditionView(r.conditionTree,r.active,String(i+1))))))))):null),
             h('div',{className:'paa-wb-threat','aria-live':'polite','data-expandable':!!combatTier&&!disabled,onClick:event=>{
-              if(disabled||combatDetailsOpen||!combatTier||event.defaultPrevented||event.button>0)return;
-              const target=event.target?.nodeType===3?event.target.parentElement:event.target;
-              if(target.closest?.('.paa-balance-toggle,.paa-collapse,.paa-threat-cards,a,button,input,select,textarea,summary,[role="button"]')||showCombatDetails&&target.closest?.('.paa-balance-scroll'))return;
-              const selection=event.currentTarget.ownerDocument?.getSelection();
-              if(selection&&!selection.isCollapsed&&event.currentTarget.contains(selection.anchorNode))return;
+              if(disabled||!combatTier||!forecastCardClick(event,event.currentTarget,showCombatDetails))return;
               toggleCombatDetails();
             }},h('div',{className:'paa-wb-section-head'},
                 combatTier?h('button',{type:'button',className:'paa-balance-toggle',disabled,
@@ -1570,18 +1540,15 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onNode:selectMapNode,onBackground:()=>selectMapNode(null),disabled,
           onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,
           idSuffix:'-expanded',compact:true,fixedNodes:true,showDetails:!!nodeId,nodePopup:true,showPaths:false,
-          airbases:mapAirbases,sauryPoints,threatNodes,equipmentIcon:EquipmentIcon,formationIndex:mapFormationIndex,onFormationIndex:setMapFormationIndex,
-          enemyPortrait:enemy=>portrait({name:enemy.name,portrait:V.portraitUrl(store,enemy.apiId)})}),fishingHistory):null,
+          airbases:mapAirbases,airstrikePreview:strike,sauryPoints,threatNodes,equipmentIcon:EquipmentIcon,formationIndex:mapFormationIndex,onFormationIndex:setMapFormationIndex,
+          enemyPortrait:enemy=>portrait({name:enemy.name,portrait:V.portraitUrl(store,enemy.apiId)})}),
+        baseStrips&&fishingHistory?h('div',{className:'paa-map-dialog-gauges'},baseStrips,fishingHistory):baseStrips||fishingHistory):null,
       noPlan?h('dialog',{ref:noPlanDialog,className:'paa-wb-no-plan-dialog','aria-labelledby':'paa-wb-no-plan-title','aria-describedby':'paa-wb-no-plan-message',
         onCancel:e=>{e.preventDefault();setNoPlan('');}},
         h('h3',{id:'paa-wb-no-plan-title'},t(kind==='expedition'?'未找到达标方案':'未找到可用方案')),
         h('p',{id:'paa-wb-no-plan-message'},t(noPlan.message)),
         h('p',{className:'paa-wb-no-plan-hint'},t(noPlan.hint)),
         h('div',{className:'paa-wb-no-plan-actions'},h('button',{type:'button',autoFocus:true,onClick:()=>setNoPlan('')},t('知道了')))):null,
-      basePopup?EquipmentPicker({index:basePopup.rid-1,slot:basePopup.slotId-1,title:t('第 {base} 航空队 · 第 {slot} 槽',{base:basePopup.rid,slot:basePopup.slotId}),
-        rows:baseRows,search,setSearch,group:equipmentGroup,setGroup:setEquipmentGroup,category:equipmentCategory,setCategory:setEquipmentCategory,
-        sort:equipmentSort,setSort:setEquipmentSort,store,currentEquipment:baseCurrent,disabled,listRef:popupList,
-        onClose:()=>setBasePopup(null),onPick:pickBase,onClear:()=>pickBase({id:0})}):
       popup&&popup.slot===undefined?ShipPicker({index:popup.index,rows:popupRows,search,setSearch,shipLock,setShipLock,shipType,setShipType,
         shipSort,setShipSort,replacementType,replacementTypeLabel,disabled,onClose:()=>setPopup(null),onPick:pick,listRef:popupList,store,kind}):
       popup?EquipmentPicker({index:popup.index,slot:popup.slot,rows:popupRows,search,setSearch,group:equipmentGroup,setGroup:setEquipmentGroup,

@@ -100,6 +100,19 @@ test('resource routes have their own collapsed group beside quest routes in all 
     reopened.props.onClick();ui.render();ui.open();
   }}finally{setLocale('zh-CN');}
 });
+test('2-4 and 6-3 expose development-material routes in collapsed resource groups',()=>{
+  const plans=require('../../src/domain/routes/route_plans');
+  for(const [area,key] of [['2-4','guide:2-4-resource-nails'],['6-3','guide:6-3-resource-recon']]){
+    const options=create.pickerOptions(area,'boss',plans.recommendedOptions(area,'boss'));
+    const item=options.find(row=>row.key===key);assert(item,area);assert.equal(item.routeCategory,'resource');
+    const ui=harness({area,options,value:'',onChange:()=>{}});ui.open();
+    const toggle=ui.all(n=>n.props.className==='paa-route-phase-toggle paa-route-task-toggle')
+      .find(row=>row.children.some(n=>n?.children?.includes('资源路线')));
+    assert(toggle,area);assert.equal(toggle.props['aria-expanded'],false);
+    assert.equal(ui.find(n=>n.props.key===key).props.tabIndex,-1);
+    toggle.props.onClick();ui.render();assert.equal(ui.find(n=>n.props.key===key).props.tabIndex,0);
+  }
+});
 test('route popup groups stages, highlights selection and keeps clear in the trigger',()=>{
   const options=require('../../src/domain/routes/route_plans').recommendedOptions('7-3'),calls=[];
   const props={options,value:options[0].key,currentPhase:'gauge2',onChange:v=>calls.push(v)},ui=harness(props);

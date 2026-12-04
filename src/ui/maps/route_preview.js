@@ -4,8 +4,9 @@ const V=require('../models/presentation_model');
 const {t}=require('../../shared/i18n');
 const localized=require('./map_localization');
 const {actualMapLayout,bossSymbol,startSymbol,bossDisplaySymbol}=require('./map_assets');
-const {positions:airbasePositions,airbaseSymbol}=require('./airbase_markers');
+const {airbasePosition,airbaseSymbol}=require('./airbase_markers');
 const {mapPan}=require('./map_pan');
+const airstrike=require('./airstrike_overlay');
 const {probabilityMarkers,layoutProbabilityLabels,reprojectProbabilityLabels}=require('./route_probabilities');
 const {glyph:sauryGlyph}=require('../components/saury_icon');
 const {maps:landBaseMaps}=require('../../../data/sortie/land_base/maps.json');
@@ -61,6 +62,30 @@ const compactMarker=(h,{x,y,radius,kind,letter=false})=>{
   ];
 };
 const compactRadius=(onRoute,real,largeSymbol=false)=>onRoute?(real?44:16):largeSymbol?(real?30.5:11):(real?14:6);
+function nodeBadges(h,{node,radius,onRoute,strikes,sauryTip,selected}){
+  if(!strikes.length&&!sauryTip)return null;
+  const marks=strikes.map(({base})=>({key:base.id,icon:airstrike.badge(h,{id:base.id,selected:base.id===selected})}));
+  if(sauryTip)marks.splice(1,0,{key:'fish',icon:h('g',{className:'paa-map-saury-marker',role:'img','aria-label':sauryTip,'data-tooltip':sauryTip},
+    h('circle',{className:'paa-saury-badge',r:1}),...sauryGlyph(h),
+    h('circle',{className:'paa-saury-hit',r:1.2,style:{fill:'transparent',stroke:'none',pointerEvents:'all'}}))});
+  // Coordinates are badge radii. Leave clearance for the wider numbered plane.
+  const unit=radius*(onRoute?.48:.85),corner=.90*radius/unit;
+  const x=strikes.length?Math.max(corner,1.52):corner,y=strikes.length?Math.max(corner,1.2):corner;
+  const anchors=marks.length===1?[[x,-y]]:[[-x,-y],[x,-y],
+    ...(marks.length===3?[[0,radius/unit+.65]]:[[-x,y],[x,y]])];
+  return h('g',{className:'paa-map-node-badges',transform:`translate(${node.x} ${node.y}) scale(${unit})`},
+    h('g',{'data-strike-size':strikes.length?true:undefined},...marks.map(({key,icon},i)=>
+      h('g',{key,transform:`translate(${anchors[i][0]} ${anchors[i][1]})`},icon))));
+}
+function nodeLayers(nodes,active,tracks,renderNode){
+  if(!tracks)return nodes.map(renderNode);
+  const ordinary=[],highlighted=[];
+  for(const node of nodes){
+    const layer=active.has(node.id)?highlighted:ordinary;
+    layer.push(renderNode(node));
+  }
+  return [...ordinary,tracks,...highlighted];
+}
 const selectionMarker=(h,node,radius,real)=>{
   const r=radius+(real?12:5),length=r*.42,x=node.x,y=node.y;
   // Corner brackets describe selection, independently of circular encounter cues.
@@ -87,6 +112,10 @@ const mapGeometryRef=(layout,compact,fixedNodes)=>{
       for(const marker of scaledMarkers){
         const {markerX:x,markerY:y,markerRadius:radius,markerPixels:pixels}=marker.dataset;
         marker.setAttribute('transform',`translate(${x} ${y}) scale(${pixels/(radius*scale)}) translate(${-x} ${-y})`);
+      }
+      for(const mark of svg.querySelectorAll('[data-strike-size]')){
+        const matrix=mark.parentNode.getScreenCTM(),unit=matrix&&Math.hypot(matrix.a,matrix.b);
+        if(unit>0)mark.setAttribute('transform',`scale(${Math.max(1,6.5/unit)})`);
       }
       const transitioning=()=>!!svg.closest?.('.paa-wb-left[data-map-transition]');
       if(transitioning()&&reprojectProbabilityLabels(svg)){
@@ -156,7 +185,7 @@ const nodePopoverRef=focus=>{
 
 module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,disabled,
   mapMode='actual',zoomed=false,onMode,onZoom,onExpand,onPreviousRoute,onNextRoute,idSuffix='',onAssetError,assetError,mapAsset,compact=false,fixedNodes=false,showDetails=true,nodePopup=false,enemyPortrait,showPaths=true,onBackground,textOnly=false,
-  airbases=[],sauryPoints,threatNodes,equipmentIcon,formationIndex=0,onFormationIndex}){
+  airbases=[],airstrikePreview,sauryPoints,threatNodes,equipmentIcon,formationIndex=0,onFormationIndex}){
   const compactColors={battle:'#ff767b',nightBattle:'#b180ed',asw:'#ff767b',aerialCombat:'#ff767b',aerialRaid:'#ff767b',airRecon:'#b8d16b',resources:'#9bd65c',whirlpool:'#d2baff',noBattle:'#53c9ee',activeBranch:'#53c9ee',start:'#53c9ee',unknown:'#d9e1ea'};
   const compactBackgrounds={battle:'#482d38',asw:'#482d38',nightBattle:'#3e2d5c',whirlpool:'#443c5b',aerialCombat:'#253646',aerialRaid:'#3f2d38',resources:'#30472e',airRecon:'#354329',noBattle:'#203e50',activeBranch:'#203e50',start:'#203e50'};
   const nodeColor=(kind,type)=>compact?(compactColors[canonicalKind(kind)]||type.color):type.color;
@@ -175,7 +204,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
     if(!group){group={base,waves:[]};groups.push(group);}
     group.waves.push(wave+1);airTargets.set(node,groups);
   }
-  const airbase=layout.real?airbasePositions[profile?.area]:null;
+  const airbase=airbasePosition(profile?.area,layout);
   const hasLandBase=landBaseMaps.some(map=>map.id===profile?.area&&map.available);
   const threat=profile.highlightPaths?.length>1?profile.threat:paths[pathIndex]?.threat||profile.threat;
   // The small workbench map is hover-only, even when the enlarged map still
@@ -185,10 +214,14 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
   const tint=`paa-route-tint-${profile.area||'schematic'}${idSuffix}`;
   const mutedTint=`${tint}-muted`;
   const nodeMask=`${tint}-node-mask`;
-  const markerSize=node=>compact&&fixedNodes?{'data-marker-x':node.x,'data-marker-y':node.y,
-    'data-marker-radius':compactRadius(active.has(node.id),layout.real,node.boss||node.id.startsWith('start')),
-    'data-marker-pixels':node.id.startsWith('start')&&!active.has(node.id)?22.5:
-      node.boss||node.id.startsWith('start')?(active.has(node.id)?24:18):active.has(node.id)?16:8}:{};
+  const nodeRadius=node=>compact?compactRadius(active.has(node.id),layout.real,node.boss||node.id.startsWith('start')):layout.real?19:14;
+  const nodePixels=node=>node.id.startsWith('start')&&!active.has(node.id)?22.5:
+    node.boss||node.id.startsWith('start')?(active.has(node.id)?24:18):active.has(node.id)?16:8;
+  const fixedSize=compact&&fixedNodes;
+  const flight=airstrikePreview&&airstrike.flightLayers(h,{layout,airbase,positions,base:airbases.find(base=>base.id===airstrikePreview.id),
+    fixedSize,impactRadius:fixedSize?nodePixels:nodeRadius});
+  const markerSize=node=>fixedSize?{'data-marker-x':node.x,'data-marker-y':node.y,
+    'data-marker-radius':nodeRadius(node),'data-marker-pixels':nodePixels(node)}:{};
   let spriteIndex=0;
   const sprite=(frame,x=0,y=0,highlight=false)=>{
     const part=layout.images?.find(image=>frame.frame.y>=image.offsetY&&frame.frame.y+frame.frame.h<=image.offsetY+image.height);
@@ -269,7 +302,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
     h('div',{className:`paa-map-scroll${layout.real?' paa-map-real-scroll':''}${layout.real&&zoomed?' paa-map-pannable':''}`,
       ...mapPan(layout.real&&zoomed)},h('svg',{viewBox:`0 0 ${layout.width} ${layout.height}`,
       width:layout.width,height:layout.height,className:layout.real?`paa-map-real${zoomed?' zoomed':''}`:undefined,
-      ref:compact&&fixedNodes||profile.edgeProbabilities?.length?mapGeometryRef(layout,compact,fixedNodes):undefined,
+      ref:compact&&fixedNodes||airTargets.size||profile.edgeProbabilities?.length?mapGeometryRef(layout,compact,fixedNodes):undefined,
       role:'group','aria-label':t(layout.real?'实际地图上的推荐路线':'编成路线示意图'),onClick:()=>!disabled&&onBackground?.()},
       layout.real?h('defs',null,h('filter',{id:mutedTint,x:'-10%',y:'-10%',width:'120%',height:'120%',colorInterpolationFilters:'sRGB'},
         h('feColorMatrix',{type:'matrix',values:'0 0 0 0 0.20 0 0 0 0 0.27 0 0 0 0 0.36 0 0 0 1 0'})),
@@ -301,16 +334,15 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
             className:'paa-map-arrow'}));
       }),
       ...probabilityMarkers(h,{layout,travels,probabilities:profile.edgeProbabilities,compact,fixedNodes}),
-      // The physical base is an image, not a route node or a click target.
-      // Paint it before nodes so it can never obscure a node or intercept input.
+      // The base is a map annotation. Keep node controls above it.
       airbase?h('g',{className:'paa-map-airbase',role:'img','aria-label':t('基地航空队'),style:{pointerEvents:'none'},
         ...(compact&&fixedNodes?{'data-marker-x':airbase.x+20,'data-marker-y':airbase.y+20,
           'data-marker-radius':20,'data-marker-pixels':9}: {})},
         gameIcon(h,airbaseSymbol,'paa-map-airbase-icon',{x:airbase.x,y:airbase.y,width:40,height:40,
           style:{width:40,height:40,overflow:'hidden'}})):null,
-      ...layout.nodes.map(node=>{const type=typeOf(node.kind),onRoute=active.has(node.id),boss=!!node.boss,
+      ...nodeLayers(layout.nodes,active,flight?.tracks,node=>{const type=typeOf(node.kind),onRoute=active.has(node.id),boss=!!node.boss,
         start=node.id.startsWith('start'),smallStart=compact&&start&&!onRoute,smallBoss=compact&&boss&&!onRoute,
-        radius=compact?compactRadius(onRoute,layout.real,boss||start):layout.real?19:14,
+        radius=nodeRadius(node),
         symbol=smallStart?startSymbol:bossSymbol,symbolWidth=radius*2*symbol.frame.w/symbol.frame.h,
         baseRadius=hasLandBase&&!start?landBaseNodeRadius(profile.area,node.id):null,
         radiusHint=hasLandBase&&!start?` · ${t('map.radius',{radius:baseRadius===null?t('待确认'):baseRadius})}`:'',
@@ -329,7 +361,8 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
         onClick:e=>{e.stopPropagation();if(!disabled&&!textOnly)onNode(node.id);},onKeyDown:e=>{if(!disabled&&!textOnly&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onNode(node.id);}}},
         node.target&&!compact?h('circle',{cx:node.x,cy:node.y,r:radius+3,className:'paa-map-target-ring'}):null,
         active.has(node.id)&&!compact?h('circle',{cx:node.x,cy:node.y,r:radius+7,className:'paa-map-route-ring'}):null,
-        threat?h('circle',{cx:node.x,cy:node.y,r:radius*(compact?1.45:1.55),className:'paa-map-threat-ring','aria-hidden':true}):null,
+        strikes.some(({base})=>base.id===airstrikePreview?.id)?h('circle',{cx:node.x,cy:node.y,
+          r:radius*1.3,className:'paa-map-airstrike-ring','aria-hidden':true}):null,
         ...(smallBoss||smallStart?[
           h('circle',{cx:node.x,cy:node.y,r:radius,style:{fill:'transparent',stroke:'none'},className:smallStart?'paa-map-start-hit':'paa-map-boss-hit'}),
           (smallStart?startIcon:bossIcon)(h,{x:node.x-symbolWidth/2,y:node.y-radius,width:symbolWidth,height:radius*2,
@@ -342,16 +375,10 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
           h('circle',{r:layout.real?11:8}),
           (boss?bossIcon(h,{x:layout.real?-8:-6,y:layout.real?-8:-6,width:layout.real?16:12,height:layout.real?16:12}):
             icon(h,type,{x:layout.real?-8:-6,y:layout.real?-8:-6,width:layout.real?16:12,height:layout.real?16:12}))):null,
-        sauryTip?h('g',{className:'paa-map-saury-marker',role:'img','aria-label':sauryTip,'data-tooltip':sauryTip,
-          transform:`translate(${node.x+radius*.88} ${node.y-radius*.88}) scale(${radius*(onRoute ? .48 : .85)})`},
-          h('circle',{className:'paa-saury-badge',r:1}),...sauryGlyph(h),
-          h('circle',{className:'paa-saury-hit',r:1.2,style:{fill:'transparent',stroke:'none',pointerEvents:'all'}})):null,
-        strikes.length?h('g',{className:'paa-map-airstrike-marker','aria-hidden':true,
-          transform:`translate(${node.x+radius*(sauryTip?-.88:.88)} ${node.y-radius*.88}) scale(${radius*(onRoute ? .48 : .85)})`},
-          h('circle',{r:1}),h('path',{d:'M 0 -.77 L .16 -.57 L .13 -.15 L .7 .21 L .7 .39 L .12 .18 L .11 .59 L .3 .73 L .3 .84 L 0 .74 L -.3 .84 L -.3 .73 L -.11 .59 L -.12 .18 L -.7 .39 L -.7 .21 L -.13 -.15 L -.16 -.57 Z'})):null,
+        nodeBadges(h,{node,radius,onRoute,strikes,sauryTip,selected:airstrikePreview?.id}),
         onRoute&&!compact?h('text',{x:node.x,y:node.y+(layout.real?42:30),textAnchor:'middle',className:'paa-map-kind'},
           node.target?`${boss?'Boss':t('目标')} · ${t(type.label)}`:t(type.label)):null);}),
-      compact&&focus?h('g',{...markerSize(focus)},selectionMarker(h,focus,compactRadius(active.has(focus.id),layout.real,focus.boss||focus.id.startsWith('start')),layout.real)):null)),
+      compact&&focus?h('g',{...markerSize(focus)},selectionMarker(h,focus,nodeRadius(focus),layout.real)):null)),
       layout.real&&mapAsset&&mapAsset.status!=='ready'?h('div',{className:'paa-map-loading',role:'status'},
         h('span',null,mapAsset.status==='error'?t(mapAsset.message):t('海图加载中…')),
         mapAsset.status==='error'?h('button',{type:'button',disabled,onClick:mapAsset.retry},t('重试')):null):null,
@@ -365,7 +392,8 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
           h('button',{key:label,type:'button',disabled:disabled||!action,onClick:action||undefined,'aria-label':t(label),'data-tooltip':t(label)},
             h('svg',{viewBox:'0 0 24 24',width:18,height:18,fill:'none',stroke:'currentColor',strokeWidth:2,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:path}))))):null,
       nodePopup&&detail?h('div',{className:'paa-map-node-popover','data-combined':!!selectedFormation?.escort.length,ref:nodePopoverRef(focus),role:'region','aria-label':t('节点详情'),'aria-live':'polite'},
-        h('button',{type:'button',className:'paa-map-popover-close','aria-label':t('关闭节点详情'),onClick:()=>onBackground?.()},'×'),...detail):null),
+        h('button',{type:'button',className:'paa-map-popover-close','aria-label':t('关闭节点详情'),onClick:()=>onBackground?.()},'×'),...detail):null,
+      flight?.overlay),
     h('div',{className:'paa-map-legend','aria-label':t('地图节点图例')},
       ...Object.entries(TYPES).filter(([kind])=>!['start','unknown'].includes(kind)&&
         layout.nodes.some(node=>(!travels.length||active.has(node.id))&&typeOf(node.kind)===TYPES[kind])).map(([kind,type])=>

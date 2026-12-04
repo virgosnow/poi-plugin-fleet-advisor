@@ -15,6 +15,15 @@ test('base display changes language without changing game names, source mode or 
     {api_area_id:6,api_rid:2,api_action_kind:0,api_distance:5,api_plane_info:[]}];
   const source=JSON.stringify(store),model=JSON.stringify(view.model(store,'6-5'));
   try{
+    for(const [locale,fullName,targets] of [['zh-CN','基地航空队','轰炸：未指定'],['zh-TW','基地航空隊','轟炸：未指定'],['ja-JP','基地航空隊','攻撃先：未指定']]){
+      i18n.setLocale(locale);
+      const row=view.strips(h,()=>null,view.model(store,'6-5'),{});
+      assert.equal(text(row.children[0]),'基地');
+      assert.equal(row.children[0].props['data-tooltip'],undefined);
+      assert.equal(row.props['aria-label'],fullName);
+      assert.equal(row.children[1].children[0].props['data-tooltip'].split('\n')[0],'中部海域基地 · 出击');
+      assert.equal(row.children[1].children[0].props['data-tooltip'].split('\n')[1],targets);
+    }
     i18n.setLocale('ja-JP');let tree=view.render(h,()=>null,store,'6-5');
     assert.match(text(tree),/基地航空隊/);assert.match(text(tree),/出撃/);
     assert.equal(find(tree,node=>node.props.className==='paa-airbase-unit-heading').children[0].children[0],'出击','game-provided base name is not translated');

@@ -4,7 +4,7 @@ const landBaseCombat=require('../../domain/combat/land_base');
 const landBaseRecommendation=require('../../recommendation/land_base');
 const {maps}=require('../../../data/sortie/land_base/maps.json');
 const V=require('../models/presentation_model');
-const disclosureCue=require('../components/disclosure_cue');
+const {bomberIcon}=require('../maps/airstrike_overlay');
 const {t,registerCatalog}=require('../../shared/i18n');
 const catalog=require('../i18n/airbase');
 registerCatalog('zh-CN',catalog.zhCN);registerCatalog('ja',catalog.ja);registerCatalog('zh-TW',catalog.zhTW);
@@ -58,7 +58,7 @@ function planningSignature(store){
   })])]);
 }
 function airValue(store,base,planned){
-  const input=planned||base,slots=input?.slots??input?.api_plane_info;
+  const input=planned?.slots==null?base:planned,slots=input?.slots??input?.api_plane_info;
   const defense=planned?.targets?.some(Boolean)?false:
     Number(planned?.modePlanned?planned.mode:base.api_action_kind)===2;
   const label=defense?'防空制空':'出击制空';
@@ -98,15 +98,18 @@ function model(store,area,draft){
       })};
   })};
 }
-function render(h,EquipmentIcon,store,area,editor){
-  const view=model(store,area,editor?.bases);
-  if(!view)return null;
-  const warnings=visibleWarnings(editor?.warnings);
+function planWarnings(store,bases,values){
+  const warnings=visibleWarnings(values);
   if(store.airbaseSync?.relocationsComplete===false)warnings.push('飞机转场状态待同步，请返回母港');
-  const crossSwap=editor?.bases?.some(base=>(base.slots||[]).some(slot=>slot.planned&&slot.withinBase&&
+  const crossSwap=bases?.some(base=>(base.slots||[]).some(slot=>slot.planned&&slot.withinBase&&
     (store.info?.airbase||[]).some(row=>Number(row.api_area_id)===Number(base.areaId)&&Number(row.api_rid)!==Number(base.rid)&&
       (row.api_plane_info||[]).some(plane=>Number(plane.api_slotid)===Number(slot.itemId)))));
   if(crossSwap)warnings.push('同海域跨队交换请在游戏中直接完成，暂不支持自动应用');
+  return [...new Set(warnings)];
+}
+function render(h,EquipmentIcon,store,area,editor,view=model(store,area,editor?.bases)){
+  if(!view)return null;
+  const warnings=editor?.warnings||[];
   // All locale-sensitive formatting stays downstream of the original mode,
   // slot state and warning filters; none of these display strings decide an
   // operation or alter source game names.
@@ -130,14 +133,6 @@ function render(h,EquipmentIcon,store,area,editor){
     'data-tooltip':airTooltip(base),
     'aria-label':`${t(base.air.label)} ${t(base.air.value)}`,tabIndex:0},h('span',null,t('制空')),
     h('span',null,t(base.air.value)));
-  const targetMetric=base=>{
-    const targets=base.targets.slice(0,2),hasTarget=targets.some(Boolean);
-    const showTargets=base.modeLabel==='出击'&&hasTarget;
-    const value=showTargets?t('airbase.node',{node:[0,1].map(index=>targets[index]||'—').join('/')}):t(base.modeLabel);
-    const detail=showTargets?[0,1].map(index=>t('airbase.waveDetail',{wave:index+1,target:targets[index]?t('airbase.node',{node:targets[index]}):t('未指定')})).join('；'):t('airbase.mode',{name:baseName(base),mode:value});
-    return h('span',{className:'paa-airbase-summary-target','data-tooltip':detail,'aria-label':detail,tabIndex:0},
-      value);
-  };
   const rangeMetric=base=>{
     const value=base.distance===null?t('待确认'):base.distance;
     return h('span',{className:'paa-airbase-range','aria-label':t('airbase.range',{value})},
@@ -145,30 +140,8 @@ function render(h,EquipmentIcon,store,area,editor){
   };
   const heading=h('div',{className:'paa-airbase-heading'},h('h3',null,t('基地航空队')),
     h('span',{className:'paa-airbase-sortie-limit'},t('airbase.maxSortie',{number:view.map.maxSortieSquadrons})));
-  return h('section',{className:'paa-airbase','data-base-count':view.bases.length,'aria-label':t('基地航空队'),
-    'data-expandable':!!view.bases.length&&!editor?.disabled&&typeof editor?.onExpandedChange==='function'},
-    !view.bases.length?!view.locked?h('div',{className:'paa-airbase-heading paa-airbase-sync-heading'},
-      h('h3',null,t('基地航空队')),h('span',{className:'paa-airbase-summary-unit',role:'status','data-state':'pending'},t('airbase.syncing'))):
-    h('div',null,heading,h('div',{className:'paa-airbase-placeholder','data-state':'locked'},
-      h('div',{className:'paa-airbase-skeleton','aria-hidden':true},
-        h('span',{className:'paa-airbase-skeleton-title'}),h('span',null)),
-      h('div',{className:'paa-airbase-veil',role:'status'},
-        h('svg',{viewBox:'0 0 24 24',width:16,height:16,fill:'none',stroke:'currentColor',strokeWidth:1.8,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
-          h('rect',{x:5,y:10,width:14,height:11,rx:2}),h('path',{d:'M8 10V7a4 4 0 0 1 8 0v3'})),
-        h('span',null,t('待解锁'))))):
-    h('div',{className:'paa-airbase-disclosure','data-open':!!editor?.expanded},
-      h('div',{className:'paa-airbase-toggle',role:'button',tabIndex:0,'aria-expanded':!!editor?.expanded,
-        onClick:()=>{if(!editor?.disabled)editor?.onExpandedChange?.(!editor.expanded);},
-        onKeyDown:event=>{if(event.target===event.currentTarget&&(event.key==='Enter'||event.key===' ')){
-          event.preventDefault();event.currentTarget.click();
-        }}},heading,
-        h('div',{className:'paa-airbase-summary-collapse'},
-          h('div',{className:'paa-airbase-summary'},...view.bases.map(base=>
-            h('span',{className:'paa-airbase-summary-unit',key:base.id,title:baseName(base)},
-              h('strong',null,t('airbase.unit',{number:base.id})),targetMetric(base))))),
-        disclosureCue(h)),
-      h('div',{className:'paa-collapse','data-open':!!editor?.expanded,'aria-hidden':!editor?.expanded,inert:editor?.expanded?undefined:''},
-      h('div',{className:'paa-collapse-clip'},h('div',{className:'paa-airbase-list'},...view.bases.map(base=>{
+  return h('section',{className:'paa-airbase-editor','aria-label':t('基地航空队')},heading,
+      h('div',{className:'paa-airbase-list'},...view.bases.map(base=>{
         const targets=editor?h('div',{className:'paa-airbase-targets'},...[0,1].map(wave=>
           h('label',{key:wave,'data-tooltip':t('airbase.waveTarget',{wave:wave+1})},h('span',{className:'paa-airbase-wave','aria-hidden':true},wave+1),
             h('select',{'aria-label':t('airbase.baseWaveTarget',{name:baseName(base),wave:wave+1}),value:base.targets[wave]||'',disabled:editor.disabled,
@@ -189,6 +162,42 @@ function render(h,EquipmentIcon,store,area,editor){
         return h('div',{className:'paa-airbase-unit',key:base.id},
           h('div',{className:'paa-airbase-unit-heading'},h('strong',null,baseName(base)),
             modeBadge(base),h('span',{className:'paa-airbase-metrics'},airMetric(base),rangeMetric(base))),targets,slots);
-      }),warnings.length?h('p',{className:'paa-airbase-note',role:'status'},warnings.map(value=>t(value)).join('；')):null)))));
+      }),warnings.length?h('p',{className:'paa-airbase-note',role:'status'},warnings.map(value=>t(value)).join('；')):null));
 }
-module.exports={model,render,signature,planningSignature,relocationLabel};
+function strips(h,EquipmentIcon,view,{disabled,selected,onPreview,onPreviewEnd}){
+  if(!view)return null;
+  const label=t('基地航空队');
+  const heading=h('span',{className:'paa-airbase-strip-heading'},bomberIcon(h),h('span',null,t('airbase.shortName')));
+  if(!view.bases.length)return h('div',{className:'paa-airbase-empty',role:'status','data-state':view.locked?'locked':'pending'},
+    heading,t(view.locked?'待解锁':'airbase.syncing'));
+  const squads=view.bases.map(base=>{
+      const targets=base.targets.slice(0,2),playable=base.modeLabel==='防空'||base.modeLabel==='出击'&&targets.some(Boolean);
+      const name=base.nameIsFallback?t('airbase.name',{number:base.id}):base.name;
+      const nodes=targets.map(node=>node&&t('airbase.node',{node}));
+      const air=t('airbase.metric',{label:t(base.air.label),value:t(base.air.value)});
+      const destination=nodes[0]&&nodes[0]===nodes[1]?`${nodes[0]} ×2`:nodes.filter(Boolean).join(' → ');
+      const title=`${t(`airbase.region.${view.map.baseAreaId}`)} · ${name}`;
+      const tooltip=[title,...(base.modeLabel==='出击'
+        ?[t('airbase.bombingTargets',{targets:destination||t('未指定')})]:[]),air].join('\n');
+      const detail=[t('airbase.mode',{name,mode:t(base.mode)}),
+        ...nodes.flatMap((target,i)=>target?[t('airbase.waveDetail',{wave:i+1,target})]:[]),air,
+        t('airbase.range',{value:base.distance??t('待确认')})].join(' · ');
+      const interactive=playable&&!disabled;
+      return h('div',{key:base.id,role:'group',tabIndex:interactive?0:undefined,className:'paa-airbase-strip',
+        'data-mode':base.modeLabel,'data-selected':playable&&selected===base.id||undefined,
+        'aria-label':detail,'data-tooltip':tooltip,'data-tooltip-fast':true,
+        onPointerEnter:interactive?()=>onPreview(base.id):undefined,
+        onPointerLeave:interactive?()=>onPreviewEnd(base.id):undefined,
+        onFocus:interactive?event=>{if(event.currentTarget.matches(':focus-visible'))onPreview(base.id);}:undefined,
+        onBlur:interactive?event=>{if(!event.currentTarget.matches(':hover'))onPreviewEnd(base.id);}:undefined},
+        h('span',{className:'paa-airbase-unit-label'},
+          h('span',{className:'paa-airbase-id'},base.id),
+          h('span',{className:'paa-airbase-state'},t(base.modeLabel==='状态待确认'?'airbase.unknown':base.modeLabel))),
+        ...base.slots.map(slot=>h('span',{key:slot.number,className:'paa-airbase-mini-slot','data-relocating':slot.relocating||undefined,
+          ...(slot.item?{}:{'data-tooltip':t(slot.name)})},slot.item?h(EquipmentIcon,{item:slot.item,showName:true,focusable:!playable,
+            notes:[slot.count?t('airbase.loaded',{count:slot.count}):null,slot.state?t(slot.state):null].filter(Boolean)}):slot.unknown?'?':'–')));
+    });
+  return h('div',{className:'paa-airbase-strips',role:'group','aria-label':label},heading,
+    h('div',{className:'paa-airbase-units','data-count':squads.length},...squads));
+}
+module.exports={model,render,strips,planWarnings,signature,planningSignature,relocationLabel};

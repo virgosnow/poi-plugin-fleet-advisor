@@ -5,6 +5,158 @@ const preview=require('../../src/ui/maps/route_preview');
 const {previewForMap}=require('../../src/domain/routes/sortie_profile');
 const h=(type,props,...children)=>({type,props:props||{},children:children.flat()});
 const all=(node,p)=>!node||typeof node!=='object'?[]:[...(p(node)?[node]:[]),...(node.children||[]).flatMap(c=>all(c,p))];
+const impactAnimations=tree=>all(tree,n=>n.props.className==='paa-airstrike-impact')
+  .map(circle=>circle.children.find(n=>n.props.attributeName==='opacity'));
+test('strike preview flies from the base icon and preserves both waves',()=>{
+  for(const [area,target] of [['6-5','M'],['7-4','P'],['6-4','N']]){
+    const profile=previewForMap(area);
+    const teams=[1,2].map(id=>({id,modeLabel:'出击',targets:[target,target]}));
+    const draw=id=>preview(h,{profile,compact:true,airbases:teams,airstrikePreview:{id,sequence:2},showDetails:false});
+    const map=draw(2),flight=all(map,n=>n.props.className==='paa-airstrike-flight')[0];
+    assert(flight);assert.equal(all(map,n=>n.props.className==='paa-airstrike-track').length,1);
+    assert.equal(all(flight,n=>n.props.className==='paa-airstrike-track').length,0);
+    const waves=all(flight,n=>n.type==='animateMotion');assert.equal(waves.length,1);
+    const motion=waves[0].props;assert.equal(motion.repeatCount,'indefinite');
+    assert.deepEqual(motion.keyPoints.split(';').map(Number),[0,.5,.5,1,1]);
+    const [first,second]=impactAnimations(flight).map(n=>n.props.keyTimes.split(';').map(Number));
+    const [,arrival,departure]=motion.keyTimes.split(';').map(Number);
+    assert.equal(first[2],arrival);
+    assert(first[3]<second[2],'the first impact fades before the second peaks');
+    assert((second[2]-first[2])*parseFloat(motion.dur)<.5,'the second impact follows within half a second');
+    assert.equal(second[3],departure,'the plane holds at the target through the second impact');
+    const viewport=all(map,n=>n.props.className==='paa-map-viewport')[0];
+    assert.equal(viewport.children.at(-1).props.popover,'manual');
+    assert.equal(all(flight,n=>n.props.className==='paa-airstrike-origin').length,0);
+    const marker=all(map,n=>n.props.className==='paa-map-airbase')[0];
+    const icon=all(marker,n=>n.props.className==='paa-map-airbase-icon')[0];
+    assert(motion.path.startsWith(`M ${icon.props.x+20} ${icon.props.y+20} `));
+    const badges=all(map,n=>n.props.className==='paa-map-airstrike-marker');
+    assert.deepEqual(badges.map(n=>all(n,part=>part.type==='text')[0].children[0]),[1,2]);
+    assert.deepEqual(badges.map(n=>!!n.props['data-selected']),[false,true]);
+    teams[1].targets=['',target];
+    const single=draw(2);
+    assert.deepEqual(all(single,n=>n.type==='animateMotion')[0].props.keyPoints.split(';').map(Number),[0,.5,.5,1,1]);
+    assert.equal(all(single,n=>n.props.className==='paa-airstrike-impact').length,1);
+    teams[1].modeLabel='待机';teams[1].targets=[];
+    assert.equal(all(draw(2),n=>n.props.className==='paa-airstrike-flight').length,0);
+    assert.equal(all(draw(2),n=>n.props.className==='paa-airstrike-tracks').length,0);
+  }
+});
+test('defense patrol circles the chart base or the marked schematic origin on both map sizes',()=>{
+  const {positions}=require('../../src/ui/maps/airbase_markers');
+  for(const area of ['6-4','6-5','7-4'])for(const compact of [false,true]){
+    const profile=previewForMap(area),airbases=[{id:3,modeLabel:'防空',targets:[]}];
+    const map=preview(h,{profile,compact,airbases,airstrikePreview:{id:3},showDetails:false});
+    const find=cls=>all(map,n=>n.props.className===cls);
+    const ring=find('paa-airbase-patrol-ring')[0].props,svg=find('paa-airstrike-flight')[0].props;
+    const [, ,width,height]=svg.viewBox.split(' ').map(Number),base=positions[area];
+    const x=base?base.x+20:width*.085,y=base?base.y+20:height*.89;
+    const center=all(map,n=>n.children?.some(child=>child?.props===ring))[0];
+    assert.equal(center.props.transform,`translate(${x} ${y})`);
+    assert.equal(find('paa-airstrike-origin').length,base?0:1);
+    assert(x-ring.r>0&&y+ring.r<height);
+    assert.equal(find('paa-airbase-patrol-orbit')[0].children[0].props.transform,`translate(${ring.r} 0)`);
+    assert.equal(find('paa-airstrike-impact').length,0);assert.equal(find('paa-map-airstrike-marker').length,0);
+    assert.equal(all(preview(h,{profile,compact,airbases}),n=>n.props.className==='paa-airbase-patrol-orbit').length,0);
+  }
+});
+test('bombing tracks paint over ordinary nodes and under each highlighted node and its badges',()=>{
+  const area=previewForMap('7-4');
+  const origin=require('../../src/ui/maps/airbase_markers').positions['7-4'];
+  const start={x:origin.x+20,y:origin.y+20};
+  const {nodes}=require('../../src/ui/maps/map_assets').actualMapLayout('7-4',area.mapPreview);
+  for(const targets of [['J','P'],['P','J']])for(const fixedNodes of [false,true])for(const highlightPaths of [[['E','P']],[]]){
+    const base={id:1,modeLabel:'出击',targets};
+    const options={profile:{...area,highlightPaths},compact:true,fixedNodes,airbases:[base],sauryPoints:new Map([['P','秋刀鱼打捞点']]),showDetails:false};
+    const map=preview(h,{...options,airstrikePreview:{id:1}});
+    const motion=all(map,n=>n.type==='animateMotion')[0].props;
+    const points=motion.keyPoints.split(';').map(Number),times=motion.keyTimes.split(';').map(Number);
+    assert.equal(points.length,7);
+    assert(points[1]>0&&points[1]<points[3]&&points[3]<1);
+    assert.deepEqual(points,[0,points[1],points[1],points[3],points[3],1,1]);
+    const hits=impactAnimations(map).map(n=>n.props.keyTimes.split(';').map(Number)[2]);
+    assert.deepEqual(hits,[times[1],times[3]]);
+    const chart=all(map,n=>n.type==='svg'&&n.props.role==='group')[0];
+    const layer=chart.children.find(n=>n?.props?.className==='paa-airstrike-tracks');
+    assert.equal(layer.props.pointerEvents,'none');
+    const route=[start,...targets.map(id=>nodes.find(node=>node.id===id)),start];
+    assert.equal(layer.children.length,3);
+    const curves=layer.children.map(({props:{d}},i)=>{
+      const from=`M ${route[i].x} ${route[i].y} `;
+      assert(d.startsWith(from));assert(d.endsWith(` ${route[i+1].x} ${route[i+1].y}`));
+      return d.slice(from.length);
+    });
+    assert.equal(motion.path,[`M ${route[0].x} ${route[0].y}`,...curves].join(' '));
+    const markerNodes=chart.children.filter(n=>n?.props?.className?.startsWith('paa-map-node '));
+    assert(markerNodes.some(n=>n.props.key==='J'));
+    for(const marker of markerNodes){
+      const above=chart.children.indexOf(marker)>chart.children.indexOf(layer);
+      assert.equal(above,marker.props.className.split(' ').includes('active'),marker.props.key);
+    }
+    const target=markerNodes.find(n=>n.props.key==='P');
+    assert.equal(all(target,n=>n.props.className==='paa-map-saury-marker').length,1);
+    assert.equal(all(preview(h,options),n=>n.props.className==='paa-airstrike-tracks').length,0);
+  }
+});
+test('strike previews use one cruise speed on short, long, connecting and return legs',()=>{
+  const {flightLayers}=require('../../src/ui/maps/airstrike_overlay');
+  const start={x:20,y:20},near={id:'A',x:140,y:20},far={id:'B',x:140,y:380};
+  const positions=new Map([[near.id,near],[far.id,far]]);
+  const speeds=[];
+  for(const targets of [['A'],['B'],['A','B'],['B','A'],['B','B']]){
+    const {overlay}=flightLayers(h,{layout:{width:1200,height:720},airbase:{x:0,y:0},positions,
+      base:{id:1,modeLabel:'出击',targets},impactRadius:()=>12});
+    const motion=all(overlay,n=>n.type==='animateMotion')[0].props;
+    const times=motion.keyTimes.split(';').map(t=>Number(t)*parseFloat(motion.dur));
+    const route=[start,...[...new Set(targets)].map(id=>positions.get(id)),start];
+    for(let i=1;i<route.length;i++){
+      const from=route[i-1],to=route[i];
+      const flightTime=times[2*i-1]-times[2*i-2];
+      speeds.push(Math.hypot(to.x-from.x,to.y-from.y)/flightTime);
+    }
+    assert(Math.abs(times.at(-1)-times.at(-2)-.3)<1e-8,'the landing pause is independent of distance');
+  }
+  assert(speeds[0]>0&&speeds.every(speed=>Math.abs(speed-speeds[0])<1e-6));
+});
+test('the bomber climbs and lands only at the base, even on a very short hop',()=>{
+  const {flightLayers}=require('../../src/ui/maps/airstrike_overlay');
+  const positions=new Map([['A',{x:21,y:20}],['B',{x:600,y:400}]]);
+  for(const targets of [['A'],['B','B'],['A','B'],['B','A']]){
+    const {overlay}=flightLayers(h,{layout:{width:1200,height:720},airbase:{x:0,y:0},positions,
+      base:{id:1,modeLabel:'出击',targets},impactRadius:()=>12});
+    const motion=all(overlay,n=>n.type==='animateMotion')[0].props;
+    const travel=motion.keyTimes.split(';').map(Number);
+    const plane=all(overlay,n=>n.props.className==='paa-airstrike-plane')[0];
+    const scale=all(plane,n=>n.props.type==='scale')[0].props;
+    const shadow=all(plane,n=>n.props.type==='translate')[0].props;
+    const opacity=all(plane,n=>n.props.attributeName==='opacity')[0].props;
+    const [start,cruise,approach,land,end]=scale.keyTimes.split(';').map(Number);
+    assert.equal(start,0);assert(cruise>0&&cruise<travel[1]);
+    assert(approach>travel.at(-3)&&approach<land);
+    assert.equal(land,travel.at(-2));assert.equal(end,1);
+    assert.equal(scale.dur,motion.dur);
+    assert.equal(shadow.keyTimes,scale.keyTimes);assert.equal(opacity.keyTimes,scale.keyTimes);
+    assert.deepEqual(opacity.values.split(';').map(Number),[0,1,1,0,0]);
+    const sizes=scale.values.split(';').map(Number);
+    assert(sizes[0]>0&&sizes[0]<1);assert.deepEqual(sizes,[sizes[0],1,1,sizes[0],sizes[0]]);
+  }
+});
+test('bombing pulses follow the target radius for highlighted and inactive nodes in each map size',()=>{
+  const area=previewForMap('7-4'),base={id:1,modeLabel:'出击',targets:['J','P']};
+  for(const fixedNodes of [true,false])for(const highlightPaths of [[['J','P']],[]]){
+    const tree=preview(h,{profile:{...area,highlightPaths},compact:true,fixedNodes,airbases:[base],airstrikePreview:{id:1},showDetails:false});
+    const impacts=all(tree,n=>n.props.className==='paa-airstrike-impact');
+    assert.equal(impacts.length,2);
+    for(const [i,target] of base.targets.entries()){
+      const node=all(tree,n=>n.props.key===target&&n.props.className?.startsWith('paa-map-node '))[0];
+      const body=all(node,n=>n.type==='circle'&&/paa-map-(node-body|boss-hit)/.test(n.props.className))[0];
+      const radius=fixedNodes?node.props['data-marker-pixels']:body.props.r;
+      const sizes=all(impacts[i],n=>n.props.attributeName==='r')[0].props.values.split(';').map(Number);
+      assert.equal(sizes[2],radius*1.1);assert.equal(sizes[3],radius*1.6);
+      assert.equal(!!impacts[i].props.style?.transform,fixedNodes);
+    }
+  }
+});
 test('node formations preserve each alternative, inherited rows, ship order and non-battle nodes',()=>{
   const data=require('../../data/sortie/encounters/1-4.json').nodes.H.phases.base.patterns;
   const rows=nodeFormations('1-4','H');assert.equal(rows.length,data.length);
@@ -100,7 +252,17 @@ test('both map sizes mark selected airbase targets and the enlarged node details
   const shared={profile,nodeId:'I',onNode(){},onBackground(){},compact:true,nodePopup:true,showDetails:true,airbases:teams};
   for(const fixedNodes of [false,true]){
     const tree=preview(h,{...shared,fixedNodes,textOnly:!fixedNodes,enemyPortrait:e=>h('img',{alt:e.name}),equipmentIcon:()=>null});
-    const markers=all(tree,n=>n.props.className==='paa-map-airstrike-marker');assert.equal(markers.length,2);
+    const markers=all(tree,n=>n.props.className==='paa-map-airstrike-marker');assert.equal(markers.length,3);
+    const rings=all(tree,n=>n.props.className==='paa-map-airstrike-ring');assert.equal(rings.length,0);
+    const selected=preview(h,{...shared,fixedNodes,textOnly:!fixedNodes,airstrikePreview:{id:2}});
+    const selectedNodes=all(selected,n=>n.props.className?.startsWith('paa-map-node ')&&
+      all(n,child=>child.props.className==='paa-map-airstrike-ring').length);
+    assert.deepEqual(selectedNodes.map(n=>n.props.key),['I']);
+    const first=preview(h,{...shared,fixedNodes,textOnly:!fixedNodes,airstrikePreview:{id:1}});
+    assert.deepEqual(all(first,n=>n.props.className?.startsWith('paa-map-node ')&&
+      all(n,child=>child.props.className==='paa-map-airstrike-ring').length).map(n=>n.props.key).sort(),['I','M']);
+    const missing=preview(h,{...shared,fixedNodes,textOnly:!fixedNodes,airstrikePreview:{id:3}});
+    assert.equal(all(missing,n=>n.props.className==='paa-map-airstrike-ring').length,0);
     const target=all(tree,n=>['img','button'].includes(n.props.role)&&n.props['aria-label']?.startsWith('I 点'))[0];
     const details=all(tree,n=>n.props['aria-label']==='攻击此点的基地航空队');
     if(!fixedNodes){assert.equal(details.length,0);assert.match(target.props['data-tooltip'],/第一航空队第 1 波/);
