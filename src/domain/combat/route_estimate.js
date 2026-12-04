@@ -7,6 +7,7 @@ const {routeEncounters}=require('./combat_encounters');
 const {projectedHull}=require('./combat_projection');
 const {rankThreats,nodeThreat,equipmentLookup,simulateNodeThreat,uniqueThreatCandidates}=require('./combat_threat');
 const battle=require('./combat_battle');
+const spotting=require('./day_spotting');
 const landBase=require('./land_base');
 const air=require('./combat_air_asw');
 const {buildGroundAttack}=require('./combat_ground');
@@ -65,13 +66,13 @@ function spottingAtNode(store,targets,losses,step,context){
   const state=power!==null&&step.required?(power>=step.required.supremacy?'supremacy':power>=step.required.superiority?'superiority':null):null;
   if(!state)return null;
   return targets.map((target,i)=>{
-    if(![3,4,5,6,8,9,10,21].includes(Number(target.master.api_stype)))return null;
+    if(!spotting.supportsShipType(target.master.api_stype))return null;
     const planes=target.after.slots.map((id,slot)=>({item:target.items.find(item=>item.id===id),slot})).filter(row=>[10,11].includes(row.item?.type));
     if(!planes.some(row=>{
       const count=losses[i]?.slots?.[row.slot];
       return Array.isArray(count)?(count[0]+count[1])/2>=1:Number.isFinite(count)?count>=1:Number(target.master.api_maxeq?.[row.slot])>0;
     }))return null;
-    const reading=require('./day_spotting').read(target,store,i===0,context);
+    const reading=spotting.read(target,store,i===0,context);
     const rates=reading.ci?.rates?.[state]?.rows||[];
     return reading.attacks.map((mode,k)=>({...mode,chance:rates[k]?.chance})).filter(mode=>Number.isFinite(mode.chance));
   });

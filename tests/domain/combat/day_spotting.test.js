@@ -35,6 +35,16 @@ test('spotting shares fleet observation terms but uses the correct DA coefficien
  assert.equal(power,'昼战连击\n攻击力：126 × 2击');assert.equal(notes,'需空优／空确及可用水侦／水爆。');
  assert.equal(b.detail.match(/昼战连击/g).length,1);assert.equal(JSON.stringify(f.store),before);
 });
+test('a seaplane tender can roll a day double at the boss while its bomber survives and the fleet has superiority',()=>{
+ const f=setup([2,2,11,22]);f.store.const.$ships[1].api_stype=16;
+ const targets=f.targets(),context=observation.createContext(f.store,targets);
+ const {spottingAtNode}=require('../../../src/domain/combat/route_estimate');
+ const step={before:{min:46,max:46},required:{superiority:41,supremacy:81}};
+ const modes=spottingAtNode(f.store,targets,[{slots:{2:[1,1]}}],step,context)[0];
+ assert.equal(modes[0].id,'doubleAttack');assert(modes[0].chance>0);
+ assert.equal(spottingAtNode(f.store,targets,[{slots:{2:[0,0]}}],step,context)[0],null);
+ assert.equal(spottingAtNode(f.store,targets,[],{...step,before:{min:9,max:9}},context),null);
+});
 test('each surface CI has its own power and exclusive priority rate before double attack',()=>{
  const f=setup([3,3,10,19,4,12]),b=f.read(),rows=b.ci.rates.superiority.rows;
  assert.deepEqual(rows.map(r=>r.label),['主主 CI','主彻 CI','主电 CI','主副 CI','昼战连击']);

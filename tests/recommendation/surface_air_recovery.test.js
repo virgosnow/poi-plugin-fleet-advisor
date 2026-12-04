@@ -41,6 +41,14 @@ test('both sides of the comparison use the same planned land-base waves',()=>{
  assert.notEqual(result,f.base);assert(seen.length>=2);assert(seen.every(value=>value===bases));
  assert.deepEqual(bases[0].targets,['A','A']);
 });
+test('surface recovery keeps an achieved boss air goal even when enroute parity and sampled combat improve',()=>{
+ const f=setup();f.base.scores={...f.scores,airRankingTier:3};
+ const run=tier=>recoverSurfaceAir({...f,preservesAir:()=>true,valid:()=>true,scoreFor:r=>r.scores,
+   makeTrial:scheme=>({scheme,route:f.route,scores:{...f.scores,airRankingTier:tier}}),
+   assess:({report})=>reading(!waterOnlyBattleships(f.store,report.scheme).length)});
+ assert.equal(run(0),f.base);assert.equal(run(2),f.base);
+ assert.notEqual(run(3),f.base);
+});
 test('gun-armed battleship without a fighter can gain spotting when the comparison supports it',()=>{
  const f=setup();
  for(const id of [109,110,111]){

@@ -99,6 +99,39 @@ test('small fleets can still free a gun slot for necessary water fighter cover',
   assert(reading(store,fit,ref).estimate.margins.superiority.min>=0);
 });
 
+test('a small surface fleet can cover 2-2 with distinct bomber copies while retaining guns and opening torpedoes',()=>{
+  const store=fixture(),ships=[];
+  for(const [key,type,name,aa] of [[8101,2,'主砲',0],[8102,22,'甲標的 甲型',0],[8103,10,'水偵',0],
+    [8104,11,'瑞雲12型',3],[8105,45,'二式水戦改(熟練)',5]]){
+    store.const.$equips[key]={api_id:key,api_name:name,api_type:[0,0,type,type],api_tyku:aa};
+  }
+  for(const [i,stype,capacity] of [[1,6,7],[2,16,6],[3,3,2]]){
+    const slots=[1,2,3,4].map(k=>i*1000+k),max=[0,0,capacity,0];
+    store.const.$ships[i]={...store.const.$ships[1],api_id:i,api_stype:stype,api_slot_num:4,api_maxeq:max};
+    store.const.$shipTypes[stype]={api_equip_type:{2:1,10:1,11:1,22:1,45:1}};
+    store.info.ships[i]={...store.info.ships[1],api_id:i,api_ship_id:i,api_slot:slots,api_onslot:max};
+    slots.forEach((id,k)=>{store.info.equips[id]={api_id:id,api_slotitem_id:[8101,8101,8103,8102][k],api_level:0};});
+    store.info.equips[8200+i]={api_id:8200+i,api_slotitem_id:8104,api_level:0,api_alv:7};
+    ships.push({id:i,slots,ex:-1});
+  }
+  store.info.equips[8301]={api_id:8301,api_slotitem_id:8105,api_level:0,api_alv:7};
+  const base={fleet:1,ships},before=structuredClone(base),ref={status:'known',enemyAirPower:27,paths:[['E','K']],
+    nodes:[{id:'E',enemyAirPower:0,antiAir:{status:'known',fixed:0,proportion:0}},{id:'K',enemyAirPower:27,boss:true}]};
+  const fit=(reference,held=[])=>airLoadout(store,base,availableEquipment(store),41,reference,'superiority',held);
+  const result=fit(ref);
+  assert.deepEqual(result.ships.map(e=>types(store,e)),ships.map(()=>[2,2,11,22]));
+  assert.equal(new Set(result.ships.map(e=>e.slots[2])).size,3);
+  assert.equal(reading(store,result,ref).estimate.boss.before.min,46);
+  assert.deepEqual(base,before);
+  const severe={...ref,nodes:[{...ref.nodes[0],antiAir:{status:'known',fixed:7,proportion:0}},ref.nodes[1]]};
+  const fallback=fit(severe);
+  assert(fallback.ships.some(e=>e.slots.includes(8301)));
+  assert(!fallback.ships.some(e=>types(store,e).includes(11)),'a failed bomber package is rolled back before fighter fitting');
+  const locked=fit(ref,[{id:1,keep:{2:true}}]);
+  assert.equal(locked.ships[0].slots[2],ships[0].slots[2]);
+  assert(locked.ships.some(e=>e.slots.includes(8301)));
+});
+
 function jetCarrierFixture(){
   const store=carrierFixture([34,21,10,6]);store.info.resources=[1000,1000,1000,1000];
   Object.assign(store.const.$shipTypes[11].api_equip_type,{56:1,57:1});

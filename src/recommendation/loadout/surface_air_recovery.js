@@ -37,7 +37,8 @@ function unfinishedSurfaceShips(store,scheme,includeCruisers){
     ...(includeCruisers?fighterHeavyCruisers(store,scheme):[])])];
 }
 function preservesRoles(before,after){
-  if((after.openingTorpedoCount??0)<(before.openingTorpedoCount??0)||
+  if((after.airRankingTier??0)<(before.airRankingTier??0)||
+    (after.openingTorpedoCount??0)<(before.openingTorpedoCount??0)||
     (after.groundAttack?.bonus??0)+1e-9<(before.groundAttack?.bonus??0)||
     (after.antiAirDefense?.value??0)+1e-9<(before.antiAirDefense?.value??0))return false;
   if(before.aswCombat?.status!=='known')return true;

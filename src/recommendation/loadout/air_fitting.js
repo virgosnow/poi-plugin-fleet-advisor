@@ -60,6 +60,7 @@ function airLoadoutCore(store,scheme,inventory,required,reference,goal='superior
     equivalentKeys:new Map(inventory.map(row=>{const item=store.info.equips[row.id];return [row.id,JSON.stringify([item.api_slotitem_id,item.api_level,item.api_alv])];}))
   };
     result.waterFighters=result.fighters.filter(i=>Number(i.master.api_type[2])===45);
+    result.seaplaneBombers=inventory.filter(i=>Number(i.master.api_type[2])===11);
     result.utilityNonFighters=result.utility.filter(i=>![6,56].includes(Number(i.master.api_type[2])));
     result.attackersByType=new Map([7,8,57].map(type=>[type,result.attackers.filter(i=>Number(i.master.api_type[2])===type)]));
     return result;
@@ -367,6 +368,29 @@ function airLoadoutCore(store,scheme,inventory,required,reference,goal='superior
       if(!best)break;replace(best.position,best.item.id);
     }
     improve(carrier,true);
+    // Try covering the whole route with the fleet's existing observation slots
+    // before consuming a gun or a scout for a dedicated water fighter.
+    if(useWaterFighters&&reference?.status==='known'&&reference.enemyAirPower>0&&
+      pools.seaplaneBombers.length&&total().min<required){
+      const previous=[];
+      let covered=false;
+      const observationSlots=positions.filter(p=>{
+        const old=slots.get(p.shipId)[p.slot],master=store.const.$equips[store.info.equips[old]?.api_slotitem_id];
+        return !carrier(p)&&!protectedAttackSlots.has(p.shipId+':'+p.slot)&&
+          [10,11].includes(typeOf(old))&&Number(master.api_type[3])!==50;
+      });
+      for(const position of observationSlots.sort((a,b)=>capacity(b)-capacity(a))){
+        const choices=alternatives(position,pools.seaplaneBombers)
+          .filter(item=>contribution(position,item.id).min>position.current.min)
+          .sort((a,b)=>contribution(position,b.id).min-contribution(position,a.id).min||
+            Number(b.master.api_baku||0)-Number(a.master.api_baku||0)||a.id-b.id);
+        if(!choices.length)continue;
+        previous.push([position,slots.get(position.shipId)[position.slot]]);
+        replace(position,choices[0].id);
+        if(total().min>=required&&routeAirMeets(totalAir(),reference,goal)===true){covered=true;break;}
+      }
+      if(!covered)for(const [position,id] of previous.reverse())replace(position,id);
+    }
     // Cruise-ship water fighters are a fallback once carrier non-attack slots
     // and expendable strike slots cannot close the gap. Eligibility is checked
     // on the actual ship and slot.

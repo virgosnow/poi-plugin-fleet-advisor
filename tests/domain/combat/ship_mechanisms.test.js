@@ -17,6 +17,24 @@ function setup(name='测试舰',type=2){
   return {store,draft,equip,read,worn};
 }
 
+test('Mikuma Kai Ni Toku can spot with two guns and a seaplane bomber, including when carrying a midget submarine',()=>{
+  const f=setup('三隈改二特',16);
+  f.store.const.$ships[1].api_slot_num=4;
+  f.store.const.$ships[1].api_maxeq=[2,3,6,2];
+  f.store.info.ships[1].api_onslot=[2,3,6,2];
+  f.draft.slots=[f.equip('試製20.3cm(4号)連装砲',2),f.equip('15.5cm三連装砲',2),
+    f.equip('晴嵐(六三一空)',11),f.equip('甲標的 甲型',22)];
+  f.worn();
+  const {superiorityBeneficiaries}=require('../../../src/recommendation/scoring');
+  const count=()=>superiorityBeneficiaries(f.store,{ships:[f.draft]});
+  const badge=f.read('spotting');
+  assert.equal(badge.label,'昼战连击');assert.equal(badge.state,'conditional');
+  assert.deepEqual(badge.attacks.map(a=>[a.multiplier,a.hits]),[[1.2,2]]);
+  assert.equal(count(),1);
+  f.draft.slots[2]=f.equip('二式水戦改(熟練)',45);
+  assert.equal(f.read('spotting'),undefined);assert.equal(count(),0);
+});
+
 test('Momochi has a confirmed beaching label for drafted land units, with the proper override priority',()=>{
   const f=setup('第百一号輸送艦改',17),unit=f.equip('九七式中戦車(チハ)',52),kami=f.equip('特二式内火艇',46),rocket=f.equip('WG42 (Wurfgerät 42)',37);
   f.draft.slots[0]=unit;f.worn();
@@ -236,7 +254,7 @@ test('spotting uses full slot capacity, appropriate guns and recon rather than w
   f.draft.slots[1]=f.equip('穿甲弹',19);assert(!f.read('spotting'),'main + AP alone is not spotting');
   f.draft.ex=f.equip('副炮',4);assert.match(f.read('spotting').detail,/主彻 CI/);
   f.store.info.ships[1].api_nowhp=7;assert.equal(f.read('spotting').state,'blocked');
-  f.store.const.$ships[1].api_stype=16;assert(!f.read('spotting'),'seaplane tender is not a gun spotting ship');
+  f.store.const.$ships[1].api_stype=11;assert(!f.read('spotting'),'carrier shelling does not use surface gun spotting');
 });
 
 test('day double attack shows per-hit power after the daytime cap and retains CI and availability distinctions',()=>{

@@ -3,6 +3,7 @@ const {snapshotMemo}=require('../fleet/equipment_planner');
 // Shared equipment effects; badges use reference power, ranking keeps its bounded proxy.
 const rules=require('../../../data/installation_effects.json');
 const attack=require('./attack_power');
+const spotting=require('./day_spotting');
 const nightCI=require('./night_cutin');
 const {airPower}=require('../fleet/fleet_metrics');
 const {estimateRouteAir}=require('../routes/route_air');
@@ -165,7 +166,7 @@ function groundBadge(target,store,{profile,context,conditionalDayDouble=false}={
   // inventing an air state or changing route-aware recommendation scoring.
   const conditional=conditionalDayDouble&&!profile;
   const taiha=Number(target.ship?.api_maxhp)>0&&Number(target.ship?.api_nowhp)/Number(target.ship.api_maxhp)<=.25;
-  const doubleCapable=!carrier&&[3,4,5,6,8,9,10,21].includes(Number(target.master.api_stype))&&!taiha&&scout&&
+  const doubleCapable=!carrier&&spotting.supportsShipType(target.master.api_stype)&&!taiha&&scout&&
     target.items.filter(e=>[1,2,3,38].includes(e.type)).length>=2;
   const double=r=>doubleCapable&&(conditional||context?.combatPlanes&&['superiority','supremacy'].includes(context.states.get(r.node)));
   const attacks=rows.map(r=>({target:r.target,label:r.label,node:r.node,

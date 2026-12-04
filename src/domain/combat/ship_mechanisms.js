@@ -329,7 +329,7 @@ function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDo
     const light=illumination(target);if(light)badges.push(light);
     const main=items.filter(mainGun).length,secondary=items.some(e=>e.type===4);
     const planes=aircraftSlots(target).filter(x=>[10,11].includes(x.equipment.type));
-    if([3,4,5,6,8,9,10,21].includes(Number(target.master.api_stype))&&(main>=2||main>=1&&secondary)&&planes.length){
+    if(spotting.supportsShipType(target.master.api_stype)&&(main>=2||main>=1&&secondary)&&planes.length){
       // Zero capacity is structural; observed losses do not affect draft tags.
       const live=planes.some(x=>x.planes>0),unknown=!live&&planes.some(x=>x.planes===null);
       const taiha=damaged(ship,0.25);
