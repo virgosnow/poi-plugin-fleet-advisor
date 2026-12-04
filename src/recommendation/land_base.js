@@ -19,6 +19,26 @@ const enemyCatalog=new Map(require('../../data/sortie/enemy_catalog.json').enemi
 const upper=value=>Array.isArray(value)?Math.max(...value):value;
 const normalizeId=slot=>Number(slot?.itemId??slot?.api_slotid??0);
 const unique=values=>[...new Set(values)];
+// Action tags belong to a region, but the sortie limit belongs to a map.
+// Assigned waves and explicit modes take precedence over inherited sortie tags.
+function planSortieModes(store,area,bases){
+  const map=mapFor(area);
+  if(!map||!Array.isArray(bases)||bases.length<=map.maxSortieSquadrons)return bases;
+  const observed=new Map((store?.info?.airbase||[]).filter(base=>Number(base.api_area_id)===map.baseAreaId)
+    .map(base=>[Number(base.api_rid),base.api_action_kind]));
+  const spare=[];
+  let assigned=0;
+  for(const base of bases){
+    if(Number(base.areaId)!==map.baseAreaId)continue;
+    const mode=base.modePlanned||base.modeLocked?base.mode:observed.get(Number(base.rid))??base.mode;
+    if(base.targets?.some(Boolean)||base.modeLocked&&Number(mode)===1)assigned++;
+    else if(Number(mode)===1)spare.push(base);
+  }
+  const free=Math.max(0,map.maxSortieSquadrons-assigned);
+  if(spare.length<=free)return bases;
+  const standby=new Set(spare.sort((a,b)=>a.rid-b.rid).slice(free));
+  return bases.map(base=>standby.has(base)?{...base,mode:0,modePlanned:true}:base);
+}
 function sourceBases(store,area){
   const map=mapFor(area);if(!map)return [];
   return (Array.isArray(store?.info?.airbase)?store.info.airbase:[]).filter(b=>Number(b.api_area_id)===map.baseAreaId)
@@ -582,7 +602,8 @@ function recommendLandBases(store,{area,routeNodes,scheme,bases,lockedSlots=[]}=
     }else if(defenseAvailable&&remaining.some(base=>Number(base.rid)===defenseRid&&!base.targetsLocked&&!base.modeLocked))
       warnings.push('未找到可确认就绪的防空战斗机');
   }
-  return {status:chosen.size&&!warnings.length?'ready':warnings.length?'partial':'unknown',bases:sortBases(store,result,lockedSlots),warnings:unique(warnings)};
+  return {status:chosen.size&&!warnings.length?'ready':warnings.length?'partial':'unknown',
+    bases:planSortieModes(store,area,sortBases(store,result,lockedSlots)),warnings:unique(warnings)};
 }
 // Assign already-fitted aircraft from a bounded, fleet-specific reference.
 // This does not run a new aircraft search or treat scenario counts as actual
@@ -755,5 +776,5 @@ function prioritizeTargets(store,{area,routeNodes,bases,scheme,diagnostics}={}){
   const alternatives=otherTargets.map(({index,targets})=>next.map((base,i)=>i===index?{...base,targets}:base));
   return {bases:changed?next:bases,changed,warnings,alternatives};
 }
-module.exports={eligiblePlane,planeCapacity,inventory,sourceBases,nodesFor,nodeRadius:land.nodeRadius,
+module.exports={eligiblePlane,planeCapacity,inventory,sourceBases,planSortieModes,nodesFor,nodeRadius:land.nodeRadius,
   inspectSquadron:land.inspectSquadron,validatePlan,recommendLandBases,aircraftAlternatives,prioritizeTargets};

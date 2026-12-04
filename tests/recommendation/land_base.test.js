@@ -602,6 +602,28 @@ test('a manually assigned third sortie and manually locked modes are preserved',
 });
 
 
+test('6-4 plans standby for excess sortie tags while preserving the team actually assigned to fly',()=>{
+ const s=setup(),before=JSON.stringify(s.info.airbase),draft=base.sourceBases(s,'6-4');
+ const modes=bases=>bases.map(b=>[b.rid,b.mode,!!b.modePlanned]);
+ assert.deepEqual(modes(base.planSortieModes(s,'6-4',draft.slice().reverse())),[[2,0,true],[1,1,false]]);
+ assert.equal(base.planSortieModes(s,'6-5',draft),draft);
+ draft[1].targets=['N','N'];draft[1].targetsLocked=true;
+ const result=base.recommendLandBases(s,{area:'6-4',routeNodes:['N'],bases:draft});
+ assert.deepEqual(modes(result.bases),[[1,0,true],[2,1,true]]);
+ assert.deepEqual(result.bases.map(b=>b.targets),[[],['N','N']]);
+ assert.equal(base.planSortieModes(s,'6-4',result.bases),result.bases);
+ assert.deepEqual(modes(draft),[[1,1,false],[2,1,false]]);
+ assert.equal(JSON.stringify(s.info.airbase),before);
+ // Restored drafts can contain yesterday's action tags. Keep today's defense,
+ // retreat or rest unless the player explicitly planned a different mode.
+ for(const mode of [0,2,3,4]){
+   s.info.airbase[0].api_action_kind=mode;
+   assert.equal(base.planSortieModes(s,'6-4',draft),draft);
+ }
+ s.info.airbase[0].api_action_kind=1;draft[0].modeLocked=true;
+ assert.equal(base.planSortieModes(s,'6-4',draft),draft);
+});
+
 test('6-4 one squadron can split one wave to an observed en-route risk and one to Boss',()=>{
  const s=setup(),draft=base.sourceBases(s,'6-4');draft[0].targets=['N','N'];draft[0].slots[0].locked=true;
  const diagnostics={journeys:{samples:32},nodes:[{id:'A',visits:32,severe:4},{id:'C',visits:28,severe:12},{id:'N',visits:16,severe:2}]};
