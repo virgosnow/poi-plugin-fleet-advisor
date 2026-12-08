@@ -158,6 +158,10 @@ function routeProfilePaths(route,option){
   const paths=option.fallback?routePlans.fleetPaths(route,option):routePlans.optionPaths(option);
   return paths.length?paths:[option.nodes];
 }
+function favorNightDoubleAttack(profile){
+  const night=profile?.counts?.night?.minimum;
+  return night>0&&night*2>=profile.counts.surface?.maximum;
+}
 function candidatePathScores(store,seed,option,airGoal,area,rows){
   const profile=profileForRoute(area,seed.route,routeProfilePaths(seed.route,option));
   return scoreRoute(seed.route,profile,rows,airGoal,area,store,seed.scheme);
@@ -356,7 +360,7 @@ function calculateBatch(store,batch,onProgress){
         kind==='opening'?oneOneOpeningLoadout(store,seed.scheme,inventory):
         kind==='surface'?surfaceLoadout(store,seed.scheme,inventory,area,phase,seed.profile,args.heldSlots):
         kind==='night'?seed.profile?.counts?.night?.maximum?
-          nightLoadout(store,seed.scheme,inventory,{normalizeGuns:area==='5-3',nightBattles:seed.profile.counts.night.maximum,heldSlots:args.heldSlots}):null:
+          nightLoadout(store,seed.scheme,inventory,{normalizeGuns:favorNightDoubleAttack(seed.profile),nightBattles:seed.profile.counts.night.maximum,heldSlots:args.heldSlots}):null:
         gearVariant(store,seed.scheme,inventory,kind,seed.profile,area,phase,{heldSlots:args.heldSlots});
       if(variant){attempts++;singles.push(evaluate(rows,variant));}
     }
@@ -372,7 +376,7 @@ function calculateBatch(store,batch,onProgress){
           kind==='ground'?groundLoadout(store,combined,inventory,{profile:seed.profile,heldSlots:args.heldSlots,airReference:reference,packages:batch.finalGround===true}):
           kind==='surface'?surfaceLoadout(store,combined,inventory,area,phase,seed.profile,args.heldSlots):
           kind==='night'?seed.profile?.counts?.night?.maximum?
-            nightLoadout(store,combined,inventory,{normalizeGuns:area==='5-3',nightBattles:seed.profile.counts.night.maximum,heldSlots:args.heldSlots}):null:
+            nightLoadout(store,combined,inventory,{normalizeGuns:favorNightDoubleAttack(seed.profile),nightBattles:seed.profile.counts.night.maximum,heldSlots:args.heldSlots}):null:
             gearVariant(store,combined,inventory,kind,seed.profile,area,phase,{heldSlots:args.heldSlots});
         if(variant){
           combined=variant;changes++;
@@ -1372,13 +1376,18 @@ function* searchNormalFleet(store,args,selectedOptions,allowCompact=true){
       if(airGoal!=='supremacy'&&!option.resourceGoal&&!transportFarming.applies(option)&&!sauryFarming.applies(option)){
         const before={...item,scheme,route,profile,scores};
         const allowed=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
-        const recovered=require('./loadout/surface_air_recovery').recoverSurfaceAir({store,base:before,option,
+        let recovered=require('./loadout/surface_air_recovery').recoverSurfaceAir({store,base:before,option,
           inventory:allowed,heldSlots:args.heldSlots||[],landBases:args.landBases,
           makeTrial:proposal=>{
             const fitted=completeCombatLoadout(store,proposal,allowed,{area,asw:false,profile,heldSlots:args.heldSlots});
             return evaluateCandidate(fitted.ships.map(entry=>ctx.byId.get(entry.id)),fitted,true);
           },scoreFor:row=>pathScores(row,option),valid:row=>validFor(row,option)&&reachable(row,option)&&executable(row)&&
             (!before.guideSuitable||row.guideSuitable)});
+        recovered=require('./loadout/boss_scout').compareBossScout({store,base:recovered,option,
+          inventory:allowed,heldSlots:args.heldSlots,landBases:args.landBases,makeTrial:proposal=>{
+            const trial=evaluateCandidate(proposal.ships.map(s=>ctx.byId.get(s.id)),proposal,'asEquipped');
+            return trial&&validFor(trial,option)&&executable(trial)&&(!before.guideSuitable||trial.guideSuitable)?trial:null;
+          }});
         if(recovered!==before){scheme=recovered.scheme;route=recovered.route;
           profile=profileForRoute(area,route,routeProfilePaths(route,option));scores=pathScores(recovered,option);
           donorShipIds=recovered.donorShipIds;routeAfterEquipPending=recovered.routeAfterEquipPending;}
@@ -1516,7 +1525,7 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
     kind==='air'?fitAirForPriority(store,current,inventory,initial.scores.airGoalRequired,initial.scores.routeAirReference,'superiority',heldSlots,initial.scores):
     kind==='ground'?groundLoadout(store,current,inventory,{profile:initial.profile,heldSlots,airReference:initial.scores.routeAirReference}):
     kind==='opening'?oneOneOpeningLoadout(store,current,inventory):
-    kind==='night'?nightLoadout(store,current,inventory,{normalizeGuns:area==='5-3',nightBattles:initial.profile.counts.night.maximum,heldSlots}):
+    kind==='night'?nightLoadout(store,current,inventory,{normalizeGuns:favorNightDoubleAttack(initial.profile),nightBattles:initial.profile.counts.night.maximum,heldSlots}):
     gearVariant(store,current,inventory,kind,initial.profile,area,phase,{heldSlots});
   let combined=base;
   for(const kind of kinds){
@@ -1728,6 +1737,15 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
       inventory,heldSlots,landBases,makeTrial:evaluate,scoreFor:row=>row.scores,
       valid:row=>preservesCombat(row)&&routePlans.fleetRequirementAssessment(row.route,selectedRoute).eligible&&
         routePlans.strategyAssessment(row.route,selectedRoute)?.eligible!==false});
+    const scoutFloor=baselineEligible&&require('./loadout/combat_floor').createCombatFloor(store,baselineCandidate.scheme,baselineCandidate.profile,
+      {allowAswReassignment:baselineCandidate.profile?.counts?.surface?.maximum>0,allowScoutTradeoff:true});
+    checked=require('./loadout/boss_scout').compareBossScout({store,base:checked,option:selectedRoute,
+      inventory,heldSlots,landBases,makeTrial:proposal=>{
+        const trial=evaluate(proposal,true);
+        return trial&&(!scoutFloor||scoutFloor(trial.scheme)&&
+          (trial.scores.openingTorpedoCount??0)>=(baselineCandidate.scores.openingTorpedoCount??0))&&routePlans.fleetRequirementAssessment(trial.route,selectedRoute).eligible&&
+          routePlans.strategyAssessment(trial.route,selectedRoute)?.eligible!==false?trial:null;
+      }});
   }
   return {scheme:checked.scheme,variants:candidates.length,selectedPath:selectedRoute?(routePlans.optionPaths(selectedRoute).length>1?checked.planning.nodes:selectedRoute.nodes):checked.evidence.selectedPath,
     pathChance:selectedRoute?(routePlans.strategyAssessment(checked.route,selectedRoute)?.chance||routePlans.optionPlanning(checked.route,selectedRoute).chance):checked.evidence.pathChance};

@@ -6,7 +6,7 @@ const {openingASW}=require('../../domain/combat/opening_asw');
 const guns=new Set([1,2,3]),fighters=new Set([6,45,56]),spotters=new Set([10,11]);
 const carriers=new Set([7,11,18]);
 
-function createCombatFloor(store,baseline,profile,{allowAswReassignment=false,allowCarrierAttackTradeoff=false}={}){
+function createCombatFloor(store,baseline,profile,{allowAswReassignment=false,allowCarrierAttackTradeoff=false,allowScoutTradeoff=false}={}){
   const surface=profile?.counts?.surface?.maximum;
   const day=!Number.isFinite(surface)||surface>Number(profile?.counts?.night?.maximum||0);
   const asw=Number(profile?.counts?.asw?.maximum||0)>0||Number(profile?.counts?.mixedAsw?.maximum||0)>0;
@@ -33,7 +33,7 @@ function createCombatFloor(store,baseline,profile,{allowAswReassignment=false,al
     const moreFighters=count(fighters)>old.fighters;
     if(day&&moreFighters&&!old.carrier){
       if(count(guns)<Math.min(2,old.guns))return false;
-      if(old.guns>=2&&old.spotters>0&&count(spotters)===0)return false;
+      if(!allowScoutTradeoff&&old.guns>=2&&old.spotters>0&&count(spotters)===0)return false;
     }
     if(day&&moreFighters&&old.carrier){
       if(old.strike&&!types.some(t=>[7,8,57].includes(t)))return false;
