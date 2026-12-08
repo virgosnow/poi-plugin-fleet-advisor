@@ -140,6 +140,29 @@ test('enlarged-map cleanup removes imperative node scaling before React reuses t
   compact.props.ref(null);
 });
 
+test('strike badge scaling is cleared when a fishing marker reuses its group',()=>{
+  const render=require('../../src/ui/maps/route_preview'),{previewForMap}=require('../../src/domain/routes/sortie_profile');
+  const profile=previewForMap('6-5');profile.edgeProbabilities=[{from:'G',to:'H',probability:.3}];
+  const findSvg=tree=>{
+    if(!tree||typeof tree!=='object')return null;
+    if(tree.type==='svg'&&tree.props.role==='group')return tree;
+    return (tree.children||[]).flat(Infinity).map(findSvg).find(Boolean);
+  };
+  const svgNode=findSvg(render(h,{profile,compact:true})),attributes=new Map();
+  const badge={parentNode:{getScreenCTM:()=>({a:2,b:0})},
+    setAttribute(name,value){attributes.set(name,value);},removeAttribute(name){attributes.delete(name);}};
+  let resize,hasStrike=true;
+  const svg={getScreenCTM:()=>({a:.5,b:0}),querySelectorAll:selector=>selector==='[data-strike-size]'&&hasStrike?[badge]:[],
+    ownerDocument:{defaultView:{ResizeObserver:class{constructor(fn){resize=fn;}observe(){}disconnect(){}}}}};
+  svgNode.props.ref(svg);
+  assert.equal(attributes.get('transform'),'scale(3.25)');
+  hasStrike=false;resize();
+  assert.equal(attributes.has('transform'),false,'a fish-only group must not retain strike scaling');
+  hasStrike=true;resize();assert.equal(attributes.get('transform'),'scale(3.25)');
+  svgNode.props.ref(null);
+  assert.equal(attributes.has('transform'),false,'ref replacement must also clear the imperative transform');
+});
+
 const geometryLabel=(extra={})=>({x:200,y:120,dx:1,dy:0,geometry:true,width:29.5,
   fromX:80,fromY:120,toX:320,toY:120,...extra});
 const placeOne=(label,extra={})=>placeProbabilityLabels({labels:[label],

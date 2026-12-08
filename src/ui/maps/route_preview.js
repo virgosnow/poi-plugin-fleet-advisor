@@ -97,14 +97,15 @@ const selectionMarker=(h,node,radius,real)=>{
 // Enlarged maps use screen-sized markers, while positions and route sprites
 // still follow the map's viewBox. Never scale a node around the map origin.
 const mapGeometryRef=(layout,compact,fixedNodes)=>{
-  let observer,scaledMarkers=[],settleTimer=null;
+  let observer,scaledMarkers=[],scaledBadges=[],settleTimer=null;
   return svg=>{
     observer?.disconnect();
     if(settleTimer!==null){clearTimeout(settleTimer);settleTimer=null;}
     // React does not own these transforms. Clear them when this ref is
     // replaced, so a reused circle cannot retain the enlarged-map scale.
     for(const marker of scaledMarkers)marker.removeAttribute('transform');
-    scaledMarkers=[];if(!svg)return;
+    for(const badge of scaledBadges)badge.removeAttribute('transform');
+    scaledMarkers=[];scaledBadges=[];if(!svg)return;
     const resize=()=>{
       const matrix=svg.getScreenCTM(),scale=matrix&&Math.hypot(matrix.a,matrix.b);
       if(!scale)return;
@@ -113,7 +114,9 @@ const mapGeometryRef=(layout,compact,fixedNodes)=>{
         const {markerX:x,markerY:y,markerRadius:radius,markerPixels:pixels}=marker.dataset;
         marker.setAttribute('transform',`translate(${x} ${y}) scale(${pixels/(radius*scale)}) translate(${-x} ${-y})`);
       }
-      for(const mark of svg.querySelectorAll('[data-strike-size]')){
+      for(const badge of scaledBadges)badge.removeAttribute('transform');
+      scaledBadges=[...svg.querySelectorAll('[data-strike-size]')];
+      for(const mark of scaledBadges){
         const matrix=mark.parentNode.getScreenCTM(),unit=matrix&&Math.hypot(matrix.a,matrix.b);
         if(unit>0)mark.setAttribute('transform',`scale(${Math.max(1,6.5/unit)})`);
       }
