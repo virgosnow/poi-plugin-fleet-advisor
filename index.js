@@ -68,16 +68,18 @@ async function tickQuests(){
         try{if(handoff.sessionKey===session)service?.questProgressObserver?.restore?.(handoff,currentStore());}catch(error){/* Ignore unsafe handoffs. */}}
       service?.questProgressObserver?.remember?.(currentStore());
     }
-    const basic=basicDataSync;if(basic)await basic.tick().catch(()=>{});
     if(pendingHandoff&&session){
       if(pendingHandoff.sessionKey!==session)pendingHandoff=null;
       else if(rawQuestReader?.verifiedSessionKey===session){
-        const value=pendingHandoff,observer=questObserver,generation=sessionGeneration;pendingHandoff=null;
-        await sessionHandoff.restoreHandoff({value,reader,quest:observer,basic:basicDataSync,
+        const value=pendingHandoff,observer=questObserver,generation=sessionGeneration;
+        const restored=await sessionHandoff.restoreHandoff({value,reader,quest:observer,basic:basicDataSync,
           getStore:()=>readStore(window),isCurrent:()=>questReader===reader&&questObserver===observer&&
-            sessionGeneration===generation&&rawQuestReader?.verifiedSessionKey===session}).catch(()=>{});
+            sessionGeneration===generation&&rawQuestReader?.verifiedSessionKey===session}).catch(()=>false);
+        if(reader!==questReader)return;
+        if(restored&&pendingHandoff===value)pendingHandoff=null;
       }
     }
+    const basic=basicDataSync;if(basic)await basic.tick().catch(()=>{});
     const quests=questAutoRead;if(quests){
       const outcome=await quests.tick().catch(()=>{syncDiagnostics.report('quest_failed');});
       syncDiagnostics.report('quest_'+outcome?.status);
@@ -138,7 +140,7 @@ exports.pluginDidLoad=()=>{
   practiceSync=new (require('./src/infrastructure/practice/practice_sync').PracticeSync)({reader:questReader,observer:practiceObserver,getStore:()=>readStore(window),isActive:()=>questPages.has('practice')||practiceSync?.listDirty===true});
   basicDataSync=new (require('./src/infrastructure/persistence/basic_data_sync').BasicDataSync)({reader:questReader,getStore:()=>readStore(window),expedition:expeditionProgress});
   progressListener=event=>{
-    if(pendingHandoff&&/\/kcsapi\/(?:api_port\/port|api_req_air_corps\/)/.test(String(event.detail?.path||'')))pendingHandoff.basic=null;
+    sessionHandoff.observeHandoff(pendingHandoff,event);
     try{questReader?.observeResponse(event.detail);}catch(error){}
     try{expeditionProgress?.observe(event.detail,readStore(window));}catch(error){}
     try{if(rawQuestReader?.sessionKey&&rawQuestReader.verifiedSessionKey===rawQuestReader.sessionKey)service?.observeQuestProgress(event.detail);}catch(error){}
@@ -149,11 +151,11 @@ exports.pluginDidLoad=()=>{
     try{basicDataSync?.observe(event.detail,readStore(window));}catch(error){}
   };
   requestListener=event=>{
-    if(pendingHandoff&&/\/kcsapi\/(?:api_port\/port|api_req_air_corps\/)/.test(String(event.detail?.path||'')))pendingHandoff.basic=null;
+    sessionHandoff.observeHandoff(pendingHandoff,event);
     try{questReader?.observeRequest(event.detail);}catch(error){}
     try{basicDataSync?.observeRequest(event.detail,readStore(window));}catch(error){}
   };
-  networkListener=()=>{try{questReader?.observeFailure({suspend:true});}catch(error){}};
+  networkListener=event=>{sessionHandoff.observeHandoff(pendingHandoff,event);try{questReader?.observeFailure({suspend:true});}catch(error){}};
   startListener=()=>{
     try{sessionGeneration++;observedSession=null;pendingHandoff=null;pendingProgressHandoff=null;questReader?.observeStart();questObserver?.resetSession();questAutoRead?.resetSession();
       practiceObserver?.resetSession();practiceSync?.reset();basicDataSync?.reset();service?.questProgressObserver?.resetSession?.();service?.sauryHistory?.resetSession?.();}catch(error){}
@@ -164,6 +166,8 @@ exports.pluginDidLoad=()=>{
   window.addEventListener('network.invalid.result',networkListener);
   window.addEventListener('game.start',startListener);
   pendingHandoff?.finishGap?.();
+  // A running older plugin may provide a guarded handoff without a receipt time.
+  if(pendingHandoff?.gapSafe&&pendingHandoff.receivedAt==null)pendingHandoff.receivedAt=Date.now();
   expeditionProgress.view(readStore(window));
   controller=new Controller({getStore:currentStore,
     createHost:()=>new PoiHost({window,remote:require('@electron/remote'),getStore:currentStore}),
@@ -193,7 +197,8 @@ exports.pluginDidLoad=()=>{
 exports.pluginWillUnload=()=>{const previous=service,progress=expeditionProgress,computeHost=recommendationHost;
   recommendationHost=null;
   try{
-    const handoff=sessionHandoff.captureHandoff({reader:rawQuestReader,quest:questObserver,basic:basicDataSync});
+    const handoff=sessionHandoff.captureHandoff({reader:rawQuestReader,quest:questObserver,basic:basicDataSync,
+      pending:window.__fleetAdvisorUpdateBusy?pendingHandoff:null});
     if(handoff){if(window.__fleetAdvisorUpdateBusy)sessionHandoff.watchGap(window,handoff);window[syncHandoff]=handoff;}
     else delete window[syncHandoff];
   }catch(error){delete window[syncHandoff];}

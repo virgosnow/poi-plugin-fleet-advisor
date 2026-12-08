@@ -87,6 +87,15 @@ test('an unfinished or unobserved aircraft replacement cannot transfer a complet
   f.sync.observe({path:'/kcsapi/api_req_air_corps/set_plane',body:{api_plane_info:[]}},f.store);
   assert.equal(f.sync.view(f.store).airbaseSync.relocationsComplete,false);
 });
+test('verified handoff before the first map read uses receipt time and preserves newer plane activity',async()=>{
+  const from=setup();await from.sync.tick();
+  from.sync.observe({path:'/kcsapi/api_port/port',body:{api_plane_info:{api_base_convert_slot:[777]}}},from.store);
+  const snapshot=from.sync.snapshot(),next=setup(),busy=setup();next.advance(31000);
+  assert.equal(next.sync.restoreRelocations(snapshot,next.store,'a',snapshot.time+100),true);
+  assert.deepEqual(next.sync.view(next.store).info.airbaseRelocations,[{itemId:777,startedAt:null}]);
+  busy.sync.observeRequest({path:'/kcsapi/api_req_air_corps/set_plane',body:{}},busy.store);
+  assert.equal(busy.sync.restoreRelocations(snapshot,busy.store,'a',snapshot.time),false);
+});
 test('monthly expedition rollover requests missions again but leaves maps and presets alone',async()=>{
   const store={info:{basic:{api_member_id:1}}},calls=[];let time=Date.UTC(2026,0,14,2,0);
   const reader={context:async()=>({ready:true,idle:true,compatible:true,sessionKey:'same'}),read:async({kind})=>{

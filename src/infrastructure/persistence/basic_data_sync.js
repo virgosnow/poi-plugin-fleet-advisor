@@ -4,6 +4,13 @@ const retry=require('../sync/retry_policy');
 const {expeditionPeriod}=require('./expedition_progress');
 const endpoints={mapinfo:'/kcsapi/api_get_member/mapinfo',presets:'/kcsapi/api_get_member/preset_deck',missions:'/kcsapi/api_get_member/mission'};
 const account=store=>store?.info?.basic?.api_member_id==null?null:crypto.createHash('sha256').update(String(store.info.basic.api_member_id)).digest('hex');
+function portRelocations(data,previous){
+  if(!data||typeof data!=='object'||Array.isArray(data))return null;
+  const ids=data.api_plane_info?.api_base_convert_slot??[];
+  if(!Array.isArray(ids)||!ids.every(id=>Number.isSafeInteger(id)&&id>0))return null;
+  const known=new Map((previous||[]).map(row=>[row.itemId,row]));
+  return [...new Set(ids)].map(itemId=>known.get(itemId)||{itemId,startedAt:null});
+}
 // Data is held only by this plugin. Natural poi updates win; never dispatch a
 // fabricated game response or mutate the host's Redux state.
 class BasicDataSync{
@@ -47,11 +54,8 @@ class BasicDataSync{
     // after they no longer appear in any base squadron. The field is omitted
     // when there are none. Keep observed start times only for the same IDs.
     if(api==='/kcsapi/api_port/port'&&data&&typeof data==='object'){
-      const ids=data.api_plane_info?.api_base_convert_slot??[];
-      if(Array.isArray(ids)&&ids.every(id=>Number.isSafeInteger(id)&&id>0)){
-        const previous=new Map((this.relocations||[]).map(row=>[row.itemId,row]));
-        this.relocations=[...new Set(ids)].map(itemId=>previous.get(itemId)||{itemId,startedAt:null});this.relocationsComplete=true;this.revision++;
-      }
+      const rows=portRelocations(data,this.relocations);
+      this.relocations=rows;this.relocationsComplete=rows!==null;this.revision++;
     }else if(api==='/kcsapi/api_req_air_corps/set_plane'&&Array.isArray(data?.api_plane_info)){
       const pending=data.api_plane_info.filter(row=>row?.api_state===2&&Number.isSafeInteger(row.api_slotid)&&row.api_slotid>0).map(row=>row.api_slotid);
       const p=this.pendingPlane,changed=p&&data.api_plane_info.find(row=>Number(row.api_squadron_id)===p.slot);
@@ -92,14 +96,15 @@ class BasicDataSync{
     return {...store,info:this.overlayCache.info,airbaseSync};
   }
   snapshot(){return this.key?{version:1,key:this.key,session:this.session,time:this.now(),pending:[...this.pending],attempted:[...this.attempted],maps:this.maps,airbase:this.airbase,presets:this.presets,relocations:this.relocations,relocationsComplete:this.relocationsComplete&&!this.planeRequestPending,missionPeriod:this.missionPeriod}:null;}
-  restoreRelocations(value,store,session){
+  restoreRelocations(value,store,session,receivedAt=this.now()){
     this.syncAccount(store);
-    if(this.closed||this.relocationsComplete||!this.key||value?.version!==1||value.key!==this.key||
-      value.session!==session||this.session!==session||!Number.isFinite(value.time)||this.now()-value.time<0||this.now()-value.time>30000||
+    if(this.closed||this.planeRequestPending||this.relocationsComplete||!this.key||value?.version!==1||value.key!==this.key||
+      value.session!==session||!session||(this.session!==null&&this.session!==session)||
+      !Number.isFinite(value.time)||!Number.isFinite(receivedAt)||receivedAt>this.now()||receivedAt-value.time<0||receivedAt-value.time>30000||
       value.relocationsComplete!==true||!Array.isArray(value.relocations)||
       value.relocations.some(row=>!Number.isSafeInteger(row?.itemId)||row.itemId<=0||
         !(row.startedAt===null||Number.isFinite(row.startedAt))))return false;
-    this.relocations=value.relocations.map(row=>({...row}));this.relocationsComplete=true;this.revision++;return true;
+    this.session=session;this.relocations=value.relocations.map(row=>({...row}));this.relocationsComplete=true;this.revision++;return true;
   }
   restore(value,store){this.syncAccount(store);if(!this.key||value?.version!==1||value.key!==this.key||!Number.isFinite(value.time)||this.now()-value.time<0||this.now()-value.time>30000)return;
     this.session=value.session;this.pending=new Set((value.pending||[]).filter(k=>Object.hasOwn(endpoints,k)));this.attempted=new Set((value.attempted||[]).filter(k=>Object.hasOwn(endpoints,k)));
@@ -141,4 +146,4 @@ class BasicDataSync{
     finally{this.abort=null;this.running=false;}
   }
 }
-module.exports={BasicDataSync};
+module.exports={BasicDataSync,account,portRelocations};
