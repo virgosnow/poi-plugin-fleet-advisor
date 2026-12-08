@@ -40,6 +40,34 @@ test('each catalog objective exposes a broadly compatible option built from actu
     assert(actual.length,key);assert.deepEqual(P.optionPaths(fallback[0]).map(nodes=>nodes.join('>')),actual,key);
   }
 });
+test('6-5 lower heavy route accepts aviation battleships in either battleship slot',()=>{
+  const option=P.routeOptions('6-5').find(row=>row.id==='6-5-01');
+  const routeFor=types=>({area:'6-5',targetNodes:['M'],ships:types.map(stype=>({stype})),
+    lineOfSight:{status:'computed',rawScoresByCoefficient:{3:60},thresholdMargin:0}});
+  for(const pair of [[10,9],[9,10],[10,10],[8,9]]){
+    const types=[...pair,6,3,2,2],route=routeFor(types);
+    assert(option.templates.some(template=>types.every((type,i)=>template[i].includes(type))));
+    assert(P.fleetRequirementAssessment(route,option).eligible);
+    assert.equal(P.optionPlanning(route,option).chance.probability,1);
+  }
+  assert(!P.fleetRequirementAssessment(routeFor([10,9,18,18,2,2]),option).eligible);
+});
+test('6-4 landing route accepts a slow light carrier flagship and still needs the landing ship and escorts',()=>{
+  const option=P.routeOptions('6-4').find(o=>o.id==='6-4-06');
+  const routeFor=types=>({area:'6-4',targetNodes:['N'],ships:types.map((stype,i)=>({instanceId:i+1,stype})),
+    speed:{status:'observed',fleetSpeed:'slow'}});
+  for(const types of [[7,8,3,17,2,2],[7,9,3,17,2,2],[7,10,3,17,2,2],[18,10,3,17,2,2]]){
+    const route=routeFor(types);
+    assert(option.templates.some(template=>types.every((type,i)=>template[i].includes(type))));
+    assert(P.fleetRequirementAssessment(route,option).eligible);
+    assert.equal(P.optionPlanning(route,option).chance.probability,1);
+  }
+  for(const types of [[7,9,3,6,2,2],[7,9,18,17,2,2],[7,9,3,17,6,2]]){
+    const route=routeFor(types);
+    assert(!P.fleetRequirementAssessment(route,option).eligible);
+    assert.equal(P.optionPlanning(route,option).chance.max,0);
+  }
+});
 test('6-3 compatible and custom paths preserve mandatory sortie composition',()=>{
   const options=P.routeOptions('6-3').filter(option=>option.fallback||option.recommend===false);
   assert(options.length>1);
