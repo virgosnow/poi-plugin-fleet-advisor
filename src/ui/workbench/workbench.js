@@ -784,7 +784,16 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         while(routeCache.current.size>8)routeCache.current.delete(routeCache.current.keys().next().value);
         const options=W.routeChoices(found).filter(option=>kind!=='normal'||routeVisible(option.key));setChoices(previous=>previous.filter(c=>(routeOnly||['notFound','unconfirmed'].includes(c.status))&&!options.some(o=>o.key===c.key)).concat(options));
         const rescue=found.routeResults?.find(result=>result.fallback&&result.chance&&found.recommendations?.some(row=>row.routeKey===result.key));
-        const priorityKey=rescue?.key||requestedRoute;
+        // A complete search may invalidate the previous route (e.g. a new
+        // quest requires carriers). Do not prioritize or wait on that route.
+        const requestedAvailable=found.routeResults?.length?options.some(o=>o.key===requestedRoute&&o.row&&o.chance):
+          found.recommendations?.some(row=>row.routeKey===requestedRoute);
+        const preferredRoute=String(requestedRoute||'').startsWith('fallback:')?'':requestedRoute;
+        // An empty, quest-free draft can also be used to inspect the routing
+        // requirements of a deliberately preselected route.
+        const canSwitch=kind==='normal'&&!routeOnly&&(activeQuestCodes.length>0||slots.some(Boolean));
+        const keepRoute=canSwitch&&!requestedAvailable?'':preferredRoute;
+        const priorityKey=rescue?.key||keepRoute;
         let defaultRoute=null,rankedCombat=null;
         if(kind==='normal'&&(!automatic||landBases?.length)){
           setCombatDeferredPhase('');
@@ -795,13 +804,13 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           // With no player-selected route, wait for the same assessments that
           // order the picker before committing a fleet. This avoids first
           // showing a catalogue default and then jumping to the best route.
-          if(landBases?.length||!requestedRoute||String(requestedRoute).startsWith('fallback:')){
+          if(landBases?.length||!keepRoute){
             const combat=await (priorityKey&&!String(priorityKey).startsWith('fallback:')?priorityCombat:combatRequest);rankedCombat=combat;
             if(!alive.current||token!==operation.current||![origin,key].includes(latest.current))return;
             const assessedStore=getStore();
             if((assessedStore.info!==initialInfo||assessedStore.const!==initialMaster)&&normalSnapshotKey(assessedStore)!==sourceFingerprint)throw Error('舰队资料已变化，请重新补全');
             if(baseSignature!==null&&airbaseView.planningSignature(assessedStore)!==baseSignature)throw Error('基地航空队资料已变化，请重新补全');
-            if(!requestedRoute||String(requestedRoute).startsWith('fallback:')){
+            if(!keepRoute){
               const byKey=new Map(options.map(option=>[option.key,option]));
               const ranked=routePlans.recommendedOptions(area,target,undefined,selectionSettings,initialStore)
                 .map(option=>({...byKey.get(option.key),...option,combat:combat?.[option.key]}))
@@ -814,8 +823,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         // route for which the search found no fleet (for example 1-5's
         // coastal-defence route). Select the first result that has both an
         // arrival chance and a matching recommendation instead.
-        const preferredRoute=String(requestedRoute||'').startsWith('fallback:')?'':requestedRoute;
-        const selectedKey=rescue?.key||preferredRoute||defaultRoute||found.routeResults?.find(result=>routeVisible(result.key)&&result.chance&&
+        const selectedKey=rescue?.key||keepRoute||defaultRoute||found.routeResults?.find(result=>routeVisible(result.key)&&result.chance&&
           found.recommendations?.some(row=>row.routeKey===result.key))?.key||
           (!found.routeResults?.length?found.recommendations?.find(row=>routeVisible(row.routeKey))?.routeKey:undefined);
         const routeResult=found.routeResults?.find(r=>r.key===selectedKey);
@@ -874,6 +882,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         if(baseSignature!==null&&airbaseView.planningSignature(finalStore)!==baseSignature)throw Error('基地航空队资料已变化，请重新补全');
         if(sourceFingerprint!==null&&normalSnapshotKey(finalStore,area)!==sourceFingerprint)throw Error('舰队或装备资料已变化，请重新补全');
         choosePlan(row,resultKey,requestedRoute,ready);
+        if(kind==='normal'&&preferredRoute&&!keepRoute&&row.routeKey!==preferredRoute)
+          setNotice('原路线无可用方案，已切换路线并填入编成');
         if(correctedCombat){
           if(ready)Object.assign(ready,{combat:correctedCombat,landBaseProposal:finalBaseProposal});
           setRouteCombatResults(previous=>({...previous,[routeKey]:correctedCombat}));

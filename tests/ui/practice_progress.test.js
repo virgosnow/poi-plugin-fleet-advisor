@@ -2,6 +2,15 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture'),W=require('../../src/ui/workbench/workbench_model');
 const {createCalculationProgress}=require('../../src/ui/components/calculation_progress');
+test('late sortie progress displays actual work and advances only when the worker reports it',()=>{
+ const progress=createCalculationProgress({sortie:true});
+ for(const done of [0,20,90]){
+   assert.match(progress.update({stage:'boss-final',completed:done,total:90}),new RegExp('终选模拟批次 '+done+'/90'));
+   assert.equal(progress.snapshot().completed,done);assert.equal(progress.snapshot().total,90);
+   assert.equal(progress.tick(),null);
+ }
+ progress.update({stage:'routes'});assert.equal(progress.snapshot().completed,undefined);
+});
 test('shared calculation progress identifies practice stages and remains an estimate',()=>{
  const progress=createCalculationProgress();
  assert.match(progress.update({stage:'prepare'}),/准备舰队资料与计算环境 · 预计总进度 1%/);

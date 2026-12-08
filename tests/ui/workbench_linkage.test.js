@@ -1279,7 +1279,8 @@ test('completion without a preselected route chooses the first ranked option and
     let evaluations=0;assessment.assessRouteChoices=async()=>{evaluations++;return combat;};
     delete require.cache[workbenchPath];const h=harness();
     const held={...W.entry(h.store,2),pin:true};h.set('slots',[held,null,null,null,null,null]);
-    h.service.recommendNormalFleet=()=>({routeResults:options.slice(0,2).map((option,i)=>({...option,status:'available',chance:{probability:1},recommendationIndex:i})),
+    h.service.recommendNormalFleet=()=>({routeResults:options.slice(0,2).map((option,i)=>({...option,status:'available',chance:{probability:1},recommendationIndex:i}))
+      .concat({...options[2],status:'notFound',chance:null,recommendationIndex:null}),
       recommendations:options.slice(0,2).map((option,i)=>({routeKey:option.key,scheme:W.scheme([held,W.entry(h.store,i===0?1:3)],1)}))});
     await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
     assert.equal(h.get('mapRoute'),options[1].key);assert.equal(evaluations,1);
@@ -1291,6 +1292,12 @@ test('completion without a preselected route chooses the first ranked option and
     h.set('mapRoute',options[0].key);
     await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
     assert.equal(h.get('mapRoute'),options[0].key);
+    // A previous selection with no matching plan must not swallow the result.
+    h.set('mapRoute',options[2].key);
+    await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+    assert.equal(h.get('mapRoute'),options[1].key);
+    assert.deepEqual(h.get('slots').filter(Boolean).map(s=>s.id),[2,3]);
+    assert.match(h.get('notice'),/已切换路线/);
   }finally{assessment.assessRouteChoices=original;delete require.cache[workbenchPath];if(cached)require.cache[workbenchPath]=cached;}
 });
 
