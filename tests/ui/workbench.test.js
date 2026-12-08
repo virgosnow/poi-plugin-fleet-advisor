@@ -162,6 +162,8 @@ test('normal completion follows the recommended formation while retaining manual
     {id:2,slots:[-1,-1]}]},{preservePositions:false});
   assert.deepEqual(next.filter(Boolean).map(s=>s.id),[1,3,2]);
   assert(next[0].pin&&next[2].pin);assert(next[2].keep[0]);
+  assert.equal(W.recommendationHolds(next,{preservePositions:false,preserveFlagship:true})[0].holdPosition,false,
+    'a selected escort promoted by the search must stay movable on the next completion');
   assert.equal(next[2].slots[0],111);assert.equal(next[0].slots[0],-1);
   assert.equal(JSON.stringify(old),before);
   assert.throws(()=>W.merge(store,old,{ships:[{id:1}]},{preservePositions:false}),/没有保留/);

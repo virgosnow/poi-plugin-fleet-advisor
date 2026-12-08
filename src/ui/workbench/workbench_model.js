@@ -70,14 +70,14 @@ const {equipmentOptions}=require('../../application/models/equipment_options');
 
 // Only user constraints belong to the full-search input. Automatic output is
 // discarded by the planner anyway; sending it back would change the disk cache
-// key after the first completion. Position holds are optional: choosing a hull
-// in the normal-map workbench does not lock its eventual formation position.
-function recommendationHolds(slots,{preservePositions=true}={}){
-  return slots.map(s=>{
+// key after the first completion. A manually chosen flagship and a pinned
+// escort promoted by the search have different position constraints.
+function recommendationHolds(slots,{preservePositions=true,preserveFlagship=false}={}){
+  return slots.map((s,i)=>{
     if(!s||!s.pin&&!Object.keys(s.keep||{}).length)return null;
     const keep={...s.keep},held=k=>Object.prototype.hasOwnProperty.call(keep,k);
     return {id:s.id,pin:!!s.pin,keep,slots:s.slots.map((id,k)=>held(k)?id:null),ex:held('ex')?s.ex:null,
-      ...(!preservePositions?{holdPosition:false}:{})};
+      ...(!preservePositions?{holdPosition:!!(preserveFlagship&&i===0&&s.pin&&!s.automaticFlagship)}:{})};
   });
 }
 function merge(store,old,candidate,{preservePositions=true}={}){
@@ -88,6 +88,8 @@ function merge(store,old,candidate,{preservePositions=true}={}){
   old.forEach((s,i)=>{if(!held.includes(s))return;const next=proposed.find(x=>x.id===s.id);next.pin=s.pin;next.keep={...s.keep};if(s.preselected){next.preselected=true;next.preselectionComplete=true;}
     for(const k of Object.keys(s.keep)){if(k==='ex')next.ex=s.ex;else next.slots[k]=s.slots[k];}if(preservePositions)out[i]=next;});
   for(let i=0;i<6;i++)if(!out[i])out[i]=pending.shift()||null;
+  if(!preservePositions&&out[0]?.pin&&(old[0]?.id!==out[0].id||old[0].automaticFlagship))
+    out[0].automaticFlagship=true;
   // A held equipment instance has one owner; remove the planner's other use.
   const heldItems=new Map();held.forEach(s=>Object.keys(s.keep).forEach(k=>{const id=k==='ex'?s.ex:s.slots[k];if(id>0)heldItems.set(id,{id:s.id,k});}));
   out.filter(Boolean).forEach(s=>{s.slots=s.slots.map((id,k)=>heldItems.has(id)&&(heldItems.get(id).id!==s.id||String(heldItems.get(id).k)!==String(k))?-1:id);

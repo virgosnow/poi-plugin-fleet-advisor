@@ -1785,11 +1785,12 @@ test('adding ships before normal-map completion retains worn gear and skips fitt
   h.service.recommendNormalFleet=args=>{
     h.calls.fleet++;
     assert.deepEqual(args.fixedShipIds,[2,3]);
-    assert(args.heldSlots.filter(Boolean).every(s=>s.holdPosition===false));
-    return {recommendations:[{routeKey:'guide:3-5-05',scheme:W.scheme([3,1,2,4,5,6].map(id=>W.entry(h.store,id)),1)}]};
+    assert.equal(args.heldSlots[0].holdPosition,true);
+    assert.equal(args.heldSlots[1].holdPosition,false);
+    return {recommendations:[{routeKey:'guide:3-5-05',scheme:W.scheme([2,1,3,4,5,6].map(id=>W.entry(h.store,id)),1)}]};
   };
   await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
-  assert.equal(h.get('error'),'');assert.deepEqual(h.get('slots').map(s=>s.id),[3,1,2,4,5,6]);
+  assert.equal(h.get('error'),'');assert.deepEqual(h.get('slots').map(s=>s.id),[2,1,3,4,5,6]);
   assert(h.get('slots')[0].pin&&h.get('slots')[2].pin);
   assert(h.get('slots')[0].preselected&&h.get('slots')[0].preselectionComplete);
   assert(h.get('slots')[2].preselected&&h.get('slots')[2].preselectionComplete);
@@ -2198,6 +2199,36 @@ test('5-2 one-click training keeps a manually selected flagship in position',asy
   assert.equal(queries.length,1);assert.equal(queries[0].target,'C');
   assert.equal(queries[0].heldSlots[0].id,2);assert.notEqual(queries[0].heldSlots[0].holdPosition,false);
   assert.equal(h.get('slots')[0].id,2);assert.equal(h.calls.fleet+h.calls.equipment,0);
+});
+
+test('5-3 one-click holds the selected flagship in the search and optimizes the escort order',async()=>{
+  const h=harness(),routeKey='guide:5-3-01';
+  h.set('area','5-3');h.set('mapRoute',routeKey);
+  const slots=[{...W.entry(h.store,2),pin:true},null,{...W.entry(h.store,3),pin:true},null,null,null];
+  h.set('slots',slots);
+  let query;
+  h.service.recommendNormalFleet=args=>{
+    query=args;
+    const scheme=W.scheme([1,4,3,2,5,6].map(id=>W.entry(h.store,id)),1);
+    const {holdDraftEquipment}=require('../../src/recommendation/context');
+    return {recommendations:[{routeKey,scheme:holdDraftEquipment(h.store,scheme,args.heldSlots)}]};
+  };
+  await h.find(h.render(),node=>node.props.className==='paa-wb-complete').props.onClick();
+  assert.equal(h.get('error'),'');
+  assert.deepEqual(query.fixedShipIds,[2,3]);assert.equal(query.questCodes,undefined);
+  assert.notEqual(query.heldSlots[0].holdPosition,false);
+  assert.equal(query.heldSlots[2].holdPosition,false);
+  assert.deepEqual(h.get('slots').map(s=>s.id),[2,1,4,3,5,6]);
+});
+
+test('5-3 holding only flagship equipment leaves its hull free to move',async()=>{
+  const h=harness();h.set('area','5-3');h.set('mapRoute','guide:5-3-01');
+  h.set('slots',[{...W.entry(h.store,2),slots:[-1,-1],keep:{0:true}},null,null,null,null,null]);
+  let query;
+  h.service.recommendNormalFleet=args=>{query=args;return {recommendations:[],reason:'fixture'};};
+  await h.find(h.render(),node=>node.props.className==='paa-wb-complete').props.onClick();
+  assert.equal(query.heldSlots[0].holdPosition,false);
+  assert.deepEqual(query.heldSlots[0].keep,{0:true});
 });
 
 test('overview task navigation selects expedition and ignores stale tasks',()=>{

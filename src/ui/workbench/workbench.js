@@ -518,7 +518,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         const box=card.getBoundingClientRect();return [card.dataset.shipId,{x:box.x-origin.x,y:box.y-origin.y}];
       }));
       setAttributeDetails(previous=>shipDetailsView.swapPositions(previous,slots[a]?.id,slots[b]?.id));
-      const next=slots.slice();[next[a],next[b]]=[next[b],next[a]];invalidateRouteChoices();commit(next);
+      const next=slots.slice();[next[a],next[b]]=[next[b],next[a]];
+      if((a===0||b===0)&&next[0]?.automaticFlagship)next[0]={...next[0],automaticFlagship:false};
+      invalidateRouteChoices();commit(next);
     },disabled),[slots,disabled,fleet]);
     React.useEffect(()=>{
       const previous=positions.current;positions.current=new Map();
@@ -578,12 +580,13 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(kind==='expedition')setExpeditionCompleted(false);
     };
     const cacheKey=(requestedGoal=goal,requestedPhase=phase,reserved=landBaseItems)=>JSON.stringify([kind,area,target,requestedPhase,purpose,missionId,requestedGoal,fleet,excluded,filterKey,reserved,
-      slots.map((s,i)=>s&&(s.pin||Object.keys(s.keep).length)?[i,s.id,s.pin,Object.keys(s.keep).map(k=>[k,k==='ex'?s.ex:s.slots[k]])]:null),...(selectedQuests.length?[selectedQuests]:[])]);
+      slots.map((s,i)=>s&&(s.pin||Object.keys(s.keep).length)?[i,s.id,s.pin,!!s.automaticFlagship,Object.keys(s.keep).map(k=>[k,k==='ex'?s.ex:s.slots[k]])]:null),...(selectedQuests.length?[selectedQuests]:[])]);
+    const trainingPositions=area==='5-2'&&target==='C';
+    const normalSearchHolds=rows=>W.recommendationHolds(rows,{preservePositions:trainingPositions,preserveFlagship:true});
     const normalHolds=rows=>{
-      const training=area==='5-2'&&target==='C';
-      const holds=W.recommendationHolds(rows,{preservePositions:training}).map(hold=>hold&&
+      const holds=normalSearchHolds(rows).map(hold=>hold&&
         ({...hold,keep:Object.fromEntries(Object.entries(hold.keep).sort(([a],[b])=>a.localeCompare(b)))}));
-      return training?holds:holds.filter(Boolean).sort((a,b)=>a.id-b.id);
+      return trainingPositions?holds:holds.filter(Boolean).sort((a,b)=>a.id-b.id);
     };
     const preparedRoute=(key,current,rows=slots)=>{
       const entry=preparedRoutes.current.get(key);
@@ -752,7 +755,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           const isCurrent=()=>alive.current&&token===operation.current;
           const searchStart=timings?performance.now():0;
           if(kind==='normal')found=await requestNormalRoute(service,{...query,area,target,phase:requestedPhase||undefined,...(routeOnly?{routeKey:requestedRoute}:{}),
-            ...(planningItems.length?{landBaseEquipmentIds:planningItems}:{}),airGoal:'superiority',heldSlots:W.recommendationHolds(slots,{preservePositions:area==='5-2'&&target==='C'})},signature,initialStore,sourceFingerprint,onProgress,isCurrent);
+            ...(planningItems.length?{landBaseEquipmentIds:planningItems}:{}),airGoal:'superiority',heldSlots:normalSearchHolds(slots)},signature,initialStore,sourceFingerprint,onProgress,isCurrent);
           else {const {snapshotId}=service.createSnapshot();found=await service.recommendExpeditionFleet({...query,snapshotId,limit:3,missionId,goal:requestedGoal,heldSlots:W.recommendationHolds(slots),
               ...(slots[0]&&(slots[0].pin||Object.keys(slots[0].keep).length)?{fixedFlagshipId:slots[0].id}:{})},onProgress,isCurrent);}
           if(timings)timings.push({name:'workbench.search',ms:performance.now()-searchStart});
