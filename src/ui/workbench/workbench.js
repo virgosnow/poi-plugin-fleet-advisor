@@ -708,6 +708,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         ...(activeQuestCodes.length?[activeQuestCodes]:[])]):key;
       const planningBases=kind==='normal'?airbaseEditor.rebaseDraft(initialStore,area,landBases):null;
       const planningItems=[...new Set((planningBases||[]).flatMap(base=>base.slots||[]).map(slot=>slot.itemId).filter(id=>id>0))].sort((a,b)=>a-b);
+      const bossBases=kind==='normal'&&target==='boss'&&planningBases?.length?planningBases:null;
       const initialInfo=initialStore.info,initialMaster=initialStore.const;
       let baseSignature=null,baseStore=initialStore,sourceFingerprint=null;
       try{
@@ -724,7 +725,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const combatSignature=JSON.stringify([kind,area,target,purpose,missionId,requestedGoal,fleet,excluded,filterKey,holds,activeQuestCodes]);
       const fishing=kind==='normal'&&isFishingRoute(requestedRoute);
       const routeOnly=kind==='normal'&&(automatic||fishing)&&requestedRoute&&!String(requestedRoute).startsWith('fallback:');
-      const fullSignature=cacheKey(requestedGoal,requestedPhase,planningItems);
+      const fullSignature=cacheKey(requestedGoal,requestedPhase,bossBases||planningItems);
       const signature=kind==='expedition'?JSON.stringify([cacheKey(supportTarget(missionId)?requestedGoal:'both'),revision]):routeOnly?
         JSON.stringify([fullSignature,requestedRoute]):fullSignature;
       publishCalculation(progress.update({stage:'prepare'}),progress);
@@ -755,6 +756,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           const isCurrent=()=>alive.current&&token===operation.current;
           const searchStart=timings?performance.now():0;
           if(kind==='normal')found=await requestNormalRoute(service,{...query,area,target,phase:requestedPhase||undefined,...(routeOnly?{routeKey:requestedRoute}:{}),
+            ...(bossBases?{landBases:bossBases}:{}),
             ...(planningItems.length?{landBaseEquipmentIds:planningItems}:{}),airGoal:'superiority',heldSlots:normalSearchHolds(slots)},signature,initialStore,sourceFingerprint,onProgress,isCurrent);
           else {const {snapshotId}=service.createSnapshot();found=await service.recommendExpeditionFleet({...query,snapshotId,limit:3,missionId,goal:requestedGoal,heldSlots:W.recommendationHolds(slots),
               ...(slots[0]&&(slots[0].pin||Object.keys(slots[0].keep).length)?{fixedFlagshipId:slots[0].id}:{})},onProgress,isCurrent);}
@@ -845,7 +847,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           if(option){
             const selected=rankedCombat?.[routeKey];
             if(!ready&&selected?.status==='unknown')throw Error(selected.reasons?.join('；')||'路线编成核对失败');
-            finalBaseProposal=selected?.landBaseProposal;
+            finalBaseProposal=row.questPlan?.proposal||selected?.landBaseProposal;
             if(!finalBaseProposal){
               onProgress({stage:'landBase'});
               const finalStart=timings?performance.now():0;

@@ -321,6 +321,76 @@ function adaptiveYamatoStore(){
   return store;
 }
 
+test('6-5 B182 finds the lower route with Yamato Heavy even when two carriers are available',()=>{
+  const store=adaptiveYamatoStore();
+  for(const [id,name,stype] of [[7,'最上改二特',6],[8,'矢矧改二乙',3]]){
+    store.const.$ships[id]={...store.const.$ships[4],api_id:id,api_name:name,api_stype:stype};
+    store.info.ships[id]={...store.info.ships[4],api_id:id,api_ship_id:id};
+  }
+  const result=recommendNormalFleet(store,{area:'6-5',fleet:1,questCodes:['B182'],airGoal:'superiority',
+    automaticFilters:{minLevel:0,excludeUnremodeled:false,excludeFatigued:false}});
+  const route=result.routeResults.find(option=>option.key==='guide:6-5-01');
+  assert.equal(route.status,'available');
+  const row=result.recommendations[route.recommendationIndex];
+  assert.deepEqual(row.selectedPath,['B','F','I','J','M']);
+  assert.equal(route.chance.probability,1);
+  assert.deepEqual(row.scheme.ships.slice(0,2).map(ship=>ship.id),[1,6]);
+  assert(satisfiesQuests(store,row.scheme,questRequirements(['B182'])));
+});
+
+test('6-5 B143 compares the fitted Musashi/Suzuya and light cruiser fleets by S wins per departure',t=>{
+  const store=adaptiveYamatoStore();
+  for(const [id,name,stype] of [[7,'鈴谷改二',6],[8,'矢矧改二乙',3]]){
+    store.const.$ships[id]={...store.const.$ships[4],api_id:id,api_name:name,api_stype:stype};
+    store.info.ships[id]={...store.info.ships[4],api_id:id,api_ship_id:id};
+  }
+  const args={area:'6-5',fleet:1,questCodes:['B143'],airGoal:'superiority',
+    automaticFilters:{minLevel:0,excludeUnremodeled:false,excludeFatigued:false}};
+  const seen=new Map();
+  t.mock.method(require('../../src/application/combat_assessment'),'assessCombat',({report,option,samples})=>{
+    assert.equal(option.key,'guide:6-5-06');
+    assert(satisfiesQuests(store,report.scheme,questRequirements(args.questCodes)));
+    const ids=report.scheme.ships.map(ship=>ship.id);
+    seen.set(ids.slice().sort().join(','),report.scheme);
+    // The light cruiser has a better conditional S rate, but fewer wins per sortie.
+    const heavy=ids.includes(6);
+    return {status:'estimated',diagnostics:{journeys:{samples,completed:heavy?32:4},
+      target:{id:'M',visits:heavy?32:4,sVictories:heavy?6:4}}};
+  });
+  const pick=query=>{
+    const result=recommendNormalFleet(store,query),route=result.routeResults.find(r=>r.key==='guide:6-5-06');
+    assert.equal(route.chance.probability,1);
+    const row=result.recommendations[route.recommendationIndex];
+    assert.deepEqual(row.selectedPath,['A','C','D','G','M']);
+    return row.scheme;
+  };
+  assert.deepEqual(pick(args),seen.get('2,3,4,5,6,7'));
+  assert(seen.has('2,3,4,5,7,8'));
+  seen.clear();
+  assert(pick({...args,fixedShipIds:[8],excludedShipIds:[6]}).ships.some(ship=>ship.id===8));
+  assert(!seen.has('2,3,4,5,6,7'));
+});
+
+test('4-4 S-rank task compares free escorts while preserving the carrier flagship and actual boss',t=>{
+  const store=adaptiveYamatoStore(),args={area:'4-4',routeKey:'guide:4-4-02',target:'boss',fleet:1,questCodes:['B94'],
+    heldSlots:[{id:4,pin:true,keep:{}}],fixedShipIds:[4],airGoal:'superiority',
+    automaticFilters:{minLevel:0,excludeUnremodeled:false,excludeFatigued:false}};
+  for(const [id,name] of [[7,'矢矧改二乙'],[8,'神通改二']]){
+    store.const.$ships[id]={...store.const.$ships[3],api_id:id,api_name:name,api_stype:3};
+    store.info.ships[id]={...store.info.ships[3],api_id:id,api_ship_id:id};
+  }
+  const escorts=new Set();
+  t.mock.method(require('../../src/application/combat_assessment'),'assessCombat',({report,option,samples})=>{
+    assert.equal(report.scheme.ships[0].id,4);assert.equal(option.nodes.at(-1),'K');
+    const escort=report.scheme.ships.find(s=>s.id===7||s.id===8).id;escorts.add(escort);
+    return {status:'estimated',path:option.nodes,diagnostics:{journeys:{samples,completed:48},
+      target:{id:'K',visits:48,sVictories:escort===8?32:16}}};
+  });
+  const row=recommendNormalFleet(store,args).recommendations[0];
+  assert.deepEqual([...escorts].sort(),[7,8]);assert(row.scheme.ships.some(s=>s.id===8));
+  assert.equal(row.scheme.ships[0].id,4);
+});
+
 test('adaptive 6-5 positions a movable Yamato pair for two quests without breaking the chosen path or held positions',async()=>{
   const store=adaptiveYamatoStore(),before=JSON.stringify(store);
   const args={area:'6-5',fleet:1,questCodes:['B143','B182'],airGoal:'superiority',

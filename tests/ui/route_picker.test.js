@@ -1,6 +1,23 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const create=require('../../src/ui/components/route_picker');
+test('ordinary Boss routes prioritize the same simulated objective, and keep unrelated objectives separate',()=>{
+  const {fromRatio}=require('../../src/domain/combat/combat_balance');
+  const route=(key,ratio,objectiveKey,winRate)=>({key,row:{questPlan:{objectiveKey,winRate}},
+    combat:{status:'estimated',balance:fromRatio(ratio)}});
+  const first=route('safer-balance',3,'boss-A',0.5),next=route('more-A',1,'boss-A',0.55);
+  assert.equal(create.routeNeighbor([first,next],'','',1),'more-A');
+  const middle=route('unmeasured',2);delete middle.row.questPlan;
+  assert.deepEqual(create.routeGroups([first,middle,next],'')[0].options.map(o=>o.key),['more-A','unmeasured','safer-balance']);
+  next.row.questPlan.objectiveKey='boss-S';
+  assert.equal(create.routeNeighbor([first,next],'','',1),'safer-balance');
+});
+test('B182 selects the route with more Boss S victories per departure ahead of its balance grade',()=>{
+  const {fromRatio}=require('../../src/domain/combat/combat_balance');
+  const option=(key,ratio,wins)=>({key,row:{questPlan:{code:'B182',samples:100,wins}},
+    combat:{status:'estimated',balance:fromRatio(ratio)}});
+  assert.equal(create.routeNeighbor([option('strong-balance',3,10),option('more-s',1,12)],'','',1),'more-s');
+});
 test('map route shortcuts follow picker order, skip blocked and adaptive routes, and stay in the same gauge',()=>{
   const {routeNeighbor}=create,{fromRatio}=require('../../src/domain/combat/combat_balance');
   const combat=ratio=>({status:'estimated',balance:fromRatio(ratio)});

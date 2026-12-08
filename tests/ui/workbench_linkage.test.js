@@ -756,6 +756,33 @@ test('completion uses current base aircraft instead of an unlocked stale proposa
   assert.equal(h.get('landBaseDrafts')['6-5'].bases[0].slots[0].itemId,1001,'a failed completion does not overwrite the saved draft');
 });
 
+test('B143 hull comparison uses the rebased squadrons and invalidates the search when only a held target changes',async()=>{
+  const h=harness(),quest=require('../../data/quests/requirements.json').quests.find(q=>q.code==='B143');
+  h.store.questState={known:true,tasks:[{api_no:quest.ids[0],api_title:quest.title,api_state:2}]};
+  h.set('area','6-5');h.set('selectedQuests',['B143']);
+  h.store.airbaseSync={complete:true,relocationsComplete:true};
+  h.store.info.airbase=[{api_area_id:6,api_rid:1,api_action_kind:1,api_plane_info:[]}];
+  const [base]=require('../../src/ui/workbench/airbase_editor').observedDraft(h.store,'6-5');
+  const queries=[];
+  h.service.recommendNormalFleet=query=>{queries.push(query);return {recommendations:[],routeResults:[]};};
+  for(const target of ['C','M']){
+    h.set('landBaseDrafts',{'6-5':{bases:[{...base,targets:[target,target],targetsLocked:true}]}});
+    await h.find(h.render(),node=>node.props.className==='paa-wb-complete').props.onClick();
+  }
+  assert.deepEqual(queries.map(query=>query.landBases[0].targets),[['C','C'],['M','M']]);
+});
+
+test('7-4 boss search receives its own observed base targets without selecting a quest',async()=>{
+  const h=harness();h.set('area','7-4');h.set('target','boss');
+  h.store.airbaseSync={complete:true,relocationsComplete:true};
+  h.store.info.airbase=[{api_area_id:7,api_rid:1,api_action_kind:1,api_plane_info:[]}];
+  const [base]=require('../../src/ui/workbench/airbase_editor').observedDraft(h.store,'7-4');
+  h.set('landBaseDrafts',{'7-4':{bases:[{...base,targets:['P','P'],targetsLocked:true}]}});
+  let query;h.service.recommendNormalFleet=args=>{query=args;return {recommendations:[],routeResults:[]};};
+  await h.find(h.render(),node=>node.props.className==='paa-wb-complete').props.onClick();
+  assert.equal(query.questCodes,undefined);assert.deepEqual(query.landBases[0].targets,['P','P']);
+});
+
 test('in-place ship changes during completion discard the result and preserve the draft',async()=>{
   const h=harness();h.set('area','6-5');h.set('mapRoute','guide:6-5-02');
   h.set('slots',[W.entry(h.store,1),null,null,null,null,null]);const before=JSON.stringify(h.get('slots'));

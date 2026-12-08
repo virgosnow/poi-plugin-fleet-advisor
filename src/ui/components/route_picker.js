@@ -24,6 +24,26 @@ const compareCombat=(a,b)=>{
   if(!left||!right)return Number(!!right)-Number(!!left);
   return right.rank-left.rank||right.ratio-left.ratio;
 };
+function rankRoutes(options){
+  options.sort((a,b)=>Number(specialRoute(a))-Number(specialRoute(b))||compareCombat(a,b));
+  // An unmeasured route keeps its balance-based position. Rank measured
+  // alternatives together, even when such a route sits between them.
+  const objectives=new Map();
+  options.forEach((option,index)=>{
+    const plan=option.row?.questPlan;
+    if(!plan||!combatScore(option))return;
+    const legacy=!plan.objectiveKey&&['B170','B182'].includes(plan.code)&&plan.samples>0;
+    const rate=legacy?plan.wins/plan.samples:plan.winRate;
+    if(!Number.isFinite(rate)||!legacy&&!plan.objectiveKey)return;
+    const key=JSON.stringify([specialRoute(option),plan.objectiveKey||plan.code]);
+    if(!objectives.has(key))objectives.set(key,[]);
+    objectives.get(key).push({option,index,rate});
+  });
+  for(const rows of objectives.values()){
+    const ranked=rows.slice().sort((a,b)=>b.rate-a.rate);
+    rows.forEach(({index},i)=>{options[index]=ranked[i].option;});
+  }
+}
 function routeGroups(options,currentPhase){
   const groups=new Map();
   for(const option of options){
@@ -32,7 +52,7 @@ function routeGroups(options,currentPhase){
       (phase.startsWith('gauge')?`第 ${phase.slice(5)} 阶段`:'推荐路线'),options:[]});
     groups.get(phase).options.push(option);
   }
-  for(const group of groups.values())group.options.sort((a,b)=>Number(specialRoute(a))-Number(specialRoute(b))||compareCombat(a,b));
+  for(const group of groups.values())rankRoutes(group.options);
   return [...groups.values()].sort((a,b)=>Number(b.phase===currentPhase)-Number(a.phase===currentPhase));
 }
 module.exports=function createRoutePicker(React){

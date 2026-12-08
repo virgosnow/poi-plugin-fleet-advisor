@@ -1,0 +1,267 @@
+'use strict';
+const plans=require('../domain/routes/route_plans');
+const land=require('./land_base');
+const {createLandBaseCombatSelector}=require('../application/land_base_combat_choice');
+const {assessCombat}=require('../application/combat_assessment');
+const {preservesRouting}=require('../application/joint_fitting_comparison');
+const draftFleet=require('../application/draft_fleet');
+const {equipmentForFleet}=require('./loadout/equipment_borrowing');
+const {scoutAlternatives}=require('./loadout/boss_scout');
+
+function objective(quests,area,phase,destination){
+  if(!destination)return null;
+  const goals=quests.flatMap(quest=>(quest.goals||[]).filter(g=>g.kind==='bossWin'&&g.map===area&&
+    (!g.node||g.node===destination)&&(!g.phase||phase==='gauge'+g.phase)).map(g=>({...g,code:quest.code})));
+  const rank=goals.some(g=>g.rankMin==='S')?'S':goals.some(g=>g.rankMin==='A')?'A':quests.length?null:'S';
+  if(!rank)return null;
+  const code=[...new Set(goals.map(g=>g.code))].sort().join('+')||null;
+  return {code,rank,destination,objectiveKey:JSON.stringify([area,phase||'',code,rank])};
+}
+
+const fitKey=scheme=>JSON.stringify(scheme.ships.map(s=>[s.id,s.slots,s.ex]));
+const hullKey=scheme=>scheme.ships.map(s=>s.id).sort((a,b)=>a-b).join(',');
+
+// Reserve a second outfit on the same hulls as well as a different fleet.
+// The existing search order still determines which of each kind is tried.
+function reserveFits(viable,ordinary,executable){
+  if(!ordinary)return [];
+  const key=hullKey(ordinary.scheme),original=fitKey(ordinary.scheme),fits=new Map();
+  for(const row of viable){
+    const name=hullKey(row.scheme)===key?'search-outfit':'search-fleet';
+    if(fits.has(name)||name==='search-outfit'&&fitKey(row.scheme)===original||!executable(row))continue;
+    fits.set(name,{name,scheme:row.scheme});
+    if(fits.size===2)break;
+  }
+  return [...fits.values()];
+}
+
+function* singleSlotFits(store,scheme,inventory,holds,reference){
+  // Interleave ships so a five-slot battleship cannot consume an entire
+  // shortlist before a cruiser gets to try its first water fighter.
+  const byShip=new Map(),nightScouts=[],seen=new Set();
+  const used=new Set(scheme.ships.flatMap(s=>s.slots.concat(s.ex)));
+  const type=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type;
+  const seaplane=t=>[10,11,45].includes(t?.[2]);
+  function add(id,proposal,restoreNightScout=false){
+    const key=fitKey(proposal);if(seen.has(key))return;
+    seen.add(key);
+    if(restoreNightScout){nightScouts.push(proposal);return;}
+    if(!byShip.has(id))byShip.set(id,[]);
+    byShip.get(id).push(proposal);
+  }
+  for(const ship of scheme.ships){
+    const other=reference?.ships.find(s=>s.id===ship.id),keep=holds.find(h=>h?.id===ship.id)?.keep;
+    const observed=store.info.ships[ship.id],slots=[...ship.slots.keys(),'ex'];
+    function replace(k,replacement){
+      const id=k==='ex'?ship.ex:ship.slots[k];
+      if(keep?.[k]||!type(replacement)||used.has(replacement)||type(id)?.[3]===50)return;
+      const fitted={...ship,slots:ship.slots.slice()};
+      if(k==='ex')fitted.ex=replacement;else fitted.slots[k]=replacement;
+      add(ship.id,{...scheme,ships:scheme.ships.map(s=>s===ship?fitted:s)},type(replacement)[3]===50);
+    }
+    if(other)for(const k of slots)replace(k,k==='ex'?other.ex:other.slots[k]);
+    if(!observed)continue;
+    for(const k of slots)replace(k,k==='ex'?observed.api_slot_ex:observed.api_slot?.[k]);
+    // A fitted ship may have reordered its guns or aircraft. Try its own
+    // unused equipment in matching roles as well as its observed slot.
+    for(const replacement of observed.api_slot||[]){
+      const incoming=type(replacement);
+      if(!incoming||used.has(replacement))continue;
+      for(const [k,id] of ship.slots.entries()){
+        const outgoing=type(id);
+        const radarSlot=incoming[3]===50&&[12,13].includes(outgoing?.[2])&&
+          store.const.$ships[observed.api_ship_id]?.api_maxeq?.[k]>0;
+        if(outgoing&&(radarSlot||outgoing[2]===incoming[2]||seaplane(outgoing)&&seaplane(incoming)))replace(k,replacement);
+      }
+    }
+  }
+  for(const trial of scoutAlternatives(store,scheme,inventory,holds)){
+    const changed=trial.ships.find((s,i)=>s!==scheme.ships[i]);add(changed.id,trial);
+  }
+  // A restored night scout competes before general substitutions consume
+  // the bounded shortlist. The combat pilot still decides which fits advance.
+  yield* nightScouts;
+  const groups=[...byShip.values()];
+  for(let i=0;groups.some(group=>i<group.length);i++)
+    for(const group of groups)if(group[i])yield group[i];
+}
+
+function* fleetFits(store,ctx,inventory,args,winner,reserved,check){
+  const imported=draftFleet.importFleet(store,ctx.fleet);
+  const current=imported.status==='ready'?draftFleet.scheme(imported.slots,ctx.fleet):null;
+  const sources=[{name:'search',scheme:winner.scheme}];
+  if(current&&check(current)){
+    yield {name:'equipped',scheme:current};
+    if(fitKey(current)!==fitKey(winner.scheme))sources.push({name:'equipped',scheme:current});
+  }
+  yield* reserved;
+  const alternate=reserved.find(fit=>fit.name==='search-fleet');
+  if(alternate&&!sources.some(fit=>fitKey(fit.scheme)===fitKey(alternate.scheme)))sources.push(alternate);
+  for(const source of sources){
+    const stock=equipmentForFleet(inventory,source.scheme.ships,args.automaticFilters);
+    let kept=0;
+    const reference=source.name==='search'?null:winner.scheme;
+    const limit=source===alternate?2:6;
+    for(const scheme of singleSlotFits(store,source.scheme,stock,args.heldSlots||[],reference)){
+      if(!check(scheme))continue;
+      yield {name:source.name+'-single-slot',scheme};
+      if(++kept===limit)break;
+    }
+  }
+}
+
+// A combat assessment is conditional on the modelled paths. Count other
+// exits as failed departures only when the route resolver confirms that
+// those exits cannot reach the Boss on another path.
+function routeBasis(row,option,destination){
+  const paths=plans.fleetPaths(row.route,option);
+  if(!paths.length||paths.some(p=>p.at(-1)!==destination))return null;
+  const {chance}=plans.optionPlanning(row.route,option);
+  const probability=chance?.probability??(chance?.min===1?1:null);
+  if(!(probability>0&&probability<=1)||probability<1&&
+    (!Number.isFinite(row.route.probability)||Math.abs(row.route.probability-probability)>1e-8))return null;
+  return {paths,probability};
+}
+
+function sampleOutcome(d,basis,goal){
+  if(!d||d.branchUncertain)return null;
+  const rows=d.branches||[{path:basis.paths[0],weight:1,journeys:d.journeys,target:d.target}];
+  if(rows.length!==basis.paths.length)return null;
+  const expected=new Set(basis.paths.map(p=>p.join('>')));
+  let wins=0,arrivals=0,weight=0;
+  for(const row of rows){
+    const target=row.target,count=goal.rank==='A'?target?.aOrBetter:target?.sVictories;
+    if(!expected.delete(row.path?.join('>'))||row.journeys?.samples!==64||target?.id!==goal.destination||
+      !Number.isInteger(count)||!Number.isInteger(target.visits)||count<0||count>target.visits||
+      target.visits>64||!Number.isFinite(row.weight)||row.weight<=0)return null;
+    wins+=row.weight*count;arrivals+=row.weight*target.visits;weight+=row.weight;
+  }
+  if(Math.abs(weight-1)>1e-8)return null;
+  return {wins:wins*basis.probability,arrivals:arrivals*basis.probability};
+}
+
+function choosePlan(store,option,candidates,bases,goal,{assess=assessCombat,batches=64,pilotBatches=0,onProgress,slotGroups}={}){
+  const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
+  if(!baseline)return ordinary;
+  const report=row=>({valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}});
+  let proposal=null;
+  const dispatches=[];
+  if(bases?.length){
+    const area=ordinary.route.area,routeNodes=plans.orderedPathNodes(baseline.paths);
+    const proposed=land.recommendLandBases(store,{area,routeNodes,scheme:ordinary.scheme,bases});
+    proposal=createLandBaseCombatSelector()({store,report:report(ordinary),option,proposal:proposed}).proposal;
+    if(!proposal?.bases||!land.validatePlan(store,{area,scheme:ordinary.scheme,bases:proposal.bases}).valid)return ordinary;
+  }
+  dispatches.push(proposal);
+  if(proposal&&goal.code?.split('+').includes('B143')){
+    const active=base=>base.mode===1&&base.targets?.some(Boolean)&&!base.targetsLocked;
+    const boss=goal.destination;
+    const concentrated=proposal.bases.map(base=>active(base)?{...base,targets:[boss,boss]}:base);
+    const options=[concentrated];
+    if(proposal.bases.every(base=>!active(base)||base.targets.every(node=>node===boss))){
+      const reading=assess({store,report:report(ordinary),option,landBases:proposal.bases,samples:64});
+      const forward=land.prioritizeTargets(store,{area:ordinary.route.area,routeNodes:plans.orderedPathNodes(baseline.paths),
+        scheme:ordinary.scheme,bases:proposal.bases,diagnostics:reading?.diagnostics});
+      if(forward.changed)options.push(proposal.bases.map(base=>active(base)?
+        {...base,targets:forward.bases.find(b=>b.rid===base.rid).targets}:base));
+    }
+    const seen=new Set([JSON.stringify(proposal.bases.map(b=>b.targets))]);
+    for(const variant of options){
+      const key=JSON.stringify(variant.map(b=>b.targets));
+      if(seen.has(key)||!land.validatePlan(store,{area:ordinary.route.area,scheme:ordinary.scheme,bases:variant}).valid)continue;
+      seen.add(key);dispatches.push({...proposal,bases:variant});
+    }
+  }
+  const plansByFit=new Map();
+  function register({name,row}){
+    const key=fitKey(row.scheme);
+    if(plansByFit.has(key))return plansByFit.get(key);
+    const basis=row===ordinary?baseline:routeBasis(row,option,goal.destination);
+    if(row!==ordinary&&(!basis||JSON.stringify(basis.paths)!==JSON.stringify(baseline.paths)||
+      !preservesRouting(ordinary,row,option,proposal?.bases)||
+      proposal&&!land.validatePlan(store,{area:row.route.area,scheme:row.scheme,bases:proposal.bases}).valid))return null;
+    const fittedReport=report(row);
+    const variants=dispatches.filter(dispatch=>dispatch===proposal||row===ordinary||
+      land.validatePlan(store,{area:row.route.area,scheme:row.scheme,bases:dispatch.bases}).valid);
+    const plans=variants.map(dispatch=>({name,row,basis,report:fittedReport,dispatch,wins:0,arrivals:0,batches:0}));
+    plansByFit.set(key,plans);return plans;
+  }
+  for(const candidate of candidates)register(candidate);
+  let seed=4026727;
+  const seeds=Array.from({length:batches},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
+  function measure(plans,until,stage){
+    let completed=0,total=plans.reduce((sum,p)=>sum+until-p.batches,0);
+    const interval=Math.max(1,Math.ceil(total/100));
+    onProgress?.({stage,completed,total});
+    return plans.filter(plan=>{
+      while(plan.batches<until){
+        const result=assess({store,report:plan.report,option,landBases:plan.dispatch?.bases,seed:seeds[plan.batches],samples:64,timeBudgetMs:2500});
+        const reading=sampleOutcome(result?.diagnostics,plan.basis,goal);
+        completed++;
+        if(!reading)total-=until-plan.batches-1;
+        if(completed%interval===0||completed===total||!reading)onProgress?.({stage,completed,total});
+        if(!reading)return false;
+        plan.batches++;
+        plan.wins+=reading.wins;plan.arrivals+=reading.arrivals;
+      }
+      return true;
+    });
+  }
+  const ranked=(a,b)=>b.wins-a.wins||b.arrivals-a.arrivals;
+  const original=plansByFit.get(fitKey(ordinary.scheme))[0];
+  let finalists=[...plansByFit.values()].flat();
+  // Keep the original and the strongest challenger of each kind. A second
+  // independent set of seeds resolves close outfits without repeating every
+  // pilot simulation on every possible ship and every map.
+  if(pilotBatches>0&&pilotBatches<batches&&plansByFit.size>4){
+    const pilot=measure(finalists,pilotBatches,'boss-pilot').sort(ranked);
+    if(!pilot.includes(original))return ordinary;
+    // Rank each outfit by its best dispatch, then give every surviving
+    // dispatch for each shortlisted outfit the full set of identical seeds.
+    const hulls=hullKey(ordinary.scheme),seen=new Set([original.row]);
+    const challengers=pilot.filter(p=>{
+      if(seen.has(p.row))return false;
+      seen.add(p.row);return true;
+    });
+    const same=challengers.find(p=>hullKey(p.row.scheme)===hulls);
+    const other=challengers.find(p=>hullKey(p.row.scheme)!==hulls);
+    const selected=new Set([original,same,other,...challengers].filter(Boolean).map(p=>p.row));
+    const rows=new Set([...selected].slice(0,4));
+    finalists=pilot.filter(p=>rows.has(p.row));
+  }
+  // Expand just one shortlisted outfit. Each sibling uses the same snapshot,
+  // dispatch and batch seeds, even if the pilot would have eliminated it.
+  const comparisonCandidates=candidates.slice();
+  if(slotGroups){
+    const tried=new Set(),shortlist=new Set(finalists);
+    findGroup: for(const anchor of finalists){
+      if(tried.has(anchor.row))continue;
+      tried.add(anchor.row);
+      for(const group of slotGroups(anchor)){
+        const siblings=group.map(candidate=>{
+          const known=plansByFit.has(fitKey(candidate.row.scheme)),plans=register(candidate);
+          if(!known&&plans)comparisonCandidates.push(candidate);
+          return plans;
+        });
+        if(siblings.some(plans=>!plans?.some(p=>p.dispatch===anchor.dispatch)))continue;
+        for(const plans of siblings)for(const plan of plans)shortlist.add(plan);
+        break findGroup;
+      }
+    }
+    finalists=[...shortlist];
+  }
+  const completed=measure(finalists,batches,'boss-final');
+  if(!completed.includes(original))return ordinary;
+  const summarize=(p,name)=>({name,winRate:p.wins/(64*batches),arrivalRate:p.arrivals/(64*batches),
+    samples:64*batches*p.basis.paths.length,...(p.basis.paths.length===1&&p.basis.probability===1?{wins:p.wins,arrivals:p.arrivals}:{}),
+    hulls:p.row.scheme.ships.map(s=>s.id),...(dispatches.length>1?{targets:p.dispatch.bases.map(base=>base.targets)}:{})});
+  const best=completed.sort(ranked)[0];
+  const comparisons=[];
+  for(const {name,row} of comparisonCandidates){
+    for(const plan of plansByFit.get(fitKey(row.scheme))||[])
+      if(completed.includes(plan))comparisons.push({...summarize(plan,name),ships:plan.row.scheme.ships});
+  }
+  return {...best.row,questPlan:{...goal,...summarize(best,best.name),proposal:best.dispatch,comparisons}};
+}
+
+module.exports={objective,fitKey,reserveFits,fleetFits,choosePlan};

@@ -52,15 +52,17 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         }
         const inspected=onTiming?performance.now():0;
         if(!report.valid){outcomes[option.key]={status:'unknown',reasons:report.error?[report.error]:[]};continue;}
-        const proposal=typeof landBases==='function'?landBases(option,merged,report):landBases;
+        const taskProposal=option.row.questPlan?.proposal;
+        const proposal=taskProposal||(typeof landBases==='function'?landBases(option,merged,report):landBases);
         const planned=onTiming?performance.now():0;
-        if(selectLandBaseCombat&&proposal){
+        if(selectLandBaseCombat&&proposal&&!taskProposal){
           const selected=await selectLandBaseCombat({store,report,option,proposal});
           outcomes[option.key]={...selected.assessment,landBaseProposal:selected.proposal};
         }else outcomes[option.key]=await assess({store,report,option,dirty:false,landBases:proposal?.bases||proposal});
+        if(taskProposal)outcomes[option.key]={...outcomes[option.key],landBaseProposal:taskProposal};
         if(isCancelled())return null;
         let chosen=outcomes[option.key].landBaseProposal||proposal;
-        if(refineLandBaseEquipment&&outcomes[option.key]?.status!=='unknown'&&chosen?.bases?.some(base=>base.targets?.some(Boolean))){
+        if(refineLandBaseEquipment&&!taskProposal&&outcomes[option.key]?.status!=='unknown'&&chosen?.bases?.some(base=>base.targets?.some(Boolean))){
           // One bounded feedback step: the fitted fleet can change where base
           // support is most valuable. A changed proposal is fitted once more,
           // so the published equipment always matches the published bases.
