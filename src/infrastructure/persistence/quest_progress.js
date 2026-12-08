@@ -4,6 +4,19 @@ const {cacheFiles,removeCacheFile,reserveCacheSpace}=require('../cache/disk_cach
 const {DEFAULTS}=require('../../config/computation_settings');
 const DAY=86400000;
 const accountKey=store=>{const id=store?.info?.basic?.api_member_id;return id?crypto.createHash('sha256').update(String(id)).digest('hex'):null;};
+// Previous releases keyed objectives by their full definition. These earlier
+// stricter targets are valid evidence for the corrected, less strict goals.
+const PREVIOUS_GOAL_KEYS={
+  B10:{'41eb7d0b7af1e0331b9861a24157b326d3401d8ebf281c9cb2c90f7b934cf8b8':'6ee2ba1512791f8fc95aa95cee800feac1bc1c3aaf0dad678f065ac5da3b3080'},
+  B139:{
+    '0cc62b4442e1f05182196c13384cf412e29c97096d27add1947f558ae53995b8':'8ad9bde797ee5032d80b4bfb2c54895670798437dd474beab913459d66872a3c',
+    '94aa02b5b1a0f84de7b956c5115b2414694d034fa83702e765bf77ede20c1d7d':'12a22f5d8d6aa058c25e6685494bb4f56a87b61a9a8c1ba3ad7f423e6f4d8c0c'
+  }
+};
+function observedGoalValue(task,goal,row){
+  const oldKey=PREVIOUS_GOAL_KEYS[task.code]?.[goal.key];
+  return Math.max(Number(row?.goals?.[goal.key])||0,oldKey?Number(row?.goals?.[oldKey])||0:0);
+}
 // D39 has exactly one objective: complete mission 30 twice. Its documented
 // 50% indicator means one success. This is a read-time lower bound, not an
 // extra observed event: taking the maximum prevents counting the same return
@@ -119,7 +132,7 @@ class QuestProgress {
     if(!row||row.cycle!==cycle(task.period,this.now())||row.id!==task.id)return inferred;
     const day=goalCycle(goal,this.now()),latched=goal.latchUntilMonthlyReset===true&&Number(row.goals?.[goal.key])>=goal.count;
     if(day&&row.goalCycles?.[goal.key]!==day&&!latched)return inferred;
-    const n=row.goals?.[goal.key];return Math.max(inferred,Number.isSafeInteger(n)&&n>0?Math.min(n,goal.count):0);
+    const n=observedGoalValue(task,goal,row);return Math.max(inferred,Number.isSafeInteger(n)&&n>0?Math.min(n,goal.count):0);
   }
   getMany(store,tasks){
     const account=accountKey(store),now=this.now(),entries=account?this.records[account]||{}:{},result=new Map();
@@ -128,7 +141,7 @@ class QuestProgress {
       for(const goal of task.goals||[])if(goal.key){
         const equipped=equippedGoalCount(store,task,goal);if(equipped!==null){result.set(`${task.id}:${goal.key}`,equipped);continue;}
         const day=goalCycle(goal,now),latched=valid&&goal.latchUntilMonthlyReset===true&&Number(row.goals?.[goal.key])>=goal.count;
-        const value=valid&&(!day||row.goalCycles?.[goal.key]===day||latched)&&row.goals?.[goal.key];
+        const value=valid&&(!day||row.goalCycles?.[goal.key]===day||latched)&&observedGoalValue(task,goal,row);
         result.set(`${task.id}:${goal.key}`,Math.max(account?serverGoalLowerBound(store,task,goal):0,Number.isSafeInteger(value)&&value>0?Math.min(value,goal.count):0));
       }
     }
@@ -153,7 +166,7 @@ class QuestProgress {
         const latched=goal.latchUntilMonthlyReset===true&&Number(row.goals?.[goal.key])>=goal.count;
         if(day&&row.goalCycles?.[goal.key]!==day&&!latched){row.goalCycles={...row.goalCycles,[goal.key]:day};row.goals[goal.key]=0;changed=true;}
         if([0,1,2].includes(task.progressFlag)&&(![0,1,2].includes(row.flag)||task.progressFlag>row.flag)){row.flag=task.progressFlag;changed=true;}
-        const before=Number(row.goals[goal.key])||0,next=Math.min(goal.count,before+amount);
+        const before=observedGoalValue(task,goal,row),next=Math.min(goal.count,before+amount);
         if(next!==before){row.goals[goal.key]=next;changed=true;}
         tasks[task.code]=row;
       }

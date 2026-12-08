@@ -31,6 +31,46 @@ test('related quest count matches full results without reading fleet or equipmen
 });
 const codeList=answer=>answer.tasks.map(task=>task.code);
 
+test('reviewed fleet rules retain alternate compositions and unrestricted positions',()=>{
+  const {state,add}=fixture();
+  const ships=Array.from({length:6},(_,i)=>add(i+1,100+i,`海防${i}`,1));
+  const destroyers=Array.from({length:4},(_,i)=>add(i+11,200+i,`驱逐${i}`,2));
+  const tenders=Array.from({length:2},(_,i)=>add(i+21,300+i,`水母${i}`,16));
+  const status=(code,fleet)=>evaluateFleetRequirements(byCode.get(code).fleet,state,fleet,1).status;
+  assert.equal(status('B191',ships.slice(0,3)),'met');
+  assert.equal(status('B191',destroyers),'met');
+  assert.equal(status('B191',tenders),'met');
+  assert.equal(status('B191',[...ships.slice(0,2),...destroyers.slice(0,3),tenders[0]]),'unmet');
+  const battleship=add(31,401,'战舰',9),aviationBattleship=add(32,402,'航战',10);
+  const cruiser=add(33,403,'轻巡',3),cav=add(34,404,'航巡',6);
+  const heavy=Array.from({length:3},(_,i)=>add(40+i,410+i,`重巡${i}`,5));
+  assert.equal(status('B8',[battleship,aviationBattleship]),'met');
+  assert.equal(status('B97',[cruiser,...destroyers.slice(0,2),battleship]),'met');
+  assert.equal(status('By4',[...heavy,destroyers[0],cav]),'met');
+  const cvl=add(50,450,'轻母',7),cv=add(51,451,'正规空母',11),bb2=add(52,452,'战舰二',9);
+  assert.equal(status('B32',[battleship,bb2,cvl]),'met');
+  assert.equal(status('B32',[battleship,bb2,cvl,cv]),'unmet');
+});
+
+test('reviewed quest counts, fleet sizes and positions match their descriptions',()=>{
+  const {state,add}=fixture();
+  const sixth=['暁','響','雷','電'].map((name,i)=>add(i+1,500+i,name,2));
+  const extra=add(10,600,'其他驱逐',2);
+  const status=(code,fleet)=>evaluateFleetRequirements(byCode.get(code).fleet,state,fleet,1).status;
+  assert.equal(byCode.get('B10').goals[0].count,1);
+  assert.deepEqual(byCode.get('B139').goals.map(g=>[g.map,g.rankMin,g.count]),[['4-5','A',2],['6-4','A',2]]);
+  assert.equal(status('B12',sixth),'met');
+  assert.equal(status('B12',[...sixth,extra]),'unmet');
+  const flagship=add(20,566,'陽炎改二',2,{api_ctype:30});
+  const escorts=[add(21,610,'阳炎一',2,{api_ctype:30}),add(22,611,'夕云一',2,{api_ctype:38})];
+  const others=[add(23,612,'其他一',3),add(24,613,'其他二',3),add(25,614,'其他三',3)];
+  assert.equal(status('B117',[flagship,...escorts,...others]),'met');
+  assert.equal(status('B117',[flagship,...escorts,...others.slice(0,2)]),'unmet');
+  const {ruleLabel}=require('../../../src/domain/quests/fleet_requirements');
+  assert.match(ruleLabel(byCode.get('B102').fleet.allOf.find(r=>r.positions?.length===2)),/^第1、2舰：/);
+  assert.equal((ruleLabel(byCode.get('B117').fleet.allOf[1]).match(/等级≥75/g)||[]).length,1);
+});
+
 test('observed completed, active and available quests are listed; never infer unlocks',()=>{
   const {state,add}=fixture(),slots=[add(1,100,'舰娘',2)];
   const answer=query(state,slots,[],{questState:{known:true,tasks:[task('B48',1),task('Bd1',2),task('Bd2',3),task('B50',0),{api_no:999999,api_state:2,api_title:'未知任务'}]}});
@@ -87,6 +127,72 @@ test('multi-map quest keeps every goal and marks the selected map',()=>{
   assert.equal(quest.goals.length,4);
   assert.deepEqual(quest.goals.map(goal=>[goal.map,goal.relatedToCurrent]),[['1-6',false],['2-2',false],['2-3',true],['2-4',false]]);
   assert.match(quest.goals.find(goal=>goal.relatedToCurrent).label,/2-3/);
+});
+
+test('B119 requires Ise Kai Ni once as flagship and at least two escort destroyers',()=>{
+  const {state,add}=fixture();
+  const ise=add(1,553,'伊勢改二',10),dd1=add(2,201,'驱逐一',2),dd2=add(3,202,'驱逐二',2);
+  const dd3=add(4,203,'驱逐三',2),cruiser=add(5,204,'轻巡',3);
+  const evaluate=ships=>query(state,ships,['B119'],{mapId:'6-5'}).tasks[0];
+  const valid=evaluate([ise,dd1,dd2]);
+  assert.equal(valid.status,'met');
+  assert.deepEqual(valid.checks.map(c=>[c.label,c.actual]),[['旗舰：伊勢改二 ≥1艘',1],['随伴：驱逐 ≥2艘',2]]);
+  assert.deepEqual(valid.fleetRequirements,valid.checks.map(c=>c.rule));
+  assert.equal(evaluate([ise,cruiser,dd1,dd2,dd3]).status,'met');
+  assert.equal(evaluate([cruiser,ise,dd1,dd2]).status,'unmet');
+  assert.equal(evaluate([ise,dd1]).status,'unmet');
+  assert.equal(evaluate([dd1,ise,dd2]).checks[1].actual,1);
+});
+
+test('B195 accepts Salmon or Scamp only as flagship',()=>{
+  const {state,add}=fixture();
+  const salmon=add(1,891,'Salmon',13),scamp=add(2,299,'Scamp',13),other=add(3,101,'驱逐',2);
+  const evaluate=ships=>query(state,ships,['B195'],{mapId:'1-2'}).tasks[0].status;
+  assert.equal(evaluate([salmon,other]),'met');
+  assert.equal(evaluate([scamp,other]),'met');
+  assert.equal(evaluate([other,salmon]),'unmet');
+  assert.equal(evaluate([other,scamp]),'unmet');
+});
+
+test('B6 and B9 do not duplicate logically implied fleet requirements',()=>{
+  const {describeFleetRequirements}=require('../../../src/domain/quests/fleet_requirements');
+  for(const code of ['B6','B9']){
+    const counts=describeFleetRequirements(byCode.get(code).fleet).filter(r=>r.kind==='count');
+    const selected=counts.filter(r=>r.selector.kind==='shipType'&&
+      (code==='B6'?r.selector.stypeIds.includes(3):r.selector.stypeIds.includes(11)));
+    assert.equal(selected.length,1,code);
+  }
+});
+
+test('B58 and B204 display escort counts without including their flagship',()=>{
+  const {state,add}=fixture();
+  const kasumi=add(1,464,'霞改二',2),dd=add(2,201,'驱逐',2);
+  const hayashimo=add(3,409,'早霜',2),akishimo=add(4,625,'秋霜',2);
+  for(const [code,ships] of [['B58',[kasumi,dd]],['B204',[hayashimo,akishimo]]]){
+    const result=evaluateFleetRequirements(byCode.get(code).fleet,state,ships,1);
+    const escort=result.checks.find(c=>c.rule?.positions?.length===5);
+    assert.equal(escort.actual,1,code);
+    assert.equal(escort.status,'unmet',code);
+    assert.equal(result.status,'unmet',code);
+  }
+});
+
+test('escort counts exclude the flagship for battleship and mixed escort requirements',()=>{
+  const {state,add}=fixture();
+  const battleship1=add(1,101,'战舰一',9),battleship2=add(2,102,'战舰二',9);
+  const dd1=add(3,103,'驱逐一',2),dd2=add(4,104,'驱逐二',2),dd3=add(5,105,'驱逐三',2);
+  const battleship=ships=>evaluateFleetRequirements(byCode.get('B88').fleet,state,ships,1);
+  const missing=battleship([battleship1]);
+  assert.equal(missing.status,'unmet');
+  assert.equal(missing.checks.find(c=>c.label==='随伴：高速战舰／战舰／航战／舰种12 ≥1艘').actual,0);
+  assert.equal(battleship([battleship1,battleship2]).status,'met');
+  for(const code of ['By6','By7']){
+    const evaluate=ships=>evaluateFleetRequirements(byCode.get(code).fleet,state,ships,1);
+    const short=evaluate([dd1,dd2,dd3]);
+    assert.equal(short.status,'unmet',code);
+    assert.equal(short.checks.find(c=>c.rule?.positions?.length===5).actual,2,code);
+    assert.equal(evaluate([dd1,dd2,dd3,add(code==='By6'?6:7,code==='By6'?106:107,'海防',1)]).status,'met',code);
+  }
 });
 
 test('B211 counts landing and supply ships together alongside two coastal defense ships',()=>{

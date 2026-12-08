@@ -30,7 +30,7 @@ function ruleLabel(rule={}){
   if(rule.allOf)return rule.allOf.filter(r=>r.kind!=='freeSlots').map(ruleLabel).join('，');
   if(rule.kind==='count'){
     const position=rule.positions?.length===1?(rule.positions[0]===1?'旗舰：':`第${rule.positions[0]}舰：`):
-      rule.positions?.length?'随伴：':'';
+      rule.positions?.length?(rule.positions.includes(1)?`第${rule.positions.join('、')}舰：`:'随伴：'):'';
     const quantity=rule.max===0?'不得编入':rule.min===rule.max?`${rule.min}艘`:
       rule.max===undefined?`≥${rule.min||0}艘`:`${rule.min||0}–${rule.max}艘`;
     return `${position}${selectorLabel(rule.selector)} ${quantity}`;

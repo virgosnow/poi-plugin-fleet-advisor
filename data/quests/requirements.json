@@ -758,18 +758,6 @@
                   ]
                 },
                 "min": 1,
-                "scope": "fleetTotal"
-              },
-              {
-                "kind": "count",
-                "selector": {
-                  "kind": "shipType",
-                  "name": "軽巡洋艦",
-                  "stypeIds": [
-                    3
-                  ]
-                },
-                "min": 1,
                 "positions": [
                   1
                 ],
@@ -868,19 +856,6 @@
               1
             ],
             "scope": "fleetTotal"
-          },
-          {
-            "kind": "count",
-            "selector": {
-              "kind": "shipType",
-              "name": "航空戦艦",
-              "stypeIds": [
-                10
-              ]
-            },
-            "min": 0,
-            "max": 0,
-            "scope": "fleetTotal"
           }
         ],
         "distinctCompositionGroups": true,
@@ -910,24 +885,6 @@
         "distinctCompositionGroups": true,
         "uniqueShipFamilies": true,
         "allOf": [
-          {
-            "allOf": [
-              {
-                "kind": "count",
-                "selector": {
-                  "kind": "shipType",
-                  "name": "空母",
-                  "stypeIds": [
-                    7,
-                    11,
-                    18
-                  ]
-                },
-                "min": 1,
-                "scope": "fleetTotal"
-              }
-            ]
-          },
           {
             "kind": "count",
             "selector": {
@@ -988,7 +945,7 @@
         {
           "kind": "sinkEnemy",
           "enemyGroup": "carrier",
-          "count": 3,
+          "count": 1,
           "excludedNames": []
         }
       ],
@@ -1195,7 +1152,8 @@
           }
         ],
         "distinctCompositionGroups": true,
-        "uniqueShipFamilies": true
+        "uniqueShipFamilies": true,
+        "sizeExact": 4
       },
       "goals": [
         {
@@ -2158,7 +2116,14 @@
               ],
               "formPolicy": "literal-wiki-reference"
             },
-            "min": 1
+            "min": 1,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "count",
@@ -2169,7 +2134,14 @@
                 2
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -2227,7 +2199,14 @@
               ],
               "formPolicy": "literal-wiki-reference"
             },
-            "min": 1
+            "min": 1,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "count",
@@ -2238,7 +2217,14 @@
                 2
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -2655,6 +2641,20 @@
           {
             "kind": "freeSlots",
             "required": false
+          },
+          {
+            "kind": "count",
+            "selector": {
+              "kind": "shipType",
+              "name": "正規空母",
+              "stypeIds": [
+                11,
+                18
+              ]
+            },
+            "min": 0,
+            "max": 0,
+            "scope": "fleetTotal"
           }
         ],
         "uniqueShipFamilies": true
@@ -4802,7 +4802,14 @@
                 2
               ]
             },
-            "min": 3
+            "min": 3,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -4871,7 +4878,14 @@
                 2
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -6558,7 +6572,14 @@
                 6
               ]
             },
-            "min": 3
+            "min": 3,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -6620,7 +6641,14 @@
                 12
               ]
             },
-            "min": 1
+            "min": 1,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -6840,7 +6868,14 @@
                 }
               ]
             },
-            "min": 3
+            "min": 3,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -7208,21 +7243,6 @@
           {
             "kind": "freeSlots",
             "required": false
-          },
-          {
-            "kind": "count",
-            "selector": {
-              "kind": "shipType",
-              "name": "戦艦",
-              "stypeIds": [
-                8,
-                9,
-                12
-              ]
-            },
-            "min": 0,
-            "max": 0,
-            "scope": "fleetTotal"
           }
         ],
         "uniqueShipFamilies": true
@@ -7798,7 +7818,14 @@
                 }
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -8638,7 +8665,14 @@
                 }
               ]
             },
-            "min": 3
+            "min": 3,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -8970,31 +9004,19 @@
                       ]
                     },
                     {
-                      "allOf": [
-                        {
-                          "allOf": [
-                            {
-                              "kind": "shipClass",
-                              "name": "夕雲型",
-                              "ctypeIds": [
-                                38
-                              ]
-                            },
-                            {
-                              "kind": "shipType",
-                              "name": "駆逐艦",
-                              "stypeIds": [
-                                2
-                              ]
-                            }
-                          ]
-                        },
-                        {
-                          "kind": "level",
-                          "min": 75
-                        }
+                      "kind": "shipClass",
+                      "name": "夕雲型",
+                      "ctypeIds": [
+                        38
                       ]
                     }
+                  ]
+                },
+                {
+                  "kind": "shipType",
+                  "name": "駆逐艦",
+                  "stypeIds": [
+                    2
                   ]
                 },
                 {
@@ -9003,14 +9025,22 @@
                 }
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
             "required": false
           }
         ],
-        "uniqueShipFamilies": true
+        "uniqueShipFamilies": true,
+        "sizeExact": 6
       },
       "goals": [
         {
@@ -9124,42 +9154,36 @@
         "uniqueShipFamilies": true,
         "allOf": [
           {
-            "allOf": [
-              {
-                "kind": "count",
-                "selector": {
-                  "kind": "ship",
-                  "name": "伊勢改二",
-                  "masterIds": [
-                    553
-                  ],
-                  "formPolicy": "literal-wiki-reference"
-                },
-                "min": 1
-              },
-              {
-                "kind": "count",
-                "selector": {
-                  "kind": "ship",
-                  "name": "伊勢改二",
-                  "masterIds": [
-                    553
-                  ],
-                  "formPolicy": "literal-wiki-reference"
-                },
-                "min": 1
-              },
-              {
-                "kind": "count",
-                "selector": {
-                  "kind": "shipType",
-                  "name": "駆逐艦",
-                  "stypeIds": [
-                    2
-                  ]
-                },
-                "min": 2
-              }
+            "kind": "count",
+            "selector": {
+              "kind": "ship",
+              "name": "伊勢改二",
+              "masterIds": [
+                553
+              ],
+              "formPolicy": "literal-wiki-reference"
+            },
+            "min": 1,
+            "positions": [
+              1
+            ]
+          },
+          {
+            "kind": "count",
+            "selector": {
+              "kind": "shipType",
+              "name": "駆逐艦",
+              "stypeIds": [
+                2
+              ]
+            },
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
             ]
           }
         ]
@@ -10219,7 +10243,14 @@
                 6
               ]
             },
-            "min": 1
+            "min": 1,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "count",
@@ -10230,7 +10261,14 @@
                 2
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -10317,7 +10355,14 @@
                 }
               ]
             },
-            "min": 1
+            "min": 1,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -10787,13 +10832,13 @@
           "kind": "bossWin",
           "map": "4-5",
           "count": 2,
-          "rankMin": "S"
+          "rankMin": "A"
         },
         {
           "kind": "bossWin",
           "map": "6-4",
           "count": 2,
-          "rankMin": "S"
+          "rankMin": "A"
         }
       ],
       "source": {
@@ -11410,7 +11455,14 @@
                 2
               ]
             },
-            "min": 1
+            "min": 1,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -11485,7 +11537,14 @@
                 2
               ]
             },
-            "min": 1
+            "min": 1,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -11823,7 +11882,14 @@
                 }
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -12020,7 +12086,14 @@
                 }
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -12552,7 +12625,14 @@
                 18
               ]
             },
-            "min": 1
+            "min": 1,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -13086,7 +13166,14 @@
                         }
                       ]
                     },
-                    "min": 3
+                    "min": 3,
+                    "positions": [
+                      2,
+                      3,
+                      4,
+                      5,
+                      6
+                    ]
                   },
                   {
                     "kind": "count",
@@ -13150,7 +13237,14 @@
                         }
                       ]
                     },
-                    "min": 3
+                    "min": 3,
+                    "positions": [
+                      2,
+                      3,
+                      4,
+                      5,
+                      6
+                    ]
                   },
                   {
                     "kind": "count",
@@ -13957,7 +14051,14 @@
                 2
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -14046,7 +14147,14 @@
               ],
               "formPolicy": "literal-wiki-reference"
             },
-            "min": 1
+            "min": 1,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -14282,7 +14390,14 @@
                 }
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -14957,7 +15072,14 @@
                 3
               ]
             },
-            "min": 1
+            "min": 1,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "count",
@@ -14968,7 +15090,14 @@
                 2
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -15758,15 +15887,41 @@
         "distinctCompositionGroups": true,
         "allOf": [
           {
-            "kind": "count",
-            "selector": {
-              "kind": "shipType",
-              "name": "海防艦",
-              "stypeIds": [
-                1
-              ]
-            },
-            "min": 3
+            "anyOf": [
+              {
+                "kind": "count",
+                "selector": {
+                  "kind": "shipType",
+                  "name": "海防艦",
+                  "stypeIds": [
+                    1
+                  ]
+                },
+                "min": 3
+              },
+              {
+                "kind": "count",
+                "selector": {
+                  "kind": "shipType",
+                  "name": "駆逐艦",
+                  "stypeIds": [
+                    2
+                  ]
+                },
+                "min": 4
+              },
+              {
+                "kind": "count",
+                "selector": {
+                  "kind": "shipType",
+                  "name": "水上機母艦",
+                  "stypeIds": [
+                    16
+                  ]
+                },
+                "min": 2
+              }
+            ]
           },
           {
             "kind": "freeSlots",
@@ -16127,7 +16282,10 @@
                       ],
                       "formPolicy": "literal-wiki-reference"
                     },
-                    "min": 1
+                    "min": 1,
+                    "positions": [
+                      1
+                    ]
                   },
                   {
                     "kind": "freeSlots",
@@ -16382,7 +16540,14 @@
                 2
               ]
             },
-            "min": 1
+            "min": 1,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -16916,7 +17081,14 @@
                     }
                   ]
                 },
-                "min": 2
+                "min": 2,
+                "positions": [
+                  2,
+                  3,
+                  4,
+                  5,
+                  6
+                ]
               }
             ]
           }
@@ -17299,7 +17471,14 @@
                 }
               ]
             },
-            "min": 1
+            "min": 1,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           }
         ],
         "uniqueShipFamilies": true
@@ -17766,7 +17945,14 @@
                 }
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -17894,7 +18080,14 @@
                 }
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -18122,7 +18315,14 @@
                 }
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -18253,7 +18453,14 @@
                 }
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -19194,7 +19401,14 @@
                 2
               ]
             },
-            "min": 3
+            "min": 3,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           }
         ],
         "uniqueShipFamilies": true
@@ -20121,7 +20335,14 @@
                         }
                       ]
                     },
-                    "min": 2
+                    "min": 2,
+                    "positions": [
+                      2,
+                      3,
+                      4,
+                      5,
+                      6
+                    ]
                   },
                   {
                     "kind": "freeSlots",
@@ -20141,7 +20362,14 @@
                       ],
                       "formPolicy": "literal-wiki-reference"
                     },
-                    "min": 1
+                    "min": 1,
+                    "positions": [
+                      2,
+                      3,
+                      4,
+                      5,
+                      6
+                    ]
                   },
                   {
                     "kind": "freeSlots",
@@ -20557,19 +20785,6 @@
           {
             "kind": "freeSlots",
             "required": false
-          },
-          {
-            "kind": "count",
-            "selector": {
-              "kind": "shipType",
-              "name": "航巡",
-              "stypeIds": [
-                6
-              ]
-            },
-            "min": 0,
-            "max": 0,
-            "scope": "fleetTotal"
           }
         ],
         "uniqueShipFamilies": true
@@ -21058,13 +21273,21 @@
             },
             "min": 1,
             "max": 3,
-            "positions": [2, 3, 4, 5, 6]
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "count",
             "selector": {
               "kind": "shipTypeExclusion",
-              "stypeIds": [1]
+              "stypeIds": [
+                1
+              ]
             },
             "min": 0,
             "max": 0,
@@ -21164,7 +21387,14 @@
                 }
               ]
             },
-            "min": 3
+            "min": 3,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -21261,7 +21491,14 @@
                 }
               ]
             },
-            "min": 3
+            "min": 3,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -21331,7 +21568,14 @@
                 6
               ]
             },
-            "min": 2
+            "min": 2,
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           },
           {
             "kind": "freeSlots",
@@ -22081,7 +22325,14 @@
               ]
             },
             "min": 2,
-            "scope": "fleetTotal"
+            "scope": "fleetTotal",
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           }
         ]
       },
@@ -22179,7 +22430,14 @@
               ]
             },
             "min": 2,
-            "scope": "fleetTotal"
+            "scope": "fleetTotal",
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           }
         ]
       },
@@ -22883,7 +23141,14 @@
               ]
             },
             "min": 3,
-            "scope": "fleetTotal"
+            "scope": "fleetTotal",
+            "positions": [
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
           }
         ]
       },

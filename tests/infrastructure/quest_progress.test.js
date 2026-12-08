@@ -23,6 +23,27 @@ test('observed progress persists by account and goal and clears on claim',async 
   await reopened.clearTask(f.store,task.id);assert.equal(reopened.get(f.store,task,goal),0);
   assert(!fs.readFileSync(reopened.file,'utf8').includes('测试舰'));
 });
+test('corrected B10 and B139 targets retain previously observed progress',async t=>{
+  const f=fixture(t,['B10','B139']),crypto=require('crypto');
+  const key=goal=>crypto.createHash('sha256').update(JSON.stringify(goal)).digest('hex');
+  for(const code of ['B10','B139']){
+    const task=f.task(code),definition=catalog.find(q=>q.code===code);
+    for(let i=0;i<task.goals.length;i++){
+      const goal=task.goals[i],old={...definition.goals[i]};
+      if(code==='B10')old.count=3;else old.rankMin='S';
+      await f.progress.increment(f.store,task,{...old,key:key(old)});
+      assert.equal(f.progress.get(f.store,task,goal),1);
+      assert.equal(f.progress.getMany(f.store,[task]).get(`${task.id}:${goal.key}`),1);
+      if(code==='B139'){
+        await f.progress.increment(f.store,task,goal);
+        assert.equal(f.progress.get(f.store,task,goal),2);
+      }
+    }
+  }
+  const reopened=new QuestProgress(f.dir,{now:f.now}),task=f.task('B139');
+  assert.equal(reopened.get(f.store,task,task.goals[0]),2);
+  assert.equal(reopened.get(f.store,task,task.goals[1]),2);
+});
 test('practice results credit only the active matching fleet and rank, once per observed battle and day',async t=>{
   const f=fixture(t,['P348']),live=f.store.questState.tasks[0];live.api_category=3;
   f.store.info.fleets[0].api_ship=[1,2,3,4,5,-1];
