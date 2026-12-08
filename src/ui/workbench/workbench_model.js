@@ -9,6 +9,7 @@ const V=require('../models/presentation_model');
 const {normalizeName}=require('../../shared/name_matching');
 const {profileForRoute}=require('../../domain/routes/sortie_profile');
 const expeditions=require('../../domain/expeditions/expeditions');
+const {supportTarget}=require('../../domain/expeditions/support');
 const {TYPES}=require('../../application/models/ship_types');
 const clone=x=>JSON.parse(JSON.stringify(x));
 const {entry,importFleet,scheme,resolved,projected}=require('../../application/draft_fleet');
@@ -118,12 +119,21 @@ function inspect(service,store,slots,settings){
   };
   try{evaluate(store);}catch(e){
     out.error=e.message;
-    if(slots.some(slot=>slot?.imported))try{
+    const imported=slots.some(slot=>slot?.imported);
+    const supportDraft=kind==='expedition'&&supportTarget(missionId)&&candidate.ships.length&&!out.plan;
+    if(imported||supportDraft)try{
       // This copy is for analysis only. It does not make ships or equipment
       // available for execution; the UI keeps application disabled.
       const fleets=(store.info?.fleets||[]).map(row=>({...row,api_mission:[0,0,0]}));
       const hypothetical={...store,info:{...store.info,fleets,repairs:[]}};
-      evaluate(hypothetical,true);
+      if(imported)evaluate(hypothetical,true);
+      else{
+        // A donor sailing away affects application, but the draft still has a
+        // forecast if the same hulls and exact equipment form a legal plan.
+        fleetPlan.createFleetPlanner(()=>hypothetical).preview('fleet',candidate);
+        out.expedition=expeditions.evaluateExpedition(store,fleet,missionId,candidate);
+        out.expedition.support.draftOnly=true;
+      }
     }catch(_){out.valid=false;}
   }
   return out;

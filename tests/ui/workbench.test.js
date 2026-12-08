@@ -4,6 +4,31 @@ const W=require('../../src/ui/workbench/workbench_model'),fixture=require('../he
 const {Controller}=require('../../src/application/controller');
 const {recommendExpeditionFleet}=require('../../src/recommendation/index');
 
+test('support forecasts survive an expedition equipment lock while application stays blocked',()=>{
+  const store=fixture(),service=new Controller({getStore:()=>store});
+  store.info.fleets[2].api_ship[0]=1;
+  store.info.fleets[2].api_mission=[1,5,0];
+  store.info.ships[1].api_slot[0]=101;
+  store.info.equips[101]={api_id:101,api_slotitem_id:500,api_level:0};
+  store.const.$equips[500]={api_id:500,api_name:'测试电探',api_type:[0,0,12,0],api_houm:8};
+  store.const.$ships[4].api_stype=8;store.const.$ships[5].api_stype=8;
+  store.const.$shipTypes[2]={api_equip_type:{12:1}};
+  const slots=[2,3,4,5].map(id=>W.entry(store,id));
+  slots[0].slots[0]=101;
+  for(const missionId of [33,34]){
+    const result=W.inspect(service,store,slots,{kind:'expedition',fleet:2,missionId});
+    assert.equal(result.valid,false);
+    assert.equal(result.plan,undefined);
+    assert.match(result.error,/装备/);
+    assert.equal(result.expedition.support.type,'shelling');
+    assert.equal(result.expedition.support.draftOnly,true);
+  }
+  slots[1].slots[0]=101;
+  const duplicate=W.inspect(service,store,slots,{kind:'expedition',fleet:2,missionId:34});
+  assert.equal(duplicate.valid,false);
+  assert.equal(duplicate.expedition,null);
+});
+
 test('full-search holds retain manual positions and equipment but ignore automatic loadouts',()=>{
   const store=fixture(),slots=[W.entry(store,1),null,{...W.entry(store,2),pin:true},
     {...W.entry(store,3),keep:{0:true,ex:true},ex:-1},null,null];

@@ -4,6 +4,7 @@ const UNLOCKS=require('../../../data/expedition_requirements.json').unlocks;
 const REWARDS=require('../../../data/expedition_rewards.json');
 const {expeditionPeriod}=require('../../infrastructure/persistence/expedition_progress');
 const {equipmentRewardRate}=require('../../domain/expeditions/expedition_income');
+const {supportGoalChecks}=require('../../domain/expeditions/support');
 const RESOURCES=['燃料','弹药','钢材','铝土'];
 const ITEMS={1:'高速修复材',2:'高速建造材',3:'开发资材',4:'改修资材',10:'家具箱（小）',11:'家具箱（中）',12:'家具箱（大）',59:'伊良湖'};
 function missionSummary(mission,master={},useItems={},progress={},fleets=[]){
@@ -35,15 +36,17 @@ function rateText(rate){
   // Never label a probability just below 100% as full probability.
   return `${Math.floor(Math.max(0,rate)*100+1e-8)/100}%`;
 }
-function requirements(evaluation,mission){
+function requirements(evaluation,mission,goal){
   let checks=evaluation?.checks||[];
   if(!evaluation&&mission){
     checks=['flagshipLevel','shipCount','levelSum','drumCarriers','drums','minMorale'].filter(k=>mission[k]!=null).map(k=>({type:k,left:'—',right:mission[k]}));
     if(mission.flagshipType)checks.push({type:'flagshipType',right:mission.flagshipType});
     if(mission.fleetCompos)checks.push({type:'fleetCompo',detail:mission.fleetCompos.map(r=>({parts:Object.entries(r).map(([estype,need])=>({estype,need,actual:'—'}))}))});
     for(const [key,need] of Object.entries(mission.totals||{}))checks.push({type:'total'+key[0].toUpperCase()+key.slice(1),left:'—',right:need});
+    if(mission.support)checks.push(...supportGoalChecks(goal));
   }
   return checks.map(c=>{
+    if(c.goal)return {...c,value:c.sat===undefined?'待核对':c.sat?'满足':'未满足'};
     if(c.type==='fleetCompo')return {type:c.type,label:'舰种组合',sat:c.sat,value:c.detail.map(r=>r.parts.map(p=>`${TYPES[p.estype]||p.estype} ${p.actual} / ${p.need}`).join(' · ')).join(' 或 ')};
     if(c.type==='flagshipType')return {type:c.type,label:LABELS[c.type],sat:c.sat,value:TYPES[c.right]||c.right,detail:c.left?`当前旗舰：${c.left}`:'尚未选择旗舰'};
     if(c.left!=null)return {type:c.type,label:LABELS[c.type]||c.type,sat:c.sat,uncertain:!!c.uncertain,value:`${c.estimated?'≥ ':''}${c.left} / ${c.right}`,
@@ -54,6 +57,7 @@ function requirements(evaluation,mission){
 }
 function missingConditions(evaluation){
   return (evaluation?.checks||[]).filter(c=>c.sat===false).map(c=>{
+    if(c.goal)return c.label+'未满足';
     if(c.uncertain)return `${LABELS[c.type]||c.type}不达标`;
     if(c.type==='flagshipType')return `旗舰需为${TYPES[c.right]||c.right}`;
     if(c.type==='resupply')return '需要补给';

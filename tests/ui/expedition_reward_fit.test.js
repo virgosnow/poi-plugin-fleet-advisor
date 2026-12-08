@@ -41,18 +41,40 @@ test('a compact condition list is measured at its normal size without changing t
   assert.equal(copy.style.width,'350px');assert(copy.removed);
 });
 
+test('the most readable scale that fits is measured at the rendered width',()=>{
+  let scale=1;
+  const copy={style:{setProperty:(_,n)=>{scale=Number(n);},removeProperty:()=>{scale=1;}},
+    setAttribute(){},removeAttribute(){},remove(){},getBoundingClientRect:()=>({height:12+200*scale})};
+  const income={ownerDocument:{},parentElement:{appendChild(){}},cloneNode:()=>copy,getBoundingClientRect:()=>({width:420})};
+  const fitted=measureReward(income,true,180);
+  assert(fitted.scale>.83&&fitted.scale<=.84);
+  assert(fitted.scaledHeight<=180);
+  const short=measureReward(income,true,140);
+  assert.equal(short.scale,.75);
+  assert(short.scaledHeight>140);
+  assert.equal(measureReward(income,true,240).scale,undefined);
+});
+
 test('opening conditions starts compression for both base rewards and net income',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   for(const preview of ['true','false']){
-    let mutate,stage=null;const table={dataset:{preview}},copy={style:{},setAttribute(key,value){this[key]=value},getBoundingClientRect(){return {height:this['data-exp-reward-compact']==='space'?230:190}},remove(){}};
+    let mutate,resize,stage=null;
+    const table={dataset:{preview}},copy={style:{},setAttribute(key,value){this[key]=value},removeAttribute(key){delete this[key];},
+      getBoundingClientRect(){return {height:({space:230,tight:190})[this['data-exp-reward-compact']]??275}},remove(){}};
     const win={setTimeout,clearTimeout,CSS:{supports:()=>false},getComputedStyle:()=>({paddingBottom:'0',marginBottom:'0'}),
-      ResizeObserver:class{observe(){}disconnect(){}},MutationObserver:class{constructor(callback){mutate=callback}observe(){}disconnect(){}}};
+      ResizeObserver:class{constructor(callback){resize=callback}observe(){}disconnect(){}},MutationObserver:class{constructor(callback){mutate=callback}observe(){}disconnect(){}}};
     const detail={open:true,matches:s=>s==='.paa-exp-requirements'},content={clientHeight:100,scrollTop:0,clientTop:0,hasAttribute:()=>false,removeAttribute(){},
       getBoundingClientRect:()=>({top:100}),children:[{getClientRects:()=>[1],getBoundingClientRect:()=>({bottom:180})}]};
-    const income={ownerDocument:{},parentElement:{appendChild(){}},getClientRects:()=>[1],getBoundingClientRect:()=>({width:400,height:230}),cloneNode:()=>copy,
-      querySelector:selector=>selector==='.paa-exp-income-table'?table:null,getAttribute:()=>stage,setAttribute:(key,value)=>{stage=value},removeAttribute:()=>{stage=null}};
-    const node={ownerDocument:{defaultView:win},querySelector:s=>({'.paa-exp-requirements':detail,'.paa-exp-income':income,'.paa-exp-requirements-content':content,'.paa-wb-calculation-region':{}})[s],hasAttribute:()=>false};
+    const income={ownerDocument:{},style:{removeProperty(){}},parentElement:{appendChild(){}},getClientRects:()=>[1],getBoundingClientRect:()=>({width:400,height:230,top:20}),cloneNode:()=>copy,
+      querySelector:selector=>selector==='.paa-exp-income-table'?table:null,getAttribute:()=>stage,hasAttribute:()=>false,toggleAttribute(){},
+      setAttribute:(key,value)=>{if(key==='data-exp-reward-compact')stage=value;},removeAttribute:key=>{if(key==='data-exp-reward-compact')stage=null;}};
+    let bottom=260;const region={getBoundingClientRect:()=>({bottom})};
+    const node={ownerDocument:{defaultView:win},querySelector:s=>({'.paa-exp-requirements':detail,'.paa-exp-income':income,'.paa-exp-requirements-content':content,'.paa-wb-calculation-region':region})[s],hasAttribute:()=>false};
     const stop=listen(node);mutate([{type:'attributes',attributeName:'open',target:detail}]);assert.equal(stage,'space',`preview=${preview}`);
-    detail.open=false;mutate([{type:'attributes',attributeName:'open',target:detail}]);assert.equal(stage,null);stop();
+    detail.open=false;mutate([{type:'attributes',attributeName:'open',target:detail}]);
+    t.mock.timers.tick(500);assert.equal(stage,'space','closed conditions still fit the reward card');
+    bottom=220;resize();t.mock.timers.tick(500);assert.equal(stage,'tight');
+    bottom=340;resize();t.mock.timers.tick(500);assert.equal(stage,null,'larger windows restore normal text');
+    stop();
   }
 });

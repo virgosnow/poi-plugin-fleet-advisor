@@ -23,7 +23,26 @@ function naturalHeight(content,win){
   return Math.max(0,bottom-bounds.top-(content.clientTop||0)+(content.scrollTop||0)+(parseFloat(style.paddingBottom)||0));
 }
 
-function measureReward(income){
+const scaleProperty='--paa-exp-reward-scale';
+// Measure to the bottom of the scrollport even if the user has scrolled it.
+function remainingHeight(region,income){
+  return region.getBoundingClientRect().bottom-income.getBoundingClientRect().top-(region.scrollTop||0);
+}
+function rewardRoom(region,income){
+  if(!income.hasAttribute('data-exp-reward-priority'))return remainingHeight(region,income);
+  // Measure the uncompressed siblings so that the room gained by compressing
+  // them cannot switch the layout straight back after a ResizeObserver event.
+  const parent=income.parentElement;
+  parent.setAttribute('data-exp-room-probe','');
+  try{return remainingHeight(region,income);}finally{parent.removeAttribute('data-exp-room-probe');}
+}
+function resetReward(income){
+  if(!income)return;
+  income.removeAttribute('data-exp-reward-compact');
+  income.removeAttribute('data-exp-reward-priority');
+  income.style.removeProperty(scaleProperty);
+}
+function measureReward(income,includeNormal=false,room=Infinity){
   const parent=income.parentElement,doc=income.ownerDocument;
   if(!parent||!doc)return null;
   const copy=income.cloneNode(true),width=income.getBoundingClientRect().width;
@@ -31,9 +50,26 @@ function measureReward(income){
   Object.assign(copy.style,{position:'fixed',left:'-10000px',top:'0',width:`${width}px`,height:'auto',minHeight:'0',maxHeight:'none',flex:'none',visibility:'hidden',pointerEvents:'none',boxSizing:'border-box'});
   parent.appendChild(copy);
   try{
+    copy.style.removeProperty?.(scaleProperty);
+    copy.removeAttribute?.('data-exp-reward-compact');
+    const normal=includeNormal?copy.getBoundingClientRect().height:null;
     copy.setAttribute('data-exp-reward-compact','space');const space=copy.getBoundingClientRect().height;
     copy.setAttribute('data-exp-reward-compact','tight');const tight=copy.getBoundingClientRect().height;
-    return {space,tight};
+    const sizes=includeNormal?{normal,space,tight}:{space,tight};
+    if(tight>room+0.5){
+      // Zoom in layout space so wrapped item names and the time-unit selector
+      // are measured at their final width. Keep small-window text readable.
+      let low=.75,high=1;
+      while(high-low>.01){
+        const mid=(low+high)/2;
+        copy.style.setProperty(scaleProperty,String(mid));
+        if(copy.getBoundingClientRect().height<=room)low=mid;else high=mid;
+      }
+      sizes.scale=low;
+      copy.style.setProperty(scaleProperty,String(low));
+      sizes.scaledHeight=copy.getBoundingClientRect().height;
+    }
+    return sizes;
   }finally{copy.remove();}
 }
 
@@ -73,23 +109,50 @@ function listen(node){
   }
   function update(){
     timer=null;if(disposed)return;
-    const {detail,income,content,region}=select();observe([node,region,income,content]);
+    const {detail,income,content,region}=select();observe([node,region,income,content,...Array.from(income?.parentElement?.children||[]).filter(e=>e!==income)]);
     const table=income?.querySelector('.paa-exp-income-table');
-    if(!detail?.open||!table||!content||!income?.getClientRects().length||node.hasAttribute('data-quest-focus')||node.hasAttribute('data-quest-transition')){
-      income?.removeAttribute('data-exp-reward-compact');content?.removeAttribute('data-exp-condition-compact');return;
+    const support=income?.classList?.contains('paa-exp-support');
+    if(!table||!content||!income?.getClientRects().length||node.hasAttribute('data-quest-focus')||node.hasAttribute('data-quest-transition')){
+      resetReward(income);content?.removeAttribute('data-exp-condition-compact');return;
     }
-    let current=income.getAttribute('data-exp-reward-compact');
+    const current=income.getAttribute('data-exp-reward-compact');
+    const fitScale=(sizes,room)=>{
+      let scale=sizes.scale;
+      const needsRoom=sizes.scaledHeight>room+1;
+      income.toggleAttribute('data-exp-reward-priority',needsRoom);
+      if(needsRoom){
+        income.style.setProperty(scaleProperty,String(scale));
+        const available=remainingHeight(region,income);
+        if(available>=sizes.tight)scale=null;
+        else if(available>sizes.scaledHeight+2)scale=measureReward(income,false,available).scale;
+      }
+      if(scale)income.style.setProperty(scaleProperty,String(scale));else income.style.removeProperty(scaleProperty);
+    };
+    if(!detail?.open){
+      content.removeAttribute('data-exp-condition-compact');
+      const available=rewardRoom(region,income),room=support?Math.min(income.clientHeight+2,available):available;
+      const sizes=measureReward(income,true,support?Infinity:room);
+      if(!sizes)return;
+      const next=sizes.normal<=room+1?null:sizes.space<=room+1?'space':'tight';
+      if(next!==current){
+        if(next)income.setAttribute('data-exp-reward-compact',next);
+        else income.removeAttribute('data-exp-reward-compact');
+      }
+      if(!support)fitScale(sizes,room);
+      return;
+    }
     if(current!=='space'&&current!=='tight'){
       income.setAttribute('data-exp-reward-compact','space');schedule(300);return;
     }
     sizeExpeditionContent(node,win,false);
-    const sizes=measureReward(income);if(!sizes)return;
+    const room=support?Infinity:rewardRoom(region,income),sizes=measureReward(income,false,room);if(!sizes)return;
     const condition=measureConditions(node,content,win);
     const normal=normalConditionHeight(content,win);
     // The outcome stops growing once every condition fits; remaining space
     // belongs to the reward card and must also count when restoring spacing.
     const spare=Math.max(0,income.getBoundingClientRect().height-(current==='tight'?sizes.tight:sizes.space));
-    const next=choose(current,condition.available,normal,sizes.space,sizes.tight,spare);
+    const next=Math.min(room,income.getBoundingClientRect().height)+1<sizes.space?'tight':choose(current,condition.available,normal,sizes.space,sizes.tight,spare);
+    if(!support)fitScale(sizes,room);
     if(next!==current){income.setAttribute('data-exp-reward-compact',next);sizeExpeditionContent(node,win,false);schedule(300);}
     const compact=next==='tight'&&normal-condition.available-Math.max(0,spare)>1;
     if(compact!==content.hasAttribute('data-exp-condition-compact')){
@@ -106,14 +169,14 @@ function listen(node){
       const income=select().income;
       if(toggled.target.open&&income?.querySelector('.paa-exp-income-table')){
         income.setAttribute('data-exp-reward-compact','space');update();
-      }else{income?.removeAttribute('data-exp-reward-compact');select().content?.removeAttribute('data-exp-condition-compact');}
+      }else{resetReward(income);select().content?.removeAttribute('data-exp-condition-compact');}
       notBefore=Date.now()+430;
     }
     schedule();
   });
   mutations.observe(node,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['open','data-preview','data-quest-focus','data-quest-transition']});
   schedule(0);
-  return ()=>{disposed=true;if(timer!==null)win.clearTimeout(timer);observer.disconnect();mutations.disconnect();node.querySelector('.paa-exp-income')?.removeAttribute('data-exp-reward-compact');node.querySelector('.paa-exp-requirements-content')?.removeAttribute('data-exp-condition-compact');};
+  return ()=>{disposed=true;if(timer!==null)win.clearTimeout(timer);observer.disconnect();mutations.disconnect();resetReward(node.querySelector('.paa-exp-income'));node.querySelector('.paa-exp-requirements-content')?.removeAttribute('data-exp-condition-compact');};
 }
 function createRewardFit(React){
   return function useRewardFit(ref,{kind,hidden}){

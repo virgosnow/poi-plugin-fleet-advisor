@@ -4,6 +4,31 @@ const fixture=require('../helpers/workbench_fixture'),W=require('../../src/ui/wo
 const {Controller}=require('../../src/application/controller');
 const {recommendNormalEquipment}=require('../../src/recommendation/index');
 
+test('all support modes retain the ordinary expedition metrics above the ship cards',()=>{
+  const h=harness('expedition'),E=require('../../src/domain/expeditions/expeditions');
+  for(const id of [4,5])h.store.const.$ships[id].api_stype=8;
+  h.store.info.ships[2].api_cond=50;
+  h.set('catalog',E.listExpeditions(h.store));
+  const slots=[2,3,4,5].map(id=>W.entry(h.store,id)),scheme=W.scheme(slots,2);
+  h.set('slots',slots);
+  for(const missionId of [33,34]){
+    h.set('missionId',missionId);
+    const base=E.evaluateExpedition(h.store,2,missionId,scheme);
+    for(const goal of ['shelling','aviation','asw','torpedo']){
+      h.set('goal',goal);
+      h.set('report',{valid:true,scheme,expedition:base,settingsKey:JSON.stringify({kind:'expedition',fleet:2,area:'3-5',target:'boss',phase:'',missionId,revision:0})});
+      const right=h.find(h.render(),n=>n.props.className==='paa-wb-fleet-results-content');
+      const [region,ships]=right.children.filter(Boolean);
+      assert.equal(region.props['data-result-region'],'expedition-metrics');
+      assert.equal(ships.props.className,'paa-wb-ships');
+      const bars=h.find(region,n=>n.props['aria-label']==='舰队远征状态').children;
+      assert.deepEqual(bars.map(bar=>bar.children[0].children[1]),['部分有闪','无需运输桶','无收益加成']);
+      assert.deepEqual(bars.map(bar=>bar.children[1].children[0]),['1 / 4','0 个','—']);
+      assert.equal(bars[2].children[2].children[0],'支援远征无资源奖励');
+    }
+  }
+});
+
 test('departure changes the expedition target without clearing its draft',()=>{
   const h=harness('expedition');
   h.store.info.fleets[1].api_mission=[0,0,0];h.store.info.fleets[2].api_mission=[0,0,0];
@@ -209,6 +234,43 @@ function harness(kind='normal',automaticFilters,storeView=store=>store){
   render();set('area','3-5');set('catalog',[{area:'3-5',bossNodes:['K']},{area:'1-1',bossNodes:['B']}]);
   return {render,find,control,chooseGoal,get,set,service,calls,store,effects,refs};
 }
+
+test('support expeditions select an attack goal and preview its effect before fleet completion',async()=>{
+  const h=harness('expedition'),missions=require('../../src/domain/expeditions/expeditions').listExpeditions(h.store);
+  h.set('catalog',missions);
+  const change=id=>h.find(h.render(),n=>n.type?.name==='AreaPicker').props.onChange(id);
+  const selector=tree=>h.find(tree,n=>n.props.role==='group'&&n.props['aria-label']==='支援类型');
+  const buttons=tree=>h.find(selector(tree),n=>n.props.className==='paa-exp-goal-options').children;
+  const effect=tree=>h.find(tree,n=>n.type==='section'&&n.props['aria-label']==='支援效果');
+  const queries=[];
+  h.service.recommendExpeditionFleet=args=>{queries.push(args);return {recommendations:[]};};
+  for(const id of [33,34]){
+    change(id);
+    const initial=buttons(h.render());
+    assert.deepEqual(initial.map(b=>b.children[0]),['炮击','航空','对潜','雷击']);
+    assert.deepEqual(initial.filter(b=>b.props['aria-pressed']).map(b=>b.props['data-goal']),['shelling']);
+    for(const [goal,label] of [['shelling','炮击支援'],['asw','对潜支援哨戒'],['aviation','航空支援'],['torpedo','雷击支援']]){
+      buttons(h.render()).find(b=>b.props['data-goal']===goal).props.onClick();
+      const tree=h.render(),card=effect(tree);
+      assert.deepEqual(buttons(tree).filter(b=>b.props['aria-pressed']).map(b=>b.props['aria-label']),[label]);
+      assert(h.find(card,n=>n.type==='h4'&&n.props['data-tooltip'].startsWith(label)));
+      const departure=h.find(tree,n=>n.type==='details'&&n.props['aria-label']==='出航条件');
+      const formation=h.find(departure,n=>n.props['data-type']==='supportFormation');
+      assert(h.find(formation,n=>n.children.includes(goal==='asw'?'航空支援':label)));
+      assert(h.find(formation,n=>n.type==='small'&&n.props.className==='paa-exp-condition-detail'));
+      assert.equal(formation.props['data-satisfied'],undefined);
+      assert.equal(Boolean(h.find(departure,n=>n.props['data-type']==='supportLoadout')),['aviation','asw'].includes(goal));
+      assert(!h.find(card,n=>n.props['data-type']==='supportFormation'||n.children.includes('编成要求')));
+      assert(h.find(card,n=>n.type==='b'&&n.children.includes('—')));
+      assert(h.find(card,n=>n.props['data-tooltip']===(id===33?'道中各战分别判定，建议全队有闪。':'在 Boss 战判定，优先让旗舰有闪。')));
+      assert(!h.find(tree,n=>n.props['aria-label']==='远征基础奖励'));
+    }
+    await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+    assert.equal(queries.at(-1).goal,'torpedo');assert.equal(queries.at(-1).missionId,id);
+  }
+  change(1);assert.equal(selector(h.render()),undefined);assert.equal(effect(h.render()),undefined);
+  assert(h.find(h.render(),n=>n.props['aria-label']==='远征基础奖励'));
+});
 
 test('sortie shows fishing sources for the draft on any route and follows the seasonal switch',()=>{
   const {setLocale}=require('../../src/shared/i18n');

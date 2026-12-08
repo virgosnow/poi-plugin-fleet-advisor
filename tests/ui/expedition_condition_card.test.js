@@ -47,6 +47,45 @@ test('expedition goal heading sits within the segmented control',()=>{
   const success=options.children.find(node=>node.children.includes('成功即可'));success.props.onClick();
   assert.deepEqual(changes,['success']);
 });
+test('a saved ordinary goal defaults to shelling and a locked support selector cannot change it',()=>{
+  const view=create(React),tree=view.goal({support:true,value:'great',disabled:true,onChange:()=>assert.fail('locked goal changed')});
+  const options=find(tree,n=>n.props.className==='paa-exp-goal-options');
+  assert.equal(options.props['data-goal'],'shelling');
+  assert.equal(options.children.find(n=>n.props['aria-pressed']).props['aria-label'],'炮击支援');
+  for(const button of options.children){assert.equal(button.props.disabled,true);button.props.onClick();}
+  const card=view.overview({mission:{missionId:34,support:{target:'boss'}},goal:'great',hasShips:true,
+    expedition:{eligible:true,support:{type:'aviation',strikeSlots:1,aswReady:true,arrivalPercent:96}}});
+  assert(find(card,n=>n.props['data-tooltip']?.includes('炮击支援')));
+  assert(find(card,n=>n.type==='p'&&n.children.includes('航空支援 / 对潜支援哨戒')));
+  assert(find(card,n=>n.type==='b'&&n.children.includes('96%')));
+});
+test('support conditions show hull shortfalls and attack power beside conditional hit chance',()=>{
+  const {withSupportGoal}=require('../../src/domain/expeditions/support'),view=create(React);
+  const mission={missionId:33,support:{target:'route'}},support={type:'shelling',hullTypes:[2,2,8,5,5],patrolCrew:[]};
+  const overview=(goal,forecast)=>view.overview({mission,goal,forecast,hasShips:true,
+    expedition:withSupportGoal({checks:[],support},goal)});
+  const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join('');
+  const condition=tree=>find(tree,n=>n.props['data-type']==='supportFormation');
+  const shelling=overview('shelling',{rows:[{name:'参考舰',powers:[120],hitPercent:61}]});
+  assert.match(text(condition(shelling)),/战舰系（含航战） 1 \/ 2（差 1 艘）/);
+  assert.match(text(condition(shelling)),/重巡系（含航巡） 2 \/ 3（差 1 艘）/);
+  assert.match(text(condition(overview('aviation'))),/战舰／高速战舰／重巡 3 \/ 0（多 3 艘）/);
+  const unknown=text(condition(view.overview({mission,goal:'asw',hasShips:false})));
+  assert.match(unknown,/— \/ 2/);assert.doesNotMatch(unknown,/（差|（多/);
+  const table=find(shelling,n=>n.props.role==='table'&&n.props['aria-label']==='支援火力与命中率');
+  assert.equal(text(table),'舰娘支援火力参考命中率参考舰12061%');
+  const meter=tree=>find(tree,n=>n.props.className==='paa-exp-hit-meter');
+  assert.equal(meter(table).children[0].props.style.width,'61%');
+  assert(find(table,n=>n.props['data-tooltip']?.includes('驱逐イ级后期型')));
+  const attacks=[{slot:1,name:'哨戒机',count:18,powers:[58,73,98]},{slot:3,name:'哨戒机',count:12,powers:[48,59,79]}];
+  const air=overview('asw',{rows:[{name:'参考舰',powers:[48,98],attacks,hitPercent:25.5},{name:'护卫舰',powers:[0],attacks:[],hitPercent:null}]});
+  assert.match(text(air),/单次火力 × 次数实测命中率参考舰48–98 × 225.5%护卫舰0 次/);
+  assert(find(air,n=>n.props['data-tooltip']?.includes('第 3 格 · 哨戒机 ×12　48 / 59 / 79')));
+  assert.equal(meter(air).children[0].props.style.width,'25.5%');
+  assert.equal(meter(overview('shelling',{rows:[{name:'参考舰',powers:[0],hitPercent:null}]})),undefined);
+  assert(find(air,n=>n.props['data-tooltip']?.includes('潜水ヨ级旗舰')));
+  assert.match(text(overview('torpedo',{rows:[],torpedo:true})),/尚无可靠估算/);
+});
 function fixture({disabled=false,unmet=false}={}){
   const tree=create(React).overview({disabled,hasShips:true,rate:0,expedition:{eligible:!unmet,
     checks:[{type:'shipCount',left:unmet?3:4,right:4,sat:!unmet}]}});

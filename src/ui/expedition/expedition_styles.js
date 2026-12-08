@@ -14,10 +14,9 @@ module.exports=`
 .paa-area-picker[data-kind=expedition] .paa-mission-selected-state{flex:none}
 .paa-exp-goal-field{display:flex;align-items:center;gap:10px;min-width:0}
 .paa-exp-goal{box-sizing:border-box;height:40px;min-height:40px;display:flex;align-items:center;flex:1;min-width:0;gap:8px;padding:3px 3px 3px 16px;border:1px solid var(--paa-line);border-radius:6px;background:var(--paa-card)}
-.paa-exp-goal-options{--paa-goal-great-bg:#e8ca8980;--paa-goal-great-fg:#77521b;position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));flex:1;min-width:0;gap:3px}
-.paa-exp-goal-options::before{content:'';position:absolute;z-index:0;top:0;bottom:0;left:0;width:calc(50% - 1.5px);border-radius:3px;background:var(--paa-soft);opacity:0;pointer-events:none;transition:transform 200ms ease,background-color 200ms ease,opacity 120ms ease}
-.paa-exp-goal-options:is([data-goal=great],[data-goal=success])::before{opacity:1}
-.paa-exp-goal-options[data-goal=great]::before{background:var(--paa-goal-great-bg);transform:translateX(calc(100% + 3px))}
+.paa-exp-goal-options{--paa-goal-gap:3px;--paa-goal-great-bg:#e8ca8980;--paa-goal-great-fg:#77521b;position:relative;display:grid;grid-template-columns:repeat(var(--paa-goal-count),minmax(0,1fr));flex:1;min-width:0;gap:var(--paa-goal-gap)}
+.paa-exp-goal-options::before{content:'';position:absolute;z-index:0;inset:0 auto 0 0;width:calc((100% + var(--paa-goal-gap)) / var(--paa-goal-count) - var(--paa-goal-gap));transform:translateX(calc((100% + var(--paa-goal-gap)) * var(--paa-goal-index)));border-radius:3px;background:var(--paa-soft);opacity:var(--paa-goal-visible);pointer-events:none;transition:transform 200ms ease,background-color 200ms ease,opacity 120ms ease}
+.paa-exp-goal-options[data-goal=great]::before{background:var(--paa-goal-great-bg)}
 :is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-exp-goal-options{--paa-goal-great-bg:#b58c4d55;--paa-goal-great-fg:#f0ce88}
 .paa .paa-exp-goal button{position:relative;z-index:1;min-width:0;min-height:30px;padding:3px 4px;border:0;border-radius:3px;box-shadow:none;background:transparent;color:var(--paa-muted);white-space:normal}
 .paa .paa-exp-goal button[aria-pressed=true]{background:transparent;color:var(--paa-text);font-weight:500}
@@ -26,10 +25,63 @@ module.exports=`
 .paa .paa-exp-goal button[data-goal=great]:hover:not(:disabled):not([aria-pressed=true]){background:color-mix(in srgb,var(--paa-goal-great-bg) 50%,transparent);color:var(--paa-goal-great-fg)}
 @media(prefers-reduced-motion:reduce){.paa-exp-goal-options::before{transition:none}}
 .paa-exp-condition-groups,.paa-exp-condition-group{display:inline-flex;flex-wrap:wrap;justify-content:flex-end;gap:2px 8px}.paa-exp-condition-part{white-space:nowrap}.paa-exp-condition-or{color:var(--paa-muted);font-weight:400}
+.paa-exp-condition-detail .paa-exp-condition-group{max-width:100%;justify-content:flex-start}
+.paa-exp-condition-detail .paa-exp-condition-part{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.paa-exp-condition-count,.paa-exp-condition-gap{white-space:nowrap;font-variant-numeric:tabular-nums}
+.paa-exp-condition-gap{color:var(--paa-text);font-weight:600}
 .paa-exp-condition-heading{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px}.paa-exp-condition-heading>span:last-child{margin-left:auto}
 .paa-workbench[data-kind=expedition] .paa-wb-left [data-result-region=expedition]>.paa-wb-calculation-content{display:flex;flex-direction:column;gap:12px}
 .paa-workbench[data-kind=expedition] .paa-wb-left :is(.paa-exp-time,.paa-exp-outcome,.paa-exp-income,.paa-exp-unlock){padding:14px 16px;border:1px solid var(--paa-line);border-radius:10px;background:var(--paa-card);color:var(--paa-text)}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-section-head{min-height:24px;margin-bottom:9px;gap:8px}
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-wb-calculation-region>.paa-wb-calculation-content>.paa-exp-income.paa-exp-support{
+  display:flex;flex-direction:column;flex:1 1 auto;min-height:0;box-sizing:border-box;overflow:auto
+}
+.paa-exp-support{container:expedition-support / inline-size}
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-wb-calculation-region>.paa-wb-calculation-content>.paa-exp-income:not(.paa-exp-support){
+  display:flex;flex-direction:column;flex:1 1 auto;min-height:min-content;box-sizing:border-box
+}
+.paa-exp-income:not(.paa-exp-support)>*{zoom:var(--paa-exp-reward-scale,1)}
+.paa-exp-income:not(.paa-exp-support)>.paa-exp-income-table{display:flex;flex-direction:column;flex:1 0 auto}
+/* Wrapped reward names keep their natural height. Only spare space is capped. */
+@supports (max-height:calc-size(max-content,max(42px,size))){
+  .paa-exp-income:not(.paa-exp-support)>.paa-exp-income-table>.paa-exp-income-row:not(.paa-exp-income-heading){
+    flex:1 0 auto;max-height:calc-size(max-content,max(42px,size))
+  }
+}
+/* Long prerequisite chains and shortfalls can otherwise consume the entire
+   result viewport. Keep their headings reachable and the rewards in view. */
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left [data-result-region=expedition]>.paa-wb-calculation-content:not([data-exp-room-probe]):has(>.paa-exp-income[data-exp-reward-priority]){
+  gap:4px
+}
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-wb-calculation-region>.paa-wb-calculation-content:not([data-exp-room-probe]):has(>.paa-exp-income[data-exp-reward-priority])>:is(.paa-exp-unlock,.paa-exp-time,.paa-exp-outcome){
+  flex:0 1 auto;min-height:26px;padding-block:3px;overflow-y:auto;transition:none
+}
+.paa .paa-workbench[data-kind=expedition] [data-exp-room-probe]>:is(.paa-exp-unlock,.paa-exp-time,.paa-exp-outcome){transition:none!important}
+.paa-exp-support .paa-exp-section-head{justify-content:space-between;flex:none}
+.paa-exp-support-arrival{white-space:nowrap;color:var(--paa-muted)}
+.paa-exp-support-arrival b{color:var(--paa-text);font-variant-numeric:tabular-nums}
+.paa-exp-support-list{min-height:0;overflow:auto;overscroll-behavior:contain}
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-support-list>.paa-exp-income-row{grid-template-columns:minmax(0,1fr) minmax(4.2em,auto) minmax(5.3em,auto)}
+.paa-exp-support-ship{cursor:help}
+.paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-support .paa-exp-support-ship{min-height:32px;padding-block:3px}
+.paa-exp-support-ship [role=rowheader]{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.paa-exp-support-ship [role=cell]{white-space:nowrap;font-variant-numeric:tabular-nums}
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-support-ship>strong.paa-exp-support-hit{color:var(--paa-accent)}
+.paa-exp-hit-value{display:grid;min-width:60px;width:max-content;gap:1px;font-size:.875em;line-height:1.1;text-align:right}
+.paa-exp-attack-count{font-size:.8em;font-weight:500}
+.paa-exp-hit-meter{display:block;width:100%;height:3px;overflow:hidden;border-radius:2px;background:var(--paa-line)}
+.paa-exp-hit-meter>span{display:block;height:100%;background:currentColor}
+.paa-exp-support[data-exp-reward-compact=tight] .paa-exp-hit-value{min-width:46px}
+.paa .paa-exp-support-ship:focus-visible{outline:2px solid var(--paa-accent);outline-offset:-2px}
+.paa .paa-exp-support[data-exp-reward-compact=tight] .paa-exp-support-ship [role=rowheader]{display:block}
+@container expedition-support (min-width:270px){
+.paa-exp-support[data-exp-reward-compact=tight] .paa-exp-support-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:max-content;column-gap:10px;align-content:start}
+.paa-exp-support[data-exp-reward-compact=tight] .paa-exp-income-heading{grid-column:1/-1}
+.paa .paa-workbench[data-kind=expedition] .paa-exp-support[data-exp-reward-compact=tight] .paa-exp-income-heading{display:flex;align-items:center}
+.paa-exp-support[data-exp-reward-compact=tight] .paa-exp-income-heading>[role=columnheader]:first-child{display:none}
+.paa-exp-support[data-exp-reward-compact=tight] .paa-exp-income-heading>[role=columnheader]:last-child::before{content:'·'}
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-support[data-exp-reward-compact=tight] .paa-exp-support-ship{grid-template-columns:minmax(0,1fr) max-content max-content;column-gap:4px}
+}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-time .paa-exp-section-head{margin:0;padding-right:16px}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-time .paa-exp-section-head{flex-wrap:wrap}
 .paa-workbench[data-kind=expedition] .paa-wb-left :is(.paa-exp-duration,.paa-exp-ready,.paa-exp-income-row>strong,.paa-exp-item-condition,.paa-exp-item-condition>strong){font-size:18px;line-height:24px;font-variant-numeric:tabular-nums}

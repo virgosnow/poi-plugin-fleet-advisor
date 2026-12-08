@@ -1,6 +1,8 @@
 'use strict';
 const W=require('./workbench_model'),V=require('../models/presentation_model');
 const E=require('../expedition/expedition_model');
+const {supportLabels,supportTarget,withSupportGoal}=require('../../domain/expeditions/support');
+const {forecastSupport}=require('../../domain/expeditions/support_damage');
 const T=require('../models/metric_tooltips');
 const {arrivalNote}=require('../models/route_presentation');
 const {describeCondition}=require('../models/route_conditions');
@@ -352,7 +354,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(preserveDraft){setReport({valid:false});setError('');setNotice('');}else{commit(blank());setShipLock('locked');}
       setChoices([]);setSelectedQuests([]);setCompletedQuests([]);setExcluded([]);setPopup(null);setNoPlan('');setSearch('');
       setWorking(false);setActivity('');
-      setShipType('all');setEquipmentCategory('all');setMissionId(value);setGoal(defaultGoal);
+      setShipType('all');setEquipmentCategory('all');setMissionId(value);setGoal(supportTarget(value)?'shelling':defaultGoal);
     };
     React.useEffect(()=>{
       const intent=navigationIntent;
@@ -720,7 +722,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const fishing=kind==='normal'&&isFishingRoute(requestedRoute);
       const routeOnly=kind==='normal'&&(automatic||fishing)&&requestedRoute&&!String(requestedRoute).startsWith('fallback:');
       const fullSignature=cacheKey(requestedGoal,requestedPhase,planningItems);
-      const signature=kind==='expedition'?JSON.stringify([cacheKey('both'),revision]):routeOnly?
+      const signature=kind==='expedition'?JSON.stringify([cacheKey(supportTarget(missionId)?requestedGoal:'both'),revision]):routeOnly?
         JSON.stringify([fullSignature,requestedRoute]):fullSignature;
       publishCalculation(progress.update({stage:'prepare'}),progress);
       const progressTimer=startProgressTimer(progress,()=>progressActive&&alive.current&&token===operation.current);
@@ -895,7 +897,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(expeditionCompleted){
         // Both goal-specific fleets were produced by the same recommendation.
         // Reuse them only while the snapshot, constraints and tasks still match.
-        const current=getStore(),signature=JSON.stringify([cacheKey('both'),revision]),cached=routeCache.current?.get(signature);
+        const current=getStore(),signature=JSON.stringify([cacheKey(supportTarget(missionId)?value:'both'),revision]),cached=routeCache.current?.get(signature);
         let reusable=false;
         try{
           const active=withoutClaimed(selectedQuests,current.questState);
@@ -985,7 +987,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const rowById=new Map(rows.map(s=>[s.id,s]));
       const expeditionStatus=kind==='expedition'?E.fleetStatus(store,slots):null;
       const mission=catalog.find(m=>Number(m.missionId)===missionId),map=catalog.find(m=>m.area===area);
-      const expedition=report.expedition,rate=expedition?.eligible&&Number.isFinite(expedition.greatSuccess?.estimatedPercent)?Math.min(100,Math.max(0,expedition.greatSuccess.estimatedPercent)):null;
+      const expedition=withSupportGoal(report.expedition,goal),rate=expedition?.eligible&&Number.isFinite(expedition.greatSuccess?.estimatedPercent)?Math.min(100,Math.max(0,expedition.greatSuccess.estimatedPercent)):null;
+      const supportForecast=expedition?.support&&report.scheme?forecastSupport(store,report.scheme,goal,expedition.support):null;
       let income=null;try{if(kind==='expedition'&&rows.length)income=W.income(store,slots,missionId);}catch(_){}
       const dirty=report.settingsKey!==JSON.stringify(settings)||JSON.stringify(report.scheme)!==JSON.stringify(W.scheme(slots,fleet));
       const overview=kind==='normal'?W.mapOverview(area,target,phase,selectionSettings,store):null;
@@ -1083,7 +1086,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const plannedBases=landBaseEntry?(routeBases||[]).filter(base=>base.modePlanned||base.slots?.some(slot=>slot.planned)):[];
       const changeSummary=rows.length&&!dirty&&report.valid?W.changeSummary(store,slots,fleet,includeLandBase&&plannedBases.length?{landBase:{bases:plannedBases}}:undefined):'';
       const combatInputKey=kind==='normal'?normalDraftWatchKey(store,slots,{area,fleet,missionId,landBases:routeBases}):null;
-      return {contextKey:conditionKey,effectivePhase,changeSummary,rows,rowById,expeditionStatus,expeditionInput:kind==='expedition'?expeditionDraftKey(store,slots):null,mission,map,expedition,rate,income,dirty,overview,mapProfile,speedReading,speedRequirement,mechanisms,combat,combatKey,combatInputKey,requestCombat,currentDraftCombat,threat,targetThreat,targetNonCombat,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,recon,routeSearchFailed,reasons,checks,summary};
+      return {contextKey:conditionKey,effectivePhase,changeSummary,rows,rowById,expeditionStatus,expeditionInput:kind==='expedition'?expeditionDraftKey(store,slots):null,mission,map,expedition,supportForecast,rate,income,dirty,overview,mapProfile,speedReading,speedRequirement,mechanisms,combat,combatKey,combatInputKey,requestCombat,currentDraftCombat,threat,targetThreat,targetNonCombat,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,recon,routeSearchFailed,reasons,checks,summary};
     },{revalidateOnResume:busy});
     const {changeSummary,mission,map,dirty,overview,mapProfile,speedReading,speedRequirement,combat:assessedCombat,currentDraftCombat,threat,targetThreat,targetNonCombat,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,recon,routeSearchFailed,reasons,checks,summary}=data||{dirty:false,routeOptions:[]};
     if(kind==='normal'&&!paused&&data){
@@ -1374,7 +1377,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const nextRoute=kind==='normal'?routeNeighbor(routeOptions,mapRoute,effectivePhase,1):null;
     const contextControls=h('div',{className:'paa-wb-context-controls'},
         kind==='normal'?h(AreaPicker,{maps:catalog,mapMasters:store.const.$maps,value:area,onChange:changeArea,disabled,hidden}):
-        h(React.Fragment,null,h(AreaPicker,{kind:'expedition',missions:catalog,missionMasters:store.const.$missions,missionProgress:store.expeditionProgress,fleets:store.info.fleets,useItems:store.const.$useitems,value:missionId,onChange:changeMission,disabled,hidden}),expeditionView.goal({value:goal,onChange:changeGoal,disabled})),normalRouteControl);
+        h(React.Fragment,null,h(AreaPicker,{kind:'expedition',missions:catalog,missionMasters:store.const.$missions,missionProgress:store.expeditionProgress,fleets:store.info.fleets,useItems:store.const.$useitems,value:missionId,onChange:changeMission,disabled,hidden}),expeditionView.goal({value:goal,onChange:changeGoal,support:!!supportTarget(missionId),disabled})),normalRouteControl);
     const fleetTargetControl=h(FleetTargetPicker,{value:fleet,disabled,hidden,onChange:value=>{setFleet(value);setReport({valid:false});},options:[1,2,3,4].filter(n=>kind!=='expedition'||n>1).map(n=>{const f=store.info?.fleets?.[n-1],unavailable=!f||!Array.isArray(f.api_mission),away=f&&!unavailable&&Number(f.api_mission[0])!==0;return {value:n,label:t('第 {fleet} 舰队{status}',{fleet:n,status:unavailable?t('（未同步）'):away?t('（远征中）'):''}),disabled:unavailable||kind!=='expedition'&&away};})});
     const commandControls=h('div',{className:'paa-wb-command-area','data-running':!!busy},h('div',{className:'paa-wb-command-row'},h('div',{className:'paa-wb-edit-controls'},h('button',{type:'button',className:'paa-wb-complete','data-running':!!working,disabled:busy||calculationStopping,onClick:()=>working?stopCalculation():complete()},h('svg',{width:15,height:15,viewBox:'0 0 20 20',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},working?h('rect',{x:5,y:5,width:10,height:10,rx:1}):h('path',{d:'m4 16 9-9 3 3-9 9zM4 3v4M2 5h4M14 1v3M12.5 2.5h3'})),t(working?(calculationStopping?'正在停止…':'停止计算'):'一键补全')),
           h('button',{type:'button',className:'paa-wb-quiet',disabled,onClick:()=>{if(kind==='normal'){operation.current++;routeCache.current=null;prepared.current=false;invalidateRouteCombat();resultViews.current.clear();setExcluded([]);setPopup(null);setLandBaseDrafts({});setSearch('');setWorking(false);setActivity('');setPhase('');setCombatDeferredPhase('');setRoutePhaseAnchor('');setPurpose('clear');setMapRoute('');setPathIndex(0);setNodeId(null);setRouteRulesOpen(false);setRouteDrafts({});}else setExpeditionCompleted(false);setCompletedQuests([]);commit(blank());setChoices([]);setShipLock('locked');}},t('一键清空')),
@@ -1422,12 +1425,12 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             {key:'arrival',label:t(arrival.label),value:mapRoute?arrivalValue(arrival):'—'},
             {key:'combat',label:t('战况预测'),value:combat?.balance?.label?t(combat.balance.label):'—'}]:[
             {key:'mission',label:t('远征'),value:[store.const.$missions?.[missionId]?.api_disp_no||missionId,store.const.$missions?.[missionId]?.api_name].filter(Boolean).join(' ')},
-            {key:'goal',label:t('目标'),value:t(goal==='great'?'优先大成功':'成功即可')},
+            {key:'goal',label:t('目标'),value:mission?.support?t(supportLabels[goal]||supportLabels.shelling):t(goal==='great'?'优先大成功':'成功即可')},
             {key:'time',label:t('远征时间'),value:runningMission?h(ExpeditionClock,{running:runningMission,compact:true}):Number.isFinite(store.const.$missions?.[missionId]?.api_time)?t('{m}分',{m:store.const.$missions[missionId].api_time}):'—'},
             {key:'requirements',label:t('出航条件'),value:expedition?(expedition.eligible?t('全部满足'):t('{n} 项待调整',{n:checks.length})):'—'},
-            {key:'income',label:t('净收益'),value:'—'}],()=>changeQuestFocus(false),questFocusOpen),
+            {key:'income',label:t(mission?.support?'基础到达率':'净收益'),value:Number.isFinite(expedition?.support?.arrivalPercent)?expedition.support.arrivalPercent+'%':'—'}],()=>changeQuestFocus(false),questFocusOpen),
           contextControls,
-          kind==='expedition'?stableResult('expedition',expeditionView.overview({mission,master:store.const.$missions?.[missionId],missionMasters:store.const.$missions,missionProgress:store.expeditionProgress,fleets:store.info.fleets,useItems:store.const.$useitems,expedition,rate,income,goal,hasShips:rows.length>0,incomeUnit,onIncomeUnitChange:setIncomeUnit,onMissionChange:value=>changeMission(value,{preserveDraft:true}),disabled})):
+          kind==='expedition'?stableResult('expedition',expeditionView.overview({mission,master:store.const.$missions?.[missionId],missionMasters:store.const.$missions,missionProgress:store.expeditionProgress,fleets:store.info.fleets,useItems:store.const.$useitems,expedition,rate,income,goal,forecast:expedition?data?.supportForecast:null,hasShips:rows.length>0,incomeUnit,onIncomeUnitChange:setIncomeUnit,onMissionChange:value=>changeMission(value,{preserveDraft:true}),disabled})):
           h(React.Fragment,null,h('section',{className:'paa-wb-map-section','aria-label':t('海域地图与攻略进度')},
             h('button',{type:'button',className:'paa-map-focus-summary',disabled,onClick:()=>setMapExpanded(true)},t('{area} 海域地图',{area})),
             routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases,airstrikePreview:mapExpanded?null:strike,sauryPoints,threatNodes}),
