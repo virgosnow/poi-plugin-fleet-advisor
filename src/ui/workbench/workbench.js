@@ -981,7 +981,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     // renders; revision and resume still invalidate mutable game snapshots.
     const missionMasterKey=kind==='expedition'?JSON.stringify(store.const?.$missions?.[missionId]||null):null;
     const data=retain(view,paused||resumePending.current,[kind,slots,fleet,catalog,area,target,phase,effectivePhase,missionId,revision,missionMasterKey,
-      filterKey,conditionKey,report,mapRoute,choices,batchRouteChoices,
+      filterKey,conditionKey,sauryUiEnabled,report,mapRoute,choices,batchRouteChoices,
       routeDrafts,routeCombatResults,combatDeferredPhase,working,prepared.current,landBaseEntry,includeLandBase,combatRevision],()=>{
       const rows=V.fleetRows(store,W.scheme(slots,fleet));
       const rowById=new Map(rows.map(s=>[s.id,s]));
@@ -996,7 +996,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const preselecting=kind==='normal'&&!prepared.current&&slots.some(Boolean);
       const speedReading=kind==='expedition'?null:fleetSpeed(store,preselecting?[]:slots);
       const mechanisms=kind==='expedition'?withSpeedBadges(store,slots,E.shipBadges(expeditionStatus)):
-        E.withMoraleBadges(store,slots,fleetMechanisms(store,slots,preselecting?fleetSpeed(store,slots):speedReading,mapProfile,{includeUnmatchedGround:true,includeSaury:sauryUiEnabled}));
+        E.withMoraleBadges(store,slots,fleetMechanisms(store,slots,preselecting?fleetSpeed(store,slots):speedReading,mapProfile,{includeUnmatchedGround:true,includeSaury:sauryUiEnabled&&!!sauryRegistry.nodes[area]?.length}));
       const referenceThreat=mapProfile&&mapRoute?W.displayThreat(mapProfile,null):null;
       const targetNodes=mapRoute?mapProfile?.targetNodes||[]:[],targetNode=targetNodes.length===1?mapProfile.mapPreview?.nodes.find(n=>n.id===targetNodes[0]):null;
       // An absent or unknown target is not evidence of a non-combat endpoint.
@@ -1095,7 +1095,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       else if(previous.refresh!==returnRefresh){
         const refreshed=V.fleetRows(store,W.scheme(slots,fleet));
         returnPresentation.current={dataRows:data.rows,refresh:returnRefresh,rows:refreshed,
-          rowById:new Map(refreshed.map(row=>[row.id,row])),mechanisms:E.withMoraleBadges(store,slots,fleetMechanisms(store,slots,fleetSpeed(store,slots),data.mapProfile,{includeUnmatchedGround:true,includeSaury:sauryUiEnabled})),
+          rowById:new Map(refreshed.map(row=>[row.id,row])),mechanisms:E.withMoraleBadges(store,slots,fleetMechanisms(store,slots,fleetSpeed(store,slots),data.mapProfile,{includeUnmatchedGround:true,includeSaury:sauryUiEnabled&&!!sauryRegistry.nodes[area]?.length})),
           stale:normalDraftWatchKey(store,slots,{area,fleet,missionId,landBases:routeBases})!==data.combatInputKey};
       }
     }

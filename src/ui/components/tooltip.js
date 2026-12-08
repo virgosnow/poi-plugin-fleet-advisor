@@ -421,12 +421,12 @@ module.exports=function useTooltip(React,root,scope,getStore){
   React.useEffect(()=>{
     const page=root.current;if(!page)return;
     const doc=page.ownerDocument,win=doc.defaultView;
-    let tip=null,target=null,anchor=null,previousDescription=null,timer=null,leaveTimer=null,descriptionAdded=false,shownText=null,shownContent=null,pointerGuard=null,pendingPopover=null,lastPointer=null,fastTip=false;
+    let tip=null,target=null,anchor=null,previousDescription=null,timer=null,leaveTimer=null,descriptionAdded=false,shownText=null,shownContent=null,shownTitle=null,pointerGuard=null,pendingPopover=null,lastPointer=null,fastTip=false;
     const popoverTimers=new Set();
     const hide=()=>{
       if(timer!==null){win.clearTimeout(timer);timer=null;}
       if(leaveTimer!==null){win.clearTimeout(leaveTimer);leaveTimer=null;}
-      tip?.remove();tip=null;shownText=null;shownContent=null;fastTip=false;
+      tip?.remove();tip=null;shownText=null;shownContent=null;shownTitle=null;fastTip=false;
       if(anchor&&descriptionAdded){if(previousDescription===null)anchor.removeAttribute('aria-describedby');else anchor.setAttribute('aria-describedby',previousDescription);}
       target=null;anchor=null;descriptionAdded=false;
     };
@@ -446,10 +446,15 @@ module.exports=function useTooltip(React,root,scope,getStore){
       if(target.dataset.tooltipSize==='large')tip.setAttribute('data-tooltip-size','large');
       if(page.dataset?.windowsFont)tip.setAttribute('data-windows-font',page.dataset.windowsFont);
       if(page.lang)tip.setAttribute('lang',page.lang);
-      shownText=target.dataset.tooltip;shownContent=target.dataset.tooltipContent;
+      shownText=target.dataset.tooltip;shownContent=target.dataset.tooltipContent;shownTitle=target.dataset.tooltipTitle;
       let store;try{store=getStore?.();}catch(_){/* An unavailable inventory must not block the tooltip. */}
       const structured=shownContent&&renderStructured(doc,tip,shownContent,store);
       if(!structured)renderContent(doc,tip,shownText,target.dataset.mechanism);
+      if(shownTitle&&!tip.querySelector('.paa-tooltip-heading')){
+        const heading=doc.createElement('div');heading.className='paa-tooltip-heading';heading.textContent=shownTitle;
+        if(tip.textContent===shownTitle)tip.textContent='';
+        tip.prepend(heading);
+      }
       const theme=win.getComputedStyle(page);
       for(const key of ['--paa-bg','--paa-card','--paa-text','--paa-line','--paa-good','--paa-bad','--paa-accent'])tip.style.setProperty(key,theme.getPropertyValue(key));
       const content=structured?JSON.parse(shownContent):null;
@@ -526,8 +531,8 @@ module.exports=function useTooltip(React,root,scope,getStore){
     page.addEventListener('pointerover',show);page.addEventListener('pointermove',show);page.addEventListener('pointerout',leave);
     page.addEventListener('focusin',show);page.addEventListener('focusout',focusLeave);page.addEventListener(POINTER_GUARD,guardPointer);doc.addEventListener('pointerdown',dismiss,true);doc.addEventListener('pointerdown',trackPopover,true);doc.addEventListener('pointermove',trackPointer,true);doc.addEventListener('click',dismiss,true);doc.addEventListener('click',checkPopover,true);page.addEventListener('dragstart',hide);doc.addEventListener('keydown',escape);
     win.addEventListener('blur',hide);win.addEventListener('scroll',dismiss,true);win.addEventListener('resize',hide);win.visualViewport?.addEventListener('resize',hide);
-    const observer=new win.MutationObserver(()=>{if(target&&(!visible(target)||!visible(anchor)||!target.dataset.tooltip||(tip&&(shownText!==target.dataset.tooltip||shownContent!==target.dataset.tooltipContent))))hide();});
-    observer.observe(page,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','inert','open','aria-hidden','data-tooltip','data-tooltip-content']});
+    const observer=new win.MutationObserver(()=>{if(target&&(!visible(target)||!visible(anchor)||!target.dataset.tooltip||(tip&&(shownText!==target.dataset.tooltip||shownContent!==target.dataset.tooltipContent||shownTitle!==target.dataset.tooltipTitle))))hide();});
+    observer.observe(page,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','inert','open','aria-hidden','data-tooltip','data-tooltip-content','data-tooltip-title']});
     for(let node=page.parentElement;node;node=node.parentElement)observer.observe(node,{attributes:true,attributeFilter:['hidden','inert','class','style','aria-hidden']});
     return()=>{
       unsubscribeLocale();observer.disconnect();hide();page.removeEventListener('pointerover',show);page.removeEventListener('pointermove',show);page.removeEventListener('pointerout',leave);

@@ -74,18 +74,19 @@ module.exports=React=>{
   const priority=badge=>order[badge.key]??40;
   return badges=>(badges||[]).slice().sort((a,b)=>priority(a)-priority(b)).map(b=>{
     const state={estimate:'预计',unknown:'待确认',blocked:'未就绪'}[b.state];
-    let detail=b.detail||b.label,structured;
+    const label=mechanismDisplay.label(b);
+    let detail=b.detail||label,structured;
     if(b.key==='saury'){
       const rows=b.sources.map(([source,effect])=>[source,t(effect)]);
-      const title=t(b.label),note=t('各项提高出鱼率的具体数值尚未公开。');
-      detail=[title,...rows.map(row=>row.join(' · ')),note].join('\n');
-      structured=JSON.stringify({title,compact:true,sections:[{columns:[t('加成来源'),t('捕鱼效果')],rows}],notes:[note]});
+      const note=t('各项提高出鱼率的具体数值尚未公开。');
+      detail=[label,...rows.map(row=>row.join(' · ')),note].join('\n');
+      structured=JSON.stringify({title:label,compact:true,sections:[{columns:[t('加成来源'),t('捕鱼效果')],rows}],notes:[note]});
     }else structured=b.tooltipData&&(b.tooltipData.kind==='antiAir'?b.tooltipData.cutins?.length:Array.isArray(b.attacks)&&b.attacks.length)?
       JSON.stringify({kind:'mechanism',mechanism:b.key,sections:[],layout:b.tooltipData.kind,activation:b.tooltipData.activation,activationRows:b.tooltipData.activationRows,notes:b.tooltipData.notes,rowHeading:b.tooltipData.rowHeading,canDay:b.tooltipData.canDay,surfaceNight:b.tooltipData.surfaceNight,attacks:b.attacks,cutins:b.tooltipData.cutins,rate:b.tooltipData.rate,fleetRate:b.tooltipData.fleetRate,showFleetRate:b.tooltipData.showFleetRate}):undefined;
-    return h('span',{key:b.variant?`${b.key}:${b.variant}`:b.key,className:'paa-wb-mechanism','data-mechanism':b.key,'data-category':b.category||groups[b.key]||'support','data-state':b.state,'data-tier':b.key==='speed'?b.tier:undefined,'data-tooltip':detail,'data-tooltip-content':structured,'data-tooltip-fast':true,tabIndex:0,'aria-label':mechanismDisplay.text(detail)},
+    return h('span',{key:b.variant?`${b.key}:${b.variant}`:b.key,className:'paa-wb-mechanism','data-mechanism':b.key,'data-category':b.category||groups[b.key]||'support','data-state':b.state,'data-tier':b.key==='speed'?b.tier:undefined,'data-tooltip':detail,'data-tooltip-title':label,'data-tooltip-content':structured,'data-tooltip-fast':true,tabIndex:0,'aria-label':mechanismDisplay.text(detail)},
       b.key==='speed'?h('svg',{className:'paa-wb-speed-gauge',viewBox:'0 0 19 14',width:19,height:14,'aria-hidden':true,'data-tier':b.tier},
         ...[1,2,3,4].map(t=>h('rect',{key:t,x:(t-1)*5,y:14-t*3,width:3,height:t*3,rx:0.6,fill:t<=b.tier?'currentColor':'none',stroke:'currentColor',strokeWidth:0.6,opacity:t<=b.tier?1:0.28}))):null,
-      icon(b),mechanismDisplay.label(b),state&&!(b.key==='speed'&&b.state==='unknown')?h('small',null,t(state)):null);
+      icon(b),label,state&&!(b.key==='speed'&&b.state==='unknown')?h('small',null,t(state)):null);
   });
 };
 

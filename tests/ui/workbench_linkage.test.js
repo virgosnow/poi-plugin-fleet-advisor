@@ -272,7 +272,7 @@ test('support expeditions select an attack goal and preview its effect before fl
   assert(h.find(h.render(),n=>n.props['aria-label']==='远征基础奖励'));
 });
 
-test('sortie shows fishing sources for the draft on any route and follows the seasonal switch',()=>{
+test('sortie shows fishing sources only on fishing maps and follows the seasonal switch',()=>{
   const {setLocale}=require('../../src/shared/i18n');
   const h=harness('normal'),s=h.store;
   const gear=(id,masterId,name,type,stars=0)=>{
@@ -283,7 +283,7 @@ test('sortie shows fishing sources for the draft on any route and follows the se
   const passive=gear(802,149,'四式水中聴音機',14);
   s.info.ships[2].api_slot=[large,-1];
   const destroyer={...W.entry(s,2),slots:[large,-1],ex:lookout},escort=W.entry(s,7);
-  h.set('slots',[destroyer,escort,null,null,null,null]);h.set('area','2-2');
+  h.set('slots',[destroyer,escort,null,null,null,null]);h.set('area','1-4');
   const badge=(tree,id)=>h.find(h.find(tree,n=>n.props['data-ship-id']===id),n=>n.props['data-mechanism']==='saury');
   let tree=h.render({sauryUiEnabled:true});
   const data=JSON.parse(badge(tree,2).props['data-tooltip-content']);
@@ -295,6 +295,10 @@ test('sortie shows fishing sources for the draft on any route and follows the se
   assert.deepEqual(data.sections[0].rows,[['96式150cm探照灯 ★8','强光诱鱼，★8 改修加成生效'],['熟練見張員','瞭望鱼群']]);
   assert.match(data.notes[0],/具体数值尚未公开/);
   assert.match(badge(tree,7).props['aria-label'],/海防舰捕鱼支援/);
+  h.set('area','2-2');
+  for(const id of [2,7])assert.equal(badge(h.render({sauryUiEnabled:true}),id),undefined);
+  h.set('area','6-5');
+  for(const id of [2,7])assert(badge(h.render({sauryUiEnabled:true}),id));
   for(const id of [2,7])assert.equal(badge(h.render({sauryUiEnabled:false}),id),undefined);
   try{
     for(const [locale,label,effect] of [['zh-TW','捕魚加成','瞭望魚群'],['ja-JP','秋刀魚漁支援','魚群の見張り']]){

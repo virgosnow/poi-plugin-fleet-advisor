@@ -45,8 +45,8 @@ function harness(structured,tooltipText='测试提示',getStore){
     getAttribute:()=>null,setAttribute(){},removeAttribute(){}};
   const other={closest:()=>null};
   doc.body={appendChild(node){currentTip=node;node.isConnected=true;}};
-  doc.createElement=()=>({...events(),style:{setProperty(key,value){this[key]=value;}},children:[],appendChild(child){this.children.push(child);},
-    attributes:{},setAttribute(key,value){this.attributes[key]=value;},querySelector:()=>null,querySelectorAll:()=>[],contains(n){return n===this;},getBoundingClientRect:()=>({width:100,height:40}),
+  doc.createElement=()=>({...events(),style:{setProperty(key,value){this[key]=value;}},children:[],appendChild(child){this.children.push(child);},prepend(child){this.children.unshift(child);},
+    attributes:{},setAttribute(key,value){this.attributes[key]=value;},querySelector(selector){return this.children.find(c=>'.'+c.className===selector)||null;},querySelectorAll:()=>[],contains(n){return n===this;},getBoundingClientRect:()=>({width:100,height:40}),
     remove(){this.isConnected=false;if(currentTip===this)currentTip=null;}});
   Object.assign(win,{innerWidth:1000,innerHeight:800,setTimeout,clearTimeout,getComputedStyle:()=>({getPropertyValue:()=>''}),
     MutationObserver:class{observe(){}disconnect(){}}});doc.defaultView=win;
@@ -121,6 +121,29 @@ test('briefly leaving and returning to equipment cancels the close without flick
   t.mock.timers.tick(80);assert.equal(h.tip,tip);
   h.page.emit('pointerout',{target:h.target,relatedTarget:h.other});t.mock.timers.tick(80);assert.equal(h.tip,null);
   h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});assert(h.tip);assert.notEqual(h.tip,tip);h.cleanup();
+});
+test('hovering a mechanism starts with its full badge label for text and structured details',()=>{
+  const h=harness(false),badges=require('../../src/ui/components/mechanism_badges')({
+    createElement:(type,props,...children)=>({type,props,children}),
+  });
+  for(const badge of [
+    {key:'opening-air',label:'开幕航空攻击',detail:'航空战说明',tooltipData:{kind:'aircraft',activation:'有可用攻击机时固定发动'},attacks:[{slot:4,name:'瑞雲12型',planes:2,powers:[34]}]},
+    {key:'speed',label:'低速',detail:'当前航速：低速'},
+    {key:'speed',label:'低速'},
+    {key:'saury',label:'捕鱼加成',sources:[['探照灯','照明']]},
+  ]){
+    const props=badges([badge])[0].props;
+    Object.assign(h.target.dataset,{tooltip:props['data-tooltip'],tooltipContent:props['data-tooltip-content'],
+      tooltipTitle:props['data-tooltip-title'],tooltipFast:'true',mechanism:badge.key});
+    h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});
+    assert.equal(h.tip.children[0].className,'paa-tooltip-heading');
+    assert.equal(h.tip.children[0].textContent,badge.label);
+    assert.equal(h.tip.children.filter(n=>n.className==='paa-tooltip-heading').length,1);
+    if(badge.key==='opening-air')assert.equal(h.tip.children[1].textContent,badge.tooltipData.activation);
+    if(badge.key==='speed')assert.equal(h.tip.textContent,badge.detail||'');
+    h.doc.emit('keydown',{key:'Escape'});
+  }
+  h.cleanup();
 });
 test('moving directly between equipment switches the shown detail immediately',t=>{
   t.mock.timers.enable({apis:['setTimeout']});const h=harness(true,'装备一');
