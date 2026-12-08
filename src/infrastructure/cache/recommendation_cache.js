@@ -2,6 +2,7 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),v8=require('v8');
 const settings=require('../../config/computation_settings');
 const perf=require('../../shared/performance_trace');
+const {supportLabels}=require('../../domain/expeditions/support');
 const {cacheFiles,removeCacheFile,reserveCacheSpace,reserveCacheSpaceSync}=require('./disk_cache_budget');
 const MAX_BYTES=settings.DEFAULTS.cacheLimitMiB*1024*1024,MAX_ENTRIES=64,TTL=7*24*60*60*1000;
 const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
@@ -131,6 +132,11 @@ async function cachedRecommendationAsync(directory,method,store,args,calculate,o
 // the other goal reuses this pair instead of running another fleet search.
 function cachedExpeditionRecommendation(directory,store,args,options){
   const {goal='success',...query}=args;
+  if(Object.hasOwn(supportLabels,goal)){
+    const result=cachedRecommendation(directory,'recommendExpeditionFleet',store,args,
+      ()=>require('../../recommendation/index').recommendExpeditionFleet(store,args),options);
+    return {...result,goals:{[goal]:result}};
+  }
   if(!['success','great'].includes(goal))throw require('../../application/snapshots').error('INVALID_QUERY','goal 须为 success 或 great');
   const goals=cachedRecommendation(directory,'recommendExpeditionGoals',store,query,
     ()=>require('../../recommendation/index').recommendExpeditionGoals(store,query),options);
@@ -138,6 +144,7 @@ function cachedExpeditionRecommendation(directory,store,args,options){
 }
 async function cachedExpeditionRecommendationAsync(directory,store,args,calculate,options){
   const {goal='success',...query}=args;
+  if(Object.hasOwn(supportLabels,goal))return cachedExpeditionRecommendation(directory,store,args,options);
   if(!['success','great'].includes(goal))throw require('../../application/snapshots').error('INVALID_QUERY','goal 须为 success 或 great');
   const goals=await cachedRecommendationAsync(directory,'recommendExpeditionGoals',store,query,
     (scope,cache)=>calculate(query,scope,cache),options);

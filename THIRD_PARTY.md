@@ -22,6 +22,8 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 
 ## 远征资料
 
+33、34 的支援类型、基础到达率和扣甲前攻击力参考[日文 Wiki 支援舰队](https://wikiwiki.jp/kancolle/支援艦隊)。基础到达率不含通信装备的额外判定。炮击与航空的命中率按双方单纵阵、[驱逐イ级后期型](https://m.kcwiki.cn/wiki/驱逐舰I级)的回避与运估算。对潜采用潜水ヨ级旗舰的实测参考值。命中公式与实测来源见[支援舰队的命中率](https://wikiwiki.jp/kancolle/命中と回避について#supporthit)。
+
 远征收益、补给与大成功概率根据日文 Wiki 独立实现，入口为 `src/domain/expeditions/expedition_income.js` 和 `expeditions.js`。数值存在差异时优先采用 Wiki。
 
 | 内容 | 来源 |

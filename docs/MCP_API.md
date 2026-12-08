@@ -331,7 +331,7 @@ Effect: **read-only**.
 
 #### `fleet_advisor_evaluate_expedition`
 
-Evaluate observed fleet (default 2) or an inline scheme: dispatch checks, estimated great-success probability and success/great net rewards after resupply. For combat expeditions income.repair describes a reference damage scenario, not an expected loss; net rows subtract its fuel/steel cost when known. repair.time estimates additional summed dock occupancy, not elapsed time or actual damage. Does not dispatch.
+Evaluate observed fleet (default 2) or an inline scheme: dispatch checks, estimated great-success probability and success/great net rewards after resupply. For combat expeditions income.repair describes a reference damage scenario, not an expected loss; net rows subtract its fuel/steel cost when known. repair.time estimates additional summed dock occupancy, not elapsed time or actual damage. For Southern Area (5-x) support missions 33 (route) and 34 (boss), support reports type and estimated base arrivalPercent; greatSuccess and income are null. Does not dispatch.
 
 Effect: **read-only**.
 
@@ -344,7 +344,7 @@ Effect: **read-only**.
 
 #### `fleet_advisor_recommend_expedition_fleet`
 
-Recommend expedition ships/equipment with independent filters. Unsupplied ships may be recommended; evaluation.eligible remains false and checks identify resupply until they are supplied. Honors the saved expedition borrowing setting: when disabled, use only unequipped inventory and equipment owned by ships in each proposed fleet. Returns success/great goals, checks, probability and net income. Combat expedition net income includes the explicitly labeled repair reference, not an observed or expected loss. Additional dock occupancy is a heuristic preference after dispatch and probability goals, not a resource deduction. If no otherwise eligible result exists, closestRecommendation is an explicitly ineligible reference with shortfalls; never treat it as dispatch-ready. Honors manual locks; read-only.
+Recommend expedition ships/equipment with independent filters. Unsupplied ships may be recommended; evaluation.eligible remains false and checks identify resupply until they are supplied. Honors the saved expedition borrowing setting: when disabled, use only unequipped inventory and equipment owned by ships in each proposed fleet. Returns success/great goals, checks, probability and net income. For missions 33/34, select a support goal for 5-x (success/great default to shelling). evaluation.support gives the fleet type, target, base arrivalPercent and, for aviation, strikeSlots and aswReady. Combat expedition net income includes the explicitly labeled repair reference, not an observed or expected loss. Additional dock occupancy is a heuristic preference after dispatch and probability goals, not a resource deduction. If no otherwise eligible result exists, closestRecommendation is an explicitly ineligible reference with shortfalls; never treat it as dispatch-ready. Honors manual locks; read-only.
 
 Effect: **read-only**.
 
@@ -352,7 +352,7 @@ Effect: **read-only**.
 | --- | --- | --- | --- |
 | `snapshotId` | uuid | yes | Immutable snapshot ID from create_snapshot. Sliding TTL: 15 minutes. |
 | `missionId` | integer | yes | minimum=1 |
-| `goal` | `success` / `great` | no | success: meet dispatch requirements, prefer unsparkled automatic hulls while considering resource cost, and optimize net income; spare slots may hold drums that improve great-success probability. great: prioritize estimated great-success probability. Manual hulls/equipment remain fixed. |
+| `goal` | `success` / `great` / `shelling` / `aviation` / `asw` / `torpedo` | no | success: meet dispatch requirements, prefer unsparkled automatic hulls while considering resource cost, and optimize net income; spare slots may hold drums that improve great-success probability. great: prioritize estimated great-success probability. Missions 33/34 also accept shelling, aviation, asw, or torpedo. Manual hulls/equipment remain fixed. |
 | `fleet` | integer | no | Default 2. minimum=2; maximum=4 |
 | `fixedShipIds` | array<integer> | no | Owned ship INSTANCE IDs, not catalog IDs. maxItems=6 |
 | `excludedShipIds` | array<integer> | no | — |
@@ -362,7 +362,7 @@ Effect: **read-only**.
 
 #### `fleet_advisor_recommend_expedition_equipment`
 
-Refit equipment only; preserve supplied hulls/order. Honors the saved expedition borrowing setting: when disabled, use only unequipped inventory and equipment owned by the supplied hulls. A held item from another ship is a conflict. Returns full scheme, dispatch checks, great-success estimate and net income. Combat expedition net income includes the explicitly labeled repair reference, not an observed or expected loss. Only heldSlots.keep equipment is retained. No game change.
+Missions 33/34 fit for the selected support goal where the supplied hulls allow it; warnings identify mismatches. Refit equipment only; preserve supplied hulls/order. Honors the saved expedition borrowing setting: when disabled, use only unequipped inventory and equipment owned by the supplied hulls. A held item from another ship is a conflict. Returns full scheme, dispatch checks, great-success estimate and net income. Combat expedition net income includes the explicitly labeled repair reference, not an observed or expected loss. Only heldSlots.keep equipment is retained. No game change.
 
 Effect: **read-only**.
 
@@ -371,7 +371,7 @@ Effect: **read-only**.
 | `snapshotId` | uuid | yes | Immutable snapshot ID from create_snapshot. Sliding TTL: 15 minutes. |
 | `scheme` | object | yes | — |
 | `missionId` | integer | yes | minimum=1 |
-| `goal` | `success` / `great` | no | success: meet dispatch requirements, prefer unsparkled automatic hulls while considering resource cost, and optimize net income; spare slots may hold drums that improve great-success probability. great: prioritize estimated great-success probability. Manual hulls/equipment remain fixed. |
+| `goal` | `success` / `great` / `shelling` / `aviation` / `asw` / `torpedo` | no | success: meet dispatch requirements, prefer unsparkled automatic hulls while considering resource cost, and optimize net income; spare slots may hold drums that improve great-success probability. great: prioritize estimated great-success probability. Missions 33/34 also accept shelling, aviation, asw, or torpedo. Manual hulls/equipment remain fixed. |
 | `heldSlots` | array<null or object> | no | Position-indexed draft with null holes. pin or keep retains the hull and, by default, its position. Set holdPosition=false to allow fleet sorting. keep keys retain exact equipment or -1 for empty. Unlocked equipment is refitted from empty. maxItems=6 |
 
 #### `fleet_advisor_query_normal_maps`

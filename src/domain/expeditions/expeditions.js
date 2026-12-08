@@ -5,6 +5,7 @@
 // see views/utils/selectors/const-derived.js in the poi app).
 const DATA=require('../../../data/expedition_requirements.json');
 const GREAT_SUCCESS_MODEL=require('../../../data/expedition_rewards.json').rules.greatSuccess;
+const {supportTarget,supportAssessment}=require('./support');
 const STYPE=Object.freeze({DE:1,DD:2,CL:3,CLT:4,CA:5,CAV:6,CVL:7,FBB:8,BB:9,BBV:10,CV:11,XBB:12,SS:13,SSV:14,AP:15,AV:16,LHA:17,CVB:18,AR:19,AS:20,CT:21,AO:22});
 const DRUM_MASTER_ID=75;
 const isESType=(name,stype,masterId,masters)=>{
@@ -43,7 +44,7 @@ function expeditionFleet(store,fleet,scheme,shipViews,readStats){
     const view={
       instanceId:Number(id),masterId:Number(ship.api_ship_id),name:master.api_name||'',
       stype:Number(master.api_stype)||0,level:Number(ship.api_lv)||0,morale:Number(ship.api_cond)||0,
-      sparkled:Number(ship.api_cond)>=50,drums,
+      sparkled:Number(ship.api_cond)>=50,moraleKnown:Number.isFinite(ship.api_cond),drums,
       los:Array.isArray(ship.api_sakuteki)?ship.api_sakuteki[0]:0,
       asw:Array.isArray(ship.api_taisen)?ship.api_taisen[0]:0,
       antiAir:Array.isArray(ship.api_taiku)?ship.api_taiku[0]:0,
@@ -157,19 +158,19 @@ function evaluateExpedition(store,fleet,missionId,scheme){
   if(!spec)throw new Error('未知远征: '+missionId);
   const readStats=spec.totals?require('./expedition_stats').createStatReader(store):null;
   const fleetView=expeditionFleet(store,fleet,scheme,undefined,readStats);
-  return evaluateView(store,fleet,missionId,spec,fleetView);
+  return evaluateView(store,fleet,missionId,spec,fleetView,undefined,scheme);
 }
-function evaluateView(store,fleet,missionId,spec,fleetView,compiled){
+function evaluateView(store,fleet,missionId,spec,fleetView,compiled,scheme){
   const norm=checkNorm(spec,fleetView,compiled);
-  const gsChecks=checkGreatSuccess(spec,fleetView);
-  const estimate=greatSuccessEstimate(spec,fleetView);
+  const support=supportTarget(missionId)?supportAssessment(missionId,fleetView.ships,store,scheme):null;
   return {
     missionId:Number(missionId),world:spec.world,name:missionName(store,Number(missionId)),
     fleet,fleetBusy:fleetView.busy,
     ships:fleetView.ships.map(s=>({instanceId:s.instanceId,name:s.name,level:s.level,morale:s.morale,drums:s.drums})),
     eligible:norm.every(c=>c.sat),
     checks:norm,
-    greatSuccess:{kind:spec.gs.kind,...estimate,checks:gsChecks},
+    greatSuccess:support?null:{kind:spec.gs.kind,...greatSuccessEstimate(spec,fleetView),checks:checkGreatSuccess(spec,fleetView)},
+    ...(support?{support}:{}),
   };
 }
 // This evaluator belongs only to one immutable recommendation snapshot.
@@ -180,7 +181,7 @@ function createEvaluator(store,fleet,missionId,options={}){
   const readStats=spec.totals?(options.readStats||require('./expedition_stats').createStatReader(store)):null;
   const compiled={compositions,types:[...new Set(compositions.flatMap(parts=>parts.map(([type])=>type)))],members:new Map()};
   for(const parts of compositions)for(const part of parts)part.push(compiled.types.indexOf(part[0]));
-  return scheme=>evaluateView(store,fleet,missionId,spec,expeditionFleet(store,fleet,scheme,shipViews,readStats),compiled);
+  return scheme=>evaluateView(store,fleet,missionId,spec,expeditionFleet(store,fleet,scheme,shipViews,readStats),compiled,scheme);
 }
 function listExpeditions(store){
   return Object.entries(DATA.missions).map(([id,spec])=>({
@@ -188,7 +189,8 @@ function listExpeditions(store){
     flagshipLevel:spec.flagshipLevel,shipCount:spec.shipCount,
     minMorale:spec.minMorale??null,levelSum:spec.levelSum??null,flagshipType:spec.flagshipType??null,
     fleetCompos:spec.fleetCompos||null,drumCarriers:spec.drumCarriers??null,drums:spec.drums??null,
-    totals:spec.totals||null,gs:spec.gs,
+    totals:spec.totals||null,gs:supportTarget(id)?null:spec.gs,
+    ...(supportTarget(id)?{support:{world:5,target:supportTarget(id)}}:{}),
   })).sort((a,b)=>a.missionId-b.missionId);
 }
 function requirementGaps(evaluation){

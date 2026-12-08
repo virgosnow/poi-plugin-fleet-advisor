@@ -55,6 +55,7 @@ function grossReward(base,bonus,great=false){
 }
 
 function missionIncome(store,slots,missionId,evaluation){
+  if(require('./support').supportTarget(missionId))return null;
   const rewards=DATA.missions[missionId]?.resources,mission=store.const.$missions?.[missionId];
   if(!rewards||rewards.length!==4||!rewards.every(Number.isFinite)||
     !Number.isFinite(mission?.api_use_fuel)||!Number.isFinite(mission?.api_use_bull))return null;

@@ -11,6 +11,8 @@ const expeditions=require('../domain/expeditions/expeditions');
 const expeditionIncome=require('../domain/expeditions/expedition_income');
 const expeditionLoadout=require('../domain/expeditions/expedition_loadout');
 const expeditionRepair=require('../domain/expeditions/expedition_repair');
+const {supportTarget,supportLabels}=require('../domain/expeditions/support');
+const {fitSupport,recommendSupport}=require('./support_expedition');
 const {context,holdDraftEquipment,idsKey,num,schemeOf,shipCost,shipFamilyKey,usableSlots}=require('./context');
 // A planning preference, not a resource cost or a predicted repair bill.
 // One hour of additional dock occupancy is weighted like 15 resource units.
@@ -218,7 +220,8 @@ function expeditionCandidate(prepared,parts,selectedFlagship,count,goal,variant,
 function searchExpeditionFleet(store,args,shared={}){
   shared.onProgress?.({stage:'expedition-candidates'});
   const {missionId,limit=3,goal='success'}=args,spec=expeditions.DATA.missions[missionId];
-  if(!['success','great'].includes(goal))throw error('INVALID_QUERY','goal 须为 success 或 great');
+  if(!['success','great'].includes(goal)&&!(supportTarget(missionId)&&Object.hasOwn(supportLabels,goal)))
+    throw error('INVALID_QUERY','远征目标无效');
   if(!Number.isInteger(missionId)||!spec)throw error('INVALID_QUERY','未知远征编号');
   if(args.fleet===1)throw error('INVALID_QUERY','远征请使用第 2–4 舰队');
   if(!Number.isInteger(limit)||limit<1||limit>5)throw error('INVALID_QUERY','limit 须为 1–5');
@@ -230,6 +233,7 @@ function searchExpeditionFleet(store,args,shared={}){
       throw error('INVALID_QUERY','固定旗舰与保留舰位冲突');
     args={...args,fixedShipIds:[...new Set([...(args.fixedShipIds||[]),args.fixedFlagshipId])]};
   }
+  if(supportTarget(missionId))return recommendSupport(store,args);
   if(!shared.prepared)shared.prepared=prepareExpeditionSearch(store,args,spec,missionId);
   const prepared=shared.prepared,{ctx,rates,pool,inventory,incomeSearch,metadata,members,pools,all,incomeGroups,rankings,fits}=prepared;
   const quests=questRequirements(args.questCodes||[]);
@@ -476,6 +480,11 @@ function searchExpeditionFleet(store,args,shared={}){
 // tier take precedence; reward equipment uses the remaining automatic slots.
 function recommendExpeditionEquipment(store,args){
   return withEquipmentIndexCache(store,()=>{
+    if(supportTarget(args.missionId)){
+      if(!args.scheme?.ships?.length||args.scheme.fleet===1||!['success','great'].includes(args.goal??'success')&&!Object.hasOwn(supportLabels,args.goal))
+        throw error('INVALID_QUERY','请选择第2–4舰队、舰娘及有效目标');
+      return fitSupport(store,args);
+    }
     const result=fitExpeditionEquipment(store,args);
     const inventory=equipmentForFleet(availableEquipment(store),result.scheme.ships,args.automaticFilters);
     return refineExpeditionEquipment(store,result,{missionId:args.missionId,heldSlots:args.heldSlots,inventory,preview:createFleetPlannerFor(store)});
