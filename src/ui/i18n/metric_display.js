@@ -122,4 +122,7 @@ function compactHint(value){
     return t(part);
   }).join('；');
 }
-module.exports={title,cell,notes,compactHint};
+function equipmentAirPower(value){
+  return t(String(value).replace(/(^|[–～])(?=\d)/g,'$1+'));
+}
+module.exports={title,cell,notes,compactHint,equipmentAirPower};

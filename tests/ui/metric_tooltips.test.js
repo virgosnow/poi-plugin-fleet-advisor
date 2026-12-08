@@ -105,6 +105,7 @@ test('equipment card rows, picker items and icon tooltips share signed base stat
  assert.match(tip.className,/paa-tooltip-equipment/);assert.equal(structuredWidth(data,1200),320);assert.equal(structuredWidth(data,210),194);
  const rendered=all(tip);assert.equal(rendered.filter(n=>n.tag==='dt').length,5);
  const styles=require('../../src/ui/shell/styles');
+ assert.match(styles,/\.paa-tooltip-equipment:has\(\.paa-tooltip-equipment-stat\)[^{]*\.paa-tooltip-heading[^{]*\{contain:inline-size\}/,'long names wrap to the stat grid width');
  assert.match(styles,/\.paa-tooltip-equipment-stats\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/,'both columns have equal widths');
  assert.match(styles,/\.paa-tooltip-equipment-stats\{[^}]*inline-size:max-content/,'plain stats use the width of their content');
  assert.match(styles,/\.paa-tooltip-equipment-stats:has\(>:only-child\)\{grid-template-columns:minmax\(0,1fr\)/,'a single stat occupies one column');
@@ -200,7 +201,7 @@ test('blue accuracy and gun fit retain separately identified values in one attri
  assert.deepEqual(statValue(penalty,'命中').children[0].children.map(n=>n.className),['is-fit-negative','is-blue']);
  assert.equal(legendText(penalty),'包含适重减益和装备加成');
  assert.deepEqual(legendNode(penalty).children.filter(n=>n.tag==='span').map(n=>[n.textContent,n.className]),[['适重减益','is-fit-negative'],['装备加成','is-blue']]);
- assert(all(penalty).some(n=>n.className.includes('paa-tooltip-notes')&&n.textContent==='适重预估'));
+ assert(!all(penalty).some(n=>n.className.includes('paa-tooltip-notes')&&n.textContent==='适重预估'));
  Object.assign(item,{stats:[['命中','+2（待确认）']],gunFit:{known:false},gunFitNote:'适重待确认'});
  const pending=doc.createElement('div');renderStructured(doc,pending,V.equipmentTooltipProps(item)['data-tooltip-content'],store);
  const accuracy=statValue(pending,'命中');
@@ -229,7 +230,7 @@ test('single unmodified guns combine the ship bonus with the marginal daytime fi
  }
 });
 
-test('inline fit modifiers show their sign and retain nonzero estimate status in every language',()=>{
+test('inline fit modifiers keep their sign without a separate estimate caption in every language',()=>{
  const i18n=require('../../src/shared/i18n');
  try{for(const [locale,label,estimated] of [['zh-CN','昼战适重','适重预估'],['zh-TW','晝戰適重','適重為預估'],['ja-JP','昼砲撃フィット','フィット補正は推定']]){
   i18n.setLocale(locale);
@@ -238,7 +239,7 @@ test('inline fit modifiers show their sign and retain nonzero estimate status in
    const tip=doc.createElement('div');renderStructured(doc,tip,V.equipmentTooltipProps(item)['data-tooltip-content']);
    assert.equal(visibleText(statValue(tip,'命中')),'+1（'+delta+'）');
    assert.equal(statValue(tip,'命中').children[0].ariaLabel,label+' '+delta);
-   assert(all(tip).some(n=>n.className.includes('paa-tooltip-notes')&&n.textContent===estimated));
+   assert(!all(tip).some(n=>n.className.includes('paa-tooltip-notes')&&n.textContent===estimated));
   }
   const tip=doc.createElement('div');renderStructured(doc,tip,V.equipmentTooltipProps({name:'主炮',stats:[['火力','+1']]})['data-tooltip-content']);
   assert(!all(tip).some(n=>n.className.includes('paa-tooltip-equipment-adjustments')||n.className.includes('paa-tooltip-notes')));
@@ -324,21 +325,41 @@ test('equipment tooltip stays compact with no stats without affecting other stru
  assert.equal(structuredWidth({sections:[{columns:['a','b','c','d'],rows:[]}]},800),480);
 });
 
-test('equipment layout keeps labels close, tightens gaps before wrapping and leaves a lone stat together',()=>{
+test('equipment columns keep equal label tracks and only compress when the values need more space',()=>{
  const {fitEquipmentStats}=require('../../src/ui/components/tooltip');
- function layout(count,available,natural,tight){
+ function layout(available,natural,tight){
    const classes=new Set(),style=new Map();
-   const list={childElementCount:count,parentElement:{clientWidth:available},classList:classes,
+   const list={parentElement:{clientWidth:available},classList:classes,
+     querySelectorAll:()=>[{offsetWidth:40},{offsetWidth:52}],
      style:{setProperty:(key,value)=>style.set(key,value)},
      get offsetWidth(){return classes.has('is-compact')?tight:natural;}};
    const tip={style:{},querySelectorAll:()=>[list],getBoundingClientRect:()=>({width:available+22})};
    fitEquipmentStats(tip);
-   return {classes:[...classes],spare:style.get('--paa-stat-spare'),width:tip.style.width};
+   assert.deepEqual([...style],[['--paa-stat-label-width','52px']]);
+   return {classes:[...classes],width:tip.style.width};
  }
- assert.deepEqual(layout(1,80,65,60),{classes:[],spare:undefined,width:undefined});
- for(let n=2;n<=8;n++)assert.deepEqual(layout(n,200,150,140),{classes:[],spare:'50px',width:undefined});
- assert.deepEqual(layout(4,150,160,148),{classes:['is-compact'],spare:'2px',width:'172px'});
- assert.deepEqual(layout(6,150,195,180),{classes:['is-compact','is-constrained'],spare:undefined,width:'172px'});
+ assert.deepEqual(layout(200,150,140),{classes:[],width:undefined});
+ assert.deepEqual(layout(150,150,140),{classes:[],width:undefined});
+ assert.deepEqual(layout(150,160,148),{classes:['is-compact'],width:'172px'});
+ assert.deepEqual(layout(150,195,180),{classes:['is-compact','is-constrained'],width:'172px'});
+});
+
+test('equipment reserves the sign space for flight range and left aligns the firing range text',()=>{
+ const stats=[['航程','7'],['制空','0'],['制空值','128–153'],['火力','+2'],['回避','-2'],['射程','长'],['命中','7（待确认）']];
+ const tip=doc.createElement('div');
+ renderStructured(doc,tip,V.equipmentTooltipProps({name:'测试装备',stats})['data-tooltip-content']);
+ const indented=all(tip).filter(n=>n.tag==='dd'&&n.className.includes('has-sign-space'));
+ assert.deepEqual(indented.map(n=>n.textContent),['7']);
+ assert(!statValue(tip,'航程').className.includes('is-text'));
+ assert(statValue(tip,'射程').className.includes('is-text'));
+ assert.equal(statValue(tip,'制空').textContent,'+0');
+ assert.equal(statValue(tip,'制空值').textContent,'+128–+153');
+ for(const value of ['待计算','待确认','+12']){
+   const props=V.equipmentTooltipProps({name:'水上机',airPowerText:value});
+   const panel=doc.createElement('div');renderStructured(doc,panel,props['data-tooltip-content']);
+   assert.equal(statValue(panel,'制空').textContent,value);
+   assert(props['data-tooltip'].endsWith('制空：'+value));
+ }
 });
 
 test('accuracy totals follow the fit adjustment tone even when the total has the opposite sign',()=>{
@@ -367,14 +388,14 @@ test('equipment hover air power belongs to its ship, destination slot and exact 
  const item=V.equipmentItem(store,101,2),reading={status:'range',slots:[{shipId:1,slot:2,itemId:101,min:47,max:49},{shipId:2,slot:2,itemId:102,min:80,max:81}]};
  const contextual=V.withAirPower(item,reading,1),props=V.equipmentTooltipProps(contextual),data=JSON.parse(props['data-tooltip-content']);
  assert.deepEqual(data.notes,[]);
- assert.deepEqual(data.sections[0].rows,[['对空','+10','制空','47']]);assert.match(props['data-tooltip'],/制空：47$/);assert.equal(item.airPowerText,undefined);
+ assert.deepEqual(data.sections[0].rows,[['对空','+10','制空','47']]);assert.match(props['data-tooltip'],/制空：\+47$/);assert.equal(item.airPowerText,undefined);
  const tip=doc.createElement('div');renderStructured(doc,tip,props['data-tooltip-content']);
  assert(all(tip).some(n=>n['data-stat']==='制空值'),'the conservative reading retains the aircraft icon');
  assert.equal(V.withAirPower(item,reading,2).airPowerText,'待确认','same slot on another ship does not reuse a different instance');
  assert.equal(V.withAirPower({...item,slot:1},reading,1).airPowerText,'待确认');
  assert.equal(V.withAirPower(item,null,1).airPowerText,'待计算');
  const empty=V.withAirPower(item,{slots:[{shipId:1,slot:2,itemId:101,min:0,max:0}]},1);
- assert.match(V.equipmentTooltipProps(empty)['data-tooltip'],/制空：0$/);
+ assert.match(V.equipmentTooltipProps(empty)['data-tooltip'],/制空：\+0$/);
  assert.equal(V.withAirPower(item,{slots:[{shipId:1,slot:2,itemId:101,unknown:'proficiency'}]},1).airPowerText,'待确认');
  assert.equal(V.withAirPower({...item,aircraftType:10},reading,1).airPowerText,'0','non-participating reconnaissance planes have no air contribution');
  assert.equal(V.withAirPower({...item,aircraftType:1},reading,1).airPowerText,undefined,'guns do not gain an aircraft-only value');
@@ -390,7 +411,7 @@ test('Mikuma Kai Ni Toku fighter tooltip shows one air power number and only the
  assert.deepEqual([reading.min,reading.max],[33,34]);
  const item=V.withBlueContext(entry,V.withAirPower(V.equipmentItem(store,101,1),reading,entry.id));
  const tip=doc.createElement('div');renderStructured(doc,tip,V.equipmentTooltipProps(item)['data-tooltip-content'],store);
- assert.equal(statValue(tip,'制空').textContent,'33');
+ assert.equal(statValue(tip,'制空').textContent,'+33');
  assert.equal(visibleText(statValue(tip,'对空')),'+7（+2）');
  assert.equal(visibleText(statValue(tip,'回避')),'+4（+2）');
  assert.equal(legendText(tip),'包含装备加成');

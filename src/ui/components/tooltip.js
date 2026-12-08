@@ -88,6 +88,7 @@ function equipmentOwnedCount(store,masterId){
   return Object.values(inventory).reduce((count,item)=>count+(Number(item?.api_slotitem_id)===id?1:0),0);
 }
 const BLUE_FIELDS={火力:'api_houg',雷装:'api_raig',爆装:'api_baku',对空:'api_tyku',对潜:'api_tais',索敌:'api_saku',命中:'api_houm',回避:'api_houk',装甲:'api_souk'};
+const legacyEquipmentStatKeys={命中:'accuracy',射程:'range',航程:'flightRange',制空:'airPower',制空值:'airPower'};
 const {orderStats}=require('../../application/models/equipment_stats_order');
 function addBlueStats(content,store){
   const blue=equipmentBlueBonus(store,content.blueBonusContext);
@@ -170,11 +171,10 @@ function renderStructured(doc,tip,raw,store){
     if(s.title)section.appendChild(text('div','paa-tooltip-subheading',t(s.title)));
     if(s.layout==='equipment-stats'){
       const list=doc.createElement('dl');list.className='paa-tooltip-equipment-stats';
-      const annotations=new Set();
       for(const [rowIndex,values] of s.rows.entries())for(let i=0;i<values.length;i+=2){
         if(!values[i])continue;
         const pair=doc.createElement('div');pair.className='paa-tooltip-equipment-stat';
-        const statKey=s.statKeys?.[rowIndex]?.[i/2]||(values[i]==='命中'?'accuracy':null);
+        const statKey=s.statKeys?.[rowIndex]?.[i/2]||legacyEquipmentStatKeys[values[i]];
         const iconName=statKey==='airPower'?'制空值':values[i];
         const label=text('dt','paa-tooltip-equipment-label',t(values[i])),icon=statIcon.dom(doc,iconName);
         if(icon)label.prepend(icon);
@@ -188,26 +188,22 @@ function renderStructured(doc,tip,raw,store){
         const base=amount&&statValue.match(/^([+-]?\d+(?:\.\d+)?)(（待确认）)?$/);
         if(base)statValue=signedStat(Number((Number(base[1])+amount).toFixed(1)))+(base[2]||'');
         const pending=statValue.endsWith('（待确认）');
-        const display=t(statValue.replace(/（待确认）$/,''));
-        const numeric=/^[+-]?\d+(?:\.\d+)?(?:[–～][+-]?\d+(?:\.\d+)?)?$/.test(display);
+        const mainValue=statValue.replace(/（待确认）$/,'');
+        const display=statKey==='airPower'?metricDisplay.equipmentAirPower(mainValue):t(mainValue);
+        const numeric=statKey!=='range'&&/^[+-]?\d+(?:\.\d+)?(?:[–～][+-]?\d+(?:\.\d+)?)?$/.test(display);
         const tone=equipmentValueTone(base&&!base[2]?amount:0,fit?s.fitTone:null,display);
-        const range=numeric&&/[–～]/.test(display);
-        const value=text('dd','paa-tooltip-equipment-value'+tone+(range?' is-range':numeric?'':' is-text'),display);
+        const value=text('dd','paa-tooltip-equipment-value'+tone+(numeric?'':' is-text'),display);
         const annotation=pending?text('span','paa-tooltip-equipment-pending','（'+t('待确认')+'）'):value;
-        if(pending)annotations.add(annotation.textContent);
         if(fit||amount){
           const modifiers=equipmentModifiers(text,fit,amount);
           for(const part of modifiers.children)modifierTones.add(part.className);
-          annotations.add(Array.from(modifiers.children,part=>part.textContent).join(''));
           annotation.appendChild(modifiers);
         }
         if(pending)value.appendChild(annotation);
+        if(!value.children.length&&(statKey==='flightRange'||(numeric&&!/[+-]/.test(display))))value.className+=' has-sign-space';
         pair.appendChild(value);
         list.appendChild(pair);
       }
-      // Measure the actual brackets in the rendered font. Both columns reserve
-      // the widest line, including localized pending text and fractional fit.
-      if(annotations.size)list.style.cssText='--paa-equipment-annotations:'+Array.from(annotations,line=>JSON.stringify(line)).join(' "\\a " ');
       section.appendChild(list);if(s.note)section.appendChild(text('div','paa-tooltip-notes',mechanismDisplay.text(s.note)));tip.appendChild(section);continue;
     }
     const table=doc.createElement('table');table.className='paa-tooltip-data-table';
@@ -230,12 +226,9 @@ function renderStructured(doc,tip,raw,store){
     if(suffix)legend.appendChild(doc.createTextNode(suffix));
     tip.appendChild(legend);
   }
-  const hasFitAdjustment=modifierTones.has('is-fit-positive')||modifierTones.has('is-fit-negative');
   const notes=metricDisplay.notes(content).map((note,index)=>{
     const source=content.notes?.[index];
-    if(content.kind==='equipment'&&String(source).startsWith('括号内为昼战适重'))
-      return hasFitAdjustment&&source.includes('预估')?t('适重预估'):'';
-    if(content.kind==='equipment'&&source==='适重预估'&&!hasFitAdjustment)return '';
+    if(content.kind==='equipment'&&(source==='适重预估'||String(source).startsWith('括号内为昼战适重')))return '';
     return blueValues.size&&source==='无属性加成'?'':note;
   }).filter(Boolean);
   if(blue&&!blue.known)notes.push(t('tooltip.blueUnknown'));
@@ -254,18 +247,18 @@ function structuredWidth(content,viewportWidth){
 }
 function fitEquipmentStats(tip){
   const lists=Array.from(tip.querySelectorAll('.paa-tooltip-equipment-stats'));
+  for(const list of lists){
+    const labels=Array.from(list.querySelectorAll('dt'),label=>label.offsetWidth);
+    if(labels.length)list.style.setProperty('--paa-stat-label-width',Math.max(...labels)+'px');
+  }
   const freeSpace=list=>list.parentElement.clientWidth-list.offsetWidth;
   const compact=lists.filter(list=>freeSpace(list)<0);
   if(compact.length){
-    // Try tighter gutters before moving numbers or annotations to a new line.
+    // Keep the available width while trying a smaller gap, then one pair per row.
     tip.style.width=tip.getBoundingClientRect().width+'px';
     for(const list of compact)list.classList.add('is-compact');
   }
-  const space=lists.map(freeSpace);
-  lists.forEach((list,i)=>{
-    if(space[i]<0)list.classList.add('is-constrained');
-    else if(space[i]>0&&list.childElementCount>1)list.style.setProperty('--paa-stat-spare',space[i]+'px');
-  });
+  for(const list of compact)if(freeSpace(list)<0)list.classList.add('is-constrained');
 }
 function renderAttackTable(doc,section,groups,kind,rowHeading){
   const single=groups.length===1&&!groups[0].title&&groups[0].rows.length===1;

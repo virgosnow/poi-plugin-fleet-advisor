@@ -6,6 +6,7 @@ const {shipName}=require('../shell/model');
 const {t}=require('../../shared/i18n');
 require('../i18n/workbench_catalog');
 const equipmentTypes=require('../i18n/equipment_types');
+const {equipmentAirPower}=require('../i18n/metric_display');
 function equipmentTooltip(item){return item?[item.tooltip||item.name,equipmentTypes.line(item.equipmentTypeId??item.aircraftType,item.equipmentTypeName),item.statsText].filter(Boolean).join('\n'):'';}
 function equipmentTooltipProps(item,notes=[]){
   if(!item)return {'data-tooltip':t('空槽')};
@@ -26,7 +27,7 @@ function equipmentTooltipProps(item,notes=[]){
     equipmentMasterId:item.masterId??null,equipmentTypeId:item.equipmentTypeId??item.aircraftType??null,equipmentTypeName:item.equipmentTypeName||null,equipmentIcon:item.icon||null,sections:values.length?
     [{layout:'equipment-stats',columns:['属性','数值','属性','数值'],rows,statKeys,numeric:[1,3],fitTone:roundedFit>0?'positive':roundedFit<0?'negative':null}]:[],notes:[...notes,item.gunFitNote,
       item.stats?.length?'':item.stats?'无属性加成':'装备属性资料待同步'].filter(Boolean)},
-    [equipmentTooltip(item),item.airPowerText!==undefined?`${t('制空')}：${item.airPowerText}`:'',...notes].filter(Boolean).join('\n'));
+    [equipmentTooltip(item),item.airPowerText!==undefined?`${t('制空')}：${equipmentAirPower(item.airPowerText)}`:'',...notes].filter(Boolean).join('\n'));
 }
 const {equipmentMasterItem,equipmentItem,withAirPower,withGunFit,withBlueContext}=require('../../application/models/equipment_detail');
 
