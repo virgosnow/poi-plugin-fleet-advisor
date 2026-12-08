@@ -30,7 +30,7 @@ const {fitAswLoadouts}=require('./loadout/asw_fitting');
 const selectionFilters=require('../config/recommendation_filters');
 const {routeAirReference}=require('../domain/routes/route_air');
 const {aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,oaswCapableNow,schemeOf,shipFamilyKey,stableHash,usableSlots}=require('./context');
-const {airLoadout,antiGroundShips,fitGuideStrategy,gearVariant,oneOneOpeningLoadout,routingLoadout,speedHolds,strategyFailure,surfaceLoadout}=require('./fitting');
+const {airLoadout,antiGroundShips,fitGuideStrategy,gearVariant,oneOneOpeningLoadout,routeEscortLoadout,routingLoadout,speedHolds,strategyFailure,surfaceLoadout}=require('./fitting');
 const {combatHullRanker,plannedCombatStat,plannedTorpedoStat,scoreRoute}=require('./scoring');
 const {positionUpgrades,combineUpgrades,finalHullUpgrades}=require('./refinement');
 const {routeDifficulty}=require('./route_economy');
@@ -1585,12 +1585,23 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         for(const fit of fits){
           const candidate=finalist(fit);if(candidate)finalists.push(candidate);
         }
+        function routeEscort(candidate){
+          const {scheme,profile}=candidate.row,stock=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
+          const fitted=routeEscortLoadout(store,scheme,stock,profile,args.heldSlots);
+          return fitted&&finalist({name:'route-escort',scheme:fitted});
+        }
+        for(const candidate of finalists.slice()){
+          const refit=routeEscort(candidate);if(refit)finalists.push(refit);
+        }
         function* slotGroups(candidate){
           const scheme=candidate.row.scheme,stock=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
           const groups=require('./loadout/boss_scout').nightScoutSlotGroups(store,scheme,stock,args.heldSlots||[]);
           for(const group of groups){
             const rows=group.map(fit=>fit.scheme===scheme?candidate:finalist(fit));
-            if(rows.every(Boolean))yield rows;
+            if(!rows.every(Boolean))continue;
+            const escorts=rows.map(routeEscort).filter(Boolean);
+            if(escorts.length)yield rows.concat(escorts);
+            yield rows;
           }
         }
         return bossVictory.choosePlan(store,option,finalists,args.landBases,goal,
@@ -1702,6 +1713,12 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
   const currentLoadout=reconnaissance?evaluate(scheme,true):null;
   if(!initial)throw error('INVALID_QUERY','当前舰娘或手动装备无法生成有效配装，当前编成已保留');
   const baselineCandidate=landBases?.some(base=>base.targets?.some(Boolean))?evaluate(combatBaseline||scheme):null;
+  if(target==='boss'&&!selectedRoute?.resourceGoal&&!selectedRoute?.saury){
+    for(const seed of [initial,baselineCandidate].filter(Boolean)){
+      const fitted=routeEscortLoadout(store,seed.scheme,inventory,seed.profile,heldSlots);
+      if(fitted)evaluate(fitted,true);
+    }
+  }
   if(initial.scores.airPolicy==='raidAware'||baselineCandidate?.scores.airPolicy==='raidAware'){
     const {surfaceAirTradeoffs}=require('./loadout/surface_air_tradeoff');
     for(const seed of [base,baselineCandidate?.scheme].filter(Boolean))

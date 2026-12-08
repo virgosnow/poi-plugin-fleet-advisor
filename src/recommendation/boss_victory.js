@@ -225,7 +225,12 @@ function choosePlan(store,option,candidates,bases,goal,{assess=assessCombat,batc
     });
     const same=challengers.find(p=>hullKey(p.row.scheme)===hulls);
     const other=challengers.find(p=>hullKey(p.row.scheme)!==hulls);
-    const selected=new Set([original,same,other,...challengers].filter(Boolean).map(p=>p.row));
+    // A route-specific escort refit must get a full matched comparison even
+    // when a short pilot favors an unrelated single-slot or hull change.
+    const escortRows=new Set(candidates.filter(c=>c.name==='route-escort')
+      .map(c=>plansByFit.get(fitKey(c.row.scheme))?.[0].row));
+    const escort=pilot.find(p=>escortRows.has(p.row));
+    const selected=new Set([original,same,other,escort,...challengers].filter(Boolean).map(p=>p.row));
     const rows=new Set([...selected].slice(0,4));
     finalists=pilot.filter(p=>rows.has(p.row));
   }
@@ -234,7 +239,10 @@ function choosePlan(store,option,candidates,bases,goal,{assess=assessCombat,batc
   const comparisonCandidates=candidates.slice();
   if(slotGroups){
     const tried=new Set(),shortlist=new Set(finalists);
-    findGroup: for(const anchor of finalists){
+    // Build the existing slot comparison on the original escort equipment
+    // first. Its route-refitted siblings can then be compared one change at a time.
+    const anchors=finalists.filter(p=>p.name!=='route-escort').concat(finalists.filter(p=>p.name==='route-escort'));
+    findGroup: for(const anchor of anchors){
       if(tried.has(anchor.row))continue;
       tried.add(anchor.row);
       for(const group of slotGroups(anchor)){

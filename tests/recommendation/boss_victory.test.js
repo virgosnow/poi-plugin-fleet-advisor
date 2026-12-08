@@ -17,6 +17,44 @@ test('the Boss rank follows the selected map, node and gauge, with S as the defa
 const candidate=(name,ids,slots,probability=1)=>({name,row:{
   scheme:{fleet:1,ships:ids.map((id,i)=>({id,slots:[slots[i]],ex:-1}))},route:{probability}}});
 
+test('both automatic sonar slots can become distinct surface radars only on a verified submarine-free route',()=>{
+  const store=require('../helpers/workbench_fixture')(),{routeEscortLoadout}=require('../../src/recommendation/fitting');
+  const {previewForMap}=require('../../src/domain/routes/sortie_profile');
+  const inventory=[11,12,13,14,15,16,17,18].map((id,index)=>{
+    const category=[1,1,1,1,14,14,12,12][index],m={api_id:id,api_type:[0,0,category,category],
+      api_saku:category===12?6:0,api_houm:category===12?4:0,api_houg:2};
+    store.const.$equips[id]=m;store.info.equips[id]={api_slotitem_id:id};
+    return {id,master:m};
+  });
+  store.const.$shipTypes[2]={api_equip_type:{1:1,12:1,14:1}};
+  const fleet={fleet:1,ships:[{id:2,slots:[11,12,15],ex:-1},{id:3,slots:[13,14,16],ex:-1}]};
+  for(const ship of fleet.ships){store.const.$ships[ship.id].api_slot_num=3;store.info.ships[ship.id].api_slot=[-1,-1,-1];}
+  const upper=previewForMap('6-5',{paths:[['A','C','D','G','M']]}),lower=previewForMap('6-5',{paths:[['B','F','I','J','M']]});
+  const run=(profile,holds=[],stock=inventory)=>routeEscortLoadout(store,fleet,stock,profile,holds);
+  const fitted=run(upper);
+  assert.deepEqual(fitted.ships.map(s=>s.slots),[[11,12,17],[13,14,18]]);
+  assert.deepEqual(run(upper,[{id:2,keep:{2:true}}]).ships[0].slots,[11,12,15]);
+  assert.equal(run(upper,[],[]),null);
+  assert.deepEqual(run(upper,[],inventory.slice(0,-1)).ships[1].slots,[13,14,16]);
+  assert.equal(run(lower),null);assert.equal(run({...upper,incomplete:true}),null);
+  const mixed=previewForMap('7-4');
+  assert.equal(run({...mixed,routePaths:[{nodes:['P']}]}),null);
+  assert.deepEqual(fleet.ships.map(s=>s.slots[2]),[15,16]);
+});
+
+test('a route escort refit survives a losing pilot and receives the same 4096 departures as the incumbent',t=>{
+  t.mock.method(plans,'fleetPaths',()=>[['M']]);t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
+  const fits=Array.from({length:6},(_,i)=>candidate(i===5?'route-escort':'fit'+i,[i+1],[i+1]));
+  const seeds=new Map();
+  const assess=({report,seed,samples})=>{
+    const id=report.scheme.ships[0].id;
+    if(!seeds.has(id))seeds.set(id,[]);const calls=seeds.get(id);calls.push(seed);
+    const wins=id===6?(calls.length<=8?1:45):30-id;
+    return {diagnostics:{journeys:{samples},target:{id:'M',visits:55,sVictories:wins}}};
+  };
+  const result=choosePlan({}, {},fits,null,{rank:'S',destination:'M'},{assess,batches:64,pilotBatches:8}).questPlan;
+  assert.equal(result.name,'route-escort');assert.equal(result.samples,4096);assert.deepEqual(seeds.get(6),seeds.get(1));
+});
 test('alternatives with the same hulls and a different fleet both survive the reserve',()=>{
   const search=candidate('search',[1,2],[11,12]),duplicate=candidate('duplicate',[1,2],[11,12]);
   const bad=candidate('unavailable',[1,3],[11,13]),next=candidate('alternate',[1,3],[11,14]);

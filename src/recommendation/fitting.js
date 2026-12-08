@@ -1,6 +1,8 @@
 'use strict';
 const perf=require('../shared/performance_trace');
 const {memoLoadout,referenceKey}=require('./loadout/search_memo');
+const {snapshotMemo}=require('../domain/fleet/equipment_planner');
+const {routeEncounters}=require('../domain/combat/combat_encounters');
 const {airLoadout}=require('./loadout/air_fitting');
 // Equipment variants for route constraints and combat roles; preserve held slots.
 const {canEquip,acceptsOtherSlot}=require('../domain/fleet/equipment_rules');
@@ -320,19 +322,62 @@ function surfaceLoadout(store,scheme,inventory,area,phase,profile,heldSlots=[]){
   return memoLoadout(store,inventory,'surface',[scheme,area,phase,referenceKey(store,profile),heldSlots],()=>
     surfaceLoadoutCore(store,scheme,inventory,area,phase,profile,heldSlots));
 }
+// Reopen only automatic ASW slots after the fleet has a route. Use the
+// simulator's resolved main and escort formations, including the Boss.
+function routeEscortLoadout(store,scheme,inventory,profile,heldSlots=[]){
+  if(!profile?.routePaths?.length)return null;
+  let hasAswSlot=false;
+  const holds=scheme.ships.map(entry=>{
+    const held=heldSlots.find(h=>h?.id===entry.id)?.keep,keep={};
+    for(const [k,id] of [...entry.slots.entries(),['ex',entry.ex]]){
+      if(!held?.[k]&&aswCombat.isAswWeapon(store.const.$equips[store.info.equips[id]?.api_slotitem_id]))hasAswSlot=true;
+      else keep[k]=true;
+    }
+    return {id:entry.id,keep};
+  });
+  if(!hasAswSlot)return null;
+  const surfaceOnly=snapshotMemo(store,'loadout.surfaceOnly',profile,()=>{
+    const encounters=routeEncounters(profile);
+    return encounters.status==='known'&&encounters.nodes.length>0&&encounters.nodes.every(node=>
+      node.kind!=='asw'&&node.formations.length>0&&node.formations.every(f=>f.ships.concat(f.escort).every(ship=>ship.kind!=='submarine')));
+  });
+  if(!surfaceOnly)return null;
+  const fitted=refillAswSlots(store,scheme,inventory,profile.area,profile,holds,new Set(),false);
+  let replaced=false;
+  for(const [i,entry] of fitted.ships.entries()){
+    const before=scheme.ships[i];
+    const kept=(id,previous)=>{
+      if(!(id>0))return previous;
+      if(id!==previous)replaced=true;
+      return id;
+    };
+    entry.slots=entry.slots.map((id,k)=>kept(id,before.slots[k]));
+    entry.ex=kept(entry.ex,before.ex);
+  }
+  return replaced?fitted:null;
+}
+
+function refillAswSlots(store,scheme,inventory,area,profile,heldSlots,escorts,asw){
+  const held=new Map(heldSlots.filter(Boolean).map(entry=>[entry.id,entry.keep||{}]));
+  let changed=false;
+  const ships=scheme.ships.map(entry=>{
+    if(escorts.has(entry.id))return entry;
+    const clear=(id,k)=>{
+      if(held.get(entry.id)?.[k]||!aswCombat.isAswWeapon(store.const.$equips[store.info.equips[id]?.api_slotitem_id]))return id;
+      changed=true;return -1;
+    };
+    return {...entry,slots:entry.slots.map(clear),ex:clear(entry.ex,'ex')};
+  });
+  return changed?completeCombatLoadout(store,{...scheme,ships},inventory,{area,asw,profile,heldSlots}):null;
+}
 function surfaceLoadoutCore(store,scheme,inventory,area,phase,profile,heldSlots){
   const original=scheme;
   // Retire excess automatic ASW kits before restoring surface weapons. Manual
   // slots remain authoritative, even when they exceed the automatic budget.
   const limit=aswEscortLimit(profile,store),escorts=aswEscortIds(store,scheme.ships,limit,profile);
   const held=new Map(heldSlots.filter(Boolean).map(entry=>[entry.id,entry.keep||{}]));
-  let trimmed=false;
-  const cleared={...scheme,ships:scheme.ships.map(entry=>({...entry,slots:entry.slots.map((id,k)=>{
-    const type=Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]);
-    if(Number.isFinite(limit)&&!escorts.has(entry.id)&&[14,15,40].includes(type)&&!held.get(entry.id)?.[k]){trimmed=true;return -1;}
-    return id;
-  })}))};
-  if(trimmed)scheme=completeCombatLoadout(store,cleared,inventory,{area,asw:limit>0,profile,heldSlots});
+  const trimmed=Number.isFinite(limit)&&refillAswSlots(store,scheme,inventory,area,profile,heldSlots,escorts,limit>0);
+  if(trimmed)scheme=trimmed;
   const weapons=inventory.filter(item=>[1,5].includes(Number(item.master.api_type[2]))).sort((a,b)=>
     Number(b.master.api_type[2]===1)-Number(a.master.api_type[2]===1)||
     Number(b.master.api_houg||0)-Number(a.master.api_houg||0)||a.id-b.id);
@@ -349,6 +394,7 @@ function surfaceLoadoutCore(store,scheme,inventory,area,phase,profile,heldSlots)
       ?.api_type?.[2]);
     while(list.filter(id=>[1,5].includes(typeOf(id))).length<target){
       const positions=list.map((id,slot)=>({id,slot,type:typeOf(id)}))
+        .filter(row=>!held.get(entry.id)?.[row.slot])
         .filter(row=>row.id<=0||[24,30,14,15,40,12,13,93].includes(row.type))
         .filter(row=>!aswCombat.requiresAswPackages(profile)||!escorts.has(entry.id)||![14,15,40].includes(row.type))
         .filter(row=>!['7-2'].includes(area)||![14,40].includes(row.type)||
@@ -376,4 +422,4 @@ function surfaceLoadoutCore(store,scheme,inventory,area,phase,profile,heldSlots)
   return aswCombat.maintainsAsw(store,original,fitted,profile,limit)?fitted:null;
 }
 
-module.exports={airLoadout,antiGroundShips,fitGuideStrategy,gearVariant,oneOneOpeningLoadout,requiredDestroyerGuns,routingLoadout,speedHolds,strategyFailure,surfaceLoadout,surfaceWeaponCount};
+module.exports={airLoadout,antiGroundShips,fitGuideStrategy,gearVariant,oneOneOpeningLoadout,requiredDestroyerGuns,routeEscortLoadout,routingLoadout,speedHolds,strategyFailure,surfaceLoadout,surfaceWeaponCount};
