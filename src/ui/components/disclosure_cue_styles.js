@@ -22,9 +22,7 @@ module.exports=`
 .paa .paa-workbench[data-kind=normal] .paa-wb-arrival>.paa-disclosure-cue{flex:0 0 auto;font-size:11px;font-weight:500;line-height:16px;color:var(--paa-muted)}
 .paa .paa-workbench[data-kind=normal] .paa-wb-arrival[aria-expanded=true]>.paa-disclosure-cue{color:var(--paa-accent)}
 .paa .paa-wb-threat .paa-balance-toggle{grid-template-columns:minmax(0,1fr) auto auto}
-.paa .paa-practice-forecast-detail>summary>.paa-disclosure-cue,
-.paa .paa-overview-quests-toggle>.paa-disclosure-cue{margin-left:auto}
-.paa .paa-overview-quests-toggle>small+.paa-disclosure-cue{margin-left:0}
+.paa .paa-practice-forecast-detail>summary>.paa-disclosure-cue{margin-left:auto}
 .paa .paa-diagnostic-disclosure>summary{display:flex;align-items:center;gap:8px;list-style:none}
 .paa .paa-diagnostic-disclosure>summary::-webkit-details-marker{display:none}
 .paa .paa-diagnostic-disclosure>summary>.paa-disclosure-cue{margin-left:auto}

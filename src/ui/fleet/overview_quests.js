@@ -5,8 +5,6 @@ const i18n=require('../../shared/i18n');
 const questDisplay=require('../i18n/quest_display');
 const questText=require('../i18n/quest_localization');
 const {listOverviewQuests}=require('../../domain/quests/quest_overview');
-const collapse=require('../components/collapse');
-const disclosureCue=require('../components/disclosure_cue');
 const {titleTooltip}=require('../components/quest_title_tooltip');
 const {sauryProgress}=require('../models/quest_inventory_progress');
 module.exports=function createOverviewQuests(React,{getController=()=>null,subscribe=()=>()=>{},openExternal}={}){
@@ -17,21 +15,7 @@ module.exports=function createOverviewQuests(React,{getController=()=>null,subsc
     const unavailable=incomplete&&(questState??state?.questState)?.known!==true;
     const [revision,setRevision]=React.useState?React.useState(0):[0,()=>{}];
     const [category,setCategory]=React.useState?React.useState('B'):['B',()=>{}];
-    const [narrow,setNarrow]=React.useState?React.useState(false):[false,()=>{}];
-    const [openByLayout,setOpenByLayout]=React.useState?React.useState({}):[{},()=>{}];
-    const root=React.useRef?React.useRef(null):{current:null};
-    const layout=narrow?'narrow':'wide',expanded=openByLayout[layout]??!narrow;
-    const layoutEffect=React.useLayoutEffect||React.useEffect;
-    if(layoutEffect)layoutEffect(()=>{
-      const container=root.current?.closest('.paa'),win=container?.ownerDocument?.defaultView;
-      if(!container||!win)return;
-      const update=()=>{const css=win.getComputedStyle(container),width=container.clientWidth-(parseFloat(css.paddingLeft)||0)-(parseFloat(css.paddingRight)||0);
-        if(width>0)setNarrow(width<=780);};
-      update();const observer=win.ResizeObserver?new win.ResizeObserver(update):null;
-      if(observer)observer.observe(container);else win.addEventListener('resize',update);
-      return()=>{if(observer)observer.disconnect();else win.removeEventListener('resize',update);};
-    },[]);
-    const wiki=useWikiMenu({enabled:expanded&&!disabled,openExternal});
+    const wiki=useWikiMenu({enabled:!disabled,openExternal});
     if(React.useEffect)React.useEffect(()=>subscribe(event=>{if(event?.type==='questProgress')setRevision(n=>n+1);}),[]);
     const service=getController();void revision;
     const result=React.useMemo?React.useMemo(()=>listOverviewQuests({state,questState}),[state,questState]):listOverviewQuests({state,questState}),tasks=sauryUiEnabled?result.tasks:result.tasks.filter(task=>!require('../components/saury_visibility').isSauryTask(task));
@@ -75,16 +59,11 @@ module.exports=function createOverviewQuests(React,{getController=()=>null,subsc
         h('div',{className:'paa-overview-goal-content'},content),choices.length!==1?status:null);
     };
     const categoryName=category==='F'?(i18n.getLocale()==='zh-CN'?'工厂':t('quest.factoryCategory')):t(category==='B'?'出击':category==='C'?'演习':'远征');
-    return h('section',{className:'paa-overview-quests','aria-label':t('进行中的任务'),ref:root,
-      'data-detail-focus':expanded&&openByLayout[layout]===true||undefined},
-      h('div',{className:'paa-overview-quests-heading','data-open':expanded},h('h3',null,
-        h('button',{type:'button',className:'paa-overview-quests-toggle',disabled,'aria-expanded':expanded,'aria-controls':'paa-overview-tasks-content',
-          onClick:()=>setOpenByLayout(previous=>({...previous,[layout]:!expanded}))},h('span',null,t('进行中的任务')),
-          !expanded&&result.status==='ready'?h('small',null,t('{n} 项',{n:tasks.length})):null,
-          disclosureCue(h))),
-        expanded&&result.status==='ready'?h('div',{className:'paa-overview-quest-tabs','aria-label':t('任务类型')},
+    return h('section',{className:'paa-overview-quests','aria-label':t('进行中的任务')},
+      h('div',{className:'paa-overview-quests-heading'},h('h3',null,t('进行中的任务')),
+        result.status==='ready'?h('div',{className:'paa-overview-quest-tabs','aria-label':t('任务类型')},
         ...[['B','出击'],['D','远征'],['C','演习'],...(tasks.some(task=>task.category==='F')?[['F','quest.factoryCategory']]:[])].map(([key,label])=>h('button',{key,type:'button',disabled,'aria-pressed':category===key,onClick:()=>setCategory(key)},key==='F'&&i18n.getLocale()==='zh-CN'?'工厂':t(label),h('span',null,tasks.filter(task=>task.category===key).length)))):null),
-      collapse(h,{open:expanded,id:'paa-overview-tasks-content'},
+      h('div',{className:'paa-overview-quests-content',id:'paa-overview-tasks-content'},
       result.status!=='ready'||incomplete&&!tasks.some(task=>task.category===category)?h('p',{className:'paa-overview-quests-empty'},t('任务资料正在后台同步')):
         !tasks.some(task=>task.category===category)?h('p',{className:'paa-overview-quests-empty'},t('暂无进行中的{category}任务',{category:categoryName})):
           h(React.Fragment||'div',null,

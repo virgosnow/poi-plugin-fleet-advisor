@@ -86,24 +86,16 @@ module.exports=`
   .paa .paa-current-status .paa-fleet-selector-body { flex:1 1 0;align-self:stretch;min-height:0 }
   .paa .paa-current-status .paa-current-fleets { flex:0 0 auto }
   .paa .paa-current-status .paa-overview-quests {
-    display:flex;flex-direction:column;flex:0 1 auto;min-height:0;
-    transition:flex-grow .38s cubic-bezier(.22,.7,.3,1);
+    display:flex;flex-direction:column;flex:1 1 auto;min-height:0;
   }
-  .paa .paa-current-status .paa-overview-quests:has(>.paa-collapse[data-open=true]) { flex-grow:1 }
-  .paa .paa-current-status .paa-overview-quests>.paa-collapse { flex:0 1 0;transition-property:grid-template-rows,margin-top,visibility,flex-grow }
-  .paa .paa-current-status .paa-overview-quests>.paa-collapse[data-open=true] { flex-grow:1 }
-  .paa .paa-current-status .paa-overview-quests>.paa-collapse>.paa-collapse-clip { display:flex;flex-direction:column;min-height:0 }
+  .paa .paa-current-status .paa-overview-quests-content { display:flex;flex-direction:column;flex:1 1 0;min-height:0 }
   .paa .paa-current-status .paa-overview-quests-list { flex:1 1 auto;min-height:0;max-height:none }
 }
 @container (max-width:780px) {
   .paa[data-narrow-pane=details] .paa-current-status .paa-overview-quests {
-    display:flex;flex-direction:column;flex:0 1 auto;min-height:0;
-    transition:flex-grow .38s cubic-bezier(.22,.7,.3,1);
+    display:flex;flex-direction:column;flex:1 1 auto;min-height:0;
   }
-  .paa[data-narrow-pane=details] .paa-current-status .paa-overview-quests:has(>.paa-collapse[data-open=true]) { flex-grow:1 }
-  .paa[data-narrow-pane=details] .paa-current-status .paa-overview-quests>.paa-collapse { flex:0 1 0;transition-property:grid-template-rows,margin-top,visibility,flex-grow }
-  .paa[data-narrow-pane=details] .paa-current-status .paa-overview-quests>.paa-collapse[data-open=true] { flex-grow:1 }
-  .paa[data-narrow-pane=details] .paa-current-status .paa-overview-quests>.paa-collapse>.paa-collapse-clip { display:flex;flex-direction:column;min-height:0 }
+  .paa[data-narrow-pane=details] .paa-current-status .paa-overview-quests-content { display:flex;flex-direction:column;flex:1 1 0;min-height:0 }
   .paa[data-narrow-pane=details] .paa-current-status .paa-overview-quests-list { flex:1 1 auto;min-height:0;max-height:none }
 }
 .paa .paa-workbench[data-kind] .paa-wb-left[data-quest-focus=true] .paa-quest-list {
@@ -829,18 +821,8 @@ module.exports=`
     .paa .paa-workbench[data-kind=practice] .paa-wb-left .paa-practice-forecast-detail>h3 { width:max-content }
   }
 }
-.paa-current-status .paa-current-fleets { transition:padding .38s cubic-bezier(.22,.7,.3,1) }
 .paa-current-status .paa-current-fleets .paa-source-ships {
   max-height:24px;opacity:1;overflow:hidden;
-  transition:max-height .38s cubic-bezier(.22,.7,.3,1),opacity .22s ease,margin .38s cubic-bezier(.22,.7,.3,1);
-}
-.paa-current-status .paa-fleet-selector-body:has(.paa-overview-quests[data-detail-focus=true]) .paa-current-fleets { padding-block:6px }
-.paa-current-status .paa-fleet-selector-body:has(.paa-overview-quests[data-detail-focus=true]) .paa-current-fleets .paa-source-ships {
-  max-height:0;opacity:0;margin-block:-2.5px;
-}
-@media (prefers-reduced-motion:reduce) {
-  .paa .paa-current-status .paa-overview-quests,.paa-current-status .paa-current-fleets,
-  .paa-current-status .paa-current-fleets .paa-source-ships { transition:none }
 }
 
 /* Fit all five opponents and six enemy ships before resorting to scrolling. */
