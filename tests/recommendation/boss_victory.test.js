@@ -36,6 +36,9 @@ test('both automatic sonar slots can become distinct surface radars only on a ve
   assert.deepEqual(run(upper,[{id:2,keep:{2:true}}]).ships[0].slots,[11,12,15]);
   assert.equal(run(upper,[],[]),null);
   assert.deepEqual(run(upper,[],inventory.slice(0,-1)).ships[1].slots,[13,14,16]);
+  // The same fleet on an ordinary surface waypoint or an ASW map.
+  assert.deepEqual(run(previewForMap('3-3',{target:'A',paths:[['A']]})).ships.map(s=>s.slots),fitted.ships.map(s=>s.slots));
+  assert.equal(run(previewForMap('1-5',{target:'A',paths:[['A']]})),null);
   assert.equal(run(lower),null);assert.equal(run({...upper,incomplete:true}),null);
   const mixed=previewForMap('7-4');
   assert.equal(run({...mixed,routePaths:[{nodes:['P']}]}),null);

@@ -16,6 +16,19 @@ function setup(){
   {api_area_id:7,api_rid:1,api_action_kind:1,api_plane_info:slots([3,0,0,0])}];
  s.info.ships[1].api_slot=[4,5];return s;
 }
+test('a snapshot can share base proposals across fits while reserving newly equipped stock planes',()=>{
+ const store=setup(),args={area:'6-5',routeNodes:['I','M'],bases:base.sourceBases(store,'6-5')};
+ const plan=slots=>base.recommendLandBases(store,{...args,scheme:{ships:[{slots}]}});
+ const baseline=plan([]),ids=result=>result.bases.flatMap(b=>b.slots.map(s=>s.itemId));
+ const stock=ids(baseline).find(id=>id>=6);assert.ok(stock);
+ const expected=plan([stock]);
+ require('../../src/domain/fleet/equipment_planner').withEquipmentIndexCache(store,()=>{
+  const first=plan([]);first.bases[0].targets=[];
+  assert.deepEqual(plan([4]),baseline);
+  assert.deepEqual(plan([stock]),expected);assert.ok(!ids(expected).includes(stock));
+ });
+});
+
 test('mixed strike team accepts a lower tier rather than sacrifice all bombers',()=>{
  const s=setup();s.info.ships={};s.info.equips={};s.const.$equips={};
  // Actual enemy I formation shape, including the reconnaissance AA omitted

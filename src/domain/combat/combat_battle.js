@@ -6,6 +6,7 @@
 const {cap}=require('./attack_power');
 const {fromRatio}=require('./combat_balance');
 const {enemyOpeningTorpedo,enemyAswPower,enemyPlanePower}=require('./combat_air_asw');
+const {mapBonus:aswMapBonus}=require('./asw_combat');
 const fleetDefense=require('./fleet_air_defense');
 const critModel=require('./critical_reference');
 const {projectShip}=require('../fleet/fleet_metrics');
@@ -477,7 +478,7 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
     // Combined-fleet aviation has different power terms against main/escort.
     // The per-slot input is already capped, so the correction is approximate.
     if(attacker.side==='own'&&['openingAsw','asw','nightAsw'].includes(phase)&&FINITE(p))
-      p=Math.floor(p*require('./asw_combat').mapBonus(prepared.area,prepared.nodeId,attacker.stype));
+      p=Math.floor(p*aswMapBonus(prepared.area,prepared.nodeId,attacker.stype));
     if(prepared.combined&&phase==='air'&&attacker.side==='own'&&FINITE(p))p=Math.max(0,p-(target.i<prepared.mainCount?10:20));
     if(p===null||p===undefined){partial=true;return;}
     if(p===0)return;

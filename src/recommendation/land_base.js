@@ -4,6 +4,7 @@ const routeData=require('../shared/route_data');
 // Radius and combat calculations are delegated to the shared base evaluator.
 const {maps}=require('../../data/sortie/land_base/maps.json');
 const land=require('../domain/combat/land_base');
+const {snapshotMemo,hasEquipmentIndexCache}=require('../domain/fleet/equipment_planner');
 const {sortBases,createBaseSorter}=require('./land_base_order');
 const {eligiblePlane}=require('../domain/fleet/airbase_relocation');
 const RECON_TYPES=new Set([9,10,41,49,59,94]);
@@ -476,7 +477,22 @@ function validatePlan(store,{area,bases,scheme}={}){
   if(dispatched>map.maxSortieSquadrons)issues.push(`指定 ${dispatched} 队出击，超过海域上限 ${map.maxSortieSquadrons} 队`);
   const uniqueIssues=unique(issues);return {valid:uniqueIssues.length===0,issues:uniqueIssues};
 }
-function recommendLandBases(store,{area,routeNodes,scheme,bases,lockedSlots=[]}={}){
+function recommendLandBases(store,args={}){
+  if(!hasEquipmentIndexCache(store))return buildLandBases(store,args);
+  // The fleet affects this equipment search only by occupying eligible planes.
+  // Planes already observed on any ship are unavailable to every candidate.
+  const occupied=snapshotMemo(store,'base.observedShipItems',null,()=>new Set(
+    Object.values(store.info?.ships||{}).flatMap(s=>[...(s?.api_slot||[]),s?.api_slot_ex]).map(Number)));
+  const extra=new Set();
+  for(const ship of args.scheme?.ships||[])for(const id of [...(ship.slots||[]),ship.ex].map(Number)){
+    const master=store.const?.$equips?.[store.info?.equips?.[id]?.api_slotitem_id];
+    if(validId(id)&&!occupied.has(id)&&eligiblePlane(master))extra.add(id);
+  }
+  const key=JSON.stringify([args.area,args.routeNodes,args.bases,args.lockedSlots||[],[...extra].sort((a,b)=>a-b)]);
+  const result=snapshotMemo(store,'base.recommendation',key,()=>buildLandBases(store,args));
+  return structuredClone(result);
+}
+function buildLandBases(store,{area,routeNodes,scheme,bases,lockedSlots=[]}={}){
   const map=mapFor(area);if(!map)return {status:'unavailable',bases:[],warnings:['此海域没有已知可用的基地航空队']};
   const draft=Array.isArray(bases)?bases:sourceBases(store,area);
   if(!draft.length)return {status:store?.airbaseSync?.complete?'unavailable':'unknown',bases:[],warnings:[store?.airbaseSync?.complete?'基地航空队未解锁':'基地航空队资料尚未同步']};

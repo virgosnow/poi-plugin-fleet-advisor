@@ -4,12 +4,15 @@
 const annotations=require('../../../data/sortie/enemy_air_combat.json').ships;
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(row=>[row.apiId,row]));
 const {carrierModes}=require('./jet_aviation');
-function loadout(id){
+function verifiedLoadout(id){
   const row=annotations[id],enemy=catalog.get(Number(id));
   if(!row||!enemy||row.name!==enemy.name||row.shipType!==enemy.shipType||
     JSON.stringify(row.equipment)!==JSON.stringify((enemy.equipment||[]).map(item=>[item.name??null,item.slotCapacity??null])))return null;
   return row;
 }
+// Both catalogs ship with this module. Validate their signatures once per load.
+const verified=new Map(Object.keys(annotations).map(id=>[id,verifiedLoadout(id)]));
+function loadout(id){return verified.get(String(id))||null;}
 function enemyCapability(id){
   const row=loadout(id);if(!row)return null;
   if(row.spotting===true||row.carrierCutin===true&&row.carrierCiConfirmed===true)return true;

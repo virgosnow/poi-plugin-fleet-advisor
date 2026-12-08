@@ -10,7 +10,11 @@ const ASW=new Set([7,8,10,11,25,26,47,53,91]);
 const valid=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const name=value=>String(value||'').normalize('NFKC').replace(/[―ー－]/g,'ー').replace(/\s+/g,'');
 const indexCache=new WeakMap();
+const {snapshotMemo}=require('../fleet/equipment_planner');
 function equipmentIndex(store){
+  return snapshotMemo(store,'enemyAir.equipmentIndex',store?.const?.$equips,()=>buildEquipmentIndex(store));
+}
+function buildEquipmentIndex(store){
   const masters=store?.const?.$equips;
   // poi may update its master table in place; object identity alone would
   // retain stale AA or type values after a data refresh.

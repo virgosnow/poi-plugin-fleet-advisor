@@ -1,4 +1,5 @@
 'use strict';
+const {snapshotMemo,hasEquipmentIndexCache}=require('../fleet/equipment_planner');
 const routeData=require('../../shared/route_data');
 const perf=require('../../shared/performance_trace');
 // Route-local encounter thresholds. Enemy alternatives are compared, never added
@@ -179,7 +180,12 @@ function withLandBases(store,reference,landBases,area){
   const samples=new Map(),byId=new Map(reference.nodes.map(node=>[node.id,node]));
   for(const path of reference.paths||[]){
     const nodes=path.map(id=>byId.get(id)).filter(Boolean);
-    const result=enemy.simulatePath(nodes,wavesByNode,alternativesByNode);
+    // Different fleets can fly the same base waves. The attrition calculation
+    // depends only on visited air battles, their order and these resolved inputs.
+    const simulate=()=>enemy.simulatePath(nodes,wavesByNode,alternativesByNode);
+    const result=hasEquipmentIndexCache(store)?snapshotMemo(store,'routeAir.baseAttrition',
+      JSON.stringify(nodes.filter(n=>wavesByNode.has(n.id)).map(n=>[n.id,n.pureSubmarines,n.antiAir,
+        wavesByNode.get(n.id),alternativesByNode.get(n.id)])),simulate):simulate();
     if(!result)return remember({...reference,status:'unknown',reason:'基地航空逐槽资料待确认',landBase:true});
     for(const [id,range] of result){const old=samples.get(id);samples.set(id,old?
       {min:Math.min(old.min,range.min),max:Math.max(old.max,range.max)}:range);}

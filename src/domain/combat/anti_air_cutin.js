@@ -1,4 +1,5 @@
 'use strict';
+const {combatBonuses}=require('./equipment_bonuses');
 // https://wikiwiki.jp/kancolle/対空砲火/対空カットイン一覧表
 // Checked 2026-10-15. Fixed-shot multiplier and guaranteed-shot addition;
 // eligible recipes are alternatives, never multiplied or added together.
@@ -14,9 +15,15 @@ const priorities=[38,39,40,42,41,10,43,46,11,25,48,1,34,44,26,4,2,35,36,27,45,50
 const pct=n=>(n*100).toFixed(1)+'%';
 const number=v=>v==null||v===''||!Number.isFinite(Number(v))?null:Number(v);
 const first=v=>number(Array.isArray(v)?v[0]:v);
+// Recipe lists are fixed literals shared by all ships and all scenarios.
+const recipeNames=new Map();
+function named(value,list){
+  let names=recipeNames.get(list);
+  if(!names){names=new Set(list.split('|').map(compact));recipeNames.set(list,names);}
+  return names.has(compact(value));
+}
 function antiAirCutins(target){
   const name=compact(target.master.api_name),items=target.items;
-  const named=(s,list)=>list.split('|').some(n=>compact(s)===compact(n));
   const count=fn=>items.filter(fn).length,has=fn=>items.some(fn);
   const eq=names=>count(e=>named(e.master?.api_name,names));
   const high=e=>Number(e.master?.api_type?.[3])===16,aa=e=>Number(e.master?.api_tyku||0);
@@ -117,7 +124,7 @@ function antiAirBadge(target,context=fleetAntiAir([target])){
 // https://wikiwiki.jp/kancolle/12cm30連装噴進砲改二#SpecialAttack-2
 // Reference, not a guaranteed immunity. Blue AA contributes at 0.75 weight.
 function weightedAntiAir(store,target){
-  const {combatBonuses}=require('./equipment_bonuses'),blue=combatBonuses(store,target);
+  const blue=combatBonuses(store,target);
   const initial=first(target.master.api_tyku),modern=number(target.ship.api_kyouka?.[2]);
   let hull=initial!==null&&modern!==null?initial+modern:null;
   if(hull===null){
@@ -149,7 +156,7 @@ function fleetDefense(store,targets,formation='lineAhead'){
   if(factor===undefined)return null;
   let total=0;
   for(const target of targets){
-    const blue=require('./equipment_bonuses').combatBonuses(store,target);
+    const blue=combatBonuses(store,target);
     if(!blue.known)return null;
     let bonus=.5*blue.antiAir;
     for(const e of target.items){

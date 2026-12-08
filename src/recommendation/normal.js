@@ -186,6 +186,7 @@ function recommendationBatch(store,batch,onProgress){
     routePlans.withPlanningCache(()=>calculateBatch(store,batch,onProgress)));
 }
 function calculateBatch(store,batch,onProgress){
+  if(batch.kind==='boss-pilot'||batch.kind==='boss-final')return bossVictory.runVictoryBatch(store,batch,undefined,onProgress);
   const {args,items,kind}=batch,{area,phase,airGoal='superiority'}=args;
   let lastReport=0;
   const mapItems=fn=>items.map((item,index)=>{
@@ -547,6 +548,10 @@ async function recommendNormalFleetParallel(store,args,runBatch,scope=run=>run()
   }
   onProgress?.({stage:'finalize'});
   return step.value;
+}
+function ordinaryCombatRoute(option){
+  return !option?.resource&&!option?.resourceGoal&&!option?.training&&!sauryFarming.applies(option)&&
+    !transportFarming.applies(option)&&!dualTarget.applies(option);
 }
 function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=true){
   const {area,target='boss',phase,airGoal='superiority'}=args;
@@ -1544,6 +1549,93 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       routeAfterEquipPending,
       note:'舰娘与装备来自快照；可组合建议水上战、对潜、对地、制空与索敌换装，借装来源见 donorShipIds；Boss 前弹药按满补给估算，随机路线显示范围'};
   }
+  function* finishOption(item,i){
+    const row=item.finished?{...item.finished,rank:i+1}:finishRecommendation(item,i);
+    const option=requestedRoutes.find(o=>o.key===row.routeKey),goal=victoryGoals.get(option.key);
+    const escortQuest=area==='6-4'&&args.questCodes?.includes('B170')&&
+      !quests.some(q=>q.goals?.some(g=>g.map===area&&g.rankMin==='S'));
+    if(goal&&!escortQuest){
+      const yamato=area==='6-5'&&args.questCodes?.includes('B182');
+      const finalists=[{name:'search',row}];
+      const checked=new Map();
+      function check(scheme){
+        if(checked.has(scheme))return checked.get(scheme);
+        const hulls=scheme.ships.map(s=>ctx.byId.get(s.id));
+        let trial=null;
+        if(allowedSizes.has(hulls.length)&&hulls.every(h=>h?.available)&&fixed.every(h=>hulls.includes(h))&&!hasDuplicateShipFamily(hulls)){
+          trial=evaluateCandidate(hulls,scheme,'asEquipped');
+          if(!validFor(trial,option)||!executable(trial)||!yamato&&item.guideSuitable&&!trial.guideSuitable||
+            !quests.length&&airGoal==='superiority'&&row.scores.airPriority!=='combat'&&pathScores(trial,option).airRankingTier<row.scores.airRankingTier)trial=null;
+        }
+        checked.set(scheme,trial);return trial;
+      }
+      const fits=yamato?require('./loadout/yamato_quest').referenceFits(store,ctx,inventory,args):
+        bossVictory.fleetFits(store,ctx,inventory,args,row,reservedFits.get(option.key),check);
+      function finalist(fit){
+        const trial=check(fit.scheme);if(!trial)return null;
+        return {name:fit.name,row:{rank:row.rank,routeKey:row.routeKey,
+          selectedPath:planning(trial,option).nodes,pathChance:strictChance(trial,option),scheme:trial.scheme,
+          route:{...trial.route,fixedArrivalCondition:routes.fixedArrivalCondition(trial.route)},
+          profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
+          donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending,note:row.note}};
+      }
+      for(const fit of fits){
+        const candidate=finalist(fit);if(candidate)finalists.push(candidate);
+      }
+      function routeEscort(candidate){
+        const {scheme,profile}=candidate.row,stock=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
+        const fitted=routeEscortLoadout(store,scheme,stock,profile,args.heldSlots);
+        return fitted&&finalist({name:'route-escort',scheme:fitted});
+      }
+      for(const candidate of finalists.slice()){
+        const refit=routeEscort(candidate);if(refit)finalists.push(refit);
+      }
+      function* slotGroups(candidate){
+        const scheme=candidate.row.scheme,stock=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
+        const groups=require('./loadout/boss_scout').nightScoutSlotGroups(store,scheme,stock,args.heldSlots||[]);
+        for(const group of groups){
+          const rows=group.map(fit=>fit.scheme===scheme?candidate:finalist(fit));
+          if(!rows.every(Boolean))continue;
+          const escorts=rows.map(routeEscort).filter(Boolean);
+          if(escorts.length)yield rows.concat(escorts);
+          yield rows;
+        }
+      }
+      return yield* bossVictory.choosePlanSteps(store,option,finalists,args.landBases,goal,
+        {batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,onProgress,slotGroups:yamato?undefined:slotGroups});
+    }
+    if(!escortQuest||target!=='boss'){
+      if(!ordinaryCombatRoute(option))return row;
+      const stock=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
+      const scheme=routeEscortLoadout(store,row.scheme,stock,row.profile,args.heldSlots);
+      if(!scheme)return row;
+      const trial=evaluateCandidate(scheme.ships.map(s=>ctx.byId.get(s.id)),scheme,'asEquipped');
+      const comparison=require('../application/joint_fitting_comparison');
+      if(!trial||!validFor(trial,option)||!executable(trial)||item.guideSuitable&&!trial.guideSuitable||
+        !comparison.preservesRouting(row,trial,option,args.landBases)||
+        pathScores(trial,option).airRankingTier<row.scores.airRankingTier)return row;
+      const assess=candidate=>require('../application/combat_assessment').assessCombat({store,option,
+        report:{valid:true,scheme:candidate.scheme,route:candidate.route,metrics:{airPower:candidate.route.airControl?.fleetAirPower}},
+        samples:64,timeBudgetMs:1200,landBases:args.landBases});
+      const before=assess(row),after=assess(trial);
+      if(before.diagnostics?.branchUncertain||after.diagnostics?.branchUncertain||!comparison.improvesOrMatches(before,after))return row;
+      return {...row,scheme:trial.scheme,route:{...trial.route,fixedArrivalCondition:routes.fixedArrivalCondition(trial.route)},
+        profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
+        donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending};
+    }
+    const escort=require('./loadout/gambier_escort');
+    const stock=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
+    const fitted=escort.escortLoadout(store,row.scheme,stock,args.heldSlots);
+    const trial=JSON.stringify(fitted)!==JSON.stringify(row.scheme)&&
+      evaluateCandidate(fitted.ships.map(s=>ctx.byId.get(s.id)),fitted,'asEquipped');
+    const alternative=trial&&validFor(trial,option)&&executable(trial)&&
+      {...row,scheme:trial.scheme,route:{...trial.route,fixedArrivalCondition:routes.fixedArrivalCondition(trial.route)},
+        profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
+        donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending};
+    return escort.chooseEscortPlan(store,option,row,alternative,args.landBases)||row;
+  }
+  const recommendations=[];
+  for(const [i,item] of options.entries())recommendations.push(yield* finishOption(item,i));
   return {area,target,phase:phase||null,airGoal,fleet:ctx.fleet,
     routeResults:routeResults.map(({item,...result})=>({...result,recommendationIndex:item?options.findIndex(o=>o.routeKey===result.key):null})),
     airGoalSummary:{confirmedCount,combatPriorityCount,returnedCount:options.length,
@@ -1552,73 +1644,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         (submarinePriorityCount?'；2-3 六潜艇默认优先雷击输出':'')+
         (raidPriorityCount?'；空袭与水面战按舰队和敌方能力分别权衡':'')+
         (combatPriorityCount?'，制空状态仍按实际配装计算':'')},
-    recommendations:options.map((item,i)=>{
-      const row=item.finished?{...item.finished,rank:i+1}:finishRecommendation(item,i);
-      const option=requestedRoutes.find(o=>o.key===row.routeKey),goal=victoryGoals.get(option.key);
-      const escortQuest=area==='6-4'&&args.questCodes?.includes('B170')&&
-        !quests.some(q=>q.goals?.some(g=>g.map===area&&g.rankMin==='S'));
-      if(goal&&!escortQuest){
-        const yamato=area==='6-5'&&args.questCodes?.includes('B182');
-        const finalists=[{name:'search',row}];
-        const checked=new Map();
-        function check(scheme){
-          if(checked.has(scheme))return checked.get(scheme);
-          const hulls=scheme.ships.map(s=>ctx.byId.get(s.id));
-          let trial=null;
-          if(allowedSizes.has(hulls.length)&&hulls.every(h=>h?.available)&&fixed.every(h=>hulls.includes(h))&&!hasDuplicateShipFamily(hulls)){
-            trial=evaluateCandidate(hulls,scheme,'asEquipped');
-            if(!validFor(trial,option)||!executable(trial)||!yamato&&item.guideSuitable&&!trial.guideSuitable||
-              !quests.length&&airGoal==='superiority'&&row.scores.airPriority!=='combat'&&pathScores(trial,option).airRankingTier<row.scores.airRankingTier)trial=null;
-          }
-          checked.set(scheme,trial);return trial;
-        }
-        const fits=yamato?require('./loadout/yamato_quest').referenceFits(store,ctx,inventory,args):
-          bossVictory.fleetFits(store,ctx,inventory,args,row,reservedFits.get(option.key),check);
-        function finalist(fit){
-          const trial=check(fit.scheme);if(!trial)return null;
-          return {name:fit.name,row:{rank:row.rank,routeKey:row.routeKey,
-            selectedPath:planning(trial,option).nodes,pathChance:strictChance(trial,option),scheme:trial.scheme,
-            route:{...trial.route,fixedArrivalCondition:routes.fixedArrivalCondition(trial.route)},
-            profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
-            donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending,note:row.note}};
-        }
-        for(const fit of fits){
-          const candidate=finalist(fit);if(candidate)finalists.push(candidate);
-        }
-        function routeEscort(candidate){
-          const {scheme,profile}=candidate.row,stock=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
-          const fitted=routeEscortLoadout(store,scheme,stock,profile,args.heldSlots);
-          return fitted&&finalist({name:'route-escort',scheme:fitted});
-        }
-        for(const candidate of finalists.slice()){
-          const refit=routeEscort(candidate);if(refit)finalists.push(refit);
-        }
-        function* slotGroups(candidate){
-          const scheme=candidate.row.scheme,stock=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
-          const groups=require('./loadout/boss_scout').nightScoutSlotGroups(store,scheme,stock,args.heldSlots||[]);
-          for(const group of groups){
-            const rows=group.map(fit=>fit.scheme===scheme?candidate:finalist(fit));
-            if(!rows.every(Boolean))continue;
-            const escorts=rows.map(routeEscort).filter(Boolean);
-            if(escorts.length)yield rows.concat(escorts);
-            yield rows;
-          }
-        }
-        return bossVictory.choosePlan(store,option,finalists,args.landBases,goal,
-          {batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,onProgress,slotGroups:yamato?undefined:slotGroups});
-      }
-      if(!escortQuest||target!=='boss')return row;
-      const escort=require('./loadout/gambier_escort');
-      const stock=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
-      const fitted=escort.escortLoadout(store,row.scheme,stock,args.heldSlots);
-      const trial=JSON.stringify(fitted)!==JSON.stringify(row.scheme)&&
-        evaluateCandidate(fitted.ships.map(s=>ctx.byId.get(s.id)),fitted,'asEquipped');
-      const alternative=trial&&validFor(trial,option)&&executable(trial)&&
-        {...row,scheme:trial.scheme,route:{...trial.route,fixedArrivalCondition:routes.fixedArrivalCondition(trial.route)},
-          profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
-          donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending};
-      return escort.chooseEscortPlan(store,option,row,alternative,args.landBases)||row;
-    }),
+    recommendations,
     search:{kind:'boundedHeuristic',attempted:seen.size,evaluated:seeds.length,
       equipmentVariantsTried:variantAttempts,poolSize:pool.length,gearPruning,combatRefinement:refinement,specialPositioning:positioning,lightening,fleetOrdering,auxiliaryRefinement,
       ...(pathSeeds?{routeCompositionsTried:pathSeeds.attempted,routeCompositionSearchTruncated:pathSeeds.truncated}:{}),
@@ -1713,7 +1739,7 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
   const currentLoadout=reconnaissance?evaluate(scheme,true):null;
   if(!initial)throw error('INVALID_QUERY','当前舰娘或手动装备无法生成有效配装，当前编成已保留');
   const baselineCandidate=landBases?.some(base=>base.targets?.some(Boolean))?evaluate(combatBaseline||scheme):null;
-  if(target==='boss'&&!selectedRoute?.resourceGoal&&!selectedRoute?.saury){
+  if(ordinaryCombatRoute(selectedRoute)){
     for(const seed of [initial,baselineCandidate].filter(Boolean)){
       const fitted=routeEscortLoadout(store,seed.scheme,inventory,seed.profile,heldSlots);
       if(fitted)evaluate(fitted,true);

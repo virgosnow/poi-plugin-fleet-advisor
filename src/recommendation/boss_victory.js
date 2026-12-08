@@ -140,7 +140,7 @@ function sampleOutcome(d,basis,goal){
   return {wins:wins*basis.probability,arrivals:arrivals*basis.probability};
 }
 
-function choosePlan(store,option,candidates,bases,goal,{assess=assessCombat,batches=64,pilotBatches=0,onProgress,slotGroups}={}){
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batches=64,pilotBatches=0,onProgress,slotGroups}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
   const report=row=>({valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}});
@@ -189,23 +189,22 @@ function choosePlan(store,option,candidates,bases,goal,{assess=assessCombat,batc
   for(const candidate of candidates)register(candidate);
   let seed=4026727;
   const seeds=Array.from({length:batches},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
-  function measure(plans,until,stage){
-    let completed=0,total=plans.reduce((sum,p)=>sum+until-p.batches,0);
-    const interval=Math.max(1,Math.ceil(total/100));
-    onProgress?.({stage,completed,total});
-    return plans.filter(plan=>{
-      while(plan.batches<until){
-        const result=assess({store,report:plan.report,option,landBases:plan.dispatch?.bases,seed:seeds[plan.batches],samples:64,timeBudgetMs:2500});
-        const reading=sampleOutcome(result?.diagnostics,plan.basis,goal);
-        completed++;
-        if(!reading)total-=until-plan.batches-1;
-        if(completed%interval===0||completed===total||!reading)onProgress?.({stage,completed,total});
-        if(!reading)return false;
-        plan.batches++;
-        plan.wins+=reading.wins;plan.arrivals+=reading.arrivals;
-      }
-      return true;
-    });
+  function* measure(plans,until,stage){
+    const inputs=[],items=[];
+    for(const [index,plan] of plans.entries()){
+      inputs.push({report:plan.report,basis:plan.basis,landBases:plan.dispatch?.bases});
+      for(let i=plan.batches;i<until;i++)items.push([index,seeds[i]]);
+    }
+    if(!items.length)return plans;
+    onProgress?.({stage,completed:0,total:items.length});
+    const readings=yield {kind:stage,args:{area:ordinary.route.area,phase:ordinary.route.phase},items,inputs,goal,option};
+    const failed=new Set();
+    for(const [i,[index]] of items.entries()){
+      const plan=plans[index],reading=readings[i];
+      if(!reading){failed.add(plan);continue;}
+      plan.batches++;plan.wins+=reading.wins;plan.arrivals+=reading.arrivals;
+    }
+    return plans.filter(p=>!failed.has(p));
   }
   const ranked=(a,b)=>b.wins-a.wins||b.arrivals-a.arrivals;
   const original=plansByFit.get(fitKey(ordinary.scheme))[0];
@@ -214,7 +213,7 @@ function choosePlan(store,option,candidates,bases,goal,{assess=assessCombat,batc
   // independent set of seeds resolves close outfits without repeating every
   // pilot simulation on every possible ship and every map.
   if(pilotBatches>0&&pilotBatches<batches&&plansByFit.size>4){
-    const pilot=measure(finalists,pilotBatches,'boss-pilot').sort(ranked);
+    const pilot=(yield* measure(finalists,pilotBatches,'boss-pilot')).sort(ranked);
     if(!pilot.includes(original))return ordinary;
     // Rank each outfit by its best dispatch, then give every surviving
     // dispatch for each shortlisted outfit the full set of identical seeds.
@@ -258,7 +257,7 @@ function choosePlan(store,option,candidates,bases,goal,{assess=assessCombat,batc
     }
     finalists=[...shortlist];
   }
-  const completed=measure(finalists,batches,'boss-final');
+  const completed=yield* measure(finalists,batches,'boss-final');
   if(!completed.includes(original))return ordinary;
   const summarize=(p,name)=>({name,winRate:p.wins/(64*batches),arrivalRate:p.arrivals/(64*batches),
     samples:64*batches*p.basis.paths.length,...(p.basis.paths.length===1&&p.basis.probability===1?{wins:p.wins,arrivals:p.arrivals}:{}),
@@ -272,4 +271,21 @@ function choosePlan(store,option,candidates,bases,goal,{assess=assessCombat,batc
   return {...best.row,questPlan:{...goal,...summarize(best,best.name),proposal:best.dispatch,comparisons}};
 }
 
-module.exports={objective,fitKey,reserveFits,fleetFits,choosePlan};
+function runVictoryBatch(store,{kind,items,inputs,goal,option},assess=assessCombat,onProgress){
+  const interval=Math.max(1,Math.ceil(items.length/100));
+  return items.map(([index,seed],i)=>{
+    const {report,basis,landBases}=inputs[index];
+    const reading=assess({store,report,option,landBases,seed,samples:64,timeBudgetMs:2500});
+    if(onProgress&&((i+1)%interval===0||i+1===items.length))onProgress({stage:kind,completed:i+1,total:items.length});
+    return sampleOutcome(reading?.diagnostics,basis,goal);
+  });
+}
+
+function choosePlan(store,option,candidates,bases,goal,settings={}){
+  const steps=choosePlanSteps(store,option,candidates,bases,goal,settings);
+  let step=steps.next();
+  while(!step.done)step=steps.next(runVictoryBatch(store,step.value,settings.assess,settings.onProgress));
+  return step.value;
+}
+
+module.exports={objective,fitKey,reserveFits,fleetFits,choosePlan,choosePlanSteps,runVictoryBatch};
