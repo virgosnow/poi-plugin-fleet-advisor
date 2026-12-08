@@ -37,7 +37,10 @@ function outcomes(reading){
   const key=rows.map(row=>[Array.isArray(row.path)?row.path.join('>'):'',row.weight]).sort((a,b)=>a[0].localeCompare(b[0]));
   const flagshipKnown=rows.every(row=>Number.isInteger(row.target.flagshipSunk)&&row.target.flagshipSunk>=0&&
     Number.isInteger(row.target.visits)&&row.target.flagshipSunk<=row.target.visits);
+  const aKnown=rows.every(row=>Number.isInteger(row.target.aOrBetter)&&row.target.aOrBetter>=row.target.sVictories&&
+    row.target.aOrBetter<=row.target.visits);
   return {key:JSON.stringify(key),arrivals:rows.reduce((s,row)=>s+row.weight*row.journeys.completed/row.journeys.samples,0),
+    ...(aKnown?{aOrBetter:rows.reduce((s,row)=>s+row.weight*row.target.aOrBetter/row.journeys.samples,0)}:{}),
     targetVisits:rows.reduce((s,row)=>s+row.weight*row.target.visits/row.journeys.samples,0),
     flagshipSunk:flagshipKnown?rows.reduce((s,row)=>s+row.weight*row.target.flagshipSunk/row.journeys.samples,0):null,
     sVictory:rows.reduce((s,row)=>s+row.weight*row.target.sVictories/row.journeys.samples,0)};

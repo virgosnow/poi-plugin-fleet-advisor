@@ -426,6 +426,10 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   const destination=chosen.path.nodes.at(-1);
   const targetBattle=prepared.find(step=>step.target&&step.id===destination);
   const targetResults=targetBattle?{id:destination,visits:0,sVictories:0,flagshipSunk:0,severe:0,flagshipDamage:0,fleetDamage:0,includeNight:targetBattle.prep.includeNight||targetBattle.prep.kind==='nightBattle'}:null;
+  // Standard enemy fleets of 1–6 ships require 1, 1, 2, 2, 3, 4 sinkings
+  // respectively and no friendly sinking for at least an A victory.
+  const requiredForA=[null,1,1,2,2,3,4][targetBattle?.prep.foes.length];
+  if(requiredForA)targetResults.aOrBetter=0;
   const objectiveIds=Array.isArray(objectiveEnemyIds)&&objectiveEnemyIds.length?new Set(objectiveEnemyIds):null;
   if(targetResults&&objectiveIds)targetResults.objective={seen:0,sunk:0,allSunk:0};
   if(targetResults&&objectiveEnemyGroups)targetResults.objectiveGroups=Object.fromEntries(
@@ -465,6 +469,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
         const flagship=1-result.enemyHp[0]/step.prep.foes[0].hp;
         targetProgress=hp.every(value=>value>0)?Math.max(0,Math.min(1,.7*flagship+.3*result.enemyLost)):0;
         targetResults.visits++;targetResults.sVictories+=Number(targetCleared);
+        if(requiredForA&&hp.every(value=>value>0)&&result.enemyHp.filter(value=>value===0).length>=requiredForA)targetResults.aOrBetter++;
         targetResults.flagshipSunk+=Number(result.enemyHp[0]===0);
         targetResults.severe+=Number(result.severe);
         targetResults.flagshipDamage+=flagship;targetResults.fleetDamage+=result.enemyLost;

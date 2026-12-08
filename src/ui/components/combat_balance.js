@@ -43,7 +43,7 @@ function renderCombatBalance(h,assessment,{compactUnselected=false}={}){
 }
 // Per-node losses use simulated samples, not observed probabilities. Missing
 // or unvisited data is shown as a dash instead of an invented zero.
-function renderDetails(h,assessment){
+function renderDetails(h,assessment,showTaskA=false){
   const rows=Array.isArray(assessment?.diagnostics?.nodes)?assessment.diagnostics.nodes:[];
   const journeys=assessment?.diagnostics?.journeys;
   const stopped=Number.isInteger(journeys?.stoppedBeforeTarget)&&journeys.stoppedBeforeTarget>=0&&
@@ -63,6 +63,9 @@ function renderDetails(h,assessment){
     h('div',{className:'paa-balance-summary'},
       stopped!==null||outcome||target?.visits>0&&targetDamage?h('div',{className:'paa-balance-summary-head'},h('span',null,t('combat.referenceCases'))):null,
       stopped!==null?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.enroute')),h('strong',null,stopped)):null,
+      showTaskA&&journeys?.samples>0&&Number.isInteger(target?.aOrBetter)&&!assessment.diagnostics.branchUncertain&&
+        !assessment.diagnostics.branches?.length?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.taskA')),
+          h('strong',null,`${target.aOrBetter} / ${journeys.samples} (${percent(target.aOrBetter/journeys.samples)})`)):null,
       outcome?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.targetS'),target?.visits>0&&target.includeNight?t('（含夜战）'):''),
         h('strong',null,outcome)):null,
       target?.visits>0&&targetDamage?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.flagshipDamageLabel')),h('strong',null,targetDamage)):null),

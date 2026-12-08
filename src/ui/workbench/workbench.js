@@ -1409,6 +1409,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const combatTier=renderCombatBalance.renderTier(h,combat);
     const showCombatDetails=combatDetailsOpen&&!!combatTier;
     const previewCombatDetails=!!combatTier&&!showCombatDetails&&!!combat?.diagnostics;
+    const showTaskA=kind==='normal'&&area==='6-4'&&target==='boss'&&selectedQuests.includes('B170');
     const threatRows=!mapRoute?[{unselected:true}]:targetNonCombat?(threat?.enemies?.length?threat.enemies.slice(0,2).map(enemy=>({enemy,item:threat})):[{item:threat}]):
       [{enemy:targetThreat?.enemies?.[0],item:targetThreat},{enemy:threat?.enemies?.[0],item:threat}];
     const threatNodes=showCombatDetails?new Set(threatRows.flatMap(({enemy})=>enemy?.nodes||[])):null;
@@ -1503,8 +1504,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
                 ...(showCombatDetails?{role:'region',tabIndex:0,'aria-label':t('战况预测')}: {})},
                 renderCombatBalance(h,combat,{compactUnselected:true}),
                 threatCards,
-                collapse(h,{id:`${kind}-combat-details`,open:showCombatDetails},showCombatDetails?renderCombatBalance.renderDetails(h,combat):null)),
-              previewCombatDetails?h('div',{className:'paa-forecast-preview'},renderCombatBalance.renderDetails(h,combat)):null))),
+                collapse(h,{id:`${kind}-combat-details`,open:showCombatDetails},showCombatDetails?renderCombatBalance.renderDetails(h,combat,showTaskA):null)),
+              previewCombatDetails?h('div',{className:'paa-forecast-preview'},renderCombatBalance.renderDetails(h,combat,showTaskA)):null))),
           resultsPending?h('div',{ref:sharedVeil,className:'paa-wb-calculating paa-wb-shared-calculation',role:'status'},
             h('span',{className:'paa-wb-calculation-label'},h('span',{className:'paa-wb-calculation-spinner','aria-hidden':true}),t('计算中…'))):null,
           h(QuestSection,{key:navigationIntent?.id||'default',state:store,slots,deckId:fleet,kind,sauryUiEnabled,onNavigateQuest,open:questFocusOpen,onOpenChange:changeQuestFocus,mapId:kind==='normal'?area:undefined,
