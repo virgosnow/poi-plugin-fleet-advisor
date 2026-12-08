@@ -444,12 +444,22 @@ module.exports=`
   display:flex;flex-direction:column;grid-template-rows:none;container:paa-ship-card / size;
   padding-inline:var(--paa-ship-card-inset,10px);
   padding-block-start:var(--paa-ship-card-inset,10px);
+  /* Allow six centered icons to fill the card up to the portrait's inset. */
+  padding-block-end:calc(var(--paa-ship-card-inset,10px) - (var(--paa-ship-gear-row,24px) - var(--paa-ship-gear-icon,20px)) / 2);
 }
 .paa .paa-workbench[data-kind] .paa-wb-ship-head>.paa-wb-portrait { align-self:start }
 .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship :is(.paa-fleet-ship-heading,.paa-wb-mechanisms) { flex-shrink:0 }
 .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship .paa-wb-gears { flex:0 1 auto;min-height:0;max-height:204px;overflow-y:auto;overscroll-behavior:contain }
-.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship .paa-wb-gears:has(>:nth-child(6)) { row-gap:0 }
-.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship .paa-wb-gears:has(>:nth-child(6))>.paa-wb-gear-unopened { padding-block:0 }
+/* Count visible slot rows, including expansion slots, across this fleet. */
+.paa-wb-ships:has(>.paa-wb-ship>.paa-wb-gears>:nth-child(3)) { --paa-fleet-gear-rows:3 }
+.paa-wb-ships:has(>.paa-wb-ship>.paa-wb-gears>:nth-child(4)) { --paa-fleet-gear-rows:4 }
+.paa-wb-ships:has(>.paa-wb-ship>.paa-wb-gears>:nth-child(5)) { --paa-fleet-gear-rows:5 }
+.paa-wb-ships:has(>.paa-wb-ship>.paa-wb-gears>:nth-child(6)) { --paa-fleet-gear-rows:6 }
+.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship:where(:not(:has(.paa-fleet-portrait-toggle[aria-expanded=true])))>.paa-wb-gears {
+  flex:1 1 0;max-height:none;align-content:start;
+  row-gap:clamp(0px,(100% - var(--paa-fleet-gear-rows,2) * var(--paa-ship-gear-row,24px)) / (var(--paa-fleet-gear-rows,2) - 1),8px);
+}
+.paa .paa-workbench[data-kind] .paa-wb-gears .paa-wb-gear-empty { display:inline-grid;align-items:center;height:var(--paa-ship-gear-icon,20px) }
 .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship :is(.paa-fleet-ship-heading,.paa-wb-ship-head,.paa-wb-gears) { align-self:stretch }
 /* Attribute details scroll inside the existing card; grid rows stay fixed. */
 .paa .paa-workbench[data-kind] .paa-fleet-ship-stats { gap:2px 6px;padding-top:4px }
@@ -503,18 +513,15 @@ module.exports=`
 }
 @media (max-height:1100px) {
   .paa .paa-workbench .paa-wb-ships { gap:8px;--paa-ship-gear-gap:2px;--paa-ship-gear-margin:5px }
-  .paa .paa-workbench .paa-wb-ships>.paa-wb-ship { padding-block-end:8px }
   .paa .paa-workbench .paa-wb-ships .paa-wb-mechanisms { margin-top:6px }
   .paa .paa-workbench .paa-wb-ships .paa-wb-gears { margin-top:5px; gap:2px }
 }
 @media (max-height:960px) {
   .paa { padding:10px }
   .paa .paa-tabs { margin-bottom:9px }
-  .paa .paa-workbench .paa-wb-ships { gap:8px;--paa-ship-card-inset:8px;--paa-ship-gear-gap:1px;--paa-ship-gear-margin:4px }
-  .paa .paa-wb-ships>.paa-wb-ship { padding:8px }
-  .paa .paa-workbench[data-kind=normal] .paa-wb-ships>.paa-wb-ship { padding-block-end:5px }
+  .paa .paa-workbench .paa-wb-ships { gap:8px;--paa-ship-card-inset:8px;--paa-ship-gear-gap:1px;--paa-ship-gear-margin:4px;--paa-ship-gear-row:22px }
   .paa .paa-wb-ships .paa-wb-gears { margin-top:4px; gap:1px }
-  .paa .paa-wb-ships .paa-wb-gear { min-height:21px; padding-block:0 }
+  .paa .paa-wb-ships .paa-wb-gear { min-height:var(--paa-ship-gear-row); padding-block:0 }
   .paa .paa-wb-ships .paa-wb-gear-unopened { padding-block:0 }
   .paa .paa-wb-left .paa-map-scroll>svg:not(.zoomed) { max-height:clamp(145px,28vh,248px) }
   .paa .paa-wb-columns { gap:10px }
@@ -536,8 +543,9 @@ module.exports=`
   .paa .paa-workbench[data-kind=expedition] .paa-wb-left[data-exp-primed] .paa-exp-outcome:has(.paa-exp-requirements[open]) { min-height:var(--paa-exp-prime-min-height,40px)!important }
   .paa .paa-wb-ships .paa-wb-ship-head { grid-template-rows:minmax(28px,auto); min-height:28px }
   .paa .paa-wb-ships .paa-wb-ship-head>.paa-wb-portrait { height:28px }
-  .paa .paa-wb-ships .paa-wb-gears { grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:4px }
-  .paa .paa-wb-ships .paa-wb-gear .paa-equipment-icon { width:16px; height:16px; flex-basis:16px }
+  .paa .paa-wb-ships .paa-wb-gears:not(:has(>:nth-child(6))) { grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:4px }
+  .paa .paa-workbench .paa-wb-ships { --paa-ship-gear-icon:16px }
+  .paa .paa-wb-ships .paa-wb-gear .paa-equipment-icon { width:var(--paa-ship-gear-icon); height:var(--paa-ship-gear-icon); flex-basis:16px }
   .paa .paa-wb-ships .paa-wb-gear .paa-wb-gear-empty { width:16px; flex-basis:16px }
   .paa .paa-wb-left .paa-map-scroll>svg:not(.zoomed) { max-height:clamp(116px,26vh,205px) }
   .paa .paa-workbench[data-kind] .paa-wb-left { padding-block:8px; gap:6px }
@@ -579,6 +587,8 @@ module.exports=`
   @container paa-cards (min-width:700px) {
     .paa .paa-workbench .paa-wb-ships {
       --paa-ship-content-growth:clamp(0px,calc((var(--paa-workspace-height,0px) - 820px) * .035),3px);
+      --paa-ship-gear-row:calc(24px + var(--paa-ship-content-growth));
+      --paa-ship-gear-icon:calc(20px + var(--paa-ship-content-growth));
       --paa-ship-space-growth:0px;
     }
     .paa .paa-workbench .paa-wb-ships .paa-wb-ship-head {
@@ -593,15 +603,14 @@ module.exports=`
     .paa .paa-workbench .paa-wb-ships .paa-wb-identity small { font-size:calc(11px + var(--paa-ship-content-growth) * .67) }
     .paa .paa-workbench .paa-wb-ships .paa-wb-gear {
       font-size:calc(11px + var(--paa-ship-content-growth));
-      min-height:calc(24px + var(--paa-ship-content-growth));
+      min-height:var(--paa-ship-gear-row);
     }
     .paa .paa-workbench .paa-wb-ships .paa-wb-gears {
       row-gap:calc(var(--paa-ship-gear-gap,3px) + var(--paa-ship-space-growth));
       margin-top:calc(var(--paa-ship-gear-margin,8px) + var(--paa-ship-space-growth) * .5);
     }
-    .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship .paa-wb-gears:has(>:nth-child(6)) { row-gap:0 }
     .paa .paa-workbench .paa-wb-ships .paa-wb-gear .paa-equipment-icon {
-      width:calc(20px + var(--paa-ship-content-growth));height:calc(20px + var(--paa-ship-content-growth));
+      width:var(--paa-ship-gear-icon);height:var(--paa-ship-gear-icon);
     }
     .paa .paa-workbench .paa-wb-ships .paa-wb-gear .paa-equipment-icon img {
       width:calc(16px + var(--paa-ship-content-growth));height:calc(16px + var(--paa-ship-content-growth));
@@ -614,10 +623,10 @@ module.exports=`
 .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship>.paa-wb-gears { margin-top:6px }
 /* Compact the shared card spacing when the available height is small. */
 @media (max-height:780px) {
-  .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship { padding-block-end:2px }
   .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship>.paa-wb-mechanisms,
   .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship>.paa-wb-gears { margin-top:3px }
-  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-gear { min-height:20px;padding-block:0 }
+  .paa .paa-workbench[data-kind] .paa-wb-ships { --paa-ship-gear-row:20px }
+  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-gear { min-height:var(--paa-ship-gear-row);padding-block:0 }
   .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-identity strong { line-height:16px }
   .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-identity small { line-height:14px }
 }
@@ -639,24 +648,12 @@ module.exports=`
 .paa .paa-mechanism-compact .paa-mechanism-short { display:inline }
 .paa .paa-mechanism-more { flex:none;min-width:0;min-height:20px;padding:2px 2px;border:1px solid var(--paa-line);border-radius:4px;background:var(--paa-soft);color:var(--paa-text);font-size:9px;line-height:1.35;cursor:pointer }
 .paa .paa-mechanism-popover { position:fixed;inset:auto;margin:0;display:flex;flex-wrap:wrap;align-content:start;gap:5px;max-width:min(380px,calc(100vw - 16px));max-height:min(300px,calc(100vh - 16px));overflow:auto;padding:8px;border:1px solid var(--paa-line);border-radius:6px;background:var(--paa-card);color:var(--paa-text);box-shadow:0 4px 16px #0006;z-index:10000 }
-/* A fifth normal slot shares this card's available height without changing
-   the size or spacing of other ships' equipment. */
-.paa .paa-workbench[data-kind] .paa-wb-ship:not(:has(.paa-fleet-portrait-toggle[aria-expanded=true])):has(>.paa-wb-gears>:nth-child(6))>.paa-wb-gears {
-  flex:1 1 0;max-height:none;row-gap:0;align-content:space-between;
-}
-/* Pair the last slots first, keeping the common four equipment names wide. */
-@container paa-ship-card (max-height:258px) and (min-width:180px) {
+/* Fill down the actual equipment area at the same pitch as neighboring ships.
+   Two fixed rows plus at least one auto-fit row keep six slots in at most two columns. */
+@container paa-ship-card (min-width:180px) {
   .paa .paa-workbench[data-kind] .paa-wb-ship:not(:has(.paa-fleet-portrait-toggle[aria-expanded=true]))>.paa-wb-gears:has(>:nth-child(6)) {
-    grid-template-columns:repeat(2,minmax(0,1fr));column-gap:6px;
-  }
-  .paa .paa-workbench[data-kind] .paa-wb-ship:not(:has(.paa-fleet-portrait-toggle[aria-expanded=true]))>.paa-wb-gears:has(>:nth-child(6))>:nth-child(-n+4) {
-    grid-column:1 / -1;
-  }
-}
-/* A shorter card needs all equipment slots in two columns. */
-@container paa-ship-card (max-height:190px) and (min-width:180px) {
-  .paa .paa-workbench[data-kind] .paa-wb-ship:not(:has(.paa-fleet-portrait-toggle[aria-expanded=true]))>.paa-wb-gears:has(>:nth-child(6))>:nth-child(-n+4) {
-    grid-column:auto;
+    grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:minmax(0,1fr);column-gap:6px;
+    grid-template-rows:repeat(2,var(--paa-ship-gear-row,24px)) repeat(auto-fit,var(--paa-ship-gear-row,24px));
   }
 }
 
