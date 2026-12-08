@@ -176,9 +176,17 @@
     const controller=new (require(path.join(root,'src/application/controller')).Controller)({getStore:()=>observed});
     const docks=new Set((state.info.repairs||[]).map(d=>Number(typeof d==='object'?d.api_ship_id:d)));
     let scheme,plan;
+    const available=id=>id>0&&state.info.ships[id]?.api_situation!==2&&!docks.has(Number(id));
+    const assigned=new Set(state.info.fleets.flatMap(fleet=>fleet.api_ship));
     for(const [index,fleet] of state.info.fleets.entries()){
       if(Number(fleet.api_mission?.[0])!==0)continue;
-      const ships=fleet.api_ship.filter(id=>id>0&&state.info.ships[id]?.api_situation!==2&&!docks.has(Number(id)));
+      const ships=fleet.api_ship.filter(available);
+      // A sole flagship can be in dock. Preview a reserve ship on the idle
+      // deck in that case; the controller only builds a plan in memory.
+      if(!ships.length){
+        const reserve=Object.values(state.info.ships).find(ship=>ship&&available(ship.api_id)&&!assigned.has(ship.api_id));
+        if(reserve)ships.push(reserve.api_id);
+      }
       if(!ships.length)continue;
       const candidate={fleet:index+1,ships};
       try{const preview=controller.preview('fleet',candidate);scheme=candidate;plan=preview;break;}catch(_){/* Try another idle fleet. */}
