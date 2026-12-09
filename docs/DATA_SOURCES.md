@@ -35,7 +35,7 @@
 | 远征条件与收益 | `data/expedition_requirements.json`、`data/expedition_rewards.json` 及本地公式 | 条件、奖励和耗时主要依据日文 Wiki 整理；大成功概率和净收益为参考计算 |
 | 演习对手列表和舰队 | 自然响应或插件主动读取对手列表与详情 | 可取得对手的提督名称、军衔、签名及公开舰娘、等级等；不提供对手真实装备。资料按账号和刷新周期保存在本地，舰队可能随时变化 |
 | 演习战果 | 游戏演习对手列表与真实演习结果事件 | 仅用于更新当前周期对应对手的战果；任务进度由任务观察器独立统计 |
-| 路线、攻略与敌情 | `data/normal_routes/`、`data/normal_route_guides.json`、`data/sortie/` | 带路规则及攻略、敌编成、血条为预先整理的参考数据；游戏实际当前阶段来自游戏状态 |
+| 路线、攻略与敌情 | `data/normal_routes/`、`data/normal_route_guides.json`、`data/sortie/` | 带路规则及攻略、敌编成、血条为预先整理的参考数据；游戏实际当前阶段来自游戏状态。6-4 击破后参考 KCNav 上报的敌舰组合与阵形频数，按司令部等级和已收录入场路线择取样本；样本不足或阶段不匹配时保留较高威胁参考。上报数据有选择偏差，并非官方概率 |
 | 敌方装备属性 | `data/sortie/enemy_equipment.json`，来自[日文 Wiki 敌方装备表](https://wikiwiki.jp/kancolle/敵艦船#enemy_weapon) | 供战况预测卡片和装备提示展示，按 Wiki 锚点区分同名装备；缺失数据不凭名称猜测。图标按装备类别映射，不参与战斗计算 |
 | 敌方昼间航空战斗能力 | `data/sortie/enemy_air_combat.json`，按常规海域已整理敌舰装备、游戏装备主数据类别及日文 Wiki 敌舰表整理 | 按敌舰配装、实际编成制空及剩余载机参考弹着和空母 CI；敌空母还需有该型号可发动 CI 的资料。发动率与载机损失采用模拟假设，并非实测概率；未确认的敌舰能力不作为已确认 CI 模拟 |
 | 敌方雷击命中参考 | `data/sortie/enemy_accuracy.json`、[中文 Wiki 深海栖舰列表](https://zh.kcwiki.cn/wiki/深海栖舰列表)、[日文 Wiki 命中与回避](https://wikiwiki.jp/kancolle/命中と回避について) | 按敌舰编号及日文名称核对等级、运和装备命中；部分等级存在来源差异，固有雷击命中修正部分来自推测。冲突及缺失数据不导入 |

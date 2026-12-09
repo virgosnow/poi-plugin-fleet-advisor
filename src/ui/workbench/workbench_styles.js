@@ -476,6 +476,13 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-balance-summary-row strong{text-align:right;white-space:nowrap}
 .paa-balance-summary-row>span{position:relative;padding-inline-start:var(--paa-result-inset)}
 .paa-balance-summary-row>span::before{content:"";position:absolute;inset-inline-start:1px;top:.75em;transform:translateY(-50%);width:3px;height:3px;border-radius:50%;background:var(--paa-muted)}
+.paa-balance-ship-risks{display:grid;gap:3px;min-width:0;margin:1px var(--paa-result-inset) 3px;padding:7px 8px;border:1px solid var(--paa-line);border-radius:6px;background:color-mix(in srgb,var(--paa-card) 88%,var(--paa-bad))}
+.paa-balance-ship-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;color:var(--paa-muted)}
+.paa-balance-ship-row{display:grid;grid-template-columns:minmax(0,1fr) auto 5.4em;align-items:baseline;gap:6px}
+.paa-balance-ship-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.paa-balance-ship-row strong{color:var(--paa-bad);text-align:right;white-space:nowrap}
+.paa-balance-ship-samples{color:var(--paa-muted);text-align:right;white-space:nowrap}
+.paa-balance-node-head{margin-bottom:5px}
 .paa-balance-details table{width:100%;min-width:26em;table-layout:fixed;border-collapse:collapse;font:inherit;color:var(--paa-text)}
 .paa-balance-scroll[data-open=true] .paa-balance-table-scroll{overflow-x:auto}
 .paa-balance-details :is(th,td){padding:4px;font-weight:400;white-space:nowrap;text-align:right}

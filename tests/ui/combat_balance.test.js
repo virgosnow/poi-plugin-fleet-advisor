@@ -73,7 +73,9 @@ test('per-node details distinguish simulated losses and unvisited or air raid no
     {id:'C',visits:0,ownHpLoss:null,enemyHpLoss:null,severe:0,supplyBefore:{fuel:null,ammo:.76}},
     {id:'D',visits:1,ownHpLoss:0,enemyHpLoss:0,severe:0,supplyBefore:{fuel:1,ammo:.8}},
     {id:'E',visits:1,ownHpLoss:0,enemyHpLoss:0,severe:0,supplyBefore:{fuel:.9999,ammo:1}} ]}});
-  const tableScroll=v.children[1],table=tableScroll.children[0],body=table.children[1];
+  assert.equal(v.children[1].props.className,'paa-balance-summary-head paa-balance-node-head');
+  assert.equal(text(v.children[1]),'逐点战况');
+  const tableScroll=v.children[2],table=tableScroll.children[0],body=table.children[1];
   assert.equal(tableScroll.props.className,'paa-balance-table-scroll');
   assert.equal(table.type,'table');
   const cellText=cell=>cell.children[0]?.props?.['aria-label']??text(cell);
@@ -102,6 +104,15 @@ test('a newly selected stage prompts for explicit completion instead of claiming
 test('route details label en-route heavy damage as reference cases',()=>{
   const v=render.renderDetails(h,{diagnostics:{journeys:{samples:32,completed:0,stoppedBeforeTarget:32},nodes:[]}});
   assert.match(text(v.children[0]),/模拟结果道中大破撤退32 \/ 32/);
+});
+test('route details show each damaged ship and its own scenario fraction',()=>{
+  const diagnostics={journeys:{samples:32,stoppedBeforeTarget:10},representativePath:['A','C'],branches:[{}],
+    enrouteSevere:[{shipId:1,count:4},{shipId:2,count:9},{shipId:3,count:0},{shipId:4,count:33}],nodes:[]};
+  const view=render.renderDetails(h,{diagnostics},false,{ships:[{id:1,name:'舰娘甲'},{id:2,name:'舰娘乙'}]});
+  const risks=view.children[0].children.find(node=>node?.props?.className==='paa-balance-ship-risks');
+  assert.match(text(risks),/道中各舰大破（模拟）参考分支 A→C/);
+  assert.deepEqual(risks.children.slice(1).map(text),['舰娘乙28.1%9 / 32','舰娘甲12.5%4 / 32']);
+  assert(!text(risks).includes('第 3 舰'));
 });
 
 test('target summary aligns values, labels night combat and removes explanatory paragraphs',()=>{

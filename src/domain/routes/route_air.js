@@ -104,16 +104,25 @@ function nodeAir(area,id,node,cross,encounterStage='unknown',gaugePhase){
       else issues.push('差异编成制空资料不足');
     }
   }
+  // Include observed post-clear variants as conservative air bounds too. A
+  // distribution may contain a fleet missing from the Wiki table; excluding
+  // it here would underestimate losses even when combat samples that fleet.
+  const observed=require('../../../data/sortie/encounter_distributions.json').maps?.[area];
+  const rows=observed?.stage===encounterStage?observed.nodes?.[id]?.rows||[]:[];
+  const observedPatterns=rows.filter(row=>valid(row.airPower)&&Array.isArray(row.ids)&&row.ids.length).map(row=>({
+    enemyAirPower:row.airPower,enemyShips:row.ids.map(apiId=>({apiId})),
+    formation:[{1:'単縦',2:'複縦',3:'輪形',4:'梯形',5:'単横'}[row.formation]].filter(Boolean)}));
+  values.push(...observedPatterns.map(row=>row.enemyAirPower));
   const maximum=values.length?Math.max(...values):null;
   const crossPatterns=hasCompositionConflict?
     variants.map(v=>({enemyShips:(v.apiIds||[]).map(apiId=>({apiId})),
       escortFleet:v.escortApiIds?.length?{enemyShips:v.escortApiIds.map(apiId=>({apiId}))}:null})):[];
-  const knownShips=patterns.flatMap(p=>[...(p.enemyShips||[]),...(p.escortFleet?.enemyShips||[])]).map(s=>catalog.get(s.apiId));
+  const knownShips=patterns.concat(observedPatterns).flatMap(p=>[...(p.enemyShips||[]),...(p.escortFleet?.enemyShips||[])]).map(s=>catalog.get(s.apiId));
   const pureSubmarines=knownShips.length>0&&knownShips.every(s=>s&&['潜水艦','潜水空母'].includes(s.shipType));
   const enemyJets=knownShips.some(s=>s?.equipment?.some(e=>/噴式.*(?:戦闘|爆撃)|jet.*(?:fighter|bomber)/i.test(e.name||'')));
-  return {id,kind:node.kind,boss:!!node.boss,pureSubmarines,enemyJets,antiAir:antiAirEnvelope([...patterns,...crossPatterns]),
-    enemyAirCombat:require('../combat/enemy_air_combat').enemyAirCombat([...patterns,...crossPatterns],node.kind),
-    airFormations:[...patterns,...variants.map(v=>({enemyAirPower:v.air,enemyShips:(v.apiIds||[]).map(apiId=>({apiId})),
+  return {id,kind:node.kind,boss:!!node.boss,pureSubmarines,enemyJets,antiAir:antiAirEnvelope([...patterns,...crossPatterns,...observedPatterns]),
+    enemyAirCombat:require('../combat/enemy_air_combat').enemyAirCombat([...patterns,...crossPatterns,...observedPatterns],node.kind),
+    airFormations:[...patterns,...observedPatterns,...variants.map(v=>({enemyAirPower:v.air,enemyShips:(v.apiIds||[]).map(apiId=>({apiId})),
       escortFleet:v.escortApiIds?.length?{enemyShips:v.escortApiIds.map(apiId=>({apiId}))}:null}))],
     enemyAirPower:issues.length||bounds.length?null:maximum,knownEnemyAirPower:maximum,
     upperBound:!issues.length&&bounds.length?Math.max(maximum,...bounds):null,

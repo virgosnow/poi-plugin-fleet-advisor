@@ -4,6 +4,7 @@ const routeData=require('../../shared/route_data');
 // This is a relative battle comparison, NOT a measured victory/retreat rate.
 const {performance}=require('perf_hooks');
 const {routeEncounters}=require('./combat_encounters');
+const observedFormations=require('./encounter_distribution');
 const {projectedHull}=require('./combat_projection');
 const {rankThreats,nodeThreat,equipmentLookup,simulateNodeThreat,uniqueThreatCandidates}=require('./combat_threat');
 const battle=require('./combat_battle');
@@ -406,8 +407,31 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       for(const reason of prep.reasons)warnings.add(`${id} 点：${reason}`);
       if((formation.formation?.length||0)>1)warnings.add(`${id} 点有多种敌方阵形，按较高攻击修正参考`);
       if(includeNight)warnings.add('目标点敌舰仍在时按进入夜战参考');
-      prepared.push({id,prep,ammo:remainingAmmo,supplyBefore:{...supply},target:node.target,enemies:allEnemies,
-        observed:{visits:0,sVictories:0,severe:0,loss:0,enemyLoss:0,damage:allEnemies.map(()=>0)}});
+      const distribution=observedFormations.distribution(store,profile.area,node,encounterStage,chosen.path.nodes[pathStep-1]);
+      const alternatives=[];
+      if(distribution){
+        for(const row of distribution.rows){
+          const value=prepareFor(node,row.formation,chosen.index);
+          if(value.reason)return unknown(`${id} 点：${value.reason}`,threats);
+          let alternative=value.prep;
+          // Choose the player's formation once for the node, before the
+          // unknown enemy fleet is drawn, and retain it for every variant.
+          if(prep.formationCompared){
+            alternative={...alternative,ownFormation:prep.ownFormation,formationCompared:true};
+            if(alternative.fleetAirDefense){
+              const steps=[1,...(node.kind==='aerialCombat'?[2]:[])].map(round=>
+                airEstimate?.paths?.[chosen.index]?.steps?.find(row=>row.node===node.id&&row.round===round));
+              alternative.fleetAirDefense=require('./fleet_air_defense').prepare(store,projected,prep.ownFormation,steps);
+            }
+          }
+          alternatives.push({count:row.count,formation:row.formation,prep:alternative,enemies:value.allEnemies});
+          for(const reason of alternative.reasons)warnings.add(`${id} 点：${reason}`);
+        }
+        warnings.add(`${id} 点敌编成和阵形按 KCNav 击破后司令部 ${distribution.range} 级的 ${distribution.total} 条上报记录抽样；不代表官方概率`);
+      }
+      const enemies=distribution?[...new Map(allEnemies.concat(alternatives.flatMap(row=>row.enemies)).map(enemy=>[enemy.apiId,enemy])).values()]:allEnemies;
+      prepared.push({id,prep,ammo:remainingAmmo,supplyBefore:{...supply},target:node.target,enemies,referenceEnemies:allEnemies,distribution,
+        alternatives,observed:{visits:0,sVictories:0,severe:0,loss:0,enemyLoss:0,damage:enemies.map(()=>0)}});
     }
     const used=supplyTracker.advance(map.nodes[id],profile.area);
     supply=supplyTracker.snapshot();
@@ -416,6 +440,11 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
     if(now()-start>timeMs)return unknown('战力计算超过时间预算',threats,'timeBudgetExceeded');
   }
   if(!prepared.length)return unknown('所选路线没有可比较的战斗',threats);
+  if(prepared.every(step=>step.distribution))warnings.delete('按当前舰队及可达分支的较高威胁编成估计');
+  else if(prepared.some(step=>step.distribution)){
+    warnings.delete('按当前舰队及可达分支的较高威胁编成估计');
+    warnings.add('未收录出现频率的节点仍按较高威胁编成参考');
+  }
   if(prepared.some(step=>step.prep.landBase?.waves?.length)){
     warnings.delete(omittedBase);warnings.add(`未计支援${specialReady?'':'、特殊炮击'}；敌方命中资料不足时按参考值估算`);
   }
@@ -435,14 +464,18 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   if(targetResults&&objectiveEnemyGroups)targetResults.objectiveGroups=Object.fromEntries(
     Object.keys(objectiveEnemyGroups).map(key=>[key,{seen:0,sunk:0}]));
   let objectiveProgress=0,ran=0,completed=0,stoppedBeforeTarget=0;
+  const enrouteSevere=fleet.map(ship=>({shipId:ship.id,count:0}));
   const batches=[{progress:0,count:0},{progress:0,count:0}];
   for(let sample=0;sample<samples;sample++){
     const initial=fleet.map(s=>s.initialHp);
     let hp=initial.slice(),stopped=false,specialUsed=false,reachedTarget=false,targetProgress=0,landBaseState={counts:{}};
     for(const step of prepared){
       const before=hp;
+      const selected=step.distribution?observedFormations.choose(step.distribution,battle.random(nodeScenarioSeed(seed,sample,step.id+':enemy'))):null;
+      const variant=selected?step.alternatives.find(row=>row.formation===selected):null;
+      const activePrep=variant?.prep||step.prep,activeEnemies=variant?.enemies||step.referenceEnemies;
       const rng=battle.random(nodeScenarioSeed(seed,sample,step.id));
-      const result=battle.runScenario(step.prep,rng,{initialHp:hp,ammo:Math.min(1,step.ammo*2),fuel:step.supplyBefore.fuel,specialUsed,landBaseState});
+      const result=battle.runScenario(activePrep,rng,{initialHp:hp,ammo:Math.min(1,step.ammo*2),fuel:step.supplyBefore.fuel,specialUsed,landBaseState});
       if(result.status==='unknown')return unknown(`${step.id} 点战斗状态待确认`,threats);
       if(result.status==='partial')return unknown(`${step.id} 点部分攻击能力待确认`,threats);
       hp=result.ownHp;specialUsed=result.specialUsed;
@@ -452,7 +485,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       const countVictory=!result.stopped&&(step===targetBattle||recordNodeVictories&&step.prep.kind!=='aerialRaid');
       let targetCleared=false;
       if(countVictory){
-        if(!Array.isArray(result.enemyHp)||result.enemyHp.length!==step.prep.foes.length||
+        if(!Array.isArray(result.enemyHp)||result.enemyHp.length!==activePrep.foes.length||
           result.enemyHp.some(value=>!Number.isFinite(value)||value<0))return unknown(`${step.id} 点最终战果资料不足`,threats);
         targetCleared=result.enemyHp.every(value=>value===0)&&hp.every(value=>value>0);
         step.observed.sVictories+=Number(targetCleared);
@@ -466,21 +499,22 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
         // cannot conceal an untouched boss; near-clears still differ from a
         // fleet that cannot hurt the target. Exact S results are kept apart
         // rather than converting finite samples into a guarantee of victory.
-        const flagship=1-result.enemyHp[0]/step.prep.foes[0].hp;
+        const flagship=1-result.enemyHp[0]/activePrep.foes[0].hp;
         targetProgress=hp.every(value=>value>0)?Math.max(0,Math.min(1,.7*flagship+.3*result.enemyLost)):0;
         targetResults.visits++;targetResults.sVictories+=Number(targetCleared);
-        if(requiredForA&&hp.every(value=>value>0)&&result.enemyHp.filter(value=>value===0).length>=requiredForA)targetResults.aOrBetter++;
+        const needed=[null,1,1,2,2,3,4][activePrep.foes.length];
+        if(needed&&hp.every(value=>value>0)&&result.enemyHp.filter(value=>value===0).length>=needed)targetResults.aOrBetter++;
         targetResults.flagshipSunk+=Number(result.enemyHp[0]===0);
         targetResults.severe+=Number(result.severe);
         targetResults.flagshipDamage+=flagship;targetResults.fleetDamage+=result.enemyLost;
         if(targetResults.objective){
-          const indices=step.prep.foes.flatMap((foe,index)=>objectiveIds.has(foe.id)?[index]:[]);
+          const indices=activePrep.foes.flatMap((foe,index)=>objectiveIds.has(foe.id)?[index]:[]);
           const sunk=indices.filter(index=>result.enemyHp[index]===0).length;
           targetResults.objective.seen+=indices.length;targetResults.objective.sunk+=sunk;
           targetResults.objective.allSunk+=Number(indices.length>0&&sunk===indices.length);
         }
         if(targetResults.objectiveGroups)for(const [key,ids] of Object.entries(objectiveEnemyGroups)){
-          const indices=step.prep.foes.flatMap((foe,index)=>ids.includes(foe.id)?[index]:[]);
+          const indices=activePrep.foes.flatMap((foe,index)=>ids.includes(foe.id)?[index]:[]);
           targetResults.objectiveGroups[key].seen+=indices.length;
           targetResults.objectiveGroups[key].sunk+=indices.filter(index=>result.enemyHp[index]===0).length;
         }
@@ -489,7 +523,13 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       step.observed.loss+=fleet.reduce((sum,ship,i)=>sum+Math.max(0,(before[i]-hp[i])/ship.hp),0)/fleet.length;
       step.observed.enemyLoss+=result.enemyLost;
       step.observed.severe+=Number(result.severe);
-      result.damageByEnemy.forEach((damage,i)=>{if(Number.isFinite(damage))step.observed.damage[i]+=damage;});
+      result.damageByEnemy.forEach((damage,i)=>{const index=step.distribution?step.enemies.findIndex(enemy=>enemy.apiId===activeEnemies[i]?.apiId):i;
+        if(index>=0&&Number.isFinite(damage))step.observed.damage[index]+=damage;});
+      // Count each severely damaged ship at the retreat point once per
+      // departure. Multiple ships can be damaged in the same scenario.
+      // Damage after a fought target battle is not an en-route retreat.
+      if(result.severe&&(step!==targetBattle||result.stopped))
+        fleet.forEach((ship,i)=>{if(hp[i]<=ship.hp*.25)enrouteSevere[i].count++;});
       if(result.severe){stopped=true;break;}
     }
     // A route assessment must not credit a failed journey as a successful
@@ -548,7 +588,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   }
   // These are the existing bounded scenario observations, not actual damage
   // forecasts or event probabilities. Unvisited nodes have no average.
-  const diagnostics={journeys:{samples:ran,completed,stoppedBeforeTarget},target:targetResults,
+  const diagnostics={journeys:{samples:ran,completed,stoppedBeforeTarget},enrouteSevere,target:targetResults,
     ...(!_singleBranch&&candidates.length>1?{branchUncertain:true,representativePath:chosen.path.nodes}:{}),
     supplyEstimates:supplyTracker.estimates,nodes:prepared.map(step=>({id:step.id,kind:step.prep.kind,...(step.prep.formationCompared?{formation:step.prep.ownFormation}:{}),supplyBefore:step.supplyBefore,
     visits:step.observed.visits,severe:step.observed.severe,

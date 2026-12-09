@@ -43,7 +43,7 @@ function renderCombatBalance(h,assessment,{compactUnselected=false}={}){
 }
 // Per-node losses use simulated samples, not observed probabilities. Missing
 // or unvisited data is shown as a dash instead of an invented zero.
-function renderDetails(h,assessment,showTaskA=false){
+function renderDetails(h,assessment,showTaskA=false,{ships=[]}={}){
   const rows=Array.isArray(assessment?.diagnostics?.nodes)?assessment.diagnostics.nodes:[];
   const journeys=assessment?.diagnostics?.journeys;
   const stopped=Number.isInteger(journeys?.stoppedBeforeTarget)&&journeys.stoppedBeforeTarget>=0&&
@@ -56,6 +56,14 @@ function renderDetails(h,assessment,showTaskA=false){
     `${target.sVictories} / ${target.visits}`:target&&target.visits===0?
       t('combat.targetNotReached'):'';
   const percent=value=>Number.isFinite(value)&&value>=0?`${(value*100).toFixed(1)}%`:'—';
+  const sampleCount=journeys?.samples,shipNames=new Map(ships.map(ship=>[ship.id,ship.name]));
+  const shipRisks=Number.isInteger(sampleCount)&&sampleCount>0&&Array.isArray(assessment?.diagnostics?.enrouteSevere)?
+    assessment.diagnostics.enrouteSevere.map((entry,index)=>({...entry,index})).filter(entry=>
+      Number.isSafeInteger(entry.shipId)&&entry.shipId>0&&Number.isInteger(entry.count)&&entry.count>0&&entry.count<=sampleCount)
+      .sort((a,b)=>b.count-a.count||a.index-b.index):[];
+  const branch=assessment?.diagnostics?.representativePath;
+  const branchLabel=Array.isArray(branch)&&branch.length&&(assessment.diagnostics.branchUncertain||assessment.diagnostics.branches?.length)?
+    t('combat.shipBranch',{path:branch.join('→')}):null;
   const supply=value=>Number.isFinite(value)&&value>=0?(value>=1?t('满'):`${Math.round(value*100)}%`):'—';
   const ratio=(left,right)=>h('span',{className:'paa-balance-ratio','aria-label':`${left} / ${right}`},
     h('span',null,left),h('span',{'aria-hidden':true},'/'),h('span',null,right));
@@ -63,12 +71,18 @@ function renderDetails(h,assessment,showTaskA=false){
     h('div',{className:'paa-balance-summary'},
       stopped!==null||outcome||target?.visits>0&&targetDamage?h('div',{className:'paa-balance-summary-head'},h('span',null,t('combat.referenceCases'))):null,
       stopped!==null?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.enroute')),h('strong',null,stopped)):null,
+      shipRisks.length?h('div',{className:'paa-balance-ship-risks'},
+        h('div',{className:'paa-balance-ship-head'},h('span',null,t('combat.shipHeavy')),branchLabel?h('span',null,branchLabel):null),
+        ...shipRisks.map(entry=>h('div',{className:'paa-balance-ship-row',key:entry.shipId},
+          h('span',{className:'paa-balance-ship-name',title:shipNames.get(entry.shipId)||t('combat.shipPosition',{position:entry.index+1})},shipNames.get(entry.shipId)||t('combat.shipPosition',{position:entry.index+1})),
+          h('strong',null,percent(entry.count/sampleCount)),h('span',{className:'paa-balance-ship-samples'},`${entry.count} / ${sampleCount}`)))):null,
       showTaskA&&journeys?.samples>0&&Number.isInteger(target?.aOrBetter)&&!assessment.diagnostics.branchUncertain&&
         !assessment.diagnostics.branches?.length?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.taskA')),
           h('strong',null,`${target.aOrBetter} / ${journeys.samples} (${percent(target.aOrBetter/journeys.samples)})`)):null,
       outcome?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.targetS'),target?.visits>0&&target.includeNight?t('（含夜战）'):''),
         h('strong',null,outcome)):null,
       target?.visits>0&&targetDamage?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.flagshipDamageLabel')),h('strong',null,targetDamage)):null),
+    rows.length?h('div',{className:'paa-balance-summary-head paa-balance-node-head'},h('span',null,t('combat.nodeDetails'))):null,
     rows.length?h('div',{className:'paa-balance-table-scroll'},h('table',{'aria-label':t('逐点敌我战况参考')},
       h('thead',null,h('tr',null,...['节点','战前油弹','我方损失','敌方损失','我方大破'].map(label=>h('th',{key:label,scope:'col'},t(label))))),
       h('tbody',null,...rows.map((row,i)=>h('tr',{key:`${row.id}:${i}`},

@@ -30,6 +30,29 @@ test('multiple recorded enemy formations retain a conservative phase-aware refer
   assert.equal(enemyFormation(formations,[{submarine:true}],'battle'),'単横');
   assert.equal(enemyFormation({formation:[]},[],'battle'),undefined);
 });
+test('observed enemy variants are sampled per sortie and A rank follows the actual enemy fleet size',t=>{
+  const distribution=require('../../../src/domain/combat/encounter_distribution');
+  const battle=require('../../../src/domain/combat/combat_battle'),original=battle.runScenario;
+  const node=require('../../../data/sortie/encounters/1-1.json').nodes.C;
+  const form=require('../../../src/domain/combat/combat_encounters').formationRecords(node).formations[0];
+  const five={...form,key:'five',ships:[...form.ships,form.ships[1],form.ships[2]]};
+  const six={...form,key:'six',ships:[...five.ships,form.ships[1]]};
+  const sample={total:2,rows:[{count:1,formation:five},{count:1,formation:six}]};
+  t.mock.method(distribution,'distribution',(_store,_area,n)=>n.id==='C'?sample:null);
+  let fiveCount=0,sixCount=0;
+  t.mock.method(battle,'runScenario',(prep,rng,options)=>{
+    if(!options?.initialHp)return original(prep,rng,options);
+    if(prep.includeNight){if(prep.foes.length===5)fiveCount++;else if(prep.foes.length===6)sixCount++;}
+    return {status:'estimated',ownHp:options.initialHp,enemyHp:prep.foes.map((foe,i)=>i<3?0:foe.hp),
+      enemyLost:.5,severe:false,specialUsed:false,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  const f=fixture({hp:40}),p=profile('1-1','雷巡流');
+  const result=assess(f,p,{samples:64});
+  assert.equal(result.status,'estimated',result.reasons?.join('；'));
+  assert(fiveCount>0&&sixCount>0);assert.equal(fiveCount+sixCount,64);
+  assert.equal(result.diagnostics.target.aOrBetter,fiveCount);
+  assert.equal(result.diagnostics.target.sVictories,0);
+});
 test('optional transport objectives count sunk transports across the same battle samples',()=>{
   const f=fixture({count:6,type:2,fire:70,torpedo:50,armor:35,hp:60});
   const option=plans.recommendedOptions('2-2','B').find(row=>row.id==='2-2-transport-carriers');
@@ -330,6 +353,28 @@ test('heavy damage after the final target battle differs from retreating before 
     assert(target.balance.ratio>retreat.balance.ratio);
     assert.equal(target.diagnostics.nodes.at(-1).severe,32);
     assert.equal(target.diagnostics.nodes.at(-1).visits,32);
+  }finally{battle.runScenario=original;}
+});
+
+test('each ship counts its own en-route heavy-damage scenarios, excluding the target battle',()=>{
+  const battle=require('../../../src/domain/combat/combat_battle'),original=battle.runScenario;
+  const f=fixture({count:2,hp:40}),base=profile('1-1','雷巡流');
+  const p={...base,routePaths:[{nodes:['A','C']}],targetNodes:['C']};let sample=0,step=0;
+  battle.runScenario=(prepared,rng,{initialHp,specialUsed}={})=>{
+    if(!initialHp)return original(prepared,rng);
+    if(step===0)sample++;
+    const first=step===0&&(sample<=16),second=step===0&&(sample<=8||sample>16&&sample<=24);
+    const atTarget=step===1,severe=first||second||atTarget;
+    const ownHp=initialHp.map((hp,i)=>(atTarget||i===0&&first||i===1&&second)?10:hp);
+    step=severe?0:1;
+    return {status:'estimated',ownHp,enemyHp:prepared.foes.map(()=>0),enemyLost:1,severe,
+      specialUsed:!!specialUsed,damageByEnemy:prepared.foes.map(()=>0)};
+  };
+  try{
+    const result=assess(f,p);
+    assert.equal(result.status,'estimated');
+    assert.deepEqual(result.diagnostics.journeys,{samples:32,completed:8,stoppedBeforeTarget:24});
+    assert.deepEqual(result.diagnostics.enrouteSevere,[{shipId:1,count:16},{shipId:2,count:16}]);
   }finally{battle.runScenario=original;}
 });
 

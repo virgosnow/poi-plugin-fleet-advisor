@@ -32,10 +32,12 @@ test('battle details translate concise conclusions and retain exact counts and n
     for(const value of ['32','5','27','15','40%','12.5%','80%'])assert(ja.includes(value),value);
     assert.match(ja,/目標マス S 勝（夜戦を含む）15 \/ 27/);
     assert.match(ja,/目標マス敵旗艦の平均損傷40%/);assert.match(ja,/道中大破撤退/);
+    assert.match(ja,/各マスの戦況/);
     assert.doesNotMatch(ja,/10%|30%|B→D|目標戦後の味方大破/);
     i18n.setLocale('zh-TW');const tw=text(render.renderDetails(h,assessment));
     assert.match(tw,/目標點 S 勝（含夜戰）15 \/ 27/);assert.match(tw,/5 \/ 32/);
     assert.match(tw,/目標點敵方旗艦平均損傷40%/);assert.match(tw,/道中大破撤退/);
+    assert.match(tw,/逐點戰況/);
     assert.doesNotMatch(tw,/10%|30%|B→D|目標戰後我方大破/);
     assert.equal(JSON.stringify(assessment),before);
   }finally{i18n.setLocale('zh-CN');}

@@ -56,6 +56,7 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 | --- | --- |
 | `data/normal_routes/*.json` | [NGA 地图配置2.0](https://bbs.nga.cn/read.php?tid=16820397)整理资料；逐图记录中文 Wiki、NGA 回复地址和哈希 |
 | `data/normal_route_guides.json` | 根据带路与敌情独立编成分析、对照[日文 Wiki](https://wikiwiki.jp/kancolle/)修订的推荐预设；逐海域保留日文 Wiki 与[舰娘百科](https://zh.kcwiki.cn/)带路来源链接；游戏规则仍以 NGA 带路数据为准 |
+| `data/sortie/encounter_distributions.json` | [KCNav](https://tsunkit.net/nav/6-4?cleared=1&minHqLevel=110&maxHqLevel=120&start=2020-03-01) 的 6-4 击破后玩家上报战斗数，按舰船 ID、敌阵形、入口和等级区间汇总；取得日期、过滤条件和计数保留于数据文件。频率是观察样本而非官方概率，可能存在投稿和时期偏差 |
 | `src/domain/routes/saury.js` | [2026 秋刀鱼渔场与编成](https://zekamashi.net/kancolle-kouryaku/sannma2026-drop-hensei/)的已记录节点；装备与舰种参考[日文 Wiki 秋刀鱼祭](https://wikiwiki.jp/kancolle/アイテム/期間限定収集イベント/鎮守府秋刀魚祭り2026)，不将资料中的未确认掉率作为已知数值 |
 | `data/saury_cell_routes.json` | 十四个渔场海域的 API 路段到节点映射取自 [poi-plugin-yulaiyulai 1.4.1](https://www.npmjs.com/package/poi-plugin-yulaiyulai/v/1.4.1) 的地图数据；MIT License，Copyright (c) 2026 poi-plugin-yulaiyulai contributors，全文见 [SAURY_CELL_LICENSE](data/SAURY_CELL_LICENSE) |
 | `data/sortie/encounters/*.json` | [日文 Wiki](https://wikiwiki.jp/kancolle/)敌编成及血条，保留中文 Wiki 交叉核对 |
