@@ -103,8 +103,15 @@ function nodesFor(area,routeNodes){
         .map(ship=>enemyCatalog.get(ship.apiId)?.shipType).filter(type=>typeof type==='string'&&type);
       return types.some(type=>/潜水/.test(type))&&types.some(type=>!/潜水/.test(type));
     });
+    const noSubmarines=patterns.length>0&&patterns.every(pattern=>{
+      const ships=[...(pattern.enemyShips||[]),...(pattern.escortFleet?.enemyShips||[])];
+      return ships.length>0&&ships.every(ship=>{
+        const type=enemyCatalog.get(ship.apiId)?.shipType;
+        return typeof type==='string'&&type&&!/潜水/.test(type);
+      });
+    });
     return {id,index,area,radius,kind:data.kind,boss,enemyAir:air.length?Math.max(...air):null,defenses,
-      ground:!!notable?.targetTypes?.includes('installation'),mixedAsw:!!notable?.targetTypes?.includes('submarine')||mixedAsw,
+      ground:!!notable?.targetTypes?.includes('installation'),mixedAsw:!!notable?.targetTypes?.includes('submarine')||mixedAsw,noSubmarines,
       // Start with the objective, not the node with the largest air number.
       // Forward assignments are compared with combat scenarios later.
       priority:boss?1000:(data.kind==='battle'?250:data.kind==='asw'?180:80)+Math.min(100,Math.max(0,...air)*0.2)};
@@ -190,6 +197,44 @@ function scoreReading(store,reading,target){
   return {score:attack+Math.min(air,Math.max(30,airTarget*1.5))*0.8+control,reading};
 }
 function scoreSquadron(store,base,target){return scoreReading(store,land.inspectSquadron(store,base),target);}
+// A patrol aircraft with no torpedo or air power is effectively wasted when
+// every assigned wave has a confirmed surface-only, non-installation target.
+// Replace only an unlocked slot and only with an available legal aircraft that
+// improves the existing squadron for every assigned target. Unknown enemies,
+// mixed/ASW waves, manual locks and inventories without a better fit stay put.
+function improveSurfacePatrols(store,{area,routeNodes,bases,scheme}={}){
+  if(!Array.isArray(bases)||!Array.isArray(routeNodes))return bases;
+  const byId=new Map(withBaseAirTargets(store,area,nodesFor(area,routeNodes)).map(node=>[node.id,node]));
+  let result=bases;
+  for(const original of bases){
+    const targets=unique((original.targets||[]).filter(Boolean)).map(id=>byId.get(id));
+    if(!targets.length||targets.some(node=>!node||node.kind!=='battle'||!node.noSubmarines||node.mixedAsw||node.ground))continue;
+    let team=result.find(base=>base.areaId===original.areaId&&base.rid===original.rid);
+    if(!team||!Array.isArray(team.slots))continue;
+    for(let index=0;index<team.slots.length;index++){
+      const old=team.slots[index],item=store.info?.equips?.[old.itemId],master=store.const?.$equips?.[item?.api_slotitem_id];
+      if(old.locked||![47,53].includes(typeOf(master))||Number(master?.api_tais||0)<7||
+        Number(master?.api_raig||0)>0||Number(master?.api_tyku||0)>0)continue;
+      const before=targets.map(node=>scoreSquadron(store,team,node));if(before.some(value=>!value))continue;
+      const used=new Set(result.flatMap(base=>(base.slots||[]).map(slot=>Number(slot.itemId))).filter(validId));
+      let best=null,bestGain=0;
+      for(const row of inventory(store,{area,bases:result,scheme,baseRid:team.rid})){
+        if(used.has(row.itemId)||![6,7,8,11,45,47,48,53,56].includes(typeOf(row.master)))continue;
+        const slots=team.slots.slice();slots[index]=draftSlot(row,old,index);
+        const replacement={...team,slots,range:null,api_distance:null};
+        const after=targets.map(node=>scoreSquadron(store,replacement,node));
+        if(after.some((value,i)=>!value||value.score+1e-9<before[i].score))continue;
+        const gain=after.reduce((sum,value,i)=>sum+value.score-before[i].score,0);
+        if(gain<=bestGain)continue;
+        const candidate=result.map(base=>base===team?replacement:base);
+        if(!validatePlan(store,{area,bases:candidate,scheme}).valid)continue;
+        best=candidate;bestGain=gain;
+      }
+      if(best){result=best;team=result.find(base=>base.areaId===original.areaId&&base.rid===original.rid);}
+    }
+  }
+  return result;
+}
 // Keep the search bounded independently of how many duplicate aircraft a
 // veteran account owns. Diversity by category prevents fighters from evicting
 // reconnaissance or bombers before a complete fit is evaluated.
@@ -667,8 +712,10 @@ function aircraftAlternatives(store,{area,routeNodes,bases,scheme}={}){
   // same world's squadrons. Preserve held slots and never infer a move to an
   // empty slot. The actual game state must still match both instances.
   const observed=store?.info?.airbase||[],swaps=[];
+  // The draft may already reorder a team's aircraft. Identify the observed
+  // source by instance, rather than requiring it to remain in the old slot.
   const liveSlot=(base,slot)=>observed.find(row=>Number(row.api_area_id)===Number(base.areaId)&&Number(row.api_rid)===Number(base.rid))
-    ?.api_plane_info?.find(row=>Number(row.api_squadron_id)===Number(slot.slotId));
+    ?.api_plane_info?.find(row=>Number(row.api_slotid)===Number(slot.itemId));
   for(const team of active){
     if(!Array.isArray(team.slots))continue;
     const target=byId.get(team.targets.find(Boolean));if(!target||target.kind==='asw'||target.kind==='aerialRaid')continue;
@@ -710,11 +757,15 @@ function aircraftAlternatives(store,{area,routeNodes,bases,scheme}={}){
         const old=defense.defenseAirPower(store,other).airPower,newValue=defense.defenseAirPower(store,candidate.find(base=>base.rid===other.rid)).airPower;
         if(!old||!newValue||newValue.min<old.min)continue;
       }
-      choices.push({candidate,score:scored.score-before.score});
+      choices.push({candidate,score:scored.score-before.score,standby:!other.targets?.some(Boolean)&&Number(other.mode)!==2});
     }
-    choices.sort((a,b)=>b.score-a.score);swaps.push(...choices.slice(0,2).map(row=>row.candidate));
+    choices.sort((a,b)=>b.score-a.score);swaps.push(...choices.slice(0,2));
   }
-  result.push(...swaps);
+  // Don't let the bounded simulation cut off all standby exchanges behind
+  // warehouse variants. They are still judged by the same combat simulation.
+  const standby=swaps.filter(row=>row.standby&&row.score>0).map(row=>row.candidate);
+  result.splice(Math.min(1,result.length),0,...standby);
+  result.push(...swaps.filter(row=>!row.standby||row.score<=0).map(row=>row.candidate));
   return result;
 }
 function prioritizeTargets(store,{area,routeNodes,bases,scheme,diagnostics}={}){
@@ -792,5 +843,5 @@ function prioritizeTargets(store,{area,routeNodes,bases,scheme,diagnostics}={}){
   const alternatives=otherTargets.map(({index,targets})=>next.map((base,i)=>i===index?{...base,targets}:base));
   return {bases:changed?next:bases,changed,warnings,alternatives};
 }
-module.exports={eligiblePlane,planeCapacity,inventory,sourceBases,planSortieModes,nodesFor,nodeRadius:land.nodeRadius,
+module.exports={eligiblePlane,planeCapacity,inventory,sourceBases,planSortieModes,nodesFor,improveSurfacePatrols,nodeRadius:land.nodeRadius,
   inspectSquadron:land.inspectSquadron,validatePlan,recommendLandBases,aircraftAlternatives,prioritizeTargets};

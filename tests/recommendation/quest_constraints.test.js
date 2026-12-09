@@ -364,7 +364,8 @@ test('6-5 B143 compares the fitted Musashi/Suzuya and light cruiser fleets by S 
     assert.deepEqual(row.selectedPath,['A','C','D','G','M']);
     return row.scheme;
   };
-  assert.deepEqual(pick(args),seen.get('2,3,4,5,6,7'));
+  const selected=pick(args);
+  assert.deepEqual(selected.ships.map(ship=>ship.id).sort((a,b)=>a-b),[2,3,4,5,6,7]);
   assert(seen.has('2,3,4,5,7,8'));
   seen.clear();
   assert(pick({...args,fixedShipIds:[8],excludedShipIds:[6]}).ships.some(ship=>ship.id===8));

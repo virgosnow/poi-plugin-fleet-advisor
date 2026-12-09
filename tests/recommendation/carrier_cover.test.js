@@ -3,6 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture');
 const {availableEquipment}=require('../../src/recommendation/loadout/loadout_policy');
 const {carrierCoverLoadouts}=require('../../src/recommendation/loadout/carrier_cover');
+const {fillCarrierEmptySlots}=require('../../src/recommendation/loadout/carrier_empty_slots');
 
 function setup(){
   const store=fixture();
@@ -51,4 +52,17 @@ test('a single light carrier can try fighter cover and keeps the equipment in it
   const [deck]=carrierCoverLoadouts(store,scheme,inventory);
   assert.deepEqual(deck.ships[0].slots.slice(0,3).map(id=>store.const.$equips[id].api_type[2]),[8,6,6]);
   assert.equal(deck.ships[0].slots[3],scheme.ships[0].slots[3]);
+});
+
+test('an unlocked carrier gap is filled without replacing equipment, stealing occupied planes, or changing a locked empty slot',()=>{
+  const {store,scheme,inventory}=setup();scheme.ships[0].slots[3]=-1;scheme.ships[1].slots[3]=-1;
+  const before=structuredClone(scheme),result=fillCarrierEmptySlots(store,scheme,inventory,[{id:2,keep:{3:true}}]);
+  assert(result);assert(result.ships[0].slots[3]>0);assert.equal(result.ships[1].slots[3],-1);
+  assert.equal(store.const.$equips[store.info.equips[result.ships[0].slots[3]].api_slotitem_id].api_type[2],6);
+  assert.deepEqual(result.ships[0].slots.slice(0,3),scheme.ships[0].slots.slice(0,3));
+  const all=result.ships.flatMap(ship=>ship.slots).filter(id=>id>0);assert.equal(new Set(all).size,all.length);
+  assert(!all.includes(113));assert.deepEqual(scheme,before);
+  assert.equal(fillCarrierEmptySlots(store,scheme,[],[]),null);
+  store.const.$ships[1].api_maxeq[3]=0;
+  assert.equal(fillCarrierEmptySlots(store,scheme,inventory,[{id:2,keep:{3:true}}]),null);
 });

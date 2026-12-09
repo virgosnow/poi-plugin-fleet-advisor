@@ -150,6 +150,49 @@ test('mixed enemy formations are detected for 6-4 and 7-4 en-route nodes',()=>{
  assert.equal(on64.find(node=>node.id==='N').ground,true);
  for(const node of base.nodesFor('7-4',['J','L','P']))assert.equal(node.mixedAsw,true,node.id);
 });
+test('a reordered sortie team can compare a ready aircraft exchanged with a standby team',()=>{
+ const s=setup();s.info.ships={};s.airbaseSync={complete:true,relocationsComplete:true};
+ for(const id of Object.keys(s.info.equips))if(Number(id)>8)delete s.info.equips[id];
+ const slots=ids=>ids.map((id,i)=>({api_squadron_id:i+1,api_slotid:id,api_count:18,api_max_count:18,api_state:1}));
+ s.info.airbase=[{api_area_id:6,api_rid:1,api_action_kind:1,api_plane_info:slots([1,2,3,4])},
+  {api_area_id:6,api_rid:2,api_action_kind:0,api_plane_info:slots([5,6,7,8])}];
+ Object.assign(s.const.$equips[1004],{api_raig:0,api_tyku:0,api_baku:2,api_tais:10});
+ Object.assign(s.const.$equips[1005],{api_raig:18,api_tyku:5});
+ const draft=base.sourceBases(s,'6-4');draft[0].targets=['K','K'];draft[1].targets=[];
+ const [first,second]=draft[0].slots;draft[0].slots[0]={...second,slotId:1};draft[0].slots[1]={...first,slotId:2};
+ const options={area:'6-4',routeNodes:['M','K','J','N'],bases:draft,scheme:{ships:[]}},before=JSON.stringify({s,draft});
+ const plans=base.aircraftAlternatives(s,options);
+ const swap=plans.find(plan=>plan[0].slots.some(slot=>slot.itemId===5)&&plan[1].slots.some(slot=>slot.itemId===4));
+ assert(swap,'a planned reorder must not hide the observed donor');
+ assert(plans.indexOf(swap)<16,'the bounded combat comparison sees the exchange');
+ assert(base.validatePlan(s,{...options,bases:swap}).valid);
+ assert.deepEqual(swap.flatMap(row=>row.slots.map(slot=>slot.itemId)).sort((a,b)=>a-b),[1,2,3,4,5,6,7,8]);
+ assert.equal(swap[1].mode,0);assert.equal(JSON.stringify({s,draft}),before);
+ draft[1].slots[0].locked=true;
+ assert(!base.aircraftAlternatives(s,options).some(plan=>plan[0].slots.some(slot=>slot.itemId===5)));
+ draft[1].slots[0].locked=false;s.info.airbase[1].api_plane_info[0].api_state=2;
+ assert(!base.aircraftAlternatives(s,options).some(plan=>plan[0].slots.some(slot=>slot.itemId===5)));
+});
+test('surface-only waves replace an unlocked ineffective patrol plane only when a better aircraft is available',()=>{
+ const s=setup();s.info.ships={};s.airbaseSync={complete:true,relocationsComplete:true};
+ s.info.airbase=s.info.airbase.filter(row=>row.api_area_id===6&&row.api_rid===1);
+ s.info.airbase[0].api_plane_info=[1,2,3,20].map((id,i)=>({api_squadron_id:i+1,api_slotid:id,api_count:18,api_max_count:18,api_state:1}));
+ s.info.equips[31]={api_slotitem_id:1031,api_alv:7,api_level:0};
+ s.const.$equips[1031]={api_id:1031,api_name:'对潜巡逻机',api_type:[0,0,47],api_distance:8,api_tyku:0,api_raig:0,api_baku:2,api_tais:10};
+ const draft=base.sourceBases(s,'6-4');draft[0].targets=['K','K'];draft[0].slots[3]={...draft[0].slots[3],itemId:31,planned:true};
+ const options={area:'6-4',routeNodes:['M','K','J','N'],bases:draft,scheme:{ships:[]}},before=JSON.stringify(draft);
+ const fixed=base.improveSurfacePatrols(s,options);
+ assert.equal(fixed[0].slots[3].itemId,20);assert.equal(JSON.stringify(draft),before);
+ assert.equal(base.validatePlan(s,{...options,bases:fixed}).valid,true);
+ draft[0].slots[3].locked=true;assert.equal(base.improveSurfacePatrols(s,options),draft);
+ draft[0].slots[3].locked=false;draft[0].targets=['M','K'];assert.equal(base.improveSurfacePatrols(s,options),draft);
+ draft[0].targets=['E','E'];options.routeNodes=['E','N'];assert.equal(base.improveSurfacePatrols(s,options),draft);
+ draft[0].targets=['N','N'];assert.equal(base.improveSurfacePatrols(s,options),draft);
+ draft[0].targets=['Q','Q'];assert.equal(base.improveSurfacePatrols(s,options),draft);
+ draft[0].targets=['K','K'];options.routeNodes=['K'];s.airbaseSync.complete=false;
+ s.info.airbase[0].api_plane_info[3].api_slotid=31;
+ assert.equal(base.improveSurfacePatrols(s,options),draft,'do not invent an unavailable replacement');
+});
 test('6-5 considers two attackers and two fighters even when the current base has none',()=>{
  const s=setup();s.info.ships={};s.airbaseSync={complete:true,relocationsComplete:true};
  s.info.airbase=s.info.airbase.filter(row=>row.api_area_id===6&&row.api_rid===1);

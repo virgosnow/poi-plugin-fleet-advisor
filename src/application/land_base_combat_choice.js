@@ -88,11 +88,13 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
       if(result?.reasonCode==='timeBudgetExceeded')interrupted=true;
       return result;
     };
-    const bases=sortBases(store,Array.isArray(proposal)?proposal:proposal?.bases);
+    let bases=sortBases(store,Array.isArray(proposal)?proposal:proposal?.bases);
     const warnings=Array.isArray(proposal?.warnings)?proposal.warnings:[];
     if(!Array.isArray(bases)||!bases.some(base=>base.targets?.some(Boolean))){
       return {assessment:assess({store,report,option,dirty:false,landBases:bases}),proposal:{bases,warnings}};
     }
+    const routeNodes=paths.orderedPathNodes(paths.fleetPaths(report.route,option));
+    bases=landBaseRecommendation.improveSurfacePatrols(store,{area:report.route?.area,routeNodes,bases,scheme:report.scheme});
     const key=selectionKey({store,report,option,proposal}),cacheVersion=key;
     if(key&&cache.has(key))return cache.get(key);
     const started=now(),original=assess({store,report,option,dirty:false,landBases:bases,cacheVersion,bypassCache:!key});
@@ -145,7 +147,8 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
       });
       const seen=new Set([JSON.stringify(bases)]),all=[];let fallback=null;
       let exhausted=now()-started>=budgetMs;
-      for(const {candidate,warnings:candidateWarnings} of alternatives){
+      for(const {candidate:rawCandidate,warnings:candidateWarnings} of alternatives){
+        const candidate=landBaseRecommendation.improveSurfacePatrols(store,{...options,bases:rawCandidate});
         if(exhausted&&(!emergency||fallback))break;
         if(emergency&&!hasForwardSupport(candidate,original.diagnostics.target.id))continue;
         const candidateKey=JSON.stringify(candidate);if(seen.has(candidateKey))continue;seen.add(candidateKey);
@@ -183,7 +186,8 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
       if(!exhausted&&best.proposal.bases!==bases&&valid(best.assessment)){
         const baseline=best,reference=outcomes(baseline.assessment),improved=[];
         const second=aircraft(store,{...options,bases:baseline.proposal.bases});
-        for(const candidate of second.slice(0,16)){
+        for(const rawCandidate of second.slice(0,16)){
+          const candidate=landBaseRecommendation.improveSurfacePatrols(store,{...options,bases:rawCandidate});
           if(now()-started>=budgetMs){exhausted=true;break;}
           if(emergency&&!hasForwardSupport(candidate,original.diagnostics.target.id))continue;
           const candidateKey=JSON.stringify(candidate);if(seen.has(candidateKey))continue;seen.add(candidateKey);

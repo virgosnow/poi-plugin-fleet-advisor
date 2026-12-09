@@ -32,6 +32,18 @@ function reserveFits(viable,ordinary,executable){
     fits.set(name,{name,scheme:row.scheme});
     if(fits.size===2)break;
   }
+  // A strength-ranked prefix can omit a fleet that trades surface power for
+  // additional opening ASW or installation damage. Let the same combat
+  // scenarios decide whether those alternatives actually help this route.
+  for(const [name,value] of [
+    ['search-asw',row=>row.scores?.openingAswCount],
+    ['search-ground',row=>row.scores?.groundAttack?.bonus]
+  ]){
+    const candidate=viable.filter(row=>fitKey(row.scheme)!==original&&Number.isFinite(value(row))&&value(row)>0)
+      .sort((a,b)=>value(b)-value(a)).find(executable);
+    if(candidate&&!Array.from(fits.values()).some(fit=>fitKey(fit.scheme)===fitKey(candidate.scheme)))
+      fits.set(name,{name,scheme:candidate.scheme});
+  }
   return [...fits.values()];
 }
 
@@ -140,7 +152,7 @@ function sampleOutcome(d,basis,goal){
   return {wins:wins*basis.probability,arrivals:arrivals*basis.probability};
 }
 
-function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batches=64,pilotBatches=0,onProgress,slotGroups}={}){
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,dispatchReviewBatches=512}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
   const report=row=>({valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}});
@@ -150,23 +162,38 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const area=ordinary.route.area,routeNodes=plans.orderedPathNodes(baseline.paths);
     const proposed=land.recommendLandBases(store,{area,routeNodes,scheme:ordinary.scheme,bases});
     proposal=createLandBaseCombatSelector()({store,report:report(ordinary),option,proposal:proposed}).proposal;
+    if(proposal?.bases)proposal={...proposal,bases:land.improveSurfacePatrols(store,{area,routeNodes,scheme:ordinary.scheme,bases:proposal.bases})};
     if(!proposal?.bases||!land.validatePlan(store,{area,scheme:ordinary.scheme,bases:proposal.bases}).valid)return ordinary;
   }
   dispatches.push(proposal);
-  if(proposal&&goal.code?.split('+').includes('B143')){
+  if(proposal){
     const active=base=>base.mode===1&&base.targets?.some(Boolean)&&!base.targetsLocked;
     const boss=goal.destination;
     const concentrated=proposal.bases.map(base=>active(base)?{...base,targets:[boss,boss]}:base);
     const options=[concentrated];
-    if(proposal.bases.every(base=>!active(base)||base.targets.every(node=>node===boss))){
-      const reading=assess({store,report:report(ordinary),option,landBases:proposal.bases,samples:64});
-      const forward=land.prioritizeTargets(store,{area:ordinary.route.area,routeNodes:plans.orderedPathNodes(baseline.paths),
-        scheme:ordinary.scheme,bases:proposal.bases,diagnostics:reading?.diagnostics});
-      if(forward.changed)options.push(proposal.bases.map(base=>active(base)?
-        {...base,targets:forward.bases.find(b=>b.rid===base.rid).targets}:base));
+    const reading=assess({store,report:report(ordinary),option,landBases:proposal.bases,samples:64});
+    const forward=land.prioritizeTargets(store,{area:ordinary.route.area,routeNodes:plans.orderedPathNodes(baseline.paths),
+      scheme:ordinary.scheme,bases:proposal.bases,diagnostics:reading?.diagnostics});
+    if(forward.changed)options.push(forward.bases,...(forward.alternatives||[]));
+    const routeNodes=new Set(plans.orderedPathNodes(baseline.paths));
+    const risks=(reading?.diagnostics?.nodes||[]).filter(node=>node.id!==boss&&routeNodes.has(node.id)&&
+      Number.isInteger(node.visits)&&node.visits>0&&Number.isInteger(node.severe)&&node.severe>0&&node.severe<=node.visits)
+      .sort((a,b)=>b.severe-a.severe).slice(0,2);
+    for(const base of proposal.bases.filter(active))for(const risk of risks){
+      // Concentrating both waves is a candidate, not a promise that this
+      // squadron can attack the node; validation and simulation decide.
+      options.push(proposal.bases.map(item=>item===base?{...item,targets:[risk.id,risk.id]}:item));
+    }
+    if(risks.length===2){
+      const order=plans.orderedPathNodes(baseline.paths),targets=risks.map(risk=>risk.id)
+        .sort((a,b)=>order.indexOf(a)-order.indexOf(b));
+      for(const base of proposal.bases.filter(active))
+        options.push(proposal.bases.map(item=>item===base?{...item,targets}:item));
     }
     const seen=new Set([JSON.stringify(proposal.bases.map(b=>b.targets))]);
-    for(const variant of options){
+    for(let variant of options){
+      variant=land.improveSurfacePatrols(store,{area:ordinary.route.area,routeNodes:plans.orderedPathNodes(baseline.paths),
+        scheme:ordinary.scheme,bases:variant});
       const key=JSON.stringify(variant.map(b=>b.targets));
       if(seen.has(key)||!land.validatePlan(store,{area:ordinary.route.area,scheme:ordinary.scheme,bases:variant}).valid)continue;
       seen.add(key);dispatches.push({...proposal,bases:variant});
@@ -188,7 +215,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   }
   for(const candidate of candidates)register(candidate);
   let seed=4026727;
-  const seeds=Array.from({length:batches},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
+  const seeds=Array.from({length:Math.max(batches,dispatchReviewBatches)},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
   function* measure(plans,until,stage){
     const inputs=[],items=[];
     for(const [index,plan] of plans.entries()){
@@ -229,7 +256,10 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const escortRows=new Set(candidates.filter(c=>c.name==='route-escort')
       .map(c=>plansByFit.get(fitKey(c.row.scheme))?.[0].row));
     const escort=pilot.find(p=>escortRows.has(p.row));
-    const selected=new Set([original,same,other,escort,...challengers].filter(Boolean).map(p=>p.row));
+    const balancedRows=new Set(candidates.filter(c=>c.name==='ground-surface-balance')
+      .map(c=>plansByFit.get(fitKey(c.row.scheme))?.[0].row));
+    const balanced=pilot.find(p=>balancedRows.has(p.row));
+    const selected=new Set([original,balanced,escort,challengers[0],same,other,...challengers].filter(Boolean).map(p=>p.row));
     const rows=new Set([...selected].slice(0,4));
     finalists=pilot.filter(p=>rows.has(p.row));
   }
@@ -259,10 +289,48 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   }
   const completed=yield* measure(finalists,batches,'boss-final');
   if(!completed.includes(original))return ordinary;
-  const summarize=(p,name)=>({name,winRate:p.wins/(64*batches),arrivalRate:p.arrivals/(64*batches),
-    samples:64*batches*p.basis.paths.length,...(p.basis.paths.length===1&&p.basis.probability===1?{wins:p.wins,arrivals:p.arrivals}:{}),
+  let best=completed.slice().sort(ranked)[0];
+  // Compare the winning fleet with observation-aircraft alternatives on the
+  // same dispatch and all the same seeds. One ship at a time bounds the work
+  // and allows a later ship to use the winning prior allocation.
+  if(aircraftGroups){
+    const visited=new Set();
+    for(let n=0;n<6;n++){
+      const group=aircraftGroups(best).find(g=>!visited.has(g.shipId));
+      if(!group)break;
+      visited.add(group.shipId);
+      const trials=[];
+      for(const candidate of group.candidates){
+        const known=plansByFit.has(fitKey(candidate.row.scheme)),plans=register(candidate);
+        if(!known&&plans)comparisonCandidates.push(candidate);
+        const plan=plans?.find(p=>p.dispatch===best.dispatch);
+        if(plan&&plan!==best)trials.push(plan);
+      }
+      const measured=yield* measure(trials,batches,'boss-final');
+      for(const plan of measured)if(!completed.includes(plan))completed.push(plan);
+      best=[best,...measured].sort(ranked)[0];
+    }
+  }
+  // Hold the winning fleet fixed and resolve close airbase dispatches on many
+  // more paired departures. Do not compare totals from different sample sizes
+  // or re-rank other fleets against this longer, conditional comparison.
+  if(dispatches.length>1&&batches>=32&&dispatchReviewBatches>batches){
+    const close=completed.filter(p=>p.row===best.row&&p.dispatch&&
+      best.wins-p.wins<=64*batches*.02).sort(ranked).slice(0,4);
+    if(close.length>1){
+      // A failed or interrupted review must not leave partial counts mixed
+      // with the initial equal-sized comparison.
+      const trials=close.map(plan=>({...plan}));
+      const reviewed=yield* measure(trials,dispatchReviewBatches,'boss-final');
+      if(reviewed.length===trials.length){
+        for(let i=0;i<close.length;i++)Object.assign(close[i],trials[i]);
+        best=close.slice().sort(ranked)[0];
+      }
+    }
+  }
+  const summarize=(p,name)=>({name,winRate:p.wins/(64*p.batches),arrivalRate:p.arrivals/(64*p.batches),
+    samples:64*p.batches*p.basis.paths.length,...(p.basis.paths.length===1&&p.basis.probability===1?{wins:p.wins,arrivals:p.arrivals}:{}),
     hulls:p.row.scheme.ships.map(s=>s.id),...(dispatches.length>1?{targets:p.dispatch.bases.map(base=>base.targets)}:{})});
-  const best=completed.sort(ranked)[0];
   const comparisons=[];
   for(const {name,row} of comparisonCandidates){
     for(const plan of plansByFit.get(fitKey(row.scheme))||[])

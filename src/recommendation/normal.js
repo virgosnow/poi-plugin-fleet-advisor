@@ -624,7 +624,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   const taskRanks=new Map();
   if(quests.length)for(const option of bossRoutes){
     const goal=bossVictory.objective(quests,area,option.phase,option.nodes.at(-1));
-    if(goal&&!(goal.rank==='A'&&area==='6-4'&&args.questCodes?.includes('B170')))taskRanks.set(option,goal.rank);
+    if(goal)taskRanks.set(option,goal.rank);
   }
   if(taskRanks.size){
     const victoryRoutes=[...taskRanks.keys()];
@@ -1552,9 +1552,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   function* finishOption(item,i){
     const row=item.finished?{...item.finished,rank:i+1}:finishRecommendation(item,i);
     const option=requestedRoutes.find(o=>o.key===row.routeKey),goal=victoryGoals.get(option.key);
-    const escortQuest=area==='6-4'&&args.questCodes?.includes('B170')&&
-      !quests.some(q=>q.goals?.some(g=>g.map===area&&g.rankMin==='S'));
-    if(goal&&!escortQuest){
+    if(goal){
       const yamato=area==='6-5'&&args.questCodes?.includes('B182');
       const finalists=[{name:'search',row}];
       const checked=new Map();
@@ -1572,15 +1570,56 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       const fits=yamato?require('./loadout/yamato_quest').referenceFits(store,ctx,inventory,args):
         bossVictory.fleetFits(store,ctx,inventory,args,row,reservedFits.get(option.key),check);
       function finalist(fit){
-        const trial=check(fit.scheme);if(!trial)return null;
+        let trial=check(fit.scheme);if(!trial)return null;
+        const stock=equipmentForFleet(inventory,trial.scheme.ships,args.automaticFilters);
+        const filled=require('./loadout/carrier_empty_slots').fillCarrierEmptySlots(store,trial.scheme,stock,args.heldSlots);
+        if(filled){
+          const complete=check(filled);
+          if(complete&&require('../application/joint_fitting_comparison').preservesRouting(trial,complete,option,args.landBases))trial=complete;
+        }
+        // The equipped fleet and single-slot alternatives can also inherit
+        // empty slots on surface ships and submarines. Fill with the same
+        // route-aware policy used by the ordinary search, preserving existing
+        // items and explicit empty holds. Training fits have their own policy.
+        if(!(area==='5-2'&&target==='C')){
+          const fill=require('./loadout/finalist_empty_slots').fillFinalistEmptySlots;
+          const attempt=shipId=>{
+            const allowed=equipmentForFleet(inventory,trial.scheme.ships,args.automaticFilters);
+            const proposal=fill(store,trial.scheme,allowed,{area,profile:trial.profile,heldSlots:args.heldSlots,shipId});
+            if(!proposal)return null;
+            const complete=check(proposal);
+            if(!complete||!require('../application/joint_fitting_comparison').preservesRouting(trial,complete,option,args.landBases))return false;
+            trial=complete;return true;
+          };
+          if(attempt()===false)for(const ship of trial.scheme.ships)attempt(ship.id);
+        }
         return {name:fit.name,row:{rank:row.rank,routeKey:row.routeKey,
           selectedPath:planning(trial,option).nodes,pathChance:strictChance(trial,option),scheme:trial.scheme,
           route:{...trial.route,fixedArrivalCondition:routes.fixedArrivalCondition(trial.route)},
           profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
           donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending,note:row.note}};
       }
+      finalists[0]=finalist({name:'search',scheme:row.scheme})||finalists[0];
       for(const fit of fits){
         const candidate=finalist(fit);if(candidate)finalists.push(candidate);
+      }
+      // On routes with known installations, compare restrained one-ship
+      // surface refits with the installation-focused candidates on the same
+      // complete-route simulation, including the selected Boss objective.
+      for(const candidate of finalists.slice(0,3)){
+        if(!routeGroundTargets(candidate.row.profile).length)continue;
+        const stock=equipmentForFleet(inventory,candidate.row.scheme.ships,args.automaticFilters);
+        for(const scheme of require('./loadout/ground_surface_balance').variants(store,candidate.row.scheme,stock,args.heldSlots)){
+          const fitted=finalist({name:'ground-surface-balance',scheme});if(fitted)finalists.push(fitted);
+        }
+      }
+      for(const candidate of finalists.slice(0,3)){
+        const mixed=require('./loadout/mixed_escort_context').mixedEscortContext(candidate.row.profile);
+        if(!mixed?.ground)continue;
+        const stock=equipmentForFleet(inventory,candidate.row.scheme.ships,args.automaticFilters);
+        for(const scheme of require('./loadout/installation_escort').variants(store,candidate.row.scheme,stock,args.heldSlots)){
+          const fitted=finalist({name:'route-escort',scheme});if(fitted)finalists.push(fitted);
+        }
       }
       function routeEscort(candidate){
         const {scheme,profile}=candidate.row,stock=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
@@ -1601,10 +1640,16 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           yield rows;
         }
       }
+      function aircraftGroups(candidate){
+        const scheme=candidate.row.scheme,stock=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
+        return require('./loadout/observation_aircraft').observationAircraftGroups(store,scheme,stock,args.heldSlots||[])
+          .map(group=>({...group,candidates:group.candidates.map(finalist).filter(Boolean)}))
+          .filter(group=>group.candidates.length);
+      }
       return yield* bossVictory.choosePlanSteps(store,option,finalists,args.landBases,goal,
-        {batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,onProgress,slotGroups:yamato?undefined:slotGroups});
+        {batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,onProgress,slotGroups:yamato?undefined:slotGroups,aircraftGroups});
     }
-    if(!escortQuest||target!=='boss'){
+    {
       if(!ordinaryCombatRoute(option))return row;
       const stock=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
       const scheme=routeEscortLoadout(store,row.scheme,stock,row.profile,args.heldSlots);
@@ -1623,16 +1668,6 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
         donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending};
     }
-    const escort=require('./loadout/gambier_escort');
-    const stock=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
-    const fitted=escort.escortLoadout(store,row.scheme,stock,args.heldSlots);
-    const trial=JSON.stringify(fitted)!==JSON.stringify(row.scheme)&&
-      evaluateCandidate(fitted.ships.map(s=>ctx.byId.get(s.id)),fitted,'asEquipped');
-    const alternative=trial&&validFor(trial,option)&&executable(trial)&&
-      {...row,scheme:trial.scheme,route:{...trial.route,fixedArrivalCondition:routes.fixedArrivalCondition(trial.route)},
-        profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
-        donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending};
-    return escort.chooseEscortPlan(store,option,row,alternative,args.landBases)||row;
   }
   const recommendations=[];
   for(const [i,item] of options.entries())recommendations.push(yield* finishOption(item,i));
