@@ -187,7 +187,7 @@ class FleetAdvisorService {
     try{this.persist();}catch(e){this.sauryUiEnabled=previous;throw error('PERSISTENCE_UNAVAILABLE','秋刀鱼活动设置保存失败：'+e.message);}
     this.emit({type:'sauryUiEnabled',value});return value;
   }
-  getSauryHistory(area){return this.isSaurySessionVerified()?this.sauryHistory.view(this.getStore(),area):{points:[],total:0};}
+  getSauryHistory(area){return this.isSaurySessionVerified()?this.sauryHistory.view(this.getStore(),area):{points:[],total:0,pending:true};}
   observeSauryHistory(detail){this.sauryHistory.observe(detail,this.getStore());}
   getLanguage(){return this.language;}
   setLanguage(value){
@@ -243,11 +243,9 @@ class FleetAdvisorService {
   async maintainDiskCache(){
     const options={limitMiB:this.computationSettings.cacheLimitMiB};
     const first=await maintainCache(this.recommendations.cacheDir,options);
-    if(!first.overLimit)return first;
-    const gameData=await this.questProgress.clearCache();this.sauryHistory.resetSession();
-    const last=await maintainCache(this.recommendations.cacheDir,options);
-    return {removed:first.removed+gameData.removed+last.removed,failed:first.failed+gameData.failed+last.failed,
-      ...(last.overLimit?{error:'部分文件被占用，缓存总占用仍超过上限'}:{})};
+    // Observed quest and fishing records cannot be reconstructed from the
+    // game. Automatic budget maintenance must never clear them.
+    return first.overLimit?{...first,error:'保留游戏记录后，缓存总占用仍超过上限'}:first;
   }
   async setComputationSettings(value){
     if(!this.persistenceReady)throw error('PERSISTENCE_UNAVAILABLE','设置不可写');

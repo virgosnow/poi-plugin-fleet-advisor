@@ -27,6 +27,61 @@ test('missing, capped and ambiguous outcomes never become false misses',()=>{
   assert.equal(fishResult({api_get_eventitem:{api_id:68,api_count:1},api_get_useitem:{api_id:68,api_count:1}},store),1);
   delete store.info.useitems;assert.equal(fishResult({api_get_eventflag:0},store),null);
 });
+test('records enemy combined fleet results at 6-5 M once even when the ordinary result event is repeated',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-saury-combined-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  let time=Date.parse('2026-12-08T00:00:00Z');const tracker=new SauryHistory(dir,{now:()=>time++}),store=state('one');
+  tracker.observe({path:'/kcsapi/api_req_map/start',postBody:{api_maparea_id:6,api_mapinfo_no:5},body:{api_no:13}},store);
+  const body={api_win_rank:'S',api_get_eventflag:0,api_get_useitem:{api_useitem_id:68,api_useitem_name:''}};
+  tracker.observe({path:'/kcsapi/api_req_combined_battle/battleresult',body},store);
+  tracker.observe({path:'/kcsapi/api_req_sortie/battleresult',body},store);
+  const view=tracker.view(store,'6-5');assert.equal(view.total,1);assert.deepEqual(view.points.map(p=>[p.node,p.fish]),[['M',1]]);
+  assert.equal(new SauryHistory(dir,{now:()=>time}).view(store,'6-5').total,1);
+});
+test('fishing history and its backup survive cache pressure and recover without erasing corrupt evidence',async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-saury-backup-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  let time=Date.parse('2026-11-30T00:00:00Z');const tracker=new SauryHistory(dir,{now:()=>time++}),store=state('one');
+  const battle=()=>{tracker.observe({path:'/kcsapi/api_req_map/start',postBody:{api_maparea_id:3,api_mapinfo_no:2},body:{api_no:10}},store);
+    tracker.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:'S',api_get_eventflag:0}},store);};
+  battle();battle();const file=tracker.file(),backup=file+'.bak';assert(fs.existsSync(backup));
+  const {reserveCacheSpace,cacheFiles}=require('../../src/infrastructure/cache/disk_cache_budget'),root=path.join(dir,'recommendation-cache');
+  fs.mkdirSync(root,{recursive:true});const other=path.join(root,'a'.repeat(64)+'.bin');fs.writeFileSync(other,Buffer.alloc(2000));
+  fs.utimesSync(file,new Date(0),new Date(0));fs.utimesSync(backup,new Date(0),new Date(0));
+  const result=await reserveCacheSpace(root,{limitBytes:500});assert.equal(result.removed,1);assert(!fs.existsSync(other));
+  assert(fs.existsSync(file));assert(fs.existsSync(backup));assert((await cacheFiles(root,'gameData')).filter(f=>f.file===file||f.file===backup).every(f=>f.primary));
+  fs.writeFileSync(file,'corrupt original');const recovered=new SauryHistory(dir,{now:()=>time++});
+  assert.equal(recovered.view(store,'3-2').total,1);assert.equal(recovered.view(store,'3-2').error,null);
+  recovered.observe({path:'/kcsapi/api_req_map/start',postBody:{api_maparea_id:3,api_mapinfo_no:2},body:{api_no:10}},store);
+  recovered.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:'S',api_get_eventflag:0}},store);
+  assert.equal(recovered.view(store,'3-2').total,2);assert(fs.readdirSync(dir).some(name=>name.includes('.json.corrupt-')));
+  assert.equal(fs.readFileSync(path.join(dir,fs.readdirSync(dir).find(name=>name.includes('.json.corrupt-'))),'utf8'),'corrupt original');
+});
+
+test('pending account verification is not presented as an empty fishing history',async t=>{
+  const {FleetAdvisorService}=require('../../src/application/fleet_advisor_service');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-saury-pending-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const store=state('one');let verified=false;const service=new FleetAdvisorService({controller:{dispose(){},stop(){}},getStore:()=>store,storageDir:dir,eventTarget:null,isSaurySessionVerified:()=>verified});
+  const render=require('../../src/ui/components/saury_history'),h=(type,props,...children)=>({type,props:props||{},children});
+  try{const history=service.getSauryHistory('3-2');assert.equal(history.pending,true);
+    const view=render(h,{area:'3-2',history,store});assert.match(view.props['data-tooltip'],/记录正在同步/);assert.doesNotMatch(view.props['data-tooltip'],/暂无记录/);
+    verified=true;assert.equal(service.getSauryHistory('3-2').pending,undefined);
+    delete store.info.basic;assert.equal(service.getSauryHistory('3-2').pending,true);
+  }finally{await service.dispose();}
+});
+
+test('automatic capacity maintenance never clears observed records when the limit cannot be met',async t=>{
+  const {FleetAdvisorService}=require('../../src/application/fleet_advisor_service');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-saury-limit-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const store=state('one'),service=new FleetAdvisorService({controller:{dispose(){},stop(){}},getStore:()=>store,storageDir:dir,eventTarget:null});
+  try{await service.cacheReady;const history=new SauryHistory(dir);history.sync(store);
+    fs.writeFileSync(history.file(),JSON.stringify({version:1,rows:[]}));
+    const old=service.questProgress.clearCache;let cleared=0;service.questProgress.clearCache=async()=>{cleared++;return old.call(service.questProgress);};
+    service.computationSettings={...service.computationSettings,cacheLimitMiB:128};
+    const logs=path.join(dir,'recommendation-cache','logs');fs.mkdirSync(logs,{recursive:true});
+    const fd=fs.openSync(path.join(logs,`performance-${Date.now()}-${require('node:crypto').randomUUID()}.json`),'w');
+    try{fs.ftruncateSync(fd,129*1024*1024);}finally{fs.closeSync(fd);}
+    const outcome=await service.maintainDiskCache();assert(outcome.overLimit>0);assert.equal(cleared,0);assert(fs.existsSync(history.file()));
+  }finally{await service.dispose();}
+});
 test('new 1-4 I, 1-5 H and 3-4 N cells persist as separate fishing observations',t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-saury-new-cells-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   let time=Date.parse('2026-11-30T00:00:00Z');const tracker=new SauryHistory(dir,{now:()=>time++}),store=state('one');

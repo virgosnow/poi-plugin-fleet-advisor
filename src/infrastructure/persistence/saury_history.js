@@ -41,15 +41,23 @@ function summarize(rows,area){
   return {points,total:matches.length};
 }
 class SauryHistory{
-  constructor(directory,{now=()=>Date.now(),onChange=()=>{},getCacheLimit=()=>DEFAULTS.cacheLimitMiB*1024**2}={}){this.directory=directory;this.now=now;this.onChange=onChange;this.getCacheLimit=getCacheLimit;this.key=null;this.rows=[];this.sortie=null;this.error=null;}
+  constructor(directory,{now=()=>Date.now(),onChange=()=>{},getCacheLimit=()=>DEFAULTS.cacheLimitMiB*1024**2}={}){this.directory=directory;this.now=now;this.onChange=onChange;this.getCacheLimit=getCacheLimit;this.key=null;this.rows=[];this.sortie=null;this.error=null;this.badPrimary=false;}
   file(){return path.join(this.directory,'saury-history-'+this.key+'.json');}
-  sync(store){const key=account(store);if(key===this.key)return;this.key=key;this.rows=[];this.sortie=null;this.error=null;
-    if(!key)return;try{const data=JSON.parse(fs.readFileSync(this.file(),'utf8'));
-      if(data.version!==1||!Array.isArray(data.rows))throw Error('格式不支持');
+  sync(store){const key=account(store);if(key===this.key)return;this.key=key;this.rows=[];this.sortie=null;this.error=null;this.badPrimary=false;
+    if(!key)return;try{
+      const read=file=>{const data=JSON.parse(fs.readFileSync(file,'utf8'));
+        if(Number.isInteger(data?.version)&&data.version>1)throw Error('记录版本过新');
+        if(data?.version!==1||!Array.isArray(data.rows))throw new SyntaxError('记录格式无效');return data;};
+      let data;try{data=read(this.file());}catch(main){
+        if(main.code!=='ENOENT'&&!(main instanceof SyntaxError))throw main;
+        try{data=read(this.file()+'.bak');this.badPrimary=main.code!=='ENOENT';}
+        catch(backup){if(main.code==='ENOENT'&&backup.code==='ENOENT')return;throw Error(`主记录：${main.message}；备份：${backup.message}`);}
+      }
       this.rows=data.rows.filter(r=>r&&Number.isFinite(r.at)&&typeof r.area==='string'&&nodes[r.area]?.includes(r.node)&&['S','A'].includes(r.rank)&&(r.fish===null||Number.isSafeInteger(r.fish)&&r.fish>=0&&r.fish<=99)).slice(-2000);
     }catch(e){if(e.code!=='ENOENT')this.error=e.message;}}
-  resetSession(){this.key=null;this.rows=[];this.sortie=null;this.error=null;}
-  view(store,area){this.sync(store);return {...summarize(this.rows,area),field:estimateField(this.rows,area,this.now()),error:this.error};}
+  resetSession(){this.key=null;this.rows=[];this.sortie=null;this.error=null;this.badPrimary=false;}
+  view(store,area){this.sync(store);if(!this.key)return {points:[],total:0,pending:true};
+    return {...summarize(this.rows,area),field:estimateField(this.rows,area,this.now()),error:this.error};}
   observe(detail,store){
     this.sync(store);if(!this.key||this.error||new Date(this.now()).getUTCFullYear()!==2026)return;
     const api=String(detail?.path||'').split('?')[0],raw=detail?.body;
@@ -61,14 +69,17 @@ class SauryHistory{
       if(this.sortie)this.node(body);
     }else if(api==='/kcsapi/api_req_map/next')this.node(body);
     else if(api==='/kcsapi/api_port/port')this.sortie=null;
-    else if(api==='/kcsapi/api_req_sortie/battleresult'&&this.sortie&&!this.sortie.consumed){
+    else if(['/kcsapi/api_req_sortie/battleresult','/kcsapi/api_req_combined_battle/battleresult'].includes(api)&&this.sortie&&!this.sortie.consumed){
       const s=this.sortie;s.consumed=true;
       const rank=String(body.api_win_rank||'').toUpperCase();
       if(!s.node||!nodes[s.area]?.includes(s.node)||!['S','A'].includes(rank))return;
       const row={at:this.now(),area:s.area,node:s.node,rank,fish:fishResult(body,store)},next=[...this.rows,row].slice(-2000);
-      try{fs.mkdirSync(this.directory,{recursive:true,mode:0o700});const file=this.file(),content=JSON.stringify({version:1,rows:next});
-        const space=reserveCacheSpaceSync(path.join(this.directory,'recommendation-cache'),{limitBytes:this.getCacheLimit(),replace:file,bytes:Buffer.byteLength(content),now:this.now()});
-        if(!space.fits)throw Error('缓存空间不足');atomicWriteSync(file,content);this.rows=next;this.onChange();}
+      try{fs.mkdirSync(this.directory,{recursive:true,mode:0o700});const file=this.file(),backup=file+'.bak',content=JSON.stringify({version:1,rows:next});
+        const previous=JSON.stringify({version:1,rows:this.rows.length?this.rows:next});
+        const space=reserveCacheSpaceSync(path.join(this.directory,'recommendation-cache'),{limitBytes:this.getCacheLimit(),replace:[file,backup],bytes:Buffer.byteLength(content)+Buffer.byteLength(previous),now:this.now()});
+        if(!space.fits)throw Error('缓存空间不足');
+        if(this.badPrimary){try{fs.copyFileSync(file,`${file}.corrupt-${crypto.randomUUID()}`,fs.constants.COPYFILE_EXCL);}catch(e){if(e.code!=='ENOENT')throw e;}}
+        atomicWriteSync(backup,previous);atomicWriteSync(file,content);this.badPrimary=false;this.rows=next;this.onChange();}
       catch(e){this.error=e.message;this.onChange();}
     }
   }

@@ -11,10 +11,10 @@ module.exports=function sauryHistory(h,{area,history,store}){
   const field=history?.field||estimateField([],area,Date.now());
   const labels={active:'活跃',low:'偏少',scarce:'稀少',possiblyDepleted:'疑似枯竭',assumedUnfished:'观察中',observing:'观察中'};
   const values={active:4,low:3,scarce:2,possiblyDepleted:1,assumedUnfished:4,observing:field.earlyLevel};
-  const fieldText=history?.error?t('读取失败'):t(labels[field.status]||'数据不足');
+  const fieldText=history?.pending?t('同步中'):history?.error?t('读取失败'):t(labels[field.status]||'数据不足');
   const points=new Map((history?.points||[]).map(point=>[point.node,point]));
   const fieldTip=[stock,
-    t('本海域本机已记录渔获'),...(history?.error?[t('记录读取或保存失败')]:fishingNodes.map(node=>{
+    t('本海域本机已记录渔获'),...(history?.pending?[t('秋刀鱼记录正在同步')]:history?.error?[t('记录读取或保存失败')]:fishingNodes.map(node=>{
       const point=points.get(node);
       return !point?t('{node} 点：暂无记录',{node}):!point.known?t('{node} 点：结果未确认',{node}):
         t('{node} 点：{count} 条',{node,count:point.fish});
@@ -22,7 +22,7 @@ module.exports=function sauryHistory(h,{area,history,store}){
   return h('div',{className:'paa-wb-progress paa-saury-progress paa-saury-field',role:'status',tabIndex:0,
     'aria-label':t('渔场状态：{status}',{status:fieldText})+'\n'+fieldTip,'data-tooltip':fieldTip},
     heading,
-    !history?.error&&values[field.status]?h('span',{className:'paa-saury-level','data-status':field.status,role:'img','aria-label':fieldText},
+    !history?.error&&!history?.pending&&values[field.status]?h('span',{className:'paa-saury-level','data-status':field.status,role:'img','aria-label':fieldText},
       ...[1,2,3,4].map(level=>h('i',{key:level,'data-filled':level<=values[field.status]}))):
       h('span',{className:'paa-wb-progress-unknown','aria-hidden':true}),
     h('span',{className:'paa-wb-progress-value'},fieldText));

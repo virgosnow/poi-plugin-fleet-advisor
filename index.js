@@ -62,6 +62,9 @@ async function tickQuests(){
     if(session&&!context.identityVerified){
       const identity=await reader.read({sessionKey:session,kind:'identity'});
       if(reader!==questReader||!identity?.identityVerified)return;
+      // The workbench may have rendered while account verification was still
+      // pending. Refresh it as soon as the already persisted history is safe.
+      service?.emit?.({type:'sauryHistory'});
     }
     if(session&&rawQuestReader?.verifiedSessionKey===session){
       if(pendingProgressHandoff){const handoff=pendingProgressHandoff;pendingProgressHandoff=null;
