@@ -23,6 +23,37 @@ test('observed progress persists by account and goal and clears on claim',async 
   await reopened.clearTask(f.store,task.id);assert.equal(reopened.get(f.store,task,goal),0);
   assert(!fs.readFileSync(reopened.file,'utf8').includes('测试舰'));
 });
+test('B106 records only an observed 6-5 boss S win with the correct flagship',async t=>{
+  const f=fixture(t,['B106']),observer=new QuestProgressObserver({progress:f.progress,now:f.now}),task=f.task('B106'),goal=task.goals[0];
+  f.store.const.$ships[545]={api_id:545,api_name:'Saratoga Mk.II',api_stype:11,api_aftershipid:550};
+  f.store.const.$ships[550]={api_id:550,api_name:'Saratoga Mk.II Mod.2',api_stype:18};
+  const battle=(masterId,rank,map=5,node=3)=>{
+    f.store.info.ships[1].api_ship_id=masterId;
+    observer.observe({path:'/kcsapi/api_req_map/start',postBody:{api_deck_id:1,api_maparea_id:6,api_mapinfo_no:map},body:{api_no:node,api_bosscell_no:3}},f.store);
+    observer.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:rank}},f.store);
+  };
+  for(const args of [[550,'S'],[545,'A'],[545,'S',4],[545,'S',5,2]])battle(...args);
+  await f.progress.pending;assert.equal(f.progress.get(f.store,task,goal),0);
+  battle(545,'S');await f.progress.pending;assert.equal(f.progress.get(f.store,task,goal),1);
+});
+test('By17 credits only observed S victories with the required fleet',async t=>{
+  const f=fixture(t,['By17']),observer=new QuestProgressObserver({progress:f.progress,now:f.now}),task=f.task('By17');
+  f.store.questState.tasks[0].api_category=10;
+  for(const [id,master,name,type] of [[1,119,'北上改二',3],[2,118,'大井改二',3],[3,402,'驱逐一',2],[4,403,'驱逐二',2],[5,404,'其他舰',3]]){
+    f.store.info.ships[id]={api_id:id,api_ship_id:master,api_lv:80,api_slot:[]};
+    f.store.const.$ships[master]={api_id:master,api_name:name,api_stype:type};
+  }
+  const battle=(area,map,rank,node=3)=>{
+    observer.observe({path:'/kcsapi/api_req_map/start',postBody:{api_deck_id:1,api_maparea_id:area,api_mapinfo_no:map},body:{api_no:node,api_bosscell_no:3}},f.store);
+    observer.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:rank}},f.store);
+  };
+  f.store.info.fleets[0].api_ship=[5,1,2,3,4,-1];battle(1,4,'S');
+  f.store.info.fleets[0].api_ship=[1,2,3,4,-1,-1];battle(1,4,'A');battle(1,4,'S',2);
+  await f.progress.pending;assert.equal(f.progress.get(f.store,task,task.goals[0]),0);
+  battle(1,4,'S');f.store.info.fleets[0].api_ship=[2,1,3,4,-1,-1];battle(2,1,'S');
+  await f.progress.pending;
+  assert.deepEqual(task.goals.map(goal=>f.progress.get(f.store,task,goal)),[1,1,0,0]);
+});
 test('corrected B10 and B139 targets retain previously observed progress',async t=>{
   const f=fixture(t,['B10','B139']),crypto=require('crypto');
   const key=goal=>crypto.createHash('sha256').update(JSON.stringify(goal)).digest('hex');
@@ -85,12 +116,12 @@ test('practice results credit only the active matching fleet and rank, once per 
   observer.observe({path:'/kcsapi/api_req_practice/battle_result',body:{api_win_rank:'S'}},f.store);
   await progress.pending;assert.equal(count(),0,'missing deck identity is not guessed');
 });
-test('D39 game 50 percent gives a single exact lower bound without fabricating observed events',async t=>{
+test('D39 shows only observed returns regardless of the coarse game flag',async t=>{
   const f=fixture(t,['D39','Dw2']);
   const live=f.store.questState.tasks.find(row=>row.api_no===443);live.api_progress_flag=1;
   let task=f.task('D39'),goal=task.goals[0],other=f.task('Dw2');
   const read=()=>f.progress.getMany(f.store,[task,other]).get(`${task.id}:${goal.key}`);
-  assert.equal(f.progress.get(f.store,task,goal),1);assert.equal(read(),1);
+  assert.equal(f.progress.get(f.store,task,goal),0);assert.equal(read(),0);
   assert.deepEqual(f.progress.records,{},'game progress is never fabricated as an observed return');
   assert.equal(f.progress.get(f.store,other,other.goals[0]),0);
   const noAccount={...f.store,info:{...f.store.info,basic:{}}};
@@ -109,7 +140,7 @@ test('D39 game 50 percent gives a single exact lower bound without fabricating o
   await f.progress.increment(f.store,task,goal);
   assert.equal(f.progress.get(f.store,task,goal),2);assert.equal(read(),2);
   await f.progress.clearTask(f.store,task.id);
-  assert.equal(f.progress.get(f.store,task,goal),1,'a current 50% game flag still proves one after local clearing');
+  assert.equal(f.progress.get(f.store,task,goal),0,'the coarse game flag does not recreate a cleared observation');
   live.api_progress_flag=0;task=f.task('D39');goal=task.goals[0];
   assert.equal(f.progress.get(f.store,task,goal),0);
   live.api_state=3;assert.equal(f.task('D39').state,3,'completed tasks stay visible before claiming');
@@ -230,6 +261,22 @@ test('one battle that matches several quests saves and notifies once',async t=>{
   assert.equal(writes,1);assert.equal(notices,1);
   const changes=await f.progress.incrementMany(f.store,[{task:single,goal:single.goals[0]}]);
   assert.equal(changes,false);assert.equal(writes,1,'already-complete progress does not cause another write');
+});
+test('By10 records a normal fleet S victory against a combined 6-5 boss exactly once',async t=>{
+  const f=fixture(t,['By10']),observer=new QuestProgressObserver({progress:f.progress,now:f.now});
+  f.store.info.ships[1].api_ship_id=545;
+  f.store.const.$ships[545]={api_id:545,api_name:'Saratoga Mk.II',api_stype:11};
+  const task=f.task('By10'),goal=task.goals.find(g=>g.map==='6-5');
+  const send=(path,body,postBody={})=>observer.observe({path:'/kcsapi/'+path,body,postBody},f.store);
+  send('api_req_map/start',{api_no:1,api_bosscell_no:13},{api_deck_id:1,api_maparea_id:6,api_mapinfo_no:5});
+  send('api_req_map/next',{api_no:13,api_bosscell_no:13,api_event_id:5});
+  send('api_req_combined_battle/ec_battle',{api_ship_ke:[1500],api_ship_ke_combined:[1555]});
+  send('api_req_combined_battle/battleresult',{api_win_rank:'S'});
+  send('api_req_combined_battle/battleresult',{api_win_rank:'S'});
+  await f.progress.pending;
+  assert.equal(f.progress.get(f.store,task,goal),1);
+  assert.equal(observer.sortie.enemyShips,null,'individual enemy kills remain unknown for combined enemies');
+  assert.equal(f.progress.get(f.store,task,task.goals.find(g=>g.map==='5-5')),0);
 });
 test('game progress regression and completion invalidate observations without guessing missing objectives',async t=>{
   const f=fixture(t,['Bd7']),task={...f.task('Bd7'),progressFlag:1},goal=task.goals[0];
@@ -733,4 +780,232 @@ test('quest writes do not evict unrelated data and explicit clearing cannot revi
   assert.equal(fs.readFileSync(unrelated,'utf8'),'old result');
   await p.clearCache();assert.equal(fs.existsSync(p.backup),false);assert.equal(fs.existsSync(p.file),false);
   assert.equal(new QuestProgress(f.dir).get(f.store,task,goal),0);assert.equal(fs.readFileSync(forensic,'utf8'),'damaged');
+});
+
+test('other task progress counts verified events, preserves unknown history and resets safely',async t=>{
+  const f=fixture(t,[]),rows=require('../../data/quests/other.json').entries;
+  const live=id=>{const q=rows.find(row=>row.id===id);return {api_no:id,api_title:q.title,api_category:q.category,api_state:2};};
+  f.store.questState.tasks=[503,504,607,613,702].map(live);
+  const task=id=>listOverviewQuests({state:f.store,now:f.now()}).tasks.find(q=>q.id===id);
+  const count=id=>{const q=task(id);return f.progress.get(f.store,q,q.goals[0]);};
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now});
+  const call=(path,postBody,api_data={},time)=>observer.observe({path:'/kcsapi/'+path,postBody,body:{api_result:1,api_data},time},f.store);
+  assert.equal(task(607).goals[0].count,3,'inherited prerequisite is not shown as a fourth new action');
+  call('api_req_nyukyo/start',{api_ship_id:1},{},1);
+  call('api_req_nyukyo/start',{api_ship_id:1},{},1);
+  call('api_req_hokyu/charge',{api_id_items:'1,2'},{},2);
+  call('api_req_kousyou/createitem',{}, {api_get_items:[{api_slotitem_id:-1},{api_slotitem_id:2}]},3);
+  call('api_req_kousyou/destroyitem2',{api_slotitem_ids:'11,12'},{},4);
+  f.store.info.equips={13:{api_slotitem_id:100}};f.store.const.$equips={100:{api_name:'equipment',api_type:[0,0,1]}};
+  observer.observeRequest({path:'/kcsapi/api_req_kousyou/destroyitem2',body:{api_slotitem_ids:'13'}},f.store);
+  call('api_req_kousyou/destroyitem2',{api_slotitem_ids:'13'},{},5);
+  call('api_req_kaisou/powerup',{}, {api_powerup_flag:0},6);
+  call('api_req_kaisou/powerup',{}, {api_powerup_flag:1},7);
+  await f.progress.pending;
+  assert.deepEqual([503,504,607,613,702].map(count),[1,1,2,1,1]);
+  const reopened=new QuestProgress(f.dir,{now:f.now});assert.equal(reopened.get(f.store,task(607),task(607).goals[0]),2);
+  const previouslyActive=task(607);
+  f.store.questState.tasks.find(row=>row.api_no===607).api_state=1;
+  call('api_req_kousyou/createitem',{}, {api_get_items:[{api_slotitem_id:3}]},8);
+  await f.progress.pending;
+  assert.equal(f.progress.get(f.store,previouslyActive,previouslyActive.goals[0]),2,'inactive task does not advance');
+});
+
+test('F143 and reviewed factory goals count matched pre-discard items only after successful responses',async t=>{
+  const f=fixture(t,[]),manual=require('../../data/quests/other-manual.json').entries[0],catalog=require('../../data/quests/other.json').entries;
+  const live=q=>({api_no:q.id,api_title:q.title,api_category:q.category,api_state:2});
+  const f33=catalog.find(q=>q.id===636),f10=catalog.find(q=>q.id===610),f21=catalog.find(q=>q.id===624);
+  f.store.questState.tasks=[manual,f33,f10,f21].map(live);
+  f.store.info.fleets[0].api_ship=[1,-1,-1,-1,-1,-1];
+  f.store.info.ships[1].api_ship_id=42;f.store.const.$ships[42]={api_id:42,api_name:'北上改二'};
+  f.store.info.resources=[1000,750,1000,1000,0,0,36,8];
+  f.store.info.equips={11:{api_slotitem_id:100},12:{api_slotitem_id:100},13:{api_slotitem_id:101},14:{api_slotitem_id:102},15:{api_slotitem_id:37},16:{api_slotitem_id:38}};
+  f.store.const.$equips={100:{api_name:'12.7cm連装高角砲',api_type:[0,0,4]},101:{api_name:'8cm高角砲',api_type:[0,0,4]},102:{api_name:'25mm三連装機銃',api_type:[0,0,21]},37:{api_name:'7.7mm機銃',api_type:[0,0,21]},38:{api_name:'12.7mm単装機銃',api_type:[0,0,21]}};
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now}),url='/kcsapi/api_req_kousyou/destroyitem2';
+  const task=id=>listOverviewQuests({state:f.store,now:f.now()}).tasks.find(q=>q.id===id);
+  const counts=id=>{const q=task(id);return q.goals.map(goal=>f.progress.get(f.store,q,goal));};
+  const request=value=>observer.observeRequest({path:url,body:{api_slotitem_ids:value}},f.store);
+  const response=(value,success=1)=>observer.observe({path:url,postBody:{api_slotitem_ids:value},body:{api_result:success,api_data:{}}},f.store);
+  request('11,12,13,14,15,16');
+  // poi may remove equipment from its live store before delivering the response.
+  f.store.info.equips={};response('11,12,13,14,15,16');response('11,12,13,14,15,16');await f.progress.pending;
+  assert.deepEqual(counts(1170),[2,1,1]);assert.deepEqual(counts(636),[1,1]);
+  assert.deepEqual(counts(610),[1]);assert.deepEqual(counts(624),[6]);
+  const reopened=new QuestProgress(f.dir,{now:f.now});assert.equal(reopened.get(f.store,task(1170),task(1170).goals[0]),2);
+  f.store.info.equips={11:{api_slotitem_id:100}};
+  f.store.const.$ships[42].api_name='北上改';request('11');response('11');await f.progress.pending;assert.deepEqual(counts(1170),[2,1,1]);
+  f.store.const.$ships[42].api_name='北上改三';f.store.info.resources[7]=7;request('11');response('11');await f.progress.pending;assert.deepEqual(counts(1170),[2,1,1]);
+  f.store.info.resources[7]=8;request('11');response('11',0);response('11');await f.progress.pending;assert.deepEqual(counts(1170),[2,1,1],'failed and unpaired responses do not count');
+  request('11');f.store.info.basic.api_member_id=2;response('11');await f.progress.pending;
+  f.store.info.basic.api_member_id=1;assert.deepEqual(counts(1170),[2,1,1],'account changes invalidate pending requests');
+});
+
+test('reviewed structured factory targets use per-item selectors and required resources',async t=>{
+  const f=fixture(t,[]),entry=require('../../data/quests/other.json').entries.find(q=>q.id===676);
+  f.store.questState.tasks=[{api_no:entry.id,api_title:entry.title,api_category:entry.category,api_state:2}];
+  f.store.info.resources=[0,0,2400,0,0,0,0,0];f.store.info.equips={31:{api_slotitem_id:1},32:{api_slotitem_id:2},33:{api_slotitem_id:75}};
+  f.store.const.$equips={1:{api_name:'主炮',api_type:[0,0,2]},2:{api_name:'副炮',api_type:[0,0,4]},75:{api_name:'ドラム缶(輸送用)',api_type:[0,0,30]}};
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now}),url='/kcsapi/api_req_kousyou/destroyitem2';
+  const event=()=>{observer.observeRequest({path:url,body:{api_slotitem_ids:'31,32,33'}},f.store);observer.observe({path:url,postBody:{api_slotitem_ids:'31,32,33'},body:{api_result:1,api_data:{}}},f.store);};
+  const task=()=>listOverviewQuests({state:f.store,now:f.now()}).tasks[0],counts=()=>task().goals.map(goal=>f.progress.get(f.store,task(),goal));
+  f.store.info.resources[2]=2399;event();await f.progress.pending;assert.deepEqual(counts(),[0,0,0]);
+  f.store.info.resources[2]=2400;event();await f.progress.pending;assert.deepEqual(counts(),[1,1,1]);
+});
+
+test('modernization objectives match target and consumed ships from the pre-operation snapshot',async t=>{
+  const f=fixture(t,[]),entry=require('../../data/quests/other.json').entries.find(q=>q.id===714);
+  f.store.questState.tasks=[{api_no:entry.id,api_title:entry.title,api_category:entry.category,api_state:2}];
+  f.store.info.resources=[0,0,600,300];f.store.const.$ships={11:{api_stype:2},12:{api_stype:3}};
+  f.store.info.ships={1:{api_ship_id:11},2:{api_ship_id:11},3:{api_ship_id:11},4:{api_ship_id:11}};
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now}),url='/kcsapi/api_req_kaisou/powerup';
+  const request=()=>observer.observeRequest({path:url,body:{api_id:'1',api_id_items:'2,3,4'}},f.store);
+  const response=flag=>observer.observe({path:url,postBody:{api_id:'1',api_id_items:'2,3,4'},body:{api_result:1,api_data:{api_powerup_flag:flag}}},f.store);
+  const task=()=>listOverviewQuests({state:f.store,now:f.now()}).tasks[0],count=()=>f.progress.get(f.store,task(),task().goals[0]);
+  f.store.info.ships[4].api_ship_id=12;request();response(1);await f.progress.pending;assert.equal(count(),0);
+  f.store.info.ships[4].api_ship_id=11;request();delete f.store.info.ships[4];response(1);response(1);await f.progress.pending;assert.equal(count(),1);
+  f.store.info.ships[4]={api_ship_id:11};request();response(0);await f.progress.pending;assert.equal(count(),1);
+});
+
+test('Mogami modernization counts only the specified class and materials, even before preparing resources',async t=>{
+  const f=fixture(t,[]),entry=require('../../data/quests/other.json').entries.find(q=>q.id===718);
+  f.store.questState.tasks=[{api_no:entry.id,api_title:entry.title,api_category:entry.category,api_state:2}];
+  f.store.info.resources=[0,0,0,0];f.store.const.$ships={11:{api_stype:6,api_ctype:9},12:{api_stype:3,api_ctype:3},13:{api_stype:6,api_ctype:8}};
+  f.store.info.ships={1:{api_ship_id:13},2:{api_ship_id:12},3:{api_ship_id:12},4:{api_ship_id:12}};
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now}),url='/kcsapi/api_req_kaisou/powerup';
+  const event=()=>{observer.observeRequest({path:url,body:{api_id:'1',api_id_items:'2,3,4'}},f.store);
+    observer.observe({path:url,postBody:{api_id:'1',api_id_items:'2,3,4'},body:{api_result:1,api_data:{api_powerup_flag:1}}},f.store);};
+  const task=()=>listOverviewQuests({state:f.store,now:f.now()}).tasks[0],count=()=>f.progress.get(f.store,task(),task().goals[0]);
+  event();await f.progress.pending;assert.equal(count(),0);f.store.info.ships[1].api_ship_id=11;
+  event();await f.progress.pending;assert.equal(count(),1);
+});
+
+test('historical discard tracking checks preparation and aircraft proficiency from the observed operation',()=>{
+  const {countDiscard}=require('../../src/domain/quests/other_discard'),{findOtherReference}=require('../../src/domain/quests/other_catalog'),
+    {otherGoals}=require('../../src/domain/quests/other_goals'),q=require('../../data/quests/other.json').entries.find(row=>row.id===1150);
+  const reference=findOtherReference({api_no:q.id,api_title:q.title,api_category:q.category}),task={id:q.id,otherReference:reference},goal=otherGoals(reference)[3];
+  const inventory=Array.from({length:10},(_,i)=>({id:100+i,masterId:10,name:'12.7cm連装高角砲',locked:0}));
+  const snapshot={items:[{masterId:25,name:'零式水上偵察機',type:10,proficiency:6}],inventory};
+  assert.equal(countDiscard(task,goal,snapshot),0);snapshot.items[0].proficiency=7;assert.equal(countDiscard(task,goal,snapshot),1);
+  snapshot.inventory.pop();assert.equal(countDiscard(task,goal,snapshot),0);
+});
+
+test('historical conversion discard requires the right flagship and an otherwise empty equipment layout',()=>{
+  const {countDiscard}=require('../../src/domain/quests/other_discard'),{findOtherReference}=require('../../src/domain/quests/other_catalog'),
+    {otherGoals}=require('../../src/domain/quests/other_goals'),q=require('../../data/quests/other.json').entries.find(row=>row.id===1136);
+  const reference=findOtherReference({api_no:q.id,api_title:q.title,api_category:6}),task={id:q.id,otherReference:reference},goal=otherGoals(reference)[0];
+  const snapshot={items:[{masterId:201,name:'紫電一一型',type:6}],inventory:[],resources:[0,0,0,0,0,0,50,0],
+    useitems:{70:{api_count:1},104:{api_count:2}},fleet:[{name:'鳳翔改二',slots:[{id:1,masterId:1,name:'零式艦戦21型(熟練)',proficiency:7,locked:1},null]}]};
+  assert.equal(countDiscard(task,goal,snapshot),1);snapshot.fleet[0].slots[1]={id:2,name:'別の装備'};
+  assert.equal(countDiscard(task,goal,snapshot),0);snapshot.fleet[0].slots[1]=null;snapshot.fleet[0].name='鳳翔改';
+  assert.equal(countDiscard(task,goal,snapshot),0);
+});
+
+test('factory prepared equipment must be unlocked, available, distinct and remain after the discard',async t=>{
+  const f=fixture(t,[]),entry=require('../../data/quests/other.json').entries.find(q=>q.id===641);
+  f.store.questState.tasks=[{api_no:entry.id,api_title:entry.title,api_category:entry.category,api_state:2}];
+  f.store.info.airbase=[];f.store.info.ships[1].api_slot=[];
+  f.store.info.equips={31:{api_slotitem_id:75,api_locked:0},32:{api_slotitem_id:37,api_locked:0},33:{api_slotitem_id:37,api_locked:0},
+    34:{api_slotitem_id:19,api_locked:0},35:{api_slotitem_id:19,api_locked:0}};
+  f.store.const.$equips={75:{api_name:'ドラム缶',api_type:[0,0,30]}};
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now}),url='/kcsapi/api_req_kousyou/destroyitem2';
+  const event=()=>{observer.observeRequest({path:url,body:{api_slotitem_ids:'31'}},f.store);observer.observe({path:url,postBody:{api_slotitem_ids:'31'},body:{api_result:1,api_data:{}}},f.store);};
+  const task=()=>listOverviewQuests({state:f.store,now:f.now()}).tasks[0],count=()=>f.progress.get(f.store,task(),task().goals[0]);
+  f.store.info.equips[35].api_locked=1;event();await f.progress.pending;assert.equal(count(),0);
+  f.store.info.equips[35].api_locked=0;f.store.info.ships[1].api_slot=[35];event();await f.progress.pending;assert.equal(count(),0);
+  f.store.info.ships[1].api_slot=[];event();await f.progress.pending;assert.equal(count(),1);
+});
+
+test('conditional F88 requires matching secretary equipment while claim-time items can be prepared later',async t=>{
+  const f=fixture(t,[]),q=require('../../data/quests/other.json').entries.find(e=>e.id===620);
+  f.store.questState.tasks=[{api_no:q.id,api_title:q.title,api_category:q.category,api_state:2}];
+  f.store.info.fleets[0].api_ship=[1,-1,-1,-1,-1,-1];f.store.info.ships={1:{api_ship_id:594,api_lv:99,api_slot:[200,-1,-1,-1]}};
+  f.store.const.$ships={594:{api_id:594,api_name:'赤城改二',api_stype:11,api_ctype:7},599:{api_id:599,api_name:'赤城改二戊',api_stype:11,api_ctype:7},
+    553:{api_id:553,api_name:'伊勢改二',api_stype:10,api_ctype:2}};
+  f.store.info.equips={200:{api_slotitem_id:342,api_alv:7,api_level:0,api_locked:0},201:{api_slotitem_id:52,api_locked:0},
+    202:{api_slotitem_id:54,api_locked:0},203:{api_slotitem_id:16,api_locked:0}};
+  f.store.const.$equips={52:{api_name:'流星改',api_type:[0,0,8]},54:{api_name:'彩雲',api_type:[0,0,9]},16:{api_name:'九七式艦攻',api_type:[0,0,8]}};
+  f.store.info.resources=[0,2800,0,9000,0,0,0,0];f.store.info.useitems={70:{api_count:2}};f.store.info.airbase=[];
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now}),url='/kcsapi/api_req_kousyou/destroyitem2';
+  const event=(ids='201,202,203')=>{observer.observeRequest({path:url,body:{api_slotitem_ids:ids}},f.store);observer.observe({path:url,postBody:{api_slotitem_ids:ids},body:{api_result:1,api_data:{}}},f.store);};
+  const task=()=>listOverviewQuests({state:f.store,now:f.now()}).tasks[0],counts=()=>task().goals.map(goal=>f.progress.get(f.store,task(),goal));
+  f.store.info.ships[1].api_ship_id=553;event();await f.progress.pending;assert.deepEqual(counts(),[0,0,0]);
+  f.store.info.ships[1].api_ship_id=594;f.store.info.equips[200].api_alv=6;event();await f.progress.pending;assert.deepEqual(counts(),[0,0,0]);
+  f.store.info.equips[200].api_alv=7;f.store.info.equips[200].api_locked=1;event();await f.progress.pending;assert.deepEqual(counts(),[0,0,0]);
+  f.store.info.equips[200].api_locked=0;f.store.info.useitems[70].api_count=0;f.store.info.resources[1]=0;
+  event();await f.progress.pending;assert.deepEqual(counts(),[1,1,1],'claim-time resources need not exist during a valid discard');
+});
+
+test('conditional F130 checks both secretary slots and accounts for batch discards',async t=>{
+  const f=fixture(t,[]),q=require('../../data/quests/other.json').entries.find(e=>e.id===1148);
+  f.store.questState.tasks=[{api_no:q.id,api_title:q.title,api_category:q.category,api_state:2}];
+  f.store.info.fleets[0].api_ship=[1,-1,-1,-1,-1,-1];f.store.info.ships={1:{api_ship_id:426,api_lv:99,api_slot:[301,302,-1,-1]}};
+  f.store.const.$ships={426:{api_id:426,api_name:'吹雪改二',api_stype:2,api_ctype:12}};
+  f.store.info.equips={301:{api_slotitem_id:120,api_locked:0,api_level:0},302:{api_slotitem_id:120,api_locked:0,api_level:0},
+    303:{api_slotitem_id:120,api_locked:0},304:{api_slotitem_id:27,api_locked:0}};
+  f.store.const.$equips={120:{api_name:'91式高射装置',api_type:[0,0,36]},27:{api_name:'13号対空電探',api_type:[0,0,12]}};
+  f.store.info.resources=[0,0,0,0,0,0,16,4];f.store.info.airbase=[];
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now}),url='/kcsapi/api_req_kousyou/destroyitem2';
+  const event=()=>{observer.observeRequest({path:url,body:{api_slotitem_ids:'303,304'}},f.store);observer.observe({path:url,postBody:{api_slotitem_ids:'303,304'},body:{api_result:1,api_data:{}}},f.store);};
+  const task=()=>listOverviewQuests({state:f.store,now:f.now()}).tasks[0],counts=()=>task().goals.map(goal=>f.progress.get(f.store,task(),goal));
+  f.store.info.ships[1].api_slot[1]=-1;event();await f.progress.pending;assert.deepEqual(counts(),[0,0]);
+  f.store.info.ships[1].api_slot[1]=302;f.store.info.equips[302].api_locked=1;
+  event();await f.progress.pending;assert.deepEqual(counts(),[1,1],'retained equipped items may be locked');
+});
+
+test('conditional F19 and F142 match remodeled families and required accompanying ships',async t=>{
+  const f=fixture(t,[]),entries=require('../../data/quests/other.json').entries,quests=[623,1164].map(id=>entries.find(e=>e.id===id));
+  f.store.questState.tasks=quests.map(q=>({api_no:q.id,api_title:q.title,api_category:q.id===1164?11:q.category,api_state:2}));
+  f.store.const.$ships={83:{api_id:83,api_name:'赤城',api_aftershipid:'594'},594:{api_id:594,api_name:'赤城改二',api_stype:11},
+    674:{api_id:674,api_name:'玉波',api_aftershipid:'1674'},1674:{api_id:1674,api_name:'玉波改',api_stype:2},
+    485:{api_id:485,api_name:'藤波',api_aftershipid:'1485'},1485:{api_id:1485,api_name:'藤波改',api_stype:2},
+    25:{api_id:25,api_name:'北上',api_aftershipid:'125'},125:{api_id:125,api_name:'北上改',api_stype:3}};
+  f.store.info.ships={1:{api_ship_id:594,api_lv:90,api_slot:[]},2:{api_ship_id:1485,api_lv:90,api_slot:[]},3:{api_ship_id:125,api_lv:90,api_slot:[]}};
+  f.store.info.fleets[0].api_ship=[1,2,3,-1,-1,-1];f.store.info.equips={10:{api_slotitem_id:16,api_locked:0},11:{api_slotitem_id:45,api_locked:0},
+    20:{api_slotitem_id:65,api_locked:0},21:{api_slotitem_id:65,api_locked:0},22:{api_slotitem_id:65,api_locked:0},23:{api_slotitem_id:65,api_locked:0}};
+  f.store.const.$equips={16:{api_name:'九七式艦攻',api_type:[0,0,8]},45:{api_name:'三式爆雷投射機',api_type:[0,0,15]}};
+  f.store.info.resources=[0,0,0,0,0,0,0,0];f.store.info.useitems={94:{api_count:1}};f.store.info.airbase=[];
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now}),url='/kcsapi/api_req_kousyou/destroyitem2';
+  const event=ids=>{observer.observeRequest({path:url,body:{api_slotitem_ids:ids}},f.store);observer.observe({path:url,postBody:{api_slotitem_ids:ids},body:{api_result:1,api_data:{}}},f.store);};
+  const task=id=>listOverviewQuests({state:f.store,now:f.now()}).tasks.find(row=>row.id===id),count=id=>f.progress.get(f.store,task(id),task(id).goals[0]);
+  event('10');await f.progress.pending;assert.equal(count(623),1);
+  f.store.info.ships[1].api_ship_id=1674;f.store.info.fleets[0].api_ship[2]=-1;event('11');await f.progress.pending;assert.equal(count(1164),0);
+  f.store.info.fleets[0].api_ship[2]=3;event('11');await f.progress.pending;assert.equal(count(1164),1);
+});
+
+test('F123 progress resets only after a successful secretary or first-slot change',async t=>{
+  const f=fixture(t,[]),q=require('../../data/quests/other.json').entries.find(e=>e.id===1137),other=require('../../data/quests/other.json').entries.find(e=>e.id===604);
+  f.store.questState.tasks=[q,other].map(row=>({api_no:row.id,api_title:row.title,api_category:row.category,api_state:2}));
+  f.store.info.fleets[0].api_ship=[1,-1,-1,-1,-1,-1];f.store.info.ships[1].api_slot=[200,201];
+  const task=id=>listOverviewQuests({state:f.store,now:f.now()}).tasks.find(q=>q.id===id),f123=task(1137),unrelated=task(604);
+  await f.progress.increment(f.store,f123,f123.goals[0]);await f.progress.increment(f.store,unrelated,unrelated.goals[0]);
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now}),slot='/kcsapi/api_req_kaisou/slotset';
+  const event=(path,body,success=1)=>{observer.observeRequest({path,body},f.store);observer.observe({path,postBody:body,body:{api_result:success,api_data:{}}},f.store);};
+  const count=()=>f.progress.get(f.store,f123,f123.goals[0]);
+  event(slot,{api_id:1,api_slot_idx:1,api_item_id:202});await f.progress.pending;assert.equal(count(),1);
+  event(slot,{api_id:1,api_slot_idx:0,api_item_id:200});await f.progress.pending;assert.equal(count(),1);
+  event(slot,{api_id:1,api_slot_idx:0,api_item_id:202},0);await f.progress.pending;assert.equal(count(),1);
+  event(slot,{api_id:1,api_slot_idx:0,api_item_id:202});await f.progress.pending;assert.equal(count(),0);
+  assert.equal(f.progress.get(f.store,unrelated,unrelated.goals[0]),1,'unrelated task records remain intact');
+  await f.progress.increment(f.store,f123,f123.goals[0]);
+  event('/kcsapi/api_req_hensei/change',{api_id:1,api_ship_idx:0,api_ship_id:2});await f.progress.pending;assert.equal(count(),0);
+  await f.progress.increment(f.store,f123,f123.goals[0]);
+  event('/kcsapi/api_req_kaisou/slot_deprive',{api_set_ship:2,api_set_idx:0,api_set_slot_kind:0,api_unset_ship:1,api_unset_idx:0,api_unset_slot_kind:0});
+  await f.progress.pending;assert.equal(count(),0);
+});
+
+test('F58 accepts 日向改二 and F89 accepts the light-cruiser class with retained locked equipment',async t=>{
+  const f=fixture(t,[]),entries=require('../../data/quests/other.json').entries,quests=[666,621].map(id=>entries.find(q=>q.id===id));
+  f.store.questState.tasks=quests.map(q=>({api_no:q.id,api_title:q.title,api_category:q.category,api_state:2}));
+  f.store.info.fleets[0].api_ship=[1,-1,-1,-1,-1,-1];
+  f.store.const.$ships={554:{api_id:554,api_name:'日向改二',api_stype:10},70:{api_id:70,api_name:'北上改二',api_stype:4}};
+  f.store.info.ships={1:{api_ship_id:554,api_lv:99,api_slot:[-1,-1,-1,200]}};
+  f.store.info.equips={200:{api_slotitem_id:79,api_locked:0,api_level:10},201:{api_slotitem_id:75,api_locked:0},
+    202:{api_slotitem_id:37,api_locked:1},203:{api_slotitem_id:49,api_locked:0}};
+  f.store.const.$equips={75:{api_name:'ドラム缶(輸送用)',api_type:[0,0,30]},49:{api_name:'25mm単装機銃',api_type:[0,0,21]}};
+  f.store.info.resources=[0,0,0,0,0,0,0,0];f.store.info.airbase=[];
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now}),url='/kcsapi/api_req_kousyou/destroyitem2';
+  const event=id=>{observer.observeRequest({path:url,body:{api_slotitem_ids:String(id)}},f.store);observer.observe({path:url,postBody:{api_slotitem_ids:String(id)},body:{api_result:1,api_data:{}}},f.store);};
+  const task=id=>listOverviewQuests({state:f.store,now:f.now()}).tasks.find(q=>q.id===id),count=id=>f.progress.get(f.store,task(id),task(id).goals[0]);
+  event(201);await f.progress.pending;assert.equal(count(666),1);
+  f.store.info.ships[1]={api_ship_id:70,api_lv:99,api_slot:[202,-1,-1]};event(203);await f.progress.pending;assert.equal(count(621),1);
 });

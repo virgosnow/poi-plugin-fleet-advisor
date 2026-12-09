@@ -60,6 +60,10 @@ class FleetAdvisorService {
     this.sortieEventTarget=eventTarget;
     this.onSortieResponse=event=>{try{this.sortieReturnObserver.observe(event.detail,getStore());}catch(_){}};
     this.onSortieSessionStart=()=>this.sortieReturnObserver.reset();
+    this.onQuestRequest=event=>{try{const api=String(event.detail?.path||'').split('?')[0];
+      if(['/kcsapi/api_req_kousyou/destroyitem2','/kcsapi/api_req_kaisou/powerup','/kcsapi/api_req_hensei/change',
+        '/kcsapi/api_req_kaisou/slotset','/kcsapi/api_req_kaisou/unsetslot_all','/kcsapi/api_req_kaisou/slot_deprive'].includes(api)&&this.isSaurySessionVerified())
+        this.questProgressObserver.observeRequest(event.detail,getStore());}catch(_){}};
     this.readQuests=readQuests;
     this.snapshots=new Snapshots(getStore,now);
     this.computationSettings=computationSettings.normalizePreferences();
@@ -93,6 +97,7 @@ class FleetAdvisorService {
     // Reconcile older cache files with the shared budget after loading settings.
     this.cacheReady=this.recommendations.maintain(()=>this.maintainDiskCache()).catch(e=>({error:e.message}));
     eventTarget?.addEventListener?.('game.response',this.onSortieResponse);
+    eventTarget?.addEventListener?.('game.request',this.onQuestRequest);
     eventTarget?.addEventListener?.('game.start',this.onSortieSessionStart);
   }
   load() {
@@ -612,6 +617,7 @@ class FleetAdvisorService {
   stop(){if(this.activeJobId)return this.cancelJob({jobId:this.activeJobId});return this.controller.stop();}
   async dispose(){this.disposed=true;this.workbenchCombatCache?.clear();this.sortieEventTarget?.removeEventListener?.('game.response',this.onSortieResponse);
     this.sortieEventTarget?.removeEventListener?.('game.start',this.onSortieSessionStart);
+    this.sortieEventTarget?.removeEventListener?.('game.request',this.onQuestRequest);
     if(this.activeJobId)this.controller.stop();await this.recommendations.dispose();if(this.bridge)await this.bridge.close();await this.questProgress.pending;this.controller.dispose();}
 }
 module.exports={FleetAdvisorService,observedState};

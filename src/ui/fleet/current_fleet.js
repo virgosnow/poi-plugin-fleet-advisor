@@ -109,7 +109,7 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
               return shipPortrait(h,{name,...V.shipPortrait(store,ship),sparkled:shipPortrait.isSparkled(ship?.api_cond)},{tag:'span',props:{key:id,className:'paa-source-portrait','data-tooltip':name}});
             })),h('span',{className:'paa-fleet-choice-state','data-state':fleet.state,'data-supply':fleet.supplyNeeded||undefined},h('span',{'data-tooltip':fleet.mission||undefined},fleet.mission||t(fleet.displayStatus)),fleet.remaining?h('time',null,t(fleet.remaining)):null));
         }))),
-        h(OverviewQuests,{state:store,questState,onNavigate:onNavigateQuest,disabled:busy,sauryUiEnabled}))),
+        h(OverviewQuests,{state:store,questState,sourceFleet,onNavigate:onNavigateQuest,disabled:busy,sauryUiEnabled}))),
       h('section',{className:'paa-wb-right'},
         h('div',{className:'paa-fleet-heading'},h('div',null,h('h3',null,t('第 {n} 舰队',{n:sourceFleet})),current.name?h('span',{className:'paa-muted'},current.name):null),
           h('div',{className:'paa-fleet-duty','data-state':current.state,'data-supply':current.supplyNeeded||undefined},h('span',null,t(current.displayStatus)),current.mission?h('span',null,current.mission):null,current.remaining?h('time',{'data-tooltip':current.returnAt?new Date(current.returnAt).toLocaleString(i18n.getLocale()):undefined},t(current.remaining)):null)),

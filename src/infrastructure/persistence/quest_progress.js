@@ -17,17 +17,6 @@ function observedGoalValue(task,goal,row){
   const oldKey=PREVIOUS_GOAL_KEYS[task.code]?.[goal.key];
   return Math.max(Number(row?.goals?.[goal.key])||0,oldKey?Number(row?.goals?.[oldKey])||0:0);
 }
-// D39 has exactly one objective: complete mission 30 twice. Its documented
-// 50% indicator means one success. This is a read-time lower bound, not an
-// extra observed event: taking the maximum prevents counting the same return
-// twice when both a quest-list refresh and the result arrive.
-function serverGoalLowerBound(store,task,goal){
-  if(task?.id!==443||task.code!=='D39'||task.state!==2||task.progressFlag!==1||
-    task.goals?.length!==1||goal?.key!==task.goals[0].key||goal.count!==2)return 0;
-  const snapshot=store?.questState;
-  const live=snapshot?.known===true&&Array.isArray(snapshot.tasks)?snapshot.tasks.find(row=>Number(row?.api_no)===443):null;
-  return Number(live?.api_state)===2&&Number(live?.api_progress_flag)===1?1:0;
-}
 // P318's second objective is a current, claim-time equipment condition, not
 // an accumulated event. Only unlocked instances actually carried by owned
 // ships are counted; missing inventory/lock data never invents a match.
@@ -127,8 +116,8 @@ class QuestProgress {
   }
   get(store,task,goal){
     const equipped=equippedGoalCount(store,task,goal);if(equipped!==null)return equipped;
-    const account=accountKey(store),row=account&&this.records[account]?.[task.code];
-    const inferred=account?serverGoalLowerBound(store,task,goal):0;
+    const account=accountKey(store),row=account&&this.records[account]?.[task.code||task.progressCode];
+    const inferred=0;
     if(!row||row.cycle!==cycle(task.period,this.now())||row.id!==task.id)return inferred;
     const day=goalCycle(goal,this.now()),latched=goal.latchUntilMonthlyReset===true&&Number(row.goals?.[goal.key])>=goal.count;
     if(day&&row.goalCycles?.[goal.key]!==day&&!latched)return inferred;
@@ -137,12 +126,12 @@ class QuestProgress {
   getMany(store,tasks){
     const account=accountKey(store),now=this.now(),entries=account?this.records[account]||{}:{},result=new Map();
     for(const task of tasks||[]){
-      const row=entries[task.code],valid=row&&row.id===task.id&&row.cycle===cycle(task.period,now);
+      const row=entries[task.code||task.progressCode],valid=row&&row.id===task.id&&row.cycle===cycle(task.period,now);
       for(const goal of task.goals||[])if(goal.key){
         const equipped=equippedGoalCount(store,task,goal);if(equipped!==null){result.set(`${task.id}:${goal.key}`,equipped);continue;}
         const day=goalCycle(goal,now),latched=valid&&goal.latchUntilMonthlyReset===true&&Number(row.goals?.[goal.key])>=goal.count;
         const value=valid&&(!day||row.goalCycles?.[goal.key]===day||latched)&&observedGoalValue(task,goal,row);
-        result.set(`${task.id}:${goal.key}`,Math.max(account?serverGoalLowerBound(store,task,goal):0,Number.isSafeInteger(value)&&value>0?Math.min(value,goal.count):0));
+        result.set(`${task.id}:${goal.key}`,Number.isSafeInteger(value)&&value>0?Math.min(value,goal.count):0);
       }
     }
     return result;
@@ -161,14 +150,15 @@ class QuestProgress {
       const records=JSON.parse(JSON.stringify(this.records)),tasks=records[account]||{};let changed=false;
       for(const {task,goal,amount,period} of prepared){
         if(!amount)continue;
-        const old=tasks[task.code],row=old?.cycle===period&&old.id===task.id?old:{id:task.id,cycle:period,goals:{}};
+        const code=task.code||task.progressCode;if(!code)continue;
+        const old=tasks[code],row=old?.cycle===period&&old.id===task.id?old:{id:task.id,cycle:period,goals:{}};
         const day=goalCycle(goal,at);
         const latched=goal.latchUntilMonthlyReset===true&&Number(row.goals?.[goal.key])>=goal.count;
         if(day&&row.goalCycles?.[goal.key]!==day&&!latched){row.goalCycles={...row.goalCycles,[goal.key]:day};row.goals[goal.key]=0;changed=true;}
         if([0,1,2].includes(task.progressFlag)&&(![0,1,2].includes(row.flag)||task.progressFlag>row.flag)){row.flag=task.progressFlag;changed=true;}
         const before=observedGoalValue(task,goal,row),next=Math.min(goal.count,before+amount);
         if(next!==before){row.goals[goal.key]=next;changed=true;}
-        tasks[task.code]=row;
+        tasks[code]=row;
       }
       if(!changed)return false;
       records[account]=tasks;await this.persist(records);this.records=records;return true;

@@ -7,6 +7,17 @@ const byCode=code=>[...catalog,...event.quests].find(quest=>quest.code===code);
 const live=(code,state=2)=>{const q=byCode(code);return {api_no:q.ids[0],api_title:q.title,api_state:state};};
 const query=tasks=>listOverviewQuests({state:{},questState:{known:true,tasks},now:Date.parse('2026-11-01T00:00:00Z')});
 
+test('By17 provides sortie goals and reviewed rewards; unknown category 10 remains a sortie',()=>{
+  const rows=query([{...live('By17'),api_category:10},{api_no:1099,api_title:'未收录任务',api_category:10,api_state:2}]).tasks;
+  const task=rows.find(row=>row.code==='By17');
+  assert.equal(task.category,'B');assert.equal(task.period,'年常');
+  assert.deepEqual(task.goals.map(goal=>goal.map),['1-4','2-1','2-2','2-3']);
+  assert.deepEqual(task.rewards.resources.map(row=>row.amount),[300,300,300]);
+  assert.deepEqual(task.rewards.choices.map(group=>group.map(row=>[row.name,row.count])),[
+    [['弹药',1200],['铝土',1000],['高速修复材',5]],[['开发资材',9],['勋章',1],['新型兵装资材',2]]]);
+  assert.equal(rows.find(row=>row.id===1099).category,'B');
+});
+
 test('overview includes observed sortie and expedition tasks with real destinations and phases',()=>{
   const result=query([live('B131'),live('Dw2'),live('2610B2'),live('B2',1),live('B2',3)]);
   const task=code=>result.tasks.find(row=>row.code===code);
@@ -36,6 +47,74 @@ test('overview retains the actual game description independently of catalog goal
   assert.equal(result.tasks.find(row=>row.code==='B131').description,'【編成】艦隊を編成！\n出撃 & 勝利 ★');
   assert.equal(result.tasks.find(row=>row.id===999999).description,'情報\n不足');
   assert.equal(query([live('B131')]).tasks[0].description,'');
+});
+
+test('overview retains every other active game category without guessing catalog data',()=>{
+  const collision=live('B131');
+  const input=[
+    {api_no:999991,api_category:1,api_title:'编成',api_detail:'編成<br>第一艦隊',api_state:2,api_label_type:2,api_get_material:[10,0,0,0]},
+    {api_no:999992,api_category:5,api_title:'补给',api_state:3},
+    {api_no:999993,api_category:6,api_title:'未知工厂',api_state:2},
+    {api_no:999994,api_category:7,api_title:'改装',api_state:2},
+    {api_no:999995,api_category:42,api_title:'新类别',api_state:2},
+    {...collision,api_category:1,api_title:'编号重复的编成任务'},
+    {api_no:999996,api_category:5,api_title:'可接未接',api_state:1}
+  ];
+  const rows=query(input).tasks;
+  assert.equal(rows.length,6);
+  for(const id of [999991,999992,999993,999994,999995,collision.api_no]){
+    const row=rows.find(task=>task.id===id);assert(row);assert.equal(row.code,null);
+    assert.equal(row.fleetRequirements,null);assert.deepEqual(row.goals[0].destinations,[]);
+    assert.equal(row.rewards.reference,false);
+  }
+  assert.equal(rows.find(row=>row.id===999991).description,'編成\n第一艦隊');
+  assert.equal(rows.find(row=>row.id===999991).period,'daily');
+  assert.equal(rows.find(row=>row.id===999991).rewards.resources[0].amount,10);
+  assert.equal(rows.find(row=>row.id===999992).state,3);
+});
+
+test('other reference data requires matching game category, ID and title',()=>{
+  const live={api_no:101,api_category:1,api_title:'はじめての「編成」！',api_state:2,api_get_material:[99,0,0,0]};
+  const task=query([live]).tasks[0];
+  assert.equal(task.code,null);assert.equal(task.otherReference.code,'A1');
+  assert.equal(task.otherReference.description,'以2艘以上的阵容编成「舰队」');
+  assert.equal(task.otherReference.requirementsSource,'quest-planner-v4');
+  assert.equal(task.otherReference.requirements.conditions.predicate.groups[0].min,2);
+  assert.equal(task.rewards.reference,true);assert.equal(task.rewards.fixed[0].kind,11);
+  assert.deepEqual(task.rewards.resources.map(row=>row.amount),[99]);
+  for(const change of [{api_title:'不同任务'},{api_category:5}]){
+    const unmatched=query([{...live,...change}]).tasks[0];
+    assert.equal(unmatched.otherReference,undefined);assert.equal(unmatched.rewards.reference,false);
+  }
+  assert.equal(query([{...live,api_state:1}]).tasks.length,0);
+});
+
+test('reviewed F143 keeps the flagship, exact discard amounts and uncertain consumption separate',()=>{
+  const live={api_no:1170,api_category:6,api_title:'既存装備活用による対空兵装の開発',api_state:2};
+  const task=query([live]).tasks[0],reference=task.otherReference;
+  assert.equal(reference.code,'F143');assert.equal(reference.requirementsSource,'wiki-reviewed');
+  assert.deepEqual(reference.requirements.fleet.flagship,['北上改二','北上改三']);
+  assert.deepEqual(reference.requirements.operations.map(row=>row.quantity),[12,8,4]);
+  assert.deepEqual(reference.requirements.prepare.map(row=>row.quantity),[36,750,8]);
+  assert(reference.requirements.unresolved.length);
+  assert.deepEqual(task.rewards.resources.map(row=>row.amount),[300,100]);
+  assert.deepEqual(task.rewards.choices.map(group=>group.length),[3,3]);
+  assert(task.rewards.choices[1].some(item=>item.rewardType==='capacity'&&item.count===5));
+  assert.equal(query([{...live,api_title:'不同任务'}]).tasks[0].otherReference,undefined);
+});
+
+test('newer factory category matches F142 and F143 without relaxing ID or title checks',()=>{
+  const data=require('../../../data/quests/other.json').entries,ref=data.find(q=>q.id===1164);
+  const live={api_no:1164,api_category:11,api_title:ref.title,api_state:2,api_get_material:[0,200,1200,200]};
+  const task=query([live]).tasks[0];
+  assert.equal(task.category,'F');assert.equal(task.otherReference.code,'F142');assert.equal(task.progressCode,'F142');
+  assert.deepEqual(task.goals.map(g=>[g.label,g.count]),[['废弃 三式爆雷投射機',8],['废弃 三式水中探信儀',4],['废弃 12.7cm連装高角砲',8]]);
+  assert.deepEqual(task.rewards.choices.map(g=>g.length),[3,3]);
+  assert(task.rewards.choices[0].some(x=>x.rewardType==='capacity'&&x.count===8));
+  assert.equal(query([{...live,api_title:'不同任务'}]).tasks[0].otherReference,undefined);
+  assert.equal(query([{...live,api_category:5}]).tasks[0].otherReference,undefined);
+  const newer=query([{api_no:1170,api_category:11,api_title:'既存装備活用による対空兵装の開発',api_state:2}]).tasks[0];
+  assert.equal(newer.category,'F');assert.equal(newer.otherReference.code,'F143');
 });
 
 test('structured goals have stable identities independent of their position',()=>{
@@ -119,7 +198,8 @@ test('new preparation practices and factory task retain requirements and verifie
   const f=result.find(t=>t.code==='F144');assert.equal(f.category,'F');assert.equal(f.rewards.fixed[0].level,10);assert.equal(f.rewards.fixed[0].count,2);
   assert.deepEqual(f.goals.map(g=>g.kind),['factoryEquip','factoryEquip','factoryDiscard','factoryPrepare']);
   assert(f.goals.every(g=>!g.key&&g.count===undefined&&g.destinations.length===0));
-  assert.equal(listOverviewQuests({state:{},questState:{known:true,tasks:[{...seen[2],api_title:'不同任务'}]}}).tasks.length,0);
+  const unmatched=listOverviewQuests({state:{},questState:{known:true,tasks:[{...seen[2],api_title:'不同任务'}]}}).tasks[0];
+  assert.equal(unmatched.code,null);assert.equal(unmatched.category,'F');assert.equal(unmatched.rewards.reference,false);
 });
 
 test('salt-grilled saury practice presents the four A-rank objective and both reward choices',()=>{
@@ -144,6 +224,7 @@ test('saury collection rewards include both choices and prefer live game data',(
     assert(b1.some(item=>item.name===name&&item.kind===kind&&item.id===id),name);
   assert(b2.some(item=>item.name==='Vautour'&&item.kind===11&&item.id===1053));
   assert(get('2611B2').rewards.choices[1].some(item=>item.name==='熟練見張員'&&item.level===5&&item.count===2));
+  assert.deepEqual(get('2611B3').rewards.choices[0][2],{name:'试制甲板弹射器',kind:13,id:65,count:1});
   assert(get('2611B3').rewards.choices[1].some(item=>item.name==='二六式大漁旗'));
   const actual=read([{...live[0],api_get_material:[1,2,3,4],api_select_rewards:[[{name:'游戏奖励',count:1}]]}])[0].rewards;
   assert.deepEqual(actual.resources.map(item=>item.amount),[1,2,3,4]);
@@ -162,8 +243,8 @@ test('saury factory tasks identify their titles, consumptions and rewards withou
   assert.equal(second.rewards.fixed[0].name,'震電改二(艦戦型改二)');
   assert(second.rewards.choices[0].some(item=>item.name==='铝土'&&item.count===8800));
   assert(tasks.every(task=>task.goals.every(goal=>goal.known&&!goal.key&&goal.destinations.length===0)));
-  assert.equal(read([{...live[0],api_title:'其他任务'}]).length,0);
-  assert.equal(read(live,'2026-11-23T12:00:00+09:00').length,0);
+  assert.equal(read([{...live[0],api_title:'其他任务'}])[0].code,null);
+  assert(read(live,'2026-11-23T12:00:00+09:00').every(task=>task.code===null));
   const hidden=require('../../../src/ui/components/saury_visibility').isSauryTask;
   assert(tasks.every(hidden),'the saury display switch also hides the new factory tasks');
   const i18n=require('../../../src/shared/i18n'),display=require('../../../src/ui/i18n/quest_display');
@@ -335,4 +416,11 @@ test('active carrier and transport objectives both suggest the shared 2-1 A enco
   assert.equal(fallback.tasks.find(task=>task.code==='Bd5').goals[0].destinations[0].area,'2-2');
   assert.equal(destinations(byCode('Bd5').goals[0],'B',{},[{kind:'sinkEnemy',enemyGroup:'carrier',excludedNames:['軽母ヌ級']}])[0].area,'2-2',
     'the combined encounter must satisfy the other objective too');
+});
+
+test('factory task splits discard targets without repeating the entire instruction as another goal',()=>{
+  const q=require('../../../data/quests/other.json').entries.find(row=>row.id===678);
+  const state={questState:{known:true,tasks:[{api_no:q.id,api_title:q.title,api_category:q.category,api_state:2}]}};
+  const task=require('../../../src/domain/quests/quest_overview').listOverviewQuests({state}).tasks[0];
+  assert.deepEqual(task.goals.map(goal=>[goal.otherEvent,goal.count]),[['destory_item',3],['destory_item',5]]);
 });

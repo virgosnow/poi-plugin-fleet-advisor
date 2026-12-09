@@ -8039,6 +8039,7 @@
               "masterIds": [
                 545
               ],
+              "exactMasterIds": true,
               "formPolicy": "literal-wiki-reference"
             },
             "min": 1,
@@ -8049,20 +8050,6 @@
           {
             "kind": "freeSlots",
             "required": false
-          },
-          {
-            "kind": "count",
-            "selector": {
-              "kind": "ship",
-              "name": "Saratoga Mk.II Mod.2",
-              "masterIds": [
-                550
-              ],
-              "formPolicy": "literal-wiki-reference"
-            },
-            "min": 0,
-            "max": 0,
-            "scope": "fleetTotal"
           }
         ],
         "uniqueShipFamilies": true
@@ -11738,6 +11725,7 @@
               "masterIds": [
                 628
               ],
+              "exactMasterIds": true,
               "formPolicy": "literal-wiki-reference"
             },
             "min": 1,
@@ -11942,6 +11930,7 @@
               "masterIds": [
                 629
               ],
+              "exactMasterIds": true,
               "formPolicy": "literal-wiki-reference"
             },
             "min": 1,
@@ -12152,6 +12141,7 @@
               "masterIds": [
                 629
               ],
+              "exactMasterIds": true,
               "formPolicy": "literal-wiki-reference"
             },
             "min": 1
@@ -12858,6 +12848,7 @@
                   "masterIds": [
                     184
                   ],
+                  "exactMasterIds": true,
                   "formPolicy": "literal-wiki-reference"
                 },
                 {
@@ -13179,16 +13170,18 @@
                     "kind": "count",
                     "selector": {
                       "kind": "ship",
-                      "name": "雪風系（全既知形態）",
+                      "name": "雪風／雪風改／丹陽",
                       "masterIds": [
                         20,
                         228,
-                        651,
-                        656
-                      ]
+                        651
+                      ],
+                      "exactMasterIds": true,
+                      "matchUncertain": true
                     },
                     "min": 0,
                     "max": 0,
+                    "uncertain": true,
                     "positions": [
                       2,
                       3,
@@ -13210,6 +13203,7 @@
                       "masterIds": [
                         651
                       ],
+                      "exactMasterIds": true,
                       "formPolicy": "literal-wiki-reference"
                     },
                     "min": 1,
@@ -13254,10 +13248,13 @@
                       "masterIds": [
                         183,
                         321
-                      ]
+                      ],
+                      "exactMasterIds": true,
+                      "matchUncertain": true
                     },
                     "min": 0,
                     "max": 0,
+                    "uncertain": true,
                     "positions": [
                       2,
                       3,
@@ -13308,11 +13305,11 @@
         "reviews": [
           {
             "kind": "sourceReview",
-            "decision": "中日均支持大淀型或丹阳旗舰、另外三驱逐/海防、四图各两次S胜。日文对交叉随伴有未推进反例；提供两套避开反例的推荐：大淀型旗舰不带雪风系随伴，丹阳旗舰不带大淀系随伴。不把反例推断成游戏绝对禁用规则。"
+            "decision": "大淀型或丹阳旗舰、另三驱逐/海防、四图各两次S胜。交叉随伴有未推进报告，原因未确认；大淀旗舰配雪风改二有成功反例。未确认的随伴情况显示待确认，不视为确定禁用。"
           },
           {
             "kind": "englishWikiReview",
-            "decision": "英文支持大淀／丹阳旗舰、另加3驱逐或海防、四图各两次S胜，且明确雪风改二不代替丹阳。但没有解释交叉随伴反例，保留此前避开反例的两套推荐。"
+            "decision": "英文支持大淀／丹阳旗舰、另加3驱逐或海防、四图各两次S胜，且明确雪风改二不代替丹阳；交叉随伴限制仍需验证。"
           }
         ],
         "evidence": [
@@ -20818,6 +20815,56 @@
       "source": {
         "url": "https://wikiwiki.jp/kancolle/任務/出撃定期#id-By4",
         "crossCheckUrl": "https://zh.kcwiki.cn/wiki/任务"
+      }
+    },
+    {
+      "code": "By17",
+      "category": "B",
+      "period": "年常",
+      "title": "「第九戦隊」抜錨！前線展開せよッ！",
+      "ids": [1050],
+      "requireTitleMatch": true,
+      "fleet": {
+        "distinctCompositionGroups": true,
+        "allOf": [
+          {
+            "kind": "count",
+            "scope": "fleetTotal",
+            "selector": {"anyOf": [
+              {"kind": "ship", "name": "北上改二", "masterIds": [119], "formPolicy": "literal-wiki-reference"},
+              {"kind": "ship", "name": "北上改三", "masterIds": [1071], "formPolicy": "literal-wiki-reference"},
+              {"kind": "ship", "name": "大井改二", "masterIds": [118], "formPolicy": "literal-wiki-reference"}
+            ]},
+            "min": 1,
+            "positions": [1]
+          },
+          {
+            "kind": "count",
+            "selector": {"anyOf": [
+              {"kind": "ship", "name": "北上改二", "masterIds": [119], "formPolicy": "literal-wiki-reference"},
+              {"kind": "ship", "name": "北上改三", "masterIds": [1071], "formPolicy": "literal-wiki-reference"}
+            ]},
+            "min": 1
+          },
+          {
+            "kind": "count",
+            "selector": {"kind": "ship", "name": "大井改二", "masterIds": [118], "formPolicy": "literal-wiki-reference"},
+            "min": 1
+          },
+          {"kind": "count", "selector": {"kind": "shipType", "name": "駆逐艦", "stypeIds": [2]}, "min": 2},
+          {"kind": "freeSlots", "required": false}
+        ],
+        "uniqueShipFamilies": true
+      },
+      "goals": [
+        {"kind": "bossWin", "map": "1-4", "count": 1, "rankMin": "S"},
+        {"kind": "bossWin", "map": "2-1", "count": 1, "rankMin": "S"},
+        {"kind": "bossWin", "map": "2-2", "count": 1, "rankMin": "S"},
+        {"kind": "bossWin", "map": "2-3", "count": 1, "rankMin": "S"}
+      ],
+      "source": {
+        "url": "https://zekamashi.net/kancolle-kouryaku/daikyuusentai-zensen/",
+        "crossCheckUrl": "https://wikiwiki.jp/kancolle/任務/新着任務"
       }
     },
     {

@@ -20,6 +20,8 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 
 常驻任务的结构化固定和可选报酬取自 [cnxin/poi-plugin-quest-line](https://github.com/cnxin/poi-plugin-quest-line) 的任务资料，匹配任务游戏编号、Wiki 编号及日文名称后，仅提取奖励种类、编号、数量和改修等级；演习任务的内部 P 编号通过已核对的 Wiki C 编号匹配。来源快照哈希记录在 `data/quests/rewards.json`。该项目采用 MIT License，Copyright (c) 2026 cnxin，许可全文见 [SOURCE_LICENSE](data/quests/SOURCE_LICENSE)。资料来源和游戏名称的原有权利不因提取而改变。2026 南瓜任务报酬另按[日文 Wiki 新着任务](https://wikiwiki.jp/kancolle/任務/新着任務)记录，供玩家参考。
 
+其他任务的参考说明、资源和奖励也来自上述 MIT 任务资料；其中可匹配的结构化条件补充自 [kcwikizh/kcwiki-quest-data](https://github.com/kcwikizh/kcwiki-quest-data) 和 [AriakeRika/poi-plugin-quest-planner](https://github.com/AriakeRika/poi-plugin-quest-planner)。前者在 package.json 中声明 MIT License，许可文本见 [KCWIKI_SOURCE_LICENSE](data/quests/KCWIKI_SOURCE_LICENSE)；后者采用 MIT License，Copyright (c) 2026 Rika，许可全文见 [PLANNER_SOURCE_LICENSE](data/quests/PLANNER_SOURCE_LICENSE)。快照来源及哈希记录在 `data/quests/other.json`；各资料的更新日期不同，显示时必须同时匹配游戏编号和日文名称。
+
 ## 远征资料
 
 33、34 的支援类型、基础到达率和扣甲前攻击力参考[日文 Wiki 支援舰队](https://wikiwiki.jp/kancolle/支援艦隊)。基础到达率不含通信装备的额外判定。炮击与航空的命中率按双方单纵阵、[驱逐イ级后期型](https://m.kcwiki.cn/wiki/驱逐舰I级)的回避与运估算。对潜采用潜水ヨ级旗舰的实测参考值。命中公式与实测来源见[支援舰队的命中率](https://wikiwiki.jp/kancolle/命中と回避について#supporthit)。

@@ -1,9 +1,10 @@
 'use strict';
 const routeData=require('../../shared/route_data');
 const crypto=require('node:crypto');
+const {ids:discardIds,countDiscard}=require('../../domain/quests/other_discard');
 const {findDefinition,taskSnapshot}=require('../../domain/quests/quest_requirements');
 const {listOverviewQuests,missionId}=require('../../domain/quests/quest_overview');
-const {evaluateFleetRequirements}=require('../../domain/quests/fleet_requirements');
+const {evaluateFleetRequirements,familyIndex}=require('../../domain/quests/fleet_requirements');
 const {accountKey,cycle}=require('../persistence/quest_progress');
 const {normalizeName}=require('../../shared/name_matching');
 const enemyCatalog=require('../../../data/sortie/enemy_catalog.json');
@@ -71,9 +72,9 @@ function knownSinks(goal,ships,rank,result){
   return (flagship?1:0)+Math.max(0,sunk-(flagship?1:0)-nonTargets);
 }
 class QuestProgressObserver {
-  constructor({progress,now=()=>Date.now(),onChange=()=>{}}){this.progress=progress;this.now=now;this.onChange=onChange;this.sortie=null;this.practice=null;this.departures=new Map();this.consumed=new Map();this.account=null;}
-  sync(store){const key=accountKey(store);if(key!==this.account){this.account=key;this.sortie=null;this.practice=null;this.departures.clear();this.consumed.clear();}return key;}
-  resetSession(){this.account=null;this.sortie=null;this.practice=null;this.departures.clear();this.consumed.clear();}
+  constructor({progress,now=()=>Date.now(),onChange=()=>{}}){this.progress=progress;this.now=now;this.onChange=onChange;this.sortie=null;this.practice=null;this.departures=new Map();this.consumed=new Map();this.otherSeen=new Map();this.pendingDiscards=new Map();this.pendingModernizations=new Map();this.pendingFactoryResets=new Map();this.account=null;}
+  sync(store){const key=accountKey(store);if(key!==this.account){this.account=key;this.sortie=null;this.practice=null;this.departures.clear();this.consumed.clear();this.otherSeen.clear();this.pendingDiscards.clear();this.pendingModernizations.clear();this.pendingFactoryResets.clear();}return key;}
+  resetSession(){this.account=null;this.sortie=null;this.practice=null;this.departures.clear();this.consumed.clear();this.otherSeen.clear();this.pendingDiscards.clear();this.pendingModernizations.clear();this.pendingFactoryResets.clear();}
   // poi retains the active mission ID even when this plugin is enabled after
   // departure. Capture only in-flight voyages; task eligibility is checked
   // when the real result arrives, as tasks can be accepted after departure.
@@ -205,11 +206,182 @@ class QuestProgressObserver {
     const updates=candidates.filter(({task})=>active.has(`${task.id}:${task.code}`)).map(({task,display,amount})=>({task,goal:display,amount}));
     if(updates.length)void this.progress.incrementMany(store,updates).then(changed=>{if(changed)this.onChange();}).catch(()=>this.onChange());
   }
+  observeRequest(detail,store){
+    try{
+      if(!this.sync(store))return;
+      const path=String(detail?.path||'').split('?')[0];
+      if(['/kcsapi/api_req_hensei/change','/kcsapi/api_req_kaisou/slotset','/kcsapi/api_req_kaisou/unsetslot_all','/kcsapi/api_req_kaisou/slot_deprive'].includes(path)){
+        this.rememberFactoryReset(path,detail.body,store);return;
+      }
+      if(path==='/kcsapi/api_req_kaisou/powerup'){
+        const target=Number(post(detail.body,'api_id')),materials=discardIds(post(detail.body,'api_id_items'));
+        if(!Number.isSafeInteger(target)||target<=0||!materials.length||materials.includes(target))return;
+        const snapshot=taskSnapshot(store);if(!snapshot.known)return;
+        const type=id=>{const ship=store?.info?.ships?.[id];return Number(store?.const?.$ships?.[ship?.api_ship_id]?.api_stype)||0;};
+        const targetType=type(target),materialTypes=materials.map(type);if(!targetType||materialTypes.some(n=>!n))return;
+        const targetShip=store?.info?.ships?.[target],targetClass=Number(store?.const?.$ships?.[targetShip?.api_ship_id]?.api_ctype)||0;
+        const materialClasses=materials.map(id=>Number(store?.const?.$ships?.[store?.info?.ships?.[id]?.api_ship_id]?.api_ctype)||0);
+        const active=new Set(snapshot.tasks.filter(row=>Number(row.api_state)===2).map(row=>Number(row.api_no)));
+        const tasks=listOverviewQuests({state:store,now:this.now()}).tasks.filter(task=>task.progressCode&&active.has(task.id));
+        const key=`${target}:${materials.slice().sort((a,b)=>a-b).join(',')}`;
+        const mochiIds=Object.entries(store?.const?.$useitems||{}).filter(([,row])=>row?.api_name==='菱餅').map(([id])=>Number(id));
+        const mochi=mochiIds.length===1&&store?.info?.useitems&&typeof store.info.useitems==='object'?
+          Number(store.info.useitems[mochiIds[0]]?.api_count||0):null;
+        this.pendingModernizations.set(key,{at:this.now(),account:this.account,targetType,targetClass,materialTypes,materialClasses,mochi,
+          resources:Array.isArray(store?.info?.resources)?store.info.resources.slice(0,8):null,tasks});
+        if(this.pendingModernizations.size>20)this.pendingModernizations.delete(this.pendingModernizations.keys().next().value);return;
+      }
+      if(path!=='/kcsapi/api_req_kousyou/destroyitem2')return;
+      const itemIds=discardIds(post(detail.body,'api_slotitem_ids'));if(!itemIds.length)return;
+      const snapshot=taskSnapshot(store);if(!snapshot.known)return;
+      const items=itemIds.map(id=>{const raw=store?.info?.equips?.[id],master=store?.const?.$equips?.[raw?.api_slotitem_id];
+        return raw&&master?{masterId:Number(raw.api_slotitem_id),type:Number(master.api_type?.[2]),name:master.api_name,
+          locked:raw.api_locked,improvement:raw.api_level,proficiency:raw.api_alv}:null;});
+      // An absent master or stale inventory cannot establish what was discarded.
+      if(items.some(item=>!item||!Number.isSafeInteger(item.masterId)||item.masterId<=0))return;
+      const flagId=Number(store?.info?.fleets?.[0]?.api_ship?.[0]),ship=store?.info?.ships?.[flagId];
+      const flagship=store?.const?.$ships?.[ship?.api_ship_id]?.api_name||'';
+      const masters=store?.const?.$ships||{},findFamily=familyIndex(masters),familyMembers=new Map();
+      for(const [key,master] of Object.entries(masters)){
+        const id=Number(master?.api_id||key);if(!Number.isSafeInteger(id)||id<=0)continue;
+        const family=findFamily(id),members=familyMembers.get(family)||[];members.push(id);familyMembers.set(family,members);
+      }
+      const fleet=(store?.info?.fleets?.[0]?.api_ship||[]).map(id=>{
+        const ship=store?.info?.ships?.[id],master=masters[ship?.api_ship_id];if(!ship||!master)return null;
+        const masterId=Number(ship.api_ship_id);
+        return {masterId,name:master.api_name,type:Number(master.api_stype),classId:Number(master.api_ctype),level:Number(ship.api_lv),
+          family:familyMembers.get(findFamily(masterId))||[],slots:Array.isArray(ship.api_slot)?ship.api_slot.map(itemId=>{
+            const item=store?.info?.equips?.[itemId];return item?{id:Number(itemId),masterId:Number(item.api_slotitem_id),name:store?.const?.$equips?.[item.api_slotitem_id]?.api_name,
+              improvement:item.api_level,proficiency:item.api_alv,locked:item.api_locked}:null;
+          }):null};
+      });
+      const active=new Set(snapshot.tasks.filter(row=>Number(row.api_state)===2).map(row=>Number(row.api_no)));
+      const tasks=listOverviewQuests({state:store,now:this.now()}).tasks.filter(task=>task.progressCode&&active.has(task.id));
+      const key=itemIds.slice().sort((a,b)=>a-b).join(',');
+      const ships=store?.info?.ships,airbases=store?.info?.airbase;
+      let inventory=null;
+      if(ships&&typeof ships==='object'&&Object.values(ships).every(ship=>Array.isArray(ship?.api_slot))&&Array.isArray(airbases)){
+        const occupied=new Set([...itemIds,...Object.values(ships).flatMap(ship=>[...ship.api_slot,ship.api_slot_ex]),
+          ...airbases.flatMap(base=>(base.api_plane_info||[]).map(plane=>plane.api_slotid))].map(Number));
+        inventory=Object.entries(store.info.equips||{}).flatMap(([id,item])=>item?.api_locked===0&&!occupied.has(Number(id))&&Number(item.api_slotitem_id)>0?
+          [{id:Number(id),masterId:Number(item.api_slotitem_id),name:store?.const?.$equips?.[item.api_slotitem_id]?.api_name,
+            locked:item.api_locked,improvement:item.api_level,proficiency:item.api_alv}]:[]);
+      }
+      this.pendingDiscards.set(key,{at:this.now(),account:this.account,items,inventory,flagship,fleet,resources:Array.isArray(store?.info?.resources)?store.info.resources.slice(0,8):null,
+        fcoin:store?.info?.basic?.api_fcoin,useitemNames:Object.fromEntries(Object.entries(store?.const?.$useitems||{}).filter(([,row])=>row?.api_name).map(([id,row])=>[row.api_name,Number(id)])),
+        useitems:Object.fromEntries(Object.entries(store?.info?.useitems||{}).map(([id,row])=>[id,{api_count:row?.api_count}])),tasks});
+      if(this.pendingDiscards.size>20)this.pendingDiscards.delete(this.pendingDiscards.keys().next().value);
+    }catch(_){/* Never throw into poi's event dispatcher. */}
+  }
+  factoryResetKey(path,body){
+    const keys=path.endsWith('/change')?['api_id','api_ship_idx','api_ship_id']:
+      path.endsWith('/slotset')?['api_id','api_slot_idx','api_item_id']:
+      path.endsWith('/slot_deprive')?['api_set_ship','api_set_idx','api_set_slot_kind','api_unset_ship','api_unset_idx','api_unset_slot_kind']:['api_id'];
+    const values=keys.map(key=>post(body,key));
+    if(values.some(value=>value===null||value===undefined||! /^-?\d+$/.test(String(value))))return null;
+    return `${path}:${values.map(Number).join(':')}`;
+  }
+  rememberFactoryReset(path,body,store){
+    const snapshot=taskSnapshot(store),task=snapshot.known&&snapshot.tasks.find(row=>Number(row.api_no)===1137&&[2,3].includes(Number(row.api_state)));
+    // F123 is documented to reset progress when its secretary or first-slot
+    // equipment is removed. Do not discard the record for unrelated edits.
+    if(!task||!require('../../domain/quests/other_catalog').findOtherReference(task))return;
+    const flagship=Number(store?.info?.fleets?.[0]?.api_ship?.[0]),ship=store?.info?.ships?.[flagship];
+    if(!flagship||!ship)return;
+    const id=Number(post(body,'api_id')),slot=Number(post(body,'api_slot_idx')),item=Number(post(body,'api_item_id'));
+    let changes=false;
+    if(path.endsWith('/change')){
+      const index=Number(post(body,'api_ship_idx')),next=Number(post(body,'api_ship_id'));
+      changes=id===1&&index===0&&next!==flagship||id!==1&&next===flagship;
+    }else if(path.endsWith('/slotset'))changes=id===flagship&&slot===0&&item!==Number(ship.api_slot?.[0]);
+    else if(path.endsWith('/slot_deprive'))changes=
+      Number(post(body,'api_unset_ship'))===flagship&&Number(post(body,'api_unset_idx'))===0&&Number(post(body,'api_unset_slot_kind'))===0||
+      Number(post(body,'api_set_ship'))===flagship&&Number(post(body,'api_set_idx'))===0&&Number(post(body,'api_set_slot_kind'))===0;
+    else changes=id===flagship&&Number(ship.api_slot?.[0])>0;
+    const key=this.factoryResetKey(path,body);if(!changes||!key)return;
+    this.pendingFactoryResets.set(key,{at:this.now(),account:this.account});
+    if(this.pendingFactoryResets.size>20)this.pendingFactoryResets.delete(this.pendingFactoryResets.keys().next().value);
+  }
+  finishFactoryReset(path,detail,store,success){
+    const key=this.factoryResetKey(path,detail?.postBody),pending=key&&this.pendingFactoryResets.get(key);
+    if(key)this.pendingFactoryResets.delete(key);
+    if(!success||!pending||pending.account!==this.account||this.now()<pending.at||this.now()-pending.at>30000)return;
+    void this.progress.clearTask(store,1137).then(()=>this.onChange()).catch(()=>this.onChange());
+  }
+  recordDiscard(detail,store){
+    const itemIds=discardIds(post(detail?.postBody,'api_slotitem_ids'));if(!itemIds.length)return;
+    const key=itemIds.slice().sort((a,b)=>a-b).join(','),snapshot=this.pendingDiscards.get(key);this.pendingDiscards.delete(key);
+    if(!snapshot||snapshot.account!==this.account||this.now()<snapshot.at||this.now()-snapshot.at>30000)return;
+    const updates=snapshot.tasks.flatMap(task=>task.goals.filter(goal=>goal.otherEvent==='destory_item').flatMap(goal=>{
+      const amount=countDiscard(task,goal,snapshot);return amount>0?[{task,goal,amount}]:[];
+    }));
+    if(updates.length)void this.progress.incrementMany(store,updates).then(changed=>{if(changed)this.onChange();}).catch(()=>this.onChange());
+  }
+  recordModernization(detail,store,body){
+    const target=Number(post(detail?.postBody,'api_id')),materials=discardIds(post(detail?.postBody,'api_id_items'));
+    if(!target||!materials.length)return;
+    const key=`${target}:${materials.slice().sort((a,b)=>a-b).join(',')}`;
+    const snapshot=this.pendingModernizations.get(key);this.pendingModernizations.delete(key);
+    if(Number(body?.api_powerup_flag)!==1||!snapshot||snapshot.account!==this.account||this.now()<snapshot.at||this.now()-snapshot.at>30000)return;
+    const definitions={705:{target:[11,18],material:[7,11,18],count:5,resources:{2:5500,3:2500}},
+      714:{target:[2],material:[2],count:3},715:{target:[2],material:[3],count:3},
+      716:{target:[3,4,21],material:[3,4,21],count:3},717:{target:[3,4,21],material:[5,6],count:3},
+      718:{targetClass:9,material:[3,4,21],count:3},719:{targetClass:9,material:[5,6],count:4},
+      706:{target:[1],material:[2],count:5,resources:{2:555,3:555}},707:{target:[2],material:[3],count:3,resources:{2:303,3:303}},708:{target:[1],material:[2],count:5,resources:{2:3030,3:3030}},
+      709:{target:[2],targetClass:12,material:[3],materialClass:[16],count:3,atLeast:true,mochi:6},
+      710:{target:[2],materialClass:[28],count:4},711:{target:[2],targetClass:1,materialClass:[12],count:5},
+      712:{target:[5,6],material:[3],count:4},713:{target:[11],material:[7],count:5},
+      720:{targetClass:38,material:[5,6],count:3,atLeast:true,resources:{6:24}}};
+    const updates=snapshot.tasks.flatMap(task=>{
+      const rule=definitions[task.id];if(!rule||rule.target&&!rule.target.includes(snapshot.targetType)||rule.targetClass&&rule.targetClass!==snapshot.targetClass||(rule.atLeast?snapshot.materialTypes.length<rule.count:snapshot.materialTypes.length!==rule.count)||
+        rule.material&&snapshot.materialTypes.some(type=>!rule.material.includes(type))||rule.materialClass&&snapshot.materialClasses.some(type=>!rule.materialClass.includes(type))||
+        rule.mochi!=null&&(!Number.isSafeInteger(snapshot.mochi)||snapshot.mochi<rule.mochi)||Object.entries(rule.resources||{}).some(([i,n])=>
+          !Number.isSafeInteger(snapshot.resources?.[i])||snapshot.resources[i]<n))return [];
+      return task.goals.filter(goal=>goal.otherEvent==='remodel_ship').map(goal=>({task,goal,amount:1}));
+    });
+    if(updates.length)void this.progress.incrementMany(store,updates).then(changed=>{if(changed)this.onChange();}).catch(()=>this.onChange());
+  }
+  recordOther(store,detail,api,body){
+    const ids=key=>{const value=String(post(detail.postBody,key)||'');
+      if(!/^\d+(?:,\d+)*$/.test(value))return [];
+      const numbers=value.split(',').map(Number);
+      return numbers.every(n=>Number.isSafeInteger(n)&&n>0)&&new Set(numbers).size===numbers.length?numbers:[];};
+    let event=null,amount=0;
+    if(api==='/kcsapi/api_req_nyukyo/start'&&Number(post(detail.postBody,'api_ship_id'))>0){event='repair';amount=1;}
+    else if(api==='/kcsapi/api_req_hokyu/charge'&&ids('api_id_items').length){event='supply';amount=1;}
+    else if(api==='/kcsapi/api_req_kousyou/createitem'&&Array.isArray(body.api_get_items)&&body.api_get_items.length){event='create_item';amount=body.api_get_items.length;}
+    else if(api==='/kcsapi/api_req_kousyou/createship'){event='create_ship';amount=1;}
+    else if(api==='/kcsapi/api_req_kousyou/destroyship'&&ids('api_ship_id').length){event='destroy_ship';amount=ids('api_ship_id').length;}
+    else if(api==='/kcsapi/api_req_kousyou/destroyitem2'&&ids('api_slotitem_ids').length===1){event='destory_item';amount=1;}
+    else if(api==='/kcsapi/api_req_kousyou/remodel_slot'&&Number(body.api_remodel_flag)>0){event='remodel_item';amount=1;}
+    else if(api==='/kcsapi/api_req_kaisou/powerup'&&Number(body.api_powerup_flag)===1){event='remodel_ship';amount=1;}
+    if(!event||!Number.isSafeInteger(amount)||amount<=0)return;
+    // A timestamp supplied by poi identifies duplicate dispatch of the same response.
+    if(Number.isFinite(detail.time)){
+      const key=`${api}:${detail.time}`;if(this.otherSeen.has(key))return;
+      this.otherSeen.set(key,true);if(this.otherSeen.size>100)this.otherSeen.delete(this.otherSeen.keys().next().value);
+    }
+    const snapshot=taskSnapshot(store);if(!snapshot.known)return;
+    const active=new Set(snapshot.tasks.filter(row=>Number(row.api_state)===2).map(row=>Number(row.api_no)));
+    const tasks=listOverviewQuests({state:store,now:this.now()}).tasks;
+    const updates=tasks.filter(task=>task.progressCode&&active.has(task.id)).flatMap(task=>
+      task.goals.filter(goal=>goal.otherTracked&&goal.otherEvent===event).map(goal=>({task,goal,amount})));
+    if(updates.length)void this.progress.incrementMany(store,updates).then(changed=>{if(changed)this.onChange();}).catch(()=>this.onChange());
+  }
   observe(detail,store){
     try{
       if(!this.sync(store))return;
       const api=String(detail?.path||'').split('?')[0],body=detail?.body?.api_data||detail?.body;
-      if(!body||detail?.body?.api_result!=null&&Number(detail.body.api_result)!==1)return;
+      const success=!!body&&(detail?.body?.api_result==null||Number(detail.body.api_result)===1);
+      if(['/kcsapi/api_req_hensei/change','/kcsapi/api_req_kaisou/slotset','/kcsapi/api_req_kaisou/unsetslot_all','/kcsapi/api_req_kaisou/slot_deprive'].includes(api))
+        this.finishFactoryReset(api,detail,store,success);
+      if(!success){
+        if(api==='/kcsapi/api_req_kousyou/destroyitem2'){const ids=discardIds(post(detail?.postBody,'api_slotitem_ids'));this.pendingDiscards.delete(ids.slice().sort((a,b)=>a-b).join(','));}
+        if(api==='/kcsapi/api_req_kaisou/powerup'){const target=Number(post(detail?.postBody,'api_id')),ids=discardIds(post(detail?.postBody,'api_id_items'));this.pendingModernizations.delete(`${target}:${ids.slice().sort((a,b)=>a-b).join(',')}`);}return;
+      }
+      if(api==='/kcsapi/api_req_kousyou/destroyitem2')this.recordDiscard(detail,store);
+      if(api==='/kcsapi/api_req_kaisou/powerup')this.recordModernization(detail,store,body);
+      this.recordOther(store,detail,api,body);
       if(api==='/kcsapi/api_get_member/questlist'){
         if(Array.isArray(body.api_list))void this.progress.reconcile(store,body.api_list).then(()=>this.onChange()).catch(()=>this.onChange());
       }else if(api==='/kcsapi/api_req_quest/clearitemget'){
@@ -231,10 +403,10 @@ class QuestProgressObserver {
         this.sortie=deck>0&&area>0&&map>0?{deck,map:`${area}-${map}`,phase:Number.isInteger(phase)&&phase>0?phase:null,gauge,prepared:this.eligible(store,deck),node:null,boss:null,eventId:null,consumed:false}:null;
         if(this.sortie){this.node(body,store);this.record(store,this.sortie.prepared,'departSortie',goal=>!goal.map||goal.map==='any'||goal.map===this.sortie.map);}
       }else if(api==='/kcsapi/api_req_map/next')this.node(body,store);
-      else if(['/kcsapi/api_req_sortie/battle','/kcsapi/api_req_sortie/airbattle','/kcsapi/api_req_sortie/ld_airbattle','/kcsapi/api_req_sortie/night_to_day','/kcsapi/api_req_battle_midnight/sp_midnight'].includes(api)&&this.sortie&&this.sortie.node!==null&&!this.sortie.consumed){
+      else if(['/kcsapi/api_req_sortie/battle','/kcsapi/api_req_sortie/airbattle','/kcsapi/api_req_sortie/ld_airbattle','/kcsapi/api_req_sortie/night_to_day','/kcsapi/api_req_battle_midnight/sp_midnight','/kcsapi/api_req_combined_battle/ec_battle'].includes(api)&&this.sortie&&this.sortie.node!==null&&!this.sortie.consumed){
         observeEnemies(this.sortie,body.api_ship_ke,Number(store?.sortie?.combinedFlag)>0||Array.isArray(body.api_ship_ke_combined));
       }
-      else if(api==='/kcsapi/api_req_sortie/battleresult'&&this.sortie&&!this.sortie.consumed){
+      else if(['/kcsapi/api_req_sortie/battleresult','/kcsapi/api_req_combined_battle/battleresult'].includes(api)&&this.sortie&&!this.sortie.consumed){
         const s=this.sortie,combined=Number(store?.sortie?.combinedFlag)>0||Array.isArray(body.api_ship_id_combined);
         // A result's main-fleet IDs alone cannot prove the enemy had no escort.
         // Require an observed non-combined battle packet first.

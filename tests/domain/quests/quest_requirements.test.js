@@ -31,6 +31,62 @@ test('related quest count matches full results without reading fleet or equipmen
 });
 const codeList=answer=>answer.tasks.map(task=>task.code);
 
+test('By17 accepts either specified flagship, requires both ships and two destroyers',()=>{
+  const {state,add}=fixture(),q=byCode.get('By17');
+  const kita2=add(1,119,'北上改二',3),kita3=add(2,1071,'北上改三',3),oi=add(3,118,'大井改二',3);
+  const dd1=add(4,401,'驱逐一',2),dd2=add(5,402,'驱逐二',2),other=add(6,403,'其他舰',3);
+  const evaluate=ships=>evaluateFleetRequirements(q.fleet,state,ships,1).status;
+  for(const ships of [[kita2,oi,dd1,dd2],[kita3,oi,dd1,dd2],[oi,kita2,dd1,dd2],[oi,kita3,dd1,dd2]])assert.equal(evaluate(ships),'met');
+  for(const ships of [[other,kita2,oi,dd1,dd2],[kita2,dd1,dd2],[oi,dd1,dd2],[kita2,oi,dd1]])assert.equal(evaluate(ships),'unmet');
+  assert.deepEqual(q.goals.map(g=>[g.map,g.rankMin,g.count]),[['1-4','S',1],['2-1','S',1],['2-2','S',1],['2-3','S',1]]);
+});
+
+test('B106 requires the exact Saratoga Mk.II flagship and one 6-5 boss S win',()=>{
+  const {state,add}=fixture(),quest=byCode.get('B106');
+  const mk2=add(1,545,'Saratoga Mk.II',11,{api_aftershipid:550});
+  const mod2=add(2,550,'Saratoga Mk.II Mod.2',18);
+  const escort=add(3,600,'其他舰',2);
+  const evaluate=(slots,deck=1)=>evaluateFleetRequirements(quest.fleet,state,slots,deck);
+  assert.deepEqual(quest.goals,[{kind:'bossWin',map:'6-5',count:1,rankMin:'S'}]);
+  assert.equal(evaluate([mk2,escort]).status,'met');
+  assert.equal(evaluate([mod2,escort]).status,'unmet');
+  assert.equal(evaluate([escort,mk2]).status,'unmet');
+  assert.equal(evaluate([mk2,escort],2).status,'unmet');
+  assert.equal(evaluate([mk2]).checks.some(check=>check.label.includes('不得编入')),false);
+  delete state.const.$ships[545];
+  assert.equal(evaluate([mk2]).status,'unknown');
+});
+
+test('specific remodels distinguish Fletcher, Taigei and Tanyang from their other forms',()=>{
+  const {state,add}=fixture();
+  const mod2=add(1,628,'Fletcher改 Mod.2',2,{api_aftershipid:629});
+  const mk2=add(2,629,'Fletcher Mk.II',2);
+  const foreign=[396,397,433].map((id,i)=>add(10+i,id,`foreign${i}`,2));
+  const status=(code,slots)=>evaluateFleetRequirements(byCode.get(code).fleet,state,slots,1).status;
+  assert.equal(status('B148',[mod2,...foreign.slice(0,2)]),'met');
+  assert.equal(status('B148',[mk2,...foreign.slice(0,2)]),'unmet');
+  assert.equal(status('B149',[mk2,...foreign.slice(0,2)]),'met');
+  assert.equal(status('B149',[mod2,...foreign.slice(0,2)]),'unmet');
+  assert.equal(status('B150',[...foreign,mk2]),'met');
+  assert.equal(status('B150',[...foreign,mod2]),'unmet');
+  const taigei=add(20,184,'大鯨',20,{api_aftershipid:185}),ryuho=add(21,185,'龍鳳',7);
+  const subs=[add(22,400,'潜水舰一',13),add(23,401,'潜水舰二',13)];
+  assert.equal(status('B156',[taigei,...subs]),'met');
+  assert.equal(status('B156',[ryuho,...subs]),'unmet');
+  const tanyang=add(30,651,'丹陽',2,{api_aftershipid:656}),yukikaze=add(31,656,'雪風改二',2);
+  const escorts=[add(32,410,'驱逐一',2),add(33,411,'驱逐二',2),add(34,412,'驱逐三',2)];
+  const oyodo=add(35,183,'大淀',3,{api_ctype:52});
+  assert.equal(status('B159',[tanyang,...escorts]),'met');
+  assert.equal(status('B159',[yukikaze,...escorts]),'unmet');
+  assert.equal(status('B159',[oyodo,yukikaze,...escorts]),'met','reported successful Yukikaze Kai Ni escort must not be prohibited');
+  const snow=add(36,228,'雪風改',2,{api_aftershipid:651});
+  assert.equal(status('B159',[oyodo,snow,...escorts]),'unknown','unconfirmed escort reports are not certain failures');
+  assert.equal(status('B159',[tanyang,oyodo,...escorts]),'unknown');
+  const labels=evaluateFleetRequirements(byCode.get('B159').fleet,state,[oyodo,snow,...escorts],1).checks.map(check=>check.label).join(' ');
+  assert.match(labels,/限制待确认/);
+  assert.doesNotMatch(labels,/不得编入/);
+});
+
 test('reviewed fleet rules retain alternate compositions and unrestricted positions',()=>{
   const {state,add}=fixture();
   const ships=Array.from({length:6},(_,i)=>add(i+1,100+i,`海防${i}`,1));
@@ -397,8 +453,8 @@ test('other duplicate numeric IDs are disambiguated by title',()=>{
 });
 
 test('imported scope and provenance are complete without raw page content',()=>{
-  assert.equal(DATA.quests.length,378);
-  assert.equal(DATA.quests.filter(q=>q.category==='B').length,273);
+  assert.equal(DATA.quests.length,379);
+  assert.equal(DATA.quests.filter(q=>q.category==='B').length,274);
   assert.equal(DATA.quests.filter(q=>q.category==='C').length,62);
   assert.equal(DATA.quests.filter(q=>q.category==='D').length,43);
   assert.ok(DATA.source.sources.every(source=>source.url&&source.sha256));

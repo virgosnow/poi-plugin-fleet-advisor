@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": 1170,
+      "title": "既存装備活用による対空兵装の開発",
+      "category": 6,
+      "code": "F143",
+      "period": "单次",
+      "description": "第一舰队旗舰配置北上改二或北上改三，废弃12.7cm連装高角砲×12、8cm高角砲×8、25mm三連装機銃×4；准备开发资材×36、弹药×750、改修资材×8。",
+      "requirementsSource": "wiki-reviewed",
+      "requirements": {
+        "fleet": {
+          "fleetIndex": 1,
+          "flagship": ["北上改二", "北上改三"]
+        },
+        "operations": [
+          {"kind": "discardEquipment", "name": "12.7cm連装高角砲", "quantity": 12},
+          {"kind": "discardEquipment", "name": "8cm高角砲", "quantity": 8},
+          {"kind": "discardEquipment", "name": "25mm三連装機銃", "quantity": 4}
+        ],
+        "prepare": [
+          {"name": "开发资材", "quantity": 36},
+          {"name": "弹药", "quantity": 750},
+          {"name": "改修资材", "quantity": 8}
+        ],
+        "unresolved": ["准备物资的消耗与旗舰检查时机尚未确认"]
+      },
+      "resources": [0, 0, 300, 100],
+      "rewards": {
+        "fixed": [],
+        "choices": [
+          [
+            {"name": "新型兵装资材", "count": 3},
+            {"name": "12.7cm単装高角砲改二", "count": 1, "level": 3},
+            {"name": "新型航空兵装资材", "count": 3}
+          ],
+          [
+            {"name": "25mm三連装機銃 集中配備", "count": 1, "level": 4},
+            {"name": "12.7cm単装高角砲改三", "count": 1},
+            {"name": "装备栏位", "count": 5, "rewardType": "capacity"}
+          ]
+        ]
+      },
+      "source": {
+        "url": "https://wikiwiki.jp/kancolle/任務/工廠任務#id-F143",
+        "crossCheckUrl": "https://zekamashi.net/kancolle-kouryaku/kisonsoubi-taikuuheisoukaihatu/",
+        "idSource": "https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json"
+      }
+    }
+  ]
+}

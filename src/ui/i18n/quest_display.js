@@ -71,6 +71,35 @@ const rows={
  'quest.item.expansion':['補強増設','補強增設'],
  '秋刀鱼库存：{count} / {total}':['秋刀魚の所持数：{count} / {total}','秋刀魚持有數：{count} / {total}'],
  '秋刀鱼库存待同步':['秋刀魚の所持数を同期中','秋刀魚持有數待同步'],
+ '当前持有：{count} / {total}':['現在の所持数：{count} / {total}','目前持有：{count} / {total}'],
+ '当前装备：{count} / {total}':['現在の装備：{count} / {total}','目前裝備：{count} / {total}'],
+ '库存待同步':['所持数を同期中','持有數待同步'],
+ '熟练度最大':['熟練度最大','熟練度最大'], '未上锁':['ロック解除','未上鎖'],
+ '未配置在基地航空队':['基地航空隊に未配備','未配置在基地航空隊'],
+ '★{level}以上':['★{level}以上','★{level}以上'],
+ '旗舰装备 {name}':['旗艦に {name}を装備','旗艦裝備 {name}'],
+ '旗舰第 {slot} 槽及以后装备 {name}':['旗艦の第{slot}スロット以降に {name}を装備','旗艦第 {slot} 格及以後裝備 {name}'],
+ '，其余普通槽位留空':['、他の通常スロットは空にする','，其餘普通槽位留空'],
+ '旗舰装备 {name}（达成时消耗）':['旗艦に {name}を装備（達成時に消費）','旗艦裝備 {name}（達成時消耗）'],
+ '旗舰第 {slot} 槽装备 {name}':['旗艦の第{slot}スロットに {name}を装備','旗艦第 {slot} 格裝備 {name}'],
+ '废弃装备（按次数）':['装備を廃棄（回数）','廢棄裝備（按次數）'],
+ '用航空母舰 ×5 同时改修正规或装甲空母':['空母5隻を同時使用して正規／装甲空母を改修','用航空母艦 ×5 同時改修正規或裝甲空母'],
+ '用驱逐舰 ×3 同时改修驱逐舰':['駆逐艦3隻を同時使用して駆逐艦を改修','用驅逐艦 ×3 同時改修驅逐艦'],
+ '用轻巡 ×3 同时改修驱逐舰':['軽巡3隻を同時使用して駆逐艦を改修','用輕巡 ×3 同時改修驅逐艦'],
+ '用轻巡级 ×3 同时改修轻巡级':['軽巡級3隻を同時使用して軽巡級を改修','用輕巡級 ×3 同時改修輕巡級'],
+ '用重巡级 ×3 同时改修轻巡级':['重巡級3隻を同時使用して軽巡級を改修','用重巡級 ×3 同時改修輕巡級'],
+ '用轻巡级 ×3 同时改修最上型':['軽巡級3隻を同時使用して最上型を改修','用輕巡級 ×3 同時改修最上型'],
+ '用重巡级 ×4 同时改修最上型':['重巡級4隻を同時使用して最上型を改修','用重巡級 ×4 同時改修最上型'],
+ '用驱逐舰 ×5 同时改修海防舰':['駆逐艦5隻を同時使用して海防艦を改修','用驅逐艦 ×5 同時改修海防艦'],
+ '用川内型轻巡 ≥3 艘同时改修吹雪型':['川内型3隻以上を同時使用して吹雪型を改修','用川內型輕巡 ≥3 艘同時改修吹雪型'],
+ '用睦月型驱逐舰 ×4 同时改修驱逐舰':['睦月型4隻を同時使用して駆逐艦を改修','用睦月型驅逐艦 ×4 同時改修驅逐艦'],
+ '用吹雪型驱逐舰 ×5 同时改修绫波型':['吹雪型5隻を同時使用して綾波型を改修','用吹雪型驅逐艦 ×5 同時改修綾波型'],
+ '用轻巡 ×4 同时改修重巡级':['軽巡4隻を同時使用して重巡級を改修','用輕巡 ×4 同時改修重巡級'],
+ '用轻空母 ×5 同时改修正规空母':['軽空母5隻を同時使用して正規空母を改修','用輕空母 ×5 同時改修正規空母'],
+ '用重巡级 ≥3 艘同时改修夕云型':['重巡級3隻以上を同時使用して夕雲型を改修','用重巡級 ≥3 艘同時改修夕雲型'],
+ '准备 {name} ×{count}（达成时消耗）':['{name} ×{count}を準備（達成時に消費）','準備 {name} ×{count}（達成時消耗）'],
+ '准备 {name} ×{count}':['{name} ×{count}を準備','準備 {name} ×{count}'],
+ '旗舰第 {slot} 槽装备 {name}（达成时消耗）':['旗艦の第{slot}スロットに {name}を装備（達成時に消費）','旗艦第 {slot} 格裝備 {name}（達成時消耗）'],
  'quest.item.newArmament':['新型兵装資材','新型兵裝資材'],
  'quest.item.airArmament':['新型航空兵装資材','新型航空兵裝資材'],'quest.item.saury':['秋刀魚','秋刀魚'],
  'quest.levelMinimum':[' ★{level}以上',' ★{level}以上'],
@@ -82,6 +111,8 @@ const rows={
 for(const [key,[ja,tw]] of Object.entries(rows)){registerCatalog('ja',{[key]:ja});registerCatalog('zh-TW',{[key]:tw});}
 // Stable IDs describe task rules; translated words are presentation only.
 const structured={
+  'quest.composition.fourOnly':['舰队只能编入指定的4艘','指定された4隻のみで編成','艦隊只能編入指定的4艘'],
+  'quest.composition.eleventh':['吹雪、白雪、初雪、丛云、深雪中任选4艘，舰队仅限4艘','吹雪・白雪・初雪・叢雲・深雪から4隻のみで編成','吹雪、白雪、初雪、叢雲、深雪中任選4艘，艦隊僅限4艘'],
   'quest.type.escort':['海防','海防艦','海防艦'],'quest.type.destroyer':['驱逐','駆逐艦','驅逐艦'],
   'quest.type.lightCruiser':['轻巡','軽巡','輕巡'],'quest.type.torpedoCruiser':['雷巡','雷巡','雷巡'],
   'quest.type.heavyCruiser':['重巡','重巡','重巡'],'quest.type.aviationCruiser':['航巡','航巡','航巡'],
@@ -96,12 +127,17 @@ const structured={
   'quest.class.fletcherButler':['Fletcher级／John C.Butler级','Fletcher級／John C.Butler級','Fletcher級／John C.Butler級'],
   'quest.class.french':['法国舰','フランス艦','法國艦'],
   'quest.selector.unknown':['指定舰娘','指定艦娘','指定艦娘'],
+  'quest.selector.anyShip':['舰娘','艦娘','艦娘'],
+  'quest.currentFleet':['当前查看：第{n}舰队','表示中：第{n}艦隊','目前查看：第{n}艦隊'],
+  'quest.allSpeed':['全舰高速以上','全艦高速以上','全艦高速以上'],
+  'quest.combinedCarrier':['空母机动部队联合舰队','空母機動部隊の連合艦隊','空母機動部隊聯合艦隊'],
   'quest.rule.unknown':['条件待确认','条件は要確認','條件待確認'],
   'quest.rule.free':['自由舰位','自由枠','自由艦位'],
   'quest.join.and':['且','かつ','且'],'quest.join.or':[' 或 ',' または ',' 或 '],
   'quest.rule.choose':['任选：{options}','いずれか：{options}','任選：{options}'],
   'quest.rule.not':['非{name}','{name}以外','非{name}'],
   'quest.rule.level':['等级≥{n}','レベル≥{n}','等級≥{n}'],
+  'quest.rule.levelRange':['等级{min}–{max}','レベル{min}–{max}','等級{min}–{max}'],
   'quest.rule.speed':['速力≥{value}','速力≥{value}','速力≥{value}'],
   'quest.rule.fleetSize':['舰数{sign}{count}','艦数{sign}{count}','艦數{sign}{count}'],
   'quest.rule.fleetIndex':['第{n}舰队','第{n}艦隊','第{n}艦隊'],
@@ -127,13 +163,14 @@ function structuredSelector(selector={}){
   if(selector.allOf)return selector.allOf.filter(s=>s.kind!=='shipType'||s.stypeIds?.length<20).map(structuredSelector).join(t('quest.join.and'));
   const type=id=>shipTypes[id]?t(`quest.type.${shipTypes[id]}`):t('quest.rule.unknownType',{n:id});
   switch(selector.kind){
-    case 'ship':return selector.name||t('quest.selector.unknown');
+    case 'ship':case 'shipFamily':return selector.name||t('quest.selector.unknown');
+    case 'anyShip':return t('quest.selector.anyShip');
     case 'shipClass':{const key=(selector.ctypeIds||[]).slice().sort((a,b)=>a-b).join(',');
       return classGroups[key]?t(`quest.class.${classGroups[key]}`):selector.name||t('quest.selector.unknown');}
     case 'shipType':return (selector.stypeIds||[]).map(type).join('／');
     case 'shipTypeExclusion':return t('quest.rule.not',{name:(selector.stypeIds||[]).map(type).join('／')});
     case 'country':return getLocale()==='zh-CN'?(countryCN[selector.code]||`${selector.code}舰`):countries[selector.code]?t(countries[selector.code]):`${selector.code}艦`;
-    case 'level':return t('quest.rule.level',{n:selector.min});
+    case 'level':return selector.max!==undefined?t('quest.rule.levelRange',{min:selector.min,max:selector.max}):t('quest.rule.level',{n:selector.min});
     case 'speed':return t('quest.rule.speed',{value:t(({5:'低速',10:'高速',15:'高速强化',20:'最速'})[selector.min]||String(selector.min))});
     case 'remodelName':return selector.contains;
     default:return t('quest.rule.unknown');
@@ -148,6 +185,8 @@ function fleetRule(rule={}){
     return `${position}${structuredSelector(rule.selector)} ${quantity}`;
   }
   if(rule.kind==='fleetSize')return t('quest.rule.fleetSize',{sign:rule.exact!==undefined?'＝':rule.max!==undefined?'≤':'≥',count:rule.exact??rule.max??rule.min});
+  if(rule.kind==='allSpeed')return t('quest.allSpeed');
+  if(rule.kind==='combinedCarrier')return t('quest.combinedCarrier');
   if(rule.kind==='fleetIndex')return t('quest.rule.fleetIndex',{n:rule.index});
   if(rule.kind==='forbiddenCount')return t('quest.rule.forbiddenCount',{name:structuredSelector(rule.selector),n:rule.equal});
   return t(rule.kind==='freeSlots'?'quest.rule.free':'quest.rule.unknown');

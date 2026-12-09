@@ -156,7 +156,7 @@ module.exports=`
 .paa .paa-overview-reward-item .paa-reward-ship-icon{position:relative;display:inline-grid;place-items:center;flex:none;width:28px;height:16px;overflow:hidden;border-radius:3px;background:var(--paa-soft);color:var(--paa-muted)}
 .paa .paa-overview-reward-item .paa-reward-ship-icon svg{width:14px;height:12px}
 .paa .paa-overview-reward-item .paa-reward-ship-icon img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.paa .paa-overview-quest .paa-overview-goal-content>.paa-overview-quest-target{align-items:center;width:calc(100% + 12px);min-height:24px;margin:-2px -6px 2px;padding:2px 6px;line-height:20px}
+.paa .paa-overview-quest .paa-overview-goal-content>.paa-overview-quest-target{align-items:center;width:calc(100% + 12px);min-height:20px;margin:0 -6px;padding:0 6px;line-height:20px}
 .paa .paa-quest-item .paa-quest-goals li{align-items:flex-start}
 .paa .paa-quest-item .paa-quest-goals>ul{gap:6px}
 .paa .paa-overview-goal-status,.paa .paa-quest-goal-progress{position:relative;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-width:62px;min-height:20px;padding:0 17px;border:1px solid var(--paa-line);border-radius:5px;background:color-mix(in srgb,var(--paa-soft) 50%,transparent);color:var(--paa-muted);font-size:12px;line-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap}

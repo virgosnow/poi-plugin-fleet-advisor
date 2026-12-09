@@ -15,10 +15,11 @@ function selectorLabel(selector={}){
   if(selector.anyOf)return selector.anyOf.map(selectorLabel).join('／');
   if(selector.allOf)return selector.allOf.filter(s=>s.kind!=='shipType'||s.stypeIds?.length<20).map(selectorLabel).join('且');
   switch(selector.kind){
-    case 'ship':case 'shipClass':return selector.name||'指定舰娘';
+    case 'ship':case 'shipFamily':case 'shipClass':return selector.name||'指定舰娘';
+    case 'anyShip':return '舰娘';
     case 'shipType':return (selector.stypeIds||[]).map(id=>TYPES[id]||`舰种${id}`).join('／');
     case 'country':return COUNTRIES[selector.code]||`${selector.code}舰`;
-    case 'level':return `等级≥${selector.min}`;
+    case 'level':return selector.max!==undefined?`等级${selector.min}–${selector.max}`:`等级≥${selector.min}`;
     case 'speed':return `速力≥${{5:'低速',10:'高速',15:'高速强化',20:'最速'}[selector.min]||selector.min}`;
     case 'remodelName':return selector.contains;
     case 'shipTypeExclusion':return `非${selector.stypeIds.map(id=>TYPES[id]||id).join('／')}`;
@@ -31,11 +32,13 @@ function ruleLabel(rule={}){
   if(rule.kind==='count'){
     const position=rule.positions?.length===1?(rule.positions[0]===1?'旗舰：':`第${rule.positions[0]}舰：`):
       rule.positions?.length?(rule.positions.includes(1)?`第${rule.positions.join('、')}舰：`:'随伴：'):'';
-    const quantity=rule.max===0?'不得编入':rule.min===rule.max?`${rule.min}艘`:
+    const quantity=rule.uncertain===true?'限制待确认':rule.max===0?'不得编入':rule.min===rule.max?`${rule.min}艘`:
       rule.max===undefined?`≥${rule.min||0}艘`:`${rule.min||0}–${rule.max}艘`;
     return `${position}${selectorLabel(rule.selector)} ${quantity}`;
   }
   if(rule.kind==='fleetSize')return `舰数${rule.exact!==undefined?'＝'+rule.exact:rule.max!==undefined?'≤'+rule.max:'≥'+rule.min}`;
+  if(rule.kind==='allSpeed')return '全舰高速以上';
+  if(rule.kind==='combinedCarrier')return '空母机动部队联合舰队';
   if(rule.kind==='forbiddenCount')return `${selectorLabel(rule.selector)}不得恰好${rule.equal}艘`;
   return rule.kind==='freeSlots'?'自由舰位':'条件待确认';
 }
@@ -85,7 +88,19 @@ function selectorStatus(selector,row,ctx){
   if(!selector||!row.ship||!row.master)return UNKNOWN;
   const master=row.master;
   switch(selector.kind){
+    case 'anyShip':return MET;
+    case 'shipFamily':{
+      const ids=selector.masterIds||[];
+      if(!ids.length||ids.some(id=>!ctx.masters[id]))return UNKNOWN;
+      return result(ids.some(id=>ctx.find(id)===row.family));
+    }
     case 'ship':{
+      // Some quests require one specific remodel, rather than the ship family.
+      if(selector.exactMasterIds===true){
+        if(!selector.masterIds?.length)return UNKNOWN;
+        const matches=selector.masterIds.includes(Number(row.ship.api_ship_id));
+        return matches&&selector.matchUncertain===true?UNKNOWN:result(matches);
+      }
       if(selector.masterIds?.includes(Number(row.ship.api_ship_id)))return MET;
       const name=normalizeName(master.api_name||''),wanted=normalizeName(selector.name||'');
       // Ordinary suffix remodels preserve the requested form. Rename and
@@ -106,7 +121,7 @@ function selectorStatus(selector,row,ctx){
     case 'shipClass':return master.api_ctype===undefined?UNKNOWN:result(selector.ctypeIds.includes(Number(master.api_ctype)));
     case 'shipTypeExclusion':return master.api_stype===undefined?UNKNOWN:result(!selector.stypeIds.includes(Number(master.api_stype)));
     case 'remodelName':return master.api_name?result(normalizeName(master.api_name).includes(normalizeName(selector.contains))):UNKNOWN;
-    case 'level':return row.ship.api_lv===undefined?UNKNOWN:result(Number(row.ship.api_lv)>=selector.min);
+    case 'level':return row.ship.api_lv===undefined?UNKNOWN:result(Number(row.ship.api_lv)>=selector.min&&(selector.max===undefined||Number(row.ship.api_lv)<=selector.max));
     case 'speed':{
       // Engine/boiler fitting can change speed; a precheck must never reject
       // a candidate based on its current or unfilled equipment.
@@ -154,6 +169,9 @@ function planStatus(plan,ctx,distinct){
       if(rule.scope!=='fleetTotal')groups.push({...rule,reading});
     }else if(rule.kind==='fleetSize'){
       const size=ctx.rows.length;statuses.push(result((rule.exact===undefined||size===rule.exact)&&(rule.min===undefined||size>=rule.min)&&(rule.max===undefined||size<=rule.max)));
+    }else if(rule.kind==='allSpeed'){
+      const reading=countReading({selector:{kind:'speed',min:rule.min},min:ctx.rows.length},ctx);
+      statuses.push(ctx.rows.length?reading.status:UNKNOWN);
     }else if(rule.kind==='forbiddenCount'){
       const reading=countReading({...rule,min:0},ctx);
       statuses.push(reading.low===reading.high?result(reading.low!==rule.equal):rule.equal<reading.low||rule.equal>reading.high?MET:UNKNOWN);
@@ -214,4 +232,4 @@ function createFleetRequirementPrecheck(state){
     return any(plans(top).map(plan=>planStatus(plan,ctx,!!fleet.distinctCompositionGroups)));
   };
 }
-module.exports={evaluateFleetRequirements,createFleetRequirementEvaluator,createFleetRequirementPrecheck,selectorLabel,ruleLabel,describeFleetRequirements};
+module.exports={evaluateFleetRequirements,createFleetRequirementEvaluator,createFleetRequirementPrecheck,selectorLabel,ruleLabel,describeFleetRequirements,familyIndex};

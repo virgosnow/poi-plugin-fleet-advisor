@@ -7,6 +7,24 @@
     "license": "MIT; Copyright (c) 2026 cnxin; see SOURCE_LICENSE"
   },
   "quests": {
+    "By17": {
+      "id": 1050,
+      "source": "https://zekamashi.net/kancolle-kouryaku/daikyuusentai-zensen/",
+      "resources": [300, 300, 300, 0],
+      "fixed": [],
+      "choices": [
+        [
+          {"kind": 13, "id": 32, "name": "弹药", "count": 1200},
+          {"kind": 13, "id": 34, "name": "铝土", "count": 1000},
+          {"kind": 13, "id": 1, "count": 5}
+        ],
+        [
+          {"kind": 13, "id": 3, "count": 9},
+          {"kind": 13, "id": 57, "name": "勋章", "count": 1},
+          {"kind": 13, "id": 94, "name": "新型兵装资材", "count": 2}
+        ]
+      ]
+    },
     "B3": {
       "id": 215,
       "fixed": [

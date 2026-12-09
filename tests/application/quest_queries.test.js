@@ -1,6 +1,11 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {queryQuests}=require('../../src/application/quest_queries');
+
+test('unrecognized game category 10 tasks are still sortie tasks',()=>{
+  const result=queryQuests({status:'ready',tasks:[{api_no:1099,api_category:10,api_state:2}]},{category:'sortie'});
+  assert.equal(result.total,1);assert.equal(result.items[0].category,'sortie');
+});
 const now=Date.parse('2026-11-03T03:00:00Z');
 test('quest query matches catalog period and goals while preserving unknown tasks',()=>{
   const data={status:'ready',pages:2,tasks:[

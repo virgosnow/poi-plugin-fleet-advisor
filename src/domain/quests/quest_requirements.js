@@ -31,7 +31,7 @@ function taskSnapshot(state,provided){
 function findDefinition(task,now){
   const candidates=INDEX.get(Number(task.api_no))||[];
   const title=titleKey(task.api_title);
-  const category=({2:'B',3:'C',4:'D',6:'F',8:'B',9:'B',10:'B'})[Number(task.api_category)];
+  const category=({2:'B',3:'C',4:'D',6:'F',8:'B',9:'B',10:'B',11:'F'})[Number(task.api_category)];
   const day=new Date(now+9*60*60*1000).toISOString().slice(0,10);
   const allowed=candidates.filter(({quest,event})=>
     (!category||quest.category===category)&&(!event||day>=event.startDate&&(!event.endDate||day<=event.endDate))&&

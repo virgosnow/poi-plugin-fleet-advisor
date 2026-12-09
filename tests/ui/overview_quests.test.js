@@ -40,7 +40,7 @@ test('current fleet task overview shows actual saury inventory independently of 
   const ui=harness({state}),progress=()=>ui.find(n=>n.props.className==='paa-overview-goal-status');
   assert.equal(progress().children[0],'5 / 8');assert.equal(progress().props['data-progress-source'],'inventory');
   state.info.useitems[68].api_count=9;ui.render();assert.equal(progress().children[0],'9 / 8');assert.equal(progress().props['data-complete'],true);
-  delete state.info.useitems;ui.render();assert.equal(progress().children[0],'— / 8');assert.equal(progress().props['data-progress-source'],'unknown');
+  delete state.info.useitems;ui.render();assert.equal(progress().children[0],'0 / 8');assert.equal(progress().props['data-progress-source'],'unknown');
 });
 
 test('overview task context menu opens both reviewed wiki links in the default browser',async()=>{
@@ -121,7 +121,7 @@ test('practice tab displays accepted tasks and navigates to the matching practic
   assert.deepEqual(calls,[{kind:'practice',label:'演习',code:'P371'}]);
 });
 
-test('factory task tab displays structured instructions and rewards in all locales',()=>{
+test('factory tab displays structured factory instructions and rewards in all locales',()=>{
   const i18n=require('../../src/shared/i18n'),q=require('../../data/quests/factory.json').quests[0];
   const state={questState:{known:true,tasks:[{api_no:q.ids[0],api_category:6,api_state:2,api_title:q.title,api_get_material:[0,0,0,0]}]}};
   try{for(const [locale,label,word] of [['zh-CN','工厂','旗舰第1、2槽'],['ja-JP','工廠','旗艦の第1、2スロット'],['zh-TW','工廠','旗艦第1、2格']]){
@@ -129,6 +129,307 @@ test('factory task tab displays structured instructions and rewards in all local
     const card=ui.find(n=>n.type==='article');assert(card);assert.match(strings(card),new RegExp(word));
     assert.match(strings(card),/61cm五連装/);assert.match(strings(card),/★10/);assert.equal(ui.all(n=>n.props.className==='paa-overview-goal-status').length,0);
   }}finally{i18n.setLocale('zh-CN');}
+});
+
+test('F142 from the newer factory category appears with its discard goals and choices',()=>{
+  const row=require('../../data/quests/other.json').entries.find(q=>q.id===1164);
+  const state={questState:{known:true,tasks:[{api_no:row.id,api_category:11,api_state:2,api_title:row.title,
+    api_get_material:[0,200,1200,200]}]},const:{$equips:{},$useitems:{}}};
+  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
+  const card=ui.find(n=>n.type==='article');assert(card);assert.match(strings(card),/三式爆雷投射/);
+  const goals=walk(card,n=>n.props.className==='paa-overview-goal-status');
+  assert.deepEqual(goals.map(g=>g.children[0]),['0 / 8','0 / 4','0 / 8','0 / 1','0 / 4']);
+  const groups=walk(card,n=>n.props.className==='paa-overview-reward-choice');assert.equal(groups.length,2);
+  assert.deepEqual(groups.map(group=>walk(group,n=>n.props.className==='paa-overview-reward-item').length),[3,3]);
+  assert.match(strings(groups[0]),/装备栏位\s+\+8/);
+});
+
+test('reviewed factory requirements split actions and live inventory without inventing discard progress',()=>{
+  const entries=require('../../data/quests/other.json').entries,row=entries.find(q=>q.id===1103);
+  const state={questState:{known:true,tasks:[{api_no:row.id,api_category:6,api_state:2,api_title:row.title}]},
+    info:{resources:[0,0,0,0,0,0,42,0],useitems:{}},const:{$equips:{},$useitems:{}}};
+  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
+  let card=ui.find(n=>n.type==='article');assert.doesNotMatch(strings(card),/条件/);
+  assert.match(strings(card),/废弃 61cm三連装\(酸素\)魚雷/);
+  assert.match(strings(card),/九三式水中聴音機 未上锁 ×2/);
+  assert.match(strings(card),/13号対空電探改 未上锁 ×2/);
+  assert.deepEqual(walk(card,n=>n.props.className==='paa-overview-goal-status').map(n=>n.children[0]),['0 / 3','42 / 60','0 / 2','0 / 2']);
+  state.info.resources[6]=61;ui.render();card=ui.find(n=>n.type==='article');
+  const inventory=walk(card,n=>n.props['data-progress-source']==='inventory')[0];
+  assert.equal(inventory.children[0],'61 / 60');assert.equal(inventory.props['data-complete'],true);
+  delete state.info.resources;ui.render();card=ui.find(n=>n.type==='article');
+  assert(walk(card,n=>n.props['data-progress-source']==='unknown').some(n=>n.children[0]==='0 / 60'));
+  const reference=require('../../src/domain/quests/other_catalog').findOtherReference({api_no:row.id,api_category:6,api_title:row.title});
+  assert.deepEqual(reference.requirements.objectives[0].constraints.children[0].predicate.selector.masterIds,[125]);
+});
+
+test('simple observed actions omit duplicated conditions and unknown requirements retain their description',()=>{
+  const entries=require('../../data/quests/other.json').entries,fd6=entries.find(q=>q.id===619),unknown=entries.find(q=>q.id===654);
+  const state={questState:{known:true,tasks:[fd6,unknown].map(q=>({api_no:q.id,api_category:6,api_state:2,api_title:q.title}))}};
+  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
+  const cards=ui.all(n=>n.type==='article'),simple=cards.find(n=>n.props['data-quest-id']===619),other=cards.find(n=>n.props['data-quest-id']===654);
+  assert.doesNotMatch(strings(simple),/条件/);assert.match(strings(simple),/改修装备/);
+  assert.match(strings(other),/Swordfish ★10/);assert.match(strings(other),/熟練搭乗員/);
+});
+
+test('factory equipment readiness excludes locked, equipped and airbase items and checks the actual flagship slot',()=>{
+  const {factoryEquipmentProgress:progress}=require('../../src/ui/models/quest_inventory_progress');
+  const cost={kind:'equipment',selector:{masterIds:[65]},quantity:2,state:{locked:false}};
+  const state={info:{equips:{1:{api_slotitem_id:65,api_locked:0},2:{api_slotitem_id:65,api_locked:1},
+    3:{api_slotitem_id:65,api_locked:0},4:{api_slotitem_id:65,api_locked:0}},
+    ships:{5:{api_slot:[3]}},fleets:[{api_ship:[5]}],airbase:[{api_plane_info:[{api_slotid:4}]}]}};
+  assert.equal(progress(cost,state).count,1);state.info.ships[5].api_slot=[-1];assert.equal(progress(cost,state).count,2);
+  delete state.info.airbase;assert.equal(progress(cost,state),null);
+  cost.quantity=1;cost.placement={role:'secretary',slotIndex:0};state.info.ships[5].api_slot=[3];
+  assert.equal(progress(cost,state).complete,true);state.info.equips[3].api_locked=1;assert.equal(progress(cost,state).complete,false);
+  delete state.info.equips[3].api_locked;assert.equal(progress(cost,state),null);
+});
+
+test('Fy2 displays a separate flagship slot requirement without repeating the long instruction',()=>{
+  const q=require('../../data/quests/other.json').entries.find(row=>row.id===654);
+  const state={questState:{known:true,tasks:[{api_no:q.id,api_category:6,api_state:2,api_title:q.title}]},
+    info:{fleets:[{api_ship:[1]}],ships:{1:{api_ship_id:515,api_slot:[8]}},equips:{8:{api_slotitem_id:242,api_level:10,api_locked:0}},airbase:[]},
+    const:{$ships:{515:{api_id:515,api_name:'Ark Royal'}},$equips:{242:{api_name:'Swordfish'}},$useitems:{}}};
+  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
+  const card=ui.find(n=>n.type==='article'),lines=walk(card,n=>n.props.className==='paa-overview-goal');
+  const equipment=lines.find(line=>strings(line).includes('旗舰第 1 槽装备 Swordfish'));
+  assert(equipment);assert.match(strings(equipment),/★10/);assert.match(strings(equipment),/1 \/ 1/);
+  assert.doesNotMatch(strings(card),/精锐双翼机飞行队的编队/);
+  state.info.equips[8].api_level=9;ui.render();assert.match(strings(ui.find(n=>n.type==='article')),/Swordfish ★10 未上锁（达成时消耗）\s+0 \/ 1/);
+});
+
+test('historical tasks split their explicit requirements and keep slot and recipe conditions',()=>{
+  const entries=require('../../data/quests/other.json').entries,quests=[159,513,1126,1150].map(id=>entries.find(row=>row.id===id));
+  const state={questState:{known:true,tasks:quests.map(q=>({api_no:q.id,api_category:q.category||Math.floor(q.id/100),api_state:2,api_title:q.title}))},
+    const:{$ships:{},$equips:{},$useitems:{}},info:{}};
+  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('其他')).props.onClick();ui.render();
+  let card=ui.all(n=>n.type==='article').find(n=>n.props['data-quest-id']===513);
+  assert.match(strings(card),/旗舰第 1 槽装备 12cm30連装噴進砲/);assert.match(strings(card),/旗舰第 2 槽及以后装备 二式爆雷/);
+  card=ui.all(n=>n.type==='article').find(n=>n.props['data-quest-id']===159);assert.match(strings(card),/旗舰装备 九七式艦攻\(村田隊\)/);
+  ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
+  card=ui.all(n=>n.type==='article').find(n=>n.props['data-quest-id']===1126);
+  assert.match(strings(card),/废弃 中口径主砲/);assert.match(strings(card),/14cm連装砲/);assert.doesNotMatch(strings(card),/条件/);
+  card=ui.all(n=>n.type==='article').find(n=>n.props['data-quest-id']===1150);assert.match(strings(card),/熟练度最大/);
+});
+
+test('historical factory conversion shows the first slot and other slots restriction separately',()=>{
+  const q=require('../../data/quests/other.json').entries.find(row=>row.id===1136);
+  const state={questState:{known:true,tasks:[{api_no:q.id,api_category:6,api_state:2,api_title:q.title}]},
+    info:{fleets:[{api_ship:[1]}],ships:{1:{api_ship_id:894,api_slot:[10,11]}},equips:{10:{api_slotitem_id:100,api_alv:7},11:{api_slotitem_id:101}},airbase:[]},
+    const:{$ships:{894:{api_id:894,api_name:'鳳翔改二'}},$equips:{100:{api_name:'零式艦戦21型(熟練)'},101:{api_name:'其他装备'}},$useitems:{}}};
+  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
+  let card=ui.find(n=>n.type==='article'),row=walk(card,n=>n.props.className==='paa-overview-goal').find(n=>strings(n).includes('其余普通槽位留空'));
+  assert(row);assert.match(strings(row),/0 \/ 1/);assert.doesNotMatch(strings(card),/旗艦、同第一スロ/);
+  state.info.ships[1].api_slot[1]=-1;ui.render();card=ui.find(n=>n.type==='article');
+  row=walk(card,n=>n.props.className==='paa-overview-goal').find(n=>strings(n).includes('其余普通槽位留空'));assert.match(strings(row),/1 \/ 1/);
+});
+
+test('reviewed factory fleet conditions use the first fleet and retain preparation and observed goals',()=>{
+  const row=require('../../data/quests/other.json').entries.find(q=>q.id===1164);
+  const state={questState:{known:true,tasks:[{api_no:row.id,api_category:11,api_state:2,api_title:row.title}]},
+    info:{fleets:[{api_ship:[1,2,3,-1,-1,-1]},{api_ship:[4,5,6,-1,-1,-1]}],ships:{
+      1:{api_ship_id:674},2:{api_ship_id:485},3:{api_ship_id:119},4:{api_ship_id:674},5:{api_ship_id:485},6:{api_ship_id:25}}},
+    const:{$ships:{674:{api_id:674,api_name:'玉波'},485:{api_id:485,api_name:'藤波'},
+      25:{api_id:25,api_name:'北上',api_aftershipid:119},119:{api_id:119,api_name:'北上改二'}},$equips:{},$useitems:{}}};
+  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
+  let card=ui.find(n=>n.type==='article'),checks=walk(card,n=>n.type==='li'&&n.props['data-status']);
+  assert(checks.length>=4);assert(checks.every(c=>c.props['data-status']==='met'));
+  assert.match(strings(card),/编成/);assert.doesNotMatch(strings(card),/条件/);
+  assert.match(strings(card),/新型兵装資材 ×1/);assert.match(strings(card),/15.2cm連装砲 未上锁 ×4/);
+  assert.deepEqual(walk(card,n=>n.props.className==='paa-overview-goal-status').map(n=>n.children[0]),['0 / 8','0 / 4','0 / 8','0 / 1','0 / 4']);
+  state.info.fleets[0].api_ship=[2,1,-1,-1,-1,-1];ui.render();card=ui.find(n=>n.type==='article');
+  checks=walk(card,n=>n.type==='li'&&n.props['data-status']);assert(checks.some(c=>c.props['data-status']==='unmet'));
+  assert(walk(card,n=>n.props.className==='paa-quest-check-value'&&strings(n)==='0 / 1').length);
+  delete state.info.fleets;ui.render();card=ui.find(n=>n.type==='article');
+  assert(walk(card,n=>n.type==='li'&&n.props['data-status']==='unknown').length>=4);
+});
+
+test('reviewed fleet checks handle alternate flagship forms and remodeled escort families',()=>{
+  const {otherFleet}=require('../../src/domain/quests/other_fleet'),entries=require('../../data/quests/other.json').entries;
+  const reference=id=>entries.find(row=>row.id===id);
+  const masters={196:{api_id:196,api_name:'飛龍改二'},1031:{api_id:1031,api_name:'飛龍改三'},
+    674:{api_id:674,api_name:'玉波',api_aftershipid:7001},675:{api_id:675,api_name:'涼波',api_aftershipid:7002},
+    485:{api_id:485,api_name:'藤波',api_aftershipid:7003},528:{api_id:528,api_name:'早波'},
+    484:{api_id:484,api_name:'浜波'},453:{api_id:453,api_name:'風雲'},
+    7001:{api_id:7001,api_name:'玉波改二'},7002:{api_id:7002,api_name:'涼波改二'},7003:{api_id:7003,api_name:'藤波改二'}};
+  const state={const:{$ships:masters},info:{fleets:[{api_ship:[1,2,3,4,-1,-1]}],ships:{
+    1:{api_ship_id:196},2:{api_ship_id:7001},3:{api_ship_id:7002},4:{api_ship_id:7003}}}};
+  assert(otherFleet(reference(1160),state).checks.every(check=>check.status==='met'));
+  state.info.ships[4].api_ship_id=485;
+  assert(otherFleet(reference(1160),state).checks.some(check=>check.status==='unmet'));
+  state.info.ships[1].api_ship_id=1031;
+  assert(otherFleet(reference(1161),state).checks.every(check=>check.status==='met'));
+  assert.equal(otherFleet(reference(654),state),null,'unreviewed equipment conditions retain their original description');
+});
+
+test('other quest fleet rules use the specified fleet and preserve factory equipment and resources',()=>{
+  const a=require('../../data/quests/other.json').entries.find(q=>q.id===180);
+  const f=require('../../data/quests/other.json').entries.find(q=>q.id===1138);
+  const state={questState:{known:true,tasks:[
+    {api_no:a.id,api_category:1,api_state:2,api_title:a.title},
+    {api_no:f.id,api_category:11,api_state:2,api_title:f.title}]},
+    const:{$ships:{541:{api_id:541,api_name:'長門改二',api_ctype:2},276:{api_id:276,api_name:'陸奥改',api_aftershipid:573},
+      573:{api_id:573,api_name:'陸奥改二'},100:{api_id:100,api_name:'秋月',api_ctype:54}},$equips:{},$useitems:{}},
+    info:{fleets:[{api_ship:[1,2,-1,-1,-1,-1]},{api_ship:[3,-1,-1,-1,-1,-1]}],ships:{
+      1:{api_ship_id:541},2:{api_ship_id:573},3:{api_ship_id:100}}}};
+  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('其他')).props.onClick();ui.render();
+  let card=ui.find(n=>n.type==='article');assert.match(strings(card),/编成/);assert.doesNotMatch(strings(card),/条件/);
+  assert(walk(card,n=>n.type==='li'&&n.props['data-status']==='met').length>=3);
+  ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();card=ui.find(n=>n.type==='article');
+  assert.match(strings(card),/秋月型/);assert.match(strings(card),/1300/);assert.match(strings(card),/91式高射装置/);
+  assert(walk(card,n=>n.type==='li'&&n.props['data-status']==='unmet').length,'second fleet flagship must not satisfy first-fleet requirement');
+});
+
+test('F143 displays first-fleet flagship and retains uncertain resource wording',()=>{
+  const q=require('../../data/quests/other-manual.json').entries[0];
+  const state={questState:{known:true,tasks:[{api_no:q.id,api_category:11,api_state:2,api_title:q.title}]},
+    info:{fleets:[{api_ship:[1,-1,-1,-1,-1,-1]}],ships:{1:{api_ship_id:119}}},
+    const:{$ships:{119:{api_id:119,api_name:'北上改二'}},$equips:{},$useitems:{}}};
+  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
+  const card=ui.find(n=>n.type==='article');assert.match(strings(card),/北上改二/);assert.match(strings(card),/开发资材 ×36/);
+  assert(walk(card,n=>n.type==='li'&&n.props['data-status']==='met').length>=2);
+  assert.deepEqual(walk(card,n=>n.props.className==='paa-overview-goal-status').map(n=>n.children[0]),['0 / 12','0 / 8','0 / 4','0 / 36','0 / 750','0 / 8']);
+});
+
+test('second-fleet composition uses the second fleet and the verified two destroyers',()=>{
+  const q=require('../../data/quests/other.json').entries.find(row=>row.id===117);
+  const state={questState:{known:true,tasks:[{api_no:q.id,api_category:1,api_state:2,api_title:q.title}]},
+    info:{fleets:[{api_ship:[4,-1,-1,-1,-1,-1]},{api_ship:[1,2,3,-1,-1,-1]}],ships:{
+      1:{api_ship_id:1},2:{api_ship_id:2},3:{api_ship_id:3},4:{api_ship_id:4}}},
+    const:{$ships:{1:{api_id:1,api_name:'空母',api_stype:11},2:{api_id:2,api_name:'驱逐一',api_stype:2},
+      3:{api_id:3,api_name:'驱逐二',api_stype:2},4:{api_id:4,api_name:'其他舰',api_stype:3}},$equips:{},$useitems:{}}};
+  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('其他')).props.onClick();ui.render();
+  const card=ui.find(n=>n.type==='article');assert.match(strings(card),/第2舰队/);
+  assert(walk(card,n=>n.type==='li'&&n.props['data-status']==='met').length>=3);
+  assert.match(strings(card),/驱逐 ≥2艘/);
+});
+
+test('other tab includes all active non-sortie categories and shows unknown game descriptions',()=>{
+  const state={questState:{known:true,tasks:[
+    {api_no:999991,api_category:1,api_state:2,api_title:'编成任务',api_detail:'旗艦を指定<br>四隻を編成',api_get_material:[20,0,0,0]},
+    {api_no:999992,api_category:5,api_state:2,api_title:'补给任务'},
+    {api_no:999993,api_category:6,api_state:3,api_title:'工厂任务',api_detail:'装備を廃棄'},
+    {api_no:999994,api_category:7,api_state:2,api_title:'改装任务'},
+    {api_no:999995,api_category:42,api_state:2,api_title:'其他类型'},
+    {api_no:999996,api_category:5,api_state:1,api_title:'未接任务'}
+  ]}};
+  const ui=harness({state}),tab=()=>ui.find(n=>n.type==='button'&&strings(n).startsWith('其他'));
+  assert.equal(strings(tab()).trim(),'其他 4');
+  tab().props.onClick();ui.render();
+  assert.equal(ui.all(n=>n.type==='article').length,4);
+  const first=ui.all(n=>n.type==='article').find(n=>strings(n).includes('编成任务'));
+  assert.match(strings(first),/旗艦を指定\n四隻を編成/);assert(walk(first,n=>n.props['aria-label']==='燃料 20').length);
+  assert.equal(walk(first,n=>n.props.className==='paa-quest-requirements').length,0);
+  assert.doesNotMatch(strings(first),/目标待确认|编成要求待确认/);
+  assert.equal(ui.all(n=>n.type==='article').some(n=>strings(n).includes('工厂任务')),false);
+  const factory=ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂'));assert.equal(strings(factory).trim(),'工厂 1');
+  factory.props.onClick();ui.render();assert.equal(ui.all(n=>n.type==='article').length,1);
+  assert.match(strings(ui.find(n=>n.type==='article')),/工厂任务.*已达成/);
+});
+
+test('composition tasks show their instruction under fleet in every locale',()=>{
+  const i18n=require('../../src/shared/i18n'),state={questState:{known:true,tasks:[
+    {api_no:101,api_category:1,api_state:2,api_title:'はじめての「編成」！',api_detail:'２隻以上の艦で艦隊を編成せよ！'}
+  ]}};
+  try{for(const [locale,tab,expected,label] of [['zh-CN','其他','舰娘 ≥2艘','编成'],['ja-JP','その他','艦娘 ≥2隻','編成'],['zh-TW','其他','艦娘 ≥2艘','編成']]){
+    i18n.setLocale(locale);const ui=harness({state});
+    ui.find(n=>n.type==='button'&&strings(n).startsWith(tab)).props.onClick();ui.render();
+    const card=ui.find(n=>n.type==='article');assert.match(strings(card),new RegExp(expected));
+    assert(walk(card,n=>n.props.className==='paa-quest-row-label'&&strings(n)===label).length);
+    assert.doesNotMatch(strings(card),/参考条件|參考條件/);
+    assert.equal(walk(card,n=>n.props.className==='paa-quest-requirements').length,1);
+    assert(walk(card,n=>n.props.className==='paa-overview-reward-item').length);
+  }}finally{i18n.setLocale('zh-CN');}
+});
+
+test('composition task A47 includes Miyuki and the four-ship restriction',()=>{
+  const q=require('../../data/quests/other.json').entries.find(row=>row.id===149);
+  const ui=harness({state:{questState:{known:true,tasks:[{api_no:q.id,api_category:1,api_state:2,api_title:q.title}]}}});
+  ui.find(n=>n.type==='button'&&strings(n).startsWith('其他')).props.onClick();ui.render();
+  const card=ui.find(n=>n.type==='article');assert.match(strings(card),/深雪/);assert.match(strings(card),/≥4艘/);assert.match(strings(card),/舰数＝4/);
+});
+
+test('reviewed composition rules use the selected fleet and enforce corrected sizes and alternatives',()=>{
+  const {otherFleet}=require('../../src/domain/quests/other_fleet'),entries=require('../../data/quests/other.json').entries;
+  const reference=id=>({...entries.find(row=>row.id===id),category:'A'});
+  const masters={9:{api_id:9,api_name:'吹雪'},10:{api_id:10,api_name:'白雪'},11:{api_id:11,api_name:'深雪'},
+    32:{api_id:32,api_name:'初雪'},33:{api_id:33,api_name:'叢雲'},543:{api_id:543,api_name:'長波改二'},
+    345:{api_id:345,api_name:'高波改'},359:{api_id:359,api_name:'沖波改'},344:{api_id:344,api_name:'朝霜改'},
+    240:{api_id:240,api_name:'若葉改'},326:{api_id:326,api_name:'初春改二'},419:{api_id:419,api_name:'初霜改二'},
+    8000:{api_id:8000,api_name:'自由艦'}};
+  const ships={};for(const [id,master] of [[1,9],[2,10],[3,11],[4,32],[5,33],[6,543],[7,345],[8,240],[9,326],[10,419],[11,8000]])ships[id]={api_ship_id:master,api_lv:80,api_slot:[]};
+  const state={const:{$ships:masters},info:{ships,fleets:[{api_ship:[1,2,3,4,-1,-1]},{api_ship:[6,7,-1,-1,-1,-1]}]}};
+  const status=(id,deck)=>otherFleet(reference(id),state,null,deck).checks.map(check=>check.status);
+  assert(status(149,1).every(x=>x==='met'),'A47 permits Miyuki in four ships');
+  state.info.fleets[0].api_ship=[1,2,3,4,5,-1];assert(status(149,1).includes('unmet'),'A47 forbids a fifth ship');
+  assert(status(188,2).every(x=>x==='met'),'A83 uses the currently selected second fleet');
+  state.info.fleets[1].api_ship=[6,7,11,-1,-1,-1];assert(status(188,2).includes('unmet'),'A83 requires exactly two ships');
+  state.info.fleets[1].api_ship=[8,9,10,11,-1,-1];assert(status(190,2).every(x=>x==='met'),'A85 allows an arbitrary fourth ship');
+  state.info.fleets[1].api_ship=[8,9,10,11,1,-1];assert(status(190,2).includes('unmet'),'A85 allows at most four ships');
+});
+
+test('all catalog composition tasks have structured rules and missing fleet data remains unknown',()=>{
+  const {otherFleet}=require('../../src/domain/quests/other_fleet');
+  const entries=require('../../data/quests/other.json').entries.filter(row=>row.category===1);
+  assert.equal(entries.length,94);
+  for(const row of entries){const result=otherFleet({...row,category:'A'},{});
+    assert(result&&!result.descriptionOnly,`${row.code} must have structured fleet rules`);
+    assert(result.checks.every(check=>check.status==='unknown'),`${row.code} must not guess without fleet data`);}
+});
+
+test('switching the viewed fleet recomputes composition tasks without changing fixed fleet requirements',()=>{
+  const rows=require('../../data/quests/other.json').entries,free=rows.find(row=>row.id===120),fixed=rows.find(row=>row.id===117);
+  const ships={},masters={};for(const id of [34,35,36,37,11,21,22]){
+    ships[id]={api_ship_id:id,api_slot:[]};masters[id]={api_id:id,api_name:`舰${id}`,api_stype:id===11?11:2};}
+  const state={questState:{known:true,tasks:[free,fixed].map(q=>({api_no:q.id,api_title:q.title,api_category:1,api_state:2}))},
+    info:{ships,fleets:[{api_ship:[34,35,36,37,-1,-1]},{api_ship:[11,21,22,-1,-1,-1]}]},const:{$ships:masters,$equips:{},$useitems:{}}};
+  const props={state,sourceFleet:1},ui=harness(props);ui.find(n=>n.type==='button'&&strings(n).startsWith('其他')).props.onClick();ui.render();
+  let card=ui.all(n=>n.type==='article').find(n=>n.props['data-quest-id']===120);
+  assert.match(strings(card),/当前查看：第1舰队/);assert(walk(card,n=>n.props['data-status']==='met').length>=5);
+  props.sourceFleet=2;ui.render();card=ui.all(n=>n.type==='article').find(n=>n.props['data-quest-id']===120);
+  assert.match(strings(card),/当前查看：第2舰队/);assert(walk(card,n=>n.props['data-status']==='unmet').length);
+  const fixedCard=ui.all(n=>n.type==='article').find(n=>n.props['data-quest-id']===117);
+  assert.match(strings(fixedCard),/第2舰队/);assert(walk(fixedCard,n=>n.props['data-status']==='met').length>=3);
+});
+
+test('A13 does not count aviation battleships as the required battleship',()=>{
+  const q=require('../../data/quests/other.json').entries.find(row=>row.id===113),{otherFleet}=require('../../src/domain/quests/other_fleet');
+  const state={const:{$ships:{1:{api_id:1,api_name:'航战',api_stype:10},2:{api_id:2,api_name:'重巡一',api_stype:5},
+    3:{api_id:3,api_name:'重巡二',api_stype:5},4:{api_id:4,api_name:'战舰',api_stype:9}}},
+    info:{ships:{1:{api_ship_id:1},2:{api_ship_id:2},3:{api_ship_id:3},4:{api_ship_id:4}},fleets:[{api_ship:[1,2,3,-1,-1,-1]}]}};
+  const evaluate=()=>otherFleet({...q,category:'A'},state).checks;
+  assert(evaluate().some(check=>check.status==='unmet'));
+  state.info.fleets[0].api_ship=[1,2,3,4,-1,-1];assert(evaluate().every(check=>check.status==='met'));
+});
+
+test('marriage preparation checks both ends of the first-fleet flagship level range',()=>{
+  const q=require('../../data/quests/other.json').entries.find(row=>row.id===134),{otherFleet}=require('../../src/domain/quests/other_fleet');
+  const state={const:{$ships:{1:{api_id:1,api_name:'舰娘'}}},info:{ships:{1:{api_ship_id:1,api_lv:90}},fleets:[{api_ship:[1,-1,-1,-1,-1,-1]}]}};
+  const result=()=>otherFleet({...q,category:'A'},state).checks;
+  assert(result().every(check=>check.status==='met'));
+  state.info.ships[1].api_lv=99;assert(result().every(check=>check.status==='met'));
+  state.info.ships[1].api_lv=100;assert(result().some(check=>check.status==='unmet'));
+  state.info.ships[1].api_lv=89;assert(result().some(check=>check.status==='unmet'));
+});
+
+test('legacy combined-fleet task does not claim the combined fleet requirement is met',()=>{
+  const q=require('../../data/quests/other.json').entries.find(row=>row.id===160),{otherFleet}=require('../../src/domain/quests/other_fleet');
+  const state={const:{$ships:{110:{api_id:110,api_name:'翔鶴'},111:{api_id:111,api_name:'瑞鶴'},116:{api_id:116,api_name:'瑞鳳'}}},
+    info:{ships:{1:{api_ship_id:110},2:{api_ship_id:111},3:{api_ship_id:116}},fleets:[{api_ship:[1,2,3,-1,-1,-1]}]}};
+  const result=otherFleet({...q,category:'A'},state);
+  assert(result.checks.some(check=>check.rule?.kind==='combinedCarrier'&&check.status==='unknown'));
+  assert(result.checks.filter(check=>check.rule?.kind==='count').every(check=>check.status==='met'));
+});
+
+test('A76 accepts the carrier remodels in the required flagship and second positions',()=>{
+  const q=require('../../data/quests/other.json').entries.find(row=>row.id===181),{otherFleet}=require('../../src/domain/quests/other_fleet');
+  const masters={504:{api_id:504,api_name:'熊野改二'},509:{api_id:509,api_name:'熊野航改二'},503:{api_id:503,api_name:'鈴谷改二'},
+    508:{api_id:508,api_name:'鈴谷航改二'},73:{api_id:73,api_name:'最上改'},121:{api_id:121,api_name:'三隈改'}};
+  const state={const:{$ships:masters},info:{ships:{1:{api_ship_id:509},2:{api_ship_id:508},3:{api_ship_id:73},4:{api_ship_id:121}},
+    fleets:[{api_ship:[1,2,3,4,-1,-1]}]}};
+  const evaluate=()=>otherFleet({...q,category:'A'},state).checks;
+  assert(evaluate().every(check=>check.status==='met'));
+  state.info.fleets[0].api_ship=[2,1,3,4,-1,-1];assert(evaluate().some(check=>check.status==='unmet'));
 });
 
 test('overview shows active task status without coarse game progress and retains helpful empty states',()=>{
@@ -241,7 +542,7 @@ test('goal progress distinguishes unknown, observed lower bounds and completed c
   observed=9;assert.equal(status().children[0],'5 / 5');assert.equal(observed,9);
 });
 
-test('D39 game progress verifies its sole 30 expedition goal without inventing counts for other tasks',()=>{
+test('D39 and other tasks show observed progress instead of guessing from a coarse game flag',()=>{
   let observed=0;
   const state={questState:{known:true,tasks:[{...task('D39'),api_progress_flag:1},
     {...task('D7'),api_progress_flag:1},{...task('Dy7'),api_progress_flag:1}]}};
@@ -250,8 +551,8 @@ test('D39 game progress verifies its sole 30 expedition goal without inventing c
   const article=id=>ui.find(node=>node.type==='article'&&node.props['data-quest-id']===id);
   const status=node=>walk(node,n=>n.props.className==='paa-overview-goal-status');
   const exact=status(article(443))[0];
-  assert.equal(exact.children[0],'1 / 2');assert.equal(exact.props['data-progress-source'],'game');assert.equal(exact.props['data-progress'],'partial');
-  assert.equal(exact.props['aria-label'],'目标进度 1/2，依据游戏任务进度');
+  assert.equal(exact.children[0],'0 / 2');assert.equal(exact.props['data-progress-source'],'unknown');assert.equal(exact.props['data-progress'],'none');
+  assert.equal(exact.props['aria-label'],'目标进度未确认');
   assert(status(article(408)).every(row=>String(row.children[0]).startsWith('0 / ' )),
     'other tasks cannot infer objective counts from a coarse flag');
   assert(status(article(442)).every(row=>String(row.children[0]).startsWith('0 / ' )),
@@ -289,4 +590,60 @@ test('task module remains visible without a disclosure control',()=>{
   assert.equal(ui.all(n=>n.type==='article').length,1);
   ui.find(n=>n.type==='button'&&strings(n).startsWith('远征')).props.onClick();ui.render();
   assert.match(strings(ui.find(n=>n.type==='article')),/远征/);
+});
+
+test('other task shows individual targets, unknown counts, observed progress and completed status',()=>{
+  const entry=require('../../data/quests/other.json').entries.find(row=>row.id===607);
+  const live={api_no:entry.id,api_category:entry.category,api_state:2,api_title:entry.title};
+  const state={questState:{known:true,tasks:[live]}},count=new Map();
+  const ui=harness({state},{getController:()=>({getQuestGoalProgressForTasks:()=>count,getQuestProgressError:()=>null})});
+  ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
+  let card=ui.find(n=>n.type==='article');assert.match(strings(card),/目标/);assert.match(strings(card),/开发装备/);
+  let status=walk(card,n=>n.props.className==='paa-overview-goal-status')[0];assert.equal(status.children[0],'0 / 3');
+  const task=require('../../src/domain/quests/quest_overview').listOverviewQuests({state}).tasks[0];
+  count.set(`${task.id}:${task.goals[0].key}`,2);ui.render();status=ui.find(n=>n.props.className==='paa-overview-goal-status');
+  assert.equal(status.children[0],'2 / 3');assert.equal(status.props['data-progress-source'],'observed');
+  live.api_state=3;ui.render();status=ui.find(n=>n.props.className==='paa-overview-goal-status');assert.equal(status.children[0],'3 / 3');
+  const manual=require('../../data/quests/other-manual.json').entries[0];
+  state.questState.tasks=[{api_no:manual.id,api_category:manual.category,api_state:2,api_title:manual.title}];ui.render();
+  card=ui.find(n=>n.type==='article');assert.match(strings(card),/北上改二/);assert.match(strings(card),/开发资材/);
+  assert.equal(walk(card,n=>n.props.className==='paa-overview-goal-status').length,6);
+  assert(walk(card,n=>n.props.className==='paa-overview-goal-status').every(n=>String(n.children[0]).startsWith('0 / ')));
+});
+
+test('all task categories use the same goal row with progress outside the target control',()=>{
+  const other=require('../../data/quests/other.json').entries.find(row=>row.id===607);
+  const state={questState:{known:true,tasks:[task('B131'),task('Dw2'),task('P348'),
+    {api_no:other.id,api_category:other.category,api_state:2,api_title:other.title},
+    {api_no:101,api_category:1,api_state:2,api_title:'はじめての「編成」！'}]}};
+  const ui=harness({state});
+  for(const category of ['出击','远征','演习','工厂','其他']){
+    const tab=ui.find(n=>n.type==='button'&&strings(n).startsWith(category));tab.props.onClick();ui.render();
+    const card=ui.find(n=>n.type==='article');assert(card,category);
+    for(const goal of walk(card,n=>n.props.className==='paa-overview-goal')){
+      assert.equal(goal.children[0].props.className,'paa-overview-goal-content');
+      const status=walk(goal,n=>n.props.className==='paa-overview-goal-status')[0];
+      if(status)assert.equal(goal.children[1],status,`${category}: progress belongs to the shared row`);
+    }
+    const sections=walk(card,n=>['paa-quest-requirements','paa-quest-goals','paa-overview-rewards'].includes(n.props.className));
+    assert(sections.some(n=>n.props.className===(category==='其他'?'paa-quest-requirements':'paa-quest-goals')));
+    assert(sections.every(n=>n.children[0]?.props?.className==='paa-quest-row-label'));
+  }
+});
+
+test('factory and other tabs separately count active and completed tasks without mixing categories',()=>{
+  const f=require('../../data/quests/other-manual.json').entries[0];
+  const state={questState:{known:true,tasks:[{api_no:f.id,api_title:f.title,api_category:6,api_state:2},
+    {api_no:999993,api_title:'可领取工厂',api_category:6,api_state:3},
+    {api_no:999994,api_title:'未接受工厂',api_category:6,api_state:1},
+    {api_no:999995,api_title:'编成任务',api_category:1,api_state:2},
+    {api_no:999996,api_title:'改装任务',api_category:7,api_state:2}]}};
+  const ui=harness({state}),tab=label=>ui.find(n=>n.type==='button'&&strings(n).startsWith(label));
+  assert.deepEqual(ui.all(n=>n.props.className==='paa-overview-quest-tabs')[0].children.map(strings),['出击 0','远征 0','演习 0','工厂 2','其他 2']);
+  tab('工厂').props.onClick();ui.render();let cards=ui.all(n=>n.type==='article');
+  assert.equal(cards.length,2);assert(cards.some(card=>strings(card).includes(f.title)));assert(cards.some(card=>strings(card).includes('可领取工厂')));
+  assert.equal(cards.some(card=>strings(card).includes('编成任务')),false);
+  tab('其他').props.onClick();ui.render();cards=ui.all(n=>n.type==='article');
+  assert.equal(cards.length,2);assert(cards.some(card=>strings(card).includes('编成任务')));assert(cards.some(card=>strings(card).includes('改装任务')));
+  assert.equal(cards.some(card=>strings(card).includes(f.title)),false);
 });

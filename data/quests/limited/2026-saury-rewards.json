@@ -19,7 +19,7 @@
     "2611B3": {
       "id":868,"resources":[0,0,2550,2550],
       "choices":[
-        [{"name":"格納庫増設","count":5},{"name":"改装设计图","count":2},{"name":"试制甲板弹射器","count":1}],
+        [{"name":"格納庫増設","count":5},{"name":"改装设计图","count":2},{"name":"试制甲板弹射器","kind":13,"id":65,"count":1}],
         [{"name":"二五式大漁旗","count":1},{"name":"二六式大漁旗","count":1}]
       ]
     },

@@ -316,3 +316,16 @@ test('snapshots live 15 minutes and sliding renewal keeps slow paging alive',()=
   clock=36*60*1000; // 16 min without access: genuinely expired
   assert.throws(()=>snapshots.get(created.snapshotId),e=>e.code==='SNAPSHOT_EXPIRED');
 });
+
+test('factory request snapshots are gated by the verified session and detached on disposal',async()=>{
+  const dir=temp(),listeners=new Map(),store=state();let verified=false,calls=0;
+  const target={addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:(name,fn)=>{if(listeners.get(name)===fn)listeners.delete(name);}};
+  const service=new FleetAdvisorService({controller:{dispose(){},stop(){}},getStore:()=>store,storageDir:dir,eventTarget:target,isSaurySessionVerified:()=>verified});
+  try{
+    service.questProgressObserver.observeRequest=()=>calls++;
+    const emit=path=>listeners.get('game.request')({detail:{path}});
+    emit('/kcsapi/api_req_kousyou/destroyitem2');assert.equal(calls,0);
+    verified=true;emit('/kcsapi/api_get_member/questlist');assert.equal(calls,0);
+    emit('/kcsapi/api_req_kousyou/destroyitem2');emit('/kcsapi/api_req_kaisou/powerup');assert.equal(calls,2);
+  }finally{await service.dispose();assert.equal(listeners.size,0);clean(dir);}
+});

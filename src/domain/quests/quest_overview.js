@@ -3,6 +3,8 @@ const routeData=require('../../shared/route_data');
 const {taskSnapshot,findDefinition,goalLabel,relation}=require('./quest_requirements');
 const {listPracticeQuests}=require('./practice_quests');
 const {describeFleetRequirements}=require('./fleet_requirements');
+const {findOtherReference}=require('./other_catalog');
+const {otherGoals}=require('./other_goals');
 const crypto=require('node:crypto');
 const data=require('../../../data/quests/requirements.json');
 const {normalizeName}=require('../../shared/name_matching');
@@ -102,11 +104,12 @@ function destinations(goal,category,state,companions=[]){
 function rewardItem(item,state,lookup){
   const kind=Number(item?.api_kind??item?.kind),id=Number(item?.api_mst_id??item?.id),count=Number(item?.api_count??item?.count),level=Number(item?.api_slotitem_level??item?.level??0);
   if(!Number.isSafeInteger(count)||count<=0||!Number.isSafeInteger(level)||level<0||level>10)return null;
+  if(item?.rewardType==='capacity'&&item.name==='装备栏位')return {name:item.name,count,rewardType:'capacity'};
   // These quest reward IDs are presentation tokens, not use-item inventory.
   // B170: https://wikiwiki.jp/kancolle/任務/出撃任務 (戦果+800).
   // B211/B214 use the +2/+12 equipment-capacity cards respectively.
   if(kind===13&&id===898)return {name:'战果',count:800*count,rewardType:'ranking'};
-  if(kind===13&&(id===902||id===912))return {name:'装备栏位',count:(id===902?2:12)*count,rewardType:'capacity'};
+  if(kind===13&&[902,908,912].includes(id))return {name:'装备栏位',count:({902:2,908:8,912:12})[id]*count,rewardType:'capacity'};
   // Quest reward 5 aliases the material stored in poi under ID 2.
   if(kind===13&&id===5)return {name:'高速建造材',count,kind,id:2};
   // The repair team is a slot item even when the quest API calls it a use item.
@@ -123,12 +126,13 @@ function rewardItem(item,state,lookup){
   return {name:kind===13&&itemNames[id]||master?.api_name||`${fallback} #${id}`,count,kind,id,...level?{level}:{},
     ...kind===12&&Number.isFinite(Number(master?.api_type?.[3]))?{iconType:Number(master.api_type[3])}:{}};
 }
-function rewards(live,state,definition,lookup){
-  const entry=definition&&(eventRewards[definition.code]||rewardCatalog[definition.code]);
+function rewards(live,state,definition,lookup,otherReference){
+  const entry=definition&&(eventRewards[definition.code]||rewardCatalog[definition.code])||
+    otherReference?.rewards&&{id:otherReference.id,...otherReference.rewards};
   const reference=entry&&(!entry.id||entry.id===Number(live.api_no))?entry:null;
   const names=['燃料','弹药','钢材','铝土'];
   const valid=values=>Array.isArray(values)&&values.length===4&&values.every(n=>Number.isSafeInteger(n)&&n>=0);
-  const values=valid(live.api_get_material)?live.api_get_material:reference?.resources;
+  const values=valid(live.api_get_material)?live.api_get_material:reference?.resources||otherReference?.resources;
   const resources=valid(values)?values.map((amount,index)=>({name:names[index],amount})).filter(row=>row.amount>0):null;
   const fixed=(reference?.fixed||[]).map(item=>rewardItem(item,state,lookup)).filter(Boolean);
   const actual=Array.isArray(live.api_select_rewards)&&live.api_select_rewards.length?live.api_select_rewards:null;
@@ -143,8 +147,16 @@ function listOverviewQuests({state,questState,now=Date.now()}={}){
   const practice=new Map(listPracticeQuests({state,questState:snapshot,now}).tasks.map(task=>[task.id,task]));
   // A completed quest no longer accumulates kills. Only active, structured
   // objectives can justify suggesting the shared carrier/transport encounter.
+  const definitionFor=live=>{
+    const category=Number(live?.api_category);
+    // Other game categories may reuse an ID from a sortie/practice/expedition
+    // definition. Only look up categories represented in our catalog.
+    if(category>0&&![2,3,4,6,8,9,10,11].includes(category))return null;
+    return findDefinition(live,now);
+  };
   const activeSinks=snapshot.tasks.filter(live=>Number(live?.api_state)===2)
-    .flatMap(live=>findDefinition(live,now)?.goals||[]).filter(goal=>goal.kind==='sinkEnemy');
+    .flatMap(live=>{const definition=definitionFor(live);return definition?.category==='B'?definition.goals||[]:[];})
+    .filter(goal=>goal.kind==='sinkEnemy');
   // Build once per current store, only when a reward has a literal name. Do
   // not cache across snapshots: poi may update the master table in place.
   const lookup=name=>{
@@ -155,15 +167,21 @@ function listOverviewQuests({state,questState,now=Date.now()}={}){
   for(const live of snapshot.tasks){
     const id=Number(live?.api_no),status=Number(live?.api_state);
     if(!Number.isInteger(id)||id<=0||![2,3].includes(status)||seen.has(id))continue;
-    const definition=findDefinition(live,now);
-    const category=definition?.category||({2:'B',3:'C',4:'D',6:'F'})[Number(live.api_category)];
-    if(!['B','C','D','F'].includes(category)||category==='F'&&!definition)continue;
+    const definition=definitionFor(live);
+    const category=definition?.category||({1:'A',2:'B',3:'C',4:'D',5:'E',6:'F',7:'G',8:'B',9:'B',10:'B',11:'F'})[Number(live.api_category)]||'O';
+    const otherReference=!definition?findOtherReference(live):null;
     seen.add(id);
     const practiceTask=category==='C'?practice.get(id):null;
     const goals=practiceTask?practiceTask.goals.map(goal=>({...goal,key:goal.key,count:goal.count,label:goal.label,known:!!goal.kind,destinations:practiceTask.supported&&['practice','practiceWin'].includes(goal.kind)?[{kind:'practice',label:'演习'}]:goal.map||goal.anyTargets?destinations(goal,'B',state):[]})):definition?(definition.goals||[]).map(goal=>({...goal,...category==='F'||goal.kind==='sauryInventory'?{known:true}:{key:crypto.createHash('sha256').update(JSON.stringify(goal)).digest('hex'),count:Math.max(1,Number(goal.count)||1)},label:goalLabel(goal,{}),destinations:category==='F'?[]:destinations(goal,category,state,status===2?activeSinks:[])})):
-      [{label:'目标条件待确认',destinations:[]}];
-    tasks.push({id,code:practiceTask?.supported?practiceTask.code:definition?.code||null,title:live.api_title||definition?.title||`任务 ${id}`,gameTitle:typeof live.api_title==='string'?live.api_title:'',description:gameDescription(live.api_detail),source:definition?.source,
-      category,state:status,progressFlag:live.api_progress_flag==null?null:Number(live.api_progress_flag),period:practiceTask?.period||definition?.period||null,fleetRequirements:definition?describeFleetRequirements(definition.fleet):null,goals,rewards:rewards(live,state,definition,lookup)});
+      otherGoals(otherReference).length?otherGoals(otherReference):[{label:'目标条件待确认',destinations:[]}];
+    const label=Number(live.api_label_type),observedPeriod=label>=101&&label<=112?'yearly':({1:'once',2:'daily',3:'weekly',6:'monthly',7:'quarterly'})[label];
+    tasks.push({id,code:practiceTask?.supported?practiceTask.code:definition?.code||null,title:live.api_title||definition?.title||`任务 ${id}`,gameTitle:typeof live.api_title==='string'?live.api_title:'',description:gameDescription(live.api_detail),source:definition?.source||otherReference?.source,
+      ...otherReference?{progressCode:otherReference.code}:{},
+      category,state:status,progressFlag:live.api_progress_flag==null?null:Number(live.api_progress_flag),period:practiceTask?.period||definition?.period||observedPeriod||otherReference?.period||null,
+      fleetRequirements:definition?describeFleetRequirements(definition.fleet):null,goals,
+      ...otherReference?{otherReference:{code:otherReference.code,description:otherReference.description,requirements:otherReference.requirements,
+        requirementsSource:otherReference.requirementsSource,confidence:otherReference.confidence}}:{},
+      rewards:rewards(live,state,definition,lookup,otherReference)});
   }
   tasks.sort((a,b)=>a.id-b.id);
   return {status:'ready',tasks};

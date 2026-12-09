@@ -206,6 +206,20 @@ test('saury rewards show item icons, inventory tooltips and ship portraits in ev
   assert(catalog['2611B2'].choices.flat().some(item=>item.id===1053&&item.kind===11));
 });
 
+test('2611B3 displays the catapult as a use item with icon and inventory tooltip',()=>{
+  const {rewards}=require('../../src/domain/quests/quest_overview');
+  const state={info:{useitems:{65:{api_count:3}}},const:{$equips:{},$useitems:{65:{api_name:'試製甲板カタパルト'}}}};
+  const data=rewards({api_no:868},state,{code:'2611B3'});
+  for(const kind of ['normal','expedition','practice']){
+    const ui=harness({kind,state,defaultOpen:true},{status:'ready',tasks:[task({rewards:data})]});
+    const item=ui.all(node=>node.props.className==='paa-overview-reward-item').find(row=>row.props['data-tooltip']==='试制甲板弹射器');
+    assert(item);assert.equal(JSON.parse(item.props['data-tooltip-content']).rewardItemId,65);
+    const icon=item.children.find(child=>typeof child?.type==='function'&&child.props.itemId===65);
+    assert(icon);assert.match(require('../../src/ui/components/resource_icon').resourceSource(icon.props.name,65),/items\/65\.png$/);
+    assert.equal(require('../../src/ui/models/reward_inventory').rewardOwnedCount(state,65),3);
+  }
+});
+
 test('saury goal displays the live inventory rather than quest progress on related task cards',()=>{
   const {setLocale}=require('../../src/shared/i18n'),goal={kind:'sauryInventory',quantity:8,label:'持有秋刀鱼 8 条（领取不消耗）'};
   const state={info:{useitems:{68:{api_count:5}}},const:{$equips:{},$useitems:{68:{api_name:'秋刀魚'}}}};
