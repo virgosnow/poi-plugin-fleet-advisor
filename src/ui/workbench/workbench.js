@@ -178,6 +178,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const [noPlan,setNoPlan]=React.useState('');
     const [expeditionCompleted,setExpeditionCompleted]=React.useState(false);
     const [attributeDetails,setAttributeDetails]=React.useState({});
+    const updateSlots=next=>{setAttributeDetails(previous=>shipDetailsView.retainDetails(previous,next));setSlots(next);};
     const [equipmentGroup,setEquipmentGroup]=React.useState('all'),[equipmentSort,setEquipmentSort]=React.useState('default');
     const [landBaseDrafts,setLandBaseDrafts]=React.useState({});
     const [questFocusOpen,setQuestFocusOpen]=React.useState(false);
@@ -307,7 +308,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         (kind!=='normal'||report.route?.encounterStage===encounterStage.encounterStage(getStore(),area,effectivePhase))&&
         JSON.stringify(report.scheme)===JSON.stringify(W.scheme(next,fleet));
       if(!next.some(Boolean))setDraftContext(null);else if(!slots.some(Boolean))setDraftContext(conditionKey);
-      setNotice('');setSlots(next);setError('');setReport(inspection||(unchanged?report:{valid:false}));
+      setNotice('');updateSlots(next);setError('');setReport(inspection||(unchanged?report:{valid:false}));
     };
     // Retain only last-search failures until clear or a new search. Successful
     // recommendations and their fleet-specific labels are stale after an edit.
@@ -517,7 +518,6 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       positions.current=new Map([...grid.current.querySelectorAll('[data-ship-id]')].map(card=>{
         const box=card.getBoundingClientRect();return [card.dataset.shipId,{x:box.x-origin.x,y:box.y-origin.y}];
       }));
-      setAttributeDetails(previous=>shipDetailsView.swapPositions(previous,slots[a]?.id,slots[b]?.id));
       const next=slots.slice();[next[a],next[b]]=[next[b],next[a]];
       if((a===0||b===0)&&next[0]?.automaticFlagship)next[0]={...next[0],automaticFlagship:false};
       invalidateRouteChoices();commit(next);
@@ -977,7 +977,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         const service=getController(),current=getStore(),inspection=kind==='normal'&&current.info===initialStore.info&&current.const===initialStore.const?W.inspect(service,current,next,settings):null;
         const option=kind==='normal'?W.mapOverview(area,target,phase,selectionSettings,current).options.find(o=>o.key===mapRoute):null;
         const issue=kind==='normal'?W.draftRouteIssue(inspection,option,inspection?.valid):null;
-        if(activate)setSlots(activateDraft(next));
+        if(activate)updateSlots(activateDraft(next));
         if(issue){observed.current=current;setReport(inspection);setError('');}
         else setError('自动配装未完成：'+e.message);
       }}
@@ -1367,14 +1367,14 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           if(Object.prototype.hasOwnProperty.call(saved,'landBaseEntry'))setLandBaseDrafts(previous=>{
             const next={...previous};if(saved.landBaseEntry)next[area]=saved.landBaseEntry;else delete next[area];return next;
           });
-          setSlots(saved.slots);setExcluded(saved.excluded||[]);setChoices(saved.choices||[]);setDraftContext(saved.draftContext);
+          updateSlots(saved.slots);setExcluded(saved.excluded||[]);setChoices(saved.choices||[]);setDraftContext(saved.draftContext);
           setReport(inspection);setPathIndex(saved.pathIndex||0);setNodeId(saved.nodeId||null);setRouteRulesOpen(!!saved.routeRulesOpen);
           setMapRoute(value);setPopup(null);setNotice(saved.notice||'');setError(!saved.prepared||inspection.valid?(saved.error||''):inspection.error||'编成需要重新核对');return;
         }
         const current=getStore(),ready=prepared.current?preparedRoute(value,current):null;
         if(ready&&landBases?.length&&!ready.landBaseProposal)return complete(style,true,value);
         if(ready){
-          operation.current++;observed.current=current;setSlots(ready.slots);setReport(ready.report);
+          operation.current++;observed.current=current;updateSlots(ready.slots);setReport(ready.report);
           setDraftContext(conditionKey);setPathIndex(0);setNodeId(null);setPopup(null);setNotice('');setError('');
           if(ready.landBaseProposal)setLandBaseDrafts(previous=>({...previous,[area]:{
             bases:ready.landBaseProposal.bases,warnings:ready.landBaseProposal.warnings||[]}}));

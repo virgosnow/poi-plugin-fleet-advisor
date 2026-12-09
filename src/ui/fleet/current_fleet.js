@@ -54,6 +54,14 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
       },1000);
       return()=>clearInterval(timer);
     },[paused]);
+    React.useEffect(()=>{
+      if(paused)return;
+      const fleets=getStore()?.info?.fleets;
+      if(!Array.isArray(fleets)||fleets.some(fleet=>!Array.isArray(fleet?.api_ship)))return;
+      const slots=fleets.flatMap(fleet=>fleet.api_ship.filter(id=>Number(id)>0).map(id=>({id})));
+      setShipDetails(previous=>shipDetailsView.retainDetails(previous,slots));
+      shipDetailsView.retainStats(attributeCache.current,slots);
+    },[paused,revision]);
     React.useEffect(()=>{setQuestPageActive?.('manual',!paused);return()=>setQuestPageActive?.('manual',false);},[paused]);
     (React.useLayoutEffect||React.useEffect)(()=>{
       if(hidden&&content.current)content.current.style.minHeight='';

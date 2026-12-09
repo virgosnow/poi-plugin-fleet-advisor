@@ -11,8 +11,8 @@ function fixture(reduced=false){
     getComputedStyle:()=>({paddingRight:'0px',getPropertyValue:()=>'.4'})};
   const doc={defaultView:win};
   function element(read){
-    return {ownerDocument:doc,getBoundingClientRect:read,animate(frames){
-      const animation={frames,cancel(){this.cancelled=true;}};animations.push(animation);return animation;
+    return {ownerDocument:doc,getBoundingClientRect:read,animate(frames,options){
+      const animation={frames,options,cancel(){this.cancelled=true;}};animations.push(animation);return animation;
     }};
   }
   const heading={...element(()=>({height:expanded?105:38})),offsetWidth:200,get clientWidth(){return expanded?185:200;}};
@@ -33,7 +33,13 @@ test('attribute motion carries the original equipment box into the compact row a
   assert.equal(f.card.dataset.attributeMotion,'playing');
   assert.deepEqual(head.frames,[{height:'38px',paddingRight:'0px'},{height:'105px',paddingRight:'15px'}]);
   assert.deepEqual(list.frames.map(k=>[k.height,k['--paa-ship-gear-text']]),[['100px','1'],['28px','0']]);
-  assert.deepEqual(slot.frames.map(k=>[k.left,k.top,k.width,k.paddingLeft]),[['0px','34px','200px','19px'],['32px','0px','28px','3px']]);
+  assert.deepEqual(slot.frames,[
+    {left:'0px',top:'34px',width:'200px',height:'25px',paddingLeft:'19px'},
+    {offset:.15,left:'0px',paddingLeft:'19px'},
+    {offset:.85,top:'0px'},
+    {left:'32px',top:'0px',width:'28px',height:'25px',paddingLeft:'3px'},
+  ]);
+  assert(f.animations.every(a=>a.options.easing==='cubic-bezier(.25,.65,.3,1)'));
   head.onfinish();
   assert.equal(f.card.dataset.attributeMotion,undefined);assert.equal(f.events.size,0);
   assert(f.animations.every(a=>a.cancelled));
@@ -45,6 +51,11 @@ test('reversing a disclosure uses the visible size and opacity and stale complet
   prepare(f.card,false);
   f.list.getBoundingClientRect=()=>({top:92,left:0,height:100});f.commit(false);
   assert.deepEqual(f.animations[4].frames[0],{height:'60px','--paa-ship-gear-text':'.4'});
+  assert.deepEqual(f.animations[5].frames.slice(1,3),[
+    {offset:.15,top:'40px'},
+    {offset:.85,left:'0px',paddingLeft:'19px'},
+  ]);
+  assert(f.animations.slice(3).every(a=>a.options.easing==='cubic-bezier(.25,.65,.3,1)'));
   f.animations[0].onfinish();assert.equal(f.card.dataset.attributeMotion,'playing');
   f.events.get('resize')();assert.equal(f.card.dataset.attributeMotion,undefined);
 });

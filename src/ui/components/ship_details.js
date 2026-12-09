@@ -20,23 +20,15 @@ function value(h,row){
   return h('dd',null,row.value??'—',hasDelta?h('span',{className:'paa-fleet-stat-contribution','data-tone':delta>0?'positive':'negative'},`（${signed}）`):null);
 }
 function toggle(setDetails,id,event){
-  const card=event?.currentTarget?.closest?.('.paa-wb-ship'),grid=card?.parentElement;
-  const top=card?.getBoundingClientRect().top;
-  const peers=grid&&Number.isFinite(top)?Array.from(grid.children).filter(node=>
-    node.dataset.shipId&&node.classList.contains('paa-wb-ship')&&node.querySelector('.paa-fleet-portrait-toggle')&&Math.abs(node.getBoundingClientRect().top-top)<1):[];
+  const card=event?.currentTarget?.closest?.('.paa-wb-ship');
   const expanding=event?.currentTarget?.getAttribute?.('aria-expanded')!=='true';
-  const peerIds=peers.map(peer=>peer.dataset.shipId);
-  for(const peer of peers)attributeMotion.prepare(peer,expanding);
-  setDetails(previous=>{
-    const next={...previous},open=!previous[id];
-    for(const peerId of peerIds)next[peerId]=open;
-    next[id]=open;return next;
-  });
+  if(card)attributeMotion.prepare(card,expanding);
+  setDetails(previous=>({...previous,[id]:!previous[id]}));
 }
-function swapPositions(previous,firstId,secondId){
-  if(firstId==null||secondId==null||firstId===secondId)return previous;
-  const first=!!previous[firstId],second=!!previous[secondId];
-  return first===second?previous:{...previous,[firstId]:second,[secondId]:first};
+function retainDetails(previous,slots){
+  const active=new Set((slots||[]).filter(Boolean).map(slot=>String(slot.id)));
+  const keys=Object.keys(previous);
+  return keys.every(id=>active.has(id))?previous:Object.fromEntries(keys.filter(id=>active.has(id)).map(id=>[id,previous[id]]));
 }
 // Keep the last visible draft during the closing transition without recalculating
 // hidden cards. An expanded card always refreshes from its current draft.
@@ -55,4 +47,4 @@ function retainStats(cache,slots){
   const active=new Set(slots.filter(Boolean).map(slot=>slot.id));
   for(const id of cache.keys())if(!active.has(id))cache.delete(id);
 }
-module.exports={stats,draftStats,statsWithEquipment,value,toggle,swapPositions,displayStats,displayCurrentStats,retainStats};
+module.exports={stats,draftStats,statsWithEquipment,value,toggle,retainDetails,displayStats,displayCurrentStats,retainStats};

@@ -119,6 +119,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
   return function PracticePage({kind='practice',hidden=false,busy=false,stopping=false,onStop,stopButtonRef,onApply,onNavigateQuest,operationFeedback,executionPlan,automaticOperations,automaticFilters,navigationIntent,sauryUiEnabled=true}){
     const [slots,setSlots]=React.useState(empty),[fleet,setFleet]=React.useState(1),[opponentId,setOpponentId]=React.useState(null);
     const [attributeDetails,setAttributeDetails]=React.useState({}),[popup,setPopup]=React.useState(null),[search,setSearch]=React.useState('');
+    const updateSlots=next=>{setAttributeDetails(previous=>details.retainDetails(previous,next));setSlots(next);};
     const [revision,setRevision]=React.useState(0),[working,setWorking]=React.useState(false),[message,setMessageValue]=React.useState(''),[questsOpen,setQuestsOpen]=React.useState(false);
     const [shipLock,setShipLock]=React.useState('locked'),[shipType,setShipType]=React.useState('all'),[shipSort,setShipSort]=React.useState('level-desc');
     const [equipmentGroup,setEquipmentGroup]=React.useState('all'),[equipmentCategory,setEquipmentCategory]=React.useState('all'),[equipmentSort,setEquipmentSort]=React.useState('default');
@@ -176,7 +177,6 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       if(next.questState!==previous.questState||nextSignature!==signature){
         previous=next;signature=nextSignature;setRevision(v=>v+1);}},1000);return()=>clearInterval(timer);},[hidden,busy,slots,fleet,popup,trainingOpen]);
     React.useEffect(()=>drag(grid.current,(a,b)=>{
-      setAttributeDetails(previous=>details.swapPositions(previous,slots[a]?.id,slots[b]?.id));
       setSlots(previous=>{const next=previous.slice();[next[a],next[b]]=[next[b],next[a]];return next;});
     },hidden||busy||working),[hidden,busy,working,slots]);
     React.useEffect(()=>{if(popupList.current)popupList.current.scrollTop=0;},[popup,search,shipType,shipLock,shipSort,equipmentGroup,equipmentCategory,equipmentSort]);
@@ -365,21 +365,21 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         if(current.info!==initialStore.info||current.const!==initialStore.const)throw Error('舰队资料已变化，请重新补全');
         const updated=W.withEquipment(next,result.scheme);
         service.preview('fleet',W.scheme(updated,fleet));
-        setSlots(updated);
+        updateSlots(updated);
       }catch(error){setMessage({error:true,key:'自动配装未完成：{reason}',reason:practiceError(error,'请重新补全')});setMessageCopied('');}
       finally{active=false;clearInterval(progressTimer.current);progressTimer.current=null;setWorking(false);}
     };
     const pick=row=>{const next=slots.slice(),replacing=popup.slot===undefined&&!!next[popup.index];
       if(popup.slot===undefined){if(next[popup.index]?.id===row.id){setPopup(null);return;}next[popup.index]={...W.entry(store,row.id),pin:true};}
       else{const old=next[popup.index],s={...old,slots:old.slots.slice(),keep:{...old.keep,[popup.slot]:true}};if(popup.slot==='ex')s.ex=row.id;else s.slots[popup.slot]=row.id;next[popup.index]=s;}
-      setSlots(next);setPopup(null);setMessage('');if(replacing)return refreshEquipment(next);};
+      updateSlots(next);setPopup(null);setMessage('');if(replacing)return refreshEquipment(next);};
     const errorShips=message?.reason?.code==='PRACTICE_QUEST_NO_FLEET'&&Array.isArray(message.reason.details?.excludedFleetShips)?
       message.reason.details.excludedFleetShips.filter(ship=>Number.isSafeInteger(ship.id)&&ship.id>0):[];
     const pinErrorShip=ship=>{
       if(disabled)return;
       const result=pinShip(getStore(),slots,ship,trainingShipIds);
       if(result.status!=='ok'){setErrorActionStatus({status:result.status,revision:errorRevision});return;}
-      setSlots(result.slots);setCompletedQuests([]);setMessageCopied('');
+      updateSlots(result.slots);setCompletedQuests([]);setMessageCopied('');
       const remaining=errorShips.filter(item=>item.id!==ship.id&&(!ship.requirementKey||item.requirementKey!==ship.requirementKey));
       if(!remaining.length){setMessage({key:'已固定 {reason}，请重新一键补全',reason:ship.name});return;}
       setMessageValue({...message,reason:{...message.reason,details:{...message.reason.details,excludedFleetShips:remaining}}});
@@ -411,7 +411,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         if(withoutClaimed(activeQuestCodes,current.questState)!==activeQuestCodes){setSelectedQuests(previous=>withoutClaimed(previous,current.questState));return;}
         if(related.status!=='ready'||activeQuestCodes.some(code=>!related.tasks.some(task=>task.code===code)))throw Error('所选任务已变化，请重新选择');}
       if(selectionRef.current.opponentId!==startSelection.opponentId||selectionRef.current.opponentKey!==startSelection.opponentKey)return;
-      const old=new Map(slots.filter(Boolean).map(s=>[s.id,s]));setSlots(result.scheme.ships.map(s=>({...s,pin:!!old.get(s.id)?.pin,keep:old.get(s.id)?.keep||{}})).concat(Array(Math.max(0,6-result.scheme.ships.length)).fill(null)));setCompletedQuests(completedTasks);
+      const old=new Map(slots.filter(Boolean).map(s=>[s.id,s]));updateSlots(result.scheme.ships.map(s=>({...s,pin:!!old.get(s.id)?.pin,keep:old.get(s.id)?.keep||{}})).concat(Array(Math.max(0,6-result.scheme.ships.length)).fill(null)));setCompletedQuests(completedTasks);
       if(selectionRef.current.opponentId===startSelection.opponentId&&selectionRef.current.opponentKey===startSelection.opponentKey){
         let recommendation=null;try{recommendation=practiceForecast.recommendFormation(store,result.scheme,enemy);}catch(_){}
         setPracticeFormation(recommendation||'auto');
@@ -433,7 +433,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
           'aria-controls':detailId,'aria-label':t('{name}：属性',{name:row.name}),'data-tooltip':attributeDetails[slot.id]?undefined:t('查看属性'),onClick:e=>details.toggle(setAttributeDetails,slot.id,e)}}),
           h('div',{className:'paa-wb-identity'},h('strong',null,row.name),h('small',null,`${index===0?t('旗舰'):t('第 {n} 位',{n:index+1})} · ${W.TYPES[master.api_stype]?t(W.TYPES[master.api_stype]):row.type} · Lv.${row.level}`)),
           h('div',{className:'paa-wb-ship-actions'},h('button',{type:'button',className:'paa-wb-replace',disabled,onClick:()=>choose(index)},t('换船')),
-            h('button',{type:'button',className:'paa-wb-remove',disabled,onClick:()=>setSlots(previous=>previous.filter((_,i)=>i!==index).concat(null))},t('移除')))),
+            h('button',{type:'button',className:'paa-wb-remove',disabled,onClick:()=>updateSlots(slots.filter((_,i)=>i!==index).concat(null))},t('移除')))),
         collapse(h,{open:attributeDetails[slot.id],id:detailId},h('dl',{className:'paa-fleet-ship-stats','aria-label':t('草稿配装属性')},
           ...details.displayStats(attributeCache.current,store,slot,attributeDetails[slot.id]).map(s=>h('div',{key:s.label},h('dt',null,statIcon.react(React,s.label),t(s.label)),details.value(h,s,t)))))),
         h(BadgeRow,{className:'paa-wb-mechanisms',label:t('当前配装机制')},...badges(selectBadges('practice',[...(moraleSnapshot.current.get(slot.id)||[]),...(mechanisms.get(slot.id)||[])]))),
@@ -446,7 +446,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       // Keep the outgoing and incoming IDs open during the synchronous
       // selection change so the fixed panel never briefly closes.
       setOpenOpponents(previous=>({...previous,[o.id]:true}));
-      selectionRef.current={opponentId:o.id,opponentKey};setSlots(empty());setCompletedQuests([]);setPopup(null);setMessage('');setPracticeFormation('auto');setOpponentId(o.id);
+      selectionRef.current={opponentId:o.id,opponentKey};updateSlots(empty());setCompletedQuests([]);setPopup(null);setMessage('');setPracticeFormation('auto');setOpponentId(o.id);
     };
     const clearOpponent=()=>{
       if(disabled||!selected)return;
@@ -538,9 +538,9 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       h('section',{className:'paa-wb-right'},h('div',{className:'paa-wb-command-area','data-running':!!busy},h('div',{className:'paa-wb-command-row'},
         h('div',{className:'paa-wb-edit-controls'},h('button',{type:'button',className:'paa-wb-complete',disabled:disabled||!selected,onClick:complete},
           h('svg',{width:15,height:15,viewBox:'0 0 20 20',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:'m4 16 9-9 3 3-9 9zM4 3v4M2 5h4M14 1v3M12.5 2.5h3'})),t(working?'计算中…':'一键补全')),
-          h('button',{type:'button',className:'paa-wb-quiet',disabled,onClick:()=>{setSlots(empty());setCompletedQuests([]);setMessage('');setShipLock('locked');}},t('一键清空')),
+          h('button',{type:'button',className:'paa-wb-quiet',disabled,onClick:()=>{updateSlots(empty());setCompletedQuests([]);setMessage('');setShipLock('locked');}},t('一键清空')),
           h(FleetImportPicker,{store,disabled,hidden,onImport:number=>{const current=getStore(),imported=W.importFleet(current,number);
-            if(imported.status!=='ready'){setMessage({error:true,reason:({empty:'空舰队',unsynced:'舰队资料未同步',unsupported:'超过六艘'})[imported.status]||'舰队资料未同步'});setMessageCopied('');return;}setSlots(imported.slots);setCompletedQuests([]);setPopup(null);setMessage('');}})),
+            if(imported.status!=='ready'){setMessage({error:true,reason:({empty:'空舰队',unsynced:'舰队资料未同步',unsupported:'超过六艘'})[imported.status]||'舰队资料未同步'});setMessageCopied('');return;}updateSlots(imported.slots);setCompletedQuests([]);setPopup(null);setMessage('');}})),
         automaticOperations||busy?h('div',{className:'paa-wb-apply-controls'},h(FleetTargetPicker,{value:fleet,disabled,hidden,onChange:setFleet,
           options:[1,2,3,4].map(n=>{const f=store.info?.fleets?.[n-1],unavailable=!f||!Array.isArray(f.api_mission),away=f&&!unavailable&&Number(f.api_mission[0])!==0;return {value:n,label:t('第 {n} 舰队',{n})+(unavailable?t('（未同步）'):away?t('（远征中）'):''),disabled:unavailable||away};})}),
           h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:disabled||targetUnavailable||!preview||filled.some(slot=>!store.info?.ships?.[slot.id]),'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):undefined,onClick:e=>{if(busy){if(!stopping)onStop?.(e);}else if(!disabled&&!targetUnavailable&&preview){const current=getStore(),questError=applySelectionError(selectedQuests,completedQuests,current.questState);if(questError){setMessage({error:true,reason:questError});setMessageCopied('');return;}setMessage('');onApply?.(equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet));}}},t(busy?(stopping?'正在停止…':'停止操作'):'应用编成'))):null)),

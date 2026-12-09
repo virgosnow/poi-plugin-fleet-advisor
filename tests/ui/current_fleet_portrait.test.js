@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture');
 
-test('ship portraits toggle attributes for the actual card row without an extra text button',()=>{
+test('ship portraits toggle attributes independently without an extra text button',()=>{
   const store=fixture();store.info.fleets[0].api_ship=[1,2,3,4];
   let index=0,tree;const states=[];
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
@@ -24,15 +24,15 @@ test('ship portraits toggle attributes for the actual card row without an extra 
   assert(!find(tree,n=>n.type==='button'&&n.children.includes('属性')));
   portrait(1).props.onClick(eventFor(1,[100,100,300,300]));render();
   assert.equal(portrait(1).props['aria-expanded'],true);assert.equal(content(1).props.inert,undefined);
-  assert.equal(portrait(2).props['aria-expanded'],true);assert.equal(portrait(3).props['aria-expanded'],false);
-  assert.equal(portrait(1).props['data-tooltip'],undefined);assert.equal(portrait(2).props['data-tooltip'],undefined);assert.equal(portrait(3).props['data-tooltip'],'查看属性');
+  assert.equal(portrait(2).props['aria-expanded'],false);assert.equal(portrait(3).props['aria-expanded'],false);
+  assert.equal(portrait(1).props['data-tooltip'],undefined);assert.equal(portrait(2).props['data-tooltip'],'查看属性');assert.equal(portrait(3).props['data-tooltip'],'查看属性');
   portrait(2).props.onClick(eventFor(2,[100,100,300,300]));render();
-  assert.equal(portrait(1).props['aria-expanded'],false);assert.equal(portrait(2).props['aria-expanded'],false);
-  assert.equal(portrait(1).props['data-tooltip'],'查看属性');assert.equal(portrait(2).props['data-tooltip'],'查看属性');
+  assert.equal(portrait(1).props['aria-expanded'],true);assert.equal(portrait(2).props['aria-expanded'],true);
+  assert.equal(portrait(1).props['data-tooltip'],undefined);assert.equal(portrait(2).props['data-tooltip'],undefined);
   portrait(3).props.onClick(eventFor(3,[100,100,300,300]));render();
-  assert.equal(portrait(3).props['aria-expanded'],true);assert.equal(portrait(4).props['aria-expanded'],true);
+  assert.equal(portrait(3).props['aria-expanded'],true);assert.equal(portrait(4).props['aria-expanded'],false);
   portrait(1).props.onClick(eventFor(1,[100,300,500,700]));render();
-  assert.equal(portrait(1).props['aria-expanded'],true);assert.equal(portrait(2).props['aria-expanded'],false);
+  assert.equal(portrait(1).props['aria-expanded'],false);assert.equal(portrait(2).props['aria-expanded'],true);
   assert.equal(portrait(3).props['aria-expanded'],true);
   render({busy:true});assert.equal(portrait(1).props.disabled,true);
 });

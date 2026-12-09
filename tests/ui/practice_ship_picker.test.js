@@ -24,7 +24,7 @@ test('level 99 remains selectable manually as a training target and fleet member
   apply.props.onClick({});assert.equal(applied,1);
 });
 
-test('practice portrait hints follow the expanded state for the whole card row',()=>{
+test('practice portrait hints follow each ship\'s expanded state',()=>{
   const store=fixture(),states=[];let i=0;
   store.practiceState={known:true,opponents:[],revision:1};store.questState={known:true,tasks:[]};
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},useRef:value=>({current:value}),
@@ -37,7 +37,7 @@ test('practice portrait hints follow the expanded state for the whole card row',
   const grid={children:[1,2].map(id=>({dataset:{shipId:String(id)},classList:{contains:()=>true},querySelector:()=>true,getBoundingClientRect:()=>({top:100})}))};
   grid.children.forEach(card=>card.parentElement=grid);const event={currentTarget:{closest:()=>grid.children[0]}};
   let tree=render();assert.equal(portrait(tree,1).props['data-tooltip'],'查看属性');
-  portrait(tree,1).props.onClick(event);tree=render();assert.equal(portrait(tree,1).props['data-tooltip'],undefined);assert.equal(portrait(tree,2).props['data-tooltip'],undefined);
+  portrait(tree,1).props.onClick(event);tree=render();assert.equal(portrait(tree,1).props['data-tooltip'],undefined);assert.equal(portrait(tree,2).props['data-tooltip'],'查看属性');
   portrait(tree,1).props.onClick(event);tree=render();assert.equal(portrait(tree,1).props['data-tooltip'],'查看属性');assert.equal(portrait(tree,2).props['data-tooltip'],'查看属性');
 });
 

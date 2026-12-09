@@ -434,7 +434,7 @@ test('changing areas hides the fishing row on both maps and preserves independen
   }
 });
 
-test('drag swaps keep attribute expansion at each fleet position',()=>{
+test('drag swaps keep attribute expansion on each ship',()=>{
   for(const kind of ['normal','expedition'])for(const firstOpen of [true,false]){
     const h=harness(kind),slots=[W.entry(h.store,1),W.entry(h.store,2),W.entry(h.store,3),null,null,null];
     h.set('slots',slots);h.set('attributeDetails',{1:firstOpen,2:true,3:!firstOpen});
@@ -443,7 +443,7 @@ test('drag swaps keep attribute expansion at each fleet position',()=>{
     const effect=h.effects.filter(item=>String(item.fn).includes('shipDrag(grid.current')).at(-1);
     const dispose=effect.fn();grid.swap(0,2);dispose();
     assert.deepEqual(h.get('slots').filter(Boolean).map(slot=>slot.id),[3,2,1]);
-    assert.deepEqual(h.get('attributeDetails'),{1:!firstOpen,2:true,3:firstOpen});
+    assert.deepEqual(h.get('attributeDetails'),{1:firstOpen,2:true,3:!firstOpen});
   }
 });
 
@@ -865,7 +865,7 @@ test('in-flight requests with different in-place account states are not deduplic
   await Promise.all([first,second]);
 });
 
-test('normal and expedition ship portraits reveal attributes for the same visible row without changing the draft',()=>{
+test('normal and expedition portraits reveal attributes independently without changing the draft',()=>{
   for(const kind of ['normal','expedition']){
     const h=harness(kind);h.set('slots',[W.entry(h.store,1),W.entry(h.store,2),W.entry(h.store,3),null,null,null]);
     const draft=JSON.stringify(h.get('slots'));
@@ -877,16 +877,19 @@ test('normal and expedition ship portraits reveal attributes for the same visibl
     const detail=(tree,id)=>h.find(tree,n=>n.props.id===`paa-workbench-stats-${kind}-${id}`);
     let tree=h.render();assert.equal(button(tree,1).props['aria-expanded'],false);assert.equal(button(tree,1).props['data-tooltip'],'查看属性');
     button(tree,1).props.onClick(event(1));tree=h.render();
-    assert.equal(button(tree,1).props['aria-expanded'],true);assert.equal(button(tree,2).props['aria-expanded'],true);
+    assert.equal(button(tree,1).props['aria-expanded'],true);assert.equal(button(tree,2).props['aria-expanded'],false);
     assert.equal(button(tree,3).props['aria-expanded'],false);assert.equal(detail(tree,1).props.inert,undefined);
-    assert.equal(button(tree,1).props['data-tooltip'],undefined);assert.equal(button(tree,2).props['data-tooltip'],undefined);assert.equal(button(tree,3).props['data-tooltip'],'查看属性');
+    assert.equal(button(tree,1).props['data-tooltip'],undefined);assert.equal(button(tree,2).props['data-tooltip'],'查看属性');assert.equal(button(tree,3).props['data-tooltip'],'查看属性');
     const attrs=h.find(detail(tree,1),n=>n.props.className==='paa-fleet-ship-stats');
     assert.equal(attrs.props['aria-label'],'草稿配装属性');assert.equal(attrs.props['data-tooltip'],undefined);
     assert(h.find(attrs,n=>n.type==='dd'&&n.children.includes(20)));
     assert.deepEqual(attrs.children.map(row=>h.find(row,n=>n.type==='svg').props['data-stat']),
       ['火力','雷装','对空','装甲','对潜','索敌','回避','运']);
-    button(tree,2).props.onClick(event(2));tree=h.render();assert.equal(button(tree,1).props['aria-expanded'],false);
-    assert.equal(button(tree,2).props['aria-expanded'],false);assert.equal(button(tree,1).props['data-tooltip'],'查看属性');assert.equal(JSON.stringify(h.get('slots')),draft);
+    button(tree,2).props.onClick(event(2));tree=h.render();assert.equal(button(tree,1).props['aria-expanded'],true);
+    assert.equal(button(tree,2).props['aria-expanded'],true);assert.equal(button(tree,1).props['data-tooltip'],undefined);assert.equal(JSON.stringify(h.get('slots')),draft);
+    h.find(tree,n=>n.type==='button'&&n.children.includes('一键清空')).props.onClick();
+    assert.deepEqual(h.get('attributeDetails'),{});
+    h.set('slots',[W.entry(h.store,1),null,null,null,null,null]);tree=h.render();assert.equal(button(tree,1).props['aria-expanded'],false);
     assert.equal(h.calls.equipment+h.calls.fleet,0);assert.equal(button(h.render({busy:true}),1).props.disabled,true);
   }
 });

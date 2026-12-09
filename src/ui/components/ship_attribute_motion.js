@@ -35,7 +35,7 @@ function prepare(card,expanded){
   if(!heading||!list)return;
   const before=measure(heading,list,!expanded);
   active.get(card)?.();
-  // React commits both cards together. Start at that commit, before paint,
+  // Start at the card's React commit, before paint,
   // even if a second click reverses an animation already in progress.
   const animations=[];
   const observer=new win.MutationObserver(()=>{
@@ -49,7 +49,15 @@ function prepare(card,expanded){
     const animate=(node,start,end)=>animations.push(node.animate([start,end],timing));
     animate(heading,before.heading,after.heading);
     animate(list,before.list,after.list);
-    after.slots.forEach((slot,i)=>animate(slot.node,before.slots[i].frame,slot.frame));
+    after.slots.forEach((slot,i)=>{
+      const start=before.slots[i].frame,end=slot.frame;
+      // Offset the two axes slightly so the column does not sweep around like
+      // a rigid hand. Reverse their order when returning to the full list.
+      const middle=expanded
+        ?[{offset:.15,left:start.left,paddingLeft:start.paddingLeft},{offset:.85,top:end.top}]
+        :[{offset:.15,top:start.top},{offset:.85,left:end.left,paddingLeft:end.paddingLeft}];
+      animations.push(slot.node.animate([start,...middle,end],timing));
+    });
     animations[0].onfinish=finish;
   });
   observer.observe(button,{attributes:true,attributeFilter:['aria-expanded']});

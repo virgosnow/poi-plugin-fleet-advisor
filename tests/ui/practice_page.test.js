@@ -42,7 +42,7 @@ test('forecast remains visible while opponent details change',()=>{
   assert(walk(tree).some(n=>n.props.className==='paa-practice-forecast'));
  }finally{forecast.estimate=old;}
 });
-test('practice drag keeps attribute expansion at each fleet position',()=>{
+test('practice drag keeps attribute expansion on each ship',()=>{
  for(const firstOpen of [true,false]){
   const store=fixture(),states=[],refs=[],effects=[];let i=0,j=0;
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:fn=>effects.push(fn),
@@ -54,8 +54,24 @@ test('practice drag keeps attribute expansion at each fleet position',()=>{
   walk(tree).find(node=>node.props.className==='paa-wb-ships').props.ref.current=grid.root;
   const effect=effects.find(fn=>String(fn).includes('drag(grid.current'));const dispose=effect();grid.swap(0,2);dispose();
   assert.deepEqual(states[0].filter(Boolean).map(slot=>slot.id),[3,2,1]);
-  assert.deepEqual(states[3],{1:!firstOpen,2:true,3:firstOpen});
+  assert.deepEqual(states[3],{1:firstOpen,2:true,3:!firstOpen});
  }
+});
+test('practice ship cards expand independently and clear their state when removed',()=>{
+ const store=fixture(),states=[],refs=[];let i=0,j=0;
+ const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
+  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+ const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[],render=()=>{i=0;j=0;return Page({automaticOperations:false});};
+ const button=(tree,id)=>walk(tree).find(n=>n.props['aria-controls']===`paa-practice-stats-${id}`),click=(tree,id)=>button(tree,id).props.onClick({currentTarget:{closest:()=>null}});
+ states[0]=[W.entry(store,1),W.entry(store,2),null,null,null,null];let tree=render();click(tree,1);tree=render();
+ assert.equal(button(tree,1).props['aria-expanded'],true);assert.equal(button(tree,2).props['aria-expanded'],false);
+ click(tree,2);tree=render();const first=walk(tree).find(n=>n.type==='article'&&n.props['data-ship-id']===1);
+ walk(first).find(n=>n.props.className==='paa-wb-remove').props.onClick();tree=render();
+ assert.equal(button(tree,2).props['aria-expanded'],true);assert.equal(states[3][1],undefined);
+ states[0]=[W.entry(store,1),W.entry(store,2),null,null,null,null];tree=render();assert.equal(button(tree,1).props['aria-expanded'],false);
+ walk(tree).find(n=>n.props.className==='paa-wb-quiet'&&n.children.includes('一键清空')).props.onClick();assert.deepEqual(states[3],{});
+ states[0]=[W.entry(store,2),null,null,null,null,null];assert.equal(button(render(),2).props['aria-expanded'],false);
 });
 test('practice ship attributes follow the draft equipment in every supported language',()=>{
  const {setLocale}=require('../../src/shared/i18n'),store=fixture(),states=[],refs=[];let i=0,j=0;
