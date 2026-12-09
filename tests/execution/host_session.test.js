@@ -41,6 +41,18 @@ test('base action requests require exact area, base and action',()=>{
   assert.throws(()=>monitor.observe(r),/stopping automation only/);
 });
 
+test('supply requests pin the exact ordered ship and squadron lists',()=>{
+  for(const [p,body] of [
+    [{path:'api_req_air_corps/supply',area:6,base:1,slots:[1,3]},'api_area_id=6&api_base_id=1&api_squadron_id=1%2C3'],
+    [{path:'api_req_hokyu/charge',kind:3,ships:[12,34]},'api_kind=3&api_id_items=12%2C34&api_onslot=1']]){
+    const r={method:'POST',url:'https://example.invalid/kcsapi/'+p.path,postData:body};
+    assert(matches(r,p));assert(!matches({...r,postData:body+'&'+(p.slots?'api_squadron_id=1,3':'api_id_items=12,34')},p));
+    const monitor=new RequestMonitor(()=>0);monitor.expect(p,1);
+    if(p.slots)p.slots.push(4);else p.ships.push(56);
+    monitor.observe(r);assert.equal(monitor.matchedAction,1);
+  }
+});
+
 test('all-equipment removal is identified by its own endpoint and exact ship',()=>{
   const p={path:'api_req_kaisou/unsetslot_all',ship:8};
   const r={method:'POST',url:'https://example.invalid/kcsapi/'+p.path,postData:'api_id=8'};

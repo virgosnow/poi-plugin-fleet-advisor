@@ -3237,6 +3237,30 @@ test('normal apply can include or exclude its planned base configuration',()=>{
   assert(!option(h.render({automaticOperations:false})),'the option is hidden with the application controls');
 });
 
+test('include-base application retains an unchanged sortie squadron so it can be supplied',()=>{
+  const h=harness(),slots=[W.entry(h.store,1)];h.set('area','6-4');h.set('slots',slots);
+  h.store.info.airbase=[{api_area_id:6,api_rid:1,api_action_kind:1,api_plane_info:[1,2,3,4].map(n=>
+    ({api_squadron_id:n,api_slotid:n===3?7:0,api_state:n===3?1:0,api_count:0,api_max_count:n===3?18:0}))}];
+  const report=W.inspect(h.service,h.store,slots,{kind:'normal',fleet:1,area:'6-4',target:'boss',phase:'',missionId:1,revision:0});
+  assert(report.valid);h.set('report',report);
+  const sortie={areaId:6,rid:1,mode:1,targets:['C','N'],slots:[{slotId:3,itemId:7,count:0,maxCount:18,state:1}]};
+  const standby={areaId:6,rid:2,mode:0,slots:[]};
+  h.set('landBaseDrafts',{'6-4':{bases:[sortie,standby],warnings:[]}});
+  let received;const tree=h.render({onApply:(_scheme,options)=>{received=options;}});
+  const button=h.find(tree,n=>n.props.className==='paa-primary paa-wb-apply');
+  assert.equal(button.props['data-base'],true);button.props.onClick();
+  assert.deepEqual(received.landBase.bases.map(base=>base.rid),[1]);
+});
+test('include-base application checks defense and standby teams using actual unplanned aircraft',()=>{
+ const live=[{areaId:6,rid:1,mode:1,slots:[{itemId:1}]},
+  {areaId:6,rid:2,mode:0,slots:[{itemId:2}]},{areaId:6,rid:3,mode:2,slots:[{itemId:3}]}];
+ const drafts=[{...live[0],slots:[{itemId:99}]}, {...live[1],modePlanned:true,mode:0}, {...live[2],slots:[{itemId:88}]}];
+ const bases=W.landBasesForApplication(drafts,live);
+ assert.deepEqual(bases.map(base=>base.rid),[1,2,3]);
+ assert.equal(bases[0].slots[0].itemId,1);assert.equal(bases[2].slots[0].itemId,3);
+ assert.equal(bases[1],drafts[1]);
+});
+
 test('the base option appears only for a normal map with an observed or planned base',()=>{
  const h=harness(),option=tree=>h.find(tree,n=>n.props.className==='paa-wb-include-base');
  assert.equal(option(h.render()),undefined);

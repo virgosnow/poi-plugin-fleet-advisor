@@ -13,8 +13,8 @@ function harness(options={}){
   const data={info:{ships:{},equips:{},fleets:[{api_ship:[1,2],api_mission:[0]}],repairs:[],airbase:[]},
     const:{$ships:{},$shipTypes:{2:{api_equip_type:{1:1}}},$equips:{1:{api_name:'gun',api_type:[0,0,1,1]}},$exslotEquips:[],$exslotEquipShips:{},$exslotEquipLimits:{}}};
   for(let id=1;id<=4;id++){
-    data.info.ships[id]={api_id:id,api_ship_id:id,api_lv:20,api_slot:[100*id+1,100*id+2],api_slot_ex:-1};
-    data.const.$ships[id]={api_name:'ship'+id,api_stype:2,api_slot_num:2};
+    data.info.ships[id]={api_id:id,api_ship_id:id,api_lv:20,api_fuel:10,api_bull:10,api_onslot:[0,0],api_slot:[100*id+1,100*id+2],api_slot_ex:-1};
+    data.const.$ships[id]={api_name:'ship'+id,api_stype:2,api_slot_num:2,api_maxeq:[0,0],api_fuel_max:10,api_bull_max:10};
     for(const item of data.info.ships[id].api_slot)data.info.equips[item]={api_slotitem_id:1,api_level:0,api_alv:0};
   }
   for(const item of [501,502])data.info.equips[item]={api_slotitem_id:1,api_level:0,api_alv:0};

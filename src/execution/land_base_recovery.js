@@ -40,7 +40,16 @@ function createLandBaseRecoveryGuard(getStore){
   function checkpoint({inventory,operation,area,base}){
     validateFleet();const actual=state();
     if(!same(actual.inventory,inventory))throw unsafe('基地库存与已确认结果不一致');
-    if(!operation||!['set','swap','mode'].includes(operation.kind))throw unsafe('基地操作检查点无效');
+    if(!operation||!['set','swap','crossSwap','mode'].includes(operation.kind))throw unsafe('基地操作检查点无效');
+    if(operation.kind==='crossSwap'){
+      const expectedInventory=structuredClone(expected.inventory),destination=expectedInventory.find(row=>row.area===area&&row.base===base),
+        source=expectedInventory.find(row=>row.area===area&&row.base===operation.sourceBase);
+      const left=destination?.slots.find(row=>row.slot===operation.slotId),right=source?.slots.find(row=>row.slot===operation.sourceSlotId);
+      if(!left||!right||base===operation.sourceBase||left.item!==operation.previousId||right.item!==operation.itemId||left.state!==1||right.state!==1)
+        throw unsafe('跨队飞机交换检查点无效');
+      [left.item,right.item]=[right.item,left.item];
+      if(!same(actual.inventory,expectedInventory))throw unsafe('跨队飞机交换结果不一致');
+    }
     const modes=structuredClone(expected.modes);
     if(operation.kind==='mode'){
       const row=modes.find(item=>item.area===area&&item.base===base);if(!row)throw unsafe('基地行动状态不明');row.mode=operation.mode;

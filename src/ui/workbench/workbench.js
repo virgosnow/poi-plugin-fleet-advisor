@@ -1098,7 +1098,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         summary.air.tooltipContent=JSON.stringify(T.air(store,dirty?null:report.metrics?.airPower,summary.air));
         summary.los.tooltipContent=JSON.stringify(T.los(dirty?null:report.metrics?.lineOfSight,summary.los));
       }
-      const plannedBases=landBaseEntry?(routeBases||[]).filter(base=>base.modePlanned||base.slots?.some(slot=>slot.planned)):[];
+      const plannedBases=W.landBasesForApplication(routeBases,airbaseEditor.observedDraft(store,area));
       const changeSummary=rows.length&&!dirty&&report.valid?W.changeSummary(store,slots,fleet,includeLandBase&&plannedBases.length?{landBase:{bases:plannedBases}}:undefined):'';
       const combatInputKey=kind==='normal'?normalDraftWatchKey(store,slots,{area,fleet,missionId,landBases:routeBases}):null;
       return {contextKey:conditionKey,effectivePhase,changeSummary,rows,rowById,expeditionStatus,expeditionInput:kind==='expedition'?expeditionDraftKey(store,slots):null,mission,map,expedition,supportForecast,rate,income,dirty,overview,mapProfile,speedReading,speedRequirement,mechanisms,combat,combatKey,combatInputKey,requestCombat,currentDraftCombat,threat,targetThreat,targetNonCombat,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,recon,routeSearchFailed,reasons,checks,summary};
@@ -1226,7 +1226,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         previous:{id,area,route:mapRoute,expanded:mapExpanded}),
       onPreviewEnd:id=>setAirstrikePreview(previous=>previous?.id===id?null:previous)});
     const showLandBaseOption=kind==='normal'&&(mapAirbases.length>0||!!landBaseEntry?.bases?.length);
-    const applyLandBase=showLandBaseOption&&includeLandBase&&!!landBaseEntry&&(routeBases||[]).some(base=>base.modePlanned||base.slots?.some(slot=>slot.planned));
+    const applyLandBase=showLandBaseOption&&includeLandBase&&W.landBasesForApplication(routeBases,airbaseEditor.observedDraft(store,area)).length>0;
     const selectMapNode=id=>{setNodeId(id);setMapFormationIndex(0);};
     const targetFleet=store.info?.fleets?.[fleet-1],targetUnavailable=!targetFleet||!Array.isArray(targetFleet.api_mission)||Number(targetFleet.api_mission[0])!==0;
     const applyDisabled=disabled||resumePending.current||targetUnavailable||expeditionStale||!report.valid||report.planningOnly||dirty||!rows.length;
@@ -1402,7 +1402,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           h('label',{className:'paa-wb-include-base','data-disabled':disabled||resultsPending},h('input',{type:'checkbox',checked:includeLandBase,disabled:disabled||resultsPending,onChange:event=>{if(!disabled&&!resultsPending)setIncludeLandBase(event.target.checked);}}),h('span',null,t('含基地')))):fleetTargetControl,
         h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,'data-warning':!!applyWarning,
           'data-base':applyLandBase,disabled:busy?stopping:applyDisabled,'data-tooltip':t(busy?'停止后续操作，已发送的操作会正常完成':applyDisabled?applyHint:applyWarning?.hint||(applyLandBase?'应用舰队及已规划的基地配置；更换飞机可能消耗资源并需要转场':'仅应用舰队编成')),onClick:event=>{if(busy){if(!stopping)return onStop?.(event);return;}if(automaticOperations&&!applyDisabled){
-          const bases=applyLandBase?(routeBases||[]).filter(base=>base.modePlanned||base.slots?.some(slot=>slot.planned))
+          const bases=applyLandBase?W.landBasesForApplication(routeBases,airbaseEditor.observedDraft(getStore(),area))
             .map(({areaId,rid,mode,modePlanned,slots})=>({areaId,rid,mode,modePlanned,slots})):[];
           const options=bases.length?{landBase:{area,bases}}:undefined;
           const current=getStore(),questError=applySelectionError(selectedQuests,completedQuests,current.questState);

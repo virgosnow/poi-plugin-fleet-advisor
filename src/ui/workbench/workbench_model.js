@@ -49,6 +49,15 @@ function replacementCandidates(store,slots,index,search='',scope='similar',selec
     .map(row=>({...row,unavailable:row.unavailable||(used.has(row.familyKey)?'同舰已编入':null)}));
   return sortFirstFleet?rows.sort((a,b)=>Number(b.fleet===1)-Number(a.fleet===1)||b.level-a.level||a.id-b.id):rows;
 }
+function landBasesForApplication(bases,observed){
+  const drafts=Array.isArray(bases)?bases:[],live=Array.isArray(observed)?observed:[];
+  const result=drafts.filter(base=>base.modePlanned||base.slots?.some(slot=>slot.planned));
+  for(const base of live){
+    if(result.some(row=>row.areaId===base.areaId&&row.rid===base.rid))continue;
+    if(base.slots?.some(slot=>Number.isSafeInteger(slot.itemId)&&slot.itemId>0))result.push(base);
+  }
+  return result.sort((a,b)=>a.rid-b.rid);
+}
 function changeSummary(store,slots,fleet,options){
   const before=(store.info.fleets?.[fleet-1]?.api_ship||[]).filter(id=>id>0),after=slots.filter(Boolean).map(s=>s.id);
   const incoming=after.filter(id=>!before.includes(id)).length,outgoing=before.filter(id=>!after.includes(id)).length;
@@ -156,4 +165,4 @@ function badges(report){
 const {mapOverview,routeEdgeProbabilities,selectedMapProfile,finalStageNotice,mapProgress,displayThreat,displayBossFlagship,draftRouteIssue,routeArrival,applicationWarning,routeSpeedSummary,fleetSummary}=require('../../application/models/normal_map');
 const income=require('../../domain/expeditions/expedition_income').missionIncome;
 
-module.exports={TYPES,entry,importFleet,scheme,resolved,roster,prepareReplacementCandidates,replacementCandidates,changeSummary,equipmentOptions,recommendationHolds,merge,withEquipment,projected,inspect,routeChoices,badges,income,mapOverview,selectedMapProfile,finalStageNotice,routeEdgeProbabilities,mapProgress,displayThreat,displayBossFlagship,fleetSummary,routeArrival,draftRouteIssue,routeSpeedSummary,applicationWarning};
+module.exports={TYPES,entry,importFleet,scheme,resolved,roster,prepareReplacementCandidates,replacementCandidates,landBasesForApplication,changeSummary,equipmentOptions,recommendationHolds,merge,withEquipment,projected,inspect,routeChoices,badges,income,mapOverview,selectedMapProfile,finalStageNotice,routeEdgeProbabilities,mapProgress,displayThreat,displayBossFlagship,fleetSummary,routeArrival,draftRouteIssue,routeSpeedSummary,applicationWarning};

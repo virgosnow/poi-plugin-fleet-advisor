@@ -100,8 +100,8 @@ async function changeBaseAction(session,{area,base,currentMode,mode}={}){
   return {ok:true,changed:1};
 }
 
-// Select an exact warehouse instance through the native picker. Occupied
-// slots require the displaced aircraft's relocation to be observed as well.
+// Select an exact instance through the native picker. A cross-team exchange
+// also pins the occupied donor slot and verifies both teams after submission.
 async function placeStockAircraft(session,context){
   const {area,base,slot,itemId}=context||{};
   if(!Number.isSafeInteger(area)||!Number.isSafeInteger(base)||!Number.isSafeInteger(slot)||slot<1||slot>4||
@@ -154,10 +154,52 @@ async function placeStockAircraft(session,context){
   return {ok:true,changed:1,state:done.state};
 }
 
+async function exchangeBaseAircraft(session,{operation,verifiedInventory,onCheckpoint}={}){
+  const op=operation,store=session.host.getStore(),inventory=baseInventory(store.info);
+  if(!op||op.kind!=='crossSwap'||!inventory||JSON.stringify(inventory)!==JSON.stringify(verifiedInventory))
+    throw Error('跨队交换前基地库存已变化');
+  const destination=inventory.find(row=>row.area===op.areaId&&row.base===op.base),
+    donor=inventory.find(row=>row.area===op.areaId&&row.base===op.sourceBase);
+  const left=destination?.slots.find(row=>row.slot===op.slotId),right=donor?.slots.find(row=>row.slot===op.sourceSlotId);
+  if(!left||!right||left.item!==op.previousId||right.item!==op.itemId||left.state!==1||right.state!==1)
+    throw Error('跨队交换双方飞机已变化');
+  const live=store.info.airbase.find(row=>row.api_area_id===op.areaId&&row.api_rid===op.base);
+  const beforeSlots=destination.slots.map(row=>({slotId:row.slot,itemId:row.item,state:row.state}));
+  await placeStockAircraft(session,{area:op.areaId,base:op.base,slot:op.slotId,itemId:op.itemId,previousId:op.previousId,
+    sourceBase:op.sourceBase,sourceSlot:op.sourceSlotId,mode:live?.api_action_kind,beforeSlots,verifiedInventory:inventory});
+  [left.item,right.item]=[right.item,left.item];
+  const after=baseInventory(session.host.getStore().info);
+  if(!after||JSON.stringify(after)!==JSON.stringify(inventory))throw Error('跨队交换结果未确认，请核对后重试');
+  onCheckpoint?.({inventory:after,operation:op,area:op.areaId,base:op.base});
+  return {ok:true,changed:1};
+}
+
+// The native all-supply button submits asynchronously after its animation.
+// Pin every squadron and never repeat a submission that was not confirmed.
+async function supplyOpenBase(session,{area,base,mode}={}){
+  const bases=(session.host.getStore().info.airbase||[]).filter(row=>row.api_area_id===area&&row.api_rid===base);
+  const planes=bases[0]?.api_plane_info;
+  if(bases.length!==1||!Array.isArray(planes)||planes.length!==4)throw Error('基地补给资料不完整');
+  const beforeSlots=planes.map(p=>({slotId:p.api_squadron_id,itemId:p.api_slotid,state:p.api_state,
+    count:p.api_state===0&&p.api_slotid===0?(p.api_count??0):p.api_count,
+    maxCount:p.api_state===0&&p.api_slotid===0?(p.api_max_count??0):p.api_max_count})).sort((a,b)=>a.slotId-b.slotId);
+  if(beforeSlots.some((p,i)=>p.slotId!==i+1)||beforeSlots.some(p=>!Number.isSafeInteger(p.count)||!Number.isSafeInteger(p.maxCount)||p.count<0||p.count>p.maxCount))
+    throw Error('基地补给数量尚未同步');
+  const slots=beforeSlots.filter(p=>p.state===1&&p.count<p.maxCount).map(p=>p.slotId);
+  if(!slots.length)return {changed:0};
+  const context={area,base,mode,beforeSlots,slots};
+  const control=await session.until('airbase-supply',context,reading=>reading.valid,6000);
+  await session.input(control.point.x,control.point.y,{path:'api_req_air_corps/supply',area,base,slots},'click',
+    {settleMs:0,controlId:'airbase.supply-all'});
+  await session.until('airbase-supply-done',context,reading=>reading.valid,15000);
+  session.confirmMutation();
+  return {changed:1};
+}
+
 // A single-base transaction for a currently open base panel. Validate every
 // requested operation before the first click; unsupported removal must not be
 // discovered only after other planes have already been moved.
-async function configureOpenBase(session,{area,base:target,resumeSlot=0,verifiedInventory,onCheckpoint}={}){
+async function configureOpenBase(session,{area,base:target,resumeSlot=0,verifiedInventory,onCheckpoint,supplyAfterExchange=false}={}){
   const initial=session.host.getStore(),currentInventory=baseInventory(initial.info);
   const verified=Array.isArray(verifiedInventory)&&currentInventory&&JSON.stringify(verifiedInventory)===JSON.stringify(currentInventory);
   const planning=initial.airbaseSync?.complete===true?initial:verified?
@@ -191,10 +233,14 @@ async function configureOpenBase(session,{area,base:target,resumeSlot=0,verified
     onCheckpoint?.({inventory:after,operation:op,area:base.areaId,base:base.rid});
     changed++;
   }
+  if(base.operations.length||base.modeChange||base.needsSupply||supplyAfterExchange){
+    const supply=await supplyOpenBase(session,{area:base.areaId,base:base.rid,mode:base.currentMode});
+    changed+=supply.changed;
+  }
   if(base.modeChange){
     await changeBaseAction(session,{area:base.areaId,base:base.rid,currentMode:base.currentMode,mode:base.mode});
     onCheckpoint?.({inventory:baseInventory(session.host.getStore().info),operation:{kind:'mode',mode:base.mode},area:base.areaId,base:base.rid});changed++;
   }
   return {ok:true,changed,panelOpen:!base.modeChange};
 }
-module.exports={enterBase,openBaseFromArea,selectBase,closeBase,moveAircraftToEmptySlot,swapAircraftPositions,changeBaseAction,placeStockAircraft,configureOpenBase};
+module.exports={enterBase,openBaseFromArea,selectBase,closeBase,moveAircraftToEmptySlot,swapAircraftPositions,changeBaseAction,placeStockAircraft,exchangeBaseAircraft,supplyOpenBase,configureOpenBase};

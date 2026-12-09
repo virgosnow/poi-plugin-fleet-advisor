@@ -77,7 +77,7 @@ function readControlSnapshot(){
   };
   const control=(id,node,meta={},register=true)=>{
     const target=inputNode(node),g=geometry(target),state=connected(target);
-    const exposed=!(id.startsWith('equipment.category.')||id.startsWith('airbase.')||id==='navigate.home')||unclipped(target,g?.point);
+    const exposed=!(id.startsWith('equipment.category.')||id.startsWith('airbase.')||id.startsWith('supply.')||id==='navigate.home')||unclipped(target,g?.point);
     const value={id,...state,...(g||{}),unclipped:exposed,enabled:!!g&&state.enabled&&exposed&&(id!=='navigate.home'||state.rendered),...meta};
     if(register&&state.attached)result.controls.push(value);return value;
   };
@@ -98,23 +98,25 @@ function readControlSnapshot(){
   const content=children(own(port,'_contentLayer')).filter(active);
   const equipment=content.find(o=>Object.hasOwn(o,'_shipDetail')&&Object.hasOwn(o,'_selectShipView'));
   const organization=content.find(o=>Object.hasOwn(o,'deckLayer')&&Object.hasOwn(o,'_onClickShipChange'));
+  const supply=content.find(o=>Object.hasOwn(o,'taskEditSupplyDeck')&&Object.hasOwn(o,'supplyTypeSelectButton')&&Object.hasOwn(o,'deckSelectView'));
   const circle=own(own(port,'_circle'),'_content'),side=own(port,'_sideMenu');
   const home=content.length===0&&active(own(port,'_ringMenu'))&&own(port,'_only_furniture')!==true;
   if(content.length===0&&!home)return fail('Home controls hidden or transitioning');
-  result.scene=equipment?'equipment':organization?'organization':home?'home':'other';
+  result.scene=equipment?'equipment':organization?'organization':supply?'supply':home?'home':'other';
   result.valid=true;result.blocked=false;
   const addNavigation=()=>{
     if(!home)addReturnNavigation();
     if(home){
       // The ring's children carry their native destination type. Unknown
       // destinations are never added to the executor's input allowlist.
-      for(const c of children(own(port,'_ringMenu')))if(own(c,'_type')===11||own(c,'_type')===13)
-        control(own(c,'_type')===11?'navigate.organization':'navigate.equipment',c);
+      for(const c of children(own(port,'_ringMenu')))if([11,12,13].includes(own(c,'_type')))
+        control(({11:'navigate.organization',12:'navigate.supply',13:'navigate.equipment'})[own(c,'_type')],c);
       const sortie=children(own(port,'_ringMenu')).filter(c=>!Object.hasOwn(c,'_type')&&Object.hasOwn(c,'_hit_area'));
       if(sortie.length===1)control('airbase.nav.sortie',sortie[0]);
     }
     if(!result.controls.some(c=>c.id==='navigate.organization'&&c.enabled))control('navigate.organization',own(side,'_btn_organize'));
     if(!result.controls.some(c=>c.id==='navigate.equipment'&&c.enabled))control('navigate.equipment',own(side,'_btn_remodel'));
+    if(!result.controls.some(c=>c.id==='navigate.supply'&&c.enabled))control('navigate.supply',own(side,'_btn_supply'));
   };
   // Only expose the port circle when it is above the current content and no
   // later map or overlay layer can intercept its native hit target.
@@ -172,21 +174,34 @@ function readControlSnapshot(){
     if(!Number.isInteger(area)||!Number.isInteger(base)||squadrons.length!==4||nativeSlots.length!==4)
       return fail('基地航空队面板资料不完整');
     const tag=own(airPanel,'_tag');
-    result.scene='airbase';const a=result.airbase={area,base,mode:own(tag,'_state'),phase:active(confirm)?'confirm':active(list)?'picker':'base',
+    result.scene='airbase';const a=result.airbase={area,base,mode:own(tag,'_state'),actionAnimating:own(tag,'_t')!=null,phase:active(confirm)?'confirm':active(list)?'picker':'base',
       models:models.map(row=>{const raw=own(row,'_o'),name=own(row,'name_tmp');return {base:own(raw,'api_rid'),mode:own(raw,'api_action_kind'),pendingMode:own(row,'_state_tmp'),
+        slots:(own(row,'_squadrons')||[]).map(squadron=>{const plane=own(squadron,'_o');return {slotId:own(plane,'api_squadron_id'),itemId:own(plane,'api_slotid'),state:own(plane,'api_state')};}),
         nameChanged:name!==null&&name!==undefined&&name!==own(raw,'api_name')};}),
       slot:own(airLayer,'_selected_squadron_index')+1,
-      slots:squadrons.map((row,i)=>{const raw=own(row,'_o');return {slotId:own(raw,'api_squadron_id'),itemId:own(raw,'api_slotid'),state:own(raw,'api_state'),index:i};})};
+      slots:squadrons.map((row,i)=>{const raw=own(row,'_o');return {slotId:own(raw,'api_squadron_id'),itemId:own(raw,'api_slotid'),state:own(raw,'api_state'),count:own(raw,'api_count'),maxCount:own(raw,'api_max_count'),index:i};})};
     result.controls=[];
     if(a.phase==='base'){
       a.action=control('airbase.action',own(tag,'_hitArea'),{area,base,mode:a.mode});
+      a.supplyAll=control('airbase.supply-all',own(airPanel,'_supply_btn'),{area,base});
       a.close=control('airbase.close',own(airLayer,'_panel_cancel_area'),{area,base,mode:a.mode});
       a.tabs=children(own(airPanel,'_tabs')).filter(row=>Number.isInteger(own(row,'_airunit_id')))
         .map(row=>airControl('airbase.tab.'+own(row,'_airunit_id'),row,own(row,'_bg'),{area,base:own(row,'_airunit_id')}));
       a.slots=a.slots.map((row,i)=>{
         const node=own(nativeSlots[i],'_bg'),state=connected(node),g=geometry(node),events=own(node,'_events')||{};
         const exposed=!!g&&unclipped(node,g.point)&&g.point.x>=0&&g.point.x<1200&&g.point.y>=0&&g.point.y<720;
-        const c={id:'airbase.slot.'+(i+1),...state,...(g||{}),unclipped:exposed,enabled:exposed&&state.enabled&&Object.hasOwn(events,'pointerdown'),area,base,slot:i+1};
+        // The per-squadron supply button overlays the middle of the slot.
+        // Pick a left-side point only if the rendered supply button's bounds
+        // prove it cannot intercept the click. Keep the center for dragging.
+        const supply=own(nativeSlots[i],'_supply_btn'),supplyState=connected(supply);
+        const blockers=children(supply).filter(child=>connected(child).rendered).map(geometry);
+        const candidate=g&&{x:g.bounds.left+(g.bounds.right-g.bounds.left)*0.2,y:g.point.y};
+        const clear=!!candidate&&(!supplyState.rendered||blockers.length>0&&blockers.every(box=>box&&
+          !(candidate.x>=box.bounds.left&&candidate.x<=box.bounds.right&&candidate.y>=box.bounds.top&&candidate.y<=box.bounds.bottom)));
+        const side=!!candidate&&candidate.x>g.bounds.left+1&&candidate.x<g.bounds.right-1&&
+          candidate.y>g.bounds.top+1&&candidate.y<g.bounds.bottom-1&&candidate.x>=0&&candidate.x<1200&&candidate.y>=0&&candidate.y<720&&
+          clear&&unclipped(node,candidate);
+        const c={id:'airbase.slot.'+(i+1),...state,...(g||{}),...(side?{clickPoint:candidate}:{}),unclipped:exposed,enabled:exposed&&state.enabled&&Object.hasOwn(events,'pointerdown'),area,base,slot:i+1};
         if(c.attached)result.controls.push(c);return {...row,control:c};
       });
     }else if(a.phase==='confirm'){
@@ -221,6 +236,21 @@ function readControlSnapshot(){
       control('airbase.nav.area.'+own(icon,'_area_id'),icon,{area:own(icon,'_area_id')});
     control('airbase.nav.open',own(areaView,'_airUnitBtn'),{area:result.area});
     return complete();
+  }
+  if(supply){
+    const task=own(supply,'taskEditSupplyDeck'),fleet=own(supply,'deckId'),deck=own(supply,'deckSelectView');
+    const editor=own(task,'supplyEditor'),buttons=own(supply,'supplyTypeSelectButton');
+    result.fleet=fleet;result.supply={fleet,taskFleet:own(task,'deckId'),viewMode:own(supply,'viewMode'),
+      selected:own(editor,'memShipIds'),origin:own(task,'shipInDeckOrigin')};
+    const v=result.supply;
+    v.tabs=[1,2,3,4].map(n=>control('supply.tab.'+n,own(deck,'deck'+n),{fleet:n}));
+    v.rows=(own(task,'deckSupplyBanners')||[]).map((row,i)=>{const shipId=own(row,'memShipId');return {
+      shipId,disabled:own(row,'isDisable'),control:control('supply.row.'+i,own(row,'clickArea'),{fleet,shipId,row:i},false)};});
+    const direct=own(task,'_supplyAllButton');v.direct=control('supply.direct',own(direct,'_hitArea'),{fleet});
+    v.direct.enabled=v.direct.enabled&&own(direct,'_is_clickable')===true;
+    const all=own(buttons,'supplyAllButton2');v.all=control('supply.all',all,{fleet});
+    v.all.enabled=v.all.enabled&&own(all,'_is_clickable')===true;
+    addNavigation();return complete();
   }
   if(quest&&!equipment&&!organization){
     const candidates=children(own(root,'_overLayer')).filter(active).filter(layer=>{

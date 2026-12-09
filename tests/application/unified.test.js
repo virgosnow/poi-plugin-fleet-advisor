@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const {Controller}=require('../../src/application/controller');
 const {enterScreen}=require('../../src/execution/navigation');
-function state(){return {info:{ships:{1:{api_ship_id:1,api_lv:10,api_slot:[-1],api_slot_ex:-1},2:{api_ship_id:2,api_lv:20,api_slot:[-1],api_slot_ex:-1}},equips:{101:{api_slotitem_id:1}},fleets:[{api_ship:[1],api_mission:[0]},{api_ship:[2],api_mission:[0]}],repairs:[]},const:{$ships:{1:{api_name:'first',api_stype:2,api_slot_num:1},2:{api_name:'second',api_stype:2,api_slot_num:1}},$shipTypes:{2:{api_equip_type:{1:1}}},$equips:{1:{api_name:'gun',api_type:[0,0,1,1]}},$exslotEquips:[1],$exslotEquipShips:{},$exslotEquipLimits:{}}};}
+function state(){return {info:{ships:{1:{api_ship_id:1,api_lv:10,api_fuel:10,api_bull:10,api_onslot:[0],api_slot:[-1],api_slot_ex:-1},2:{api_ship_id:2,api_lv:20,api_fuel:10,api_bull:10,api_onslot:[0],api_slot:[-1],api_slot_ex:-1}},equips:{101:{api_slotitem_id:1}},fleets:[{api_ship:[1],api_mission:[0]},{api_ship:[2],api_mission:[0]}],repairs:[]},const:{$ships:{1:{api_name:'first',api_stype:2,api_slot_num:1,api_maxeq:[0],api_fuel_max:10,api_bull_max:10},2:{api_name:'second',api_stype:2,api_slot_num:1,api_maxeq:[0],api_fuel_max:10,api_bull_max:10}},$shipTypes:{2:{api_equip_type:{1:1}}},$equips:{1:{api_name:'gun',api_type:[0,0,1,1]}},$exslotEquips:[1],$exslotEquipShips:{},$exslotEquipLimits:{}}};}
 function harness(options={}){
  const data=state(),log=[],screens=[],entry=path.join(__dirname,'../../src/application/controller.js'),module={exports:{}};
  let mode='home',disposed=0,observerDisposals=0,observers=0;

@@ -62,12 +62,16 @@ test('base action commits only the selected change and never silently closes a p
 
 test('base action clicks require a fresh exact action observation',async()=>{
   const action=button('airbase.action',{area:6,base:3,mode:2});
-  const s={version:1,valid:true,blocked:false,scene:'airbase',controls:[action],airbase:{phase:'base',area:6,base:3,mode:2,action,
+  const s={version:1,valid:true,blocked:false,scene:'airbase',controls:[action],airbase:{phase:'base',area:6,base:3,mode:2,action,actionAnimating:false,
     models:[{base:3,mode:0,pendingMode:0,nameChanged:false}]}};
   const observer=new ControlObserver({readControls:async()=>s,getStore:()=>store});await observer.start();
   await assert.rejects(observer.prepareInput({x:100,y:200,kind:'click',controlId:'airbase.action'}),/Unique enabled control/);
   assert((await observer.read('airbase-action',{area:6,base:3,mode:2})).valid);
   assert.deepEqual(await observer.prepareInput({x:100,y:200,kind:'click',controlId:'airbase.action'}),{x:100,y:200});
+  s.airbase.actionAnimating=true;
+  assert.equal((await observer.read('airbase-action',{area:6,base:3,mode:2})).valid,false);
+  await assert.rejects(observer.prepareInput({x:100,y:200,kind:'click',controlId:'airbase.action'}),/Unique enabled control/);
+  s.airbase.actionAnimating=false;
   s.airbase.mode=3;
   await assert.rejects(observer.prepareInput({x:100,y:200,kind:'click',controlId:'airbase.action'}),/Unique enabled control/);
 });
@@ -160,7 +164,7 @@ test('occupied base swap pins both aircraft and requires both to remain ready',a
 });
 
 test('base warehouse selection pins the instance, current page, full base and relocation data',async()=>{
-  const action=button('airbase.slot.4',{area:6,base:3,slot:4}),row=button('airbase.row.1',{area:6,base:3,slot:4,row:1}),
+  const action=button('airbase.slot.4',{area:6,base:3,slot:4,clickPoint:{x:88,y:200}}),row=button('airbase.row.1',{area:6,base:3,slot:4,row:1}),
     commit=button('airbase.confirm',{area:6,base:3,slot:4,itemId:7});
   const slots=[{slotId:1,itemId:0,state:0},{slotId:2,itemId:0,state:0},{slotId:3,itemId:5,state:1},{slotId:4,itemId:0,state:0,control:action}];
   const s={version:1,valid:true,blocked:false,scene:'airbase',controls:[action],airbase:{phase:'base',area:6,base:3,mode:2,slot:4,slots}};
@@ -170,7 +174,9 @@ test('base warehouse selection pins the instance, current page, full base and re
   const context={area:6,base:3,mode:2,slot:4,itemId:7,beforeSlots:slots.map(({slotId,itemId,state})=>({slotId,itemId,state}))};
   const observer=new ControlObserver({readControls:async()=>s,getStore:()=>live});await observer.start();
   assert((await observer.read('airbase-slot',context)).valid);
-  assert.deepEqual(await observer.prepareInput({x:100,y:200,kind:'click',controlId:'airbase.slot.4'}),action.point);
+  assert.deepEqual(await observer.prepareInput({x:100,y:200,kind:'click',controlId:'airbase.slot.4'}),action.clickPoint);
+  delete action.clickPoint;await assert.rejects(observer.prepareInput({x:100,y:200,kind:'click',controlId:'airbase.slot.4'}),/Unique enabled control/);
+  action.clickPoint={x:88,y:200};
   Object.assign(s.airbase,{phase:'picker',page:1,category:1,sourceIds:[6,7],rows:[{}, {itemId:7,expectedId:7,control:row}],pages:[],categories:[]});s.controls=[row];
   const transitioning=clone(s);transitioning.airbase.sourceIds=[7,10,11,12,13,14,15,16,17,18];
   assert.equal(observeControls(transitioning,'airbase-catalog',context,live).valid,false);
@@ -193,8 +199,34 @@ test('base warehouse selection pins the instance, current page, full base and re
   assert.equal((await observer.read('airbase-selection',verified)).valid,false);
 });
 
+test('cross-base picker pins both teams and accepts only the exact reciprocal result',async()=>{
+  const action=button('airbase.slot.1',{area:6,base:1,slot:1,clickPoint:{x:88,y:200}}),commit=button('airbase.confirm',{area:6,base:1,slot:1,itemId:7});
+  const make=items=>items.map((itemId,i)=>({slotId:i+1,itemId,state:itemId?1:0}));
+  const left=make([5,0,0,0]),right=make([7,0,0,0]);left[0].control=action;
+  const live={airbaseSync:{complete:true,relocationsComplete:true},info:{ships:{},equips:{5:{api_slotitem_id:1},7:{api_slotitem_id:1}},airbaseRelocations:[],
+    airbase:[{api_area_id:6,api_rid:1,api_plane_info:left.map(row=>({api_squadron_id:row.slotId,api_slotid:row.itemId,api_state:row.state}))},
+      {api_area_id:6,api_rid:2,api_plane_info:right.map(row=>({api_squadron_id:row.slotId,api_slotid:row.itemId,api_state:row.state}))}]},const:{$equips:{1:{api_type:[0,0,47]}}}};
+  const context={area:6,base:1,mode:0,slot:1,itemId:7,previousId:5,sourceBase:2,sourceSlot:1,
+    beforeSlots:left.map(({slotId,itemId,state})=>({slotId,itemId,state})),verifiedInventory:require('../../src/domain/fleet/land_base_inventory').baseInventory(live.info)};
+  const s={version:1,valid:true,blocked:false,scene:'airbase',controls:[action],airbase:{phase:'base',area:6,base:1,mode:0,slot:1,slots:left,
+    models:[{base:1,mode:0,pendingMode:-1,nameChanged:false},{base:2,mode:0,pendingMode:-1,nameChanged:false,slots:right}]}};
+  const observer=new ControlObserver({readControls:async()=>s,getStore:()=>live});await observer.start();
+  assert((await observer.read('airbase-slot',context)).valid);
+  s.airbase.models[1].pendingMode=1;assert.equal((await observer.read('airbase-slot',context)).valid,false);s.airbase.models[1].pendingMode=-1;
+  right[0].itemId=8;assert.equal((await observer.read('airbase-slot',context)).valid,false);right[0].itemId=7;
+  Object.assign(s.airbase,{phase:'confirm',itemId:7,commit});s.controls=[commit];
+  assert((await observer.read('airbase-selection',context)).valid);
+  live.info.airbase[1].api_plane_info[0].api_slotid=8;
+  await assert.rejects(observer.prepareInput({x:100,y:200,kind:'click',controlId:'airbase.confirm',mutation:{path:'api_req_air_corps/set_plane',area:6,base:1,slot:1,item:7}}),/precondition/);
+  live.info.airbase[1].api_plane_info[0].api_slotid=7;
+  Object.assign(s.airbase,{phase:'base'});left[0].itemId=7;right[0].itemId=5;
+  live.info.airbase[0].api_plane_info[0].api_slotid=7;live.info.airbase[1].api_plane_info[0].api_slotid=5;
+  assert((await observer.read('airbase-stock-done',context)).valid);
+  right[0].itemId=7;assert.equal((await observer.read('airbase-stock-done',context)).valid,false);
+});
+
 test('base replacement pins the old aircraft and confirms relocation and the new state',()=>{
-  const control=button('airbase.slot.1',{slot:1}),slots=[{slotId:1,itemId:5,state:1,control},
+  const control=button('airbase.slot.1',{slot:1,clickPoint:{x:88,y:200}}),slots=[{slotId:1,itemId:5,state:1,control},
     ...[2,3,4].map(slotId=>({slotId,itemId:0,state:0}))];
   const s={version:1,valid:true,blocked:false,scene:'airbase',controls:[control],airbase:{phase:'base',area:6,base:1,mode:1,slots}};
   const live={airbaseSync:{complete:true,relocationsComplete:true},info:{ships:{},equips:{7:{api_slotitem_id:3}},airbaseRelocations:[],
@@ -207,6 +239,47 @@ test('base replacement pins the old aircraft and confirms relocation and the new
   assert.equal(observeControls(s,'airbase-stock-done',ctx,live).valid,false);
   live.info.airbaseRelocations=[{itemId:5}];assert.deepEqual(observeControls(s,'airbase-stock-done',ctx,live),{valid:true,state:2});
   slots[0].state=1;assert.equal(observeControls(s,'airbase-stock-done',ctx,live).valid,false);
+});
+
+test('base supply pins the full inventory, counts and exact available squadrons',async()=>{
+  const buttonAll=button('airbase.supply-all',{area:6,base:1}),beforeSlots=[
+    {slotId:1,itemId:7,state:1,count:12,maxCount:18},{slotId:2,itemId:8,state:1,count:18,maxCount:18},
+    {slotId:3,itemId:9,state:2,count:0,maxCount:18},{slotId:4,itemId:0,state:0,count:0,maxCount:0}];
+  const ctx={area:6,base:1,mode:1,beforeSlots,slots:[1]},a={area:6,base:1,mode:1,phase:'base',slots:structuredClone(beforeSlots),supplyAll:buttonAll};
+  const s={version:1,valid:true,blocked:false,scene:'airbase',airbase:a,controls:[buttonAll]};
+  const live={info:{airbase:[{api_area_id:6,api_rid:1,api_plane_info:beforeSlots.map(p=>({api_squadron_id:p.slotId,api_slotid:p.itemId,api_state:p.state,api_count:p.count,api_max_count:p.maxCount}))}]}};
+  const observer=new ControlObserver({readControls:async()=>s,getStore:()=>live});await observer.start();
+  assert((await observer.read('airbase-supply',ctx)).valid);
+  const mutation={path:'api_req_air_corps/supply',area:6,base:1,slots:[1]};
+  assert.deepEqual(await observer.prepareInput({x:100,y:200,kind:'click',controlId:'airbase.supply-all',mutation}),buttonAll.point);
+  a.slots[0].count=13;await assert.rejects(observer.prepareInput({x:100,y:200,kind:'click',controlId:'airbase.supply-all',mutation}),/precondition changed/);
+  a.slots[0].count=18;live.info.airbase[0].api_plane_info[0].api_count=18;
+  assert(observeControls(s,'airbase-supply-done',ctx,live).valid);
+  live.info.airbase[0].api_plane_info[2].api_state=1;
+  assert.equal(observeControls(s,'airbase-supply-done',ctx,live).valid,false);
+});
+
+test('base supply recognizes a fully depleted third ready squadron',()=>{
+  const slots=[1,2,3,4].map(n=>({slotId:n,itemId:n,state:1,count:n===3?0:18,maxCount:18}));
+  const control=button('airbase.supply-all',{area:6,base:1}),s={version:1,valid:true,blocked:false,scene:'airbase',
+    airbase:{area:6,base:1,mode:1,phase:'base',slots:structuredClone(slots),supplyAll:control},controls:[control]};
+  const live={info:{airbase:[{api_area_id:6,api_rid:1,api_plane_info:slots.map(p=>({api_squadron_id:p.slotId,api_slotid:p.itemId,api_state:p.state,api_count:p.count,api_max_count:p.maxCount}))}]}};
+  const ctx={area:6,base:1,mode:1,beforeSlots:slots,slots:[3]};
+  assert(observeControls(s,'airbase-supply',ctx,live).valid);
+  s.airbase.slots[2].count=18;live.info.airbase[0].api_plane_info[2].api_count=18;
+  assert(observeControls(s,'airbase-supply-done',ctx,live).valid);
+});
+test('empty slots without aircraft count fields do not block supplying other squadrons',()=>{
+  const beforeSlots=[{slotId:1,itemId:0,state:0,count:0,maxCount:0},{slotId:2,itemId:0,state:0,count:0,maxCount:0},
+    {slotId:3,itemId:7,state:1,count:4,maxCount:18},{slotId:4,itemId:0,state:0,count:0,maxCount:0}];
+  const visible=beforeSlots.map(p=>p.itemId?{...p}:{slotId:p.slotId,itemId:0,state:0});
+  const planes=beforeSlots.map(p=>p.itemId?{api_squadron_id:p.slotId,api_slotid:p.itemId,api_state:p.state,api_count:p.count,api_max_count:p.maxCount}:
+    {api_squadron_id:p.slotId,api_slotid:0,api_state:0});
+  const control=button('airbase.supply-all',{area:6,base:1}),s={version:1,valid:true,blocked:false,scene:'airbase',
+    airbase:{area:6,base:1,mode:2,phase:'base',slots:visible,supplyAll:control},controls:[control]};
+  const live={info:{airbase:[{api_area_id:6,api_rid:1,api_plane_info:planes}]}},ctx={area:6,base:1,mode:2,beforeSlots,slots:[3]};
+  assert(observeControls(s,'airbase-supply',ctx,live).valid);
+  visible[2].count=18;planes[2].api_count=18;assert(observeControls(s,'airbase-supply-done',ctx,live).valid);
 });
 
 test('navigation readiness requires a unique enabled destination and exposes moving coordinates for stability checks',()=>{

@@ -6,10 +6,10 @@ const {baseInventory}=require('../../src/domain/fleet/land_base_inventory');
 const {planLandBases}=require('../../src/domain/fleet/land_base_execution_plan');
 const unavailable=()=>Object.assign(new Error('control unavailable'),{code:'CONTROL_RECOGNITION_UNAVAILABLE'});
 function fixture(options={}){
-  const store={airbaseSync:{complete:true,relocationsComplete:true},info:{ships:{},fleets:[],airbaseRelocations:[],
+  const store={airbaseSync:{complete:true,relocationsComplete:true},info:{ships:{1:{api_ship_id:1,api_fuel:10,api_bull:10,api_onslot:[],api_slot:[],api_slot_ex:-1}},fleets:[{api_ship:[1],api_mission:[0]}],airbaseRelocations:[],
     equips:{7:{api_slotitem_id:1},8:{api_slotitem_id:1}},airbase:[{api_area_id:6,api_rid:1,api_action_kind:0,
       api_plane_info:[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:0,api_state:0}))}]},
-    const:{$ships:{},$equips:{1:{api_type:[0,0,47]}}}};
+    const:{$ships:{1:{api_fuel_max:10,api_bull_max:10,api_slot_num:0,api_maxeq:[]}},$equips:{1:{api_type:[0,0,47]}}}};
   const target={areaId:6,rid:1,mode:0,slots:[7,8,0,0].map((itemId,i)=>({slotId:i+1,itemId}))};
   const events=[],inputs=[],observers=[];let mode='home',session;
   const host={monitor:{expected:null,closed:false},getStore:()=>store,start:async()=>{},dispose:async()=>{},check(){},cancel(){}};
@@ -83,6 +83,12 @@ for(const scenario of ['pending-local','pending-request','unknown-recovery','dri
     if(scenario==='pending-local')f.session().landBaseLocalEditPending=true;
     if(scenario==='pending-request')f.session().pendingMutation=true;
     throw unavailable();});
-  await assert.rejects(f.c.run('fleet',{}, {landBase:{area:'6-4',bases:[f.target]}}));
+  await assert.rejects(f.c.run('fleet',{}, {landBase:{area:'6-4',bases:[f.target]}}),error=>{
+    if(scenario==='pending-local'){
+      assert.equal(error.code,'LAND_BASE_PENDING_EDIT');assert.equal(error.cause?.code,'CONTROL_RECOGNITION_UNAVAILABLE');
+      assert.match(error.stack,/原始操作错误/);
+    }
+    return true;
+  });
   assert.equal(attempts,1);assert.deepEqual(f.inputs,[]);assert.deepEqual(f.observers,['controls']);
 });

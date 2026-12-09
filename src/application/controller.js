@@ -8,6 +8,7 @@ const {canFallback,recoverImageScreen}=require('../execution/recognition_fallbac
 const {planLandBases,assertExecutable}=require('../domain/fleet/land_base_execution_plan');
 const {baseInventory}=require('../domain/fleet/land_base_inventory');
 const landBase=require('../execution/land_base');
+const {fleetSupplyTargets,supplyFleet}=require('../execution/fleet_supply');
 const {createLandBaseRecoveryGuard}=require('../execution/land_base_recovery');
 
 // Returning home is best effort unless the game requires the player to handle
@@ -121,7 +122,15 @@ class Controller {
         this.session.check();
         this.session.validateRecovery?.();
       }catch(recoveryError){
-        if(!allowImageFallback||!canFallback(this.session,recoveryError))throw recoveryError;
+        if(!allowImageFallback||!canFallback(this.session,recoveryError)){
+          // Preserve the original recognition failure when the guarded
+          // recovery itself must stop on a pending local edit.
+          if(recoveryError!==first){
+            recoveryError.cause=first;
+            if(first.stack)recoveryError.stack+='\n原始操作错误：'+first.stack;
+          }
+          throw recoveryError;
+        }
         error=recoveryError;
       }finally{this.session.controlRecoveryActive=false;}
       if(error===first){
@@ -176,10 +185,12 @@ class Controller {
     const pinnedBase=baseRequest?structuredClone(baseRequest):null;
     const plan=this.preview('fleet',scheme,{landBase:pinnedBase}), {org,eq}=plan.pinned;
     const stages={organization:{done:true,changed:0},equipment:{done:true,changed:0}};
-    if(plan.done)return {ok:true,done:true,changed:0,stages};
+    const supplyShips=org.ships.map(ship=>ship.id);
+    if(plan.done&&fleetSupplyTargets(this.getStore(),plan.fleet,supplyShips).length===0)return {ok:true,done:true,changed:0,stages};
     if(plan.landBase?.changed&&recognitionMode!=='controls')throw Error('基地航空队自动配置需要控件识别，请在游戏中手动配置');
     const baseBefore=plan.landBase?.changed?JSON.stringify([baseInventory(this.getStore().info),this.getStore().info.airbaseRelocations,
-      this.getStore().info.airbase?.map(row=>[row.api_area_id,row.api_rid,row.api_action_kind,row.api_name])]):null;
+      this.getStore().info.airbase?.map(row=>[row.api_area_id,row.api_rid,row.api_action_kind,row.api_name,
+        row.api_plane_info?.map(slot=>[slot.api_squadron_id,slot.api_count,slot.api_max_count])])]):null;
     const equipmentSnapshot=JSON.stringify(Object.entries(this.getStore().info.ships).map(([id,s])=>[id,s.api_slot,s.api_slot_ex]));
     this.host=this.createHost();
     await this.host.start();if(this.cancelled)throw new Error('Run stopped');
@@ -199,10 +210,16 @@ class Controller {
     if(JSON.stringify(Object.entries(this.getStore().info.ships).map(([id,s])=>[id,s.api_slot,s.api_slot_ex]))!==equipmentSnapshot)
       throw new Error('Equipment changed during organization stage');
     if(eq.ships.length)stages.equipment=await this.runStage('equipment',()=>restoreEquipment(this.session,eq));
+    if(fleetSupplyTargets(this.getStore(),plan.fleet,supplyShips).length){
+      if(this.observerMode!=='controls')throw Error('舰队自动补给需要控件识别；请手动补给并核对已应用的编成');
+      this.onProgress({phase:'fleet-supply',fleet:plan.fleet});
+      stages.supply=await this.runStage('fleet-supply',()=>supplyFleet(this.session,{fleet:plan.fleet,ships:supplyShips}),{allowImageFallback:false});
+    }
     if(plan.landBase?.changed){
       if(this.observerMode!=='controls')throw Error('基地航空队需要控件识别；舰队可能已更改，请核对');
       if(JSON.stringify([baseInventory(this.getStore().info),this.getStore().info.airbaseRelocations,
-        this.getStore().info.airbase?.map(row=>[row.api_area_id,row.api_rid,row.api_action_kind,row.api_name])])!==baseBefore)
+        this.getStore().info.airbase?.map(row=>[row.api_area_id,row.api_rid,row.api_action_kind,row.api_name,
+          row.api_plane_info?.map(slot=>[slot.api_squadron_id,slot.api_count,slot.api_max_count])])])!==baseBefore)
         throw Error('基地航空队状态已变化，停止配置；舰队可能已更改，请核对');
       stages.landBase={changed:0};
       let inventory=baseInventory(this.getStore().info),location=null;
@@ -215,7 +232,24 @@ class Controller {
         await enterScreen(this.session,'home');location=null;
       };
       try{
-      for(const base of plan.landBase.bases.filter(row=>row.operations.length||row.modeChange)){
+      const cross=plan.landBase.crossOperations||[],supplyBases=new Set(cross.flatMap(op=>[op.base,op.sourceBase]));
+      for(const op of cross){
+        let completed=false;
+        const result=await this.runStage('land-base',async()=>{
+          if(completed)return {ok:true,changed:0};
+          this.session.check();
+          if(!location)await landBase.enterBase(this.session,op.areaId,op.base);
+          else if(location.area!==op.areaId)throw Error('基地海域已变化，停止配置');
+          else if(location.open)await landBase.selectBase(this.session,op.areaId,op.base,location.base);
+          else await landBase.openBaseFromArea(this.session,op.areaId,op.base);
+          location={area:op.areaId,base:op.base,open:true};
+          const exchange=await landBase.exchangeBaseAircraft(this.session,{operation:op,verifiedInventory:baseGuard.inventory(),
+            onCheckpoint:value=>{baseGuard.checkpoint(value);inventory=value.inventory;completed=true;}});
+          return exchange;
+        },{allowImageFallback:false,recoverHome:()=>recoverBaseHome(op.areaId)});
+        stages.landBase.changed+=result.changed;
+      }
+      for(const base of plan.landBase.bases.filter(row=>row.operations.length||row.modeChange||row.needsSupply||supplyBases.has(row.rid))){
         this.session.check();
         if(JSON.stringify(baseInventory(this.getStore().info))!==JSON.stringify(inventory))throw Error('基地库存已变化，停止配置');
         const target=pinnedBase.bases.find(row=>row.rid===base.rid);
@@ -225,7 +259,8 @@ class Controller {
           else if(location.area!==base.areaId)throw Error('基地海域已变化，停止配置');
           else if(location.open)await landBase.selectBase(this.session,base.areaId,base.rid,location.base);
           else await landBase.openBaseFromArea(this.session,base.areaId,base.rid);
-          return landBase.configureOpenBase(this.session,{area:pinnedBase.area,base:target,verifiedInventory:baseGuard.inventory(),onCheckpoint:baseGuard.checkpoint});
+          return landBase.configureOpenBase(this.session,{area:pinnedBase.area,base:target,verifiedInventory:baseGuard.inventory(),onCheckpoint:baseGuard.checkpoint,
+            supplyAfterExchange:supplyBases.has(base.rid)});
         },{allowImageFallback:false,recoverHome:()=>recoverBaseHome(base.areaId)});
         stages.landBase.changed+=result.changed;
         location={area:base.areaId,base:base.rid,open:result.panelOpen??!base.modeChange};
@@ -260,7 +295,7 @@ class Controller {
     }
     await this.runStage('return-home',()=>this.returnHomeAndPark()).catch(ignoreReturnHomeFailure);
     this.onProgress({phase:'fleet-complete',fleet:plan.fleet});
-    return {ok:true,done:true,changed:stages.organization.changed+stages.equipment.changed+(stages.landBase?.changed||0),stages,metrics:{...this.session.metrics}};
+    return {ok:true,done:true,changed:stages.organization.changed+stages.equipment.changed+(stages.supply?.changed||0)+(stages.landBase?.changed||0),stages,metrics:{...this.session.metrics}};
   }
 
   stop() {

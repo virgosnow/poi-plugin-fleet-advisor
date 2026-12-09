@@ -3,6 +3,7 @@ const categories=require('../../data/equip_categories.json').templates;
 const {controlUnavailable}=require('./recognition_fallback');
 const {eligiblePlane}=require('../domain/fleet/airbase_relocation');
 const {baseInventory}=require('../domain/fleet/land_base_inventory');
+const {fleetSupplyTargets}=require('./fleet_supply');
 const ready=c=>c?.attached===true&&c.visible===true&&c.enabled===true&&c.point&&Number.isFinite(c.point.x)&&Number.isFinite(c.point.y);
 const homeReady=c=>ready(c)&&c.rendered===true;
 const invalid=reason=>({valid:false,reason});
@@ -53,6 +54,27 @@ function baseStockAvailable(store,id,verifiedInventory){
   if(!item||!eligiblePlane(master)||(info.airbaseRelocations||[]).some(row=>row.itemId===id))return false;
   if(Object.values(info.ships||{}).some(ship=>[...(ship.api_slot||[]),ship.api_slot_ex].includes(id)))return false;
   return !(info.airbase||[]).some(base=>(base.api_plane_info||[]).some(slot=>slot.api_slotid===id));
+}
+function crossBaseAvailable(a,store,arg,after=false){
+  if(!Number.isSafeInteger(arg.sourceBase)||arg.sourceBase===arg.base||!Number.isInteger(arg.sourceSlot)||arg.sourceSlot<1||arg.sourceSlot>4||
+    !Number.isSafeInteger(arg.previousId)||arg.previousId<=0||arg.previousId===arg.itemId||!Array.isArray(arg.verifiedInventory)||
+    store?.airbaseSync?.relocationsComplete!==true||!Array.isArray(store?.info?.airbaseRelocations))return false;
+  const expected=structuredClone(arg.verifiedInventory),dest=expected.find(row=>row.area===arg.area&&row.base===arg.base),
+    source=expected.find(row=>row.area===arg.area&&row.base===arg.sourceBase);
+  const left=dest?.slots.find(slot=>slot.slot===arg.slot),right=source?.slots.find(slot=>slot.slot===arg.sourceSlot);
+  if(!left||!right||left.item!==arg.previousId||right.item!==arg.itemId||left.state!==1||right.state!==1||
+    store.info.airbaseRelocations.some(row=>row.itemId===arg.previousId||row.itemId===arg.itemId))return false;
+  if(after)[left.item,right.item]=[right.item,left.item];
+  if(JSON.stringify(baseInventory(store.info))!==JSON.stringify(expected))return false;
+  const allModels=a?.models;
+  if(!Array.isArray(allModels)||!allModels.length||new Set(allModels.map(row=>row.base)).size!==allModels.length||
+    !allModels.every(row=>Number.isInteger(row.mode)&&Number.isInteger(row.pendingMode)&&row.nameChanged===false&&
+      (row.pendingMode===-1||row.pendingMode===row.mode)))return false;
+  const models=allModels.filter(row=>row.base===arg.sourceBase),model=models[0];
+  return models.length===1&&Array.isArray(model.slots)&&model.slots.length===4&&source.slots.every(slot=>{
+    const visible=model.slots.filter(row=>row.slotId===slot.slot);
+    return visible.length===1&&visible[0].itemId===slot.item&&visible[0].state===slot.state;
+  });
 }
 function observeControls(snapshot,kind,arg={},store){
   checkInterruption(snapshot);
@@ -129,6 +151,24 @@ function observeControls(snapshot,kind,arg={},store){
     const a=s.airbase,valid=s.scene==='airbase'&&a?.phase==='base'&&a.area===arg.area&&(!arg.base||a.base===arg.base);
     return valid?{valid:true,area:a.area,base:a.base,mode:a.mode}:invalid('Base panel unavailable');
   }
+  if(kind==='airbase-supply'||kind==='airbase-supply-done'){
+    const a=s.airbase,rows=store?.info?.airbase?.filter(row=>row.api_area_id===arg.area&&row.api_rid===arg.base)||[];
+    const planes=rows[0]?.api_plane_info,slots=arg.beforeSlots;
+    const target=Array.isArray(slots)?slots.filter(p=>p.state===1&&p.count<p.maxCount).map(p=>p.slotId):[];
+    const after=kind==='airbase-supply-done';
+    const valid=s.scene==='airbase'&&a?.phase==='base'&&a.area===arg.area&&a.base===arg.base&&a.mode===arg.mode&&
+      rows.length===1&&Array.isArray(planes)&&planes.length===4&&Array.isArray(slots)&&slots.length===4&&a.slots?.length===4&&
+      target.length>0&&JSON.stringify(target)===JSON.stringify(arg.slots)&&slots.every(p=>{
+        const v=a.slots.find(row=>row.slotId===p.slotId),live=planes.find(row=>row.api_squadron_id===p.slotId);
+        const count=after&&target.includes(p.slotId)?p.maxCount:p.count;
+        const empty=p.itemId===0&&p.state===0;
+        return Number.isSafeInteger(p.count)&&Number.isSafeInteger(p.maxCount)&&p.count>=0&&p.count<=p.maxCount&&
+          v?.itemId===p.itemId&&v?.state===p.state&&(empty?(v?.count??0):v?.count)===count&&(empty?(v?.maxCount??0):v?.maxCount)===p.maxCount&&
+          live?.api_slotid===p.itemId&&live?.api_state===p.state&&(empty?(live?.api_count??0):live?.api_count)===count&&
+          (empty?(live?.api_max_count??0):live?.api_max_count)===p.maxCount;
+      })&&(!after?ready(a.supplyAll):true);
+    return valid?{valid:true,...(!after?{point:a.supplyAll.point}:{})}:invalid('Base supply state or target is not confirmed');
+  }
   if(kind==='airbase-close-clean'){
     const a=s.airbase,rows=a?.models;
     const clean=Array.isArray(rows)&&rows.length>0&&new Set(rows.map(row=>row.base)).size===rows.length&&
@@ -144,7 +184,7 @@ function observeControls(snapshot,kind,arg={},store){
       rows.every(row=>Number.isInteger(row.base)&&Number.isInteger(row.mode)&&Number.isInteger(row.pendingMode)&&row.nameChanged===false&&
       (row.pendingMode===-1||row.pendingMode===row.mode||row.base===a.base&&row.pendingMode===a.mode));
     const valid=s.scene==='airbase'&&a?.phase==='base'&&a.area===arg.area&&a.base===arg.base&&a.mode===arg.mode&&
-      Number.isInteger(a.mode)&&a.mode>=0&&a.mode<=4&&safe&&ready(a.action)&&
+      Number.isInteger(a.mode)&&a.mode>=0&&a.mode<=4&&safe&&a.actionAnimating===false&&ready(a.action)&&
       (kind!=='airbase-action-start'||rows.find(row=>row.base===a.base)?.mode===a.mode);
     return valid?{valid:true,mode:a.mode,point:a.action.point}:invalid('Base action control or pending changes are not confirmed');
   }
@@ -164,15 +204,19 @@ function observeControls(snapshot,kind,arg={},store){
       return invalid('The original squadron is not confirmed ready');
     if(kind==='airbase-stock-done'){
       const state=a.slots.find(row=>row.slotId===arg.slot)?.state;
+      if(arg.sourceBase)return state===1&&crossBaseAvailable(a,store,arg,true)?{valid:true,state}:
+        invalid('Both base aircraft exchange results are not confirmed');
       if(original?.itemId>0&&!(store.info.airbaseRelocations||[]).some(row=>row.itemId===original.itemId))
         return invalid('Replaced aircraft relocation has not been confirmed');
       return {valid:true,state};
     }
-    if(!baseStockAvailable(store,arg.itemId,arg.verifiedInventory))
+    if(arg.sourceBase?!crossBaseAvailable(a,store,arg):!baseStockAvailable(store,arg.itemId,arg.verifiedInventory))
       return invalid('Aircraft is not confirmed free or the destination is not ready');
     if(kind==='airbase-slot'){
       const slot=a.slots.find(row=>row.slotId===arg.slot);
-      return ready(slot?.control)?{valid:true,point:slot.control.point}:invalid('Squadron control unavailable');
+      const c=slot?.control,p=c?.clickPoint,b=c?.bounds;
+      return ready(c)&&p&&b&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>b.left&&p.x<b.right&&p.y>b.top&&p.y<b.bottom?
+        {valid:true,point:p}:invalid('Squadron side control unavailable');
     }
     if(kind==='airbase-selection')return a.slot===arg.slot&&a.itemId===arg.itemId&&ready(a.commit)?
       {valid:true,point:a.commit.point}:invalid('Exact base aircraft confirmation unavailable');
@@ -221,8 +265,27 @@ function observeControls(snapshot,kind,arg={},store){
       });
     return valid?{valid:true}:invalid('Base aircraft move has not been confirmed');
   }
+  if(['supply-screen','supply-tab','supply-all','supply-done'].includes(kind)){
+    const v=s.supply,f=store?.info?.fleets?.[arg.fleet-1];
+    const fleetOk=Array.isArray(arg.ships)&&arg.ships.length>0&&arg.ships.length<=6&&new Set(arg.ships).size===arg.ships.length&&
+      f&&Array.isArray(f.api_ship)&&JSON.stringify(f.api_ship.filter(id=>id>0))===JSON.stringify(arg.ships)&&f.api_mission?.[0]===0;
+    const base=s.scene==='supply'&&v?.viewMode===0&&v.fleet===v.taskFleet&&Number.isInteger(v.fleet)&&v.fleet>=1&&v.fleet<=4&&fleetOk;
+    if(!base)return invalid('Supply screen or target fleet not confirmed');
+    if(kind==='supply-screen')return {valid:true,fleet:v.fleet};
+    if(kind==='supply-tab'){
+      const tab=v.tabs?.filter(c=>c.fleet===arg.fleet&&ready(c))||[];
+      return v.fleet!==arg.fleet&&tab.length===1?{valid:true,point:tab[0].point}:invalid('Supply fleet tab unavailable');
+    }
+    const rows=v.rows?.slice(0,arg.ships.length);
+    const aligned=v.fleet===arg.fleet&&v.origin===0&&rows?.length===arg.ships.length&&rows.every((r,i)=>r.shipId===arg.ships[i]);
+    if(!aligned)return invalid('Supply ship identities are not confirmed');
+    let targets;try{targets=fleetSupplyTargets(store,arg.fleet,arg.ships);}catch(_){return invalid('Supply data unavailable');}
+    if(kind==='supply-done')return targets.length===0?{valid:true}:invalid('Fleet supply is not complete');
+    return JSON.stringify(targets)===JSON.stringify(arg.targets)&&targets.length>0&&ready(v.all)&&v.all.rendered===true&&v.all.unclipped!==false?
+      {valid:true,point:v.all.point}:invalid('Supply target or button changed');
+  }
   if(kind==='navigation'){
-    if(!['home','organization','equipment','quest-welcome-dismiss'].includes(arg.destination))return invalid('Unsupported navigation destination');
+    if(!['home','organization','equipment','supply','quest-welcome-dismiss'].includes(arg.destination))return invalid('Unsupported navigation destination');
     if(arg.destination==='quest-welcome-dismiss'&&s.scene!=='quest-welcome')return invalid('Quest welcome is no longer open');
     const id=arg.destination==='quest-welcome-dismiss'?'quest.welcome.dismiss':'navigate.'+arg.destination;
     const controls=s.controls.filter(c=>c.id===id&&(id==='navigate.home'?homeReady(c):ready(c)));
@@ -231,6 +294,7 @@ function observeControls(snapshot,kind,arg={},store){
   if(kind==='screen'){
     if(arg.allowPortReturn&&s.scene==='quest-welcome'&&s.controls.some(c=>c.id==='quest.welcome.dismiss'&&ready(c)))return {valid:true,mode:'quest-welcome'};
     if(s.scene==='home')return {valid:true,mode:'home'};
+    if(s.scene==='supply'&&s.supply?.viewMode===0)return {valid:true,mode:'supply'};
     if(s.scene==='organization'&&o?.phase==='base')return {valid:true,mode:'organization'};
     if(equipBase)return {valid:true,mode:'equipment',...(arg.includeFleet?{fleet:s.fleet}:{})};
     if(arg.allowPortReturn&&s.scene!=='home'&&s.controls.filter(c=>c.id==='navigate.home'&&homeReady(c)).length===1)return {valid:true,mode:'port-return',returnButton:{x:62,y:58}};
@@ -294,7 +358,7 @@ function matchesMutation(c,m,s){
     if(row.nameChanged!==false||!Number.isInteger(row.base)||!Number.isInteger(row.mode)||!Number.isInteger(row.pendingMode))return false;
     return row.pendingMode===-1||row.pendingMode===row.mode||row.base===base.base&&row.pendingMode===base.mode;
   });
-  if(!m)return !['organization.confirm','organization.detach','organization.clear','equipment.borrow','equipment.clear','airbase.confirm'].includes(c.id)
+  if(!m)return !['organization.confirm','organization.detach','organization.clear','equipment.borrow','equipment.clear','airbase.confirm','airbase.supply-all','supply.direct','supply.all','supply.commit'].includes(c.id)
     &&!(c.id==='airbase.close'&&(!pendingSafe()||base.mode!==base.models.find(row=>row.base===base.base)?.mode))
     &&!(s.scene==='airbase'&&c.id.startsWith('navigate.')&&(!pendingSafe()||base.mode!==base.models.find(row=>row.base===base.base)?.mode))
     &&!c.id.startsWith('equipment.detach.')&&!(c.id==='equipment.confirm'&&s.equipment?.mode===0);
@@ -303,6 +367,8 @@ function matchesMutation(c,m,s){
   if(m.path==='api_req_kaisou/unsetslot_all')return c.id==='equipment.clear'&&c.shipId===m.ship;
   if(m.path==='api_req_air_corps/set_plane')return c.id==='airbase.confirm'&&c.area===m.area&&c.base===m.base&&
     c.slot===m.slot&&c.itemId===m.item&&s.airbase?.itemId===m.item;
+  if(m.path==='api_req_air_corps/supply')return c.id==='airbase.supply-all'&&c.area===m.area&&c.base===m.base;
+  if(m.path==='api_req_hokyu/charge')return c.id==='supply.all'&&m.kind===3&&c.fleet===s.supply?.fleet;
   if(m.path==='api_req_air_corps/set_action')return c.id==='airbase.close'&&s.scene==='airbase'&&base?.phase==='base'&&
     c.area===m.area&&c.base===m.base&&c.mode===m.mode&&base.area===m.area&&base.base===m.base&&base.mode===m.mode&&
     Number.isInteger(m.mode)&&m.mode>=0&&m.mode<=4&&pendingSafe()&&
@@ -330,6 +396,9 @@ class ControlObserver{
       if(kind==='rowicon'||kind==='pix'||kind==='borrowconfirm')this.intent.equipment=arg;
       if(kind==='equipview')this.intent.emptyEquipmentMode=result.empty?{...arg,mode:result.mode}:null;
       if(kind==='airbase-action')this.intent.airbaseAction=arg;
+      if(kind==='airbase-supply')this.intent.airbaseSupply=arg;
+      if(kind==='supply-tab')this.intent.supplyTab=arg;
+      if(kind==='supply-all')this.intent.supplyAll=arg;
       if(kind==='airbase-swap')this.intent.airbaseDrag=arg;
       if(kind==='airbase-slot')this.intent.airbaseSlot=arg;
       if(kind==='airbase-row')this.intent.airbaseRow=arg;
@@ -364,6 +433,7 @@ class ControlObserver{
       if(c.id.startsWith('airbase.tab.')){const a=this.intent.airbaseTab;return a&&c.base===a.base&&observeControls(s,'airbase-tab',a,this.host.getStore()).valid;}
       if(c.id==='airbase.close'){const a=this.intent.airbaseClose;return a&&observeControls(s,'airbase-close-clean',a,this.host.getStore()).valid;}
       if(c.id.startsWith('airbase.nav.')){const a=this.intent.airbaseNavigation;return a&&observeControls(s,'airbase-navigation',a,this.host.getStore()).valid;}
+      if(c.id.startsWith('supply.tab.')){const a=this.intent.supplyTab;return a&&c.fleet===a.fleet&&observeControls(s,'supply-tab',a,this.host.getStore()).valid;}
       return true;
     });
     if(targets.length!==1){
@@ -372,6 +442,16 @@ class ControlObserver{
       throw Error(message);
     }
     const target=targets[0];
+    if(input.mutation?.path==='api_req_air_corps/supply'){
+      const a=this.intent.airbaseSupply,m=input.mutation;
+      if(!a||a.area!==m.area||a.base!==m.base||JSON.stringify(a.slots)!==JSON.stringify(m.slots)||
+        !observeControls(s,'airbase-supply',a,this.host.getStore()).valid)throw controlUnavailable('Base supply precondition changed');
+    }
+    if(input.mutation?.path==='api_req_hokyu/charge'){
+      const a=this.intent.supplyAll,m=input.mutation;
+      if(!a||JSON.stringify(a.targets)!==JSON.stringify(m.ships)||!observeControls(s,'supply-all',a,this.host.getStore()).valid)
+        throw controlUnavailable('Fleet supply precondition changed');
+    }
     if(target.id==='equipment.mode')this.intent.emptyEquipmentMode=null;
     if(input.mutation?.path==='api_req_air_corps/set_plane'&&target.id==='airbase.confirm'){
       const a=this.intent.airbaseSelection;
@@ -383,7 +463,7 @@ class ControlObserver{
       const id=input.mutation.sourceKind===1?donor?.api_slot_ex:donor?.api_slot?.[input.mutation.sourceJ];
       if(id!==s.equipment.itemId)throw Error('Borrowed equipment source instance changed');
     }
-    return target.point;
+    return target.id.startsWith('airbase.slot.')&&input.kind==='click'?target.clickPoint:target.point;
   }
   async prepareDrag({mutation}){
     if(this.closed)throw Error('Control observer stopped');

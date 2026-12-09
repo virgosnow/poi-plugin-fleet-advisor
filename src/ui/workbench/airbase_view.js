@@ -101,10 +101,6 @@ function model(store,area,draft){
 function planWarnings(store,bases,values){
   const warnings=visibleWarnings(values);
   if(store.airbaseSync?.relocationsComplete===false)warnings.push('飞机转场状态待同步，请返回母港');
-  const crossSwap=bases?.some(base=>(base.slots||[]).some(slot=>slot.planned&&slot.withinBase&&
-    (store.info?.airbase||[]).some(row=>Number(row.api_area_id)===Number(base.areaId)&&Number(row.api_rid)!==Number(base.rid)&&
-      (row.api_plane_info||[]).some(plane=>Number(plane.api_slotid)===Number(slot.itemId)))));
-  if(crossSwap)warnings.push('同海域跨队交换请在游戏中直接完成，暂不支持自动应用');
   return [...new Set(warnings)];
 }
 function render(h,EquipmentIcon,store,area,editor,view=model(store,area,editor?.bases)){

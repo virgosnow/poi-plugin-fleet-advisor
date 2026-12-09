@@ -20,6 +20,7 @@ const common={
  '{ship} · 已完成 {completed} / {total} 步':['{ship} · {completed} / {total} 操作完了','{ship} · 已完成 {completed} / {total} 步'],
  '{ship} · 已换装完毕':['{ship} · 装備変更完了','{ship} · 已換裝完畢'],
  '正在配置基地航空队第 {base} 队':['基地航空隊 第{base}部隊を編成中','正在配置基地航空隊第 {base} 隊'],
+ '正在补给第 {fleet} 舰队':['第{fleet}艦隊を補給中','正在補給第 {fleet} 艦隊'],
  '舰队编成与换装已完成':['艦隊編成と装備変更が完了','艦隊編成與換裝已完成'],
  '第 {fleet} 舰队 · 正在解除随伴舰':['第{fleet}艦隊 · 随伴艦を解除中','第 {fleet} 艦隊 · 正在解除隨伴艦'],
  '第 {fleet} 舰队 · 正在移除第 {slot} 位多余舰娘':['第{fleet}艦隊 · {slot}番艦を解除中','第 {fleet} 艦隊 · 正在移除第 {slot} 位多餘艦娘'],
@@ -71,6 +72,7 @@ function progress(p,state){
   case 'equipment-step':return t('{ship} · 已完成 {completed} / {total} 步',{ship:ship(),completed:p.completed,total:p.total});
   case 'equipment-done':return t('{ship} · 已换装完毕',{ship:ship()});
   case 'land-base':return t('正在配置基地航空队第 {base} 队',{base:p.base});
+  case 'fleet-supply':return t('正在补给第 {fleet} 舰队',{fleet:p.fleet});
   case 'fleet-complete':return t('舰队编成与换装已完成');
   case 'clear-escorts':return t('第 {fleet} 舰队 · 正在解除随伴舰',{fleet:p.fleet});
   case 'remove-escort':return t('第 {fleet} 舰队 · 正在移除第 {slot} 位多余舰娘',{fleet:p.fleet,slot:p.slot});

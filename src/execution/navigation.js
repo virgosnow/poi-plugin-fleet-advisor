@@ -1,7 +1,7 @@
 'use strict';
 
-const MODES=new Set(['home','organization','equipment']);
-const ENTRY={home:[107,355],organization:[292,202],equipment:[477,339]};
+const MODES=new Set(['home','organization','equipment','supply']);
+const ENTRY={home:[107,355],organization:[292,202],equipment:[477,339],supply:[30,310]};
 const known=r=>r.valid&&MODES.has(r.mode);
 const returnable=r=>r.valid&&r.mode==='port-return'&&r.returnButton?.x===62&&r.returnButton?.y===58;
 const questWelcome=r=>r.valid&&r.mode==='quest-welcome';

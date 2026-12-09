@@ -1,6 +1,8 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {openBaseFromArea,selectBase,moveAircraftToEmptySlot,swapAircraftPositions,changeBaseAction,placeStockAircraft,configureOpenBase}=require('../../src/execution/land_base');
+const {openBaseFromArea,selectBase,moveAircraftToEmptySlot,swapAircraftPositions,changeBaseAction,placeStockAircraft,exchangeBaseAircraft,supplyOpenBase,configureOpenBase}=require('../../src/execution/land_base');
+const {ControlObserver}=require('../../src/execution/control_observer');
+const {Session}=require('../../src/execution/session');
 const context={area:6,base:3,from:3,to:4,itemId:7,mode:2,beforeSlots:[
   {slotId:1,itemId:5,state:2},{slotId:2,itemId:0,state:0},{slotId:3,itemId:7,state:1},{slotId:4,itemId:0,state:0}]};
 test('switching bases verifies the current panel, a clean target tab and the resulting panel',async()=>{
@@ -51,6 +53,25 @@ test('base action cycles locally and submits exactly once when the panel closes'
   assert.deepEqual(calls,['airbase-action-start','airbase-action','airbase.action','airbase-action','airbase-action','airbase.action',
     'airbase-action','airbase.close','airbase-action-done','confirm']);
 });
+test('base action waits for the native tag animation between consecutive clicks',async()=>{
+  let now=0,mode=0,animationUntil=0,scene='airbase',submitted=0;
+  const clicks=[],point={x:100,y:200},control=(id,meta={})=>({id,...meta,attached:true,visible:true,rendered:true,enabled:true,
+    point,bounds:{left:80,right:120,top:180,bottom:220}});
+  const store={info:{airbase:[{api_area_id:6,api_rid:1,api_action_kind:0}]}};
+  const host={check(){},cancel(){},getStore:()=>store,readControls:async()=>{
+    if(scene==='airbase-area')return {version:1,valid:true,blocked:false,scene,area:6,controls:[]};
+    const action=control('airbase.action',{area:6,base:1,mode}),close=control('airbase.close',{area:6,base:1,mode});
+    return {version:1,valid:true,blocked:false,scene,controls:[action,close],airbase:{area:6,base:1,mode,phase:'base',
+      action,close,actionAnimating:now<animationUntil,models:[{base:1,mode:0,pendingMode:-1,nameChanged:false}]}};
+  },input:async({mutation})=>{
+    if(mutation){submitted++;assert.equal(mode,2);store.info.airbase[0].api_action_kind=mode;scene='airbase-area';return;}
+    clicks.push(now);if(now>=animationUntil){mode=(mode+1)%5;animationUntil=now+400;}
+  }};
+  const observer=new ControlObserver(host);await observer.start();const session=new Session(host,observer,{now:()=>now});
+  session.wait=async ms=>{now+=ms;};
+  assert.deepEqual(await changeBaseAction(session,{area:6,base:1,currentMode:0,mode:2}),{ok:true,changed:1});
+  assert.equal(clicks.length,2);assert(clicks[1]-clicks[0]>=400);assert.equal(submitted,1);assert.equal(session.metrics.confirmedMutations,1);
+});
 test('an interrupted local base mode change remains marked pending without submitting',async()=>{
   let submitted=0,reads=0;const session={until:async(kind,_arg,predicate)=>{
     if(kind==='airbase-action'&&++reads===2)throw Object.assign(new Error('control unavailable'),{code:'CONTROL_RECOGNITION_UNAVAILABLE'});
@@ -86,6 +107,36 @@ test('stock plane placement searches categories, confirms the exact row and subm
   assert.deepEqual(calls,['airbase-slot','airbase.slot.4','airbase-catalog','airbase.category.1','airbase-catalog',
     'airbase.page.3','airbase-catalog','airbase-row','airbase.row.8','airbase-selection','airbase.confirm','airbase-stock-done','confirm']);
 });
+test('cross-team placement submits once and checkpoints both exact aircraft',async()=>{
+  const make=item=>[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:n===1?item:0,api_state:n===1?1:0}));
+  const a=make(5),b=make(7),store={info:{airbase:[{api_area_id:6,api_rid:1,api_action_kind:0,api_plane_info:a},
+    {api_area_id:6,api_rid:2,api_action_kind:0,api_plane_info:b}]}},point={x:10,y:20},calls=[];
+  const operation={kind:'crossSwap',areaId:6,base:1,slotId:1,itemId:7,previousId:5,sourceBase:2,sourceSlotId:1};
+  const inventory=require('../../src/domain/fleet/land_base_inventory').baseInventory(store.info);
+  const session={host:{getStore:()=>store},until:async(kind,arg,predicate)=>{
+    calls.push(kind);const result=kind==='airbase-catalog'?{valid:true,category:0,page:1,targetPage:1,targetRow:0,categories:[],pages:[]}:{valid:true,point,state:1};
+    assert(predicate(result));return result;
+  },input:async(_x,_y,mutation,_kind,opts)=>{if(opts.controlId==='airbase.confirm'){
+    calls.push('submitted');assert.equal(mutation.item,7);a[0].api_slotid=7;b[0].api_slotid=5;
+  }},confirmMutation:()=>calls.push('confirmed')};
+  let checkpoint;const result=await exchangeBaseAircraft(session,{operation,verifiedInventory:inventory,onCheckpoint:value=>{checkpoint=value;}});
+  assert.equal(result.changed,1);assert.equal(calls.filter(x=>x==='submitted').length,1);
+  assert.equal(checkpoint.inventory[0].slots[0].item,7);assert.equal(checkpoint.inventory[1].slots[0].item,5);
+  await assert.rejects(exchangeBaseAircraft(session,{operation,verifiedInventory:inventory}),/库存已变化/);
+});
+test('unconfirmed cross-team exchange never confirms or repeats the submission',async()=>{
+  const make=item=>[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:n===1?item:0,api_state:n===1?1:0}));
+  const store={info:{airbase:[{api_area_id:6,api_rid:1,api_action_kind:0,api_plane_info:make(5)},
+    {api_area_id:6,api_rid:2,api_action_kind:0,api_plane_info:make(7)}]}},point={x:10,y:20};
+  const operation={kind:'crossSwap',areaId:6,base:1,slotId:1,itemId:7,previousId:5,sourceBase:2,sourceSlotId:1};
+  const inventory=require('../../src/domain/fleet/land_base_inventory').baseInventory(store.info);let submitted=0,confirmed=0,checkpoints=0;
+  const session={host:{getStore:()=>store},until:async(kind,_arg,predicate)=>{
+    if(kind==='airbase-stock-done')throw Error('exchange outcome unknown');
+    const result=kind==='airbase-catalog'?{valid:true,category:0,page:1,targetPage:1,targetRow:0,categories:[],pages:[]}:{valid:true,point};assert(predicate(result));return result;
+  },input:async(_x,_y,_mutation,_kind,opts)=>{if(opts.controlId==='airbase.confirm')submitted++;},confirmMutation:()=>confirmed++};
+  await assert.rejects(exchangeBaseAircraft(session,{operation,verifiedInventory:inventory,onCheckpoint:()=>checkpoints++}),/outcome unknown/);
+  assert.equal(submitted,1);assert.equal(confirmed,0);assert.equal(checkpoints,0);
+});
 test('a verified existing picker can resume without opening its slot again',async()=>{
   const calls=[],point={x:10,y:20},ctx={...context,slot:4,resumePicker:true};
   const session={until:async(kind,arg,predicate)=>{calls.push(kind);const result=kind==='airbase-catalog'?
@@ -103,7 +154,7 @@ test('stock plane placement advances page groups before choosing the exact page'
   assert(calls.includes('airbase.next-pages'));assert(calls.includes('airbase.page.8'));assert.equal(calls.at(-1),'confirmed');
 });
 test('open-base configuration keeps pinned full inventory through sequential stock placements',async()=>{
-  const planes=[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:0,api_state:0}));
+  const planes=[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:0,api_state:0,api_count:0,api_max_count:0}));
   const store={airbaseSync:{complete:true,relocationsComplete:true},info:{ships:{},airbaseRelocations:[],
     equips:{7:{api_slotitem_id:1},8:{api_slotitem_id:1}},airbase:[{api_area_id:6,api_rid:1,api_action_kind:0,api_plane_info:planes}]},
     const:{$equips:{1:{api_type:[0,0,47]}}}};
@@ -119,7 +170,7 @@ test('open-base configuration keeps pinned full inventory through sequential sto
   assert.deepEqual(await configureOpenBase(session,{area:'6-4',base:target}),{ok:true,changed:2,panelOpen:true});assert.equal(submits,2);
 });
 test('replanning after a confirmed relocating placement submits only the remaining plane',async()=>{
-  const planes=[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:0,api_state:0}));
+  const planes=[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:0,api_state:0,api_count:0,api_max_count:0}));
   const store={airbaseSync:{complete:true,relocationsComplete:true},info:{ships:{},airbaseRelocations:[],
     equips:{7:{api_slotitem_id:1},8:{api_slotitem_id:1}},airbase:[{api_area_id:6,api_rid:1,api_action_kind:0,api_plane_info:planes}]},
     const:{$equips:{1:{api_type:[0,0,47]}}}};
@@ -140,14 +191,14 @@ test('replanning after a confirmed relocating placement submits only the remaini
 test('unsupported removal is rejected before any base input',async()=>{
   const store={airbaseSync:{complete:true,relocationsComplete:true},info:{ships:{},airbaseRelocations:[],
     equips:{7:{api_slotitem_id:1},8:{api_slotitem_id:1}},airbase:[{api_area_id:6,api_rid:1,api_action_kind:0,
-      api_plane_info:[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:n===1?7:0,api_state:n===1?1:0}))}]},
+      api_plane_info:[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:n===1?7:0,api_state:n===1?1:0,api_count:0,api_max_count:0}))}]},
     const:{$equips:{1:{api_type:[0,0,47]}}}};
   const base={areaId:6,rid:1,mode:0,slots:[0,0,0,0].map((itemId,i)=>({slotId:i+1,itemId}))};let inputs=0;
   const session={host:{getStore:()=>store},until:async()=>{inputs++;},input:async()=>{inputs++;}};
   await assert.rejects(configureOpenBase(session,{area:'6-4',base}),/尚未支持/);assert.equal(inputs,0);
 });
 test('replacement configures the pinned warehouse plane and retains the observed relocation state',async()=>{
-  const planes=[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:n===1?7:0,api_state:n===1?1:0}));
+  const planes=[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:n===1?7:0,api_state:n===1?1:0,api_count:0,api_max_count:0}));
   const store={airbaseSync:{complete:true,relocationsComplete:true},info:{ships:{},airbaseRelocations:[],
     equips:{7:{api_slotitem_id:1},8:{api_slotitem_id:1}},airbase:[{api_area_id:6,api_rid:1,api_action_kind:0,api_plane_info:planes}]},
     const:{$equips:{1:{api_type:[0,0,47]}}}};
@@ -172,7 +223,7 @@ test('an unconfirmed replacement is never submitted twice or confirmed',async()=
   assert.equal(submissions,1);assert.equal(confirmed,false);
 });
 test('pending refresh is accepted only with the exact verified full base inventory',async()=>{
-  const planes=[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:0,api_state:0}));
+  const planes=[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:0,api_state:0,api_count:0,api_max_count:0}));
   const store={airbaseSync:{complete:false,relocationsComplete:true},info:{ships:{},airbaseRelocations:[],
     equips:{7:{api_slotitem_id:1}},airbase:[{api_area_id:6,api_rid:1,api_action_kind:0,api_plane_info:planes}]},
     const:{$equips:{1:{api_type:[0,0,47]}}}};
@@ -185,4 +236,43 @@ test('pending refresh is accepted only with the exact verified full base invento
   await assert.rejects(configureOpenBase(session,{area:'6-4',base}),/尚未完整同步/);
   assert.equal((await configureOpenBase(session,{area:'6-4',base,verifiedInventory:inventory})).changed,1);
   await assert.rejects(configureOpenBase(session,{area:'6-4',base,verifiedInventory:inventory}),/尚未完整同步/);
+});
+
+test('base resupply sends the ready incomplete squadron list once and waits for confirmation',async()=>{
+  const planes=[{api_squadron_id:1,api_slotid:7,api_state:1,api_count:9,api_max_count:18},
+    {api_squadron_id:2,api_slotid:8,api_state:2,api_count:0,api_max_count:18},
+    ...[3,4].map(n=>({api_squadron_id:n,api_slotid:0,api_state:0,api_count:0,api_max_count:0}))];
+  const store={info:{airbase:[{api_area_id:6,api_rid:1,api_plane_info:planes}]}};const calls=[];
+  const session={host:{getStore:()=>store},until:async(kind,arg)=>{calls.push(kind);return {valid:true,point:{x:1,y:2}};},
+    input:async(x,y,mutation,kind,options)=>{calls.push(mutation);assert.equal(options.controlId,'airbase.supply-all');planes[0].api_count=18;},
+    confirmMutation:()=>calls.push('confirmed')};
+  assert.deepEqual(await supplyOpenBase(session,{area:6,base:1,mode:1}),{changed:1});
+  assert.deepEqual(calls,['airbase-supply',{path:'api_req_air_corps/supply',area:6,base:1,slots:[1]},'airbase-supply-done','confirmed']);
+  assert.deepEqual(await supplyOpenBase(session,{area:6,base:1,mode:1}),{changed:0});
+  planes[0].api_count=9;session.until=async kind=>{if(kind==='airbase-supply-done')throw Error('unconfirmed');return {valid:true,point:{x:1,y:2}};};
+  await assert.rejects(supplyOpenBase(session,{area:6,base:1,mode:1}),/unconfirmed/);
+  assert.equal(calls.filter(c=>typeof c==='object').length,2);
+});
+test('a base with unchanged loadout supplies its empty third ready squadron',async()=>{
+  const planes=[1,2,3,4].map(n=>({api_squadron_id:n,api_slotid:n,api_state:1,api_count:n===3?0:18,api_max_count:18}));
+  const store={airbaseSync:{complete:true,relocationsComplete:true},info:{ships:{},airbaseRelocations:[],
+    equips:Object.fromEntries([1,2,3,4].map(id=>[id,{api_slotitem_id:1}])),airbase:[{api_area_id:6,api_rid:1,api_action_kind:1,api_plane_info:planes}]},
+    const:{$equips:{1:{api_type:[0,0,47]}}}};
+  const target={areaId:6,rid:1,mode:1,slots:planes.map(p=>({slotId:p.api_squadron_id,itemId:p.api_slotid}))};
+  const requests=[],session={host:{getStore:()=>store},until:async(kind,arg,predicate)=>{const value={valid:true,point:{x:1,y:2}};assert(predicate(value));return value;},
+    input:async(_x,_y,mutation)=>{requests.push(mutation);planes[2].api_count=18;},confirmMutation:()=>{}};
+  const result=await configureOpenBase(session,{area:'6-4',base:target});
+  assert.deepEqual(requests,[{path:'api_req_air_corps/supply',area:6,base:1,slots:[3]}]);
+  assert.equal(result.changed,1);assert.equal(planes[2].api_count,18);
+  assert.equal((await configureOpenBase(session,{area:'6-4',base:target})).changed,0);
+});
+test('a base with empty uncounted slots can supply its occupied squadron',async()=>{
+  const planes=[1,2,3,4].map(n=>n===3?{api_squadron_id:n,api_slotid:7,api_state:1,api_count:4,api_max_count:18}:
+    {api_squadron_id:n,api_slotid:0,api_state:0});
+  const store={info:{airbase:[{api_area_id:6,api_rid:3,api_plane_info:planes}]}},requests=[];
+  const session={host:{getStore:()=>store},until:async(_kind,arg,predicate)=>{
+    assert.deepEqual(arg.slots,[3]);const result={valid:true,point:{x:1,y:2}};assert(predicate(result));return result;
+  },input:async(_x,_y,mutation)=>{requests.push(mutation);planes[2].api_count=18;},confirmMutation:()=>{}};
+  assert.equal((await supplyOpenBase(session,{area:6,base:3,mode:2})).changed,1);
+  assert.deepEqual(requests[0].slots,[3]);
 });

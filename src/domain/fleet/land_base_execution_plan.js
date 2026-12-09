@@ -5,12 +5,30 @@
 // base and inventory before every mutation.
 const {maps}=require('../../../data/sortie/land_base/maps.json');
 const {eligiblePlane}=require('./airbase_relocation');
+const {planCrossBaseSwaps}=require('./land_base_cross_plan');
 const id=value=>Number.isSafeInteger(value)&&value>0;
-function planLandBases(store,{area,bases}={}){
+function planLandBases(store,{area,bases}={},afterCross=false){
   const map=maps.find(row=>row.id===area&&row.available);
   if(!map||!Array.isArray(bases))throw Error('基地航空队方案或海域不可用');
   if(store?.airbaseSync?.complete!==true||!Array.isArray(store?.info?.airbase))throw Error('基地航空队数据尚未完整同步');
   if(store.airbaseSync.relocationsComplete!==true)throw Error('飞机转场状态尚未同步，请先回到母港');
+  if(!afterCross){
+    const cross=planCrossBaseSwaps(store,{area,bases});
+    if(cross.operations.length){
+      const originalPlanes=new Map(store.info.airbase.flatMap(base=>(base.api_plane_info||[]).filter(slot=>id(slot.api_slotid)).map(slot=>[slot.api_slotid,slot])));
+      const airbase=store.info.airbase.map(base=>{
+        const row=cross.inventory.find(item=>item.area===base.api_area_id&&item.base===base.api_rid);
+        return {...base,api_plane_info:base.api_plane_info.map(slot=>{
+          const planned=row.slots.find(item=>item.slot===slot.api_squadron_id);
+          const aircraft=originalPlanes.get(planned.item);
+          return {...slot,api_slotid:planned.item,api_state:planned.state,
+            ...(aircraft?{api_count:aircraft.api_count,api_max_count:aircraft.api_max_count}:{})};
+        })};
+      });
+      const rest=planLandBases({...store,info:{...store.info,airbase}},{area,bases},true);
+      return {...rest,crossOperations:cross.operations,changed:rest.changed+cross.operations.length};
+    }
+  }
   const observed=store.info.airbase,items=store.info.equips||{},masters=store.const?.$equips||{};
   const busy=new Set((store.info.airbaseRelocations||[]).map(row=>row.itemId));
   const fleetItems=new Set(Object.values(store.info.ships||{}).flatMap(ship=>[...(ship.api_slot||[]),ship.api_slot_ex]).filter(id));
@@ -70,10 +88,12 @@ function planLandBases(store,{area,bases}={}){
     }
     const mode=target.modePlanned?Number(target.mode):Number(matches[0].api_action_kind);
     if(!Number.isInteger(mode)||mode<0||mode>4)throw Error('基地行动状态不明');
+    const needsSupply=matches[0].api_plane_info.some(slot=>id(slot.api_slotid)&&slot.api_state===1&&
+      Number.isSafeInteger(slot.api_count)&&Number.isSafeInteger(slot.api_max_count)&&slot.api_count>=0&&slot.api_count<slot.api_max_count);
     result.push({areaId:map.baseAreaId,rid:target.rid,current,desired,mode,currentMode:Number(matches[0].api_action_kind),
-      modeChange:mode!==Number(matches[0].api_action_kind),operations});
+      modeChange:mode!==Number(matches[0].api_action_kind),needsSupply,operations});
   }
-  return {area,bases:result,changed:result.reduce((sum,base)=>sum+base.operations.length+(base.modeChange?1:0),0)};
+  return {area,bases:result,changed:result.reduce((sum,base)=>sum+base.operations.length+(base.modeChange?1:0)+(base.needsSupply?1:0),0)};
 }
 function assertExecutable(plan){
   for(const base of plan.bases){
