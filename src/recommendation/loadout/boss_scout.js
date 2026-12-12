@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const plans=require('../../domain/routes/route_plans');
 const {routeAirReference}=require('../../domain/routes/route_air');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
@@ -54,7 +55,7 @@ function* nightScoutSlotGroups(store,scheme,inventory,heldSlots){
   for(const ship of scheme.ships){
     const owned=store.info.ships[ship.id],scouts=owned?.api_slot?.filter(id=>role(master(id))==='night-scout');
     if(!scouts?.length)continue;
-    const capacity=store.const.$ships[owned.api_ship_id]?.api_maxeq,keep=heldSlots.find(h=>h?.id===ship.id)?.keep;
+    const capacity=ownedShipMaster(store,owned)?.api_maxeq,keep=heldSlots.find(h=>h?.id===ship.id)?.keep;
     for(const [k,id] of ship.slots.entries()){
       if(capacity?.[k]>0&&!keep?.[k]&&['radar','fighter','night-scout'].includes(role(master(id))))
         slots.push({ship,k,id,scouts,capacity:capacity[k]});
@@ -88,7 +89,7 @@ function* scoutAlternatives(store,scheme,inventory,heldSlots,onlyShipId){
   const pool=rankedEquipment(store,inventory.filter(item=>!used.has(item.id)&&roles.has(item.master.api_type[2])));
   for(const ship of scheme.ships){
     if(onlyShipId!==undefined&&ship.id!==onlyShipId)continue;
-    const hull=store.const.$ships[store.info.ships[ship.id]?.api_ship_id];
+    const hull=ownedShipMaster(store,store.info.ships[ship.id]);
     if(![3,4,5,6,8,9,10].includes(hull?.api_stype)||!ship.slots.some(id=>[1,2,3,38].includes(master(id)?.api_type[2])))continue;
     const hasShell=ship.slots.concat(ship.ex).some(id=>master(id)?.api_type[2]===19);
     for(const [k,id] of ship.slots.entries()){

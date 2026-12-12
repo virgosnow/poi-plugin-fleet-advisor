@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const crypto=require('crypto');
 const {normalizeName}=require('../shared/name_matching');
 const {createEquipmentPlanner}=require('../domain/fleet/equipment_planner');
@@ -23,7 +24,7 @@ const SHIP_SORTS=['instanceId','masterId','name','shipType','level','condition']
 const EQUIPMENT_SORTS=['instanceId','masterId','name','type','improvement','proficiency'];
 const SHIP_FIELDS=['instanceId','masterId','name','shipType','level','fleet','position','expedition',
   'repairing','locked','hp','maxHp','condition','fuel','ammo','speed','firepower','torpedo','antiAir',
-  'armor','evasion','antiSubmarine','lineOfSight','luck','slots','slotCapacity','expansionOpen',
+  'armor','evasion','antiSubmarine','lineOfSight','luck','slots','slotCapacity','slotAircraft','expansionOpen',
   'expansionItemId','attributeSource'];
 const EQUIPMENT_FIELDS=['instanceId','masterId','name','type','iconType','improvement','proficiency',
   'locked','location','sourceShipId','sourceSlot','baseIndex','sourceAvailable','equipable',
@@ -152,7 +153,8 @@ class Snapshots {
     }));
     const repairs=new Set((s.info.repairs||[]).map(d=>Number(typeof d==='object'?d.api_ship_id:d)));
     const rows=Object.entries(s.info.ships).map(([key,ship])=>{
-      const id=Number(key),master=s.const.$ships[ship.api_ship_id]||{},position=fleetPosition.get(id)||null;
+      const id=Number(key),master=ownedShipMaster(s,ship)||{},position=fleetPosition.get(id)||null;
+      const slotCount=master.api_slot_num??ship.api_slotnum??ship.api_slot?.length;
       return {instanceId:id,masterId:Number(ship.api_ship_id),name:master.api_name||'',shipType:Number(master.api_stype)||null,
         level:Number(ship.api_lv)||null,fleet:position?.fleet||null,position:position?.position||null,
         expedition:position?.expedition||false,repairing:repairs.has(id)||ship.api_situation===2,
@@ -161,8 +163,9 @@ class Snapshots {
         firepower:ship.api_karyoku??null,torpedo:ship.api_raisou??null,antiAir:ship.api_taiku??null,
         armor:ship.api_soukou??null,evasion:ship.api_kaihi??null,
         antiSubmarine:ship.api_taisen??null,lineOfSight:ship.api_sakuteki??null,luck:ship.api_lucky??null,
-        slots:(ship.api_slot||[]).slice(0,master.api_slot_num??ship.api_slotnum??ship.api_slot.length).map(Number),
-        slotCapacity:(ship.api_onslot||[]).slice(0,master.api_slot_num??ship.api_slotnum??ship.api_slot.length),
+        slots:(ship.api_slot||[]).slice(0,slotCount).map(Number),
+        slotCapacity:(master.api_maxeq||[]).slice(0,slotCount),
+        slotAircraft:(ship.api_onslot||[]).slice(0,slotCount),
         expansionOpen:ship.api_slot_ex!==0,expansionItemId:ship.api_slot_ex>0?Number(ship.api_slot_ex):null,
         attributeSource:'poi info.ships raw; 裸装/装备加成未拆分'};
     }).filter(row=>(!name||normalizeName(row.name).includes(name))

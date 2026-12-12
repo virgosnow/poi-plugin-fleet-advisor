@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('./owned_ship_master');
 
 // Candidate metrics are calculated from the same immutable store and pinned
 // instance allocation as Controller.preview(). No game operation is needed.
@@ -32,7 +33,7 @@ function projectFleet(store,plan){
 // projection. Outside a search scope snapshotMemo deliberately does not retain it.
 function projectShip(store,id,state){
   return snapshotMemo(store,'projectedCombatShips',JSON.stringify([id,state||null]),()=>{
-    const ship=store.info.ships[id],shipMaster=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[id],shipMaster=ownedShipMaster(store,ship);
     const count=Number(shipMaster.api_slot_num??ship.api_slotnum??ship.api_slot.length);
     const before={slots:ship.api_slot.slice(0,count).map(Number),ex:Number(ship.api_slot_ex)};
     // Initial fitting mutates its local arrays. Never let a cached projection

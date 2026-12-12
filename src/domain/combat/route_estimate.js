@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../fleet/owned_ship_master');
 const routeData=require('../../shared/route_data');
 // Bounded reference scenarios for the current fleet and selected paths only.
 // This is a relative battle comparison, NOT a measured victory/retreat rate.
@@ -104,7 +105,7 @@ function friendlyNightContact(contact,step,{openingNight=false}={}){
 // zero and never invent a capacity. This does not assert a loss probability.
 function groundReferenceSlots(store,entry,loss){
   const slots={...(loss?.status==='estimated'?loss.slots:{})};
-  const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+  const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
   let assumed=false;
   for(let slot=0;slot<(entry.slots||[]).length;slot++){
     const item=store.info.equips?.[entry.slots[slot]],equip=store.const.$equips?.[item?.api_slotitem_id];

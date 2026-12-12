@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 // Aircraft fitting is separate from route-item and surface loadouts. Search
 // reuse is scoped to one immutable inventory; final route checks stay outside.
 const perf=require('../../shared/performance_trace');
@@ -36,7 +37,7 @@ function airLoadoutCore(store,scheme,inventory,required,reference,goal='superior
   const positions=[];
   const held=new Map(heldSlots.filter(Boolean).map(s=>[s.id,s.keep||{}]));
   for(const entry of scheme.ships){
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     for(let slot=0;slot<slots.get(entry.id).length;slot++){
       if(Math.max(Number(master.api_maxeq?.[slot]||0),Number(ship.api_onslot?.[slot]||0))<=0)
         continue;
@@ -528,7 +529,7 @@ function airLoadoutCore(store,scheme,inventory,required,reference,goal='superior
     if(upgraded&&affordableSupremacy(store,fitted,upgraded)&&
       (carrierCount>1||attacks(upgraded)>=attacks(fitted))){
       const air=airPower(store,upgraded.ships.map(entry=>{
-        const ship=store.info.ships[entry.id];return {id:entry.id,ship,master:store.const.$ships[ship.api_ship_id],
+        const ship=store.info.ships[entry.id];return {id:entry.id,ship,master:ownedShipMaster(store,ship),
           before:{slots:ship.api_slot,ex:ship.api_slot_ex},after:entry};
       }));
       const estimate=estimateRouteAirMinimum(air,reference);

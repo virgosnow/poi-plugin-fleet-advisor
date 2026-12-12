@@ -23,7 +23,8 @@ test('same battle survives recreated snapshots and unrelated ship, equipment or 
 test('combat data, route, stage, equipment and masters invalidate content cache even when mutated in place',()=>{
   const changes=[
     x=>x.store.info.ships[1].api_nowhp--,x=>x.store.info.ships[1].api_cond--,
-    x=>x.store.info.ships[1].api_onslot[0]++,x=>x.store.info.equips[101].api_level++,
+    x=>x.store.info.ships[1].api_onslot[0]++,x=>x.store.info.ships[1].api_onslot_max=[32],
+    x=>x.store.info.equips[101].api_level++,
     x=>x.store.const.$equips[501].api_raig++,x=>x.store.const.$ships[1].api_fuel_max++,
     x=>x.report.scheme.ships[0].slots[0]=-1,x=>x.report.route.targetNodes=['K'],
     x=>x.option.nodes=['A','C','J'],x=>x.option.fallback=true,x=>x.samples=64,

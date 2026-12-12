@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 const {flags}=require('../../domain/combat/installation_attack');
 const type=m=>m?.api_type?.[2];
@@ -24,7 +25,7 @@ function variants(store,scheme,inventory,holds=[]){
   for(const airEscort of destroyers)for(const addFighter of [false,true]){
     const used=new Set(scheme.ships.flatMap(ship=>ship.slots.concat(ship.ex)).filter(id=>id>0));
     const ships=scheme.ships.map(ship=>{
-      const hull=store.const.$ships[store.info.ships[ship.id].api_ship_id],keep=held.get(ship.id)||{};
+      const hull=ownedShipMaster(store,store.info.ships[ship.id]),keep=held.get(ship.id)||{};
       let roles;
       if(hull.api_stype===3)roles=[midget,amphibian,gun,gun];
       if(hull.api_stype===2)roles=ship.id===airEscort.id?[aa,aa,radar]:[sonar,tank,projector];

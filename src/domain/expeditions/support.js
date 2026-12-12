@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../fleet/owned_ship_master');
 // Southern Area support expeditions. Equipment can further restrict which
 // attacks an aviation support fleet can actually make.
 function supportTarget(id){
@@ -55,7 +56,7 @@ function supportAssessment(missionId,ships,store,draft){
   let strikeSlots=0,patrolSlots=0;
   const patrolCrew=[];
   for(const {instanceId,stype} of ships){
-    const ship=store.info.ships[instanceId],master=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[instanceId],master=ownedShipMaster(store,ship);
     const slots=draft?.ships.find(s=>s.id===instanceId)?.slots??ship.api_slot??[];
     let patrol=false;
     slots.forEach((id,slot)=>{

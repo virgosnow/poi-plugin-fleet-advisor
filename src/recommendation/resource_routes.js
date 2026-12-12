@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const routeData=require('../shared/route_data');
 // Resource nodes are valued separately from combat and retreat risk. All
 // numbers below are estimates, not measured sortie or resource probabilities.
@@ -96,7 +97,7 @@ function reconnaissanceVariants(store,scheme,inventory,heldSlots){
   const aircraft=inventory.filter(row=>[10,11,41].includes(type(row.master))&&Number(row.master?.api_saku)>0)
     .sort((a,b)=>Number(b.master.api_saku)-Number(a.master.api_saku)||a.id-b.id);
   for(const entry of next.ships){
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     for(const slot of entry.slots.map((_,index)=>index)){
       if(held.get(entry.id)?.[slot]||Number(master?.api_maxeq?.[slot]||0)<=0)continue;
       const old=entry.slots[slot];

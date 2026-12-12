@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 const {completeCombatLoadout}=require('./loadout_policy');
 
@@ -14,7 +15,7 @@ function aviationBattleshipLoadouts(store,scheme,inventory,{profile,area,heldSlo
     const entries=scheme.ships.map(e=>({...e,slots:e.slots.slice()}));
     let used=new Set(entries.flatMap(e=>e.slots.concat(e.ex)).filter(id=>id>0));
     for(const entry of entries){
-      const ship=store.info.ships[entry.id],sm=store.const.$ships[ship.api_ship_id];
+      const ship=store.info.ships[entry.id],sm=ownedShipMaster(store,ship);
       if(Number(sm.api_stype)!==10)continue;
       const original=entry.slots.slice(),lock=holds.get(entry.id)||{};
       const capacity=k=>Number(ship.api_onslot?.[k]??sm.api_maxeq?.[k]??0);

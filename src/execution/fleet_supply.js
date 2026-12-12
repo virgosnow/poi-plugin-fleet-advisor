@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const {enterScreen}=require('./navigation');
 
 // Match the game's all-fleet button, including aircraft-only shortages.
@@ -7,7 +8,7 @@ function fleetSupplyTargets(store,fleet,ships){
   if(!f||!Array.isArray(f.api_ship)||!Array.isArray(ships)||!ships.length||
     JSON.stringify(f.api_ship.filter(id=>id>0))!==JSON.stringify(ships)||f.api_mission?.[0])throw Error('目标舰队状态已变化');
   const rows=ships.map(id=>{
-    const ship=store.info.ships?.[id],master=store.const?.$ships?.[ship?.api_ship_id];
+    const ship=store.info.ships?.[id],master=ownedShipMaster(store,ship);
     if(!ship||!master||![ship.api_fuel,ship.api_bull,master.api_fuel_max,master.api_bull_max].every(Number.isSafeInteger))
       throw Error('舰娘补给资料不完整');
     const count=master.api_slot_num;
@@ -17,7 +18,7 @@ function fleetSupplyTargets(store,fleet,ships){
     for(let i=0;i<count;i++){
       const capacity=master.api_maxeq[i],current=ship.api_onslot[i],instance=ship.api_slot[i];
       if(!Number.isSafeInteger(capacity)||!Number.isSafeInteger(current)||!Number.isSafeInteger(instance))throw Error('舰载机补给资料不完整');
-      let max=capacity>0&&Array.isArray(ship.api_onslot_max)&&Number.isSafeInteger(ship.api_onslot_max[i])?ship.api_onslot_max[i]:capacity;
+      let max=capacity;
       if(instance>0){const equip=store.info.equips?.[instance],type=store.const?.$equips?.[equip?.api_slotitem_id]?.api_type;
         if(!equip||!Array.isArray(type))throw Error('舰载装备资料不完整');if(type[2]===41)max=1;}
       if(current<max)aircraft=true;

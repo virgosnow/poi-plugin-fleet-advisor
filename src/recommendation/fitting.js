@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const perf=require('../shared/performance_trace');
 const {memoLoadout,referenceKey}=require('./loadout/search_memo');
 const {snapshotMemo}=require('../domain/fleet/equipment_planner');
@@ -85,7 +86,7 @@ function gearVariantCore(store,scheme,inventory,kind,profile,area,phase,{stopWhe
     if(!openingReadings.has(entry.id)){
       const ship=store.info.ships[entry.id];
       openingReadings.set(entry.id,require('../domain/combat/opening_asw').openingASW(store,{id:entry.id,ship,
-        master:store.const.$ships[ship.api_ship_id],before:{slots:ship.api_slot,ex:ship.api_slot_ex},
+        master:ownedShipMaster(store,ship),before:{slots:ship.api_slot,ex:ship.api_slot_ex},
         after:{...entry,slots:slotLists.get(entry.id)}}));
     }
     return openingReadings.get(entry.id);
@@ -104,7 +105,7 @@ function gearVariantCore(store,scheme,inventory,kind,profile,area,phase,{stopWhe
         const order=priority(a)-priority(b);
         if(order||priority(a)!==3)return order;
         const capacity=p=>{
-          const ship=store.info.ships[p.entry.id],master=store.const.$ships[ship.api_ship_id];
+          const ship=store.info.ships[p.entry.id],master=ownedShipMaster(store,ship);
           return Number(ship.api_onslot?.[p.slot]??master.api_maxeq?.[p.slot]??0);
         };
         return capacity(a)-capacity(b);
@@ -244,7 +245,7 @@ function oneOneOpeningLoadout(store,scheme,inventory){
   if(!gear.length)return null;
   let changed=false;
   const entries=scheme.ships.map(entry=>{
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     const stype=Number(master.api_stype),slots=(entry.slots||usableSlots(store,entry.id)).slice();
     const currentMaster=id=>id>0?store.const.$equips[store.info.equips[id]?.api_slotitem_id]:null;
     const carrier=[7,11,18].includes(stype);

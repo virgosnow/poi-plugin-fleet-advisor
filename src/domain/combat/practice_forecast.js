@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../fleet/owned_ship_master');
 // Reference scenarios, not calibrated battle probabilities. The opposing
 // fleet's equipment, modernization, air power and skill bonuses are private.
 // Rank rules: https://wikiwiki.jp/kancolle/勝利条件
@@ -127,7 +128,7 @@ function estimate(store,scheme,enemy,{samples=256,ownFormation:requestedFormatio
   const hasLoss=aviation?.status==='estimated'&&Array.isArray(aviation.ownRemaining)&&aviation.ownRemaining.length===scheme.ships.length;
   const ordinaryJets=jetAviation.ordinaryRemaining(store,scheme,jet.aircraft,aviation?.states);
   const ownAir=scheme.ships.map((entry,index)=>{
-    const m=store.const.$ships[store.info.ships[entry.id]?.api_ship_id];
+    const m=ownedShipMaster(store,store.info.ships[entry.id]);
     const remaining=hasLoss&&aviation.ownRemaining[index];
     const slots=remaining||Object.fromEntries((m?.api_maxeq||[]).map((n,i)=>[i,n]));
     Object.assign(slots,ordinaryJets[index]);

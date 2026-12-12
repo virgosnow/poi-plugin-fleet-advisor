@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 // Compare a joint land-base refit with its already route-valid fleet. These
 // are recommendation safeguards, not restrictions on manual equipment.
 const {projectShip}=require('../../domain/fleet/fleet_metrics');
@@ -13,7 +14,7 @@ function createCombatFloor(store,baseline,profile,{allowAswReassignment=false,al
   const type=id=>Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]);
   const facts=new Map();
   for(const entry of baseline.ships){
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id],types=entry.slots.map((id,k)=>{
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship),types=entry.slots.map((id,k)=>{
       const value=type(id),capacity=Number(master.api_maxeq?.[k]??ship.api_onslot?.[k]??0);
       return (fighters.has(value)||spotters.has(value)||[7,8,57].includes(value))&&!(capacity>0)?null:value;
     });

@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 
 // Compare one fragile observation bomber at a time on the same fleet. The
@@ -10,7 +11,7 @@ function observationAircraftGroups(store,scheme,inventory,heldSlots=[]){
   const type=id=>Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]);
   const groups=[];
   for(const entry of scheme.ships){
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     if(!ship||![3,4,5,6,8,9,10].includes(Number(master?.api_stype)))continue;
     const keep=holds.get(entry.id)||{},capacity=k=>Number(master.api_maxeq?.[k]??ship.api_onslot?.[k]??0);
     const bomber=entry.slots.map((id,k)=>({id,k,size:capacity(k)}))

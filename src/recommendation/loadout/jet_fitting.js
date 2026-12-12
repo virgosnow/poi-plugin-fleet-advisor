@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const perf=require('../../shared/performance_trace');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 const {smallCarrierSlot,carrierSlotSize,jetCutInAllowed}=require('./carrier_policy');
@@ -15,7 +16,7 @@ function jetLoadoutsCore(store,scheme,inventory,{heldSlots=[],limit=12}={}){
   const type=id=>Number(master(id)?.api_type?.[2]);
   const holds=new Map(heldSlots.filter(Boolean).map(e=>[e.id,e.keep||{}]));
   const positions=scheme.ships.flatMap((entry,index)=>{
-    const ship=store.info.ships[entry.id],sm=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[entry.id],sm=ownedShipMaster(store,ship);
     if(![7,11,18].includes(Number(sm.api_stype)))return [];
     return entry.slots.map((id,slot)=>({index,slot,id,entry,ship,sm})).filter(p=>!holds.get(entry.id)?.[p.slot]&&
       carrierSlotSize(ship,sm,p.slot)>0).sort((a,b)=>carrierSlotSize(ship,sm,b.slot)-carrierSlotSize(ship,sm,a.slot));

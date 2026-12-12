@@ -270,6 +270,16 @@ test('http port is editable while MCP is off: persists without raising the bridg
   }finally{clean(dir);}
 });
 
+test('query_ships distinguishes upgraded hangars from aircraft aboard and trims padding',()=>{
+  const data=state();
+  data.const.$ships[1].api_maxeq=[24,1,0];
+  Object.assign(data.info.ships[1],{api_onslot:[20,1,0],api_onslot_max:[24,2,0]});
+  const snapshots=new Snapshots(()=>data),{snapshotId}=snapshots.create();
+  const [ship]=snapshots.queryShips({snapshotId,fields:['slotCapacity','slotAircraft']}).items;
+  assert.deepEqual(ship.slotCapacity,[24,2]);
+  assert.deepEqual(ship.slotAircraft,[20,1]);
+});
+
 test('query_ships sorts with stable ties, projects fields and binds cursors to sort+fields',()=>{
   const data=state();
   // instance 1 (lv30) comes from the fixture; add ties, a low level and a

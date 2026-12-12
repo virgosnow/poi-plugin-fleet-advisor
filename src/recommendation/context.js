@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 // Candidate roster, fixed choices and immutable-snapshot planning context.
 const {createFleetPlanner}=require('../domain/fleet/fleet_plan');
 const {prepareSortieShipFilter}=require('../domain/routes/normal_routes');
@@ -102,7 +103,7 @@ function buildContext(store,{area,fleet,fixedShipIds,excludedShipIds,automaticFi
   const tiers=remodelTierLookup(store.const.$ships);
   const filtered=selectionFilters.evaluator(store,defaultFleet===2?'expedition':'normal',automaticFilters,selected);
   const roster=Object.entries(store.info.ships).map(([key,ship])=>{
-    const id=Number(key),master=store.const.$ships[ship.api_ship_id];
+    const id=Number(key),master=ownedShipMaster(store,ship);
     if(!master)return null;
     const statSum=num(ship.api_karyoku)+num(ship.api_raisou)+num(ship.api_soukou)+
       num(ship.api_taiku)+num(ship.api_taisen)+num(ship.api_sakuteki);

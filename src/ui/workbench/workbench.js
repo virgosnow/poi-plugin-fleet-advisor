@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const W=require('./workbench_model'),V=require('../models/presentation_model');
 const E=require('../expedition/expedition_model');
 const {supportLabels,supportTarget,withSupportGoal}=require('../../domain/expeditions/support');
@@ -1247,7 +1248,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       };
       if(!s)return h('button',{key:'empty-'+i,type:'button',className:'paa-wb-empty','data-fleet-slot':i,'data-empty':'true',disabled:disabled,onClick:()=>open(i)},h('span',null,'＋'),t('第 {position} 位 · 选择舰娘',{position:i+1}));
       if(!store.info.ships[s.id])return h('article',{key:s.id,className:'paa-wb-ship'},h('p',{className:'paa-error'},t('舰娘数据已变化，请重新选择')),h('button',{type:'button',disabled,onClick:()=>open(i)},t('重新选择')));
-      const row=rowById.get(s.id),master=store.const.$ships[store.info.ships[s.id].api_ship_id];
+      const row=rowById.get(s.id),master=ownedShipMaster(store,store.info.ships[s.id]);
       const gearSlot=k=>{
         const item=V.withAirPower(row.gearIcons.find(x=>x.slot===k),dirty?null:report.metrics?.airPower,s.id);
         const equipmentInstance=store.info.equips[item?.id];

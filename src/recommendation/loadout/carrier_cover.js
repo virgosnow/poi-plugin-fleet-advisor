@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const {airPower}=require('../../domain/fleet/fleet_metrics');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 
@@ -11,7 +12,7 @@ function carrierCoverLoadouts(store,scheme,inventory,heldSlots=[]){
   const fighters=[6,56],attackers=[7,8,57],deck=[],support=[];
   let carriers=0;
   for(const entry of ships){
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     const slots=entry.slots.map((id,k)=>({entry,ship,master,k,id,size:Number(master.api_maxeq?.[k])||0,
       locked:!!held.get(entry.id)?.[k]})).sort((a,b)=>b.size-a.size||a.k-b.k);
     if([7,11,18].includes(master.api_stype)){

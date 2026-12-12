@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const {usePortraitFit,syncSparkles}=require('./training_portraits');
 const portraitModel=require('../../application/models/portrait');
 const equivalentEquipment=require('../workbench/equivalent_equipment');
@@ -421,7 +422,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     }catch(error){setMessage({error:true,reason:practiceError(error,'未找到可用编成')});setMessageCopied('');}finally{setSelectedQuests(previous=>withoutClaimed(previous,getStore().questState));clearInterval(progressTimer.current);progressTimer.current=null;setWorking(false);}};
     const card=(slot,index)=>{
       if(!slot)return h('button',{type:'button',className:'paa-wb-empty',key:`empty-${index}`,'data-fleet-slot':index,'data-empty':'true',disabled,onClick:()=>choose(index)},h('span',null,'＋'),t('第 {n} 位 · 选择舰娘',{n:index+1}));
-      const ship=store.info.ships[slot.id],master=store.const.$ships[ship?.api_ship_id],row=rowById.get(slot.id);if(!ship||!master||!row)return h('div',{key:slot.id,className:'paa-wb-empty'},t('舰娘资料待同步'));
+      const ship=store.info.ships[slot.id],master=ownedShipMaster(store,ship),row=rowById.get(slot.id);if(!ship||!master||!row)return h('div',{key:slot.id,className:'paa-wb-empty'},t('舰娘资料待同步'));
       const detailId=`paa-practice-stats-${slot.id}`;
       const gear=k=>{const eq=row.gearIcons.find(x=>x.slot===k),type=store.const.$equips[store.info.equips[eq?.id]?.api_slotitem_id],capacity=aircraftCapacity(master,type,k);
         const tooltip=V.equipmentTooltipProps(eq);

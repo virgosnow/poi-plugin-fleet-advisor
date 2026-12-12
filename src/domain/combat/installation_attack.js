@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../fleet/owned_ship_master');
 const {snapshotMemo}=require('../fleet/equipment_planner');
 // Shared equipment effects; badges use reference power, ranking keeps its bounded proxy.
 const rules=require('../../../data/installation_effects.json');
@@ -84,7 +85,7 @@ function equipmentEffects(items,target='soft',{night=false,stype=0}={}){
 }
 function itemsForEntry(store,entry){
   const ship=store.info.ships[entry.id];
-  const sm=store.const.$ships[ship.api_ship_id];
+  const sm=ownedShipMaster(store,ship);
   return [...(entry.slots||ship.api_slot),entry.ex??ship.api_slot_ex].flatMap((id,k)=>{
     if(id<=0)return [];const instance=store.info.equips[id],master=store.const.$equips[instance?.api_slotitem_id];
     return master?[{id,instance,master,planes:sm.api_maxeq?.[k]??null}]:[];

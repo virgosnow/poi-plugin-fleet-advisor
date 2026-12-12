@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../fleet/owned_ship_master');
 // Opponent equipment is hidden. The reference fleet uses developable aircraft,
 // so it has no jets; its real anti-air fire and any real jets are unknown.
 const jets=require('./jet_aviation');
@@ -6,7 +7,7 @@ const integer=n=>Number.isSafeInteger(n)&&n>=0;
 function estimate(store,scheme,foes){
   const rows=[],aircraft=scheme.ships.map(()=>({})),attacks=scheme.ships.map(()=>({attacks:[]}));
   for(let i=0;i<scheme.ships.length;i++){
-    const entry=scheme.ships[i],ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    const entry=scheme.ships[i],ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     if(!ship||!master||!Array.isArray(entry.slots))return {status:'unknown',reason:'舰娘或槽位资料不足'};
     for(let slot=0;slot<entry.slots.length;slot++){
       const instance=store.info.equips[entry.slots[slot]],gear=store.const.$equips[instance?.api_slotitem_id],type=Number(gear?.api_type?.[2]);

@@ -178,7 +178,7 @@ function deriveFriendlyAir(store,entry,{slotRemaining,nodeKind}={}){
     if(!item||!AIR_ATTACKS.has(item.type)||Number(item.master.api_type?.[0])===21)continue;
     const stat=item.type===8?item.master.api_raig:item.master.api_baku;
     if(!finite(stat))return {status:'unknown',attacks:[],reasons:[`第 ${slot+1} 槽航空攻击属性缺失`]};
-    const range=counts(master.api_maxeq?.[slot],slotRemaining,slot);
+    const range=counts(target.master.api_maxeq?.[slot],slotRemaining,slot);
     if(!range)return {status:'unknown',attacks:[],reasons:[`第 ${slot+1} 槽搭载或损耗资料不足`]};
     if(slotRemaining?.[slot]===undefined&&range[1]>0)assumed=true;
     slots.push({equipment:item,slot,range});

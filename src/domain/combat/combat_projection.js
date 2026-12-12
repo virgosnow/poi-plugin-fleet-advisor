@@ -57,9 +57,9 @@ function projectedHull(store,entry){
   // All aircraft are reported separately even when they cannot attack. A
   // surface-only comparison must not silently drop their air-phase effects.
   const hasAircraft=items.some(e=>[6,7,8,9,10,11,25,26,41,45,56,57,58,59].includes(type(e.master))&&
-    (target.after.slots||[]).indexOf(e.id)>=0&&Number(master.api_maxeq?.[(target.after.slots||[]).indexOf(e.id)])>0);
+    (target.after.slots||[]).indexOf(e.id)>=0&&Number(target.master.api_maxeq?.[(target.after.slots||[]).indexOf(e.id)])>0);
   const armedCarrier=items.some(e=>[7,8,57,58].includes(type(e.master))&&
-    (target.after.slots||[]).indexOf(e.id)>=0&&Number(master.api_maxeq?.[(target.after.slots||[]).indexOf(e.id)])>0);
+    (target.after.slots||[]).indexOf(e.id)>=0&&Number(target.master.api_maxeq?.[(target.after.slots||[]).indexOf(e.id)])>0);
   const carrier=SURFACE_CARRIERS.has(stype),submarine=SUBMARINES.has(stype);
   const carrierPower=carrier&&armedCarrier?attackPowers(target,store,[]).basePower:null;
   // Preserve pre-cap values so formation and damage penalties are applied

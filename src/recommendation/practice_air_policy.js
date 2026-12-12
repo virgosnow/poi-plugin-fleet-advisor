@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const {canEquip,acceptsOtherSlot}=require('../domain/fleet/equipment_rules');
 const {hasSpottingGuns}=require('../domain/combat/day_spotting');
 const enemyLoadout=require('../domain/combat/practice_enemy_loadout');
@@ -31,7 +32,7 @@ function freeFighterCover(store,scheme,inventory,held,reference){
   if(!fighters.length)return null;
   const locks=new Map(held.map(entry=>[entry.id,entry.keep]));
   const positions=scheme.ships.flatMap((entry,index)=>{
-    const master=store.const.$ships[store.info.ships[entry.id].api_ship_id];
+    const master=ownedShipMaster(store,store.info.ships[entry.id]);
     return entry.slots.map((old,slot)=>({index,slot,old,count:master.api_maxeq?.[slot]}))
       .filter(({old,slot,count})=>count>0&&!locks.get(entry.id)?.[slot]&&
         (old<=0?!entry.slots.slice(0,slot).some(id=>id<=0):[12,13].includes(gearType(store,old))));
@@ -62,7 +63,7 @@ function fitPracticeAir(store,blank,inventory,enemy,held,fit){
   if(baseline.states.length===1&&baseline.states[0]==='noAirBattle'){
     const scheme=fit(withoutFighters,true);
     const observer=scheme.ships.some(entry=>hasSpottingGuns(store,entry)&&entry.slots.some((id,k)=>
-      [10,11].includes(gearType(store,id))&&store.const.$ships[store.info.ships[entry.id].api_ship_id].api_maxeq?.[k]>0));
+      [10,11].includes(gearType(store,id))&&ownedShipMaster(store,store.info.ships[entry.id]).api_maxeq?.[k]>0));
     if(observer){
       const covered=freeFighterCover(store,scheme,inventory,held,reference);
       if(covered)return covered;

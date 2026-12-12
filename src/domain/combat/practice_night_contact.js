@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../fleet/owned_ship_master');
 // Night scout activation is a reference probability, not an observed event.
 // https://wikiwiki.jp/kancolle/九八式水上偵察機(夜偵)#NightContact
 // Enemy aircraft, level, and proficiency are private; their loadout is assumed.
@@ -11,7 +12,7 @@ function row(master,level,slot,shipIndex){
 function friendly(store,scheme){
  const candidates=[];let incomplete=false;
  for(const [shipIndex,entry] of (scheme?.ships||[]).entries()){
-  const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+  const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
   for(const [slot,id] of (entry.slots||[]).entries()){
    if(id<=0)continue;
    const equip=store.const.$equips[store.info.equips[id]?.api_slotitem_id];

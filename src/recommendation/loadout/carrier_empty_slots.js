@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 const {airPower}=require('../../domain/fleet/fleet_metrics');
 
@@ -10,7 +11,7 @@ function fillCarrierEmptySlots(store,scheme,inventory,heldSlots=[]){
   const used=new Set(scheme.ships.flatMap(ship=>ship.slots.concat(ship.ex)).filter(id=>id>0));
   let changed=false;
   const ships=scheme.ships.map(entry=>{
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     if(!ship||![7,11,18].includes(Number(master?.api_stype)))return entry;
     const keep=held.get(entry.id)||{},slots=entry.slots.slice();
     const empty=slots.map((id,k)=>({id,k,size:Number(master.api_maxeq?.[k])||0}))

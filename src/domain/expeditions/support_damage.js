@@ -6,6 +6,7 @@ const {evadeTerm}=require('../combat/combat_hit');
 const {combatBonuses}=require('../combat/equipment_bonuses');
 const {projectPanel}=require('../combat/panel_projection');
 const {projectShip}=require('../fleet/fleet_metrics');
+const {ownedShipMaster}=require('../fleet/owned_ship_master');
 const {aviationHulls,strikePlane,patrolPlane,aircraftCount,supportGoalRule,supportLabels}=require('./support');
 const carriers=[7,11,18];
 const shellingCap=170;
@@ -56,7 +57,7 @@ function forecastSupport(store,scheme,goal,support){
   if(scheme.ships.some(({id})=>!Array.isArray(store.info.ships[id]?.api_slot)||!store.const.$ships[store.info.ships[id].api_ship_id]))
     return {rows,unavailable:true};
   for(const entry of scheme.ships){
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id],type=master.api_stype;
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship),type=master.api_stype;
     const slots=entry.slots??ship.api_slot,ex=entry.ex??ship.api_slot_ex;
     const planes=slots.map((id,slot)=>{
       const gear=store.const.$equips[store.info.equips[id]?.api_slotitem_id];

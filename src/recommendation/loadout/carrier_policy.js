@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const perf=require('../../shared/performance_trace');
 const {estimateRouteAirMinimum,routeAirMeets}=require('../../domain/routes/route_air');
 const jets=require('../../domain/combat/jet_aviation');
@@ -34,7 +35,7 @@ function jetCutInAllowed(store,scheme,heldSlots=[]){
     const automatic=entry.slots.flatMap((id,k)=>jets.isJet(master(id)?.api_type?.[2])&&
       !heldSlots.some(h=>h?.id===entry.id&&h.keep?.[k]&&(!h.slots||h.slots[k]===id))?[k]:[]);
     if(!automatic.length)continue;
-    const ship=store.info.ships[entry.id],sm=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[entry.id],sm=ownedShipMaster(store,ship);
     if(![7,11,18].includes(Number(sm.api_stype)))return false;
     if(automatic.some(k=>!Number.isFinite(sm.api_maxeq?.[k])||sm.api_maxeq[k]<=0))return false;
     const types=entry.slots.flatMap((id,k)=>{
@@ -48,7 +49,7 @@ function jetCutInAllowed(store,scheme,heldSlots=[]){
 
 function carrierSummary(store,scheme){
   return scheme.ships.flatMap(entry=>{
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     if(![7,11,18].includes(Number(master.api_stype)))return [];
     const attacks=(entry.slots||ship.api_slot).flatMap((id,k)=>{
       const m=store.const.$equips[store.info.equips[id]?.api_slotitem_id],t=Number(m?.api_type?.[2]),n=carrierSlotSize(ship,master,k);

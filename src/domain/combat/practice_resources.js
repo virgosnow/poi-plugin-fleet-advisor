@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../fleet/owned_ship_master');
 // Per-ship consumption and marriage resupply: wikiwiki.jp/kancolle/資材.
 // Aircraft replenishment: wikiwiki.jp/kancolle/補給 (5 bauxite per plane).
 const jets=require('./jet_aviation');
@@ -15,7 +16,7 @@ function estimate(store,scheme,{enemy}={}){
   let fuel=0,ammoDay=0,ammoNight=0,planes=0,steel=0,airKnown=true,steelKnown=true,hasJets=false,unknownAsw=false;
   const airSlots=[];
   for(const entry of scheme.ships){
-    const ship=store.info?.ships?.[entry.id],master=store.const?.$ships?.[ship?.api_ship_id];
+    const ship=store.info?.ships?.[entry.id],master=ownedShipMaster(store,ship);
     if(!ship||!master||!integer(master.api_fuel_max)||!integer(master.api_bull_max)||!integer(ship.api_lv))return {status:'unknown',reason:'舰娘补给资料不足'};
     const married=ship.api_lv>=100,day=battleCost(master.api_bull_max);
     fuel+=supply(battleCost(master.api_fuel_max),married);

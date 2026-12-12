@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('./owned_ship_master');
 const R=require('./equipment_rules');
 const {snapshotMemo}=require('./equipment_planner');
 const indexes=new WeakMap();
@@ -22,7 +23,7 @@ function orderAircraftSlots(store,scheme,heldSlots=[]){
   let changed=false;
   const ships=scheme.ships.map(entry=>{
     if(!entry.slots)return entry;
-    const ship=store.info.ships[entry.id],sm=store.const.$ships[ship.api_ship_id],locks=held.get(entry.id)||{};
+    const ship=store.info.ships[entry.id],sm=ownedShipMaster(store,ship),locks=held.get(entry.id)||{};
     const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
     const type=id=>Number(master(id)?.api_type?.[2]);
     if(!entry.slots.some(id=>capacityTypes.has(type(id))))return entry;
@@ -88,7 +89,7 @@ function orderCarrierUtility(store,scheme,heldSlots=[]){
   const held=new Map(heldSlots.filter(Boolean).map(e=>[e.id,e.keep||{}]));
   let changed=false;
   const ships=scheme.ships.map(entry=>{
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id],stype=Number(master.api_stype);
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship),stype=Number(master.api_stype);
     if(![7,10,11,18].includes(stype)||!entry.slots)return entry;
     const type=id=>Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]);
     // A carrier gun is a firepower stat stick; a battleship's main battery

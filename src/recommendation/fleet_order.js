@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 // Final departure-order heuristic, not a damage/survival simulation.
 // Second shelling rounds and night combat follow fleet order; flagship terms
 // come from the same fixed-condition CI readers as the mechanism tooltips.
@@ -46,7 +47,7 @@ function dayExpected(base,reading,attacks){
 }
 function combatReadings(store,scheme,profile,rows,air){
   const targets=scheme.ships.map(entry=>{const ship=store.info.ships[entry.id];return {
-    id:entry.id,ship,master:store.const.$ships[ship.api_ship_id],
+    id:entry.id,ship,master:ownedShipMaster(store,ship),
     before:{slots:ship.api_slot,ex:ship.api_slot_ex},after:entry,
     items:ground.itemsForEntry(store,entry).map(e=>({...e,type:Number(e.master.api_type[2])}))};});
   const context=observation.createContext(store,targets,profile,

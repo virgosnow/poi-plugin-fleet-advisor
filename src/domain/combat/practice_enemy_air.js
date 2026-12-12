@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../fleet/owned_ship_master');
 // Exercise opponents do not disclose equipment. All results here are
 // conditional on the separate, hypothetical, developable-equipment outfit.
 const {projectShip,airPower}=require('../fleet/fleet_metrics');
@@ -83,7 +84,7 @@ function estimate(store,scheme,reference,{jetAircraft}={}){
   const states=classify(ownAirPower,opponentPower,hasStrikeAircraft(store,own)||hasStrikeAircraft(high,highProjected));
   let planesMin=0,planesMax=0,uncertain=false;
   const ownRemaining=scheme.ships.map(entry=>{
-   const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id],result={};
+   const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship),result={};
    for(let slot=0;slot<entry.slots.length;slot++){
     const id=entry.slots[slot];if(id<=0)continue;
     const instance=store.info.equips[id],gear=store.const.$equips[instance?.api_slotitem_id],type=Number(gear?.api_type?.[2]);

@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 // Compare surface fits with the same fleet, route and base allocation.
 // Scenario counts are a bounded reference, not actual odds.
 const {surfaceAirTradeoffs}=require('./surface_air_tradeoff');
@@ -15,7 +16,7 @@ function waterOnlyBattleships(store,scheme){
 }
 function battleshipsNeedingObservation(store,scheme){
   return scheme.ships.filter(entry=>{
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     if(![8,9,10].includes(Number(master?.api_stype)))return false;
     const types=entry.slots.map(id=>Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]));
     return types.filter(type=>[1,2,3,38].includes(type)).length>=2&&

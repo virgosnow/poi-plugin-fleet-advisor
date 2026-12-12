@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const perf=require('../shared/performance_trace');
 // Combat capability and route ranking, independent of candidate enumeration.
 const {fleetGroundScore}=require('../domain/combat/installation_attack');
@@ -44,7 +45,7 @@ function airGoalScore(result,airGoal,area,profile,store){
 // engagement. This is a capability count, not an activation probability.
 function superiorityBeneficiaries(store,scheme){
   return (scheme?.ships||[]).reduce((total,entry)=>{
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     if(!master)return total;
     const types=(entry.slots||[]).map((id,slot)=>({type:Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]),
       capacity:Number(master.api_maxeq?.[slot]??0)}));
@@ -274,7 +275,7 @@ function jetScoreCore(store,scheme,air,airScore,profile){
   const equipped=scheme.ships.flatMap(entry=>entry.slots.flatMap((id,slot)=>{
     const instance=store.info.equips[id],master=store.const.$equips[instance?.api_slotitem_id],type=Number(master?.api_type?.[2]);
     if(!jets.isJet(type))return [];
-    const ship=store.info.ships[entry.id],sm=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[entry.id],sm=ownedShipMaster(store,ship);
     return [{shipId:entry.id,slot,type,master,planes:Number(ship.api_onslot?.[slot]??sm.api_maxeq?.[slot]),
       capacity:Number(sm.api_maxeq?.[slot]??ship.api_onslot?.[slot])}];
   }));

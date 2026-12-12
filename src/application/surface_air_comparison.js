@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 // Narrow exception for an explicitly generated gun/torpedo/water-fighter
 // fit. These are matched bounded scenarios, not estimated probabilities.
 const comparison=require('./joint_fitting_comparison');
@@ -9,7 +10,7 @@ const air=require('../domain/routes/route_air');
 function hybridGain(store,before,after){
   const entries=new Map((before?.ships||[]).map(entry=>[entry.id,entry]));
   const hybrid=entry=>{
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     if(![3,4,5,6,16,21].includes(Number(master?.api_stype)))return false;
     const items=entry.slots.map(id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id]);
     return items.filter(item=>[1,2,3,38].includes(Number(item?.api_type?.[2]))).length>=2&&

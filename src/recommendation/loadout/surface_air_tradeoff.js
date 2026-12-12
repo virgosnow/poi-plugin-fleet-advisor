@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 // Bounded complete surface fits to compare against water-fighter-heavy ships.
 // The caller validates air, routing, battle value, stock and manual holds.
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
@@ -6,7 +7,7 @@ const type=item=>Number(item?.master?.api_type?.[2]);
 function surfaceAirTradeoffs(store,scheme,inventory,heldSlots=[]){
   const held=new Map(heldSlots.filter(Boolean).map(row=>[row.id,row.keep||{}])),out=[];
   for(const entry of scheme.ships){
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     if(![3,4,5,6,8,9,10,16,21].includes(Number(master?.api_stype))||entry.slots.length<3)continue;
     // Battleships may already have their guns but lack an observation plane.
     // Compare a complete spotting fit even when they carry no water fighter.

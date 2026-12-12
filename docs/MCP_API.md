@@ -251,7 +251,7 @@ Effect: **read-only**.
 
 #### `fleet_advisor_query_ships`
 
-Page owned ship instances. Prefer small limit and fields. sort=level, order=desc, limit=1 finds the highest-level ship without scanning the account.
+Page owned ship instances. slotCapacity includes hangar upgrades. slotAircraft reports aircraft currently aboard. Prefer small limit and fields. sort=level, order=desc, limit=1 finds the highest-level ship without scanning the account.
 
 Effect: **read-only**.
 
@@ -265,7 +265,7 @@ Effect: **read-only**.
 | `shipType` | integer | no | minimum=1 |
 | `sort` | `instanceId` / `masterId` / `name` / `shipType` / `level` / `condition` | no | Default instanceId. |
 | `order` | `asc` / `desc` | no | Default asc. |
-| `fields` | array<`instanceId` / `masterId` / `name` / `shipType` / `level` / `fleet` / `position` / `expedition` / `repairing` / `locked` / `hp` / `maxHp` / `condition` / `fuel` / `ammo` / `speed` / `firepower` / `torpedo` / `antiAir` / `armor` / `evasion` / `antiSubmarine` / `lineOfSight` / `luck` / `slots` / `slotCapacity` / `expansionOpen` / `expansionItemId` / `attributeSource`> | no | Optional projection; instanceId/name always returned. |
+| `fields` | array<`instanceId` / `masterId` / `name` / `shipType` / `level` / `fleet` / `position` / `expedition` / `repairing` / `locked` / `hp` / `maxHp` / `condition` / `fuel` / `ammo` / `speed` / `firepower` / `torpedo` / `antiAir` / `armor` / `evasion` / `antiSubmarine` / `lineOfSight` / `luck` / `slots` / `slotCapacity` / `slotAircraft` / `expansionOpen` / `expansionItemId` / `attributeSource`> | no | Optional projection; instanceId/name always returned. |
 
 #### `fleet_advisor_query_equipment`
 

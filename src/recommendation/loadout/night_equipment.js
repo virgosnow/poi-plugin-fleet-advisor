@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 const slotsOf=(store,entry)=>entry.slots||(store.info.ships[entry.id].api_slot||[])
   .slice(0,store.const.$ships[store.info.ships[entry.id].api_ship_id].api_slot_num);
@@ -15,7 +16,7 @@ function doubleAttack(store,entry){
 function nightReadiness(store,scheme){
   let recon=0,unfilledRecon=0,flares=0,flareCarriers=0,lookouts=0,zuiun=0,zuiunEquipped=0,searchlights=0;
   for(const entry of scheme.ships){
-    const ship=store.info.ships[entry.id],sm=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[entry.id],sm=ownedShipMaster(store,ship);
     for(const [slot,id] of slotsOf(store,entry).entries()){
       const master=masterOf(store,id),count=Number(ship.api_onslot?.[slot]||0);
       if(nightRecon(master)){

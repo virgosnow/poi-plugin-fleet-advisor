@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const W={...require('../draft_fleet'),...require('./ship_types')};
 const V={...require('./equipment_detail'),...require('./portrait')};
 const E=require('./expedition_model');
@@ -32,7 +33,7 @@ function fleetHeading(store,fleet,now=Date.now()){
 // Only flag observed deficits; missing data must not be mistaken for a shortage.
 function needsSupply(store,ids){
   return ids.slice(0,6).some(id=>{
-    const ship=store.info?.ships?.[id],master=store.const?.$ships?.[ship?.api_ship_id];
+    const ship=store.info?.ships?.[id],master=ownedShipMaster(store,ship);
     if(!ship||!master)return false;
     if([[ship.api_fuel,master.api_fuel_max],[ship.api_bull,master.api_bull_max]].some(([current,max])=>
       number(current)!==null&&number(max)!==null&&number(current)<number(max)))return true;
@@ -77,7 +78,7 @@ function summarize(store,fleet){
   const add=(key,row,reason,danger=false)=>{const signal=signals.find(s=>s.key===key);signal.ships.push({id:row.id,name:row.name,reason});signal.danger||=danger;row.reasons.push(reason);row.danger||=danger;};
   const sum=(key,current,max)=>{const p=totals[key];p.current=current===null||p.current===null?null:p.current+current;p.max=max===null||p.max===null?null:p.max+max;};
   for(const id of heading.ids.slice(0,6)){
-    const ship=store.info?.ships?.[id],master=store.const?.$ships?.[ship?.api_ship_id];
+    const ship=store.info?.ships?.[id],master=ownedShipMaster(store,ship);
     const row={id,name:master?.api_name||`舰娘 #${id}`,masterId:ship?.api_ship_id,reasons:[],danger:false},missing=[];
     const type=master?W.TYPES[master.api_stype]||'未知舰种':'未知舰种';composition.set(type,(composition.get(type)||0)+1);
     for(const [key,current,max] of [['fuel',number(ship?.api_fuel),number(master?.api_fuel_max)],['ammo',number(ship?.api_bull),number(master?.api_bull_max)]])sum(key,current,max);
@@ -125,7 +126,7 @@ function inspect(store,fleet,presetId=null){
   const extra=E.shipBadges(expedition,{incomeDetail:'改修与特大发组合计入舰队收益加成。'});
   for(const s of known)mechanisms.set(s.id,[...(mechanisms.get(s.id)||[]),...(extra.get(s.id)||[])]);
   const ships=slots.map(s=>{
-    const ship=store.info?.ships?.[s.id],master=store.const?.$ships?.[ship?.api_ship_id];
+    const ship=store.info?.ships?.[s.id],master=ownedShipMaster(store,ship);
     if(s.unknown)return {id:s.id,name:master?.api_name||`舰娘 #${s.id}`,unknown:true,badges:[]};
     const repair=store.info.repairs?.find(r=>Number(r.api_ship_id)===s.id);
     const hp=pair(ship.api_nowhp,ship.api_maxhp),ratio=hp.max>0&&hp.current!==null?hp.current/hp.max:null;

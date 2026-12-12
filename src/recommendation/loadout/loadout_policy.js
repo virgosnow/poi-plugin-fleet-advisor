@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 const {orderCarrierUtility,orderAircraftSlots}=require('../../domain/fleet/equipment_order');
 const {snapshotMemo}=require('../../domain/fleet/equipment_planner');
@@ -166,7 +167,7 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
   // before the route-specific fitting stage ever sees these stronger hulls.
   const escortSeed=selectedCombatNodes(profile,store).some(node=>profile?.targetNodes?.includes(node.id)&&node.submarines?.maximum>0);
   for(const entry of entries){
-    const ship=store.info.ships[entry.id],sm=store.const.$ships[ship.api_ship_id],stype=Number(sm.api_stype),keep=locks.get(entry.id)||{};
+    const ship=store.info.ships[entry.id],sm=ownedShipMaster(store,ship),stype=Number(sm.api_stype),keep=locks.get(entry.id)||{};
     const carrier=[7,11,18].includes(stype),sub=[13,14].includes(stype),pure=area==='1-5'||pureAsw;
     const capacity=k=>Number(sm.api_maxeq?.[k]??ship.api_onslot?.[k]??0);
     const count=types=>entry.slots.filter(id=>types.includes(type(master(store,id)))).length;
@@ -316,7 +317,7 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
     const known=reference?.status==='known'&&reference.nodes.some(n=>!n.noAirBattle)&&
       reference.nodes.every(n=>n.noAirBattle||n.pureSubmarines||n.antiAir?.status==='known');
     if(known)for(const entry of entries){
-      const sm=store.const.$ships[store.info.ships[entry.id]?.api_ship_id];
+      const sm=ownedShipMaster(store,store.info.ships[entry.id]);
       const stype=Number(sm?.api_stype);
       if(![17,22].includes(stype))continue;
       for(let k=0;k<entry.slots.length;k++){
@@ -380,7 +381,7 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
   // untouched for validation, but don't create new gaps when inventory is short.
   for(const entry of entries)for(let k=0;k<entry.slots.length;k++){
     if(entry.slots[k]>0||locks.get(entry.id)?.[k])continue;
-    const ship=store.info.ships[entry.id],sm=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[entry.id],sm=ownedShipMaster(store,ship);
     const later=entry.slots.findIndex((id,j)=>j>k&&id>0&&!locks.get(entry.id)?.[j]&&
       !([6,7,8,9,10,11,25,26,41,45,56,57,58].includes(type(master(store,id)))&&
         Number(sm.api_maxeq?.[k]??ship.api_onslot?.[k]??0)<=0)&&
@@ -392,7 +393,7 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
 }
 
 function explainLoadout(store,entry,{kind='normal',area,fleetEntries=[entry]}={}){
-  const ship=store.info.ships[entry.id],sm=store.const.$ships[ship.api_ship_id],oneOne=kind==='normal'&&area==='1-1';
+  const ship=store.info.ships[entry.id],sm=ownedShipMaster(store,ship),oneOne=kind==='normal'&&area==='1-1';
   const normal=entry.slots.map(id=>master(store,id)),opening=normal.some(m=>type(m)===22&&/甲標的/.test(m.api_name));
   const inherentOpening=[13,14].includes(Number(sm.api_stype))&&Number(ship.api_lv)>=10;
   const guns=normal.filter(m=>[1,2,3].includes(type(m))).length;

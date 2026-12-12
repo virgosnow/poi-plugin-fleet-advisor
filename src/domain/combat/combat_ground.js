@@ -41,7 +41,7 @@ function buildGroundAttack(store,entry,enemy,{slotRemaining,nightCarrier}={}){
   const uncertainAircraft=reason=>{aircraftUncertain=true;reasons.push(reason);};
   const airItems=target.items.map(item=>{
     if(!AIR.has(Number(item.type))||!GROUND_SENSITIVE_AIR.has(Number(item.type))&&!flags(item.master).length)return item;
-    const slot=entry.slots.indexOf(item.id),capacity=master.api_maxeq?.[slot];
+    const slot=entry.slots.indexOf(item.id),capacity=target.master.api_maxeq?.[slot];
     if(slot<0||!Number.isInteger(capacity)||capacity<0){uncertainAircraft('飞机槽容量待确认');return {...item,planes:null};}
     const remaining=slotRemaining?.[slot];
     if(remaining===undefined){if(capacity>0)uncertainAircraft('沿途飞机损耗待确认，暂按满载参考');return {...item,planes:capacity};}

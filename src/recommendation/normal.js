@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const routeData=require('../shared/route_data');
 const perf=require('../shared/performance_trace');
 // Bounded normal-map search, batch evaluation and final loadout validation.
@@ -53,7 +54,7 @@ function fitAirForPriority(store,scheme,inventory,required,reference,goal,heldSl
     [5,32].includes(Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]))).length;
   const protectedAttackSlots=new Set();
   if(score?.airPriority==='combat')for(const entry of scheme.ships){
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     if(![13,14].includes(Number(master.api_stype)))continue;
     (entry.slots||usableSlots(store,entry.id)).map((id,slot)=>({id,slot}))
       .filter(({id})=>[5,32].includes(Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2])))

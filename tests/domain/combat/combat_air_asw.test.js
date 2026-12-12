@@ -32,6 +32,18 @@ test('friendly opening attacks are per slot, not carrier panel firepower',()=>{
   store.info.ships[1].api_karyoku=[9999,9999];
   assert.deepEqual(deriveFriendlyAir(store,entry,options).attacks,r.attacks);
 });
+test('hangar expansion accepts a surviving range above stock only on the upgraded hull',()=>{
+  const {store,entry}=friendly(),ship=store.info.ships[1];
+  store.const.$ships[1].api_maxeq=[30,12,4];
+  store.info.ships[2]={...ship,api_id:2};
+  ship.api_onslot_max=[32,12,4];
+  const options={slotRemaining:{0:[28,32],1:12,2:4}};
+  const result=deriveFriendlyAir(store,entry,options);
+  assert.equal(result.status,'known');
+  assert.equal(result.attacks[0].referencePlanes,30);
+  assert.equal(deriveFriendlyAir(store,{...entry,id:2},options).status,'unknown');
+  assert.equal(deriveFriendlyAir(store,entry,{slotRemaining:{0:33}}).status,'unknown');
+});
 test('missing losses remain a zero-to-full bound; zero capacity cannot launch',()=>{
   const {store,entry}=friendly(),result=deriveFriendlyAir(store,entry);
   assert.equal(result.status,'partial');assert(result.reasons.some(s=>/损耗/.test(s)));

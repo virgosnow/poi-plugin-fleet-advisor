@@ -41,7 +41,7 @@ const TOOL_DEFS=Object.freeze([
   tool('query_fleet_presets','List game presets and synchronization state. Presets store hull membership only; inspecting one uses each ship current equipment.',{snapshotId},['snapshotId']),
   tool('query_fleet_status','Inspect actual fleet (default 1), presetId, or an inline scheme. Returns equipment/aircraft, HP/supply, air power, all LoS coefficients, speed, combat+expedition tags and numeric attack/rate details. Read-only; unsynchronized data stays unknown.',
     {snapshotId,fleet,presetId:int(1),...source},['snapshotId']),
-  tool('query_ships','Page owned ship instances. Prefer small limit and fields. sort=level, order=desc, limit=1 finds the highest-level ship without scanning the account.',
+  tool('query_ships','Page owned ship instances. slotCapacity includes hangar upgrades. slotAircraft reports aircraft currently aboard. Prefer small limit and fields. sort=level, order=desc, limit=1 finds the highest-level ship without scanning the account.',
     {...paging,name:str('Name substring, simplified/traditional matching.'),fleet,shipType:int(1),...sorting(SHIP_SORTS,SHIP_FIELDS)},['snapshotId']),
   tool('query_equipment','Page individual owned equipment instances: owners, stats, stars and proficiency. sourceAvailable includes equipment worn by repairing ships; expedition and airbase equipment remain unavailable. targetShipId/slot tests equippability. This is item availability, not permission to deploy a repairing hull or override the recommendation borrowing preference. Does not merge instances.',
     {...paging,name:str('Name substring.'),location:enumOf(['free','ship','airbase'],'Current location.'),type:int(1),improvement:int(0,10),targetShipId:int(1),slot,

@@ -97,9 +97,10 @@ function deriveOwnNight(store,entry,{flagship=false,slotRemaining}={}){
   const normalized=String(master.api_name||'').replace(/[\s　]/g,''),names=target.items.map(item=>String(item.master.api_name||''));
   const surfaceNight=/^(GrafZeppelin(?:改)?|Saratoga|加賀改二護|(大鷹|雲鷹|神鷹)改二)$/.test(normalized)||
     /^ArkRoyal(?:改)?$/.test(normalized)&&names.some(name=>/^Swordfish/.test(name));
-  if(!Array.isArray(master.api_maxeq))return {status:'unknown',available:null,reasons:['夜间航空槽容量缺失']};
+  const capacities=target.master.api_maxeq;
+  if(!Array.isArray(capacities))return {status:'unknown',available:null,reasons:['夜间航空槽容量缺失']};
   const sizes=entry.slots.map((id,slot)=>{
-    const item=target.items.find(row=>row.id===id),capacity=Number(master.api_maxeq[slot]);
+    const item=target.items.find(row=>row.id===id),capacity=Number(capacities[slot]);
     const category=Number(item?.master?.api_type?.[2]),icon=Number(item?.master?.api_type?.[3]);
     const name=String(item?.master?.api_name||'').normalize('NFKC').replace(/\s/g,'');
     const auxiliary=/^(?:Swordfish|SwordfishMk\.(?:II|III)\(熟練\))$/.test(name)||/^零戦62型\(爆戦[／/]岩井隊\)$/.test(name);
@@ -115,7 +116,7 @@ function deriveOwnNight(store,entry,{flagship=false,slotRemaining}={}){
   });
   if(sizes.includes(false))return {status:'unknown',available:null,reasons:['夜间航空槽容量或损耗资料缺失']};
   const view=upper=>({...target,ship:{...ship,api_nowhp:ship.api_maxhp},master:{...master,
-    api_maxeq:master.api_maxeq.map((n,i)=>sizes[i]?sizes[i][upper?1:0]:n)}});
+    api_maxeq:capacities.map((n,i)=>sizes[i]?sizes[i][upper?1:0]:n)}});
   const hi=view(true),lo=view(false),aviation=nightAviation(hi,store);
   if(!aviation||sizes.filter(Array.isArray).every(range=>range[1]===0)){
     if(!surfaceNight)return {status:'known',available:false,reasons:[]};

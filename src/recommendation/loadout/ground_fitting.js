@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const {snapshotMemo}=require('../../domain/fleet/equipment_planner');
 const perf=require('../../shared/performance_trace');
 const {memoLoadout,referenceKey}=require('./search_memo');
@@ -83,7 +84,7 @@ function carrierGroundLoadout(store,scheme,prepared,locks,contextFor){
   const {bombers,eligible}=prepared;if(!bombers.length)return [];
   const current={fleet:scheme.fleet,ships:scheme.ships.map(clone)};let changed=false;
   for(const entry of current.ships){
-    const ship=store.info.ships[entry.id],sm=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[entry.id],sm=ownedShipMaster(store,ship);
     if(![7,11,18].includes(Number(sm.api_stype))||carrierGroundState(itemsForEntry(store,entry))==='ready')continue;
     let context,base;
     const used=new Set(current.ships.flatMap(s=>s.slots.concat(s.ex)).filter(id=>id>0));let best=null;
@@ -148,7 +149,7 @@ function groundLoadoutsCore(store,scheme,inventory,{profile,heldSlots=[],airRefe
   }
   const fit=(current,entry,mode)=>{
     const usedElsewhere=new Set(current.ships.filter(s=>s.id!==entry.id).flatMap(s=>s.slots.concat(s.ex)).filter(id=>id>0));
-    const keep=locks.get(entry.id)||{},sm=store.const.$ships[store.info.ships[entry.id].api_ship_id];
+    const keep=locks.get(entry.id)||{},sm=ownedShipMaster(store,store.info.ships[entry.id]);
     const positions=entry.slots.map((_,k)=>k).concat(store.info.ships[entry.id].api_slot_ex!==0?['ex']:[]);
     const mutable=positions.filter(k=>!keep[k]&&!(read(entry,k)>0&&protectedItem(entry,read(entry,k))));
     if(!mutable.length)return entry;

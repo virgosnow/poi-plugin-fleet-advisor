@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../fleet/owned_ship_master');
 // 6-3 aerial reconnaissance, per the G/H threshold table at
 // https://wikiwiki.jp/kancolle/中部海域/6-3 . Rewards use aircraft remaining
 // at the node. The draft can only supply a pre-sortie estimate.
@@ -8,7 +9,7 @@ const outcomes=['failure','success','mixed','great'];
 function aircraftReading(store,scheme){
   let score=0,hasPlanes=false,known=true;
   for(const entry of scheme.ships){
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     for(const [slot,id] of entry.slots.entries()){
       if(!(id>0))continue;
       const item=store.const.$equips[store.info.equips[id]?.api_slotitem_id];

@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const plans=require('../domain/routes/route_plans');
 const land=require('./land_base');
 const {createLandBaseCombatSelector}=require('../application/land_base_combat_choice');
@@ -82,7 +83,7 @@ function* singleSlotFits(store,scheme,inventory,holds,reference){
       for(const [k,id] of ship.slots.entries()){
         const outgoing=type(id);
         const radarSlot=incoming[3]===50&&[12,13].includes(outgoing?.[2])&&
-          store.const.$ships[observed.api_ship_id]?.api_maxeq?.[k]>0;
+          ownedShipMaster(store,observed)?.api_maxeq?.[k]>0;
         if(outgoing&&(radarSlot||outgoing[2]===incoming[2]||seaplane(outgoing)&&seaplane(incoming)))replace(k,replacement);
       }
     }

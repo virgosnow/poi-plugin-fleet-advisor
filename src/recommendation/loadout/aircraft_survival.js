@@ -1,4 +1,5 @@
 'use strict';
+const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 // Ranking only. Loss bounds are not wipe-out probabilities or expected damage.
 // Use the route simulator already computed for air control; do not run a second
 // simulation or silently invent enemy AACI activation rates/multipliers.
@@ -37,7 +38,7 @@ function survivalPenalty(store,scheme,air,reference,estimate){
   for(const entry of scheme.ships){
     const type=Number(store.const.$ships[store.info.ships[entry.id]?.api_ship_id]?.api_stype);
     if(![3,5,6,8,9,10].includes(type))continue;
-    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     if(entry.slots.some((id,slot)=>Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2])===10&&
       Number(ship.api_onslot?.[slot]??master.api_maxeq?.[slot])>0))continue;
     const bombers=result.slots.filter(s=>s.shipId===entry.id&&s.type===11);
@@ -57,7 +58,7 @@ function reconSurvivalLoadout(store,scheme,inventory,risk,heldSlots=[]){
     .sort((a,b)=>Number(b.master.api_saku||0)-Number(a.master.api_saku||0)||a.id-b.id);
   let changed=false;
   for(const entry of entries){
-    const ship=store.info.ships[entry.id],sm=store.const.$ships[ship.api_ship_id];
+    const ship=store.info.ships[entry.id],sm=ownedShipMaster(store,ship);
     if(![3,5,6,8,9,10].includes(Number(sm.api_stype)))continue;
     const capacity=k=>Number(ship.api_onslot?.[k]??sm.api_maxeq?.[k]??0);
     if(entry.slots.some((id,k)=>Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2])===10&&capacity(k)>0))continue;
