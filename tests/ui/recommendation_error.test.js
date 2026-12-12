@@ -2,6 +2,15 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {setLocale}=require('../../src/shared/i18n');
 const {recommendationError,practiceError,formatError}=require('../../src/ui/models/recommendation_error');
+test('sortie conflicts name the ship and area without suggesting a change to player filters',()=>{
+  const failure=recommendationError({sortieConflict:{area:'1-6',names:'测试舰8'},selectionFilters:{details:[{code:'fleetShips',count:3}]}});
+  try{
+    setLocale('ja');assert.match(formatError(failure),/测试舰8.*1-6.*出撃できません/);
+    setLocale('zh-TW');assert.match(formatError(failure),/测试舰8.*1-6.*出擊/);
+    setLocale('zh-CN');assert.equal(formatError(failure),'测试舰8 的舰种不能在 1-6 出击，请更换舰娘');
+  }finally{setLocale('zh-CN');}
+});
+
 test('fleet-membership exclusion in recommendation errors is translated',()=>{
   const failure=recommendationError({reason:'没有找到合适的编成',selectionFilters:{details:[{code:'fleetShips',count:3}]}});
   try{

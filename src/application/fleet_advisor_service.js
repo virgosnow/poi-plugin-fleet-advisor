@@ -483,7 +483,7 @@ class FleetAdvisorService {
       }
     }
     const summary=Object.entries(counts).map(([r,n])=>`${r} ${n} 艘`).join('、');
-    if(!result.recommendations?.length&&summary){result.reasonBase=result.reason||'没有找到合适的编成';result.reason=result.reasonBase+'；全局排除：'+summary+'。可到设置调整';}
+    if(!result.recommendations?.length&&summary&&!result.sortieConflict){result.reasonBase=result.reason||'没有找到合适的编成';result.reason=result.reasonBase+'；全局排除：'+summary+'。可到设置调整';}
     if(summary)for(const row of result.routeResults||[])if(row.status!=='available')row.message=(row.message||'没有找到合适的编成')+'；全局排除：'+summary+'。可到设置调整';
     const output={snapshotId:args.snapshotId,...result,
       recommendations:(result.recommendations||[]).map(row=>({...row,planningOnly:input!==snapshot.store})),

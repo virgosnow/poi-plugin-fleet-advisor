@@ -97,6 +97,7 @@ function prepareCandidateEvaluator(store,args,ctx,inventory){
   return (rows,schemeOverride,preserveLoadout=false)=>{
     try{
       const draft=holdDraftEquipment(store,schemeOverride||emptyLoadout(store,schemeOf(ctx.fleet,rows),args.heldSlots),args.heldSlots);
+      if(draft.ships.some(ship=>ctx.byId.get(ship.id)?.sortieRestricted))return null;
       if(questPossible){
         const key=JSON.stringify([draft.fleet,...draft.ships.map(ship=>ship.id)]);
         let possible=questPossibility.get(key);
@@ -518,7 +519,7 @@ function* normalFleetSteps(store,args,onProgress){
   if(!curated.length)return yield* searchNormalFleet(store,scoped,[fallback],onProgress,false);
   const primary=yield* searchNormalFleet(store,scoped,curated,onProgress);
   // Search the broad route only after all curated routes have failed.
-  if(primary.recommendations.length)return primary;
+  if(primary.recommendations.length||primary.sortieConflict)return primary;
   const rescue=yield* searchNormalFleet(store,scoped,[fallback],onProgress,false);
   return {...rescue,routeResults:[...primary.routeResults,...rescue.routeResults],
     ...(primary.guideWarnings?{guideWarnings:[...primary.guideWarnings,...(rescue.guideWarnings||[])]}:{})};
@@ -553,6 +554,14 @@ function ordinaryCombatRoute(option){
   return !option?.resource&&!option?.resourceGoal&&!option?.training&&!sauryFarming.applies(option)&&
     !transportFarming.applies(option)&&!dualTarget.applies(option);
 }
+function fixedSortieConflict(ctx,area,heldSlots=[]){
+  const ids=new Set(ctx.fixed);
+  for(const slot of heldSlots)if(slot&&(slot.pin||Object.keys(slot.keep||{}).length))ids.add(slot.id);
+  const blocked=[...ids].map(id=>ctx.byId.get(id)).filter(row=>row?.sortieRestricted);
+  if(!blocked.length)return null;
+  const names=blocked.map(row=>row.name||row.id).join('、');
+  return {sortieConflict:{area,names},reason:`${names} 的舰种不能在 ${area} 出击，请更换舰娘`};
+}
 function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=true){
   const {area,target='boss',phase,airGoal='superiority'}=args;
   if(!['ignore','superiority','supremacy'].includes(airGoal))
@@ -562,11 +571,14 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   const requestedRoutes=selectedOptions||routePlans.recommendedOptions(area,target,phase,args.automaticFilters);
   const fallbackOnly=requestedRoutes.length===1&&!!requestedRoutes[0].fallback;
   if(initial.verdict==='noBoss')throw error('INVALID_QUERY','该图没有 Boss，请指定目标点位');
+  const ctx=context(store,args,1,true);
+  const conflict=fixedSortieConflict(ctx,area,args.heldSlots);
+  if(conflict)return {area,target,phase:phase||null,airGoal,fleet:ctx.fleet,routeResults:[],recommendations:[],...conflict,
+    search:{kind:'boundedHeuristic',attempted:0,evaluated:0,equipmentVariantsTried:0,poolSize:ctx.roster.length,globalOptimal:false}};
   const policy=guidePolicy(area,target,phase);
   // Include the selected stage's reachable submarine encounters, including
   // submarine escorts in otherwise surface formations, before sampling hulls.
   const initialWantsAsw=aswEscortLimit(previewForSnapshot(store,area,{target,phase}),store)>0;
-  const ctx=context(store,args,1,true);
   const quests=questRequirements(args.questCodes||[]);
   ctx.combatScore=combatHullRanker(store,previewForSnapshot(store,area,{target,phase}));
   const pool=ctx.roster,fixed=ctx.fixed.map(id=>ctx.byId.get(id));
@@ -1716,7 +1728,9 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
     return {scheme:fitted};
   }
   const withBases=profile=>landBases?.some(base=>base.targets?.some(Boolean))?{...profile,landBases}:profile;
-  const ctx=context(store,{fleet:scheme.fleet,fixedShipIds:scheme.ships.map(s=>s.id)},1,true);
+  const ctx=context(store,{area,fleet:scheme.fleet,fixedShipIds:scheme.ships.map(s=>s.id)},1,true);
+  const conflict=fixedSortieConflict(ctx,area,heldSlots);
+  if(conflict)throw error('INVALID_QUERY',conflict.reason);
   const rows=scheme.ships.map(s=>ctx.byId.get(s.id));
   if(!rows.length)return {scheme};
   heldSlots=heldSlots.filter(Boolean);

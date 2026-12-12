@@ -1,5 +1,9 @@
 {
   "area": "1-6",
+  "sortieRequirement": {
+    "allStypes": [1, 2, 3, 5, 6, 7, 10, 16, 17, 19, 20, 21, 22]
+  },
+  "sortieRequirementSource": "https://wikiwiki.jp/kancolle/鎮守府海域/1-6",
   "source": {
     "url": "https://zh.kcwiki.cn/wiki/%E9%95%87%E5%AE%88%E5%BA%9C%E6%B5%B7%E5%9F%9F/1-6",
     "branchSectionSha256": "1366f352f04db6bf8ee25840be669e31a569d2f6019a8fcb8621c1f2254d3cb9",

@@ -1,6 +1,7 @@
 'use strict';
 // Candidate roster, fixed choices and immutable-snapshot planning context.
 const {createFleetPlanner}=require('../domain/fleet/fleet_plan');
+const {prepareSortieShipFilter}=require('../domain/routes/normal_routes');
 const {error}=require('../shared/errors');
 const selectionFilters=require('../config/recommendation_filters');
 const {snapshotMemo}=require('../domain/fleet/equipment_planner');
@@ -81,12 +82,12 @@ function context(store,args,defaultFleet,forSortie=false){
     throw error('INVALID_QUERY','fleet 必须是已有的 1–4 舰队');
   const fixed=integerIds(fixedShipIds,'fixedShipIds'),excluded=integerIds(excludedShipIds,'excludedShipIds'),overrides=integerIds(selectionOverrideIds,'selectionOverrideIds');
   const filters=selectionFilters.normalizeGroup(defaultFleet===2?'expedition':'normal',automaticFilters);
-  const key=JSON.stringify([defaultFleet,forSortie,selected,fixed,excluded,overrides,filters]);
+  const key=JSON.stringify([defaultFleet,forSortie,forSortie?args.area:null,selected,fixed,excluded,overrides,filters]);
   // Batch-local scoring callbacks may be assigned to the wrapper. The roster,
   // filters and preview indexes belong to this immutable search, not a batch.
   return {...snapshotMemo(store,'recommendationContexts',key,()=>buildContext(store,args,defaultFleet,forSortie))};
 }
-function buildContext(store,{fleet,fixedShipIds,excludedShipIds,automaticFilters,selectionOverrideIds},defaultFleet,forSortie){
+function buildContext(store,{area,fleet,fixedShipIds,excludedShipIds,automaticFilters,selectionOverrideIds},defaultFleet,forSortie){
   const selected=fleet??defaultFleet;
   if(!Number.isInteger(selected)||selected<1||selected>4||!store.info.fleets[selected-1])
     throw error('INVALID_QUERY','fleet 必须是已有的 1–4 舰队');
@@ -119,6 +120,13 @@ function buildContext(store,{fleet,fixedShipIds,excludedShipIds,automaticFilters
     throw error('INVALID_QUERY',`固定舰娘 ${id} 不存在、被排除或目前不能编入`);
   if(hasDuplicateShipFamily(fixed.map(id=>byId.get(id))))
     throw error('INVALID_QUERY','固定舰娘中有同一舰娘的不同实例，不能编入同一舰队');
+  // Manual overrides bypass user filters only. Keep restricted instances in
+  // byId for conflict reporting, but never offer them as candidates or swaps.
+  const canSortie=forSortie&&prepareSortieShipFilter(area);
+  if(canSortie)for(const row of roster)if(!canSortie(row)){
+    row.available=false;
+    row.sortieRestricted=true;
+  }
   return {fleet:selected,fixed,excluded,store,roster:roster.filter(row=>row.available),byId,
     preview:createFleetPlanner(()=>store)};
 }

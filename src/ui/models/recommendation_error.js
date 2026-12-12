@@ -1,6 +1,7 @@
 'use strict';
 const {t,registerCatalog}=require('../../shared/i18n');
 registerCatalog('ja',{
+  '{names} 的舰种不能在 {area} 出击，请更换舰娘':'{names} の艦種は {area} に出撃できません。艦娘を変更してください',
   '未找到符合演习任务的编成':'演習任務の条件を満たす編成が見つかりません',
   '任务所需的 {name} 在第 {fleet} 舰队，被演习设置中的「编队内的舰娘」筛选排除':'任務に必要な {name} は第{fleet}艦隊に所属し、演習設定の「艦隊所属艦」除外に該当しています',
   '可用下方按钮固定到草稿，或在设置 → 演习设置 → 排除以下舰娘中取消「编队内的舰娘」':'下のボタンで編成案に固定するか、設定 → 演習設定 → 除外する艦娘で「艦隊所属艦」を解除してください',
@@ -30,6 +31,7 @@ registerCatalog('ja',{
   '等级低于 {level}':'練度 {level} 未満','未改造':'未改造','远征中':'遠征中','入渠中':'入渠中','未锁定':'未ロック','大破':'大破','士气低于 40':'疲労中','第一舰队成员':'第1艦隊所属','舰娘不存在':'艦娘データなし','{reason} {count} 艘':'{reason} {count}隻'
 });
 registerCatalog('zh-TW',{
+  '{names} 的舰种不能在 {area} 出击，请更换舰娘':'{names} 的艦種不能在 {area} 出擊，請更換艦娘',
   '未找到符合演习任务的编成':'未找到符合演習任務的編成',
   '任务所需的 {name} 在第 {fleet} 舰队，被演习设置中的「编队内的舰娘」筛选排除':'任務所需的 {name} 在第 {fleet} 艦隊，被演習設定中的「編隊內的艦娘」篩選排除',
   '可用下方按钮固定到草稿，或在设置 → 演习设置 → 排除以下舰娘中取消「编队内的舰娘」':'可用下方按鈕固定到草稿，或在設定 → 演習設定 → 排除以下艦娘中取消「編隊內的艦娘」',
@@ -72,10 +74,12 @@ function practiceError(error,fallback){
   return practiceLabels[error?.code]?{kind:'practiceError',code:error.code,details:error.details||{}}:error?.message||fallback;
 }
 function recommendationError(result,fallback){
+  if(result.sortieConflict)return {kind:'sortieConflict',...result.sortieConflict};
   const base=result.reasonBase||result.reason||result.message||fallback,details=result.selectionFilters?.details||[];
   return details.length?{kind:'recommendationError',base,details}:base;
 }
 function formatError(error){
+  if(error?.kind==='sortieConflict')return t('{names} 的舰种不能在 {area} 出击，请更换舰娘',error);
   if(error?.kind==='practiceError'){
     const base=t(practiceLabels[error.code],error.details),ships=error.code==='PRACTICE_QUEST_NO_FLEET'?error.details?.excludedFleetShips:[];
     if(!Array.isArray(ships)||!ships.length)return base;

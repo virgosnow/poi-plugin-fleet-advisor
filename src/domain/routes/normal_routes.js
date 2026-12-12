@@ -126,6 +126,18 @@ function resolveFleetUncached(store,fleet,scheme,search){
     drumEquipped:carriesType(carried(row),[30]),
     landingCraftEquipped:landingCraftOf(row)})),metrics};
 }
+// Only unconditional per-ship clauses can prune the roster. Fleet counts and
+// disjunctions still need the whole fleet, and route preferences never apply here.
+function prepareSortieShipFilter(area){
+  const rules=[];
+  function collect(rule){
+    if(rule?.all)rule.all.forEach(collect);
+    else if(rule?.allStypes||rule?.allHulls)rules.push(preparePredicate(rule));
+  }
+  collect(maps.get(area)?.sortieRequirement);
+  return rules.length?row=>rules.every(matches=>matches([row])):null;
+}
+
 // Prepare immutable rule structure once for a hull search. Only static type
 // sets are retained; fleet counts and unknown equipment facts are read afresh.
 function preparePredicate(value){
@@ -540,4 +552,4 @@ function fixedArrivalCondition(route){
   return null;
 }
 module.exports={listNormalMaps,evaluateNormalRoute,evaluateSearchRoute,bossArrivalChance,predicate,preparePredicate,preparePoint,evaluatePoint,fixedArrivalCondition,
-  LANDING_CRAFT_IDS,LANDING_CRAFT_EXCLUDED,SHIP_GROUPS};
+  prepareSortieShipFilter,LANDING_CRAFT_IDS,LANDING_CRAFT_EXCLUDED,SHIP_GROUPS};

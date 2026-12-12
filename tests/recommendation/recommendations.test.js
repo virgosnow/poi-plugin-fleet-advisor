@@ -1705,6 +1705,65 @@ test('3-2 seeds six trained CL and DD rather than returning no fleet',()=>{
   assert.equal(row.route.ships.filter(ship=>ship.stype===2).length,5);
 });
 
+test('1-6 filters by ship type before search and scopes eligibility to the selected map',()=>{
+  const {context}=require('../../src/recommendation/context');
+  const {withEquipmentIndexCache}=require('../../src/domain/fleet/equipment_planner');
+  const store=fixture(),allowed=[1,2,3,5,6,7,10,16,17,19,20,21,22],blocked=[4,8,9,11,12,13,14,18];
+  for(const type of [...allowed,...blocked]){
+    const id=100+type;
+    store.const.$ships[id]={...store.const.$ships[1],api_id:id,api_stype:type};
+    store.info.ships[id]={...store.info.ships[1],api_id:id,api_ship_id:id};
+  }
+  withEquipmentIndexCache(store,()=>{
+    const types=(area,sortie=true)=>context(store,{area,selectionOverrideIds:blocked.map(t=>100+t)},1,sortie)
+      .roster.filter(row=>row.id>100).map(row=>row.stype);
+    assert.equal(types('1-1').length,allowed.length+blocked.length);
+    assert.deepEqual(types('1-6'),allowed);
+    assert.deepEqual(types('6-3'),[2,3,16,21]);
+    assert.equal(types('1-6',false).length,allowed.length+blocked.length);
+    assert.equal(types('2-1').length,allowed.length+blocked.length);
+  });
+});
+
+test('1-6 adaptive and explicit routes never send forbidden ships to equipment search',async()=>{
+  const {recommendNormalFleetParallel}=require('../../src/recommendation/normal');
+  const store=fixture();
+  // No light cruiser for a preset. The strongest two ships cannot sortie.
+  store.const.$ships[1].api_stype=4;
+  store.const.$ships[8].api_stype=11;
+  store.info.ships[1].api_lv=store.info.ships[8].api_lv=175;
+  store.info.fleets[0].api_ship=[1,8,2,3,4,5];
+  armSurfaceDestroyers(store);
+  for(const routeKey of [undefined,'A>E>G>F>B>N']){
+    const args={area:'1-6',target:'N',routeKey};
+    const seeds=[];
+    const result=await recommendNormalFleetParallel(store,args,(batch,fallback)=>{
+      if(batch.kind==='seeds')seeds.push(...batch.items);
+      return fallback();
+    });
+    assert.equal(result.search.poolSize,6);
+    assert(seeds.length>0);
+    assert(seeds.every(ids=>ids.every(id=>id!==1&&id!==8)));
+    assert(result.recommendations.length>0,result.reason);
+    assert.equal(result.recommendations[0].routeKey,routeKey||'fallback:1-6:N:default');
+    for(const row of result.recommendations)assert(row.scheme.ships.every(ship=>ship.id!==1&&ship.id!==8));
+  }
+});
+
+test('1-6 reports a fixed forbidden ship without replacing it or scheduling a search',async()=>{
+  const {recommendNormalFleetParallel,recommendNormalEquipment}=require('../../src/recommendation/normal');
+  const store=fixture(),args={area:'1-6',target:'N',fixedShipIds:[8]};
+  store.const.$ships[8].api_stype=9;
+  const result=await recommendNormalFleetParallel(store,args,()=>assert.fail('search should not start'));
+  assert.deepEqual(result.recommendations,[]);
+  assert.match(result.reason,/测试舰8.*1-6/);
+  const held=recommendNormalFleet(store,{area:'1-6',target:'N',heldSlots:[{id:8,keep:{0:true}}]});
+  assert.deepEqual(held.sortieConflict,result.sortieConflict);
+  const scheme={fleet:1,ships:[{id:8}]};
+  assert.throws(()=>recommendNormalEquipment(store,{...args,scheme}),/测试舰8.*1-6/);
+  assert.deepEqual(scheme,{fleet:1,ships:[{id:8}]});
+});
+
 test('6-3 rejects ineligible large hulls and uses the seaplane tender light fleet',()=>{
   const store=fixture();armSurfaceDestroyers(store);
   store.const.$ships[7].api_stype=16;
@@ -1716,6 +1775,7 @@ test('6-3 rejects ineligible large hulls and uses the seaplane tender light flee
   const invalid=recommendNormalFleet(store,{area:'6-3',fixedShipIds:[8]});
   assert.equal(invalid.recommendations.length,0);
   const valid=recommendNormalFleet(store,{area:'6-3',});
+  assert.equal(valid.search.poolSize,7);
   const row=valid.recommendations[0];
   assert(row,JSON.stringify(valid.guideWarnings));
   assert.equal(row.route.ships.filter(ship=>ship.stype===16).length,1);
