@@ -188,7 +188,7 @@ function recommendationBatch(store,batch,onProgress){
     routePlans.withPlanningCache(()=>calculateBatch(store,batch,onProgress)));
 }
 function calculateBatch(store,batch,onProgress){
-  if(batch.kind==='boss-pilot'||batch.kind==='boss-final')return bossVictory.runVictoryBatch(store,batch,undefined,onProgress);
+  if(bossVictory.stages.includes(batch.kind))return bossVictory.runVictoryBatch(store,batch,undefined,onProgress);
   const {args,items,kind}=batch,{area,phase,airGoal='superiority'}=args;
   let lastReport=0;
   const mapItems=fn=>items.map((item,index)=>{
@@ -543,7 +543,7 @@ async function recommendNormalFleetParallel(store,args,runBatch,scope=run=>run()
   let step=perf.stage('selection.initial',()=>advance());
   while(!step.done){
     const kind=step.value.kind;
-    onProgress?.({stage:kind});
+    onProgress?.(bossVictory.stages.includes(kind)?{stage:kind,completed:0,total:step.value.items.length}:{stage:kind});
     const result=await perf.stageAsync('batch.'+kind,()=>runBatch(step.value,
       ()=>scope(()=>withEquipmentIndexCache(store,()=>recommendationBatch(store,{...step.value,serial:true},onProgress),indexes))));
     step=perf.stage('selection.after.'+kind,()=>advance(result));
@@ -1660,7 +1660,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           .filter(group=>group.candidates.length);
       }
       return yield* bossVictory.choosePlanSteps(store,option,finalists,args.landBases,goal,
-        {batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,onProgress,slotGroups:yamato?undefined:slotGroups,aircraftGroups});
+        {batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,slotGroups:yamato?undefined:slotGroups,aircraftGroups});
     }
     {
       if(!ordinaryCombatRoute(option))return row;
@@ -1682,8 +1682,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending};
     }
   }
-  const recommendations=[];
-  for(const [i,item] of options.entries())recommendations.push(yield* finishOption(item,i));
+  const recommendations=yield* bossVictory.finishRoutes(options.map((item,i)=>finishOption(item,i)));
   return {area,target,phase:phase||null,airGoal,fleet:ctx.fleet,
     routeResults:routeResults.map(({item,...result})=>({...result,recommendationIndex:item?options.findIndex(o=>o.routeKey===result.key):null})),
     airGoalSummary:{confirmedCount,combatPriorityCount,returnedCount:options.length,

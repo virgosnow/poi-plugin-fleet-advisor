@@ -56,7 +56,16 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
     return value;
   };
 }
-const assessCombat=createCombatAssessment({plans:require('../domain/routes/route_plans'),
-  profileForRoute:require('../domain/routes/sortie_profile').profileForRoute,
-  evaluate:require('../domain/combat/route_estimate').evaluateRoute});
-module.exports={createCombatAssessment,assessCombat};
+const sources={plans:require('../domain/routes/route_plans'),
+  profileForRoute:require('../domain/routes/sortie_profile').profileForRoute};
+const {evaluateRoute,evaluateRouteSeeds}=require('../domain/combat/route_estimate');
+const assessCombat=createCombatAssessment({...sources,evaluate:evaluateRoute});
+// One validation and route profile for the whole seed series. The ordinary
+// preview cache is keyed by a single seed and must never store a series.
+function assessVictorySeeds(input,seeds){
+  const assess=createCombatAssessment({...sources,evaluate:(store,scheme,profile,options)=>
+    evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats:false})});
+  const results=assess({...input,bypassCache:true});
+  return Array.isArray(results)?results:seeds.map(()=>results);
+}
+module.exports={createCombatAssessment,assessCombat,assessVictorySeeds};

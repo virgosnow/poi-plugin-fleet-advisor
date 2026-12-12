@@ -17,6 +17,32 @@ test('the Boss rank follows the selected map, node and gauge, with S as the defa
 const candidate=(name,ids,slots,probability=1)=>({name,row:{
   scheme:{fleet:1,ships:ids.map((id,i)=>({id,slots:[slots[i]],ex:-1}))},route:{probability}}});
 
+test('all routes finish each Boss stage together and receive only their own matches in the original order',()=>{
+  const {finishRoutes,runVictoryBatch}=require('../../src/recommendation/boss_victory');
+  function* route(id,stages){
+    const option={key:id},goal={destination:id,rank:id==='X'?'A':'S'},result=[];
+    for(const kind of stages){
+      const inputs=[1,2].map(slot=>({report:{slot},basis:{paths:[[id]],probability:1}}));
+      const readings=yield {kind,option,goal,inputs,items:[[0,10],[0,11],[1,9]]};
+      result.push(readings.map(r=>r?.wins));
+    }
+    return result;
+  }
+  const steps=finishRoutes([route('X',['boss-final','boss-dispatch']),route('Y',['boss-pilot','boss-final','boss-aircraft','boss-dispatch']),
+    route('Z',[]),route('W',['boss-pilot','boss-final'])]);
+  const assess=({report,seed,option,samples})=>({diagnostics:{journeys:{samples},
+    target:{id:option.key,visits:64,aOrBetter:seed+report.slot,sVictories:seed-report.slot}}});
+  let current=steps.next();
+  for(const [stage,total] of [['boss-pilot',6],['boss-final',9],['boss-aircraft',3],['boss-dispatch',6]]){
+    assert.equal(current.value.kind,stage);
+    assert.equal(current.value.items.length,total);
+    current=steps.next(runVictoryBatch({},current.value,assess));
+  }
+  assert(current.done);
+  const a=[11,12,11],s=[9,10,7];
+  assert.deepEqual(current.value,[[a,a],[s,s,s,s],[],[s,s]]);
+});
+
 test('observation alternatives compare the winning fleet with matching complete seeds and dispatch',t=>{
   t.mock.method(plans,'fleetPaths',()=>[['M']]);t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
   const base=candidate('search',[1],[1]),alternatives=[candidate('observation-bomber-large',[1],[2]),candidate('observation-recon',[1],[3])];

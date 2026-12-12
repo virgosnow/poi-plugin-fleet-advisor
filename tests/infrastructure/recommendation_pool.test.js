@@ -73,6 +73,27 @@ test('out-of-order batches preserve order, share each snapshot once and reuse bo
   assert(created.every(w=>w.stopped));
 });
 
+test('Boss workers keep seed groups together and report exact progress across uneven chunks',async()=>{
+  const chunks=[],updates=[];
+  const pool=new RecommendationPool({}, {size:2,createWorker:()=>{
+    const worker=new EventEmitter();
+    worker.postMessage=({id,batch})=>{
+      chunks.push(batch.items);
+      setImmediate(()=>worker.emit('message',{id,result:batch.items.map(([index,seed])=>[index,seed])}));
+    };
+    worker.terminate=async()=>worker.emit('exit',0);
+    return wire(worker);
+  }});
+  try{
+    const items=[8,24,8,128,148].flatMap((n,index)=>Array.from({length:n},(_,seed)=>[index,seed]));
+    const result=await pool.run({kind:'boss-dispatch',items},()=>assert.fail('unexpected fallback'),e=>updates.push(e));
+    assert.deepEqual(result,items);
+    assert(chunks.every(rows=>rows.length<=64&&rows.every(([index])=>index===rows[0][0])));
+    assert.deepEqual(chunks.map(rows=>rows.length),[8,24,8,64,64,64,64,20]);
+    assert.deepEqual(updates.at(-1),{stage:'boss-dispatch',completed:items.length,total:items.length});
+  }finally{await pool.dispose();}
+});
+
 test('a crashed child fails the batch and terminates siblings without leaving pending work',async()=>{
   const workers=[];
   const pool=new RecommendationPool({}, {size:2,createWorker:()=>{

@@ -103,6 +103,7 @@ class RecommendationPool {
     if(this.closed)throw Error('候选计算线程池已关闭');
     // Tiny inputs cost less to calculate locally than to clone/start workers.
     const hulls=batch.kind==='hulls',fitting=['path-fit','los-fit','combat','refinement','speed-fit','speed-refit'].includes(batch.kind);
+    const victory=batch.kind?.startsWith('boss-');
     // Finalists are few but expensive. Reuse already warm workers for small
     // fitting batches; a tiny map should not start a pool just for this stage.
     const minimum=(fitting||batch.finalAsw)&&this.workers.length?4:24;
@@ -111,25 +112,33 @@ class RecommendationPool {
     // with a new phase/held-slot query after the previous invocation completed.
     batch={...batch};
     const count=hulls?this.size:Math.min(batch.finalAsw?this.workers.length:this.size,Math.max(
-      Math.ceil(batch.items.length/(fitting?2:24)),
+      Math.ceil(batch.items.length/(fitting?2:victory?8:24)),
       batch.kind==='gear'?Math.min(this.workers.length,Math.ceil(batch.items.length/2)):0));
     // Fleet sizes are uneven workloads. Give every worker an interleaved part
     // of the SAME bounded enumeration, including its expensive six-ship leaves.
     if(hulls)batch={...batch,items:Array.from({length:count},(_,index)=>({index,count}))};
     // Larger combat batches get multiple waves, without rebuilding evaluation
     // context for every two fleets; each task takes at least two fleets.
-    const chunkSize=hulls?1:batch.kind==='combat'?Math.max(2,Math.min(12,Math.ceil(batch.items.length/(count*2)))):
+    const chunkSize=hulls?1:victory?Math.min(64,Math.ceil(batch.items.length/(count*2))):
+      batch.kind==='combat'?Math.max(2,Math.min(12,Math.ceil(batch.items.length/(count*2)))):
       fitting||batch.kind==='gear'?2:batch.kind==='seeds'?24:6,results=new Array(batch.items.length);
     let next=0,completed=0,lastReport=0;
     try{
       while(this.workers.length<count)this.spawn();
       await Promise.all(this.workers.slice(0,count).map(async slot=>{
         while(next<batch.items.length){
-          const start=next;next+=chunkSize;
-          const rows=await this.execute(slot,batch,batch.items.slice(start,start+chunkSize));
+          const start=next,end=Math.min(start+chunkSize,batch.items.length);
+          // Keep adjacent seeds for the same fleet and dispatch together.
+          // Long reviews still split into bounded units across workers.
+          if(victory){
+            next++;
+            while(next<end&&batch.items[next][0]===batch.items[start][0])next++;
+          }else next=end;
+          const items=batch.items.slice(start,next);
+          const rows=await this.execute(slot,batch,items);
           for(let i=0;i<rows.length;i++)results[start+i]=rows[i];
           if(onProgress){
-            completed+=Math.min(chunkSize,batch.items.length-start);
+            completed+=items.length;
             const now=Date.now();
             if(completed===batch.items.length||now-lastReport>=200){lastReport=now;onProgress({stage:batch.kind,completed,total:batch.items.length});}
           }

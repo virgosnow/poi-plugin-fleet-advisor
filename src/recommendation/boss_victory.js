@@ -3,7 +3,7 @@ const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const plans=require('../domain/routes/route_plans');
 const land=require('./land_base');
 const {createLandBaseCombatSelector}=require('../application/land_base_combat_choice');
-const {assessCombat}=require('../application/combat_assessment');
+const {assessCombat,assessVictorySeeds}=require('../application/combat_assessment');
 const {preservesRouting}=require('../application/joint_fitting_comparison');
 const draftFleet=require('../application/draft_fleet');
 const {equipmentForFleet}=require('./loadout/equipment_borrowing');
@@ -307,7 +307,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
         const plan=plans?.find(p=>p.dispatch===best.dispatch);
         if(plan&&plan!==best)trials.push(plan);
       }
-      const measured=yield* measure(trials,batches,'boss-final');
+      const measured=yield* measure(trials,batches,'boss-aircraft');
       for(const plan of measured)if(!completed.includes(plan))completed.push(plan);
       best=[best,...measured].sort(ranked)[0];
     }
@@ -322,7 +322,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       // A failed or interrupted review must not leave partial counts mixed
       // with the initial equal-sized comparison.
       const trials=close.map(plan=>({...plan}));
-      const reviewed=yield* measure(trials,dispatchReviewBatches,'boss-final');
+      const reviewed=yield* measure(trials,dispatchReviewBatches,'boss-dispatch');
       if(reviewed.length===trials.length){
         for(let i=0;i<close.length;i++)Object.assign(close[i],trials[i]);
         best=close.slice().sort(ranked)[0];
@@ -340,14 +340,47 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   return {...best.row,questPlan:{...goal,...summarize(best,best.name),proposal:best.dispatch,comparisons}};
 }
 
-function runVictoryBatch(store,{kind,items,inputs,goal,option},assess=assessCombat,onProgress){
+const stages=['boss-pilot','boss-final','boss-aircraft','boss-dispatch'];
+// Each route keeps its own shortlist, counters and matched seeds. Advance all
+// routes at the same stage before scheduling a more expensive dependent pass.
+function* finishRoutes(steps){
+  const states=steps.map(generator=>({generator,step:generator.next()}));
+  while(states.some(s=>!s.step.done)){
+    const kind=stages.find(stage=>states.some(s=>!s.step.done&&s.step.value.kind===stage));
+    if(!kind)throw Error('未知的路线模拟阶段');
+    const ready=states.filter(s=>!s.step.done&&s.step.value.kind===kind);
+    const items=[],inputs=[];
+    for(const state of ready){
+      const batch=state.step.value,offset=inputs.length;
+      state.start=items.length;
+      for(const input of batch.inputs)inputs.push({...input,option:batch.option,goal:batch.goal});
+      for(const [index,seed] of batch.items)items.push([index+offset,seed]);
+    }
+    const readings=yield {kind,args:ready[0].step.value.args,items,inputs};
+    for(const state of ready){
+      const results=readings.slice(state.start,state.start+state.step.value.items.length);
+      state.step=state.generator.next(results);
+    }
+  }
+  return states.map(s=>s.step.value);
+}
+
+function runVictoryBatch(store,{kind,items,inputs,goal,option},assess,onProgress){
   const interval=Math.max(1,Math.ceil(items.length/100));
-  return items.map(([index,seed],i)=>{
-    const {report,basis,landBases}=inputs[index];
-    const reading=assess({store,report,option,landBases,seed,samples:64,timeBudgetMs:2500});
-    if(onProgress&&((i+1)%interval===0||i+1===items.length))onProgress({stage:kind,completed:i+1,total:items.length});
-    return sampleOutcome(reading?.diagnostics,basis,goal);
-  });
+  const results=[];
+  for(let start=0;start<items.length;){
+    const index=items[start][0],input=inputs[index],seeds=[];
+    // Keep work bounded even for a serial 512-batch dispatch review.
+    while(start<items.length&&items[start][0]===index&&seeds.length<64)seeds.push(items[start++][1]);
+    const request={store,report:input.report,option:input.option??option,landBases:input.landBases,samples:64,timeBudgetMs:2500};
+    const readings=assess?seeds.map(seed=>assess({...request,seed})):assessVictorySeeds(request,seeds);
+    for(const reading of readings){
+      results.push(sampleOutcome(reading?.diagnostics,input.basis,input.goal??goal));
+      if(onProgress&&(results.length%interval===0||results.length===items.length))
+        onProgress({stage:kind,completed:results.length,total:items.length});
+    }
+  }
+  return results;
 }
 
 function choosePlan(store,option,candidates,bases,goal,settings={}){
@@ -357,4 +390,4 @@ function choosePlan(store,option,candidates,bases,goal,settings={}){
   return step.value;
 }
 
-module.exports={objective,fitKey,reserveFits,fleetFits,choosePlan,choosePlanSteps,runVictoryBatch};
+module.exports={objective,fitKey,reserveFits,fleetFits,choosePlan,choosePlanSteps,runVictoryBatch,finishRoutes,stages};

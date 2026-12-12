@@ -1,6 +1,29 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {createCombatAssessment}=require('../../src/application/combat_assessment');
+const {createCombatAssessment,assessCombat,assessVictorySeeds}=require('../../src/application/combat_assessment');
+
+test('6-5 seed series shares battle preparation while preserving independent air losses and outcomes',t=>{
+  const battle=require('../../src/domain/combat/combat_battle');
+  const input={...require('../helpers/air_support_fixture')(),samples:64,timeBudgetMs:2500};
+  const seeds=[345,1902,345,17];
+  const prepare=t.mock.method(battle,'prepareBattle');
+  const series=assessVictorySeeds(input,seeds);
+  assert.equal(series.length,seeds.length);
+  const sharedCalls=prepare.mock.callCount();
+  assert(sharedCalls>0);
+  assert.notStrictEqual(series[0].diagnostics.target,series[2].diagnostics.target);
+  assert.notDeepEqual(series[0].diagnostics.nodes,series[1].diagnostics.nodes);
+  prepare.mock.resetCalls();
+  for(const [index,seed] of seeds.entries()){
+    const independent=assessCombat({...input,seed,bypassCache:true});
+    assert.equal(series[index].status,'estimated');
+    assert.deepEqual(series[index].diagnostics,independent.diagnostics);
+    assert.deepEqual(series[index].balance,independent.balance);
+  }
+  assert(prepare.mock.callCount()>sharedCalls);
+  const invalid=assessVictorySeeds({...input,report:{...input.report,valid:false}},seeds);
+  assert.deepEqual(invalid.map(r=>r.status),seeds.map(()=>'unknown'));
+});
 
 test('an invalid inspected fleet is not reported as still calculating',()=>{
   const assess=createCombatAssessment({plans:{optionPaths:()=>[]},profileForRoute:()=>{},evaluate:()=>{}});

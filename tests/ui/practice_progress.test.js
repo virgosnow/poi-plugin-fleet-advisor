@@ -11,6 +11,17 @@ test('late sortie progress displays actual work and advances only when the worke
  }
  progress.update({stage:'routes'});assert.equal(progress.snapshot().completed,undefined);
 });
+test('sortie progress distinguishes the final fleet search from follow-up comparisons',()=>{
+ const progress=createCalculationProgress({sortie:true});
+ let previous=0;
+ for(const [stage,label] of [['boss-pilot','初选模拟批次'],['boss-final','终选模拟批次'],['boss-aircraft','复核舰载机配装'],['boss-dispatch','复核陆航方案']]){
+   for(const completed of [0,24,64]){
+     assert(progress.update({stage,completed,total:64}).startsWith(label+' '+completed+'/64'));
+     const {percent}=progress.snapshot();assert(percent>=previous);previous=percent;
+   }
+ }
+ assert.equal(previous,88);
+});
 test('shared calculation progress identifies practice stages and remains an estimate',()=>{
  const progress=createCalculationProgress();
  assert.match(progress.update({stage:'prepare'}),/准备舰队资料与计算环境 · 预计总进度 1%/);
