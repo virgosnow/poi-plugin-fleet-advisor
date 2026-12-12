@@ -41,22 +41,24 @@ function renderCombatBalance(h,assessment,{compactUnselected=false}={}){
       h('span',{className:'paa-balance-blue',style:{width:`${blueShare*100}%`}}),
       h('span',{className:'paa-balance-divider',style:{left:`${blueShare*100}%`}})));
 }
-// Per-node losses use simulated samples, not observed probabilities. Missing
-// or unvisited data is shown as a dash instead of an invented zero.
+// A nonzero outcome can round to 0.0% (or 100.0%) in the extended run.
+function rate(count,total){
+  if(!Number.isSafeInteger(total)||total<=0||!Number.isSafeInteger(count)||count<0||count>total)return null;
+  const value=(100*count/total).toFixed(1);
+  return count>0&&value==='0.0'?'<0.1%':count<total&&value==='100.0'?'>99.9%':value+'%';
+}
 function renderDetails(h,assessment,showTaskA=false,{ships=[]}={}){
   const rows=Array.isArray(assessment?.diagnostics?.nodes)?assessment.diagnostics.nodes:[];
   const journeys=assessment?.diagnostics?.journeys;
-  const stopped=Number.isInteger(journeys?.stoppedBeforeTarget)&&journeys.stoppedBeforeTarget>=0&&
-    Number.isInteger(journeys.samples)&&journeys.samples>=journeys.stoppedBeforeTarget?
-    `${journeys.stoppedBeforeTarget} / ${journeys.samples}`:null;
+  const sampleCount=journeys?.samples,shipNames=new Map(ships.map(ship=>[ship.id,ship.name]));
+  const stopped=rate(journeys?.stoppedBeforeTarget,sampleCount);
   const target=assessment?.diagnostics?.target;
   const targetDamage=Number.isFinite(target?.flagshipDamage)?`${(target.flagshipDamage*100).toFixed(0)}%`:'';
-  const outcome=Number.isInteger(target?.visits)&&target.visits>0&&Number.isInteger(target.sVictories)&&
-    target.sVictories>=0&&target.sVictories<=target.visits?
-    `${target.sVictories} / ${target.visits}`:target&&target.visits===0?
-      t('combat.targetNotReached'):'';
+  const outcome=target?.visits===0?t('combat.targetNotReached'):rate(target?.sVictories,target?.visits);
+  const flagship=rate(target?.flagshipSunk,target?.visits);
+  const taskA=showTaskA&&!assessment?.diagnostics?.branchUncertain&&!assessment?.diagnostics?.branches?.length?
+    rate(target?.aOrBetter,sampleCount):null;
   const percent=value=>Number.isFinite(value)&&value>=0?`${(value*100).toFixed(1)}%`:'—';
-  const sampleCount=journeys?.samples,shipNames=new Map(ships.map(ship=>[ship.id,ship.name]));
   const shipRisks=Number.isInteger(sampleCount)&&sampleCount>0&&Array.isArray(assessment?.diagnostics?.enrouteSevere)?
     assessment.diagnostics.enrouteSevere.map((entry,index)=>({...entry,index})).filter(entry=>
       Number.isSafeInteger(entry.shipId)&&entry.shipId>0&&Number.isInteger(entry.count)&&entry.count>0&&entry.count<=sampleCount)
@@ -67,30 +69,32 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[]}={}){
   const supply=value=>Number.isFinite(value)&&value>=0?(value>=1?t('满'):`${Math.round(value*100)}%`):'—';
   const ratio=(left,right)=>h('span',{className:'paa-balance-ratio','aria-label':`${left} / ${right}`},
     h('span',null,left),h('span',{'aria-hidden':true},'/'),h('span',null,right));
+  const summaryRow=(label,value)=>value?h('div',{className:'paa-balance-summary-row'},h('span',null,label),h('strong',null,value)):null;
+  const showSummary=stopped||outcome||flagship||taskA||shipRisks.length||target?.visits>0&&targetDamage;
   return h('div',{className:'paa-balance-details'},
     h('div',{className:'paa-balance-summary'},
-      stopped!==null||outcome||target?.visits>0&&targetDamage?h('div',{className:'paa-balance-summary-head'},h('span',null,t('combat.referenceCases'))):null,
-      stopped!==null?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.enroute')),h('strong',null,stopped)):null,
+      showSummary?h('div',{className:'paa-balance-summary-head','data-tooltip':branchLabel},
+        h('span',null,t('combat.referenceCases')),Number.isSafeInteger(sampleCount)&&sampleCount>0?
+          h('span',{className:'paa-balance-samples'},t('combat.sampleCount',{count:sampleCount})):null):null,
+      summaryRow(t('combat.enroute'),stopped),
       shipRisks.length?h('div',{className:'paa-balance-ship-risks'},
         h('div',{className:'paa-balance-ship-head'},h('span',null,t('combat.shipHeavy')),branchLabel?h('span',null,branchLabel):null),
         ...shipRisks.map(entry=>h('div',{className:'paa-balance-ship-row',key:entry.shipId},
           h('span',{className:'paa-balance-ship-name',title:shipNames.get(entry.shipId)||t('combat.shipPosition',{position:entry.index+1})},shipNames.get(entry.shipId)||t('combat.shipPosition',{position:entry.index+1})),
-          h('strong',null,percent(entry.count/sampleCount)),h('span',{className:'paa-balance-ship-samples'},`${entry.count} / ${sampleCount}`)))):null,
-      showTaskA&&journeys?.samples>0&&Number.isInteger(target?.aOrBetter)&&!assessment.diagnostics.branchUncertain&&
-        !assessment.diagnostics.branches?.length?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.taskA')),
-          h('strong',null,`${target.aOrBetter} / ${journeys.samples} (${percent(target.aOrBetter/journeys.samples)})`)):null,
-      outcome?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.targetS'),target?.visits>0&&target.includeNight?t('（含夜战）'):''),
-        h('strong',null,outcome)):null,
-      target?.visits>0&&targetDamage?h('div',{className:'paa-balance-summary-row'},h('span',null,t('combat.flagshipDamageLabel')),h('strong',null,targetDamage)):null),
+          h('strong',null,rate(entry.count,sampleCount))))):null,
+      summaryRow(t('combat.taskA'),taskA),
+      summaryRow(t('combat.targetS')+(target?.visits>0&&target.includeNight?t('（含夜战）'):''),outcome),
+      summaryRow(t('combat.flagshipSunk'),flagship),
+      summaryRow(t('combat.flagshipDamageLabel'),target?.visits>0&&targetDamage)),
     rows.length?h('div',{className:'paa-balance-summary-head paa-balance-node-head'},h('span',null,t('combat.nodeDetails'))):null,
     rows.length?h('div',{className:'paa-balance-table-scroll'},h('table',{'aria-label':t('逐点敌我战况参考')},
-      h('thead',null,h('tr',null,...['节点','战前油弹','我方损失','敌方损失','我方大破'].map(label=>h('th',{key:label,scope:'col'},t(label))))),
+      h('thead',null,h('tr',null,...['节点','战前油弹','我方损失','敌方损失','我方大破率'].map(label=>h('th',{key:label,scope:'col'},t(label))))),
       h('tbody',null,...rows.map((row,i)=>h('tr',{key:`${row.id}:${i}`},
         h('th',{scope:'row'},t('combat.point',{node:row.id})),
         h('td',null,ratio(supply(row.supplyBefore?.fuel),supply(row.supplyBefore?.ammo))),
         h('td',null,row.visits>0?percent(row.ownHpLoss):'—'),
         h('td',null,row.visits>0?percent(row.enemyHpLoss):'—'),
-        h('td',null,row.visits>0&&Number.isInteger(row.severe)?`${row.severe} / ${row.visits}`:'—')))))):
+        h('td',null,rate(row.severe,row.visits)||'—')))))):
       h('p',{className:'paa-muted'},t('暂无逐点参考数据')));
 }
 module.exports=renderCombatBalance;

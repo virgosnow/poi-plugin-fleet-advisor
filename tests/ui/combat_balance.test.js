@@ -80,10 +80,11 @@ test('per-node details distinguish simulated losses and unvisited or air raid no
   assert.equal(table.type,'table');
   const cellText=cell=>cell.children[0]?.props?.['aria-label']??text(cell);
   assert.deepEqual(body.children.map(row=>row.children.map(cellText)),[
-    ['A 点','满 / 满','12.5%','40.0%','3 / 32'],['B 点','80% / 80%','1.0%','—','1 / 29'],['C 点','— / 76%','—','—','—'],
-    ['D 点','满 / 80%','0.0%','0.0%','0 / 1'],['E 点','100% / 满','0.0%','0.0%','0 / 1']]);
+    ['A 点','满 / 满','12.5%','40.0%','9.4%'],['B 点','80% / 80%','1.0%','—','3.4%'],['C 点','— / 76%','—','—','—'],
+    ['D 点','满 / 80%','0.0%','0.0%','0.0%'],['E 点','100% / 满','0.0%','0.0%','0.0%']]);
+  assert.deepEqual(body.children[1].children[4].children,['3.4%']);
   assert.equal(text(v.children[0]),'','no explanatory paragraphs are shown without summary data');
-  assert.equal(table.children[0].children[0].children[4].children[0],'我方大破');
+  assert.equal(table.children[0].children[0].children[4].children[0],'我方大破率');
   const styles=require('../../src/ui/workbench/workbench_styles');
   assert.match(styles,/\.paa-balance-details table\{[^}]*table-layout:fixed/);
   assert.match(styles,/\.paa-balance-scroll\[data-open=true\] \.paa-balance-table-scroll\{overflow-x:auto/);
@@ -101,17 +102,18 @@ test('a newly selected stage prompts for explicit completion instead of claiming
   assert.equal(v.props.className,'paa-balance-pending');assert.equal(v.children[0].children[1].children[0],'一键补全后计算');
 });
 
-test('route details label en-route heavy damage as reference cases',()=>{
+test('route details show the simulation count once and retreat risk per departure',()=>{
   const v=render.renderDetails(h,{diagnostics:{journeys:{samples:32,completed:0,stoppedBeforeTarget:32},nodes:[]}});
-  assert.match(text(v.children[0]),/模拟结果道中大破撤退32 \/ 32/);
+  assert.equal(text(v.children[0]),'模拟结果32 次道中大破撤退率100.0%');
 });
 test('route details show each damaged ship and its own scenario fraction',()=>{
   const diagnostics={journeys:{samples:32,stoppedBeforeTarget:10},representativePath:['A','C'],branches:[{}],
     enrouteSevere:[{shipId:1,count:4},{shipId:2,count:9},{shipId:3,count:0},{shipId:4,count:33}],nodes:[]};
   const view=render.renderDetails(h,{diagnostics},false,{ships:[{id:1,name:'舰娘甲'},{id:2,name:'舰娘乙'}]});
   const risks=view.children[0].children.find(node=>node?.props?.className==='paa-balance-ship-risks');
-  assert.match(text(risks),/道中各舰大破（模拟）参考分支 A→C/);
-  assert.deepEqual(risks.children.slice(1).map(text),['舰娘乙28.1%9 / 32','舰娘甲12.5%4 / 32']);
+  assert.match(text(risks),/道中各舰大破率参考分支 A→C/);
+  assert.deepEqual(risks.children.slice(1).map(text),['舰娘乙28.1%','舰娘甲12.5%']);
+  assert.deepEqual(risks.children[1].children[1].children,['28.1%']);
   assert(!text(risks).includes('第 3 舰'));
 });
 
@@ -121,7 +123,7 @@ test('target summary aligns values, labels night combat and removes explanatory 
     representativePath:['A','C'],supplyEstimates:[{strongChance:.1,assumedBaseRate:true}],nodes:[]}});
   const summary=v.children[0],rows=summary.children.filter(n=>n?.props?.className==='paa-balance-summary-row');
   assert.deepEqual(rows.map(row=>row.children.map(text)),[
-    ['道中大破撤退','0 / 32'],['目标点 S 胜（含夜战）','32 / 32'],['目标点敌方旗舰平均损伤','40%']]);
+    ['道中大破撤退率','0.0%'],['抵达目标点后 S 胜率（含夜战）','100.0%'],['目标点敌方旗舰平均损伤','40%']]);
   assert(!summary.children.some(node=>node?.type==='p'),'supplementary notes are omitted');
   const styles=require('../../src/ui/workbench/workbench_styles');
   assert.match(styles,/\.paa-balance-summary-row\{display:grid;grid-template-columns:minmax\(0,1fr\) max-content/);
@@ -150,11 +152,39 @@ test('forecast clipping leaves paint room for glyphs without shifting the text c
   assert.ok(hasRule('.paa-balance-placeholder-text',/padding-inline:[1-9]\d*px/));
 });
 
+test('target rates use arrivals and display plain percentages without count tooltips',()=>{
+  const diagnostics={journeys:{samples:1024,stoppedBeforeTarget:541},
+    target:{id:'M',visits:483,sVictories:40,flagshipSunk:148,includeNight:true}};
+  const v=render.renderDetails(h,{diagnostics});
+  const rows=v.children[0].children.filter(n=>n?.props?.className==='paa-balance-summary-row');
+  assert.deepEqual(rows.map(text),['道中大破撤退率52.8%','抵达目标点后 S 胜率（含夜战）8.3%','抵达目标点后敌旗舰击沉率30.6%']);
+  assert.deepEqual(rows.map(row=>row.children[1].children[0]),['52.8%','8.3%','30.6%']);
+  assert.doesNotMatch(JSON.stringify(rows),/data-tooltip|"title"/);
+  assert.doesNotMatch(text(v),/\d+ \/ \d+/);
+});
+
+test('A-or-better uses all departures, and stays hidden with uncertain branches',()=>{
+  const diagnostics={journeys:{samples:32,stoppedBeforeTarget:12},target:{visits:20,sVictories:4,aOrBetter:8}};
+  assert.match(text(render.renderDetails(h,{diagnostics},true)),/每次出击 Boss A 胜以上概率25.0%/);
+  assert.doesNotMatch(text(render.renderDetails(h,{diagnostics})),/A 胜/);
+  assert.doesNotMatch(text(render.renderDetails(h,{diagnostics:{...diagnostics,branches:[{}]}},true)),/A 胜/);
+});
+
+test('rare events never round to impossible or certain and invalid counts have no rate',()=>{
+  const v=render.renderDetails(h,{diagnostics:{journeys:{samples:4096,stoppedBeforeTarget:0},
+    target:{visits:4096,sVictories:1,flagshipSunk:4095},nodes:[{id:'A',visits:12,severe:13}]}});
+  assert.match(text(v),/S 胜率<0\.1%/);
+  assert.match(text(v),/击沉率>99\.9%/);
+  assert.equal(text(v.children[2].children[0].children[1].children[0].children[4]),'—');
+  const bad=render.renderDetails(h,{diagnostics:{journeys:{samples:0,stoppedBeforeTarget:0},target:{visits:4,sVictories:5,flagshipSunk:-1}}});
+  assert.equal(text(bad.children[0]),'');
+});
+
 test('target result is not presented as an S failure when no scenario reached it',()=>{
   const v=render.renderDetails(h,{diagnostics:{journeys:{samples:32,stoppedBeforeTarget:32},
     target:{id:'C',visits:0,sVictories:0},nodes:[]}});
-  assert.match(text(v.children[0]),/目标点 S 胜未抵达目标点/);
-  assert.doesNotMatch(text(v.children[0]),/0 \/ 0|0%/);
+  assert.match(text(v.children[0]),/抵达目标点后 S 胜率未抵达目标点/);
+  assert.doesNotMatch(text(v.children[0]),/0 \/ 0|S 胜率0|击沉率/);
 });
 test('branch and supply explanations do not add extra summary text',()=>{
   const view=branchUncertain=>render.renderDetails(h,{diagnostics:{representativePath:['A','C'],branchUncertain,nodes:[]}});
@@ -165,9 +195,9 @@ test('branch and supply explanations do not add extra summary text',()=>{
 test('summary labels and missing-target status are localized',()=>{
   const i18n=require('../../src/shared/i18n'),original=i18n.getLocale();
   try{for(const [locale,heading,retreat,damage,missing] of [
-    ['zh-CN','模拟结果','道中大破撤退','目标点敌方旗舰平均损伤','未抵达目标点'],
-    ['ja-JP','シミュレーション結果','道中大破撤退','目標マス敵旗艦の平均損傷','目標マス未到達'],
-    ['zh-TW','模擬結果','道中大破撤退','目標點敵方旗艦平均損傷','未抵達目標點']]){
+    ['zh-CN','模拟结果32 次','道中大破撤退率','目标点敌方旗舰平均损伤','未抵达目标点'],
+    ['ja-JP','シミュレーション結果32 回','道中大破撤退率','目標マス敵旗艦の平均損傷','目標マス未到達'],
+    ['zh-TW','模擬結果32 次','道中大破撤退率','目標點敵方旗艦平均損傷','未抵達目標點']]){
     i18n.setLocale(locale);assert.equal(i18n.t('combat.enroute'),retreat);
     const view=render.renderDetails(h,{diagnostics:{journeys:{samples:32,stoppedBeforeTarget:0}}});
     assert.equal(text(view.children[0].children[0]),heading);
