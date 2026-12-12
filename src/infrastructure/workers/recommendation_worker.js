@@ -64,7 +64,7 @@ async function runRecommendation(workerData,started=workerStarted,onProgress){
     const result=workerData.method==='assessWorkbenchCombat'?
       workerAssessment({...workerData.args,store:workerData.store}):
       workerData.method==='selectWorkbenchLandBaseCombat'?
-        require('../../application/land_base_combat_choice').createLandBaseCombatSelector({assess:workerAssessment})({...workerData.args,store:workerData.store}):
+        require('../../application/land_base_combat_choice').createLandBaseCombatSelector({assess:workerAssessment,finalize:true})({...workerData.args,store:workerData.store}):
       workerData.method==='recommendNormalFleet'?await require('../cache/recommendation_cache').cachedRecommendationAsync(
       workerData.cacheDir,workerData.method,workerData.store,workerData.args,async(scope,cache)=>{
         const {pool,recommend}=perf.stage('search.setup',()=>{
@@ -87,6 +87,8 @@ async function runRecommendation(workerData,started=workerStarted,onProgress){
       require('../cache/recommendation_cache').cachedRecommendation(workerData.cacheDir,
       workerData.method,workerData.store,workerData.args,
       ()=>perf.stage('search.sync',()=>require('../../recommendation/index')[workerData.method](workerData.store,workerData.args)),workerData.settings);
+    if(workerData.method==='assessWorkbenchCombat'&&workerData.args.checkpoints&&result.status==='estimated'&&
+      result.samples===require('../../domain/combat/forecast_samples').COMPARISON)result.checkpoints=workerData.args.checkpoints;
     progress?.({stage:'finalize'});
     return {ok:true,result,profile:report('success')};
   }catch(e){return {ok:false,error:{message:e.message,code:e.code,details:e.details,stack:e.stack},profile:report('error')};}

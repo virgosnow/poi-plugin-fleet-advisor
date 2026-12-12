@@ -4,6 +4,7 @@ const {ownedShipMaster}=require('../fleet/owned_ship_master');
 // fleet's equipment, modernization, air power and skill bonuses are private.
 // Rank rules: https://wikiwiki.jp/kancolle/勝利条件
 const {projectedHull}=require('./combat_projection');
+const {FINAL}=require('./forecast_samples');
 const {deriveFriendlyAir}=require('./combat_air_asw');
 const {random,runScenario,deriveOwnNight}=require('./combat_battle');
 const nightCombat=require('./night_cutin');
@@ -104,10 +105,10 @@ function percentages(counts,total){
   for(const row of rows.slice().sort((a,b)=>b.remainder-a.remainder||b.count-a.count))if(left-->0)row.percent++;
   return rows.map(({label,count,percent})=>({label,count,percent}));
 }
-function estimate(store,scheme,enemy,{samples=256,ownFormation:requestedFormation='auto'}={}){
+function estimate(store,scheme,enemy,{samples=FINAL,ownFormation:requestedFormation='auto'}={}){
   if(!enemy?.known)return unknown('对手舰队资料待同步');
   if(!scheme?.ships?.length)return unknown('添加己方舰娘后查看');
-  if(!Number.isInteger(samples)||samples<1||samples>1024)return unknown('模拟次数无效');
+  if(!Number.isInteger(samples)||samples<1||samples>FINAL)return unknown('模拟次数无效');
   if(requestedFormation!=='auto'&&!Object.hasOwn(formationName,requestedFormation))return unknown('己方阵形无效');
   if(requestedFormation!=='auto'&&requestedFormation!=='lineAhead'&&scheme.ships.length<4)return unknown('舰队不足 4 艘，只能使用单纵阵');
   const reference=enemyLoadout.generate(store,enemy);

@@ -88,6 +88,9 @@ test('simulation uses opponent hull maxima and does not invent missing data',()=
  assert.deepEqual(out.assumedEquipment[0].slots.map(x=>x.slot),[1,2]);assert.equal(JSON.stringify(s),before);
  assert.match(out.assumptions,/并非真实配装/);
  assert.deepEqual(estimate(s,scheme,e,{samples:64}),out);
+ const full=estimate(s,scheme,e);
+ assert.equal(full.samples,1024);assert.equal(full.xpScenarios.length,1024);
+ assert.deepEqual(full.xpScenarios.slice(0,64),out.xpScenarios);
  delete s.const.$ships[1].api_souk;assert.equal(estimate(s,scheme,e).status,'unknown');
 });
 test('manual formation changes the actual simulation, including double line',()=>{

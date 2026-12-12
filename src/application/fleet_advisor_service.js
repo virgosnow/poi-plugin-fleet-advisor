@@ -28,7 +28,8 @@ const {DiagnosticLogs}=require('../infrastructure/cache/diagnostic_logs');
 const {atomicWriteSync}=require('../infrastructure/persistence/atomic_write');
 const {inspectCache,maintainCache}=require('../infrastructure/cache/recommendation_cache');
 const {selectionKey}=require('./land_base_combat_choice');
-const {WorkbenchCombatCache,key:workbenchCombatKey}=require('./workbench_combat_cache');
+const {WorkbenchCombatCache,key:workbenchCombatKey,keys:workbenchCombatKeys}=require('./workbench_combat_cache');
+const {COMPARISON,FINAL,finalForecast}=require('../domain/combat/forecast_samples');
 
 const JOB_RETENTION_MS=24*60*60*1000;
 const TERMINAL=new Set(['succeeded','failed','cancelled','interrupted']);
@@ -441,12 +442,17 @@ class FleetAdvisorService {
     const args=JSON.parse(JSON.stringify(input));
     return this.recommendations.run(method,snapshot,args,undefined,isCurrent);
   }
-  getCachedWorkbenchCombat(input){return this.workbenchCombatCache?.get(input)||null;}
+  getCachedWorkbenchCombat(input){return this.workbenchCombatCache?.get(input.samples===undefined?{...input,...finalForecast}:input)||null;}
   async assessWorkbenchCombat(input,isCurrent){
-    const key=workbenchCombatKey(input),cached=key&&this.workbenchCombatCache?.getKey(key);
+    if(input.samples===undefined)input={...input,...finalForecast};
+    const cache=this.workbenchCombatCache,{key,comparison}=workbenchCombatKeys(input)||{};
+    const cached=key&&cache?.getKey(key);
     if(cached&&(!isCurrent||isCurrent()))return cached;
-    const result=await this.runWorkbenchCombat('assessWorkbenchCombat',input,isCurrent);
-    if(key&&(!isCurrent||isCurrent())&&workbenchCombatKey(input)===key)this.workbenchCombatCache?.putKey(key,result);
+    // Only the exact same battle may continue its earlier per-path sums.
+    const prior=cache?.getCheckpoints(comparison);
+    const {checkpoints,...result}=await this.runWorkbenchCombat('assessWorkbenchCombat',{...input,
+      checkpoints:key&&cache&&input.samples===COMPARISON?{}:prior},isCurrent);
+    if(key&&(!isCurrent||isCurrent())&&workbenchCombatKey(input)===key)cache?.putKey(key,result,checkpoints);
     return result;
   }
   async selectWorkbenchLandBaseCombat(input,isCurrent){
@@ -456,8 +462,11 @@ class FleetAdvisorService {
     const cached=key&&cache.getKey(key);
     if(cached&&(!isCurrent||isCurrent()))return cached;
     const result=await this.runWorkbenchCombat('selectWorkbenchLandBaseCombat',input,isCurrent);
-    if(key&&(!isCurrent||isCurrent())&&selectionKey(input)===key)
+    if(key&&(!isCurrent||isCurrent())&&selectionKey(input)===key){
       cache.putSelection(key,result);
+      if(!result.incomplete&&result.assessment?.samples>=FINAL)cache.putKey(workbenchCombatKey({...input,...finalForecast,
+        landBases:result.proposal.bases}),result.assessment);
+    }
     return result;
   }
   async recommendPracticeFleet({snapshotId,...args},onProgress){

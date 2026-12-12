@@ -27,7 +27,8 @@ require('../i18n/readability');
 require('../i18n/execution');
 const statIcon=require('../components/stat_icon');
 const {assessCombat}=require('../../application/combat_assessment');
-const {assessRouteChoices,refineBorderlineCombat}=require('../../application/route_combat_assessments');
+const {assessRouteChoices}=require('../../application/route_combat_assessments');
+const {FINAL,finalForecast}=require('../../domain/combat/forecast_samples');
 const {runRouteCombatBatch}=require('./route_combat_batch');
 const {createShipPickerCache}=require('./ship_picker_cache');
 const {shipGroup,matchesLock}=require('../components/ship_picker');
@@ -698,7 +699,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const proposeLandBases=kind==='normal'?(basePlanner.current||=landBaseProposalCache.createLandBaseProposalCache()):null;
       const diagnosticService=kind==='normal'?getController():null;
       const selectLandBaseCombat=kind==='normal'?(args,isCurrent)=>typeof diagnosticService?.selectWorkbenchLandBaseCombat==='function'?
-        diagnosticService.selectWorkbenchLandBaseCombat(args,isCurrent):(baseSelector.current||=landBaseCombatChoice.createLandBaseCombatSelector())(args):null;
+        diagnosticService.selectWorkbenchLandBaseCombat(args,isCurrent):(baseSelector.current||=landBaseCombatChoice.createLandBaseCombatSelector({finalize:true}))(args):null;
       const timings=diagnosticService?.getExperimentalSettings?.()?.performanceDebug?[]:null;
       let combatRequest=null,priorityCombat=null,releaseRouteBatch=null,completedTasks=[];
       const token=++operation.current,key=JSON.stringify([kind,area,target,phase,'clear',requestedStyle,missionId,requestedGoal,filterKey,...(selectedQuests.length?[selectedQuests]:[])]);
@@ -869,11 +870,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               const corrected=await selectLandBaseCombat({store:baseStore,report:checked,option,proposal},current);
               if(!current())return;
               finalBaseProposal=corrected.proposal;
-              const assessment=await refineBorderlineCombat(corrected.assessment,
-                {store:baseStore,report:checked,option,landBases:finalBaseProposal.bases},
-                typeof diagnosticService?.assessWorkbenchCombat==='function'?input=>diagnosticService.assessWorkbenchCombat(input,current):assessCombat);
-              if(!current())return;
-              correctedCombat={...assessment,landBaseProposal:finalBaseProposal};
+              correctedCombat={...corrected.assessment,landBaseProposal:finalBaseProposal};
               if(timings)timings.push({name:'workbench.finalBase',ms:performance.now()-finalStart});
             }
           }
@@ -1044,25 +1041,30 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const preparedCandidate=kind==='normal'&&mapRoute?preparedRoute(mapRoute,store):null;
       const reusableCombat=preparedCandidate&&preparedCandidate.report===report&&!dirty&&!preselecting&&!working&&
         preparedCandidate.combat?.reasonCode!=='timeBudgetExceeded'&&
-        JSON.stringify(preparedCandidate.landBaseProposal?.bases||null)===JSON.stringify(routeBases||null)?preparedCandidate.combat:null;
+        JSON.stringify(preparedCandidate.landBaseProposal?.bases||[])===JSON.stringify(routeBases||[])?preparedCandidate.combat:null;
       const combatKey=JSON.stringify([selectedRoute?.key,selectedRoute?.phase,
         selectedRoute?routePlans.optionPaths(selectedRoute):null,routeBases]);
       const asyncAvailable=typeof getController()?.assessWorkbenchCombat==='function';
       // A recommended candidate's completed forecast remains valid for the
       // displayed draft even if unrelated candidate inventory later changes.
-      if(reusableCombat&&asyncAvailable)asyncCombat.current={report,key:combatKey,value:reusableCombat};
+      // Route ranking may have supplied 256 journeys. Keep that preview
+      // visible while the selected draft finishes in the background.
+      const preview=reusableCombat?.status==='estimated'&&reusableCombat.samples<FINAL?reusableCombat:null;
+      const preparedFinal=preview?null:reusableCombat;
+      if(preparedFinal&&asyncAvailable)asyncCombat.current={report,key:combatKey,value:preparedFinal};
       const asyncValue=!dirty&&!preselecting&&!working&&asyncCombat.current?.report===report&&
         asyncCombat.current?.key===combatKey?asyncCombat.current.value:null;
       // A recreated inspection is still the same battle when its relevant
       // content is unchanged. Reuse the service's completed result before
       // showing a pending state or starting another background worker.
-      const cachedCombat=kind==='normal'&&selectedRoute&&!dirty&&!preselecting&&!working&&report.valid?
+      const cachedCombat=kind==='normal'&&selectedRoute&&!dirty&&!preselecting&&!working&&report.valid&&!preparedFinal&&!asyncValue?
         getController()?.getCachedWorkbenchCombat?.({store,report,option:selectedRoute,landBases:routeBases}):null;
       const requestCombat=kind==='normal'&&asyncAvailable&&!paused&&!working&&!dirty&&!preselecting&&report.valid&&
-        selectedRoute&&(!combatDeferredPhase||combatDeferredPhase!==effectivePhase)&&!reusableCombat&&!asyncValue&&!cachedCombat;
+        selectedRoute&&(!combatDeferredPhase||combatDeferredPhase!==effectivePhase)&&!preparedFinal&&!asyncValue&&!cachedCombat;
       const combat=kind==='normal'&&(!combatDeferredPhase||combatDeferredPhase!==effectivePhase)?
-        reusableCombat||cachedCombat||(requestCombat?{status:'pending',reasons:['正在核对当前编成与路线']}:
-          asyncValue||assessCombat({store,report,option:selectedRoute,dirty:dirty||preselecting||working,landBases:routeBases})):
+        preparedFinal||cachedCombat||(requestCombat?preview||{status:'pending',reasons:['正在核对当前编成与路线']}:
+          (asyncValue?.reasonCode==='timeBudgetExceeded'&&preview)||asyncValue||
+          assessCombat({store,report,option:selectedRoute,dirty:dirty||preselecting||working,landBases:routeBases,...finalForecast})):
         currentDraftCombat||{status:'awaitingCompletion'};
       if(selectedRoute&&combat?.balance&&!dirty&&!preselecting&&!working)selectedRoute.combat=combat;
       const fallbackThreat=item=>item&&rows.length?{...item,status:'partial',warnings:['尚未按当前舰队核对']} : item;
@@ -1152,10 +1154,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const timer=setTimeout(()=>{
         if(!isCurrent()){publish({status:'awaitingCompletion'});return;}
         const service=getController();
-        Promise.resolve(service.assessWorkbenchCombat({store,report,option:selectedRoute,landBases:routeBases},isCurrent))
+        Promise.resolve(service.assessWorkbenchCombat({store,report,option:selectedRoute,landBases:routeBases,...finalForecast},isCurrent))
           .then(publish)
           .catch(()=>publish({status:'unknown',reasons:['战力资料暂无法计算']}));
-      },350);
+      },data.combat?.status==='estimated'?0:350);
       return()=>{active=false;clearTimeout(timer);};
     },[paused,report,data?.requestCombat,data?.combatKey]);
     React.useEffect(()=>{

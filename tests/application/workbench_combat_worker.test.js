@@ -6,6 +6,36 @@ const {FleetAdvisorService}=require('../../src/application/fleet_advisor_service
 const {Controller}=require('../../src/application/controller');
 const W=require('../../src/ui/workbench/workbench_model');
 const plans=require('../../src/domain/routes/route_plans');
+const {WorkbenchCombatCache}=require('../../src/application/workbench_combat_cache');
+
+test('6-5 worker continues the cached comparison, reuses the final result and invalidates changed air support',async()=>{
+  const input=require('../helpers/air_support_fixture')(),calls=[];
+  assert.equal(input.report.valid,true,input.report.error);
+  const service=Object.create(FleetAdvisorService.prototype);
+  service.workbenchCombatCache=new WorkbenchCombatCache();
+  service.recommendations=new RecommendationWorker({createWorker:(file,options)=>{
+    const args=options.workerData.args;
+    calls.push([args.samples,args.checkpoints?.['B>F>I>J>M']?.ran]);
+    return new Worker(file,options);
+  }});
+  try{
+    const compare=await service.assessWorkbenchCombat({...input,samples:256});
+    assert.equal(compare.samples,256);assert(!compare.checkpoints);
+    assert.equal(service.getCachedWorkbenchCombat(input),null);
+    const final=await service.assessWorkbenchCombat(input);
+    assert.equal(final.samples,1024);assert.equal(final.diagnostics.target.id,'M');
+    assert(final.reasons.some(reason=>reason.includes('基地航空为参考估算')));
+    assert.deepEqual(await service.assessWorkbenchCombat(structuredClone(input)),final);
+    assert.deepEqual(calls,[[256,undefined],[1024,256]]);
+    const fresh=await service.assessWorkbenchCombat({...input,bypassCache:true});
+    assert.deepEqual(fresh.diagnostics,final.diagnostics);assert.deepEqual(fresh.balance,final.balance);
+    input.landBases[0].targets=['I','I'];
+    assert.equal(service.getCachedWorkbenchCombat(input),null);
+    const changed=await service.assessWorkbenchCombat(input);
+    assert(changed.samples>=1024);assert.notDeepEqual(changed.diagnostics,final.diagnostics);
+    assert.deepEqual(calls.slice(2),[[1024,undefined],[1024,undefined]]);
+  }finally{await service.recommendations.dispose();}
+});
 
 test('a new request reaps a superseded active forecast before starting',async()=>{
   const {EventEmitter}=require('node:events');let current=true,starts=0,terminations=0;
@@ -44,12 +74,14 @@ test('workbench forecast runs off-thread on a captured snapshot and skips supers
     const stale=service.assessWorkbenchCombat({store,report,option},()=>false);
     store.info.ships[1].api_nowhp=0;release();await blocker;
     const result=await good;
+    assert(result.samples>=1024);
     assert.equal(result.status,'estimated');assert(Number.isFinite(result.balance.ratio));
     await assert.rejects(stale,error=>error.code==='RECOMMENDATION_CANCELLED');
     assert.equal(starts,1,'stale queued work must not launch another worker');
     assert(ticks>0,'the renderer event loop remains responsive during the forecast');
     store.info.ships[1].api_nowhp=30;
     const selected=await service.selectWorkbenchLandBaseCombat({store,report,option,proposal:{bases:[],warnings:[]}},()=>true);
+    assert(selected.assessment.samples>=1024);
     assert.equal(selected.assessment.status,'estimated');assert.deepEqual(selected.proposal.bases,[]);
     assert.equal(starts,2,'base support comparison also runs off-thread');
   }finally{clearInterval(timer);await worker.dispose();}

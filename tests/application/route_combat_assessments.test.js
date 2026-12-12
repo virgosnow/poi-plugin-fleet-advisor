@@ -97,15 +97,17 @@ test('exceptions in one route do not prevent independent routes being checked',a
   assert.equal(result.bad.status,'unknown');assert.match(result.bad.reasons[0],/失效/);
   assert.equal(result.good.status,'estimated');
 });
-test('borderline final verdict gets more scenarios without losing a completed result on timeout',async()=>{
-  let fail=false;const seen=[];
+test('only the priority route runs the adaptive final forecast during route comparison',async()=>{
+  const seen=[];
   const run=createRouteCombatAssessor({merge:()=>[],inspect:()=>({valid:true}),yieldControl:async()=>{},
-    assess:({samples})=>{seen.push(samples||32);return samples===64&&fail?{status:'unknown'}:
-      {status:'estimated',uncertain:!samples,samples:samples||32};}});
-  const input={slots:[],options:[{key:'a',row:{scheme:{}}}]};
-  let result=await run(input);assert.deepEqual(seen,[32,64]);assert.equal(result.a.samples,64);
-  seen.length=0;fail=true;result=await run(input);
-  assert.deepEqual(seen,[32,64]);assert.equal(result.a.samples,32);
+    assess:({option,samples,adaptive})=>{seen.push([option.key,samples,!!adaptive]);
+      return {status:'estimated',uncertain:true,samples};}});
+  const options=['a','b'].map(key=>({key,row:{scheme:{}}}));
+  const result=await run({slots:[],options,priorityKey:'b'});
+  assert.deepEqual(seen,[['b',1024,true],['a',256,false]]);
+  assert.equal(result.a.samples,256);assert.equal(result.b.samples,1024);
+  seen.length=0;await run({slots:[],options});
+  assert.deepEqual(seen,[['a',256,false],['b',256,false]]);
 });
 
 test('real workbench merge and preview preserve held ships while inspecting each recommendation',async()=>{

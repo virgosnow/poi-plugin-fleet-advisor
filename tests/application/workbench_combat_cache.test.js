@@ -28,6 +28,7 @@ test('combat data, route, stage, equipment and masters invalidate content cache 
     x=>x.store.const.$equips[501].api_raig++,x=>x.store.const.$ships[1].api_fuel_max++,
     x=>x.report.scheme.ships[0].slots[0]=-1,x=>x.report.route.targetNodes=['K'],
     x=>x.option.nodes=['A','C','J'],x=>x.option.fallback=true,x=>x.samples=64,
+    x=>x.seed=123,x=>x.conditionalTarget=true,x=>x.adaptive=true,
     x=>x.store.info.maps[15].api_defeat_count=4,x=>x.store.info.basic.api_member_id++
   ];
   for(const mutate of changes){const a=input(),before=key(a);mutate(a);assert.notEqual(key(a),before,mutate.toString());}
@@ -43,6 +44,7 @@ test('base plane ownership, targets and synchronization remain part of the battl
 test('bounded cache stores only completed predictions and isolates returned objects',()=>{
   const cache=new WorkbenchCombatCache(2),a=input(),id=key(a);
   cache.putKey(id,{status:'unknown',reasonCode:'timeBudgetExceeded'});assert.equal(cache.get(a),null);
+  cache.putKey(id,{status:'estimated',refinementTimedOut:true});assert.equal(cache.get(a),null);
   cache.putKey(id,{status:'estimated',balance:{rank:1}});const result=cache.get(a);result.balance.rank=99;
   assert.equal(cache.get(a).balance.rank,1);
   cache.putKey('other',{status:'estimated'});cache.putKey('third',{status:'estimated'});assert.equal(cache.get(a),null);

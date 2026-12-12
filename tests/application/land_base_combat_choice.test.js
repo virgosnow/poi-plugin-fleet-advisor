@@ -16,6 +16,20 @@ test('safe arrivals take priority over Boss S; the best plan is reused',()=>{
  assert.equal(choice.assessment.diagnostics.journeys.completed,9);assert.equal(calls,4);assert.equal(priors,1);
  assert.strictEqual(selector(input),choice);assert.equal(calls,4);
 });
+test('6-5 assesses only the selected bases with the final budget and reuses the forecast',()=>{
+ const calls=[];
+ const selector=createLandBaseCombatSelector({paths,finalize:true,now:()=>0,aircraft:()=>[],
+   prioritize:()=>({changed:true,bases:bases(['I','I']),warnings:[]}),
+   assess:({landBases,samples,adaptive})=>{
+     const target=landBases[1].targets.join('');calls.push([target,samples||32,!!adaptive]);
+     return {...result(target==='II'?15:4),samples:samples||32};
+   }});
+ const input=args(),selected=selector(input);
+ assert.equal(selected.assessment.samples,1024);
+ assert.deepEqual(selected.proposal.bases[1].targets,['I','I']);
+ assert.strictEqual(selector(input),selected);
+ assert.deepEqual(calls,[['BB',32,false],['II',32,false],['II',1024,true]]);
+});
 test('unknown, tied, worse or incomplete results do not displace original',()=>{
  for(const candidate of [result(5,1),result(4,5),result(9,2,'unknown')]){
    let calls=0;const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:true,bases:bases(['I','F'])}),

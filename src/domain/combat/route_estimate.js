@@ -15,9 +15,10 @@ const air=require('./combat_air_asw');
 const {buildGroundAttack}=require('./combat_ground');
 const {flags:groundFlags}=require('./installation_attack');
 const {fromRatio}=require('./combat_balance');
+const {SCREEN,COMPARISON,FINAL,EXTENDED}=require('./forecast_samples');
 const {routeAirReference,withLandBases,estimateRouteAir}=require('../routes/route_air');
 const {advanceSupply,createSupplyTracker}=require('./route_supply');
-const LIMITS=Object.freeze({paths:8,battlesPerPath:16,samples:32,timeMs:50});
+const LIMITS=Object.freeze({paths:8,battlesPerPath:16,samples:SCREEN,timeMs:50});
 const SURFACE_FORMATION={単縦:1,複縦:.8,輪形:.7,梯形:.75,単横:.6,
   第一警戒航行序列:.8,第二警戒航行序列:1,第三警戒航行序列:.7,第四警戒航行序列:1.1};
 const ASW_FORMATION={単縦:.6,複縦:.8,輪形:1.2,梯形:1.1,単横:1.3,
@@ -172,14 +173,33 @@ function combineBranches(readings){
   const uncertain=weighted.some(row=>row.result.uncertain);
   const summary=weighted.map(({weight,probability,result})=>({path:result.path,weight,probability,
     balance:result.balance,journeys:result.diagnostics.journeys,target:result.diagnostics.target}));
-  return {...conservative,balance,uncertain,reasons:[...new Set([...weighted.flatMap(row=>row.result.reasons||[]),
+  return {...conservative,balance,uncertain,...(weighted.some(row=>row.result.refinementTimedOut)?{refinementTimedOut:true}:{}),
+    reasons:[...new Set([...weighted.flatMap(row=>row.result.reasons||[]),
     '总评价在所选分支内按参考概率加权；逐点明细为综合较不利分支的参考场景'])],
     diagnostics:{...conservative.diagnostics,representativePath:conservative.path,branches:summary}};
 }
-function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,timeBudgetMs,_singleBranch=false}={}){
+const progressBalance=p=>fromRatio((p+.05)/(1-p+.05));
+function splitUncertain(batches,mean){
+  const rank=progressBalance(mean).rank;
+  return batches.some(batch=>progressBalance(batch.progress/batch.count).rank!==rank);
+}
+// A split can agree by chance near a tier boundary. Check a two-standard-error
+// band around the model's mean progress as well as the split and boss coverage.
+function needsMoreSamples(batches,sum,squares,count,target){
+  const mean=sum/count,margin=2*Math.sqrt(Math.max(0,squares/count-mean*mean)/(count-1));
+  return splitUncertain(batches,mean)||progressBalance(Math.max(0,mean-margin)).rank!==progressBalance(Math.min(1,mean+margin)).rank||
+    !!(target&&target.visits>0&&target.visits<64);
+}
+// A seed series belongs to one immutable fleet, route and dispatch. Share only
+// preparations, never observations or the state of an individual departure.
+function evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats=true}={}){
+  const series={runs:new Map(),includeThreats};
+  return seeds.map(seed=>evaluateRoute(store,scheme,profile,{...options,seed,checkpoints:undefined},series));
+}
+function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,timeBudgetMs,_singleBranch=false}={},series){
   if(!scheme?.ships?.length||scheme.ships.length>6)return unknown('舰队资料不足');
   if(!profile||profile.referenceOnly||!profile.selectedPathsVerified)return unknown('所选路线尚未核对');
-  if(!Number.isInteger(samples)||samples<LIMITS.samples||samples>64||samples%2)return unknown('参考场景数量无效');
+  if(!Number.isInteger(samples)||samples<LIMITS.samples||samples>EXTENDED||samples%2)return unknown('参考场景数量无效');
   if(!_singleBranch&&route&&profile.routePaths?.length>1&&profile.routePaths.length<=LIMITS.paths){
     const plans=require('../routes/route_plans');
     const chances=profile.routePaths.map(path=>plans.planningPath(route,path.nodes,{allowTentative:false,includeLosRequirements:false}).chance?.probability);
@@ -187,13 +207,15 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       const rows=[];
       for(let i=0;i<profile.routePaths.length;i++){
         const result=evaluateRoute(store,scheme,{...profile,routePaths:[profile.routePaths[i]]},
-          {route,airPower,landBases,now,seed,samples,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,timeBudgetMs,_singleBranch:true});
+          {route,airPower,landBases,now,seed,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,timeBudgetMs,_singleBranch:true},series);
         if(result.status!=='estimated')return result;
         rows.push({probability:chances[i],result});
       }
       const combined=combineBranches(rows);if(combined)return combined;
     }
   }
+  const branch=_singleBranch?profile.routePaths[0]:profile;
+  if(series?.runs.has(branch))return simulatePrepared(series.runs.get(branch),seed,now());
   const encounterStage=profile.encounterStage&&profile.encounterStage!=='unknown'?profile.encounterStage:
     require('./encounter_stage').encounterStage(store,profile.area,route?.phase);
   const start=now(),evidence=routeEncounters({...profile,encounterStage});
@@ -205,14 +227,17 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   // Mixed-node formation comparisons add bounded scenarios. Give their
   // background forecast the same budget already used for land-base waves.
   const defaultBudget=hasMixed||landBases?.some(base=>base.targets?.some(Boolean))?200:LIMITS.timeMs;
-  const timeMs=Math.max(defaultBudget,Number.isFinite(timeBudgetMs)?timeBudgetMs:0)*samples/LIMITS.samples;
+  const budget=Math.max(defaultBudget,Number.isFinite(timeBudgetMs)?timeBudgetMs:0);
+  const timeMs=budget*Math.min(samples/LIMITS.samples,8);
   const fleet=scheme.ships.map(entry=>projectedHull(store,entry));
   if(fleet.some(ship=>ship.status!=='known'))return unknown('舰娘战斗资料不足');
   const ranked=new Map();
   let threats=rankThreats(fleet,evidence,{equipmentMasters:store.const.$equips,rankedNodes:ranked});
   if(evidence.status!=='known')return unknown(evidence.reasons?.join('；')||'敌编成资料待确认',threats);
   if(evidence.paths.length>LIMITS.paths)return unknown('可达分支超过计算预算',threats);
-  threats=refineThreats(fleet,evidence,store,scheme,threats,{now,start});
+  // Victory comparisons use the same ranked formations and preflight checks,
+  // but don't need the extra short battles for the threat cards.
+  if(series?.includeThreats!==false)threats=refineThreats(fleet,evidence,store,scheme,threats,{now,start});
   const nodes=new Map(evidence.nodes.map(node=>[node.id,node]));
   if(ranked.size<evidence.nodes.length){
     const lookup=equipmentLookup(store.const.$equips),cache=new Map();
@@ -431,8 +456,8 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
         warnings.add(`${id} 点敌编成和阵形按 KCNav 击破后司令部 ${distribution.range} 级的 ${distribution.total} 条上报记录抽样；不代表官方概率`);
       }
       const enemies=distribution?[...new Map(allEnemies.concat(alternatives.flatMap(row=>row.enemies)).map(enemy=>[enemy.apiId,enemy])).values()]:allEnemies;
-      prepared.push({id,prep,ammo:remainingAmmo,supplyBefore:{...supply},target:node.target,enemies,referenceEnemies:allEnemies,distribution,
-        alternatives,observed:{visits:0,sVictories:0,severe:0,loss:0,enemyLoss:0,damage:enemies.map(()=>0)}});
+      for(const variant of alternatives)variant.damageIndices=variant.enemies.map(foe=>enemies.findIndex(enemy=>enemy.apiId===foe.apiId));
+      prepared.push({id,prep,ammo:remainingAmmo,supplyBefore:{...supply},target:node.target,enemies,distribution,alternatives});
     }
     const used=supplyTracker.advance(map.nodes[id],profile.area);
     supply=supplyTracker.snapshot();
@@ -453,7 +478,17 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   // affects subsequent HP and retreat but is not a failed friendly attack.
   const attackableSteps=prepared.filter(step=>step.prep.kind!=='aerialRaid').length;
   if(!attackableSteps)return unknown('所选路线只有空袭，缺少可比较的交战节点',threats);
-  const destination=chosen.path.nodes.at(-1);
+  const context={fleet,steps:prepared,path:chosen.path.nodes,branchUncertain:!_singleBranch&&candidates.length>1,
+    refineNodeThreats:evidence.paths.length===1&&series?.includeThreats!==false,supplyEstimates:supplyTracker.estimates,threats,warnings,
+    samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,now,timeMs};
+  series?.runs.set(branch,context);
+  return simulatePrepared(context,seed,start);
+}
+function simulatePrepared({fleet,steps,path,branchUncertain,refineNodeThreats,supplyEstimates,threats,warnings:initialWarnings,
+  samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,now,timeMs},seed,start){
+  const warnings=new Set(initialWarnings);
+  const prepared=steps.map(step=>({...step,observed:{visits:0,sVictories:0,severe:0,loss:0,enemyLoss:0,damage:step.enemies.map(()=>0)}}));
+  const destination=path.at(-1);
   const targetBattle=prepared.find(step=>step.target&&step.id===destination);
   const targetResults=targetBattle?{id:destination,visits:0,sVictories:0,flagshipSunk:0,severe:0,flagshipDamage:0,fleetDamage:0,includeNight:targetBattle.prep.includeNight||targetBattle.prep.kind==='nightBattle'}:null;
   // Standard enemy fleets of 1–6 ships require 1, 1, 2, 2, 3, 4 sinkings
@@ -464,17 +499,32 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   if(targetResults&&objectiveIds)targetResults.objective={seen:0,sunk:0,allSunk:0};
   if(targetResults&&objectiveEnemyGroups)targetResults.objectiveGroups=Object.fromEntries(
     Object.keys(objectiveEnemyGroups).map(key=>[key,{seen:0,sunk:0}]));
-  let objectiveProgress=0,ran=0,completed=0,stoppedBeforeTarget=0;
+  let objectiveProgress=0,squaredProgress=0,ran=0,completed=0,stoppedBeforeTarget=0;
   const enrouteSevere=fleet.map(ship=>({shipId:ship.id,count:0}));
   const batches=[{progress:0,count:0},{progress:0,count:0}];
-  for(let sample=0;sample<samples;sample++){
-    const initial=fleet.map(s=>s.initialHp);
-    let hp=initial.slice(),stopped=false,specialUsed=false,reachedTarget=false,targetProgress=0,landBaseState={counts:{}};
+  // The workbench owns the complete battle key. Only raw sums cross worker
+  // boundaries, never a mutable fleet, an RNG or already averaged diagnostics.
+  const pathKey=path.join('>');
+  const save=()=>JSON.parse(JSON.stringify({ran,completed,stoppedBeforeTarget,objectiveProgress,squaredProgress,
+    batches,targetResults,enrouteSevere,nodes:prepared.map(step=>step.observed)}));
+  const restore=state=>{
+    ({ran,completed,stoppedBeforeTarget,objectiveProgress,squaredProgress}=state);
+    if(targetResults)Object.assign(targetResults,state.targetResults);
+    state.nodes.forEach((row,i)=>prepared[i].observed=row);
+    batches.splice(0,batches.length,...state.batches);
+    enrouteSevere.splice(0,enrouteSevere.length,...state.enrouteSevere);
+  };
+  const prior=checkpoints?.[pathKey];
+  if(prior?.ran===COMPARISON&&samples===FINAL)restore(JSON.parse(JSON.stringify(prior)));
+  const initial=fleet.map(s=>s.initialHp);
+  let limit=samples,backup=null,refinementTimedOut=false;
+  for(let sample=ran;sample<limit;sample++){
+    let hp=initial,stopped=false,specialUsed=false,reachedTarget=false,targetProgress=0,landBaseState={counts:{}};
     for(const step of prepared){
       const before=hp;
       const selected=step.distribution?observedFormations.choose(step.distribution,battle.random(nodeScenarioSeed(seed,sample,step.id+':enemy'))):null;
       const variant=selected?step.alternatives.find(row=>row.formation===selected):null;
-      const activePrep=variant?.prep||step.prep,activeEnemies=variant?.enemies||step.referenceEnemies;
+      const activePrep=variant?.prep||step.prep;
       const rng=battle.random(nodeScenarioSeed(seed,sample,step.id));
       const result=battle.runScenario(activePrep,rng,{initialHp:hp,ammo:Math.min(1,step.ammo*2),fuel:step.supplyBefore.fuel,specialUsed,landBaseState});
       if(result.status==='unknown')return unknown(`${step.id} 点战斗状态待确认`,threats);
@@ -524,7 +574,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       step.observed.loss+=fleet.reduce((sum,ship,i)=>sum+Math.max(0,(before[i]-hp[i])/ship.hp),0)/fleet.length;
       step.observed.enemyLoss+=result.enemyLost;
       step.observed.severe+=Number(result.severe);
-      result.damageByEnemy.forEach((damage,i)=>{const index=step.distribution?step.enemies.findIndex(enemy=>enemy.apiId===activeEnemies[i]?.apiId):i;
+      result.damageByEnemy.forEach((damage,i)=>{const index=variant?variant.damageIndices[i]:i;
         if(index>=0&&Number.isFinite(damage))step.observed.damage[index]+=damage;});
       // Count each severely damaged ship at the retreat point once per
       // departure. Multiple ships can be damaged in the same scenario.
@@ -541,11 +591,18 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
     const finished=reachedTarget||!stopped;
     completed+=Number(finished);stoppedBeforeTarget+=Number(!finished);
     const progress=finished?(targetBattle?targetProgress:1):0;
-    objectiveProgress+=progress;
+    objectiveProgress+=progress;squaredProgress+=progress*progress;
     const batch=batches[sample%2];batch.progress+=progress;batch.count++;
     ran++;
-    if(now()-start>timeMs)return unknown('战力计算超过时间预算',threats,'timeBudgetExceeded');
+    if(now()-start>timeMs){
+      if(!backup)return unknown('战力计算超过时间预算',threats,'timeBudgetExceeded');
+      restore(backup);refinementTimedOut=true;break;
+    }
+    if(adaptive&&samples===FINAL&&ran===FINAL&&needsMoreSamples(batches,objectiveProgress,squaredProgress,ran,targetResults)){
+      backup=save();limit=EXTENDED;
+    }
   }
+  if(checkpoints&&ran===COMPARISON)checkpoints[pathKey]=save();
   // Compare getting through the route and the final target's actual result.
   // Easy en-route victories cannot conceal an ineffective boss battle, and
   // repair costs after a successful boss battle cannot masquerade as retreat.
@@ -555,18 +612,16 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   // comparison. A combat target uses final flagship/fleet damage; a passive
   // target uses safe arrival. S victories and repair costs stay explicit in
   // diagnostics instead of being confused with en-route retreat.
-  const ownImpact=objectiveProgress/ran,enemyImpact=1-ownImpact;
+  const ownImpact=objectiveProgress/ran;
   if(targetResults){
     targetResults.flagshipDamage=targetResults.visits?targetResults.flagshipDamage/targetResults.visits:null;
     targetResults.fleetDamage=targetResults.visits?targetResults.fleetDamage/targetResults.visits:null;
   }
-  const balance=fromRatio((ownImpact+.05)/(enemyImpact+.05));
+  const balance=progressBalance(ownImpact);
   if(!balance)return unknown('战力资料不足',threats);
-  const batchRanks=batches.map(batch=>fromRatio((batch.progress/batch.count+.05)/
-    (1-batch.progress/batch.count+.05))?.rank);
-  const uncertain=batchRanks.some(rank=>rank!==balance.rank);
+  const uncertain=splitUncertain(batches,ownImpact);
   if(uncertain)warnings.add('不同参考场景的档位接近边界，结果可能变化');
-  if(evidence.paths.length===1){
+  if(refineNodeThreats){
     const select=(target,fallback)=>{
       const rows=prepared.filter(step=>!!step.target===target),ranked=rows.filter(step=>step.observed.visits>=8)
         .map(step=>({...step,score:(.45*step.observed.loss+.55*step.observed.severe)/step.observed.visits}))
@@ -590,14 +645,14 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   // These are the existing bounded scenario observations, not actual damage
   // forecasts or event probabilities. Unvisited nodes have no average.
   const diagnostics={journeys:{samples:ran,completed,stoppedBeforeTarget},enrouteSevere,target:targetResults,
-    ...(!_singleBranch&&candidates.length>1?{branchUncertain:true,representativePath:chosen.path.nodes}:{}),
-    supplyEstimates:supplyTracker.estimates,nodes:prepared.map(step=>({id:step.id,kind:step.prep.kind,...(step.prep.formationCompared?{formation:step.prep.ownFormation}:{}),supplyBefore:step.supplyBefore,
+    ...(branchUncertain?{branchUncertain:true,representativePath:path}:{}),
+    supplyEstimates,nodes:prepared.map(step=>({id:step.id,kind:step.prep.kind,...(step.prep.formationCompared?{formation:step.prep.ownFormation}:{}),supplyBefore:step.supplyBefore,
     visits:step.observed.visits,severe:step.observed.severe,
     ...(recordNodeVictories&&step.prep.kind!=='aerialRaid'?{sVictories:step.observed.sVictories}:{}),
     ownHpLoss:step.observed.visits?step.observed.loss/step.observed.visits:null,
     enemyHpLoss:step.prep.kind==='aerialRaid'||!step.observed.visits?null:
       step.observed.enemyLoss/step.observed.visits}))};
-  return {status:'estimated',balance,threats,reasons:[...warnings],samples:ran,uncertain,diagnostics,
-    path:chosen.path.nodes,elapsedMs:now()-start};
+  return {status:'estimated',balance,threats,reasons:[...warnings],samples:ran,uncertain,diagnostics,...(refinementTimedOut?{refinementTimedOut}:{}),
+    path,elapsedMs:now()-start};
 }
-module.exports={LIMITS,enemyFormation,chooseMixedFormation,groundReferenceSlots,laterBattleExists,preflightAlternatives,advanceSupply,spottingAtNode,friendlyNightContact,combineBranches,evaluateRoute};
+module.exports={LIMITS,enemyFormation,chooseMixedFormation,groundReferenceSlots,laterBattleExists,preflightAlternatives,advanceSupply,spottingAtNode,friendlyNightContact,combineBranches,evaluateRoute,evaluateRouteSeeds};

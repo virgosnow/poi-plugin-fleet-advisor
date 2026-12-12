@@ -4,18 +4,9 @@
 // in the workbench. Every iteration yields so a list of bounded simulations
 // cannot monopolize the renderer; a changed snapshot cancels the batch.
 const {assessCombat}=require('./combat_assessment');
+const {COMPARISON,finalForecast}=require('../domain/combat/forecast_samples');
 const {valid:validComparison,preservesRouting,improvesOrMatches}=require('./joint_fitting_comparison');
 const {balancedHybridImprovement,preservesBranchOutcomes,preservesEnrouteParity}=require('./surface_air_comparison');
-
-async function refineBorderlineCombat(reading,input,assess){
-  if(reading?.status==='estimated'&&reading.uncertain){
-    try{
-      const refined=await assess({...input,dirty:false,samples:64});
-      if(refined?.status==='estimated')return refined;
-    }catch(_error){/* Retain the completed first pass on a transient failure. */}
-  }
-  return reading;
-}
 
 function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
   yieldControl=()=>new Promise(resolve=>setTimeout(resolve,0))}={}){
@@ -58,7 +49,8 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         if(selectLandBaseCombat&&proposal&&!taskProposal){
           const selected=await selectLandBaseCombat({store,report,option,proposal});
           outcomes[option.key]={...selected.assessment,landBaseProposal:selected.proposal};
-        }else outcomes[option.key]=await assess({store,report,option,dirty:false,landBases:proposal?.bases||proposal});
+        }else outcomes[option.key]=await assess({store,report,option,dirty:false,landBases:proposal?.bases||proposal,
+          ...(option.key===priorityKey?finalForecast:{samples:COMPARISON})});
         if(taskProposal)outcomes[option.key]={...outcomes[option.key],landBaseProposal:taskProposal};
         if(isCancelled())return null;
         let chosen=outcomes[option.key].landBaseProposal||proposal;
@@ -107,16 +99,6 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
             chosen=reviewed.proposal;
           }
         }
-        // Only final borderline verdicts receive a second, larger population;
-        // preserve the original complete result if the bounded retry times out.
-        if(outcomes[option.key]?.status==='estimated'&&outcomes[option.key].uncertain){
-          await yieldControl();if(isCancelled())return null;
-          const finalProposal=outcomes[option.key].landBaseProposal||proposal;
-          const reading=await refineBorderlineCombat(outcomes[option.key],
-            {store,report,option,landBases:finalProposal?.bases||finalProposal},assess);
-          if(outcomes[option.key].landBaseProposal)outcomes[option.key]={...reading,landBaseProposal:finalProposal};
-          else outcomes[option.key]=reading;
-        }
         if(isCancelled())return null;
         onPrepared?.(option,{slots:merged,report,combat:outcomes[option.key],
           landBaseProposal:outcomes[option.key].landBaseProposal||proposal});
@@ -133,4 +115,4 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
 }
 
 const assessRouteChoices=(args,dependencies)=>createRouteCombatAssessor(dependencies)(args);
-module.exports={createRouteCombatAssessor,assessRouteChoices,refineBorderlineCombat};
+module.exports={createRouteCombatAssessor,assessRouteChoices};

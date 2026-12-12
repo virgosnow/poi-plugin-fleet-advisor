@@ -303,19 +303,31 @@ function canAct(actor,hp,phase){
   if(phase==='shelling'&&actor.carrier&&((actor.stype===18||actor.armoredCarrier)?isSevere(actor,hp):medium(actor,hp)))return false;
   return true;
 }
-function targetPool(actor,other,otherHp,phase){
-  const living=other.map((s,i)=>({s,i})).filter(x=>otherHp[x.i]>0);
-  if(phase==='air')return living.filter(x=>!x.s.submarine&&(actor.side==='own'||!x.s.installation));
-  if(phase==='torpedo'||phase==='openingTorpedo')return living.filter(x=>!x.s.submarine&&!x.s.installation);
-  if(phase==='openingAsw'||phase==='asw'||phase==='nightAsw')return living.filter(x=>x.s.submarine);
-  if(phase==='night'){
-    const subs=living.filter(x=>x.s.submarine);
-    if(actor.nightAswCapable&&subs.length)return subs;
-    return living.filter(x=>!x.s.submarine&&(!x.s.installation||actor.side==='own'&&actor.ground?.[x.i]?.night?.eligible!==false));
+function attackPhase(actor,other,hp,phase){
+  const night=phase==='night';
+  if(night?actor.nightAswCapable:actor.aswCapable)
+    for(let i=0;i<other.length;i++)if(other[i].submarine&&hp[i]>0)return night?'nightAsw':'asw';
+  return phase;
+}
+// Keep defender order and the exact RNG draw, without allocating a ship
+// wrapper for every possible target on every turn.
+function pickTarget(actor,other,hp,phase,rng){
+  const surface=phase==='shelling'||phase==='night';
+  const asw=phase==='openingAsw'||phase==='asw'||phase==='nightAsw'||
+    surface&&attackPhase(actor,other,hp,phase)!==phase;
+  const indices=[];
+  for(let i=0;i<other.length;i++){
+    const ship=other[i];
+    if(!(hp[i]>0)||!!ship.submarine!==asw)continue;
+    if(ship.installation&&!asw){
+      if(actor.side!=='own'||!surface&&phase!=='air')continue;
+      if(surface&&actor.ground?.[i]?.[phase==='night'?'night':'day']?.eligible===false)continue;
+    }
+    indices.push(i);
   }
-  const subs=living.filter(x=>x.s.submarine);
-  if(subs.length&&actor.aswCapable)return subs;
-  return living.filter(x=>!x.s.submarine&&(!x.s.installation||actor.side==='own'&&actor.ground?.[x.i]?.day?.eligible!==false));
+  if(!indices.length)return null;
+  const i=pick(indices,rng);
+  return {s:other[i],i};
 }
 // Approximate protection on lethal normal hits, not a simulation of red
 // fatigue, damage-control equipment or a promise against sinking.
@@ -439,9 +451,9 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
       enemy:practiceNightContact.activate(surviving(contact.enemy,ehp),state,'enemy',rng)};
   };
   const fire=(attacker,attackerHp,defenders,defenderHp,phase,formation,power,record,selectionHp=defenderHp,spotting)=>{
-    const targets=targetPool(attacker,defenders,selectionHp,phase);
-    if(!targets.length||!canAct(attacker,attackerHp,phase))return;
-    const target=pick(targets,rng);
+    if(!canAct(attacker,attackerHp,phase))return;
+    const target=pickTarget(attacker,defenders,selectionHp,phase,rng);
+    if(!target)return;
     // Aircraft-to-installation damage is not yet modelled. Count this as a
     // wasted launch rather than retargeting a surface ship or fabricating
     // installation damage, making the reference explicitly conservative.
@@ -609,8 +621,8 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
     startNightContact();
     const rounds=Math.max(own.length,enemy.length);
     for(let i=0;i<rounds;i++){
-      if(i<own.length){const phase=targetPool(own[i],enemy,ehp,'night')[0]?.s.submarine?'nightAsw':'night';ownTurn(i,phase);}
-      if(i<enemy.length){const phase=targetPool(enemy[i],own,ohp,'night')[0]?.s.submarine?'nightAsw':'night';enemyAttack(i,phase);}
+      if(i<own.length){const phase=attackPhase(own[i],enemy,ehp,'night');ownTurn(i,phase);}
+      if(i<enemy.length){const phase=attackPhase(enemy[i],own,ohp,'night');enemyAttack(i,phase);}
     }
   }else{
     if(prepared.landBase?.waves?.length){
@@ -669,9 +681,9 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
           stage=label;const n=Math.max(a.length,order.length);
           for(let j=0;j<n;j++){
             if(!select(ehp).some(hp=>hp>0))break;
-            if(j<a.length){const i=a[j].i,eligible=select(ehp),phase=targetPool(own[i],enemy,eligible,'shelling')[0]?.s.submarine?'asw':'shelling';
+            if(j<a.length){const i=a[j].i,eligible=select(ehp),phase=attackPhase(own[i],enemy,eligible,'shelling');
               ownTurn(i,phase,()=>select(ehp));}
-            if(j<order.length){const i=order[j].i,phase=targetPool(enemy[i],own,ohp,'shelling')[0]?.s.submarine?'asw':'shelling';enemyAttack(i,phase);}
+            if(j<order.length){const i=order[j].i,phase=attackPhase(enemy[i],own,ohp,'shelling');enemyAttack(i,phase);}
           }
         };
         // Against an enemy combined fleet the escort shelling precedes the
@@ -687,8 +699,8 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
         if(own.some(s=>s.battleship)||enemy.some(s=>s.battleship)){
           stage='secondShell';
           for(let i=0;i<Math.max(own.length,prepared.mainCount);i++){
-            if(i<own.length){const phase=targetPool(own[i],enemy,ehp,'shelling')[0]?.s.submarine?'asw':'shelling';ownTurn(i,phase);}
-            if(i<prepared.mainCount){const phase=targetPool(enemy[i],own,ohp,'shelling')[0]?.s.submarine?'asw':'shelling';enemyAttack(i,phase);}
+            if(i<own.length){const phase=attackPhase(own[i],enemy,ehp,'shelling');ownTurn(i,phase);}
+            if(i<prepared.mainCount){const phase=attackPhase(enemy[i],own,ohp,'shelling');enemyAttack(i,phase);}
           }
         }
         if(prepared.includeNight){
@@ -700,21 +712,21 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
           stage='night';
           startNightContact();
           for(let i=0;i<Math.max(own.length,size);i++){
-            if(i<own.length){const phase=targetPool(own[i],enemy,select(ehp),'night')[0]?.s.submarine?'nightAsw':'night';ownTurn(i,phase,()=>select(ehp));}
-            if(i<size){const id=start+i,phase=targetPool(enemy[id],own,ohp,'night')[0]?.s.submarine?'nightAsw':'night';enemyAttack(id,phase);}
+            if(i<own.length){const phase=attackPhase(own[i],enemy,select(ehp),'night');ownTurn(i,phase,()=>select(ehp));}
+            if(i<size){const id=start+i,phase=attackPhase(enemy[id],own,ohp,'night');enemyAttack(id,phase);}
           }
         }
       }else{
       const a=ordered(own),b=ordered(enemy),n=Math.max(a.length,b.length);
       stage='shelling';
       for(let j=0;j<n;j++){
-        if(j<a.length){const i=a[j].i,phase=targetPool(own[i],enemy,ehp,'shelling')[0]?.s.submarine?'asw':'shelling';ownTurn(i,phase);}
-        if(j<b.length){const i=b[j].i,phase=targetPool(enemy[i],own,ohp,'shelling')[0]?.s.submarine?'asw':'shelling';enemyAttack(i,phase);}
+        if(j<a.length){const i=a[j].i,phase=attackPhase(own[i],enemy,ehp,'shelling');ownTurn(i,phase);}
+        if(j<b.length){const i=b[j].i,phase=attackPhase(enemy[i],own,ohp,'shelling');enemyAttack(i,phase);}
       }
       if(own.some(s=>s.battleship)||enemy.some(s=>s.battleship))for(let i=0;i<Math.max(own.length,enemy.length);i++){
         stage='secondShell';
-        if(i<own.length){const phase=targetPool(own[i],enemy,ehp,'shelling')[0]?.s.submarine?'asw':'shelling';ownTurn(i,phase);}
-        if(i<enemy.length){const phase=targetPool(enemy[i],own,ohp,'shelling')[0]?.s.submarine?'asw':'shelling';enemyAttack(i,phase);}
+        if(i<own.length){const phase=attackPhase(own[i],enemy,ehp,'shelling');ownTurn(i,phase);}
+        if(i<enemy.length){const phase=attackPhase(enemy[i],own,ohp,'shelling');enemyAttack(i,phase);}
       }
       stage='torpedo';
       const beforeOwn=ohp.slice(),beforeEnemy=ehp.slice(),afterOwn=ohp.slice(),afterEnemy=ehp.slice();
@@ -725,8 +737,8 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
         stage='night';
         startNightContact();
         for(let i=0;i<Math.max(own.length,enemy.length);i++){
-          if(i<own.length){const phase=targetPool(own[i],enemy,ehp,'night')[0]?.s.submarine?'nightAsw':'night';ownTurn(i,phase);}
-          if(i<enemy.length){const phase=targetPool(enemy[i],own,ohp,'night')[0]?.s.submarine?'nightAsw':'night';enemyAttack(i,phase);}
+          if(i<own.length){const phase=attackPhase(own[i],enemy,ehp,'night');ownTurn(i,phase);}
+          if(i<enemy.length){const phase=attackPhase(enemy[i],own,ohp,'night');enemyAttack(i,phase);}
         }
       }
       }

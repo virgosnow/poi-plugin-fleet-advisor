@@ -440,6 +440,49 @@ test('an explicitly refined evaluation runs more paired reference scenarios',()=
   assert.equal(result.diagnostics.journeys.samples,64);
   assert.equal(assess(f,p,{samples:100000}).status,'unknown');
 });
+test('a selected route continues the same sample stream from the 256-journey comparison',t=>{
+  const f=fixture({count:2}),p=profile('1-1','雷巡流'),checkpoints={};
+  const battle=require('../../../src/domain/combat/combat_battle'),original=battle.runScenario;
+  let departures=0;
+  t.mock.method(battle,'runScenario',(prep,rng,options)=>{
+    if(options?.initialHp&&!prep.includeNight)departures++;
+    return original(prep,rng,options);
+  });
+  const first=assess(f,p,{samples:256,checkpoints});
+  assert.equal(first.samples,256);assert.equal(departures,256);
+  const saved=JSON.stringify(checkpoints);
+  const resumed=assess(f,p,{samples:1024,checkpoints});
+  assert.equal(departures,1024);assert.equal(JSON.stringify(checkpoints),saved);
+  assert.deepEqual(resumed,assess(f,p,{samples:1024}));
+  assert.equal(departures,2048);
+});
+test('adaptive forecasts extend unstable samples in place and keep exactly 1024 on refinement timeout',t=>{
+  const f=fixture({count:2}),p=profile('1-1','雷巡流'),battle=require('../../../src/domain/combat/combat_battle');
+  const original=battle.runScenario;
+  let departures=0,period=2;
+  t.mock.method(battle,'runScenario',(prep,rng,options)=>{
+    if(!options?.initialHp)return original(prep,rng,options);
+    const stop=!prep.includeNight&&++departures%period!==0;
+    return {status:'estimated',ownHp:options.initialHp.map(hp=>stop?1:hp),enemyHp:prep.foes.map(()=>0),
+      enemyLost:1,severe:stop,specialUsed:false,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  const options={samples:1024,adaptive:true};
+  const full=assess(f,p,options);
+  assert.equal(full.samples,4096);assert.equal(departures,4096);
+  assert.equal(full.diagnostics.target.visits,2048);
+  departures=0;
+  const fallback=assess(f,p,{...options,now:()=>departures>1030?1e6:0});
+  assert.equal(fallback.refinementTimedOut,true);assert.equal(fallback.samples,1024);
+  departures=0;
+  const exact=assess(f,p,{samples:1024});
+  assert.deepEqual(fallback.diagnostics,exact.diagnostics);
+  assert.deepEqual(fallback.balance,exact.balance);
+  period=32;departures=0;
+  const scarce=assess(f,p,options);
+  assert.equal(scarce.samples,4096);assert.equal(scarce.diagnostics.target.visits,128);
+  period=1;departures=0;
+  assert.equal(assess(f,p,options).samples,1024);assert.equal(departures,1024);
+});
 test('sortie night contact recognizes confirmed air disadvantage and opening-night battles',()=>{
   const {friendlyNightContact}=require('../../../src/domain/combat/route_estimate');
   const own={candidates:[{shipIndex:0,rate:.6,bonus:5}]};
@@ -505,6 +548,10 @@ test('route evaluation actually simulates both weighted paths with their own his
     assert.deepEqual(result.diagnostics.branches.map(row=>row.weight),[.8,.2]);
     assert.deepEqual(result.diagnostics.branches.map(row=>row.path),[['A','C'],['B','C']]);
     assert(result.diagnostics.branches.every(row=>row.journeys.samples===32));
+    const {evaluateRouteSeeds}=require('../../../src/domain/combat/route_estimate');
+    const seeds=[23,7,9,23];
+    const readings=evaluateRouteSeeds(f.store,f.scheme,p,{route:{area:p.area},now:()=>0},seeds);
+    assert.deepEqual(readings,seeds.map(seed=>assess(f,p,{seed})));
     plans.planningPath=()=>({chance:{probability:null}});
     const unknown=assess(f,p);
     assert.equal(unknown.status,'estimated');assert.equal(unknown.diagnostics.branches,undefined);

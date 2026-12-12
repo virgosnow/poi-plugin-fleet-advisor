@@ -1,5 +1,6 @@
 'use strict';
 const combatAssessment=require('./combat_assessment');
+const {finalForecast}=require('../domain/combat/forecast_samples');
 const landBaseRecommendation=require('../recommendation/land_base');
 const routePlans=require('../domain/routes/route_plans');
 const snapshots=require('./snapshots');
@@ -76,7 +77,7 @@ function selectionKey({store,report,option,proposal}){
       option.strategy?.paths||option.paths||option.nodes,proposal])).digest('hex');
   }catch(_){return null;}
 }
-function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCombat,
+function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCombat,finalize=false,
   prioritize=(...args)=>landBaseRecommendation.prioritizeTargets(...args),
   aircraft=(...args)=>landBaseRecommendation.aircraftAlternatives(...args),
   paths=routePlans,now=()=>performance.now(),budgetMs=5000}={}){
@@ -91,7 +92,7 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
     let bases=sortBases(store,Array.isArray(proposal)?proposal:proposal?.bases);
     const warnings=Array.isArray(proposal?.warnings)?proposal.warnings:[];
     if(!Array.isArray(bases)||!bases.some(base=>base.targets?.some(Boolean))){
-      return {assessment:assess({store,report,option,dirty:false,landBases:bases}),proposal:{bases,warnings}};
+      return {assessment:assess({store,report,option,dirty:false,landBases:bases,...(finalize?finalForecast:{})}),proposal:{bases,warnings}};
     }
     const routeNodes=paths.orderedPathNodes(paths.fleetPaths(report.route,option));
     bases=landBaseRecommendation.improveSurfacePatrols(store,{area:report.route?.area,routeNodes,bases,scheme:report.scheme});
@@ -207,6 +208,14 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
       if(exhausted){incomplete=true;best.proposal.warnings=[...new Set([...best.proposal.warnings,'基地飞机组合比较超时，已保留此前方案，请重试'])];}
     }else if(valid(original)){
       incomplete=true;best.proposal.warnings=[...new Set([...best.proposal.warnings,'基地飞机组合比较超时，已保留此前方案，请重试'])];
+    }
+    // Only the winner pays for the display population. Use the same worker
+    // and snapshot, even if the aircraft search ran out of comparison time.
+    if(finalize&&best.assessment?.status==='estimated'){
+      const reading=assess({store,report,option,landBases:best.proposal.bases,...finalForecast});
+      if(reading.status==='estimated')best.assessment=reading;
+      else incomplete=true;
+      if(reading.refinementTimedOut)incomplete=true;
     }
     if(incomplete||interrupted)best.incomplete=true;
     if(key&&!best.incomplete&&best.assessment?.status==='estimated'){if(cache.size>=8)cache.delete(cache.keys().next().value);cache.set(key,best);}
