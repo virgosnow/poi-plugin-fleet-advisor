@@ -3,7 +3,7 @@ const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const plans=require('../domain/routes/route_plans');
 const land=require('./land_base');
 const {createLandBaseCombatSelector}=require('../application/land_base_combat_choice');
-const {assessCombat,assessVictorySeeds}=require('../application/combat_assessment');
+const {assessCombat,assessVictorySeeds,assessComparison,simulationCache}=require('../application/combat_assessment');
 const {preservesRouting}=require('../application/joint_fitting_comparison');
 const draftFleet=require('../application/draft_fleet');
 const {equipmentForFleet}=require('./loadout/equipment_borrowing');
@@ -153,7 +153,43 @@ function sampleOutcome(d,basis,goal){
   return {wins:wins*basis.probability,arrivals:arrivals*basis.probability};
 }
 
-function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,dispatchReviewBatches=512}={}){
+// Each preset keeps a squadron on the objective. The other squadron may
+// cover one or two nodes. The two lower-route fleets share a path but have
+// different needs. Never apply a preset to an adaptive or changed path.
+const dispatchPresets={
+  'guide:6-5-01':{path:'BFIJM',waves:['FI']},
+  'guide:6-5-02':{path:'BFIJM',waves:['II']},
+  'guide:6-5-04':{path:'BCDGM',waves:['DD','CC']},
+  'guide:6-5-06':{path:'ACDGM',waves:['CC','GG']}
+};
+function presetDispatches(option,paths,bases,risks,forward,samples){
+  const preset=dispatchPresets[option.key],teams=bases.filter(base=>base.mode===1&&base.targets?.some(Boolean));
+  if(!preset||paths.length!==1||paths[0].join('')!==preset.path||teams.length!==2||teams.some(b=>b.targetsLocked))return null;
+  const anchor=teams.find(b=>b.targets.every(id=>id==='M'))||teams[0];
+  const cover=targets=>bases.map(b=>!teams.includes(b)?b:{...b,targets:b===anchor?['M','M']:targets});
+  const options=[cover(['M','M']),...preset.waves.map(pair=>cover([...pair]))];
+  // Reserve one additional trial for a fleet-specific hazard. Prefer a real
+  // refit from the planner (notably ASW), then a reachable concentrated wave.
+  const threat=risks.find(r=>r.severe>=samples*.1&&!teams.some(b=>b.targets.includes(r.id))&&
+    !preset.waves.some(pair=>pair.includes(r.id)));
+  if(threat){
+    const refit=forward.changed&&[forward.bases,...(forward.alternatives||[])].find(candidate=>
+      candidate.some(base=>base.targets?.includes(threat.id)));
+    options.push(refit||cover([threat.id,threat.id]));
+  }
+  return options;
+}
+
+// Only numeric sums for an exact prefix of the deterministic seed series
+// survive a search. Allocation, route checks and plan validation still run.
+function victoryCache(store,option,goal){
+  const context=simulationCache(store,'landBaseVictory',4096);
+  if(!context)return null;
+  return {table:context.table,key:plan=>context.key(plan.report.scheme,plan.dispatch.bases,
+    [option,goal.rank,goal.destination,plan.report.route,plan.report.metrics,plan.basis])};
+}
+
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,dispatchReviewBatches=64}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
   const report=row=>({valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}});
@@ -162,7 +198,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   if(bases?.length){
     const area=ordinary.route.area,routeNodes=plans.orderedPathNodes(baseline.paths);
     const proposed=land.recommendLandBases(store,{area,routeNodes,scheme:ordinary.scheme,bases});
-    proposal=createLandBaseCombatSelector()({store,report:report(ordinary),option,proposal:proposed}).proposal;
+    proposal=createLandBaseCombatSelector({assess:assessComparison})({store,report:report(ordinary),option,proposal:proposed}).proposal;
     if(proposal?.bases)proposal={...proposal,bases:land.improveSurfacePatrols(store,{area,routeNodes,scheme:ordinary.scheme,bases:proposal.bases})};
     if(!proposal?.bases||!land.validatePlan(store,{area,scheme:ordinary.scheme,bases:proposal.bases}).valid)return ordinary;
   }
@@ -170,22 +206,24 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   if(proposal){
     const active=base=>base.mode===1&&base.targets?.some(Boolean)&&!base.targetsLocked;
     const boss=goal.destination;
-    const concentrated=proposal.bases.map(base=>active(base)?{...base,targets:[boss,boss]}:base);
-    const options=[concentrated];
-    const reading=assess({store,report:report(ordinary),option,landBases:proposal.bases,samples:64});
+    const compare=assess===assessCombat?assessComparison:assess;
+    const reading=compare({store,report:report(ordinary),option,landBases:proposal.bases,samples:64});
     const forward=land.prioritizeTargets(store,{area:ordinary.route.area,routeNodes:plans.orderedPathNodes(baseline.paths),
       scheme:ordinary.scheme,bases:proposal.bases,diagnostics:reading?.diagnostics});
-    if(forward.changed)options.push(forward.bases,...(forward.alternatives||[]));
     const routeNodes=new Set(plans.orderedPathNodes(baseline.paths));
     const risks=(reading?.diagnostics?.nodes||[]).filter(node=>node.id!==boss&&routeNodes.has(node.id)&&
       Number.isInteger(node.visits)&&node.visits>0&&Number.isInteger(node.severe)&&node.severe>0&&node.severe<=node.visits)
       .sort((a,b)=>b.severe-a.severe).slice(0,2);
-    for(const base of proposal.bases.filter(active))for(const risk of risks){
+    const presets=ordinary.route.area==='6-5'&&boss==='M'&&
+      presetDispatches(option,baseline.paths,proposal.bases,risks,forward,reading?.diagnostics?.journeys?.samples);
+    const options=presets||[proposal.bases.map(base=>active(base)?{...base,targets:[boss,boss]}:base)];
+    if(!presets&&forward.changed)options.push(forward.bases,...(forward.alternatives||[]));
+    if(!presets)for(const base of proposal.bases.filter(active))for(const risk of risks){
       // Concentrating both waves is a candidate, not a promise that this
       // squadron can attack the node; validation and simulation decide.
       options.push(proposal.bases.map(item=>item===base?{...item,targets:[risk.id,risk.id]}:item));
     }
-    if(risks.length===2){
+    if(!presets&&risks.length===2){
       const order=plans.orderedPathNodes(baseline.paths),targets=risks.map(risk=>risk.id)
         .sort((a,b)=>order.indexOf(a)-order.indexOf(b));
       for(const base of proposal.bases.filter(active))
@@ -200,6 +238,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       seen.add(key);dispatches.push({...proposal,bases:variant});
     }
   }
+  const cache=proposal&&assess===assessCombat?victoryCache(store,option,goal):null;
   const plansByFit=new Map();
   function register({name,row}){
     const key=fitKey(row.scheme);
@@ -221,6 +260,15 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const inputs=[],items=[];
     for(const [index,plan] of plans.entries()){
       inputs.push({report:plan.report,basis:plan.basis,landBases:plan.dispatch?.bases});
+      if(cache&&plan.batches<until){
+        plan.cacheKey??=cache.key(plan);
+        const saved=cache.table.lookup(plan.cacheKey+':'+until);
+        if(saved&&saved.wins>=0&&saved.wins<=saved.arrivals&&saved.arrivals<=64*until&&
+          Number.isFinite(saved.wins)&&Number.isFinite(saved.arrivals)){
+          plan.batches=until;plan.wins=saved.wins;plan.arrivals=saved.arrivals;
+          continue;
+        }
+      }
       for(let i=plan.batches;i<until;i++)items.push([index,seeds[i]]);
     }
     if(!items.length)return plans;
@@ -232,7 +280,13 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       if(!reading){failed.add(plan);continue;}
       plan.batches++;plan.wins+=reading.wins;plan.arrivals+=reading.arrivals;
     }
-    return plans.filter(p=>!failed.has(p));
+    const complete=plans.filter(p=>!failed.has(p));
+    if(cache)for(const index of new Set(items.map(item=>item[0]))){
+      const plan=plans[index];
+      if(!failed.has(plan)&&plan.batches===until)
+        cache.table.put(plan.cacheKey+':'+until,{wins:plan.wins,arrivals:plan.arrivals});
+    }
+    return complete;
   }
   const ranked=(a,b)=>b.wins-a.wins||b.arrivals-a.arrivals;
   const original=plansByFit.get(fitKey(ordinary.scheme))[0];
@@ -312,12 +366,12 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       best=[best,...measured].sort(ranked)[0];
     }
   }
-  // Hold the winning fleet fixed and resolve close airbase dispatches on many
-  // more paired departures. Do not compare totals from different sample sizes
-  // or re-rank other fleets against this longer, conditional comparison.
-  if(dispatches.length>1&&batches>=32&&dispatchReviewBatches>batches){
+  // Extend only a close pair on the winning fleet, using the same seed prefix.
+  // At low win rates a flat two-point band can admit even a zero-win plan.
+  if(dispatches.length>1&&best.wins>0&&batches>=32&&dispatchReviewBatches>batches){
+    const margin=Math.min(64*batches*.02,best.wins*.2);
     const close=completed.filter(p=>p.row===best.row&&p.dispatch&&
-      best.wins-p.wins<=64*batches*.02).sort(ranked).slice(0,4);
+      best.wins-p.wins<=margin).sort(ranked).slice(0,2);
     if(close.length>1){
       // A failed or interrupted review must not leave partial counts mixed
       // with the initial equal-sized comparison.

@@ -313,6 +313,59 @@ test('close dispatches on the winning fleet get a longer paired comparison, and 
   assert.deepEqual(locked.proposal.bases[0].targets,['C','M']);assert.equal(locked.samples,2048);
 });
 
+test('6-5 keeps all guide paths, protects locks and adds dispatches only for observed hazards',t=>{
+  const land=require('../../src/recommendation/land_base');
+  t.mock.method(plans,'fleetPaths',(_route,option)=>option.paths);
+  t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
+  t.mock.method(land,'recommendLandBases',(_store,{bases})=>({bases,warnings:[]}));
+  t.mock.method(land,'prioritizeTargets',()=>({changed:false}));
+  let unreachable=null;
+  t.mock.method(land,'validatePlan',(_store,{bases})=>({valid:!bases.some(b=>b.targets.includes(unreachable))}));
+  const options=plans.recommendedOptions('6-5').filter(o=>!o.fallback);
+  const fit=candidate('search',[1],[11]);fit.row.route.area='6-5';
+  const run=(option,nodes=[],lock=false)=>{
+    const bases=[{rid:1,mode:1,targets:['M','M']},{rid:2,mode:1,targets:lock?['F','F']:['M','M'],targetsLocked:lock},
+      {rid:3,mode:2,targets:[]}];
+    const assess=({samples})=>({diagnostics:{journeys:{samples},nodes,target:{id:'M',visits:50,sVictories:10}}});
+    const plan=choosePlan({},option,[fit],bases,{rank:'S',destination:'M'},{assess,batches:1}).questPlan;
+    const assignments=plan.comparisons.map(c=>c.targets||plan.proposal.bases.map(b=>b.targets));
+    assert(assignments.every(targets=>!targets[2].length));
+    return assignments.map(targets=>targets.slice(0,2).map(pair=>pair.join('')).join('+'));
+  };
+  assert.deepEqual(options.map(o=>run(o)),[['MM+MM','MM+FI'],['MM+MM','MM+II'],
+    ['MM+MM','MM+DD','MM+CC'],['MM+MM','MM+CC','MM+GG']]);
+  assert.deepEqual(run(options[1],[{id:'B',severe:6,visits:64}]),['MM+MM','MM+II']);
+  assert.deepEqual(run(options[1],[{id:'B',severe:12,visits:64}]),['MM+MM','MM+II','MM+BB']);
+  assert.deepEqual(run(options[0],[],true),['MM+FF']);
+  unreachable='F';assert.deepEqual(run(options[0]),['MM+MM']);
+  assert.deepEqual(run({...options[1],paths:[['C','M']]}),['MM+MM']);
+});
+
+test('only two close nonzero dispatches extend to 4096 with paired seeds, including low-rate ties',t=>{
+  const land=require('../../src/recommendation/land_base');
+  t.mock.method(plans,'fleetPaths',()=>[['C','D','M']]);t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
+  t.mock.method(land,'recommendLandBases',(_store,{bases})=>({bases,warnings:[]}));
+  t.mock.method(land,'validatePlan',()=>({valid:true}));
+  const fit=candidate('search',[1],[11]),bases=[{rid:1,mode:1,targets:['C','M']}];
+  function run(counts){
+    const seen=new Map();
+    const assess=({samples,landBases,seed})=>{
+      const key=landBases[0].targets.join('');
+      if(!seen.has(key))seen.set(key,[]);
+      const seeds=seen.get(key);if(seed!==undefined)seeds.push(seed);
+      return {diagnostics:{journeys:{samples},nodes:[{id:'C',visits:60,severe:10},{id:'D',visits:55,severe:8}],
+        target:{id:'M',visits:40,sVictories:seeds.length<=(counts[key]||0)?1:0}}};
+    };
+    const plan=choosePlan({}, {},[fit],bases,{rank:'S',destination:'M'},{assess,batches:32}).questPlan;
+    const extended=plan.comparisons.filter(c=>c.samples===4096);
+    if(extended.length)assert.deepEqual(seen.get('CM'),seen.get('MM'));
+    return extended.length;
+  }
+  assert.equal(run({}),0);
+  assert.equal(run({CM:16,MM:3}),0);
+  assert.equal(run({CM:16,MM:16,CC:16,DD:16}),2);
+});
+
 test('final reserve includes candidates with distinct ASW and ground capabilities',()=>{
   const base=candidate('base',[1],[1]).row,asw=candidate('asw',[2],[2]).row,ground=candidate('ground',[3],[3]).row;
   base.scores={openingAswCount:1,groundAttack:{bonus:10}};

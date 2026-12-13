@@ -4,6 +4,44 @@ const {CalculationCache,withCalculationCache,calculationTable}=require('../../sr
 const {RecommendationCache}=require('../../src/infrastructure/cache/recommendation_cache');
 const {canEquip}=require('../../src/domain/fleet/equipment_rules');
 const fixture=require('../helpers/workbench_fixture');
+
+test('airbase comparisons reuse only complete matched seed totals and revalidate every allocation',t=>{
+  const create=storage(t),land=require('../../src/recommendation/land_base');
+  const {choosePlanSteps}=require('../../src/recommendation/boss_victory');
+  const {store,option,report,landBases}=require('../helpers/air_support_fixture')();
+  t.mock.method(land,'recommendLandBases',(_store,{bases})=>({bases,warnings:[]}));
+  const check=t.mock.method(land,'validatePlan');
+  const goal={rank:'S',destination:'M'};
+  function run(fail=false){
+    const visits=[],cache=create();
+    const steps=choosePlanSteps(store,option,[{name:'search',row:report}],landBases,goal,{batches:32});
+    const plan=withCalculationCache(cache,()=>{
+      let step=steps.next();
+      while(!step.done){
+        const {kind,items}=step.value;visits.push([kind,items.length]);
+        step=steps.next(items.map((_,i)=>fail&&kind==='boss-dispatch'&&i===0?null:{wins:2,arrivals:20}));
+      }
+      return step.value.questPlan;
+    });
+    return {visits,plan};
+  }
+  const incomplete=run(true);assert.equal(incomplete.plan.samples,2048);
+  const complete=run();assert.deepEqual(complete.visits,[['boss-dispatch',32]]);
+  assert.equal(complete.plan.samples,4096);
+  check.mock.resetCalls();
+  assert.deepEqual(run(),{visits:[],plan:complete.plan});assert(check.mock.callCount()>0);
+  store.info.equips[900]={...store.info.equips[11],api_id:900};
+  assert.deepEqual(run(),{visits:[],plan:complete.plan});
+  for(const mutate of [
+    ()=>{store.info.equips[110].api_alv--;},
+    ()=>{store.info.airbaseRelocations=[{itemId:9999}];},
+    ()=>{store.info.maps={65:{api_defeat_count:3}};},
+    ()=>{goal.rank='A';},
+    ()=>{report.scheme.ships.reverse();}
+  ]){
+    mutate();assert.equal(run().visits[0][0],'boss-final');
+  }
+});
 function storage(t){
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'paa-calculations-'));
   t.after(()=>{assert(path.resolve(directory).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(directory,{recursive:true,force:true});});
