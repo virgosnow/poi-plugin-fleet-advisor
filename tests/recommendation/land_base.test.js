@@ -29,6 +29,30 @@ test('a snapshot can share base proposals across fits while reserving newly equi
  });
 });
 
+test('6-5 screens ordinary strike templates per team, keeps swaps and reuses independent fit calculations',()=>{
+ const s=setup(),bases=base.sourceBases(s,'6-5');
+ bases[0].targets=['M','M'];bases[1].targets=['I','I'];
+ const options={area:'6-5',routeNodes:['F','I','M'],bases,scheme:{ships:[]},screen:true};
+ const scope=new Map(),{withEquipmentIndexCache}=require('../../src/domain/fleet/equipment_planner');
+ const expected=base.aircraftAlternatives(s,options);assert(expected.length);
+ withEquipmentIndexCache(s,()=>{
+  const first=base.aircraftAlternatives(s,options);
+  assert.deepEqual(first,expected);
+  const size=scope.get('base.squadronFit').size;assert(size>0);
+  first[0].flatMap(b=>b.slots).find(slot=>slot.planned).itemId=-1;
+  const second=base.aircraftAlternatives(s,{...options,routeNodes:['B','I','M']});
+  assert.deepEqual(second,expected);assert.equal(scope.get('base.squadronFit').size,size);
+  for(const [i,b] of bases.entries()){
+   const rows=second.filter(plan=>!plan.some(team=>team.slots.some(slot=>slot.withinBase))&&
+     plan[i].slots.some((slot,k)=>slot.itemId!==b.slots[k].itemId));
+   assert(rows.length>0&&rows.length<=3);
+  }
+  const stock=second.flatMap(plan=>plan.flatMap(b=>b.slots)).find(slot=>slot.itemId>=6).itemId;
+  const reserved=base.aircraftAlternatives(s,{...options,scheme:{ships:[{slots:[stock]}]}});
+  assert(!reserved.some(plan=>plan.some(team=>team.slots.some(slot=>slot.itemId===stock))));
+ },scope);
+});
+
 test('mixed strike team accepts a lower tier rather than sacrifice all bombers',()=>{
  const s=setup();s.info.ships={};s.info.equips={};s.const.$equips={};
  // Actual enemy I formation shape, including the reconnaissance AA omitted

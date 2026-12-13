@@ -268,6 +268,16 @@ function shortlist(rows,target,oldIds,score=itemScore){
   return result;
 }
 function candidateFor(store,base,target,available,lockedSlots,requiredTargets=[],shape=null,evaluationCache=null){
+  // The same squadron can occur on several routes, or after a change to a
+  // different team. Inventory is rebuilt first. Never reuse a fit across
+  // live readings or across different reservations in the same snapshot.
+  const build=()=>fitSquadron(store,base,target,available,lockedSlots,requiredTargets,shape,evaluationCache);
+  if(!hasEquipmentIndexCache(store))return build();
+  const key=JSON.stringify([base,target.area,target.id,requiredTargets.map(t=>t.id),lockedSlots,shape,available.map(r=>r.itemId)]);
+  const fit=snapshotMemo(store,'base.squadronFit',key,build);
+  return fit&&structuredClone(fit);
+}
+function fitSquadron(store,base,target,available,lockedSlots,requiredTargets,shape,evaluationCache){
   const sortCandidate=createBaseSorter(store,lockedSlots);
   const locked=new Set((lockedSlots||[]).filter(s=>Number(s.rid)===Number(base.rid)).map(s=>Number(s.slotId)));
   const input=Array.isArray(base.slots)?base.slots:[];if(input.length!==4||input.some(slot=>slot?.itemId==null))return null;
@@ -289,25 +299,33 @@ function candidateFor(store,base,target,available,lockedSlots,requiredTargets=[]
       landAsw:[47,53].includes(type)&&Number(master?.api_tais)>=7,
       attack,landAttack:attack&&[47,53].includes(type),distance:Number(master?.api_distance)});
   }
-  const fitsShape=(slots,remaining)=>{
-    if(!shape)return true;
+  const requirements=shape&&Object.entries(shape);
+  const countsFor=slots=>{
     const counts={fighter:0,recon:0,attack:0,landAttack:0,asw:0,landAsw:0};
     for(const slot of slots){const c=categories.get(Number(slot.itemId));if(c)for(const key of Object.keys(counts))if(c[key])counts[key]++;}
-    return Object.entries(shape).every(([key,wanted])=>counts[key]<=wanted&&counts[key]+remaining>=wanted);
+    return counts;
+  };
+  const fitsShape=(counts,extra,remaining)=>{
+    if(!requirements)return true;
+    for(const [key,wanted] of requirements){
+      const count=counts[key]+(extra?.[key]?1:0);
+      if(count>wanted||count+remaining<wanted)return false;
+    }
+    return true;
   };
   let beams=[{slots:[],used:initiallyUsed,rough:0}];
   for(let i=0;i<4;i++){
     const old=input[i];if(fixed[i]){beams=beams.map(b=>({...b,slots:b.slots.concat({...old,locked:true})}));continue;}
     let next=[];for(const beam of beams){
-      next.push({slots:beam.slots.concat(emptySlot(old,i)),used:beam.used,rough:beam.rough});
+      // Reject impossible shapes before allocating a new slot array and Set.
+      const counts=shape&&countsFor(beam.slots);
+      if(fitsShape(counts,null,3-i))next.push({slots:beam.slots.concat(emptySlot(old,i)),used:beam.used,rough:beam.rough});
       for(const row of pool){if(beam.used.has(row.itemId))continue;
+        if(shape&&!fitsShape(counts,categories.get(row.itemId),3-i))continue;
         const used=new Set(beam.used);used.add(row.itemId);
         next.push({slots:beam.slots.concat(draftSlot(row,old,i)),used,rough:beam.rough+bestScore.get(row.itemId)});
       }
     }
-    // Discard shapes that cannot possibly meet this role before sorting the
-    // beam. Most permutations are irrelevant to a constrained comparison.
-    if(shape)next=next.filter(beam=>fitsShape(beam.slots,4-beam.slots.length));
     next.sort((a,b)=>b.rough-a.rough);
     // Preserve materially different fighter/recon/ASW structures; retaining
     // only the highest attack totals would prune every useful escort fighter.
@@ -341,7 +359,7 @@ function candidateFor(store,base,target,available,lockedSlots,requiredTargets=[]
   const original={...base,slots:input.map(slot=>({...slot}))};
   const allowed=new Set(available.map(row=>row.itemId));
   for(const slots of [original.slots,...beams.map(b=>b.slots)]){
-    if(!fitsShape(slots,0))continue;
+    if(shape&&!fitsShape(countsFor(slots),null,0))continue;
     if(new Set(slots.filter(s=>validId(s.itemId)).map(s=>Number(s.itemId))).size!==slots.filter(s=>validId(s.itemId)).length)continue;
     if(slots.some(s=>validId(s.itemId)&&!allowed.has(Number(s.itemId))))continue;
     const changed=slots.some((slot,i)=>Number(slot.itemId)!==Number(input[i].itemId));
@@ -670,7 +688,12 @@ function buildLandBases(store,{area,routeNodes,scheme,bases,lockedSlots=[]}={}){
 // This does not run a new aircraft search or treat scenario counts as actual
 // probabilities. The recorded route is one conservative reachable branch;
 // nodes with missing or zero visits cannot be asserted safe or dangerous.
-function aircraftAlternatives(store,{area,routeNodes,bases,scheme}={}){
+// Score the standard land-attack formations before spending any sortie
+// simulations on them. The unconstrained fit still covers sparse inventories.
+const strikeShapes=[{landAttack:3,attack:3,fighter:1,recon:0},{landAttack:3,attack:3,fighter:0,recon:1},
+  {landAttack:4,attack:4,fighter:0,recon:0},{landAttack:2,attack:2,fighter:1,recon:1},
+  {landAttack:2,attack:2,fighter:2,recon:0}];
+function aircraftAlternatives(store,{area,routeNodes,bases,scheme,screen=false}={}){
   const map=mapFor(area);
   if(!map||!Array.isArray(bases)||!Array.isArray(routeNodes))return [];
   const nodes=withBaseAirTargets(store,area,nodesFor(area,routeNodes)),byId=new Map(nodes.map(node=>[node.id,node]));
@@ -690,19 +713,29 @@ function aircraftAlternatives(store,{area,routeNodes,bases,scheme}={}){
     if(targets[0].kind==='asw')continue;
     const available=inventory(store,{area,bases,scheme,baseRid:base.rid});
     const evaluationCache=new Map();
-    const shapes=[null,{landAttack:3,attack:3,fighter:1,recon:0},{landAttack:3,attack:3,fighter:0,recon:1},
-      {landAttack:4,attack:4,fighter:0,recon:0},{landAttack:2,attack:2,fighter:1,recon:1},
-      {landAttack:2,attack:2,fighter:2,recon:0}];
+    const shapes=[null,...strikeShapes];
     if(targets.some(node=>node.mixedAsw))shapes.push(
       {landAttack:2,attack:2,asw:2,landAsw:2,fighter:0,recon:0},{landAttack:3,attack:3,asw:1,fighter:0,recon:0},
       {landAttack:2,attack:2,asw:1,fighter:1,recon:0},{landAttack:2,attack:2,asw:1,fighter:0,recon:1});
     const fits=shapes
       .map(shape=>candidateFor(store,base,targets[0],available,[],targets.slice(1),shape,evaluationCache)).filter(Boolean);
+    // Only 6-5 has two sortie teams. Keep the specialized mixed ASW and
+    // installation searches intact. Preserve the full set for diagnostics.
+    const shortlist=screen&&area==='6-5'&&targets.every(t=>!t.mixedAsw&&!t.ground&&t.kind!=='asw');
+    if(shortlist){
+      fits.sort((a,b)=>b.score-a.score);
+      // Air power can dominate the quick score. Leave a place for the best
+      // unescorted strike (four attackers or three with reconnaissance).
+      const strike=fits.findIndex(fit=>fit.reading.slots.filter(slot=>surfaceAttack(slot,targets[0])).length>=3&&
+        !fit.reading.slots.some(slot=>[6,45,48,56].includes(slot.type)));
+      if(strike>=3)fits.splice(2,0,...fits.splice(strike,1));
+    }
     const current=JSON.stringify(base.slots.map(slot=>slot.itemId)),seen=new Set([current]),rows=[];
     for(const entry of fits){
       const signature=JSON.stringify(entry.base.slots.map(slot=>slot.itemId));if(seen.has(signature))continue;seen.add(signature);
       const candidate=sortBases(store,bases.map(row=>row===base?{...entry.base,targets:base.targets.slice()}:row));
       if(validatePlan(store,{area,bases:candidate,scheme}).valid)rows.push(candidate);
+      if(shortlist&&rows.length===3)break;
     }
     if(rows.length)perBase.push(rows);
   }

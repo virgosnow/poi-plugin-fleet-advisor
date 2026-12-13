@@ -79,7 +79,7 @@ function selectionKey({store,report,option,proposal}){
 }
 function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCombat,finalize=false,
   prioritize=(...args)=>landBaseRecommendation.prioritizeTargets(...args),
-  aircraft=(...args)=>landBaseRecommendation.aircraftAlternatives(...args),
+  aircraft=(store,args)=>landBaseRecommendation.aircraftAlternatives(store,{...args,screen:true}),
   paths=routePlans,now=()=>performance.now(),budgetMs=5000}={}){
   const cache=new Map();
   return function select({store,report,option,proposal}){
