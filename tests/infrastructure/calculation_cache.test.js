@@ -17,6 +17,66 @@ function equipmentStore(){
   s.const.$exslotEquipShips[500]={api_req_level:2,api_ship_ids:{2:1}};
   return s;
 }
+test('hull features cross areas but reweight combat roles, damage and current equipment',t=>{
+  const {combatHullRanker}=require('../../src/recommendation/scoring');
+  const create=storage(t),s=equipmentStore();
+  function rank(area,counts){
+    const cache=create(),profile={area,counts},ship=s.info.ships[2];
+    const row={id:2,ship,master:s.const.$ships[2],stype:2,level:ship.api_lv};
+    const value=withCalculationCache(cache,()=>combatHullRanker(s,profile)(row));
+    assert.equal(value,combatHullRanker(s,profile)(row));
+    return {value,...cache.stats.hullCombat};
+  }
+  const day=rank('4-5',{surface:{maximum:3}});
+  assert.equal(day.misses,1);
+  Object.assign(s.info.ships[2],{api_lv:91,api_nowhp:18,api_maxhp:30});
+  const mixed=rank('6-5',{night:{maximum:1},asw:{maximum:1}});
+  assert.equal(mixed.hits,1);assert.notEqual(day.value,mixed.value);
+  s.info.ships[2].api_slot[0]=100;
+  assert.equal(rank('6-5',{}).misses,1);
+  s.info.equips[100].api_level=4;
+  assert.equal(rank('6-5',{}).misses,1);
+  s.info.ships[2].api_karyoku[0]++;
+  assert.equal(rank('6-5',{}).misses,1);
+});
+test('loadout scores cross maps and instance IDs without retaining candidate copies, slots or permission',t=>{
+  const {rankGuns}=require('../../src/recommendation/loadout/combat_value');
+  const create=storage(t),s=equipmentStore();
+  const run=(ids,air=1,slot=0,slots=[-1,-1])=>{
+    const cache=create(),entry={id:2,slots,ex:-1};
+    const items=ids.map(id=>({id,master:s.const.$equips[500]}));
+    const rank=()=>rankGuns(s,entry,items,slot,air);
+    const rows=withCalculationCache(cache,rank);
+    assert.deepEqual(rows,rank());
+    assert(rows.every(row=>items.includes(row)));
+    return {ids:rows.map(r=>r.id),...cache.stats.loadoutScores};
+  };
+  assert.equal(run([100]).misses,1);
+  s.info.maps={'6-5':{}};
+  s.info.equips[102]={...s.info.equips[100]};s.info.equips[101]={...s.info.equips[100]};
+  delete s.info.equips[100];
+  const refreshed=run([102,101]);assert.equal(refreshed.hits,1);assert.deepEqual(refreshed.ids,[101,102]);
+  assert.equal(run([102],2).misses,1);
+  assert.equal(run([102],1,1).misses,1);
+  assert.equal(run([102],1,0,[-1,101]).misses,1);
+  s.info.equips[101].api_level++;
+  assert.equal(run([102],1,0,[-1,101]).misses,1);
+  s.info.ships[2].api_lv++;
+  assert.equal(run([102]).misses,1);
+  s.selectorTables=structuredClone(require('../../data/equipment_rules.json'));
+  s.selectorTables.slotExclusions.push({shipMstIds:[2],slot:0,exclude:[1]});
+  const blocked=run([102]);assert.equal(blocked.hits,1);assert.deepEqual(blocked.ids,[]);
+});
+test('portable worker scores merge different candidate groups for one outfit and respect the bound',t=>{
+  const create=storage(t),parent=create(),child=create();
+  const a=parent.table('loadoutScores',[],2),b=child.table('loadoutScores',[],2);
+  a.put('other',{});a.put('ship',{gun:0});a.put('ship',{gun:2});
+  b.put('ship',{radar:3});parent.mergeEquipmentEntries(child.equipmentEntries());
+  parent.flush();
+  const reopened=create().table('loadoutScores',[],2);
+  assert.equal(reopened.entries.size,2);
+  assert.deepEqual(reopened.lookup('ship'),{gun:2,radar:3});
+});
 test('parallel cache merge retains equipment facts but never imports local hull token dictionaries',t=>{
   const create=storage(t),coordinator=create(),child=create();
   const base=coordinator.table('equipmentEligibility',{rules:1},2);

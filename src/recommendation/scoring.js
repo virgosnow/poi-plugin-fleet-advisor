@@ -1,6 +1,7 @@
 'use strict';
 const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const perf=require('../shared/performance_trace');
+const {calculationContext,calculationTable}=require('../shared/calculation_cache');
 // Combat capability and route ranking, independent of candidate enumeration.
 const {fleetGroundScore}=require('../domain/combat/installation_attack');
 const {nightReadiness}=require('./loadout/night_equipment');
@@ -102,19 +103,37 @@ function plannedCombatStat(store,row,scheme,shipKey,equipKey){
     planned.reduce((sum,id)=>sum+torpedo(id),0));
 }
 const plannedTorpedoStat=(store,row,scheme)=>plannedCombatStat(store,row,scheme,'api_raisou','api_raig');
-// Sampling only: compare naked hulls in the map's combat roles, separately
-// from level/remodel ranking. Final planned equipment and routing decide winners.
+// Map-independent inputs for hull sampling. Worn gear determines the panel
+// correction and opening ASW. Reapply map weights, level and damage below.
+function hullFeatures(store,row,table){
+  let key;
+  if(table){
+    const s=row.ship;
+    const worn=[...(s.api_slot||[]),s.api_slot_ex].map(id=>{
+      if(!(id>0))return null;
+      const item=store.info.equips[id];
+      return [item?.api_slotitem_id,item?.api_level??null];
+    });
+    key=JSON.stringify([s.api_ship_id,s.api_karyoku,s.api_raisou,s.api_soukou,s.api_taisen,
+      row.master.api_maxeq,s.api_onslot,worn]);
+    const previous=table.lookup(key);
+    if(previous)return previous;
+  }
+  const {firePower:fire,torpedo}=combatValue.plannedStats(store,{id:row.id,slots:[],ex:-1});
+  const planes=[7,11,18].includes(row.stype)?(row.master.api_maxeq||[]).reduce((n,c)=>n+Math.sqrt(c||0)*12,0):0;
+  const day=fire*1.5+torpedo*.8+num(row.ship.api_soukou)*.45+planes;
+  const sub=aswPotential(store,row),value={day,night:fire+torpedo,sub:Number.isFinite(sub)?sub:0};
+  return table?table.put(key,value):value;
+}
 function combatHullRanker(store,profile){
+  const table=calculationContext('hullCombat',store,()=>
+    calculationTable('hullCombat',[store.const.$ships,store.const.$equips],4096));
   const cache=new Map(),night=profile?.counts?.night?.maximum||0,
     surface=Math.max(0,(profile?.counts?.surface?.maximum||0)-night),asw=profile?.counts?.asw?.maximum||0;
   return row=>{
     if(cache.has(row.id))return cache.get(row.id);
-    const empty={ships:[{id:row.id,slots:[],ex:-1}]};
-    const fire=plannedCombatStat(store,row,empty,'api_karyoku','api_houg'),torpedo=plannedTorpedoStat(store,row,empty);
-    const planes=[7,11,18].includes(row.stype)?(row.master.api_maxeq||[]).reduce((n,c)=>n+Math.sqrt(c||0)*12,0):0;
-    const day=fire*1.5+torpedo*.8+num(row.ship.api_soukou)*.45+planes;
-    const sub=aswPotential(store,row),subValue=Number.isFinite(sub)?sub:0;
-    const value=((day*(surface||(!night&&!asw?1:0)))+(fire+torpedo)*night+subValue*asw)/Math.max(1,surface+night+asw)+row.level*.25-sortieDamagePenalty(row.ship);
+    const facts=hullFeatures(store,row,table);
+    const value=((facts.day*(surface||(!night&&!asw?1:0)))+facts.night*night+facts.sub*asw)/Math.max(1,surface+night+asw)+row.level*.25-sortieDamagePenalty(row.ship);
     cache.set(row.id,value);return value;
   };
 }

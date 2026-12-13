@@ -3,6 +3,7 @@
 // The backing store persists values across workers; live callers have no scope
 // and always evaluate again. No inventory allocations or execution plans here.
 let active=null;
+const portableFacts=new Set(['equipmentEligibility','loadoutScores','hullCombat']);
 class CalculationCache {
   constructor(storage){this.storage=storage;this.tables=new Map();this.contexts=new Map();this.stats={};}
   table(namespace,dependencies,maxEntries=32768){
@@ -16,11 +17,15 @@ class CalculationCache {
     const table={namespace,maxEntries,dirty:false,entries,tokens,delta:new Map(),token:descriptor=>{
       if(!tokens.has(descriptor)){tokens.set(descriptor,tokens.size);table.dirty=true;}
       return tokens.get(descriptor);
+    },lookup:input=>{
+      if(entries.has(input)){stats.hits++;return entries.get(input);}
+      stats.misses++;
+    },put:(input,result)=>{
+      if(!entries.has(input)&&entries.size>=maxEntries){const oldest=entries.keys().next().value;entries.delete(oldest);table.delta.delete(oldest);}
+      entries.set(input,result);if(namespace==='hullFeasibility'||portableFacts.has(namespace))table.delta.set(input,result);table.dirty=true;return result;
     },memo:(input,calculate)=>{
       if(entries.has(input)){stats.hits++;return entries.get(input);}
-      stats.misses++;const result=calculate();
-      if(entries.size>=maxEntries){const oldest=entries.keys().next().value;entries.delete(oldest);table.delta.delete(oldest);}
-      entries.set(input,result);if(namespace==='hullFeasibility'||namespace==='equipmentEligibility')table.delta.set(input,result);table.dirty=true;return result;
+      stats.misses++;return table.put(input,calculate());
     }};
     this.tables.set(key,table);return table;
   }
@@ -45,14 +50,21 @@ class CalculationCache {
       }
     }
   }
-  // Equipment facts already have portable descriptor keys.
-  equipmentEntries(){return [...this.tables].filter(([,table])=>table.namespace==='equipmentEligibility'&&table.delta.size&&!table.tokens.size)
+  // Equipment and hull scores already have portable descriptor keys.
+  equipmentEntries(){return [...this.tables].filter(([,table])=>portableFacts.has(table.namespace)&&table.delta.size&&!table.tokens.size)
     .map(([key,table])=>[key,table.delta]);}
   mergeEquipmentEntries(records){
     for(const [key,entries] of records){
       const table=this.tables.get(key);
-      if(!table||table.namespace!=='equipmentEligibility'||table.tokens.size)continue;
-      for(const [input,result] of entries)if(!table.entries.has(input)){
+      if(!table||!portableFacts.has(table.namespace)||table.tokens.size)continue;
+      for(const [input,result] of entries){
+        if(table.entries.has(input)){
+          // Different shortlists can score disjoint equipment on the same hull.
+          if(table.namespace==='loadoutScores'){
+            Object.assign(table.entries.get(input),result);table.dirty=true;
+          }
+          continue;
+        }
         if(table.entries.size>=table.maxEntries)table.entries.delete(table.entries.keys().next().value);
         table.entries.set(input,result);table.dirty=true;
       }

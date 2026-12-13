@@ -3,6 +3,7 @@
 // mutually exclusive AA cut-ins come from the same rules as the UI badges.
 const {projectShip}=require('../../domain/fleet/fleet_metrics');
 const perf=require('../../shared/performance_trace');
+const {calculationContext,calculationTable}=require('../../shared/calculation_cache');
 const {combatBonuses}=require('../../domain/combat/equipment_bonuses');
 const {projectPanel}=require('../../domain/combat/panel_projection');
 const {fitChange,fitForLoadout}=require('../../domain/combat/gun_fit');
@@ -137,8 +138,27 @@ function equipmentGroups(store,items){
       if(!groups.has(key))groups.set(key,[]);
       groups.get(key).push(item);
     }
-    return [...groups.values()];
+    return [...groups.entries()];
   });
+}
+function prepareLoadoutScores(store){
+  return calculationContext('loadoutScores',store,()=>
+    calculationTable('loadoutScores',[store.const.$ships,store.const.$equips],4096));
+}
+// Value depends on the fitted masters and stars, not which copy is available.
+// Engine fit can also depend on the observed speed and original propulsion.
+// Keep all legality, borrowing, inventory and tie ordering outside this table.
+function scoreKey(store,entry,slots,ex,slot,options,roles){
+  const ship=store.info.ships[entry.id];
+  const describe=id=>{
+    if(!(id>0))return null;
+    const item=store.info.equips[id];
+    return [item?.api_slotitem_id,item?.api_level??null];
+  };
+  const outfit=[...slots,ex??ship.api_slot_ex].map(describe);
+  const engines=outfit.some(e=>[33,34,87].includes(e?.[0]))?
+    [ship.api_soku,...ship.api_slot.map(describe),describe(ship.api_slot_ex)]:null;
+  return JSON.stringify([ship.api_ship_id,ship.api_lv,slot,options,roles,outfit,engines]);
 }
 function rankEquipment(store,entry,items,slot,options){
   const timing=perf.begin(options.auxiliary?'loadout.rank.auxiliary':'loadout.rank.guns');try{
@@ -154,18 +174,27 @@ function rankEquipment(store,entry,items,slot,options){
   if(cache.has(key)){perf.count('loadout.rank.hit');return cache.get(key);}
   perf.count('loadout.rank.build');
   const scores=new Map(),legal=[];
-  for(const members of equipmentGroups(store,items)){
+  const table=prepareLoadoutScores(store);
+  const context=scoreKey(store,entry,contextualSlots,contextualEx,slot,options,roles);
+  const values=table?table.lookup(context)||{}:snapshotMemo(store,'combatValue.scores',context,()=>({}));
+  let changed=false;
+  for(const [group,members] of equipmentGroups(store,items)){
     const item=members[0];
     if(options.oneOne&&rawAttack(item.master)<=0)continue;
     let eligible=false,borrow=false;
     try{eligible=canEquip(store,entry.id,item.id,slot);borrow=eligible&&acceptsOtherSlot(store,entry.id,item.id,slot);}catch(_){/* Missing legality data is never accepted. */}
     if(!eligible)continue;
-    const score=equipmentValue(store,entry,item,slot,options,roles);
+    let score=values[group];
+    if(score===undefined){
+      score=equipmentValue(store,entry,item,slot,options,roles);
+      if(Number.isFinite(score)){values[group]=score;changed=true;}
+    }
     for(const member of members){
       if(member.sourceShipId&&member.sourceShipId!==entry.id&&!borrow)continue;
       legal.push(member);scores.set(member.id,score);
     }
   }
+  if(table&&changed)table.put(context,values);
   const result=legal.filter(i=>!options.auxiliary||scores.get(i.id)>0)
     .sort((a,b)=>scores.get(b.id)-scores.get(a.id)||a.id-b.id);
   if(cache.size>=2048)cache.delete(cache.keys().next().value);cache.set(key,result);return result;
@@ -179,4 +208,4 @@ function gunFit(store,entry){
 // chance has a cap, while a large negative fit penalty must remain visible.
 // This is a ranking proxy, not a prediction of the actual hit rate.
 const accuracyScore=(accuracy,fit=0)=>Math.max(-30,Math.min(12,accuracy+fit))*1.5;
-module.exports={targetFor,blueStats,plannedStats,airExposure,losNeeded,antiAirScore,equipmentValue,rankGuns,rankEquipment,gunFit,accuracyScore};
+module.exports={targetFor,blueStats,plannedStats,airExposure,losNeeded,antiAirScore,equipmentValue,rankGuns,rankEquipment,prepareLoadoutScores,gunFit,accuracyScore};

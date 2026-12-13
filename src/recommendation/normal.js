@@ -495,6 +495,8 @@ function chooseBossFleet(store,option,viable,finish,coverVariants,executable,lan
   return best||fallback;
 }
 function* normalFleetSteps(store,args,onProgress){
+  // Open the table in the coordinator even if all ranking runs in workers.
+  require('./loadout/combat_value').prepareLoadoutScores(store);
   // C-point training is an air-raid retreat, not a normal battle or air-power
   // objective. Its loadout is validated by per-ship protection instead.
   if(args.area==='5-2'&&args.target==='C')args={...args,airGoal:'ignore'};
