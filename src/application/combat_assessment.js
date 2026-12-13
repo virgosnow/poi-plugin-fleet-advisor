@@ -1,5 +1,6 @@
 'use strict';
 const landBaseRecommendation=require('../recommendation/land_base');
+const {calculationContext,calculationTable}=require('../shared/calculation_cache');
 // The assessment follows the inspected draft and its selected, feasible paths;
 // it never uses map-overview paths as proof of reachability. Cache only for an
 // immutable inspection and the same store references, never across snapshots.
@@ -15,7 +16,7 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
       return {status:'pending',reasons:['正在核对当前编成与路线']};
     let cache=inspections.get(report);
     if(!cache){cache=new Map();inspections.set(report,cache);}
-    const key=JSON.stringify([option.key||null,option.phase||null,plans.optionPaths(option),landBases||null,cacheVersion||null,samples||null,adaptive,conditionalTarget,seed]);
+    const key=bypassCache?null:JSON.stringify([option.key||null,option.phase||null,plans.optionPaths(option),landBases||null,cacheVersion||null,samples||null,adaptive,conditionalTarget,seed]);
     const prior=bypassCache||checkpoints?null:cache.get(key);
     if(prior&&prior.info===store.info&&prior.master===store.const)return prior.value;
     let value;
@@ -60,12 +61,55 @@ const sources={plans:require('../domain/routes/route_plans'),
   profileForRoute:require('../domain/routes/sortie_profile').profileForRoute};
 const {evaluateRoute,evaluateRouteSeeds}=require('../domain/combat/route_estimate');
 const assessCombat=createCombatAssessment({...sources,evaluate:evaluateRoute});
+const digest=value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+// Reuse only the numerical model inputs. Changing an unused hull or spare
+// item can change the shortlist, but not a particular validated battle.
+function simulationCache(store,namespace,limit){
+  return calculationContext(namespace,store,()=>{
+    const {info,airbaseSync,selectorTables}=store;
+    const table=calculationTable(namespace,[store.const,selectorTables],limit);
+    const snapshot=digest([info.server,info.basic?.api_member_id,info.basic?.api_level,info.maps,
+      info.airbase,info.airbaseRelocations,airbaseSync,info.useitems?.[95],require('../domain/combat/jet_aviation').steelAvailable(store)]);
+    return {table,key(scheme,bases,parameters){
+      const items=new Set(),include=id=>{if(id>0)items.add(Number(id));};
+      const ships=scheme.ships.map(entry=>{
+        const ship=info.ships[entry.id];
+        // Projected stats subtract the currently worn items, including ex.
+        for(const id of [...ship?.api_slot||[],ship?.api_slot_ex,...entry.slots||[],entry.ex])include(id);
+        return ship;
+      });
+      for(const base of bases||[])for(const slot of base?.slots||base?.api_plane_info||[])include(slot?.itemId??slot?.api_slotid);
+      return digest([snapshot,scheme,bases,parameters,ships,[...items].map(id=>[id,info.equips[id]])]);
+    }};
+  });
+}
 // One validation and route profile for the whole seed series. The ordinary
 // preview cache is keyed by a single seed and must never store a series.
-function assessVictorySeeds(input,seeds){
-  const assess=createCombatAssessment({...sources,evaluate:(store,scheme,profile,options)=>
-    evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats:false})});
+function assessVictorySeeds(input,seeds,{comparison=false}={}){
+  const assess=createCombatAssessment({...sources,evaluate:(store,scheme,profile,options)=>{
+    // Only the internal fitting/dispatch comparisons consume these numbers.
+    // The callback runs AFTER checking the current route and base allocation.
+    // Final forecasts, checkpoint state and the victory worker's own prefix
+    // cache are separate. Never save a partial series or a timeout.
+    const cache=comparison&&!options.adaptive&&!options.checkpoints&&simulationCache(store,'combatComparison',512);
+    let key;
+    if(cache){
+      const {landBases,...settings}=options;
+      key=cache.key(scheme,landBases,[profile,settings,seeds]);
+      const saved=cache.table.lookup(key);
+      if(saved)return saved;
+    }
+    const results=evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats:false});
+    if(comparison&&results.every(r=>r.status==='estimated'&&!r.refinementTimedOut)){
+      const readings=results.map(({status,path,samples,balance,diagnostics})=>({status,path,samples,balance,diagnostics}));
+      return cache?cache.table.put(key,readings):readings;
+    }
+    return results;
+  }});
   const results=assess({...input,bypassCache:true});
   return Array.isArray(results)?results:seeds.map(()=>results);
 }
-module.exports={createCombatAssessment,assessCombat,assessVictorySeeds};
+function assessComparison(input){
+  return assessVictorySeeds(input,[input.seed??0],{comparison:true})[0];
+}
+module.exports={createCombatAssessment,assessCombat,assessVictorySeeds,assessComparison,simulationCache};

@@ -77,6 +77,43 @@ test('portable worker scores merge different candidate groups for one outfit and
   assert.equal(reopened.entries.size,2);
   assert.deepEqual(reopened.lookup('ship'),{gun:2,radar:3});
 });
+test('comparison cache keeps matched numeric readings only after validating current airbases and paths',t=>{
+  const {assessVictorySeeds,assessCombat}=require('../../src/application/combat_assessment');
+  const create=storage(t),land=require('../../src/recommendation/land_base');
+  const input={...require('../helpers/air_support_fixture')(),samples:64,timeBudgetMs:2500};
+  const check=t.mock.method(land,'validatePlan');
+  function run(seeds,request=input){
+    const cache=create();
+    const readings=withCalculationCache(cache,()=>assessVictorySeeds(request,seeds,{comparison:true}));
+    return {readings,...cache.stats.combatComparison};
+  }
+  const original=run([3,5]);
+  assert.equal(original.misses,1);
+  for(const [i,seed] of [3,5].entries()){
+    const full=assessCombat({...input,seed,bypassCache:true});
+    assert.deepEqual(original.readings[i].diagnostics,full.diagnostics);
+    assert.deepEqual(original.readings[i].balance,full.balance);
+  }
+  check.mock.resetCalls();
+  const warm=run([3,5]);
+  assert.equal(warm.hits,1);assert.equal(check.mock.callCount(),1);
+  assert.deepEqual(warm.readings,original.readings);
+  const {ships,equips}=input.store.info,flag=ships[input.report.scheme.ships[0].id];
+  ships[999]={...flag,api_id:999,api_slot:[],api_slot_ex:-1};
+  equips[900]={...equips[11],api_id:900};
+  assert.equal(run([3,5]).hits,1);
+  flag.api_slot=[900,-1,-1];
+  assert.equal(run([3,5]).misses,1);
+  equips[900].api_level=7;
+  assert.equal(run([3,5]).misses,1);
+  assert.equal(run([5,3]).misses,1);
+  assert.equal(run([3,5],{...input,samples:32}).misses,1);
+  assert.equal(run([3,5],{...input,report:{...input.report,valid:false}}).readings[0].status,'unknown');
+  check.mock.mockImplementationOnce(()=>({valid:false,issues:['unavailable']}));
+  assert.equal(run([3,5]).readings[0].status,'unknown');
+  input.store.info.equips[110].api_alv--;
+  assert.equal(run([3,5]).misses,1);
+});
 test('parallel cache merge retains equipment facts but never imports local hull token dictionaries',t=>{
   const create=storage(t),coordinator=create(),child=create();
   const base=coordinator.table('equipmentEligibility',{rules:1},2);
