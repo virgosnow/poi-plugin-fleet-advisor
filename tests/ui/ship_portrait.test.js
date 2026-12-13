@@ -44,6 +44,16 @@ test('sparkle follows a known morale threshold and coexists with damage and port
   const ordinary=render(h,{name:'舰娘',sparkled:false});assert.equal(ordinary.props['data-sparkled'],undefined);
   assert(!ordinary.children.some(child=>child?.props.className==='paa-portrait-sparkles'));
 });
+test('morale stars stay visible and animate only on the hovered portrait when motion is allowed',()=>{
+  const {base}=require('../../src/ui/components/ship_card_styles');
+  const stars=base.match(/\.paa-portrait-sparkles i\{([^}]*)\}/)[1];
+  assert.match(stars,/opacity:\.85/);
+  assert.doesNotMatch(stars,/animation/);
+  assert.match(base,/\.paa-portrait-sparkles\{[^}]*box-shadow:inset/);
+  const hover=base.match(/@media\(hover:hover\) and \(prefers-reduced-motion:no-preference\)\{([^}]*)\}/)[1];
+  assert.match(hover,/\[data-sparkled=true\]:hover\)>\.paa-portrait-sparkles i\{animation:paa-portrait-sparkle 2\.8s steps\(14,end\)/);
+  assert.equal(base.match(/animation:paa-portrait-sparkle\b/g).length,1);
+});
 test('current fleet and editable cards observe damage per instance and clear it after repair',()=>{
   const store=require('../helpers/workbench_fixture')();
   store.info.ships[1].api_nowhp=20;store.info.ships[1].api_maxhp=40;

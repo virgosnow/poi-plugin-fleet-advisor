@@ -1,6 +1,6 @@
 'use strict';
 const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
-const {usePortraitFit,syncSparkles}=require('./training_portraits');
+const {usePortraitFit}=require('./training_portraits');
 const portraitModel=require('../../application/models/portrait');
 const equivalentEquipment=require('../workbench/equivalent_equipment');
 require('../i18n/readability');
@@ -109,7 +109,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         const index=start+offset,checked=selected.has(row.id),unavailable=!!row.unavailable,image=portrait(store.info.ships[row.id]);
         return h('label',{key:row.id,className:'paa-practice-training-option','data-index':index,'data-selected':checked,'data-unavailable':unavailable&&!checked,style:{top:index*TRAINING_ROW_STEP}},
           h('input',{type:'checkbox',checked,disabled:unavailable&&!checked,onChange:()=>{if(!unavailable||checked)onChange(previous=>checked?previous.filter(id=>id!==row.id):previous.concat(row.id));}}),
-          shipPortrait(h,{name:row.name,...image,sparkled:shipPortrait.isSparkled(row.cond)},{tag:'span',props:{className:'paa-wb-portrait',ref:syncSparkles},lazy:true}),
+          shipPortrait(h,{name:row.name,...image,sparkled:shipPortrait.isSparkled(row.cond)},{tag:'span',props:{className:'paa-wb-portrait'},lazy:true}),
           h('span',{className:'paa-practice-training-identity'},h('strong',{className:'paa-practice-training-name'},row.name),
             h('small',null,`${W.TYPES[row.typeId]?t(W.TYPES[row.typeId]):row.type} · Lv.${row.level} · ${row.unavailable?t(row.unavailable):displayRemodel(row)}`)),
           row.locked?h('svg',{className:'paa-practice-training-lock','data-locked':true,viewBox:'0 0 16 16',role:'img','aria-label':t('已锁定')},
@@ -474,7 +474,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             h('span',{className:'paa-practice-training-title'},h('span',{className:'paa-practice-training-title-label'},t('优先培养舰娘')),h('span',{className:'paa-area-chevron','aria-hidden':true})),
             trainingShipIds.length?h('span',{className:'paa-practice-training-portraits',ref:trainingFit.row,'data-compact':trainingFit.compact||undefined,'aria-label':trainingLabel},
               ...trainingShipIds.slice(0,trainingFit.visible).map((id,index)=>{const ship=store.info.ships[id];return shipPortrait(h,{name:selectedNames[index],...V.shipPortrait(store,ship),sparkled:shipPortrait.isSparkled(ship?.api_cond)},
-                {tag:'span',fallbackText:selectedNames[index],props:{className:'paa-practice-training-portrait',key:id,ref:syncSparkles,'data-tooltip':trainingPortraitTooltip(store.const.$ships[ship?.api_ship_id],ship,selectedNames[index]),'data-tooltip-fast':true,'data-tooltip-anchor-self':true},extra:[h('button',{type:'button',className:'paa-practice-training-remove',disabled,'aria-label':t('移除{name}',{name:selectedNames[index]}),
+                {tag:'span',fallbackText:selectedNames[index],props:{className:'paa-practice-training-portrait',key:id,'data-tooltip':trainingPortraitTooltip(store.const.$ships[ship?.api_ship_id],ship,selectedNames[index]),'data-tooltip-fast':true,'data-tooltip-anchor-self':true},extra:[h('button',{type:'button',className:'paa-practice-training-remove',disabled,'aria-label':t('移除{name}',{name:selectedNames[index]}),
                   onClick:event=>{event.stopPropagation();setTrainingShipIds(previous=>previous.filter(shipId=>shipId!==id));}},'×')]});}),
               trainingShipIds.length>trainingFit.visible?h('span',{className:'paa-practice-training-more',key:'more','aria-hidden':true},`+${trainingShipIds.length-trainingFit.visible}`):null):
               h('span',{className:'paa-practice-training-empty-hint'},trainingLabel)),

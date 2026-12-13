@@ -31,13 +31,4 @@ function usePortraitFit(React,total,hidden){
   return {row,compact:layout.compact,visible:Math.min(layout.visible,total)};
 }
 
-// Virtual rows and the popup mount on demand. Start on the same document
-// timeline as the selected portraits, retaining each star's own CSS delay.
-function syncSparkles(node){
-  if(node?.dataset.sparkled!=='true')return;
-  for(const animation of node.getAnimations({subtree:true})){
-    if(animation.animationName==='paa-portrait-sparkle')animation.startTime=0;
-  }
-}
-
-module.exports={fit,usePortraitFit,syncSparkles};
+module.exports={fit,usePortraitFit};
