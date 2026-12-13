@@ -3,7 +3,7 @@
 // The backing store persists values across workers; live callers have no scope
 // and always evaluate again. No inventory allocations or execution plans here.
 let active=null;
-const portableFacts=new Set(['equipmentEligibility','loadoutScores','hullCombat']);
+const portableFacts=new Set(['equipmentEligibility','loadoutScores','hullCombat','combatComparison']);
 class CalculationCache {
   constructor(storage){this.storage=storage;this.tables=new Map();this.contexts=new Map();this.stats={};}
   table(namespace,dependencies,maxEntries=32768){
@@ -50,7 +50,7 @@ class CalculationCache {
       }
     }
   }
-  // Equipment and hull scores already have portable descriptor keys.
+  // Equipment, hull scores and comparisons already have portable descriptor keys.
   equipmentEntries(){return [...this.tables].filter(([,table])=>portableFacts.has(table.namespace)&&table.delta.size&&!table.tokens.size)
     .map(([key,table])=>[key,table.delta]);}
   mergeEquipmentEntries(records){

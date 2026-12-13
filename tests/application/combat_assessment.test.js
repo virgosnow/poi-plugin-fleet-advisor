@@ -2,6 +2,30 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {createCombatAssessment,assessCombat,assessVictorySeeds}=require('../../src/application/combat_assessment');
 
+test('paired 6-5 dispatches reuse the unchanged opening and recompute after the first wave',t=>{
+  const battle=require('../../src/domain/combat/combat_battle');
+  const run=t.mock.method(battle,'runScenario');
+  const input={...require('../helpers/air_support_fixture')(),samples:64,timeBudgetMs:2500};
+  const seeds=[14,231],prefix=new Map();
+  const original=assessVictorySeeds(input,seeds,{prefix});
+  const changed={...input,landBases:structuredClone(input.landBases)};
+  changed.landBases[0].targets=['I','I'];
+  run.mock.resetCalls();
+  const paired=assessVictorySeeds(changed,seeds,{prefix});
+  const count=run.mock.callCount();
+  run.mock.resetCalls();
+  const independent=assessVictorySeeds(changed,seeds);
+  assert(count>0&&count<run.mock.callCount());
+  assert(paired.every(r=>r.status==='estimated'));
+  const readings=list=>list.map(({elapsedMs,...result})=>result);
+  assert.deepEqual(readings(paired),readings(independent));
+  assert.notDeepEqual(original[0].diagnostics,paired[0].diagnostics);
+  // The result from a different seed or different initial HP must never leak.
+  const damaged={...changed,store:structuredClone(changed.store)};
+  damaged.store.info.ships[changed.report.scheme.ships[0].id].api_nowhp--;
+  assert.deepEqual(readings(assessVictorySeeds(damaged,[14,53],{prefix})),readings(assessVictorySeeds(damaged,[14,53])));
+});
+
 test('6-5 seed series shares battle preparation while preserving independent air losses and outcomes',t=>{
   const battle=require('../../src/domain/combat/combat_battle');
   const input={...require('../helpers/air_support_fixture')(),samples:64,timeBudgetMs:2500};

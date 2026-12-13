@@ -183,7 +183,9 @@ exports.pluginDidLoad=()=>{
     // The main process owns lifecycle only; the coordinator and its existing
     // thread pool run in an independent, disposable utility process.
     createRecommendationWorker:(filename,options)=>{
-      return getRecommendationHost().create(options);
+      // Another open poi window may still own the previous main-process host.
+      const host=getRecommendationHost();
+      return typeof host.createPacked==='function'?host.createPacked(require('v8').serialize(options)):host.create(options);
     },
     prepareRecommendationWorker:()=>getRecommendationHost().prewarm(),
     releaseRecommendationWorker:()=>recommendationHost?.release(),

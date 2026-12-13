@@ -19,6 +19,11 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
       if(option.key===priorityKey&&waitAfterPriority&&!isCancelled())await waitAfterPriority();
     };
     const ordered=priorityKey?[...(options||[])].sort((a,b)=>Number(b?.key===priorityKey)-Number(a?.key===priorityKey)):options||[];
+    // A selected route must still publish immediately and release other work
+    // later. Only batch independent comparisons with a fixed proposal.
+    const batch=!priorityKey&&!landBases&&!refineLandBaseEquipment&&ordered.length>1&&
+      typeof service?.compareWorkbenchRoutes==='function';
+    const pending=[];
     for(const option of ordered){
       if(isCancelled())return null;
       await yieldControl();
@@ -28,7 +33,7 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         // A bounded recommendation search not finding a candidate does not
         // prove that the route is physically impossible.
         outcomes[option.key]={status:option.status==='notFound'?'notFound':'unknown'};
-        await notify(option);
+        if(!batch)await notify(option);
         continue;
       }
       try{
@@ -46,6 +51,11 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         const taskProposal=option.row.questPlan?.proposal;
         const proposal=taskProposal||(typeof landBases==='function'?landBases(option,merged,report):landBases);
         const planned=onTiming?performance.now():0;
+        if(batch){
+          pending.push({option,report,merged,proposal,landBases:proposal?.bases||proposal});
+          onTiming?.([{name:'route.inspect',ms:inspected-started},{name:'route.base',ms:planned-inspected}]);
+          continue;
+        }
         if(selectLandBaseCombat&&proposal&&!taskProposal){
           const selected=await selectLandBaseCombat({store,report,option,proposal});
           outcomes[option.key]={...selected.assessment,landBaseProposal:selected.proposal};
@@ -107,7 +117,37 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
       }catch(error){
         outcomes[option.key]={status:'unknown',reasons:[error?.message||'战况暂无法计算']};
       }finally{
-        await notify(option);
+        if(!batch)await notify(option);
+      }
+    }
+    if(batch){
+      if(isCancelled())return null;
+      if(pending.length){
+        const start=onTiming?performance.now():0;
+        let results;
+        try{
+          results=await service.compareWorkbenchRoutes(store,pending,()=>!isCancelled());
+        }catch(error){
+          if(isCancelled())return null;
+          // A failed group must not prevent the other routes from being assessed.
+          results=[];
+          for(const {option,report,landBases} of pending){
+            if(isCancelled())return null;
+            try{results.push(await assess({store,option,report,landBases,samples:COMPARISON}));}
+            catch(e){results.push({status:'unknown',reasons:[e.message||'战况暂无法计算']});}
+          }
+        }
+        if(isCancelled())return null;
+        onTiming?.([{name:'route.combat',ms:performance.now()-start}]);
+        pending.forEach(({option,merged,report,proposal},i)=>{
+          const combat=proposal?{...results[i],landBaseProposal:proposal}:results[i];
+          outcomes[option.key]=combat;
+          onPrepared?.(option,{slots:merged,report,combat,landBaseProposal:proposal});
+        });
+      }
+      for(const option of ordered){
+        if(isCancelled())return null;
+        if(option?.key)await notify(option);
       }
     }
     return isCancelled()?null:outcomes;

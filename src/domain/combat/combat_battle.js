@@ -19,7 +19,7 @@ const enemyNight=require('./enemy_night_combat');
 const enemyPlanes=require('./enemy_land_air');
 const {fleetSpecialAttacks}=require('./special_attacks');
 const {groundAttackPower}=require('./combat_ground');
-const {rangeOrder}=require('./range_order');
+const {sortedRanges,shuffleRanges}=require('./range_order');
 const {referenceHit,enemyTorpedoBonus,friendlyAswHit}=require('./combat_hit');
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(e=>[e.apiId,e]));
 const enemyAccuracy=require('../../../data/sortie/enemy_accuracy.json').enemies;
@@ -427,9 +427,50 @@ function combinedNightTarget(main,escort,mainHp,escortHp){
     sum+(escortHp[i]>ship.hp*.5?1:escortHp[i]>ship.hp*.25?.7:0),0);
   return score>=3?'escort':'main';
 }
+// A route runs many independent samples of a fixed formation. Only prepare
+// immutable inputs here. HP, losses, shuffles and all RNG draws stay per sample.
+function scenarioPlan(prepared){
+  if(!prepared||prepared.status==='unknown')return null;
+  const {allies,foes,combined,mainCount}=prepared;
+  function launches(ownAir,enemyAir){
+    const list=[];
+    if(prepared.kind!=='aerialRaid')for(let i=0;i<allies.length;i++)for(const p of airByShip(ownAir,i)){
+      const bonus=critModel.plane(p.proficiencyRank,p.slot===0?1:.5);
+      bonus.rateBonus=critModel.plane(p.proficiencyRank,p.slot===0?.8:.6).rateBonus;
+      list.push({side:'own',i,p,bonus});
+    }
+    const ownCount=list.length;
+    for(let i=0;i<(combined?mainCount:foes.length);i++)for(const p of airByShip(enemyAir,i))list.push({side:'enemy',i,p});
+    return {list,hasEnemy:list.length>ownCount};
+  }
+  return {
+    air:launches(prepared.ownAir,prepared.enemyAir),
+    air2:prepared.kind==='aerialCombat'?launches(prepared.ownAirSecond||prepared.ownAir,prepared.enemyAir):null,
+    jet:prepared.ownJet?launches(prepared.ownJet,[]):null,
+    own:sortedRanges(allies),main:sortedRanges(combined?prepared.enemyMain:foes),
+    escort:combined?sortedRanges(prepared.enemyEscort,mainCount):null,
+    secondRound:allies.some(s=>s.battleship)||foes.some(s=>s.battleship),
+    // Only confirmed max-rank carrier rate bonuses are used. Lower ranks
+    // contribute damage using the midpoint of the visible range.
+    proficiency:allies.map((ship,i)=>{
+      if(!ship.carrier)return null;
+      const total={rateBonus:0,damageBonus:0};
+      for(const plane of airByShip(prepared.ownAir,i))if(plane.referencePlanes>0){
+        total.damageBonus+=critModel.plane(plane.proficiencyRank,plane.slot===0?1:.5).damageBonus;
+        if(plane.proficiencyRank===7)total.rateBonus+=plane.slot===0?8:6;
+      }
+      return total;
+    }),
+    carrierSlots:foes.map(ship=>{
+      if(!ship.carrier)return null;
+      const row=enemyDay.loadout(ship.id);
+      return row?.types?.flatMap((type,i)=>[7,8,57,58].includes(type)?[{i,count:row.equipment[i][1]}]:[]);
+    })
+  };
+}
 // Run a single scenario. `initialHp` allows the caller to propagate damage
 // between route nodes. Enemies always start at full HP on every new node.
-function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,specialUsed=false,landBaseState}={}){
+function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,fuel=1,trace,specialUsed=false,landBaseState}={}){
   if(!prepared||prepared.status==='unknown')return {status:'unknown'};
   const own=prepared.allies,enemy=prepared.foes;
   if(initialHp&&(!Array.isArray(initialHp)||initialHp.length!==own.length||initialHp.some((v,i)=>!FINITE(v)||v>own[i].hp)))return {status:'unknown'};
@@ -439,6 +480,7 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
   if(own.some((s,i)=>isSevere(s,ohp[i])))return {status:'estimated',ownHp:ohp,enemyHp:ehp,
     ...(prepared.combined?{enemyMainHp:ehp.slice(0,prepared.mainCount),enemyEscortHp:ehp.slice(prepared.mainCount)}:{}),severe:true,stopped:true,
     specialUsed:!!specialUsed,damageByEnemy,damageByOwn,enemyLost:0,ownLost:own.reduce((n,s,i)=>n+(s.hp-ohp[i])/s.hp,0)/own.length};
+  plan??=scenarioPlan(prepared);
   let partial=false,stage='',nightTarget=null,nightBonuses={own:0,enemy:0},enemyAircraftRatio=1;
   const enemyPlaneSlots=new Map();
   let enemyDayState=null;
@@ -514,15 +556,7 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
       let proficiency={rateBonus:0,damageBonus:0};
       if(prepared.hitModel==='route'&&attacker.side==='own'){
         if(phase==='air'&&spec.proficiency)proficiency=spec.proficiency;
-        else if(phase==='shelling'&&attacker.carrier){
-          // Only confirmed max-rank carrier-shelling rate bonuses are used;
-          // lower-rank damage bonuses use the midpoint of the visible range.
-          for(const plane of airByShip(prepared.ownAir,attacker.index).filter(row=>row.referencePlanes>0)){
-            const factor=plane.slot===0?1:.5,bonus=critModel.plane(plane.proficiencyRank,factor);
-            proficiency.damageBonus+=bonus.damageBonus;
-            if(plane.proficiencyRank===7)proficiency.rateBonus+=plane.slot===0?8:6;
-          }
-        }
+        else if(phase==='shelling'&&attacker.carrier)proficiency=plan.proficiency[attacker.index];
       }
       const critical=prepared.hitModel==='route'?
         roll<critModel.chance(phase,hit??.75,proficiency.rateBonus):
@@ -537,14 +571,10 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
   const ownAttack=(i,phase,power)=>fire(own[i],ohp[i],enemy,ehp,phase,prepared.ownFormation,power);
   const enemyAttack=(i,phase,power)=>{
     if(enemy[i].carrier&&['shelling','asw'].includes(phase)){
-      const row=enemyDay.loadout(enemy[i].id);
-      const attacks=row?.types?.flatMap((type,slot)=>[7,8,57,58].includes(type)?[slot]:[])||[];
+      const attacks=plan.carrierSlots[i];
       // Suppress the carrier's ordinary shot as well if every known attack
       // slot was exhausted. Unknown slot sizes cannot establish a wipeout.
-      if(attacks.length&&attacks.every(slot=>{
-        const count=enemyPlaneSlots.get(`${i}:${slot}`)??row.equipment[slot][1];
-        return count===0;
-      }))return;
+      if(attacks?.length&&attacks.every(slot=>(enemyPlaneSlots.get(`${i}:${slot.i}`)??slot.count)===0))return;
     }
     const spotting=phase==='shelling'&&!isSevere(enemy[i],ehp[i])&&enemyDayState?
       enemyDay.modes(enemy[i].id,i,enemyPlaneSlots,enemyDayState):null;
@@ -571,17 +601,15 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
     const spotting=phase==='shelling'&&!isSevere(own[i],ohp[i])?prepared.ownSpotting?.[i]:null;
     fire(own[i],ohp[i],enemy,ehp,phase,prepared.ownFormation,undefined,undefined,selection(),spotting);
   };
-  const air=(ownAir=prepared.ownAir,enemyAir=prepared.enemyAir)=>{
-    // Aircraft stages are simultaneous: build and resolve the launch list
-    // before using any damage to decide which slots were launched.
-    const launches=[];
-    if(prepared.kind!=='aerialRaid')for(let i=0;i<own.length;i++)for(const p of airByShip(ownAir,i))launches.push({side:'own',i,p});
-    const enemyLaunchers=prepared.combined?prepared.mainCount:enemy.length;
-    for(let i=0;i<enemyLaunchers;i++)for(const p of airByShip(enemyAir,i))launches.push({side:'enemy',i,p});
-    const ownBefore=ohp.slice(),enemyBefore=ehp.slice(),ownAfter=ohp.slice(),enemyAfter=ehp.slice();
-    const defense=prepared.fleetAirDefense,defenders=ownBefore.map((hp,i)=>hp>0?i:-1).filter(i=>i>=0);
-    const cutin=defense&&defenders.length&&launches.some(l=>l.side==='enemy')?fleetDefense.selectCutin(defense.cutins,ownBefore,rng):null;
-    for(const launch of launches){
+  const air=({list,hasEnemy})=>{
+    if(!list.length)return;
+    // Eligibility uses the pre-volley HP. Accumulate damage directly in
+    // the live arrays, so later hits still see damage from earlier hits.
+    const ownBefore=ohp.slice(),enemyBefore=ehp.slice();
+    const defense=prepared.fleetAirDefense,defenders=[];
+    if(defense&&hasEnemy)for(let i=0;i<ownBefore.length;i++)if(ownBefore[i]>0)defenders.push(i);
+    const cutin=defenders.length?fleetDefense.selectCutin(defense.cutins,ownBefore,rng):null;
+    for(const launch of list){
       const p=launch.p,lo=p.powerMin,hi=p.powerMax;if(!FINITE(lo)||!FINITE(hi)){partial=true;continue;}
       // Aircraft loss intervals are bounds, not a two-point distribution.
       // Friendly and enemy aircraft both use the midpoint-count reference;
@@ -607,14 +635,11 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
       }
       if(launch.side==='own'){
         if(attack===0)continue;
-        const bonus=critModel.plane(p.proficiencyRank,p.slot===0?1:.5);
-        bonus.rateBonus=critModel.plane(p.proficiencyRank,p.slot===0?.8:.6).rateBonus;
-        fire(own[launch.i],ownBefore[launch.i],enemy,enemyAfter,'air',prepared.ownFormation,
-          {power:attack,hits:1,proficiency:bonus},undefined,enemyBefore);
+        fire(own[launch.i],ownBefore[launch.i],enemy,ehp,'air',prepared.ownFormation,
+          {power:attack,hits:1,proficiency:launch.bonus},undefined,enemyBefore);
       }
-      else fire(enemy[launch.i],enemyBefore[launch.i],own,ownAfter,'air',prepared.enemyFormation,attack,launch.i,ownBefore);
+      else fire(enemy[launch.i],enemyBefore[launch.i],own,ohp,'air',prepared.enemyFormation,attack,launch.i,ownBefore);
     }
-    ohp.splice(0,ohp.length,...ownAfter);ehp.splice(0,ehp.length,...enemyAfter);
   };
   if(prepared.kind==='nightBattle'){
     stage='night';
@@ -655,14 +680,14 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
       }
       if(Array.isArray(trace))trace.push({stage:'airControl',phase:'airControl',side:'own',state:enemyDayState,ownAir:ours,enemyAir:theirAir});
     }
-    if(prepared.ownJet){stage='jet';air(prepared.ownJet,[]);}
-    stage='air';air();if(prepared.kind==='aerialCombat'){stage='air2';air(prepared.ownAirSecond||prepared.ownAir);}
+    if(prepared.ownJet){stage='jet';air(plan.jet);}
+    stage='air';air(plan.air);if(prepared.kind==='aerialCombat'){stage='air2';air(plan.air2);}
     if(prepared.kind!=='aerialRaid'&&prepared.kind!=='aerialCombat'){
       stage='openingAsw';
       const escortOnly=hp=>hp.map((v,i)=>i>=prepared.mainCount?v:0);
       const mainOnly=hp=>hp.map((v,i)=>i<prepared.mainCount?v:0);
       // Opening ASW attacks occur in range order, not fleet slot order.
-      const openingOrder=rangeOrder(own,rng);
+      const openingOrder=shuffleRanges(plan.own,rng);
       for(const {i} of openingOrder){
         if(prepared.combined)fire(own[i],ohp[i],enemy,ehp,'openingAsw',prepared.ownFormation,undefined,undefined,escortOnly(ehp));
         else ownAttack(i,'openingAsw');
@@ -670,13 +695,12 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
       // The actual opening torpedoes are simultaneous. A snapshot of both
       // sides' HP determines eligibility for both volleys.
       stage='openingTorpedo';
-      const ownBefore=ohp.slice(),enemyBefore=ehp.slice(),ownAfter=ohp.slice(),enemyAfter=ehp.slice();
-      for(let i=0;i<own.length;i++)fire(own[i],ownBefore[i],enemy,enemyAfter,'openingTorpedo',prepared.ownFormation,undefined,undefined,enemyBefore);
-      for(let i=0;i<enemy.length;i++)fire(enemy[i],enemyBefore[i],own,ownAfter,'openingTorpedo',prepared.enemyFormation,undefined,i,ownBefore);
-      ohp.splice(0,ohp.length,...ownAfter);ehp.splice(0,ehp.length,...enemyAfter);
-      const ordered=(actors,start=0)=>rangeOrder(actors,rng,start);
+      const ownBefore=ohp.slice(),enemyBefore=ehp.slice();
+      for(let i=0;i<own.length;i++)fire(own[i],ownBefore[i],enemy,ehp,'openingTorpedo',prepared.ownFormation,undefined,undefined,enemyBefore);
+      for(let i=0;i<enemy.length;i++)fire(enemy[i],enemyBefore[i],own,ohp,'openingTorpedo',prepared.enemyFormation,undefined,i,ownBefore);
+      const a=shuffleRanges(plan.own,rng);
       if(prepared.combined){
-        const a=ordered(own),escortOrder=ordered(prepared.enemyEscort,prepared.mainCount),mainOrder=ordered(prepared.enemyMain);
+        const escortOrder=shuffleRanges(plan.escort,rng),mainOrder=shuffleRanges(plan.main,rng);
         const shell=(order,select,label)=>{
           stage=label;const n=Math.max(a.length,order.length);
           for(let j=0;j<n;j++){
@@ -691,12 +715,11 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
         // main round may target either surviving enemy component.
         shell(escortOrder,escortOnly,'escortShell');
         stage='torpedo';
-        const beforeOwn=ohp.slice(),beforeEnemy=ehp.slice(),afterOwn=ohp.slice(),afterEnemy=ehp.slice();
-        for(let i=0;i<own.length;i++)fire(own[i],beforeOwn[i],enemy,afterEnemy,'torpedo',prepared.ownFormation,undefined,undefined,beforeEnemy);
-        for(let i=prepared.mainCount;i<enemy.length;i++)fire(enemy[i],beforeEnemy[i],own,afterOwn,'torpedo',prepared.enemyFormation,undefined,i,beforeOwn);
-        ohp.splice(0,ohp.length,...afterOwn);ehp.splice(0,ehp.length,...afterEnemy);
+        const beforeOwn=ohp.slice(),beforeEnemy=ehp.slice();
+        for(let i=0;i<own.length;i++)fire(own[i],beforeOwn[i],enemy,ehp,'torpedo',prepared.ownFormation,undefined,undefined,beforeEnemy);
+        for(let i=prepared.mainCount;i<enemy.length;i++)fire(enemy[i],beforeEnemy[i],own,ohp,'torpedo',prepared.enemyFormation,undefined,i,beforeOwn);
         shell(mainOrder,mainOnly,'mainShell');
-        if(own.some(s=>s.battleship)||enemy.some(s=>s.battleship)){
+        if(plan.secondRound){
           stage='secondShell';
           for(let i=0;i<Math.max(own.length,prepared.mainCount);i++){
             if(i<own.length){const phase=attackPhase(own[i],enemy,ehp,'shelling');ownTurn(i,phase);}
@@ -717,22 +740,21 @@ function runScenario(prepared,rng=random(1),{initialHp,ammo=1,fuel=1,trace,speci
           }
         }
       }else{
-      const a=ordered(own),b=ordered(enemy),n=Math.max(a.length,b.length);
+      const b=shuffleRanges(plan.main,rng),n=Math.max(a.length,b.length);
       stage='shelling';
       for(let j=0;j<n;j++){
         if(j<a.length){const i=a[j].i,phase=attackPhase(own[i],enemy,ehp,'shelling');ownTurn(i,phase);}
         if(j<b.length){const i=b[j].i,phase=attackPhase(enemy[i],own,ohp,'shelling');enemyAttack(i,phase);}
       }
-      if(own.some(s=>s.battleship)||enemy.some(s=>s.battleship))for(let i=0;i<Math.max(own.length,enemy.length);i++){
+      if(plan.secondRound)for(let i=0;i<Math.max(own.length,enemy.length);i++){
         stage='secondShell';
         if(i<own.length){const phase=attackPhase(own[i],enemy,ehp,'shelling');ownTurn(i,phase);}
         if(i<enemy.length){const phase=attackPhase(enemy[i],own,ohp,'shelling');enemyAttack(i,phase);}
       }
       stage='torpedo';
-      const beforeOwn=ohp.slice(),beforeEnemy=ehp.slice(),afterOwn=ohp.slice(),afterEnemy=ehp.slice();
-      for(let i=0;i<own.length;i++)fire(own[i],beforeOwn[i],enemy,afterEnemy,'torpedo',prepared.ownFormation,undefined,undefined,beforeEnemy);
-      for(let i=0;i<enemy.length;i++)fire(enemy[i],beforeEnemy[i],own,afterOwn,'torpedo',prepared.enemyFormation,undefined,i,beforeOwn);
-      ohp.splice(0,ohp.length,...afterOwn);ehp.splice(0,ehp.length,...afterEnemy);
+      const beforeOwn=ohp.slice(),beforeEnemy=ehp.slice();
+      for(let i=0;i<own.length;i++)fire(own[i],beforeOwn[i],enemy,ehp,'torpedo',prepared.ownFormation,undefined,undefined,beforeEnemy);
+      for(let i=0;i<enemy.length;i++)fire(enemy[i],beforeEnemy[i],own,ohp,'torpedo',prepared.enemyFormation,undefined,i,beforeOwn);
       if(prepared.includeNight){
         stage='night';
         startNightContact();
@@ -754,8 +776,8 @@ function evaluateBattle(friendly,enemies,{samples=16,seed=1,...options}={}){
   const prepared=prepareBattle(friendly,enemies,options);
   if(prepared.status==='unknown')return prepared;
   if(!Number.isInteger(samples)||samples<1||samples>32)return {status:'unknown',reasons:['战斗采样数量超过预算']};
-  const rng=random(seed),outcomes=[];
-  for(let i=0;i<samples;i++)outcomes.push(runScenario(prepared,rng));
+  const rng=random(seed),outcomes=[],plan=scenarioPlan(prepared);
+  for(let i=0;i<samples;i++)outcomes.push(runScenario(prepared,rng,{plan}));
   if(outcomes.some(x=>x.status==='unknown'))return {status:'unknown',reasons:['战斗计算资料不足']};
   const avg=key=>outcomes.reduce((n,x)=>n+x[key],0)/samples;
   const ownImpact=avg('enemyLost'),ownLost=avg('ownLost'),severeRisk=outcomes.filter(x=>x.severe).length/samples;
@@ -770,4 +792,4 @@ function evaluateBattle(friendly,enemies,{samples=16,seed=1,...options}={}){
   return {status:reasons.length?'partial':'estimated',ownImpact,enemyImpact,severeRisk,balance,ownHp:hp,
     threatByEnemy,samples,reasons:[...new Set(reasons)],assumptions:prepared.assumptions};
 }
-module.exports={random,prepareBattle,runScenario,evaluateBattle,scenarioPower,hitDamage,combinedNightTarget,deriveOwnNight,deriveFleetSpecial};
+module.exports={random,prepareBattle,scenarioPlan,runScenario,evaluateBattle,scenarioPower,hitDamage,combinedNightTarget,deriveOwnNight,deriveFleetSpecial};

@@ -189,7 +189,11 @@ function victoryCache(store,option,goal){
     [option,goal.rank,goal.destination,plan.report.route,plan.report.metrics,plan.basis])};
 }
 
-function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,dispatchReviewBatches=64}={}){
+function prepareSupport(store,{report,option,routeNodes,bases}){
+  const proposal=land.recommendLandBases(store,{area:report.route.area,routeNodes,scheme:report.scheme,bases});
+  return createLandBaseCombatSelector({assess:assessComparison})({store,report,option,proposal}).proposal;
+}
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,dispatchReviewBatches=64}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
   const report=row=>({valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}});
@@ -197,8 +201,13 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   const dispatches=[];
   if(bases?.length){
     const area=ordinary.route.area,routeNodes=plans.orderedPathNodes(baseline.paths);
-    const proposed=land.recommendLandBases(store,{area,routeNodes,scheme:ordinary.scheme,bases});
-    proposal=createLandBaseCombatSelector({assess:assessComparison})({store,report:report(ordinary),option,proposal:proposed}).proposal;
+    const input={report:report(ordinary),option,routeNodes,bases};
+    if(batchSupport){
+      // Register the coordinator's table before workers return their numerical
+      // comparisons. The selected allocation itself is always revalidated here.
+      simulationCache(store,'combatComparison',512);
+      proposal=yield {kind:'base-plans',args:{area,phase:ordinary.route.phase},input};
+    }else proposal=prepareSupport(store,input);
     if(proposal?.bases)proposal={...proposal,bases:land.improveSurfacePatrols(store,{area,routeNodes,scheme:ordinary.scheme,bases:proposal.bases})};
     if(!proposal?.bases||!land.validatePlan(store,{area,scheme:ordinary.scheme,bases:proposal.bases}).valid)return ordinary;
   }
@@ -399,6 +408,11 @@ const stages=['boss-pilot','boss-final','boss-aircraft','boss-dispatch'];
 // routes at the same stage before scheduling a more expensive dependent pass.
 function* finishRoutes(steps){
   const states=steps.map(generator=>({generator,step:generator.next()}));
+  const support=states.filter(s=>!s.step.done&&s.step.value.kind==='base-plans');
+  if(support.length){
+    const proposals=yield {kind:'base-plans',args:support[0].step.value.args,items:support.map(s=>s.step.value.input)};
+    for(const [i,state] of support.entries())state.step=state.generator.next(proposals[i]);
+  }
   while(states.some(s=>!s.step.done)){
     const kind=stages.find(stage=>states.some(s=>!s.step.done&&s.step.value.kind===stage));
     if(!kind)throw Error('未知的路线模拟阶段');
@@ -422,12 +436,19 @@ function* finishRoutes(steps){
 function runVictoryBatch(store,{kind,items,inputs,goal,option},assess,onProgress){
   const interval=Math.max(1,Math.ceil(items.length/100));
   const results=[];
+  let prefix,previous;
   for(let start=0;start<items.length;){
     const index=items[start][0],input=inputs[index],seeds=[];
     // Keep work bounded even for a serial 512-batch dispatch review.
     while(start<items.length&&items[start][0]===index&&seeds.length<64)seeds.push(items[start++][1]);
+    // A worker chunk may compare several allocations for the same inspected
+    // fleet. Never carry per-sample data across jobs or long serial reviews.
+    if(input.report!==previous){
+      prefix=items.length<=64&&inputs[items[start]?.[0]]?.report===input.report?new Map():undefined;
+      previous=input.report;
+    }
     const request={store,report:input.report,option:input.option??option,landBases:input.landBases,samples:64,timeBudgetMs:2500};
-    const readings=assess?seeds.map(seed=>assess({...request,seed})):assessVictorySeeds(request,seeds);
+    const readings=assess?seeds.map(seed=>assess({...request,seed})):assessVictorySeeds(request,seeds,{prefix});
     for(const reading of readings){
       results.push(sampleOutcome(reading?.diagnostics,input.basis,input.goal??goal));
       if(onProgress&&(results.length%interval===0||results.length===items.length))
@@ -444,4 +465,4 @@ function choosePlan(store,option,candidates,bases,goal,settings={}){
   return step.value;
 }
 
-module.exports={objective,fitKey,reserveFits,fleetFits,choosePlan,choosePlanSteps,runVictoryBatch,finishRoutes,stages};
+module.exports={objective,fitKey,reserveFits,fleetFits,prepareSupport,choosePlan,choosePlanSteps,runVictoryBatch,finishRoutes,stages};

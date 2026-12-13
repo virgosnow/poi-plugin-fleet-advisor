@@ -1,6 +1,7 @@
 'use strict';
 const {EventEmitter}=require('events');
 const path=require('path');
+const v8=require('v8');
 const {ReapingTrace,errorInfo}=require('../shared/reaping_diagnostics');
 const processes=new Set();
 
@@ -26,8 +27,10 @@ function createRecommendationProcess(options,ownerId,{electron=require('electron
   handle.ready=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});
   handle.ready.catch(()=>{});
   handle.available=()=>!stopping&&!exited;
-  handle.setJob=data=>{
+  let packed=false;
+  handle.setJob=(data,packMessages=false)=>{
     if(sent||job)throw Error('计算进程只能接收一次任务');
+    packed=packMessages;
     job={...data,prewarmed:ready};
     if(data.diagnostics&&!reaping)reaping=new ReapingTrace();
     if(reaping)reaping.pid=child.pid;
@@ -79,7 +82,17 @@ function createRecommendationProcess(options,ownerId,{electron=require('electron
     if(stopping||exited)return;
     if(message?.ready){
       if(ready)return;ready=true;clearTimeout(startTimer);resolveReady(message);send();
-    }else {if(!message?.progress)reaping?.mark('resultReceived');handle.emit('message',message);}
+    }else{
+      if(!message?.progress)reaping?.mark('resultReceived');
+      // @electron/remote proxies ordinary callback objects. Reading a nested
+      // route, checkpoint or forecast would make a synchronous IPC per field.
+      // A Buffer crosses by value, preserving undefined, Maps and shared refs.
+      if(packed){
+        try{message=v8.serialize(message);}
+        catch(error){fail(error.message||'计算结果传输失败');return;}
+      }
+      handle.emit('message',message);
+    }
   });
   child.once('error',type=>fail(`推荐计算进程异常（${typeof type==='string'?type:'启动失败'}）`));
   child.once('exit',code=>{
@@ -93,12 +106,13 @@ function createRecommendationProcess(options,ownerId,{electron=require('electron
 }
 class RecommendationProcessHost {
   constructor(ownerId,options={}){this.ownerId=ownerId;this.options=options;this.idle=null;this.closed=false;this.failure=null;this.stops=new Set();}
-  create(options){
+  createPacked(bytes){return this.create(v8.deserialize(bytes),true);}
+  create(options,packed=false){
     if(this.closed)throw Error('计算进程宿主已关闭');
     if(this.failure)throw this.failure;
     const spare=this.idle;this.idle=null;clearTimeout(this.idleTimer);
     const handle=spare?.available()?spare:createRecommendationProcess({},this.ownerId,{...this.options,deferred:true});
-    handle.setJob(options.workerData);return handle;
+    handle.setJob(options.workerData,packed);return handle;
   }
   prewarm(){
     if(this.closed||this.failure)return Promise.resolve(false);

@@ -2,6 +2,18 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const R=require('../../../src/domain/fleet/equipment_rules'),{createEquipmentPlanner}=require('../../../src/domain/fleet/equipment_planner');
 const rules=require('../../../data/equipment_rules.json');
+test('snapshot memo keeps FIFO order and size through repeated turnover',()=>{
+  const {withEquipmentIndexCache,snapshotMemo}=require('../../../src/domain/fleet/equipment_planner');
+  const snapshot={},scope=new Map();
+  for(let pass=0;pass<5;pass++)withEquipmentIndexCache(snapshot,()=>{
+    for(let i=0;i<2048;i++)snapshotMemo(snapshot,'test',pass*2048+i,()=>i);
+    const entries=scope.get('test');
+    assert.equal(entries.size,2048);
+    assert.equal(entries.keys().next().value,pass*2048);
+    assert.equal(snapshotMemo(snapshot,'test',pass*2048,()=>assert.fail()),0);
+  },scope);
+  assert.equal(snapshotMemo(snapshot,'test',8192,()=>42),42);
+});
 function state(){return {info:{fleets:[{api_ship:[1],api_mission:[0]}],ships:{1:{api_ship_id:100,api_slot:[-1,-1,-1,-1,-1],api_slot_ex:-1}},equips:{}},const:{$ships:{100:{api_stype:2,api_ctype:47,api_slot_num:5}},$shipTypes:{2:{api_equip_type:Object.fromEntries(Array.from({length:100},(_,i)=>[i,1]))}},$equipShip:{},$equips:{},$exslotEquips:[21,23,27,28,36,39,43,44],$exslotEquipShips:{},$exslotEquipLimits:{}}};}
 function item(s,id,type,icon=type,star=0){s.info.equips[id]={api_id:id,api_slotitem_id:id,api_level:star};s.const.$equips[id]={api_id:id,api_name:'item'+id,api_type:[0,0,type,icon]};}
 test('all 14 specific picker categories and uncategorized types have an installation route',()=>{

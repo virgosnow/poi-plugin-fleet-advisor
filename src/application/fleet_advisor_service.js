@@ -443,6 +443,29 @@ class FleetAdvisorService {
     return this.recommendations.run(method,snapshot,args,undefined,isCurrent);
   }
   getCachedWorkbenchCombat(input){return this.workbenchCombatCache?.get(input.samples===undefined?{...input,...finalForecast}:input)||null;}
+  // Auto-selection compares several independent, already inspected drafts
+  // against one snapshot. Keep the per-route cache and checkpoint identities.
+  async compareWorkbenchRoutes(store,rows,isCurrent){
+    const cache=this.workbenchCombatCache,results=[],pending=[];
+    rows.forEach((row,index)=>{
+      const input={...row,store,samples:COMPARISON};
+      const key=cache&&workbenchCombatKey(input),cached=key&&cache.getKey(key);
+      if(cached)results[index]=cached;
+      else pending.push({index,key,input});
+    });
+    if(!pending.length)return results;
+    const comparisons=pending.map(({input:{report,option,landBases},key})=>({
+      report,option,landBases,samples:COMPARISON,checkpoints:key?{}:undefined
+    }));
+    const values=await this.runWorkbenchCombat('compareWorkbenchRoutes',{store,comparisons},isCurrent);
+    const current=!isCurrent||isCurrent();
+    pending.forEach(({index,key,input},i)=>{
+      const {checkpoints,...result}=values[i];
+      results[index]=result;
+      if(current&&key&&workbenchCombatKey(input)===key)cache.putKey(key,result,checkpoints);
+    });
+    return results;
+  }
   async assessWorkbenchCombat(input,isCurrent){
     if(input.samples===undefined)input={...input,...finalForecast};
     const cache=this.workbenchCombatCache,{key,comparison}=workbenchCombatKeys(input)||{};

@@ -103,23 +103,24 @@ class RecommendationPool {
     if(this.closed)throw Error('候选计算线程池已关闭');
     // Tiny inputs cost less to calculate locally than to clone/start workers.
     const hulls=batch.kind==='hulls',fitting=['path-fit','los-fit','combat','refinement','speed-fit','speed-refit'].includes(batch.kind);
-    const victory=batch.kind?.startsWith('boss-');
+    const victory=batch.kind?.startsWith('boss-'),support=batch.kind==='base-plans';
+    const fleetKey=index=>batch.inputs?.[index]?.report??index;
     // Finalists are few but expensive. Reuse already warm workers for small
     // fitting batches; a tiny map should not start a pool just for this stage.
-    const minimum=(fitting||batch.finalAsw)&&this.workers.length?4:24;
+    const minimum=support&&this.workers.length?2:(fitting||batch.finalAsw)&&this.workers.length?4:24;
     if(this.size===1||batch.finalAsw&&!this.workers.length||(hulls?batch.estimatedWork<2000:batch.items.length<minimum))return fallback();
     // Registration is per invocation, even if a caller reuses a batch object
     // with a new phase/held-slot query after the previous invocation completed.
     batch={...batch};
     const count=hulls?this.size:Math.min(batch.finalAsw?this.workers.length:this.size,Math.max(
-      Math.ceil(batch.items.length/(fitting?2:victory?8:24)),
+      Math.ceil(batch.items.length/(support?1:fitting?2:victory?8:24)),
       batch.kind==='gear'?Math.min(this.workers.length,Math.ceil(batch.items.length/2)):0));
     // Fleet sizes are uneven workloads. Give every worker an interleaved part
     // of the SAME bounded enumeration, including its expensive six-ship leaves.
     if(hulls)batch={...batch,items:Array.from({length:count},(_,index)=>({index,count}))};
     // Larger combat batches get multiple waves, without rebuilding evaluation
     // context for every two fleets; each task takes at least two fleets.
-    const chunkSize=hulls?1:victory?Math.min(64,Math.ceil(batch.items.length/(count*2))):
+    const chunkSize=hulls||support?1:victory?Math.min(64,Math.ceil(batch.items.length/(count*2))):
       batch.kind==='combat'?Math.max(2,Math.min(12,Math.ceil(batch.items.length/(count*2)))):
       fitting||batch.kind==='gear'?2:batch.kind==='seeds'?24:6,results=new Array(batch.items.length);
     let next=0,completed=0,lastReport=0;
@@ -128,11 +129,16 @@ class RecommendationPool {
       await Promise.all(this.workers.slice(0,count).map(async slot=>{
         while(next<batch.items.length){
           const start=next,end=Math.min(start+chunkSize,batch.items.length);
-          // Keep adjacent seeds for the same fleet and dispatch together.
+          // Keep complete paired dispatches on one worker when they fit.
           // Long reviews still split into bounded units across workers.
           if(victory){
+            const report=fleetKey(batch.items[start][0]);
             next++;
-            while(next<end&&batch.items[next][0]===batch.items[start][0])next++;
+            while(next<end&&fleetKey(batch.items[next][0])===report){
+              const index=batch.items[next][0];
+              if(index!==batch.items[next-1][0]&&end<batch.items.length&&batch.items[end][0]===index)break;
+              next++;
+            }
           }else next=end;
           const items=batch.items.slice(start,next);
           const rows=await this.execute(slot,batch,items);

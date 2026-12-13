@@ -196,6 +196,7 @@ function calculateBatch(store,batch,onProgress){
     if(onProgress&&(index+1===items.length||now-lastReport>=200)){lastReport=now;onProgress({stage:kind,completed:index+1,total:items.length});}
     return result;
   });
+  if(kind==='base-plans')return mapItems(input=>bossVictory.prepareSupport(store,input));
   const ctx=context(store,args,1,true),allInventory=availableEquipment(store);
   if(kind==='hulls'){
     ctx.combatScore=combatHullRanker(store,previewForSnapshot(store,area,{target:args.target||'boss',phase}));
@@ -403,15 +404,18 @@ function calculateBatch(store,batch,onProgress){
 // Retain a finalist for each deck layout before comparing the air support
 // that the workbench will actually assign to that fleet.
 function chooseBossFleet(store,option,viable,finish,coverVariants,executable,landBases,{hullLimit=1,planBases=false,rank='S',onProgress}={}){
-  const assess=require('../application/combat_assessment').assessCombat;
+  const {assessCombat,assessComparison,assessVictorySeeds}=require('../application/combat_assessment');
+  const assess=landBases?.length?assessComparison:assessCombat;
   const {outcomes,preservesRouting}=require('../application/joint_fitting_comparison');
   const {recommendLandBases}=require('./land_base');
   const {createLandBaseCombatSelector}=require('../application/land_base_combat_choice');
   const seen=new Set(),finalists=new Map();
   let fallback,baseline,originalFleetFits=[];
-  function assessFleet(candidate,bases,seed=0){
-    const {report}=candidate;
-    const result=assess({store,report,option,landBases:bases,samples:64,seed,timeBudgetMs:1200});
+  const request=(candidate,bases)=>({store,report:candidate.report,option,landBases:bases,samples:64,timeBudgetMs:1200});
+  function assessFleet(candidate,bases){
+    return score(candidate,assess({...request(candidate,bases),seed:0}));
+  }
+  function score(candidate,result){
     const value=outcomes(result),d=result.diagnostics;
     const wins=rank==='A'?value?.aOrBetter:value?.sVictory;
     return Number.isFinite(wins)&&!d.branchUncertain&&d.journeys.samples===64&&d.target.id===option.nodes.at(-1)?
@@ -471,10 +475,11 @@ function chooseBossFleet(store,option,viable,finish,coverVariants,executable,lan
     if(readings.includes(finalists.get('original')))originalFleetFits=readings;
   }
   if(shortlisted.length)onProgress?.({stage:'boss-fleets',completed:shortlisted.length,total:shortlisted.length});
-  const selectBases=createLandBaseCombatSelector();
+  const selectBases=createLandBaseCombatSelector({assess});
   let best=null;
   const shortlist=new Set([baseline,...finalists.values(),...originalFleetFits].filter(Boolean));
   if(shortlist.size<=1)return fallback;
+  const reviewSeeds=Array.from({length:8},(_,i)=>Math.imul(i+1,0x9e3779b1)>>>0);
   let reviewed=0;
   for(const candidate of shortlist){
     onProgress?.({stage:'boss-review',completed:reviewed++,total:shortlist.size});
@@ -482,8 +487,10 @@ function chooseBossFleet(store,option,viable,finish,coverVariants,executable,lan
     const bases=proposal?selectBases({store,report,option,proposal}).proposal.bases:landBases;
     let wins=0,arrivals=0,complete=true;
     // Recheck the shortlist on matching batches independent of the screening batch.
-    for(let batch=1;batch<=8;batch++){
-      const reading=assessFleet(candidate,bases,Math.imul(batch,0x9e3779b1)>>>0);
+    const input=request(candidate,bases);
+    const results=bases?.length?assessVictorySeeds(input,reviewSeeds,{comparison:true}):null;
+    for(const [i,seed] of reviewSeeds.entries()){
+      const reading=score(candidate,results?results[i]:assess({...input,seed}));
       if(!reading||reading.key!==baseline.key){complete=false;break;}
       wins+=reading.wins;arrivals+=reading.arrivals;
     }
@@ -1662,7 +1669,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           .filter(group=>group.candidates.length);
       }
       return yield* bossVictory.choosePlanSteps(store,option,finalists,args.landBases,goal,
-        {batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,slotGroups:yamato?undefined:slotGroups,aircraftGroups});
+        // Cover finalists already assessed support in the coordinator.
+        {batchSupport:options.length>1&&!item.finished,batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,slotGroups:yamato?undefined:slotGroups,aircraftGroups});
     }
     {
       if(!ordinaryCombatRoute(option))return row;

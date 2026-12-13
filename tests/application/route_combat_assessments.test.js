@@ -2,6 +2,39 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {createRouteCombatAssessor}=require('../../src/application/route_combat_assessments');
 
+test('automatic comparison batches valid options in order, retaining proposals and skipping invalid reports',async()=>{
+  const events=[],ready=[],proposal={bases:[{rid:1,targets:['M','M']}]};
+  const options=['a','invalid','b','missing'].map((key,i)=>({key,row:{scheme:{ships:[{id:i}]}}}));
+  options[0].row.questPlan={proposal};
+  options[3]={key:'missing',status:'notFound'};
+  const run=createRouteCombatAssessor({merge:(_store,_slots,scheme)=>scheme.ships,yieldControl:async()=>{},
+    inspect:(_service,_store,slots)=>({valid:slots[0].id!==1}),assess:()=>{throw Error('unexpected fallback');}});
+  let inputs;
+  const service={compareWorkbenchRoutes:async(_store,rows)=>{
+    inputs=rows;
+    return rows.map(({option})=>({status:'estimated',key:option.key}));
+  }};
+  const results=await run({options,service,onPrepared:(o,p)=>ready.push([o.key,p.slots[0].id,p.landBaseProposal]),
+    onResult:(o,r)=>events.push([o.key,r.status])});
+  assert.deepEqual(inputs.map(row=>[row.option.key,row.landBases]),[['a',proposal.bases],['b',undefined]]);
+  assert.deepEqual(events,[['a','estimated'],['invalid','unknown'],['b','estimated'],['missing','notFound']]);
+  assert.deepEqual(ready,[['a',0,proposal],['b',2,undefined]]);
+  assert.equal(results.a.landBaseProposal,proposal);
+  assert.equal(results.b.key,'b');
+});
+
+test('automatic comparison recovers from a failed batch and drops a superseded batch',async()=>{
+  const options=['a','b'].map(key=>({key,row:{scheme:{ships:[]}}}));
+  const run=createRouteCombatAssessor({merge:()=>[],inspect:()=>({valid:true}),yieldControl:async()=>{},
+    assess:({option,samples})=>{if(option.key==='a')throw Error('unavailable');return {status:'estimated',samples};}});
+  const fallback=await run({options,service:{compareWorkbenchRoutes:async()=>{throw Error('worker failed');}}});
+  assert.equal(fallback.a.status,'unknown');assert.equal(fallback.b.samples,256);
+  let stale=false;
+  const cancelled=await run({options,service:{compareWorkbenchRoutes:async()=>{stale=true;return [];}},
+    isCancelled:()=>stale,onPrepared:()=>assert.fail(),onResult:()=>assert.fail()});
+  assert.equal(cancelled,null);
+});
+
 test('each route assesses its own merged fleet and matching stage',async()=>{
   const calls=[],store={info:{},const:{}},slots=[{id:88}],service={};
   const run=createRouteCombatAssessor({

@@ -6,7 +6,7 @@ const {ownedShipMaster}=require('../fleet/owned_ship_master');
 const {projectedHull}=require('./combat_projection');
 const {FINAL}=require('./forecast_samples');
 const {deriveFriendlyAir}=require('./combat_air_asw');
-const {random,runScenario,deriveOwnNight}=require('./combat_battle');
+const {random,runScenario,scenarioPlan,deriveOwnNight}=require('./combat_battle');
 const nightCombat=require('./night_cutin');
 const enemyLoadout=require('./practice_enemy_loadout');
 const enemyAviation=require('./practice_enemy_air');
@@ -149,9 +149,9 @@ function estimate(store,scheme,enemy,{samples=FINAL,ownFormation:requestedFormat
   const prepared={status:'estimated',kind:'battle',allies:own,foes,combined:false,mainCount:foes.length,includeNight:true,
     ownFormation,enemyFormation,ownAir,enemyAir:hasAir?aviation.enemyAir:[],ownJet:jet.active?jet.attacks:null,special:null,
     ...(contactAvailable&&contactStates?{practiceNightContact:{states:contactStates,own:contactOwn,enemy:contactEnemy}}:{})};
-  const xpScenarios=[];
+  const xpScenarios=[],plan=scenarioPlan(prepared);
   for(let i=0;i<samples;i++){
-    const result=runScenario(prepared,rng);if(result.status==='unknown'||result.status==='partial')return fail('部分攻击机制资料不足');
+    const result=runScenario(prepared,rng,{plan});if(result.status==='unknown'||result.status==='partial')return fail('部分攻击机制资料不足');
     const key=rank(own,foes,result.ownHp,result.enemyHp);counts[key]=(counts[key]||0)+1;
     // MVP = 己方存活舰中打出最多伤害的那个（保留 idx 以便 filter 后仍能取到位置）
     const alive=own.map((s,idx)=>({idx,hp:result.ownHp[idx],dmg:(result.damageByOwn||[])[idx]||0})).filter(x=>x.hp>0);

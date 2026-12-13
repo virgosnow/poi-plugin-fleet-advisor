@@ -654,7 +654,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           waitAfterPriority:total>1&&priorityKey&&!String(priorityKey).startsWith('fallback:')?()=>remaining:undefined,
           // Compare fleets first. Only a route already selected by the player
           // can proceed directly to its final air support assessment.
-          landBases:planningBases?.length?(option,merged,checked)=>{
+          landBases:priorityKey&&planningBases?.length?(option,merged,checked)=>{
             if(option.key!==priorityKey||option.fallback)return;
             onProgress({stage:'landBase'});
             return proposeLandBases(baseStore,{area,routeNodes:routePlans.orderedPathNodes(routePlans.fleetPaths(checked.route,option)),

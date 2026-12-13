@@ -3,6 +3,22 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const plans=require('../../src/domain/routes/route_plans');
 const {objective,reserveFits,fleetFits,choosePlan}=require('../../src/recommendation/boss_victory');
 
+test('route support is prepared in one pass before pilots without mixing proposals across routes',()=>{
+  const {finishRoutes}=require('../../src/recommendation/boss_victory');
+  function* route(id){
+    const allocation=yield {kind:'base-plans',args:{area:'6-5'},input:id};
+    const [result]=yield {kind:'boss-pilot',inputs:[{allocation}],items:[[0,1]],args:{area:'6-5'}};
+    return result;
+  }
+  function* skipped(){return 'skipped';}
+  const routes=finishRoutes([route('first'),skipped(),route('last')]);
+  assert.deepEqual(routes.next().value.items,['first','last']);
+  const pilot=routes.next(['F','J']).value;
+  assert.equal(pilot.kind,'boss-pilot');
+  assert.deepEqual(pilot.inputs.map(input=>input.allocation),['F','J']);
+  assert.deepEqual(routes.next([1,2]).value,[1,'skipped',2]);
+});
+
 test('the Boss rank follows the selected map, node and gauge, with S as the default sortie objective',()=>{
   const quest=(code,map,rankMin,extra={})=>({code,goals:[{kind:'bossWin',map,rankMin,...extra}]});
   const selected=[quest('first','7-3','A'),quest('second','7-3','S',{phase:2,node:'P'}),quest('third','6-5','S')];

@@ -4,7 +4,7 @@ const progressLabels={prepare:'准备舰队资料与计算环境',hulls:'筛选�
   'path-fit':'核对路线配装','speed-fit':'调整舰队航速','speed-refit':'复核航速与配装','los-fit':'调整索敌装备',
   practice:'筛选演习编成与配装',combat:'评估战力',refinement:'优化编成',expedition:'准备远征计算','expedition-candidates':'筛选远征编成',
   'expedition-fit':'规划远征装备与收益','expedition-rescue':'补充搜索远征编成','expedition-wait':'核对另一种远征目标',
-  'boss-screen':'粗筛候选编成','boss-fleets':'比较候选编成','boss-review':'复核入围编成','boss-pilot':'初选模拟批次','boss-final':'终选模拟批次',
+  'base-plans':'复核陆航方案','boss-screen':'粗筛候选编成','boss-fleets':'比较候选编成','boss-review':'复核入围编成','boss-pilot':'初选模拟批次','boss-final':'终选模拟批次',
   'boss-aircraft':'复核舰载机配装','boss-dispatch':'复核陆航方案',
   routes:'比较路线战况',landBase:'配置基地航空队并修正战况',
   prepareEquipment:'准备装备资料',equipment:'计算装备',finalize:'核对结果',verify:'核对结果',complete:'计算完成'};
@@ -43,7 +43,7 @@ function createCalculationProgress({sortie=false}={}){
     equipment:[5,5],finalize:[95,95],verify:[97,97]};
   if(sortie){
     for(const [stage,range] of Object.entries(ranges))ranges[stage]=range.map(value=>Math.max(1,Math.round(value*0.76)));
-    Object.assign(ranges,{'boss-screen':[72,73],'boss-fleets':[73,77],'boss-review':[77,80],'boss-pilot':[80,82],'boss-final':[82,85],
+    Object.assign(ranges,{'boss-screen':[72,73],'boss-fleets':[73,77],'boss-review':[77,80],'base-plans':[78,80],'boss-pilot':[80,82],'boss-final':[82,85],
       'boss-aircraft':[85,86],'boss-dispatch':[86,88],
       finalize:[88,88],routes:[89,94],landBase:[95,98],verify:[99,99]});
   }

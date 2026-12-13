@@ -15,6 +15,35 @@ function fixture({autoExit=true,startupMs=1000,stopMs=1000}={}){
   const createWorker=(_file,options)=>createRecommendationProcess(options,1,{electron,startupMs,stopMs});
   return {owner,app,children,createWorker,options:{electron,startupMs,stopMs}};
 }
+test('remote host transfers nested recommendations and progress by value on a prewarmed process',async()=>{
+  const f=fixture(),v8=require('v8'),host=new RecommendationProcessHost(1,f.options);
+  const packets=[],progress=[],runner=new RecommendationWorker({createWorker:(_filename,options)=>{
+    const handle=host.createPacked(v8.serialize(options));
+    handle.on('message',packet=>packets.push(packet));
+    return handle;
+  }});
+  try{
+    const warming=host.prewarm(),child=f.children[0];
+    child.emit('message',{ready:true});await warming;
+    const nested={nodes:['F','I'],optional:undefined},data={one:nested,two:nested,values:new Map([[1,3]])};
+    const pending=runner.run('compareWorkbenchRoutes',{info:{ships:{}}},{comparisons:[data]},e=>progress.push(e));
+    await tick();
+    assert.equal(child.sent.length,1);assert.equal(child.sent[0].prewarmed,true);
+    assert.deepEqual(child.sent[0].args.comparisons,[data]);
+    assert.notStrictEqual(child.sent[0].args.comparisons[0],data);
+    child.emit('message',{progress:{stage:'routes'}});
+    child.emit('message',{ok:true,result:[data]});
+    const [copy]=await pending;
+    assert.equal(child.kills,1);assert.equal(packets.length,2);assert(packets.every(Buffer.isBuffer));
+    assert.deepEqual(progress,[{stage:'routes'}]);
+    assert.deepEqual(copy,data);assert.notStrictEqual(copy,data);assert.strictEqual(copy.one,copy.two);
+    const fail=runner.run('recommendNormalFleet',{},{});
+    const rejected=assert.rejects(fail,{code:'BAD_ROUTE',message:'bad route'});
+    await tick();f.children[1].emit('message',{ready:true});
+    f.children[1].emit('message',{ok:false,error:{code:'BAD_ROUTE',message:'bad route'}});
+    await rejected;assert.equal(f.children[1].kills,1);
+  }finally{await runner.dispose();await host.dispose();}
+});
 test('utility handshake sends exactly one snapshot, reaps before results/maintenance, and releases ownership',async()=>{
   const f=fixture({autoExit:false}),runner=new RecommendationWorker({createWorker:f.createWorker});
   let resultDelivered=false,maintained=false;

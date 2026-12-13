@@ -11,6 +11,7 @@ const scouts=new Set([9,10,41,49,59,94]),surfaceAttack=new Set([7,8,11,47,53,91]
 const aswAttack=new Set([7,8,10,11,25,26,47,53,91]);
 const finite=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const critical=require('./critical_reference');
+const enemyModel=require('./enemy_land_air');
 const targetModifiers=require('./land_base_target_modifiers');
 // The attack bonus is aircraft-specific, not the sortie air-power bonus:
 // Mosquito PR has the same air bonus as the skilled Type 2, but less damage.
@@ -151,19 +152,27 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
     const key=baseKey(wave,slot);if(!initial.has(key))initial.set(key,Number.isInteger(counts[key])?counts[key]:slot.count);
   }
   const enemy=Array.isArray(enemySlots)?enemySlots.map(slot=>({...slot})):null;
-  const enemyModel=enemy?require('./enemy_land_air'):null;
   if(enemy)enemyPower=enemyModel.power(enemy,true);
   const original=enemyPower,originalAttack=enemy?.filter(slot=>[7,8,11].includes(slot.type)).reduce((sum,slot)=>sum+slot.count,0);
   for(const wave of waves){
-    if(!hp.some(value=>value>0))break;
-    const living=foes.filter((foe,i)=>hp[i]>0);
-    if(living.length&&living.every(foe=>foe.submarine)&&
+    // All launches in this wave select from the same starting HP. Rebuild
+    // the pools only between waves, after applying the previous damage.
+    const submarines=[],surface=[];
+    let living=0;
+    for(let i=0;i<foes.length;i++)if(hp[i]>0){
+      const foe=foes[i];
+      living++;
+      if(foe.submarine)submarines.push({foe,i});
+      else if(finite(foe.armor))surface.push({foe,i});
+    }
+    if(!living)break;
+    if(living===submarines.length&&
       !wave.slots.some(slot=>aswAttack.has(slot.type)&&finite(slot.asw)&&slot.asw>=7&&initial.get(baseKey(wave,slot))>0))continue;
     const air=Math.floor(wave.slots.reduce((sum,slot)=>{
       const count=initial.get(baseKey(wave,slot));
       return sum+((airCombat.has(slot.type)||scouts.has(slot.type))&&count>0?Math.floor(slot.aa*Math.sqrt(count)+(slot.proficiency[0]+slot.proficiency[1])/2):0);
     },0)*wave.reconMultiplier);
-    const mode=stateFor(air,enemyPower),z=zForState[mode],before=hp.slice();
+    const mode=stateFor(air,enemyPower),z=zForState[mode];
     if(enemy){
       const maximum=11-z;
       for(const slot of enemy){if(slot.recon||!slot.count)continue;
@@ -199,10 +208,8 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
       losses.set(key,loss);
       if(!aircraft)continue;
       const canAsw=aswAttack.has(slot.type)&&finite(slot.asw)&&slot.asw>=7;
-      const submarines=canAsw?foes.map((foe,i)=>({foe,i})).filter(x=>x.foe.submarine&&before[x.i]>0):[];
-      const targets=submarines.length?submarines:surfaceAttack.has(slot.type)?
-        foes.map((foe,i)=>({foe,i})).filter(x=>!x.foe.submarine&&before[x.i]>0&&finite(x.foe.armor)):[];
-      if(!targets.length)continue;
+      const targets=canAsw&&submarines.length?submarines:surfaceAttack.has(slot.type)?surface:null;
+      if(!targets?.length)continue;
       const target=targets[Math.min(targets.length-1,Math.floor(rng()*targets.length))],isAsw=target.foe.submarine;
       const hitRoll=rng();
       const criticalHit=referenceCritical&&hitRoll<critical.chance('air',.75,critical.plane(slot.rank,.8).rateBonus);

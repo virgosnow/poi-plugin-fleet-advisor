@@ -375,8 +375,8 @@ function simulateNodeThreat(friendly,node,{store,scheme,samples=8,maxFormations=
     for(const air of enemyAir)if(air.status!=='known')warnings.add('敌机损耗或装备资料待确认');
     if(ownAir?.some(air=>air.status!=='known'))warnings.add('己方航空损耗或装备资料待确认');
     if((formation.formation?.length||0)>1)warnings.add('敌方可能使用其他阵形');
-    const rng=battle.random((seed+formation.pattern*0x9e37)>>>0),runs=[];
-    for(let i=0;i<samples;i++)runs.push(battle.runScenario(prepared,rng,{specialUsed:explicitSpecial?specialUsed:false}));
+    const rng=battle.random((seed+formation.pattern*0x9e37)>>>0),runs=[],plan=battle.scenarioPlan(prepared);
+    for(let i=0;i<samples;i++)runs.push(battle.runScenario(prepared,rng,{plan,specialUsed:explicitSpecial?specialUsed:false}));
     if(runs.some(run=>run.status==='unknown')){warnings.add('部分模拟场景资料不足');critical.add('部分模拟场景资料不足');continue;}
     if(runs.some(run=>run.status==='partial')){warnings.add('部分攻击缺少资料');critical.add('部分攻击缺少资料');}
     const severe=runs.filter(run=>run.severe),basis=severe.length?severe:runs;

@@ -91,6 +91,31 @@ test('Boss workers keep seed groups together and report exact progress across un
     assert(chunks.every(rows=>rows.length<=64&&rows.every(([index])=>index===rows[0][0])));
     assert.deepEqual(chunks.map(rows=>rows.length),[8,24,8,64,64,64,64,20]);
     assert.deepEqual(updates.at(-1),{stage:'boss-dispatch',completed:items.length,total:items.length});
+    chunks.length=0;
+    const first={},second={};
+    const inputs=[first,first,second,second,second].map(report=>({report}));
+    assert.deepEqual(await pool.run({kind:'boss-final',items,inputs},()=>assert.fail()),items);
+    assert.deepEqual(chunks.map(rows=>rows.length),[32,8,64,64,64,64,20]);
+    assert(chunks.every(rows=>rows.every(([index])=>inputs[index].report===inputs[rows[0][0]].report)));
+  }finally{await pool.dispose();}
+});
+
+test('independent route support calculations use the warm pool and preserve the proposal order',async()=>{
+  const workers=new Set(),pool=new RecommendationPool({}, {size:4,createWorker:()=>{
+    const worker=new EventEmitter();
+    worker.postMessage=({id,batch})=>{
+      workers.add(worker);
+      setImmediate(()=>worker.emit('message',{id,result:batch.items}));
+    };
+    worker.terminate=async()=>worker.emit('exit',0);
+    return wire(worker);
+  }});
+  try{
+    const batch={kind:'base-plans',items:[1,2,3,4]};
+    assert.equal(await pool.run(batch,()=>0),0);
+    pool.spawn();
+    assert.deepEqual(await pool.run(batch,()=>assert.fail()),batch.items);
+    assert.equal(workers.size,4);
   }finally{await pool.dispose();}
 });
 

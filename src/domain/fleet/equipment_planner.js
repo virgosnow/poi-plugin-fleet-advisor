@@ -8,7 +8,7 @@ const {planNormalChanges}=require('./equipment_changes');
 // Opt-in synchronous scope for immutable recommendation snapshots only.
 // Live preview/execution never retain indexes, even if poi mutates a store in
 // place. Every new search gets fresh indexes; exceptions also release them.
-const indexScopes=new WeakMap();
+const indexScopes=new WeakMap(),evictions=new WeakMap();
 function withEquipmentIndexCache(snapshot,calculate,scope=new Map()){
   const previous=indexScopes.get(snapshot);
   indexScopes.set(snapshot,scope);
@@ -23,7 +23,13 @@ function snapshotMemo(snapshot,namespace,key,calculate){
   let cache=scope.get(namespace);if(!cache){cache=new Map();scope.set(namespace,cache);}
   if(cache.has(key))return cache.get(key);
   const value=calculate();
-  if(cache.size>=2048)cache.delete(cache.keys().next().value);
+  if(cache.size>=2048){
+    // Reuse the FIFO cursor. Restarting keys() for each eviction repeatedly
+    // scans deleted slots during large cold equipment searches.
+    let cursor=evictions.get(cache);
+    if(!cursor){cursor=cache.keys();evictions.set(cache,cursor);}
+    cache.delete(cursor.next().value);
+  }
   cache.set(key,value);return value;
 }
 function createEquipmentPlanner(getStore) {

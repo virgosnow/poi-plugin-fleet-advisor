@@ -8,6 +8,29 @@ const W=require('../../src/ui/workbench/workbench_model');
 const plans=require('../../src/domain/routes/route_plans');
 const {WorkbenchCombatCache}=require('../../src/application/workbench_combat_cache');
 
+test('paired workbench comparisons share a worker and resume each independent checkpoint',async()=>{
+  const {store,...input}=require('../helpers/air_support_fixture')();
+  const other=structuredClone(input),calls=[];
+  other.landBases[0].targets=['I','I'];
+  const service=Object.create(FleetAdvisorService.prototype);
+  service.workbenchCombatCache=new WorkbenchCombatCache();
+  service.recommendations=new RecommendationWorker({createWorker:(file,options)=>{
+    const {args,method}=options.workerData;
+    calls.push([method,args.comparisons?.length,args.checkpoints?.['B>F>I>J>M']?.ran]);
+    return new Worker(file,options);
+  }});
+  try{
+    const rows=await service.compareWorkbenchRoutes(store,[input,other],()=>true);
+    assert.deepEqual(rows.map(r=>r.samples),[256,256]);
+    assert(!rows.some(r=>r.checkpoints));assert.notDeepEqual(rows[0].diagnostics,rows[1].diagnostics);
+    assert.deepEqual(await service.compareWorkbenchRoutes(store,[other,input]),[rows[1],rows[0]]);
+    const final=await service.assessWorkbenchCombat({store,...other});
+    assert.deepEqual(calls,[['compareWorkbenchRoutes',2,undefined],['assessWorkbenchCombat',undefined,256]]);
+    const fresh=await service.assessWorkbenchCombat({store,...other,bypassCache:true});
+    assert.deepEqual(final.diagnostics,fresh.diagnostics);
+  }finally{await service.recommendations.dispose();}
+});
+
 test('6-5 worker continues the cached comparison, reuses the final result and invalidates changed air support',async()=>{
   const input=require('../helpers/air_support_fixture')(),calls=[];
   assert.equal(input.report.valid,true,input.report.error);

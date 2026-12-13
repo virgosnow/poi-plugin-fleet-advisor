@@ -3,6 +3,7 @@ const {ownedShipMaster}=require('../fleet/owned_ship_master');
 const routeData=require('../../shared/route_data');
 // Bounded reference scenarios for the current fleet and selected paths only.
 // This is a relative battle comparison, NOT a measured victory/retreat rate.
+const {isDeepStrictEqual}=require('node:util');
 const {performance}=require('perf_hooks');
 const {routeEncounters}=require('./combat_encounters');
 const observedFormations=require('./encounter_distribution');
@@ -48,12 +49,13 @@ function chooseMixedFormation(prep,{fuel=1,ammo=1,nodeId='',target=false,withFor
     !prep.foes.some(e=>e.submarine)||!prep.foes.some(e=>!e.submarine))return prep;
   const candidates=['doubleLine','lineAbreast','lineAhead'].map(formation=>{
     const candidate=withFormation?withFormation(formation):{...prep,ownFormation:formation};
+    const plan=battle.scenarioPlan(candidate);
     let score=0;
     for(let i=0;i<32;i++){
       // Keep formation selection stable across assessment seeds and reserve
       // those seeds for the subsequent, independent route scenarios.
       const result=battle.runScenario(candidate,battle.random(nodeScenarioSeed(0x72a5,i,nodeId)),
-        {ammo,fuel,landBaseState:{counts:{}}});
+        {plan,ammo,fuel,landBaseState:{counts:{}}});
       if(result.status!=='estimated')return {candidate,score:Infinity};
       score+=target?(result.enemyHp[0]>0?1:0)+.5*(1-result.enemyLost)+.15*(result.severe?1:0):
         (result.severe?1:0)+.3*result.ownLost+.05*(1-result.enemyLost);
@@ -192,8 +194,8 @@ function needsMoreSamples(batches,sum,squares,count,target){
 }
 // A seed series belongs to one immutable fleet, route and dispatch. Share only
 // preparations, never observations or the state of an individual departure.
-function evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats=true}={}){
-  const series={runs:new Map(),includeThreats};
+function evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats=true,prefix}={}){
+  const series={runs:new Map(),includeThreats,prefix};
   return seeds.map(seed=>evaluateRoute(store,scheme,profile,{...options,seed,checkpoints:undefined},series));
 }
 function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,timeBudgetMs,_singleBranch=false}={},series){
@@ -456,8 +458,11 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
         warnings.add(`${id} 点敌编成和阵形按 KCNav 击破后司令部 ${distribution.range} 级的 ${distribution.total} 条上报记录抽样；不代表官方概率`);
       }
       const enemies=distribution?[...new Map(allEnemies.concat(alternatives.flatMap(row=>row.enemies)).map(enemy=>[enemy.apiId,enemy])).values()]:allEnemies;
-      for(const variant of alternatives)variant.damageIndices=variant.enemies.map(foe=>enemies.findIndex(enemy=>enemy.apiId===foe.apiId));
-      prepared.push({id,prep,ammo:remainingAmmo,supplyBefore:{...supply},target:node.target,enemies,distribution,alternatives});
+      for(const variant of alternatives){
+        variant.damageIndices=variant.enemies.map(foe=>enemies.findIndex(enemy=>enemy.apiId===foe.apiId));
+        variant.plan=battle.scenarioPlan(variant.prep);
+      }
+      prepared.push({id,prep,plan:battle.scenarioPlan(prep),ammo:remainingAmmo,supplyBefore:{...supply},target:node.target,enemies,distribution,alternatives});
     }
     const used=supplyTracker.advance(map.nodes[id],profile.area);
     supply=supplyTracker.snapshot();
@@ -478,16 +483,38 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   // affects subsequent HP and retreat but is not a failed friendly attack.
   const attackableSteps=prepared.filter(step=>step.prep.kind!=='aerialRaid').length;
   if(!attackableSteps)return unknown('所选路线只有空袭，缺少可比较的交战节点',threats);
+  if(series?.prefix)shareOpeningSteps(series.prefix,chosen.path.nodes,fleet,prepared);
   const context={fleet,steps:prepared,path:chosen.path.nodes,branchUncertain:!_singleBranch&&candidates.length>1,
     refineNodeThreats:evidence.paths.length===1&&series?.includeThreats!==false,supplyEstimates:supplyTracker.estimates,threats,warnings,
     samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,now,timeMs};
   series?.runs.set(branch,context);
   return simulatePrepared(context,seed,start);
 }
+// Nodes use independent (seed, sample, node) streams. Up to the first
+// different input, identical initial HP and preparations therefore yield
+// identical HP and special-use histories. Never share a step that can mutate
+// air-base counts. Keep observations and diagnostics private to each plan.
+function shareOpeningSteps(prefix,path,fleet,steps){
+  const key=path.join('>'),initial=fleet.map(s=>s.initialHp);
+  if(!prefix.has(key))prefix.set(key,{initial,nodes:[]});
+  const chain=prefix.get(key);
+  if(!isDeepStrictEqual(initial,chain.initial))return;
+  for(const [i,step] of steps.entries()){
+    if(step.target||step.prep.landBase?.waves?.length||step.alternatives.some(v=>v.prep.landBase?.waves?.length))break;
+    const inputs=[step.id,step.ammo,step.supplyBefore.fuel,step.distribution,step.prep,step.alternatives.map(v=>v.prep)];
+    const entry=chain.nodes[i]??={inputs,results:new Map()};
+    if(entry.inputs!==inputs&&!isDeepStrictEqual(entry.inputs,inputs))break;
+    step.shared=entry.results;
+  }
+}
 function simulatePrepared({fleet,steps,path,branchUncertain,refineNodeThreats,supplyEstimates,threats,warnings:initialWarnings,
   samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,now,timeMs},seed,start){
   const warnings=new Set(initialWarnings);
   const prepared=steps.map(step=>({...step,observed:{visits:0,sVictories:0,severe:0,loss:0,enemyLoss:0,damage:step.enemies.map(()=>0)}}));
+  for(const step of prepared)if(step.shared){
+    if(!step.shared.has(seed))step.shared.set(seed,[]);
+    step.outcomes=step.shared.get(seed);
+  }
   const destination=path.at(-1);
   const targetBattle=prepared.find(step=>step.target&&step.id===destination);
   const targetResults=targetBattle?{id:destination,visits:0,sVictories:0,flagshipSunk:0,severe:0,flagshipDamage:0,fleetDamage:0,includeNight:targetBattle.prep.includeNight||targetBattle.prep.kind==='nightBattle'}:null;
@@ -525,8 +552,12 @@ function simulatePrepared({fleet,steps,path,branchUncertain,refineNodeThreats,su
       const selected=step.distribution?observedFormations.choose(step.distribution,battle.random(nodeScenarioSeed(seed,sample,step.id+':enemy'))):null;
       const variant=selected?step.alternatives.find(row=>row.formation===selected):null;
       const activePrep=variant?.prep||step.prep;
-      const rng=battle.random(nodeScenarioSeed(seed,sample,step.id));
-      const result=battle.runScenario(activePrep,rng,{initialHp:hp,ammo:Math.min(1,step.ammo*2),fuel:step.supplyBefore.fuel,specialUsed,landBaseState});
+      let result=step.outcomes?.[sample];
+      if(!result){
+        const rng=battle.random(nodeScenarioSeed(seed,sample,step.id));
+        result=battle.runScenario(activePrep,rng,{plan:variant?.plan||step.plan,initialHp:hp,ammo:Math.min(1,step.ammo*2),fuel:step.supplyBefore.fuel,specialUsed,landBaseState});
+        if(step.outcomes)step.outcomes[sample]=result;
+      }
       if(result.status==='unknown')return unknown(`${step.id} 点战斗状态待确认`,threats);
       if(result.status==='partial')return unknown(`${step.id} 点部分攻击能力待确认`,threats);
       hp=result.ownHp;specialUsed=result.specialUsed;

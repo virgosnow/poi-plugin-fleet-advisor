@@ -3,7 +3,7 @@ const workerStarted=performance.now();
 const perf=require('../../shared/performance_trace');
 const reapingDiagnostics=require('../../shared/reaping_diagnostics');
 const {Worker,isMainThread,parentPort,workerData}=require('worker_threads');
-const METHODS=new Set(['recommendNormalFleet','recommendNormalEquipment','recommendExpeditionFleet','recommendExpeditionEquipment','recommendPracticeFleet','assessWorkbenchCombat','selectWorkbenchLandBaseCombat']);
+const METHODS=new Set(['recommendNormalFleet','recommendNormalEquipment','recommendExpeditionFleet','recommendExpeditionEquipment','recommendPracticeFleet','assessWorkbenchCombat','compareWorkbenchRoutes','selectWorkbenchLandBaseCombat']);
 const cancelled=()=>Object.assign(Error('推荐计算已取消'),{code:'RECOMMENDATION_CANCELLED'});
 
 // The existing worker computes success while ONE child computes great success.
@@ -61,7 +61,14 @@ async function runRecommendation(workerData,started=workerStarted,onProgress){
     if(!METHODS.has(workerData.method))throw Error('Unsupported recommendation method');
     progress?.({stage:workerData.method.includes('Equipment')?'equipment':workerData.method==='recommendExpeditionFleet'?'expedition':workerData.method==='recommendPracticeFleet'?'practice':'prepare'});
     const workerAssessment=args=>require('../../application/combat_assessment').assessCombat({...args,timeBudgetMs:500});
-    const result=workerData.method==='assessWorkbenchCombat'?
+    const result=workerData.method==='compareWorkbenchRoutes'?
+      workerData.args.comparisons.map(input=>{
+        try{
+          const result=workerAssessment({...input,store:workerData.store});
+          return result.status==='estimated'&&input.checkpoints?{...result,checkpoints:input.checkpoints}:result;
+        }catch(error){return {status:'unknown',reasons:[error.message||'战况暂无法计算']};}
+      }):
+      workerData.method==='assessWorkbenchCombat'?
       workerAssessment({...workerData.args,store:workerData.store}):
       workerData.method==='selectWorkbenchLandBaseCombat'?
         require('../../application/land_base_combat_choice').createLandBaseCombatSelector({assess:workerAssessment,finalize:true})({...workerData.args,store:workerData.store}):
@@ -185,6 +192,10 @@ class RecommendationWorker {
         };
         this.active=active;
         worker.on('message',message=>{
+          if(ArrayBuffer.isView(message)){
+            try{message=require('v8').deserialize(message);}
+            catch(error){received=true;return void finish(error);}
+          }
           if(message?.progress){if(!finishing)try{onProgress?.(message.progress);}catch(_){}return;}
           received=true;
           if(!message||typeof message.ok!=='boolean')return void finish(Error('推荐进程返回了无效结果'));
