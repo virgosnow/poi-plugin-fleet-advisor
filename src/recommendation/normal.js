@@ -13,6 +13,7 @@ const {reconSurvivalLoadout}=require('./loadout/aircraft_survival');
 const {routeGroundTargets}=require('../domain/combat/installation_attack');
 const {nightLoadout}=require('./loadout/night_equipment');
 const {auxiliaryVariants}=require('./loadout/auxiliary_refinement');
+const {hasRedundantCargo}=require('./loadout/boss_fitting');
 const {gearShortlist,reserveForRoutes,hullShortlist}=require('./gear_shortlist');
 const {jetLoadouts}=require('./loadout/jet_fitting');
 const {jetCutInAllowed}=require('./loadout/carrier_policy');
@@ -1577,6 +1578,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     if(goal){
       const yamato=area==='6-5'&&args.questCodes?.includes('B182');
       const finalists=[{name:'search',row}];
+      const questMatches=quests.length?createQuestChecker(store,quests):null;
       const checked=new Map();
       function check(scheme){
         if(checked.has(scheme))return checked.get(scheme);
@@ -1584,7 +1586,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         let trial=null;
         if(allowedSizes.has(hulls.length)&&hulls.every(h=>h?.available)&&fixed.every(h=>hulls.includes(h))&&!hasDuplicateShipFamily(hulls)){
           trial=evaluateCandidate(hulls,scheme,'asEquipped');
-          if(!validFor(trial,option)||!executable(trial)||!yamato&&item.guideSuitable&&!trial.guideSuitable||
+          if(!validFor(trial,option)||hasRedundantCargo(store,trial,option,args.heldSlots,questMatches)||
+            !executable(trial)||!yamato&&item.guideSuitable&&!trial.guideSuitable||
             !quests.length&&airGoal==='superiority'&&row.scores.airPriority!=='combat'&&pathScores(trial,option).airRankingTier<row.scores.airRankingTier)trial=null;
         }
         checked.set(scheme,trial);return trial;

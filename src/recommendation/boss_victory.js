@@ -8,6 +8,7 @@ const {preservesRouting}=require('../application/joint_fitting_comparison');
 const draftFleet=require('../application/draft_fleet');
 const {equipmentForFleet}=require('./loadout/equipment_borrowing');
 const {scoutAlternatives}=require('./loadout/boss_scout');
+const {selectCombatFit}=require('./loadout/boss_fitting');
 
 function objective(quests,area,phase,destination){
   if(!destination)return null;
@@ -353,7 +354,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   }
   const completed=yield* measure(finalists,batches,'boss-final');
   if(!completed.includes(original))return ordinary;
-  let best=completed.slice().sort(ranked)[0];
+  let best=selectCombatFit(store,completed.slice().sort(ranked),original);
   // Compare the winning fleet with observation-aircraft alternatives on the
   // same dispatch and all the same seeds. One ship at a time bounds the work
   // and allows a later ship to use the winning prior allocation.
@@ -372,7 +373,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       }
       const measured=yield* measure(trials,batches,'boss-aircraft');
       for(const plan of measured)if(!completed.includes(plan))completed.push(plan);
-      best=[best,...measured].sort(ranked)[0];
+      best=selectCombatFit(store,[best,...measured].sort(ranked),best);
     }
   }
   // Extend only a close pair on the winning fleet, using the same seed prefix.
