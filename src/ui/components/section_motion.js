@@ -37,33 +37,29 @@ function shouldAnimate(node,event){
   if(trigger.matches('.paa-exp-outcome')&&trigger.querySelector?.('.paa-exp-requirements[open]'))return false;
   return true;
 }
-function sizeExpeditionContent(node,win,prime){
+function sizeExpeditionContent(node,win){
   const detail=node.querySelector?.('.paa-exp-requirements');
-  if(!detail?.open||!detail.getClientRects?.().length||node.hasAttribute?.('data-quest-transition')||
-    !win.CSS?.supports?.('interpolate-size','allow-keywords'))return;
-  const start=prime?parseFloat(win.getComputedStyle(detail,'::details-content').blockSize):null;
-  const outcome=prime?detail.closest?.('.paa-exp-outcome'):null;
-  const minimum=outcome?parseFloat(win.getComputedStyle(outcome).minHeight):null;
+  if(!detail?.open||node.hasAttribute('data-quest-focus')||!win.CSS?.supports?.('interpolate-size','allow-keywords'))return;
   node.setAttribute('data-exp-measure','true');
   try{
+    if(!detail.getClientRects?.().length)return;
     const height=parseFloat(win.getComputedStyle(detail,'::details-content').blockSize);
-    if(prime){
-      detail.style.setProperty('--paa-exp-prime-height',`${Number.isFinite(start)?start:0}px`);
-      if(Number.isFinite(minimum))outcome?.style.setProperty('--paa-exp-prime-min-height',`${minimum}px`);
-      node.setAttribute('data-exp-primed','true');node.removeAttribute('data-exp-measure');void detail.offsetHeight;
-    }
     if(Number.isFinite(height)&&height>=0)detail.style.setProperty('--paa-exp-target-height',`${height}px`);
-  }finally{node.removeAttribute('data-exp-measure');node.removeAttribute('data-exp-primed');}
+  }finally{node.removeAttribute('data-exp-measure');}
 }
 function listen(node){
   const win=node?.ownerDocument?.defaultView;
   if(!node||!win?.requestAnimationFrame)return ()=>{};
   let frame=null,mapTimer=null,animations=[];
   const cancel=()=>{if(frame!==null)win.cancelAnimationFrame(frame);frame=null;
-    for(const animation of animations)animation.cancel();animations=[];};
+    for(const animation of animations)animation.cancel();animations=[];
+    if(mapTimer!==null){win.clearTimeout(mapTimer);mapTimer=null;node.removeAttribute('data-map-transition');}};
   const click=event=>{
-    if(win.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches||!shouldAnimate(node,event))return;
     const target=event.target?.nodeType===3?event.target.parentElement:event.target;
+    // A task disclosure replaces the entire column. Never replay a pending
+    // section animation over that layout or delay fitting on a quick return.
+    if(target?.closest?.('.paa-quest-disclosure>summary,.paa-quest-focus-row')){cancel();return;}
+    if(win.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches||!shouldAnimate(node,event))return;
     const trigger=target.closest(TRIGGERS);
     const mapTransition=!!trigger?.matches('.paa-wb-arrival,.paa-balance-toggle,.paa-wb-threat,.paa-airbase-disclosure>.paa-airbase-toggle');
     // Capture the currently painted position before cancelling an interrupted
@@ -72,36 +68,30 @@ function listen(node){
       .map(section=>[section,section.getBoundingClientRect()]));
     cancel();
     if(mapTransition){
-      if(mapTimer!==null)win.clearTimeout(mapTimer);
       node.setAttribute('data-map-transition','true');
-      void node.offsetHeight; // Establish the old map size before the disclosure changes.
       mapTimer=win.setTimeout(()=>{node.removeAttribute('data-map-transition');mapTimer=null;},450);
     }
     frame=win.requestAnimationFrame(()=>{
       frame=null;
-      const expedition=!!trigger?.matches('.paa-exp-requirements>summary,.paa-exp-outcome');
-      if(expedition)sizeExpeditionContent(node,win,true);
+      if(node.hasAttribute('data-quest-focus')){cancel();return;}
+      if(trigger.matches('.paa-exp-requirements>summary,.paa-exp-outcome'))sizeExpeditionContent(node,win);
+      const incoming=[];
       for(const [section,old] of before){
         if(!section.isConnected||!section.getClientRects().length||!section.animate)continue;
-        const now=section.getBoundingClientRect(),dy=old.top-now.top,extra=Math.max(0,now.height-old.height);
-        if(Math.abs(dy)<1&&extra<1)continue;
-        const start={transform:`translateY(${dy}px)`},end={transform:'translateY(0)'};
-        // Reveal newly available height instead of abruptly showing the full card.
-        // The SVG already resizes in normal flow. Clipping the entire map
-        // card as well can slice its boss progress while the map is growing.
-        const forecast=section.matches?.('.paa-wb-threat')&&!!section.querySelector?.('.paa-balance-toggle[aria-expanded=true]');
-        if(extra>=1&&!forecast&&!(mapTransition&&section.matches?.('.paa-wb-map-section'))){start.clipPath=`inset(0 0 ${Math.min(extra,now.height)}px 0 round 8px)`;end.clipPath='inset(0 0 0 0 round 8px)';}
-        animations.push(section.animate([start,end],expedition?{duration:420,easing:'cubic-bezier(.4,0,.2,1)'}:
-          {duration:380,easing:mapTransition?'cubic-bezier(.4,0,.2,1)':'cubic-bezier(.22,.7,.3,1)'}));
+        const now=section.getBoundingClientRect(),dy=(old.top-now.top)/(section.currentCSSZoom||1);
+        if(Math.abs(dy)<1&&now.height-old.height<1)continue;
+        incoming.push([section,Math.max(-8,Math.min(8,dy))]);
       }
+      // Finish all geometry reads before starting any new animation.
+      animations=incoming.map(([section,dy])=>section.animate([
+        {opacity:.75,transform:`translateY(${dy}px)`},{opacity:1,transform:'translateY(0)'},
+      ],{duration:150,easing:'ease-out'}));
     });
   };
   node.addEventListener('click',click,true);
-  const resize=()=>sizeExpeditionContent(node,win,false);
+  const resize=()=>{cancel();sizeExpeditionContent(node,win);};
   win.addEventListener?.('resize',resize);
-  return ()=>{node.removeEventListener('click',click,true);cancel();
-    win.removeEventListener?.('resize',resize);
-    if(mapTimer!==null)win.clearTimeout(mapTimer);node.removeAttribute('data-map-transition');};
+  return ()=>{node.removeEventListener('click',click,true);cancel();win.removeEventListener?.('resize',resize);};
 }
 function createSectionMotion(React){
   return function useSectionMotion(ref,hidden){

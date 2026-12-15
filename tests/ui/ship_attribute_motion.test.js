@@ -27,6 +27,16 @@ function fixture(reduced=false){
   return {card,list,animations,events,commit(value){expanded=value;observer?.fn();},nextFrame(){frame?.();}};
 }
 
+test('all closed cards flow slots by available height without changing the expanded icon row',()=>{
+  const styles=require('../../src/ui/components/panel_layout_styles');
+  const grid=styles.match(/[^{}]*\.paa-wb-gears\s*\{[^{}]*grid-auto-flow:column[^{}]*\}/)?.[0];
+  assert.ok(grid,'the slot grid fills down before starting a second column');
+  assert.match(grid,/:not\(:has\(\.paa-fleet-portrait-toggle\[aria-expanded=true\]\)\)/);
+  assert.doesNotMatch(grid,/:nth-child/,'four- and five-slot lists must also adapt');
+  assert.match(grid,/grid-template-rows:repeat\(auto-fit,var\(--paa-slot-height\)\)/);
+  assert.match(styles,/\.paa-wb-ship:has\(\.paa-fleet-portrait-toggle\[aria-expanded=true\]\) \.paa-wb-gears\s*\{\s*display:flex/);
+});
+
 test('attribute motion carries the original equipment box into the compact row and releases scrolling',()=>{
   const f=fixture();prepare(f.card,true);f.commit(true);
   const [head,list,slot]=f.animations;

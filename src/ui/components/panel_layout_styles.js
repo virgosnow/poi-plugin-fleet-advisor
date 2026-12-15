@@ -58,11 +58,11 @@ module.exports=`
 }
 @media (max-height:600px) {
   @container (max-width:780px) {
-    .paa[data-narrow-pane=details] .paa-workbench[data-kind=normal] .paa-wb-columns>.paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>:is(.paa-wb-map-section,.paa-wb-calculation-region) {
+    .paa[data-narrow-pane=details] .paa-workbench[data-kind=normal] .paa-wb-columns>.paa-wb-left:not([data-quest-focus=true])>:is(.paa-wb-map-section,.paa-wb-calculation-region) {
       flex:1 1 0;min-height:0;overflow-y:auto;
     }
-    .paa[data-narrow-pane=details] .paa-workbench[data-kind=practice] .paa-wb-columns>.paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section { min-height:40px }
-    .paa[data-narrow-pane=details] .paa-workbench[data-kind=practice] .paa-wb-columns>.paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section { flex:0 1 118px;min-height:32px }
+    .paa[data-narrow-pane=details] .paa-workbench[data-kind=practice] .paa-wb-columns>.paa-wb-left:not([data-quest-focus=true])>.paa-practice-opponent-section { min-height:40px }
+    .paa[data-narrow-pane=details] .paa-workbench[data-kind=practice] .paa-wb-columns>.paa-wb-left:not([data-quest-focus=true])>.paa-practice-forecast-section { flex:0 1 118px;min-height:32px }
   }
 }
 
@@ -158,7 +158,7 @@ module.exports=`
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true])>.paa-wb-context-controls {
   margin-bottom:calc(var(--paa-context-map-gap) - var(--paa-base-section-gap,12px));
 }
-.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) {
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]) {
   display:flex;
   flex-direction:column;
   align-self:stretch;
@@ -168,11 +168,11 @@ module.exports=`
   overflow:visible;
   gap:var(--paa-base-section-gap);
 }
-.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true])
   > .paa-wb-calculation-region > .paa-wb-calculation-content { gap:var(--paa-base-section-gap) }
-.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true])
   > :is(.paa-wb-context-controls,.paa-wb-map-section,.paa-quest-section) { flex:0 0 auto }
-.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) > .paa-wb-calculation-region {
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]) > .paa-wb-calculation-region {
   flex:1 1 auto;
   min-height:0;
   overflow-y:auto;
@@ -182,11 +182,11 @@ module.exports=`
 /* In short single-column panes the map already takes any spare height. */
 @media (max-height:600px) {
   @container (max-width:780px) {
-    .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]):not(:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) > .paa-wb-calculation-region { flex:0 1 auto }
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not(:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) > .paa-wb-calculation-region { flex:0 1 auto }
   }
 }
 /* Give any room below the summaries to the forecast card itself. */
-.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) > [data-result-region=route] > .paa-wb-calculation-content:not(:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) {
+.paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]) > [data-result-region=route] > .paa-wb-calculation-content:not(:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) {
   min-height:100%;
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-calculation-content > .paa-wb-threat {
@@ -226,19 +226,19 @@ module.exports=`
   width:min(45%,var(--paa-threat-portrait-max-width,48px),var(--paa-threat-preview-width,34px));height:auto;
 }
 @container (max-width:780px) {
-  .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) {
+  .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]) {
     height:calc(var(--paa-workspace-height,100vh) - 100px);
     max-height:calc(var(--paa-workspace-height,100vh) - 100px);
   }
   @media (max-height:780px) {
-    .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-wb-map-section {
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true])>.paa-wb-map-section {
       flex:0 1 auto;min-height:80px;overflow-y:auto;overscroll-behavior:contain;
     }
-    .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-wb-calculation-region { flex:1 0 64px }
+    .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true])>.paa-wb-calculation-region { flex:1 0 64px }
   }
 }
 /* Keep related tasks at the bottom in expedition and practice as well. */
-.paa .paa-workbench:is([data-kind=expedition],[data-kind=practice]) .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) {
+.paa .paa-workbench:is([data-kind=expedition],[data-kind=practice]) .paa-wb-left:not([data-quest-focus=true]) {
   display:flex;
   flex-direction:column;
   align-self:stretch;
@@ -248,66 +248,49 @@ module.exports=`
   min-height:0;
   overflow:visible;
 }
-.paa .paa-workbench:is([data-kind=expedition],[data-kind=practice]) .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-quest-section {
+.paa .paa-workbench:is([data-kind=expedition],[data-kind=practice]) .paa-wb-left:not([data-quest-focus=true])>.paa-quest-section {
   flex:0 0 auto;
   margin-top:auto;
   max-height:min(200px,30vh);
   overflow-y:auto;
 }
-/* Keep the task footer anchored during its own focus animation as well. */
-.paa .paa-workbench:is([data-kind=normal],[data-kind=expedition],[data-kind=practice]) .paa-wb-left[data-quest-transition]>.paa-quest-section { margin-top:auto }
-.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition],
-.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition]>.paa-wb-calculation-region>.paa-wb-calculation-content {
-  gap:var(--paa-base-section-gap,12px);
-}
-.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition] {
-  gap:var(--paa-quest-origin-gap, var(--paa-base-section-gap));
-  transition:height .38s cubic-bezier(.4,0,.2,1),gap .38s cubic-bezier(.4,0,.2,1);
-}
-.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition][data-quest-focus=true] { gap:var(--paa-quest-focus-gap,12px) }
-.paa .paa-workbench:is([data-kind=normal],[data-kind=expedition],[data-kind=practice]) .paa-wb-left[data-quest-transition]:not([data-quest-focus=true]) {
-  height:var(--paa-workspace-height,calc(100vh - 132px));
-}
-.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-quest-transition]:not([data-quest-focus=true])>.paa-quest-focus-rows {
-  margin-bottom:calc(-1 * var(--paa-base-section-gap,12px));
-}
-.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-wb-calculation-region,
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>:is(.paa-practice-opponent-section,.paa-practice-forecast-section) {
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true])>.paa-wb-calculation-region,
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>:is(.paa-practice-opponent-section,.paa-practice-forecast-section) {
   flex:0 1 auto;
   min-height:0;
   overflow-y:auto;
   overscroll-behavior:contain;
   scrollbar-gutter:stable;
 }
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section { min-height:110px }
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section { min-height:52px }
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section { flex:2.2 1 0 }
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section { flex:1 1 0 }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-opponent-section { min-height:110px }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-forecast-section { min-height:52px }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-opponent-section { flex:2.2 1 0 }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-forecast-section { flex:1 1 0 }
 /* Distribute the extra height inside the cards as well as between them. */
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section { display:flex;flex-direction:column }
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) .paa-practice-opponent-layout { display:flex;flex-direction:column;flex:1 0 auto }
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) .paa-practice-opponents { flex:1 0 auto;grid-auto-rows:minmax(52px,1fr) }
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) :is(.paa-practice-opponent-row,.paa-practice-opponent-select) { height:100% }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-opponent-section { display:flex;flex-direction:column }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]) .paa-practice-opponent-layout { display:flex;flex-direction:column;flex:1 0 auto }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]) .paa-practice-opponents { flex:1 0 auto;grid-auto-rows:minmax(52px,1fr) }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]) :is(.paa-practice-opponent-row,.paa-practice-opponent-select) { height:100% }
 .paa .paa-practice-forecast-detail { height:100%;display:flex;flex-direction:column }
 .paa .paa-practice-forecast-detail>div { flex:1;min-height:102px;box-sizing:border-box;padding-top:0 }
 .paa .paa-practice-forecast-detail .paa-practice-forecast { height:100% }
 .paa .paa-workbench[data-kind=practice] .paa-wb-left .paa-practice-forecast,
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section,
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section { scrollbar-gutter:auto }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-opponent-section,
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-forecast-section { scrollbar-gutter:auto }
 .paa .paa-practice-forecast-detail .paa-practice-pie { height:min(100%,112px);min-height:92px;width:auto;aspect-ratio:1 }
 @container practice-forecast (max-width:260px) {
   .paa .paa-practice-forecast-detail .paa-practice-pie { height:92px }
 }
 @media (max-height:780px) {
-  .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section { min-height:40px }
+  .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-opponent-section { min-height:40px }
 }
 /* In a short, narrow window reserve enough room for all five forecast ranks.
    The opponent list remains independently scrollable. */
 @container (max-width:780px) {
   @media (max-height:680px) {
-    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section { flex:1 1 0;min-height:72px }
-    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section { flex:0 0 72px;min-height:72px;padding-block:6px }
-    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section:has(.paa-practice-forecast-detail) { flex-basis:118px;min-height:118px }
+    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-opponent-section { flex:1 1 0;min-height:72px }
+    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-forecast-section { flex:0 0 72px;min-height:72px;padding-block:6px }
+    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-forecast-section:has(.paa-practice-forecast-detail) { flex-basis:118px;min-height:118px }
     .paa .paa-workbench[data-kind=practice] .paa-practice-opponent-section { padding-block:6px }
     .paa .paa-workbench[data-kind=practice] .paa-practice-opponent-header { min-height:26px;margin-bottom:4px }
     .paa .paa-workbench[data-kind=practice] .paa-practice-opponent-section[data-known=true] .paa-practice-cache-note { display:none }
@@ -323,9 +306,9 @@ module.exports=`
   }
 }
 @media (min-height:681px) and (max-height:780px) {
-  .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section:has(.paa-practice-forecast) { min-height:178px }
+  .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-forecast-section:has(.paa-practice-forecast) { min-height:178px }
 }
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-context { flex:0 0 auto }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-context { flex:0 0 auto }
 .paa .paa-workbench[data-kind=practice] .paa-practice-opponent-header { position:sticky;top:0;z-index:10;background:var(--paa-card) }
 /* A sticky heading must stay beneath the execution and calculation veils. */
 .paa .paa-workspace[aria-busy=true] .paa-workbench[data-kind=practice] .paa-practice-opponent-header,
@@ -339,16 +322,16 @@ module.exports=`
 }
 /* The income card owns the spare height; expanding departure conditions uses
    that spare space while keeping the other sections and their content intact. */
-.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true])
   >.paa-wb-calculation-region { flex:1 1 auto }
-.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true])
   >.paa-wb-calculation-region>.paa-wb-calculation-content { height:100%; min-height:0 }
-.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true])
   >.paa-wb-calculation-region>.paa-wb-calculation-content>.paa-exp-income { flex:1 0 auto }
-.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true])
   >.paa-wb-calculation-region>.paa-wb-calculation-content>:is(.paa-exp-unlock,.paa-exp-time) { flex:0 0 auto }
-.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) .paa-exp-outcome { min-height:54px }
-.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]) .paa-exp-outcome { min-height:54px }
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true])
   .paa-exp-outcome:has(.paa-exp-requirements[open]) {
   display:flex;flex-direction:column;flex:0 1 auto;min-height:78px;overflow:hidden;
 }
@@ -356,9 +339,7 @@ module.exports=`
 .paa .paa-workbench[data-kind=expedition] .paa-exp-requirements[open]>summary { position:relative;flex:none;z-index:1;background:var(--paa-card) }
 .paa .paa-workbench[data-kind=expedition] .paa-exp-requirements[open]::details-content { display:flex;flex-direction:column;flex:0 1 auto;min-height:0;overflow:clip;block-size:var(--paa-exp-target-height,auto) }
 .paa .paa-workbench[data-kind=expedition] .paa-wb-left[data-exp-measure] .paa-exp-requirements[open]::details-content { block-size:auto!important;transition:none!important }
-.paa .paa-workbench[data-kind=expedition] .paa-wb-left[data-exp-primed] .paa-exp-requirements[open]::details-content { block-size:var(--paa-exp-prime-height,0px)!important;transition:none!important }
 .paa .paa-workbench[data-kind=expedition] .paa-wb-left[data-exp-measure] .paa-exp-outcome:has(.paa-exp-requirements[open]) { min-height:78px!important;transition:none!important }
-.paa .paa-workbench[data-kind=expedition] .paa-wb-left[data-exp-primed] .paa-exp-outcome:has(.paa-exp-requirements[open]) { min-height:var(--paa-exp-prime-min-height,54px)!important;transition:none!important }
 .paa .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-outcome:has(.paa-exp-requirements[open]) .paa-exp-requirements-content {
   flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;
 }
@@ -383,10 +364,7 @@ module.exports=`
   .paa .paa-workbench[data-kind=expedition] .paa-exp-chain-collapse { transition:none }
 }
 @container (max-width:780px) {
-  .paa .paa-workbench:is([data-kind=normal],[data-kind=expedition],[data-kind=practice]) .paa-wb-left[data-quest-transition]:not([data-quest-focus=true]) {
-    height:calc(var(--paa-workspace-height,100vh) - 100px);
-  }
-  .paa .paa-workbench:is([data-kind=expedition],[data-kind=practice]) .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) {
+  .paa .paa-workbench:is([data-kind=expedition],[data-kind=practice]) .paa-wb-left:not([data-quest-focus=true]) {
     height:calc(var(--paa-workspace-height,100vh) - 100px);
     max-height:calc(var(--paa-workspace-height,100vh) - 100px);
   }
@@ -421,7 +399,10 @@ module.exports=`
 /* All six positions share one height, based on the available fleet area.
    Equipment lists scroll only when their bounded card cannot fit them. */
 .paa .paa-workbench[data-kind] .paa-wb-ships {
-  --paa-ship-card-min:124px;--paa-ship-card-max:300px;
+  /* Compact heading, badges, margins and border, then room for three rows. */
+  --paa-slot-min:18px;
+  --paa-ship-card-min:calc(58px + 2 * var(--paa-ship-card-inset,10px) + var(--paa-min-slot-rows,3) * var(--paa-slot-min));
+  --paa-ship-card-max:300px;
   /* The nearest query container is the card area, not the whole workbench.
      Keep this outside width queries so narrow right columns still fill it. */
   flex:1 1 0;
@@ -447,8 +428,17 @@ module.exports=`
 .paa-wb-ships:has(>.paa-wb-ship>.paa-wb-gears>:nth-child(4)) { --paa-fleet-gear-rows:4 }
 .paa-wb-ships:has(>.paa-wb-ship>.paa-wb-gears>:nth-child(5)) { --paa-fleet-gear-rows:5 }
 .paa-wb-ships:has(>.paa-wb-ship>.paa-wb-gears>:nth-child(6)) { --paa-fleet-gear-rows:6 }
+/* Two narrow columns would leave no room for names beside aircraft counts.
+   Reserve one compact row per slot and let the fleet scroll as a whole. */
+@container paa-cards (max-width:500px) {
+  .paa-wb-ships { --paa-min-slot-rows:max(3,var(--paa-fleet-gear-rows,2)) }
+}
 .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship:where(:not(:has(.paa-fleet-portrait-toggle[aria-expanded=true])))>.paa-wb-gears {
-  flex:1 1 0;max-height:none;align-content:start;
+  flex:1 1 0;max-height:none;align-content:start;container:paa-gear-list / size;
+  /* Tighten the shared pitch first, then fill down into a second column. */
+  --paa-slot-height:clamp(var(--paa-slot-min),100% / var(--paa-fleet-gear-rows,2),var(--paa-ship-gear-row,24px));
+  grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:minmax(0,1fr);column-gap:6px;
+  grid-template-rows:repeat(auto-fit,var(--paa-slot-height));
   row-gap:clamp(0px,(100% - var(--paa-fleet-gear-rows,2) * var(--paa-ship-gear-row,24px)) / (var(--paa-fleet-gear-rows,2) - 1),8px);
 }
 .paa .paa-workbench[data-kind] .paa-wb-gears .paa-wb-gear-empty { display:inline-grid;align-items:center;height:var(--paa-ship-gear-icon,20px) }
@@ -529,14 +519,10 @@ module.exports=`
 }
 @media (max-height:780px) {
   .paa .paa-workbench[data-kind=normal] .paa-wb-left { --paa-context-map-gap:6px }
-  .paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) .paa-exp-outcome { min-height:40px }
-  .paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) .paa-exp-outcome:has(.paa-exp-requirements[open]) { min-height:64px }
+  .paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]) .paa-exp-outcome { min-height:40px }
+  .paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]) .paa-exp-outcome:has(.paa-exp-requirements[open]) { min-height:64px }
   .paa .paa-workbench[data-kind=expedition] .paa-wb-left[data-exp-measure] .paa-exp-outcome:has(.paa-exp-requirements[open]) { min-height:64px!important }
-  .paa .paa-workbench[data-kind=expedition] .paa-wb-left[data-exp-primed] .paa-exp-outcome:has(.paa-exp-requirements[open]) { min-height:var(--paa-exp-prime-min-height,40px)!important }
-  .paa .paa-wb-ships .paa-wb-ship-head { grid-template-rows:minmax(28px,auto); min-height:28px }
-  .paa .paa-wb-ships .paa-wb-ship-head>.paa-wb-portrait { height:28px }
-  .paa .paa-wb-ships .paa-wb-gears:not(:has(>:nth-child(6))) { grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:4px }
-  .paa .paa-workbench .paa-wb-ships { --paa-ship-gear-icon:16px }
+  .paa .paa-workbench .paa-wb-ships { --paa-ship-gear-icon:16px;--paa-ship-gear-row:20px }
   .paa .paa-wb-ships .paa-wb-gear .paa-equipment-icon { width:var(--paa-ship-gear-icon); height:var(--paa-ship-gear-icon); flex-basis:16px }
   .paa .paa-wb-ships .paa-wb-gear .paa-wb-gear-empty { width:16px; flex-basis:16px }
   .paa .paa-wb-left .paa-map-scroll>svg:not(.zoomed) { max-height:clamp(116px,26vh,205px) }
@@ -613,14 +599,15 @@ module.exports=`
 /* Keep the heading, mechanisms, and equipment equally separated in every card. */
 .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship>.paa-wb-mechanisms,
 .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship>.paa-wb-gears { margin-top:6px }
-/* Compact the shared card spacing when the available height is small. */
-@media (max-height:780px) {
+/* Leave room for six 18px slots even when restoring the taller heading and badges. */
+@container paa-ship-card (max-height:188px) {
+  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-ship-head { grid-template-rows:30px;min-height:30px }
+  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-ship-head>.paa-wb-portrait { height:30px }
   .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship>.paa-wb-mechanisms,
   .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship>.paa-wb-gears { margin-top:3px }
-  .paa .paa-workbench[data-kind] .paa-wb-ships { --paa-ship-gear-row:20px }
-  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-gear { min-height:var(--paa-ship-gear-row);padding-block:0 }
-  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-identity strong { line-height:16px }
-  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-identity small { line-height:14px }
+  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-identity strong { font-size:13px;line-height:16px }
+  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-identity small { font-size:11px;line-height:14px }
+  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-mechanism { font-size:10px }
 }
 @media (max-height:700px) {
   @container (max-width:780px) {
@@ -640,13 +627,20 @@ module.exports=`
 .paa .paa-mechanism-compact .paa-mechanism-short { display:inline }
 .paa .paa-mechanism-more { flex:none;min-width:0;min-height:20px;padding:2px 2px;border:1px solid var(--paa-line);border-radius:4px;background:var(--paa-soft);color:var(--paa-text);font-size:9px;line-height:1.35;cursor:pointer }
 .paa .paa-mechanism-popover { position:fixed;inset:auto;margin:0;display:flex;flex-wrap:wrap;align-content:start;gap:5px;max-width:min(380px,calc(100vw - 16px));max-height:min(300px,calc(100vh - 16px));overflow:auto;padding:8px;border:1px solid var(--paa-line);border-radius:6px;background:var(--paa-card);color:var(--paa-text);box-shadow:0 4px 16px #0006;z-index:10000 }
-/* Fill down the actual equipment area at the same pitch as neighboring ships.
-   Two fixed rows plus at least one auto-fit row keep six slots in at most two columns. */
-@container paa-ship-card (min-width:180px) {
-  .paa .paa-workbench[data-kind] .paa-wb-ship:not(:has(.paa-fleet-portrait-toggle[aria-expanded=true]))>.paa-wb-gears:has(>:nth-child(6)) {
-    grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:minmax(0,1fr);column-gap:6px;
-    grid-template-rows:repeat(2,var(--paa-ship-gear-row,24px)) repeat(auto-fit,var(--paa-ship-gear-row,24px));
+/* Keep each control inside its track, including locked expansion slots. */
+@container paa-gear-list (min-height:0px) {
+  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-gears>.paa-wb-gear {
+    min-width:0;min-height:0;padding-block:0;line-height:1.15;
+    --paa-slot-icon:clamp(16px,100cqh / var(--paa-fleet-gear-rows,2) - 2px,var(--paa-ship-gear-icon,20px));
   }
+  .paa .paa-workbench .paa-wb-ships .paa-wb-gear :is(.paa-equipment-icon,.paa-wb-gear-empty) {
+    width:var(--paa-slot-icon);height:var(--paa-slot-icon);flex-basis:var(--paa-slot-icon);
+  }
+  .paa .paa-workbench .paa-wb-ships .paa-wb-gear .paa-equipment-icon img { max-width:100% }
+}
+@container paa-gear-list (max-width:280px) {
+  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-gear { gap:2px;padding-inline:1px;font-size:11px }
+  .paa .paa-workbench .paa-wb-ships .paa-wb-slot-label { width:10px }
 }
 
 /* Keep the original triggers in view when a neighboring result expands. */
@@ -733,7 +727,7 @@ module.exports=`
   display:grid;grid-template-rows:1fr;margin-top:calc(var(--paa-map-row-gap) + 3px);overflow:clip;overflow-clip-margin:4px;
   transition:grid-template-rows .38s cubic-bezier(.4,0,.2,1),margin-top .38s cubic-bezier(.4,0,.2,1),opacity .22s ease,visibility 0s;
 }
-.paa-wb-left:is([data-quest-focus=true],:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true])) .paa-wb-progress-reveal {
+.paa-wb-left:has(.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]) .paa-wb-progress-reveal {
   grid-template-rows:0fr;margin-top:0;opacity:0;visibility:hidden;interactivity:inert;pointer-events:none;
   transition-delay:0s,0s,0s,.38s;
 }
@@ -838,24 +832,24 @@ module.exports=`
 .paa .paa-workbench[data-kind=practice] .paa-practice-enemy-identity :is(strong,small) { line-height:14px }
 .paa .paa-workbench[data-kind=practice] .paa-wb-left :is(.paa-practice-opponent-row,.paa-practice-opponent-select,.paa-practice-opponent-placeholder) { min-height:var(--paa-practice-row-min,36px);height:100% }
 .paa .paa-workbench[data-kind=practice] .paa-practice-opponents { gap:4px }
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) .paa-practice-opponent-layout { flex:1 0 196px;min-height:196px }
-.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) .paa-practice-opponents { grid-auto-rows:minmax(var(--paa-practice-row-min,36px),1fr) }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]) .paa-practice-opponent-layout { flex:1 0 196px;min-height:196px }
+.paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]) .paa-practice-opponents { grid-auto-rows:minmax(var(--paa-practice-row-min,36px),1fr) }
 @container (max-width:780px) {
   @media (max-height:680px) {
     .paa .paa-workbench[data-kind=practice] .paa-practice-opponent-section { padding-block:6px }
   }
 }
 @container (min-width:781px) {
-  .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section { flex:2.4 1 228px }
-  .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section { flex:1.3 1 100px }
-  .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section:not(:has(.paa-practice-forecast)) { min-height:82px }
+  .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-opponent-section { flex:2.4 1 228px }
+  .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-forecast-section { flex:1.3 1 100px }
+  .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-forecast-section:not(:has(.paa-practice-forecast)) { min-height:82px }
   @media (min-height:600px) {
-    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]):not(:has(.paa-practice-forecast))>.paa-practice-opponent-section { min-height:235px }
+    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not(:has(.paa-practice-forecast))>.paa-practice-opponent-section { min-height:235px }
   }
 }
 /* Compact the chart before the opponent list is forced to scroll. */
 @media (min-height:681px) and (max-height:780px) {
-  .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section:has(.paa-practice-forecast) { min-height:140px }
+  .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-forecast-section:has(.paa-practice-forecast) { min-height:140px }
   .paa .paa-workbench[data-kind=practice] .paa-practice-forecast-detail>div { min-height:90px;padding-top:0 }
   .paa .paa-workbench[data-kind=practice] .paa-practice-forecast-detail .paa-practice-pie { height:76px;min-height:76px }
   .paa .paa-workbench[data-kind=practice] .paa-practice-forecast-legend { gap:1px }
@@ -878,7 +872,7 @@ module.exports=`
 }
 @container (min-width:781px) {
   @media (min-height:681px) and (max-height:780px) {
-    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section { min-height:252px }
+    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-opponent-section { min-height:252px }
   }
   @media (max-height:680px) {
     .paa .paa-workbench[data-kind=practice] .paa-practice-training-trigger { height:74px;min-height:74px;padding-block:6px }
@@ -887,11 +881,11 @@ module.exports=`
     .paa .paa-workbench[data-kind=practice] .paa-practice-training-portrait { height:26px }
     .paa .paa-workbench[data-kind=practice] .paa-practice-training-empty-hint { line-height:26px }
     .paa .paa-workbench[data-kind=practice] :is(.paa-practice-opponent-section,.paa-practice-forecast-section) { padding-bottom:6px }
-    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition]) .paa-practice-opponent-layout { flex-basis:172px;min-height:172px }
+    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]) .paa-practice-opponent-layout { flex-basis:172px;min-height:172px }
   }
   @media (min-height:620px) and (max-height:680px) {
-    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-opponent-section { min-height:224px }
-    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-practice-forecast-section:has(.paa-practice-forecast) { min-height:120px }
+    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-opponent-section { min-height:224px }
+    .paa .paa-workbench[data-kind=practice] .paa-wb-left:not([data-quest-focus=true])>.paa-practice-forecast-section:has(.paa-practice-forecast) { min-height:120px }
   }
 }
 `;

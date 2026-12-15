@@ -1,10 +1,18 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {createQuestFocus,rows}=require('../../src/ui/components/quest_focus');
-test('normal-map related tasks stay bottom aligned when folded and through focus transitions',()=>{
-  const styles=require('../../src/ui/shell/styles');
+const h=(type,props,...children)=>({type,props:props||{},children:children.flat()});
+
+test('all workbenches keep folded tasks at the bottom and switch directly to the focus layout',()=>{
+  const styles=require('../../src/ui/components/panel_layout_styles'),focus=require('../../src/ui/components/quest_section_styles');
   assert.match(styles,/\.paa-workbench\[data-kind=normal\] \.paa-wb-left:not\(\[data-quest-focus=true\]\)>\.paa-quest-section\s*\{[^}]*margin-top:auto/);
-  assert.match(styles,/\.paa-workbench:is\([^)]*\[data-kind=normal\][^)]*\) \.paa-wb-left\[data-quest-transition\]>\.paa-quest-section\s*\{[^}]*margin-top:auto/);
+  assert.match(styles,/\.paa-workbench:is\(\[data-kind=expedition\],\[data-kind=practice\]\) \.paa-wb-left:not\(\[data-quest-focus=true\]\)>\.paa-quest-section\s*\{[^}]*margin-top:auto[^}]*overflow-y:auto/);
+  assert.match(focus,/\.paa-wb-left\[data-quest-focus=true\]\{display:flex;flex-direction:column;align-self:stretch/);
+  assert.match(focus,/\.paa-wb-left\[data-quest-focus=true\]>\.paa-quest-focus-rows\{display:flex/);
+  assert.match(focus,/\.paa-wb-left\[data-quest-focus=true\]>\.paa-quest-section\{display:flex;flex:1;/);
+  assert.match(focus,/\.paa-quest-list\{flex:1;max-height:none;min-height:0/);
+  assert.doesNotMatch(focus+styles,/data-quest-(?:preparing|transition)|--paa-quest-(?:origin|collapsed|rows)-/);
+  assert.doesNotMatch(focus,/transition:[^}]*\b(?:height|block-size|flex-grow|padding|gap)\b/);
 });
 test('only expanded route rules and battle details reduce the normal-map task footer and its selected list',()=>{
   const styles=require('../../src/ui/components/panel_layout_styles');
@@ -12,134 +20,127 @@ test('only expanded route rules and battle details reduce the normal-map task fo
   assert.equal(compressionRules?.length,2);
   for(const rule of compressionRules)assert.match(rule,/:has\(\.paa-wb-route-requirements\[data-open=true\],\.paa-balance-toggle\[aria-expanded=true\]\)/);
 });
-test('task focus uses one viewport bottom and updates when resized',()=>{
-  for(const top of [100,145,210]){
-    let effect,resize;const styles={},root={scrollTop:120,getBoundingClientRect:()=>({bottom:900})};
-    const win={innerHeight:900,addEventListener:(event,fn)=>{if(event==='resize')resize=fn;},removeEventListener(){}};
-    const node={closest:()=>root,ownerDocument:{defaultView:win},getBoundingClientRect:()=>({top}),style:{setProperty:(key,value)=>styles[key]=value,removeProperty:key=>delete styles[key]}};
-    const use=createQuestFocus({useRef:()=>({current:node}),useLayoutEffect:fn=>{effect=fn;},useEffect:()=>{}});
-    use(true,false,()=>{});const cleanup=effect();assert.equal(root.scrollTop,0);
-    assert.equal(top+parseInt(styles['--paa-quest-focus-height']),884);
-    win.innerHeight=800;resize();assert.equal(top+parseInt(styles['--paa-quest-focus-height']),784);
-    cleanup();assert.equal(styles['--paa-quest-focus-height'],undefined);
+
+function fixture(kind='normal',reduced=false){
+  let effect,cleanup,cursor=0,open=false,resize,observe;
+  const refs=[],changes=[],styles={},events=[],animations=[],scrolls=[];
+  const detail={open:true},measurements=[];
+  const part=selector=>({selector,matches:group=>group.includes(selector),getBoundingClientRect:()=>({bottom:748}),
+    animate(frames,options){const item={frames,options,selector,cancel(){this.cancelled=true;}};animations.push(item);return item;}});
+  const headings=part('.paa-quest-focus-rows'),main=part('.paa-quest-main-content'),summary=part('.paa-quest-selected-compact');
+  headings.children=[part('first-row'),part('second-row'),part('last-row')];
+  const card={...part('.paa-quest-section'),currentCSSZoom:1,
+    querySelector:selector=>selector===main.selector?main:selector===summary.selector?summary:null,
+    getBoundingClientRect(){const rect=this.painted||{top:open?240:760,height:open?580:60};measurements.push(rect);return rect;}};
+  const root={scrollTop:120,bottom:900,currentCSSZoom:1,
+    scrollTo(options){scrolls.push(options);if(options.behavior==='auto')this.scrollTop=options.top;},
+    getBoundingClientRect(){events.push('read bottom');return {bottom:this.bottom};}};
+  const win={innerHeight:900,matchMedia:()=>({matches:reduced}),
+    addEventListener(name,fn){if(name==='resize')resize=fn;},removeEventListener(name,fn){if(name==='resize'&&fn===resize)resize=null;},
+    ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){assert.equal(node,root);observe=this.fn;}disconnect(){observe=null;}},
+    getComputedStyle(){assert.fail('do not measure disappearing sections');},setTimeout(){assert.fail('no delayed layout cleanup');}};
+  const node={top:100,currentCSSZoom:1,ownerDocument:{defaultView:win},
+    closest:selector=>selector==='.paa'?root:{dataset:{kind}},
+    get offsetHeight(){assert.fail('no forced layout checkpoint');},
+    getBoundingClientRect(){events.push('read top');return {top:this.top-root.scrollTop*root.currentCSSZoom};},
+    style:{setProperty(key,value){events.push('write height');styles[key]=value;},removeProperty:key=>delete styles[key]},
+    children:[headings,part('.paa-wb-context-controls'),part('.paa-wb-calculation-region'),part('.paa-wb-shared-calculation'),card],
+    querySelector(selector){
+      if(selector==='.paa-exp-requirements')return detail;
+      if(selector===':scope > .paa-quest-section')return card;
+      assert.equal(selector,':scope > .paa-quest-focus-rows');return headings;
+    }};
+  const use=createQuestFocus({useRef(initial){const i=cursor++;return refs[i]||(refs[i]={current:initial});},useLayoutEffect:fn=>{effect=fn;}});
+  const render=(next,hidden=false)=>{
+    cursor=0;open=next;const focus=use(open,hidden,value=>changes.push(value));focus.ref.current=node;
+    cleanup?.();cleanup=effect();return focus;
+  };
+  return {node,win,root,card,detail,styles,events,measurements,animations,scrolls,changes,render,resize:()=>resize?.(),observe:()=>observe?.(),dispose:()=>cleanup?.(),
+    get listening(){return !!resize||!!observe;}};
+}
+
+test('one viewport measurement gives all three workbenches the same bottom, even mid-scroll',()=>{
+  for(const [kind,top] of [['normal',100],['expedition',145],['practice',210]]){
+    const f=fixture(kind);f.node.top=top;
+    const closed=f.render(false);closed.change(true);
+    assert.deepEqual(f.events,[]);assert.deepEqual(f.changes,[true]);assert.equal(f.detail.open,kind!=='expedition');
+    const opened=f.render(true);assert.deepEqual(f.events,['read top','read bottom','write height']);
+    assert.deepEqual(f.scrolls,[{top:0,behavior:'smooth'}]);assert.equal(top+parseInt(f.styles['--paa-quest-focus-height']),884);
+    f.root.scrollTop=0;f.observe();assert.equal(f.events.filter(event=>event==='write height').length,1);
+    f.win.innerHeight=800;f.resize();assert.equal(top+parseInt(f.styles['--paa-quest-focus-height']),784);
+    f.root.bottom=740;f.observe();assert.equal(top+parseInt(f.styles['--paa-quest-focus-height']),724);
+    f.events.length=0;opened.change(false);f.render(false);assert.deepEqual(f.events,[]);
+    assert.deepEqual(f.styles,{});assert.equal(f.listening,false);assert.equal(f.detail.open,kind!=='expedition');
+    f.dispose();
   }
 });
-test('compact sections restore the original layout without changing the draft',()=>{
-  const h=(type,props,...children)=>({type,props:props||{},children:children.flat()});let closed=0;
-  const draft=Object.freeze([{id:1}]),view=rows(h,[{key:'route',label:'路线',value:'—'}],()=>closed++,true);
-  assert.equal(view.children.length,1);view.children[0].props.onClick();assert.equal(closed,1);assert.equal(draft[0].id,1);
+test('zoom, pane resizing and a narrow-to-wide switch never reuse an old collapsed layout',()=>{
+  const f=fixture('practice');f.root.currentCSSZoom=f.node.currentCSSZoom=1.25;
+  f.render(true);assert.equal(f.styles['--paa-quest-focus-height'],'624px');
+  f.node.top=140;f.root.bottom=500;f.observe();assert.equal(f.styles['--paa-quest-focus-height'],'280px');
+  f.render(false);assert.deepEqual(f.styles,{});
+  f.node.top=90;f.root.bottom=800;f.root.currentCSSZoom=f.node.currentCSSZoom=.8;
+  f.render(true);assert.equal(f.styles['--paa-quest-focus-height'],'871px');f.dispose();
+});
+test('the task card travels between its actual positions in both directions without animating layout',()=>{
+  for(const kind of ['normal','expedition','practice']){
+    const f=fixture(kind);f.card.currentCSSZoom=1.25;
+    let view=f.render(false);assert.equal(f.animations.length,0);
+    for(const open of [true,false]){
+      const count=f.animations.length;view.change(open);view=f.render(open);
+      const playing=f.animations.slice(count),motion=playing.find(item=>item.selector==='.paa-quest-section');
+      assert.equal(motion.frames[0].transform,`translateY(${open?416:-416}px)`);
+      assert.equal(motion.frames.at(-1).transform,'translateY(0)');
+      assert(motion.options.duration>=220&&motion.options.duration<=360);
+      if(open){
+        assert.match(motion.frames[0].clipPath,/416px/,'only the previous card height is exposed at the start');
+        assert(playing.some(item=>item.selector==='.paa-quest-main-content'));
+        const offsets=playing.filter(item=>item.selector.endsWith('-row')).map(item=>parseFloat(item.frames[0].transform.slice(11)));
+        assert.equal(offsets[0],0);assert(offsets[1]>0&&offsets[1]<offsets[2]&&offsets[2]<416);
+      }else{
+        const region=playing.find(item=>item.selector==='.paa-wb-calculation-region');
+        assert.equal(region.frames[0].clipPath,'inset(0 0 406.4px 0)');
+        assert.equal(region.frames[1].clipPath,'inset(0 0 0px 0)');
+      }
+      assert(playing.every(item=>item.selector!=='.paa-wb-shared-calculation'));
+      assert(playing.every(item=>item.frames.every(frame=>Object.keys(frame).every(key=>['opacity','transform','clipPath'].includes(key)))));
+    }
+    assert.equal(f.measurements.length,4,'one card read before and one after each layout change');f.dispose();
+  }
+});
+test('rapid reversal starts at the visible position; hiding and returning do not replay a transition',()=>{
+  const f=fixture();f.render(false).change(true);const view=f.render(true);
+  const previous=f.animations.slice();f.card.painted={top:480,height:580};view.change(false);delete f.card.painted;
+  const closed=f.render(false);assert(previous.every(item=>item.cancelled));
+  const back=f.animations.slice(previous.length).find(item=>item.selector==='.paa-quest-section');
+  assert.equal(back.frames[0].transform,'translateY(-280px)');
+  closed.change(true);f.render(true);assert(back.cancelled);
+  const count=f.animations.length;f.render(true,true);assert(f.animations.every(item=>item.cancelled));
+  assert.deepEqual(f.styles,{});assert.equal(f.listening,false);
+  f.render(true);assert.equal(f.animations.length,count);assert(f.listening);f.dispose();assert.equal(f.listening,false);
+});
+test('reduced motion keeps scrolling, resizing, the disclosure and repeat-event guards without animations',()=>{
+  const f=fixture('expedition',true),closed=f.render(false);closed.change(false);assert.deepEqual(f.changes,[]);
+  closed.change(true);const opened=f.render(true);opened.change(true);
+  assert.deepEqual(f.changes,[true]);assert.equal(f.detail.open,false);assert.equal(f.root.scrollTop,0);
+  assert.equal(f.scrolls[0].behavior,'auto');f.win.innerHeight=720;f.resize();assert.equal(f.styles['--paa-quest-focus-height'],'604px');
+  opened.change(false);f.render(false);assert.deepEqual(f.changes,[true,false]);assert.deepEqual(f.animations,[]);f.dispose();
+});
+test('compact headings preserve key, order and value; folded controls are inert and each heading can close focus',()=>{
+  const items=[{key:'training',label:'优先培养舰娘',value:'A'},{key:'opponent',label:'演习对手',value:'B'},{key:'forecast',label:'战况预测',value:'—'}];
+  let closed=0;const close=()=>closed++,view=rows(h,items,close,true),hidden=rows(h,items,close,false);
+  assert.equal(hidden.props.inert,'');assert.equal(hidden.props['aria-hidden'],true);
+  assert.equal(view.props.inert,undefined);assert.equal(view.props['aria-hidden'],false);
+  assert.deepEqual(view.children.map(button=>button.props['data-quest-focus-key']),items.map(item=>item.key));
+  for(const [i,button] of view.children.entries()){
+    assert.equal(button.children[0].children[0],items[i].label);assert.equal(button.children[1].children[0],items[i].value);
+    assert.match(button.props['aria-label'],/关闭任务视图/);button.props.onClick();
+  }
+  assert.equal(closed,items.length);
 });
 test('a live compact value remains part of the accessible button name',()=>{
-  const h=(type,props,...children)=>({type,props:props||{},children:children.flat()});
   const value=h('span',null,'剩余 00:05:00'),view=rows(h,[{key:'time',label:'远征时间',value}],()=>{},true);
   const button=view.children[0];assert.equal(button.props['aria-label'],undefined);
   assert.equal(button.children[1].children[0],value);
   assert(button.children.some(child=>child?.props?.className==='paa-quest-sr-only'&&child.children[0]==='关闭任务视图'));
-});
-test('a task toggle starts a bounded height transition and respects reduced motion',()=>{
-  for(const reduced of [false,true]){
-    let timer,changed,forced=0;const attrs={},styles={};
-    const win={CSS:{supports:()=>true},matchMedia:()=>({matches:reduced}),setTimeout:fn=>(timer=fn,1),clearTimeout(){}};
-    const node={ownerDocument:{defaultView:win},querySelector:()=>({getBoundingClientRect:()=>({height:74})}),
-      style:{setProperty:(key,value)=>styles[key]=value,removeProperty:key=>delete styles[key]},
-      setAttribute:(key,value)=>attrs[key]=value,removeAttribute:key=>delete attrs[key],get offsetHeight(){forced++;return 200;}};
-    const use=createQuestFocus({useRef:()=>({current:node}),useLayoutEffect:()=>{},useEffect:()=>{}});
-    const focus=use(false,false,value=>{changed=value;});focus.change(true);assert.equal(changed,true);
-    if(reduced){assert.equal(timer,undefined);assert.equal(attrs['data-quest-transition'],undefined);}
-    else{assert.equal(attrs['data-quest-transition'],'true');assert.equal(styles['--paa-quest-collapsed-height'],'74px');assert.ok(forced>=1);
-      timer();assert.equal(attrs['data-quest-transition'],undefined);assert.equal(styles['--paa-quest-collapsed-height'],undefined);}
-  }
-});
-test('compact headings start at their corresponding original sections',()=>{
-  const offsets={},makeRow=(key,top)=>({dataset:{questFocusKey:key},getBoundingClientRect:()=>({top,height:32}),style:{
-    setProperty:(name,value)=>{if(name==='--paa-quest-origin-offset')offsets[key]=value;},removeProperty(){}}});
-  const rows=[makeRow('training',400),makeRow('opponent',440),makeRow('forecast',480)];
-  rows[0].firstElementChild={getBoundingClientRect:()=>({top:126}),style:{setProperty(){},removeProperty(){}}};
-  const top={'.paa-practice-training':120,'.paa-practice-training-title':135,'.paa-practice-opponent-section':230,'.paa-practice-forecast-section':320},properties={};
-  const win={CSS:{supports:()=>true},matchMedia:()=>({matches:false}),getComputedStyle:()=>({paddingTop:'16px',paddingLeft:'16px',paddingRight:'16px',rowGap:'6px'}),setTimeout:()=>1,clearTimeout(){}};
-  const node={ownerDocument:{defaultView:win},closest:()=>({dataset:{kind:'practice'}}),querySelectorAll:()=>rows,
-    querySelector:selector=>selector in top?{getBoundingClientRect:()=>({top:top[selector]})}:{getBoundingClientRect:()=>({height:52})},
-    style:{setProperty:(key,value)=>{properties[key]=value;},removeProperty:key=>delete properties[key]},setAttribute(){},removeAttribute(){},get offsetHeight(){return 200;}};
-  const use=createQuestFocus({useRef:()=>({current:node}),useLayoutEffect:()=>{},useEffect:()=>{}});
-  use(false,false,()=>{}).change(true);
-  assert.deepEqual(offsets,{training:'-280px',opponent:'-210px',forecast:'-160px'});
-  assert.equal(properties['--paa-quest-training-label-offset'],'9px');
-});
-test('closing preserves the summary height while the transition is initialized',()=>{
-  const groupStyle={},group={getBoundingClientRect:()=>({height:112}),style:{setProperty:(key,value)=>groupStyle[key]=value,removeProperty:key=>delete groupStyle[key]}};
-  let startingHeight,startingTransition,changed;
-  const win={CSS:{supports:()=>true},matchMedia:()=>({matches:false}),setTimeout:()=>1,clearTimeout(){}};
-  const node={ownerDocument:{defaultView:win},querySelector:selector=>selector==='.paa-quest-focus-rows'?group:null,
-    style:{setProperty(){},removeProperty(){}},setAttribute(){startingHeight=groupStyle.height;startingTransition=groupStyle.transition;},
-    removeAttribute(){},get offsetHeight(){return 200;}};
-  const use=createQuestFocus({useRef:()=>({current:node}),useLayoutEffect:()=>{},useEffect:()=>{}});
-  use(true,false,value=>{changed=value;}).change(false);
-  assert.equal(startingHeight,'112px');assert.equal(startingTransition,'none');assert.equal(changed,false);
-  assert.deepEqual(groupStyle,{});
-});
-test('opening freezes visible section heights before changing their flex layout',()=>{
-  const values={},attributes={},events=[],nodeStyles={};
-  const section={classList:{contains:()=>false},getClientRects:()=>[{}],getBoundingClientRect:()=>({height:216.25}),
-    style:{setProperty:(key,value)=>{values[key]=value;events.push('measure');},removeProperty:key=>delete values[key]}};
-  const ignored={classList:{contains:name=>name==='paa-quest-section'},getClientRects:()=>[{}],
-    getBoundingClientRect:()=>{throw Error('task card must not be frozen');}};
-  const win={CSS:{supports:()=>true},matchMedia:()=>({matches:false}),getComputedStyle:()=>({rowGap:'8px'}),setTimeout:()=>1,clearTimeout(){}};
-  const node={children:[section,ignored],ownerDocument:{defaultView:win},querySelector:()=>({getBoundingClientRect:()=>({height:38})}),
-    style:{setProperty:(name,value)=>{nodeStyles[name]=value;},removeProperty:name=>{delete nodeStyles[name];}},setAttribute:(name,value)=>{attributes[name]=value;events.push(name);},
-    removeAttribute:name=>{delete attributes[name];events.push('remove '+name);},get offsetHeight(){return 200;}};
-  const use=createQuestFocus({useRef:()=>({current:node}),useLayoutEffect:()=>{},useEffect:()=>{}});
-  use(false,false,()=>{}).change(true);
-  assert.equal(values['--paa-quest-origin-height'],'216.25px');
-  assert.equal(nodeStyles['--paa-quest-origin-gap'],'8px');
-  assert.equal(nodeStyles['--paa-quest-collapsed-height'],'38px');
-  assert(events.indexOf('measure')<events.indexOf('data-quest-transition'));
-  assert(events.indexOf('data-quest-preparing')<events.indexOf('data-quest-transition'));
-  assert.equal(attributes['data-quest-preparing'],undefined);
-});
-test('rapidly reopening preserves the original section height until the animation finishes',()=>{
-  const values={};let height=210;
-  const section={classList:{contains:()=>false},getClientRects:()=>[{}],getBoundingClientRect:()=>({height}),
-    style:{setProperty:(key,value)=>{values[key]=value;},removeProperty:key=>delete values[key]}};
-  const win={CSS:{supports:()=>true},matchMedia:()=>({matches:false}),setTimeout:()=>1,clearTimeout(){}};
-  const node={children:[section],ownerDocument:{defaultView:win},querySelector:selector=>selector.includes('quest-section')?{getBoundingClientRect:()=>({height:52})}:null,
-    style:{setProperty(){},removeProperty(){}},setAttribute(){},removeAttribute(){},get offsetHeight(){return 200;}};
-  const ref={current:node},use=createQuestFocus({useRef:()=>ref,useLayoutEffect:()=>{},useEffect:()=>{}});
-  use(false,false,()=>{}).change(true);assert.equal(values['--paa-quest-origin-height'],'210px');
-  height=90;use(true,false,()=>{}).change(false);use(false,false,()=>{}).change(true);
-  assert.equal(values['--paa-quest-origin-height'],'210px');
-});
-test('practice opponent rows retain their measured height through both task transitions',()=>{
-  const values={},attrs={};let timer,height=356.5;
-  const layout={getBoundingClientRect:()=>({height})};
-  const section={classList:{contains:()=>false},getClientRects:()=>[{}],getBoundingClientRect:()=>({height:452}),
-    querySelector:s=>s==='.paa-practice-opponent-layout'?layout:null,
-    style:{setProperty:(k,v)=>{values[k]=v;},removeProperty:k=>delete values[k]}};
-  const win={CSS:{supports:()=>true},matchMedia:()=>({matches:false}),setTimeout:fn=>(timer=fn,1),clearTimeout(){}};
-  const node={children:[section],ownerDocument:{defaultView:win},querySelector:s=>s.includes('quest-section')?{getBoundingClientRect:()=>({height:52})}:null,
-    style:{setProperty(){},removeProperty(){}},setAttribute:(k,v)=>{attrs[k]=v;},removeAttribute:k=>delete attrs[k],get offsetHeight(){return 200;}};
-  const ref={current:node},use=createQuestFocus({useRef:()=>ref,useLayoutEffect:()=>{},useEffect:()=>{}});
-  use(false,false,()=>{}).change(true);assert.equal(values['--paa-quest-opponent-layout-height'],'356.5px');
-  timer();height=200;use(true,false,()=>{}).change(false);assert.equal(values['--paa-quest-opponent-layout-height'],'356.5px');
-  timer();assert.equal(values['--paa-quest-opponent-layout-height'],undefined);assert.equal(attrs['data-quest-transition'],undefined);
-});
-test('a changed viewport remeasures the collapsed layout before starting the closing animation',()=>{
-  const values={},attrs={},styles={'--paa-quest-rows-height':'100px'},effects=[];let changed,timer,height=210,taskHeight=52,taskTop=280;
-  const section={classList:{contains:()=>false},getClientRects:()=>[{}],getBoundingClientRect:()=>({height}),
-    style:{setProperty:(key,value)=>{values[key]=value;},removeProperty:key=>delete values[key]}};
-  const win={innerWidth:1200,innerHeight:900,CSS:{supports:()=>true},matchMedia:()=>({matches:false}),
-    setTimeout:fn=>(timer=fn,1),clearTimeout(){}};
-  const node={children:[section],ownerDocument:{defaultView:win},closest:()=>({dataset:{kind:'expedition'}}),
-    getBoundingClientRect:()=>({height:600}),querySelector:()=>({getBoundingClientRect:()=>({height:taskHeight,top:taskTop})}),
-    style:{setProperty:(key,value)=>{styles[key]=value;},getPropertyValue:key=>styles[key]||'',removeProperty:key=>delete styles[key]},
-    setAttribute:(key,value)=>{attrs[key]=value;},removeAttribute:key=>delete attrs[key],get offsetHeight(){return 200;}};
-  const ref={current:node},use=createQuestFocus({useRef:()=>ref,useLayoutEffect:fn=>effects.push(fn),useEffect:()=>{}});
-  use(false,false,()=>{}).change(true);assert.equal(values['--paa-quest-origin-height'],'210px');
-  win.innerHeight=700;use(true,false,value=>{changed=value;}).change(false);
-  assert.equal(changed,false);assert.equal(values['--paa-quest-origin-height'],undefined);
-  assert.equal(attrs['data-quest-transition'],undefined);assert.equal(attrs['data-quest-preparing'],'true');
-  height=135;taskHeight=40;taskTop=276;use(false,false,()=>{});effects.at(-1)();
-  assert.equal(values['--paa-quest-origin-height'],'135px');assert.equal(styles['--paa-quest-collapsed-height'],'40px');
-  assert.equal(styles['--paa-quest-rows-height'],'104px','keep the task card at its original focused position');
-  assert.equal(attrs['data-quest-transition'],'true');assert.equal(attrs['data-quest-preparing'],undefined);
-  assert.equal(attrs['data-quest-focus'],undefined);timer();assert.equal(values['--paa-quest-origin-height'],undefined);
 });

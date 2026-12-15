@@ -104,7 +104,7 @@ function createMapFit(React){
       let frame=null;
       const update=()=>{
         frame=null;
-        if(node.hasAttribute('data-quest-transition')||node.hasAttribute('data-map-transition')||node.hasAttribute('data-result-transition'))return;
+        if(node.hasAttribute('data-quest-focus')||node.hasAttribute('data-map-transition')||node.hasAttribute('data-result-transition'))return;
         fit(node,win,map,calculation,content);
       };
       const schedule=()=>{
@@ -117,7 +117,7 @@ function createMapFit(React){
         if(element)observer?.observe(element);
       }
       const transitions=win.MutationObserver?new win.MutationObserver(schedule):null;
-      transitions?.observe(node,{attributes:true,attributeFilter:['data-quest-transition','data-map-transition','data-result-transition']});
+      transitions?.observe(node,{attributes:true,attributeFilter:['data-map-transition','data-result-transition']});
       // A new assessment can change the table height without resizing its panel.
       const forecast=content.querySelector('.paa-wb-threat');
       if(forecast)transitions?.observe(forecast,{childList:true,subtree:true,characterData:true});

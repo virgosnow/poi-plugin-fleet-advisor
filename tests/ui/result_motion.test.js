@@ -25,9 +25,9 @@ test('asynchronous result animates the map and both growing and shrinking cards'
     [['150px','120px'],['100px','145px'],['180px','130px']]);
   f.finish();assert(!f.attributes.has('data-result-transition'));assert(f.calls.every(call=>call.cancelled));
 });
-test('reduced motion and an active task transition do not animate result changes',()=>{
+test('reduced motion and an open task view do not animate result changes',()=>{
   const f=fixture(),before=capture(f.node);f.route.height=140;f.reduce(true);animate(f.node,before,f.state);
-  f.reduce(false);f.attributes.add('data-quest-transition');animate(f.node,before,f.state);
+  f.reduce(false);f.attributes.add('data-quest-focus');animate(f.node,before,f.state);
   assert.equal(f.calls.length,0);stop(f.state);
 });
 test('a user interaction cancels a running result animation and releases map fitting',()=>{

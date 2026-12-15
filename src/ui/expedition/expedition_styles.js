@@ -33,11 +33,11 @@ module.exports=`
 .paa-workbench[data-kind=expedition] .paa-wb-left [data-result-region=expedition]>.paa-wb-calculation-content{display:flex;flex-direction:column;gap:12px}
 .paa-workbench[data-kind=expedition] .paa-wb-left :is(.paa-exp-time,.paa-exp-outcome,.paa-exp-income,.paa-exp-unlock){padding:14px 16px;border:1px solid var(--paa-line);border-radius:10px;background:var(--paa-card);color:var(--paa-text)}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-section-head{min-height:24px;margin-bottom:9px;gap:8px}
-.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-wb-calculation-region>.paa-wb-calculation-content>.paa-exp-income.paa-exp-support{
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true])>.paa-wb-calculation-region>.paa-wb-calculation-content>.paa-exp-income.paa-exp-support{
   display:flex;flex-direction:column;flex:1 1 auto;min-height:0;box-sizing:border-box;overflow:auto
 }
 .paa-exp-support{container:expedition-support / inline-size}
-.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-wb-calculation-region>.paa-wb-calculation-content>.paa-exp-income:not(.paa-exp-support){
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true])>.paa-wb-calculation-region>.paa-wb-calculation-content>.paa-exp-income:not(.paa-exp-support){
   display:flex;flex-direction:column;flex:1 1 auto;min-height:min-content;box-sizing:border-box
 }
 .paa-exp-income:not(.paa-exp-support)>*{zoom:var(--paa-exp-reward-scale,1)}
@@ -53,7 +53,7 @@ module.exports=`
 .paa .paa-workbench[data-kind=expedition] .paa-wb-left [data-result-region=expedition]>.paa-wb-calculation-content:not([data-exp-room-probe]):has(>.paa-exp-income[data-exp-reward-priority]){
   gap:4px
 }
-.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true]):not([data-quest-transition])>.paa-wb-calculation-region>.paa-wb-calculation-content:not([data-exp-room-probe]):has(>.paa-exp-income[data-exp-reward-priority])>:is(.paa-exp-unlock,.paa-exp-time,.paa-exp-outcome){
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true])>.paa-wb-calculation-region>.paa-wb-calculation-content:not([data-exp-room-probe]):has(>.paa-exp-income[data-exp-reward-priority])>:is(.paa-exp-unlock,.paa-exp-time,.paa-exp-outcome){
   flex:0 1 auto;min-height:26px;padding-block:3px;overflow-y:auto;transition:none
 }
 .paa .paa-workbench[data-kind=expedition] [data-exp-room-probe]>:is(.paa-exp-unlock,.paa-exp-time,.paa-exp-outcome){transition:none!important}

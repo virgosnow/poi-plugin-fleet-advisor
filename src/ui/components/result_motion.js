@@ -21,7 +21,7 @@ function stop(state){
 }
 function animate(node,before,state){
   const win=node.ownerDocument.defaultView;
-  if(!before?.size||node.hasAttribute('data-quest-transition')||node.hasAttribute('data-quest-focus')||node.hasAttribute('data-map-transition')||node.querySelector(expanded)||
+  if(!before?.size||node.hasAttribute('data-quest-focus')||node.hasAttribute('data-map-transition')||node.querySelector(expanded)||
     win.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return;
   // An earlier result can still be moving when a newer one arrives.
   stop(state);

@@ -119,7 +119,7 @@ test('expanded details and transitions preserve the settled compact dimensions',
     h.setExpanded(open);h.resize();assert.equal(h.height(),261);assert.equal(createMapFit.fitNow(h.left),false);
   }
   h.setExpanded('');
-  for(const transition of ['data-quest-transition','data-map-transition','data-result-transition']){
+  for(const transition of ['data-quest-focus','data-map-transition','data-result-transition']){
     h.setTransition(transition);h.resize();assert.equal(h.rowGrowth(),0);assert.equal(h.height(),261);
   }
   h.setTransition('');assert.equal(createMapFit.fitNow(h.left),true);assert.equal(h.width(),74);

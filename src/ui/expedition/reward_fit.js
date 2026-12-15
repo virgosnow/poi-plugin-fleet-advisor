@@ -112,7 +112,7 @@ function listen(node){
     const {detail,income,content,region}=select();observe([node,region,income,content,...Array.from(income?.parentElement?.children||[]).filter(e=>e!==income)]);
     const table=income?.querySelector('.paa-exp-income-table');
     const support=income?.classList?.contains('paa-exp-support');
-    if(!table||!content||!income?.getClientRects().length||node.hasAttribute('data-quest-focus')||node.hasAttribute('data-quest-transition')){
+    if(!table||!content||!income?.getClientRects().length||node.hasAttribute('data-quest-focus')){
       resetReward(income);content?.removeAttribute('data-exp-condition-compact');return;
     }
     const current=income.getAttribute('data-exp-reward-compact');
@@ -144,7 +144,7 @@ function listen(node){
     if(current!=='space'&&current!=='tight'){
       income.setAttribute('data-exp-reward-compact','space');schedule(300);return;
     }
-    sizeExpeditionContent(node,win,false);
+    sizeExpeditionContent(node,win);
     const room=support?Infinity:rewardRoom(region,income),sizes=measureReward(income,false,room);if(!sizes)return;
     const condition=measureConditions(node,content,win);
     const normal=normalConditionHeight(content,win);
@@ -153,12 +153,12 @@ function listen(node){
     const spare=Math.max(0,income.getBoundingClientRect().height-(current==='tight'?sizes.tight:sizes.space));
     const next=Math.min(room,income.getBoundingClientRect().height)+1<sizes.space?'tight':choose(current,condition.available,normal,sizes.space,sizes.tight,spare);
     if(!support)fitScale(sizes,room);
-    if(next!==current){income.setAttribute('data-exp-reward-compact',next);sizeExpeditionContent(node,win,false);schedule(300);}
+    if(next!==current){income.setAttribute('data-exp-reward-compact',next);sizeExpeditionContent(node,win);schedule(300);}
     const compact=next==='tight'&&normal-condition.available-Math.max(0,spare)>1;
     if(compact!==content.hasAttribute('data-exp-condition-compact')){
       if(compact)content.setAttribute('data-exp-condition-compact','');
       else content.removeAttribute('data-exp-condition-compact');
-      sizeExpeditionContent(node,win,false);schedule(300);
+      sizeExpeditionContent(node,win);schedule(300);
     }
   }
   const mutations=new win.MutationObserver(records=>{
@@ -174,7 +174,7 @@ function listen(node){
     }
     schedule();
   });
-  mutations.observe(node,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['open','data-preview','data-quest-focus','data-quest-transition']});
+  mutations.observe(node,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['open','data-preview','data-quest-focus']});
   schedule(0);
   return ()=>{disposed=true;if(timer!==null)win.clearTimeout(timer);observer.disconnect();mutations.disconnect();resetReward(node.querySelector('.paa-exp-income'));node.querySelector('.paa-exp-requirements-content')?.removeAttribute('data-exp-condition-compact');};
 }
