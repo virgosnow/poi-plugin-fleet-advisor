@@ -23,8 +23,8 @@ function phaseLabel(label){
   return match?t('map.phase',{number:match[1]}):t(label||'推荐路线');
 }
 function airState(value){
-  if(value==='制空待确认')return t(value);
-  const match=/^预计(空确|空优|空均|空劣|丧失)(?:～(空确|空优|空均|空劣|丧失))?$/.exec(String(value||''));
+  if(value==='制空待确认'||value==='无航空战')return t(value);
+  const match=/^预计(无航空战|空确|空优|空均|空劣|丧失)(?:～(空确|空优|空均|空劣|丧失))?$/.exec(String(value||''));
   if(!match)return value;
   return t('map.predictedAir',{state:t(match[1])+(match[2]?'～'+t(match[2]):'')});
 }

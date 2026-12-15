@@ -188,7 +188,7 @@ const nodePopoverRef=focus=>{
 
 module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,disabled,
   mapMode='actual',zoomed=false,onMode,onZoom,onExpand,onPreviousRoute,onNextRoute,idSuffix='',onAssetError,assetError,mapAsset,compact=false,fixedNodes=false,showDetails=true,nodePopup=false,enemyPortrait,showPaths=true,onBackground,textOnly=false,
-  airbases=[],airstrikePreview,FlightLayer,sauryPoints,threatNodes,equipmentIcon,formationIndex=0,onFormationIndex}){
+  airbases=[],airstrikePreview,FlightLayer,sauryPoints,threatNodes,equipmentIcon,enemyEquipmentIndex,formationIndex=0,onFormationIndex}){
   const compactColors={battle:'#ff767b',nightBattle:'#b180ed',asw:'#ff767b',aerialCombat:'#ff767b',aerialRaid:'#ff767b',airRecon:'#b8d16b',resources:'#9bd65c',whirlpool:'#d2baff',noBattle:'#53c9ee',activeBranch:'#53c9ee',start:'#53c9ee',unknown:'#d9e1ea'};
   const compactBackgrounds={battle:'#482d38',asw:'#482d38',nightBattle:'#3e2d5c',whirlpool:'#443c5b',aerialCombat:'#253646',aerialRaid:'#3f2d38',resources:'#30472e',airRecon:'#354329',noBattle:'#203e50',activeBranch:'#203e50',start:'#203e50'};
   const nodeColor=(kind,type)=>compact?(compactColors[canonicalKind(kind)]||type.color):type.color;
@@ -238,8 +238,9 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
       filter:highlight?`url(#${highlight==='muted'?mutedTint:tint})`:undefined,onError:onAssetError})));
   };
   const approximate=layout.real&&layout.edges.some(e=>activeEdges.has(`${e.from}>${e.to}`)&&!e.sprite);
-  const formations=nodePopup&&!textOnly&&nodeId?nodeFormations.nodeFormations(profile.area,nodeId,profile.encounterStage,profile.phase):[];
+  const formations=showDetails&&nodePopup&&!textOnly&&nodeId?nodeFormations.nodeFormations(profile.area,nodeId,profile.encounterStage,profile.phase,enemyEquipmentIndex):[];
   const selectedFormation=formations[Math.min(Math.max(0,formationIndex),formations.length-1)];
+  const showBaseAir=hasLandBase&&selectedFormation&&!selectedFormation.noAirBattle;
   const focusedAirbases=focus?airTargets.get(focus.id)||[]:[];
   const focusOffRoute=focusedAirbases.length&&profile.highlightPaths?.length&&!active.has(focus.id);
   const focusRadius=hasLandBase&&focus&&!focus.id.startsWith('start')?landBaseNodeRadius(profile.area,focus.id):null;
@@ -281,8 +282,10 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
       h('div',{className:'paa-map-formation-meta'},
         h('span',null,selectedFormation.formation.join(' / ')),
         h('span',{className:'paa-map-formation-air'},t('map.air',{value:selectedFormation.enemyAirPower??t('待确认')})),
-        [selectedFormation.availability,
-        selectedFormation.hqLevelRange?.raw].filter(Boolean).join(' · ')),
+        showBaseAir?h('span',{className:'paa-map-formation-base-air'},t('map.baseAir',{value:selectedFormation.landBaseAirPower??t('待确认')})):null,
+        [selectedFormation.availability,selectedFormation.hqLevelRange?.raw].filter(Boolean).join(' · '),
+        selectedFormation.slotCapacityEstimated?h('span',{className:'paa-result-warning'},t('map.estimatedSlots')):null,
+        selectedFormation.stageUncertain?h('span',{className:'paa-result-warning'},t('map.stageUncertain')):null),
       h('div',{className:'paa-map-enemy-fleets','data-combined':selectedFormation.escort.length>0},
         selectedFormation.ships.length?enemyGrid(selectedFormation.ships,selectedFormation.escort.length?'主力舰队':''):h('span',{className:'paa-muted'},t('敌舰编成待确认')),
         selectedFormation.escort.length?enemyGrid(selectedFormation.escort,'护卫舰队'):null)):

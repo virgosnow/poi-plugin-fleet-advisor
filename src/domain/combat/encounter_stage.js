@@ -44,6 +44,30 @@ function encounterStage(store,area,phase){
   return row.api_cleared===1&&!MONTHLY.has(area)?'after':'unknown';
 }
 
+// Pattern numbers are local to a phase and can repeat. An alias must have a
+// unique parent; an unresolved chain must not silently become a zero-air fleet.
+function formationPatterns(node){
+  return Object.entries(node?.phases||{}).flatMap(([phase,group])=>{
+    const rows=group.patterns||[];
+    function resolve(row,seen){
+      if(!row.sameAsPattern)return row;
+      if(seen.has(row))return null;
+      seen.add(row);
+      const matches=rows.filter(other=>other.pattern===row.sameAsPattern);
+      const parent=matches.length===1&&resolve(matches[0],seen);
+      if(!parent)return null;
+      // An alias copies the fleet, not the parent's stage or HQ restrictions.
+      return {...row,enemyShips:row.enemyShips??parent.enemyShips,escortFleet:row.escortFleet??parent.escortFleet,
+        formation:row.formation??parent.formation,enemyAirPower:row.enemyAirPower??parent.enemyAirPower,
+        enemyAirPowerNote:row.enemyAirPowerNote??parent.enemyAirPowerNote};
+    }
+    return rows.map(row=>{
+      const source=row.sameAsPattern?resolve(row,new Set()):row;
+      return source?{...source,phase}:{phase,pattern:row.pattern,evidenceConflict:true};
+    });
+  });
+}
+
 // Apply only manually sourced assertions for the complete ordered main and
 // escort fleet. Equal ship IDs alone do not prove stage or aircraft loadout.
 const crosscheckEvidence=require('../../../data/sortie/crosscheck_evidence.json');
@@ -64,6 +88,7 @@ function applyCrosscheckEvidence(area,node,variants,primaryPatterns){
     if(matches.length>1)return {...row,evidenceConflict:true};
     if(!matches.length)return row;
     const evidence=matches[0],copy={...row};
+    if(evidence.formations&&!evidence.formations.includes(row.formation))return {...copy,evidenceConflict:true};
     if(evidence.wikiwikiPattern!=null){
       const primary=(primaryPatterns||[]).filter(pattern=>pattern.pattern===evidence.wikiwikiPattern&&
         key({apiIds:(pattern.enemyShips||[]).map(ship=>ship.apiId),escortApiIds:(pattern.escortFleet?.enemyShips||[]).map(ship=>ship.apiId)})===signature);
@@ -134,4 +159,4 @@ function filterFormations(area,node,formations,stage,phase){
   return out;
 }
 
-module.exports={encounterStage,filterFormations,applyCrosscheckEvidence};
+module.exports={encounterStage,formationPatterns,filterFormations,applyCrosscheckEvidence};

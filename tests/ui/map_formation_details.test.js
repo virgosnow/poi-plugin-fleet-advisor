@@ -259,8 +259,75 @@ test('base air state respects exact borders, ranges and missing data',()=>{
   assert.equal(compare(300,300),'预计空确');assert.equal(compare(150,150),'预计空优');
   assert.equal(compare(67,67),'预计空均');assert.equal(compare(34,34),'预计空劣');
   assert.equal(compare(33,33),'预计丧失');assert.equal(compare(149,150),'预计空均～空优');
-  assert.equal(compare(0,0,0),'预计空确');assert.equal(compare(null,100),'制空待确认');
+  assert.equal(compare(0,0,0),'无航空战');assert.equal(compare(1,1,0),'预计空确');
+  assert.equal(compare(0,1,0),'预计无航空战～空确');assert.equal(compare(0,0,2),'预计丧失');
+  assert.equal(compare(null,100),'制空待确认');assert.equal(compare(150,100),'制空待确认');
   assert.equal(landBaseAirState({power:{min:100,max:100}},null),'制空待确认');
+});
+
+const formationPreview=(area,nodeId,formationIndex,own,options={})=>preview(h,{
+  profile:previewForMap(area),nodeId,formationIndex,compact:true,nodePopup:true,showDetails:true,enemyPortrait:()=>null,
+  airbases:[{id:1,targets:[nodeId,nodeId],slots:[],air:{label:'出击制空',value:String(own),power:{min:own,max:own}}}],...options
+});
+const label=(tree,cls)=>all(tree,n=>n.props.className===cls)[0]?.children[0];
+
+test('selected formation, not the node maximum, controls ordinary and first-wave air',()=>{
+  for(const [area,id,index,own,normal,base,state] of [
+    ['6-4','C',4,39,24,29,'预计空均'],['6-4','H',0,39,24,29,'预计空均'],
+    ['7-4','J',0,2,0,2,'预计空均'],['7-4','P',4,236,136,137,'预计空优'],['7-4','P',5,236,157,158,'预计空均'],
+    ['6-5','M',0,320,209,215,'预计空均'],['6-5','M',1,212,312,318,'预计空劣']]){
+    const tree=formationPreview(area,id,index,own);
+    assert.equal(label(tree,'paa-map-formation-air'),`制空 ${normal}`);
+    assert.equal(label(tree,'paa-map-formation-base-air'),`对陆航首波制空 ${base}`);
+    assert.equal(label(tree,'paa-map-airstrike-state'),state,`${area} ${id} #${index+1}`);
+  }
+  for(const id of ['B','J']){
+    const tree=formationPreview('6-5',id,0,300);
+    assert.equal(label(tree,'paa-map-airstrike-state'),'无航空战');
+    assert.equal(label(tree,'paa-map-formation-base-air'),undefined);
+  }
+});
+
+test('a missing or conflicting live master never turns ordinary power into a base-air estimate',()=>{
+  const enemy=require('../../src/domain/combat/enemy_land_air'),{store}=require('../helpers/air_support_fixture')();
+  const draw=()=>formationPreview('6-4','C',4,39,{enemyEquipmentIndex:enemy.equipmentIndex(store)});
+  const scout=Object.values(store.const.$equips).find(e=>e.api_name==='深海棲艦偵察機');
+  assert.equal(label(draw(),'paa-map-airstrike-state'),'预计空均');
+  scout.api_tyku=0;
+  assert.equal(label(draw(),'paa-map-airstrike-state'),'预计空优','in-place AA changes are re-read');
+  scout.api_tyku=null;
+  let tree=draw();
+  assert.equal(label(tree,'paa-map-formation-air'),'制空 24');
+  assert.equal(label(tree,'paa-map-formation-base-air'),'对陆航首波制空 待确认');
+  assert.equal(label(tree,'paa-map-airstrike-state'),'制空待确认');
+  const options={enemyEquipmentIndex:enemy.equipmentIndex(store)};
+  tree=formationPreview('6-5','M',0,320,options);
+  assert.equal(label(tree,'paa-map-airstrike-state'),'预计空均','the independent verified 215 note remains usable');
+  scout.api_tyku=1;
+  const fighter=Object.values(store.const.$equips).find(e=>e.api_name==='深海棲艦戦 Mark.II');
+  fighter.api_tyku++;
+  assert.equal(label(draw(),'paa-map-airstrike-state'),'制空待确认');
+});
+
+test('slot and stage caveats belong only to the selected formation in each locale',()=>{
+  const i18n=require('../../src/shared/i18n'),previous=i18n.getLocale();
+  const note=(area,id,i)=>label(formationPreview(area,id,i,100),'paa-result-warning');
+  try{
+    for(const [locale,slots,stage,none] of [
+      ['zh-CN',/各槽搭载数为估算值/,/已观测.*未按血条阶段细分/,'无航空战'],
+      ['zh-TW',/各槽搭載數為估算值/,/已觀測.*未按血條階段細分/,'無航空戰'],
+      ['ja-JP',/スロット別搭載数は推定値/,/出現記録.*ゲージ段階別.*不明/,'航空戦なし']]){
+      i18n.setLocale(locale);
+      assert.match(note('7-4','P',4),slots);assert.match(note('6-4','N',1),slots);
+      assert.equal(note('7-4','P',5),undefined);
+      for(const [i,row] of nodeFormations('6-4','K').entries()){
+        if(row.stageUncertain)assert.match(note('6-4','K',i),stage);
+        else assert.equal(note('6-4','K',i),undefined);
+      }
+      assert.equal(label(formationPreview('6-5','B',0,0),'paa-map-airstrike-state'),none);
+    }
+    assert(nodeFormations('6-4','K').some(row=>row.stageUncertain&&row.enemyAirPower===132));
+  }finally{i18n.setLocale(previous);}
 });
 
 test('enlarged battle formations use one ordered fleet column or separate main and escort columns',()=>{

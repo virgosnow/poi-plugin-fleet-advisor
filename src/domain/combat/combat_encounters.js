@@ -43,28 +43,16 @@ function formationRecords(node,lookup=catalog){
   if(groups.reduce((n,[,group])=>n+(group.patterns?.length||0),0)>LIMITS.formationsPerNode)
     return {status:'unknown',formations:[],reasons:['敌编成数量超过计算预算']};
   const formations=[],reasons=[];
-  for(const [phase,group] of groups){
-    const rows=group.patterns||[];
-    if(!rows.length){reasons.push('缺少敌编成');continue;}
-    const resolve=(row,seen=new Set())=>{
-      if(!row||seen.has(row))return null;
-      seen.add(row);
-      if(!row.sameAsPattern)return row;
-      const parent=resolve(rows.find(other=>other.pattern===row.sameAsPattern),seen);
-      return parent?{...parent,...row,enemyShips:row.enemyShips||parent.enemyShips,
-        escortFleet:row.escortFleet||parent.escortFleet}:null;
-    };
-    for(const row of rows){
-      const source=resolve(row);
-      if(!source||!source.enemyShips?.length){reasons.push('敌编成引用或舰船缺失');continue;}
-      if(source.enemyShips.length>LIMITS.shipsPerFormation||
-        (source.escortFleet?.enemyShips?.length||0)>LIMITS.shipsPerFormation){reasons.push('敌编成规模超过计算预算');continue;}
-      const ships=source.enemyShips.map(ref=>enemyRecord(ref,lookup,{nodeKind:node.kind}));
-      const escort=(source.escortFleet?.enemyShips||[]).map(ref=>enemyRecord(ref,lookup,{nodeKind:node.kind}));
-      if([...ships,...escort].some(ship=>ship.status!=='known'))reasons.push('敌舰身份或数值未确认');
-      formations.push({key:`${phase}:${formations.length}`,phase,pattern:row.pattern,ships,escort,formation:source.formation||[],
-        hqLevelRange:row.hqLevelRange||null,availability:row.availability||null,finalForm:row.finalForm??null});
-    }
+  if(groups.some(([,group])=>!group.patterns?.length))reasons.push('缺少敌编成');
+  for(const row of require('./encounter_stage').formationPatterns(node)){
+    if(!row.enemyShips?.length){reasons.push('敌编成引用或舰船缺失');continue;}
+    if(row.enemyShips.length>LIMITS.shipsPerFormation||
+      (row.escortFleet?.enemyShips?.length||0)>LIMITS.shipsPerFormation){reasons.push('敌编成规模超过计算预算');continue;}
+    const ships=row.enemyShips.map(ref=>enemyRecord(ref,lookup,{nodeKind:node.kind}));
+    const escort=(row.escortFleet?.enemyShips||[]).map(ref=>enemyRecord(ref,lookup,{nodeKind:node.kind}));
+    if([...ships,...escort].some(ship=>ship.status!=='known'))reasons.push('敌舰身份或数值未确认');
+    formations.push({key:`${row.phase}:${formations.length}`,phase:row.phase,pattern:row.pattern,ships,escort,formation:row.formation||[],
+      hqLevelRange:row.hqLevelRange||null,availability:row.availability||null,finalForm:row.finalForm??null});
   }
   // Restrictions are retained for a later explicit phase/HQ filter. They must
   // not be silently interpreted as probabilities or as universally available.

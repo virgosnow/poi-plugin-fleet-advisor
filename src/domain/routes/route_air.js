@@ -8,18 +8,16 @@ const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies
 const pending=require('../../../data/sortie/adjudications.json').entries.filter(e=>e.status==='pending');
 const cache=new Map();
 const jets=require('../combat/jet_aviation');
-const {filterFormations,applyCrosscheckEvidence}=require('../combat/encounter_stage');
+const {filterFormations,applyCrosscheckEvidence,formationPatterns}=require('../combat/encounter_stage');
 const {createMarginPlan}=require('./air_margin_plan');
 const noAirBattle=new Set(['start','noBattle','item','resources','transport','whirlpool','activeBranch','airRecon','nightBattle']);
 const valid=n=>Number.isFinite(n)&&n>=0;
-function noCombatAircraft(ship){
-  const enemy=catalog.get(ship.apiId);
-  if(!enemy)return false;
-  if(enemy.stats?.['搭載']===0)return true;
-  // Reconnaissance aircraft alone do not initiate an air-state contest. Require
-  // a complete known loadout; absence of an air-value column is not zero proof.
-  return enemy.equipment?.length>0&&enemy.equipment.every(e=>e.notEquippable||
-    typeof e.name==='string'&&/砲|魚雷|レーダ|電探|ソナー|爆雷|探照灯|FCS|機銃|偵察|水偵|観測/.test(e.name));
+const enemyPlanes=require('../combat/enemy_land_air');
+// Absence of a source value is not proof of zero. Require a complete loadout
+// with no combat planes; a scout still participates in the first base wave.
+function noCombatAircraft(ships){
+  const slots=enemyPlanes.formationSlots({enemyShips:ships},enemyPlanes.builtinEquipmentIndex());
+  return slots?.every(slot=>slot.recon)===true;
 }
 function antiAirEnvelope(patterns){
   let proportion=0,fixed=0;const profiles=[];
@@ -49,33 +47,22 @@ function antiAirEnvelope(patterns){
   }
   return {status:'known',proportion,fixed,...profiles.length?{profiles}:{}};
 }
-function nodeAir(area,id,node,cross,encounterStage='unknown',gaugePhase){
+function nodeAir(area,id,node,cross,encounterStage='unknown',gaugePhase,ledger=pending){
   if(!node)return {id,enemyAirPower:null,issues:['节点敌情缺失']};
   if(noAirBattle.has(node.kind))return {id,enemyAirPower:0,issues:[],noAirBattle:true};
-  const allPatterns=Object.entries(node.phases||{}).flatMap(([phase,group])=>{
-    const rows=group.patterns||[];
-    const resolve=(row,seen=new Set())=>{
-      if(!row||seen.has(row.pattern))return {};
-      seen.add(row.pattern);
-      const parent=row.sameAsPattern?resolve(rows.find(p=>p.pattern===row.sameAsPattern),seen):{};
-      return {...parent,...row,enemyShips:row.enemyShips||parent.enemyShips,
-        escortFleet:row.escortFleet||parent.escortFleet,
-        enemyAirPower:row.enemyAirPower??parent.enemyAirPower};
-    };
-    return rows.map(row=>({...resolve(row),phase}));
-  });
+  const allPatterns=formationPatterns(node);
   const patterns=filterFormations(area,id,allPatterns,encounterStage,gaugePhase),values=[],issues=[],bounds=[];
+  const conflicts=ledger.filter(e=>e.area===area&&e.node===id);
   if(!patterns.length)issues.push('敌编成缺失');
   for(const pattern of patterns){
-    const conflicts=pending.filter(e=>e.area===area&&e.node===id&&e.pattern===pattern.pattern);
-    const airConflicts=conflicts.filter(e=>e.fields?.some(f=>/air/i.test(f)));
+    const airConflicts=conflicts.filter(e=>e.pattern===pattern.pattern&&e.fields?.some(f=>/air/i.test(f)));
     let value=pattern.enemyAirPower;
     if(!valid(value)){
       const ships=[...(pattern.enemyShips||[]),...(pattern.escortFleet?.enemyShips||[])];
-      value=ships.length&&ships.every(noCombatAircraft)?0:null;
+      value=noCombatAircraft(ships)?0:null;
     }
     if(!valid(value))issues.push(`编成 ${pattern.pattern} 制空资料不足`);
-    else values.push(value);
+    else if(!airConflicts.length)values.push(value);
     for(const conflict of airConflicts){
       const alternatives=Object.values(conflict.values?.enemyAirPower||{});
       if(conflict.fields.every(f=>f==='enemyAirPower')&&alternatives.length&&alternatives.every(valid)&&valid(value))
@@ -87,7 +74,7 @@ function nodeAir(area,id,node,cross,encounterStage='unknown',gaugePhase){
   }
   // If formations disagree, include the other source's complete alternatives.
   // A different gun-only composition does not create imaginary enemy aircraft.
-  const hasCompositionConflict=pending.some(e=>e.area===area&&e.node===id&&e.kind==='compositionConflict');
+  const hasCompositionConflict=conflicts.some(e=>e.kind==='compositionConflict');
   // Secondary-source alternatives are retained when their stage is unknown,
   // exactly as in the battle model. Never infer a final state from a name.
   const secondary=hasCompositionConflict?applyCrosscheckEvidence(area,id,(cross?.kcwikiVariants||[])
@@ -99,7 +86,7 @@ function nodeAir(area,id,node,cross,encounterStage='unknown',gaugePhase){
     for(const variant of variants){
       if(variant.evidenceConflict)continue;
       const ships=[...(variant.apiIds||[]),...(variant.escortApiIds||[])].map(apiId=>({apiId}));
-      const value=valid(variant.air)?variant.air:ships.length&&ships.every(noCombatAircraft)?0:null;
+      const value=valid(variant.air)?variant.air:noCombatAircraft(ships)?0:null;
       if(valid(value))values.push(value);
       else issues.push('差异编成制空资料不足');
     }
@@ -109,11 +96,23 @@ function nodeAir(area,id,node,cross,encounterStage='unknown',gaugePhase){
   // it here would underestimate losses even when combat samples that fleet.
   const observed=require('../../../data/sortie/encounter_distributions.json').maps?.[area];
   const rows=observed?.stage===encounterStage?observed.nodes?.[id]?.rows||[]:[];
-  const observedPatterns=rows.filter(row=>valid(row.airPower)&&Array.isArray(row.ids)&&row.ids.length).map(row=>({
-    enemyAirPower:row.airPower,enemyShips:row.ids.map(apiId=>({apiId})),
-    formation:[{1:'単縦',2:'複縦',3:'輪形',4:'梯形',5:'単横'}[row.formation]].filter(Boolean)}));
+  const observedPatterns=[];
+  for(const row of rows){
+    if(!valid(row.airPower)||!Array.isArray(row.ids)||!row.ids.length)continue;
+    const formation={1:'単縦',2:'複縦',3:'輪形',4:'梯形',5:'単横'}[row.formation];
+    // Once an observed fleet is in the main table, counting it twice would
+    // also double its weight in the anti-air and loadout reference pools.
+    if(patterns.some(p=>!p.escortFleet?.enemyShips?.length&&p.enemyShips?.length===row.ids.length&&
+      p.enemyShips.every((ship,i)=>ship.apiId===row.ids[i])&&p.formation?.includes(formation)&&
+      (p.enemyAirPower??0)===row.airPower))continue;
+    observedPatterns.push({enemyAirPower:row.airPower,enemyShips:row.ids.map(apiId=>({apiId})),
+      formation:formation?[formation]:[]});
+  }
   values.push(...observedPatterns.map(row=>row.enemyAirPower));
+  // A disputed row cannot certify its own upper bound. Only an independent
+  // formation at this node can make that disagreement irrelevant to the max.
   const maximum=values.length?Math.max(...values):null;
+  const unresolved=bounds.length&&(!valid(maximum)||Math.max(...bounds)>maximum);
   const crossPatterns=hasCompositionConflict?
     variants.map(v=>({enemyShips:(v.apiIds||[]).map(apiId=>({apiId})),
       escortFleet:v.escortApiIds?.length?{enemyShips:v.escortApiIds.map(apiId=>({apiId}))}:null})):[];
@@ -124,8 +123,8 @@ function nodeAir(area,id,node,cross,encounterStage='unknown',gaugePhase){
     enemyAirCombat:require('../combat/enemy_air_combat').enemyAirCombat([...patterns,...crossPatterns,...observedPatterns],node.kind),
     airFormations:[...patterns,...observedPatterns,...variants.map(v=>({enemyAirPower:v.air,enemyShips:(v.apiIds||[]).map(apiId=>({apiId})),
       escortFleet:v.escortApiIds?.length?{enemyShips:v.escortApiIds.map(apiId=>({apiId}))}:null}))],
-    enemyAirPower:issues.length||bounds.length?null:maximum,knownEnemyAirPower:maximum,
-    upperBound:!issues.length&&bounds.length?Math.max(maximum,...bounds):null,
+    enemyAirPower:issues.length||unresolved?null:maximum,knownEnemyAirPower:maximum,
+    upperBound:!issues.length&&unresolved?Math.max(...bounds):null,
     issues:[...new Set([...issues,...(bounds.length?['敌制空数值存在来源差异']:[])])]};
 }
 function encounterAir(area,encounterStage='unknown',gaugePhase){
@@ -166,7 +165,7 @@ function withLandBases(store,reference,landBases,area){
   // poi can refresh master records, planes and observed bases in place. Their
   // contents, rather than object identity, determine cached results.
   const ids=landBases.flatMap(b=>(b?.slots??b?.api_plane_info??[]).map(s=>s?.itemId??s?.api_slotid)).filter(id=>Number(id)>0);
-  const enemy=require('../combat/enemy_land_air'),index=enemy.equipmentIndex(store);
+  const index=enemyPlanes.equipmentIndex(store);
   const key=JSON.stringify([area,landBases,store?.info?.airbase,ids.map(id=>{
     const item=store?.info?.equips?.[id];return [item,masters?.[item?.api_slotitem_id]];
   }),index.signature]);
@@ -180,7 +179,7 @@ function withLandBases(store,reference,landBases,area){
     if(result.status==='unknown'){issues.push(...result.reasons);continue;}
     if(!result.waves.length)continue;
     wavesByNode.set(node.id,result.waves);
-    const formations=require('../combat/enemy_land_air').alternatives(node,index);
+    const formations=enemyPlanes.alternatives(node,index);
     if(!formations)issues.push(`${node.id} 点敌机槽位或装备资料待确认`);
     else alternativesByNode.set(node.id,formations);
   }
@@ -191,7 +190,7 @@ function withLandBases(store,reference,landBases,area){
     const nodes=path.map(id=>byId.get(id)).filter(Boolean);
     // Different fleets can fly the same base waves. The attrition calculation
     // depends only on visited air battles, their order and these resolved inputs.
-    const simulate=()=>enemy.simulatePath(nodes,wavesByNode,alternativesByNode);
+    const simulate=()=>enemyPlanes.simulatePath(nodes,wavesByNode,alternativesByNode);
     const result=hasEquipmentIndexCache(store)?snapshotMemo(store,'routeAir.baseAttrition',
       JSON.stringify(nodes.filter(n=>wavesByNode.has(n.id)).map(n=>[n.id,n.pureSubmarines,n.antiAir,
         wavesByNode.get(n.id),alternativesByNode.get(n.id)])),simulate):simulate();
@@ -601,4 +600,4 @@ function airContributionKey(air){
   if(air?.status!=='range'||!Array.isArray(air.slots)||air.slots.some(s=>s.unknown||!s.planes||!s.effectiveAntiAir||!s.proficiencyBonus))return null;
   return air.min+':'+air.max+':'+air.slots.map(s=>aircraftKey(s,false)).sort().join(',');
 }
-module.exports={routeAirReference,withLandBases,estimateRouteAir,estimateRouteAirMargins,estimateRouteAirMinimum,routeGoalThreshold,routeAirMeets,simulateAirPath,stageOneLoss,airContributionKey,antiAirEnvelope};
+module.exports={nodeAir,routeAirReference,withLandBases,estimateRouteAir,estimateRouteAirMargins,estimateRouteAirMinimum,routeGoalThreshold,routeAirMeets,simulateAirPath,stageOneLoss,airContributionKey,antiAirEnvelope};

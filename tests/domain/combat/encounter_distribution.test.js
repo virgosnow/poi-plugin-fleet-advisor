@@ -21,6 +21,19 @@ test('recorded K variants include the separately observed red aircraft fleet',()
   const d=distribution(store(112),'6-4',{id:'K',kind:'battle'},'after');
   assert(d.rows.some(r=>r.formation.ships[0].apiId===1618));
   const {routeAirReference}=require('../../../src/domain/routes/route_air');
-  const air=routeAirReference({},'6-4',{routePaths:[{nodes:['K']}],encounterStage:'after'});
-  assert.equal(air.nodes[0].enemyAirPower,132);
+  for(const encounterStage of ['unknown','before','final','after']){
+    const air=routeAirReference({},'6-4',{routePaths:[{nodes:['K']}],encounterStage});
+    assert.deepEqual([air.enemyAirPower,air.superiority,air.supremacy],[132,198,396]);
+    const observed=air.nodes[0].airFormations.filter(r=>r.stageUncertain);
+    assert.deepEqual(observed.map(row=>row.enemyShips.map(s=>s.apiId)),[
+      [1618,1543,1527,1554,1576,1576],[1614,1542,1527,1554,1575,1575]
+    ]);
+    assert(observed.every(r=>r.finalForm===null&&r.appearanceRate===null));
+    if(encounterStage!=='after')assert.equal(distribution(store(112),'6-4',{id:'K',kind:'battle'},encounterStage),null);
+    else {
+      const keys=air.nodes[0].airFormations.map(row=>row.enemyShips.map(s=>s.apiId).join(','));
+      assert.equal(keys.length,new Set(keys).size,'do not double-weight observed fleets in the reference pool');
+      assert.equal(d.rows.find(r=>r.formation.ships[0].apiId===1618).count,70,'HQ 112 still uses the observed sub-sample');
+    }
+  }
 });

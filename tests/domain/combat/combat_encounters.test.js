@@ -21,6 +21,14 @@ test('alternatives and same-as inheritance remain separate, with restrictions pr
   assert.deepEqual(records.formations[1].hqLevelRange,[80,120]);
   assert.equal(records.formations[2].availability,'final');
 });
+test('aliases do not guess between duplicate parents or inherit HQ and stage restrictions',()=>{
+  const record=formationRecords({phases:{base:{patterns:[
+    {pattern:1,enemyShips:[ship],finalForm:true,hqLevelRange:[99,120]},
+    {pattern:2,sameAsPattern:1},{pattern:3,enemyShips:[ship]},{pattern:3,enemyShips:[ship,ship]},
+    {pattern:4,sameAsPattern:3}]}}},catalog);
+  assert.equal(record.status,'partial');assert.equal(record.formations.length,4);
+  assert.equal(record.formations[1].finalForm,null);assert.equal(record.formations[1].hqLevelRange,null);
+});
 test('missing or cyclic inherited formations produce partial evidence',()=>{
   const records=formationRecords({phases:{base:{patterns:[
     {pattern:1,sameAsPattern:2},{pattern:2,sameAsPattern:1},

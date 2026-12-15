@@ -83,14 +83,49 @@ test('1-6 N is a resource goal without a battle or extra air requirement',()=>{
   const resource=consumption(node,'1-6');assert.equal(resource.fuel,0);assert.equal(resource.ammo,null);
 });
 
-test('bounded source discrepancies matter only if they can change the route maximum',()=>{
-  const conflict=reference('2-5','C');
-  assert.equal(conflict.status,'unknown');assert.equal(conflict.superiority,null);
-  assert.match(conflict.reason,/来源差异/);
+test('2-5 C and L use the reviewed formations without dropping other pending fields',()=>{
+  for(const [id,first,max] of [['C',24,24],['L',51,76]]){
+    const node=reference('2-5',id).nodes[0];
+    assert.equal(node.airFormations[0].enemyAirPower,first);
+    assert.equal(node.enemyAirPower,max);assert.deepEqual(node.issues,[]);
+    const pending=require('../../../data/sortie/adjudications.json').entries.filter(e=>e.area==='2-5'&&e.node===id&&e.status==='pending');
+    assert(pending.some(e=>e.fields.includes(id==='C'?'formation':'exp')));
+  }
   const boss=reference('2-5','CEIO');
   assert.equal(boss.status,'known');assert.equal(boss.superiority,42);
   assert.deepEqual(boss.limitingNodes,['O']);
-  assert(boss.nodes.find(n=>n.id==='C').issues.length,'retain the source discrepancy for inspection');
+});
+
+test('only an independent known formation can cover a bounded air dispute at the same node',()=>{
+  const {nodeAir}=require('../../../src/domain/routes/route_air');
+  const resolve=(other,bounds)=>nodeAir('2-5','L',{kind:'battle',phases:{base:{patterns:[
+    {pattern:1,enemyAirPower:51,enemyShips:[{apiId:1525}]},
+    {pattern:2,enemyAirPower:other,enemyShips:[{apiId:1528}]}
+  ]}}},null,'unknown',null,[{area:'2-5',node:'L',pattern:1,fields:['enemyAirPower'],values:{enemyAirPower:bounds}}]);
+  const bounded={wikiwiki:51,kcwiki:52};
+  const covered=resolve(76,bounded);
+  assert.equal(covered.enemyAirPower,76);assert.equal(covered.upperBound,null);
+  assert(covered.issues.some(s=>s.includes('来源差异')));
+  assert.equal(resolve(52,bounded).enemyAirPower,52);
+  const bigger=resolve(51,bounded);
+  assert.equal(bigger.enemyAirPower,null);assert.equal(bigger.upperBound,52);
+  assert.equal(resolve(23,{wikiwiki:51,kcwiki:50}).enemyAirPower,null,'the contested row cannot certify itself');
+  assert.equal(resolve(76,{wikiwiki:51,kcwiki:null}).enemyAirPower,null);
+  assert.equal(resolve(null,bounded).upperBound,null,'unknown aircraft are not bounded');
+});
+
+test('all five paths previously blocked at 2-5 L and 6-4 H return a loss table in every stage',()=>{
+  const T=require('../../../src/ui/models/metric_tooltips');
+  for(const [area,paths,limiter,air] of [['2-5',['CEGLO','BFEGLO'],'L',76],['6-4',['MKHJN','MKHJIN','MKHJLN'],'J',132]]){
+    for(const encounterStage of ['before','final','after','unknown'])for(const path of paths){
+      const route={area,encounterStage},reading=aircraft(25,20);
+      const summary=W.fleetSummary({valid:true,route,scheme:{ships:[]},metrics:{airPower:reading}},route,[[...path]]).air;
+      assert.equal(summary.estimate.status,'estimated',`${area} ${path} ${encounterStage}: ${summary.estimate.reason}`);
+      assert.equal(summary.reference.enemyAirPower,air);assert(summary.reference.limitingNodes.includes(limiter));
+      const id=area==='2-5'?'L':'H',row=T.air(null,reading,summary).sections[0].rows.find(r=>r[0]===id);
+      assert.equal(row[2],area==='2-5'?'76':'24');assert(!row.join('').includes('待'));
+    }
+  }
 });
 
 const aircraft=(planes=25,aa=32,type=6,bonus=0)=>({status:'range',

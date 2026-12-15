@@ -908,7 +908,8 @@ test('all 37 maps expose air-control reference profiles with distinct phase and 
     }
   }
   const detour=maps.find(map=>map.area==='7-4').airControl.profiles.find(p=>p.id==='detourM');
-  assert.equal(detour.supremacy,1098);
+  const final=require('../../../src/domain/routes/route_air').routeAirReference({},'7-4',{examples:[['M']],encounterStage:'final'});
+  assert.deepEqual([detour.superiority,detour.supremacy],[final.superiority,final.supremacy]);
   const middle=maps.find(map=>map.area==='5-5').airControl.profiles.find(p=>p.id==='middleH');
   assert.equal(middle.parity,137);
 });

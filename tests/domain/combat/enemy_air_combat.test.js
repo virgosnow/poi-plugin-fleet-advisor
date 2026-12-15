@@ -1,11 +1,12 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {enemyCapability,enemyAirCombat,modes}=require('../../../src/domain/combat/enemy_air_combat');
+const {enemyCapability,enemyAirCombat,modes,loadout}=require('../../../src/domain/combat/enemy_air_combat');
 const {routeAirReference}=require('../../../src/domain/routes/route_air');
 const data=require('../../../data/sortie/enemy_air_combat.json');
 test('structured enemy air-combat annotations match the current catalog',()=>{
  for(const id of Object.keys(data.ships)){
   const value=enemyCapability(id),row=data.ships[id];
+  assert.equal(loadout(id),row,`stale aircraft signature: ${id}`);
   if(row.spotting===true||row.carrierCutin===true&&row.carrierCiConfirmed===true)assert.equal(value,true,id);
   else if(row.carrierCutin===true)assert.equal(value,null,id);
   else if(row.spotting===false&&row.carrierCutin===false)assert.equal(value,false,id);
