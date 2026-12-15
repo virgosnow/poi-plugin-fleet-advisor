@@ -55,6 +55,13 @@ function requirements(evaluation,mission,goal){
     return {type:c.type,label:LABELS[c.type]||c.type,sat:c.sat,value:c.sat?'满足':'未满足',detail:c.detail||''};
   });
 }
+// Only classify a fully assessed failure as supply-only. Unknown checks must not
+// be mistaken for satisfied departure requirements.
+function supplyOnly(evaluation){
+  const checks=evaluation?.checks;
+  return evaluation?.eligible===false&&Array.isArray(checks)&&checks.some(c=>c.type==='resupply'&&c.sat===false)&&
+    checks.every(c=>c.sat===true||(c.type==='resupply'&&c.sat===false));
+}
 function missingConditions(evaluation){
   return (evaluation?.checks||[]).filter(c=>c.sat===false).map(c=>{
     if(c.goal)return c.label+'未满足';
@@ -203,4 +210,4 @@ function unlockText(missionId,masters={},progress={}){
   const items=unlockItems(missionId,masters,progress);
   return [UNLOCKS.missions[missionId]?'解锁条件（全部满足）':null,...items.map(item=>item.text)].filter(Boolean).join('\n');
 }
-module.exports={TYPES,missionSummary,rewardItems,rateText,requirements,missingConditions,baseRewardRows,probabilityDetails,fleetStatus,moraleBadge,withMoraleBadges,shipBadges,durationText,incomeText,incomeBreakdown,unlockItems,unlockText,downstreamPaths,missionChain,referenceIncome};
+module.exports={TYPES,missionSummary,rewardItems,rateText,requirements,supplyOnly,missingConditions,baseRewardRows,probabilityDetails,fleetStatus,moraleBadge,withMoraleBadges,shipBadges,durationText,incomeText,incomeBreakdown,unlockItems,unlockText,downstreamPaths,missionChain,referenceIncome};

@@ -1,5 +1,6 @@
 'use strict';
 const routePlans=require('../../domain/routes/route_plans');
+const {supplyOnly}=require('./expedition_model');
 const encounterStageRules=require('../../domain/combat/encounter_stage');
 const sortieProfile=require('../../domain/routes/sortie_profile');
 const routeThreats=require('../../domain/routes/route_threats');
@@ -292,9 +293,13 @@ function routeArrivalResult(report,selected,ready,target='boss'){
     note:chance.probability===0?'当前编成不满足所选路线，请调整舰娘或装备':playerChoice?'能动分岐按所选路线选择；随机出口概率见下方':'存在随机分岐；详细出口概率见下方',tone:'warning',warnings};
   return {label,value:'到达率待确认',note:'下列带路条件尚未明确，请按点位调整编成或补充资料',tone:'warning',warnings};
 }
-function applicationWarning(kind,report,selected,target='boss'){
-  if(kind==='expedition'&&report.expedition?.eligible===false)return {label:'⚠ 未达标，仍应用',
-    hint:'远征出航条件未满足，应用后仍需调整；点击仍可应用当前编成'};
+function applicationWarning(kind,report,selected,target='boss',{canAutoSupply=false}={}){
+  if(kind==='expedition'&&report.expedition?.eligible===false){
+    if(supplyOnly(report.expedition)&&canAutoSupply)return {label:'应用并补给',warning:false,
+      hint:'点击应用将尝试自动补给；完成后请核对出航条件'};
+    return {label:'⚠ 未达标，仍应用',
+      hint:'远征出航条件未满足，应用后仍需调整；点击仍可应用当前编成'};
+  }
   if(kind==='normal'&&target==='boss'&&(report.route?.verdict==='unreachable'||report.route?.area&&selected&&routeArrival(report,selected,true,target).unreachable))
     return {label:'⚠ 不可达，仍应用',hint:'当前编成无法按所选路线抵达 Boss；点击仍可应用当前编成并自行调整'};
   return null;

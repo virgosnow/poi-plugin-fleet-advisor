@@ -8,6 +8,14 @@ function harness(options={}){
  class FakeSession {constructor(host){this.host=host;this.metrics={started:performance.now()};}check(){if(this.stopped)throw Error('Run stopped');}stop(){this.stopped=true;log.push('stop');}async observe(kind){this.check();if(kind==='screen')screens.push(mode);return kind==='screen'?{valid:mode!=='unknown',mode}:{valid:mode==='equipment'};}async input(x){this.check();if(x===107){mode=options.homeFailure?'unknown':'home';log.push('home');}else if(x===477||x===30)mode=options.sideFailure?'unknown':'equipment';}async until(kind,arg,predicate=r=>r.valid){const result=await this.observe(kind);if(!predicate(result))throw Error('Observation timed out: '+kind);return result;}}
  vm.runInNewContext(fs.readFileSync(entry,'utf8'),{module,performance,require(name){
    if(name==='../execution/session')return {Session:FakeSession};
+   if(name==='../execution/fleet_supply'&&options.supply){
+     const actual=require('../../src/execution/fleet_supply');
+     return {...actual,supplyFleet:async(_session,{fleet,ships})=>{
+       log.push(['supply',fleet,...ships]);if(options.supplyFailure)throw Error('supply unconfirmed');
+       for(const id of ships)data.info.ships[id].api_fuel=10;
+       return {changed:1};
+     }};
+   }
    if(name==='../execution/organize')return {...require('../../src/execution/organize'),restoreOrganization:async(s,scheme)=>{
      log.push('organization');data.info.fleets[0].api_ship=scheme.ships.map(s=>s.id);data.info.fleets[1].api_ship=[];mode='organization';
      if(options.drift)data.info.ships[1].api_slot_ex=101;
@@ -38,6 +46,31 @@ test('equipment navigation uses the organization side shortcut and only returns 
  assert.deepEqual(f.screens,['organization','equipment','equipment','home']);
  assert(Number.isFinite(r.metrics.totalMs)&&r.metrics.totalMs>=0);assert(Number.isFinite(r.metrics.startupMs)&&r.metrics.startupMs>=0);assert(r.metrics.totalMs>=r.metrics.startupMs);
  await f.c.run('fleet',{fleet:1,ships:[{id:2,slots:[101]}]});assert.equal(f.stats().observers,1);assert.equal(f.stats().disposed,2);
+});
+test('unchanged fleet still supplies, then a repeat run is a no-op',async()=>{
+ const f=harness({supply:true});f.data.info.ships[1].api_fuel=5;
+ const result=await f.c.run('fleet',{fleet:1,ships:[1]});
+ assert.equal(result.changed,1);assert.equal(result.stages.supply.changed,1);
+ assert.deepEqual(f.log.filter(x=>Array.isArray(x)),[['supply',1,1]]);
+ assert.equal((await f.c.run('fleet',{fleet:1,ships:[1]})).changed,0);
+ assert.equal(f.log.filter(x=>Array.isArray(x)).length,1);
+});
+test('changed organization supplies the new fleet, not its previous members',async()=>{
+ const f=harness({supply:true});f.data.info.ships[2].api_fuel=5;
+ const result=await f.c.run('fleet',{fleet:1,ships:[2]});
+ assert.equal(result.changed,2);assert.deepEqual(f.log.filter(x=>Array.isArray(x)),[['supply',1,2]]);
+});
+test('failed supply stops the application without repeating the stage',async()=>{
+ const f=harness({supply:true,supplyFailure:true});f.data.info.ships[1].api_fuel=5;
+ await assert.rejects(f.c.run('fleet',{fleet:1,ships:[1]}),/supply unconfirmed/);
+ assert.equal(f.log.filter(x=>Array.isArray(x)).length,1);assert.equal(f.stats().disposed,1);
+});
+test('supply stage retry never repeats an unconfirmed mutation',async()=>{
+ const c=new Controller({}),error=Object.assign(new Error('unconfirmed'),{code:'OBSERVATION_TIMEOUT'});
+ c.host={monitor:{expected:null,closed:false},check(){}};
+ c.session={controlMode:true,pendingMutation:true,abort:{signal:{aborted:false}},metrics:{},check(){}};
+ let calls=0;await assert.rejects(c.runStage('fleet-supply',async()=>{calls++;throw error;},{allowImageFallback:false}),/unconfirmed/);
+ assert.equal(calls,1);assert.equal(c.session.pendingMutation,true);
 });
 test('pure organization still completes and returns home without an equipment stage',async()=>{
  const f=harness();const r=await f.c.run('fleet',{fleet:1,ships:[2]});assert.equal(r.changed,1);assert(!f.log.includes('equipment'));assert.equal(f.stats().disposed,1);

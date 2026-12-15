@@ -195,9 +195,10 @@ test('expedition keeps calculations and draft while unrelated data changes and u
   store={...store,info:{...store.info,ships:{...store.info.ships,2:{...store.info.ships[2],api_lv:90}},equips:{...store.info.equips},maps:{...store.info.maps}}};poll();
   assert.equal(h.get('revision'),revision);assert.equal(h.get('slots'),draft);assert.deepEqual([inspect.mock.callCount(),income.mock.callCount()],before);
   store.info.ships[1].api_cond=39;poll();assert(text(h.tree).includes('疲劳 39'));
-  assert.equal(h.get('slots'),draft);assert.equal(h.flushChecks(),0);assert.deepEqual([inspect.mock.callCount(),income.mock.callCount()],before,'draft display updates without recalculating expedition conditions or income');
+  assert.equal(h.get('slots'),draft);assert.equal(h.flushChecks(),1);
+  assert.deepEqual([inspect.mock.callCount(),income.mock.callCount()],before.map(n=>n+1),'selected morale changes revalidate the expedition evaluation');
   store.info.fleets[2].api_mission=[1,1,0,0];poll();assert.equal(h.get('slots'),draft);
-  assert.deepEqual([inspect.mock.callCount(),income.mock.callCount()],before,'fleet status updates do not recalculate');
+  assert.deepEqual([inspect.mock.callCount(),income.mock.callCount()],before.map(n=>n+1),'unrelated fleet status updates do not recalculate');
 });
 
 test('expedition application keeps the left results stable until the final inspection',t=>{

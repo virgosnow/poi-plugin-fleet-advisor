@@ -209,6 +209,20 @@ test('income deducts expedition supply and does not fabricate missing master dat
   assert.equal(W.income(store,slots,999),null);
 });
 
+test('supply-only application is distinguished conservatively from other failures',()=>{
+  const E=require('../../src/application/models/expedition_model');
+  const supply={eligible:false,checks:[{type:'resupply',sat:false,detail:'雪風'},{type:'shipCount',sat:true}]};
+  const warning=expedition=>W.applicationWarning('expedition',{expedition},null,'boss',{canAutoSupply:true});
+  assert(E.supplyOnly(supply));assert.equal(warning(supply).label,'应用并补给');assert.equal(warning(supply).warning,false);
+  assert.match(warning(supply).hint,/尝试自动补给/);
+  assert.match(W.applicationWarning('expedition',{expedition:supply}).label,/未达标/);
+  for(const checks of [[],[{type:'resupply',sat:true}],[{type:'resupply',sat:false},{type:'shipCount',sat:false}],
+    [{type:'resupply',sat:false},{type:'shipCount'}]]){
+    const evaluation={eligible:false,checks};assert.equal(E.supplyOnly(evaluation),false);assert.match(warning(evaluation).label,/未达标/);
+  }
+  assert.equal(E.supplyOnly({...supply,eligible:true}),false);assert.equal(E.supplyOnly(null),false);
+  assert.equal(warning({...supply,eligible:true}),null);
+});
 test('expedition status follows draft equipment and preserves unknown morale',()=>{
   const E=require('../../src/ui/expedition/expedition_model'),store=fixture();
   store.info.equips[101]={api_slotitem_id:75};store.info.equips[102]={api_slotitem_id:75};

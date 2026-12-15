@@ -26,6 +26,7 @@ registerCatalog('zh-TW',{'固定 {name} Lv.{level}（第 {fleet} 舰队）':'固
   '请先将该舰加入优先培养名单':'請先將該艦加入優先培養名單'});
 const W=require('../workbench/workbench_model'),V=require('../models/presentation_model');
 const {withMoraleBadges}=require('../../application/models/expedition_model');
+const {draftSupply,supplySignature}=require('../../application/models/draft_supply');
 const {opponentProfile}=require('../../recommendation/practice');
 const {fleetMechanisms,fleetSpeed,aircraftCapacity}=require('../../domain/combat/ship_mechanisms');
 const practiceForecast=require('../../domain/combat/practice_forecast');
@@ -148,8 +149,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     React.useEffect(()=>()=>clearInterval(progressTimer.current),[]);
     const shipPickerCache=React.useRef(null);if(!shipPickerCache.current)shipPickerCache.current=createShipPickerCache();
     const equipmentCache=useEquipmentPickerCache(React,popup);
-    const pickerDataKey=state=>equipmentCache?practiceDataKey(state,slots,fleet,{picker:trainingOpen})+'|'+equipmentCache.observe(state,slots):
-      practiceDataKey(state,slots,fleet,{picker:!!popup||trainingOpen});
+    const pickerDataKey=state=>(equipmentCache?practiceDataKey(state,slots,fleet,{picker:trainingOpen})+'|'+equipmentCache.observe(state,slots):
+      practiceDataKey(state,slots,fleet,{picker:!!popup||trainingOpen}))+'|'+supplySignature(state,slots);
     const {ref:questFocusRef,change:changeQuestFocus}=useQuestFocus(questsOpen,hidden,setQuestsOpen);
     useSectionMotion(questFocusRef,hidden);
     const trainingPicker=usePickerToggle(React,{enabled:!hidden&&!busy&&!working,open:trainingOpen,anchor:trainingAnchor,
@@ -218,6 +219,10 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const enemy=hidden?null:opponentProfile(store,selected),disabled=busy||working;
     const {forecast,experience,beginForecast}=usePracticeForecast(React,{getStore,getController,store,slots,fleet,
       opponentId,selected,known:!!enemy?.known,ownFormation:practiceFormation,hidden,busy,working});
+    // poi may mutate the observed store in place even while execution is busy.
+    // Keep the displayed supply observation stable until the page resumes.
+    const supplySnapshot=React.useRef({state:'unknown'});
+    if(!hidden&&!busy)supplySnapshot.current=draftSupply(store,slots);
     if(hidden)return h('div',{className:'paa-workbench paa-practice','data-kind':'practice',hidden:true});
     if(selected)closingEnemy.current=enemy;
     const displayedEnemy=selected?enemy:closingEnemy.current||enemy;
@@ -287,6 +292,9 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         ownAir=airPower(store,projected);
       }catch(_){ownAir={status:'unknown',reason:'航空资料不足'};}
     }
+    const applyDisabled=disabled||targetUnavailable||!preview||filled.some(slot=>!store.info?.ships?.[slot.id]);
+    const supply=supplySnapshot.current,canAutoSupply=automaticOperations&&!busy&&!applyDisabled&&getController()?.getExperimentalSettings?.()?.recognitionMode==='controls';
+    const supplyHint=filled.length&&supply.state==='unknown'?'配装后补给需求待确认':canAutoSupply&&supply.state==='low'?'点击应用将尝试自动补给；完成后请核对舰队状态':undefined;
     const metrics=()=>{
       const airValue=ownAir?.status==='range'?fmtRange(ownAir):filled.length?t('待确认'):'—';
       const opponentAir=forecast?.air?.status==='estimated'?forecast.air:null;
@@ -541,7 +549,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             if(imported.status!=='ready'){setMessage({error:true,reason:({empty:'空舰队',unsynced:'舰队资料未同步',unsupported:'超过六艘'})[imported.status]||'舰队资料未同步'});setMessageCopied('');return;}updateSlots(imported.slots);setCompletedQuests([]);setPopup(null);setMessage('');}})),
         automaticOperations||busy?h('div',{className:'paa-wb-apply-controls'},h(FleetTargetPicker,{value:fleet,disabled,hidden,onChange:setFleet,
           options:[1,2,3,4].map(n=>{const f=store.info?.fleets?.[n-1],unavailable=!f||!Array.isArray(f.api_mission),away=f&&!unavailable&&Number(f.api_mission[0])!==0;return {value:n,label:t('第 {n} 舰队',{n})+(unavailable?t('（未同步）'):away?t('（远征中）'):''),disabled:unavailable||away};})}),
-          h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:disabled||targetUnavailable||!preview||filled.some(slot=>!store.info?.ships?.[slot.id]),'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):undefined,onClick:e=>{if(busy){if(!stopping)onStop?.(e);}else if(!disabled&&!targetUnavailable&&preview){const current=getStore(),questError=applySelectionError(selectedQuests,completedQuests,current.questState);if(questError){setMessage({error:true,reason:questError});setMessageCopied('');return;}setMessage('');onApply?.(equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet));}}},t(busy?(stopping?'正在停止…':'停止操作'):'应用编成'))):null)),
+          h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:applyDisabled,'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):supplyHint?t(supplyHint):undefined,onClick:e=>{if(busy){if(!stopping)onStop?.(e);}else if(!disabled&&!targetUnavailable&&preview){const current=getStore(),questError=applySelectionError(selectedQuests,completedQuests,current.questState);if(questError){setMessage({error:true,reason:questError});setMessageCopied('');return;}setMessage('');onApply?.(equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet));}}},t(busy?(stopping?'正在停止…':'停止操作'):canAutoSupply&&supply.state==='low'?'应用并补给':'应用编成'))):null)),
         operationFeedback,message?.error?h('div',{className:'paa-error-toast',key:errorRevision},
           h('button',{type:'button',className:'paa-error-toast-close','aria-label':t('关闭'),onClick:()=>{setMessage('');setMessageCopied('');}},'×'),
           h('p',{className:'paa-operation-feedback','data-state':'error',role:'alert'},message.key?t(message.key,{reason:formatError(message.reason)}):formatError(message.reason)),

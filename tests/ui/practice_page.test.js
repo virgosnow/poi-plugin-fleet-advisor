@@ -25,6 +25,48 @@ function forecastPage(t,store,overrides={}){
  const unmount=()=>{for(const e of effects.splice(0))e.cleanup?.();};t.after(unmount);
  return {states,render,walk,flush,calls,unmount};
 }
+test('practice supply action follows observed draft state, controls and execution state',t=>{
+ const store=fixture(),states=[],refs=[],effects=[],intervals=[];let si,ri,ei,pending,props={},tree,stopped=0,applied;
+ t.mock.method(global,'setInterval',(fn,ms)=>{const timer={fn,ms,active:true};intervals.push(timer);return timer;});
+ t.mock.method(global,'clearInterval',timer=>{if(timer)timer.active=false;});
+ const React={Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
+  useRef(initial){const i=ri++;return refs[i]||(refs[i]={current:initial});},
+  useState(initial){const i=si++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},
+  useEffect(fn,deps){const i=ei++,old=effects[i];if(!old||deps.some((v,j)=>!Object.is(v,old.deps[j])))pending.push(()=>{old?.cleanup?.();effects[i]={deps,cleanup:fn()};});}};
+ React.useLayoutEffect=React.useEffect;
+ let mode='controls';const service={preview:()=>({}),getExperimentalSettings:()=>({recognitionMode:mode})};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>service});
+ const walk=n=>n&&typeof n==='object'?[n,...(n.children||[]).flatMap(walk)]:[];
+ const render=next=>{props={...props,...next};si=ri=ei=0;pending=[];tree=Page(props);for(const effect of pending)effect();return tree;};
+ const button=()=>walk(tree).find(n=>n.props.className==='paa-primary paa-wb-apply');
+ const label=()=>button().children.join('');
+ const poll=()=>{const timer=intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));assert(timer);timer.fn();render();};
+ t.after(()=>effects.forEach(effect=>effect?.cleanup?.()));
+ render({automaticOperations:true,onStop:()=>stopped++,onApply:scheme=>{applied=scheme;}});
+ states[0]=[W.entry(store,1),null,null,null,null,null];render();const draft=states[0];
+ assert.equal(label(),'应用编成');assert.equal(button().props.disabled,false);
+ store.info.ships[1].api_fuel=0;poll();assert.equal(label(),'应用并补给');assert.match(button().props['data-tooltip'],/自动补给/);
+ button().props.onClick({});assert.equal(applied.ships[0].id,1);assert.equal(states[0],draft);
+ mode='image';render();assert.equal(label(),'应用编成');assert.equal(button().props.disabled,false);
+ mode='controls';store.info.fleets[0].api_mission=[1];poll();assert.equal(button().props.disabled,true);assert.equal(label(),'应用编成');
+ store.info.fleets[0].api_mission=[0];poll();assert.equal(label(),'应用并补给');
+ const snapshot=refs.find(ref=>ref.current?.state==='low');assert(snapshot,'supply observation is retained separately from the mutable store');
+ render({busy:true});assert.equal(label(),'停止操作');button().props.onClick({});assert.equal(stopped,1);
+ store.info.ships[1].api_fuel=store.const.$ships[1].api_fuel_max;
+ render({stopping:true});assert.equal(snapshot.current.state,'low','in-place updates do not change the running observation');
+ assert.equal(label(),'正在停止…');assert.equal(button().props.disabled,true);button().props.onClick({});assert.equal(stopped,1);
+ render({busy:false,stopping:false,hidden:true});assert.equal(snapshot.current.state,'low','hidden page retains its last observation');
+ render({hidden:false});assert.equal(snapshot.current.state,'full');assert.equal(label(),'应用编成');
+ delete store.info.ships[1].api_bull;poll();assert.equal(label(),'应用编成');assert.equal(button().props['data-tooltip'],'配装后补给需求待确认');
+ store.info.ships[1].api_bull=store.const.$ships[1].api_bull_max;poll();assert.equal(button().props['data-tooltip'],undefined);
+ store.const.$ships[1].api_maxeq=[18,0];store.const.$equips[501]={api_id:501,api_name:'舰载机',api_type:[0,0,6,6]};
+ store.info.equips[101]={api_id:101,api_slotitem_id:501};store.info.ships[1].api_slot=[101,-1];store.info.ships[1].api_onslot=[10,0];
+ poll();assert.equal(label(),'应用编成');assert.equal(button().props['data-tooltip'],'配装后补给需求待确认');
+ states[0]=[{...draft[0],slots:[101,-1]},null,null,null,null,null];render();assert.equal(label(),'应用并补给');
+ store.info.ships[1].api_onslot[0]=18;poll();assert.equal(label(),'应用编成');
+ render({automaticOperations:false});assert.equal(button(),undefined);assert.equal(draft[0].slots[0],-1);
+});
+
 test('practice morale badges show only sparkle and fatigue and retain their value during application',()=>{
  const store=fixture(),states=[],refs=[];let i=0,j=0;
  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},

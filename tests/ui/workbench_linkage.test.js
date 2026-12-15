@@ -85,8 +85,7 @@ test('expedition workbench preserves fixed flagship and separates conditions fro
   let tree=h.render();await h.find(tree,n=>n.props.className==='paa-wb-complete').props.onClick();
   assert.equal(query.fixedFlagshipId,2);assert.equal(h.get('slots')[0].id,2);
   const final=expeditions.evaluateExpedition(W.projected(h.store,h.get('slots'),2),2,101);
-  h.set('report',{valid:true,expedition:final,scheme:W.scheme(h.get('slots'),2),
-    settingsKey:JSON.stringify({kind:'expedition',fleet:2,area:'3-5',target:'boss',phase:'',missionId:101,revision:0})});tree=h.render();
+  const inspected=await h.inspectDraft();assert.deepEqual(inspected.expedition,final);tree=h.render();
   const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join(' ');
   const content=text(tree).replace(/\s+/g,' ');
   assert(content.includes('大成功 100%'));assert(content.includes('成功 0%'));assert(content.includes('全部满足'));
@@ -244,8 +243,11 @@ function harness(kind='normal',automaticFilters,storeView=store=>store){
     return find(tree,n=>n.props['aria-label']===label);
   };
   const chooseGoal=(tree,goal)=>find(tree,n=>n.type==='button'&&n.children.includes(goal==='great'?'优先大成功':'成功即可')).props.onClick();
+  const inspectionEffect=()=>{const effect=effects.filter(({fn})=>String(fn).includes('W.inspect(getController(),current,slots,settings)')).at(-1);
+    assert(effect,'workbench inspection effect');return effect;};
+  const inspectDraft=async()=>{render();const cleanup=inspectionEffect().fn();await new Promise(resolve=>setTimeout(resolve,110));cleanup?.();return get('report');};
   render();set('area','3-5');set('catalog',[{area:'3-5',bossNodes:['K']},{area:'1-1',bossNodes:['B']}]);
-  return {render,find,control,chooseGoal,get,set,service,calls,store,effects,refs};
+  return {render,find,control,chooseGoal,get,set,service,calls,store,effects,refs,inspectionEffect,inspectDraft};
 }
 
 test('support expeditions select an attack goal and preview its effect before fleet completion',async()=>{
@@ -1841,7 +1843,7 @@ test('adding ships before normal-map completion retains worn gear and skips fitt
   await h.control(h.render(),'攻略流派').props.onChange({target:{value:'guide:3-5-05'}});
   assert.equal(previews,0,'selecting a route before completion does not inspect the partial fleet');
   h.render();
-  const inspectEffect=h.effects.filter(e=>String(e.fn).includes('resumePending.current=false;setReport(next)')).at(-1);
+  const inspectEffect=h.inspectionEffect();
   const cleanup=inspectEffect.fn();await new Promise(r=>setTimeout(r,110));cleanup?.();
   assert.equal(previews,0);assert.equal(h.get('report').valid,false);
   assert.equal(h.calls.equipment+h.calls.fleet,0);
@@ -2511,13 +2513,13 @@ test('gauge progress is reflected in the route and boss only after explicit insp
     h.store.info.maps[45].api_defeat_count=4;callbacks.at(-1)();
     assert.equal(h.get('revision'),0,'a game update must not start route analysis');
     h.set('revision',1);
-    h.render();let inspect=h.effects.filter(e=>String(e.fn).includes('resumePending.current=false;setReport(next)')).at(-1);
+    h.render();let inspect=h.inspectionEffect();
     let stop=inspect.fn();await new Promise(resolve=>setTimeout(resolve,110));stop?.();
     assert.equal(h.get('report').route.encounterStage,'final');
     assert.equal(W.displayBossFlagship(h.get('report').profile,'T').enemies[0].apiId,1613);
     h.store.info.maps[45].api_defeat_count=5;callbacks.at(-1)();
     assert.equal(h.get('revision'),1);h.set('revision',2);
-    h.render();inspect=h.effects.filter(e=>String(e.fn).includes('resumePending.current=false;setReport(next)')).at(-1);
+    h.render();inspect=h.inspectionEffect();
     stop=inspect.fn();await new Promise(resolve=>setTimeout(resolve,110));stop?.();
     assert.equal(h.get('report').route.encounterStage,'after');
     assert.deepEqual(h.get('slots').map(ship=>ship.id),[2]);cleanup();
@@ -3256,7 +3258,7 @@ test('apply becomes the same-position stop action during execution even when the
   }
 });
 
-test('normal and expedition application keep the currently equipped equivalent instance',()=>{
+test('normal and expedition application keep the currently equipped equivalent instance',async()=>{
   for(const kind of ['normal','expedition']){
     const h=harness(kind),fleet=kind==='normal'?1:2;
     h.store.const.$equips[500]={api_id:500,api_name:'测试主炮',api_type:[0,0,1,1],api_houg:5};
@@ -3265,7 +3267,7 @@ test('normal and expedition application keep the currently equipped equivalent i
     h.store.info.ships[2].api_slot=[101,-1];
     const slots=[{...W.entry(h.store,2),slots:[102,-1]}];h.set('slots',slots);
     const settings={kind,fleet,area:'3-5',target:'boss',phase:'',missionId:1,revision:0};
-    const report=W.inspect(h.service,h.store,slots,settings);assert(report.valid);h.set('report',report);
+    const report=kind==='expedition'?await h.inspectDraft():W.inspect(h.service,h.store,slots,settings);assert(report.valid);if(kind==='normal')h.set('report',report);
     let received;const button=h.find(h.render({onApply:scheme=>{received=scheme;}}),n=>n.props.className==='paa-primary paa-wb-apply');
     assert(!button.props.disabled);button.props.onClick();
     assert.equal(received.ships[0].slots[0],101);assert.equal(h.get('slots')[0].slots[0],102);
@@ -3363,11 +3365,11 @@ test('automatic operations off hides the entire application module, preserves dr
   }
 });
 
-test('ineligible expeditions and impossible Boss routes warn on apply without blocking intentional application',()=>{
+test('ineligible expeditions and impossible Boss routes warn on apply without blocking intentional application',async()=>{
   for(const kind of ['expedition','normal']){
     const h=harness(kind),fleet=kind==='expedition'?2:1,slots=[W.entry(h.store,1)],settings={kind,fleet,area:'3-5',target:'boss',phase:'',missionId:1,revision:0};
     h.set('slots',slots);
-    const report=W.inspect(h.service,h.store,slots,settings);
+    const report=kind==='expedition'?await h.inspectDraft():W.inspect(h.service,h.store,slots,settings);
     assert(report.valid);
     if(kind==='expedition')report.expedition={...report.expedition,eligible:false};
     else report.route={...report.route,verdict:'unreachable',probability:0,chanceRange:[0,0]};
@@ -3382,6 +3384,49 @@ test('ineligible expeditions and impossible Boss routes warn on apply without bl
     h.set('report',{...report});
     action=button();assert.equal(action.children[0],'应用编成');assert.equal(action.props['data-warning'],false);
   }
+});
+
+test('normal apply combines supply guidance with route warnings without changing availability',()=>{
+  const {setLocale}=require('../../src/shared/i18n'),h=harness(),slots=[W.entry(h.store,1)],settings={kind:'normal',fleet:1,area:'3-5',target:'boss',phase:'',missionId:1,revision:0};
+  h.set('slots',slots);h.service.getExperimentalSettings=()=>({recognitionMode:'controls'});
+  const report=W.inspect(h.service,h.store,slots,settings);assert(report.valid);report.route={...report.route,verdict:'possibleRandom',probability:.4,chanceRange:[.4,.4]};h.set('report',report);
+  const action=props=>h.find(h.render(props),n=>n.props.className==='paa-primary paa-wb-apply');
+  assert.equal(action().children[0],'应用编成');
+  h.store.info.ships[1].api_fuel--;
+  h.set('supplyRevision',h.get('supplyRevision')+1);
+  let button=action();assert.equal(button.children[0],'应用并补给');assert.equal(button.props.disabled,false);
+  assert.match(button.props['data-tooltip'],/尝试自动补给/);
+  h.set('report',{...report,route:{...report.route,verdict:'unreachable',probability:0,chanceRange:[0,0]}});
+  button=action();assert.match(button.children[0],/不可达/);assert.equal(button.props['data-warning'],true);
+  assert.match(button.props['data-tooltip'],/尝试自动补给/);assert.equal(button.props.disabled,false);
+  try{setLocale('ja-JP');button=action();assert.match(button.props['data-tooltip'],/自動補給/);assert(!button.props['data-tooltip'].includes('点击应用'));}finally{setLocale('zh-CN');}
+  h.service.getExperimentalSettings=()=>({recognitionMode:'image'});button=action();assert.match(button.children[0],/不可达/);assert(!button.props['data-tooltip'].includes('尝试自动补给'));
+  h.set('report',report);button=action();assert.equal(button.children[0],'应用编成');
+  h.store.info.ships[1].api_fuel=undefined;h.set('supplyRevision',h.get('supplyRevision')+1);
+  button=action();assert.equal(button.children[0],'应用编成');assert.match(button.props['data-tooltip'],/配装后补给需求待确认/);
+  h.set('report',{valid:false});button=action();assert(button.props.disabled);assert.match(button.props['data-tooltip'],/配装后补给需求待确认/);
+  button=action({busy:true});assert.equal(button.children[0],'停止操作');assert(!button.props['data-tooltip'].includes('补给'));
+});
+
+test('normal supply polling detects in-place updates without rerunning fleet inspection and pauses when hidden or busy',async t=>{
+  const h=harness(),slots=[W.entry(h.store,1)],settings={kind:'normal',fleet:1,area:'3-5',target:'boss',phase:'',missionId:1,revision:0};
+  h.set('slots',slots);h.service.getExperimentalSettings=()=>({recognitionMode:'controls'});
+  const initial=W.inspect(h.service,h.store,slots,settings);initial.route={...initial.route,verdict:'possibleRandom',probability:.4,chanceRange:[.4,.4]};h.set('report',initial);
+  const timers=new Set();t.mock.method(global,'setInterval',fn=>{timers.add(fn);return fn;});t.mock.method(global,'clearInterval',fn=>timers.delete(fn));
+  const watcher=props=>{h.effects.length=0;h.render(props);return h.effects.find(({fn})=>String(fn).includes('previousSupply=kind')).fn();};
+  const button=props=>h.find(h.render(props),n=>n.props.className==='paa-primary paa-wb-apply');
+  let stop=watcher();const revision=h.get('revision'),report=h.get('report'),before=h.get('supplyRevision');
+  h.store.info.ships[1].api_fuel--;for(const tick of timers)tick();
+  assert.equal(h.get('supplyRevision'),before+1);assert.equal(h.get('revision'),revision);assert.equal(h.get('report'),report);
+  assert.equal(button().children[0],'应用并补给');stop();
+  assert.equal(watcher({hidden:true}),undefined);assert.equal(timers.size,0);
+  h.store.info.ships[1].api_fuel++;button({hidden:true});
+  assert.equal(button().children[0],'应用编成','hidden resume refreshes the frozen supply observation');
+  assert.equal(watcher({busy:true}),undefined);assert.equal(timers.size,0);
+  h.store.info.ships[1].api_fuel--;button({busy:true});
+  h.render();const resume=h.inspectionEffect().fn();await new Promise(resolve=>setTimeout(resolve,110));resume?.();
+  const resumed=button();assert.match(resumed.props['data-tooltip'],/尝试自动补给/,'busy resume refreshes after inspection');
+  assert.equal(h.get('revision'),revision);assert.equal(h.calls.fleet,0);assert.equal(h.calls.equipment,0);
 });
 
 test('equipment popup groups and filters categories without hiding equipment beyond the first eighty rows',()=>{
@@ -3685,7 +3730,7 @@ test('same-scheme route switches and pin or keep changes retain inspected probab
   assert.equal(h.get('error'),'');assert(h.get('report').valid);
   assert.deepEqual(h.get('report').scheme,W.scheme(h.get('slots'),1));
   assert(h.find(h.render(),n=>n.props.className==='paa-map-probability'),'the first completed render has the new route probabilities');
-  const inspectEffect=h.effects.filter(e=>String(e.fn).includes('resumePending.current=false;setReport(next)')).at(-1);
+  const inspectEffect=h.inspectionEffect();
   assert.equal(inspectEffect.fn(),undefined,'an already matching report must not schedule another delayed inspection');
 });
 
