@@ -2,7 +2,7 @@
 require('../shared_catalog');
 require('../i18n/equipment_picker');
 const {t}=require('../../shared/i18n');
-const {createEquipmentBlueBonusReader}=require('../models/equipment_blue_bonus');
+const blueBonus=require('../models/equipment_blue_bonus');
 const {label:equipmentType}=require('../i18n/equipment_types');
 const {retain}=require('./retained_view');
 
@@ -63,7 +63,7 @@ function createEquipmentPicker(React){
   // The icon is decorative; the equipment name labels the row action.
   const chooseIcon=row=>row.icon?h('img',{src:row.icon,alt:'',draggable:false}):null;
 
-  function EquipmentPickerTable({rows,store,shipEntry,slot,group,category,search,sort,setSort,disabled,onPick,listRef,
+  function EquipmentPickerTable({rows,sourceRows,prepared,store,shipEntry,slot,group,category,search,sort,setSort,disabled,onPick,listRef,
     currentEquipment,searchControl,groupControl,categoryControl}){
     const [layout,setLayout]=React.useState(()=>group==='air'||!shipEntry?'air':group==='support'?'support':'general');
     const [width,setWidth]=React.useState(750),[start,setStart]=React.useState(0);
@@ -98,15 +98,15 @@ function createEquipmentPicker(React){
 
     // Reuse only within this set of candidate records and draft. Scrolling
     // never scans inventory or recalculates an already visited configuration.
-    const blueFor=retain(bonusCache,false,[rows,store,shipEntry,slot],()=>{
-      const read=createEquipmentBlueBonusReader(store,shipEntry,slot),bonuses=new Map();
+    const blueFor=retain(bonusCache,false,prepared?[prepared]:[rows,store,shipEntry,slot],()=>{
+      const read=blueBonus.createEquipmentBlueBonusReader(store,shipEntry,slot),bonuses=new Map();
       return row=>{
         if(!shipEntry)return null;
         if(!bonuses.has(row.id))bonuses.set(row.id,read(row.id));
         return bonuses.get(row.id);
       };
     });
-    const ordered=retain(orderCache,false,[rows,sort,store,blueFor],()=>sortedRows(rows,sort,store,blueFor));
+    const ordered=retain(orderCache,false,[sourceRows,group,category,sort,blueFor],()=>sortedRows(rows,sort,store,blueFor));
     const windowStart=top=>Math.min(Math.max(0,Math.floor(top/ROW_HEIGHT)-OVERSCAN),Math.max(0,ordered.length-WINDOW_SIZE));
     const first=Math.min(start,Math.max(0,ordered.length-WINDOW_SIZE)),end=Math.min(ordered.length,first+WINDOW_SIZE);
     place(()=>{
@@ -195,8 +195,11 @@ function createEquipmentPicker(React){
         ordered.length?null:h('p',{className:'paa-muted paa-equipment-table-empty'},t('没有匹配装备，请调整筛选或搜索。'))));
   }
 
-  return function EquipmentPicker({index,slot,rows=[],search,setSearch,group='all',setGroup,category='all',setCategory,
+  return function EquipmentPicker({index,slot,rows=[],prepared,search,setSearch,group='all',setGroup,category='all',setCategory,
     sort='default',setSort,store,currentEquipment,shipEntry,disabled,onClose,onPick,onClear,onAuto,listRef,title}){
+    // null follows the equipped item on open; 'all' is an explicit user choice.
+    group??=groupForCategory(prepared?.currentCategory);
+    category??=String(prepared?.currentCategory??'all');
     const categories=new Map();
     for(const row of rows)if((group==='all'||groupForCategory(row.categoryId)===group)&&!categories.has(String(row.categoryId)))
       categories.set(String(row.categoryId),row.category);
@@ -218,7 +221,7 @@ function createEquipmentPicker(React){
           h('h3',null,t('选择装备')),h('span',{className:'paa-equipment-context','data-tooltip':context},context),
           h('span',{className:'paa-equipment-count','aria-live':'polite'},t('{n} 种配置',{n:visible.length})),
           h('button',{type:'button',onClick:onClose,'aria-label':t('关闭')},'×')),
-        h(EquipmentPickerTable,{key:shipEntry?.id??'airbase',rows:visible,store,shipEntry,slot,group,category,search,sort,setSort,disabled,onPick,listRef,
+        h(EquipmentPickerTable,{key:shipEntry?.id??'airbase',rows:visible,sourceRows:rows,prepared,store,shipEntry,slot,group,category,search,sort,setSort,disabled,onPick,listRef,
           currentEquipment,searchControl,groupControl,categoryControl}),
         shipEntry||onClear||onAuto?h('footer',{className:'paa-equipment-picker-foot'},
           shipEntry?h('span',null,h('span',{className:'is-blue'},'（+3）'),' ',t('本舰装备加成')):null,
