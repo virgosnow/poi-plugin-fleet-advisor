@@ -42,6 +42,19 @@ test('departure changes the expedition target without clearing its draft',()=>{
   assert.equal(h.calls.fleet,0);assert.equal(h.calls.equipment,0);
 });
 
+test('one expedition poll observes both departure and display changes from the same live read',t=>{
+  let reads=0;const h=harness('expedition',undefined,state=>{reads++;return state;});
+  const timers=new Set();t.mock.method(global,'setInterval',fn=>{timers.add(fn);return fn;});
+  t.mock.method(global,'clearInterval',timer=>timers.delete(timer));
+  h.effects.length=0;h.render();
+  const watchers=h.effects.filter(({fn})=>/afterExpeditionDeparture|expeditionDisplayKey/.test(String(fn)));
+  assert.equal(watchers.length,1);const stop=watchers[0].fn();assert.equal(timers.size,1);
+  const before=h.get('pickerRevision');reads=0;h.store.info.fleets[1].api_mission[0]=1;
+  for(const tick of timers)tick();
+  assert.equal(reads,1);assert.equal(h.get('fleet'),3);assert(h.get('pickerRevision')>before);
+  stop();assert.equal(timers.size,0);
+});
+
 test('equipment-only recommendation keeps exact hulls, gaps, pins and manually reserved equipment',()=>{
   const store=fixture();
   store.const.$equips[500]={api_id:500,api_name:'测试主炮',api_type:[0,0,1,1],api_houg:5};
@@ -321,6 +334,19 @@ test('workbench preserves hook order when hidden and shown',()=>{
     const h=harness(kind),count=hidden=>{const start=h.effects.length;h.render({hidden});return h.effects.slice(start).map(entry=>String(entry.fn));};
     assert.deepEqual(count(true),count(false),`${kind} must call the same effects before its hidden return`);
   }
+});
+
+test('retained and unrelated renders do not rebuild the selected map route catalog',t=>{
+  const plans=require('../../src/domain/routes/route_plans'),h=harness('normal');
+  const route=plans.recommendedOptions('7-3').find(option=>option.phase==='gauge2');
+  h.set('area','7-3');h.set('mapRoute',route.key);
+  const lookup=t.mock.method(plans,'routeOptions');h.render({hidden:true});
+  assert.equal(lookup.mock.callCount(),0);
+  h.render();const initial=lookup.mock.callCount();assert(initial>0);
+  h.set('attributeDetails',{1:true});h.render();h.render({hidden:true});
+  assert.equal(lookup.mock.callCount(),initial);
+  h.set('area','3-5');h.set('mapRoute','guide:3-5-01');h.render();
+  assert(lookup.mock.calls.slice(initial).some(call=>call.arguments[0]==='3-5'));
 });
 
 test('saury switch hides route options and field estimates, and clears only the selected special route',()=>{
@@ -2117,25 +2143,53 @@ test('overview task navigation selects map and phase and preserves same-map sele
     return h.render(props);
   };
   const base={kind:'normal',area:'7-2',target:'boss',phase:'gauge2'};
+  h.find(h.render(),node=>node.type?.name==='QuestSection').props.onOpenChange(true);
   let tree=navigate({...base,id:1,code:'B131'});
   assert.equal(h.get('area'),'7-2');assert.equal(h.get('target'),'boss');assert.equal(h.get('phase'),'gauge2');
   assert.deepEqual(h.get('selectedQuests'),['B131']);assert(h.get('slots').every(row=>!row));
-  let tasks=h.find(tree,node=>node.type?.name==='QuestSection');assert(!tasks.props.defaultOpen);
+  let tasks=h.find(tree,node=>node.type?.name==='QuestSection');assert.equal(tasks.props.open,false);
   assert.deepEqual(tasks.props.selectedQuests,['B131']);assert.equal(tasks.props.key,1);
+  const slots=[W.entry(h.store,2),null,null,null,null,null];h.set('slots',slots);tasks.props.onOpenChange(true);
   tree=navigate({...base,id:2,code:'B143'});
-  assert.deepEqual(h.get('selectedQuests'),['B131','B143']);
-  tasks=h.find(tree,node=>node.type?.name==='QuestSection');assert.equal(tasks.props.key,2);
+  assert.deepEqual(h.get('selectedQuests'),['B131','B143']);assert.deepEqual(h.get('slots'),slots);
+  tasks=h.find(tree,node=>node.type?.name==='QuestSection');assert.equal(tasks.props.key,2);assert.equal(tasks.props.open,false);
+  tasks.props.onOpenChange(true);tree=navigate({...base,id:2,code:'B143'});
+  assert.equal(h.find(tree,node=>node.type?.name==='QuestSection').props.open,true,'repeated intent does not close a manually reopened section');
+  tree=navigate({...base,phase:'gauge1',id:3,code:'B131'});
+  assert.equal(h.get('phase'),'gauge1');assert(h.get('slots').every(row=>!row),'changing phases clears the draft');
+  assert.deepEqual(h.get('selectedQuests'),['B131','B143']);assert.equal(h.find(tree,node=>node.type?.name==='QuestSection').props.open,false);
   assert.equal(h.calls.fleet+h.calls.equipment,0,'navigation does not start a recommendation or game operation');
+});
+
+test('workbench navigation waits while hidden, busy or calculating before closing task focus',()=>{
+  for(const kind of ['normal','expedition']){
+    const h=harness(kind),code=kind==='normal'?'B1':'Dw2';
+    const q=require('../../data/quests/requirements.json').quests.find(row=>row.code===code);
+    h.store.questState={known:true,tasks:[{api_no:q.ids[0],api_title:q.title,api_state:2}]};
+    const intent={kind,code,id:1,...(kind==='expedition'?{missionId:38}:{})};
+    const slots=[W.entry(h.store,2),null,null,null,null,null];h.set('slots',slots);
+    h.find(h.render(),node=>node.type?.name==='QuestSection').props.onOpenChange(true);
+    const consume=props=>{h.render({navigationIntent:intent,...props});
+      h.effects.filter(item=>String(item.fn).includes('handledNavigation.current===intent.id')).at(-1).fn();};
+    for(const props of [{hidden:true},{busy:true}]){
+      consume(props);assert.equal(h.get('questFocusOpen'),true);assert.deepEqual(h.get('selectedQuests'),[]);
+    }
+    h.set('working',true);consume({});assert.equal(h.get('questFocusOpen'),true);assert.deepEqual(h.get('selectedQuests'),[]);
+    h.set('working',false);consume({});assert.equal(h.get('questFocusOpen'),false);assert.deepEqual(h.get('selectedQuests'),[code]);
+    if(kind==='normal')assert.deepEqual(h.get('slots'),slots);
+    assert.equal(h.calls.fleet+h.calls.equipment,0);
+  }
 });
 
 test('transport quest navigation keeps the selected non-boss encounter as its target',()=>{
   const h=harness(),q=require('../../data/quests/requirements.json').quests.find(row=>row.code==='Bd5');
   h.store.questState={known:true,tasks:[{api_no:q.ids[0],api_title:q.title,api_state:2}]};
   const intent={kind:'normal',area:'2-2',target:'B',node:'B',code:'Bd5',id:1};
+  h.find(h.render(),node=>node.type?.name==='QuestSection').props.onOpenChange(true);
   h.render({navigationIntent:intent});
   h.effects.filter(item=>String(item.fn).includes('handledNavigation.current===intent.id')).at(-1).fn();
   h.render({navigationIntent:intent});
-  assert.equal(h.get('area'),'2-2');assert.equal(h.get('target'),'B');
+  assert.equal(h.get('area'),'2-2');assert.equal(h.get('target'),'B');assert.equal(h.get('questFocusOpen'),false);
   assert.deepEqual(h.get('selectedQuests'),['Bd5']);
   assert.equal(h.calls.fleet+h.calls.equipment,0,'navigation never performs a game operation');
 });
@@ -2273,13 +2327,16 @@ test('overview task navigation selects expedition and ignores stale tasks',()=>{
   h.store.questState={known:true,tasks:[{api_no:q.ids[0],api_title:q.title,api_state:2}]};
   h.set('slots',[W.entry(h.store,2),null,null,null,null,null]);
   const intent={kind:'expedition',missionId:38,code:'Dw2',id:1};
+  h.find(h.render(),node=>node.type?.name==='QuestSection').props.onOpenChange(true);
   h.render({navigationIntent:intent});h.effects.filter(item=>String(item.fn).includes('handledNavigation.current===intent.id')).at(-1).fn();
   const tree=h.render({navigationIntent:intent});
   assert.equal(h.get('missionId'),38);assert.deepEqual(h.get('selectedQuests'),['Dw2']);assert(h.get('slots').every(row=>!row));
-  assert(!h.find(tree,node=>node.type?.name==='QuestSection').props.defaultOpen);
+  const section=h.find(tree,node=>node.type?.name==='QuestSection');assert.equal(section.props.open,false);
+  section.props.onOpenChange(true);
   h.store.questState={known:true,tasks:[]};const stale={...intent,id:2,missionId:37};
   h.render({navigationIntent:stale});h.effects.filter(item=>String(item.fn).includes('handledNavigation.current===intent.id')).at(-1).fn();
   assert.equal(h.get('missionId'),38);assert.match(h.get('error'),/任务已变化或未同步/);
+  assert.equal(h.find(h.render(),node=>node.type?.name==='QuestSection').props.open,true,'failed validation leaves task focus unchanged');
 });
 
 test('task map navigation retains previously selected quests related to the destination',()=>{
@@ -2305,9 +2362,10 @@ test('generic task navigation keeps its current destination and draft',()=>{
   h.store.questState={known:true,tasks:[{api_no:q.ids[0],api_title:q.title,api_state:2}]};
   const slots=[W.entry(h.store,2),null,null,null,null,null];h.set('slots',slots);
   const intent={kind:'normal',area:null,target:null,code:'B1',id:1};
+  h.find(h.render(),node=>node.type?.name==='QuestSection').props.onOpenChange(true);
   h.render({navigationIntent:intent});h.effects.filter(item=>String(item.fn).includes('handledNavigation.current===intent.id')).at(-1).fn();
   h.render({navigationIntent:intent});
-  assert.equal(h.get('area'),'3-5');assert.deepEqual(h.get('slots'),slots);assert.deepEqual(h.get('selectedQuests'),['B1']);
+  assert.equal(h.get('area'),'3-5');assert.deepEqual(h.get('slots'),slots);assert.deepEqual(h.get('selectedQuests'),['B1']);assert.equal(h.get('questFocusOpen'),false);
 });
 
 test('left-side calculation also covers related tasks',()=>{
@@ -3965,7 +4023,7 @@ test('calculation overlay presents the estimated percentage separately from the 
       const fill=h.find(display,n=>n.props.className==='paa-wb-calculation-fill');
       const stage=h.find(display,n=>n.props.className==='paa-wb-calculation-stage');
       assert.equal(percent.type,'strong');assert.deepEqual(percent.children,[value]);
-      assert.equal(track.props['aria-hidden'],true);assert.equal(fill.props.style.width,value);
+      assert.equal(track.props['aria-hidden'],true);assert.equal(fill.props.style.transform,`scaleX(${parseInt(value,10)/100})`);
       assert.equal(stage.type,'small');assert.deepEqual(stage.children,[step]);
       assert.deepEqual(display.children.map(node=>node.props.className),[
         'paa-wb-calculation-percent','paa-wb-calculation-track','paa-wb-calculation-stage']);

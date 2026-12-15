@@ -75,7 +75,7 @@ function changeSummary(store,slots,fleet,options){
   }
   return [incoming?`换入 ${incoming} 艘`:'',outgoing?`移出 ${outgoing} 艘`:'',reordered?'调整顺序':'',equipmentSlots?`调整 ${equipmentSlots} 槽装备`:'',borrowed.size?`借用 ${borrowed.size} 件`:''].filter(Boolean).join(' · ')||'与目标舰队一致';
 }
-const {equipmentOptions}=require('../../application/models/equipment_options');
+const {equipmentOptions,prepareEquipmentOptions,searchEquipmentOptions}=require('../../application/models/equipment_options');
 
 // Only user constraints belong to the full-search input. Automatic output is
 // discarded by the planner anyway; sending it back would change the disk cache
@@ -165,4 +165,4 @@ function badges(report){
 const {mapOverview,routeEdgeProbabilities,selectedMapProfile,finalStageNotice,mapProgress,displayThreat,displayBossFlagship,draftRouteIssue,routeArrival,applicationWarning,routeSpeedSummary,fleetSummary}=require('../../application/models/normal_map');
 const income=require('../../domain/expeditions/expedition_income').missionIncome;
 
-module.exports={TYPES,entry,importFleet,scheme,resolved,roster,prepareReplacementCandidates,replacementCandidates,landBasesForApplication,changeSummary,equipmentOptions,recommendationHolds,merge,withEquipment,projected,inspect,routeChoices,badges,income,mapOverview,selectedMapProfile,finalStageNotice,routeEdgeProbabilities,mapProgress,displayThreat,displayBossFlagship,fleetSummary,routeArrival,draftRouteIssue,routeSpeedSummary,applicationWarning};
+module.exports={TYPES,entry,importFleet,scheme,resolved,roster,prepareReplacementCandidates,replacementCandidates,landBasesForApplication,changeSummary,equipmentOptions,prepareEquipmentOptions,searchEquipmentOptions,recommendationHolds,merge,withEquipment,projected,inspect,routeChoices,badges,income,mapOverview,selectedMapProfile,finalStageNotice,routeEdgeProbabilities,mapProgress,displayThreat,displayBossFlagship,fleetSummary,routeArrival,draftRouteIssue,routeSpeedSummary,applicationWarning};
