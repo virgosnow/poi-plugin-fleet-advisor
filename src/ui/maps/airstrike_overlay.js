@@ -21,10 +21,17 @@ function badge(h,{id,selected}){
 function layerRef(){
   let cleanup;
   return layer=>{
-    cleanup?.();
+    cleanup?.();cleanup=null;
     if(!layer)return;
     const frame=layer.parentElement,scroll=frame.querySelector('.paa-map-scroll'),svg=scroll.querySelector('svg');
-    const doc=layer.ownerDocument,win=doc.defaultView;
+    const doc=layer.ownerDocument,win=doc.defaultView,flight=layer.firstElementChild;
+    const reduced=win.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let pending=null;
+    const hide=()=>{
+      flight.pauseAnimations?.();
+      if(layer.hidePopover&&layer.matches(':popover-open'))layer.hidePopover();
+      layer.style.visibility='hidden';
+    };
     const clips=[];
     for(let node=scroll;node;node=node.parentElement){
       const style=win.getComputedStyle(node);
@@ -32,6 +39,7 @@ function layerRef(){
         clips.push({node,x:style.overflowX!=='visible',y:style.overflowY!=='visible'});
     }
     const place=()=>{
+      if(doc.hidden||!layer.isConnected||frame.closest('[hidden],[inert]'))return hide();
       const matrix=svg.getScreenCTM(),bounds=scroll.getBoundingClientRect();
       let left=Math.max(0,bounds.left),top=Math.max(0,bounds.top);
       let right=Math.min(win.innerWidth,bounds.right),bottom=Math.min(win.innerHeight,bounds.bottom);
@@ -41,24 +49,44 @@ function layerRef(){
         if(y){top=Math.max(top,box.top);bottom=Math.min(bottom,box.bottom);}
       }
       const width=right-left,height=bottom-top;
-      const visible=width>0&&height>0&&matrix?.a>0&&matrix.d>0;
-      layer.style.visibility=visible?'visible':'hidden';
-      if(!visible)return;
+      if(!(width>0&&height>0&&matrix?.a>0&&matrix.d>0))return hide();
       const offset=layer.showPopover?{left:0,top:0}:frame.getBoundingClientRect();
+      if(layer.showPopover&&!layer.matches(':popover-open'))layer.showPopover();
+      layer.style.visibility='visible';
+      if(reduced?.matches)flight.pauseAnimations?.();
+      else if(flight.animationsPaused?.())flight.unpauseAnimations();
       Object.assign(layer.style,{left:(left-offset.left)+'px',top:(top-offset.top)+'px',width:width+'px',height:height+'px'});
       layer.firstElementChild.setAttribute('viewBox',[(left-matrix.e)/matrix.a,(top-matrix.f)/matrix.d,width/matrix.a,height/matrix.d].join(' '));
       layer.style.setProperty('--paa-flight-scale',String(.85/matrix.a));
       layer.style.setProperty('--paa-map-pixel',String(1/matrix.a));
     };
-    if(layer.showPopover&&!layer.matches(':popover-open'))layer.showPopover();
+    const schedule=()=>{
+      if(pending===null)pending=win.requestAnimationFrame(()=>{pending=null;place();});
+    };
     place();
-    const observer=new win.ResizeObserver(place);
+    const observer=new win.ResizeObserver(schedule);
     observer.observe(svg);observer.observe(scroll);
-    doc.addEventListener('scroll',place,true);win.addEventListener('resize',place);
-    cleanup=()=>{observer.disconnect();doc.removeEventListener('scroll',place,true);win.removeEventListener('resize',place);};
+    doc.addEventListener('scroll',schedule,true);win.addEventListener('resize',schedule);
+    doc.addEventListener('visibilitychange',place);reduced?.addEventListener?.('change',place);
+    cleanup=()=>{
+      observer.disconnect();if(pending!==null)win.cancelAnimationFrame(pending);
+      doc.removeEventListener('scroll',schedule,true);win.removeEventListener('resize',schedule);
+      doc.removeEventListener('visibilitychange',place);reduced?.removeEventListener?.('change',place);
+      hide();
+    };
   };
 }
 
+// Workbenches retain their children while hidden. The popover must unmount
+// independently so that its native animation and document listeners stop.
+function createFlightLayer(React){
+  const {usePageActive}=require('../components/page_activity');
+  return function FlightLayer(props){
+    const active=usePageActive(React),ref=React.useRef(null);
+    if(!ref.current)ref.current=layerRef();
+    return active?React.createElement('div',{...props,ref:ref.current}):null;
+  };
+}
 const startFlight=svg=>svg?.setCurrentTime(0);
 // Each flight arc has the same bend relative to its chord. A fixed chord
 // speed in map units per second also gives a fixed speed along the curve.
@@ -79,10 +107,10 @@ function airborneBomber(h,cycle,keyTimes){
       h('path',{d:bomber})));
 }
 
-function flightLayers(h,{layout,airbase,positions,base,impactRadius,fixedSize}){
+function flightLayers(h,{layout,airbase,positions,base,impactRadius,fixedSize,FlightLayer='div'}){
   if(!base||!['出击','防空'].includes(base.modeLabel))return null;
   const start=airbase?{x:airbase.x+20,y:airbase.y+20}:{x:layout.width*.085,y:layout.height*.89};
-  const flightOverlay=(key,...children)=>h('div',{key,className:'paa-airstrike-layer','data-mode':base.modeLabel,popover:'manual','aria-hidden':true,ref:layerRef()},
+  const flightOverlay=(key,...children)=>h(FlightLayer,{key,className:'paa-airstrike-layer','data-mode':base.modeLabel,popover:'manual','aria-hidden':true},
     h('svg',{className:'paa-airstrike-flight',viewBox:`0 0 ${layout.width} ${layout.height}`,preserveAspectRatio:'none',ref:startFlight},
       !airbase?h('g',{transform:`translate(${start.x} ${start.y})`},h('g',{className:'paa-airstrike-origin'},
         h('circle',{r:4}),h('text',{x:-8,y:-7,style:{fontSize:13}},t('airbase.origin')))):null,...children));
@@ -122,7 +150,7 @@ function flightLayers(h,{layout,airbase,positions,base,impactRadius,fixedSize}){
     points.push(fraction,fraction);
     times.push(arrival/duration,i===stops.length?1:(arrival+bomb)/duration);
   }
-  const cycle={dur:duration+'s',repeatCount:'indefinite'};
+  const cycle={dur:duration+'s',repeatCount:1};
   // Finish climbing before the first target and descend only on the last
   // leg. A short hop gets a proportionally shorter transition.
   const climbEnd=Math.min(.32,arrivals[0]*.75);
@@ -149,4 +177,4 @@ function flightLayers(h,{layout,airbase,positions,base,impactRadius,fixedSize}){
       airborneBomber(h,cycle,altitudeTimes)));
   return {tracks,overlay};
 }
-module.exports={badge,flightLayers,bomberIcon};
+module.exports={badge,flightLayers,bomberIcon,createFlightLayer};

@@ -116,6 +116,23 @@ test('shared SVG resize callback preserves screen scale across small and expande
   scale=0;assert.doesNotThrow(()=>layoutProbabilityLabels(svg,layout,true,true));
 });
 
+test('both map and result transitions reproject existing labels and lay out once after settling',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {mapGeometryRef}=require('../../src/ui/maps/route_preview');
+  let resize,transition='',layouts=0;
+  const svg={getScreenCTM:()=>({a:1,b:0}),isConnected:true,closest:selector=>transition&&selector.includes(transition),
+    querySelectorAll:selector=>{if(selector==='.paa-map-probability')layouts++;return [];},
+    ownerDocument:{defaultView:{ResizeObserver:class{constructor(fn){resize=fn;}observe(){}disconnect(){}}}}};
+  const bind=mapGeometryRef(layout,true,false);bind(svg);
+  for(const type of ['data-map-transition','data-result-transition']){
+    transition=type;resize();resize();const before=layouts;
+    t.mock.timers.tick(100);assert.equal(layouts,before);
+    transition='';t.mock.timers.tick(100);assert.equal(layouts,before+1);
+  }
+  transition='data-result-transition';resize();bind(null);const before=layouts;
+  transition='';t.mock.timers.tick(200);assert.equal(layouts,before);
+});
+
 test('enlarged-map cleanup removes imperative node scaling before React reuses the SVG',()=>{
   const render=require('../../src/ui/maps/route_preview'),{previewForMap}=require('../../src/domain/routes/sortie_profile');
   const profile=previewForMap('2-2');profile.edgeProbabilities=[{from:'G',to:'H',probability:.3}];

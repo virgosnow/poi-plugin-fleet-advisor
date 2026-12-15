@@ -120,7 +120,7 @@ const mapGeometryRef=(layout,compact,fixedNodes)=>{
         const matrix=mark.parentNode.getScreenCTM(),unit=matrix&&Math.hypot(matrix.a,matrix.b);
         if(unit>0)mark.setAttribute('transform',`scale(${Math.max(1,6.5/unit)})`);
       }
-      const transitioning=()=>!!svg.closest?.('.paa-wb-left[data-map-transition]');
+      const transitioning=()=>!!svg.closest?.('.paa-wb-left:is([data-map-transition],[data-result-transition])');
       if(transitioning()&&reprojectProbabilityLabels(svg)){
         if(settleTimer!==null)clearTimeout(settleTimer);
         const settle=()=>{settleTimer=null;if(!svg.isConnected)return;
@@ -188,7 +188,7 @@ const nodePopoverRef=focus=>{
 
 module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,disabled,
   mapMode='actual',zoomed=false,onMode,onZoom,onExpand,onPreviousRoute,onNextRoute,idSuffix='',onAssetError,assetError,mapAsset,compact=false,fixedNodes=false,showDetails=true,nodePopup=false,enemyPortrait,showPaths=true,onBackground,textOnly=false,
-  airbases=[],airstrikePreview,sauryPoints,threatNodes,equipmentIcon,formationIndex=0,onFormationIndex}){
+  airbases=[],airstrikePreview,FlightLayer,sauryPoints,threatNodes,equipmentIcon,formationIndex=0,onFormationIndex}){
   const compactColors={battle:'#ff767b',nightBattle:'#b180ed',asw:'#ff767b',aerialCombat:'#ff767b',aerialRaid:'#ff767b',airRecon:'#b8d16b',resources:'#9bd65c',whirlpool:'#d2baff',noBattle:'#53c9ee',activeBranch:'#53c9ee',start:'#53c9ee',unknown:'#d9e1ea'};
   const compactBackgrounds={battle:'#482d38',asw:'#482d38',nightBattle:'#3e2d5c',whirlpool:'#443c5b',aerialCombat:'#253646',aerialRaid:'#3f2d38',resources:'#30472e',airRecon:'#354329',noBattle:'#203e50',activeBranch:'#203e50',start:'#203e50'};
   const nodeColor=(kind,type)=>compact?(compactColors[canonicalKind(kind)]||type.color):type.color;
@@ -222,7 +222,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
     node.boss||node.id.startsWith('start')?(active.has(node.id)?24:18):active.has(node.id)?16:8;
   const fixedSize=compact&&fixedNodes;
   const flight=airstrikePreview&&airstrike.flightLayers(h,{layout,airbase,positions,base:airbases.find(base=>base.id===airstrikePreview.id),
-    fixedSize,impactRadius:fixedSize?nodePixels:nodeRadius});
+    fixedSize,FlightLayer,impactRadius:fixedSize?nodePixels:nodeRadius});
   const markerSize=node=>fixedSize?{'data-marker-x':node.x,'data-marker-y':node.y,
     'data-marker-radius':nodeRadius(node),'data-marker-pixels':nodePixels(node)}:{};
   let spriteIndex=0;

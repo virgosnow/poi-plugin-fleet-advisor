@@ -45,7 +45,7 @@ module.exports=`
 .paa-airstrike-track{fill:none;stroke:#ffd475;stroke-width:1.7;stroke-dasharray:4 3;filter:drop-shadow(0 1px 1px #292322)}
 .paa-airstrike-plane{fill:#fff0be;stroke:#583b17;stroke-width:1.6;stroke-linejoin:round;paint-order:stroke;transform:rotate(90deg) scale(var(--paa-flight-scale,1))}
 .paa-airbase-patrol-ring{fill:none;stroke:#8edbbf;stroke-width:1.3;stroke-dasharray:3 4;filter:drop-shadow(0 1px 1px #163e35)}
-.paa-airbase-patrol-orbit{transform-origin:0 0;animation:paa-airbase-patrol 4.5s linear infinite}
+.paa-airbase-patrol-orbit{transform-origin:0 0;animation:paa-airbase-patrol 4.5s linear 1}
 @keyframes paa-airbase-patrol{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 .paa-airstrike-layer[data-mode="防空"] .paa-airstrike-plane{fill:#c1f5df;stroke:#204b40;transform:rotate(180deg) scale(var(--paa-flight-scale,1))}
 .paa-airstrike-layer[data-mode="防空"] .paa-airstrike-origin circle{fill:#8edbbf}

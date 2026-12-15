@@ -16,7 +16,10 @@ test('strike preview flies from the base icon and preserves both waves',()=>{
     assert(flight);assert.equal(all(map,n=>n.props.className==='paa-airstrike-track').length,1);
     assert.equal(all(flight,n=>n.props.className==='paa-airstrike-track').length,0);
     const waves=all(flight,n=>n.type==='animateMotion');assert.equal(waves.length,1);
-    const motion=waves[0].props;assert.equal(motion.repeatCount,'indefinite');
+    const motion=waves[0].props;
+    const animations=all(flight,n=>['animate','animateMotion','animateTransform'].includes(n.type));
+    assert.equal(animations.length,8);
+    assert(animations.every(n=>n.props.repeatCount===1),'one preview, including both waves, then only the static route remains');
     assert.deepEqual(motion.keyPoints.split(';').map(Number),[0,.5,.5,1,1]);
     const [first,second]=impactAnimations(flight).map(n=>n.props.keyTimes.split(';').map(Number));
     const [,arrival,departure]=motion.keyTimes.split(';').map(Number);
@@ -42,7 +45,35 @@ test('strike preview flies from the base icon and preserves both waves',()=>{
     assert.equal(all(draw(2),n=>n.props.className==='paa-airstrike-tracks').length,0);
   }
 });
+test('retained pages unmount the flight popover and its observers instead of hiding a running SVG',()=>{
+  const {createFlightLayer}=require('../../src/ui/maps/airstrike_overlay');
+  let active=true,paused=false,open=false,resize,frame,placements=0;
+  const ref={current:null},FlightLayer=createFlightLayer({createElement:h,useRef:()=>ref,createContext:()=>({}),useContext:()=>active});
+  const listeners=new Map(),observed=new Set();
+  const events={addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:(name,fn)=>{assert.equal(listeners.get(name),fn);listeners.delete(name);}};
+  const reduced={...events,matches:false};
+  const win={...events,innerWidth:800,innerHeight:600,matchMedia:()=>reduced,getComputedStyle:()=>({overflowX:'visible',overflowY:'visible'}),
+    requestAnimationFrame:fn=>{assert.equal(frame,undefined);frame=fn;return 12;},cancelAnimationFrame:id=>{assert.equal(id,12);frame=undefined;},
+    ResizeObserver:class{constructor(fn){resize=fn;}observe(el){observed.add(el);}disconnect(){observed.clear();}}};
+  const doc={...events,defaultView:win,hidden:false};
+  const svg={getScreenCTM:()=>({a:1,d:1,e:0,f:0})},scroll={querySelector:()=>svg,getBoundingClientRect:()=>({left:0,right:400,top:0,bottom:250})};
+  const layer={ownerDocument:doc,isConnected:true,parentElement:{closest:()=>null,querySelector:()=>scroll},style:{setProperty(){}},
+    showPopover(){open=true;},hidePopover(){open=false;},matches:()=>open,firstElementChild:{setAttribute(){placements++;},
+      pauseAnimations(){paused=true;},unpauseAnimations(){paused=false;},animationsPaused:()=>paused}};
+  const mounted=FlightLayer({popover:'manual'});mounted.props.ref(layer);
+  assert.equal(FlightLayer({}).props.ref,mounted.props.ref,'unrelated renders retain the same flight and observers');
+  assert(open&&!paused);assert.equal(observed.size,2);assert.equal(placements,1);
+  listeners.get('scroll')();listeners.get('resize')();resize();assert.equal(placements,1);
+  const place=frame;frame=undefined;place();assert.equal(placements,2);
+  reduced.matches=true;listeners.get('change')();assert(paused);
+  reduced.matches=false;listeners.get('change')();assert(!paused);
+  doc.hidden=true;listeners.get('visibilitychange')();assert(paused&&!open);
+  doc.hidden=false;listeners.get('visibilitychange')();assert(open&&!paused);
+  resize();active=false;assert.equal(FlightLayer({}),null);mounted.props.ref(null);
+  assert(paused&&!open);assert.equal(frame,undefined);assert.equal(observed.size,0);assert.equal(listeners.size,0);
+});
 test('defense patrol circles the chart base or the marked schematic origin on both map sizes',()=>{
+  assert.doesNotMatch(require('../../src/ui/workbench/airbase_strip_styles'),/animation:paa-airbase-patrol[^}]*infinite/);
   const {positions}=require('../../src/ui/maps/airbase_markers');
   for(const area of ['6-4','6-5','7-4'])for(const compact of [false,true]){
     const profile=previewForMap(area),airbases=[{id:3,modeLabel:'防空',targets:[]}];
