@@ -396,9 +396,7 @@ test('goal controls navigate independently while progress and row whitespace tog
       let prevented=false;ui.find(n=>n.type==='article').props.onKeyDown({key,repeat:false,target:{closest:()=>null},preventDefault(){prevented=true;}});ui.render();
       assert(prevented);assert.deepEqual(selected,key==='Enter'?['B141']:[]);
     }
-    const checkbox=ui.find(n=>n.type==='input'&&n.props.type==='checkbox');
-    checkbox.props.onChange({target:{checked:true}});ui.render();assert(ui.find(n=>n.type==='article'));
-    assert.deepEqual(selected,[],'filtering does not alter selection');
+    assert.deepEqual(selected,[],'navigating and toggling preserve the expected selection');
   }
 });
 
@@ -529,13 +527,10 @@ test('folded card whitespace opens while expanded whitespace leaves the task lis
   assert.equal(ui.calls.length,1);
 });
 
-test('expanded task heading includes surrounding card padding without covering the list or checkbox',()=>{
+test('expanded task heading includes surrounding card padding without covering the list',()=>{
   const styles=require('../../src/ui/components/quest_section_styles');
   assert.match(styles,/\.paa-quest-disclosure\[open\]>summary\{margin:-14px -16px -10px;padding:14px 16px 10px\}/);
   assert.match(styles,/\.paa-quest-content\{margin-top:12px/,'the list keeps its existing layout');
-  const ui=harness({kind:'normal',defaultOpen:true},{status:'ready',tasks:[task()]}),summary=ui.find(n=>n.type==='summary');
-  const filter=summary.children.find(n=>n?.type==='label');let stopped=false;
-  filter.props.onClick({stopPropagation(){stopped=true;}});assert(stopped,'the checkbox label must not toggle the disclosure');
 });
 
 test('reading, scrolling and selecting content never collapses populated or empty task sections',()=>{
@@ -615,13 +610,13 @@ test('normal selected tasks show compact names when folded and retain their orde
   assert.doesNotMatch(ui.text(),/B142/,'the folded name does not show its number');
   assert.equal(ui.find(n=>n.props.id===ui.find(n=>n.type==='summary').props['aria-controls']).props.hidden,true);
   ui.toggle(true);assert(!compact());
-  assert.match(ui.text(),/预选 1 项，补全时同时满足编成要求/);
+  assert.doesNotMatch(ui.text(),/预选 1 项，补全时同时满足编成要求/,'the heading clear control replaces the extra selection row');
   assert.deepEqual(ui.all(n=>n.type==='article').map(n=>n.props['data-quest-id']),[1001,1002,1003]);
   assert.equal(ui.find(n=>n.props['data-quest-id']===1002).props['aria-checked'],true);
   assert.equal(ui.all(n=>n.props['data-quest-id']===1002).length,1);
   ui.find(n=>n.props['data-quest-id']===1001).props.onKeyDown({key:'Enter',repeat:false,preventDefault(){}});ui.render();
   ui.toggle(false);assert.deepEqual(compact().children[0].children.map(n=>n.children.at(-1)),['「夕張改二」試してみてもいいかしら？','第二任务']);
-  ui.toggle(true);ui.find(n=>n.type==='button'&&n.children.includes('清除选择')).props.onClick();ui.render();
+  ui.toggle(true);ui.find(n=>n.type==='button'&&n.children.includes('清除选择')).props.onClick({currentTarget:{ownerDocument:{activeElement:null}}});ui.render();
   assert.deepEqual(selected,[]);assert(!compact());
 });
 
@@ -679,31 +674,120 @@ test('toggling task preselection leaves card ordering unchanged',()=>{
   }
 });
 
-test('ongoing-task filter works consistently in three pages and languages without changing selections',()=>{
+test('all observed task states remain visible and stably sorted in every workbench and locale',()=>{
   const {setLocale}=require('../../src/shared/i18n');
-  try{for(const [locale,label,empty] of [['zh-CN','仅显示进行中','暂无进行中的相关任务'],
-    ['ja-JP','進行中のみ表示','進行中の関連任務はありません'],['zh-TW','僅顯示進行中','目前沒有進行中的相關任務']]){
+  try{for(const [locale,oldLabel] of [['zh-CN','仅显示进行中'],['ja-JP','進行中のみ表示'],['zh-TW','僅顯示進行中']]){
     setLocale(locale);
     for(const kind of ['normal','expedition','practice']){
-      const selected=['A','C'],rows=[task({id:101,code:'A',state:1}),task({id:102,code:'B',state:'2'}),task({id:103,code:'C',state:3})];
+      const selected=['A','C'],rows=[task({id:101,code:'A',state:1}),task({id:102,code:'B',state:'2'}),
+        task({id:103,code:'C',state:3}),task({id:104,code:'D',state:'3'}),task({id:105,code:'E',state:1}),
+        task({id:106,code:'F',state:2}),task({id:107,code:'G',state:0})];
       const ui=harness({kind,defaultOpen:true,selectedQuests:selected,onToggleQuest(){}},{status:'ready',tasks:rows});
-      const checkbox=()=>ui.find(n=>n.type==='input'&&n.props.type==='checkbox');
       const order=()=>ui.all(n=>n.type==='article').map(n=>n.props['data-quest-id']);
-      assert(ui.text().includes(label));assert.equal(checkbox().props.checked,false);
-      const summary=ui.find(n=>n.type==='summary'),filter=summary.children.find(n=>n?.props?.className==='paa-quest-active-filter');
-      assert(filter,`${kind}: filter shares the heading row`);
-      assert.equal(ui.find(n=>n.props.className==='paa-quest-filters'),undefined);
-      let stopped=0;filter.props.onClick({stopPropagation(){stopped++;}});filter.props.onKeyDown({stopPropagation(){stopped++;}});
-      assert.equal(stopped,2,'filter pointer and keyboard input must not toggle the disclosure');
-      assert.deepEqual(order(),[103,102,101]);
-      checkbox().props.onChange({target:{checked:true}});ui.render();
-      assert.equal(checkbox().props.checked,true);assert.deepEqual(order(),[102]);assert.deepEqual(selected,['A','C']);
-      assert(!ui.text().includes('任务资料待同步或已变化'));
-      rows[1].state=3;ui.render();assert.deepEqual(order(),[]);assert(ui.text().includes(empty));
-      checkbox().props.onChange({target:{checked:false}});ui.render();assert.deepEqual(order(),[102,103,101]);
-      assert.deepEqual(selected,['A','C']);
+      assert.deepEqual(order(),[103,104,102,106,101,105],`${locale} ${kind}`);
+      assert.deepEqual(rows.map(row=>row.id),[101,102,103,104,105,106,107]);
+      assert(!ui.text().includes(oldLabel));
+      assert.equal(ui.find(n=>n.props.className==='paa-quest-active-filter'),undefined);
+      assert.equal(ui.find(n=>n.type==='input'&&n.props.type==='checkbox'),undefined);
+      assert.equal(ui.find(n=>n.props['data-quest-id']===101).props['aria-checked'],true);
+      assert.equal(ui.find(n=>n.props['data-quest-id']===103).props['aria-checked'],true);
+      ui.toggle(false);ui.toggle(true);
+      assert.deepEqual(order(),[103,104,102,106,101,105]);assert.deepEqual(selected,['A','C']);
     }
   }}finally{setLocale('zh-CN');}
+});
+
+test('independent clear control keeps disclosure state and all task statuses in every locale and workbench',()=>{
+  const {setLocale}=require('../../src/shared/i18n');
+  try{for(const [locale,label] of [['zh-CN','清除选择'],['zh-TW','清除選擇'],['ja-JP','選択をクリア']]){
+    setLocale(locale);
+    for(const kind of ['normal','expedition','practice'])for(const initiallyOpen of [false,true]){
+      const selected=['A','C'],changes=[],rows=[task({id:101,code:'A',state:1}),task({id:102,code:'B',state:2}),task({id:103,code:'C',state:3})];
+      const props={kind,defaultOpen:initiallyOpen,selectedQuests:selected,onOpenChange:value=>changes.push(value),onToggleQuest(){},onClearQuests(){selected.splice(0);}};
+      const ui=harness(props,{status:'ready',tasks:rows});
+      const clear=()=>ui.find(n=>n.type==='button'&&n.props.className==='paa-quest-clear');
+      const button=clear(),summary=ui.find(n=>n.type==='summary');
+      assert(button,`${locale} ${kind}`);assert.equal(button.props.type,'button');assert.equal(button.children.join(''),label);
+      const descend=(node,target)=>node===target||!!node?.children?.some(child=>descend(child,target));
+      assert(!descend(summary,button),'the clear button is not nested inside the native summary');
+      assert.equal(button.props.disabled,false);
+      const document={activeElement:null},target={ownerDocument:document,closest:selector=>selector.includes('button')?target:null};
+      const clicks=cardClicks(ui);
+      button.props.onClick({currentTarget:target,stopPropagation(){},preventDefault(){}});
+      clicks.dispatch(target);ui.render();
+      assert.equal(clicks.forwarded,0,'the clear click bubbling to the card never opens the disclosure');
+      assert.deepEqual(selected,[]);assert.deepEqual(changes,[]);assert.equal(ui.find(n=>n.type==='details').props.open,initiallyOpen);
+      if(initiallyOpen)assert.deepEqual(ui.all(n=>n.type==='article').map(n=>n.props['data-quest-id']),[103,102,101]);
+    }
+  }}finally{setLocale('zh-CN');}
+});
+
+test('heading reserves clear space only for a preselection and restores right-aligned count after clearing',()=>{
+  const {setLocale}=require('../../src/shared/i18n'),styles=require('../../src/ui/components/quest_section_styles');
+  // The expanding title pushes the count and disclosure cue to the right when there is no spacer.
+  assert.match(styles,/\.paa-quest-disclosure>summary>span:first-child\{flex:1 0 auto;/);
+  assert.match(styles,/\.paa-quest-clear-slot\[hidden\]\{display:none\}/);
+  assert.match(styles,/\.paa \.paa-quest-clear\[hidden\]\{display:none\}/);
+  try{for(const [locale,plain,preselected,label] of [
+    ['zh-CN','1 件','1 件 · 预选 1','清除选择'],
+    ['zh-TW','1 件','1 件 · 預選 1','清除選擇'],
+    ['ja-JP','1件','1件 · 事前選択 1','選択をクリア']]){
+    setLocale(locale);
+    for(const kind of ['normal','expedition','practice'])for(const defaultOpen of [false,true]){
+      const selected=[],changes=[];let clears=0;
+      const props={kind,defaultOpen,selectedQuests:selected,countTasks:()=>({status:'ready',count:1}),onOpenChange:value=>changes.push(value),onClearQuests(){clears++;selected.splice(0);}};
+      const ui=harness(props,{status:'ready',tasks:[task()]});
+      const summary=()=>ui.find(n=>n.type==='summary'),space=()=>ui.find(n=>n.props.className==='paa-quest-clear-space');
+      const slot=()=>ui.find(n=>n.props.className==='paa-quest-clear-slot'),button=()=>ui.find(n=>n.type==='button'&&n.props.className==='paa-quest-clear');
+      const checkEmpty=()=>{
+        assert.equal(space(),undefined,`${locale} ${kind}: no horizontal placeholder without preselection`);
+        assert(slot()&&slot().props.hidden);assert(button()&&button().props.hidden&&button().props.disabled);
+        const children=summary().children.filter(Boolean),count=ui.find(n=>n.props.className==='paa-quest-count');
+        assert.equal(count.children.join(''),plain);assert.equal(children.at(-2),count);
+        assert.equal(children.at(-1).props.className,'paa-disclosure-cue');
+        button().props.onClick({currentTarget:{ownerDocument:{activeElement:null}}});
+      };
+      checkEmpty();assert.equal(clears,0);
+      selected.push('B141');ui.render();
+      assert(space(),`${locale} ${kind}: selected heading reserves button width`);assert.equal(space().props['aria-hidden'],true);
+      assert.equal(slot().props.hidden,false);assert.equal(button().props.hidden,false);assert.equal(button().props.disabled,false);
+      assert.equal(button().children.join(''),label);assert.equal(ui.find(n=>n.props.className==='paa-quest-count').children.join(''),preselected);
+      const children=summary().children.filter(Boolean);assert.equal(children.at(-2),space());assert.equal(children.at(-1).props.className,'paa-disclosure-cue');
+      button().props.onClick({currentTarget:{ownerDocument:{activeElement:null}}});ui.render();
+      assert.equal(clears,1);assert.deepEqual(selected,[]);checkEmpty();assert.equal(clears,1);
+      assert.deepEqual(changes,[]);assert.equal(ui.find(n=>n.type==='details').props.open,defaultOpen);
+    }
+  }}finally{setLocale('zh-CN');}
+});
+
+test('clearing focused selection moves focus to summary but other focus is undisturbed',()=>{
+  for(const kind of ['normal','expedition','practice'])for(const focused of [true,false])for(const key of ['pointer','Enter',' ']){
+    const selected=['A'],changes=[],props={kind,defaultOpen:true,selectedQuests:selected,onOpenChange:value=>changes.push(value),
+      onClearQuests(){selected.splice(0);}};
+    const ui=harness(props,{status:'ready',tasks:[task({code:'A'})]});
+    const button=ui.find(n=>n.type==='button'&&n.props.className==='paa-quest-clear'),summary=ui.find(n=>n.type==='summary');
+    assert(button);assert(summary.props.ref,'summary can receive focus before the clear control disappears');
+    let focusedSummary=0;summary.props.ref.current={focus(){focusedSummary++;}};
+    const document={activeElement:null},target={ownerDocument:document};document.activeElement=focused?target:{};
+    // Native buttons synthesize a click for Enter and Space; exercise that click path.
+    button.props.onClick({currentTarget:target,detail:key==='pointer'?1:0,stopPropagation(){},preventDefault(){}});ui.render();
+    assert.deepEqual(selected,[]);assert.equal(focusedSummary,focused?1:0,`${kind} ${key}`);
+    assert.deepEqual(changes,[]);assert.equal(ui.find(n=>n.type==='details').props.open,true);
+  }
+});
+
+test('disabled, read-only, calculating and missing-callback clear controls cannot change selections',()=>{
+  for(const kind of ['normal','expedition','practice'])for(const overrides of [{disabled:true},{readOnly:true},{calculating:true},{onClearQuests:undefined}]){
+    const selected=['A'];let clears=0;
+    const props={kind,defaultOpen:true,selectedQuests:selected,onClearQuests(){clears++;selected.splice(0);},...overrides};
+    const ui=harness(props,{status:'ready',tasks:[task({code:'A'})]});
+    const button=ui.find(n=>n.type==='button'&&n.props.className==='paa-quest-clear');
+    if(button){
+      assert(button.props.disabled||button.props.hidden||button.props['aria-disabled'],`${kind} ${JSON.stringify(overrides)}`);
+      button.props.onClick?.({currentTarget:{ownerDocument:{activeElement:null}},stopPropagation(){},preventDefault(){}});
+    }
+    assert.equal(clears,0);assert.deepEqual(selected,['A']);assert.equal(ui.find(n=>n.type==='details').props.open,true);
+  }
 });
 
 test('task cards display the game state instead of coarse progress and keep achieved tasks preselected',()=>{

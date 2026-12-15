@@ -17,13 +17,16 @@ function validBalance(assessment){
     Number.isFinite(assessment.balance.blueShare)&&assessment.balance.blueShare>=0&&assessment.balance.blueShare<=1&&
     LABELS.includes(assessment.balance.label);
 }
+function renderTierIcon(h,assessment){
+  if(!validBalance(assessment))return null;
+  return h('svg',{viewBox:'0 0 12 12','aria-hidden':true,focusable:false},
+    ...TIER_MARKS[assessment.balance.label].map((d,i)=>h('path',{key:i,d})));
+}
 function renderTier(h,assessment){
   if(!validBalance(assessment))return null;
   const {label}=assessment.balance;
   return h('strong',{className:'paa-balance-tier','data-tier':label,
-    'aria-label':t('combat.aria',{label:t(label)})},
-    h('svg',{viewBox:'0 0 12 12','aria-hidden':true,focusable:false},
-      ...TIER_MARKS[label].map((d,i)=>h('path',{key:i,d}))),t(label));
+    'aria-label':t('combat.aria',{label:t(label)})},renderTierIcon(h,assessment),t(label));
 }
 function renderCombatBalance(h,assessment,{compactUnselected=false}={}){
   if(!validBalance(assessment)){
@@ -99,4 +102,5 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[]}={}){
 }
 module.exports=renderCombatBalance;
 module.exports.renderTier=renderTier;
+module.exports.renderTierIcon=renderTierIcon;
 module.exports.renderDetails=renderDetails;

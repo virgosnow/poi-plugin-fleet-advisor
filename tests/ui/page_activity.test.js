@@ -143,7 +143,7 @@ for(const kind of ['manual','normal','expedition','practice'])test(`${kind} task
   else{
     assert.equal(listeners.size,0,'a folded list does not display progress');
     find(ui.tree,n=>n.type==='details').props.onToggle({currentTarget:{open:true}});ui.flush();
-    find(ui.tree,n=>n.type==='input').props.onChange({target:{checked:true}});
+    assert.equal(find(ui.tree,n=>n.type==='input'&&n.props.type==='checkbox'),undefined,'related tasks no longer filter by active status');
   }
   ui.flush();assert.equal(listeners.size,1);observed=1;emit();assert(ui.dirty);assert.match(text(ui.flush()),/1 \/ 2/);
   const before=[reads,lists],visible=ui.tree;
@@ -151,6 +151,6 @@ for(const kind of ['manual','normal','expedition','practice'])test(`${kind} task
   observed=2;emit();assert(!ui.dirty);ui.render(props,false);assert.deepEqual([reads,lists],before);
   assert.match(text(ui.render(props,true)),/2 \/ 2/);assert.equal(listeners.size,1);assert.equal(reads,before[0]+1);
   if(overview)assert(find(ui.tree,n=>n.type==='button'&&text(n).startsWith('远征')).props['aria-pressed']);
-  else{assert(find(ui.tree,n=>n.type==='input').props.checked);assert(find(ui.tree,n=>n.type==='details').props.open);assert.equal(lists,before[1]+1);}
+  else{assert(find(ui.tree,n=>n.type==='details').props.open);assert.equal(lists,before[1]+1);}
   ui.render({...props,paused:true});assert.equal(listeners.size,0);assert.equal(reads,before[0]+1);
 });

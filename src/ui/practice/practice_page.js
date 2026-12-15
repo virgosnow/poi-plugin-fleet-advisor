@@ -249,7 +249,10 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const trainingGraphs=trainingOpen&&Array.isArray(store.const?.$shipgraph)?new Map(store.const.$shipgraph.map(graph=>[Number(graph.api_id),graph])):null;
     let consumption;try{consumption=practiceResources.estimate(store,scheme,{enemy});}catch(_){consumption={status:'unknown',reason:'补给资料不足'};}
     const colors={S:'#e3bc65',A:'#7bc8a6',B:'#6aa6d8',C:'#d39b69',D:'#d87e80'};
-    const forecastSummary=forecast?.status==='estimated'?forecast.rows.slice(0,2).map(row=>`${rankText(row.label)} ${row.percent||t('少于 1')}%`).join(' · '):'';
+    const summaryRows=forecast?.status==='estimated'?forecast.rows.slice(0,2):[];
+    const forecastSummary=summaryRows.length?h('span',{className:'paa-practice-forecast-summary'},...summaryRows.flatMap((row,index)=>[
+      ...(index?[' · ']:[]),h('span',{key:`${row.label}-${index}`,className:'paa-practice-forecast-summary-rank','data-rank':row.label,style:{'--paa-practice-rank-color':colors[row.label]||'var(--paa-muted)'}},`${rankText(row.label)} ${row.percent||t('少于 1')}%`)
+    ])):null;
     const forecastChart=()=>{
       let start=0;const stops=forecast.rows.map(row=>{const end=start+row.count/forecast.samples*100,color=colors[row.label];const segment=`${color} ${start}% ${end}%`;start=end;return segment;});
       return h('div',{className:'paa-practice-forecast'},h('div',{className:'paa-practice-pie',role:'img',

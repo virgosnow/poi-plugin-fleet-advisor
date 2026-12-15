@@ -92,7 +92,7 @@ module.exports=React=>{
         h('small',{className:'paa-exp-condition-detail',key:index},compositionGroup(group,index,true))),
       c.excluded?.length?h('small',{className:'paa-exp-condition-detail'},t('编成须避开{types}。',{types:c.excluded.map(key=>t(key)).join('、')})):null,
       c.description?h('small',{className:'paa-exp-condition-detail'},t(c.description)):null))));
-  const readyIcon=ready=>h('svg',{className:'paa-exp-ready-icon',viewBox:'0 0 16 16',width:14,height:14,fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
+  const readyIcon=ready=>h('svg',{className:'paa-exp-ready-icon',viewBox:'0 0 16 16',width:14,height:14,fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,focusable:false},
     ready===false?[h('path',{key:'outline',d:'M8 2 15 14H1Z'}),h('path',{key:'mark',d:'M8 6v4m0 2v.1'})]:
       [h('circle',{key:'outline',cx:8,cy:8,r:6}),h('path',{key:'mark',d:ready?'m5 8 2 2 4-4':'M5 8h6'})]);
   const toggleOutcomeSpace=(event,disabled)=>{
@@ -244,5 +244,5 @@ module.exports=React=>{
             key:id,type:'button','data-goal':id,'aria-label':support?t(supportLabels[id]):undefined,
             'aria-pressed':selected===id,disabled,onClick:()=>{if(!disabled&&selected!==id)return onChange(id);}},t(label))))));
   }
-  return {overview,metrics,goal};
+  return {overview,metrics,goal,readyIcon};
 };

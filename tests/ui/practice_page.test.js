@@ -98,12 +98,40 @@ test('forecast remains visible while opponent details change',async t=>{
   assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-opponent-layout').props['data-open'],true);
   assert(!walk(details).some(n=>n.type==='summary'));
   const compact=walk(tree).find(n=>n.props['data-quest-focus-key']==='forecast');
-  assert.equal(walk(compact).find(n=>n.props.className==='paa-quest-focus-value').children[0],'S胜 80% · A胜 20%');
+  const summary=walk(compact).find(n=>n.props.className==='paa-practice-forecast-summary');
+  assert.deepEqual(summary.children.map(n=>typeof n==='string'?n:n.children[0]),['S胜 80%',' · ','A胜 20%']);
+  assert.deepEqual(walk(summary).filter(n=>n.props['data-rank']).map(n=>n.props.style['--paa-practice-rank-color']),['#e3bc65','#7bc8a6']);
+  assert.equal(compact.props['aria-label'],undefined);
+  assert.equal(walk(compact).filter(n=>n.props.className==='paa-quest-sr-only').length,1);
   walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();tree=render();
   walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();tree=render();
   assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-opponent-layout').props['data-open'],true);
   assert(walk(tree).some(n=>n.props.className==='paa-practice-forecast'));
   await flush();assert.equal(calls.length,1);
+});
+test('practice focus forecast colors each displayed rank and preserves unknown, rounding and interaction',async t=>{
+ const styles=require('../../src/ui/practice/practice_styles');
+ assert.match(styles,/\.paa-practice-forecast-summary-rank\{[^}]*font-weight:400/);
+ const palette={S:'#e3bc65',A:'#7bc8a6',B:'#6aa6d8',C:'#d39b69',D:'#d87e80'};
+ for(const [rank,color] of Object.entries(palette)){
+  await t.test(rank,async t=>{
+   const store=fixture();store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};
+   const {states,walk,render,flush}=forecastPage(t,store,{assessPracticeCombat:({scheme,opponent})=>({
+    fingerprint:practiceForecastKey(store,scheme.ships,opponent),forecast:{status:'estimated',samples:1000,rows:[{label:rank,count:1,percent:0}]}})});
+   let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
+   states[0]=[W.entry(store,1),null,null,null,null,null];tree=render();
+   let compact=walk(tree).find(n=>n.props['data-quest-focus-key']==='forecast');
+   assert.equal(walk(compact).find(n=>n.props.className==='paa-quest-focus-value').children[0],'—');
+   tree=await flush();walk(tree).find(n=>n.type?.name==='QuestSection').props.onOpenChange(true);tree=render();
+   compact=walk(tree).find(n=>n.props['data-quest-focus-key']==='forecast');
+   const segment=walk(compact).find(n=>n.props['data-rank']===rank);
+   assert.equal(segment.props.style['--paa-practice-rank-color'],color);
+   assert.equal(segment.children[0],`${rank}${['S','A','B'].includes(rank)?'胜':'败'} 少于 1%`);
+   assert.equal(compact.type,'button');assert.equal(compact.props['aria-label'],undefined);
+   assert.equal(walk(compact).filter(n=>n.props.className==='paa-quest-sr-only').length,1);
+   compact.props.onClick();tree=render();assert.equal(walk(tree).find(n=>n.props.className==='paa-wb-left').props['data-quest-focus'],undefined);
+  });
+ }
 });
 test('practice drag keeps attribute expansion on each ship',()=>{
  for(const firstOpen of [true,false]){

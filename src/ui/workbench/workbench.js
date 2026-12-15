@@ -137,7 +137,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       h('strong',{'data-label':t(kind==='air'?'我方':'33 式')},reading.value),
       unselected?null:h('small',null,metricDisplay.compactHint(reading.compactHint||reading.hint)));
   };
-  const arrivalIcon=tone=>['good','warning','bad'].includes(tone)?h('svg',{className:'paa-wb-arrival-icon','data-kind':tone==='good'?'check':'warning',viewBox:'0 0 16 16',width:14,height:14,fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
+  const arrivalIcon=tone=>['good','warning','bad'].includes(tone)?h('svg',{className:'paa-wb-arrival-icon','data-kind':tone==='good'?'check':'warning',viewBox:'0 0 16 16',width:14,height:14,fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,focusable:false},
     tone==='good'?[h('circle',{key:'outline',cx:8,cy:8,r:6}),h('path',{key:'mark',d:'m5 8 2 2 4-4'})]:h('path',{d:'M8 2 15 14H1ZM8 6v4m0 2v.1'})):null;
   const conditionView=(node,active,number)=>{
     if(!node.operator)return h('span',null,describeCondition(node));
@@ -1482,13 +1482,13 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       h('div',{className:'paa-wb-columns'},
         h('section',{className:'paa-wb-left',ref:questFocusRef,'data-quest-focus':questFocusOpen||undefined,'data-calculating':resultsPending||undefined},
           questFocus.rows(h,kind==='normal'?[{key:'area',label:t('海域'),value:[area,map?.name].filter(Boolean).join(' ')},
-            {key:'route',label:t('路线'),value:selectedRoute?mapLocalizationModule.routeName(selectedRoute):t('选择路线')},
-            {key:'arrival',label:t(arrival.label),value:mapRoute?arrivalValue(arrival):'—'},
-            {key:'combat',label:t('战况预测'),value:combat?.balance?.label?t(combat.balance.label):'—'}]:[
+            {key:'route',label:t('路线'),value:selectedRoute?mapLocalizationModule.routeName(selectedRoute):t('选择路线'),tone:selectedRoute?'text':undefined},
+            {key:'arrival',label:t(arrival.label),value:mapRoute?arrivalValue(arrival):'—',tone:mapRoute?arrival.tone:undefined,icon:mapRoute?arrivalIcon(arrival.tone):null},
+            {key:'combat',label:t('战况预测'),value:combat?.balance?.label?t(combat.balance.label):'—',tier:combatTier?combat.balance.label:undefined,icon:renderCombatBalance.renderTierIcon(h,combat)}]:[
             {key:'mission',label:t('远征'),value:[store.const.$missions?.[missionId]?.api_disp_no||missionId,store.const.$missions?.[missionId]?.api_name].filter(Boolean).join(' ')},
             {key:'goal',label:t('目标'),value:mission?.support?t(supportLabels[goal]||supportLabels.shelling):t(goal==='great'?'优先大成功':'成功即可')},
             {key:'time',label:t('远征时间'),value:runningMission?h(ExpeditionClock,{running:runningMission,compact:true}):Number.isFinite(store.const.$missions?.[missionId]?.api_time)?t('{m}分',{m:store.const.$missions[missionId].api_time}):'—'},
-            {key:'requirements',label:t('出航条件'),value:expedition?(expedition.eligible?t('全部满足'):E.supplyOnly(expedition)?t('等待补给'):t('{n} 项待调整',{n:checks.length})):'—'},
+            {key:'requirements',label:t('出航条件'),value:expedition?(expedition.eligible?t('全部满足'):E.supplyOnly(expedition)?t('等待补给'):t('{n} 项待调整',{n:checks.length})):'—',tone:expedition?.eligible===true?'good':expedition?.eligible===false?'warning':undefined,icon:expedition?expeditionView.readyIcon(expedition.eligible):null},
             {key:'income',label:t(mission?.support?'基础到达率':'净收益'),value:Number.isFinite(expedition?.support?.arrivalPercent)?expedition.support.arrivalPercent+'%':'—'}],()=>changeQuestFocus(false),questFocusOpen),
           contextControls,
           kind==='expedition'?stableResult('expedition',expeditionView.overview({mission,master:store.const.$missions?.[missionId],missionMasters:store.const.$missions,missionProgress:store.expeditionProgress,fleets:store.info.fleets,useItems:store.const.$useitems,expedition,rate,income,goal,forecast:expedition?data?.supportForecast:null,hasShips:rows.length>0,incomeUnit,onIncomeUnitChange:setIncomeUnit,onMissionChange:value=>changeMission(value,{preserveDraft:true}),disabled,canAutoSupply})):

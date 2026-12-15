@@ -138,6 +138,37 @@ test('compact headings preserve key, order and value; folded controls are inert 
   }
   assert.equal(closed,items.length);
 });
+test('summary tones apply only to values without changing names or interactions',()=>{
+  const object=h('span',null,'剩余 00:05:00'),items=[
+    {key:'arrival',label:'到达概率',value:'80%',tone:'warning'},
+    {key:'combat',label:'战况预测',value:'明显优势',tier:'明显优势'},
+    {key:'time',label:'远征时间',value:object},
+    {key:'unknown',label:'未知',value:'—'}];
+  let closed=0;const view=rows(h,items,()=>closed++,true);
+  assert.equal(view.children[0].children[1].props['data-tone'],'warning');
+  assert.equal(view.children[1].children[1].props['data-tier'],'明显优势');
+  assert.equal(view.children[0].props['aria-label'],'到达概率 · 80% · 关闭任务视图');
+  assert.equal(view.children[2].props['aria-label'],undefined);assert.equal(view.children[2].children[1].children[0],object);
+  assert.equal(view.children[3].children[1].props['data-tone'],undefined);
+  view.children.forEach(button=>button.props.onClick());assert.equal(closed,items.length);
+  const css=require('../../src/ui/components/quest_section_styles');
+  for(const expression of [/\.paa \.paa-quest-focus-row \.paa-quest-focus-value\{color:var\(--paa-text\);font-weight:400/,/data-tone=good.*data-tier=压倒性优势.*var\(--paa-good\)/,/data-tone=warning.*data-tier=明显劣势.*color-mix\(in srgb,#ce934c 70%,black\)/,/data-theme=dark.*data-tone=warning.*data-tier=明显劣势.*#ce934c/,/data-tone=bad.*data-tier=压倒性劣势.*var\(--paa-bad\)/,/data-tier=明显优势.*var\(--paa-accent\)/,/data-tier=势均力敌.*#566b7e/,/data-theme=dark.*data-tier=势均力敌.*#d3dde6/])assert.match(css,expression);
+});
+test('summary status icons retain text names, compact layout and independent chevrons',()=>{
+  const icon=h('svg',{'aria-hidden':true,focusable:false},h('path',{d:'M0 0'}));
+  const view=rows(h,[{key:'arrival',label:'到达概率',value:'80%',tone:'good',icon}],()=>{},true);
+  const button=view.children[0],content=button.children[1].children[0],chevron=button.children[2];
+  assert.equal(button.props['aria-label'],'到达概率 · 80% · 关闭任务视图');
+  assert.equal(content.children[0],icon);assert.equal(content.children[1].children[0],'80%');
+  assert.equal(chevron.props.className,'paa-quest-focus-chevron');assert.equal(chevron.props['aria-hidden'],true);
+  assert.equal(chevron.props.focusable,false);
+  const css=require('../../src/ui/components/quest_section_styles');
+  assert.match(css,/\.paa-quest-focus-value-content\{display:inline-flex;[^}]*max-width:100%/);
+  assert.match(css,/\.paa-quest-focus-value-text\{min-width:0;overflow:hidden;text-overflow:ellipsis/);
+  assert.match(css,/@media \(forced-colors:active\)\{[^}]*stroke:ButtonText/);
+  assert.doesNotMatch(css,/\.paa-quest-focus-row svg\{/);
+  assert.doesNotMatch(css,/\.paa-quest-focus-row:hover \.paa-quest-focus-value/);
+});
 test('a live compact value remains part of the accessible button name',()=>{
   const value=h('span',null,'剩余 00:05:00'),view=rows(h,[{key:'time',label:'远征时间',value}],()=>{},true);
   const button=view.children[0];assert.equal(button.props['aria-label'],undefined);

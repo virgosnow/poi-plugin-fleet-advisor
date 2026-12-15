@@ -3913,6 +3913,51 @@ test('normal and expedition task focus compress the left panel and retain the dr
   }
 });
 
+test('task focus reflects route, validated forecast and expedition condition tones',async()=>{
+  const value=(h,key)=>h.find(h.render(),n=>n.props['data-quest-focus-key']===key).children[1];
+  const normal=harness();
+  assert.equal(value(normal,'route').props['data-tone'],undefined);
+  assert.equal(value(normal,'arrival').props['data-tone'],undefined);
+  assert.equal(value(normal,'combat').props['data-tier'],undefined);
+  assert(!normal.find(value(normal,'arrival'),n=>n.type==='svg'));
+  assert(!normal.find(value(normal,'combat'),n=>n.type==='svg'));
+  const slots=[W.entry(normal.store,1),null,null,null,null,null],settings={kind:'normal',fleet:1,area:'1-1',target:'boss',phase:'',missionId:1,revision:0};
+  normal.set('area','1-1');normal.set('mapRoute',W.mapOverview('1-1').options[0].key);normal.set('slots',slots);
+  normal.set('report',W.inspect(normal.service,normal.store,slots,settings));
+  const {WorkbenchCombatCache,key}=require('../../src/application/workbench_combat_cache'),cache=new WorkbenchCombatCache();let captured;
+  normal.service.getCachedWorkbenchCombat=input=>{captured=input;return cache.get(input);};
+  normal.render();assert(key(captured));assert.equal(value(normal,'route').props['data-tone'],'text');
+  for(const label of ['压倒性优势','明显优势','势均力敌','明显劣势','压倒性劣势']){
+    cache.putKey(key(captured),{status:'estimated',balance:{label,blueShare:.5}});
+    normal.set('report',W.inspect(normal.service,normal.store,slots,settings));
+    const combatValue=value(normal,'combat');assert.equal(combatValue.props['data-tier'],label);
+    const icon=normal.find(combatValue,n=>n.type==='svg');assert(icon);
+    assert.equal(icon.props['aria-hidden'],true);assert.equal(icon.props.focusable,false);
+    const original=normal.find(normal.render(),n=>n.props.className==='paa-balance-tier');
+    assert.deepEqual(icon.children,normal.find(original,n=>n.type==='svg').children);
+  }
+  cache.store(key(captured),{status:'pending',balance:{label:'明显优势',blueShare:.7}});
+  normal.set('report',W.inspect(normal.service,normal.store,slots,settings));
+  assert.equal(value(normal,'combat').props['data-tier'],undefined);
+  const tree=normal.render(),arrival=normal.find(tree,n=>n.props.className==='paa-wb-arrival');
+  const arrivalValue=value(normal,'arrival');assert.equal(arrivalValue.props['data-tone'],arrival.props['data-tone']);
+  const arrivalIcon=normal.find(arrivalValue,n=>n.type==='svg'),originalArrivalIcon=normal.find(arrival,n=>n.type==='svg'&&n.props.className==='paa-wb-arrival-icon');
+  assert.equal(!!arrivalIcon,!!originalArrivalIcon);
+  if(arrivalIcon){assert.equal(arrivalIcon.props['aria-hidden'],true);assert.equal(arrivalIcon.props.focusable,false);assert.deepEqual(arrivalIcon.children,originalArrivalIcon.children);}
+  const exp=harness('expedition');
+  assert.equal(value(exp,'requirements').props['data-tone'],undefined);
+  exp.set('slots',[W.entry(exp.store,2)]);
+  const report=await exp.inspectDraft();assert(report.valid);
+  for(const [eligible,tone] of [[true,'good'],[false,'warning'],[undefined,undefined]]){
+    exp.set('report',{...report,expedition:{...report.expedition,eligible}});
+    const requirements=value(exp,'requirements');assert.equal(requirements.props['data-tone'],tone);
+    const icon=exp.find(requirements,n=>n.type==='svg');assert(icon);
+    assert.equal(icon.props['aria-hidden'],true);assert.equal(icon.props.focusable,false);
+    const original=exp.find(exp.render(),n=>n.props.className==='paa-exp-ready-icon');
+    assert.deepEqual(icon.children,original.children);
+  }
+});
+
 test('route card whitespace expands rules without toggling reading, selection or disabled controls',()=>{
   const h=harness(),slots=[W.entry(h.store,2)],settings={kind:'normal',fleet:1,area:'1-1',target:'boss',phase:'',missionId:1,revision:0};
   h.store.const.$ships[2].api_stype=4;h.set('area','1-1');h.set('slots',slots);h.set('mapRoute',W.mapOverview('1-1').options[0].key);

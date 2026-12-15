@@ -95,10 +95,10 @@ function createQuestFocus(React){
   };
 }
 function rows(h,items,onClose,open){
-  return h('div',{className:'paa-quest-focus-rows','aria-hidden':!open,inert:open?undefined:''},...items.map(({key,label,value})=>h('button',{
+  return h('div',{className:'paa-quest-focus-rows','aria-hidden':!open,inert:open?undefined:''},...items.map(({key,label,value,tone,tier,icon})=>h('button',{
     key,type:'button',className:'paa-quest-focus-row','data-quest-focus-key':key,'aria-label':value&&typeof value==='object'?undefined:`${label}${value?' · '+value:''} · ${t('关闭任务视图')}`,onClick:onClose},
-    h('span',null,label),h('span',{className:'paa-quest-focus-value'},value||'—'),
-    h('svg',{viewBox:'0 0 16 16','aria-hidden':true},h('path',{d:'m5 6 3 3 3-3'})),
+    h('span',null,label),h('span',{className:'paa-quest-focus-value','data-tone':tone,'data-tier':tier},icon?h('span',{className:'paa-quest-focus-value-content'},icon,h('span',{className:'paa-quest-focus-value-text'},value||'—')):value||'—'),
+    h('svg',{className:'paa-quest-focus-chevron',viewBox:'0 0 16 16','aria-hidden':true,focusable:false},h('path',{d:'m5 6 3 3 3-3'})),
     value&&typeof value==='object'?h('span',{className:'paa-quest-sr-only'},t('关闭任务视图')):null)));
 }
 module.exports={createQuestFocus,rows};
