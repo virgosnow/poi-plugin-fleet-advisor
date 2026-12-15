@@ -1,6 +1,7 @@
 'use strict';
 const {pathLabel}=require('../../domain/routes/route_plans');
 const {t,registerCatalog}=require('../../shared/i18n');
+const {arrivalMessage}=require('../maps/map_localization');
 registerCatalog('ja',{'各路线到达概率':'各ルートの到達率'});
 registerCatalog('zh-TW',{'各路线到达概率':'各路線抵達機率'});
 
@@ -42,17 +43,17 @@ function arrivalNote(h,arrival){
   const multiple=branches.length>1||arrival.hasOtherBranches||branches.some(row=>Number.isFinite(row.probability)&&row.probability>0&&row.probability<1-1e-9);
   const lines=allLines.filter(row=>row.kind!=='phase'&&
     !(row.kind==='probabilitySummary'&&/^所选合流路线(?:\s|$)/.test(row.text||''))&&
-    (multiple||/^能动分[歧岐]/.test(row.text||'')));
+    (multiple||row.playerChoices?.length||/^能动分[歧岐]/.test(row.text||'')));
   if(!lines.length)return null;
   const content=[];
   for(let i=0;i<lines.length;i++){
     const row=lines[i];
-    if(!row.nodes){content.push(h('small',{key:i,'data-muted':row.muted||undefined},t(row.text)));continue;}
+    if(!row.nodes){content.push(h('small',{key:i,'data-muted':row.muted||undefined},arrivalMessage(row)));continue;}
     const branches=[];
     for(;;){
       const branch=lines[i];
       branches.push(h('li',{key:branch.nodes.join('>'),className:'paa-wb-arrival-path'},
-        h('span',null,branch.nodes.join('→')),h('span',{className:'paa-wb-arrival-chance'},branch.value)));
+        h('span',null,branch.nodes.join('→')),h('span',{className:'paa-wb-arrival-chance'},branch.value==='待确认'?t(branch.value):branch.value)));
       if(!lines[i+1]?.nodes)break;
       i++;
     }

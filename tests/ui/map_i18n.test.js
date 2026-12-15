@@ -20,10 +20,44 @@ test('route names follow stable route keys and do not change grouping, paths, or
     assert.equal(localized.phaseLabel('第 2 阶段'),'第 2 段階');
     assert.deepEqual(picker.routeGroups(options).flatMap(row=>row.options.map(x=>x.key)),order);
     const renamed={...option,name:'上路直达洗地流'};
-    assert.equal(localized.routeName(renamed),'上ルート空襲編成','a changed name must not reuse the old preset translation');
+    assert.equal(localized.routeName(renamed),'上・直行・開幕航空攻撃重視','a changed name must not reuse the old preset translation');
     i18n.setLocale('zh-TW');assert.equal(localized.routeName(option),'中路輕母流');
     assert.equal(localized.phaseLabel('第 2 阶段'),'第 2 階段');
     assert.equal(JSON.stringify(options),original);
+  }finally{i18n.setLocale('zh-CN');}
+});
+
+test('all route variants have distinct localized names in their stage and keep exact speed tiers',()=>{
+  const {maps}=require('../../data/normal_route_guides.json'),names=require('../../src/ui/i18n/route_names.json');
+  const entries=Object.entries(maps),guides=entries.flatMap(([,entry])=>entry.routes);
+  assert.deepEqual(Object.keys(names).sort(),guides.map(o=>o.key).sort());
+  try{
+    for(const [locale,field] of [['zh-CN','zhCN'],['zh-TW','zhTW'],['ja-JP','ja']]){
+      i18n.setLocale(locale);
+      let count=0;
+      for(const [scope,entry] of entries){
+        const labels=entry.routes.map(option=>{
+          const name=names[option.key],actual=localized.routeName(option);
+          assert.equal(name.source,option.name,option.key);
+          assert.equal(actual,locale==='zh-CN'?name.zhCN||name.source:name[field],option.key);
+          assert(actual?.trim(),option.key);
+          if(option.strategy?.minimumSpeed==='fastPlus')assert.match(actual,/高速＋/,option.key);
+          if(option.strategy?.minimumSpeed==='fastest')assert.match(actual,/最速/,option.key);
+          return actual;
+        });
+        assert.equal(new Set(labels).size,labels.length,`${locale}: ${scope}`);
+        if(entry.target==='boss'||scope==='1-6')count+=picker.routeGroups(entry.routes)[0].options.length;
+      }
+      assert.equal(count,145);
+      const label=key=>localized.routeName(guides.find(o=>o.key==='guide:'+key));
+      assert.match(label('7-5-13'),/重巡.*航巡/);
+      assert.match(label('2-4-resource-both'),/或|または/);
+      assert.match(label('2-4-resource-nails'),/G/);
+      if(locale==='ja-JP'){
+        assert.equal(label('2-1-dual-aviation-battleships'),'空母・輸送艦狩り（航戦編成）');
+        assert.equal(label('2-1-dual-carriers'),'空母・輸送艦狩り（空母編成）');
+      }
+    }
   }finally{i18n.setLocale('zh-CN');}
 });
 

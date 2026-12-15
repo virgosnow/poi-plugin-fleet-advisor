@@ -75,6 +75,16 @@ test('non-duplicated routing guidance remains visible with the journey list',()=
   assert(text(arrivalNote(h,arrival)).includes('分支在后续节点汇合'));
 });
 
+test('branch guidance translates the selected journey, other paths and unknown odds without changing numbers',()=>{
+  const {setLocale}=require('../../src/shared/i18n');
+  const note=withArrivalNotes({hasOtherBranches:true},[{text:'所选路线 42.5%',pathChance:'42.5%'},
+    {text:'总到达概率包含其他可抵达目标的分支'},{nodes:['A','D'],value:'待确认',probability:null}]);
+  try{
+    setLocale('ja-JP');assert.match(text(arrivalNote(h,note)),/選択ルートの通過確率：42.5%.*総到達率.*A→D.*要確認/);
+    setLocale('zh-TW');assert.match(text(arrivalNote(h,note)),/所選路線的通行機率：42.5%.*總抵達機率.*A→D.*待確認/);
+  }finally{setLocale('zh-CN');}
+});
+
 test('adaptive 2-3 sums the same fleet’s Boss-bound branches and highlights each viable journey',()=>{
   const store=require('../helpers/workbench_fixture')(),W=require('../../src/ui/workbench/workbench_model');
   [3,18,18,2,1,1].forEach((stype,i)=>{store.const.$ships[i+1].api_stype=stype;});
@@ -103,7 +113,17 @@ test('adaptive manual forks use one exit per point instead of adding incompatibl
   assert.equal(summary.arrival.probability,1);
   const arrival=W.routeArrival({route},selected,true);assert.equal(arrival.value,'固定到达');
   assert.match(arrival.note,/能动分歧：A 点选 D，C 点选 D/);
-  assert.equal(all(arrivalNote(h,arrival),n=>n.type==='li').length,2);
+  const {setLocale}=require('../../src/shared/i18n');
+  const original=JSON.stringify(arrival);
+  try{
+    for(const [locale,expected] of [['zh-CN','能动分歧：A 点选 D，C 点选 D'],['zh-TW','能動分歧：在 A 點選擇 D，在 C 點選擇 D'],['ja-JP','能動分岐：AマスでDを選択、CマスでDを選択']]){
+      setLocale(locale);
+      const tree=arrivalNote(h,arrival);
+      assert.equal(text(all(tree,n=>n.type==='small')[0]),expected);
+      assert.equal(all(tree,n=>n.type==='li').length,2);
+      assert.equal(JSON.stringify(arrival),original);
+    }
+  }finally{setLocale('zh-CN');}
 });
 
 test('adaptive single fixed paths stay compact and unknown Boss odds remain unknown',()=>{

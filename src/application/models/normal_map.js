@@ -211,6 +211,10 @@ function adaptiveArrivalRows(branches,total){
   if(Number.isFinite(total)&&sum>total+1e-8)rows=rows.map(row=>({...row,probability:null}));
   return rows;
 }
+// Keep the plain note for API consumers and the exact exits for localized UI rendering.
+function choiceNotes(playerChoices){
+  return playerChoices.length?[{playerChoices,text:`能动分歧：${playerChoices.map(p=>`${p.from} 点选 ${p.to}`).join('，')}`}]:[];
+}
 function routeArrivalResult(report,selected,ready,target='boss'){
   const label='按既定路线抵达目标';
   if(!selected)return {label,value:'请选择路线',note:'',tone:'pending',warnings:[]};
@@ -226,7 +230,7 @@ function routeArrivalResult(report,selected,ready,target='boss'){
     const notes=strategy.eligible?[
       ...(selected.strategy.arrivalNote?[{text:selected.strategy.arrivalNote.replace('{branches}',branches)}]:[]),
       ...strategy.branches.filter(b=>b.probability>0).sort((a,b)=>b.probability-a.probability).map(b=>({nodes:b.nodes,probability:b.probability,value:`${Math.round(b.probability*1000)/10}%`})),
-      ...(manual.length?[{text:`能动分歧：${manual.map(p=>`${p.from} 点选 ${p.to}`).join('，')}`}]:[])]:
+      ...choiceNotes(manual)]:
       [{text:`需全队${speedNames[selected.strategy.minimumSpeed]}统一${selected.strategy.radarCarriers?`、至少 ${selected.strategy.radarCarriers} 艘携带电探`:''}；当前速力：${speedNames[route.speed?.fleetSpeed]||'待确认'}。请补全或调整舰娘及提速装备。`}];
     return withArrivalNotes({label,usable:strategy.eligible,value:strategy.eligible?'固定到达':route.speed?.status==='unknown'?'条件待确认':'流派条件未满足',
       tone:strategy.eligible?'good':'warning',warnings:strategy.eligible?[]:plans.routeDiagnostics(route,selected).warnings},notes);
@@ -241,7 +245,7 @@ function routeArrivalResult(report,selected,ready,target='boss'){
       value:total===1?'固定到达':total===0?(target==='boss'?'无法抵达 Boss':'无法抵达目标'):Number.isFinite(total)?`到达概率 ${percent(total)}`:'到达率待确认',
       tone:total===1?'good':'warning',unreachable:total===0,warnings:total===0?plans.routeDiagnostics(route,{...selected,paths:[adaptive.best.nodes]}).warnings:[]},
       [...branches.map(b=>({nodes:b.nodes,probability:b.probability,value:b.probability===null?'待确认':percent(b.probability)})),
-        ...(manual.length?[{text:`能动分歧：${manual.map(p=>`${p.from} 点选 ${p.to}`).join('，')}`}]:[])]);
+        ...choiceNotes(manual)]);
   }
   if(selected.paths){
     const grouped=plans.optionPlanning(route,selected),probability=grouped.chance.probability;
@@ -262,7 +266,7 @@ function routeArrivalResult(report,selected,ready,target='boss'){
         ...(Number.isFinite(total)&&Number.isFinite(probability)&&total-probability>1e-9?[{text:'总到达概率包含其他可抵达目标的分支'}]:[]),
         ...branches.sort((a,b)=>(b.chance.probability??-1)-(a.chance.probability??-1))
           .map(b=>({nodes:b.nodes,probability:b.chance.probability,value:b.chance.probability===null?'待确认':percent(b.chance.probability)})),
-        ...(manual.length?[{text:`能动分歧：${manual.map(p=>`${p.from} 点选 ${p.to}`).join('，')}`}]:[])]);
+        ...choiceNotes(manual)]);
   }
   const observed=plans.pathChance(route,nodes);
   // Re-evaluate with candidate LoS and known propulsion rules. "Estimated"
@@ -281,12 +285,18 @@ function routeArrivalResult(report,selected,ready,target='boss'){
   // Never sum independently optimized recommendations (their fleets differ).
   if(selected.arrivalMode==='boss'){
     const arrival=plans.bossArrivalChance(route,selected),total=arrival.probability;
-    const pathNote=chance.probability===null?'所选路线概率待确认':chance.probability===0?
-      '当前编成无法走所选路线':chance.probability>=1-1e-9?'':`所选路线 ${percent(chance.probability)}`;
-    return {label,usable:Number.isFinite(total)&&total>0,probability:total,probabilityText:total>0&&total<1?percent(total):null,hasOtherBranches:Number.isFinite(total)&&Number.isFinite(chance.probability)&&total-chance.probability>1e-9,value:total===1?'固定到达':Number.isFinite(total)?
-      total===0?'无法抵达 Boss':`到达概率 ${percent(total)}`:'到达率待确认',
-      note:[pathNote,...(Number.isFinite(total)&&Number.isFinite(chance.probability)&&total-chance.probability>1e-9?['总到达概率包含其他可抵达目标的分支']:[]),...(arrival.playerChoices.length?[`能动分歧：${arrival.playerChoices.map(p=>`${p.from} 点选 ${p.to}`).join('，')}`]:[])].filter(Boolean).join('\n'),
-      tone:total===1?'good':'warning',unreachable:total===0,warnings};
+    const hasOtherBranches=Number.isFinite(total)&&Number.isFinite(chance.probability)&&total-chance.probability>1e-9;
+    const notes=[];
+    if(chance.probability===null)notes.push({text:'所选路线概率待确认'});
+    else if(chance.probability===0)notes.push({text:'当前编成无法走所选路线'});
+    else if(chance.probability<1-1e-9){
+      const pathChance=percent(chance.probability);
+      notes.push({text:`所选路线 ${pathChance}`,pathChance});
+    }
+    if(hasOtherBranches)notes.push({text:'总到达概率包含其他可抵达目标的分支'});
+    return withArrivalNotes({label,usable:Number.isFinite(total)&&total>0,probability:total,probabilityText:total>0&&total<1?percent(total):null,
+      hasOtherBranches,value:total===1?'固定到达':Number.isFinite(total)?total===0?'无法抵达 Boss':`到达概率 ${percent(total)}`:'到达率待确认',
+      tone:total===1?'good':'warning',unreachable:total===0,warnings},[...notes,...choiceNotes(arrival.playerChoices)]);
   }
   if(chance.probability===1)return {label,usable:true,probability:1,value:'固定到达',note:playerChoice?'能动分岐请按所选路线选择出口':'',tone:'good',warnings};
   if(chance.probability!==null)return {label,usable:chance.probability>0,probability:chance.probability,probabilityText:chance.probability>0?percent(chance.probability):null,unreachable:chance.probability===0,value:chance.probability===0?'无法沿此路线到达':`到达概率 ${percent(chance.probability)}`,

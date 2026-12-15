@@ -38,6 +38,28 @@ test('each route has one direct button for its actual winner, with no nested alt
     }finally{setLocale('zh-CN');}
   }
 });
+test('an adaptive route localizes its pending caption and path without becoming a manual option',()=>{
+  const fallback=plans.recommendedOptions('4-5').find(o=>o.fallback);
+  const props={area:'4-5',value:fallback.key,options:[fallback]},ui=hooks(picker,props);
+  try{
+    for(const [locale,name,caption,blocked] of [
+      ['zh-CN','自适应路线','按舰队寻找可达路线','无可达分支'],
+      ['zh-TW','自適應路線','依艦隊編成尋找可抵達的路線','無可達分支'],
+      ['ja-JP','自動調整ルート','艦隊編成に応じて到達可能なルートを検索','到達可能な分岐なし']
+    ]){
+      setLocale(locale);props.options=[fallback];
+      assert.equal(text(ui.byClass('paa-wb-route-name')),name);
+      assert.equal(text(ui.byClass('paa-wb-route-path')),caption);
+      props.options=[{...fallback,displayPathLabel:'无可达分支'}];
+      assert.equal(text(ui.byClass('paa-wb-route-path')),blocked);
+      props.options=[{...fallback,displayPathLabel:'A→D→H→T'}];
+      assert.equal(text(ui.byClass('paa-wb-route-path')),'A→D→H→T');
+      ui.find(n=>n.props['aria-haspopup']==='dialog').props.onClick();
+      assert.equal(ui.find(n=>n.props.role==='option'),undefined);
+      assert.equal(picker.routeNeighbor(props.options,fallback.key,'',1),null);
+    }
+  }finally{setLocale('zh-CN');}
+});
 test('arrows skip other members of the same route, failed groups, special objectives and other stages',()=>{
   const options=[{...first,status:'notFound'},{...winner,status:'available',groupWinner:true},last,
     ...['quest','training','resource','saury'].map(routeCategory=>({key:routeCategory,routeCategory,groupKey:first.key,combat:combat(5)})),
@@ -60,13 +82,21 @@ test('matching objective rates outrank missing data and combat tiers, but unrela
   assert.match(picker.questNote(options[1]),/缺少可比较/);assert.equal(picker.questNote(options[1]),picker.questNote(options[0]));
   assert(!picker.questNote(options[1]).includes('%'));
   assert.match(picker.questNote(options[2]),/0%/);
-  for(const [locale,compared,limited,arrival] of [['zh-CN','比较','保守','安全到达任务终点'],['zh-TW','比較','保守','安全抵達任務終點'],['ja-JP','比較','到達を優先','終点まで無事に到達']]){
+  for(const [locale,compared,limited,arrival,perSortie,manual] of [
+    ['zh-CN','比较','优先选择','安全抵达任务目标点','每次出击','手选路线'],
+    ['zh-TW','比較','優先選擇','安全抵達任務目標點','每次出擊','手動選擇的路線'],
+    ['ja-JP','比較','到達を優先','目的地に無事に到達','1回の出撃','手動で選択したルート']
+  ]){
     setLocale(locale);
     try{
       assert(picker.questNote({row:{adaptiveNote:'compared'}}).includes(compared));
       const transport=picker.questNote({row:{adaptiveNote:'arrival'}});assert(transport.includes(arrival));assert(!/%|胜率|勝率/.test(transport));
       const note=picker.questNote({row:{adaptiveNote:'limited'}});assert(note.includes(limited));assert(!note.includes('0%'));
-      assert.match(picker.questNote(options[3],true),/31%/);
+      for(const selected of [true,false]){
+        const message=picker.questNote(options[3],selected);
+        assert(message.includes(perSortie));assert.equal(message.includes(manual),selected);
+        assert.match(message,/31%/);assert(!message.includes('{rate}'));
+      }
     }finally{setLocale('zh-CN');}
   }
 });

@@ -554,7 +554,7 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-enemy-detail-stats dt,.paa-enemy-detail-stats dd{margin:0;line-height:1.4}.paa-enemy-detail-stats dt{color:var(--paa-muted)}.paa-enemy-detail-stats dd{color:var(--paa-text);font-variant-numeric:tabular-nums}
 .paa-enemy-detail-footer{display:contents}.paa-enemy-detail-equipment,.paa-enemy-detail-mechanisms{display:flex;align-self:start;align-items:center;flex-wrap:wrap;gap:4px}.paa-enemy-detail-gear{display:flex;align-items:center;min-width:0}.paa-enemy-detail-gear .paa-equipment-icon{width:24px;height:24px;flex:0 0 24px}.paa-enemy-detail-pending{margin:0;color:var(--paa-muted)}
 .paa .paa-route-option:disabled{opacity:.48;cursor:not-allowed}.paa-route-option{min-width:0}.paa-route-option-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 6px;font-size:14px}
-.paa-route-option-head>span{min-width:0;overflow-wrap:anywhere}.paa-route-option-head small{flex:none;white-space:nowrap}
+.paa-route-option-head>span,.paa-route-option-head small{min-width:0;overflow-wrap:anywhere}
 .paa-route-option-head small,.paa-route-option-path{font-size:11px;color:var(--paa-muted);font-weight:400}
 .paa-route-option-head .paa-balance-tier{flex:none;font-size:11px;line-height:17px;font-weight:600}
 .paa-route-option-head .paa-balance-tier svg{width:11px;height:11px}

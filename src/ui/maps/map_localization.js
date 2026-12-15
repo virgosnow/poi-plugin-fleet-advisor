@@ -14,9 +14,16 @@ function routeName(option){
   const item=routeNames[option.key],name=option.name||'';
   if(item&&item.source===name){
     const locale=getLocale();
-    return locale==='ja-JP'?item.ja:locale==='zh-TW'?item.zhTW:name;
+    return locale==='ja-JP'?item.ja:locale==='zh-TW'?item.zhTW:item.zhCN||name;
   }
   return t(name);
+}
+function arrivalMessage(row){
+  if(row.playerChoices?.length){
+    const choices=row.playerChoices.map(({from,to})=>t('{from} 点选 {to}',{from,to}));
+    return t('能动分歧：{choices}',{choices:choices.join(getLocale()==='ja-JP'?'、':'，')});
+  }
+  return row.pathChance?t('所选路线 {chance}',{chance:row.pathChance}):t(row.text);
 }
 function phaseLabel(label){
   const match=/^第\s*(\d+)\s*阶段$/.exec(String(label||''));
@@ -39,4 +46,4 @@ function enemyName(enemy){
     getLocale()==='zh-TW'?(enemyNamesTW[String(id)]||original):original;
 }
 function airbaseName(base){return base?.nameIsFallback?t('map.airbaseName',{number:base.id}):base?.name||'';}
-module.exports={routeName,phaseLabel,airState,enemyName,airbaseName};
+module.exports={routeName,arrivalMessage,phaseLabel,airState,enemyName,airbaseName};

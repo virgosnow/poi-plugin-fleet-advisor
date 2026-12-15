@@ -142,7 +142,10 @@ module.exports=function createRoutePicker(React){
     const isExpanded=group=>groups.length===1||(sections[group.phase]??
       (group.phase===currentPhase||group.phase===selected?.phase||!currentPhase&&group===groups[0]));
     const toggle=(id,open)=>setExpanded({context,sections:{...sections,[id]:!open}});
-    const path=routeFormula;
+    const path=option=>{
+      const label=routeFormula(option);
+      return label==='无可达分支'?t('map.noRoute'):label==='按舰队寻找可达路线'?t(label):label;
+    };
     return h('div',{className:'paa-area-picker paa-wb-route-picker','data-kind':'route'},
       h('div',{className:'paa-area-anchor',ref:anchor,'data-has-selection':!!value,'data-mute-hover':muteHover||undefined,onKeyDown:keys,
         onClickCapture:e=>{if(!e.target?.closest?.('.paa-route-clear'))picker.guardClick(e);},onPointerEnter:picker.enter,
@@ -152,7 +155,7 @@ module.exports=function createRoutePicker(React){
           onClick:()=>{if(!disabled&&!hidden)picker.click();}},
           h('span',{className:'paa-picker-title'},t('路线')),
           h('span',{className:'paa-wb-route-name'},selected?localized.routeName(selected):t('选择路线')),
-          selected?h('span',{className:'paa-wb-route-path'},`${selected.phaseLabel?localized.phaseLabel(selected.phaseLabel)+'　':''}${path(selected)==='无可达分支'?t('map.noRoute'):path(selected)}`):null,
+          selected?h('span',{className:'paa-wb-route-path'},`${selected.phaseLabel?localized.phaseLabel(selected.phaseLabel)+'　':''}${path(selected)}`):null,
           h('span',{className:'paa-area-chevron','aria-hidden':true})),
         value?h('button',{className:'paa-route-clear',type:'button',disabled:disabled||hidden,'aria-label':t('取消路线选择'),
           onPointerEnter:e=>{if(e.pointerType==='mouse')picker.cancelPendingHover();},
@@ -169,7 +172,7 @@ module.exports=function createRoutePicker(React){
                 h('span',{className:'paa-route-option-head'},h('span',null,localized.routeName(option)),
                   combatScore(option)?renderCombatBalance.renderTier(h,option.combat):
                     h('small',null,t(option.status==='notFound'?'上次未找到方案':option.status==='unconfirmed'?'方案待确认':option.combat?.status==='pending'?'计算中':option.combat?'暂不可评估':''))),
-                h('span',{className:'paa-route-option-path'},path(option)==='无可达分支'?t('map.noRoute'):path(option)));
+                h('span',{className:'paa-route-option-path'},path(option)));
               const regular=group.options.filter(option=>!specialRoute(option));
               const tasks=['quest','training','resource','saury'].map(kind=>({kind,options:group.options.filter(option=>category(option)===kind)})).filter(section=>section.options.length);
               return h('section',{key:group.phase,role:'group','aria-label':localized.phaseLabel(group.label),className:'paa-route-group'},
