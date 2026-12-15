@@ -22,31 +22,29 @@ function hooks(create,props){
 }
 const guides=plans.recommendedOptions('1-5').filter(o=>!o.saury&&!o.fallback);
 const [other,first,last,winner]=guides;
-test('a folded route shows the actual winner; only expanding it exposes alternative concrete keys in all locales',()=>{
-  const options=[first,{...winner,name:'winner',displayPathLabel:'D→G→J',status:'available'},last];
-  for(const [locale,label] of [['zh-CN','其他打法'],['zh-TW','其他打法'],['ja-JP','他の編成案']]){
+test('each route has one direct button for its actual winner, with no nested alternatives in any locale',()=>{
+  const selected={...winner,displayPathLabel:'D→G→J',status:'available'},options=[first,selected,last];
+  assert.strictEqual(picker.routeGroups(options)[0].options[0],selected);
+  for(const [locale,label] of [['zh-CN','右路驱逐流'],['zh-TW','右路驅逐流'],['ja-JP','右・駆逐艦編成']]){
     setLocale(locale);
     try{
       const calls=[],ui=hooks(picker,{area:'1-5',options,value:last.key,onChange:key=>calls.push(key)});
       ui.find(n=>n.props['aria-haspopup']==='dialog').props.onClick();
-      const rows=()=>all(ui.render(),n=>n.props.role==='option');
-      assert.deepEqual(rows().map(n=>n.props.key),[winner.key,last.key]);
-      assert.match(text(rows()[0]),/winner.*D→G→J/);
-      const toggle=()=>ui.byClass('paa-route-phase-toggle paa-route-variants-toggle');
-      assert(text(toggle()).includes(label));assert.equal(toggle().props['aria-expanded'],false);
-      toggle().props.onClick();assert.equal(toggle().props['aria-expanded'],true);
-      assert.deepEqual(rows().map(n=>n.props.key),[winner.key,first.key,last.key]);
-      toggle().props.onClick();assert.equal(rows().length,2);assert.deepEqual(calls,[]);
-      toggle().props.onClick();rows()[1].props.onClick();assert.deepEqual(calls,[first.key]);
+      const list=ui.find(n=>n.props.role==='listbox'),buttons=all(list,n=>n.type==='button');
+      assert.deepEqual(buttons.map(n=>n.props.key),[winner.key,last.key]);
+      assert(buttons.every(n=>n.props.role==='option'&&n.props.tabIndex===0));
+      assert.equal(text(buttons[0]),label+'D→G→J');
+      assert.deepEqual(calls,[]);buttons[0].props.onClick();assert.deepEqual(calls,[winner.key]);
     }finally{setLocale('zh-CN');}
   }
 });
-test('arrows skip folded siblings, failed groups, special objectives and other stages',()=>{
+test('arrows skip other members of the same route, failed groups, special objectives and other stages',()=>{
   const options=[{...first,status:'notFound'},{...winner,status:'available',groupWinner:true},last,
     ...['quest','training','resource','saury'].map(routeCategory=>({key:routeCategory,routeCategory,groupKey:first.key,combat:combat(5)})),
     {key:'later',groupKey:first.key,phase:'gauge2'}];
   const next=key=>picker.routeNeighbor(options,key,'',1);
   assert.equal(next(last.key),winner.key);assert.equal(next(winner.key),last.key);
+  assert.equal(picker.routeGroups(options,'',first.key)[0].options[0].key,winner.key,'a blocked selection cannot hide a usable winner');
   assert.equal(next('resource'),null);assert.equal(next('training'),null);
   assert.equal(next('quest'),null);assert.equal(next('saury'),null);
   delete options[1].status;delete options[1].groupWinner;

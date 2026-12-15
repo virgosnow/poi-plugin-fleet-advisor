@@ -1093,8 +1093,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         const draftSnapshot=draft&&routeDraftCombatSnapshots.current.get(draft);
         const draftValid=draft?.usable&&draft.revision===revision&&draft.fleet===fleet&&draftSnapshot?.info===store.info&&draftSnapshot?.master===store.const&&
           (o.key!==mapRoute||Array.isArray(draft.slots)&&JSON.stringify(W.scheme(draft.slots,fleet))===JSON.stringify(W.scheme(slots,fleet)));
-        const deferred=!saved&&o.groupKey&&choices.some(c=>c.groupKey===o.groupKey&&c.questContext===conditionKey);
-        const option={...saved,...o,...(saved?.adaptivePlan?{nodes:saved.nodes}:{}),...(deferred?{status:'notSearched'}:{}),
+        const option={...saved,...o,...(saved?.adaptivePlan?{nodes:saved.nodes}:{}),
           combat:draftValid?draft.combat:routeCombatResults[o.key],...(draft?.usable&&o.key!==mapRoute&&draft.revision===revision&&draft.fleet===fleet?{status:'available'}:{}),displayPaths:undefined,displayPathLabel:undefined,
           ...(rows.length&&saved?.displayPaths?{name:saved.name||o.name,presetName:o.name,label:saved.label,pathLabel:saved.pathLabel,displayPaths:saved.displayPaths,displayPathLabel:saved.displayPathLabel||saved.pathLabel}:{})};
         return o.key===mapRoute&&!dirty&&report.valid&&report.route?.area===area?

@@ -57,9 +57,8 @@ function representatives(options,value){
     if(members.length===1)return members[0];
     // Group before ranking: an unsearched sibling must never become a shortcut
     // destination just because the winner has no combat forecast yet.
-    const chosen=members.find(o=>o.key===value)||members.find(o=>o.groupWinner)||
+    return members.find(o=>o.key===value&&!routeBlocked(o))||members.find(o=>o.groupWinner&&!routeBlocked(o))||
       members.find(o=>!routeBlocked(o)&&(o.row||o.status==='available'))||members.find(routeBlocked)||members[0];
-    return {...chosen,variants:members.filter(o=>o!==chosen)};
   });
 }
 function routeGroups(options,currentPhase,value){
@@ -126,7 +125,7 @@ module.exports=function createRoutePicker(React){
       let next=e.key==='Home'?0:e.key==='End'?buttons.length-1:i+direction;
       const grid=e.target.closest?.('.paa-route-options');
       if(grid&&['ArrowDown','ArrowUp'].includes(e.key)){
-        const siblings=[...grid.querySelectorAll('[role=option]:not([data-variant])')].filter(button=>!button.disabled),at=siblings.indexOf(e.target);
+        const siblings=[...grid.querySelectorAll('[role=option]:not(:disabled)')],at=siblings.indexOf(e.target);
         if(at>=0){
           const columns=grid.ownerDocument.defaultView.getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;
           const target=siblings[at+direction*columns];
@@ -166,21 +165,11 @@ module.exports=function createRoutePicker(React){
           h('div',{className:'paa-area-regions paa-route-list',role:'listbox','aria-label':t('推荐路线')},
             ...groups.map(group=>{
               const expanded=isExpanded(group),id=`paa-routes-${area}-${group.phase}`;
-              const row=(option,visible=expanded,variant=false)=>h('button',{key:option.key,type:'button',className:'paa-route-option',role:'option','data-variant':variant||undefined,disabled:routeBlocked(option),tabIndex:visible&&!routeBlocked(option)?0:-1,'aria-selected':option.key===value,onClick:()=>{if(visible&&!routeBlocked(option))choose(option.key);}},
+              const row=(option,visible)=>h('button',{key:option.key,type:'button',className:'paa-route-option',role:'option',disabled:routeBlocked(option),tabIndex:visible&&!routeBlocked(option)?0:-1,'aria-selected':option.key===value,onClick:()=>{if(visible&&!routeBlocked(option))choose(option.key);}},
                 h('span',{className:'paa-route-option-head'},h('span',null,localized.routeName(option)),
                   combatScore(option)?renderCombatBalance.renderTier(h,option.combat):
-                    h('small',null,t(option.status==='notFound'?'上次未找到方案':option.status==='unconfirmed'?'方案待确认':option.status==='notSearched'?'选择后计算':option.combat?.status==='pending'?'计算中':option.combat?'暂不可评估':''))),
+                    h('small',null,t(option.status==='notFound'?'上次未找到方案':option.status==='unconfirmed'?'方案待确认':option.combat?.status==='pending'?'计算中':option.combat?'暂不可评估':''))),
                 h('span',{className:'paa-route-option-path'},path(option)==='无可达分支'?t('map.noRoute'):path(option)));
-              const strategy=option=>{
-                if(!option.variants)return row(option);
-                const variantId=`${id}-variants-${option.groupKey}`,shown=!!sections[variantId];
-                return h('div',{key:variantId,className:'paa-route-strategies'},row(option),
-                  h('button',{type:'button',className:'paa-route-phase-toggle paa-route-variants-toggle',tabIndex:expanded?0:-1,
-                    'aria-expanded':shown,'aria-controls':variantId,onClick:()=>toggle(variantId,shown)},
-                    chevron(shown),t('map.otherStrategies',{count:option.variants.length})),
-                  h('div',{id:variantId,className:'paa-route-variants',hidden:!shown},
-                    shown?option.variants.map(other=>row(other,expanded,true)):null));
-              };
               const regular=group.options.filter(option=>!specialRoute(option));
               const tasks=['quest','training','resource','saury'].map(kind=>({kind,options:group.options.filter(option=>category(option)===kind)})).filter(section=>section.options.length);
               return h('section',{key:group.phase,role:'group','aria-label':localized.phaseLabel(group.label),className:'paa-route-group'},
@@ -190,7 +179,7 @@ module.exports=function createRoutePicker(React){
                   h('small',{className:'paa-route-phase-count'},t('map.routeCount',{count:group.options.length}))):null,
                 h('div',{id,className:'paa-collapse','data-open':expanded,'aria-hidden':!expanded,inert:expanded?undefined:''},
                   h('div',{className:'paa-collapse-clip'},
-                    regular.length?h('div',{className:'paa-route-options'},...regular.map(strategy)):null,
+                    regular.length?h('div',{className:'paa-route-options'},...regular.map(option=>row(option,expanded))):null,
                     ...tasks.map(({kind,options})=>{const taskId=`${id}-${kind}`,taskOpen=!!sections[taskId];
                       return h('div',{key:kind,className:'paa-route-task-section'},
                         h('button',{type:'button',className:'paa-route-phase-toggle paa-route-task-toggle','aria-expanded':taskOpen,'aria-controls':taskId,onClick:()=>toggle(taskId,taskOpen)},
