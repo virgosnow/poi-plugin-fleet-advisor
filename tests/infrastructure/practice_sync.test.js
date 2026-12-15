@@ -48,7 +48,11 @@ test('a battle result during a background read discards the stale response and k
 test('expired lists and fleets refresh without clearing the previous lineup',async()=>{
   const f=fixture();await f.sync.tick();await f.sync.tick();const previous=f.state.opponents[0].ships;
   f.advance(5*60*1000-1);assert.equal((await f.sync.tick()).status,'cached');
-  f.advance(1);let seen;f.reader.read=async args=>{seen=f.state.opponents[0].ships;return args.kind==='practice'?{list:{api_list:[{api_enemy_id:5}]}}:{enemy:{api_member_id:args.enemyId,api_deck:{api_ships:[{api_ship_id:11}]}}};};
+  assert.equal(f.sync.isCached('session',f.state),true);assert.equal(f.sync.isCached('new',f.state),false);
+  assert.equal(f.sync.isCached('session',{...f.state,needsProfileRefresh:true}),false);
+  f.advance(1);assert.equal(f.sync.isCached('session',f.state),false);
+  assert.equal(f.sync.isCached('session',{...f.state,listUpdatedAt:5*60*1000}),false,'expired enemy details require a refresh');
+  let seen;f.reader.read=async args=>{seen=f.state.opponents[0].ships;return args.kind==='practice'?{list:{api_list:[{api_enemy_id:5}]}}:{enemy:{api_member_id:args.enemyId,api_deck:{api_ships:[{api_ship_id:11}]}}};};
   assert.equal((await f.sync.tick()).status,'ready');assert.equal(seen,previous);
   assert.equal((await f.sync.tick()).status,'ready');assert.equal(seen,previous);assert.equal(f.state.opponents[0].ships[0].api_ship_id,11);
   assert.equal((await f.sync.tick()).status,'cached');

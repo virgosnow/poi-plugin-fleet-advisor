@@ -115,6 +115,10 @@ class BasicDataSync{
     if(!this.presets){this.pending.add('presets');this.attempted.delete('presets');}
     this.pending.add('missions');this.attempted.delete('missions');this.retries.clear();this.revision++;}
   dispose(){this.closed=true;this.abort?.abort();}
+  isCached(sessionKey,store){
+    return !this.closed&&!this.running&&!!sessionKey&&this.session===sessionKey&&!!this.key&&this.key===account(store)&&
+      !this.pending.size&&this.missionPeriod===expeditionPeriod(this.now());
+  }
   async tick(){
     if(this.closed||this.running)return {status:'deferred'};this.running=true;
     let kind=null,revision=null,key=null,sessionKey=null;

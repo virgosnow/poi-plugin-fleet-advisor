@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 // Exercise the real entry point, observers, coordinators and read scheduler.
 // Only the game-frame transport and unrelated host services are doubles.
 function fixture(initialAccount=null){
-  const entry=path.resolve(__dirname,'../../index.js'),out={},timers=new Set(),listeners=new Map(),calls=[];
+  const entry=path.resolve(__dirname,'../../index.js'),out={},timers=new Set(),listeners=new Map(),calls=[],diagnostics=[],probes=[];
   const state={info:{basic:initialAccount?{api_member_id:initialAccount}:null,quests:{activeQuests:{}},fleets:[]}},snapshots=new Map();
   let doc=1,reader=null,service=null,api=null,holdQuest=null,holdIdentity=null,version=1;
   const window={document:{},getStore:()=>state,
@@ -14,8 +14,9 @@ function fixture(initialAccount=null){
   const taskId=()=>Number(state.info.basic.api_member_id)*100+version;
   class FakeReader{
     constructor(){reader=this;this.sessionKey=null;this.verifiedSessionKey=null;this.closed=false;}
-    async context(){const sessionKey=key();this.sessionKey=sessionKey;
-      return {ready:!!sessionKey,idle:!!sessionKey,compatible:!!sessionKey,sessionKey,identityVerified:!!sessionKey&&this.verifiedSessionKey===sessionKey};}
+    async context({cached=false}={}){const sessionKey=key();this.sessionKey=sessionKey;probes.push(cached?'session':'live');
+      return {ready:!!sessionKey,idle:!!sessionKey&&!cached&&!this.busy,compatible:!!sessionKey,sessionKey,
+        identityVerified:!!sessionKey&&this.verifiedSessionKey===sessionKey,backoff:this.backoff,blocked:this.blocked};}
     async read({kind,sessionKey}){
       calls.push({kind,sessionKey});if(kind==='identity'&&holdIdentity)await holdIdentity.promise;
       this.verifiedSessionKey=sessionKey;
@@ -47,6 +48,7 @@ function fixture(initialAccount=null){
   class ExpeditionProgress{view(){return {}} observe(){} acceptMissions(){return true} dispose(){}}
   class Service{
     constructor(args){service=this;this.getStore=args.getStore;this.persistenceReady=false;this.activeJobId=null;
+      this.diagnosticLogs={migrateRuns(){},sync:code=>diagnostics.push(code)};
       this.questProgress={getQuestSnapshot:key=>snapshots.get(key)||null,saveQuestSnapshot:async(key,value)=>{snapshots.set(key,JSON.parse(JSON.stringify(value)));}};
       this.questProgressObserver={snapshot(){return null},restore(){},remember(){calls.push({kind:'progress-remember',account:state.info.basic?.api_member_id})},resetSession(){calls.push({kind:'progress-reset'})}};}
     reconcileQuestProgress(){} observeQuestProgress(){calls.push({kind:'progress-observe',account:state.info.basic?.api_member_id})} dispose(){} subscribe(){return ()=>{}}
@@ -71,7 +73,7 @@ function fixture(initialAccount=null){
   const setInterval=fn=>{timers.add(fn);return fn},clearInterval=fn=>timers.delete(fn);
   vm.runInNewContext(fs.readFileSync(entry,'utf8'),{exports:out,require:mockedRequire,window,setInterval,clearInterval,__dirname:path.dirname(entry)});
   const flush=()=>new Promise(resolve=>setImmediate(resolve));
-  return {out,state,calls,window,get api(){return api},get reader(){return reader},get service(){return service},
+  return {out,state,calls,window,probes,diagnostics,get api(){return api},get reader(){return reader},get service(){return service},
     start(){out.pluginDidLoad()},stop(){return out.pluginWillUnload()},setVersion(v){version=v},
     login(account){doc++;state.info.basic={api_member_id:account};listeners.get('game.start')?.({});},
     switchWithoutEvent(account){doc++;state.info.basic={api_member_id:account};},
@@ -90,6 +92,48 @@ test('practice reads start when its page becomes active after login',async t=>{
   await f.until(()=>f.api.getStore().practiceState.known&&f.calls.some(x=>x.kind==='practice-enemy'));
   assert.deepEqual(f.api.getStore().questState.tasks.map(x=>x.api_no),[101]);
   assert.deepEqual(new Set(f.calls.map(x=>x.kind).filter(kind=>!kind.startsWith('progress-'))),new Set(['identity','mapinfo','presets','missions','quest','practice','practice-enemy']));
+});
+
+test('idle rounds probe the session once, but dirty data still requires live preflight and post-read guards',async t=>{
+  const f=fixture(1);f.start();t.after(()=>f.stop());f.api.setQuestPageActive('practice',true);
+  await f.until(()=>f.diagnostics.includes('practice_cached')&&f.calls.some(x=>x.kind==='missions'));
+  const cached=()=>f.diagnostics.filter(code=>code.endsWith('_cached'));
+  f.probes.length=0;await f.tick(3);
+  assert.deepEqual(f.probes,['session','session','session']);assert.deepEqual(cached(),['quest_cached','practice_cached']);
+  f.response({path:'/kcsapi/api_req_practice/battle_result',body:{api_win_rank:'A'}});
+  f.reader.busy=true;await f.tick();assert.equal(f.probes.at(-1),'live');
+  assert.equal(f.calls.filter(x=>x.kind==='practice').length,1);
+  f.reader.busy=false;await f.tick();assert.deepEqual(f.probes.slice(-2),['live','session']);
+  assert.equal(f.calls.filter(x=>x.kind==='practice').length,2);
+  await f.tick(2);assert.deepEqual(cached(),['quest_cached','practice_cached','practice_cached']);
+  f.response({path:'/kcsapi/api_req_mission/result',body:{api_clear_result:1}});
+  f.reader.backoff=true;f.probes.length=0;await f.tick();f.reader.backoff=false;f.reader.blocked=true;await f.tick();
+  assert.deepEqual(f.probes,['session','session']);assert.equal(f.calls.filter(x=>x.kind==='missions').length,1);
+  f.reader.blocked=false;await f.tick();assert.equal(f.calls.filter(x=>x.kind==='missions').length,2);
+  assert.deepEqual(cached().slice(3),['quest_cached','practice_cached']);
+});
+
+test('losing verification mid-round stops later channels until the next identity check',async t=>{
+  const f=fixture(1);f.start();t.after(()=>f.stop());await f.tick(5);
+  const read=f.reader.read.bind(f.reader);
+  f.reader.read=async args=>{
+    if(args.kind!=='missions')return read(args);
+    f.reader.verifiedSessionKey=null;return {deferred:true};
+  };
+  f.response({path:'/kcsapi/api_req_mission/result',body:{api_clear_result:1}});
+  f.api.setQuestPageActive('practice',true);await f.tick();assert(!f.calls.some(x=>x.kind==='practice'));
+  await f.tick();assert.equal(f.calls.filter(x=>x.kind==='identity').length,2);
+  assert.equal(f.calls.filter(x=>x.kind==='practice').length,1);
+});
+
+test('cached diagnostics replay on game.start, silent session changes and plugin restart',async t=>{
+  const f=fixture(1);f.start();t.after(()=>f.stop());
+  for(const [i,change] of [()=>{},()=>f.login(1),()=>f.switchWithoutEvent(2),async()=>{await f.stop();f.start();}].entries()){
+    await change();await f.tick(6);
+    assert.equal(f.diagnostics.filter(code=>code==='quest_cached').length,i+1);
+    assert.equal(f.calls.filter(x=>x.kind==='quest').length,i+1);
+    assert.deepEqual(f.api.getStore().questState.tasks.map(x=>x.api_no),[i<2?101:201]);
+  }
 });
 
 test('plugin starts before login and reacts to game.start without opening a task panel',async t=>{

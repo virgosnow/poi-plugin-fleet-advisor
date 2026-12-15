@@ -34,9 +34,11 @@ class QuestAutoRead {
     if(this.closed||snapshot?.version!==1||!Array.isArray(snapshot.consumed))return;
     for(const key of snapshot.consumed)if(typeof key==='string'&&key.trim())this.consumed.add(key);
   }
+  // Losing the game frame breaks stability, but is not proof of a new login.
+  suspend(){this.stable=null;this.operation?.controller.abort();}
   resetSession(){
     if(this.closed)return;
-    this.generation++;this.stable=null;this.consumed.clear();this.retryKey=null;this.retryCount=0;this.retryAt=0;this.operation?.controller.abort();
+    this.generation++;this.suspend();this.consumed.clear();this.retryKey=null;this.retryCount=0;this.retryAt=0;
   }
   failure(key){
     if(this.retryKey!==key){this.retryKey=key;this.retryCount=0;}

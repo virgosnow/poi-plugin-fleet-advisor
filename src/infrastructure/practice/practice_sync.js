@@ -26,6 +26,10 @@ class PracticeSync{
     this.retries.set(attempt,{count,at:retry.exhausted(count)?Infinity:this.now()+retry.retryDelay(count)});this.attempted.delete(attempt);}
   needsFleet(row){const age=this.now()-row.fleetUpdatedAt;return !row.ships||!Number.isFinite(row.fleetUpdatedAt)||age<0||age>=FLEET_REFRESH_MS;}
   needsList(state){const age=this.now()-state.listUpdatedAt;return this.listDirty||!state.known||state.needsProfileRefresh||!Number.isFinite(state.listUpdatedAt)||age<0||age>=FLEET_REFRESH_MS;}
+  isCached(sessionKey,state){
+    return !this.closed&&!this.running&&this.isActive()&&!!sessionKey&&this.session===sessionKey&&
+      this.period===cycle(this.now())&&!!state&&!this.needsList(state)&&!(state.opponents||[]).some(row=>this.needsFleet(row));
+  }
   suspend(){this.abort?.abort();}
   dispose(){this.closed=true;this.abort?.abort();}
   async tick(){

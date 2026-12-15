@@ -47,6 +47,14 @@ test('not ready, busy, unsafe compatibility or missing session resets stability'
   }
 });
 
+test('a skipped unsafe round breaks stability without clearing the retry budget',async()=>{
+  const f=fixture({read:async()=>{throw Error('temporary');}});await due(f);
+  f.model.suspend();assert.equal((await f.model.tick()).status,'waiting');
+  f.time(4000);assert.equal((await f.model.tick()).status,'failed');
+  f.model.suspend();assert.equal((await f.model.tick()).status,'backoff');
+  assert.equal(f.model.retryCount,1);assert.equal(f.model.retryAt,6000);
+});
+
 test('readiness fields require explicit true rather than truthy missing permissions',async()=>{
   const f=fixture({getContext:()=>({sessionKey:'opaque-session-a',ready:1,idle:true,compatible:true})});
   await due(f);assert.equal((await f.model.tick()).status,'unsafe');assert.equal(f.calls,0);

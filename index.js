@@ -46,6 +46,7 @@ function observeSession(context){
   if(!context?.ready||!context.sessionKey)return;
   const session=context.sessionKey;
   if(observedSession&&session!==observedSession){
+    syncDiagnostics.resetSession();
     sessionGeneration++;pendingHandoff=null;pendingProgressHandoff=null;questObserver?.resetSession();questAutoRead?.resetSession();
     practiceObserver?.resetSession();practiceSync?.reset();basicDataSync?.reset();service?.questProgressObserver?.resetSession?.();service?.sauryHistory?.resetSession?.();
   }
@@ -57,39 +58,54 @@ async function tickQuests(){
     const reader=questReader;if(!reader)return;
     const context=await reader.context({cached:true});
     if(reader!==questReader)return;
-    if(context.blocked||context.backoff){syncDiagnostics.report(context.blocked?'session_paused':'session_backoff');return;}
-    const session=context.ready?context.sessionKey:null;
-    if(session&&!context.identityVerified){
+    if(context.blocked||context.backoff||!context.ready||!context.compatible||!context.sessionKey){
+      questAutoRead?.suspend();
+      if(context.blocked||context.backoff)syncDiagnostics.report(context.blocked?'session_paused':'session_backoff');
+      return;
+    }
+    const session=context.sessionKey,generation=sessionGeneration;
+    const current=()=>reader===questReader&&sessionGeneration===generation;
+    const verified=()=>current()&&rawQuestReader?.sessionKey===session&&rawQuestReader.verifiedSessionKey===session;
+    if(!context.identityVerified){
       const identity=await reader.read({sessionKey:session,kind:'identity'});
-      if(reader!==questReader||!identity?.identityVerified)return;
+      if(!verified()||!identity?.identityVerified)return;
       // The workbench may have rendered while account verification was still
       // pending. Refresh it as soon as the already persisted history is safe.
       service?.emit?.({type:'sauryHistory'});
     }
-    if(session&&rawQuestReader?.verifiedSessionKey===session){
-      if(pendingProgressHandoff){const handoff=pendingProgressHandoff;pendingProgressHandoff=null;
-        try{if(handoff.sessionKey===session)service?.questProgressObserver?.restore?.(handoff,currentStore());}catch(error){/* Ignore unsafe handoffs. */}}
-      service?.questProgressObserver?.remember?.(currentStore());
+    if(!verified())return;
+    const store=currentStore();
+    if(pendingProgressHandoff){const handoff=pendingProgressHandoff;pendingProgressHandoff=null;
+      try{if(handoff.sessionKey===session)service?.questProgressObserver?.restore?.(handoff,store);}catch(error){/* Ignore unsafe handoffs. */}}
+    service?.questProgressObserver?.remember?.(store);
+    // Only skip probes when the entire round can finish synchronously. Never
+    // reuse this context for a read, after a handoff, or on a subsequent tick.
+    const checkPractice=questPages.has('practice')||practiceSync?.listDirty;
+    if(context.identityVerified&&!pendingHandoff&&basicDataSync.isCached(session,store)&&
+      questObserver.hasFreshComplete(store)&&(!checkPractice||practiceSync.isCached(session,store.practiceState))){
+      questAutoRead.cached(session);
+      syncDiagnostics.report('quest_cached');
+      if(checkPractice)syncDiagnostics.report('practice_cached');
+      return;
     }
-    if(pendingHandoff&&session){
+    if(pendingHandoff){
       if(pendingHandoff.sessionKey!==session)pendingHandoff=null;
-      else if(rawQuestReader?.verifiedSessionKey===session){
-        const value=pendingHandoff,observer=questObserver,generation=sessionGeneration;
+      else{
+        const value=pendingHandoff,observer=questObserver;
         const restored=await sessionHandoff.restoreHandoff({value,reader,quest:observer,basic:basicDataSync,
-          getStore:()=>readStore(window),isCurrent:()=>questReader===reader&&questObserver===observer&&
-            sessionGeneration===generation&&rawQuestReader?.verifiedSessionKey===session}).catch(()=>false);
-        if(reader!==questReader)return;
+          getStore:()=>readStore(window),isCurrent:()=>verified()&&questObserver===observer}).catch(()=>false);
+        if(!verified())return;
         if(restored&&pendingHandoff===value)pendingHandoff=null;
       }
     }
-    const basic=basicDataSync;if(basic)await basic.tick().catch(()=>{});
-    const quests=questAutoRead;if(quests){
-      const outcome=await quests.tick().catch(()=>{syncDiagnostics.report('quest_failed');});
-      syncDiagnostics.report('quest_'+outcome?.status);
-    }
-    const practice=practiceSync;if(practice&&(questPages.has('practice')||practice.listDirty)){
-      const outcome=await practice.tick().catch(()=>{syncDiagnostics.report('practice_failed');});
-      syncDiagnostics.report('practice_'+outcome?.status);
+    await basicDataSync.tick().catch(()=>{});
+    if(!verified())return;
+    const quest=await questAutoRead.tick().catch(()=>({status:'failed'}));
+    if(!current())return;
+    if(quest.status!=='cached'||verified())syncDiagnostics.report('quest_'+quest.status);
+    if(verified()&&(questPages.has('practice')||practiceSync.listDirty)){
+      const practice=await practiceSync.tick().catch(()=>({status:'failed'}));
+      if(current()&&(practice.status!=='cached'||verified()))syncDiagnostics.report('practice_'+practice.status);
     }
   }catch(error){syncDiagnostics.report('tick_failed');}finally{backgroundTicking=false;}
 }
@@ -160,6 +176,7 @@ exports.pluginDidLoad=()=>{
   };
   networkListener=event=>{sessionHandoff.observeHandoff(pendingHandoff,event);try{questReader?.observeFailure({suspend:true});}catch(error){}};
   startListener=()=>{
+    syncDiagnostics.resetSession();
     try{sessionGeneration++;observedSession=null;pendingHandoff=null;pendingProgressHandoff=null;questReader?.observeStart();questObserver?.resetSession();questAutoRead?.resetSession();
       practiceObserver?.resetSession();practiceSync?.reset();basicDataSync?.reset();service?.questProgressObserver?.resetSession?.();service?.sauryHistory?.resetSession?.();}catch(error){}
   };
@@ -193,7 +210,7 @@ exports.pluginDidLoad=()=>{
   questObserver.setCache(service.questProgress);
   require('./src/shared/i18n').setLocale(service.getLanguage?.()||'zh-CN');
   service.diagnosticLogs?.migrateRuns(path.join(__dirname,'logs'));
-  syncDiagnostics.report('started');
+  syncDiagnostics.resetSession();syncDiagnostics.report('started');
   if(service.persistenceReady&&service.mcpEnabled){
     void service.startMcpServer().catch(error=>{if(service)service.bridgeError=error.message;});
   }
@@ -232,7 +249,7 @@ exports.reactClass=require('./src/ui/shell/panel')(React,{
   getController:()=>service,
   getStore:currentStore,
   subscribe:listener=>service?service.subscribe(listener):()=>{},
-  getMcpStatus:()=>service?.getStatus(),
+  getMcpStatus:()=>service?.getPanelStatus(),
   // Master switch: flip the persisted flag, then align the bridge lifecycle
   // so disabled means nothing is exposed on loopback.
   setMcpEnabled:async value=>{

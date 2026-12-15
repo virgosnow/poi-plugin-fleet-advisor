@@ -101,7 +101,10 @@ test('monthly expedition rollover requests missions again but leaves maps and pr
   const reader={context:async()=>({ready:true,idle:true,compatible:true,sessionKey:'same'}),read:async({kind})=>{
     calls.push(kind);return kind==='mapinfo'?{mapinfo:{maps:[],airbase:[]}}:kind==='presets'?{presets:{api_max_num:0,api_deck:{}}}:{missions:{api_list_items:[{api_mission_id:1,api_state:2}]}};}};
   const sync=new BasicDataSync({reader,getStore:()=>store,expedition:{acceptMissions:()=>true},now:()=>time});
-  for(let i=0;i<3;i++)await sync.tick();time=Date.UTC(2026,0,15,3,0);
+  for(let i=0;i<3;i++)await sync.tick();
+  assert.equal(sync.isCached('same',store),true);assert.equal(sync.isCached('other',store),false);
+  assert.equal(sync.isCached('same',{info:{basic:{api_member_id:2}}}),false);
+  time=Date.UTC(2026,0,15,3,0);assert.equal(sync.isCached('same',store),false);
   assert.equal((await sync.tick()).kind,'missions');assert.deepEqual(calls,['mapinfo','presets','missions','missions']);
 });
 test('fresh base-aircraft data is respected by recommendation and snapshot ownership',async()=>{

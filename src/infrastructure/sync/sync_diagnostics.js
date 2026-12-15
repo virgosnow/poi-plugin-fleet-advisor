@@ -29,15 +29,34 @@ const messages=Object.freeze({
   practice_backoff:'演习数据等待重试',
   tick_failed:'后台同步出错，将继续重试'
 });
+const interruptions=new Set(['frame_unavailable','account_unavailable','document_unready','session_transition','transport_unavailable',
+  'context_failed','identity_unavailable','identity_mismatch','identity_interrupted','session_backoff','session_paused','read_failed','tick_failed']);
+// These coordinator outcomes change readiness but have no message to print.
+const silentChanges=new Set(['quest_waiting','quest_unsafe','quest_deferred','practice_deferred','practice_exhausted']);
 class SyncDiagnostics{
   constructor({now=()=>Date.now(),write=message=>console.info(message),intervalMs=60000}={}){
-    this.now=now;this.write=write;this.intervalMs=intervalMs;this.last=new Map();
+    this.now=now;this.write=write;this.intervalMs=intervalMs;this.last=new Map();this.cached=new Set();
   }
+  resetSession(){this.cached.clear();}
   report(code){
-    if(!Object.hasOwn(messages,code))return;
-    const now=Number(this.now()),last=this.last.get(code);
-    if(last!==undefined&&now>=last&&now-last<this.intervalMs)return;
-    this.last.set(code,now);
+    if(typeof code!=='string')return;
+    // A cache hit is a state, not a heartbeat. Track each channel separately
+    // and rearm it even if the intervening error itself is rate limited.
+    const channel=code.split('_',1)[0];
+    if(!Object.hasOwn(messages,code)){
+      if(silentChanges.has(code))this.cached.delete(channel);
+      return;
+    }
+    if(code==='quest_cached'||code==='practice_cached'){
+      if(this.cached.has(channel))return;
+      this.cached.add(channel);
+    }else{
+      if(channel==='quest'||channel==='practice')this.cached.delete(channel);
+      else if(interruptions.has(code))this.resetSession();
+      const now=Number(this.now()),last=this.last.get(code);
+      if(last!==undefined&&now>=last&&now-last<this.intervalMs)return;
+      this.last.set(code,now);
+    }
     try{this.write('[舰队参谋][同步] '+messages[code]+' ('+code+')',code);}catch(error){}
   }
 }
