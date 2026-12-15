@@ -66,6 +66,7 @@
   ],
   "scripts": {
     "test": "node tools/test.cjs",
+    "audit:air": "node tools/data/audit-air.js",
     "test:equipment": "node --test tests/execution/equipment.test.js"
   },
   "poiPlugin": {
