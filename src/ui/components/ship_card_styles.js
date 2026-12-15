@@ -6,6 +6,9 @@ module.exports={
 .paa-wb-ship[data-preselected=true] button.paa-wb-gear:disabled{opacity:1}
 .paa-wb-ship.is-dragging{opacity:.4;box-shadow:inset 0 0 0 2px var(--paa-accent)}.paa-wb-ship.is-drop-target{border-color:var(--paa-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--paa-accent) 28%,transparent);background:var(--paa-soft)}
 .paa-wb-ships.is-ship-dragging,.paa-wb-ships.is-ship-dragging .paa-wb-ship{cursor:grabbing}.paa-wb-ships.is-ship-dragging .paa-wb-ship *{pointer-events:none!important}
+.paa-wb-ships>.paa-wb-ship.paa-drag-ghost{position:fixed;inset:auto;margin:0;z-index:2147483000;overflow:visible;border:1px solid var(--paa-accent);pointer-events:none!important}
+.paa-drag-ghost,.paa-drag-ghost *{animation:none!important;transition:none!important;pointer-events:none!important}
+.paa-drag-ghost .paa-wb-ship-actions>button{display:block}
 .paa .paa-wb-mechanism,.paa .paa-wb-mechanism *{cursor:help}
 .paa [data-equipment-tooltip-group] :is(.paa-equipment-icon,.paa-equipment-row-icon),.paa [data-equipment-tooltip-group] :is(.paa-equipment-icon,.paa-equipment-row-icon) *{cursor:inherit}
 .paa-wb-ship-head{display:flex;align-items:center;gap:6px;min-height:40px;position:relative;flex-wrap:wrap}.paa-wb-portrait{position:relative;width:70px;height:37px;border-radius:5px;overflow:hidden;background:var(--paa-soft);flex-shrink:0;display:grid;place-items:center;color:var(--paa-muted)}.paa-wb-portrait img{position:absolute;width:100%;height:100%;object-fit:cover;left:0;top:0}.paa-wb-identity{flex:1;min-width:80px;line-height:1.5}.paa-wb-identity strong{font-size:13px;display:block}.paa-wb-identity small{font-size:10px;white-space:nowrap;color:var(--paa-muted)}
