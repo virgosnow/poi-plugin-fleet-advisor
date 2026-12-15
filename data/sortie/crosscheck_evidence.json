@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "reviewedAt": "2026-11-02",
-  "note": "逐条核对后的中文 Wiki 敌编成证据。舰船序列必须完整匹配；缺少明确资料的字段保持未知，不由舰船名称或单一来源猜测。",
+  "reviewedAt": "2026-12-15",
+  "note": "中文 Wiki 敌编成的交叉核对记录。舰船序列必须完整匹配；airBasis=slots 表示以确认的编成逐槽复算，非中文表原值。其他缺少明确资料的字段保持未知。",
   "sources": {
     "3-5": [
       "https://wikiwiki.jp/kancolle/%E5%8C%97%E6%96%B9%E6%B5%B7%E5%9F%9F/3-5",
@@ -689,6 +689,11 @@
           ],
           "air": 82
         }
+      ],
+      "H": [
+        {"apiIds": [1529, 1529, 1555, 1575, 1575, 1523], "wikiwikiPattern": 1, "air": 24, "airBasis": "slots", "formations": ["单纵", "复纵"]},
+        {"apiIds": [1529, 1529, 1555, 1576, 1576, 1523], "wikiwikiPattern": 2, "air": 24, "airBasis": "slots", "formations": ["单纵"]},
+        {"apiIds": [1529, 1529, 1555, 1576, 1576, 1560], "wikiwikiPattern": 3, "air": 23, "airBasis": "slots", "formations": ["单纵"]}
       ]
     },
     "7-1": {

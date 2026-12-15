@@ -1,6 +1,7 @@
 """Pipeline runner and quality gate for sortie encounter data.
 
-Runs parse -> backfill -> crosscheck -> report, then enforces the gate
+Stages parse -> backfill -> crosscheck -> reviewed corrections -> report,
+publishing the requested maps only after the full batch passes the gate
 classes agreed for batch expansion:
   1. `~` inheritance gaps (formation / air columns) must be zero.
   2. Node coverage, both directions: every routing-graph node (except the
@@ -20,24 +21,41 @@ Use --sync-ledger to append currently-unacknowledged conflicts as pending
 entries; the default run stays strict so new differences block expansion.
 """
 import datetime
+import importlib.util
 import json
 import pathlib
-import subprocess
+import re
+import shutil
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ENCOUNTERS = ROOT / 'data/sortie/encounters'
 LEDGER = ROOT / 'data/sortie/adjudications.json'
+REPORT = ROOT / 'reports/sortie-encounters-sample-report.md'
 DEFAULT_AREAS = ['1-5', '2-5', '5-5', '6-5', '7-5']
 
-def run(script, areas):
-    result = subprocess.run([sys.executable, str(ROOT / 'tools' / 'data' / script)] + areas,
-                            capture_output=True, text=True, encoding='utf-8')
-    print(result.stdout, end='')
-    if result.returncode != 0:
-        print(result.stderr, end='')
-        raise SystemExit(f'{script} failed')
-    return result.stdout
+def load_tool(script):
+    spec = importlib.util.spec_from_file_location(script, pathlib.Path(__file__).with_name(script + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+apply_reviewed = load_tool('review-encounters').apply_reviewed
+
+def run(script, areas, **paths):
+    # The standalone tools use module-level output paths and read sys.argv.
+    tool = load_tool(script)
+    for name, path in paths.items():
+        if not hasattr(tool, name):
+            raise ValueError(f'{script}: missing output setting {name}')
+        setattr(tool, name, path)
+    argv = sys.argv
+    try:
+        sys.argv = [script, *areas]
+        tool.main()
+    finally:
+        sys.argv = argv
 
 def conflict_key(area, node, pattern, kind, fields):
     return (area, node, pattern, kind, tuple(sorted(fields or [])))
@@ -50,7 +68,23 @@ def load_ledger_entries(path=None):
     return {conflict_key(e['area'], e['node'], e['pattern'], e['kind'], e.get('fields')):
             e for e in data['entries']}
 
-def collect_current(areas, encounters_dir=None, ledger_path=None):
+def field_key(entries, area, node, conflict, aliases=None):
+    fields = conflict['fieldConflicts']
+    key = conflict_key(area, node, conflict['wikiwikiPattern'], 'fieldConflict',
+                       [f['field'] for f in fields])
+    # Older 6-4 entries included a finalForm difference for an absent lastkill.
+    # Only match those historical keys when every remaining value still agrees.
+    if area == '6-4' and key not in entries and key[-1] in (('exp',), ('formation',)):
+        old = conflict_key(*key[:4], [*key[-1], 'finalForm'])
+        values = {f['field']: {'wikiwiki': f['wikiwiki'], 'kcwiki': f['kcwiki']} for f in fields}
+        values['finalForm'] = {'wikiwiki': True, 'kcwiki': None}
+        if entries.get(old, {}).get('values') == values:
+            if aliases is not None:
+                aliases[key] = entries[old]
+            return old
+    return key
+
+def collect_current(areas, encounters_dir=None, ledger_path=None, aliases=None):
     encounters_dir = pathlib.Path(encounters_dir) if encounters_dir else ENCOUNTERS
     ledger_entries = load_ledger_entries(ledger_path or LEDGER)
     failures = []
@@ -100,8 +134,7 @@ def collect_current(areas, encounters_dir=None, ledger_path=None):
             for conflict in rep['conflicts']:
                 if conflict['type'] == 'fieldConflict':
                     fields = [f['field'] for f in conflict['fieldConflicts']]
-                    key = conflict_key(area, node_id, conflict['wikiwikiPattern'],
-                                       'fieldConflict', fields)
+                    key = field_key(ledger_entries, area, node_id, conflict, aliases)
                     if key not in ledger_entries:
                         failures.append(f'{area}: 未登记的字段冲突 '
                                         f"{node_id}/P{conflict['wikiwikiPattern']} {fields}")
@@ -117,12 +150,11 @@ def collect_current(areas, encounters_dir=None, ledger_path=None):
                         pending.append((area, key, ledger_entries[key]))
     return failures, pending
 
-def sync_ledger(areas):
-    data = json.loads((ENCOUNTERS / f'{areas[0]}.json').read_text(encoding='utf-8'))
-    existing = load_ledger_entries()
+def sync_ledger(areas, encounters_dir, ledger_path):
+    existing = load_ledger_entries(ledger_path)
     added = []
     for area in areas:
-        doc = json.loads((ENCOUNTERS / f'{area}.json').read_text(encoding='utf-8'))
+        doc = json.loads((encounters_dir / f'{area}.json').read_text(encoding='utf-8'))
         for v in doc.get('validation', []):
             if v.get('kind') == 'airLineInconsistency':
                 key = conflict_key(area, v['node'], v['pattern'], v['kind'], [v['field']])
@@ -140,8 +172,7 @@ def sync_ledger(areas):
             for conflict in rep['conflicts']:
                 if conflict['type'] == 'fieldConflict':
                     fields = [f['field'] for f in conflict['fieldConflicts']]
-                    key = conflict_key(area, node_id, conflict['wikiwikiPattern'],
-                                       'fieldConflict', fields)
+                    key = field_key(existing, area, node_id, conflict)
                     if key not in existing:
                         vals = {f['field']: {'wikiwiki': f['wikiwiki'], 'kcwiki': f['kcwiki']}
                                 for f in conflict['fieldConflicts']}
@@ -174,10 +205,47 @@ def sync_ledger(areas):
     if added:
         ledger_doc = {'updated': datetime.datetime.now(datetime.timezone.utc)
                       .isoformat(timespec='seconds'), 'entries': None}
-        old = json.loads(LEDGER.read_text(encoding='utf-8')) if LEDGER.exists() else {'entries': []}
+        old = json.loads(ledger_path.read_text(encoding='utf-8')) if ledger_path.exists() else {'entries': []}
         ledger_doc['entries'] = old['entries'] + added
-        LEDGER.write_text(json.dumps(ledger_doc, ensure_ascii=False, indent=2), encoding='utf-8')
+        ledger_path.write_text(json.dumps(ledger_doc, ensure_ascii=False, indent=2), encoding='utf-8')
     print(f'ledger: appended {len(added)} pending entries')
+    return bool(added)
+
+def generate(areas, sync=False):
+    if not areas or any(not re.fullmatch(r'[1-7]-[1-6]', a) for a in areas):
+        raise ValueError('Expected normal map IDs, e.g. 7-4')
+    areas = list(dict.fromkeys(areas))
+    # Stage on the destination volume so each publication is an atomic replace.
+    with tempfile.TemporaryDirectory(dir=ENCOUNTERS.parent) as tmp:
+        stage = pathlib.Path(tmp)
+        maps, ledger, report = stage / 'encounters', stage / LEDGER.name, stage / REPORT.name
+        if LEDGER.exists():
+            shutil.copyfile(LEDGER, ledger)
+        run('parse-wiki-encounters', areas, OUT=maps)
+        run('backfill-enemy-ids', areas, ENCOUNTERS=maps)
+        run('crosscheck-encounters', areas, OUT=maps)
+        for area in areas:
+            path = maps / f'{area}.json'
+            doc = json.loads(path.read_text(encoding='utf-8'))
+            if doc['area'] != area:
+                raise ValueError(f'{area}: unexpected area {doc["area"]}')
+            apply_reviewed(doc)
+            path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding='utf-8')
+        ledger_changed = sync and sync_ledger(areas, maps, ledger)
+        aliases = {}
+        failures, pending = collect_current(areas, maps, ledger, aliases)
+        if not failures:
+            # Supply the same exact legacy-key matches to the report, not the on-disk ledger.
+            run('report-encounters', areas, ENCOUNTERS=maps, REPORT=report,
+                ledger_index=lambda: load_ledger_entries(ledger) | aliases)
+            REPORT.parent.mkdir(parents=True, exist_ok=True)
+            ENCOUNTERS.mkdir(exist_ok=True)
+            report.replace(REPORT)
+            if ledger_changed:
+                ledger.replace(LEDGER)
+            for area in areas:
+                (maps / f'{area}.json').replace(ENCOUNTERS / f'{area}.json')
+        return failures, pending
 
 def main():
     args = sys.argv[1:]
@@ -186,13 +254,7 @@ def main():
         sync = True
         args = [a for a in args if a != '--sync-ledger']
     areas = args or DEFAULT_AREAS
-    run('parse-wiki-encounters.py', areas)
-    run('backfill-enemy-ids.py', areas)
-    run('crosscheck-encounters.py', areas)
-    if sync:
-        sync_ledger(areas)
-    failures, pending = collect_current(areas)
-    run('report-encounters.py', areas)
+    failures, pending = generate(areas, sync)
     if pending:
         print(f'待裁定条目 {len(pending)} 个（已在台账中登记，状态 pending）：')
         for area, key, entry in pending:

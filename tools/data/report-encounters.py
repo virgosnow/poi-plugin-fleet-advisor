@@ -83,7 +83,11 @@ def main():
         lines.append(f'- 有记载出现率的点位/作用域：{", ".join(rates) if rates else "无"}')
         lines.append(f'- 敌舰 api ID：{backfill.get("resolved", "?")} 处回填、'
                      f'{backfill.get("unresolvedCount", "?")} 处未解析')
-        lines.append(f'- 交叉核对：字段级一致 {summary["patternsFullyConsistent"]} / {pattern_total}；'
+        observed = sum(row.get('source') == 'kcnav' for node in nodes.values()
+                       for group in node['phases'].values() for row in group['patterns'])
+        if observed:
+            lines.append(f'- 另附观测编成 {observed} 条，不计入原表交叉核对分母。')
+        lines.append(f'- 交叉核对：字段级一致 {summary["patternsFullyConsistent"]} / {pattern_total - observed}；'
                      f'字段差异 {summary["fieldConflictPatterns"]} 个 pattern；'
                      f'编成差异 {summary["compositionConflictPatterns"]} 个 pattern；'
                      f'另有结构差异（点缺失/数量不同）'
@@ -92,9 +96,12 @@ def main():
         for v in airline:
             key = (area, v['node'], v['pattern'], v['kind'], tuple([v['field']]))
             entry = ledger.get(key, {})
-            lines.append(f'- ⚠ 制空线自相矛盾：{v["node"]}/P{v["pattern"]} '
+            values = [row.get(v['field']) for group in nodes[v['node']]['phases'].values()
+                      for row in group['patterns'] if row['pattern'] == v['pattern']]
+            current = values[0] if len(values) == 1 else '待核对'
+            lines.append(f'- 原表制空线差异：{v["node"]}/P{v["pattern"]} '
                          f'{v["field"]} 记载 {v["recorded"]}，按敌制空 {v["enemyAirPower"]} '
-                         f'应为 {v["expected"]}；保留原值，台账状态 '
+                         f'应为 {v["expected"]}；当前采用 {current}，台账状态 '
                          f'{entry.get("status", "未登记")}')
         for nid, rep in cc['nodes'].items():
             for c in rep['conflicts']:

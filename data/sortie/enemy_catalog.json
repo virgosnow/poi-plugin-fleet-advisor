@@ -7495,8 +7495,8 @@
           "slotCapacity": 5
         }
       ],
-      "enemyAirPower": 96,
-      "enemyAirPowerSource": "enemy page 制空値 row",
+      "enemyAirPower": 84,
+      "enemyAirPowerSource": "敵艦船 制空値一覧「空母ヲ級flagship(白)」，按原分槽和装备对空复算",
       "evolution": null,
       "sourcePage": "空母ヲ級flagship",
       "anchor": "b"
@@ -11542,8 +11542,8 @@
           "slotCapacity": null
         }
       ],
-      "enemyAirPower": 1,
-      "enemyAirPowerSource": "敵艦船 制空値一覧",
+      "enemyAirPower": 0,
+      "enemyAirPowerSource": "軽巡ヘ級改flagship (B) 总搭载为0且无飞机装备，不沿用同名的軽巡ヘ級flagship制空值",
       "evolution": null,
       "sourcePage": "軽巡ヘ級改flagship",
       "anchor": "b"
@@ -11776,7 +11776,7 @@
           0,
           15
         ],
-        "搭載": 77,
+        "搭載": 87,
         "対空": [
           138,
           160
@@ -11787,13 +11787,13 @@
         "艦隊対空ボーナス": 2
       },
       "equipment": [
-        {"name": "夜猫深海艦戦", "wikiAnchor": "night_cat_abyss_fighter", "slotCapacity": 22, "slotCapacityEstimated": true},
-        {"name": "夜深海艦爆", "wikiAnchor": "night_abyss_dbomber", "slotCapacity": 22, "slotCapacityEstimated": true},
-        {"name": "深海地獄艦爆改", "wikiAnchor": "abyss_hell_dbomber_kai", "slotCapacity": 22, "slotCapacityEstimated": true},
-        {"name": "夜復讐深海艦攻", "wikiAnchor": "night_rev_abyss_tbomber", "slotCapacity": 11, "slotCapacityEstimated": true}
+        {"name": "夜猫深海艦戦", "wikiAnchor": "night_cat_abyss_fighter", "slotCapacity": 36, "slotCapacityEstimated": true},
+        {"name": "夜深海艦爆", "wikiAnchor": "night_abyss_dbomber", "slotCapacity": 18, "slotCapacityEstimated": true},
+        {"name": "深海地獄艦爆改", "wikiAnchor": "abyss_hell_dbomber_kai", "slotCapacity": 18, "slotCapacityEstimated": true},
+        {"name": "夜復讐深海艦攻", "wikiAnchor": "night_rev_abyss_tbomber", "slotCapacity": 15, "slotCapacityEstimated": true}
       ],
-      "enemyAirPower": 93,
-      "enemyAirPowerSource": "enemy page 制空値 row (推测值)",
+      "enemyAirPower": 110,
+      "enemyAirPowerSource": "KCNav 5-6 X/Z 的131条首波记录较原表多10架，推定总搭载87架；分槽采用 noro6 模拟器推测值，按装备对空逐槽推算制空",
       "evolution": "南太平洋空母棲姫 → [[南太平洋空母棲姫-壊]]|",
       "sourcePage": "南太平洋空母棲姫",
       "anchor": null
@@ -11907,13 +11907,13 @@
         "艦隊対空ボーナス": 2
       },
       "equipment": [
-        {"name": "夜猫深海艦戦", "wikiAnchor": "night_cat_abyss_fighter", "slotCapacity": 23, "slotCapacityEstimated": true},
-        {"name": "夜深海艦爆", "wikiAnchor": "night_abyss_dbomber", "slotCapacity": 23, "slotCapacityEstimated": true},
-        {"name": "深海地獄艦爆改", "wikiAnchor": "abyss_hell_dbomber_kai", "slotCapacity": 22, "slotCapacityEstimated": true},
-        {"name": "夜復讐深海艦攻", "wikiAnchor": "night_rev_abyss_tbomber", "slotCapacity": 22, "slotCapacityEstimated": true}
+        {"name": "夜猫深海艦戦", "wikiAnchor": "night_cat_abyss_fighter", "slotCapacity": 36, "slotCapacityEstimated": true},
+        {"name": "夜深海艦爆", "wikiAnchor": "night_abyss_dbomber", "slotCapacity": 18, "slotCapacityEstimated": true},
+        {"name": "深海地獄艦爆改", "wikiAnchor": "abyss_hell_dbomber_kai", "slotCapacity": 18, "slotCapacityEstimated": true},
+        {"name": "夜復讐深海艦攻", "wikiAnchor": "night_rev_abyss_tbomber", "slotCapacity": 18, "slotCapacityEstimated": true}
       ],
-      "enemyAirPower": 103,
-      "enemyAirPowerSource": "enemy page 制空値 row (推测值)",
+      "enemyAirPower": 112,
+      "enemyAirPowerSource": "5-6 X/Z 敌编成制空扣除僚舰后为112，总搭载沿用90架；分槽采用 noro6 模拟器推测值，按装备对空逐槽推算制空",
       "evolution": null,
       "sourcePage": "南太平洋空母棲姫-壊",
       "anchor": null
@@ -12469,7 +12469,7 @@
           0,
           17
         ],
-        "搭載": 70,
+        "搭載": 62,
         "対空": [
           86,
           127
@@ -12483,26 +12483,30 @@
         {
           "name": "深海戦爆複座鷹改",
           "wikiAnchor": "abyss_2s_fighter_bom_hawk_kai",
-          "slotCapacity": 22
+          "slotCapacity": 22,
+          "slotCapacityEstimated": true
         },
         {
           "name": "夜復讐深海艦攻II",
           "wikiAnchor": "night_rev_abyss_tbomber2",
-          "slotCapacity": 32
+          "slotCapacity": 32,
+          "slotCapacityEstimated": true
         },
         {
           "name": "夜猫深海艦戦II",
           "wikiAnchor": "night_cat_abyss_fighter2",
-          "slotCapacity": 8
+          "slotCapacity": 4,
+          "slotCapacityEstimated": true
         },
         {
           "name": "深海戦爆複座鷹",
           "wikiAnchor": "abyss_2s_fighter_bom_hawk",
-          "slotCapacity": 8
+          "slotCapacity": 4,
+          "slotCapacityEstimated": true
         }
       ],
-      "enemyAirPower": 154,
-      "enemyAirPowerSource": "enemy page 制空値 row",
+      "enemyAirPower": 136,
+      "enemyAirPowerSource": "KCNav 7-4 P 无先行陆航的17条记录实测总搭载62架；分槽取2059各槽的两倍，仅为参考解，按装备对空逐槽推算制空136（反推范围136–139）",
       "evolution": null,
       "sourcePage": "ヒ船団棲姫-壊",
       "anchor": "a"

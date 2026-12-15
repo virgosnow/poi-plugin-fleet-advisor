@@ -3120,11 +3120,11 @@
                   "apiIdStatus": "verified(wikiTarget)"
                 },
                 {
-                  "name": "軽母ヌ級flagship(C)(艦載機赤)",
-                  "raw": "[[軽母ヌ級flagship(C)(艦載機&color(Red){赤};)>軽母ヌ級flagship#c]]",
-                  "wikiTarget": "軽母ヌ級flagship#c",
-                  "apiId": 1764,
-                  "apiIdStatus": "verified(wikiTarget)"
+                  "name": "軽母ヌ級elite(B)(艦載機白)",
+                  "raw": "[[軽母ヌ級elite(B)(艦載機白)>軽母ヌ級elite#b]]",
+                  "wikiTarget": "軽母ヌ級elite#b",
+                  "apiId": 1762,
+                  "apiIdStatus": "verified(kcnav)"
                 },
                 {
                   "name": "重巡リ級flagship",
@@ -3157,9 +3157,10 @@
               ],
               "sameAsPattern": null,
               "formation": [
-                "輪形"
+                "輪形",
+                "複縦"
               ],
-              "formationStatus": "inherited",
+              "formationStatus": "observed",
               "exp": null,
               "enemyAirPower": 177,
               "enemyAirPowerNote": null,

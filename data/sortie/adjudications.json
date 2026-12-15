@@ -1,5 +1,5 @@
 {
-  "updated": "2026-10-14T04:38:21+00:00",
+  "updated": "2026-12-15",
   "entries": [
     {
       "area": "1-5",
@@ -49,8 +49,11 @@
           "kcwiki": 23
         }
       },
-      "status": "pending",
-      "note": "kcwiki 与 wikiwiki 数值差异，待逐项裁定"
+      "apiIds": [1523, 1522, 1576, 1576, 1502, 1502],
+      "status": "resolved",
+      "enemyAirPower": 24,
+      "note": "KCNav 同序编成 1363 次；1523 逐槽普通制空 24，随伴均不贡献普通制空。",
+      "source": "https://tsunkit.net/api/routing/maps/2-5/nodes/C/enemycomps"
     },
     {
       "area": "2-5",
@@ -158,8 +161,11 @@
           "kcwiki": 52
         }
       },
-      "status": "pending",
-      "note": "kcwiki 与 wikiwiki 数值差异，待逐项裁定"
+      "apiIds": [1525, 1523, 1524, 1576, 1502, 1502],
+      "status": "resolved",
+      "enemyAirPower": 51,
+      "note": "KCNav 同序编成 45 次；1525 与 1523 逐槽制空 27+24=51。此行不改变 L 点最高制空 76。",
+      "source": "https://tsunkit.net/api/routing/maps/2-5/nodes/L/enemycomps"
     },
     {
       "area": "2-5",
@@ -3133,6 +3139,19 @@
     {
       "area": "6-4",
       "node": "H",
+      "pattern": 1,
+      "kind": "observedFormation",
+      "fields": ["enemyAirPower", "formation"],
+      "apiIds": [1529, 1529, 1555, 1575, 1575, 1523],
+      "enemyAirPower": 24,
+      "firstWavePlanes": {"fleet": 72},
+      "status": "resolved",
+      "note": "原表无制空值。KCNav 同序单纵 77 次、复纵 27 次；1523 普通制空 24，含随伴侦察机的基地首波敌制空 29。",
+      "source": "https://tsunkit.net/api/routing/maps/6-4/nodes/H/enemycomps"
+    },
+    {
+      "area": "6-4",
+      "node": "H",
       "pattern": 4,
       "kind": "compositionConflict",
       "fields": [],
@@ -3144,8 +3163,9 @@
         1577,
         1560
       ],
-      "status": "pending",
-      "note": "敌舰 ID 序列不一致，待人工裁定"
+      "status": "resolved",
+      "note": "KCNav 同序编成 61 次；保留主表。中文表的四行均在主表第 1–3 编成及其阵形中覆盖。",
+      "source": "https://tsunkit.net/api/routing/maps/6-4/nodes/H/enemycomps"
     },
     {
       "area": "6-4",
@@ -3161,8 +3181,33 @@
         1578,
         1560
       ],
-      "status": "pending",
-      "note": "敌舰 ID 序列不一致，待人工裁定"
+      "status": "resolved",
+      "note": "KCNav 同序编成 70 次；保留主表第 5 编成，中文表未收录不代表不存在。",
+      "source": "https://tsunkit.net/api/routing/maps/6-4/nodes/H/enemycomps"
+    },
+    {
+      "area": "6-4",
+      "node": "K",
+      "pattern": 6,
+      "kind": "observedFormation",
+      "fields": ["enemyShips", "enemyAirPower"],
+      "apiIds": [1618, 1543, 1527, 1554, 1576, 1576],
+      "enemyAirPower": 132,
+      "status": "resolved",
+      "note": "司令部 110–120 级未通关样本 36/638；已确认编成存在，无法细分磨血与斩杀，仅作为可能编成，不用混合频率抽样。",
+      "source": "https://tsunkit.net/api/routing/maps/6-4/nodes/K/enemycomps?cleared=0&minHqLevel=110&maxHqLevel=120&start=2020-03-01"
+    },
+    {
+      "area": "6-4",
+      "node": "K",
+      "pattern": 7,
+      "kind": "observedFormation",
+      "fields": ["enemyShips", "enemyAirPower"],
+      "apiIds": [1614, 1542, 1527, 1554, 1575, 1575],
+      "enemyAirPower": 100,
+      "status": "resolved",
+      "note": "司令部 110–120 级未通关样本 9/638；末两舰为 1575，非第 2 编成的 1576。磨血与斩杀未细分。",
+      "source": "https://tsunkit.net/api/routing/maps/6-4/nodes/K/enemycomps?cleared=0&minHqLevel=110&maxHqLevel=120&start=2020-03-01"
     },
     {
       "area": "6-4",
@@ -3751,9 +3796,25 @@
       "values": {"enemyAirPower": {"wikiwiki": 154, "kcwiki": 160}},
       "apiIds": [2061, 1592, 1575, 1575, 1572, 1571],
       "status": "resolved",
-      "note": "2061 的搭载按日文 Wiki 与制空権シミュレータ的 22/32/8/8，逐槽制空 154，与 M 点同一旗舰一致。P 点本编成采用敌制空 154、空优 231、空确 462。",
-      "source": "https://wikiwiki.jp/kancolle/ヒ船団棲姫-壊#a",
-      "crossCheckSource": "https://noro6.net/kc-web-data/master.json"
+      "enemyAirPower": 136,
+      "firstWavePlanes": {"fleet": 62, "base": 65},
+      "estimatedAirRange": [136, 139],
+      "note": "2061 首轮普通参战 62 架（17 条）、对陆航含侦察机 65 架（122 条）。战斗机槽推算 4 架；首波状态约束普通制空 136–139，采用参考分槽 22/32/4/4，非逐槽实测。",
+      "source": "https://tsunkit.net/nav/7-4?cleared=0&maxHqLevel=112"
+    },
+    {
+      "area": "7-4",
+      "node": "M",
+      "pattern": 5,
+      "kind": "observedFormation",
+      "fields": ["enemyAirPower"],
+      "values": {"enemyAirPower": {"wikiwiki": 366, "kcwiki": 372}},
+      "apiIds": [2061, 1765, 1765, 1592, 1575, 1575],
+      "enemyAirPower": 348,
+      "firstWavePlanes": {"fleet": 238, "base": 241},
+      "status": "resolved",
+      "note": "普通首轮 238 架（10 条），扣除两艘 1765 共 176 架后为 62。与 P 点共用 2061 估算分槽，制空 136+106+106。",
+      "source": "https://tsunkit.net/nav/7-4?cleared=0&maxHqLevel=112"
     },
     {
       "area": "7-4",
@@ -3882,6 +3943,20 @@
       "fields": [],
       "status": "pending",
       "note": "敌编成表有该点但带路文本无其边信息；需人工比对地图补全 normal_routes 后移除"
+    },
+    {
+      "area": "5-6",
+      "node": "K1",
+      "pattern": 3,
+      "kind": "observedFormation",
+      "fields": ["enemyShips", "formation"],
+      "wikiwikiApiIds": [1616, 1764, 1527, 1591, 1577, 1577],
+      "apiIds": [1616, 1762, 1527, 1591, 1577, 1577],
+      "enemyAirPower": 177,
+      "firstWavePlanes": {"fleet": 216},
+      "status": "resolved",
+      "note": "KCNav 入口 22 共 735 次，轮形 211、复纵 85 次为该序列；抽样 18 条普通首轮均为 216 架而非 234。第二舰改用 1762，108+69=177。",
+      "source": "https://tsunkit.net/api/routing/maps/5-6/edges/22/enemycomps"
     },
     {
       "area": "5-6",

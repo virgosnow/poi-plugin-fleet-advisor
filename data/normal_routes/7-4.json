@@ -903,8 +903,8 @@
       {
         "id": "detourM",
         "label": "绕路 M 点最高编成",
-        "superiority": 549,
-        "supremacy": 1098,
+        "superiority": 554,
+        "supremacy": 1107,
         "node": "M",
         "route": "detour",
         "source": "wikiwiki"

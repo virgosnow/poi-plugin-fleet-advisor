@@ -1831,15 +1831,16 @@
               ],
               "sameAsPattern": null,
               "formation": [
-                "単縦"
+                "単縦",
+                "複縦"
               ],
-              "formationStatus": "verified",
+              "formationStatus": "observed",
               "exp": 180,
-              "enemyAirPower": null,
+              "enemyAirPower": 24,
               "enemyAirPowerNote": null,
-              "airStatus": "absent",
-              "airSuperiority": null,
-              "airSupremacy": null,
+              "airStatus": "computed",
+              "airSuperiority": 36,
+              "airSupremacy": 72,
               "hqLevelRange": {
                 "raw": "118"
               },
@@ -3028,6 +3029,140 @@
               "availability": null,
               "lbasRadius": 7,
               "status": "verified"
+            },
+            {
+              "pattern": 6,
+              "rowRef": null,
+              "source": "kcnav",
+              "stageUncertain": true,
+              "enemyShips": [
+                {
+                  "name": "空母ヲ級改flagship(艦載機赤)",
+                  "raw": "[[空母ヲ級''改''flagship(艦載機&color(Red){赤};)>空母ヲ級改flagship#d]]",
+                  "wikiTarget": "空母ヲ級改flagship#d",
+                  "apiId": 1618,
+                  "apiIdStatus": "verified(kcnav)"
+                },
+                {
+                  "name": "戦艦タ級flagship",
+                  "raw": "[[戦艦タ級flagship]]",
+                  "wikiTarget": "戦艦タ級flagship",
+                  "apiId": 1543,
+                  "apiIdStatus": "verified(kcnav)"
+                },
+                {
+                  "name": "重巡リ級flagship",
+                  "raw": "[[重巡リ級flagship]]",
+                  "wikiTarget": "重巡リ級flagship",
+                  "apiId": 1527,
+                  "apiIdStatus": "verified(kcnav)"
+                },
+                {
+                  "name": "軽巡ホ級flagship",
+                  "raw": "[[軽巡ホ級flagship]]",
+                  "wikiTarget": "軽巡ホ級flagship",
+                  "apiId": 1554,
+                  "apiIdStatus": "verified(kcnav)"
+                },
+                {
+                  "name": "駆逐ロ級後期型",
+                  "raw": "[[駆逐ロ級後期型]]",
+                  "wikiTarget": "駆逐ロ級後期型",
+                  "apiId": 1576,
+                  "apiIdStatus": "verified(kcnav)"
+                },
+                {
+                  "name": "駆逐ロ級後期型",
+                  "raw": "[[駆逐ロ級後期型]]",
+                  "wikiTarget": "駆逐ロ級後期型",
+                  "apiId": 1576,
+                  "apiIdStatus": "verified(kcnav)"
+                }
+              ],
+              "sameAsPattern": null,
+              "formation": [
+                "輪形"
+              ],
+              "formationStatus": "observed",
+              "exp": null,
+              "enemyAirPower": 132,
+              "enemyAirPowerNote": null,
+              "airStatus": "computed",
+              "airSuperiority": 198,
+              "airSupremacy": 396,
+              "hqLevelRange": null,
+              "appearanceRate": null,
+              "finalForm": null,
+              "availability": null,
+              "lbasRadius": 7,
+              "status": "verified"
+            },
+            {
+              "pattern": 7,
+              "rowRef": null,
+              "source": "kcnav",
+              "stageUncertain": true,
+              "enemyShips": [
+                {
+                  "name": "空母ヲ級flagship(艦載機白赤)",
+                  "raw": "[[空母ヲ級flagship(艦載機白&color(Red){赤};)>空母ヲ級flagship#c]]",
+                  "wikiTarget": "空母ヲ級flagship#c",
+                  "apiId": 1614,
+                  "apiIdStatus": "verified(kcnav)"
+                },
+                {
+                  "name": "戦艦タ級elite",
+                  "raw": "[[戦艦タ級elite]]",
+                  "wikiTarget": "戦艦タ級elite",
+                  "apiId": 1542,
+                  "apiIdStatus": "verified(kcnav)"
+                },
+                {
+                  "name": "重巡リ級flagship",
+                  "raw": "[[重巡リ級flagship]]",
+                  "wikiTarget": "重巡リ級flagship",
+                  "apiId": 1527,
+                  "apiIdStatus": "verified(kcnav)"
+                },
+                {
+                  "name": "軽巡ホ級flagship",
+                  "raw": "[[軽巡ホ級flagship]]",
+                  "wikiTarget": "軽巡ホ級flagship",
+                  "apiId": 1554,
+                  "apiIdStatus": "verified(kcnav)"
+                },
+                {
+                  "name": "駆逐イ級後期型",
+                  "raw": "[[駆逐イ級後期型]]",
+                  "wikiTarget": "駆逐イ級後期型",
+                  "apiId": 1575,
+                  "apiIdStatus": "verified(kcnav)"
+                },
+                {
+                  "name": "駆逐イ級後期型",
+                  "raw": "[[駆逐イ級後期型]]",
+                  "wikiTarget": "駆逐イ級後期型",
+                  "apiId": 1575,
+                  "apiIdStatus": "verified(kcnav)"
+                }
+              ],
+              "sameAsPattern": null,
+              "formation": [
+                "輪形"
+              ],
+              "formationStatus": "observed",
+              "exp": null,
+              "enemyAirPower": 100,
+              "enemyAirPowerNote": null,
+              "airStatus": "computed",
+              "airSuperiority": 150,
+              "airSupremacy": 300,
+              "hqLevelRange": null,
+              "appearanceRate": null,
+              "finalForm": null,
+              "availability": null,
+              "lbasRadius": 7,
+              "status": "verified"
             }
           ]
         }
@@ -3892,7 +4027,7 @@
   },
   "apiIdBackfill": {
     "catalogGeneratedAt": "2026-09-28T07:04:59+00:00",
-    "resolved": 299,
+    "resolved": 311,
     "unresolvedCount": 0,
     "unresolved": []
   },

@@ -30,6 +30,76 @@ RANGE_SOURCE_NOTES = {
     1974: '假设南太平洋空母栖姬射程按超长参考，中英文资料记载中射程',
 }
 
+
+# Match the completed page/table lookup, not the raw page block. In particular
+# 1905 inherits the name of 1555 and its air-table value, but not its aircraft.
+def _air_review(page, variant, anchor, gear, slots, old_power, old_source, *,
+                power, source, new_slots=None, estimated=False, name=None):
+    def state(counts, marked, air, note):
+        equipment = [
+            {'name': item, 'wikiAnchor': key, 'slotCapacity': count,
+             **({'slotCapacityEstimated': True} if marked else {})}
+            for (item, key), count in zip(gear, counts, strict=True)]
+        return {'name': name or page, 'sourcePage': page, 'anchor': anchor,
+                'variantLabel': f'{page} {variant}', '搭載': sum(n or 0 for n in counts),
+                'equipment': equipment, 'enemyAirPower': air, 'enemyAirPowerSource': note}
+    return (state(slots, estimated, old_power, old_source),
+            state(new_slots or slots, new_slots is not None or estimated, power, source))
+
+
+SOUTH_PACIFIC_GEAR = (
+    ('夜猫深海艦戦', 'night_cat_abyss_fighter'), ('夜深海艦爆', 'night_abyss_dbomber'),
+    ('深海地獄艦爆改', 'abyss_hell_dbomber_kai'), ('夜復讐深海艦攻', 'night_rev_abyss_tbomber'))
+AIR_REVIEWS = {
+    1579: _air_review('空母ヲ級flagship', '(B) 艦載機白', 'b', (
+        ('深海猫艦戦', 'abyss_cat_fighter'), ('深海地獄艦爆', 'abyss_hell_dbomber'),
+        ('深海復讐艦攻', 'abyss_rev_tbomber'), ('深海復讐艦攻', 'abyss_rev_tbomber')),
+        (32, 32, 27, 5), 96, 'enemy page 制空値 row', power=84,
+        source='敵艦船 制空値一覧「空母ヲ級flagship(白)」，按原分槽和装备对空复算'),
+    1905: _air_review('軽巡ヘ級改flagship', '(B)', 'b', (
+        ('6inch連装速射砲', 'i6_two_rfgun'), ('6inch連装速射砲', 'i6_two_rfgun'),
+        ('深海爆雷投射機', 'abyss_dcp'), ('深海ソナー', 'abyss_sonar')),
+        (None,) * 4, 1, '敵艦船 制空値一覧', name='軽巡ヘ級flagship', power=0,
+        source='軽巡ヘ級改flagship (B) 总搭载为0且无飞机装备，不沿用同名的軽巡ヘ級flagship制空值'),
+    1971: _air_review('南太平洋空母棲姫', '(A)', None, SOUTH_PACIFIC_GEAR,
+        (22, 22, 22, 11), 93, 'enemy page 制空値 row (推测值)', estimated=True,
+        new_slots=(36, 18, 18, 15), power=110,
+        source='KCNav 5-6 X/Z 的131条首波记录较原表多10架，推定总搭载87架；分槽采用 noro6 模拟器推测值，按装备对空逐槽推算制空'),
+    1974: _air_review('南太平洋空母棲姫-壊', '(A)', None, SOUTH_PACIFIC_GEAR,
+        (23, 23, 22, 22), 103, 'enemy page 制空値 row (推测值)', estimated=True,
+        new_slots=(36, 18, 18, 18), power=112,
+        source='5-6 X/Z 敌编成制空扣除僚舰后为112，总搭载沿用90架；分槽采用 noro6 模拟器推测值，按装备对空逐槽推算制空'),
+    2061: _air_review('ヒ船団棲姫-壊', '(A)', 'a', (
+        ('深海戦爆複座鷹改', 'abyss_2s_fighter_bom_hawk_kai'), ('夜復讐深海艦攻II', 'night_rev_abyss_tbomber2'),
+        ('夜猫深海艦戦II', 'night_cat_abyss_fighter2'), ('深海戦爆複座鷹', 'abyss_2s_fighter_bom_hawk')),
+        (22, 32, 8, 8), 154, 'enemy page 制空値 row', new_slots=(22, 32, 4, 4), power=136,
+        source='KCNav 7-4 P 无先行陆航的17条记录实测总搭载62架；分槽取2059各槽的两倍，仅为参考解，按装备对空逐槽推算制空136（反推范围136–139）'),
+}
+
+
+def apply_air_reviews(enemies):
+    """Require one exact old or reviewed row per ID before applying any changes."""
+    pending = []
+    for api_id, (original, reviewed) in AIR_REVIEWS.items():
+        matches = [row for row in enemies if row['apiId'] == api_id]
+        if len(matches) != 1:
+            raise ValueError(f'enemy {api_id}: expected one catalog row, got {len(matches)}')
+        row = matches[0]
+        actual = {key: row[key] for key in original if key in row}
+        actual['搭載'] = row['stats'].get('搭載')
+        if actual == reviewed:
+            continue
+        if actual != original:
+            changed = sorted(key for key in original if key not in actual or actual[key] != original[key])
+            raise ValueError(f'enemy {api_id}: review changed source fields {changed}')
+        pending.append((row, reviewed))
+    for row, reviewed in pending:
+        row['stats']['搭載'] = reviewed['搭載']
+        row['equipment'] = [dict(item) for item in reviewed['equipment']]
+        row['enemyAirPower'] = reviewed['enemyAirPower']
+        row['enemyAirPowerSource'] = reviewed['enemyAirPowerSource']
+
+
 def clean(text):
     text = re.sub(r'&color\([^)]*\)\{(.*?)\};', r'\1', text)
     text = re.sub(r'\(\((.+?)\)\)', '', text)
@@ -239,6 +309,7 @@ def main():
                 'sourcePage': block['sourcePage'],
                 'anchor': block['anchor'],
             })
+    apply_air_reviews(enemies)
     ids = [e['apiId'] for e in enemies]
     dupes = sorted({i for i in ids if ids.count(i) > 1})
     catalog = {
