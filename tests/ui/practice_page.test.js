@@ -1023,10 +1023,12 @@ test('practice quest preselection is passed into completion and unavailable task
  await walk(tree).find(n=>n.props.className==='paa-wb-complete').props.onClick();assert.deepEqual(requests[0].questCodes,['P368']);
  store.questState={known:true,complete:false,tasks:[],claimedTaskIds:[368]};tree=render();
  await walk(tree).find(n=>n.props.className==='paa-wb-complete').props.onClick();
+ assert.equal(requests.length,1,'a historical periodic claim is not evidence of a current claim');
+ tree=render();assert.deepEqual(walk(tree).find(n=>n.type?.name==='QuestSection').props.selectedQuests,['P368']);
+ assert.match(walk(tree).find(n=>n.props.role==='alert').children[0],/任务已变化或尚未同步/);
+ walk(tree).find(n=>n.type?.name==='QuestSection').props.onToggleQuest('P368');tree=render();
+ await walk(tree).find(n=>n.props.className==='paa-wb-complete').props.onClick();
  assert.equal(requests.length,2);assert.equal(requests[1].questCodes,undefined);
- tree=render();assert.deepEqual(walk(tree).find(n=>n.type?.name==='QuestSection').props.selectedQuests,[]);
- walk(tree).find(n=>n.type?.name==='QuestSection').props.onToggleQuest('P368');
- store.questState={known:true,complete:false,tasks:store.questState.tasks};tree=render();await walk(tree).find(n=>n.props.className==='paa-wb-complete').props.onClick();assert.equal(requests.length,2);
 });
 
 test('practice blocks applying a completed quest plan until the selected task is accepted',async()=>{
@@ -1049,7 +1051,46 @@ test('practice blocks applying a completed quest plan until the selected task is
  store.questState.tasks[0].api_state=2;apply().props.onClick({});assert.equal(applied,1);
 });
 
-test('a quest claimed during practice calculation does not apply a stale result or show an error',async()=>{
+test('practice guards selected quests for manual and imported drafts without completing a recommendation',()=>{
+ for(const mode of ['manual','import']){
+  const store=fixture(),states=[],refs=[];let i=0,j=0,applied=0;
+  store.info.fleets[2].api_ship=[2,3,-1,-1,-1,-1];
+  store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:10}]}],revision:1};
+  store.questState={known:true,complete:true,tasks:[{api_no:368,api_category:3,api_state:1,api_title:'「十六駆」演習！'}]};
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
+   useRef(value){const at=j++;return refs[at]||(refs[at]={current:value});},
+   useState(value){const at=i++;if(!(at in states))states[at]=typeof value==='function'?value():value;return [states[at],next=>{states[at]=typeof next==='function'?next(states[at]):next;}];}};
+  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+  const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+  const render=()=>{i=0;j=0;return Page({kind:'practice',automaticOperations:true,onApply:()=>applied++});};
+  const section=()=>walk(render()).find(n=>n.type?.name==='QuestSection');
+  walk(render()).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
+  section().props.onToggleQuest('P368');
+  if(mode==='import')walk(render()).find(n=>n.type?.name==='FleetImportPicker').props.onImport(3);
+  else{
+   walk(render()).find(n=>n.props.className==='paa-wb-empty').props.onClick();
+   const list=walk(render()).find(n=>n.type?.name==='ShipPickerList');
+   list.props.onPick(list.props.rows.find(row=>row.id===2));
+  }
+  assert(states[0].some(slot=>slot?.id===2),mode);
+  const apply=()=>walk(render()).find(n=>n.props.className==='paa-primary paa-wb-apply');
+  assert.equal(apply().props.disabled,false,mode);apply().props.onClick({});
+  assert.equal(applied,0,mode);assert.match(walk(render()).find(n=>n.props.role==='alert').children[0],/还未接取预选任务/);
+  store.questState.tasks[0].api_state=2;apply().props.onClick({});assert.equal(applied,1,mode);
+  section().props.onToggleQuest('P368');section().props.onToggleQuest('P368');
+  store.questState.tasks[0].api_state=1;apply().props.onClick({});assert.equal(applied,1,mode);
+  assert.match(walk(render()).find(n=>n.props.role==='alert').children[0],/还未接取预选任务/);
+  store.questState={known:true,complete:false,tasks:[]};apply().props.onClick({});assert.equal(applied,1,mode);
+  assert.match(walk(render()).find(n=>n.props.role==='alert').children[0],/状态尚未同步/);
+  store.questState={known:true,complete:true,tasks:[]};apply().props.onClick({});assert.equal(applied,1,mode);
+  assert.match(walk(render()).find(n=>n.props.role==='alert').children[0],/状态尚未同步/);
+  store.questState={known:true,complete:false,tasks:[],claimedTaskIds:[368]};apply().props.onClick({});assert.equal(applied,1,mode);
+  assert.deepEqual(section().props.selectedQuests,['P368']);assert.match(walk(render()).find(n=>n.props.role==='alert').children[0],/状态尚未同步/);
+  store.questState.tasks=[{api_no:368,api_category:3,api_state:2,api_title:'「十六駆」演習！'}];apply().props.onClick({});assert.equal(applied,2,mode);
+ }
+});
+
+test('a historical periodic claim during practice calculation preserves selection and rejects the stale result',async()=>{
  const store=fixture(),states=[],refs=[];let i=0,j=0,finish,started;
  store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:10}]}],revision:1};
  store.questState={known:true,complete:true,tasks:[{api_no:368,api_category:3,api_state:2,api_title:'「十六駆」演習！'}]};
@@ -1066,7 +1107,7 @@ test('a quest claimed during practice calculation does not apply a stale result 
  const pending=walk(tree).find(n=>n.props.className==='paa-wb-complete').props.onClick();await ready;
  store.questState={known:true,complete:false,tasks:[],claimedTaskIds:[368]};
  finish({scheme:{ships:[W.entry(store,1)]},enemyKnown:true});await pending;tree=render();
- assert.deepEqual(walk(tree).find(n=>n.type?.name==='QuestSection').props.selectedQuests,[]);
- assert(!walk(tree).some(n=>n.props.className==='paa-fleet-warning'));
+ assert.deepEqual(walk(tree).find(n=>n.type?.name==='QuestSection').props.selectedQuests,['P368']);
+ assert.match(walk(tree).find(n=>n.props.role==='alert').children[0],/所选任务已变化，请重新选择/);
  assert(states[0].every(ship=>ship===null),'do not apply a plan made for the old task');
 });

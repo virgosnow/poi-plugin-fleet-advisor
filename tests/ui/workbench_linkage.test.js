@@ -2428,7 +2428,7 @@ test('sortie and expedition guard the quest selection used by completion before 
  const catalog=require('../../data/quests/requirements.json').quests;
  for(const kind of ['normal','expedition']){
   const h=harness(kind),quest=catalog.find(q=>q.code===(kind==='normal'?'B48':'D1'));
-  h.store.questState={known:true,complete:true,tasks:[{api_no:quest.ids[0],api_title:quest.title,api_state:1}]};h.set('questState',h.store.questState);
+  h.store.questState={known:true,complete:true,tasks:[{api_no:quest.ids[0],api_category:kind==='normal'?2:4,api_title:quest.title,api_state:1}]};h.set('questState',h.store.questState);
   if(kind==='normal')h.set('area','1-5');
   h.find(h.render(),n=>n.type?.name==='QuestSection').props.onToggleQuest(quest.code);
   if(kind==='normal'){
@@ -2444,6 +2444,75 @@ test('sortie and expedition guard the quest selection used by completion before 
  }
 });
 
+test('sortie guards a quest selected after completing a manually preselected ship',async()=>{
+  const h=harness(),quest=require('../../data/quests/requirements.json').quests.find(q=>q.code==='B48');
+  h.set('area','1-5');h.store.questState={known:true,complete:true,tasks:[{api_no:quest.ids[0],api_category:2,api_title:quest.title,api_state:1}]};
+  h.set('questState',h.store.questState);
+  h.find(h.render(),n=>n.props.className==='paa-wb-empty').props.onClick();
+  const list=h.find(h.render(),n=>n.props.className==='paa-wb-popup-list');
+  await list.children.find(node=>node?.type==='button'&&node.props.key===2).props.onClick();
+  assert(h.get('slots')[0].preselected);
+  const route=require('../../src/domain/routes/route_plans').recommendedOptions('1-5').find(option=>!option.fallback);
+  h.service.recommendNormalFleet=()=>({recommendations:[{routeKey:route.key,scheme:W.scheme([W.entry(h.store,2)],1)}]});
+  await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+  h.find(h.render(),n=>n.type?.name==='QuestSection').props.onToggleQuest(quest.code);
+  assert.deepEqual(h.get('completedQuests'),[]);
+  let applied=0;const apply=()=>h.find(h.render({onApply:()=>applied++}),n=>n.props.className==='paa-primary paa-wb-apply');
+  assert.equal(apply().props.disabled,false);apply().props.onClick();assert.equal(applied,0);assert.match(h.get('error'),/还未接取预选任务/);
+  h.store.questState.tasks[0].api_state=2;apply().props.onClick();assert.equal(applied,1);
+});
+
+test('expedition guards selected quests after manually selecting a draft',async()=>{
+  const catalog=require('../../data/quests/requirements.json').quests;
+  for(const kind of ['expedition']){
+    const h=harness(kind),quest=catalog.find(q=>q.code===(kind==='normal'?'B48':'D1'));
+    if(kind==='normal')h.set('area','1-5');
+    h.store.questState={known:true,complete:true,tasks:[{api_no:quest.ids[0],api_category:kind==='normal'?2:4,api_title:quest.title,api_state:1}]};
+    h.set('questState',h.store.questState);
+    h.find(h.render(),n=>n.type?.name==='QuestSection').props.onToggleQuest(quest.code);
+    h.find(h.render(),n=>n.props.className==='paa-wb-empty').props.onClick();
+    const list=h.find(h.render(),n=>n.props.className==='paa-wb-popup-list');
+    await list.children.find(node=>node?.type==='button'&&node.props.key===2).props.onClick();
+    assert.equal(h.get('slots')[0].id,2,kind);assert.deepEqual(h.get('completedQuests'),[],kind);
+    await h.inspectDraft();
+    let applied=0;const apply=()=>h.find(h.render({onApply:()=>applied++}),n=>n.props.className==='paa-primary paa-wb-apply');
+    assert.equal(apply().props.disabled,false,kind);apply().props.onClick();
+    assert.equal(applied,0,kind);assert.match(h.get('error'),/还未接取预选任务/);
+    h.store.questState.tasks[0].api_state=2;apply().props.onClick();assert.equal(applied,1,kind);
+  }
+});
+
+test('sortie and expedition guard selected quests after importing a fleet without completion',async()=>{
+  const catalog=require('../../data/quests/requirements.json').quests;
+  for(const kind of ['normal','expedition']){
+    const h=harness(kind),quest=catalog.find(q=>q.code===(kind==='normal'?'B48':'D1'));
+    if(kind==='normal')h.set('area','1-5');
+    h.store.info.fleets[2].api_ship=[2,3,-1,-1,-1,-1];
+    h.store.questState={known:true,complete:true,tasks:[{api_no:quest.ids[0],api_category:kind==='normal'?2:4,api_title:quest.title,api_state:1}]};
+    h.set('questState',h.store.questState);
+    const section=()=>h.find(h.render(),n=>n.type?.name==='QuestSection');
+    section().props.onToggleQuest(quest.code);
+    h.find(h.render(),n=>n.type?.name==='FleetImportPicker').props.onImport(3);
+    assert.deepEqual(h.get('completedQuests'),[],kind);
+    let applied=0;const apply=()=>h.find(h.render({onApply:()=>applied++}),n=>n.props.className==='paa-primary paa-wb-apply');
+    assert.equal(apply().props.disabled,false,kind);apply().props.onClick();
+    assert.equal(applied,0,kind);assert.match(h.get('error'),/还未接取预选任务/);assert(h.get('error').includes(quest.title));
+    h.store.questState.tasks[0].api_state=2;apply().props.onClick();assert.equal(applied,1,kind);
+    section().props.onToggleQuest(quest.code);section().props.onToggleQuest(quest.code);
+    h.store.questState.tasks[0].api_state=1;apply().props.onClick();
+    assert.equal(applied,1,`${kind}: reselected quest is still guarded`);
+    assert.match(h.get('error'),/还未接取预选任务/);
+    h.store.questState={known:true,complete:false,tasks:[]};apply().props.onClick();
+    assert.equal(applied,1,`${kind}: partial state is not acceptance`);assert.match(h.get('error'),/状态尚未同步/);
+    h.store.questState={known:true,complete:true,tasks:[]};h.set('questState',h.store.questState);
+    h.render();h.effects.filter(e=>String(e.fn).includes('withoutClaimed(current,questState)')).at(-1).fn();
+    assert.deepEqual(h.get('selectedQuests'),[quest.code],`${kind}: synchronization effect preserves the missing selection`);
+    apply().props.onClick();assert.equal(applied,1,`${kind}: absence from a complete list is not proof of a claim`);assert.match(h.get('error'),/状态尚未同步/);
+    h.store.questState={known:true,complete:false,tasks:[],claimedTaskIds:[quest.ids[0]]};apply().props.onClick();
+    assert.equal(applied,2,`${kind}: an observed claim no longer blocks application`);
+  }
+});
+
 test('a selected task that disappears blocks search and can still be cleared',async()=>{
   const h=harness(),quest=require('../../data/quests/limited/2026-halloween.json').quests.find(q=>q.code==='2610B1');
   h.set('area','1-3');h.store.questState={known:true,tasks:[{api_no:quest.ids[0],api_title:quest.title,api_state:2}]};
@@ -2455,11 +2524,10 @@ test('a selected task that disappears blocks search and can still be cleared',as
   section().props.onClearQuests();assert.deepEqual(h.get('selectedQuests'),[]);assert.equal(h.get('error'),'');
 });
 
-test('a claimed selected quest is removed and cannot block immediate completion',async()=>{
+test('a uniquely identified claimed one-time quest is removed and cannot block immediate completion',async()=>{
   for(const kind of ['normal','expedition']){
-    const h=harness(kind),quest=kind==='normal'?require('../../data/quests/limited/2026-halloween.json').quests.find(q=>q.code==='2610B1'):
-      require('../../data/quests/requirements.json').quests.find(q=>q.code==='D1');
-    if(kind==='normal')h.set('area','1-3');
+    const h=harness(kind),quest=require('../../data/quests/requirements.json').quests.find(q=>q.code===(kind==='normal'?'B48':'D1'));
+    if(kind==='normal')h.set('area','1-5');
     h.set('selectedQuests',[quest.code]);h.store.questState={known:true,complete:false,tasks:[],claimedTaskIds:[quest.ids[0]]};
     h.set('questState',h.store.questState);let args;
     h.service[kind==='normal'?'recommendNormalFleet':'recommendExpeditionFleet']=query=>{args=query;throw Error('测试结束');};
@@ -2467,6 +2535,29 @@ test('a claimed selected quest is removed and cannot block immediate completion'
     assert(args,kind);assert.equal(args.questCodes,undefined);
     const effect=h.effects.filter(e=>String(e.fn).includes('withoutClaimed(current,questState)')).at(-1);effect.fn();
     assert.deepEqual(h.get('selectedQuests'),[]);
+  }
+});
+
+test('historical periodic quest claims preserve selections and block completion and application until synchronized',async()=>{
+  const catalog=require('../../data/quests/requirements.json').quests;
+  for(const kind of ['normal','expedition']){
+    const h=harness(kind),quest=catalog.find(q=>q.code===(kind==='normal'?'Bd5':'Dw2'));
+    if(kind==='normal')h.set('area','2-2');else h.set('missionId',38);
+    h.store.info.fleets[2].api_ship=[2,3,-1,-1,-1,-1];
+    h.store.questState={known:true,complete:true,tasks:[],claimedTaskIds:[quest.ids[0]]};
+    h.set('questState',h.store.questState);h.set('selectedQuests',[quest.code]);
+    h.find(h.render(),n=>n.type?.name==='FleetImportPicker').props.onImport(3);
+    h.render();h.effects.filter(e=>String(e.fn).includes('withoutClaimed(current,questState)')).at(-1).fn();
+    assert.deepEqual(h.get('selectedQuests'),[quest.code],`${kind}: historical claim must not erase a recurring selection`);
+    let applied=0;const apply=()=>h.find(h.render({onApply:()=>applied++}),n=>n.props.className==='paa-primary paa-wb-apply');
+    assert.equal(apply().props.disabled,false,kind);apply().props.onClick();
+    assert.equal(applied,0,kind);assert.match(h.get('error'),/状态尚未同步/);
+    let searches=0;h.service[kind==='normal'?'recommendNormalFleet':'recommendExpeditionFleet']=()=>{searches++;};
+    await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+    assert.equal(searches,0,kind);assert.match(h.get('error'),/任务已变化或未同步/);
+    assert.deepEqual(h.get('selectedQuests'),[quest.code],kind);
+    h.store.questState={known:true,complete:true,claimedTaskIds:[quest.ids[0]],tasks:[{api_no:quest.ids[0],api_category:kind==='normal'?2:4,api_title:quest.title,api_state:2}]};
+    apply().props.onClick();assert.equal(applied,1,`${kind}: the current accepted row takes precedence over historical claims`);
   }
 });
 
