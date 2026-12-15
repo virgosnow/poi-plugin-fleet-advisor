@@ -63,6 +63,109 @@ for(const kind of ['normal','expedition'])test(`${kind} application freezes calc
   assert.deepEqual([inspect,summary,rows].map(spy=>spy.mock.callCount()),before,'returning to a hidden page alone does not recalculate');
 });
 
+async function normalApplication(t,includeLandBase=true,area='6-5'){
+  const mapLoading=require.cache[require.resolve('../../src/ui/maps/map_loading')]||require('../../src/ui/maps/map_loading')&&require.cache[require.resolve('../../src/ui/maps/map_loading')];
+  t.mock.method(mapLoading,'exports',()=>()=>({status:'ready'}));
+  const {store,report,landBases}=require('../helpers/air_support_fixture')();
+  store.info.basic.api_member_id=1;store.airbaseSync.relocationsComplete=true;store.info.airbaseRelocations=[];
+  const plane=store.info.airbase[0].api_plane_info[0];
+  Object.assign(plane,{api_slotid:0,api_state:0,api_count:0,api_max_count:0});
+  landBases[0].slots[0].planned=true;landBases[0].modePlanned=true;
+  // One equivalent instance stays on board, another slot really changes.
+  store.info.equips[900]={...store.info.equips[11],api_id:900};
+  store.info.equips[901]={...store.info.equips[12],api_id:901,api_level:4};
+  if(area==='1-1'){
+    store.const.$ships[1].api_stype=11;store.const.$shipTypes[11]={api_equip_type:{1:1,6:1,12:1}};
+    store.const.$ships[1].api_maxeq=[0,0,25];store.info.ships[1].api_onslot[2]=4;store.info.ships[1].api_slot[2]=902;
+    store.info.equips[902]={api_id:902,api_slotitem_id:902,api_level:0};
+    store.const.$equips[902]={api_id:902,api_name:'测试战斗机',api_type:[0,0,6,6],api_tyku:10};
+  }
+  const slots=report.scheme.ships.slice(0,area==='1-1'?1:6).map(ship=>W.entry(store,ship.id));slots[0].slots.splice(0,2,900,901);
+  const controller=new Controller({getStore:()=>store});let requests=0,finish,submitted;
+  const service={getRecommendationFilters:()=>({}),createSnapshot:()=>({snapshotId:'readonly'}),listNormalMaps:()=>({maps:[]}),
+    preview:(...args)=>controller.preview(...args),recommendNormalFleet:()=>assert.fail('No new search'),
+    assessWorkbenchCombat:async()=>{requests++;return {status:'estimated',samples:1024,balance:{label:'明显优势',blueShare:.7},
+      diagnostics:{journeys:{samples:1024,stoppedBeforeTarget:128},target:{visits:896,sVictories:448}}};}};
+  const h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
+  h.render({kind:'normal',busy:false,hidden:false,automaticOperations:true,onApply:(scheme,options)=>{
+    submitted={scheme,options};return new Promise(resolve=>finish=resolve);
+  }});
+  h.set('area',area);h.set('mapRoute',W.mapOverview(area).options[0].key);h.set('slots',slots);
+  if(area==='6-5')h.set('landBaseDrafts',{'6-5':{bases:landBases}});
+  h.set('includeLandBase',includeLandBase);h.set('combatDetailsOpen',true);h.render();h.flushChecks();
+  const worker=()=>h.timeouts.find(timer=>timer.active&&timer.ms===350);
+  const initial=worker();assert(initial);initial.active=false;initial.fn();await Promise.resolve();h.render();
+  const button=()=>find(h.tree,n=>n.props.className==='paa-primary paa-wb-apply');
+  const forecast=()=>text(find(h.tree,n=>n.props.className==='paa-wb-threat'));
+  const air=()=>find(h.tree,n=>n.props.className?.startsWith('paa-wb-metric air')).props;
+  const before=forecast(),reading=air();assert.match(before,/明显优势/);assert.match(before,/50\.0%/);
+  const table=JSON.parse(reading['data-tooltip-content']).sections[0];
+  assert.match(table.title,/损耗估算/);assert.deepEqual(table.rows.map(row=>row[0]),area==='1-1'?['A','C']:['B','F','I','M']);
+  const start=()=>{assert.equal(button().props.disabled,false);const pending=button().props.onClick();h.render({busy:true});return pending;};
+  const apply=()=>{
+    const {scheme,options}=submitted;assert.equal(!!options?.landBase,includeLandBase);
+    assert.deepEqual(scheme.ships[0].slots,[11,901,slots[0].slots[2]]);assert.equal(slots[0].slots[0],900);
+    store.info.fleets[0].api_ship=scheme.ships.map(s=>s.id);store.info.ships[1].api_slot=scheme.ships[0].slots.slice();
+    if(includeLandBase)Object.assign(plane,{api_slotid:110,api_state:2,api_count:18,api_max_count:18});
+    store.info={...store.info,ships:{...store.info.ships},equips:{...store.info.equips}};
+    h.render();assert.equal(forecast(),before);assert.equal(air()['data-tooltip-content'],reading['data-tooltip-content']);
+  };
+  const resume=async(pending,ok=true)=>{
+    finish(ok);h.render({busy:false,stopping:false});await pending;
+    assert.equal(button().props.disabled,true,'locked through the final inspection');
+    assert.equal(h.flushChecks(),1);assert.equal(h.flushChecks(),0);
+  };
+  const poll=()=>{h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()')).fn();h.render();};
+  return {h,store,slots,landBases,plane,button,forecast,air,worker,before,reading,start,apply,resume,poll,get requests(){return requests;}};
+}
+
+for(const include of [true,false])test(`normal application keeps the completed forecast and route air table ${include?'with relocating bases':'without applying bases'}`,async t=>{
+  const a=await normalApplication(t,include),{h,store,slots}=a;
+  const oldReport=h.get('report'),pending=a.start();a.apply();await a.resume(pending);
+  assert.notEqual(h.get('report'),oldReport);assert.equal(h.get('report').valid,true);
+  assert.equal(h.get('report').plan.done,false,'the exact draft instance differs from the applied equivalent');
+  assert.equal(h.get('slots'),slots);assert.equal(a.button().props.disabled,false);
+  if(include)assert(find(h.tree,n=>n.props['data-relocating']===true),'real transfer status remains visible');
+  assert.equal(a.air()['data-tooltip-content'],a.reading['data-tooltip-content']);
+  assert.equal(a.air()['aria-label'],a.reading['aria-label']);assert.equal(a.forecast(),a.before);
+  assert.equal(a.worker(),undefined);assert.equal(a.requests,1);
+  if(include){
+    a.plane.api_state=1;a.poll();assert.equal(h.flushChecks(),1);
+    assert(!find(h.tree,n=>n.props['data-relocating']===true));
+    assert.equal(a.forecast(),a.before);assert.equal(a.worker(),undefined);
+    assert.equal(a.air()['data-tooltip-content'],a.reading['data-tooltip-content']);
+  }
+  store.info.ships[1].api_nowhp=10;store.sortieReturnRevision=1;a.poll();
+  assert.match(a.forecast(),/一键补全后计算/);assert.equal(a.worker(),undefined);
+});
+
+test('normal application on a map without bases keeps the forecast but uses fresh air power after resupply',async t=>{
+  const a=await normalApplication(t,false,'1-1'),pending=a.start();a.apply();
+  a.store.info.ships[1].api_onslot[2]=25;await a.resume(pending);
+  assert.equal(a.forecast(),a.before);assert.equal(a.worker(),undefined);
+  assert.equal(JSON.parse(a.reading['data-tooltip-content']).titleData.value,'20');
+  const fresh=JSON.parse(a.air()['data-tooltip-content']);assert.equal(fresh.titleData.value,'50');assert.equal(fresh.sections[0].rows[0][1],'50');
+});
+
+for(const [name,change] of Object.entries({
+  'failed application':()=>{},
+  'different live equipment':a=>a.store.info.ships[1].api_slot[1]=12,
+  'changed aircraft':a=>a.plane.api_slotid=0,
+  'changed proficiency':a=>a.store.info.equips[110].api_alv--,
+  'sortie return':a=>a.store.sortieReturnRevision=1,
+  'edited base targets':a=>a.h.set('landBaseDrafts',{'6-5':{bases:a.landBases.map(base=>({...base,targets:['F','I']}))}}),
+  'manual equipment edit':a=>a.h.set('slots',a.slots.map((slot,i)=>i?slot:{...slot,slots:[900,12,13]})),
+  'route change':a=>a.h.set('mapRoute','guide:6-5-02'),
+  'more live ships than requested':a=>a.store.info.fleets[0].api_ship.push(2)
+}))test(`normal application discards the previous prediction on ${name}`,async t=>{
+  const extra=name==='more live ships than requested';
+  const a=await normalApplication(t,!extra,extra?'1-1':'6-5'),pending=a.start();a.apply();change(a);
+  await a.resume(pending,name!=='failed application');
+  assert.doesNotMatch(a.forecast(),/明显优势/);
+  if(extra)assert.equal(a.button().props.disabled,false,'a mismatched live fleet must not leave resume locked');
+  if(name==='failed application'||name==='different live equipment')assert.match(a.air()['data-tooltip-content'],/损耗待估算/);
+});
+
 test('workbench coalesces battle data updates until return while quest state stays live',t=>{
   const mapLoading=require.cache[require.resolve('../../src/ui/maps/map_loading')]||require('../../src/ui/maps/map_loading')&&require.cache[require.resolve('../../src/ui/maps/map_loading')];
   t.mock.method(mapLoading,'exports',()=>()=>({status:'ready'}));

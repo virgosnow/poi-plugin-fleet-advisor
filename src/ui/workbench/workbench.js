@@ -52,7 +52,7 @@ function gaugeDisplay(gauge){
     gauge.remaining!==null?t('剩余 {remaining} / {total}{unit}',{remaining:gauge.remaining,total:gauge.total,unit:gauge.unitKind==='transport'?' TP':''}):t('进度未知');
   return {label,detail};
 }
-const {normalSnapshotKey,normalDraftWatchKey}=require('./state_signature');
+const {normalSnapshotKey,normalDraftWatchKey,normalApplicationKey}=require('./state_signature');
 // Only fields consumed by mapProgress belong here. In-place poi updates must
 // also be noticed without invalidating route or combat calculations.
 const inSortie=state=>Array.isArray(state?.sortie?.sortieStatus)&&state.sortie.sortieStatus.some(Boolean);
@@ -232,7 +232,16 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     React.useEffect(()=>{shipDetailsView.retainStats(attributeCache.current,slots);},[slots]);
     const resultViews=React.useRef(new Map());
     const pendingShipView=React.useRef(null);
-    const asyncCombat=React.useRef(null);
+    const asyncCombat=React.useRef(null),applyingDraft=React.useRef(null),appliedForecast=React.useRef(null);
+    const sortieRevision=state=>getController()?.getSortieReturn?.()?.revision??state.sortieReturnRevision??0;
+    React.useEffect(()=>{
+      // A receipt belongs only to this local busy interval, never another
+      // page's application or a later job that interrupted the resume check.
+      const run=applyingDraft.current;
+      if(!busy||!run)return;
+      if(run.started)applyingDraft.current=null;
+      else run.started=true;
+    },[busy]);
     const returnPresentation=React.useRef(null),expeditionPresentation=React.useRef(null),expeditionObservation=React.useRef(null);
     const seenSortieReturn=React.useRef(null);
     const pickerCache=React.useRef(null),pickerRowsCache=React.useRef(null);
@@ -266,7 +275,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     wasHidden.current=hidden;
     if(!observed.current||resuming)observed.current=getStore();
     if(kind==='normal'&&seenSortieReturn.current===null)
-      seenSortieReturn.current=getController()?.getSortieReturn?.()?.revision??observed.current.sortieReturnRevision??0;
+      seenSortieReturn.current=sortieRevision(observed.current);
     // Persist the completion state with manually selected ships across reloads.
     if(kind==='normal'&&!prepared.current&&slots.some(Boolean)&&slots.every(s=>!s||s.preselectionComplete!==false&&(!s.preselected||s.preselectionComplete)))prepared.current=true;
     const disabled=busy||working,store=observed.current;
@@ -491,6 +500,12 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           }
           const nextBase=baseKey(next),baseChanged=!inSortie(next)&&nextBase!==previousBase;
           if(baseChanged){
+            // A confirmed placement can still be transferring when execution
+            // ends. Recheck the same placement as those planes become ready.
+            const applied=appliedForecast.current;
+            if(applied?.relocating&&!returned&&!resumePending.current&&
+              view.current?.value.combatInputKey===normalDraftWatchKey(next,slots,{area,fleet,missionId,landBases:applied.bases}))
+              applyingDraft.current={...applied,transferRefresh:true};
             previousBase=nextBase;observed.current=next;routeCache.current=null;preparedRoutes.current.clear();
             if(routeCombatSnapshot.current){routeCombatGeneration.current++;routeCombatSnapshot.current=null;}
             setRevision(value=>value+1);
@@ -537,6 +552,18 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         JSON.stringify(report.scheme)===JSON.stringify(W.scheme(slots,fleet)))return;
       const timer=setTimeout(()=>{if(alive.current){
         const current=getStore(),next=kind==='normal'&&!prepared.current?{valid:false}:W.inspect(getController(),current,slots,settings);
+        const run=applyingDraft.current;applyingDraft.current=null;appliedForecast.current=null;
+        if(run?.key&&run.started&&run.success&&run.report===report&&run.token===operation.current&&
+          next.valid&&!next.planningOnly&&next.route?.encounterStage===report.route?.encounterStage&&
+          (run.transferRefresh||resumePending.current&&next.settingsKey===report.settingsKey)&&
+          !inSortie(current)&&run.sortie===sortieRevision(current)){
+          // The game may have retained equivalent equipment rather than the
+          // draft's original IDs. Compare with what we actually submitted.
+          const live=W.importFleet(current,fleet),observedBases=airbaseEditor.observedDraft(current,area);
+          if(live.status==='ready'&&run.key===normalApplicationKey(current,W.scheme(live.slots,fleet),next.scheme,run.bases,observedBases)&&
+            (run.includesBase||run.baseKey===airbaseView.signature(current,area)))appliedForecast.current={...run,report:next,
+              relocating:run.includesBase&&observedBases?.some(base=>base.slots.some(slot=>slot.state===2))};
+        }
         observed.current=current;resumePending.current=false;setReport(kind==='expedition'?{...next,expeditionInput:expeditionAssessmentKey(current,slots,fleet,missionId)}:next);
       }},80);
       return()=>clearTimeout(timer);
@@ -1068,15 +1095,19 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         preparedCandidate.combat?.reasonCode!=='timeBudgetExceeded'&&
         JSON.stringify(preparedCandidate.landBaseProposal?.bases||[])===JSON.stringify(routeBases||[])?preparedCandidate.combat:null;
       const combatKey=JSON.stringify([selectedRoute?.key,selectedRoute?.phase,
-        selectedRoute?routePlans.optionPaths(selectedRoute):null,routeBases]);
+        selectedRoute?routePlans.optionPaths(selectedRoute):null,verifiedPaths,routeBases]);
+      const retained=appliedForecast.current;
+      if(retained&&(retained.report!==report||retained.combatKey!==combatKey||retained.context!==conditionKey||
+        retained.token!==operation.current||dirty||working||retained.sortie!==sortieRevision(store)))appliedForecast.current=null;
+      const applied=appliedForecast.current;
       const asyncAvailable=typeof getController()?.assessWorkbenchCombat==='function';
       // A recommended candidate's completed forecast remains valid for the
       // displayed draft even if unrelated candidate inventory later changes.
       // Route ranking may have supplied 256 journeys. Keep that preview
       // visible while the selected draft finishes in the background.
       const preview=reusableCombat?.status==='estimated'&&reusableCombat.samples<FINAL?reusableCombat:null;
-      const preparedFinal=preview?null:reusableCombat;
-      if(preparedFinal&&asyncAvailable)asyncCombat.current={report,key:combatKey,value:preparedFinal};
+      const preparedFinal=applied?.combat||(preview?null:reusableCombat);
+      if(preparedFinal&&!applied?.combat&&asyncAvailable)asyncCombat.current={report,key:combatKey,value:preparedFinal};
       const asyncValue=!dirty&&!preselecting&&!working&&asyncCombat.current?.report===report&&
         asyncCombat.current?.key===combatKey?asyncCombat.current.value:null;
       // A recreated inspection is still the same battle when its relevant
@@ -1123,7 +1154,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           routePlans.optionPaths(selectedRoute)):undefined,
         kind==='normal'?{store,landBases:routeBases}:undefined);
       if(kind==='normal'){
-        summary.air.tooltipContent=JSON.stringify(T.air(store,dirty?null:report.metrics?.airPower,summary.air));
+        // Only the planned sortie reading is retained. Live readiness (e.g.
+        // relocating aircraft), LoS, warnings and the plan come from inspection.
+        if(applied?.air&&applied.includesBase&&summary.air.estimate?.status!=='estimated')summary.air=applied.air;
+        else summary.air.tooltipContent=JSON.stringify(T.air(store,dirty?null:report.metrics?.airPower,summary.air));
         summary.los.tooltipContent=JSON.stringify(T.los(dirty?null:report.metrics?.lineOfSight,summary.los));
       }
       const plannedBases=W.landBasesForApplication(routeBases,airbaseEditor.observedDraft(store,area));
@@ -1163,7 +1197,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const rows=presentation?.rows||data?.rows||[],rowById=presentation?.rowById||data?.rowById||new Map(),mechanisms=presentation?.mechanisms||data?.mechanisms;
     const combat=presentation?.stale&&selectedRoute&&report.valid?{status:'awaitingCompletion'}:assessedCombat;
     React.useEffect(()=>{
-      if(!data?.requestCombat||paused)return;
+      if(!data?.requestCombat||paused||resumePending.current)return;
       let active=true;
       const watchOptions={area,fleet,missionId,landBases:routeBases};
       const sourceKey=normalDraftWatchKey(store,slots,watchOptions),baseKey=airbaseView.signature(store,area);
@@ -1453,7 +1487,19 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           const current=getStore(),questError=applySelectionError(selectedQuests,completedQuests,current.questState);
           if(questError){setError(questError);return;}
           setError('');
-          return onApply(equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet,options),options);
+          const scheme=equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet,options);
+          if(kind!=='normal'||!selectedRoute||presentation?.stale||inSortie(current)||seenSortieReturn.current!==sortieRevision(current)||
+            data.combatInputKey!==normalDraftWatchKey(current,slots,{area,fleet,missionId,landBases:routeBases}))return onApply(scheme,options);
+          const run={report,token:operation.current,sortie:seenSortieReturn.current,context:conditionKey,combatKey:data.combatKey,
+            key:normalApplicationKey(current,scheme,report.scheme,routeBases,airbaseEditor.observedDraft(current,area),bases),
+            bases:routeBases,includesBase:!!options,baseKey:airbaseView.signature(current,area),
+            combat:combat?.status==='estimated'&&!data.requestCombat?combat:null,
+            air:summary.air.estimate?.status==='estimated'?summary.air:null};
+          applyingDraft.current=run;
+          return Promise.resolve(onApply(scheme,options)).then(success=>{
+            if(applyingDraft.current===run){if(success===true)run.success=true;else applyingDraft.current=null;}
+            return success;
+          });
         }}},busy?t(stopping?'正在停止…':'停止操作'):t(applyWarning?.label||(kind==='normal'&&canAutoSupply&&normalSupply?.state==='low'?'应用并补给':'应用编成')))):null));
     const runningMission=kind==='expedition'&&mission?runningTime(E.missionSummary(mission,store.const.$missions?.[missionId],store.const.$useitems,store.expeditionProgress,store.info.fleets),store.info.fleets):null;
     const showFishing=kind==='normal'&&sauryUiEnabled&&!!sauryRegistry.nodes[area]?.length;

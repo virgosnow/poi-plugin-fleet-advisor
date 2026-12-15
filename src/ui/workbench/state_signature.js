@@ -46,4 +46,27 @@ function normalDraftWatchKey(store,slots,{area,fleet,missionId,landBases=[]}){
     (base.api_plane_info||[]).map(plane=>[plane.api_squadron_id,plane.api_slotid]).filter(([,id])=>items.has(Number(id)))]).filter(row=>row[2].length);
   return JSON.stringify([draftDataKey(store,slots,{area,fleet,missionId}),store.info?.fleets,equipment,owners,bases]);
 }
-module.exports={draftDataKey,normalSnapshotKey,normalDraftWatchKey};
+// Compare the submitted instances with the actual fleet after application.
+// Equipment ownership, fitted panel totals, supply and transfer status change
+// during a successful run; they must still be watched normally afterwards.
+function normalApplicationKey(store,scheme,draft,bases,observed,planned=[]){
+  if(!scheme?.ships?.length||scheme.ships.length!==draft?.ships?.length||
+    scheme.ships.some((row,i)=>!row||row.id!==draft.ships[i]?.id||!Array.isArray(row.slots)||!Array.isArray(draft.ships[i].slots)))return null;
+  const {info}=store,items=new Set();
+  const hulls=scheme.ships.map(({id,slots,ex},index)=>{
+    const ship=info.ships[id],original=draft.ships[index];
+    for(const item of [...slots,ex,...original.slots,original.ex])if(item>0)items.add(item);
+    return [ship?.api_ship_id,ship?.api_lv,ship?.api_cond,ship?.api_nowhp,ship?.api_maxhp,ship?.api_lucky,
+      ship?.api_kyouka,ship?.api_onslot_max,store.const.$ships[ship?.api_ship_id]];
+  });
+  for(const base of bases||[])for(const slot of base?.slots||[])if(slot?.itemId>0)items.add(slot.itemId);
+  const equipment=[...items].map(id=>{const item=info.equips?.[id];
+    return [id,item?.api_slotitem_id,item?.api_level??0,item?.api_alv??0,store.const.$equips?.[item?.api_slotitem_id]];});
+  const layout=observed?.map(base=>{
+    const target=planned.find(row=>row.areaId===base.areaId&&row.rid===base.rid);
+    return [base.areaId,base.rid,target?.modePlanned?target.mode:base.mode,
+      (target||base).slots?.map(slot=>[slot?.slotId,slot?.itemId])];
+  });
+  return JSON.stringify([info.server,info.basic?.api_member_id,info.basic?.api_level,scheme,draft,hulls,equipment,layout]);
+}
+module.exports={draftDataKey,normalSnapshotKey,normalDraftWatchKey,normalApplicationKey};
