@@ -30,6 +30,28 @@ test('6-5 assesses only the selected bases with the final budget and reuses the 
  assert.strictEqual(selector(input),selected);
  assert.deepEqual(calls,[['BB',32,false],['II',32,false],['II',1024,true]]);
 });
+test('6-5 keeps the strike baseline on tied outcomes but can still select a better escorted fit',()=>{
+ const {store,report,option,landBases}=require('../helpers/air_support_fixture')();
+ const planner=require('../../src/recommendation/land_base');
+ for(let id=500;id<508;id++){
+   store.const.$equips[id]={...store.const.$equips[113],api_id:id,api_name:`护航${id}`,api_tyku:14};
+   store.info.equips[id]={api_id:id,api_slotitem_id:id,api_alv:7,api_level:0};
+ }
+ for(const team of landBases)team.targetsLocked=true;
+ const proposal=planner.recommendLandBases(store,{area:'6-5',bases:landBases,scheme:report.scheme,routeNodes:option.nodes});
+ const attacks=bases=>bases.map(team=>planner.inspectSquadron(store,team).slots.filter(slot=>slot.type===47).length);
+ for(const benefit of [false,true]){
+   const select=createLandBaseCombatSelector({now:()=>0,assess:({landBases})=>{
+     const escorted=attacks(landBases).every(n=>n===2||n===3)&&attacks(landBases)[0]===2;
+     return result(24,benefit&&escorted?15:10);
+   }});
+   const choice=select({store,report,option,proposal});
+   assert.deepEqual(attacks(choice.proposal.bases),benefit?[2,3]:[3,3]);
+   assert.equal(choice.assessment.diagnostics.target.sVictories,benefit?15:10);
+   assert.deepEqual(choice.proposal.bases.map(team=>team.targets),[['M','M'],['M','M']]);
+ }
+});
+
 test('unknown, tied, worse or incomplete results do not displace original',()=>{
  for(const candidate of [result(5,1),result(4,5),result(9,2,'unknown')]){
    let calls=0;const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:true,bases:bases(['I','F'])}),

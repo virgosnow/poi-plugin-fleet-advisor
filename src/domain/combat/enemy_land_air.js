@@ -112,6 +112,29 @@ function stateFor(own,enemy){
     own>2*enemy/3?'parity':own>enemy/3?'disadvantage':'loss';
 }
 const modifier={supremacy:1,superiority:3,parity:5,disadvantage:7,loss:10,none:0};
+const proportionalLoss=(count,profile)=>Math.floor(count*profile.weighted*profile.combinedFactor/400);
+const fixedLoss=profile=>Math.floor((profile.weighted+profile.defense)*profile.combinedFactor*.09375);
+// Integrate the same uniform stage-one roll and two independent AA rolls as
+// simulatePath. This bounded distribution is for screening, not extra trials.
+function attackSurvivors(count,state,profiles){
+  const scale=count*modifier[state]/120,lo=3*scale,hi=7*scale;
+  const weights=new Map();
+  for(let lost=Math.floor(lo);lost<=Math.floor(hi);lost++){
+    const chance=scale?(Math.min(hi,lost+1)-Math.max(lo,lost))/(hi-lo):1;
+    if(chance<=0)continue;
+    const left=count-lost;
+    if(!profiles?.length){weights.set(left,chance);continue;}
+    const weight=chance/(4*profiles.length);
+    for(const profile of profiles){
+      const proportional=proportionalLoss(left,profile),fixed=fixedLoss(profile);
+      for(const down of [0,proportional,fixed,proportional+fixed]){
+        const n=Math.max(0,left-down);
+        weights.set(n,(weights.get(n)||0)+weight);
+      }
+    }
+  }
+  return [...weights];
+}
 function basePower(wave,counts){
   let total=0;
   for(const slot of wave.slots){const count=counts.get(`${wave.rid}:${slot.slotId}:${slot.itemId}`)??slot.count;
@@ -160,9 +183,9 @@ function simulatePath(nodes,wavesByNode,alternativesByNode,{samples=1024}={}){
           let after=remaining;
           // Base bombers can additionally be intercepted by ordinary fleet AA.
           if(ATTACK.has(slot.type)&&!node.pureSubmarines&&node.antiAir?.status==='known'&&node.antiAir.profiles?.length){
-            const profile=node.antiAir.profiles[Math.floor(random()*node.antiAir.profiles.length)],factor=profile.combinedFactor;
-            if(random()<.5)after-=Math.floor(remaining*profile.weighted*factor/400);
-            if(random()<.5)after-=Math.floor((profile.weighted+profile.defense)*factor*.09375);
+            const profile=node.antiAir.profiles[Math.floor(random()*node.antiAir.profiles.length)];
+            if(random()<.5)after-=proportionalLoss(remaining,profile);
+            if(random()<.5)after-=fixedLoss(profile);
           }
           last.set(key,Math.max(0,after));
         }
@@ -178,4 +201,5 @@ function simulatePath(nodes,wavesByNode,alternativesByNode,{samples=1024}={}){
   return new Map([...outputs].map(([id,groups])=>{const ranges=[...groups.values()];return [id,
     {min:Math.min(...ranges.map(values=>percentile(values,.05))),max:Math.max(...ranges.map(values=>percentile(values,.95)))}];}));
 }
-module.exports={builtinEquipmentIndex,equipmentIndex,formationSlots,formationAir,alternatives,simulatePath,power,stateFor,resolveWave};
+module.exports={builtinEquipmentIndex,equipmentIndex,formationSlots,formationAir,alternatives,simulatePath,power,stateFor,resolveWave,
+  proportionalLoss,fixedLoss,attackSurvivors};

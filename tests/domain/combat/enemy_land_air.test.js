@@ -43,6 +43,21 @@ test('verified independent notes can supply a display value but never replace sl
   }
 });
 
+test('attack screening averages the same stage-one and independent interception rolls as combat',()=>{
+  const {attackSurvivors}=require('../../../src/domain/combat/enemy_land_air');
+  const profile={weighted:100,defense:0,combinedFactor:1};
+  // At loss an 18-plane slot loses 4.5–10.5 (floored), then either, both or
+  // neither interception can succeed. A wiped slot contributes no output.
+  const weights=new Map(attackSurvivors(18,'loss',[profile]));
+  assert(Math.abs([...weights.values()].reduce((s,n)=>s+n,0)-1)<1e-12);
+  assert(Math.abs(weights.get(14)-1/48)<1e-12);
+  assert(weights.get(0)>0);
+  assert.deepEqual(attackSurvivors(18,'none',[]),[[18,1]]);
+  const expected=state=>attackSurvivors(18,state,[profile]).reduce((s,[count,p])=>s+count*p,0);
+  const means=['loss','disadvantage','parity','superiority','supremacy'].map(expected);
+  assert(means.every((n,i)=>!i||n>means[i-1]));
+});
+
 test('live equipment updates and name collisions are not silently replaced with bundled defaults',()=>{
   const item={api_name:'深海棲艦偵察機',api_type:[0,0,10],api_tyku:1};
   const masters={1:item},store={const:{$equips:masters}},read=()=>formationAir(scout,equipmentIndex(store)).landBaseAirPower;

@@ -179,10 +179,9 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
       // unknown special interception remains an explicit unsupported case.
       if(surfaceAttack.has(slot.type)&&aircraft>0&&antiAir?.status==='known'&&antiAir.profiles?.length){
         const defender=antiAir.profiles[Math.min(antiAir.profiles.length-1,Math.floor(rng()*antiAir.profiles.length))];
-        const factor=defender.combinedFactor;
         let down=0;
-        if(rng()<.5)down+=Math.floor(aircraft*defender.weighted*factor/400);
-        if(rng()<.5)down+=Math.floor((defender.weighted+defender.defense)*factor*.09375);
+        if(rng()<.5)down+=enemyModel.proportionalLoss(aircraft,defender);
+        if(rng()<.5)down+=enemyModel.fixedLoss(defender);
         aircraft=Math.max(0,aircraft-down);
       }
       const loss=count-aircraft;
