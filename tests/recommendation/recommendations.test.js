@@ -61,7 +61,12 @@ test('normal search defaults to the observed gauge in serial and parallel driver
     const explicit=recommendNormalFleet(store,{...args,phase});
     assert.deepEqual(result,explicit,area+' must retain the explicit-stage search quality');
     assert.equal(result.phase,phase);assert(result.routeResults.length>0);
-    assert.deepEqual(result.routeResults.map(r=>r.key).sort(),plans.recommendedOptions(area,'boss',phase).map(o=>o.key).sort());
+    const groups=plans.groupOptions(plans.recommendedOptions(area,'boss',phase));
+    assert.equal(result.routeResults.length,groups.length);
+    result.routeResults.forEach((r,i)=>{
+      assert(groups[i].some(member=>member.key===r.key&&member.phase===r.phase));
+      if(r.recommendationIndex!==null)assert.equal(result.recommendations[r.recommendationIndex].routeKey,r.key);
+    });
     assert(batches.length>0);assert(batches.every(p=>p===phase),area+' must not dispatch work for other gauges');
     assert.equal(JSON.stringify(store),before);
   }
@@ -217,6 +222,24 @@ test('7-4 coastal route assigns ASW to escorts and considers destroyer two-gun o
   assert.equal(attack.opening,true);
   for(const id of [3,4,5])assert(types(row.scheme.ships.find(entry=>entry.id===id)).some(t=>t===14));
   new Controller({getStore:()=>store}).preview('fleet',row.scheme);
+});
+
+test('equivalent escort copies avoid repeated scoring without losing physical stock, slot locks or improvements',t=>{
+  const store=mixedAswFixture(),profile=require('../../src/domain/routes/sortie_profile')
+    .previewForMap('6-5',{paths:[['B','F','I','J','M']]});
+  const inventory=require('../../src/recommendation/loadout/loadout_policy').availableEquipment(store);
+  const hybrid=require('../../src/recommendation/loadout/asw_fitting').coastalHybrid;
+  const checks=t.mock.method(require('../../src/recommendation/loadout/night_equipment'),'doubleAttack');
+  const scheme={fleet:1,ships:[{id:2,slots:[-1,-1,-1],ex:-1}]};
+  const fit=(stock=inventory,locks=[])=>hybrid(store,scheme,stock,locks,profile)?.ships[0].slots;
+  assert.deepEqual(fit(),[50000,50001,58000]);
+  assert.equal(checks.mock.callCount(),3,'three positions for the sonar, not every permutation of equivalent copies');
+  assert.equal(fit(inventory.filter(row=>row.master.api_id!==500||row.id===50000)),undefined);
+  store.info.equips[58004].api_level=10;
+  assert.deepEqual(fit(),[50000,50001,58004]);
+  scheme.ships[0].slots=[50006,50007,58005];
+  assert.deepEqual(fit(inventory,[{id:2,keep:{2:true}}]),[50006,50007,58005]);
+  assert.deepEqual(fit(),[50006,50007,58004]);
 });
 
 test('7-4 hybrid fit respects locked gear and never invents opening ASW',()=>{

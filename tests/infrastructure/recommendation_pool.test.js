@@ -191,6 +191,7 @@ test('small fitting jobs reuse warm workers, preserve trial order and keep tiny 
   try{
     const items=Array.from({length:12},(_,i)=>i);
     assert.equal(await pool.run({kind:'gear',finalAsw:true,items:Array(30).fill(1)},()=>42),42);
+    assert.equal(await pool.run({kind:'gear',items},()=>42),42,'a small grouped search must not start a cold pool');
     assert.equal(created.length,0);
     for(const kind of ['path-fit','los-fit','combat','refinement','speed-fit','speed-refit']){
       assert.equal(await pool.run({kind,items},()=>42),42);
@@ -207,6 +208,10 @@ test('small fitting jobs reuse warm workers, preserve trial order and keep tiny 
     assert.deepEqual(await pool.run({kind:'gear',finalAsw:true,items},()=>assert.fail('warm ASW')),items);
     assert.equal(new Set(received.map(r=>r.worker)).size,6);
     assert.equal(await pool.run({kind:'gear',finalAsw:true,items:[1,2,3]},()=>42),42);
+    received.length=0;
+    assert.deepEqual(await pool.run({kind:'gear',items},()=>assert.fail('grouped gear should reuse warm workers')),items);
+    assert.equal(new Set(received.map(r=>r.worker)).size,6);
+    assert.equal(await pool.run({kind:'gear',items:[1,2,3]},()=>42),42);
     assert.equal(created.length,6,'fitting reuses the existing pool');
     received.length=0;
     const combat=Array.from({length:123},(_,i)=>i);

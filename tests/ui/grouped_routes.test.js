@@ -1,0 +1,149 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const plans=require('../../src/domain/routes/route_plans');
+const picker=require('../../src/ui/components/route_picker');
+const W=require('../../src/ui/workbench/workbench_model');
+const {Controller}=require('../../src/application/controller');
+const {fromRatio}=require('../../src/domain/combat/combat_balance');
+const {setLocale}=require('../../src/shared/i18n');
+const fixture=require('../helpers/workbench_fixture');
+const all=(tree,predicate)=>!tree||typeof tree!=='object'?[]:[...(predicate(tree)?[tree]:[]),...tree.children.flatMap(child=>all(child,predicate))];
+const text=tree=>typeof tree==='string'?tree:(tree?.children||[]).map(text).join('');
+const combat=ratio=>({status:'estimated',balance:fromRatio(ratio)});
+function hooks(create,props){
+  const states=[];let i;
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect(){},
+    useState(initial){const k=i++;if(!(k in states))states[k]=typeof initial==='function'?initial():initial;
+      return [states[k],next=>{states[k]=typeof next==='function'?next(states[k]):next;}];},
+    useRef(initial){return states[i++]||={current:initial};}};
+  const Component=create(React),render=()=>{i=0;return Component(props);};
+  const find=predicate=>all(render(),predicate)[0];
+  return {render,find,byClass:name=>find(n=>n.props.className===name)};
+}
+const guides=plans.recommendedOptions('1-5').filter(o=>!o.saury&&!o.fallback);
+const [other,first,last,winner]=guides;
+test('a folded route shows the actual winner; only expanding it exposes alternative concrete keys in all locales',()=>{
+  const options=[first,{...winner,name:'winner',displayPathLabel:'D→G→J',status:'available'},last];
+  for(const [locale,label] of [['zh-CN','其他打法'],['zh-TW','其他打法'],['ja-JP','他の編成案']]){
+    setLocale(locale);
+    try{
+      const calls=[],ui=hooks(picker,{area:'1-5',options,value:last.key,onChange:key=>calls.push(key)});
+      ui.find(n=>n.props['aria-haspopup']==='dialog').props.onClick();
+      const rows=()=>all(ui.render(),n=>n.props.role==='option');
+      assert.deepEqual(rows().map(n=>n.props.key),[winner.key,last.key]);
+      assert.match(text(rows()[0]),/winner.*D→G→J/);
+      const toggle=()=>ui.byClass('paa-route-phase-toggle paa-route-variants-toggle');
+      assert(text(toggle()).includes(label));assert.equal(toggle().props['aria-expanded'],false);
+      toggle().props.onClick();assert.equal(toggle().props['aria-expanded'],true);
+      assert.deepEqual(rows().map(n=>n.props.key),[winner.key,first.key,last.key]);
+      toggle().props.onClick();assert.equal(rows().length,2);assert.deepEqual(calls,[]);
+      toggle().props.onClick();rows()[1].props.onClick();assert.deepEqual(calls,[first.key]);
+    }finally{setLocale('zh-CN');}
+  }
+});
+test('arrows skip folded siblings, failed groups, special objectives and other stages',()=>{
+  const options=[{...first,status:'notFound'},{...winner,status:'available',groupWinner:true},last,
+    ...['quest','training','resource','saury'].map(routeCategory=>({key:routeCategory,routeCategory,groupKey:first.key,combat:combat(5)})),
+    {key:'later',groupKey:first.key,phase:'gauge2'}];
+  const next=key=>picker.routeNeighbor(options,key,'',1);
+  assert.equal(next(last.key),winner.key);assert.equal(next(winner.key),last.key);
+  assert.equal(next('resource'),null);assert.equal(next('training'),null);
+  assert.equal(next('quest'),null);assert.equal(next('saury'),null);
+  delete options[1].status;delete options[1].groupWinner;
+  assert.equal(next(last.key),null,'an unsearched sibling must not bypass a failed group');
+  options[0].status='available';options[1].status='available';options[1].groupWinner=true;
+  assert.equal(next(first.key),last.key,'a selected alternative takes the same place as its group');
+  assert.equal(next(last.key),winner.key,'the last full search still identifies the group winner');
+});
+test('matching objective rates outrank missing data and combat tiers, but unrelated outcomes are never substituted',()=>{
+  const row=(key,objectiveKey,winRate,ratio)=>({key,questObjectiveKey:'A',row:{questPlan:{objectiveKey,winRate}},combat:ratio?combat(ratio):null});
+  const options=[row('wrong','S',1,5),row('missing','A',null,4),row('zero','A',0),row('best','A',.31,.5)];
+  assert.deepEqual(picker.routeGroups(options)[0].options.map(o=>o.key),['best','zero','wrong','missing']);
+  assert.match(picker.questNote(options[1]),/缺少可比较/);assert.equal(picker.questNote(options[1]),picker.questNote(options[0]));
+  assert(!picker.questNote(options[1]).includes('%'));
+  assert.match(picker.questNote(options[2]),/0%/);
+  for(const [locale,compared,limited,arrival] of [['zh-CN','比较','保守','安全到达任务终点'],['zh-TW','比較','保守','安全抵達任務終點'],['ja-JP','比較','到達を優先','終点まで無事に到達']]){
+    setLocale(locale);
+    try{
+      assert(picker.questNote({row:{adaptiveNote:'compared'}}).includes(compared));
+      const transport=picker.questNote({row:{adaptiveNote:'arrival'}});assert(transport.includes(arrival));assert(!/%|胜率|勝率/.test(transport));
+      const note=picker.questNote({row:{adaptiveNote:'limited'}});assert(note.includes(limited));assert(!note.includes('0%'));
+      assert.match(picker.questNote(options[3],true),/31%/);
+    }finally{setLocale('zh-CN');}
+  }
+});
+function workbench(area='1-5',code='B48'){
+  const store=fixture(),task=require('../../data/quests/requirements.json').quests.find(q=>q.code===code);
+  store.questState={known:true,tasks:[{api_no:task.ids[0],api_title:task.title,api_state:2}]};
+  const controller=new Controller({getStore:()=>store}),queries=[],assessed=[];
+  const service={createSnapshot:()=>({snapshotId:'test'}),preview:(...args)=>controller.preview(...args),
+    recommendNormalFleet:query=>{queries.push(query);return service.result(query);},
+    recommendNormalEquipment:({scheme})=>({scheme}),
+    assessWorkbenchCombat:async({option})=>{assessed.push(option);return combat(option.key===winner.key?1:4);}};
+  const ui=hooks(React=>require('../../src/ui/workbench/workbench')(React,{getController:()=>service,getStore:()=>store}),{kind:'normal'});
+  ui.find(n=>n.type?.name==='AreaPicker').props.onChange(area);
+  const current=()=>ui.find(n=>n.type?.name==='RoutePicker').props;
+  const complete=()=>ui.byClass('paa-wb-complete').props.onClick();
+  const toggle=()=>ui.find(n=>n.type?.name==='QuestSection').props.onToggleQuest(code);
+  const fleet=()=>all(ui.render(),n=>!!n.props['data-ship-id']).map(n=>n.props['data-ship-id']);
+  const result=(...entries)=>({routeResults:entries.map(([option],i)=>({...option,status:'available',chance:{probability:1},recommendationIndex:i})),
+    recommendations:entries.map(([option,ids,extra])=>({routeKey:option.key,scheme:W.scheme(ids.map(id=>W.entry(store,id)),1),...extra}))});
+  return {...ui,current,complete,toggle,fleet,result,service,queries,assessed,store};
+}
+const taskPlan=winRate=>({questPlan:{code:'B48',destination:'J',objectiveKey:JSON.stringify(['1-5','','B48','A']),winRate}});
+test('a quest change re-ranks the automatic selection and keeps the chosen hulls, while reconfirmation pins its exact key',async()=>{
+  const ui=workbench();
+  ui.service.result=query=>ui.result([other,[1]],[winner,[2,3,4,5],query.questCodes?taskPlan(.4):undefined]);
+  await ui.complete();assert.equal(ui.current().value,other.key);
+  ui.toggle();await ui.complete();assert.equal(ui.current().value,winner.key);assert.deepEqual(ui.fleet(),[2,3,4,5]);
+  assert.deepEqual(ui.queries[1].questCodes,['B48']);assert.equal(ui.queries[1].preferredRouteKey,undefined);
+  assert.match(text(ui.byClass('paa-route-quest-note')),/40%/);
+  assert.equal(ui.assessed.some(o=>o.key===first.key),false,'no forecast for an unsearched sibling');
+  await ui.complete();assert.equal(ui.queries.length,2,'an automatic winner is not a preferred-stage cache key');
+  const menu=hooks(picker,ui.current());menu.find(n=>n.props['aria-haspopup']==='dialog').props.onClick();
+  menu.find(n=>n.props.role==='option'&&n.props.key===winner.key).props.onClick();
+  assert.equal(ui.queries.length,2,'confirming the same route must not re-run the search');
+  ui.toggle();await ui.complete();assert.equal(ui.current().value,winner.key);
+  assert.equal(ui.queries.at(-1).preferredRouteKey,winner.key);assert.equal(ui.queries.at(-1).routeKey,undefined);
+  assert.equal(ui.byClass('paa-route-quest-note'),undefined);
+});
+test('an exact sibling switch, a preferred-stage completion and a free-stage completion have separate caches and drafts',async()=>{
+  const ui=workbench();
+  ui.service.result=query=>query.routeKey?ui.result([first,[1,2,3,4]]):query.preferredRouteKey?
+    ui.result([first,[1,2,3,4]],[other,[1]]):ui.result([winner,[2,3,4,5]]);
+  await ui.complete();assert.equal(ui.current().value,winner.key);
+  await ui.current().onChange(first.key);assert.equal(ui.current().value,first.key);assert.deepEqual(ui.fleet(),[1,2,3,4]);
+  assert.equal(ui.queries[1].routeKey,first.key);assert.equal(ui.queries[1].preferredRouteKey,undefined);
+  await ui.complete();assert.equal(ui.queries[2].preferredRouteKey,first.key);assert.equal(ui.queries[2].routeKey,undefined);
+  await ui.complete();assert.equal(ui.queries.length,3);
+  await ui.current().onChange(winner.key);assert.deepEqual(ui.fleet(),[2,3,4,5]);
+  await ui.current().onChange('');await ui.complete();assert.equal(ui.current().value,winner.key);
+  assert.equal(ui.queries.length,3,'clearing a preference reuses the unpinned stage, not the last exact result');
+});
+test('preselecting a grouped key remains idle; a failed explicit member may give way to a viable sibling for the quest',async()=>{
+  const ui=workbench();ui.toggle();await ui.current().onChange(first.key);assert.equal(ui.queries.length,0);
+  ui.service.result=()=>{const found=ui.result([winner,[2,3,4,5],taskPlan(0)]);
+    found.routeResults.unshift({...first,status:'notFound',chance:null,recommendationIndex:null});return found;};
+  await ui.complete();assert.equal(ui.queries[0].preferredRouteKey,first.key);
+  assert.equal(ui.current().value,winner.key);assert.equal(ui.current().options.find(o=>o.key===first.key).status,'notFound');
+  assert.match(text(ui.byClass('paa-route-quest-note')),/0%/);
+  await ui.current().onChange(first.key);assert.equal(ui.queries.length,1);assert.equal(ui.current().value,winner.key);
+});
+test('adaptive policy reaches combat, map highlights, route guidance and cache, then expires on a manual edit',async t=>{
+  const ui=workbench('4-5','B182'),guide=plans.recommendedOptions('4-5').find(o=>o.fallback);
+  const adaptivePlan={playerChoices:[{from:'A',to:'B'},{from:'C',to:'F'}],paths:[[...'ABEMNT'],[...'CFIGHT']],probability:1};
+  const selected={...guide,adaptivePlan,nodes:adaptivePlan.paths[0]};
+  const profile=t.mock.method(W,'selectedMapProfile');ui.toggle();
+  ui.service.result=()=>ui.result([selected,[1,2,3,4,5,6],{adaptiveNote:'compared'}]);
+  await ui.complete();assert.equal(ui.current().value,guide.key);
+  assert.deepEqual(ui.assessed.at(-1).adaptivePlan,adaptivePlan);
+  const option=()=>ui.current().options.find(o=>o.key===guide.key);
+  assert.deepEqual(option().paths,guide.paths);assert.deepEqual(option().displayPaths,adaptivePlan.paths);
+  assert.deepEqual(profile.mock.calls.at(-1).result.highlightPaths,adaptivePlan.paths);
+  assert.match(text(ui.byClass('paa-wb-arrival-note')),/A 点选 B，C 点选 F/);
+  assert.match(text(ui.byClass('paa-route-quest-note')),/比较/);
+  await ui.complete();assert.equal(ui.queries.length,1);assert.deepEqual(option().adaptivePlan,adaptivePlan);
+  await ui.byClass('paa-wb-remove').props.onClick();assert.equal(option().adaptivePlan,undefined);
+  assert.equal(ui.byClass('paa-route-quest-note'),undefined);
+  assert.equal(profile.mock.calls.at(-1).arguments[0].options.find(o=>o.key===guide.key).adaptivePlan,undefined);
+});

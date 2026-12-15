@@ -26,7 +26,8 @@ function keys({store,report,option,dirty=false,landBases,cacheVersion,bypassCach
     const basic=store.info.basic||{},area=report.route.area;
     const dependencies=[{member:basic.api_member_id??null,level:basic.api_level??null,server:store.info.server??null},
       report.scheme,report.route,report.metrics?.airPower??null,
-      option.key??null,option.phase??null,!!option.fallback,plans.optionPaths(option),landBases?.length?landBases:null,cacheVersion??null,seed,conditionalTarget,
+      option.key??null,option.phase??null,!!option.fallback,plans.optionPaths(option),option.adaptivePlan?.playerChoices,
+      landBases?.length?landBases:null,cacheVersion??null,seed,conditionalTarget,
       encounterStage(store,area,report.route.phase),ships,
       [...items].sort((a,b)=>a-b).map(id=>[id,store.info.equips?.[id]??null]),
       activeBases?[store.info.airbase,store.info.airbaseRelocations,store.airbaseSync,ownership]:null,

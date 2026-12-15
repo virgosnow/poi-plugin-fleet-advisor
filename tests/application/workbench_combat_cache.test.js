@@ -34,6 +34,16 @@ test('combat data, route, stage, equipment and masters invalidate content cache 
   for(const mutate of changes){const a=input(),before=key(a);mutate(a);assert.notEqual(key(a),before,mutate.toString());}
   const a=input();assert.equal(key({...a,dirty:true}),null);assert.equal(key({...a,bypassCache:true}),null);
 });
+test('adaptive policies sharing a fallback key cannot share foreign branch forecasts or base dispatches',()=>{
+  const {selectionKey}=require('../../src/application/land_base_combat_choice');
+  const a=input(),paths=[['A','B','J'],['A','C','J']];
+  a.option={...a.option,paths,fallback:true,adaptivePlan:{paths:[paths[0]],playerChoices:[{from:'A',to:'B'}],probability:1}};
+  const b=clone(a);b.option.adaptivePlan.paths=[paths[1]];b.option.adaptivePlan.playerChoices[0].to='C';
+  for(const id of [key,selectionKey]){
+    assert(id(a));assert.equal(id(a),id(clone(a)));assert.notEqual(id(a),id(b));
+    const manual=clone(a);delete manual.option.adaptivePlan;assert.notEqual(id(a),id(manual));
+  }
+});
 test('base plane ownership, targets and synchronization remain part of the battle key',()=>{
   const a=input();a.landBases=[{rid:1,targets:['J','J'],slots:[{itemId:101}]}];
   a.store.info.airbase=[];a.store.info.airbaseRelocations=[];a.store.airbaseSync={complete:true};

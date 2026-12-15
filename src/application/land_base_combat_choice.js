@@ -74,7 +74,7 @@ function selectionKey({store,report,option,proposal}){
   try{
     return crypto.createHash('sha256').update(JSON.stringify([snapshots.businessState(store),report.valid,report.scheme,
       report.route,report.metrics?.airPower,option.key,option.phase,option.arrivalMode,option.fallback,
-      option.strategy?.paths||option.paths||option.nodes,proposal])).digest('hex');
+      option.strategy?.paths||option.paths||option.nodes,option.adaptivePlan,proposal])).digest('hex');
   }catch(_){return null;}
 }
 function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCombat,finalize=false,

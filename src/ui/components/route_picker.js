@@ -9,7 +9,8 @@ const {pickerPlacement}=require('./picker_placement');
 const {t,useLocale}=require('../../shared/i18n');
 const localized=require('../maps/map_localization');
 const routeBlocked=option=>['notFound','unconfirmed'].includes(option?.status);
-const specialRoute=option=>['quest','training','resource','saury'].includes(option?.routeCategory);
+const category=option=>option?.saury?'saury':option?.resource?'resource':option?.training?'training':option?.routeCategory||'';
+const specialRoute=option=>['quest','training','resource','saury'].includes(category(option));
 const combatScore=option=>{
   const {status,balance}=option?.combat||{};
   if(routeBlocked(option)||!['estimated','ready'].includes(status)||
@@ -24,27 +25,44 @@ const compareCombat=(a,b)=>{
   if(!left||!right)return Number(!!right)-Number(!!left);
   return right.rank-left.rank||right.ratio-left.ratio;
 };
+function victory(option){
+  const plan=option?.row?.questPlan;
+  if(!plan||routeBlocked(option))return null;
+  const legacy=!plan.objectiveKey&&['B170','B182'].includes(plan.code)&&Number.isFinite(plan.wins)&&plan.samples>0;
+  const rate=legacy?plan.wins/plan.samples:plan.winRate;
+  if(!Number.isFinite(rate)||rate<0||rate>1||!legacy&&!plan.objectiveKey)return null;
+  if(option.questObjectiveKey!==undefined&&option.questObjectiveKey!==plan.objectiveKey)return null;
+  return {key:plan.objectiveKey||plan.code,rate,task:!!(option.questObjectiveKey||plan.code)};
+}
 function rankRoutes(options){
-  options.sort((a,b)=>Number(specialRoute(a))-Number(specialRoute(b))||compareCombat(a,b));
-  // An unmeasured route keeps its balance-based position. Rank measured
-  // alternatives together, even when such a route sits between them.
+  // A measured quest objective (even zero wins) outranks missing data. The
+  // combat tier is not a victory rate. Never compare rates across objectives.
+  const scores=new Map(options.map(option=>[option,victory(option)]));
+  options.sort((a,b)=>Number(!!scores.get(b)?.task)-Number(!!scores.get(a)?.task)||compareCombat(a,b));
   const objectives=new Map();
   options.forEach((option,index)=>{
-    const plan=option.row?.questPlan;
-    if(!plan||!combatScore(option))return;
-    const legacy=!plan.objectiveKey&&['B170','B182'].includes(plan.code)&&plan.samples>0;
-    const rate=legacy?plan.wins/plan.samples:plan.winRate;
-    if(!Number.isFinite(rate)||!legacy&&!plan.objectiveKey)return;
-    const key=JSON.stringify([specialRoute(option),plan.objectiveKey||plan.code]);
-    if(!objectives.has(key))objectives.set(key,[]);
-    objectives.get(key).push({option,index,rate});
+    const score=scores.get(option);
+    if(!score)return;
+    if(!objectives.has(score.key))objectives.set(score.key,[]);
+    objectives.get(score.key).push({option,index,rate:score.rate});
   });
   for(const rows of objectives.values()){
     const ranked=rows.slice().sort((a,b)=>b.rate-a.rate);
     rows.forEach(({index},i)=>{options[index]=ranked[i].option;});
   }
+  return options;
 }
-function routeGroups(options,currentPhase){
+function representatives(options,value){
+  return routePlans.groupOptions(options).map(members=>{
+    if(members.length===1)return members[0];
+    // Group before ranking: an unsearched sibling must never become a shortcut
+    // destination just because the winner has no combat forecast yet.
+    const chosen=members.find(o=>o.key===value)||members.find(o=>o.groupWinner)||
+      members.find(o=>!routeBlocked(o)&&(o.row||o.status==='available'))||members.find(routeBlocked)||members[0];
+    return {...chosen,variants:members.filter(o=>o!==chosen)};
+  });
+}
+function routeGroups(options,currentPhase,value){
   const groups=new Map();
   for(const option of options){
     const phase=option.phase||'';
@@ -52,7 +70,12 @@ function routeGroups(options,currentPhase){
       (phase.startsWith('gauge')?`第 ${phase.slice(5)} 阶段`:'推荐路线'),options:[]});
     groups.get(phase).options.push(option);
   }
-  for(const group of groups.values())rankRoutes(group.options);
+  for(const group of groups.values()){
+    const regular=group.options.filter(option=>!specialRoute(option));
+    const special=['quest','training','resource','saury'].flatMap(kind=>
+      rankRoutes(group.options.filter(option=>category(option)===kind)));
+    group.options=[...rankRoutes(representatives(regular,value)),...special];
+  }
   return [...groups.values()].sort((a,b)=>Number(b.phase===currentPhase)-Number(a.phase===currentPhase));
 }
 module.exports=function createRoutePicker(React){
@@ -68,7 +91,8 @@ module.exports=function createRoutePicker(React){
     const show=()=>{setExpanded({});setOpen(true);};
     const picker=usePickerToggle(React,{enabled:!disabled&&!hidden,open,anchor,onOpen:show,onClose:()=>setOpen(false)});
     const close=()=>{picker.dismiss();setOpen(false);trigger.current?.focus({preventScroll:true});};
-    const choose=key=>{if(disabled||hidden)return;if(key!==value)onChange(key);close();};
+    // Confirming the displayed automatic winner is also a manual choice.
+    const choose=key=>{if(disabled||hidden)return;onChange(key);close();};
     React.useEffect(()=>{picker.dismiss();setOpen(false);},[area,disabled,hidden]);
     placementEffect(()=>{
       if(!open||disabled||hidden)return;
@@ -102,22 +126,23 @@ module.exports=function createRoutePicker(React){
       let next=e.key==='Home'?0:e.key==='End'?buttons.length-1:i+direction;
       const grid=e.target.closest?.('.paa-route-options');
       if(grid&&['ArrowDown','ArrowUp'].includes(e.key)){
-        const siblings=[...grid.querySelectorAll('[role=option]')].filter(button=>!button.disabled),at=siblings.indexOf(e.target);
-        const columns=grid.ownerDocument.defaultView.getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;
-        const target=siblings[at+direction*columns];
-        next=target?buttons.indexOf(target):direction>0?i+siblings.length-at:i-at-1;
+        const siblings=[...grid.querySelectorAll('[role=option]:not([data-variant])')].filter(button=>!button.disabled),at=siblings.indexOf(e.target);
+        if(at>=0){
+          const columns=grid.ownerDocument.defaultView.getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length;
+          const target=siblings[at+direction*columns];
+          next=target?buttons.indexOf(target):buttons.indexOf(direction>0?siblings.at(-1):siblings[0])+direction;
+        }
       }
       buttons[(next+buttons.length)%buttons.length]?.focus();
     };
     // An automatically selected rescue route can remain the displayed value,
     // but it is never a manual option or a shortcut destination.
-    const selected=options.find(o=>o.key===value),groups=routeGroups(options.filter(o=>!o.fallback),currentPhase);
+    const selected=options.find(o=>o.key===value),groups=routeGroups(options.filter(o=>!o.fallback),currentPhase,value);
     const context=[area,currentPhase,selected?.phase].join(':');
-    const isExpanded=group=>groups.length===1||(expanded.context===context&&Object.hasOwn(expanded.phases||{},group.phase)?
-      expanded.phases[group.phase]:group.phase===currentPhase||group.phase===selected?.phase||!currentPhase&&group===groups[0]);
-    const taskExpanded=(group,kind)=>expanded.context===context&&expanded.tasks?.[`${group.phase}:${kind}`]===true;
-    const toggle=group=>setExpanded({context,tasks:expanded.context===context?expanded.tasks||{}:{},phases:{...(expanded.context===context?expanded.phases||{}:{}),[group.phase]:!isExpanded(group)}});
-    const toggleTasks=(group,kind)=>setExpanded({context,phases:expanded.context===context?expanded.phases||{}:{},tasks:{...(expanded.context===context?expanded.tasks||{}:{}),[`${group.phase}:${kind}`]:!taskExpanded(group,kind)}});
+    const sections=expanded.context===context?expanded.sections:{};
+    const isExpanded=group=>groups.length===1||(sections[group.phase]??
+      (group.phase===currentPhase||group.phase===selected?.phase||!currentPhase&&group===groups[0]));
+    const toggle=(id,open)=>setExpanded({context,sections:{...sections,[id]:!open}});
     const path=routeFormula;
     return h('div',{className:'paa-area-picker paa-wb-route-picker','data-kind':'route'},
       h('div',{className:'paa-area-anchor',ref:anchor,'data-has-selection':!!value,'data-mute-hover':muteHover||undefined,onKeyDown:keys,
@@ -141,24 +166,34 @@ module.exports=function createRoutePicker(React){
           h('div',{className:'paa-area-regions paa-route-list',role:'listbox','aria-label':t('推荐路线')},
             ...groups.map(group=>{
               const expanded=isExpanded(group),id=`paa-routes-${area}-${group.phase}`;
-              const row=(option,visible=expanded)=>h('button',{key:option.key,type:'button',className:'paa-route-option',role:'option',disabled:routeBlocked(option),tabIndex:visible&&!routeBlocked(option)?0:-1,'aria-selected':option.key===value,onClick:()=>{if(visible&&!routeBlocked(option))choose(option.key);}},
+              const row=(option,visible=expanded,variant=false)=>h('button',{key:option.key,type:'button',className:'paa-route-option',role:'option','data-variant':variant||undefined,disabled:routeBlocked(option),tabIndex:visible&&!routeBlocked(option)?0:-1,'aria-selected':option.key===value,onClick:()=>{if(visible&&!routeBlocked(option))choose(option.key);}},
                 h('span',{className:'paa-route-option-head'},h('span',null,localized.routeName(option)),
                   combatScore(option)?renderCombatBalance.renderTier(h,option.combat):
                     h('small',null,t(option.status==='notFound'?'上次未找到方案':option.status==='unconfirmed'?'方案待确认':option.status==='notSearched'?'选择后计算':option.combat?.status==='pending'?'计算中':option.combat?'暂不可评估':''))),
                 h('span',{className:'paa-route-option-path'},path(option)==='无可达分支'?t('map.noRoute'):path(option)));
+              const strategy=option=>{
+                if(!option.variants)return row(option);
+                const variantId=`${id}-variants-${option.groupKey}`,shown=!!sections[variantId];
+                return h('div',{key:variantId,className:'paa-route-strategies'},row(option),
+                  h('button',{type:'button',className:'paa-route-phase-toggle paa-route-variants-toggle',tabIndex:expanded?0:-1,
+                    'aria-expanded':shown,'aria-controls':variantId,onClick:()=>toggle(variantId,shown)},
+                    chevron(shown),t('map.otherStrategies',{count:option.variants.length})),
+                  h('div',{id:variantId,className:'paa-route-variants',hidden:!shown},
+                    shown?option.variants.map(other=>row(other,expanded,true)):null));
+              };
               const regular=group.options.filter(option=>!specialRoute(option));
-              const sections=['quest','training','resource','saury'].map(kind=>({kind,options:group.options.filter(option=>option.routeCategory===kind)})).filter(section=>section.options.length);
+              const tasks=['quest','training','resource','saury'].map(kind=>({kind,options:group.options.filter(option=>category(option)===kind)})).filter(section=>section.options.length);
               return h('section',{key:group.phase,role:'group','aria-label':localized.phaseLabel(group.label),className:'paa-route-group'},
-                groups.length>1?h('button',{type:'button',className:'paa-route-phase-toggle','aria-expanded':expanded,'aria-controls':id,onClick:()=>toggle(group)},
+                groups.length>1?h('button',{type:'button',className:'paa-route-phase-toggle','aria-expanded':expanded,'aria-controls':id,onClick:()=>toggle(group.phase,expanded)},
                   chevron(expanded),
                   h('span',{className:'paa-route-phase-label'},localized.phaseLabel(group.label)),group.phase===currentPhase?h('small',null,t('当前阶段')):null,
                   h('small',{className:'paa-route-phase-count'},t('map.routeCount',{count:group.options.length}))):null,
                 h('div',{id,className:'paa-collapse','data-open':expanded,'aria-hidden':!expanded,inert:expanded?undefined:''},
                   h('div',{className:'paa-collapse-clip'},
-                    regular.length?h('div',{className:'paa-route-options'},...regular.map(option=>row(option))):null,
-                    ...sections.map(({kind,options})=>{const taskOpen=taskExpanded(group,kind),taskId=`${id}-${kind}`;
+                    regular.length?h('div',{className:'paa-route-options'},...regular.map(strategy)):null,
+                    ...tasks.map(({kind,options})=>{const taskId=`${id}-${kind}`,taskOpen=!!sections[taskId];
                       return h('div',{key:kind,className:'paa-route-task-section'},
-                        h('button',{type:'button',className:'paa-route-phase-toggle paa-route-task-toggle','aria-expanded':taskOpen,'aria-controls':taskId,onClick:()=>toggleTasks(group,kind)},
+                        h('button',{type:'button',className:'paa-route-phase-toggle paa-route-task-toggle','aria-expanded':taskOpen,'aria-controls':taskId,onClick:()=>toggle(taskId,taskOpen)},
                           chevron(taskOpen),
                           h('span',{className:'paa-route-phase-label'},t(kind==='saury'?'秋刀鱼路线':kind==='resource'?'资源路线':kind==='training'?'练级路线':options.every(option=>option.questKind==='transport')?'输送舰任务':
                             options.every(option=>option.questKind==='carrierTransport')?'空母与输送舰任务':'任务路线')),
@@ -170,6 +205,15 @@ module.exports=function createRoutePicker(React){
   };
 };
 module.exports.routeGroups=routeGroups;
+module.exports.questNote=(option,manual)=>{
+  if(!option?.row||routeBlocked(option))return '';
+  if(option.row.adaptiveNote==='arrival')return t('map.questArrival');
+  if(option.row.adaptiveNote==='limited')return t('map.questLimited');
+  if(option.row.adaptiveNote==='compared')return t('map.questCompared');
+  const score=victory(option);
+  if(score?.task)return t(manual?'map.questManual':'map.questRate',{rate:Math.round(score.rate*1000)/10});
+  return option.questObjectiveKey?t('map.questUnmeasured'):'';
+};
 // Only expose authored special targets beside the normal objective. Keep the
 // workbench's calculation options scoped to its actual target.
 module.exports.pickerOptions=(area,target,options,settings,store)=>{
@@ -183,12 +227,13 @@ module.exports.pickerOptions=(area,target,options,settings,store)=>{
   const plans=routePlans;
   return [...tag(options,target),...extraTargets.flatMap(item=>tag(plans.recommendedOptions(area,item,undefined,settings,store).filter(row=>!row.fallback),item))];
 };
-// Follow the picker order without crossing gauges or the selected saury category.
+// Follow the picker order without crossing a gauge, target or special objective.
 module.exports.routeNeighbor=(options,value,phase,direction)=>{
   const selected=options.find(option=>option.key===value);
-  const isSaury=option=>option?.saury===true||option?.routeCategory==='saury';
-  const rows=routeGroups(options.filter(option=>!option.fallback&&(option.phase||'')===(phase||'')&&
-    (!selected||isSaury(option)===isSaury(selected))),phase)[0]?.options||[];
+  const candidates=options.filter(option=>!option.fallback&&(option.phase||'')===(phase||''));
+  const scope=selected||candidates.find(option=>!specialRoute(option))||candidates[0];
+  const rows=routeGroups(candidates.filter(option=>category(option)===category(scope)&&
+    option.routeTarget===scope.routeTarget),phase,value)[0]?.options||[];
   if(!rows.length)return null;
   const current=rows.findIndex(option=>option.key===value);
   for(let step=1;step<=rows.length;step++){

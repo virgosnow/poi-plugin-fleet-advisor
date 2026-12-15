@@ -107,7 +107,9 @@ class RecommendationPool {
     const fleetKey=index=>batch.inputs?.[index]?.report??index;
     // Finalists are few but expensive. Reuse already warm workers for small
     // fitting batches; a tiny map should not start a pool just for this stage.
-    const minimum=support&&this.workers.length?2:(fitting||batch.finalAsw)&&this.workers.length?4:24;
+    // Grouped routes often fall below 24 fits. An individual gear trial can
+    // still be expensive; reuse the hull workers instead of serializing them.
+    const minimum=support&&this.workers.length?2:(fitting||batch.kind==='gear')&&this.workers.length?4:24;
     if(this.size===1||batch.finalAsw&&!this.workers.length||(hulls?batch.estimatedWork<2000:batch.items.length<minimum))return fallback();
     // Registration is per invocation, even if a caller reuses a batch object
     // with a new phase/held-slot query after the previous invocation completed.

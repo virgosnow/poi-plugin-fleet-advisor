@@ -5,7 +5,7 @@ const fs=require('fs'),path=require('path'),assert=require('assert/strict');
 const option=n=>process.argv[process.argv.indexOf(n)+1],root=path.resolve(__dirname,'../..');
 const store=JSON.parse(fs.readFileSync(option('--store'),'utf8')),before=JSON.stringify(store);
 const {Controller}=require('../../src/application/controller'),controller=new Controller({getStore:()=>store});
-const {optionPaths,optionPlanning,pathChance,routeOptions,recommendedOptions,strategyAssessment}=require('../../src/domain/routes/route_plans');
+const {optionPaths,optionPlanning,pathChance,currentPhase,groupOptions,recommendedOptions,strategyAssessment,fleetRequirementAssessment}=require('../../src/domain/routes/route_plans');
 let recommend=require('../../src/recommendation/index').recommendNormalFleet;
 if(process.argv.includes('--baseline-runtime'))
   recommend=require(path.resolve(option('--baseline-runtime'),'src/recommendation/index')).recommendNormalFleet;
@@ -36,13 +36,21 @@ for(const map of maps){
       finally{await pool.dispose();}
       if(process.argv.includes('--compare-serial'))assert.deepEqual(result,recommend(store,args),`${map.area} ${phase||'auto'} serial/parallel mismatch`);
     }else result=recommend(store,args);
-    assert.equal(result.routeResults.length,(process.argv.includes('--baseline')&&!process.argv.includes('--parallel')?routeOptions(map.area,target,phase):recommendedOptions(map.area,target,phase,{maxRoutes},store)).length);
-    const routes=result.routeResults.map(r=>{
+    const active=phase||(target==='boss'?currentPhase(map.area,store):undefined);
+    const catalog=recommendedOptions(map.area,target,active,{maxRoutes},store).filter(r=>!r.saury);
+    const primary=catalog.filter(r=>!r.fallback),found=result.routeResults.some(r=>!r.fallback&&r.status==='available');
+    const legacy=!process.argv.includes('--parallel')&&(process.argv.includes('--baseline')||process.argv.includes('--baseline-runtime'));
+    const groups=legacy?primary.map(r=>[r]):groupOptions(primary);
+    if(!found)for(const rescue of catalog.filter(r=>r.fallback))groups.push([rescue]);
+    assert.equal(result.routeResults.length,groups.length,`${map.area} ${active||'default'} missing comparison group`);
+    const routes=result.routeResults.map((r,i)=>{
+      const guide=groups[i].find(g=>g.key===r.key);assert(guide,`unknown or reordered guide ${r.key}`);
       const row=r.recommendationIndex===null?null:result.recommendations[r.recommendationIndex];
       if(!row){
         assert(r.message&&r.diagnostics?.warnings?.length,'missing actionable diagnosis: '+map.area+' '+r.key);
         return {key:r.key,label:r.label,basis:r.basis,status:r.status,message:r.message,diagnostics:r.diagnostics};
       }
+      assert.equal(row.routeKey,guide.key);assert(fleetRequirementAssessment(row.route,guide).eligible);
       controller.preview('fleet',row.scheme);
       assert(row.profile.routePaths.some(p=>optionPaths(r).some(nodes=>p.nodes.join('>')===nodes.join('>'))));
       const observed=pathChance(row.route,r.nodes),strategy=strategyAssessment(row.route,r);
@@ -50,7 +58,7 @@ for(const map of maps){
       if(!process.argv.includes('--baseline')||process.argv.includes('--parallel')){
         if(strategy)assert(strategy.eligible,'speed/radar strategy requirement not met');
         assert.deepEqual(strategy?.chance||planning.chance,r.chance);
-        assert(r.chance.probability>0,'unknown or impossible route returned as a recommendation');
+        assert((r.fallback?r.chance.min:r.chance.probability)>0,'unknown or impossible route returned as a recommendation');
         assert.equal(r.status,'available');
       }
       return {key:r.key,label:r.label,basis:r.basis,status:r.status,observed,reported:r.chance,strictChance:strategy?.chance||planning.chance,planning,air:row.scores.airGoalStatus,

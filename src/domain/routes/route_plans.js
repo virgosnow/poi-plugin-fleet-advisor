@@ -24,9 +24,13 @@ function planningRules(rules){
 const TYPES={1:'海防',2:'驱逐',3:'轻巡',4:'雷巡',5:'重巡',6:'航巡',7:'轻空母',8:'高速战舰',9:'战舰',10:'航战',11:'正规空母',12:'战舰',13:'潜水舰',14:'潜水空母',16:'水母',17:'扬陆舰',18:'装甲空母',19:'工作舰',20:'潜水母舰',21:'练巡',22:'补给舰'};
 const GROUPS={carrier:'空母系',fleetCarrier:'正规/装甲空母',battleship:'战舰级',supply:'补给舰',heavyCruiser:'重巡/航巡',slowBattleship:'低速战舰'};
 function optionPaths(option){
-  return [...new Map((option?.strategy?.paths||option?.paths||(option?[option.nodes]:[])).map(nodes=>[nodes.join('>'),nodes])).values()];
+  // A selected adaptive policy has its own forecast/cache identity. Keep the
+  // original catalogue in option.paths for re-evaluation after fleet edits.
+  const selected=option?.fallback&&option.adaptivePlan?.paths;
+  return [...new Map((selected||option?.strategy?.paths||option?.paths||(option?[option.nodes]:[])).map(nodes=>[nodes.join('>'),nodes])).values()];
 }
-const bossArrivalChance=(route,option)=>bossChance(route,optionPaths(option));
+const bossArrivalChance=(route,option)=>option?.fallback&&option.adaptivePlan?
+  adaptiveArrival(route,option)?.arrival??{min:0,max:1,probability:null,playerChoices:[]}:bossChance(route,optionPaths(option));
 // Merge only paths differing at one position. Combining unrelated branch
 // letters would imply journeys the fleet cannot take (a false cross product).
 function pathLabel(paths){
@@ -57,6 +61,10 @@ function pathLabel(paths){
 function fleetPaths(route,option){
   if(!route?.area||!route.ships?.length||option?.phase&&option.phase!==route.phase)return [];
   if(option?.fallback){
+    if(option.adaptivePlan){
+      const selected=adaptiveArrival(route,option);
+      return selected?.closed?selected.branches.map(branch=>branch.nodes):[];
+    }
     const best=optionPlanning(route,option);
     return best.chance.max>0?[best.nodes]:[];
   }
@@ -90,35 +98,44 @@ function orderedPathNodes(paths){
   // Preserve a deterministic catalog order if a future route revisits a node.
   return ordered.concat([...edges.keys()].filter(node=>!ordered.includes(node)));
 }
+const journeyOrder=(a,b)=>(b.chance.probability??0)-(a.chance.probability??0)||b.chance.min-a.chance.min||
+  b.chance.max-a.chance.max||a.losShortfall-b.losShortfall||a.nodes.length-b.nodes.length;
 // Branches are explicit, mutually exclusive journeys of ONE fleet. Do not
 // combine separate recommendations or alternative player-controlled exits.
 function optionPlanning(route,option){
-  const branches=optionPaths(option).map(nodes=>({nodes,...planningPath(route,nodes,{allowTentative:false})}));
-  if(branches.length===1)return {...branches[0],branches};
-  if(option?.fallback){
+  const selected=option?.fallback&&option.adaptivePlan?adaptiveArrival(route,option):null;
+  const branches=selected?.branches||optionPaths(option).map(nodes=>({nodes,...planningPath(route,nodes,{allowTentative:false})}));
+  if(!selected&&branches.length===1)return {...branches[0],branches};
+  if(!selected&&option?.fallback){
     // These are alternatives, potentially including player-controlled forks.
     // Pick one real journey rather than summing incompatible choices.
-    const best=branches.slice().sort((a,b)=>
-      (b.chance.probability??0)-(a.chance.probability??0)||b.chance.min-a.chance.min||
-      b.chance.max-a.chance.max||a.losShortfall-b.losShortfall||a.nodes.length-b.nodes.length)[0];
+    const best=branches.slice().sort(journeyOrder)[0];
     return {...best,branches:[best]};
   }
   const min=Math.min(1,branches.reduce((sum,b)=>sum+b.chance.min,0)),max=Math.min(1,branches.reduce((sum,b)=>sum+b.chance.max,0));
   const viable=branches.filter(b=>b.chance.max>0),considered=viable.length?viable:branches;
   const losRequirements=[...new Map(considered.flatMap(b=>b.losRequirements).map(r=>[`${r.from}>${r.to}:${r.coefficient}:${r.required}`,r])).values()];
-  const best=considered.slice().sort((a,b)=>b.chance.min-a.chance.min||a.losShortfall-b.losShortfall)[0];
-  return {...best,branches,chance:{min,max,probability:Math.abs(min-max)<1e-9?min:null},losRequirements,
+  const best=selected?.best||considered.slice().sort((a,b)=>b.chance.min-a.chance.min||a.losShortfall-b.losShortfall)[0];
+  const chance=selected?{min:selected.arrival.min,max:selected.arrival.max,probability:selected.arrival.probability}:
+    {min,max,probability:Math.abs(min-max)<1e-9?min:null};
+  return {...best,branches,chance,losRequirements,
     losShortfall:losRequirements.reduce((sum,r)=>sum+(r.shortfall??1000),0)};
 }
 // Adaptive search selects one representative path, but the same fleet can
 // reach the target through other random branches. Preserve that selected
 // path's manual choices; alternative choices are not random outcomes.
-function adaptiveArrival(route,option){
+function adaptiveArrival(route,option,playerChoices=option?.adaptivePlan?.playerChoices){
   if(!route?.area||!route.ships?.length||!option?.fallback||option.phase&&option.phase!==route.phase)return null;
-  const best=optionPlanning(route,option);
-  if(!best?.nodes)return null;
-  const choices=new Map(),branches=optionPaths(option).map(nodes=>({nodes,...planningPath(route,nodes,{allowTentative:false,includeLosRequirements:false})}))
-    .filter(branch=>branch.chance.max>0);
+  const catalog=optionPaths({paths:option.paths,nodes:option.nodes});
+  const choices=new Map((playerChoices||[]).map(({from,to})=>[from,to]));
+  const matches=nodes=>nodes.every((to,i)=>{
+    const from=i?nodes[i-1]:'start';
+    return !choices.has(from)||choices.get(from)===to;
+  });
+  const planned=catalog.filter(matches).map(nodes=>({nodes,...planningPath(route,nodes,{allowTentative:false})}));
+  const best=planned.slice().sort(journeyOrder)[0];
+  if(!best)return null;
+  const branches=planned.filter(branch=>branch.chance.max>0);
   // Select one exit for each reached manual fork, including forks on random
   // branches other than the representative route. Start with that route and
   // then prefer the likeliest compatible journey at each remaining fork.
@@ -130,9 +147,18 @@ function adaptiveArrival(route,option){
     if(manual.some(([point,to])=>choices.has(point)&&choices.get(point)!==to))continue;
     for(const [point,to] of manual)if(!choices.has(point))choices.set(point,to);
   }
-  const compatible=branches.filter(branch=>branch.nodes.every((to,i)=>!choices.has(i?branch.nodes[i-1]:'start')||choices.get(i?branch.nodes[i-1]:'start')===to));
-  const arrival=bossArrivalChance(route,{...option,paths:compatible.length?compatible.map(branch=>branch.nodes):[best.nodes]});
-  return {best,arrival,branches:compatible,playerChoices:arrival.playerChoices.length?arrival.playerChoices:[...choices].map(([point,to])=>({from:point,to}))};
+  const compatible=branches.filter(branch=>matches(branch.nodes));
+  const arrival=bossChance(route,compatible.length?compatible.map(branch=>branch.nodes):[best.nodes]);
+  // Selected-exit references (e.g. three unknown exits each shown as 50%)
+  // are not a probability distribution, even if a subset happens to sum to
+  // the graph total. Never normalize incomplete evidence into a comparison.
+  const p=arrival.probability;
+  const closed=p>0&&p<=1&&Math.abs(arrival.min-p)<1e-8&&Math.abs(arrival.max-p)<1e-8&&
+    compatible.every(b=>b.chance.probability>0&&b.chance.probability<=1&&
+      !b.pointAssessments.some(point=>point.assessment.referencePathProbability))&&
+    Math.abs(compatible.reduce((sum,b)=>sum+b.chance.probability,0)-p)<1e-8&&
+    arrival.playerChoices.length===choices.size&&arrival.playerChoices.every(({from,to})=>choices.get(from)===to);
+  return {best,arrival,branches:compatible,closed,playerChoices:arrival.playerChoices.length?arrival.playerChoices:[...choices].map(([point,to])=>({from:point,to}))};
 }
 function displayFleetPaths(route,option){
   return option?.fallback?(adaptiveArrival(route,option)?.branches||[]).map(branch=>branch.nodes):fleetPaths(route,option);
@@ -144,8 +170,9 @@ function routeOptions(area,target='boss',phase){
   const catalog=require('../../../data/normal_route_guides.json').maps;
   const phaseGuides=!phase?Object.entries(catalog).filter(([key])=>key.startsWith(area+':gauge')).map(([,value])=>value):[];
   const combined=phaseGuides.length?{source:phaseGuides[0].source,routes:phaseGuides.flatMap((g,i)=>g.routes.map(r=>({...r,name:`第 ${i+1} 阶段·${r.name}`})))}:null;
+  const mainTarget=target==='boss'||area==='1-6'&&target==='N';
   const guide=catalog[area+':'+(phase||target)]||catalog[area+':'+target]||
-    ((target==='boss'||area==='1-6'&&target==='N')?(catalog[area]||combined):null);
+    (mainTarget?(catalog[area]||combined):null);
   const guidePaths=(guide?.routes||[]).filter(g=>optionPaths(g).every(nodes=>paths.some(p=>p.nodes.join('>')===nodes.join('>'))));
   // Physical paths remain explicit query targets, not another preset list.
   const used=new Set(guidePaths.map(p=>p.key));
@@ -153,6 +180,7 @@ function routeOptions(area,target='boss',phase){
     paths:paths.map(p=>p.nodes),pathLabel:'按舰队寻找可达路线',fallback:true,fleetRequirement:mapFor(area).sortieRequirement}:null;
   const choices=[...guidePaths,...(fallback?[fallback]:[]),...paths.filter(p=>!used.has(p.nodes.join('>'))).map(p=>({nodes:p.nodes,name:'自选路线',recommend:false,fleetRequirement:mapFor(area).sortieRequirement}))];
   const results=choices.map(p=>({key:p.key||p.nodes.join('>'),id:p.id,
+    ...(mainTarget&&p.groupKey?{groupKey:p.groupKey}:{}),
     name:p.name,label:`${p.name}（${p.strategy?.pathLabel||p.pathLabel||p.nodes.join('→')}）`,nodes:p.nodes,
     ...(p.paths?{paths:p.paths,pathLabel:p.pathLabel}:{}),
     ...(p.fixedPathNames?{fixedPathNames:p.fixedPathNames}:{}),
@@ -167,7 +195,25 @@ function routeOptions(area,target='boss',phase){
     ...(phase?{phase}:{}),basis:guidePaths.includes(p)?'guide':'inferred',source:guidePaths.includes(p)?guide.source:null,
     ...(mapFor(area).phaseNotes?.[phase]?{phaseNote:mapFor(area).phaseNotes[phase]}:{}),
     ...(p.recommend===false?{recommend:false}:{}),templates:p.templates||null}));
-  return [...results,...require('./saury').options(area,target,results)];
+  // Fishing presets copy the combat option but have a separate objective.
+  const fishing=require('./saury').options(area,target,results).map(({groupKey,...option})=>option);
+  return [...results,...fishing];
+}
+// Only explicitly reviewed variants share a group. Keep the original options
+// intact: constraints and arrival probabilities still belong to each member.
+function groupOptions(options){
+  const groups=[],byKey=new Map();
+  for(const option of options){
+    if(!option.groupKey||option.saury||option.resource||option.training||option.fallback){
+      groups.push([option]);continue;
+    }
+    const key=JSON.stringify([option.area,option.phase,option.target,option.groupKey]);
+    if(!byKey.has(key)){
+      const group=[];byKey.set(key,group);groups.push(group);
+    }
+    byKey.get(key).push(option);
+  }
+  return groups;
 }
 // Limit the candidate catalog before expensive fleet/equipment searches.
 // Full routeOptions and the graph remain available for route diagnostics and Boss odds.
@@ -504,7 +550,10 @@ function losWindows(route,nodes){
 // needs all constraints to repair a fleet, not just the first blocked node.
 function routeDiagnostics(route,option,{structured=false}={}){
   let paths=optionPaths(option);
-  if(option?.fallback)paths=[optionPlanning(route,option).nodes];
+  if(option?.fallback){
+    const planned=optionPlanning(route,option);
+    paths=option.adaptivePlan&&planned.branches.length?planned.branches.map(branch=>branch.nodes):[planned.nodes];
+  }
   else if(paths.length>1){
     const viable=paths.filter(nodes=>planningPath(route,nodes,{allowTentative:false}).chance.max>0);
     if(viable.length)paths=viable;
@@ -814,4 +863,4 @@ function hullSeeds(ctx,options,family){
   const unique=lists=>[...new Map(lists.flatMap(([,rows])=>rows).map(s=>[s.rows.map(r=>r.id).join(','),s.rows])).values()];
   return {rows:unique(beams),baselineRows:unique(beams.filter(([key])=>!key.endsWith(':combat'))),attempted,truncated};
 }
-module.exports={optionPaths,bossArrivalChance,pathLabel,fleetPaths,displayFleetPaths,adaptiveArrival,fleetPathOption,orderedPathNodes,optionPlanning,fleetRequirementAssessment,routeOptions,recommendedOptions,currentPhase,pathChance,isPlayerChoice,requirements,requirementDetails,hullSeeds,hullCache,mergeHullParts,possiblePoint,routeFleetSizes,planningPath,hullPath,strategyAssessment,routeDiagnostics,routingNeeds,losGates,losWindows,createLoSWindowReader,withPlanningCache,namedShipRequirements};
+module.exports={optionPaths,bossArrivalChance,pathLabel,fleetPaths,displayFleetPaths,adaptiveArrival,fleetPathOption,orderedPathNodes,optionPlanning,fleetRequirementAssessment,routeOptions,recommendedOptions,groupOptions,currentPhase,pathChance,isPlayerChoice,requirements,requirementDetails,hullSeeds,hullCache,mergeHullParts,possiblePoint,routeFleetSizes,planningPath,hullPath,strategyAssessment,routeDiagnostics,routingNeeds,losGates,losWindows,createLoSWindowReader,withPlanningCache,namedShipRequirements};

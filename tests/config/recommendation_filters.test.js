@@ -170,10 +170,13 @@ test('service injects global preferences into workers and future planning never 
   for(const [area,maxRoutes]of [['1-4',2],['7-2',2]]){
     const result=R.recommendNormalFleet(store,{area,automaticFilters:{maxRoutes}});
     const fallbackSearched=result.routeResults.some(r=>r.fallback);
-    assert.deepEqual(result.routeResults.map(r=>[r.phase,r.key]),P.recommendedOptions(area,'boss',P.currentPhase(area,store),{maxRoutes})
-      .filter(r=>!r.saury&&(!r.fallback||fallbackSearched)).map(r=>[r.phase,r.key]));
+    const options=P.recommendedOptions(area,'boss',P.currentPhase(area,store),{maxRoutes})
+      .filter(r=>!r.saury&&(!r.fallback||fallbackSearched));
+    assert.deepEqual(result.routeResults.map(r=>[r.phase,r.groupKey||r.key]),
+      P.groupOptions(options).map(([r])=>[r.phase,r.groupKey||r.key]));
+    assert(result.routeResults.every(r=>options.some(o=>o.key===r.key)));
     if(fallbackSearched)assert(result.routeResults.filter(r=>!r.fallback).every(r=>r.status!=='available'));
-    assert(result.routeResults.length>maxRoutes);
+    assert(options.length>maxRoutes);
   }
   assert.equal(P.recommendedOptions('2-3','boss',undefined,{maxRoutes:20}).filter(r=>!r.fallback).length,5);
   assert.equal(P.recommendedOptions('1-1').filter(r=>!r.fallback&&!r.saury).length,4);
@@ -210,9 +213,11 @@ test('snapshot worker searches only the observed phase while the UI retains the 
   try{
     const {snapshotId}=service.createSnapshot();
     const result=await service.recommendNormalFleet({snapshotId,area:'7-2',});
-    assert.deepEqual(result.routeResults.map(r=>[r.phase,r.key]),
-      P.recommendedOptions('7-2','boss','gauge2').map(r=>[r.phase,r.key]));
-    assert.equal(result.routeResults.filter(r=>r.phase==='gauge2'&&!r.fallback).length,4);
+    const catalog=P.recommendedOptions('7-2','boss','gauge2');
+    assert.deepEqual(result.routeResults.map(r=>[r.phase,r.groupKey||r.key]),
+      P.groupOptions(catalog).map(([r])=>[r.phase,r.groupKey||r.key]));
+    assert.equal(catalog.filter(r=>!r.fallback).length,4);
+    assert.equal(result.routeResults.filter(r=>r.phase==='gauge2'&&!r.fallback).length,3);
     assert.equal(result.routeResults.filter(r=>r.phase==='gauge2'&&r.fallback).length,1);
     assert.equal(result.routeResults.filter(r=>r.phase==='gauge1').length,0);
     assert.deepEqual(require('../../src/ui/workbench/workbench_model').mapOverview('7-2','boss',undefined,undefined,store).profile.targetNodes,['M']);

@@ -54,4 +54,22 @@ function hullShortlist(rows,{key,roles,limit=48}){
   for(const row of rows){if(selected.size>=limit)break;selected.add(key(row));}
   return rows.filter(row=>selected.has(key(row)));
 }
-module.exports={gearShortlist,reserveForRoutes,hullShortlist};
+// Keep the best existing fit, then give other journeys and hull shapes a
+// chance before variations on the same six ships. Preserve order within a
+// shape: position-locked and special-attack fleets are not interchangeable.
+function adaptiveShortlist(ranked,path,eligible,limit=8){
+  const kept=[],seen=new Set(),paths=new Set(),shapes=new Set(),fleets=new Set();
+  const byShape=[],byFleet=[],others=[];
+  for(const row of ranked){
+    const ships=row.scheme.ships,fit=JSON.stringify(ships);
+    if(seen.has(fit))continue;
+    seen.add(fit);
+    const journey=path(row).join('>'),shape=row.route.ships.map(s=>s.stype).sort((a,b)=>a-b).join(','),fleet=ships.map(s=>s.id).sort((a,b)=>a-b).join(',');
+    const list=!paths.has(journey)?kept:!shapes.has(shape)?byShape:!fleets.has(fleet)?byFleet:others;
+    if(list.length>=limit||!eligible(row))continue;
+    paths.add(journey);shapes.add(shape);fleets.add(fleet);list.push(row);
+    if(kept.length===limit)break;
+  }
+  return kept.concat(byShape,byFleet,others).slice(0,limit);
+}
+module.exports={gearShortlist,reserveForRoutes,hullShortlist,adaptiveShortlist};

@@ -138,6 +138,16 @@ function coastalHybrid(store,scheme,inventory,heldSlots,profile){
       Number(b.master.api_houg||0)-Number(a.master.api_houg||0)||a.id-b.id).slice(0,8);
     const sonars=available.filter(row=>[14,40].includes(kind(row.master))).sort((a,b)=>
       Number(b.master.api_tais||0)-Number(a.master.api_tais||0)||a.id-b.id).slice(0,8);
+    // Copies with the same master, improvement and borrowing restrictions
+    // are interchangeable for this reading only. Keep every original slot
+    // instance separate: it may be pinned or save a refit in a later slot.
+    const equivalent=new Map();
+    for(const item of [...guns,...sonars]){
+      const gear=store.info.equips[item.id];
+      if(!gear||original.slots.includes(item.id))continue;
+      const borrowed=!!item.sourceShipId&&item.sourceShipId!==original.id;
+      equivalent.set(item.id,`${gear.api_slotitem_id}:${gear.api_level??0}:${borrowed}`);
+    }
     const combinations=[];
     for(let a=0;a<original.slots.length;a++)for(let b=a+1;b<original.slots.length;b++)for(let c=b+1;c<original.slots.length;c++){
       const positions=[a,b,c];
@@ -161,12 +171,15 @@ function coastalHybrid(store,scheme,inventory,heldSlots,profile){
         return;
       }
       const slot=positions[step],old=original.slots[slot];
-      const pool=keep[slot]?inventory.filter(row=>row.id===old):[...guns,...sonars];
+      const pool=keep[slot]?inventory.filter(row=>row.id===old):[...guns,...sonars],tried=new Set();
       for(const item of pool){
         const t=kind(item.master),gun=[1,2,3].includes(t),sonar=[14,40].includes(t);
         if(!gun&&!sonar||gun&&gunCount>=2||sonar&&sonarCount>=1||used.has(item.id))continue;
+        const key=equivalent.get(item.id);
+        if(key&&tried.has(key))continue;
         try{if(!canEquip(store,original.id,item.id,slot)||item.sourceShipId&&item.sourceShipId!==original.id&&
           !acceptsOtherSlot(store,original.id,item.id,slot))continue;}catch(_){continue;}
+        if(key)tried.add(key);
         const next={...entry,slots:entry.slots.slice()};next.slots[slot]=item.id;
         visit(step+1,positions,next,new Set([...used,item.id]),gunCount+Number(gun),sonarCount+Number(sonar));
       }

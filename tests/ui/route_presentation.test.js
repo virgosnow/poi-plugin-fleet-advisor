@@ -34,7 +34,7 @@ test('the route selector uses the compact formula in both selected and popup row
   const options=P.recommendedOptions('2-3');
   const tree=require('../../src/ui/components/route_picker')(React)({options,value:options[0].key,onChange:()=>{}});
   const captions=all(tree,n=>['paa-wb-route-path','paa-route-option-path'].includes(n.props.className));
-  const visible=options.filter(option=>!option.fallback);
+  const visible=P.groupOptions(options.filter(option=>!option.fallback)).map(group=>group[0]);
   assert.equal(captions.length,visible.length+1);
   assert.deepEqual(captions.map(text),[options[0],...visible].map(routeFormula));
 });

@@ -7,6 +7,7 @@ const {assessCombat}=require('./combat_assessment');
 const {COMPARISON,finalForecast}=require('../domain/combat/forecast_samples');
 const {valid:validComparison,preservesRouting,improvesOrMatches}=require('./joint_fitting_comparison');
 const {balancedHybridImprovement,preservesBranchOutcomes,preservesEnrouteParity}=require('./surface_air_comparison');
+const plans=require('../domain/routes/route_plans');
 
 function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
   yieldControl=()=>new Promise(resolve=>setTimeout(resolve,0))}={}){
@@ -23,7 +24,7 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
     // later. Only batch independent comparisons with a fixed proposal.
     const batch=!priorityKey&&!landBases&&!refineLandBaseEquipment&&ordered.length>1&&
       typeof service?.compareWorkbenchRoutes==='function';
-    const pending=[];
+    const pending=[],comparisons=[],identical=new Map();
     for(const option of ordered){
       if(isCancelled())return null;
       await yieldControl();
@@ -52,7 +53,19 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         const proposal=taskProposal||(typeof landBases==='function'?landBases(option,merged,report):landBases);
         const planned=onTiming?performance.now():0;
         if(batch){
-          pending.push({option,report,merged,proposal,landBases:proposal?.bases||proposal});
+          // Two different guide keys can resolve to the exact same inspected
+          // fleet, journeys and dispatch. Share only the numerical comparison;
+          // preserve the original route objects, warnings and draft callbacks.
+          const bases=proposal?.bases||proposal;
+          const signature=option.nodes&&!option.fallback?JSON.stringify([inspectionKey,plans.optionPaths(option),bases]):null;
+          let index=signature===null?undefined:identical.get(signature);
+          if(index===undefined){
+            index=comparisons.length;
+            if(signature!==null)identical.set(signature,index);
+            const {row,combat,variants,...route}=option;
+            comparisons.push({option:route,report,landBases:bases});
+          }
+          pending.push({option,report,merged,proposal,index});
           onTiming?.([{name:'route.inspect',ms:inspected-started},{name:'route.base',ms:planned-inspected}]);
           continue;
         }
@@ -126,12 +139,12 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         const start=onTiming?performance.now():0;
         let results;
         try{
-          results=await service.compareWorkbenchRoutes(store,pending,()=>!isCancelled());
+          results=await service.compareWorkbenchRoutes(store,comparisons,()=>!isCancelled());
         }catch(error){
           if(isCancelled())return null;
           // A failed group must not prevent the other routes from being assessed.
           results=[];
-          for(const {option,report,landBases} of pending){
+          for(const {option,report,landBases} of comparisons){
             if(isCancelled())return null;
             try{results.push(await assess({store,option,report,landBases,samples:COMPARISON}));}
             catch(e){results.push({status:'unknown',reasons:[e.message||'战况暂无法计算']});}
@@ -139,8 +152,8 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         }
         if(isCancelled())return null;
         onTiming?.([{name:'route.combat',ms:performance.now()-start}]);
-        pending.forEach(({option,merged,report,proposal},i)=>{
-          const combat=proposal?{...results[i],landBaseProposal:proposal}:results[i];
+        pending.forEach(({option,merged,report,proposal,index})=>{
+          const combat=proposal?{...results[index],landBaseProposal:proposal}:results[index];
           outcomes[option.key]=combat;
           onPrepared?.(option,{slots:merged,report,combat,landBaseProposal:proposal});
         });

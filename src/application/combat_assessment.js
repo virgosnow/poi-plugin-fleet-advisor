@@ -16,7 +16,7 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
       return {status:'pending',reasons:['正在核对当前编成与路线']};
     let cache=inspections.get(report);
     if(!cache){cache=new Map();inspections.set(report,cache);}
-    const key=bypassCache?null:JSON.stringify([option.key||null,option.phase||null,plans.optionPaths(option),landBases||null,cacheVersion||null,samples||null,adaptive,conditionalTarget,seed]);
+    const key=bypassCache?null:JSON.stringify([option.key||null,option.phase||null,plans.optionPaths(option),option.adaptivePlan?.playerChoices,landBases||null,cacheVersion||null,samples||null,adaptive,conditionalTarget,seed]);
     const prior=bypassCache||checkpoints?null:cache.get(key);
     if(prior&&prior.info===store.info&&prior.master===store.const)return prior.value;
     let value;

@@ -23,6 +23,19 @@ test('automatic comparison batches valid options in order, retaining proposals a
   assert.equal(results.b.key,'b');
 });
 
+test('identical battle inputs share work but retain each guide and never share a changed path or dispatch',async()=>{
+  const choices=['one','two','otherPath','otherBase','otherFleet'].map((key,i)=>({key,nodes:i===2?['A','D']:['B','D'],
+    row:{scheme:{ships:[{id:i===4?2:1}]},questPlan:{proposal:{bases:[{rid:1,targets:i===3?['B','B']:['D','D']}],warnings:[key]}}}}));
+  const ready=[];
+  const run=createRouteCombatAssessor({merge:(_s,_rows,scheme)=>scheme.ships,inspect:()=>({valid:true}),yieldControl:async()=>{}});
+  const results=await run({options:choices,service:{compareWorkbenchRoutes:async(_s,rows)=>{
+    assert.deepEqual(rows.map(r=>r.option.key),['one','otherPath','otherBase','otherFleet']);
+    assert(rows.every(r=>!r.option.row));return rows.map((r,index)=>({status:'estimated',index}));
+  }},onPrepared:(o,result)=>ready.push([o.key,result.combat.index,result.landBaseProposal.warnings[0]])});
+  assert.deepEqual(ready,choices.map(({key},i)=>[key,Math.max(0,i-1),key]));
+  assert.equal(results.two.landBaseProposal,choices[1].row.questPlan.proposal);
+});
+
 test('automatic comparison recovers from a failed batch and drops a superseded batch',async()=>{
   const options=['a','b'].map(key=>({key,row:{scheme:{ships:[]}}}));
   const run=createRouteCombatAssessor({merge:()=>[],inspect:()=>({valid:true}),yieldControl:async()=>{},

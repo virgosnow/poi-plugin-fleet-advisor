@@ -105,8 +105,12 @@ test('a reciprocal swap keeps both foreign instances and does not treat a donor 
 });
 test('6-5 combat compares the retained slot order and returns the exact draft it assessed',()=>{
   const {store,option,report,args}=strikeFixture(),seen=new Map();
-  const {assessCombat}=require('../../src/application/combat_assessment');
-  const select=require('../../src/application/land_base_combat_choice').createLandBaseCombatSelector({now:()=>0,
+  // Exercise the real comparison without charging parallel test load to either clock.
+  const now=()=>0,{evaluateRoute}=require('../../src/domain/combat/route_estimate');
+  const assessCombat=require('../../src/application/combat_assessment').createCombatAssessment({
+    plans:require('../../src/domain/routes/route_plans'),profileForRoute:require('../../src/domain/routes/sortie_profile').profileForRoute,
+    evaluate:(store,scheme,profile,options)=>evaluateRoute(store,scheme,profile,{...options,now})});
+  const select=require('../../src/application/land_base_combat_choice').createLandBaseCombatSelector({now,
     assess:input=>{const reading=assessCombat(input);seen.set(reading,input.landBases);return reading;}});
   const choice=select({store,option,report,proposal:{bases:args.bases}});
   const four=[...seen.values()].find(bases=>!ids(bases[1]).includes(123));

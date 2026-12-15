@@ -9,6 +9,7 @@ const draftFleet=require('../application/draft_fleet');
 const {equipmentForFleet}=require('./loadout/equipment_borrowing');
 const {scoutAlternatives}=require('./loadout/boss_scout');
 const {selectCombatFit}=require('./loadout/boss_fitting');
+const {chooseAdaptiveSteps,selectedBasis}=require('./adaptive_quest');
 
 function objective(quests,area,phase,destination){
   if(!destination)return null;
@@ -128,6 +129,7 @@ function* fleetFits(store,ctx,inventory,args,winner,reserved,check){
 // exits as failed departures only when the route resolver confirms that
 // those exits cannot reach the Boss on another path.
 function routeBasis(row,option,destination){
+  if(option.fallback&&option.adaptivePlan)return selectedBasis(row,option,destination);
   const paths=plans.fleetPaths(row.route,option);
   if(!paths.length||paths.some(p=>p.at(-1)!==destination))return null;
   const {chance}=plans.optionPlanning(row.route,option);
@@ -140,15 +142,24 @@ function routeBasis(row,option,destination){
 function sampleOutcome(d,basis,goal){
   if(!d||d.branchUncertain)return null;
   const rows=d.branches||[{path:basis.paths[0],weight:1,journeys:d.journeys,target:d.target}];
-  if(rows.length!==basis.paths.length)return null;
+  if(!Array.isArray(rows)||rows.length!==basis.paths.length)return null;
   const expected=new Set(basis.paths.map(p=>p.join('>')));
   let wins=0,arrivals=0,weight=0;
   for(const row of rows){
-    const target=row.target,count=goal.rank==='A'?target?.aOrBetter:target?.sVictories;
-    if(!expected.delete(row.path?.join('>'))||row.journeys?.samples!==64||target?.id!==goal.destination||
-      !Number.isInteger(count)||!Number.isInteger(target.visits)||count<0||count>target.visits||
-      target.visits>64||!Number.isFinite(row.weight)||row.weight<=0)return null;
-    wins+=row.weight*count;arrivals+=row.weight*target.visits;weight+=row.weight;
+    if(!Array.isArray(row?.path))return null;
+    const target=row.target,arrivalOnly=goal.rank==='arrival';
+    const visits=arrivalOnly?row.journeys?.completed:target?.visits;
+    const count=arrivalOnly?visits:goal.rank==='A'?target?.aOrBetter:target?.sVictories;
+    if(!expected.delete(row.path.join('>'))||row.journeys?.samples!==64||
+      (arrivalOnly?row.path.at(-1):target?.id)!==goal.destination||
+      !Number.isInteger(count)||!Number.isInteger(visits)||count<0||count>visits||
+      visits>64||!Number.isFinite(row.weight)||row.weight<=0)return null;
+    if(basis.probabilities){
+      const probability=basis.probabilities[row.path.join('>')];
+      if(!Number.isFinite(probability)||Math.abs(row.weight-probability/basis.probability)>1e-8||
+        row.probability!==undefined&&(!Number.isFinite(row.probability)||Math.abs(row.probability-probability)>1e-8))return null;
+    }
+    wins+=row.weight*count;arrivals+=row.weight*visits;weight+=row.weight;
   }
   if(Math.abs(weight-1)>1e-8)return null;
   return {wins:wins*basis.probability,arrivals:arrivals*basis.probability};
@@ -197,6 +208,11 @@ function prepareSupport(store,{report,option,routeNodes,bases}){
 function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,dispatchReviewBatches=64}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
+  // Multiple random journeys multiply the cost of every outfit and dispatch.
+  // Bound the number of whole trials, not the official samples per trial.
+  const adaptive=option.fallback&&option.adaptivePlan;
+  let remaining=adaptive&&baseline.paths.length>1?Math.floor(4096/(baseline.paths.length*(1+(bases?.length||0)))):Infinity;
+  if(remaining<batches)return ordinary;
   const report=row=>({valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}});
   let proposal=null;
   const dispatches=[];
@@ -210,7 +226,8 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       proposal=yield {kind:'base-plans',args:{area,phase:ordinary.route.phase},input};
     }else proposal=prepareSupport(store,input);
     if(proposal?.bases)proposal={...proposal,bases:land.improveSurfacePatrols(store,{area,routeNodes,scheme:ordinary.scheme,bases:proposal.bases})};
-    if(!proposal?.bases||!land.validatePlan(store,{area,scheme:ordinary.scheme,bases:proposal.bases}).valid)return ordinary;
+    if(!proposal?.bases||adaptive&&proposal.bases.some(base=>base.targets?.some(id=>id&&!routeNodes.includes(id)))||
+      !land.validatePlan(store,{area,scheme:ordinary.scheme,bases:proposal.bases}).valid)return ordinary;
   }
   dispatches.push(proposal);
   if(proposal){
@@ -267,6 +284,17 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   let seed=4026727;
   const seeds=Array.from({length:Math.max(batches,dispatchReviewBatches)},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
   function* measure(plans,until,stage){
+    if(Number.isFinite(remaining)){
+      // A pilot cannot exhaust the full comparison. Keep the incumbent and
+      // the top complete alternatives, even if a cached prefix saves time.
+      const pilot=stage==='boss-pilot',reserve=pilot?Math.max(batches-until,Math.floor(remaining/2)):0;
+      if(stage==='boss-final')plans=[original,...plans.filter(p=>p!==original)];
+      plans=plans.filter(plan=>{
+        const cost=until-plan.batches;
+        if(remaining-cost<reserve)return false;
+        remaining-=cost;return true;
+      });
+    }
     const inputs=[],items=[];
     for(const [index,plan] of plans.entries()){
       inputs.push({report:plan.report,basis:plan.basis,landBases:plan.dispatch?.bases});
@@ -422,7 +450,7 @@ function* finishRoutes(steps){
     for(const state of ready){
       const batch=state.step.value,offset=inputs.length;
       state.start=items.length;
-      for(const input of batch.inputs)inputs.push({...input,option:batch.option,goal:batch.goal});
+      for(const input of batch.inputs)inputs.push({...input,option:input.option??batch.option,goal:input.goal??batch.goal});
       for(const [index,seed] of batch.items)items.push([index+offset,seed]);
     }
     const readings=yield {kind,args:ready[0].step.value.args,items,inputs};
@@ -466,4 +494,4 @@ function choosePlan(store,option,candidates,bases,goal,settings={}){
   return step.value;
 }
 
-module.exports={objective,fitKey,reserveFits,fleetFits,prepareSupport,choosePlan,choosePlanSteps,runVictoryBatch,finishRoutes,stages};
+module.exports={objective,fitKey,reserveFits,fleetFits,prepareSupport,routeBasis,chooseAdaptiveSteps,choosePlan,choosePlanSteps,runVictoryBatch,finishRoutes,stages};
