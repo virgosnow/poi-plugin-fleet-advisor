@@ -4,6 +4,16 @@ const {damageState,shipPortrait}=require('../../src/application/models/portrait'
 const render=require('../../src/ui/components/ship_portrait');
 const h=(type,props,...children)=>({type,props:props||{},children:children.flat()});
 const ship=hp=>({api_ship_id:123,api_nowhp:hp,api_maxhp:40});
+test('editable fleet cards reserve overlay clearance without adding to the current fleet gap',()=>{
+  const layout=require('../../src/ui/components/panel_layout_styles');
+  const fleet=require('../../src/ui/fleet/current_fleet_styles');
+  const rules=layout.match(/\.paa \.paa-workbench:is\(\[data-kind=normal\],\[data-kind=expedition\],\[data-kind=practice\]\) \.paa-wb-ships \{([^}]*)\}/)[1];
+  assert.match(rules,/padding-block-start:8px/);
+  assert.match(rules,/margin-block-start:-8px/);
+  assert.match(layout,/\.paa\[data-narrow-pane=fleet\] \.paa-workbench:is\(\[data-kind=normal\],\[data-kind=expedition\],\[data-kind=practice\]\) \.paa-wb-ships \{ margin-block-start:-2px \}/);
+  assert.match(fleet,/\.paa-fleet-status-body\{[^}]*gap:6px/);
+  assert.match(fleet,/\.paa-fleet-status-body>\.paa-wb-ships\{margin-top:6px\}/);
+});
 test('damage indicators use observed HP thresholds and reject missing or invalid HP',()=>{
   for(const [hp,expected] of [[40,null],[31,null],[30,'small'],[21,'small'],[20,'medium'],[11,'medium'],[10,'heavy'],[0,'heavy']])
     assert.equal(damageState(ship(hp)),expected,String(hp));

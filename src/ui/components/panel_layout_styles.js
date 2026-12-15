@@ -380,6 +380,8 @@ module.exports=`
 .paa .paa-workbench:is([data-kind=normal],[data-kind=expedition],[data-kind=practice]) .paa-wb-ships {
   box-sizing:border-box;
   padding-block-start:8px;
+  /* Include the overlay clearance in the gap below the fleet metrics. */
+  margin-block-start:-8px;
 }
 @supports(grid-template-rows:subgrid) {
   .paa .paa-workbench .paa-wb-ships { grid-auto-rows:auto auto minmax(min-content,1fr) }
@@ -554,6 +556,7 @@ module.exports=`
 @container (max-width:600px) {
   .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-right { padding:6px; gap:6px }
   .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-fleet-results-content { gap:6px }
+  .paa[data-narrow-pane=fleet] .paa-workbench:is([data-kind=normal],[data-kind=expedition],[data-kind=practice]) .paa-wb-ships { margin-block-start:-2px }
   .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-command-area { padding-block:5px }
   .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-metric { min-height:30px; padding-block:3px }
   .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-metric>small:not(.paa-practice-resource-items) { display:none }
