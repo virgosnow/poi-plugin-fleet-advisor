@@ -3749,9 +3749,11 @@
       "kind": "fieldConflict",
       "fields": ["enemyAirPower"],
       "values": {"enemyAirPower": {"wikiwiki": 154, "kcwiki": 160}},
+      "apiIds": [2061, 1592, 1575, 1575, 1572, 1571],
       "status": "resolved",
-      "note": "同一编成采用中文wiki的敌制空160、空优240、空确480。",
-      "source": "https://m.kcwiki.cn/wiki/7-4"
+      "note": "2061 的搭载按日文 Wiki 与制空権シミュレータ的 22/32/8/8，逐槽制空 154，与 M 点同一旗舰一致。P 点本编成采用敌制空 154、空优 231、空确 462。",
+      "source": "https://wikiwiki.jp/kancolle/ヒ船団棲姫-壊#a",
+      "crossCheckSource": "https://noro6.net/kc-web-data/master.json"
     },
     {
       "area": "7-4",

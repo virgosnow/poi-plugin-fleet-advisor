@@ -140,6 +140,39 @@ test('base-air references simulate enemy slots without assuming sunken carriers'
   assert.notStrictEqual(refreshed,fewer,'in-place enemy master changes invalidate the cache');
   assert.equal(refreshed.status,'unknown','a changed master that contradicts the recorded air value stays unknown');
 });
+test('7-4 P uses normal base attrition for split and concentrated waves in every stage',()=>{
+  const {store}=require('../../helpers/air_support_fixture')(),area='7-4';
+  store.info.airbase=[store.info.airbase[0]];store.info.airbase[0].api_area_id=7;
+  const bases=require('../../../src/ui/workbench/airbase_editor').observedDraft(store,area);
+  const route=encounterStage=>routeAirReference({},area,{examples:[['J','P']],encounterStage});
+  const adjust=ref=>withLandBases(store,ref,bases,area),original=route('final');
+  const {routeGoalThreshold}=require('../../../src/domain/routes/route_air');
+  assert.strictEqual(withLandBases(store,original,[],area),original);
+  assert.deepEqual([original.enemyAirPower,original.superiority,original.supremacy],[157,236,471]);
+  for(const stage of ['final','unknown','before','after']){
+    let split;
+    for(const targets of [['J','P'],['P','P']]){
+      bases[0].targets=targets;
+      const adjusted=adjust(route(stage)),boss=adjusted.nodes.at(-1);
+      assert.equal(adjusted.status,'known',`${stage} ${targets}: ${adjusted.reason}`);
+      assert.equal(boss.enemyAirPower,['final','unknown'].includes(stage)?157:97);
+      assert.equal(boss.landBaseWaves,targets[0]==='J'?1:2);
+      assert.equal(adjusted.landBaseRangeKind,'p05-p95');
+      const {min,max}=boss.enemyAirPowerRange;
+      assert(min<max&&max<boss.enemyAirPower);
+      if(split)assert(max<split.max);else split=boss.enemyAirPowerRange;
+      const fleet=aircraft(25,47),estimate=estimateRouteAir(fleet,adjusted);
+      assert.deepEqual(estimate.boss.required,{superiority:Math.ceil(max*1.5),supremacy:max*3});
+      assert.equal(routeGoalThreshold(adjusted,'superiority'),estimate.boss.required.superiority);
+      assert.deepEqual(estimateRouteAirMargins(fleet,adjusted),estimate.margins);
+    }
+  }
+  assert.equal(original.nodes.at(-1).enemyAirPowerRange,undefined);
+  const master=Object.values(store.const.$equips).find(eq=>eq.api_name==='深海戦爆複座鷹改');
+  master.api_tyku--;
+  assert.equal(adjust(original).status,'unknown','changed enemy masters still invalidate the sampled reference');
+});
+
 test('missing enemy slot masters never become an optimistic air estimate',()=>{
   const store={info:{equips:{101:{api_slotitem_id:1}},airbase:[]},const:{$equips:{1:{api_type:[0,0,48],api_tyku:10,api_distance:8}}}};
   const bases=[{areaId:6,rid:1,slots:[{slotId:1,itemId:101,count:18,state:1}],targets:['C']}];

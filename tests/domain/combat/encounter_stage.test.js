@@ -214,19 +214,25 @@ test('reviewed final and pre-final fleets produce stage-specific air values',()=
     assert.equal(result.enemyAirPower,value,`${area} ${node} ${stage}`);
   }
 });
-test('7-4 final air uses Chinese wiki values for each formation throughout the UI and prediction',()=>{
+test('7-4 final air matches the Japanese wiki and simulator slots for both bosses at M and P',()=>{
   const {routeAirReference}=require('../../../src/domain/routes/route_air');
   const {nodeFormations}=require('../../../src/ui/maps/node_formations');
-  const reference=routeAirReference({},'7-4',{examples:[['P']],encounterStage:'final'});
-  const node=reference.nodes[0];
-  assert.equal(reference.status,'known');
-  assert.equal(reference.enemyAirPower,160);
-  assert.equal(reference.superiority,240);
-  assert.equal(reference.supremacy,480);
-  assert.deepEqual(node.issues,[]);
-  assert.deepEqual(node.airFormations.map(row=>[row.pattern,row.enemyAirPower,row.airSuperiority,row.airSupremacy]),
-    [[5,160,240,480],[6,157,236,471]]);
-  assert.deepEqual(nodeFormations('7-4','P','final').map(row=>[row.pattern,row.enemyAirPower]),[[5,160],[6,157]]);
+  const enemy=require('../../../src/domain/combat/enemy_land_air');
+  const index=enemy.equipmentIndex(require('../../helpers/air_support_fixture')().store);
+  for(const [id,expected] of [['P',[[5,154,231,462],[6,157,236,471]]],['M',[[5,366,549,1098],[6,369,554,1107]]]]){
+    const reference=routeAirReference({},'7-4',{examples:[[id]],encounterStage:'final'});
+    const node=reference.nodes[0];
+    assert.equal(reference.status,'known');assert.deepEqual(node.issues,[]);
+    assert.deepEqual([reference.enemyAirPower,reference.superiority,reference.supremacy],expected[1].slice(1));
+    assert.deepEqual(node.airFormations.map(row=>[row.pattern,row.enemyAirPower,row.airSuperiority,row.airSupremacy]),expected);
+    assert.deepEqual(nodeFormations('7-4',id,'final').map(row=>[row.pattern,row.enemyAirPower]),expected.map(row=>row.slice(0,2)));
+    for(const row of node.airFormations){
+      const slots=enemy.formationSlots(row,index);
+      assert.deepEqual(slots.filter(s=>s.shipIndex===0).map(s=>s.count),[22,32,8,8]);
+      assert.equal(enemy.power(slots,false),row.enemyAirPower);
+      assert.equal(enemy.power(slots,true),row.enemyAirPower+1,'only the base air battle counts the escort scout');
+    }
+  }
 });
 test('changed source values do not silently override reviewed cross-source evidence',()=>{
   const data=structuredClone(require('../../../data/sortie/encounters/3-5.json'));

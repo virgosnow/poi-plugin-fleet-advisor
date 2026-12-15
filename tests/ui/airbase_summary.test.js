@@ -2,6 +2,38 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const W=require('../../src/ui/workbench/workbench_model');
 
+test('7-4 final air card shows the post-wave P range for split and concentrated bases',()=>{
+ const {store}=require('../helpers/air_support_fixture')(),area='7-4',path=[...'ABEJLP'];
+ store.info.airbase=[store.info.airbase[0]];store.info.airbase[0].api_area_id=7;
+ const landBases=require('../../src/ui/workbench/airbase_editor').observedDraft(store,area);
+ const reading={status:'range',min:308,max:311,slots:[{aircraftType:6,planes:[25,25],effectiveAntiAir:[61,61],proficiencyBonus:[3,6]}]};
+ const route={area,encounterStage:'final'},report={valid:true,route,scheme:{ships:[]},metrics:{airPower:reading}};
+ const T=require('../../src/ui/models/metric_tooltips');
+ for(const targets of [['J','P'],['P','P'],['E','P']]){
+   landBases[0].targets=targets;
+   const summary=W.fleetSummary(report,route,[path],{store,landBases}).air;
+   assert.equal(summary.estimate.status,'estimated',`${targets}: ${summary.estimate.reason}`);
+   const tip=T.air(store,reading,summary),rows=tip.sections[0].rows;
+   assert.deepEqual(rows.map(row=>row[0]),[...'BEJLP']);
+   assert(!JSON.stringify(rows).includes('待'));
+   if(targets[0]==='E'){
+     const raid=summary.reference.nodes.find(node=>node.id==='E').enemyAirPowerRange;
+     assert(raid.min<raid.max&&raid.max<239);
+     assert.equal(rows[1][2],`${raid.min}–${raid.max}`);
+     assert.equal(summary.state,'道中空优临界');
+   }else{
+     assert.equal(summary.state,'道中制空不足');
+     assert.equal(summary.compactHint,'E 点 · 空优 359 · 空确 717（参考）');
+     assert.deepEqual(rows[1].slice(2),['239','空均']);
+   }
+   const {min,max}=summary.estimate.boss.enemyAirPowerRange;
+   assert(min<max&&max<157);
+   assert.equal(rows.at(-1)[2],`${min}–${max}`);
+   assert.match(rows.at(-1)[3],/^空优(～空确)?$/);
+   assert(tip.notes.some(note=>note.includes('5%–95%')));
+ }
+});
+
 test('air superiority depending on land-base estimates is marked as expected, never as a guarantee',t=>{
  const air=require('../../src/domain/routes/route_air'),planner=require('../../src/recommendation/land_base');
  const reference={status:'known',superiority:30,supremacy:60,limitingNodes:['M'],nodes:[{id:'M',kind:'battle'}]};
