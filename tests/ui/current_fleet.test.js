@@ -141,6 +141,12 @@ test('current fleet view does not read game presets and uses a two-column fleet 
   assert.match(styles,/\.paa-current-fleets \.paa-source-list>button:not\(:disabled\) \*\{cursor:pointer\}/);
   assert.match(styles,/\.paa-current-fleets \.paa-source-list>button:disabled \*\{cursor:default\}/);
 });
+test('current fleet header and status share one card even when compact layouts add a gap',()=>{
+  const styles=require('../../src/ui/fleet/current_fleet_styles');
+  assert.match(require('../../src/ui/shell/styles'),/\.paa-wb-left,\.paa-wb-right\{[^}]*border:1px solid var\(--paa-line\)[^}]*background:var\(--paa-card\)/);
+  assert.doesNotMatch(styles,/\.paa-wb-right\)?\s*\{[^}]*background:\s*transparent/);
+  assert.doesNotMatch(styles,/\.paa-fleet-(?:heading|status-body)\s*\{[^}]*border(?:-top|-bottom)?:/);
+});
 test('current fleet participates in task synchronization only while visible and idle',()=>{
   const s=store(),effects=[],active=[];
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
@@ -151,18 +157,19 @@ test('current fleet participates in task synchronization only while visible and 
   effects.length=0;Component({busy:true});effect=effects.filter(fn=>String(fn).includes("setQuestPageActive?.('manual'" )).at(-1);
   effect();assert.deepEqual(active.at(-1),['manual',false]);
 });
-test('idle fleet polling does not change the clock, while countdown and observed updates still refresh',t=>{
-  let s=store();const states=[],effects=[];let index=0,tick,time=1000;
+test('current fleet polling schedules no page updates for time alone, even during expeditions',t=>{
+  const s=store(),effects=[];let updates=0,tick,time=1000;
   t.mock.method(Date,'now',()=>time);t.mock.method(global,'setInterval',fn=>{tick=fn;return 1;});t.mock.method(global,'clearInterval',()=>{});
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
-    useState(v){const n=index++;if(!(n in states))states[n]=typeof v==='function'?v():v;return [states[n],v=>{states[n]=typeof v==='function'?v(states[n]):v;}];},
-    useRef(v){const n=index++;return states[n]||(states[n]={current:v});},useEffect:fn=>effects.push(fn)};
-  const Component=require('../../src/ui/fleet/current_fleet')(React,{getStore:()=>s});Component({});const cleanup=effects[0]();
-  time=2000;tick();assert.equal(states[2],1000,'idle tick keeps existing clock state');
-  s={...s,info:{...s.info,fleets:s.info.fleets.map((fleet,i)=>i===1?{...fleet,api_mission:[1,1,4000]}:fleet)}};
-  time=2500;tick();assert.equal(states[2],2500);assert.equal(states[1],1,'fleet change still causes a refresh');
-  time=4100;tick();assert.equal(states[2],4100,'return boundary is rendered');
-  time=5000;tick();assert.equal(states[2],4100,'finished countdown stays stable');cleanup();
+    useState:v=>[typeof v==='function'?v():v,()=>updates++],useRef:v=>({current:v}),useEffect:fn=>effects.push(fn)};
+  const Component=require('../../src/ui/fleet/current_fleet')(React,{getStore:()=>({...s})});
+  const mount=()=>{effects.length=0;Component({});return effects[0]();};
+  let cleanup=mount();time=2000;tick();assert.equal(updates,0);
+  s.info.fleets=s.info.fleets.map((fleet,i)=>i===1?{...fleet,api_mission:[1,1,4000]}:fleet);
+  tick();assert.equal(updates,1,'fleet changes still refresh the page');cleanup();
+  cleanup=mount();time=3000;tick();time=4100;tick();time=5000;tick();
+  assert.equal(updates,1,'countdown and arrival are handled by the clock leaves');
+  s.questState={known:true,tasks:[]};tick();assert.equal(updates,2,'task-list changes still refresh');cleanup();
 });
 test('read-only status UI switches live fleets, refreshes data and offers no scheme or game edit actions',t=>{
   let s=store(),index=0,tree,interval;const states=[],effects=[];

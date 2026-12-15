@@ -32,7 +32,7 @@ for(const kind of ['normal','expedition'])test(`${kind} application freezes calc
   const service={getRecommendationFilters:()=>({}),createSnapshot:()=>({snapshotId:'readonly'}),listNormalMaps:()=>({maps:[]}),listExpeditions:()=>({missions:[]}),preview:(...args)=>controller.preview(...args),
     recommendNormalFleet:()=>assert.fail('Execution must not search'),recommendExpeditionFleet:()=>assert.fail('Execution must not search'),
     recommendNormalEquipment:()=>assert.fail('Execution must not fit'),recommendExpeditionEquipment:()=>assert.fail('Execution must not fit')};
-  const inspect=t.mock.method(W,'inspect'),summary=t.mock.method(W,'fleetSummary'),rows=t.mock.method(V,'fleetRows'),preview=t.mock.method(service,'preview'),changes=t.mock.method(W,'changeSummary'),options=t.mock.method(W,'equipmentOptions');
+  const inspect=t.mock.method(W,'inspect'),summary=t.mock.method(W,'fleetSummary'),rows=t.mock.method(V,'fleetRows'),preview=t.mock.method(service,'preview'),changes=t.mock.method(W,'changeSummary'),options=t.mock.method(W,'prepareEquipmentOptions');
   const spies=[inspect,summary,rows,preview,changes];
   const h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
   h.render({kind,busy:false,hidden:false});h.set('slots',[W.entry(store,1),W.entry(store,2),null,null,null,null]);
@@ -163,6 +163,22 @@ test('normal draft updates morale in port while keeping its draft and defers cha
   assert(!find(h.tree,n=>n.props['data-mechanism']==='expedition-morale'));store.info.ships[1].api_cond=39;poll();assert(text(h.tree).includes('疲劳 39'));
   store.sortie={sortieStatus:[1]};store.info.ships[1].api_cond=19;poll();assert(text(h.tree).includes('疲劳 39'));
   store.sortie.sortieStatus=[];poll();assert(text(h.tree).includes('红脸 19'));assert.equal(h.get('slots'),draft);assert.equal(h.flushChecks(),0);
+});
+
+test('resuming a retained normal draft refreshes visible changes without repeating the search or route inspection',t=>{
+  let store=fixture();const controller=new Controller({getStore:()=>store});
+  const service={getRecommendationFilters:()=>({}),createSnapshot:()=>({snapshotId:'test'}),listNormalMaps:()=>({maps:[]}),
+    preview:(...args)=>controller.preview(...args)};
+  const inspect=t.mock.method(W,'inspect'),overview=t.mock.method(W,'mapOverview');
+  const h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
+  h.render({kind:'normal',hidden:false,busy:false});const draft=[W.entry(store,1),null,null,null,null,null];
+  h.set('slots',draft);h.render();h.flushChecks();const before=[inspect.mock.callCount(),overview.mock.callCount()];
+  h.render({hidden:true});store.info.ships[1].api_cond=19;
+  store={...store,info:{...store.info,useitems:{68:{api_count:15}}}};
+  const tree=h.render({hidden:false});assert.match(text(tree),/红脸 19/);
+  assert.equal(find(tree,n=>n.type?.name==='QuestSection').props.state.info.useitems[68].api_count,15);
+  assert.equal(h.get('slots'),draft);assert.equal(h.flushChecks(),0);
+  assert.deepEqual([inspect.mock.callCount(),overview.mock.callCount()],before);
 });
 
 test('expedition keeps calculations and draft while unrelated data changes and updates selected morale',t=>{

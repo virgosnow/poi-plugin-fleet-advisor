@@ -49,10 +49,26 @@ function harness(structured,tooltipText='测试提示',getStore){
     attributes:{},setAttribute(key,value){this.attributes[key]=value;},querySelector(selector){return this.children.find(c=>'.'+c.className===selector)||null;},querySelectorAll:()=>[],contains(n){return n===this;},getBoundingClientRect:()=>({width:100,height:40}),
     remove(){this.isConnected=false;if(currentTip===this)currentTip=null;}});
   Object.assign(win,{innerWidth:1000,innerHeight:800,setTimeout,clearTimeout,getComputedStyle:()=>({getPropertyValue:()=>''}),
-    MutationObserver:class{observe(){}disconnect(){}}});doc.defaultView=win;
+    MutationObserver:class{constructor(fn){win.mutate=fn;}observe(){}disconnect(){}}});doc.defaultView=win;
   let cleanup;useTooltip({useEffect:fn=>{cleanup=fn();}},{current:page},'test',getStore);
   return {page,doc,win,target,other,popovers,get tip(){return currentTip;},cleanup};
 }
+
+test('only live plain-text hints update in place while hovered or focused',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  for(const event of ['pointerover','focusin'])for(const kind of ['live','static','structured']){
+    const h=harness(kind==='structured','入渠剩余：00:00:02');
+    if(kind!=='static')h.target.dataset.tooltipLive='true';
+    h.page.emit(event,{type:event,target:h.target,buttons:0});t.mock.timers.tick(350);
+    const tip=h.tip;assert(tip);
+    h.target.dataset.tooltip='入渠剩余：00:00:01';h.win.mutate();
+    if(kind==='live'){
+      assert.equal(h.tip,tip);assert.equal(tip.textContent,h.target.dataset.tooltip);
+      h.target.isConnected=false;h.win.mutate();
+    }
+    assert.equal(h.tip,null);h.cleanup();
+  }
+});
 
 test('tooltips opt in to larger text without changing the default',t=>{
   t.mock.timers.enable({apis:['setTimeout']});const h=harness(false);

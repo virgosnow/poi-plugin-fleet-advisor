@@ -531,7 +531,17 @@ module.exports=function useTooltip(React,root,scope,getStore){
     page.addEventListener('pointerover',show);page.addEventListener('pointermove',show);page.addEventListener('pointerout',leave);
     page.addEventListener('focusin',show);page.addEventListener('focusout',focusLeave);page.addEventListener(POINTER_GUARD,guardPointer);doc.addEventListener('pointerdown',dismiss,true);doc.addEventListener('pointerdown',trackPopover,true);doc.addEventListener('pointermove',trackPointer,true);doc.addEventListener('click',dismiss,true);doc.addEventListener('click',checkPopover,true);page.addEventListener('dragstart',hide);doc.addEventListener('keydown',escape);
     win.addEventListener('blur',hide);win.addEventListener('scroll',dismiss,true);win.addEventListener('resize',hide);win.visualViewport?.addEventListener('resize',hide);
-    const observer=new win.MutationObserver(()=>{if(target&&(!visible(target)||!visible(anchor)||!target.dataset.tooltip||(tip&&(shownText!==target.dataset.tooltip||shownContent!==target.dataset.tooltipContent||shownTitle!==target.dataset.tooltipTitle))))hide();});
+    const observer=new win.MutationObserver(()=>{
+      if(!target)return;
+      if(!visible(target)||!visible(anchor)||!target.dataset.tooltip){hide();return;}
+      if(!tip)return;
+      const {tooltip,tooltipContent,tooltipTitle,tooltipLive,mechanism}=target.dataset;
+      if(shownContent!==tooltipContent||shownTitle!==tooltipTitle){hide();return;}
+      if(shownText===tooltip)return;
+      // Keep focus and the existing popover for ticking plain-text hints only.
+      if(tooltipLive==='true'&&!tooltipContent&&!tooltipTitle&&!mechanism){shownText=tooltip;tip.textContent=tooltip;}
+      else hide();
+    });
     observer.observe(page,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','inert','open','aria-hidden','data-tooltip','data-tooltip-content','data-tooltip-title']});
     for(let node=page.parentElement;node;node=node.parentElement)observer.observe(node,{attributes:true,attributeFilter:['hidden','inert','class','style','aria-hidden']});
     return()=>{

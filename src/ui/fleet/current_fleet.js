@@ -4,6 +4,7 @@ const i18n=require('../../shared/i18n');
 const F=require('./current_fleet_model'),V=require('../models/presentation_model');
 const T=require('../models/metric_tooltips');
 const {retain,hiddenPage}=require('../components/retained_view');
+const useCountdown=require('../components/countdown');
 const collapse=require('../components/collapse');
 const shipDetailsView=require('../components/ship_details');
 const statIcon=require('../components/stat_icon');
@@ -12,18 +13,35 @@ const unopenedExpansionSlot=require('../components/unopened_expansion_slot');
 const {selectBadges}=require('../components/mechanism_badge_policy');
 const show=n=>Number.isFinite(n)?n:'—';
 const fraction=p=>`${show(p?.current)} / ${show(p?.max)}`;
+const fleetInputs=state=>[state?.info?.ships,state?.info?.equips,state?.info?.fleets,state?.info?.repairs,state?.info?.basic,state?.const];
+const pageInputs=state=>[...fleetInputs(state),state?.questState,state?.info?.quests,state?.info?.useitems,state?.info?.resources,state?.info?.airbase,state?.info?.maps];
 module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
   const h=React.createElement,EquipmentIcon=require('../components/equipment_icon')(React),badges=require('../components/mechanism_badges')(React),BadgeRow=require('../components/mechanism_badge_row')(React);
   const OverviewQuests=require('./overview_quests')(React,{getController,subscribe});
+  function FleetClock({end,tooltip}){
+    const {now,ref}=useCountdown(React,end);
+    return h('time',{ref,'data-tooltip':tooltip},i18n.t(F.countdown(end,now)));
+  }
+  function RepairHealth({end,health,hp}){
+    const {now,ref}=useCountdown(React,end),t=i18n.t;
+    const time=now>=end?'00:00:00':t(F.countdown(end,now));
+    return h('span',{ref,className:'paa-fleet-health','data-health':health,tabIndex:0,'data-tooltip-live':true,
+      'data-tooltip':hp+'\n'+t('入渠剩余：{time}',{time})},t('入渠中'));
+  }
+  const health=ship=>{
+    const hp=i18n.t('耐久：{hp}',{hp:fraction(ship.hp)}),end=Number(ship.repair?.api_complete_time);
+    return end>0?h(RepairHealth,{end,hp,health:ship.health}):
+      h('span',{className:'paa-fleet-health','data-health':ship.health,'data-tooltip':hp,tabIndex:0},i18n.t(ship.repair?'入渠中':ship.health));
+  };
   return function CurrentFleet({hidden=false,busy=false,stopping=false,onStop,stopButtonRef,operationFeedback,onNavigateQuest,onViewFleet,sauryUiEnabled=true}){
     const t=i18n.t;
     const [sourceFleet,setSourceFleet]=React.useState(1);
-    const [revision,setRevision]=React.useState(0),[now,setNow]=React.useState(()=>Date.now());
-    const [shipDetails,setShipDetails]=React.useState({}),[questState,setQuestState]=React.useState(()=>getStore().questState);
+    const [revision,setRevision]=React.useState(0);
+    const [shipDetails,setShipDetails]=React.useState({});
     const attributeCache=React.useRef(new Map());
     const content=React.useRef(null),selectionScroll=React.useRef(null);
-    const view=React.useRef(null),headingView=React.useRef(null),page=React.useRef(null);
-    const paused=hidden||busy;
+    const view=React.useRef(null),storeView=React.useRef(null),page=React.useRef(null);
+    const paused=hidden||busy,live=paused?null:getStore(),inputs=pageInputs(live);
     const selectSource=update=>{
       if(busy)return;
       const node=content.current,positions=[];
@@ -43,17 +61,14 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
     };
     React.useEffect(()=>{
       if(paused)return;
-      let previous=getStore();
-      setQuestState(previous.questState);
-      setNow(Date.now());
+      // Compare with what was rendered, not a second read at effect setup.
+      // A new store wrapper or a passing second is not a data change.
       const timer=setInterval(()=>{
-        const next=getStore();
-        setQuestState(value=>value===next.questState?value:next.questState);
-        if(['ships','equips','fleets','repairs','basic','useitems'].some(k=>next.info?.[k]!==previous.info?.[k])||next.const!==previous.const){previous=next;setRevision(n=>n+1);}
-        const time=Date.now();setNow(current=>F.countdownNeedsTick(next,current,time)?time:current);
+        const next=pageInputs(getStore());
+        if(next.some((value,i)=>!Object.is(value,inputs[i])))setRevision(n=>n+1);
       },1000);
       return()=>clearInterval(timer);
-    },[paused]);
+    },[paused,...inputs]);
     React.useEffect(()=>{
       if(paused)return;
       const fleets=getStore()?.info?.fleets;
@@ -73,16 +88,16 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
       selectionScroll.current=null;
     },[sourceFleet,hidden]);
     i18n.useLocale(React);
-    const live=paused?null:getStore(),data=retain(view,paused,[sourceFleet,revision,live?.info?.ships,live?.info?.equips,live?.info?.fleets,live?.info?.repairs,live?.info?.basic,live?.info?.useitems,live?.const],()=>({
-      store:live,reading:F.inspect(live,sourceFleet)}));
-    const headings=retain(headingView,paused,[sourceFleet,revision,now,live?.info?.fleets,live?.info?.ships,live?.info?.equips,live?.const],()=>{
-      const fleets=[1,2,3,4].map(n=>{const fleet=F.fleetHeading(live,n,now),supplyNeeded=fleet.state==='idle'&&fleet.ids.length>0&&F.needsSupply(live,fleet.ids);
-        return {...fleet,supplyNeeded,displayStatus:supplyNeeded?'补给不足':fleet.status};});return {fleets,current:fleets[sourceFleet-1]};
+    const store=retain(storeView,paused,inputs,()=>live);
+    const data=retain(view,paused,[sourceFleet,...fleetInputs(store)],()=>{
+      const fleets=[1,2,3,4].map(n=>{const fleet=F.fleetHeading(store,n),supplyNeeded=fleet.state==='idle'&&fleet.ids.length>0&&F.needsSupply(store,fleet.ids);
+        return {...fleet,supplyNeeded,displayStatus:supplyNeeded?'补给不足':fleet.status};});
+      return {fleets,current:fleets[sourceFleet-1],reading:F.inspect(store,sourceFleet)};
     });
     if(hidden)return hiddenPage(h,page.current,{className:'paa-workbench paa-current-status','data-kind':'manual',hidden,ref:content});
     if(!data)return h('div',{className:'paa-workbench paa-current-status','data-kind':'manual',ref:content},operationFeedback,
       busy?h('button',{type:'button',ref:stopButtonRef,disabled:stopping,onClick:event=>{if(!stopping)onStop?.(event);}},stopping?t('正在停止…'):t('停止操作')):null);
-    const {store,reading}=data,{fleets,current}=headings,air=reading.metrics.airPower,los=reading.metrics.lineOfSight;
+    const {reading,fleets,current}=data,air=reading.metrics.airPower,los=reading.metrics.lineOfSight;
     const losValue=c=>Number.isFinite(los?.scoresByCoefficient?.[c])?los.scoresByCoefficient[c].toFixed(1):'—';
     const losDetail=T.los(los,null,{current:true});
     const portrait=row=>shipPortrait(h,{...row,sparkled:shipPortrait.hasSparkle(row.badges)},{tag:row.unknown?'div':'button',props:row.unknown?{className:'paa-wb-portrait'}:{type:'button',className:'paa-wb-portrait paa-fleet-portrait-toggle',disabled:busy,
@@ -107,12 +122,12 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
             h('span',{className:'paa-source-title'},h('strong',{'data-tooltip':fleet.name||undefined},t('第 {n} 舰队',{n})),h('small',null,t('{n} 艘',{n:fleet.ids.length}))),
             h('span',{className:'paa-source-ships'},...fleet.ids.slice(0,6).map(id=>{const ship=store.info?.ships?.[id],master=store.const?.$ships?.[ship?.api_ship_id],name=master?.api_name||`#${id}`;
               return shipPortrait(h,{name,...V.shipPortrait(store,ship),sparkled:shipPortrait.isSparkled(ship?.api_cond)},{tag:'span',props:{key:id,className:'paa-source-portrait','data-tooltip':name}});
-            })),h('span',{className:'paa-fleet-choice-state','data-state':fleet.state,'data-supply':fleet.supplyNeeded||undefined},h('span',{'data-tooltip':fleet.mission||undefined},fleet.mission||t(fleet.displayStatus)),fleet.remaining?h('time',null,t(fleet.remaining)):null));
+            })),h('span',{className:'paa-fleet-choice-state','data-state':fleet.state,'data-supply':fleet.supplyNeeded||undefined},h('span',{'data-tooltip':fleet.mission||undefined},fleet.mission||t(fleet.displayStatus)),fleet.remaining?h(FleetClock,{end:fleet.returnAt}):null));
         }))),
-        h(OverviewQuests,{state:store,questState,sourceFleet,onNavigate:onNavigateQuest,disabled:busy,sauryUiEnabled}))),
+        h(OverviewQuests,{state:store,questState:store.questState,sourceFleet,onNavigate:onNavigateQuest,disabled:busy,paused,sauryUiEnabled}))),
       h('section',{className:'paa-wb-right'},
         h('div',{className:'paa-fleet-heading'},h('div',null,h('h3',null,t('第 {n} 舰队',{n:sourceFleet})),current.name?h('span',{className:'paa-muted'},current.name):null),
-          h('div',{className:'paa-fleet-duty','data-state':current.state,'data-supply':current.supplyNeeded||undefined},h('span',null,t(current.displayStatus)),current.mission?h('span',null,current.mission):null,current.remaining?h('time',{'data-tooltip':current.returnAt?new Date(current.returnAt).toLocaleString(i18n.getLocale()):undefined},t(current.remaining)):null)),
+          h('div',{className:'paa-fleet-duty','data-state':current.state,'data-supply':current.supplyNeeded||undefined},h('span',null,t(current.displayStatus)),current.mission?h('span',null,current.mission):null,current.remaining?h(FleetClock,{end:current.returnAt,tooltip:current.returnAt?new Date(current.returnAt).toLocaleString(i18n.getLocale()):undefined}):null)),
         h('div',{className:'paa-fleet-status-body'},
         busy?h('div',{className:'paa-fleet-running'},h('span',null,t('正在执行编成')),h('button',{type:'button',className:'paa-wb-apply',ref:stopButtonRef,disabled:stopping,onClick:event=>{if(!stopping)onStop?.(event);}},stopping?t('正在停止…'):t('停止操作'))):null,
         operationFeedback,
@@ -129,7 +144,7 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
         !current.exists?h('div',{className:'paa-fleet-empty'},t('舰队数据待同步')):!reading.ships.length?h('div',{className:'paa-fleet-empty'},t('空舰队')):
           h('div',{className:'paa-wb-ships'},...reading.ships.map((ship,i)=>h('article',{key:ship.id,className:'paa-wb-ship','data-ship-id':ship.id},
             h('div',{className:'paa-fleet-ship-heading'},h('div',{className:'paa-wb-ship-head'},portrait(ship),h('div',{className:'paa-wb-identity'},h('strong',null,ship.name),h('small',null,`${i===0?t('旗舰'):t('第 {n} 位',{n:i+1})}${ship.unknown?' · '+t('资料待同步'):` · ${t(ship.type)} · Lv.${show(ship.level)}`}`)),
-              !ship.unknown?h('div',{className:'paa-fleet-ship-actions'},h('span',{className:'paa-fleet-health','data-health':ship.health,'data-tooltip':t('耐久：{hp}',{hp:fraction(ship.hp)})+(ship.repair?.api_complete_time>0?'\n'+t('入渠剩余：{time}',{time:t(F.countdown(ship.repair.api_complete_time,now))}):''),tabIndex:0},t(ship.repair?'入渠中':ship.health)),supply(ship)):null),
+              !ship.unknown?h('div',{className:'paa-fleet-ship-actions'},health(ship),supply(ship)):null),
               !ship.unknown?h('div',{className:'paa-fleet-ship-state'},
                 collapse(h,{open:shipDetails[ship.id],id:`paa-fleet-stats-${ship.id}`},h('dl',{className:'paa-fleet-ship-stats','aria-label':t('当前面板属性')},...shipDetailsView.displayCurrentStats(attributeCache.current,store,ship.id,shipDetails[ship.id],ship.stats).map(s=>h('div',{key:s.label},h('dt',null,statIcon.react(React,s.label),t(s.label)),shipDetailsView.value(h,s,t)))))):null),
             h(BadgeRow,{className:'paa-wb-mechanisms',label:t('战斗与远征机制'),'aria-label':t('战斗与远征机制')},...badges(selectBadges('current',ship.badges))),

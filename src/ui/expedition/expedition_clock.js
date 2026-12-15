@@ -1,6 +1,7 @@
 'use strict';
 const {t}=require('../../shared/i18n');
 const {countdown}=require('../../application/models/current_fleet_model');
+const useCountdown=require('../components/countdown');
 
 function runningTime(summary,fleets=[]){
   const number=summary?.runningFleets?.[0];
@@ -16,18 +17,7 @@ const countdownIcon=h=>h('svg',{className:'paa-exp-countdown-icon',viewBox:'0 0 
 function createExpeditionClock(React){
   const h=React.createElement;
   return function ExpeditionClock({running,compact=false}){
-    const [now,setNow]=React.useState(()=>Date.now()),ref=React.useRef(null);
-    const key=running?`${running.number}:${running.end}`:'';
-    React.useEffect(()=>{
-      setNow(Date.now());
-      if(!running||!Number.isFinite(running.end)||running.end<=0)return;
-      const timer=setInterval(()=>{
-        if(ref.current?.closest('[hidden],[inert],[aria-hidden="true"],[aria-busy="true"]'))return;
-        const current=Date.now();
-        setNow(previous=>running.end>previous||running.end>current?current:previous);
-      },1000);
-      return()=>clearInterval(timer);
-    },[key]);
+    const {ref,now}=useCountdown(React,running?.end);
     const value=running?countdown(running.end,now):null,active=value&&value!=='时间待同步'&&value!=='等待归航';
     const [before,after]=active?t('剩余 {time}',{time:'\uFFFC'}).split('\uFFFC'):[];
     return h('span',{className:compact?'paa-exp-compact-time':'paa-exp-duration',ref},

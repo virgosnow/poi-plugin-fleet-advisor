@@ -36,7 +36,7 @@ module.exports=(React,{subscribe,getStore})=>{
     const current=progress||initial(getStore(),fleet,index,ship);
     return h('div',{className:'paa-wb-execution-card','data-state':current.state,role:'progressbar',
       'aria-label':t('编成进度'),'aria-valuemin':0,'aria-valuemax':100,'aria-valuenow':current.value,
-      'aria-valuetext':t(current.label),style:{'--paa-execution-progress':`${current.value}%`}},
+      'aria-valuetext':t(current.label),style:{'--paa-execution-progress':current.value/100}},
       h('span',{className:'paa-wb-execution-label'},current.state==='active'?
         h('span',{className:'paa-wb-calculation-spinner','aria-hidden':true}):
         current.state==='done'?h('span',{'aria-hidden':true},'✓'):null,

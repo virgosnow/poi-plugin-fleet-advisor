@@ -16,6 +16,7 @@ const MIN_FAILURE_PRESENTATION_MS=500;
 module.exports=function createPanel(React,{getController,getStore,subscribe,appendLog,getMcpStatus,setMcpEnabled,setMcpHttpPort,setQuestPageActive}){
   const log=entry=>{try{if(appendLog)appendLog(entry);}catch(e){}};
   const h=React.createElement,settingFeedback=require('../settings/settings_feedback');
+  const activity=require('../components/page_activity').pageActivity(React);
   const Workbench=createWorkbench(React,{getController,getStore,subscribe,setQuestPageActive});
   const CurrentFleet=require('../fleet/current_fleet')(React,{getStore,setQuestPageActive,getController,subscribe});
   const PracticePage=require('../practice/practice_page')(React,{getStore,setQuestPageActive,getController,subscribe});
@@ -270,11 +271,17 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       mode==='settings'?null:h('div',{className:'paa-narrow-panes',role:'group','aria-label':t('显示区域')},
         ...[['details',mode==='manual'?'舰队总览':mode==='normal'?'海域':mode==='expedition'?'远征':'演习对手'],['fleet','舰娘与装备']].map(([pane,label])=>
           h('button',{key:pane,type:'button','aria-pressed':narrowPane===pane,disabled:running,onClick:()=>switchNarrowPane(pane)},t(label)))),
-      ...['normal','practice','expedition','manual'].map(kind=>h(kind==='manual'?CurrentFleet:kind==='practice'?PracticePage:Workbench,{key:`${kind}:${draftEpoch}`,kind,locale,sauryUiEnabled,automaticFilters:recommendationFilters[kind],automaticOperations:experimentalSettings.automaticOperations,hidden:mode!==kind,busy:running,stopping,onStop:stop,stopButtonRef:mode===kind?stopButton:undefined,operationFeedback:mode===kind&&!floatingFeedback?feedback:null,executionPlan:busy?executionPlan.current:null,onNavigateQuest:navigateQuest,...(kind!=='manual'?{onApply:(candidate,options)=>action(true,M.format(candidate),options),navigationIntent:questNavigation?.kind===kind?questNavigation:null}:{
-        onViewFleet:()=>{
-          if(tooltipRoot.current?.querySelector('.paa-narrow-panes')?.getClientRects().length)switchNarrowPane('fleet');
-        },
-      })})),
+      ...['normal','practice','expedition','manual'].map(kind=>{
+        const key=`${kind}:${draftEpoch}`,visible=mode===kind;
+        const page=h(kind==='manual'?CurrentFleet:kind==='practice'?PracticePage:Workbench,{
+          key,kind,locale,sauryUiEnabled,automaticFilters:recommendationFilters[kind],automaticOperations:experimentalSettings.automaticOperations,
+          hidden:!visible,busy:running,stopping,onStop:stop,stopButtonRef:visible?stopButton:undefined,operationFeedback:visible&&!floatingFeedback?feedback:null,
+          executionPlan:busy?executionPlan.current:null,onNavigateQuest:navigateQuest,...(kind!=='manual'?{
+            onApply:(candidate,options)=>action(true,M.format(candidate),options),navigationIntent:questNavigation?.kind===kind?questNavigation:null
+          }:{onViewFleet:()=>{if(tooltipRoot.current?.querySelector('.paa-narrow-panes')?.getClientRects().length)switchNarrowPane('fleet');}})
+        });
+        return activity?h(activity.Provider,{key,value:visible&&!running},page):page;
+      }),
       h('section',{className:'paa-settings-page',hidden:mode!=='settings','aria-label':t('设置面板')},
       h('section',{className:'paa-settings-card'},h('div',{className:'paa-settings-row'},
         h('label',{className:'paa-settings-label',htmlFor:'paa-language'},t('语言')),

@@ -76,11 +76,16 @@ function createCalculationProgress({sortie=false}={}){
   };
 }
 function createProgressComponent(React){
-  const h=React.createElement;
+  const h=React.createElement,{usePageActive}=require('./page_activity');
   return function CalculationProgress({channel}){
+    const active=usePageActive(React);
     const [value,setValue]=React.useState(channel.value);
-    React.useEffect(()=>{channel.listeners.add(setValue);setValue(channel.value);return()=>channel.listeners.delete(setValue);},[channel]);
-    if(!value)return null;
+    React.useEffect(()=>{
+      if(!active)return;
+      channel.listeners.add(setValue);setValue(channel.value);
+      return()=>channel.listeners.delete(setValue);
+    },[channel,active]);
+    if(!active||!value)return null;
     const state=channel.progress;
     const structured=state&&Number.isFinite(state.percent)&&state.percent>=0&&state.percent<=100;
     // Older integrations still receive their existing textual fallback; new
@@ -90,7 +95,7 @@ function createProgressComponent(React){
     return h('span',{className:'paa-wb-calculation-detail'},match?
       [h('strong',{key:'percentage',className:'paa-wb-calculation-percent'},match[2]),
         h('span',{key:'track',className:'paa-wb-calculation-track','aria-hidden':true},
-          h('span',{className:'paa-wb-calculation-fill',style:{width:match[2]}})),
+          h('span',{className:'paa-wb-calculation-fill',style:{transform:`scaleX(${parseFloat(match[2])/100})`}})),
         h('small',{key:'stage',className:'paa-wb-calculation-stage'},match[1])]:
       h('small',{className:'paa-wb-calculation-stage'},value));
   }
