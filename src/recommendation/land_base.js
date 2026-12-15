@@ -4,6 +4,9 @@ const routeData=require('../shared/route_data');
 // Radius and combat calculations are delegated to the shared base evaluator.
 const {maps}=require('../../data/sortie/land_base/maps.json');
 const land=require('../domain/combat/land_base');
+const enemy=require('../domain/combat/enemy_land_air');
+const {encounterStage}=require('../domain/combat/encounter_stage');
+const {routeAirReference}=require('../domain/routes/route_air');
 const {snapshotMemo,hasEquipmentIndexCache}=require('../domain/fleet/equipment_planner');
 const {sortBases,createBaseSorter}=require('./land_base_order');
 const {eligiblePlane}=require('../domain/fleet/airbase_relocation');
@@ -83,13 +86,34 @@ function inventory(store,{area,bases,scheme,baseRid}={}){
   }
   return out.sort((a,b)=>a.itemId-b.itemId);
 }
-function nodesFor(area,routeNodes){
+const sortieKinds=new Set(['battle','asw','aerialRaid','aerialCombat']);
+// The largest ordinary fleet value need not be the largest base-air value:
+// scouts in another formation (including its escort) can change the order.
+// Never treat an unresolved alternative as zero or use fleet air in its place.
+function baseAirTarget(node,index){
+  if(!positive(node.enemyAirPower)||!node.airFormations?.length)return null;
+  let maximum=0,fleetMaximum=0;
+  for(const formation of node.airFormations){
+    const air=enemy.formationAir(formation,index);
+    // A verified note can be displayed without live slots, not used to certify a fit.
+    if(!air.slots||!positive(air.landBaseAirPower)||!positive(air.enemyAirPower))return null;
+    maximum=Math.max(maximum,air.landBaseAirPower);
+    fleetMaximum=Math.max(fleetMaximum,air.enemyAirPower);
+  }
+  return fleetMaximum===node.enemyAirPower?maximum:null;
+}
+function nodesFor(area,routeNodes,store){
   const map=mapFor(area);if(!map||!Array.isArray(routeNodes))return [];
-  let nodes;try{nodes=routeData.getEncounter(area).nodes||{};}catch(_){return [];}
-  return unique(routeNodes.filter(id=>typeof id==='string')).map((id,index)=>{
-    const data=nodes[id],radius=land.nodeRadius(area,id);
-    if(!data||!['battle','asw','aerialRaid','aerialCombat'].includes(data.kind)||radius===null)return null;
-    const patterns=Object.values(data.phases||{}).flatMap(phase=>phase.patterns||[]),air=patterns.map(p=>p.enemyAirPower).filter(positive);
+  const ids=unique(routeNodes.filter(id=>typeof id==='string'));
+  const ref=routeAirReference({},area,{examples:[ids],encounterStage:encounterStage(store,area)});
+  const byId=new Map(ref.nodes.map(node=>[node.id,node]));
+  // The built-in index is for static previews, not evidence of live masters.
+  const equipment=enemy.equipmentIndex(store??{});
+  return ids.map((id,index)=>{
+    const data=byId.get(id),radius=land.nodeRadius(area,id);
+    if(!sortieKinds.has(data?.kind)||radius===null)return null;
+    const patterns=data.airFormations||[],enemyAir=data.enemyAirPower;
+    const baseEnemyAir=snapshotMemo(store,'base.enemyAir',data,()=>baseAirTarget(data,equipment));
     const defenses=patterns.flatMap(pattern=>[...(pattern.enemyShips||[]),...(pattern.escortFleet?.enemyShips||[])])
       .map(ship=>enemyCatalog.get(ship.apiId)).filter(enemy=>enemy&&!/潜水/.test(enemy.shipType||''))
       .map(enemy=>({armor:upper(enemy.stats?.装甲),hp:upper(enemy.stats?.耐久)}))
@@ -110,32 +134,17 @@ function nodesFor(area,routeNodes){
         return typeof type==='string'&&type&&!/潜水/.test(type);
       });
     });
-    return {id,index,area,radius,kind:data.kind,boss,enemyAir:air.length?Math.max(...air):null,defenses,
+    return {id,index,area,radius,kind:data.kind,boss,enemyAir,baseEnemyAir,defenses,
       ground:!!notable?.targetTypes?.includes('installation'),mixedAsw:!!notable?.targetTypes?.includes('submarine')||mixedAsw,noSubmarines,
       // Start with the objective, not the node with the largest air number.
       // Forward assignments are compared with combat scenarios later.
-      priority:boss?1000:(data.kind==='battle'?250:data.kind==='asw'?180:80)+Math.min(100,Math.max(0,...air)*0.2)};
+      priority:boss?1000:(data.kind==='battle'?250:data.kind==='asw'?180:80)+Math.min(100,(baseEnemyAir??0)*0.2)};
   }).filter(Boolean);
 }
-// Enemy land-base air power includes reconnaissance and can differ from the
-// fleet-air value printed in the encounter data. Unknown formations must not
-// be used to claim that a change preserves air control.
-function withBaseAirTargets(store,area,nodes){
-  try{
-    const {routeAirReference}=require('../domain/routes/route_air');
-    const {encounterStage}=require('../domain/combat/encounter_stage');
-    const enemy=require('../domain/combat/enemy_land_air');
-    const ref=routeAirReference({},area,{area,routePaths:[{nodes:nodes.map(n=>n.id)}],encounterStage:encounterStage(store,area)});
-    const index=enemy.equipmentIndex(store);
-    return nodes.map(node=>{
-      const found=ref.nodes.find(row=>row.id===node.id),formations=found&&enemy.alternatives(found,index);
-      return {...node,baseEnemyAir:formations?.length?Math.max(...formations.map(slots=>enemy.power(slots,true))):null};
-    });
-  }catch(_){return nodes;}
-}
-function airTier(air,enemy){
-  if(enemy===0)return 4;
-  return air>=3*enemy?4:air*2>=3*enemy?3:air*3>2*enemy?2:air*3>enemy?1:0;
+function airWarnings(bases,nodes){
+  const assigned=new Set(bases.flatMap(base=>base.targets||[]));
+  return nodes.filter(node=>assigned.has(node.id)&&!positive(node.baseEnemyAir))
+    .map(node=>`${node.id} 点敌方制空资料待确认`);
 }
 function surfaceAttack(slot,target){
   if(target.kind==='asw'||!SURFACE_TYPES.has(slot.type))return false;
@@ -166,8 +175,10 @@ function draftSlot(row,old,index){
   const max=planeCapacity(row.master);
   return {slotId:Number(old?.slotId??index+1),itemId:row.itemId,count:max,maxCount:max,planned:true,locked:!!old?.locked};
 }
+const controlBonus={supremacy:120,superiority:80,parity:45};
 function scoreReading(store,reading,target){
-  if(reading.range===null||reading.range<target.radius||reading.airPower===null)return null;
+  const air=reading.airPower?.min;
+  if(!positive(reading.range)||reading.range<target.radius||!positive(air))return null;
   let attack=0,asw=0,useful=false;const recon=land.reconAttackMultiplier(reading.slots);
   for(const slot of reading.slots){
     const row={master:store.const.$equips[slot.masterId],item:store.info?.equips?.[slot.itemId],source:'stock'};
@@ -182,8 +193,8 @@ function scoreReading(store,reading,target){
     if(ASW_TYPES.has(slot.type)&&slot.asw>=7)asw++;
     if(target.kind==='asw')useful||=ASW_TYPES.has(slot.type)&&slot.asw>=7;
     else {
-      // A reconnaissance-only team cannot attack or suppress opposing air.
-      // Fighters alone are useful only against a known nonzero enemy air force.
+      // A fighter can suppress ordinary combat aircraft, not enemy scouts.
+      // This eligibility check is deliberately separate from base-air scoring.
       if(target.enemyAir>0&&land.airCombat.has(slot.type)&&slot.aa>0)useful=true;
       if(SURFACE_TYPES.has(slot.type)){
         const stat=target.ground?slot.fire:[8,47,53,58].includes(slot.type)?slot.torpedo:slot.fire;
@@ -192,8 +203,9 @@ function scoreReading(store,reading,target){
     }
   }
   if(!reading.slots.length||!useful||target.kind==='asw'&&!asw)return null;
-  const air=reading.airPower.min,airTarget=target.enemyAir;
-  const control=airTarget>0?(air>=3*airTarget?120:air*2>=3*airTarget?80:air*3>=2*airTarget?45:0):0;
+  const airTarget=target.baseEnemyAir;
+  if(!positive(airTarget))return {score:attack,reading};
+  const control=airTarget>0?controlBonus[land.stateFor(air,airTarget)]??0:0;
   return {score:attack+Math.min(air,Math.max(30,airTarget*1.5))*0.8+control,reading};
 }
 function scoreSquadron(store,base,target){return scoreReading(store,land.inspectSquadron(store,base),target);}
@@ -204,17 +216,20 @@ function scoreSquadron(store,base,target){return scoreReading(store,land.inspect
 // mixed/ASW waves, manual locks and inventories without a better fit stay put.
 function improveSurfacePatrols(store,{area,routeNodes,bases,scheme}={}){
   if(!Array.isArray(bases)||!Array.isArray(routeNodes))return bases;
-  const byId=new Map(withBaseAirTargets(store,area,nodesFor(area,routeNodes)).map(node=>[node.id,node]));
-  let result=bases;
+  // Called for each combat candidate, most of which have no patrol slot.
+  // Defer even building the live equipment index until there is one to refit.
+  let byId,result=bases;
   for(const original of bases){
-    const targets=unique((original.targets||[]).filter(Boolean)).map(id=>byId.get(id));
-    if(!targets.length||targets.some(node=>!node||node.kind!=='battle'||!node.noSubmarines||node.mixedAsw||node.ground))continue;
+    if(!original.targets?.some(Boolean))continue;
     let team=result.find(base=>base.areaId===original.areaId&&base.rid===original.rid);
     if(!team||!Array.isArray(team.slots))continue;
     for(let index=0;index<team.slots.length;index++){
       const old=team.slots[index],item=store.info?.equips?.[old.itemId],master=store.const?.$equips?.[item?.api_slotitem_id];
       if(old.locked||![47,53].includes(typeOf(master))||Number(master?.api_tais||0)<7||
         Number(master?.api_raig||0)>0||Number(master?.api_tyku||0)>0)continue;
+      byId??=new Map(nodesFor(area,routeNodes,store).map(node=>[node.id,node]));
+      const targets=unique(original.targets.filter(Boolean)).map(id=>byId.get(id));
+      if(targets.some(node=>!node||node.kind!=='battle'||!node.noSubmarines||node.mixedAsw||node.ground))break;
       const before=targets.map(node=>scoreSquadron(store,team,node));if(before.some(value=>!value))continue;
       const used=new Set(result.flatMap(base=>(base.slots||[]).map(slot=>Number(slot.itemId))).filter(validId));
       let best=null,bestGain=0;
@@ -368,7 +383,7 @@ function fitSquadron(store,base,target,available,lockedSlots,requiredTargets,sha
     let evaluated=evaluationCache?.get(cacheKey);
     if(evaluated===undefined){
       evaluated=scoreSquadron(store,candidate,target);
-      if(evaluated&&requiredTargets.some(node=>!scoreSquadron(store,candidate,node)))evaluated=null;
+      if(evaluated&&requiredTargets.some(node=>!scoreReading(store,evaluated.reading,node)))evaluated=null;
       evaluationCache?.set(cacheKey,evaluated);
     }
     if(!evaluated)continue;
@@ -385,8 +400,10 @@ function fitSquadron(store,base,target,available,lockedSlots,requiredTargets,sha
   const combatTargets=targets.filter(node=>node.kind!=='asw');
   if(best&&target.kind!=='asw'&&combatTargets.length&&
       combatTargets.every(node=>positive(node.baseEnemyAir))){
-    const usable=mixed.filter(entry=>combatTargets.every(node=>
-      airTier(entry.reading.airPower.min,node.baseEnemyAir)>=Math.min(1,airTier(best.reading.airPower.min,node.baseEnemyAir))));
+    const avoidLoss=combatTargets.filter(node=>node.baseEnemyAir>0&&
+      land.stateFor(best.reading.airPower.min,node.baseEnemyAir)!=='loss');
+    const usable=mixed.filter(entry=>avoidLoss.every(node=>
+      land.stateFor(entry.reading.airPower.min,node.baseEnemyAir)!=='loss'));
     // The bonus rewards retaining a strike capability, not every additional
     // bomber: otherwise a useful recon aircraft can never win the comparison.
     const strikeValue=entry=>entry.score+90;
@@ -533,7 +550,10 @@ function validatePlan(store,{area,bases,scheme}={}){
       for(const target of targetNodes){const radius=land.nodeRadius(area,target);
         if(radius===null)issues.push(`${name}的 ${target} 点航程资料待确认`);
         else if(reading.range!==null&&reading.range<radius)issues.push(`${name}无法抵达 ${target} 点`);
-        if(!nodesFor(area,[target]).length)issues.push(`${name}的 ${target} 点无法确认可发生基地攻击`);
+        // Validation runs for every fit. Only the node kind and range are
+        // required here, not another scan of enemy equipment or formations.
+        if(radius===null||!sortieKinds.has(routeData.getEncounter(area).nodes?.[target]?.kind))
+          issues.push(`${name}的 ${target} 点无法确认可发生基地攻击`);
       }
     }
   }
@@ -559,14 +579,14 @@ function buildLandBases(store,{area,routeNodes,scheme,bases,lockedSlots=[]}={}){
   const map=mapFor(area);if(!map)return {status:'unavailable',bases:[],warnings:['此海域没有已知可用的基地航空队']};
   const draft=Array.isArray(bases)?bases:sourceBases(store,area);
   if(!draft.length)return {status:store?.airbaseSync?.complete?'unavailable':'unknown',bases:[],warnings:[store?.airbaseSync?.complete?'基地航空队未解锁':'基地航空队资料尚未同步']};
-  const nodes=withBaseAirTargets(store,area,nodesFor(area,routeNodes));if(!nodes.length)return {status:'unknown',bases:draft,warnings:['所选路线没有可确认半径的基地攻击节点']};
+  const nodes=nodesFor(area,routeNodes,store);if(!nodes.length)return {status:'unknown',bases:draft,warnings:['所选路线没有可确认半径的基地攻击节点']};
   const result=draft.map(base=>({...base,slots:(base.slots||[]).map(slot=>({...slot})),targets:[...(base.targets||[])]}));
   const remaining=result.filter(base=>Number(base.areaId)===map.baseAreaId),warnings=[],used=new Set(),chosen=new Set();
   const ordered=nodes.slice().sort((a,b)=>b.priority-a.priority||a.index-b.index);
   const mapInfo=store?.info?.maps?.[Number(area.replace('-',''))],defeated=mapInfo?.api_defeat_count,required=mapInfo?.api_required_defeat_count;
   const raidNotStarted=Number(mapInfo?.api_gauge_type)===1&&Number.isInteger(required)&&required>0&&
     Number.isInteger(defeated)&&defeated>=0&&defeated<=required&&Number.isInteger(map.baseRaid?.startAfterBossKills)&&defeated<map.baseRaid.startAfterBossKills;
-  const cleared=require('../domain/combat/encounter_stage').encounterStage(store,area)==='after';
+  const cleared=encounterStage(store,area)==='after';
   // Prepare the spare squadron for the map's potential base raids even when
   // the current gauge has not reached them yet. The player can keep this
   // configuration as progress advances, without changing either sortie team.
@@ -625,7 +645,7 @@ function buildLandBases(store,{area,routeNodes,scheme,bases,lockedSlots=[]}={}){
       // lacks their enemy armor/AA detail. Keep them manually selectable; do
       // not auto-divert a squadron based on an incomplete simulation.
       for(const target of explicit.length?[nodes.find(node=>node.id===explicit[0])]:ordered.filter(node=>node.kind!=='aerialRaid')){
-        const required=explicit.map(id=>nodes.find(node=>node.id===id));
+        const required=unique(explicit).filter(id=>id!==target.id).map(id=>nodes.find(node=>node.id===id));
         let fit=candidateFor(store,base,target,available,lockedSlots,required);if(!fit)continue;
         if(target.area==='7-4'&&target.boss){
           // Reserve an offensive baseline even when the generic bounded beam
@@ -658,10 +678,10 @@ function buildLandBases(store,{area,routeNodes,scheme,bases,lockedSlots=[]}={}){
     Object.assign(base,best.base,{mode:1,modePlanned:true,targets:lockedTargets||[best.target.id,best.target.id]});
     for(const slot of base.slots)if(validId(slot.itemId))used.add(Number(slot.itemId));
     if(base.slots.some(slot=>slot.planned&&!slot.withinBase))warnings.push(`第 ${base.rid} 航空队换装后需完成转场和补给`);
-    if(best.target.enemyAir===null)warnings.push(`${best.target.id} 点敌方制空资料待确认`);
     warnings.push(...best.reading.reasons);
   }
   for(const base of remaining)if(!base.targetsLocked&&!base.modeLocked)base.targets=[];
+  warnings.push(...airWarnings(result,nodes));
   if(chosen.size<Math.min(map.maxSortieSquadrons,result.length)&&!remaining.every(base=>base.targetsLocked))
     warnings.push('未找到足够可确认出击的航空队；当前推荐不跨基地取机，其他基地的飞机可手动调配或转场');
   if(defensePlanEnabled){
@@ -696,7 +716,7 @@ const strikeShapes=[{landAttack:3,attack:3,fighter:1,recon:0},{landAttack:3,atta
 function aircraftAlternatives(store,{area,routeNodes,bases,scheme,screen=false}={}){
   const map=mapFor(area);
   if(!map||!Array.isArray(bases)||!Array.isArray(routeNodes))return [];
-  const nodes=withBaseAirTargets(store,area,nodesFor(area,routeNodes)),byId=new Map(nodes.map(node=>[node.id,node]));
+  const nodes=nodesFor(area,routeNodes,store),byId=new Map(nodes.map(node=>[node.id,node]));
   // Compare en-route squadrons first, then Boss squadrons. Keep each base's
   // exact target waves, manual slot locks, and the other teams' equipment.
   const active=bases.filter(base=>base.targets?.some(Boolean)).slice().sort((a,b)=>
@@ -805,7 +825,7 @@ function prioritizeTargets(store,{area,routeNodes,bases,scheme,diagnostics}={}){
   const map=mapFor(area),samples=diagnostics?.journeys?.samples;
   if(!map||!Array.isArray(bases)||!Array.isArray(diagnostics?.nodes)||!Number.isInteger(samples)||samples<=0)
     return {bases,changed:false};
-  const nodes=withBaseAirTargets(store,area,nodesFor(area,routeNodes)),data=new Map(nodes.map(node=>[node.id,node]));
+  const nodes=nodesFor(area,routeNodes,store),data=new Map(nodes.map(node=>[node.id,node]));
   const order=targets=>targets.slice().sort((a,b)=>(data.get(a)?.index??Infinity)-(data.get(b)?.index??Infinity));
   const risks=diagnostics.nodes.map((row,index)=>({node:data.get(row?.id),row,index})).filter(({node,row})=>
     node&&!node.boss&&node.kind!=='aerialRaid'&&Number.isInteger(row.visits)&&row.visits>0&&Number.isInteger(row.severe)&&row.severe>0&&row.severe<=row.visits&&row.visits<=samples)
@@ -841,7 +861,7 @@ function prioritizeTargets(store,{area,routeNodes,bases,scheme,diagnostics}={}){
       alternatives.push(bases.map(base=>base===bossTeam?{...selected,targets}:base));
     }
     if(!alternatives.length)return {bases,changed:false};
-    return {bases:alternatives[0],changed:true,warnings:unique(warnings),alternatives:alternatives.slice(1)};
+    return {bases:alternatives[0],changed:true,warnings:unique([...warnings,...airWarnings(alternatives[0],nodes)]),alternatives:alternatives.slice(1)};
   }
   let changed=false;const warnings=[],otherTargets=[];
   const next=bases.map((base,index)=>{
@@ -874,6 +894,7 @@ function prioritizeTargets(store,{area,routeNodes,bases,scheme,diagnostics}={}){
     changed=true;return {...selected,targets};
   });
   const alternatives=otherTargets.map(({index,targets})=>next.map((base,i)=>i===index?{...base,targets}:base));
+  if(changed)warnings.push(...airWarnings(next,nodes));
   return {bases:changed?next:bases,changed,warnings,alternatives};
 }
 module.exports={eligiblePlane,planeCapacity,inventory,sourceBases,planSortieModes,nodesFor,improveSurfacePatrols,nodeRadius:land.nodeRadius,

@@ -177,6 +177,24 @@ test('waves damage enemies before fleet battle and concentrate using the same st
   assert(state.counts['1:2:102']<18,'wave losses persist for later nodes');
   assert(traces.every(row=>row.stage==='landBase'&&row.slot===2));
 });
+test('both wave models use the scout contribution, exact state borders and no contest at zero versus zero',()=>{
+  const enemy=require('../../../src/domain/combat/enemy_land_air');
+  assert.strictEqual(land.stateFor,enemy.stateFor);
+  const wave={rid:1,slots:[{slotId:1,itemId:1,type:48,aa:0,count:18,proficiency:[0,0]}],reconMultiplier:1};
+  const none=()=>assert.fail('no stage-one roll without an air contest');
+  const empty=[{aa:0,count:18,recon:false}];
+  assert.equal(enemy.resolveWave(wave,new Map(),empty,0,none),0);
+  const state={counts:{}};
+  land.simulateWaves([wave],0,[{armor:10}],[100],none,{state,enemySlots:empty});
+  assert.equal(state.counts['1:1:1'],18);
+  const slots=enemy.formationSlots(require('../../../data/sortie/encounters/7-4.json').nodes.P.phases.base.patterns[5]);
+  assert.equal(enemy.power(slots,true),158);
+  for(const [own,z] of [[105,7],[106,5],[236,5],[237,3]]){
+    wave.slots[0].proficiency=[own,own];
+    assert.equal(enemy.resolveWave(wave,new Map(),slots,158,()=>0),z);
+  }
+});
+
 test('enemy fleet AA reduces base attack aircraft but not fighters or reconnaissance',()=>{
   const bomber={itemId:101,slotId:1,count:18,type:47,aa:0,proficiency:[0,0],torpedo:10,fire:0,asw:0,stars:0};
   const fighter={...bomber,itemId:102,slotId:2,type:48};

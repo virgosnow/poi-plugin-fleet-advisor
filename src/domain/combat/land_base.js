@@ -138,12 +138,7 @@ function prepare(store,bases,{area,nodeId,nodeKind,enemyAirPower}={}){
     '敌机逐槽按制空战抽样；本队制空参考区间为 5%–95% 分位，并非极限或保证');
   return {status:waves.length?'partial':'unknown',waves,reasons:unique(reasons),enemyAirPower};
 }
-const zForState={supremacy:1,superiority:3,parity:5,disadvantage:7,loss:10,none:0};
-function stateFor(own,enemy){
-  if(!own&&!enemy)return 'none';
-  return !enemy||own>=3*enemy?'supremacy':own>=1.5*enemy?'superiority':
-    own>2*enemy/3?'parity':own>enemy/3?'disadvantage':'loss';
-}
+const {stateFor,resolveWave}=enemyModel;
 function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace,state,enemySlots,antiAir,referenceCritical=false,combined=foes.length>6}={}){
   if(!waves?.length||!finite(enemyPower))return {enemyPower,remainingRatio:1};
   const counts=state?.counts||(state?(state.counts={}):{}),initial=new Map(),losses=new Map();
@@ -168,19 +163,9 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
     if(!living)break;
     if(living===submarines.length&&
       !wave.slots.some(slot=>aswAttack.has(slot.type)&&finite(slot.asw)&&slot.asw>=7&&initial.get(baseKey(wave,slot))>0))continue;
-    const air=Math.floor(wave.slots.reduce((sum,slot)=>{
-      const count=initial.get(baseKey(wave,slot));
-      return sum+((airCombat.has(slot.type)||scouts.has(slot.type))&&count>0?Math.floor(slot.aa*Math.sqrt(count)+(slot.proficiency[0]+slot.proficiency[1])/2):0);
-    },0)*wave.reconMultiplier);
-    const mode=stateFor(air,enemyPower),z=zForState[mode];
-    if(enemy){
-      const maximum=11-z;
-      for(const slot of enemy){if(slot.recon||!slot.count)continue;
-        const a=Math.floor(rng()*(maximum+1)),b=Math.floor(rng()*(maximum+1));
-        slot.count-=Math.floor(slot.count*(.035*a+.065*b)+1e-10);
-      }
-      enemyPower=enemyModel.power(enemy,true);
-    }else if(enemyPower>0&&z){
+    const z=resolveWave(wave,initial,enemy,enemyPower,rng);
+    if(enemy)enemyPower=enemyModel.power(enemy,true);
+    else if(enemyPower>0&&z){
       // Legacy callers lacking a formation keep an explicitly approximate
       // scalar reference; production map forecasts provide enemy slots.
       const fraction=(11-z)/20;enemyPower=Math.floor(enemyPower*Math.sqrt(Math.max(0,1-fraction)));
