@@ -30,7 +30,19 @@ function createBaseSorter(store,lockedSlots=[]){
       return !!slot.locked||held.has(Number(slot.slotId))||Number(slot.itemId)>0&&(!master||!Array.isArray(master.api_type));
     };
     const free=base.slots.filter(slot=>!pinned(slot));
-    const sorted=free.slice().sort(compare);if(free.every((slot,i)=>slot===sorted[i]))return base;
+    // Catalog order fixes the role of each free destination, not the order of
+    // interchangeable slots. Reserve all compatible live positions first so
+    // an early stock or cross-team item cannot push a whole row out of place.
+    const order=free.slice().sort(compare),sorted=Array(free.length),remaining=[];
+    for(const plane of order){
+      const owner=owners.get(Number(plane.itemId));
+      const home=owner&&owner.areaId===Number(base.areaId)&&owner.rid===Number(base.rid)?
+        free.findIndex(slot=>Number(slot.slotId)===owner.slotId):-1;
+      if(home>=0&&!sorted[home]&&key(order[home])[0]===key(plane)[0])sorted[home]=plane;
+      else remaining.push(plane);
+    }
+    for(let i=0;i<sorted.length;i++)sorted[i]??=remaining.shift();
+    if(free.every((slot,i)=>slot===sorted[i]))return base;
     let next=0;
     const slots=base.slots.map(destination=>{
       if(pinned(destination))return destination;
