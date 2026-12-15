@@ -32,6 +32,34 @@ test('known task goals and fleet constraints use locale-aware templates without 
     assert.equal(display.goal('1-5 Boss S胜 1次',true),'1-5 Boss S胜 1次');
   }finally{setLocale('zh-CN');}
 });
+test('bare map navigation labels reflect the structured goal in every locale',()=>{
+  const destination={kind:'normal',area:'2-2',label:'2-2'};
+  const cases=[
+    ['zh-CN','2-2 胜利','2-2 A胜以上','2-2 B胜以上','2-2 S胜','前往 2-2'],
+    ['zh-TW','2-2 勝利','2-2 A勝以上','2-2 B勝以上','2-2 S勝','前往 2-2'],
+    ['ja-JP','2-2 勝利','2-2 A勝以上','2-2 B勝以上','2-2 S勝利','2-2へ移動']
+  ];
+  try{for(const [locale,win,a,b,s,fallback] of cases){
+    setLocale(locale);
+    for(const kind of ['bossWin','battleWin','sortie']){
+      for(const [rankMin,expected] of [[undefined,win],['win',win],['A',a],['B',b],['S',s],['any',fallback],['unknown',fallback]]){
+        assert.equal(display.navigationLabel('2-2',destination,{kind,rankMin}),expected,`${locale} ${kind} ${rankMin}`);
+      }
+    }
+    for(const kind of ['bossReach','reachGoal','reachNode','departSortie','battle']){
+      assert.equal(display.navigationLabel('2-2',destination,{kind,rankMin:'win'}),fallback,`${locale} ${kind}`);
+    }
+    assert.equal(display.navigationLabel('2-2',destination),fallback);
+    const targets={kind:'sortie',rankMin:'B',anyTargets:[{map:'2-1'},{map:'2-2',rankMin:'A'}]};
+    assert.equal(display.navigationLabel('2-2',destination,targets),a,`${locale} matching target overrides parent rank`);
+    assert.equal(display.navigationLabel('2-2',destination,{...targets,anyTargets:[{map:'2-2'},{map:'2-2',rankMin:'S'}]}),fallback,`${locale} ambiguous targets`);
+    assert.equal(display.navigationLabel('2-2',destination,{...targets,anyTargets:[{map:'2-1'}]}),fallback,`${locale} absent target`);
+    assert.equal(display.navigationLabel('2-2 Boss S胜 1次',destination,{kind:'bossWin',rankMin:'B'}),'2-2 Boss S胜 1次');
+    assert.equal(display.navigationLabel('2-2', {kind:'expedition',area:'2-2'}, {kind:'bossWin',rankMin:'B'}),'2-2');
+    assert.equal(display.navigationLabel('2-2 B点',destination,{kind:'bossWin',rankMin:'B'}),'2-2 B点');
+  }}finally{setLocale('zh-CN');}
+});
+
 test('running operation card localizes visible and accessible progress without changing state',()=>{
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useState:()=>[null,()=>{}],useEffect:()=>{}};
   const card=require('../../src/ui/components/execution_card')(React,{getStore:()=>({info:{fleets:[]}})});

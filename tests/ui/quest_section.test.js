@@ -362,6 +362,87 @@ test('each map objective shows its own observed progress and navigates independe
   ui.find(n=>n.props.className==='paa-quest-goal-link').props.onClick();
   assert.equal(visits[0].area,'1-5');assert.equal(visits[0].code,'B141');assert.deepEqual(selected,[]);
 });
+test('goal controls navigate independently while progress and row whitespace toggle preselection',()=>{
+  for(const goal of [
+    {kind:'bossWin',map:'1-5',label:'1-5 Boss S胜 3次',rankMin:'S',key:'one',count:3,relatedToCurrent:true},
+    {kind:'sortie',anyTargets:[{map:'2-1'},{map:'2-2'}],label:'2-1／2-2 出击 3次',rankMin:'B',key:'one',count:3,relatedToCurrent:true}
+  ]){
+    const selected=[],visits=[],props={kind:'normal',defaultOpen:true,selectedQuests:selected,
+      onNavigateQuest:value=>visits.push(value),onToggleQuest:code=>{const i=selected.indexOf(code);if(i<0)selected.push(code);else selected.splice(i,1);}};
+    const ui=harness(props,{status:'ready',tasks:[task({goals:[goal]})]},
+      {getController:()=>({getQuestGoalProgressForTasks:()=>new Map([['1001:one',1]])})});
+    const row=()=>ui.find(n=>n.type==='ul'&&n.props['aria-label']==='任务行动目标').children[0];
+    const links=()=>ui.all(n=>n.props.className==='paa-quest-goal-link');
+    const clickCard=target=>ui.find(n=>n.type==='article').props.onClick({button:0,
+      target:{node:target,closest:selector=>target.type==='button'&&selector==='button,a'?target:null},
+      currentTarget:{ownerDocument:{getSelection:()=>({isCollapsed:true})}}});
+    assert.equal(links().length,goal.anyTargets?2:1);
+    assert(links().every(link=>link.type==='button'&&link.props.type==='button'));
+    const progress=ui.find(n=>n.props.className==='paa-quest-goal-progress');
+    assert.equal(row().children[1],progress);assert.equal(progress.children[0],'1 / 3');
+    assert.equal(progress.props['aria-label'],'已观察目标进度至少 1/3');
+    for(const link of links()){
+      link.props.onClick();clickCard(link);ui.render();
+      assert.deepEqual(selected,[],'a button click bubbling to the card must not select it');
+      for(const key of ['Enter',' '])ui.find(n=>n.type==='article').props.onKeyDown({key,target:{closest:selector=>selector==='button,a,input,select,textarea,summary'?{}:null},preventDefault(){assert.fail('button keyboard input belongs to the button');}});
+      assert.deepEqual(selected,[]);
+    }
+    assert.deepEqual(visits.map(value=>value.area),goal.anyTargets?['2-1','2-2']:['1-5']);
+    assert(visits.every(value=>value.code==='B141'));
+    clickCard(progress);ui.render();assert.deepEqual(selected,['B141'],'clicking progress bubbles to select');
+    assert.equal(ui.find(n=>n.type==='article').props['aria-checked'],true);
+    clickCard(row());ui.render();assert.deepEqual(selected,[],'clicking row whitespace bubbles to deselect');
+    for(const key of ['Enter',' ']){
+      let prevented=false;ui.find(n=>n.type==='article').props.onKeyDown({key,repeat:false,target:{closest:()=>null},preventDefault(){prevented=true;}});ui.render();
+      assert(prevented);assert.deepEqual(selected,key==='Enter'?['B141']:[]);
+    }
+    const checkbox=ui.find(n=>n.type==='input'&&n.props.type==='checkbox');
+    checkbox.props.onChange({target:{checked:true}});ui.render();assert(ui.find(n=>n.type==='article'));
+    assert.deepEqual(selected,[],'filtering does not alter selection');
+  }
+});
+
+test('real multi-map task destinations use localized action text without changing full goals',()=>{
+  const i18n=require('../../src/shared/i18n'),definition=require('../../data/quests/requirements.json').quests.find(q=>q.code==='Bd7');
+  const state={questState:{known:true,tasks:[{api_no:definition.ids[0],api_title:definition.title,api_state:2}]}};
+  const related=require('../../src/domain/quests/quest_requirements').listRelatedQuests({state,mapId:'2-2'});
+  const realTask=related.tasks.find(q=>q.code==='Bd7');assert(realTask);
+  assert.equal(definition.goals[0].rankMin,'B');assert.equal(realTask.goals[0].rankMin,'B');
+  try{for(const [locale,expected,fallback] of [['zh-CN','2-2 B胜以上','前往 2-2'],['zh-TW','2-2 B勝以上','前往 2-2'],['ja-JP','2-2 B勝以上','2-2へ移動']]){
+    i18n.setLocale(locale);const visits=[],ui=harness({kind:'normal',state,defaultOpen:true,onNavigateQuest:value=>visits.push(value)},related);
+    const links=ui.all(n=>n.props.className==='paa-quest-goal-link'),text=node=>node&&typeof node==='object'?node.children.map(text).join(''):String(node??'');
+    assert.equal(links.length,5);assert.equal(text(links[1]),expected);assert.equal(links[1].type,'button');assert.equal(links[1].props.type,'button');
+    assert.equal(links[1].props['aria-label']??text(links[1]),expected);
+    links[1].props.onClick();assert.equal(visits[0].area,'2-2');assert.equal(visits[0].code,'Bd7');
+    const single=harness({kind:'normal',defaultOpen:true,onNavigateQuest:()=>{}},{status:'ready',tasks:[task({goals:[{map:'2-2',label:'2-2',count:1,relatedToCurrent:true}]})]});
+    assert.equal(text(single.find(n=>n.props.className==='paa-quest-goal-link')),fallback);
+    if(locale==='zh-CN'){
+      const singleVisits=[],singleWin=harness({kind:'normal',defaultOpen:true,onNavigateQuest:value=>singleVisits.push(value)},
+        {status:'ready',tasks:[task({goals:[{kind:'bossWin',map:'2-2',rankMin:'win',label:'2-2',count:1,relatedToCurrent:true}]})]});
+      const button=singleWin.find(n=>n.props.className==='paa-quest-goal-link');
+      assert.equal(text(button),'2-2 胜利');assert.equal(button.type,'button');assert.equal(button.props.type,'button');
+      assert.equal(button.props['aria-label']??text(button),'2-2 胜利');button.props.onClick();
+      assert.equal(singleVisits[0].area,'2-2');assert.equal(singleVisits[0].code,'B141');
+    }
+    const staticGoal=harness({kind:'normal',defaultOpen:true},{status:'ready',tasks:[task({goals:[{map:'2-2',label:'2-2',count:1,relatedToCurrent:true}]})]});
+    assert.equal(text(staticGoal.find(n=>n.props.className==='paa-quest-goal-text')),'2-2');
+    const full=harness({kind:'normal',defaultOpen:true,onNavigateQuest:()=>{}},{status:'ready',tasks:[task({goals:[{kind:'bossWin',map:'2-2',rankMin:'S',label:'2-2 Boss S胜 1次',count:1,relatedToCurrent:true}]})]});
+    const label=text(full.find(n=>n.props.className==='paa-quest-goal-link'));assert(label.includes('2-2'));assert(!label.includes(expected));
+  }}finally{i18n.setLocale('zh-CN');}
+});
+
+test('unavailable or disabled quest goals and cards cannot be preselected',()=>{
+  for(const overrides of [{disabled:true},{questState:{known:false,complete:false}},{codeMissing:true}]){
+    const selected=[],visits=[],props={kind:'normal',defaultOpen:true,onToggleQuest:code=>selected.push(code),onNavigateQuest:value=>visits.push(value),...overrides};
+    const ui=harness(props,{status:'ready',tasks:[task({code:overrides.codeMissing?'': 'B141',goals:[{kind:'bossWin',map:'1-5',label:'1-5 Boss S胜 1次',count:1,relatedToCurrent:true}]})]});
+    const card=ui.find(n=>n.type==='article'),link=ui.find(n=>n.props.className==='paa-quest-goal-link');
+    assert.equal(card.props['aria-disabled'],true);assert.equal(card.props.tabIndex,-1);assert.equal(link.props.disabled,true);
+    card.props.onClick({target:{closest:()=>null},currentTarget:{ownerDocument:{getSelection:()=>({isCollapsed:true})}}});
+    for(const key of ['Enter',' '])card.props.onKeyDown({key,repeat:false,target:{closest:()=>null},preventDefault(){}});
+    assert.deepEqual(selected,[]);assert.deepEqual(visits,[]);
+  }
+});
+
 test('related objectives use none, partial and complete progress states in every page and language',()=>{
   const {setLocale}=require('../../src/shared/i18n');
   try{for(const locale of ['zh-CN','zh-TW','ja-JP'])for(const kind of ['normal','expedition','practice']){
@@ -448,6 +529,15 @@ test('folded card whitespace opens while expanded whitespace leaves the task lis
   assert.equal(ui.calls.length,1);
 });
 
+test('expanded task heading includes surrounding card padding without covering the list or checkbox',()=>{
+  const styles=require('../../src/ui/components/quest_section_styles');
+  assert.match(styles,/\.paa-quest-disclosure\[open\]>summary\{margin:-14px -16px -10px;padding:14px 16px 10px\}/);
+  assert.match(styles,/\.paa-quest-content\{margin-top:12px/,'the list keeps its existing layout');
+  const ui=harness({kind:'normal',defaultOpen:true},{status:'ready',tasks:[task()]}),summary=ui.find(n=>n.type==='summary');
+  const filter=summary.children.find(n=>n?.type==='label');let stopped=false;
+  filter.props.onClick({stopPropagation(){stopped=true;}});assert(stopped,'the checkbox label must not toggle the disclosure');
+});
+
 test('reading, scrolling and selecting content never collapses populated or empty task sections',()=>{
   for(const result of [{status:'ready',tasks:[task()]},{status:'ready',tasks:[]},{status:'unknown',tasks:[]}]){
     const ui=harness({},result),clicks=cardClicks(ui);ui.toggle(true);
@@ -494,8 +584,24 @@ test('related tasks show their lightweight count while folded and perform no fle
   ui.toggle(false);props.slots=[{id:5,slots:[18],ex:-1}];ui.render();assert.equal(ui.calls.length,1);assert.equal(ui.countCalls.length,2,'equipment changes do not recompute the task count');
   const folded=ui.find(n=>n.props.className==='paa-quest-content paa-quest-main-content');
   assert.equal(folded.props['aria-hidden'],true);assert.equal(folded.props.inert,'');
-  assert(ui.find(n=>n.props['data-quest-id']===1001),'keep the last body during its closing transition without re-evaluation');
+  assert.equal(folded.children.length,0,'a closed disclosure keeps its target ID, not the hidden cards');
   ui.toggle(true);assert.equal(ui.calls.length,2);assert.equal(ui.calls[1].slots,props.slots);
+});
+
+test('folded workbenches keep selected names without hidden cards or progress reads',()=>{
+  for(const kind of ['normal','expedition','practice']){
+    let reads=0,progress=1;
+    const tasks=[task({goals:[{key:'goal',label:'目标',count:3}]}),task({id:1002,code:'B142',title:'其他任务'})];
+    const props={kind,selectedQuests:['B141'],countTasks:()=>({status:'ready',count:tasks.length})};
+    const ui=harness(props,{status:'ready',tasks},{getController:()=>({getQuestGoalProgressForTasks(){reads++;return new Map([['1001:goal',progress]]);}})});
+    const compact=()=>{
+      assert.match(ui.text(),/2 件 · 预选 1/);assert(ui.text().includes(tasks[0].title));
+      assert.equal(ui.all(n=>n.type==='article').length,0);assert(!ui.text().includes('其他任务'));
+    };
+    compact();assert.equal(reads,0);ui.toggle(true);assert.equal(reads,1);assert.match(ui.text(),/1 \/ 3/);
+    ui.toggle(false);progress=2;props.slots=[];ui.render();ui.render();compact();assert.equal(reads,1);
+    ui.toggle(true);assert.equal(reads,2);assert.match(ui.text(),/2 \/ 3/);
+  }
 });
 
 test('normal selected tasks show compact names when folded and retain their order when expanded',()=>{

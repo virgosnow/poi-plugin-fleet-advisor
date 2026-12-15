@@ -78,6 +78,74 @@ test('overview task goals navigate separately without changing game state',()=>{
   assert(walk(disabled,node=>node.type==='button').every(node=>node.props.disabled));
 });
 
+test('overview single and multiple destinations keep read-only progress outside native navigation buttons',()=>{
+  for(const [code,expectedAreas] of [['B131',['1-4']],['Bd7',['2-1','2-2','2-3','2-4','2-5']]]){
+    const calls=[],state={questState:{known:true,tasks:[task(code)]}},before=JSON.stringify(state);
+    const ui=harness({state,onNavigate:value=>calls.push(value)},{getController:()=>({getQuestGoalProgress:()=>1})});
+    const card=ui.find(n=>n.type==='article'),goal=walk(card,n=>n.props.className==='paa-overview-goal')[0];
+    const content=goal.children[0],progress=goal.children[1],buttons=walk(content,n=>n.props.className==='paa-overview-quest-target');
+    assert.equal(card.props.role,undefined);assert.equal(card.props['aria-checked'],undefined);assert.equal(card.props.onClick,undefined);
+    assert.equal(walk(card,n=>n.type==='input').length,0);
+    assert.equal(buttons.length,expectedAreas.length);assert(buttons.every(button=>button.type==='button'&&button.props.type==='button'));
+    assert.equal(progress.props.className,'paa-overview-goal-status');assert(!walk(content,n=>n===progress).length);
+    assert.equal(progress.children[0],code==='B131'?'1 / 1':'1 / 5');
+    assert.equal(progress.props['aria-label'],code==='B131'?'已观察目标进度 1/1':'已观察目标进度至少 1/5');
+    for(const [index,button] of buttons.entries()){
+      assert.match(button.props['aria-label'],new RegExp(expectedAreas[index]));
+      assert(button.props['aria-label'].includes(`预选${task(code).api_title}`));
+      if(code==='B131')assert(button.props['aria-label'].includes(progress.props['aria-label']));
+      button.props.onClick();
+    }
+    assert.deepEqual(calls.map(value=>value.area),expectedAreas);assert(calls.every(value=>value.code===code));
+    assert.equal(JSON.stringify(state),before);
+  }
+});
+
+test('real multi-map overview destinations have localized action text and matching accessible names',()=>{
+  const i18n=require('../../src/shared/i18n'),state={questState:{known:true,tasks:[task('Bd7')]}};
+  assert.equal(catalog.find(row=>row.code==='Bd7').goals[0].rankMin,'B');
+  try{for(const [locale,expected] of [['zh-CN','2-2 B胜以上'],['zh-TW','2-2 B勝以上'],['ja-JP','2-2 B勝以上']]){
+    i18n.setLocale(locale);const calls=[],ui=harness({state,onNavigate:value=>calls.push(value)});
+    const links=ui.all(n=>n.props.className==='paa-overview-quest-target');assert.equal(links.length,5);
+    const button=links[1],text=node=>typeof node==='object'?node.children.map(text).join(''):String(node??'');
+    assert.equal(text(button),expected);assert.equal(button.type,'button');assert.equal(button.props.type,'button');
+    assert(button.props['aria-label'].startsWith(expected+'：'));assert(button.props['aria-label'].includes(task('Bd7').api_title));
+    button.props.onClick();assert.equal(calls[0].area,'2-2');assert.equal(calls[0].code,'Bd7');
+    const full=harness({state:{questState:{known:true,tasks:[task('B131')]}}});
+    const normal=full.find(n=>n.props.className==='paa-overview-quest-target');
+    assert(strings(normal).includes('1-4'));assert(!strings(normal).includes(locale==='ja-JP'?'へ移動':'前往'));
+  }}finally{i18n.setLocale('zh-CN');}
+});
+
+test('overview also expands a single bare-map goal without altering full or static labels',()=>{
+  const i18n=require('../../src/shared/i18n'),domainPath=require.resolve('../../src/domain/quests/quest_overview'),viewPath=require.resolve('../../src/ui/fleet/overview_quests');
+  const domain=require.cache[domainPath],view=require.cache[viewPath],original=domain.exports;
+  const state={questState:{known:true,tasks:[task('Bd7')]}},result=original.listOverviewQuests({state});
+  const item=result.tasks[0],source=item.goals[0],destination=source.destinations[1];
+  const one={...result,tasks:[{...item,goals:[{...source,kind:undefined,label:'2-2',destinations:[destination]}]}]};
+  try{
+    domain.exports={...original,listOverviewQuests:()=>one};delete require.cache[viewPath];const renderSingle=require(viewPath);
+    for(const [locale,expected] of [['zh-CN','前往 2-2'],['zh-TW','前往 2-2'],['ja-JP','2-2へ移動']]){
+      i18n.setLocale(locale);const calls=[],tree=renderSingle(React)({state,onNavigate:value=>calls.push(value)});
+      const button=walk(tree,n=>n.props.className==='paa-overview-quest-target')[0];
+      const text=node=>typeof node==='object'?node.children.map(text).join(''):String(node??'');
+      assert.equal(text(button),expected);assert(button.props['aria-label'].startsWith(expected+'：'));
+      button.props.onClick();assert.equal(calls[0].area,'2-2');
+      if(locale==='zh-CN'){
+        one.tasks[0].goals[0].kind='bossWin';one.tasks[0].goals[0].rankMin='win';
+        const win=walk(renderSingle(React)({state,onNavigate:value=>calls.push(value)}),n=>n.props.className==='paa-overview-quest-target')[0];
+        assert.equal(text(win),'2-2 胜利');assert.equal(win.type,'button');assert.equal(win.props.type,'button');
+        assert(win.props['aria-label'].startsWith('2-2 胜利：'));win.props.onClick();assert.equal(calls.at(-1).area,'2-2');assert.equal(calls.at(-1).code,'Bd7');
+        one.tasks[0].goals[0].kind=undefined;one.tasks[0].goals[0].rankMin=undefined;
+      }
+      one.tasks[0].goals[0].label='2-2 Boss S胜';
+      const full=walk(renderSingle(React)({state}),n=>n.props.className==='paa-overview-quest-target')[0];
+      assert(text(full).startsWith('2-2'));assert(!text(full).includes(expected));
+      one.tasks[0].goals[0].label='2-2';
+    }
+  }finally{domain.exports=original;require.cache[viewPath]=view;i18n.setLocale('zh-CN');}
+});
+
 test('transport task navigation retains its verified encounter and localized node label',()=>{
   const i18n=require('../../src/shared/i18n');
   const state={questState:{known:true,tasks:[task('Bd5')]},info:{maps:{11:{api_id:11},21:{api_id:21}}},
@@ -521,7 +589,7 @@ test('overview batches progress reads and is memoized when React supports it',()
   let memo=0,batches=0,individual=0;
   const ReactWithMemo={...React,memo:component=>{memo++;return component;}};
   const state={questState:{known:true,tasks:[task('B131'),task('Dw2')]}};
-  const service={getQuestGoalProgressForTasks:tasks=>{batches++;return new Map(tasks.flatMap(task=>task.goals.map(goal=>[`${task.id}:${goal.key}`,1])));},
+  const service={getQuestGoalProgressForTasks:tasks=>{batches++;assert.deepEqual(tasks.map(task=>task.code),['B131'],'skip hidden categories');return new Map(tasks.flatMap(task=>task.goals.map(goal=>[`${task.id}:${goal.key}`,1])));},
     getQuestGoalProgress:()=>{individual++;return 0;}};
   const Component=create(ReactWithMemo,{getController:()=>service}),tree=Component({state});
   assert.equal(memo,1);assert.equal(batches,1);assert.equal(individual,0);

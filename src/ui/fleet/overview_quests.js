@@ -12,23 +12,26 @@ const {titleTooltip}=require('../components/quest_title_tooltip');
 const {sauryProgress,factoryEquipmentProgress}=require('../models/quest_inventory_progress');
 const {structuredOther}=require('../../domain/quests/other_structured');
 const {rewardOwnedCount,rewardItemId}=require('../models/reward_inventory');
+const useQuestActivity=require('../components/quest_activity');
 module.exports=function createOverviewQuests(React,{getController=()=>null,subscribe=()=>()=>{},openExternal}={}){
   const h=React.createElement,rewardView=require('../components/quest_rewards')(React),badges=require('../components/quest_badges')(React),useWikiMenu=require('../components/quest_wiki_menu')(React);
-  function OverviewQuests({state,questState,sourceFleet=1,onNavigate,disabled=false,sauryUiEnabled=true}){
-    i18n.useLocale(React);const t=i18n.t;
+  function OverviewQuests({state,questState,sourceFleet=1,onNavigate,disabled=false,paused=false,sauryUiEnabled=true}){
+    const active=useQuestActivity(React,subscribe,paused);
+    const [category,setCategory]=React.useState?React.useState('B'):['B',()=>{}];
+    const wiki=useWikiMenu({enabled:active&&!disabled,openExternal});
+    const view=React.useRef?React.useRef(null):{current:null};
+    const list=()=>active?listOverviewQuests({state,questState}):null;
+    const result=React.useMemo?React.useMemo(list,[active,state,questState]):list();
+    if(!active)return view.current;
+    const t=i18n.t,service=getController();
     const incomplete=(questState??state?.questState)?.complete===false;
     const unavailable=incomplete&&(questState??state?.questState)?.known!==true;
-    const [revision,setRevision]=React.useState?React.useState(0):[0,()=>{}];
-    const [category,setCategory]=React.useState?React.useState('B'):['B',()=>{}];
-    const wiki=useWikiMenu({enabled:!disabled,openExternal});
-    if(React.useEffect)React.useEffect(()=>subscribe(event=>{if(event?.type==='questProgress')setRevision(n=>n+1);}),[]);
-    const service=getController();void revision;
     let fleetEvaluator;
     const evaluateFleet=(fleet,slots,deck)=>{if(!fleetEvaluator)fleetEvaluator=createFleetRequirementEvaluator(state);return fleetEvaluator(fleet,slots,deck);};
-    const result=React.useMemo?React.useMemo(()=>listOverviewQuests({state,questState}),[state,questState]):listOverviewQuests({state,questState}),tasks=sauryUiEnabled?result.tasks:result.tasks.filter(task=>!require('../components/saury_visibility').isSauryTask(task));
+    const tasks=sauryUiEnabled?result.tasks:result.tasks.filter(task=>!require('../components/saury_visibility').isSauryTask(task));
     const taskCategory=task=>['B','C','D','F'].includes(task.category)?task.category:'other';
     const visibleTasks=tasks.filter(task=>taskCategory(task)===category);
-    const counts=tasks.length?service?.getQuestGoalProgressForTasks?.(tasks):null;
+    const counts=visibleTasks.length?service?.getQuestGoalProgressForTasks?.(visibleTasks):null;
     let equipmentByName;
     const lookup=name=>{if(!equipmentByName){equipmentByName=new Map();for(const [id,row] of Object.entries(state?.const?.$equips||{}))if(row?.api_name&&!equipmentByName.has(row.api_name))equipmentByName.set(row.api_name,row.api_id?row:{...row,api_id:Number(id)});}return equipmentByName.get(name);};
     const goalView=(task,goal,index)=>{
@@ -45,6 +48,7 @@ module.exports=function createOverviewQuests(React,{getController=()=>null,subsc
         'data-progress-source':count>0?'observed':'unknown','aria-label':progressDescription,
         ...count>0&&!complete?{title:t('根据已观察到的记录，实际进度可能更高')}:count===0?{title:t('目标进度未确认')}:{}},progressText):null;
       const button=(destination,label,key,showStatus=false)=>{
+        label=questDisplay.navigationLabel(label,destination,goal);
         const area=String(label).match(/^(\d+-\d+)(.*)$/);
         return h('button',{key,type:'button',disabled:disabled||unavailable||!task.code,
         className:'paa-overview-quest-target',onClick:()=>onNavigate?.({...destination,code:task.code}),
@@ -61,7 +65,7 @@ module.exports=function createOverviewQuests(React,{getController=()=>null,subsc
         h('div',{className:'paa-overview-goal-content'},content),status);
     };
     const categoryName=t(category==='B'?'出击':category==='C'?'演习':category==='D'?'远征':category==='F'?'工厂':'其他');
-    return h('section',{className:'paa-overview-quests','aria-label':t('进行中的任务')},
+    view.current=h('section',{className:'paa-overview-quests','aria-label':t('进行中的任务')},
       h('div',{className:'paa-overview-quests-heading'},h('h3',null,t('进行中的任务')),
         result.status==='ready'?h('div',{className:'paa-overview-quest-tabs','aria-label':t('任务类型')},
         ...[['B','出击'],['D','远征'],['C','演习'],['F','工厂'],['other','其他']].map(([key,label])=>h('button',{key,type:'button',disabled,'aria-pressed':category===key,onClick:()=>setCategory(key)},t(label),h('span',null,tasks.filter(task=>taskCategory(task)===key).length)))):null),
@@ -136,6 +140,7 @@ module.exports=function createOverviewQuests(React,{getController=()=>null,subsc
                   h('div',null,!structured&&currentFleet?.preserveDescription&&(referenceDescription||task.description)?h('div',{className:'paa-overview-game-description'},referenceDescription||task.description):null,
                   h('ul',{className:'paa-overview-task-goals','aria-label':t('任务行动目标')},...visibleGoals.map((goal,index)=>goalView(task,goal,index)),...structuredGoals.map((goal,index)=>goalView(task,goal,task.goals.length+index)),...preparation&&!currentFleet?.preserveDescription?[goalView(task,preparation,task.goals.length)]:[]))):null,
               rewardView(task,state,lookup));})))),wiki.element);
+    return view.current;
   };
   return React.memo?React.memo(OverviewQuests):OverviewQuests;
 };

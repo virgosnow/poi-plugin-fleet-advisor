@@ -11,6 +11,7 @@ const {rewards}=questOverview;
 const {titleTooltip}=require('./quest_title_tooltip');
 const disclosureCue=require('./disclosure_cue');
 const {sauryProgress}=require('../models/quest_inventory_progress');
+const useQuestActivity=require('./quest_activity');
 
 const status=value=>['met','unmet','unknown'].includes(value)?value:'unknown';
 const text=value=>typeof value==='string'?value:typeof value==='number'&&Number.isFinite(value)?String(value):'';
@@ -66,30 +67,27 @@ module.exports=function createQuestSection(React,options={}){
   return function QuestSection({state,slots,deckId,kind='normal',mapId,missionId,questState,selectedQuests=[],onToggleQuest,onClearQuests,onNavigateQuest,disabled=false,paused=false,calculating=false,defaultOpen=false,open:controlledOpen,onOpenChange,readOnly=false,listTasks,countTasks,sauryUiEnabled=true}){
     const [internalOpen,setOpen]=React.useState(!!defaultOpen),open=controlledOpen===undefined?internalOpen:!!controlledOpen;
     const [activeOnly,setActiveOnly]=React.useState(false);
-    const wiki=useWikiMenu({enabled:open&&!paused,openExternal:options.openExternal});
-    const last=React.useRef(null),lastCount=React.useRef(null);
+    const active=useQuestActivity(React,open?options.subscribe:null,paused);
+    const wiki=useWikiMenu({enabled:open&&active,openExternal:options.openExternal});
+    const view=React.useRef(null);
     const displayQuestState=questState??state?.questState;
     const contentId=React.useRef(null);if(!contentId.current)contentId.current=`paa-quest-content-${++nextContentId}`;
     const countEnabled=kind==='normal'||kind==='expedition'||kind==='practice'&&!!countTasks;
-    const count=React.useMemo(()=>!paused&&countEnabled?(kind==='practice'?countTasks:countRelatedQuests)({state,mapId,missionId,questState:displayQuestState}):lastCount.current,
-      [kind,mapId,missionId,displayQuestState,state?.questState,state?.info?.quests,paused,countTasks]);
-    if(countEnabled&&!paused)lastCount.current=count;
+    const count=React.useMemo(()=>active&&countEnabled?(kind==='practice'?countTasks:countRelatedQuests)({state,mapId,missionId,questState:displayQuestState}):null,
+      [kind,mapId,missionId,displayQuestState,state?.questState,state?.info?.quests,active,countTasks]);
     const needsTasks=open||selectedQuests.length>0||!sauryUiEnabled;
-    const related=React.useMemo(()=>needsTasks?(listTasks||listRelatedQuests)({state,slots,deckId,kind,mapId,missionId,questState:displayQuestState}):last.current,
-      [needsTasks,state,slots,deckId,kind,mapId,missionId,displayQuestState,listTasks]);
-    if(needsTasks)last.current=related;
-    i18n.useLocale(React);
+    const related=React.useMemo(()=>active&&needsTasks?(listTasks||listRelatedQuests)({state,slots,deckId,kind,mapId,missionId,questState:displayQuestState}):null,
+      [active,needsTasks,state,slots,deckId,kind,mapId,missionId,displayQuestState,listTasks]);
+    if(!active)return view.current;
     const t=i18n.t;
     const ready=related?.status==='ready';
     const incomplete=displayQuestState?.complete===false;
     const unavailable=incomplete&&displayQuestState?.known!==true;
     const tasks=ready&&Array.isArray(related.tasks)?related.tasks.filter(task=>task&&[1,2,3].includes(Number(task.state))&&(sauryUiEnabled||!require('./saury_visibility').isSauryTask(task)))
       .sort((a,b)=>Number(b.state)-Number(a.state)):[];
-    const visibleTasks=activeOnly?tasks.filter(task=>Number(task.state)===2):tasks;
-    const service=options.getController?.(),counts=tasks.length?service?.getQuestGoalProgressForTasks?.(tasks):null;
-    const [progressRevision,setProgressRevision]=React.useState(0);void progressRevision;
-    if(React.useEffect)React.useEffect(()=>options.subscribe?.(event=>{if(event?.type==='questProgress')setProgressRevision(n=>n+1);}),[]);
-    const liveTasks=needsTasks?new Map(taskSnapshot(state,displayQuestState).tasks.filter(row=>row&&Number.isSafeInteger(Number(row.api_no)))
+    const visibleTasks=open&&activeOnly?tasks.filter(task=>Number(task.state)===2):tasks;
+    const service=open?options.getController?.():null,counts=open&&visibleTasks.length?service?.getQuestGoalProgressForTasks?.(visibleTasks):null;
+    const liveTasks=open||selectedQuests.length?new Map(taskSnapshot(state,displayQuestState).tasks.filter(row=>row&&Number.isSafeInteger(Number(row.api_no)))
       .map(row=>[Number(row.api_no),row])):new Map();
     let equipmentByName;
     const lookup=name=>{if(!equipmentByName){equipmentByName=new Map();for(const [id,row] of Object.entries(state?.const?.$equips||{}))
@@ -138,12 +136,13 @@ module.exports=function createQuestSection(React,options={}){
             const observed=amount&&key?(counts?counts.get(`${task.id}:${key}`):service?.getQuestGoalProgress?.(task,{key,count:amount})):null;
             const n=taskState===3&&amount?amount:Number.isSafeInteger(observed)?Math.max(0,Math.min(observed,amount||0)):0;
             if(amount)label=label.replace(/\s+\d+(?:次|回)$/,'');
-            const map=kind==='normal'||kind==='practice'?label.match(/^(\d+-\d+)(.*)$/):null;
             const targets=goal&&(goal.map||goal.anyTargets||goal.kind==='sauryInventory')?questOverview.destinations(goal,'B',state):[];
+            if(onNavigateQuest&&targets.length===1)label=questDisplay.navigationLabel(label,targets[0],goal);
+            const map=kind==='normal'||kind==='practice'?label.match(/^(\d+-\d+)(.*)$/):null;
             const content=map?[h('strong',{key:'map'},map[1]),map[2]]:[label];
             const link=(destination,children,index)=>h('button',{key:index,type:'button',className:'paa-quest-goal-link',disabled:disabled||unavailable||!task.code,onClick:()=>onNavigateQuest({...destination,code:task.code})},...children);
             const body=onNavigateQuest&&targets.length===1?link(targets[0],content,0):h('span',{className:'paa-quest-goal-text'},...content,
-              onNavigateQuest&&targets.length>1?h('span',{className:'paa-quest-goal-links'},...targets.map((target,i)=>link(target,[questDisplay.destination(target)],i))):null);
+              onNavigateQuest&&targets.length>1?h('span',{className:'paa-quest-goal-links'},...targets.map((target,i)=>link(target,[questDisplay.navigationLabel(questDisplay.destination(target),target,goal)],i))):null);
             return h('li',{key:index,'data-related':related?'true':'false'},body,
               fish?h('span',{className:'paa-quest-goal-progress','data-complete':fish.complete,'data-progress':fish.complete?'complete':fish.count>0?'partial':'none',
                 'aria-label':fish.known?t('秋刀鱼库存：{count} / {total}',fish):t('秋刀鱼库存待同步')},`${fish.known?fish.count:'—'} / ${fish.total}`):
@@ -154,7 +153,7 @@ module.exports=function createQuestSection(React,options={}){
     const selectedTasks=tasks.filter(task=>selectedQuests.includes(task.code));
     const missing=selectedQuests.filter(code=>!selectedTasks.some(task=>task.code===code));
     const compactSelection=kind==='normal'||kind==='expedition'||kind==='practice';
-    return h('section',{className:'paa-quest-section','aria-label':t('相关任务'),'aria-busy':!!calculating,onClick:toggleCardSpace},
+    view.current=h('section',{className:'paa-quest-section','aria-label':t('相关任务'),'aria-busy':!!calculating,onClick:toggleCardSpace},
       h('details',{className:'paa-quest-disclosure',open,inert:calculating?'':undefined,onToggle:event=>{const next=Boolean(event.currentTarget.open);setOpen(next);onOpenChange?.(next);}},
         h('summary',{'aria-controls':contentId.current},h('span',null,t('相关任务')),
           compactSelection&&open&&ready?h('label',{className:'paa-quest-active-filter',
@@ -173,16 +172,17 @@ module.exports=function createQuestSection(React,options={}){
           h('button',{type:'button',disabled,onClick:()=>onClearQuests?.()},t('清除选择'))),
         !open&&selectedTasks.length?h('div',{className:'paa-quest-list',role:'region','aria-label':t('已预选任务'),tabIndex:0},...selectedTasks.map(taskView)):null,
         missing.length?h('p',{className:'paa-quest-empty'},t('任务资料待同步或已变化：{codes}',{codes:missing.join('、')})):null):null,
-      h('div',{id:contentId.current,className:'paa-quest-content paa-quest-main-content','aria-hidden':!open,inert:open&&!calculating?undefined:'',hidden:!open},
+      h('div',{id:contentId.current,className:'paa-quest-content paa-quest-main-content','aria-hidden':!open,inert:open&&!calculating?undefined:'',hidden:!open},...(open?[
         incomplete&&tasks.length?h('p',{className:'paa-quest-empty'},t('已观察到部分任务，正在后台核实完整列表')):null,
         compactSelection&&selectedQuests.length?h('div',{className:'paa-quest-selection'},h('span',null,t('预选 {n} 项，补全时同时满足编成要求',{n:selectedQuests.length})),
           h('button',{type:'button',disabled,onClick:()=>onClearQuests?.()},t('清除选择'))):null,
         compactSelection&&missing.length?h('p',{className:'paa-quest-empty'},t('任务资料待同步或已变化：{codes}',{codes:missing.join('、')})):null,
-        open||related?(
         !ready||incomplete&&!tasks.length?h('p',{className:'paa-quest-empty'},t('任务资料正在后台同步')):
           !tasks.length?h('p',{className:'paa-quest-empty'},t('暂无可受领或进行中的相关任务')):
           !visibleTasks.length?h('p',{className:'paa-quest-empty'},t('暂无进行中的相关任务')):
-            h('div',{className:'paa-quest-list',role:'region','aria-label':t('相关任务要求'),tabIndex:0},...visibleTasks.map(taskView))):null),
+            h('div',{className:'paa-quest-list',role:'region','aria-label':t('相关任务要求'),tabIndex:0},...visibleTasks.map(taskView))
+      ]:[])),
       wiki.element);
+    return view.current;
   };
 };

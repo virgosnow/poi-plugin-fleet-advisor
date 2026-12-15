@@ -8,6 +8,10 @@ const rows={
  'quest.expeditionNumber':['遠征 {id}','{id} 號遠征'],
  'quest.anyExpedition':['任意の遠征','任意遠征'],
  'quest.anyMap':['任意の海域','任意海域'],
+ '前往 {map}':['{map}へ移動','前往 {map}'],
+ '{map} 胜利':['{map} 勝利','{map} 勝利'],
+ '{map} S胜':['{map} S勝利','{map} S勝'],
+ '{map} {rank}胜以上':['{map} {rank}勝以上','{map} {rank}勝以上'],
  'quest.practice':['演習','演習'],
  'quest.afterPractice':['演習達成後：','演習完成後：'],
  'quest.practiceCount':['{when}演習{rank} {count}回','{when}演習{rank} {count}次'],
@@ -236,6 +240,18 @@ function destination(row){
   if(row.kind==='normal'&&Object.hasOwn(row,'area')&&row.area===null)return t('quest.anyMap');
   return row.label;
 }
+function navigationLabel(label,destination,goal){
+  if(destination?.kind!=='normal'||typeof label!=='string'||label.trim()!==destination.area||!/^\d+-\d+$/.test(label.trim()))return label;
+  const map=label.trim(),targets=goal?.anyTargets?.filter(target=>String(target.map)===map)||[];
+  const condition=targets.length===1?{...goal,...targets[0]}:goal;
+  if((!goal?.anyTargets||targets.length===1)&&['bossWin','battleWin','sortie'].includes(condition?.kind)){
+    const rank=condition.rankMin??'win';
+    if(rank==='win')return t('{map} 胜利',{map});
+    if(rank==='S')return t('{map} S胜',{map});
+    if(['A','B','C','D','E'].includes(rank))return t('{map} {rank}胜以上',{map,rank});
+  }
+  return t('前往 {map}',{map});
+}
 function goal(raw,known){
   if(!known||typeof raw!=='string'||getLocale()==='zh-CN')return raw;
   if(raw.startsWith('演习完成后：'))return t('quest.afterPractice')+goal(raw.slice('演习完成后：'.length),true);
@@ -290,4 +306,4 @@ function reward(item){
   const name=item?.name||'',key={'高速修复材':'quest.item.buckets','高速建造材':'quest.item.build','开发资材':'quest.item.dev','改修资材':'quest.item.screw','家具箱（小）':'quest.item.boxSmall','家具箱（中）':'quest.item.boxMedium','家具箱（大）':'quest.item.boxLarge','战果':'quest.item.ranking','应急修理人员':'quest.item.repairTeam','工厂资源':'quest.item.arsenal','补强增设':'quest.item.expansion','装备栏位':'quest.item.slots','勋章':'quest.item.medal'}[name];
   return key&&getLocale()!=='zh-CN'?t(key):name;
 }
-module.exports={goal,structuredGoal,destination,check,reward,fleetRule};
+module.exports={goal,structuredGoal,destination,navigationLabel,check,reward,fleetRule};
