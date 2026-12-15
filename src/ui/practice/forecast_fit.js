@@ -24,7 +24,7 @@ function listen(node,preference,setOpen){
   function update(){
     frame=null;
     const card=section(),other=opponents(),q=task(),d=detail();
-    if(disposed||preference.manual||!card||!other||!q||!node.getClientRects().length||node.hasAttribute('data-quest-transition')||node.hasAttribute('data-quest-focus'))return;
+    if(disposed||preference.manual||!card||!other||!q||!node.getClientRects().length||node.hasAttribute('data-quest-focus'))return;
     if(!d){preference.auto=false;preference.target=null;cancelTimer();return;}
     if(preference.auto&&preference.target!==d){if(d.open)preference.target=d;else{preference.auto=false;preference.target=null;}}
     if(d.open){

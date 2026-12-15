@@ -171,10 +171,10 @@ class FleetAdvisorService {
   subscribe(listener){this.listeners.add(listener);return()=>this.listeners.delete(listener);}
   getSortieReturn(){return {revision:this.sortieReturnObserver.revision,at:this.sortieReturnObserver.returnAt};}
   setRecommendationPageActive(kind,active){
-    if(this.disposed||!['normal','expedition'].includes(kind))return;
+    if(this.disposed||!['normal','expedition','practice'].includes(kind))return;
     if(active)this.recommendationPages.add(kind);else this.recommendationPages.delete(kind);
     // React cleans up the old tab before activating its peer. Coalesce that
-    // transition so normal <-> expedition can share the same empty process.
+    // transition so all recommendation tabs can share the same empty process.
     if(this.recommendationWarmScheduled)return;
     this.recommendationWarmScheduled=true;
     queueMicrotask(()=>{
@@ -227,6 +227,7 @@ class FleetAdvisorService {
     if(!this.experimentalSettings.automaticOperations)
       throw error('AUTOMATIC_OPERATIONS_DISABLED','自动操作已关闭；请在设置的“实验功能”中开启“自动操作”');
   }
+  isComputationBusy(){return this.recommendations.queued>0;}
   async getComputationStatus(){
     await this.cacheReady;
     const cache=await inspectCache(this.recommendations.cacheDir);
@@ -235,7 +236,7 @@ class FleetAdvisorService {
     const gameData={files:progress.files,bytes:progress.bytes,
       ...(progress.error?{error:progress.error}:{}),...(progress.writeError?{writeError:progress.writeError}:{})};
     return {settings:this.getComputationSettings(),...computationSettings.resources(this.computationSettings),
-      busy:this.recommendations.queued>0,cache:{...cache,gameData}};
+      busy:this.isComputationBusy(),cache:{...cache,gameData}};
   }
   getQuestGoalProgress(task,goal){return this.questProgress.get(this.getStore(),task,goal);}
   async queryQuests(args={}){
@@ -353,16 +354,18 @@ class FleetAdvisorService {
       throw error('PERSISTENCE_UNAVAILABLE','任务记录不可写，不能更改 MCP 接入');}
     return this.mcpEnabled; // async bridge flip is driven by the panel wrapper
   }
+  // Panel polling needs live job/bridge state, not a game data readiness check.
+  getPanelStatus(){
+    return {mcpEnabled:this.mcpEnabled,activeJobId:this.activeJobId,
+      experimentalSettings:this.getExperimentalSettings(),
+      mcpHttp:{port:this.bridge?.httpPort||null,wanted:this.httpPort,
+        address:this.bridge?.httpAddress||null,active:!!this.bridge,error:this.bridgeError||null}};
+  }
   getStatus(){
     let dataReady=true,reason=null;try{businessState(this.getStore());}catch(e){dataReady=false;reason=e.message;}
     return {contractVersion:'2',sessionEpoch:this.epoch,dataReady,dataReason:reason,
-      mcpEnabled:this.mcpEnabled,activeJobId:this.activeJobId,
-      recommendationFilters:this.getRecommendationFilters(),
-      experimentalSettings:this.getExperimentalSettings(),
+      ...this.getPanelStatus(),recommendationFilters:this.getRecommendationFilters(),
       bridgeReady:!!this.bridge,instanceId:this.bridge?.instanceId||null,
-      mcpHttp:{port:this.bridge?.httpPort||null,wanted:this.httpPort,
-        address:this.bridge?.httpAddress||null,
-        active:!!this.bridge,error:this.bridgeError||null},
       capabilities:{snapshot:true,preview:false,execute:false,structuralEvaluation:true,numericEvaluation:true,
         numericMetrics:['airPower','lineOfSight','speed','openingASW'],route:true,eventRoutes:false,
         normalRouteBranches:true,normalRouteAirControl:true,
@@ -385,14 +388,14 @@ class FleetAdvisorService {
   }
   setHttpPort(port){
     if(!Number.isInteger(port)||port<1||port>65535)throw error('INVALID_QUERY','端口必须是 1-65535 的整数');
-    if(port===this.httpPort)return Promise.resolve(this.getStatus().mcpHttp);
+    if(port===this.httpPort)return Promise.resolve(this.getPanelStatus().mcpHttp);
     const previous=this.httpPort;this.httpPort=port;
     try{this.persist();}catch(e){this.httpPort=previous;this.persistenceReady=false;this.storageError=e.message;
       throw error('PERSISTENCE_UNAVAILABLE','端口设置不可写');}
     // Editable while disabled too: when the bridge is down (MCP off) the port
     // only persists; it takes effect on the next enable.
-    if(!this.bridge)return Promise.resolve(this.getStatus().mcpHttp);
-    return this.startMcpServer().then(()=>this.getStatus().mcpHttp);
+    if(!this.bridge)return Promise.resolve(this.getPanelStatus().mcpHttp);
+    return this.startMcpServer().then(()=>this.getPanelStatus().mcpHttp);
   }
   getContract(){return contract();}
   queryFleets({snapshotId}){return {snapshotId,...pageQueries.fleets(this.snapshots.get(snapshotId).store,this.now())};}
@@ -434,7 +437,7 @@ class FleetAdvisorService {
   async recommendNormalFleet(args,onProgress,isCurrent){
     return this.recommendWithFilters('recommendNormalFleet','normal',args,onProgress,isCurrent);
   }
-  cancelStaleWorkbenchRecommendation(){return this.recommendations.cancelStale();}
+  cancelStaleWorkbenchRecommendation(request){return this.recommendations.cancelStale(request);}
   // The visible draft forecast is pure and must not block poi's renderer.
   // Work on an immutable business snapshot and discard queued stale requests.
   async runWorkbenchCombat(method,{store,...input},isCurrent){
@@ -491,6 +494,12 @@ class FleetAdvisorService {
         landBases:result.proposal.bases}),result.assessment);
     }
     return result;
+  }
+  async assessPracticeCombat({store,scheme,opponent,ownFormation='auto'},isCurrent){
+    const {practiceCombatStore}=require('./practice_combat');
+    const view=practiceCombatStore(businessState(store),scheme,opponent);
+    const {id,level,ships}=opponent;
+    return this.runWorkbenchCombat('assessPracticeCombat',{store:view,scheme,opponent:{id,level,ships},ownFormation},isCurrent);
   }
   async recommendPracticeFleet({snapshotId,...args},onProgress){
     const snapshot=this.snapshots.get(snapshotId),settings=this.getRecommendationFilters().practice;

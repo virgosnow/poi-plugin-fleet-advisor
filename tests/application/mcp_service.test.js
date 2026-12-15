@@ -18,6 +18,19 @@ function state(){
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'paa-mcp-test-'));
 const clean=dir=>{if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('unsafe test cleanup');fs.rmSync(dir,{recursive:true,force:true});};
 
+test('panel polling reads live service flags without waking game data or inspecting the disk cache',async()=>{
+  const dir=temp();let reads=0;
+  const service=new FleetAdvisorService({controller:{dispose(){},stop(){}},getStore:()=>{reads++;return state();},storageDir:dir});
+  try{
+    await service.cacheReady;reads=0;
+    const panel=service.getPanelStatus();assert.equal(panel.activeJobId,null);
+    service.activeJobId='pending';assert.equal(service.getPanelStatus().activeJobId,'pending');
+    service.activeJobId=null;assert.equal(service.isComputationBusy(),false);assert.equal(reads,0);
+    const status=service.getStatus();assert.equal(reads,1);
+    for(const key of ['mcpEnabled','activeJobId','experimentalSettings','mcpHttp'])assert.deepEqual(panel[key],status[key]);
+  }finally{await service.dispose();clean(dir);}
+});
+
 test('service observes sortie returns and detaches its listeners on disposal',async()=>{
   const dir=temp(),listeners=new Map(),store=state();
   const eventTarget={addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:(name,fn)=>{if(listeners.get(name)===fn)listeners.delete(name);}};

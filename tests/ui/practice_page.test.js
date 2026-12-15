@@ -1,6 +1,30 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture'),W=require('../../src/ui/workbench/workbench_model');
+const {assessPracticeCombat,practiceForecastKey}=require('../../src/application/practice_combat');
+// Run effects after render, with persistent references and cleanup on dependency
+// changes. A no-op useEffect cannot exercise either dispatch or cancellation.
+function forecastPage(t,store,overrides={}){
+ const states=[],refs=[],effects=[],calls=[];let si,ri,ei,queued,props={};
+ t.mock.timers.enable({apis:['setTimeout','setInterval']});
+ const React={Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
+  useRef(initial){const i=ri++;return refs[i]||(refs[i]={current:initial});},
+  useState(initial){const i=si++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;
+   return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},
+  useEffect(fn,deps){const i=ei++,old=effects[i];if(!old||deps.some((v,j)=>!Object.is(v,old.deps[j])))
+   queued.push(()=>{old?.cleanup?.();effects[i]={deps,cleanup:fn()};});}};
+ React.useLayoutEffect=React.useEffect;
+ const service={preview:()=>({}),...overrides,async assessPracticeCombat(input,isCurrent){
+  calls.push({input,isCurrent});
+  return overrides.assessPracticeCombat?overrides.assessPracticeCombat(input,isCurrent):assessPracticeCombat(input.store,input);
+ }};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>service});
+ const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+ const render=next=>{props={...props,...next};si=ri=ei=0;queued=[];const tree=Page(props);for(const effect of queued)effect();return tree;};
+ const flush=async()=>{t.mock.timers.tick(300);await new Promise(resolve=>setImmediate(resolve));return render();};
+ const unmount=()=>{for(const e of effects.splice(0))e.cleanup?.();};t.after(unmount);
+ return {states,render,walk,flush,calls,unmount};
+}
 test('practice morale badges show only sparkle and fatigue and retain their value during application',()=>{
  const store=fixture(),states=[],refs=[];let i=0,j=0;
  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
@@ -17,18 +41,15 @@ test('practice morale badges show only sparkle and fatigue and retain their valu
  store.info.ships[1].api_cond=49;
  assert.deepEqual(labels(render(false)),['疲劳 20','✦ 有闪 50']);
 });
-test('forecast remains visible while opponent details change',()=>{
- const store=fixture(),states=[],refs=[];let i=0,j=0;
- store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};
- const React={Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
-  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
- const forecast=require('../../src/domain/combat/practice_forecast'),old=forecast.estimate;
- forecast.estimate=()=>({status:'estimated',samples:100,rows:[{label:'S',count:80,percent:80},{label:'A',count:20,percent:20}]});
- try{
-  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
-  const walk=n=>n&&typeof n==='object'?[n,...(n.children||[]).flatMap(walk)]:[],render=()=>{i=0;j=0;return Page({kind:'practice',automaticOperations:false});};
+test('forecast remains visible while opponent details change',async t=>{
+  const store=fixture();
+  store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};
+  const {states,walk,render,flush,calls}=forecastPage(t,store,{assessPracticeCombat:({scheme,opponent})=>({
+    fingerprint:practiceForecastKey(store,scheme.ships,opponent),
+    forecast:{status:'estimated',samples:100,rows:[{label:'S',count:80,percent:80},{label:'A',count:20,percent:20}]}})});
   let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
   states[0]=[W.entry(store,1),null,null,null,null,null];tree=render();
+  assert(walk(tree).some(n=>n.children.includes('计算中…')));assert.equal(calls.length,0);tree=await flush();
   let details=walk(tree).find(n=>n.props.className==='paa-practice-forecast-detail');assert(details);
   assert.equal(details.type,'div');assert(walk(details).some(n=>n.props.className==='paa-practice-forecast'));
   assert.deepEqual(walk(details).filter(n=>n.props.className==='paa-practice-forecast-bar-fill').map(n=>n.props.style.width),['80%','20%']);
@@ -40,7 +61,7 @@ test('forecast remains visible while opponent details change',()=>{
   walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();tree=render();
   assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-opponent-layout').props['data-open'],true);
   assert(walk(tree).some(n=>n.props.className==='paa-practice-forecast'));
- }finally{forecast.estimate=old;}
+  await flush();assert.equal(calls.length,1);
 });
 test('practice drag keeps attribute expansion on each ship',()=>{
  for(const firstOpen of [true,false]){
@@ -117,49 +138,36 @@ test('practice application retains an equivalent current equipment instance',()=
  const button=walk(tree).find(n=>n.props.className==='paa-primary paa-wb-apply');assert(!button.props.disabled);button.props.onClick();
  assert.equal(applied.ships[0].slots[0],101);assert.equal(states[0][0].slots[0],102);
 });
-test('practice imports a live fleet as a draft and immediately reevaluates it',()=>{
- const store=fixture(),states=[],refs=[];let i=0,j=0,calls=0,forecastCalls=0;
+test('practice imports a live fleet as a draft and schedules a new forecast without refitting',async t=>{
+ const store=fixture();let calls=0;
  store.info.fleets[2].api_ship=[2,3];store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};
  store.const.$equips[501]={api_id:501,api_name:'测试炮',api_type:[0,0,1,1]};store.const.$shipTypes[2]={api_equip_type:{1:1}};
  store.info.equips[101]={api_id:101,api_slotitem_id:501};store.info.ships[2].api_slot=[101,-1];
  const {Controller}=require('../../src/application/controller'),controller=new Controller({getStore:()=>store});
  const service={preview:(...args)=>{calls++;return controller.preview(...args);},recommendPracticeFleet:()=>assert.fail('import must not recommend or refit')};
- const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
-  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
- const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>service});
- const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
- const render=()=>{i=0;j=0;return Page({kind:'practice',automaticOperations:true});};
- let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();tree=render();
- const forecast=require('../../src/domain/combat/practice_forecast'),original=forecast.estimate;
- forecast.estimate=(...args)=>{forecastCalls++;return original(...args);};
+ const {states,render,walk,flush,calls:forecasts}=forecastPage(t,store,service);
+ let tree=render({automaticOperations:true});walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();tree=render();
  const before=JSON.stringify(store),picker=walk(tree).find(n=>n.type?.name==='FleetImportPicker');assert(picker);
- try{picker.props.onImport(3);tree=render();}finally{forecast.estimate=original;}
+ picker.props.onImport(3);render();assert.equal(forecasts.length,0);tree=await flush();
  assert.deepEqual(states[0].filter(Boolean).map(s=>s.id),[2,3]);assert(states[0].filter(Boolean).every(s=>s.pin));
- assert.deepEqual(states[0][0].slots,[101,-1]);assert(forecastCalls>0,'selected opponent is reassessed with the imported fleet');
+ assert.deepEqual(states[0][0].slots,[101,-1]);assert.equal(forecasts.length,1);
+ assert.deepEqual(forecasts[0].input.scheme,W.scheme(states[0],1));assert.equal(forecasts[0].input.opponent.id,10);
  assert.equal(states[1],1);assert(calls>0);assert.equal(JSON.stringify(store),before);
  assert(walk(tree).some(n=>n.props['data-ship-id']===2));
 });
-test('practice forecast becomes stale without recalculation when draft equipment changes in place',()=>{
- const store=fixture(),states=[],refs=[];let i=0,j=0,calls=0;
+test('practice forecast becomes stale without recalculation when draft equipment changes in place',async t=>{
+ const store=fixture();
  store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};
  store.const.$equips[501]={api_id:501,api_name:'测试炮',api_type:[0,0,1,1],api_houg:1};
  store.info.equips[101]={api_id:101,api_slotitem_id:501,api_level:0};store.info.ships[2].api_slot=[101,-1];
- const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
-  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
- const forecast=require('../../src/domain/combat/practice_forecast'),old=forecast.estimate;
- forecast.estimate=()=>{calls++;return {status:'unknown',reason:'test'};};
- try{
-  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
-  const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
-  const render=()=>{i=0;j=0;return Page({kind:'practice',automaticOperations:false});};
-  let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
-  states[0]=[{...W.entry(store,2)},null,null,null,null,null];render();assert.equal(calls,1);
-  render();assert.equal(calls,1,'unchanged data keeps the forecast cache');
-  store.const.$equips[501].api_houg=2;const stale=render();assert.equal(calls,1,'in-place equipment changes do not recalculate');
-  assert(walk(stale).some(n=>n.children.includes('对手或舰娘资料已变化，请重新补全或调整编成。')));
-  states[0]=states[0].slice();render();assert.equal(calls,2,'an explicit draft edit recalculates');
-  assert.equal(states[0][0].id,2,'the draft remains selected');
- }finally{forecast.estimate=old;}
+ const {states,walk,render,flush,calls}=forecastPage(t,store);
+ const tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
+ states[0]=[W.entry(store,2),null,null,null,null,null];render();await flush();assert.equal(calls.length,1);
+ render();await flush();assert.equal(calls.length,1,'unchanged data keeps the forecast cache');
+ store.const.$equips[501].api_houg=2;const stale=render();await flush();assert.equal(calls.length,1,'in-place equipment changes do not recalculate');
+ assert(walk(stale).some(n=>n.children.includes('对手或舰娘资料已变化，请重新补全或调整编成。')));
+ states[0]=states[0].slice();render();await flush();assert.equal(calls.length,2,'an explicit draft edit recalculates');
+ assert.equal(states[0][0].id,2,'the draft remains selected');
 });
 test('practice poll detects an in-place fleet change without clearing its draft',()=>{
  const store=fixture(),states=[],refs=[],effects=[];let i=0,j=0,tick;
@@ -178,26 +186,88 @@ test('practice poll detects an in-place fleet change without clearing its draft'
  }finally{global.setInterval=oldSet;global.clearInterval=oldClear;}
 });
 
-test('practice refresh keeps its forecast for unrelated changes and identical opponent sync',()=>{
- const store=fixture(),states=[],refs=[];let i=0,j=0,calls=0;
+test('practice refresh keeps its forecast for unrelated changes and identical opponent sync',async t=>{
+ const store=fixture();
  store.practiceState={known:true,revision:1,opponents:[{id:10,name:'对手',ships:[{masterId:1,level:50}]}]};
- const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},
-  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
- const forecast=require('../../src/domain/combat/practice_forecast'),original=forecast.estimate;
- forecast.estimate=()=>{calls++;return {status:'unknown',reason:'test'};};
- try{
-  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
-  const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
-  const render=()=>{i=0;j=0;return Page({kind:'practice'});};
-  let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
-  states[0]=[W.entry(store,2),null,null,null,null,null];render();assert.equal(calls,1);
-  store.info.ships={...store.info.ships,3:{...store.info.ships[3],api_lv:99}};store.info.equips={...store.info.equips,999:{api_slotitem_id:9}};
-  store.info.resources=[1,2,3,4];store.practiceState={...store.practiceState,revision:2,opponents:structuredClone(store.practiceState.opponents)};
-  render();assert.equal(calls,1,'unrelated inventory and an identical sync do not repeat the forecast');
-  store.practiceState.opponents[0].ships[0].level++;tree=render();assert.equal(calls,1,'a changed opponent marks the forecast stale');
-  assert(walk(tree).some(n=>n.children.includes('对手或舰娘资料已变化，请重新补全或调整编成。')));
-  assert.equal(states[0][0].id,2);states[0]=states[0].slice();render();assert.equal(calls,2,'a manual edit calculates using the current opponent');
- }finally{forecast.estimate=original;}
+ const {states,walk,render,flush,calls}=forecastPage(t,store);
+ let tree=render();walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();
+ states[0]=[W.entry(store,2),null,null,null,null,null];render();await flush();assert.equal(calls.length,1);
+ store.info.ships={...store.info.ships,3:{...store.info.ships[3],api_lv:99}};store.info.equips={...store.info.equips,999:{api_slotitem_id:9}};
+ store.info.resources=[1,2,3,4];store.practiceState={...store.practiceState,revision:2,opponents:structuredClone(store.practiceState.opponents)};
+ render();await flush();assert.equal(calls.length,1,'unrelated inventory and an identical sync do not repeat the forecast');
+ store.practiceState.opponents[0].ships[0].level++;tree=render();await flush();assert.equal(calls.length,1,'a changed opponent marks the forecast stale');
+ assert(walk(tree).some(n=>n.children.includes('对手或舰娘资料已变化，请重新补全或调整编成。')));
+ assert.equal(states[0][0].id,2);states[0]=states[0].slice();render();await flush();assert.equal(calls.length,2,'a manual edit calculates using the current opponent');
+});
+
+test('practice edits coalesce, late results lose to the current draft, and passive changes invalidate before the poll',async t=>{
+ const store=fixture(),finish=[],cancelled=[];
+ store.practiceState={known:true,opponents:[{id:10,ships:[{masterId:1,level:50}]}]};
+ const {states,render,walk,flush,calls}=forecastPage(t,store,{
+  assessPracticeCombat:({scheme,opponent})=>new Promise(resolve=>{
+   const fingerprint=practiceForecastKey(store,scheme.ships,opponent);
+   finish.push(reason=>resolve({fingerprint,forecast:{status:'unknown',reason}}));
+  }),cancelStaleWorkbenchRecommendation:request=>cancelled.push(request)
+ });
+ states[2]=10;
+ for(const id of [1,2,3]){states[0]=[W.entry(store,id),null,null,null,null,null];render();t.mock.timers.tick(30);}
+ assert.equal(calls.length,0);await flush();assert.equal(calls.length,1);assert.equal(calls[0].input.scheme.ships[0].id,3);
+ states[0]=[W.entry(store,4),null,null,null,null,null];render();await flush();
+ assert.equal(calls[0].isCurrent(),false);assert.equal(calls[1].isCurrent(),true);assert.deepEqual(cancelled,[calls[0].isCurrent]);
+ finish[1]('new');await flush();finish[0]('old');const tree=await flush();
+ assert(walk(tree).some(n=>n.children.includes('new')));assert(!walk(tree).some(n=>n.children.includes('old')));
+ states[17]='doubleLine';render();await flush();assert.equal(calls[2].input.ownFormation,'doubleLine');
+ store.practiceState.opponents[0].ships[0].level++;
+ assert.equal(calls[2].isCurrent(),false);finish[2]('late');const stale=await flush();
+ assert(walk(stale).some(n=>n.children.includes('对手或舰娘资料已变化，请重新补全或调整编成。')));
+ await flush();assert.equal(calls.length,3);
+});
+
+test('switching opponents, hiding, applying or unmounting discards practice work, including delayed callbacks',async t=>{
+ const store=fixture(),finish=[],activity=[];
+ store.practiceState={known:true,opponents:[10,20].map(id=>({id,ships:[{masterId:1,level:50}]}))};
+ const {states,render,walk,flush,calls,unmount}=forecastPage(t,store,{
+  setRecommendationPageActive:(kind,active)=>activity.push([kind,active]),
+  assessPracticeCombat:({scheme,opponent})=>new Promise(resolve=>{
+   const fingerprint=practiceForecastKey(store,scheme.ships,opponent);
+   finish.push(()=>resolve({fingerprint,forecast:{status:'unknown',reason:'late'}}));
+  })
+ });
+ states[2]=10;states[0]=[W.entry(store,1),null,null,null,null,null];render();render({hidden:true});await flush();
+ assert.equal(calls.length,0);assert.deepEqual(activity,[['practice',true],['practice',false]]);
+ render({hidden:false});await flush();render({hidden:true});assert(!calls[0].isCurrent());
+ render({hidden:false});finish[0]();const visible=await flush();assert(!walk(visible).some(n=>n.children.includes('late')));
+ render({busy:true});assert(!calls[1].isCurrent());finish[1]();await flush();assert.equal(calls.length,2);
+ render({busy:false});const current=await flush();assert.equal(calls.length,3);
+ walk(current).filter(n=>n.props.className==='paa-practice-opponent-select')[1].props.onClick();render();
+ assert(!calls[2].isCurrent());finish[2]();await flush();assert.equal(calls.length,3);
+ states[0]=[W.entry(store,2),null,null,null,null,null];render();await flush();assert.equal(calls[3].input.opponent.id,20);
+ unmount();assert(!calls[3].isCurrent());const before=states.slice();finish[3]();await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(states,before,'no state updates after disposal');
+});
+
+test('a combined practice forecast is reused once, stays stale across passive edits and never falls back to a renderer simulation',async t=>{
+ const store=fixture(),opponent={id:10,ships:[{masterId:1,level:50}]};store.practiceState={known:true,opponents:[opponent]};
+ const estimate=t.mock.method(require('../../src/domain/combat/practice_forecast'),'estimate');
+ const {states,walk,render,flush,calls}=forecastPage(t,store,{
+  createSnapshot:()=>({snapshotId:'fixture'}),recommendPracticeFleet:async request=>{
+   assert.equal(request.includeForecast,true);
+   const scheme={fleet:1,ships:[W.entry(store,1)]};
+   return {scheme,enemyKnown:true,practiceCombat:{fingerprint:practiceForecastKey(store,scheme.ships,opponent),ownFormation:'lineAhead',
+     forecast:{status:'estimated',samples:1024,rows:[{label:'S',count:1024,percent:100}]},
+     experience:{status:'estimated',sOnly:true,ships:[{id:1,flagship:true,normal:{min:30,max:32},representativeNormal:31}]}}};
+  },assessPracticeCombat:()=>{throw Error('no worker');}
+ });
+ states[2]=10;const job=walk(render()).find(n=>n.props.className==='paa-wb-complete').props.onClick();
+ render();t.mock.timers.tick(20);await job;render();const tree=await flush();
+ assert(walk(tree).some(n=>n.props.className==='paa-practice-forecast'));assert(walk(tree).some(n=>n.children.includes('旗舰经验 约 31')));
+ assert.equal(calls.length,0);render({hidden:true});store.info.ships[1].api_cond--;render({hidden:false});
+ const stale=await flush();assert.equal(calls.length,0);assert(!walk(stale).some(n=>n.props.className==='paa-practice-forecast'));
+ assert(walk(stale).some(n=>n.children.includes('对手或舰娘资料已变化，请重新补全或调整编成。')));
+ store.info.basic.api_member_id=123;render();await flush();assert.equal(states[17],'auto');
+ await flush();assert.equal(calls.length,0,'account rotation must not resubmit when it resets formation');
+ states[0]=states[0].slice();render();const failed=await flush();assert.equal(calls.length,1);
+ assert(walk(failed).some(n=>n.children.includes('战斗资料不足')));assert.equal(estimate.mock.callCount(),0);
 });
 
 test('practice can inspect an away fleet but warns that it cannot be applied, in every language',()=>{
@@ -296,11 +366,22 @@ test('overview navigation selects an active practice quest without clearing the 
   useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({})});
  const intent={id:1,kind:'practice',code:'P371'},walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
- const render=()=>{i=0;j=0;effects.length=0;return Page({navigationIntent:intent});};
- render();states[0]=[W.entry(store,1),null,null,null,null,null];render();
- effects.find(fn=>String(fn).includes('handledNavigation.current===intent.id'))();
- const tree=render(),section=walk(tree).find(n=>n.type?.name==='QuestSection');
- assert.deepEqual(section.props.selectedQuests,['P371']);assert.equal(section.props.open,true);assert.equal(states[0][0].id,1);
+ const render=(props={})=>{i=0;j=0;effects.length=0;return Page({navigationIntent:intent,...props});};
+ const consume=props=>{render(props);effects.find(fn=>String(fn).includes('handledNavigation.current===intent.id'))();return render(props);};
+ let tree=render();states[0]=[W.entry(store,1),null,null,null,null,null];
+ walk(tree).find(n=>n.type?.name==='QuestSection').props.onOpenChange(true);
+ for(const props of [{hidden:true},{busy:true}]){
+  consume(props);tree=render();assert.equal(walk(tree).find(n=>n.type?.name==='QuestSection').props.open,true);
+  assert.deepEqual(walk(tree).find(n=>n.type?.name==='QuestSection').props.selectedQuests,[]);
+ }
+ tree=consume();let section=walk(tree).find(n=>n.type?.name==='QuestSection');
+ assert.deepEqual(section.props.selectedQuests,['P371']);assert.equal(section.props.open,false);assert.equal(states[0][0].id,1);
+ section.props.onOpenChange(true);tree=consume();section=walk(tree).find(n=>n.type?.name==='QuestSection');
+ assert.equal(section.props.open,true,'repeated intent leaves manually reopened focus alone');
+ store.questState={known:true,complete:true,tasks:[]};tree=consume({navigationIntent:{...intent,id:2}});
+ section=walk(tree).find(n=>n.type?.name==='QuestSection');
+ assert.equal(section.props.open,true);assert.deepEqual(section.props.selectedQuests,['P371']);assert.equal(states[0][0].id,1);
+ assert(walk(tree).some(n=>n.props.className==='paa-error-toast'),'failed navigation reports an error');
 });
 test('turning off saury UI clears both selected saury practice tasks',()=>{
  const store=fixture(),states=[],refs=[],effects=[];let i=0,j=0;
@@ -401,15 +482,11 @@ test('practice opponent list reserves five noninteractive rows until data arrive
  }
 });
 
-test('practice page displays observed opponents, preserves manual drafts and keeps unknowns explicit',async()=>{
- const store=fixture(),states=[];let i=0;
+test('practice page displays observed opponents, preserves manual drafts and keeps unknowns explicit',async t=>{
+ const store=fixture();
  store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',level:100,ships:[{masterId:1,level:55}]}],revision:1};
  store.questState={known:true,tasks:[{api_no:1,api_category:3,api_state:2,api_title:'演習任務',api_detail:'<b>演習で勝利</b>'},{api_no:2,api_category:4,api_state:2,api_title:'远征任务'}]};
- const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},useRef:value=>({current:value}),
-   useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
- const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
- const render=()=>{i=0;return Page({kind:'practice',automaticOperations:false});};
- const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+ const {states,walk,render,flush}=forecastPage(t,store);
  let tree=render();assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props['aria-pressed'],false);
  assert.equal(walk(tree).find(n=>n.props.className==='paa-wb-complete').props.disabled,true);
  walk(tree).find(n=>n.props.className==='paa-practice-opponent-select').props.onClick();tree=render();
@@ -433,13 +510,14 @@ test('practice page displays observed opponents, preserves manual drafts and kee
  assert(!text(tree).includes('火力'));assert(!text(tree).includes('装甲'));
  assert(!text(tree).includes('历史配装'));
  states[0]=[W.entry(store,1),null,null,null,null,null];tree=render();assert(walk(tree).some(n=>n.props['data-ship-id']===1));
- assert.match(text(tree),/参考装备主数据缺失/);
+ tree=await flush();assert.match(text(tree),/参考装备主数据缺失/);
  assert(!walk(tree).some(n=>n.children.includes('应用编成')),'automation switch hides apply');
  Object.assign(store.const.$ships[1],{api_taik:[30,40],api_houg:[10,40],api_raig:[10,70],api_souk:[10,30],api_leng:1});
  store.const.$shipTypes[3]={api_equip_type:{2:1}};
  store.const.$equips[340]={api_id:340,api_name:'测试主炮',api_type:[0,0,2,2],api_houg:8,api_souk:1,api_leng:2};
  Object.assign(store.info.ships[1],{api_nowhp:30,api_maxhp:30,api_kyouka:[0,0,0,0,0],api_lucky:[20,99]});
- tree=render();assert(walk(tree).some(n=>n.props.role==='img'&&/胜|败/.test(n.props['aria-label'])));
+ assert.match(text(render()),/资料已变化/);states[0]=states[0].slice();render();
+ tree=await flush();assert(walk(tree).some(n=>n.props.role==='img'&&/胜|败/.test(n.props['aria-label'])));
  assert(!walk(tree).some(n=>n.props.className==='paa-practice-forecast-note'));
  assert(walk(tree).some(n=>n.props['aria-label']==='燃料 2'));assert(walk(tree).some(n=>n.props['aria-label']==='弹药 2–3'));
  assert(walk(tree).some(n=>n.props['aria-label']==='铝土 0'));assert.match(text(tree),/假设对手配装/);
@@ -451,7 +529,7 @@ test('practice page displays observed opponents, preserves manual drafts and kee
  const resources=walk(tree).find(n=>n.props.className==='paa-wb-metric los paa-practice-resources');assert.equal(resources.props['aria-label'],'预计资源消耗');
  assert.match(resources.props['data-tooltip'],/满补给、满载/);assert.match(resources.props['data-tooltip'],/假设配装/);assert.doesNotMatch(resources.props['data-tooltip'],/每架飞机|空确时/);
  const table=JSON.parse(xp.props['data-tooltip-content']);assert.deepEqual(table.sections[0].columns,['舰娘','普通','MVP']);assert(table.notes.join('').length<100);
- i=0;const running=Page({kind:'practice',automaticOperations:false,busy:true,onStop:()=>{}});
+ const running=render({busy:true,onStop:()=>{}});
  assert(walk(running).some(n=>n.props.className==='paa-primary paa-wb-apply'&&n.children.includes('停止操作')));
 });
 
@@ -605,7 +683,7 @@ test('practice training list shows unavailable ships and allows removing stale s
 });
 
 test('practice training targets can be searched and selected without altering the draft',async()=>{
- const store=fixture(),states=[],requests=[],estimates=[];let i=0;
+ const store=fixture(),states=[],requests=[];let i=0;
  store.practiceState={known:true,opponents:[
    {id:10,index:1,name:'甲',level:100,ships:[{masterId:1,level:55}]},
    {id:20,index:2,name:'乙',level:90,ships:[{masterId:1,level:50}]}
@@ -617,9 +695,8 @@ test('practice training targets can be searched and selected without altering th
    useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
  const ship=W.entry(store,1),service={preview:()=>({}),createSnapshot:()=>({snapshotId:'test'}),recommendPracticeFleet:async args=>{requests.push(args);return {scheme:{ships:[ship]},enemyKnown:true};}};
   const renderTraining=require('../helpers/training_picker_react')(React);
- const forecast=require('../../src/domain/combat/practice_forecast'),originalRecommend=forecast.recommendFormation,originalEstimate=forecast.estimate;
+ const forecast=require('../../src/domain/combat/practice_forecast'),originalRecommend=forecast.recommendFormation;
  forecast.recommendFormation=(s,scheme,enemy)=>enemy.known?'lineAbreast':null;
- forecast.estimate=(s,scheme,enemy,options)=>{estimates.push(options);return {status:'unknown',reason:'测试预测'};};
  try{
    const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>service});
    const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
@@ -673,7 +750,7 @@ test('practice training targets can be searched and selected without altering th
    assert.equal(requests[0].capacity,6);assert.equal(requests[0].slots[0].id,1);
    opponents(tree)[0].props.onClick();tree=render();
    await walk(tree).find(n=>n.props.className==='paa-wb-complete').props.onClick();tree=render();
-   assert.equal(estimates.at(-1).ownFormation,'lineAbreast');
+   assert.equal(states[17],'lineAbreast');assert.equal(requests.at(-1).includeForecast,true);
    opponents(tree)[0].props.onClick();tree=render();assert.equal(states[0][0].id,1,'重复选择当前对手保留草稿');
    opponents(tree)[1].props.onClick();tree=render();assert.equal(states[17],'auto');
    assert.deepEqual(states[0],Array(6).fill(null),'切换对手清空舰队草稿');
@@ -683,7 +760,7 @@ test('practice training targets can be searched and selected without altering th
    clearTraining.props.onClick({stopPropagation(){stopped=true;}});tree=render();
    assert(stopped);assert.match(trigger(tree).props['aria-label'],/无特别指定/);
    assert.equal(walk(tree).find(n=>n.props.className==='paa-practice-training-clear').props.disabled,true);
- }finally{forecast.recommendFormation=originalRecommend;forecast.estimate=originalEstimate;}
+ }finally{forecast.recommendFormation=originalRecommend;}
 });
 
 test('training picker supports hover on blank areas and filters and sorts without changing selections',()=>{

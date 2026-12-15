@@ -3,7 +3,7 @@ const workerStarted=performance.now();
 const perf=require('../../shared/performance_trace');
 const reapingDiagnostics=require('../../shared/reaping_diagnostics');
 const {Worker,isMainThread,parentPort,workerData}=require('worker_threads');
-const METHODS=new Set(['recommendNormalFleet','recommendNormalEquipment','recommendExpeditionFleet','recommendExpeditionEquipment','recommendPracticeFleet','assessWorkbenchCombat','compareWorkbenchRoutes','selectWorkbenchLandBaseCombat']);
+const METHODS=new Set(['recommendNormalFleet','recommendNormalEquipment','recommendExpeditionFleet','recommendExpeditionEquipment','recommendPracticeFleet','assessPracticeCombat','assessWorkbenchCombat','compareWorkbenchRoutes','selectWorkbenchLandBaseCombat']);
 const cancelled=()=>Object.assign(Error('推荐计算已取消'),{code:'RECOMMENDATION_CANCELLED'});
 
 // The existing worker computes success while ONE child computes great success.
@@ -61,7 +61,9 @@ async function runRecommendation(workerData,started=workerStarted,onProgress){
     if(!METHODS.has(workerData.method))throw Error('Unsupported recommendation method');
     progress?.({stage:workerData.method.includes('Equipment')?'equipment':workerData.method==='recommendExpeditionFleet'?'expedition':workerData.method==='recommendPracticeFleet'?'practice':'prepare'});
     const workerAssessment=args=>require('../../application/combat_assessment').assessCombat({...args,timeBudgetMs:500});
-    const result=workerData.method==='compareWorkbenchRoutes'?
+    const result=workerData.method==='assessPracticeCombat'?
+      require('../../application/practice_combat').assessPracticeCombat(workerData.store,workerData.args):
+      workerData.method==='compareWorkbenchRoutes'?
       workerData.args.comparisons.map(input=>{
         try{
           const result=workerAssessment({...input,store:workerData.store});
@@ -93,7 +95,16 @@ async function runRecommendation(workerData,started=workerStarted,onProgress){
           parallelExpeditionGoals(workerData.store,args,{scope,cache,onProgress:progress})),workerData.settings):
       require('../cache/recommendation_cache').cachedRecommendation(workerData.cacheDir,
       workerData.method,workerData.store,workerData.args,
-      ()=>perf.stage('search.sync',()=>require('../../recommendation/index')[workerData.method](workerData.store,workerData.args)),workerData.settings);
+      ()=>perf.stage('search.sync',()=>{
+        const {method,store,args}=workerData,proposal=require('../../recommendation/index')[method](store,args);
+        // One-shot processes are expensive. Finish the displayed practice
+        // forecast in this worker, including on equipment-only refits.
+        if(method!=='recommendPracticeFleet'||!args.includeForecast||!proposal.enemyKnown)return proposal;
+        const practiceCombat=require('../../application/practice_combat').assessPracticeCombat(store,{
+          scheme:proposal.scheme,opponent:args.opponent,ownFormation:args.ownFormation
+        });
+        return {...proposal,practiceCombat};
+      }),workerData.settings);
     if(workerData.method==='assessWorkbenchCombat'&&workerData.args.checkpoints&&result.status==='estimated'&&
       result.samples===require('../../domain/combat/forecast_samples').COMPARISON)result.checkpoints=workerData.args.checkpoints;
     progress?.({stage:'finalize'});
@@ -209,9 +220,9 @@ class RecommendationWorker {
   }
   // Only reap an already-invalidated UI request. An active MCP request or a
   // current request from another page must never be cancelled by this action.
-  async cancelStale(){
+  async cancelStale(request){
     const active=this.active;
-    if(!active?.isCurrent)return false;
+    if(!active?.isCurrent||request&&request!==active.isCurrent)return false;
     let current=false;try{current=active.isCurrent();}catch(_){/* invalid freshness is stale */}
     if(current||this.active!==active)return false;
     await active.cancel();return true;

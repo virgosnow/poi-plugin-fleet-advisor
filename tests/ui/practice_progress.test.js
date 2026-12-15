@@ -47,6 +47,20 @@ test('structured progress renders the same percentage independently of source wo
   assert.deepEqual(progress.snapshot(),{stage:'practice',percent:5});
  }finally{setLocale('zh-CN');}
 });
+test('retained progress detaches while hidden and catches up without animating layout width',()=>{
+ const {createProgressComponent}=require('../../src/ui/components/calculation_progress');
+ let active=true,effect,value='准备 · 预计总进度 4%';
+ const channel={value,listeners:new Set()};
+ const View=createProgressComponent({createContext:()=>({}),useContext:()=>active,
+  createElement:(type,props,...children)=>({type,props,children:children.flat()}),
+  useState:()=>[value,next=>{value=next;}],useEffect:fn=>{effect=fn;}});
+ View({channel});let off=effect();assert.equal(channel.listeners.size,1);
+ off();active=false;assert.equal(View({channel}),null);effect();assert.equal(channel.listeners.size,0);
+ channel.value='计算 · 预计总进度 85%';active=true;View({channel});off=effect();
+ const bar=View({channel}).children[1].children[0];assert.deepEqual(bar.props.style,{transform:'scaleX(0.85)'});
+ off();assert.equal(channel.listeners.size,0);
+});
+
 test('practice recommendation blocks the retained cards with shared progress until it completes',async()=>{
  const store=fixture(),states=[],refs=[];let si=0,ri=0,resolve,reject,report;
  store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:10}]}],revision:1};store.questState={known:true,tasks:[]};

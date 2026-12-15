@@ -1,6 +1,7 @@
 'use strict';
 const {rosterSignature}=require('../workbench/ship_picker_cache');
 const {REFERENCE_EQUIPMENT_IDS}=require('../../domain/combat/practice_enemy_loadout');
+const {practiceForecastKey,practiceSteel}=require('../../application/practice_combat');
 
 // A live host may mutate ship/equipment/master records without replacing a
 // table. Only the displayed draft, opponent and reference template are needed
@@ -30,18 +31,7 @@ function practiceDataKey(store,slots,fleet,{picker=false}={}){
         .map(id=>{const item=info.equips?.[id];return [item,constants.$equips?.[item?.api_slotitem_id]];})];
   });
   const fleetStates=(info.fleets||[]).map((row,index)=>[row?.api_mission,index===fleet-1?row?.api_ship:null]);
-  return JSON.stringify([info.basic?.api_member_id,draft,fleetStates,permissions,practice.known,opponents,template,inventory]);
-}
-// Only the selected opponent and the draft's ships/equipment affect a forecast.
-function practiceForecastKey(store,slots,selected){
-  const info=store.info||{},constants=store.const||{};
-  return JSON.stringify([slots.map(entry=>{
-    if(!entry)return null;
-    const ship=info.ships?.[entry.id],master=constants.$ships?.[ship?.api_ship_id];
-    const items=[...entry.slots||[],entry.ex,...ship?.api_slot||[],ship?.api_slot_ex].filter(id=>id>0)
-      .map(id=>{const item=info.equips?.[id];return [item,constants.$equips?.[item?.api_slotitem_id]];});
-    return [ship,master,items];
-  }),selected?.ships?.map(ship=>[ship,constants.$ships?.[ship.masterId]])||null,
-  REFERENCE_EQUIPMENT_IDS.map(id=>constants.$equips?.[id])]);
+  return JSON.stringify([info.basic?.api_member_id,info.basic?.api_level,draft,fleetStates,permissions,practice.known,
+    opponents,template,inventory,store.selectorTables,practiceSteel(store,slots)]);
 }
 module.exports={practiceDataKey,practiceForecastKey};

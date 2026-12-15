@@ -30,7 +30,7 @@ const {opponentProfile}=require('../../recommendation/practice');
 const {fleetMechanisms,fleetSpeed,aircraftCapacity}=require('../../domain/combat/ship_mechanisms');
 const practiceForecast=require('../../domain/combat/practice_forecast');
 const practiceResources=require('../../domain/combat/practice_resources');
-const practiceExperience=require('../../domain/combat/practice_experience');
+const usePracticeForecast=require('./use_practice_forecast');
 const {projectShip,airPower}=require('../../domain/fleet/fleet_metrics');
 const {remodelExperience,compareRemodelExperience}=require('../../domain/fleet/remodel_experience');
 const metricTooltips=require('../models/metric_tooltips');
@@ -49,7 +49,8 @@ const {withoutClaimed,completedSelection,applySelectionError}=require('../compon
 const {practiceError,formatError}=require('../models/recommendation_error');
 const {pinShip}=require('./practice_error_actions');
 const {createShipPickerCache}=require('../workbench/ship_picker_cache');
-const {practiceDataKey,practiceForecastKey}=require('./practice_signature');
+const {useEquipmentPickerCache}=require('../workbench/equipment_picker_cache');
+const {practiceDataKey}=require('./practice_signature');
 const {createCalculationProgress,createProgressComponent}=require('../components/calculation_progress');
 const empty=()=>Array(6).fill(null);
 const TRAINING_ROW_STEP=53,TRAINING_OVERSCAN=4,TRAINING_VISIBLE=8;
@@ -138,7 +139,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     useLocale(React);
     const observed=React.useRef(null),previewRef=React.useRef(null),handledNavigation=React.useRef(null),moraleSnapshot=React.useRef(new Map());
     if(!busy||!observed.current)observed.current=getStore();
-    const grid=React.useRef(null),popupList=React.useRef(null),forecastCache=React.useRef(null),opponentList=React.useRef(null),attributeCache=React.useRef(new Map()),closingEnemy=React.useRef(null),store=observed.current,practice=store.practiceState||{},quest=store.questState||{};
+    const grid=React.useRef(null),popupList=React.useRef(null),opponentList=React.useRef(null),attributeCache=React.useRef(new Map()),closingEnemy=React.useRef(null),store=observed.current,practice=store.practiceState||{},quest=store.questState||{};
     React.useEffect(()=>{details.retainStats(attributeCache.current,slots);},[slots]);
     React.useEffect(()=>{if(!hidden&&!busy&&!working)setSelectedQuests(current=>withoutClaimed(current,quest));},[quest,hidden,busy,working]);
     React.useEffect(()=>{if(!sauryUiEnabled)setSelectedQuests(current=>current.filter(code=>!['2611C2','2611C3'].includes(code)));},[sauryUiEnabled]);
@@ -146,6 +147,9 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const calculationChannel=React.useRef({value:'',listeners:new Set()}),progressTimer=React.useRef(null);
     React.useEffect(()=>()=>clearInterval(progressTimer.current),[]);
     const shipPickerCache=React.useRef(null);if(!shipPickerCache.current)shipPickerCache.current=createShipPickerCache();
+    const equipmentCache=useEquipmentPickerCache(React,popup);
+    const pickerDataKey=state=>equipmentCache?practiceDataKey(state,slots,fleet,{picker:trainingOpen})+'|'+equipmentCache.observe(state,slots):
+      practiceDataKey(state,slots,fleet,{picker:!!popup||trainingOpen});
     const {ref:questFocusRef,change:changeQuestFocus}=useQuestFocus(questsOpen,hidden,setQuestsOpen);
     useSectionMotion(questFocusRef,hidden);
     const trainingPicker=usePickerToggle(React,{enabled:!hidden&&!busy&&!working,open:trainingOpen,anchor:trainingAnchor,
@@ -171,10 +175,10 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         setMessage({error:true,reason:'任务已变化或未同步，请重新选择任务'});setMessageCopied('');return;
       }
       setSelectedQuests(previous=>previous.includes(intent.code)?previous:[...previous,intent.code].sort());
-      setQuestsOpen(true);setMessage('');
+      changeQuestFocus(false);setMessage('');
     },[navigationIntent,hidden,busy,working]);
-    React.useEffect(()=>{if(hidden||busy)return;let previous=getStore(),signature=practiceDataKey(previous,slots,fleet,{picker:!!popup||trainingOpen});const timer=setInterval(()=>{const next=getStore();
-      const nextSignature=practiceDataKey(next,slots,fleet,{picker:!!popup||trainingOpen});
+    React.useEffect(()=>{if(hidden||busy)return;let previous=getStore(),signature=pickerDataKey(previous);const timer=setInterval(()=>{const next=getStore();
+      const nextSignature=pickerDataKey(next);
       if(next.questState!==previous.questState||nextSignature!==signature){
         previous=next;signature=nextSignature;setRevision(v=>v+1);}},1000);return()=>clearInterval(timer);},[hidden,busy,slots,fleet,popup,trainingOpen]);
     React.useEffect(()=>drag(grid.current,(a,b)=>{
@@ -211,8 +215,10 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     },[trainingOpen,hidden,busy,working]);
     void revision;
     const trainingFit=usePortraitFit(React,trainingShipIds.length,hidden);
+    const enemy=hidden?null:opponentProfile(store,selected),disabled=busy||working;
+    const {forecast,experience,beginForecast}=usePracticeForecast(React,{getStore,getController,store,slots,fleet,
+      opponentId,selected,known:!!enemy?.known,ownFormation:practiceFormation,hidden,busy,working});
     if(hidden)return h('div',{className:'paa-workbench paa-practice','data-kind':'practice',hidden:true});
-    const enemy=opponentProfile(store,selected),disabled=busy||working;
     if(selected)closingEnemy.current=enemy;
     const displayedEnemy=selected?enemy:closingEnemy.current||enemy;
     const filled=slots.filter(Boolean),scheme=W.scheme(slots,fleet),rows=V.fleetRows(store,scheme),rowById=new Map(rows.map(r=>[r.id,r]));
@@ -237,18 +243,6 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const trainingLabel=selectedNames.length?selectedNames.join('、'):t('无特别指定');
     const trainingGraphs=trainingOpen&&Array.isArray(store.const?.$shipgraph)?new Map(store.const.$shipgraph.map(graph=>[Number(graph.api_id),graph])):null;
     let consumption;try{consumption=practiceResources.estimate(store,scheme,{enemy});}catch(_){consumption={status:'unknown',reason:'补给资料不足'};}
-    let forecast=null;
-    if(selected&&filled.length){
-      const key=[slots,selected.id,practiceFormation,fleet],fingerprint=practiceForecastKey(store,slots,selected);
-      if(!forecastCache.current||key.some((part,i)=>part!==forecastCache.current.key[i])){
-        let value=null;if(enemy.known)try{value=practiceForecast.estimate(store,scheme,enemy,{ownFormation:practiceFormation});}catch(_){value={status:'unknown',reason:'战斗资料不足'};}
-        forecastCache.current={key,fingerprint,value};
-      }
-      forecast=forecastCache.current.fingerprint===fingerprint?forecastCache.current.value:
-        {status:'unknown',reason:'对手或舰娘资料已变化，请重新补全或调整编成。'};
-    }
-    let experience=null;
-    if(selected&&filled.length)try{experience=practiceExperience.estimateForecast(store,scheme,selected,forecast);}catch(_){experience={status:'unknown',reason:'经验资料不足'};}
     const colors={S:'#e3bc65',A:'#7bc8a6',B:'#6aa6d8',C:'#d39b69',D:'#d87e80'};
     const forecastSummary=forecast?.status==='estimated'?forecast.rows.slice(0,2).map(row=>`${rankText(row.label)} ${row.percent||t('少于 1')}%`).join(' · '):'';
     const forecastChart=()=>{
@@ -335,20 +329,20 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     };
     const choose=(index,slot)=>{setSearch('');if(slot===undefined){const ship=store.info.ships[slots[index]?.id],type=store.const.$ships[ship?.api_ship_id]?.api_stype;
       setShipType(type!=null?`type:${type}`:'all');setShipSort('level-desc');}else{
-      const current=slot==='ex'?slots[index]?.ex:slots[index]?.slots[slot],category=current>0?W.equipmentOptions(store,slots,index,slot).find(row=>row.id===current)?.categoryId:null;
-      setEquipmentCategory(category==null?'all':String(category));setEquipmentGroup(category==null?'all':equipmentPicker.groupForCategory(category));setEquipmentSort('default');}setPopup({index,slot});};
+      setEquipmentCategory(null);setEquipmentGroup(null);setEquipmentSort('default');}setPopup({index,slot});};
     const replacementShip=popup?.slot===undefined&&slots[popup?.index]?store.info.ships[slots[popup.index].id]:null;
     const replacementType=replacementShip&&store.const.$ships[replacementShip.api_ship_id]?.api_stype;
     const replacementTypeLabel=W.TYPES[replacementType]||store.const.$shipTypes?.[replacementType]?.api_name||'未知舰种';
     const selection={kind:'practice',filters:automaticFilters,fleet};
-    const pickRows=popup?(popup.slot===undefined?W.replacementCandidates(store,slots,popup.index,search,'all',selection,shipPickerCache.current.get(store,selection),{sortFirstFleet:false})
+    const equipmentView=equipmentCache&&!busy?equipmentCache.get(store,slots,search,selection):null;
+    const pickRows=popup&&popup.slot===undefined?W.replacementCandidates(store,slots,popup.index,search,'all',selection,shipPickerCache.current.get(store,selection),{sortFirstFleet:false})
       .filter(row=>(shipType==='all'||(shipType.startsWith('type:')?String(row.typeId)===shipType.slice(5):shipPicker.shipGroup(row.typeId)===shipType))&&shipPicker.matchesLock(store,row.id,shipLock))
       .map(row=>isRemodelSort(shipSort)?{...row,remodelExperience:remodelExperience(store.const.$ships[store.info.ships[row.id]?.api_ship_id],store.info.ships[row.id])}:row)
       .sort((a,b)=>isRemodelSort(shipSort)?compareRemodelExperience(a,b,shipSort==='remodel-exp-desc'):shipSort==='level-asc'?a.level-b.level||a.id-b.id:
-        shipSort==='name'?a.name.localeCompare(b.name,'ja')||b.level-a.level||a.id-b.id:b.level-a.level||a.id-b.id):
-      W.equipmentOptions(store,slots,popup.index,popup.slot,search)):[];
+        shipSort==='name'?a.name.localeCompare(b.name,'ja')||b.level-a.level||a.id-b.id:b.level-a.level||a.id-b.id):[];
     const currentEquipment=popup?.slot!==undefined?(popup.slot==='ex'?slots[popup.index]?.ex:slots[popup.index]?.slots[popup.slot]):null;
     const refreshEquipment=async(next)=>{
+      const acceptForecast=beginForecast();
       const initialStore=getStore(),startSelection={...selectionRef.current},channel=calculationChannel.current;
       const progress=createCalculationProgress();let active=true;
       const publish=value=>{channel.progress=progress.snapshot();channel.value=value;for(const listener of channel.listeners)listener(value);};
@@ -360,12 +354,13 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         const service=getController(),{snapshotId}=service.createSnapshot();
         const held=next.filter(Boolean).map(slot=>({...slot,pin:true}));
         const result=await service.recommendPracticeFleet({snapshotId,fleet,slots:held,opponent:selected,
-          capacity:held.length,trainingShipIds:[],equipmentOnly:true},value=>{if(active)publish(progress.update(value));});
+          capacity:held.length,trainingShipIds:[],equipmentOnly:true,includeForecast:true,ownFormation:practiceFormation},value=>{if(active)publish(progress.update(value));});
         if(selectionRef.current.opponentId!==startSelection.opponentId||selectionRef.current.opponentKey!==startSelection.opponentKey)return;
         const current=getStore();
         if(current.info!==initialStore.info||current.const!==initialStore.const)throw Error('舰队资料已变化，请重新补全');
         const updated=W.withEquipment(next,result.scheme);
         service.preview('fleet',W.scheme(updated,fleet));
+        acceptForecast(updated,result.practiceCombat);
         updateSlots(updated);
       }catch(error){setMessage({error:true,key:'自动配装未完成：{reason}',reason:practiceError(error,'请重新补全')});setMessageCopied('');}
       finally{active=false;clearInterval(progressTimer.current);progressTimer.current=null;setWorking(false);}
@@ -389,7 +384,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const errorActionText=status=>status?.status==='ok'?t('已固定 {name}',status):t(({stale:'舰娘资料已变化，请重新补全',
       expedition:'舰娘正在远征，无法固定',repairing:'舰娘正在入渠，无法固定',family:'草稿已有同舰的其他实例，请先调整',
       full:'舰队草稿已满，请先移除一艘舰娘',position:'任务要求的舰位已占用，请先调整草稿',pool:'请先将该舰加入优先培养名单'})[status?.status]||'舰娘资料已变化，请重新补全');
-    const complete=async()=>{if(disabled||!selected)return;const startSelection={...selectionRef.current};
+    const complete=async()=>{if(disabled||!selected)return;const startSelection={...selectionRef.current},acceptForecast=beginForecast();
       const activeQuestCodes=withoutClaimed(selectedQuests,getStore().questState);
       let completedTasks=[];
       const progress=createCalculationProgress(),channel=calculationChannel.current;
@@ -407,12 +402,14 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         completedTasks=completedSelection(activeQuestCodes,related.tasks);
       }
       const service=getController(),{snapshotId}=service.createSnapshot();
-      const result=await service.recommendPracticeFleet({snapshotId,fleet,slots,opponent:selected,capacity:6,trainingShipIds,...activeQuestCodes.length?{questCodes:activeQuestCodes}: {}},value=>publish(progress.update(value)));
+      const result=await service.recommendPracticeFleet({snapshotId,fleet,slots,opponent:selected,capacity:6,trainingShipIds,includeForecast:true,...activeQuestCodes.length?{questCodes:activeQuestCodes}: {}},value=>publish(progress.update(value)));
       if(activeQuestCodes.length){const current=getStore(),related=practiceTasks({state:current,slots,deckId:fleet,questState:current.questState});
         if(withoutClaimed(activeQuestCodes,current.questState)!==activeQuestCodes){setSelectedQuests(previous=>withoutClaimed(previous,current.questState));return;}
         if(related.status!=='ready'||activeQuestCodes.some(code=>!related.tasks.some(task=>task.code===code)))throw Error('所选任务已变化，请重新选择');}
       if(selectionRef.current.opponentId!==startSelection.opponentId||selectionRef.current.opponentKey!==startSelection.opponentKey)return;
-      const old=new Map(slots.filter(Boolean).map(s=>[s.id,s]));updateSlots(result.scheme.ships.map(s=>({...s,pin:!!old.get(s.id)?.pin,keep:old.get(s.id)?.keep||{}})).concat(Array(Math.max(0,6-result.scheme.ships.length)).fill(null)));setCompletedQuests(completedTasks);
+      const old=new Map(slots.filter(Boolean).map(s=>[s.id,s]));
+      const next=result.scheme.ships.map(s=>({...s,pin:!!old.get(s.id)?.pin,keep:old.get(s.id)?.keep||{}})).concat(Array(Math.max(0,6-result.scheme.ships.length)).fill(null));
+      acceptForecast(next,result.practiceCombat);updateSlots(next);setCompletedQuests(completedTasks);
       if(selectionRef.current.opponentId===startSelection.opponentId&&selectionRef.current.opponentKey===startSelection.opponentKey){
         let recommendation=null;try{recommendation=practiceForecast.recommendFormation(store,result.scheme,enemy);}catch(_){}
         setPracticeFormation(recommendation||'auto');
@@ -561,8 +558,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             metrics(),h('div',{className:'paa-wb-ships',ref:grid},...slots.map(card),calculationOverlay('paa-practice-narrow-overlay'))),
           calculationOverlay()))),
       popup&&popup.slot===undefined?ShipPicker({index:popup.index,rows:pickRows,search,setSearch,shipLock,setShipLock,shipType,setShipType,shipSort,setShipSort,replacementType,replacementTypeLabel,disabled,onClose:()=>setPopup(null),onPick:pick,listRef:popupList,store,kind:'practice'}):
-      popup?EquipmentPicker({index:popup.index,slot:popup.slot,rows:pickRows,search,setSearch,group:equipmentGroup,setGroup:setEquipmentGroup,
-        category:equipmentCategory,setCategory:setEquipmentCategory,sort:equipmentSort,setSort:setEquipmentSort,store,currentEquipment,shipEntry:slots[popup.index],disabled,listRef:popupList,
+      equipmentView&&slots[popup.index]?EquipmentPicker({...equipmentView,index:popup.index,slot:popup.slot,search,setSearch,group:equipmentGroup,setGroup:setEquipmentGroup,
+        category:equipmentCategory,setCategory:setEquipmentCategory,sort:equipmentSort,setSort:setEquipmentSort,currentEquipment,shipEntry:slots[popup.index],disabled,listRef:popupList,
         onClose:()=>setPopup(null),onPick:pick,onClear:()=>pick({id:-1})}):null);
   };
 };
