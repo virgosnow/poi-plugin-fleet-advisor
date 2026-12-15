@@ -111,9 +111,10 @@ test('route details show each damaged ship and its own scenario fraction',()=>{
     enrouteSevere:[{shipId:1,count:4},{shipId:2,count:9},{shipId:3,count:0},{shipId:4,count:33}],nodes:[]};
   const view=render.renderDetails(h,{diagnostics},false,{ships:[{id:1,name:'舰娘甲'},{id:2,name:'舰娘乙'}]});
   const risks=view.children[0].children.find(node=>node?.props?.className==='paa-balance-ship-risks');
-  assert.match(text(risks),/道中各舰大破率参考分支 A→C/);
-  assert.deepEqual(risks.children.slice(1).map(text),['舰娘乙28.1%','舰娘甲12.5%']);
-  assert.deepEqual(risks.children[1].children[1].children,['28.1%']);
+  assert.doesNotMatch(text(risks),/道中各舰大破率|参考分支/);
+  assert.deepEqual(risks.children.map(text),['舰娘乙28.1%','舰娘甲12.5%']);
+  assert.deepEqual(risks.children[0].children[1].children,['28.1%']);
+  assert.equal(view.children[0].children[0].props['data-tooltip'],'参考分支 A→C');
   assert(!text(risks).includes('第 3 舰'));
 });
 

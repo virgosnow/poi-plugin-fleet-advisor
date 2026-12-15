@@ -81,7 +81,6 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[]}={}){
           h('span',{className:'paa-balance-samples'},t('combat.sampleCount',{count:sampleCount})):null):null,
       summaryRow(t('combat.enroute'),stopped),
       shipRisks.length?h('div',{className:'paa-balance-ship-risks'},
-        h('div',{className:'paa-balance-ship-head'},h('span',null,t('combat.shipHeavy')),branchLabel?h('span',null,branchLabel):null),
         ...shipRisks.map(entry=>h('div',{className:'paa-balance-ship-row',key:entry.shipId},
           h('span',{className:'paa-balance-ship-name',title:shipNames.get(entry.shipId)||t('combat.shipPosition',{position:entry.index+1})},shipNames.get(entry.shipId)||t('combat.shipPosition',{position:entry.index+1})),
           h('strong',null,rate(entry.count,sampleCount))))):null,
