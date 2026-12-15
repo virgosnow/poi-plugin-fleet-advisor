@@ -4,43 +4,86 @@ require('../shared_catalog');
 const i18n=require('../../shared/i18n');
 const defaults=require('../../config/computation_settings');
 const formatBytes=bytes=>bytes===null||bytes===undefined?'—':bytes<1024?`${bytes} B`:bytes<1024*1024?`${(bytes/1024).toFixed(1)} KiB`:`${(bytes/1024/1024).toFixed(1)} MiB`;
+const kinds=['results','calculations','gameData','logs'];
+const refreshEvents=new Set(['computationSettings','recommendationCacheCleared','questProgress','sauryHistory']);
+const MERGE_MS=250,FALLBACK_MS=30000;
+function sameStatus(a,b){
+  if(!a||a.busy!==b.busy)return false;
+  if(['threads','expeditionThreads','cacheLimitMiB'].some(key=>a.settings?.[key]!==b.settings?.[key]))return false;
+  return kinds.every(kind=>{
+    const x=a.cache?.[kind],y=b.cache?.[kind];
+    return x===y||x&&y&&x.files===y.files&&x.bytes===y.bytes&&x.error===y.error&&x.writeError===y.writeError;
+  });
+}
 module.exports=(React,{getController})=>{
   const h=React.createElement,feedback=require('./settings_feedback');
-  return function ComputationSettings({active,disabled,onBusyChange}){
+  function ComputationSettings({active,disabled,onBusyChange}){
     const [status,setStatus]=React.useState(null),[pending,setPending]=React.useState(false),[feedbacks,setFeedbacks]=React.useState({});
     const report=(target,kind,text)=>setFeedbacks(previous=>({...previous,[target]:{kind,text}}));
-    const alive=React.useRef(false),working=React.useRef(false),request=React.useRef(0);
+    const alive=React.useRef(false),working=React.useRef(false);
+    const stats=React.useRef({value:status,error:null,version:0,reading:false,again:false}).current;
+    const publish=next=>{stats.value=next;setStatus(next);};
+    const readError=text=>{
+      if(stats.error===text)return;
+      stats.error=text;setFeedbacks(previous=>({...previous,read:text?{kind:'error',text}:undefined}));
+    };
     React.useEffect(()=>{
-      alive.current=true;return()=>{alive.current=false;request.current++;};
+      alive.current=true;return()=>{alive.current=false;};
     },[]);
     React.useEffect(()=>{
-      if(!active)return;
-      let stopped=false;
+      if(!active||disabled)return;
+      const service=getController();let timer=null;
+      // Keep a single scan even across a quick tab switch. Events received
+      // during a scan request one trailing pass; periodic ticks never pile up.
       const refresh=async()=>{
-        if(working.current)return;
-        const id=++request.current;
-        try{const next=await getController().getComputationStatus();if(!stopped&&alive.current&&id===request.current){setStatus(next);setFeedbacks(previous=>({...previous,read:undefined}));}}
-        catch(e){if(!stopped&&alive.current&&id===request.current)report('read','error',e.message);}
+        if(working.current||stats.reading)return;
+        const id=++stats.version;stats.reading=true;stats.again=false;
+        try{
+          const next=await service.getComputationStatus();
+          if(id!==stats.version)return;
+          if(!sameStatus(stats.value,next))publish(next);
+          readError(null);
+        }catch(e){if(id===stats.version)readError(e.message);}
+        finally{stats.reading=false;if(stats.again)stats.schedule?.();}
       };
-      refresh();const timer=setInterval(refresh,3000);
-      return()=>{stopped=true;clearInterval(timer);request.current++;};
-    },[active]);
+      const schedule=()=>{
+        if(working.current||timer!==null)return;
+        if(stats.reading){stats.again=true;return;}
+        timer=setTimeout(()=>{timer=null;refresh();},MERGE_MS);
+      };
+      const cancel=()=>{stats.version++;stats.again=false;clearTimeout(timer);timer=null;};
+      stats.schedule=schedule;stats.cancel=cancel;
+      const stop=service?.subscribe?.(event=>{if(refreshEvents.has(event?.type))schedule();});
+      // Worker queue transitions do not emit service events. Sample only the
+      // in-memory flag and reconcile disk usage once the queue drains.
+      const busyTimer=service?.isComputationBusy&&setInterval(()=>{
+        if(working.current||!stats.value)return;
+        const busy=service.isComputationBusy();
+        if(busy===stats.value.busy)return;
+        publish({...stats.value,busy});if(!busy)schedule();
+      },1000);
+      const fallback=setInterval(()=>{if(timer===null)refresh();},FALLBACK_MS);
+      if(stats.reading)stats.again=true;else refresh();
+      return()=>{cancel();stats.schedule=null;stats.cancel=null;stop?.();clearInterval(busyTimer);clearInterval(fallback);};
+    },[active,disabled]);
     const act=async(target,operation,message)=>{
       if(working.current||disabled)return;
-      working.current=true;request.current++;setPending(true);onBusyChange?.(true);report(target,'pending',t('正在处理…'));
+      if(target.startsWith('clear:')&&getController()?.isComputationBusy?.())return;
+      // The operation returns its own post-maintenance scan. Ignore its early
+      // notifications and invalidate any older scan before applying the result.
+      working.current=true;stats.cancel?.();setPending(true);onBusyChange?.(true);report(target,'pending',t('正在处理…'));
       try{
         const next=await operation();if(!alive.current)return;
-        setStatus(next);
+        publish(next);readError(null);
         if(next.maintenance?.failed||next.maintenance?.error)report(target,'error','部分缓存未能清理：'+(next.maintenance.error||`${next.maintenance.failed} 个文件被占用，请稍后重试。`));
         else report(target,'success',message);
-      }catch(e){if(alive.current)report(target,'error',e.message);}
-      finally{working.current=false;onBusyChange?.(false);if(alive.current)setPending(false);}
+      }catch(e){if(alive.current){report(target,'error',e.message);stats.again=true;}}
+      finally{working.current=false;onBusyChange?.(false);if(alive.current){setPending(false);if(stats.again)stats.schedule?.();}}
     };
     i18n.useLocale(React);const t=i18n.t;
     const value=status?.settings||defaults.normalize(),locked=disabled||pending||!status;
     const change=(patch,target=Object.keys(patch)[0])=>act(target,()=>getController().setComputationSettings(patch),t('已保存，下次计算生效'));
     const clear=kind=>act('clear:'+kind,()=>getController().clearRecommendationCache(kind),t('缓存已清理'));
-    const kinds=['results','calculations','gameData','logs'];
     const total=status?.cache&&kinds.every(k=>Number.isFinite(status.cache[k]?.bytes))?
       kinds.reduce((sum,k)=>sum+status.cache[k].bytes,0):null;
     const hasFiles=kinds.some(k=>status?.cache?.[k]?.files>0);
@@ -74,5 +117,6 @@ module.exports=(React,{getController})=>{
             h('span',{className:'paa-cache-usage','data-tooltip':row?.error||undefined},row?.error?t('读取失败'):row?t('{size} · {n} 个文件',{size:formatBytes(row.bytes),n:row.files}):'—'),
             h('div',{className:'paa-settings-value paa-cache-actions'},h('button',{type:'button',disabled:locked||status?.busy||!row?.files&&!row?.writeError,'aria-label':t('清理{label}缓存',{label:t(label)}),onClick:()=>clear(kind)},t('清理')),feedback(React,feedbacks['clear:'+kind])));
         }))));
-  };
+  }
+  return React.memo?React.memo(ComputationSettings):ComputationSettings;
 };

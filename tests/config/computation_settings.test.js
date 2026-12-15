@@ -200,6 +200,66 @@ test('resource panel saves independent controls, reports failures and clears the
   tree=render(true);assert(control('常规图线程').props.disabled);assert(control('远征线程').props.disabled);assert(control('清理底层计算缓存').props.disabled);assert(!control('启用编成方案缓存'));
 });
 
+function resourcePanel(t){
+  t.mock.timers.enable({apis:['setInterval','setTimeout']});
+  const listeners=new Set(),hooks=[],writes=[],busy=[];let index=0,tree,reads=0;
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
+    useState(initial){const i=index++;if(!(i in hooks))hooks[i]=typeof initial==='function'?initial():initial;
+      return [hooks[i],v=>{writes.push(i);hooks[i]=typeof v==='function'?v(hooks[i]):v;}];},
+    useRef(value){const i=index++;return hooks[i]||(hooks[i]={current:value});},
+    useEffect(run,deps){const i=index++,old=hooks[i];if(!old||deps.some((v,j)=>v!==old.deps[j])){old?.stop?.();hooks[i]={deps,stop:run()};}}};
+  const data={settings:S.normalize(),busy:false,cache:{logs:{files:1,bytes:2}}};
+  const service={subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);},isComputationBusy:()=>data.busy,
+    read:async()=>structuredClone(data),getComputationStatus(){reads++;return this.read();}};
+  const Panel=require('../../src/ui/settings/computation_settings')(React,{getController:()=>service});
+  const render=(active=true,disabled=false)=>{index=0;tree=Panel({active,disabled,onBusyChange:v=>busy.push(v)});};
+  const find=(node,label)=>node&&typeof node==='object'&&(node.props['aria-label']===label?node:node.children.map(c=>find(c,label)).find(Boolean));
+  const unmount=()=>{for(const hook of hooks)hook?.stop?.();};t.after(unmount);
+  return {data,service,listeners,busy,writes,render,unmount,get reads(){return reads;},control:label=>find(tree,label).props,
+    emit:type=>listeners.forEach(fn=>fn({type})),async tick(ms=0){t.mock.timers.tick(ms);await new Promise(resolve=>setImmediate(resolve));}};
+}
+
+test('resource stats coalesce relevant events, keep a slow fallback and suppress identical updates and errors',async t=>{
+  const f=resourcePanel(t);f.render(false);await f.tick(60000);assert.equal(f.reads,0);assert.equal(f.listeners.size,0);
+  f.render();await f.tick();assert.equal(f.reads,1);f.writes.length=0;
+  f.emit('progress');f.emit('language');await f.tick(10000);assert.equal(f.reads,1);
+  for(const type of ['questProgress','sauryHistory','recommendationCacheCleared','computationSettings'])f.emit(type);
+  assert.equal(f.reads,1);await f.tick(500);assert.equal(f.reads,2);assert.deepEqual(f.writes,[]);
+  await f.tick(20000);assert.equal(f.reads,3);assert.deepEqual(f.writes,[]);
+  f.data.cache.logs.writeError='write';f.emit('questProgress');await f.tick(500);assert.equal(f.writes.length,1);
+  f.service.read=async()=>{throw Error('unreadable');};f.emit('sauryHistory');await f.tick(500);
+  assert.equal(f.writes.length,2);f.emit('computationSettings');await f.tick(500);assert.equal(f.writes.length,2);
+  f.service.read=async()=>structuredClone(f.data);f.emit('recommendationCacheCleared');await f.tick(500);
+  assert.equal(f.writes.length,3,'recovery clears the read error without publishing identical stats');
+  const reads=f.reads;f.emit('questProgress');f.render(true,true);await f.tick(60000);assert.equal(f.reads,reads);assert.equal(f.listeners.size,0);
+  f.render();await f.tick();assert.equal(f.reads,reads+1);
+});
+
+test('resource stats queue one trailing scan, ignore stale reads across tabs and cancel work on unmount',async t=>{
+  const f=resourcePanel(t);let resolve;f.service.read=()=>new Promise(ok=>{resolve=ok;});
+  f.render();f.writes.length=0;f.emit('questProgress');f.emit('computationSettings');await f.tick(90000);assert.equal(f.reads,1);
+  resolve(structuredClone(f.data));await f.tick();await f.tick(500);assert.equal(f.reads,2);assert.equal(f.writes.length,1);
+  f.render(false);f.render();assert.equal(f.reads,2);resolve({...f.data,busy:true});await f.tick();await f.tick(500);
+  assert.equal(f.reads,3);assert.equal(f.writes.length,1,'previous tab activation cannot publish');
+  f.emit('questProgress');f.unmount();resolve({...f.data,busy:true});await f.tick();await f.tick(60000);
+  assert.equal(f.listeners.size,0);assert.equal(f.writes.length,1);assert.equal(f.reads,3);
+});
+
+test('resource busy state updates without a disk scan; save and clear supersede delayed stats and their own early events',async t=>{
+  const f=resourcePanel(t);f.render();await f.tick();f.render();const clear=()=>f.control('清理日志缓存');
+  assert(!clear().disabled);f.data.busy=true;let cleared=0;
+  f.service.clearRecommendationCache=async()=>{cleared++;f.emit('recommendationCacheCleared');f.data.cache.logs={files:0,bytes:0};return structuredClone(f.data);};
+  await clear().onClick();assert.equal(cleared,0,'the click checks for a newly queued job');
+  await f.tick(1000);f.render();assert(clear().disabled);assert.equal(f.reads,1);
+  f.data.busy=false;await f.tick(1000);f.render();assert(!clear().disabled);await f.tick(500);assert.equal(f.reads,2);
+  const stale=structuredClone(f.data);let resolve;f.service.read=()=>new Promise(ok=>{resolve=ok;});f.emit('questProgress');await f.tick(500);assert.equal(f.reads,3);
+  f.service.setComputationSettings=async patch=>{f.emit('computationSettings');Object.assign(f.data.settings,patch);return structuredClone(f.data);};
+  await f.control('常规图线程').onChange({target:{value:'4'}});f.render();await clear().onClick();f.render();
+  resolve(stale);await f.tick();await f.tick(2000);f.render();
+  assert.equal(f.control('常规图线程').value,4);assert.equal(cleared,1);assert(clear().disabled);
+  assert.equal(f.reads,3);assert.deepEqual(f.busy,[true,false,true,false]);
+});
+
 test('expedition worker uses one child by default, no child in serial mode or on paired cache hits',async t=>{
   const dir=directory(t),hook=path.join(dir,'probe.cjs'),store=require('../helpers/workbench_fixture')();
   fs.writeFileSync(hook,`const w=require('worker_threads');if(w.workerData?.probe){const stats=new Int32Array(w.workerData.probe),Native=w.Worker;w.Worker=function(file,options){const child=new Native(file,options);if(options.workerData?.kind==='expedition-goal'){Atomics.add(stats,0,1);const n=Atomics.add(stats,1,1)+1;Atomics.store(stats,2,Math.max(n,Atomics.load(stats,2)));child.once('exit',()=>{Atomics.sub(stats,1,1);Atomics.add(stats,3,1);});}return child;};}`);
