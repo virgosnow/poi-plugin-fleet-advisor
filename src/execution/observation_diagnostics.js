@@ -7,7 +7,15 @@ const fields=new Set(['valid','reason','mode','category','primary','activePage',
   'sourceCount','visibleRows','pageValid','filterDetail','sourceIdsValid','modeReady','empty',
   'snapshotValid','snapshotVersion','blocked','targetFleetMatched','slotMatched','targetControlCount',
   'targetAttached','targetVisible','targetRendered','targetEnabled','targetUnclipped','filterCount',
-  'filterValid','sortValid','identitiesValid']);
+  'filterValid','sortValid','identitiesValid','sourceCenterCovered','destinationCenterCovered']);
+// A drag may fail before any request exists. Keep the last checked geometry,
+// not the native widget, instance IDs, inventory or input payload.
+function baseDragSummary(reading){
+  const point=p=>Number.isFinite(p?.x)&&Number.isFinite(p.y)?{x:p.x,y:p.y}:null;
+  const covered=value=>typeof value==='boolean'?value:null;
+  return {source:point(reading?.source),destination:point(reading?.destination),
+    sourceCenterCovered:covered(reading?.sourceCenterCovered),destinationCenterCovered:covered(reading?.destinationCenterCovered)};
+}
 function observationSummary(value,depth=0){
   if(depth>4)return undefined;
   if(value===null||typeof value==='boolean')return value;
@@ -28,6 +36,7 @@ function attachDiagnostics(error,diagnostic){
 function observationTimeout(kind,arg,{elapsedMs,attempts,stableFrames,last,previous,accepted,late,captureMs,observeMs,captureBreakdown,slowCaptures}){
   const checks=(kind==='batch'?arg?.checks||[]:[{kind}]).map((c,i)=>({kind:c.kind,
     observed:observationSummary(kind==='batch'?last?.results?.[i]:last)}));
+  if(kind==='airbase-swap')checks[0].drag=baseDragSummary(last);
   return attachDiagnostics(Object.assign(new Error('Observation timed out: '+kind),{code:'OBSERVATION_TIMEOUT'}),{
     kind,elapsedMs:Math.round(elapsedMs),captureMs:Math.round(captureMs),observeMs:Math.round(observeMs),attempts,stableFrames,
     cause:late?'deadline-exceeded':accepted?'not-stable':last?.valid?'expectation-mismatch':'recognition-failed',
@@ -51,4 +60,4 @@ function equipmentSelectionFailure(error,context){
   enriched.stack=error.stack.split('\nObservation diagnostics:')[0].replace(error.message,enriched.message);
   return attachDiagnostics(enriched,{...d,phase:'equipment-row-selection',target:context,issues});
 }
-module.exports={observationSummary,observationTimeout,equipmentSelectionFailure};
+module.exports={observationSummary,observationTimeout,equipmentSelectionFailure,baseDragSummary};

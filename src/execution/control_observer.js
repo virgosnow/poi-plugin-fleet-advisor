@@ -33,6 +33,27 @@ function shipPickerDiagnostic(s,arg,details={}){
     filterCount:Array.isArray(o?.filters)?o.filters.length:null,filterValid:details.filterValid??null,
     sortValid:details.sortValid??null,identitiesValid:details.identitiesValid??null};
 }
+// Only the reader can verify the native supply hit areas and clipping masks.
+// A background center (control.point) is never a substitute for clickPoint.
+function squadronClickPoint(c){
+  const p=c?.clickPoint,b=c?.bounds;
+  if(!ready(c)||!p||!b||![p.x,p.y,b.left,b.right,b.top,b.bottom].every(Number.isFinite)||
+    p.x<0||p.x>=1200||p.y<0||p.y>=720||p.x<=b.left||p.x>=b.right||p.y<=b.top||p.y>=b.bottom||
+    c.centerCovered===true&&p.x===c.point.x&&p.y===c.point.y)return null;
+  return {x:p.x,y:p.y};
+}
+function airbaseSwapPoints(a,arg){
+  const endpoint=slot=>{
+    const rows=Array.isArray(a?.slots)?a.slots.filter(row=>row?.slotId===slot):[];
+    const c=rows.length===1?rows[0].control:null;
+    const covered=typeof c?.centerCovered==='boolean'?c.centerCovered:null;
+    const verified=c?.id==='airbase.slot.'+slot&&c.slot===slot&&c.area===arg.area&&c.base===arg.base&&
+      c.rendered===true&&c.unclipped===true&&covered!==null;
+    return {point:verified?squadronClickPoint(c):null,covered};
+  };
+  const from=endpoint(arg.from),to=endpoint(arg.to);
+  return {source:from.point,destination:to.point,sourceCenterCovered:from.covered,destinationCenterCovered:to.covered};
+}
 function baseSlotsMatch(a,store,arg,after=false){
   const bases=(store?.info?.airbase||[]).filter(row=>row.api_area_id===arg.area&&row.api_rid===arg.base),observed=bases[0]?.api_plane_info||[];
   return bases.length===1&&Array.isArray(arg.beforeSlots)&&arg.beforeSlots.length===4&&
@@ -80,6 +101,7 @@ function observeControls(snapshot,kind,arg={},store){
   checkInterruption(snapshot);
   if(!snapshot?.valid||snapshot.blocked||snapshot.version!==1){
     const result=invalid(snapshot?.reason||'Game controls unavailable');
+    if(kind==='airbase-swap')return {...result,...airbaseSwapPoints(snapshot?.airbase,arg)};
     return kind==='picker'?{...result,picker:shipPickerDiagnostic(snapshot,arg)}:result;
   }
   const s=snapshot,e=s.equipment,o=s.organization;
@@ -213,10 +235,8 @@ function observeControls(snapshot,kind,arg={},store){
     if(arg.sourceBase?!crossBaseAvailable(a,store,arg):!baseStockAvailable(store,arg.itemId,arg.verifiedInventory))
       return invalid('Aircraft is not confirmed free or the destination is not ready');
     if(kind==='airbase-slot'){
-      const slot=a.slots.find(row=>row.slotId===arg.slot);
-      const c=slot?.control,p=c?.clickPoint,b=c?.bounds;
-      return ready(c)&&p&&b&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>b.left&&p.x<b.right&&p.y>b.top&&p.y<b.bottom?
-        {valid:true,point:p}:invalid('Squadron side control unavailable');
+      const point=squadronClickPoint(a.slots.find(row=>row.slotId===arg.slot)?.control);
+      return point?{valid:true,point}:invalid('Squadron side control unavailable');
     }
     if(kind==='airbase-selection')return a.slot===arg.slot&&a.itemId===arg.itemId&&ready(a.commit)?
       {valid:true,point:a.commit.point}:invalid('Exact base aircraft confirmation unavailable');
@@ -248,9 +268,12 @@ function observeControls(snapshot,kind,arg={},store){
       Number.isInteger(arg.mode)&&arg.mode>=0&&arg.mode<=4&&Number.isSafeInteger(arg.itemId)&&arg.itemId>0&&
       Number.isSafeInteger(targetId)&&targetId>=0&&targetId!==arg.itemId&&
       arg.from!==arg.to&&all&&bases.length===1&&source.length===1&&target.length===1&&
-      src?.itemId===arg.itemId&&src.state===1&&dst?.itemId===targetId&&dst.state===targetState&&ready(src.control)&&ready(dst.control)&&
+      src?.itemId===arg.itemId&&src.state===1&&dst?.itemId===targetId&&dst.state===targetState&&
       source[0].api_slotid===arg.itemId&&source[0].api_state===1&&target[0].api_slotid===targetId&&target[0].api_state===targetState;
-    return valid?{valid:true,source:src.control.point,destination:dst.control.point}:invalid('Base aircraft or destination is not confirmed');
+    const points=airbaseSwapPoints(a,arg),{source:from,destination:to}=points;
+    if(!valid)return {...invalid('Base aircraft or destination is not confirmed'),...points};
+    if(!from||!to||from.x===to.x&&from.y===to.y)return {...invalid('Safe squadron drag endpoints unavailable'),...points};
+    return {valid:true,...points};
   }
   if(kind==='airbase-swap-done'){
     const a=s.airbase,bases=(store?.info?.airbase||[]).filter(row=>row.api_area_id===arg.area&&row.api_rid===arg.base),observed=bases[0]?.api_plane_info||[];
@@ -468,11 +491,13 @@ class ControlObserver{
   async prepareDrag({mutation}){
     if(this.closed)throw Error('Control observer stopped');
     const arg=this.intent.airbaseDrag,s=await this.host.readControls();checkInterruption(s);
+    if(this.closed)throw Error('Control observer stopped');
     if(!arg||mutation?.path!=='api_req_air_corps/set_plane'||mutation.area!==arg.area||mutation.base!==arg.base||
       mutation.slot!==arg.to||mutation.item!==arg.itemId)throw controlUnavailable('Base drag intent does not match mutation');
     const result=observeControls(s,'airbase-swap',arg,this.host.getStore());
-    if(!result.valid)throw controlUnavailable('Base drag precondition changed: '+result.reason);
-    return {source:result.source,destination:result.destination};
+    if(!result.valid)throw Object.assign(controlUnavailable('Base drag precondition changed: '+result.reason),{airbaseSwap:result});
+    const {source,destination,sourceCenterCovered,destinationCenterCovered}=result;
+    return {source,destination,sourceCenterCovered,destinationCenterCovered};
   }
   releaseFrame(){}
   async dispose(){this.closed=true;this.intent={};}

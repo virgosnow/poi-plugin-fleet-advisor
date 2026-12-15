@@ -1,5 +1,5 @@
 'use strict';
-const {observationTimeout}=require('./observation_diagnostics');
+const {observationTimeout,baseDragSummary}=require('./observation_diagnostics');
 const {TransitionTiming}=require('./transition_timing');
 const {OPERATION_WAITS}=require('../config/experimental_settings');
 
@@ -246,16 +246,24 @@ class Session {
     this.check();
     } catch(error) {throw this.fail(error);} finally {this.busy=false;}
   }
-  async drag(mutation){
+  async drag(mutation,{sourceSlot,onWaiting}={}){
     this.check();
     if(this.busy||this.pendingMutation||!this.controlMode||typeof this.observer.prepareDrag!=='function'||typeof this.host.drag!=='function'||!mutation)
       throw new Error('Base drag is unavailable');
     this.busy=true;this.lastFrame=null;this.observer.releaseFrame?.();
+    const record=(stage,reading)=>{
+      try{this.onDiagnostic({phase:'land-base',operation:'swap',stage,base:mutation.base,sourceSlot,slot:mutation.slot,
+        ...baseDragSummary(reading)});}catch(_){}
+    };
     try{
       const started=this.now();this.metrics.controlReads++;
-      const points=await this.bounded(this.observer.prepareDrag({mutation}));this.check();
-      this.pendingMutation=true;
-      await this.bounded(this.host.drag({...points,mutation,actionId:++this.actionId}));
+      let points;
+      try{points=await this.bounded(this.observer.prepareDrag({mutation}));}
+      catch(error){record('preflight-rejected',error.airbaseSwap);throw error;}
+      record('preflight',points);
+      this.check();this.pendingMutation=true;
+      await this.bounded(this.host.drag({source:points.source,destination:points.destination,mutation,actionId:++this.actionId,
+        onWaiting:()=>{if(!this.abort.signal.aborted)onWaiting?.();}}));
       this.lastInput={action:this.actionId,at:this.now(),kind:'drag',path:mutation.path,probed:false};
       this.metrics.inputMs+=this.now()-started;this.metrics.inputs++;
       if(this.operationWaitMs)await this.wait(this.operationWaitMs);

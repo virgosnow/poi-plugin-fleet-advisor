@@ -3,6 +3,34 @@ const {planLandBases,assertExecutable}=require('../domain/fleet/land_base_execut
 const {baseInventory}=require('../domain/fleet/land_base_inventory');
 const {enterScreen}=require('./navigation');
 
+// Only operation and position metadata belongs in progress and local logs.
+// Never forward the plan, inventory or request parameters to either sink.
+function reportBase(session,step,stage,detail){
+  const event={phase:'land-base',...step,stage};
+  try{session.onDiagnostic?.({...event,...detail});}catch(_){}
+  if(stage!=='confirmed'&&stage!=='failed')session.onProgress?.(event);
+}
+function prepareChange(session,step){
+  reportBase(session,step,'prepare');
+  return async(input,kind,context,timeoutMs=10000)=>{
+    let during='submit';
+    try{
+      // The host returns only when it observes the matching native request.
+      // A missing request and a missing state update are different failures.
+      reportBase(session,step,during);
+      await input(()=>{during='waiting';reportBase(session,step,during);});
+      during='confirm';reportBase(session,step,during);
+      const done=await session.until(kind,context,reading=>reading.valid,timeoutMs);
+      session.confirmMutation();
+      reportBase(session,step,'confirmed');
+      return done;
+    }catch(error){
+      reportBase(session,step,'failed',{during,code:error.code||'EXECUTION_FAILED'});
+      throw error;
+    }
+  };
+}
+
 async function navigateBase(session,area,stage,controlId){
   const c=await session.until('airbase-navigation',{stage,area},reading=>reading.valid,6000);
   await session.input(c.point.x,c.point.y,undefined,'click',{settleMs:0,controlId});
@@ -29,6 +57,7 @@ async function openBaseFromArea(session,area,base){
 async function enterBase(session,area,base){
   if(!session.controlMode||!Number.isSafeInteger(area)||!Number.isSafeInteger(base))throw Error('基地控件识别不可用');
   await enterScreen(session,'home');
+  reportBase(session,{base,operation:'open'},'prepare');
   const navigate=(stage,controlId)=>navigateBase(session,area,stage,controlId);
   await navigate('sortie','airbase.nav.sortie');
   await navigate('choose-sortie','airbase.nav.choose-sortie');
@@ -52,13 +81,10 @@ async function swapAircraftPositions(session,context){
     !Number.isSafeInteger(to)||from<1||from>4||to<1||to>4||from===to||!Number.isSafeInteger(itemId)||itemId<=0||
     !Number.isSafeInteger(targetItemId)||targetItemId<0||targetItemId===itemId)
     throw Error('基地飞机移动目标无效');
+  const submit=prepareChange(session,{base,operation:'swap',sourceSlot:from,slot:to});
   await session.until('airbase-swap',context,reading=>reading.valid,6000);
   const mutation={path:'api_req_air_corps/set_plane',area,base,slot:to,item:itemId};
-  await session.drag(mutation);
-  // A matching request alone does not prove success; wait for both the game
-  // model and poi store to agree. A timeout never repeats the submission.
-  await session.until('airbase-swap-done',context,reading=>reading.valid,10000);
-  session.confirmMutation();
+  await submit(onWaiting=>session.drag(mutation,{sourceSlot:from,onWaiting}),'airbase-swap-done',context);
   return {ok:true,changed:1};
 }
 function moveAircraftToEmptySlot(session,context){
@@ -72,6 +98,7 @@ async function changeBaseAction(session,{area,base,currentMode,mode}={}){
   if(!Number.isSafeInteger(area)||!Number.isSafeInteger(base)||!Number.isInteger(currentMode)||currentMode<0||currentMode>4||
     !Number.isInteger(mode)||mode<0||mode>4)throw Error('基地行动方式无效');
   if(currentMode===mode)return {ok:true,changed:0};
+  const submit=prepareChange(session,{base,operation:'mode'});
   await session.until('airbase-action-start',{area,base,mode:currentMode},reading=>reading.valid,6000);
   let current=currentMode;
   while(current!==mode){
@@ -93,9 +120,8 @@ async function changeBaseAction(session,{area,base,currentMode,mode}={}){
   }
   // The observer rechecks every other base and pending name immediately
   // before it permits the close control to submit the single pinned request.
-  await session.input(600,360,{path:'api_req_air_corps/set_action',area,base,mode},'click',{settleMs:0,controlId:'airbase.close'});
-  await session.until('airbase-action-done',{area,base,mode},reading=>reading.valid,10000);
-  session.confirmMutation();
+  await submit(()=>session.input(600,360,{path:'api_req_air_corps/set_action',area,base,mode},'click',
+    {settleMs:0,controlId:'airbase.close'}),'airbase-action-done',{area,base,mode});
   session.landBaseLocalEditPending=false;
   return {ok:true,changed:1};
 }
@@ -106,6 +132,9 @@ async function placeStockAircraft(session,context){
   const {area,base,slot,itemId}=context||{};
   if(!Number.isSafeInteger(area)||!Number.isSafeInteger(base)||!Number.isSafeInteger(slot)||slot<1||slot>4||
     !Number.isSafeInteger(itemId)||itemId<=0)throw Error('基地飞机配置目标无效');
+  const submit=prepareChange(session,context.sourceBase?
+    {base,operation:'crossSwap',sourceBase:context.sourceBase,sourceSlot:context.sourceSlot,slot}:
+    {base,operation:'set',slot});
   if(context.resumePicker!==true){
     const open=await session.until('airbase-slot',context,reading=>reading.valid,6000);
     await session.input(open.point.x,open.point.y,undefined,'click',{settleMs:0,controlId:'airbase.slot.'+slot});
@@ -147,10 +176,9 @@ async function placeStockAircraft(session,context){
   const row=await session.until('airbase-row',rowContext,reading=>reading.valid,6000);
   await session.input(row.point.x,row.point.y,undefined,'click',{settleMs:0,controlId:'airbase.row.'+list.targetRow});
   const confirmation=await session.until('airbase-selection',context,reading=>reading.valid,6000);
-  await session.input(confirmation.point.x,confirmation.point.y,
-    {path:'api_req_air_corps/set_plane',area,base,slot,item:itemId},'click',{settleMs:0,controlId:'airbase.confirm'});
-  const done=await session.until('airbase-stock-done',context,reading=>reading.valid,10000);
-  session.confirmMutation();
+  const done=await submit(()=>session.input(confirmation.point.x,confirmation.point.y,
+    {path:'api_req_air_corps/set_plane',area,base,slot,item:itemId},'click',{settleMs:0,controlId:'airbase.confirm'}),
+    'airbase-stock-done',context);
   return {ok:true,changed:1,state:done.state};
 }
 
@@ -188,11 +216,10 @@ async function supplyOpenBase(session,{area,base,mode}={}){
   const slots=beforeSlots.filter(p=>p.state===1&&p.count<p.maxCount).map(p=>p.slotId);
   if(!slots.length)return {changed:0};
   const context={area,base,mode,beforeSlots,slots};
+  const submit=prepareChange(session,{base,operation:'supply'});
   const control=await session.until('airbase-supply',context,reading=>reading.valid,6000);
-  await session.input(control.point.x,control.point.y,{path:'api_req_air_corps/supply',area,base,slots},'click',
-    {settleMs:0,controlId:'airbase.supply-all'});
-  await session.until('airbase-supply-done',context,reading=>reading.valid,15000);
-  session.confirmMutation();
+  await submit(()=>session.input(control.point.x,control.point.y,{path:'api_req_air_corps/supply',area,base,slots},'click',
+    {settleMs:0,controlId:'airbase.supply-all'}),'airbase-supply-done',context,15000);
   return {changed:1};
 }
 

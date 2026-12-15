@@ -42,6 +42,9 @@ function readControlSnapshot(){
     if(own(o,'slotIconDelete'))return geometry(own(o,'slotIconDelete'));
     if(own(o,'_state_sprite'))return geometry(own(o,'_state_sprite'));
     if(own(o,'_rid_out'))return geometry(own(o,'_rid_out'));
+    return ownGeometry(o);
+  };
+  const ownGeometry=o=>{
     const m=own(own(o,'transform'),'worldTransform');let box=own(o,'hitArea');
     if(!box){const data=own(o,'graphicsData');if(Array.isArray(data)&&data.length===1)box=own(data[0],'shape');}
     if(box&&Number.isFinite(own(box,'radius'))){const radius=own(box,'radius');box={x:own(box,'x')-radius,y:own(box,'y')-radius,width:2*radius,height:2*radius};}
@@ -188,20 +191,28 @@ function readControlSnapshot(){
       a.tabs=children(own(airPanel,'_tabs')).filter(row=>Number.isInteger(own(row,'_airunit_id')))
         .map(row=>airControl('airbase.tab.'+own(row,'_airunit_id'),row,own(row,'_bg'),{area,base:own(row,'_airunit_id')}));
       a.slots=a.slots.map((row,i)=>{
-        const node=own(nativeSlots[i],'_bg'),state=connected(node),g=geometry(node),events=own(node,'_events')||{};
+        const node=own(nativeSlots[i],'_bg'),state=connected(node),g=ownGeometry(node),events=own(node,'_events')||{};
         const exposed=!!g&&unclipped(node,g.point)&&g.point.x>=0&&g.point.x<1200&&g.point.y>=0&&g.point.y<720;
-        // The per-squadron supply button overlays the middle of the slot.
-        // Pick a left-side point only if the rendered supply button's bounds
-        // prove it cannot intercept the click. Keep the center for dragging.
-        const supply=own(nativeSlots[i],'_supply_btn'),supplyState=connected(supply);
-        const blockers=children(supply).filter(child=>connected(child).rendered).map(geometry);
+        // A visible supply button can intercept even when transparent. Check
+        // its own hit area as well as the visible sprites of a native container.
+        const supply=own(nativeSlots[i],'_supply_btn'),visible=active(supply);
+        const blockers=children(supply).filter(active).map(child=>own(child,'hitArea')?ownGeometry(child):geometry(child));
+        if(own(supply,'hitArea')||own(supply,'_texture')||own(supply,'graphicsData'))blockers.push(ownGeometry(supply));
+        const covered=(point,padding=0)=>{
+          if(!Number.isFinite(point?.x)||!Number.isFinite(point.y))return null;
+          if(!visible)return false;
+          if(!blockers.length||blockers.some(box=>!box||!Object.values(box.bounds).every(Number.isFinite)))return null;
+          return blockers.some(({bounds:b})=>point.x>=b.left-padding&&point.x<=b.right+padding&&point.y>=b.top-padding&&point.y<=b.bottom+padding);
+        };
+        // Only this verified interior point may be used for either a picker
+        // click or a drag endpoint. A rotated/skewed AABB is not a hit area.
+        const m=own(own(node,'transform'),'worldTransform');
         const candidate=g&&{x:g.bounds.left+(g.bounds.right-g.bounds.left)*0.2,y:g.point.y};
-        const clear=!!candidate&&(!supplyState.rendered||blockers.length>0&&blockers.every(box=>box&&
-          !(candidate.x>=box.bounds.left&&candidate.x<=box.bounds.right&&candidate.y>=box.bounds.top&&candidate.y<=box.bounds.bottom)));
-        const side=!!candidate&&candidate.x>g.bounds.left+1&&candidate.x<g.bounds.right-1&&
+        const side=!!candidate&&own(m,'b')===0&&own(m,'c')===0&&candidate.x>g.bounds.left+1&&candidate.x<g.bounds.right-1&&
           candidate.y>g.bounds.top+1&&candidate.y<g.bounds.bottom-1&&candidate.x>=0&&candidate.x<1200&&candidate.y>=0&&candidate.y<720&&
-          clear&&unclipped(node,candidate);
-        const c={id:'airbase.slot.'+(i+1),...state,...(g||{}),...(side?{clickPoint:candidate}:{}),unclipped:exposed,enabled:exposed&&state.enabled&&Object.hasOwn(events,'pointerdown'),area,base,slot:i+1};
+          covered(candidate,1)===false&&unclipped(node,candidate);
+        const c={id:'airbase.slot.'+(i+1),...state,...(g||{}),centerCovered:covered(g?.point),...(side?{clickPoint:candidate}:{}),
+          unclipped:exposed,enabled:exposed&&state.enabled&&Object.hasOwn(events,'pointerdown'),area,base,slot:i+1};
         if(c.attached)result.controls.push(c);return {...row,control:c};
       });
     }else if(a.phase==='confirm'){

@@ -37,6 +37,16 @@ test('late valid observation reports the expired deadline instead of false recog
     assert.equal(e.message,'Observation timed out: screen');assert.equal(e.diagnostics.cause,'deadline-exceeded');return true;
   });
 });
+test('a blocked base drag records only the checked geometry, not the full control or inventory',async()=>{
+  const session=fixture(()=>({valid:false,sourceCenterCovered:true,destinationCenterCovered:null,
+    source:{x:470,y:186,inventory:'private'},destination:null,sourceId:91001,plane:'private'}));
+  await assert.rejects(session.until('airbase-swap',{from:1,to:2,itemId:91001},undefined,160),error=>{
+    const check=error.diagnostics.checks[0];
+    assert.equal(check.observed.sourceCenterCovered,true);assert.equal(check.observed.destinationCenterCovered,null);
+    assert.deepEqual(check.drag,{source:{x:470,y:186},destination:null,sourceCenterCovered:true,destinationCenterCovered:null});
+    assert.doesNotMatch(error.stack,/91001|private|inventory/);return true;
+  });
+});
 test('summary enforces field, array, string and nesting bounds',()=>{
   const value={valid:false,reason:'x'.repeat(500),labels:Array(100).fill(1),password:'hidden',page:{page:{page:{page:{page:{secret:'hidden'}}}}}};
   const summary=observationSummary(value);assert.equal(summary.reason.length,160);assert.equal(summary.labels.length,8);

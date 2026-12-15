@@ -153,7 +153,7 @@ class PoiHost {
     } catch(error) {this.fail(error.message);throw error;}
     finally {this.inputBusy=false;}
   }
-  async drag({source,destination,mutation,actionId}) {
+  async drag({source,destination,mutation,actionId,onWaiting}) {
     this.check();
     const point=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=0&&p.x<1200&&p.y>=0&&p.y<720;
     if(this.inputBusy||!point(source)||!point(destination)||!mutation||
@@ -171,9 +171,11 @@ class PoiHost {
       }
       await this.command('Input.dispatchMouseEvent',{type:'mouseReleased',...destination,button:'left',buttons:0,clickCount:1});pressed=false;
       const deadline=this.now()+10000;
+      if(this.monitor.matchedAction!==actionId){this.check(false);onWaiting?.();}
       while(this.monitor.matchedAction!==actionId){
         this.check(false);
-        if(this.now()>=deadline)throw new Error('No matching base request; submission will not be retried');
+        if(this.now()>=deadline)throw Object.assign(new Error('No matching base request; submission will not be retried'),
+          {code:'LAND_BASE_REQUEST_TIMEOUT'});
         await new Promise(resolve=>setTimeout(resolve,10));
       }
       this.check(false);

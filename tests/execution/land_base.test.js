@@ -1,10 +1,26 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {openBaseFromArea,selectBase,moveAircraftToEmptySlot,swapAircraftPositions,changeBaseAction,placeStockAircraft,exchangeBaseAircraft,supplyOpenBase,configureOpenBase}=require('../../src/execution/land_base');
+const {enterBase,openBaseFromArea,selectBase,moveAircraftToEmptySlot,swapAircraftPositions,changeBaseAction,placeStockAircraft,exchangeBaseAircraft,supplyOpenBase,configureOpenBase}=require('../../src/execution/land_base');
 const {ControlObserver}=require('../../src/execution/control_observer');
 const {Session}=require('../../src/execution/session');
 const context={area:6,base:3,from:3,to:4,itemId:7,mode:2,beforeSlots:[
   {slotId:1,itemId:5,state:2},{slotId:2,itemId:0,state:0},{slotId:3,itemId:7,state:1},{slotId:4,itemId:0,state:0}]};
+test('base re-entry replaces the return-home progress only after home is confirmed',async()=>{
+  const events=[];let returned=false;
+  const session={controlMode:true,onProgress:event=>events.push(event),until:async(kind,arg,predicate)=>{
+    if(kind==='screen'){
+      if(returned)assert.equal(events.at(-1).phase,'return-home');
+      const screen=returned?{valid:true,mode:'home'}:{valid:true,mode:'port-return',returnButton:{x:62,y:58}};
+      assert(predicate(screen));return screen;
+    }
+    if(kind==='airbase-navigation')assert.equal(events.at(-1).operation,'open');
+    return {valid:true,area:6,base:2,point:{x:20,y:30}};
+  },input:async(_x,_y,mutation,_kind,options)=>{
+    assert.equal(mutation,undefined);if(options.controlId==='navigate.home')returned=true;
+  }};
+  await enterBase(session,6,2);
+  assert.deepEqual(events,[{phase:'return-home'},{phase:'land-base',base:2,operation:'open',stage:'prepare'}]);
+});
 test('switching bases verifies the current panel, a clean target tab and the resulting panel',async()=>{
   const calls=[],session={controlMode:true,until:async(kind,arg,predicate)=>{
     calls.push([kind,arg]);const result={valid:true,area:6,base:arg.base||1,point:{x:10,y:20}};assert(predicate(result));return result;},
@@ -43,13 +59,58 @@ test('an occupied same-base swap uses the target instance and the same exact gam
   assert.deepEqual(calls,['airbase-swap',{path:'api_req_air_corps/set_plane',area:6,base:3,slot:4,item:7},'airbase-swap-done','confirm']);
   assert.throws(()=>moveAircraftToEmptySlot(session,swap),/不是空槽/);
 });
+test('a 6-5 swap reports both slots, the checked drag points and the exact failed stage without retrying',async()=>{
+  const beforeSlots=[1,2,3,4].map(slotId=>({slotId,itemId:91000+slotId,state:1}));
+  const ctx={area:6,base:2,mode:1,from:1,to:2,itemId:91001,targetItemId:91002,beforeSlots};
+  const key={phase:'land-base',base:2,operation:'swap',sourceSlot:1,slot:2};
+  for(const outcome of ['blocked','no-request','unconfirmed','success']){
+    const events=[],records=[],sent=[];let now=0;
+    const points={source:{x:470,y:186,extra:'private'},destination:{x:470,y:286},sourceCenterCovered:true,destinationCenterCovered:false};
+    const observer={read:async kind=>{
+      if(kind==='airbase-swap-done'&&outcome==='unconfirmed')throw Error('state uncertain');
+      return {valid:true};
+    },prepareDrag:async()=>{
+      if(outcome==='blocked')throw Object.assign(Error('changed'),{code:'CONTROL_RECOGNITION_UNAVAILABLE',
+        airbaseSwap:{...points,source:null,sourceCenterCovered:null,private:'private'}});
+      return points;
+    }};
+    const host={check(){},cancel(){},async drag(input){
+      sent.push(input);assert.equal(events.at(-1).stage,'submit');
+      if(outcome!=='success')input.onWaiting();
+      if(outcome==='no-request')throw Object.assign(Error('no request'),{code:'LAND_BASE_REQUEST_TIMEOUT'});
+    }};
+    const session=new Session(host,observer,{now:()=>now,onProgress:e=>events.push(e),onDiagnostic:e=>records.push(e)});
+    session.wait=async ms=>{now+=ms;};
+    if(outcome==='success')await swapAircraftPositions(session,ctx);
+    else await assert.rejects(swapAircraftPositions(session,ctx),/changed|no request|state uncertain/);
+    const observed=['unconfirmed','success'].includes(outcome);
+    const stages=['prepare','submit'];
+    if(outcome==='unconfirmed'||outcome==='no-request')stages.push('waiting');
+    if(observed)stages.push('confirm');
+    assert.deepEqual(events,stages.map(stage=>({...key,stage})));
+    assert.equal(sent.length,outcome==='blocked'?0:1);
+    assert.equal(session.pendingMutation,['no-request','unconfirmed'].includes(outcome));
+    assert.equal(session.metrics.confirmedMutations||0,outcome==='success'?1:0);
+    const drag=records.find(row=>row.stage===(outcome==='blocked'?'preflight-rejected':'preflight'));
+    assert.equal(drag.sourceSlot,1);assert.equal(drag.slot,2);
+    assert.deepEqual(drag.source,outcome==='blocked'?null:{x:470,y:186});assert.deepEqual(drag.destination,{x:470,y:286});
+    assert.equal(drag.sourceCenterCovered,outcome==='blocked'?null:true);assert.equal(drag.destinationCenterCovered,false);
+    assert.equal(records.at(-1).stage,outcome==='success'?'confirmed':'failed');
+    if(outcome!=='success')assert.equal(records.at(-1).during,stages.at(-1));
+    if(outcome==='no-request')assert.equal(records.at(-1).code,'LAND_BASE_REQUEST_TIMEOUT');
+    assert.doesNotMatch(JSON.stringify([events,records]),/9100|private|itemId|beforeSlots/);
+  }
+});
+
 test('base action cycles locally and submits exactly once when the panel closes',async()=>{
   const calls=[],point={x:10,y:20};let mode=0;
   const session={until:async(kind,arg,predicate)=>{calls.push(kind);const result={valid:kind!=='airbase-action'||arg.mode===mode,point};assert(predicate(result));return result;},
     input:async(x,y,mutation,kind,options)=>{calls.push(options.controlId);if(options.controlId==='airbase.action')mode=(mode+1)%5;
       if(options.controlId==='airbase.close')assert.deepEqual(mutation,{path:'api_req_air_corps/set_action',area:6,base:1,mode:2});},
     confirmMutation:()=>calls.push('confirm')};
+  const progress=[];session.onProgress=event=>progress.push(event);
   assert.deepEqual(await changeBaseAction(session,{area:6,base:1,currentMode:0,mode:2}),{ok:true,changed:1});
+  assert.deepEqual(progress,['prepare','submit','confirm'].map(stage=>({phase:'land-base',base:1,operation:'mode',stage})));
   assert.deepEqual(calls,['airbase-action-start','airbase-action','airbase.action','airbase-action','airbase-action','airbase.action',
     'airbase-action','airbase.close','airbase-action-done','confirm']);
 });
@@ -119,7 +180,9 @@ test('cross-team placement submits once and checkpoints both exact aircraft',asy
   },input:async(_x,_y,mutation,_kind,opts)=>{if(opts.controlId==='airbase.confirm'){
     calls.push('submitted');assert.equal(mutation.item,7);a[0].api_slotid=7;b[0].api_slotid=5;
   }},confirmMutation:()=>calls.push('confirmed')};
+  const progress=[];session.onProgress=event=>progress.push(event);
   let checkpoint;const result=await exchangeBaseAircraft(session,{operation,verifiedInventory:inventory,onCheckpoint:value=>{checkpoint=value;}});
+  assert.deepEqual(progress,['prepare','submit','confirm'].map(stage=>({phase:'land-base',base:1,operation:'crossSwap',sourceBase:2,sourceSlot:1,slot:1,stage})));
   assert.equal(result.changed,1);assert.equal(calls.filter(x=>x==='submitted').length,1);
   assert.equal(checkpoint.inventory[0].slots[0].item,7);assert.equal(checkpoint.inventory[1].slots[0].item,5);
   await assert.rejects(exchangeBaseAircraft(session,{operation,verifiedInventory:inventory}),/库存已变化/);
@@ -236,6 +299,45 @@ test('pending refresh is accepted only with the exact verified full base invento
   await assert.rejects(configureOpenBase(session,{area:'6-4',base}),/尚未完整同步/);
   assert.equal((await configureOpenBase(session,{area:'6-4',base,verifiedInventory:inventory})).changed,1);
   await assert.rejects(configureOpenBase(session,{area:'6-4',base,verifiedInventory:inventory}),/尚未完整同步/);
+});
+
+test('6-5 second base replaces the fourth plane before resupplying the two short slots',async()=>{
+  const {store,landBases,report,option}=require('../helpers/air_support_fixture')();
+  const planner=require('../../src/recommendation/land_base'),{Controller}=require('../../src/application/controller');
+  store.airbaseSync.relocationsComplete=true;store.info.airbaseRelocations=[];
+  const planes=store.info.airbase[1].api_plane_info,previousId=planes[3].api_slotid;
+  for(const i of [0,2])planes[i].api_count=landBases[1].slots[i].count=17;
+  for(const slot of landBases[0].slots)slot.locked=true;
+  for(const base of landBases)base.targetsLocked=true;
+  // This warehouse bomber sorts before all three existing attackers.
+  store.const.$equips[501]={...store.const.$equips[120],api_id:501,api_sortno:2,api_raig:15};
+  store.info.equips[501]={api_id:501,api_slotitem_id:501,api_alv:7,api_level:0};
+  const {bases}=planner.recommendLandBases(store,{area:'6-5',bases:landBases,routeNodes:option.nodes,scheme:report.scheme});
+  const target=bases[1],controller=new Controller({getStore:()=>store});
+  const preview=()=>controller.preview('fleet',report.scheme,{landBase:{area:'6-5',bases}}).landBase;
+  assert.deepEqual(preview().bases[1].operations,[{kind:'set',slotId:4,itemId:501,previousId}]);
+  assert.equal(preview().bases[1].needsSupply,true);
+  const events=[],steps=[],point={x:10,y:20};
+  const session={host:{getStore:()=>store},onProgress:event=>events.push(event),onDiagnostic:()=>{throw Error('log unavailable');},
+    until:async(kind,arg,predicate,timeout)=>{
+      const result=kind==='airbase-catalog'?{valid:true,category:1,page:1,targetPage:1,targetRow:0,pages:[]}:{valid:true,point,state:2};
+      if(kind==='airbase-supply-done')assert.equal(timeout,15000);
+      assert(predicate(result));return result;
+    },input:async(x,y,mutation)=>{
+      if(!mutation)return;
+      assert.equal(events.at(-1).stage,'submit');steps.push(mutation);
+      if(mutation.slot===4){
+        Object.assign(planes[3],{api_slotid:501,api_state:2});store.info.airbaseRelocations=[{itemId:previousId}];
+      }else for(const id of mutation.slots)planes[id-1].api_count=18;
+    },drag:()=>assert.fail('no drag needed'),confirmMutation:()=>assert.equal(events.at(-1).stage,'confirm')};
+  const run=()=>configureOpenBase(session,{area:'6-5',base:target});
+  assert.equal((await run()).changed,2);
+  assert.deepEqual(steps,[{path:'api_req_air_corps/set_plane',area:6,base:2,slot:4,item:501},
+    {path:'api_req_air_corps/supply',area:6,base:2,slots:[1,3]}]);
+  assert.deepEqual(events,[{operation:'set',slot:4},{operation:'supply'}].flatMap(step=>
+    ['prepare','submit','confirm'].map(stage=>({phase:'land-base',base:2,...step,stage}))));
+  assert.equal(preview().changed,0);
+  assert.equal((await run()).changed,0);assert.equal(events.length,6);assert.equal(steps.length,2);
 });
 
 test('base resupply sends the ready incomplete squadron list once and waits for confirmation',async()=>{

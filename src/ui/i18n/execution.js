@@ -2,6 +2,7 @@
 // Localize progress only after the execution controller has made its decisions.
 // Raw phase identifiers and diagnostic text remain untouched.
 const i18n=require('../../shared/i18n');
+const {landBaseProgress}=require('../shell/model');
 const common={
  '正在停止后续操作':['後続の操作を停止中','正在停止後續操作'],
  '正在执行编成':['編成を適用中','正在執行編成'],
@@ -20,6 +21,14 @@ const common={
  '{ship} · 已完成 {completed} / {total} 步':['{ship} · {completed} / {total} 操作完了','{ship} · 已完成 {completed} / {total} 步'],
  '{ship} · 已换装完毕':['{ship} · 装備変更完了','{ship} · 已換裝完畢'],
  '正在配置基地航空队第 {base} 队':['基地航空隊 第{base}部隊を編成中','正在配置基地航空隊第 {base} 隊'],
+ '陆航{base}队':['第{base}航空隊','陸航{base}隊'],
+ '陆航{base}队 {slot}槽':['第{base}航空隊 {slot}枠','陸航{base}隊 {slot}格'],
+ '陆航{base}队 {sourceSlot}槽→{slot}槽':['第{base}航空隊 {sourceSlot}枠→{slot}枠','陸航{base}隊 {sourceSlot}格→{slot}格'],
+ '陆航{sourceBase}队{sourceSlot}槽↔{base}队{slot}槽':['基地{sourceBase}隊{sourceSlot}枠↔{base}隊{slot}枠','陸航{sourceBase}隊{sourceSlot}格↔{base}隊{slot}格'],
+ '拖动':['ドラッグ','拖曳'],'换装':['機体変更','換裝'],'交换':['交換','交換'],'补给':['補給','補給'],
+ '调整行动':['行動変更','調整行動'],'打开面板':['画面表示','開啟面板'],
+ '准备{action}':['{action}の準備中','準備{action}'],'正在{action}':['{action}中','正在{action}'],
+ '等待游戏响应':['ゲームの応答待ち','等待遊戲回應'],'等待游戏确认':['ゲームの反映待ち','等待遊戲確認'],
  '正在补给第 {fleet} 舰队':['第{fleet}艦隊を補給中','正在補給第 {fleet} 艦隊'],
  '舰队编成与换装已完成':['艦隊編成と装備変更が完了','艦隊編成與換裝已完成'],
  '第 {fleet} 舰队 · 正在解除随伴舰':['第{fleet}艦隊 · 随伴艦を解除中','第 {fleet} 艦隊 · 正在解除隨伴艦'],
@@ -33,12 +42,14 @@ const common={
 for(const [locale,index] of [['ja',0],['zh-TW',1]])i18n.registerCatalog(locale,Object.fromEntries(Object.entries(common).map(([key,value])=>[key,value[index]])));
 // Codes are supplied by execution; diagnostics keep the original message and
 // stack so presentation never changes control flow or discards evidence.
+// A third (zh-CN) entry is needed only when the source message isn't Chinese.
 const errors={
  EXPEDITION_RETURN_REQUIRED:['遠征の帰投を検出したため編成を停止しました。ゲーム内で帰投結果を確認し、適用済みの編成を確認してから再試行してください。','偵測到遠征歸港，已停止編成。請先在遊戲中處理歸港，並核對可能已生效的部分編成後再重試。'],
  OBSERVATION_TIMEOUT:['画面の確認がタイムアウトしました。ゲーム内の状態と変更済みの編成・装備を確認し、診断情報をご覧ください。','畫面確認逾時。請核對遊戲狀態與可能已變更的編成、裝備，並查看診斷資訊。'],
  CONTROL_RECOGNITION_UNAVAILABLE:['ゲーム画面の操作部品を確認できません。ゲーム内の状態と変更済みの編成・装備を確認してください。','無法確認遊戲畫面中的操作元件。請核對遊戲狀態與可能已變更的編成、裝備。'],
  PICKER_MODE_UNREADABLE:['装備の取得元を確認できません。ゲーム内の装備状態を確認してから再試行してください。','無法確認裝備來源。請在遊戲中核對裝備狀態後再重試。'],
  LAND_BASE_PENDING_EDIT:['基地航空隊の行動に未確定の変更があります。ゲーム内で状態を確認してください。','基地航空隊的行動方式有尚未提交的變更，請先在遊戲中核對。'],
+ LAND_BASE_REQUEST_TIMEOUT:['基地航空隊の操作リクエストを検出できませんでした。自動再試行はしていません。まずゲーム内で航空隊の状態を確認してください。','未偵測到對應的基地航空隊操作請求，未自動重試。請先在遊戲中核對航空隊狀態。','未检测到对应的基地航空队操作请求，未自动重试。请先在游戏中核对航空队状态。'],
  LAND_BASE_RECOVERY_STATE:['基地航空隊・艦隊・装備の情報が不完全か変化したため停止しました。ゲーム内の状態を確認してください。','基地航空隊、艦隊或裝備資料不完整或已變化，已停止操作。請在遊戲中核對狀態。'],
  EQUIPMENT_CONFIRMATION_TIMEOUT:['ゲームへの操作は確認されましたが、装備の変更結果を確認できませんでした。操作は再送していません。ゲーム内で装備状態を確認してください。','已觀察到遊戲操作，但無法確認裝備變更結果，操作未重複送出。請在遊戲中核對裝備狀態。'],
  NAV_SCREEN_NOT_RECOGNIZED:['現在の画面または母港への戻るボタンを確認できません。ポップアップを閉じ、非表示の画面を戻してから再試行してください。','無法辨識目前畫面或返回母港的按鈕。請關閉遮擋視窗，或恢復隱藏的畫面後再重試。'],
@@ -50,8 +61,12 @@ const errors={
 };
 for(const [locale,index] of [['ja',0],['zh-TW',1]])i18n.registerCatalog(locale,Object.fromEntries(Object.entries(errors).map(([code,value])=>[`execution.error.${code}`,value[index]])));
 function failure(status){
- if(i18n.getLocale()==='zh-CN'||!Object.hasOwn(errors,status?.errorCode||''))return i18n.t(status?.text||'');
- return i18n.t(`execution.error.${status.errorCode}`);
+ const code=status?.errorCode;
+ if(Object.hasOwn(errors,code)){
+  if(i18n.getLocale()!=='zh-CN')return i18n.t(`execution.error.${code}`);
+  if(errors[code][2])return errors[code][2];
+ }
+ return i18n.t(status?.text||'');
 }
 function name(state,id){
  if(!id||id<0)return i18n.t('空位');
@@ -71,7 +86,7 @@ function progress(p,state){
   case 'equipment-ship':return t('{ship} · 正在换装',{ship:ship()});
   case 'equipment-step':return t('{ship} · 已完成 {completed} / {total} 步',{ship:ship(),completed:p.completed,total:p.total});
   case 'equipment-done':return t('{ship} · 已换装完毕',{ship:ship()});
-  case 'land-base':return t('正在配置基地航空队第 {base} 队',{base:p.base});
+  case 'land-base':return landBaseProgress(p,t);
   case 'fleet-supply':return t('正在补给第 {fleet} 舰队',{fleet:p.fleet});
   case 'fleet-complete':return t('舰队编成与换装已完成');
   case 'clear-escorts':return t('第 {fleet} 舰队 · 正在解除随伴舰',{fleet:p.fleet});

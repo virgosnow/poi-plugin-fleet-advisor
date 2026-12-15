@@ -332,6 +332,24 @@ test('progress and elapsed time update only the feedback component and unsubscri
   h.render({running:false,busy:false,status:{state:'success',text:'配置已完成'}});assert.equal(off,1);assert.equal(h.intervals.filter(timer=>timer.active).length,0);assert(text(h.tree).includes('配置已完成'));
 });
 
+test('base feedback shows the current drag, response wait and confirmation while the timer keeps running',t=>{
+  const i18n=require('../../src/shared/i18n'),progressRef={current:''};
+  let listener,now=0;t.mock.method(Date,'now',()=>now);
+  const h=harness(t,require('../../src/ui/components/execution_feedback'),{getStore:()=>({}),subscribe:fn=>{listener=fn;return()=>{};}});
+  const move={phase:'land-base',base:2,operation:'swap',sourceSlot:1,slot:2};
+  try{
+    i18n.setLocale('zh-TW');
+    h.render({running:true,busy:true,status:{state:'running'},progressRef,job:{jobId:'local',progress:{...move,stage:'submit'}}});
+    assert.equal(text(h.tree),'陸航2隊 1格→2格 · 正在拖曳 · 0.0 秒');
+    listener({...move,stage:'waiting'});now=9500;h.intervals.find(timer=>timer.active).fn();
+    assert.equal(text(h.render()),'陸航2隊 1格→2格 · 等待遊戲回應 · 9.5 秒');
+    assert.equal(progressRef.current,'陆航2队 1槽→2槽 · 等待游戏响应');
+    listener({...move,stage:'confirm'});
+    assert.equal(text(h.render()),'陸航2隊 1格→2格 · 等待遊戲確認 · 9.5 秒');
+    assert.equal(progressRef.current,'陆航2队 1槽→2槽 · 等待游戏确认');
+  }finally{i18n.setLocale('zh-CN');}
+});
+
 test('completed and stopped notifications auto-dismiss, while errors remain until closed',t=>{
   let dismissed=0;const h=harness(t,require('../../src/ui/components/execution_feedback'),{getStore:()=>fixture(),subscribe:()=>()=>{}});
   const base={running:false,busy:false,onDismiss:()=>dismissed++,progressRef:{current:''}};
@@ -361,6 +379,19 @@ test('execution errors use stable codes for Japanese and Traditional Chinese whi
     for(const code of ['OBSERVATION_TIMEOUT','EQUIPMENT_CONFIRMATION_TIMEOUT','NAV_SCREEN_NOT_RECOGNIZED','NAV_RETURN_NOT_CONFIRMED','NAV_UNEXPECTED_SCREEN','NAV_SWITCH_FAILED']){
       h.render({status:{state:'error',text:'untranslated diagnostic',errorCode:code}});
       assert.notEqual(text(find(h.tree,n=>n.props.role==='alert')),'untranslated diagnostic',code);
+    }
+  }finally{i18n.setLocale('zh-CN');}
+});
+
+test('base request timeout asks players to check the game without implying a retry or changing diagnostics',t=>{
+  const i18n=require('../../src/shared/i18n'),h=harness(t,require('../../src/ui/components/execution_feedback'),{getStore:()=>({}),subscribe:()=>()=>{}});
+  const raw='No matching base request; submission will not be retried',detail='Error: '+raw;
+  const status={state:'error',errorCode:'LAND_BASE_REQUEST_TIMEOUT',text:raw};
+  try{
+    for(const [locale,warning] of [['zh-CN',/未检测到.*未自动重试.*请先在游戏中核对/],['zh-TW',/未偵測到.*未自動重試.*請先在遊戲中核對/],['ja-JP',/検出できません.*自動再試行はしていません.*ゲーム内で.*確認/]]){
+      i18n.setLocale(locale);h.render({running:false,busy:false,status,detail});
+      assert.match(text(find(h.tree,n=>n.props.role==='alert')),warning);
+      assert.equal(text(find(h.tree,n=>n.type==='pre')),detail);
     }
   }finally{i18n.setLocale('zh-CN');}
 });

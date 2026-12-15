@@ -144,13 +144,28 @@ test('base drag releases the button and accepts only the exact observed game req
   const p={path:'api_req_air_corps/set_plane',area:6,base:3,slot:4,item:7};
   const r={method:'POST',url:'https://example.invalid/kcsapi/'+p.path,postData:'api_area_id=6&api_base_id=3&api_squadron_id=4&api_item_id=7'};
   f.dbg.sendCommand=async(method,params)=>{const result=await send(method,params);if(method==='Input.dispatchMouseEvent'&&params.type==='mouseReleased')f.transmit(r);return result;};
-  await f.host.drag({source:{x:100,y:300},destination:{x:100,y:390},mutation:p,actionId:7});
+  await f.host.drag({source:{x:100,y:300},destination:{x:100,y:390},mutation:p,actionId:7,
+    onWaiting:()=>assert.fail('the matching request is already observed')});
   assert.equal(f.host.monitor.matchedAction,7);assert.equal(f.responses.length,1);
   const inputs=f.commands.filter(c=>c.method==='Input.dispatchMouseEvent');
   assert.equal(inputs.filter(c=>c.params.type==='mousePressed').length,1);
   assert.equal(inputs.filter(c=>c.params.type==='mouseReleased').length,1);
   assert.equal(inputs.filter(c=>c.params.type==='mouseMoved'&&c.params.buttons===1).length,8);
   await f.host.dispose();assert(!f.commands.some(c=>c.method.startsWith('Fetch.')));
+});
+
+test('a missing base drag request has a distinct error code and is never sent twice',async()=>{
+  const f=hostFixture();await f.host.start();let now=0;const waiting=[];
+  f.host.now=()=>{now+=6000;return now;};
+  try{
+    await assert.rejects(f.host.drag({source:{x:100,y:300},destination:{x:100,y:390},onWaiting:()=>waiting.push(f.commands.at(-1).params.type),
+      mutation:{path:'api_req_air_corps/set_plane',area:6,base:2,slot:2,item:7},actionId:1}),
+      {code:'LAND_BASE_REQUEST_TIMEOUT',message:'No matching base request; submission will not be retried'});
+    assert.deepEqual(waiting,['mouseReleased']);
+    assert.equal(f.commands.filter(c=>c.params?.type==='mousePressed').length,1);
+    assert.equal(f.commands.filter(c=>c.params?.type==='mouseReleased').length,1);
+    assert.equal(f.host.monitor.closed,true);assert.equal(f.host.monitor.matchedAction,null);
+  }finally{await f.host.dispose();}
 });
 
 test('base drag releases the mouse on interruption and never retries the operation',async()=>{

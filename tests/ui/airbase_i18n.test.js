@@ -36,6 +36,46 @@ test('base display changes language without changing game names, source mode or 
   }finally{i18n.setLocale('zh-CN');}
 });
 
+test('base execution distinguishes preparation, drag, response and confirmation in each locale',()=>{
+  const {progress}=require('../../src/ui/i18n/execution'),{progressText}=require('../../src/ui/shell/model');
+  const base={phase:'land-base',base:2},move={...base,operation:'swap',sourceSlot:1,slot:4};
+  try{
+    for(const [locale,legacy,location,stages] of [
+      ['zh-CN','正在配置基地航空队第 2 队','陆航2队 1槽→4槽',['准备拖动','正在拖动','等待游戏响应','等待游戏确认']],
+      ['zh-TW','正在配置基地航空隊第 2 隊','陸航2隊 1格→4格',['準備拖曳','正在拖曳','等待遊戲回應','等待遊戲確認']],
+      ['ja-JP','基地航空隊 第2部隊を編成中','第2航空隊 1枠→4枠',['ドラッグの準備中','ドラッグ中','ゲームの応答待ち','ゲームの反映待ち']]
+    ]){
+      i18n.setLocale(locale);assert.equal(progress(base),legacy);assert.equal(progress({...base,operation:'unknown'}),legacy);
+      assert.equal(progressText(base),'正在配置基地航空队第 2 队');
+      for(const [i,stage] of ['prepare','submit','waiting','confirm'].entries()){
+        const event=Object.freeze({...move,stage});
+        assert.equal(progress(event),`${location} · ${stages[i]}`);
+        assert.equal(progressText(event),'陆航2队 1槽→4槽 · '+['准备拖动','正在拖动','等待游戏响应','等待游戏确认'][i]);
+      }
+    }
+  }finally{i18n.setLocale('zh-CN');}
+});
+
+test('base progress identifies refits, exchanges and whole-team operations without inventing slot numbers',()=>{
+  const {progress}=require('../../src/ui/i18n/execution'),base={phase:'land-base',base:2};
+  try{
+    for(const [locale,refit,exchange,supply,mode,open] of [
+      ['zh-CN','陆航2队 3槽 · 正在换装','陆航1队4槽↔2队3槽 · 正在交换','正在补给','正在调整行动','正在打开面板'],
+      ['zh-TW','陸航2隊 3格 · 正在換裝','陸航1隊4格↔2隊3格 · 正在交換','正在補給','正在調整行動','正在開啟面板'],
+      ['ja-JP','第2航空隊 3枠 · 機体変更中','基地1隊4枠↔2隊3枠 · 交換中','補給中','行動変更中','画面表示中']
+    ]){
+      i18n.setLocale(locale);
+      assert.equal(progress({...base,operation:'set',slot:3,stage:'submit'}),refit);
+      assert.equal(progress({...base,operation:'crossSwap',sourceBase:1,sourceSlot:4,slot:3,stage:'submit'}),exchange);
+      for(const [operation,label] of Object.entries({supply,mode,open}))assert(progress({...base,operation}).endsWith(label));
+    }
+    i18n.setLocale('zh-CN');
+    assert.equal(progress({...base,operation:'set',slot:3,stage:'confirm'}),'陆航2队 3槽 换装 · 等待游戏确认');
+    assert.equal(progress({...base,operation:'swap',slot:0,sourceSlot:5}),'陆航2队 · 正在拖动');
+    assert.equal(progress({...base,operation:'crossSwap',slot:3}),'陆航2队 3槽 · 正在交换');
+  }finally{i18n.setLocale('zh-CN');}
+});
+
 test('base aircraft category search accepts translated and original labels without changing inventory',()=>{
   const editor=require('../../src/ui/workbench/airbase_editor'),store=fixture();
   store.info.ships={};store.info.equips={1:{api_id:1,api_slotitem_id:1001,api_level:0,api_alv:7}};

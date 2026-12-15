@@ -122,8 +122,11 @@ test('base action completion requires the panel to close and poi to observe the 
   live.info.airbase.push({...live.info.airbase[0]});assert.equal(observeControls(s,'airbase-action-done',{area:6,base:1,mode:1},live).valid,false);
 });
 
+const squadronButton=(slot,y)=>button('airbase.slot.'+slot,{area:6,base:3,slot,unclipped:true,centerCovered:false,
+  point:{x:100,y},bounds:{left:80,right:120,top:y-20,bottom:y+20},clickPoint:{x:88,y}});
+
 test('base drag pins both slots, aircraft instance and live store before input',async()=>{
-  const src=button('airbase.slot.3',{slot:3}),dst=button('airbase.slot.4',{slot:4,point:{x:100,y:260}});
+  const src=squadronButton(3,200),dst=squadronButton(4,260);
   const s={version:1,valid:true,blocked:false,scene:'airbase',airbase:{phase:'base',area:6,base:3,mode:2,slots:[
     {slotId:1,itemId:5,state:2},{slotId:2,itemId:0,state:0},{slotId:3,itemId:7,state:1,control:src},{slotId:4,itemId:0,state:0,control:dst}]}};
   const live={info:{airbase:[{api_area_id:6,api_rid:3,api_plane_info:[
@@ -133,7 +136,7 @@ test('base drag pins both slots, aircraft instance and live store before input',
   const arg={area:6,base:3,mode:2,from:3,to:4,itemId:7,beforeSlots:s.airbase.slots.map(({slotId,itemId,state})=>({slotId,itemId,state}))},mutation={path:'api_req_air_corps/set_plane',area:6,base:3,slot:4,item:7};
   await assert.rejects(observer.prepareDrag({mutation}),/intent/);
   assert((await observer.read('airbase-swap',arg)).valid);
-  assert.deepEqual(await observer.prepareDrag({mutation}),{source:src.point,destination:dst.point});
+  assert.deepEqual(await observer.prepareDrag({mutation}),{source:src.clickPoint,destination:dst.clickPoint,sourceCenterCovered:false,destinationCenterCovered:false});
   await assert.rejects(observer.prepareDrag({mutation:{...mutation,item:8}}),/intent/);
   live.info.airbase[0].api_plane_info[3].api_slotid=9;
   await assert.rejects(observer.prepareDrag({mutation}),/precondition changed/);
@@ -148,7 +151,7 @@ test('base drag pins both slots, aircraft instance and live store before input',
 });
 
 test('occupied base swap pins both aircraft and requires both to remain ready',async()=>{
-  const src=button('airbase.slot.3',{slot:3}),dst=button('airbase.slot.4',{slot:4,point:{x:100,y:260}}),before=[
+  const src=squadronButton(3,200),dst=squadronButton(4,260),before=[
     {slotId:1,itemId:0,state:0},{slotId:2,itemId:0,state:0},{slotId:3,itemId:7,state:1},{slotId:4,itemId:8,state:1}];
   const s={version:1,valid:true,blocked:false,scene:'airbase',airbase:{phase:'base',area:6,base:3,mode:2,
     slots:before.map(row=>({...row,...(row.slotId===3?{control:src}:row.slotId===4?{control:dst}:{})}))}};
@@ -426,6 +429,106 @@ function treeFixture(){
   const read=()=>JSON.parse(JSON.stringify(vm.runInNewContext('('+readControlSnapshot.toString()+')()',sandbox)));
   return {node,hit,read,root,stage,port,content,ring,side,row,detail,guard,over,equipment,select};
 }
+function airbaseTree(from=1,to=3){
+  const f=treeFixture(),planes=[17,18,17,18].map((api_count,i)=>({api_squadron_id:i+1,api_slotid:900001+i,api_state:1,api_count,api_max_count:18}));
+  const items=planes.map((p,i)=>{
+    const y=180+80*i,bg=f.hit(300,y,300,60);bg._events={pointerdown:{}};
+    const sprite=f.node({_texture:{orig:{width:80,height:40}}});
+    Object.assign(sprite.transform.worldTransform,{tx:410,ty:y+10});
+    const supply=f.node({visible:p.api_count<p.api_max_count,interactive:true},[sprite]);
+    return f.node({_bg:bg,_supply_btn:supply},[bg,supply]);
+  });
+  const model={_o:{api_rid:2,api_action_kind:1},_state_tmp:-1,_squadrons:planes.map(_o=>({_o}))};
+  const panel=f.node({_area_id:6,_selected_airunit_id:2,_models:[model],_tag:{_state:1},_items:items},items);
+  const layer=f.node({_panel:panel},[panel]),view=f.node({_airunit_layer:layer},[layer]),sortie=f.node({_viewSub:view},[view]);
+  f.content.children=[sortie];sortie.parent=f.content;
+  const live={info:{airbase:[{api_area_id:6,api_rid:2,api_plane_info:clone(planes)}]}};
+  const arg={area:6,base:2,mode:1,from,to,itemId:planes[from-1].api_slotid,targetItemId:planes[to-1].api_slotid,
+    beforeSlots:planes.map(p=>({slotId:p.api_squadron_id,itemId:p.api_slotid,state:p.api_state}))};
+  const mutation={path:'api_req_air_corps/set_plane',area:6,base:2,slot:to,item:arg.itemId};
+  const host={check(){},cancel(){},getStore:()=>live,readControls:async()=>f.read(),drag:async()=>assert.fail('Unsafe drag reached the host')};
+  return {...f,items,live,arg,mutation,host,observer:new ControlObserver(host)};
+}
+
+test('6-5 base 2 (17/18, 18/18, 17/18, 18/18) uses verified side points at both ends, even for full squadrons',async()=>{
+  const f=airbaseTree(),s=f.read();
+  assert.equal(s.scene,'airbase');assert.deepEqual(s.airbase.slots.map(p=>[p.count,p.maxCount]),[[17,18],[18,18],[17,18],[18,18]]);
+  assert.deepEqual(s.airbase.slots.map(p=>p.control.centerCovered),[true,false,true,false]);
+  for(const [i,{control:c}] of s.airbase.slots.entries()){
+    assert.deepEqual(c.point,{x:450,y:210+80*i});assert.deepEqual(c.clickPoint,{x:360,y:210+80*i});
+  }
+  const expected={source:{x:360,y:210},destination:{x:360,y:370},sourceCenterCovered:true,destinationCenterCovered:true};
+  assert.deepEqual(await f.observer.read('airbase-swap',f.arg),{valid:true,...expected});
+  assert.deepEqual(await f.observer.prepareDrag({mutation:f.mutation}),expected);
+  for(const [from,to] of [[1,2],[2,3],[2,4]]){
+    const other=airbaseTree(from,to),result=await other.observer.read('airbase-swap',other.arg);
+    assert.deepEqual(result,{valid:true,source:{x:360,y:130+80*from},destination:{x:360,y:130+80*to},
+      sourceCenterCovered:from===1,destinationCenterCovered:to===3});
+  }
+  const stock={...f.live,airbaseSync:{complete:true,relocationsComplete:true},const:{$equips:{3:{api_type:[0,0,47]}}},
+    info:{...f.live.info,airbaseRelocations:[],ships:{},equips:{7:{api_slotitem_id:3}}}};
+  assert.deepEqual(observeControls(s,'airbase-slot',{...f.arg,slot:1,itemId:7},stock),{valid:true,point:expected.source});
+});
+
+test('unknown or overlapping supply bounds and clipped side points reject either drag endpoint without a center fallback',()=>{
+  for(const i of [0,2])for(const issue of ['unknown','empty','covered','hitArea','clipped','skewed']){
+    const f=airbaseTree(),item=f.items[i],supply=item._supply_btn;
+    if(issue==='unknown')delete supply.children[0]._texture;
+    if(issue==='empty')supply.children=[];
+    if(issue==='covered')supply.children[0].transform.worldTransform.tx=325;
+    if(issue==='hitArea')supply.hitArea={x:320,y:180+80*i,width:170,height:60};
+    if(issue==='clipped'){
+      const mask=f.node({renderable:false,graphicsData:[{shape:{x:400,y:0,width:300,height:720}}]});
+      mask.parent=item;item.children.push(mask);item._mask=mask;
+    }
+    if(issue==='skewed')item._bg.transform.worldTransform.b=0.2;
+    const s=f.read(),control=s.airbase.slots[i].control,label=issue+' slot '+(i+1);
+    assert(control.enabled,label+' still has a native center');assert.equal(control.clickPoint,undefined,label);
+    const r=observeControls(s,'airbase-swap',f.arg,f.live);
+    assert.equal(r.valid,false,label);assert.equal(i===0?r.source:r.destination,null,label);
+    assert.deepEqual(i===0?r.destination:r.source,{x:360,y:i===0?370:210},label);
+    assert.equal(i===0?r.sourceCenterCovered:r.destinationCenterCovered,
+      ['unknown','empty'].includes(issue)?null:!['covered','skewed'].includes(issue),label);
+    assert.equal(i===0?r.destinationCenterCovered:r.sourceCenterCovered,true,label);
+  }
+});
+
+test('missing or malformed endpoint evidence cannot authorize an otherwise valid base swap',()=>{
+  const f=airbaseTree(),s=f.read();
+  for(const i of [0,2])for(const change of [c=>delete c.clickPoint,c=>c.clickPoint.x=NaN,c=>c.clickPoint.y=c.bounds.bottom,
+    c=>c.clickPoint.x=c.bounds.left-1,c=>c.enabled=false,c=>c.unclipped=false,c=>c.rendered=false,c=>c.centerCovered=null,
+    c=>c.slot=2,c=>c.area=7,c=>c.base=1]){
+    const bad=clone(s);change(bad.airbase.slots[i].control);
+    const r=observeControls(bad,'airbase-swap',f.arg,f.live);
+    assert.equal(r.valid,false);assert.equal(i===0?r.source:r.destination,null);
+  }
+  const blocked=observeControls({...s,blocked:true},'airbase-swap',f.arg,f.live);
+  assert.equal(blocked.valid,false);assert.equal(blocked.sourceCenterCovered,true);assert.equal(blocked.destinationCenterCovered,true);
+  const unavailable=observeControls(null,'airbase-swap',f.arg,f.live);
+  assert.equal(unavailable.valid,false);assert.equal(unavailable.sourceCenterCovered,null);assert.equal(unavailable.destinationCenterCovered,null);
+});
+
+test('base drag preflight checks fresh endpoint geometry and refuses newly obstructed input before the host',async()=>{
+  const f=airbaseTree();assert((await f.observer.read('airbase-swap',f.arg)).valid);
+  f.items[0]._bg.transform.worldTransform.tx=10;f.items[2]._bg.transform.worldTransform.tx=15;
+  f.items[2]._supply_btn.visible=false;
+  assert.deepEqual(await f.observer.prepareDrag({mutation:f.mutation}),{source:{x:370,y:210},destination:{x:375,y:370},
+    sourceCenterCovered:true,destinationCenterCovered:false});
+  for(const i of [0,2]){
+    const g=airbaseTree(),session=new Session(g.host,g.observer);
+    assert((await g.observer.read('airbase-swap',g.arg)).valid);
+    const sprite=g.items[i]._supply_btn.children[0];
+    if(i===0)delete sprite._texture;else sprite.transform.worldTransform.tx=325;
+    await assert.rejects(session.drag(g.mutation),error=>{
+      assert.equal(error.code,'CONTROL_RECOGNITION_UNAVAILABLE');
+      const r=error.airbaseSwap;assert.equal(r.valid,false);assert.equal(i===0?r.source:r.destination,null);
+      assert.equal(r.sourceCenterCovered,i===0?null:true);assert.equal(r.destinationCenterCovered,i===0?true:false);
+      assert(!JSON.stringify(r).includes(String(g.arg.itemId)));return true;
+    });
+    assert.equal(session.pendingMutation,false);assert.equal(session.actionId,0);
+  }
+});
+
 test('reader and observer recognize an empty native equipment list without accepting a row',()=>{
   const f=treeFixture(),mode=f.hit(1100,150,70,35),pager=f.node({focusIndex:0,pageCount:0,textChanges:[],buttonChanges:[]});
   const filter=f.node({_slotItemFilterButton:f.hit(800,150)},[]);filter.children=[filter._slotItemFilterButton];filter._slotItemFilterButton.parent=filter;
