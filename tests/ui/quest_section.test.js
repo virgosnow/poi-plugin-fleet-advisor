@@ -528,9 +528,11 @@ test('folded card whitespace opens while expanded whitespace leaves the task lis
   assert.equal(ui.calls.length,1);
 });
 
-test('expanded task heading includes surrounding card padding without covering the list',()=>{
+test('expanded task heading reserves the clear button height with or without preselection',()=>{
   const styles=require('../../src/ui/components/quest_section_styles');
-  assert.match(styles,/\.paa-quest-disclosure\[open\]>summary\{margin:-14px -16px -10px;padding:14px 16px 10px\}/);
+  assert.match(styles,/\.paa-quest-disclosure>summary\{[^}]*min-height:28px/);
+  assert.match(styles,/\.paa-quest-clear-space\{[^}]*\bheight:28px/);
+  assert.match(styles,/\.paa-quest-disclosure\[open\]>summary\{box-sizing:content-box;margin:-14px -16px -10px;padding:14px 16px 10px\}/);
   assert.match(styles,/\.paa-quest-content\{margin-top:12px/,'the list keeps its existing layout');
 });
 
