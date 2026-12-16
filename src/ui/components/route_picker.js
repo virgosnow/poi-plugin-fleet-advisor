@@ -33,22 +33,26 @@ function victory(option){
   const rate=legacy?plan.wins/plan.samples:plan.winRate;
   if(!Number.isFinite(rate)||rate<0||rate>1||!legacy&&!plan.objectiveKey)return null;
   if(option.questObjectiveKey!==undefined&&option.questObjectiveKey!==plan.objectiveKey)return null;
-  return {key:plan.objectiveKey||plan.code,rate,task:!!(option.questObjectiveKey||plan.code)};
+  const arrival=Number.isFinite(plan.arrivalRate)&&plan.arrivalRate>=rate&&plan.arrivalRate<=1?plan.arrivalRate:null;
+  return {key:plan.objectiveKey||plan.code,rate,arrival,task:!!(option.questObjectiveKey||plan.code)};
 }
 function rankRoutes(options){
-  // A measured quest objective (even zero wins) outranks missing data. The
-  // combat tier is not a victory rate. Never compare rates across objectives.
+  // Ordinary Boss fitting also produces an S-rate. Only a selected quest
+  // can put that objective ahead of the displayed combat score.
   const scores=new Map(options.map(option=>[option,victory(option)]));
-  options.sort((a,b)=>Number(!!scores.get(b)?.task)-Number(!!scores.get(a)?.task)||compareCombat(a,b));
+  options.sort((a,b)=>Number(!!scores.get(b)?.task)-Number(!!scores.get(a)?.task)||
+    compareCombat(a,b)||Number(!!scores.get(b))-Number(!!scores.get(a)));
   const objectives=new Map();
   options.forEach((option,index)=>{
     const score=scores.get(option);
     if(!score)return;
-    if(!objectives.has(score.key))objectives.set(score.key,[]);
-    objectives.get(score.key).push({option,index,rate:score.rate});
+    // Without a quest, rates may only break exact ties (or missing scores).
+    const key=JSON.stringify([score.key,score.task?'quest':combatScore(option)?.ratio]);
+    if(!objectives.has(key))objectives.set(key,[]);
+    objectives.get(key).push({option,index,rate:score.rate,arrival:score.arrival});
   });
   for(const rows of objectives.values()){
-    const ranked=rows.slice().sort((a,b)=>b.rate-a.rate);
+    const ranked=rows.slice().sort((a,b)=>b.rate-a.rate||(b.arrival??-1)-(a.arrival??-1));
     rows.forEach(({index},i)=>{options[index]=ranked[i].option;});
   }
   return options;

@@ -1394,6 +1394,24 @@ test('one-click completion without a selected route uses the anchored stage',asy
   assert.equal(query.phase,'gauge1');assert.deepEqual(query.fixedShipIds,[2]);assert.equal(h.get('slots')[0].id,2);
 });
 
+test('3-4 free completion prefers the higher combat score even when four carriers have more S wins',async()=>{
+  const h=harness(),picker=require('../../src/ui/components/route_picker'),{fromRatio}=require('../../src/domain/combat/combat_balance');
+  h.set('area','3-4');
+  const options=['guide:3-4-four-carriers','guide:3-4-05'].map(key=>W.mapOverview('3-4').options.find(o=>o.key===key));
+  const [carriers,fast]=options.map(o=>o.key);
+  h.service.recommendNormalFleet=()=>({routeResults:options.map((o,i)=>({...o,status:'available',chance:{probability:1},recommendationIndex:i})),
+    recommendations:options.map((o,i)=>({routeKey:o.key,scheme:W.scheme([W.entry(h.store,i+1)],1),
+      questPlan:{code:null,rank:'S',objectiveKey:JSON.stringify(['3-4','',null,'S']),winRate:i===0?0.8:0.65,arrivalRate:0.9}}))});
+  h.service.assessWorkbenchCombat=async({option})=>({status:'estimated',samples:1024,balance:fromRatio(option.key===fast?3.8:3.1)});
+  const menu=()=>h.find(h.render(),n=>n.type?.name==='RoutePicker').props;
+  const complete=()=>h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+  h.set('mapRoute',carriers);h.set('autoRouteKey',carriers);
+  await complete();assert.equal(menu().value,fast);assert.equal(h.get('slots')[0].id,2);
+  assert.equal(picker.routeGroups(menu().options,'',fast)[0].options[0].key,fast);
+  assert.equal(picker.routeNeighbor(menu().options,fast,'',1),carriers);
+  await menu().onChange(carriers);await complete();assert.equal(menu().value,carriers,'keep a deliberate choice');
+});
+
 test('3-4 during battle uses the same final forecast for the default, the menu and the fast-plus draft',async()=>{
   const h=harness(),{fromRatio}=require('../../src/domain/combat/combat_balance');
   const picker=require('../../src/ui/components/route_picker');
