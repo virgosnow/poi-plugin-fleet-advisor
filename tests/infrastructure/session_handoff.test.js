@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {captureHandoff,observeHandoff,restoreHandoff,watchGap}=require('../../src/infrastructure/sync/session_handoff');
+const {captureHandoff,observeHandoff,restoreHandoff,watchGap,createEventHandoff}=require('../../src/infrastructure/sync/session_handoff');
 const {account}=require('../../src/infrastructure/persistence/basic_data_sync');
 function fixture(){
   const store={info:{basic:{api_member_id:1}}};
@@ -76,4 +76,52 @@ test('an account not verified against the active game session is not handed off'
 test('an unverified account cannot receive previously observed task rows',async()=>{
   const f=fixture();f.reader.context=async()=>({ready:true,identityVerified:false,sessionKey:'opaque'});
   assert.equal(await restoreHandoff({...f,value:f.value}),false);assert.equal(f.quest.restored.length,0);
+});
+
+test('journal starts at an explicit boundary, snapshots and delivers in order exactly once',()=>{
+  const target=new EventTarget(),seen=[],native=[];
+  target.addEventListener('game.response',e=>native.push(e.detail.body.n));
+  const journal=createEventHandoff(target,{sessionKey:'opaque'});
+  target.dispatchEvent(event('game.response','/before',{n:0}));
+  assert.equal(journal.start(),true);
+  const body={n:1};target.dispatchEvent(event('game.response','/one',body));body.n=9;
+  target.dispatchEvent(event('game.request','/two',{n:2}));
+  assert.equal(journal.consume({onEvent:e=>seen.push(e)}),false);
+  assert.equal(journal.status,'buffering');
+  assert.equal(journal.consume({sessionKey:'opaque',onEvent:e=>{
+    seen.push(e);
+    if(e.detail.path==='/one')target.dispatchEvent(event('game.response','/three',{n:3}));
+  }}),true);
+  assert.deepEqual(seen.map(e=>[e.detail.path,e.detail.body.n]),[['/one',1],['/two',2],['/three',3]]);
+  assert.deepEqual(native,[0,1,3]);assert.equal(journal.status,'consumed');
+  assert.equal(journal.consume({sessionKey:'opaque',onEvent:()=>assert.fail()}),false);
+});
+
+test('overflow, login transitions, mismatched session and uncloneable details fail closed',()=>{
+  for(const failure of ['overflow','game.start','session_mismatch','snapshot_failed']){
+    const target=new EventTarget(),journal=createEventHandoff(target,{sessionKey:'opaque',maxEvents:1});
+    journal.start();target.dispatchEvent(event('game.request','/first',{}));
+    if(failure==='overflow')target.dispatchEvent(event('game.response','/second',{}));
+    if(failure==='game.start')target.dispatchEvent(new Event('game.start'));
+    if(failure==='snapshot_failed'){
+      // Use an empty journal to reach the clone failure rather than overflow.
+      journal.dispose();
+      const j=createEventHandoff(target,{sessionKey:'opaque'});j.start();
+      target.dispatchEvent(event('game.response','/bad',{fn(){}}));
+      assert.equal(j.status,'invalid');assert.equal(j.reason,failure);continue;
+    }
+    assert.equal(journal.consume({sessionKey:failure==='session_mismatch'?'different':'opaque',onEvent:()=>assert.fail()}),false);
+    assert.equal(journal.status,'invalid');assert.equal(journal.reason,failure);
+  }
+});
+
+test('start transition, disposal and delivery failure are explicit',()=>{
+  const target=new EventTarget(),early=createEventHandoff(target,{sessionKey:'opaque'});
+  target.dispatchEvent(new Event('game.start'));assert.equal(early.start(),false);assert.equal(early.reason,'game.start');
+  const disposed=createEventHandoff(target,{sessionKey:'opaque'});disposed.dispose();disposed.dispose();
+  assert.equal(disposed.status,'disposed');assert.equal(disposed.start(),false);
+  const failing=createEventHandoff(target,{sessionKey:'opaque'});failing.start();
+  target.dispatchEvent(event('game.request','/one',{}));target.dispatchEvent(event('game.response','/two',{}));
+  assert.equal(failing.consume({sessionKey:'opaque',onEvent:()=>{throw Error('fail');}}),false);
+  assert.equal(failing.reason,'delivery_failed');assert.equal(failing.status,'invalid');
 });

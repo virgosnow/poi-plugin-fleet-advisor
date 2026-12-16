@@ -27,7 +27,8 @@ const messages=Object.freeze({
   practice_cached:'演习数据已就绪',
   practice_failed:'演习数据同步失败，将重试',
   practice_backoff:'演习数据等待重试',
-  tick_failed:'后台同步出错，将继续重试'
+  tick_failed:'后台同步出错，将继续重试',
+  observation_invalid:'观察状态已失效，等待重新同步，无法确认的事件不计入任务进度'
 });
 const interruptions=new Set(['frame_unavailable','account_unavailable','document_unready','session_transition','transport_unavailable',
   'context_failed','identity_unavailable','identity_mismatch','identity_interrupted','session_backoff','session_paused','read_failed','tick_failed']);

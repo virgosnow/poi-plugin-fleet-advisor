@@ -13,6 +13,7 @@ test('poi entry exports explicit lifecycle hooks and uses an independent Fleet A
     if(name==='./src/application/fleet_advisor_service')return {FleetAdvisorService:class {
       constructor({storageDir}){this.storageDir=storageDir;storageLocations.push(storageDir);this.persistenceReady=true;this.questProgressObserver={snapshot:()=>({version:1,marker:'test'}),restore:value=>restored.push(value)};}subscribe(){return()=>{};}getStatus(){return {mcpEnabled:false,mcpHttp:{active:false,wanted:47615}};}async startMcpServer(){return {instanceId:'x',httpAddress:null,httpError:null};}dispose(){}
     }};
+    if(name==='./src/infrastructure/persistence/quest_progress')return {QuestProgress:class {}};
     if(name==='./src/bridge/http_server')return {McpHttpServer:class {async start(){}async close(){}}};
     if(name==='@electron/remote'){remoteRequests++;throw Error('Remote loaded during idle');}
     return require(path.resolve(path.dirname(entry),name));

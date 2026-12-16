@@ -62,6 +62,15 @@ function fixture(initialAccount=null){
     if(name==='./src/ui/shell/panel')return (_react,options)=>{api=options;return ()=>null;};
     if(name==='./src/application/controller')return {Controller:class {constructor(){this.running=false} dispose(){}}};
     if(name==='./src/application/fleet_advisor_service')return {FleetAdvisorService:Service};
+    if(name==='./src/infrastructure/persistence/quest_progress')return {QuestProgress:class {
+      getQuestSnapshot(key){return snapshots.get(key)||null;}
+      async saveQuestSnapshot(key,value){snapshots.set(key,JSON.parse(JSON.stringify(value)));}
+    }};
+    if(name==='./src/infrastructure/quests/quest_progress_observer')return {QuestProgressObserver:class {
+      observe(){calls.push({kind:'progress-observe',account:state.info.basic?.api_member_id});}
+      remember(){calls.push({kind:'progress-remember',account:state.info.basic?.api_member_id});}
+      resetSession(){calls.push({kind:'progress-reset'});}
+    }};
     if(name==='./src/infrastructure/persistence/expedition_progress')return {ExpeditionProgress};
     if(name==='./src/infrastructure/practice/practice_observer')return {PracticeObserver};
     if(name==='./src/host/quest_reader')return {QuestReader:FakeReader};
@@ -83,6 +92,15 @@ function fixture(initialAccount=null){
     holdIdentity(){let resolve;const promise=new Promise(ok=>{resolve=ok});holdIdentity={promise,resolve};return ()=>{holdIdentity=null;resolve();}},
     async until(predicate){for(let i=0;i<40;i++){await this.tick();if(predicate())return;}throw Error('lifecycle did not settle');}};
 }
+
+test('unload waits for in-flight tick and repeated unload shares its completion',async()=>{
+  const f=fixture(1),release=f.hold();f.start();
+  await f.until(()=>f.calls.some(x=>x.kind==='quest'));
+  const first=f.stop(),second=f.stop();assert.equal(first,second);
+  let finished=false;first.then(()=>{finished=true;});await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(finished,false);assert.throws(()=>f.start(),/still unloading/);
+  release();await first;assert.equal(finished,true);f.start();await f.stop();
+});
 
 test('practice reads start when its page becomes active after login',async t=>{
   const f=fixture(1);f.start();t.after(()=>f.stop());

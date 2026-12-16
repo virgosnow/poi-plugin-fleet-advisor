@@ -1,0 +1,208 @@
+'use strict';
+const {UpdateGate}=require('../update_gate');
+const {attachLiveObservers}=require('./event_hub');
+const {account}=require('../persistence/basic_data_sync');
+const {DEFAULTS}=require('../../config/computation_settings');
+const {SyncDiagnostics}=require('./sync_diagnostics');
+const {syncQuests}=require('../quests/quest_sync');
+const path=require('node:path');
+
+// A single journal owner, including across a hot swap. All observers run on
+// the dispatch stack. Their request-time records, voyage state, period clocks
+// and serial write queues stay together; no raw response is persisted here.
+const schema=1;
+const unknownPractice=Object.freeze({known:false,opponents:Object.freeze([]),revision:0});
+class ObservationSession{
+  constructor({target,storageDir,readStore,getRemote,types,gate,log}){
+    this.schema=schema;this.storageDir=storageDir;this.readStore=readStore;
+    this.owner=null;this.gate=gate;this.writes=new UpdateGate();this.generation=0;
+    this.pages=new Set();this.limit=DEFAULTS.cacheLimitMiB;this.failure=null;this.observedSession=null;
+    this.diagnostics=new SyncDiagnostics({write:(message,code)=>{
+      try{log?.(message);}catch(_){}
+      return this.owner?.diagnosticLogs?.sync(code,message);
+    }});
+    // The read side follows the current generation. Passive writes deliberately
+    // have their own admission counter; there must never be a second writer.
+    const session=this,readGate={enter:()=>this.gate.enter(),track:op=>this.gate.track(op),
+      get isHeld(){return session.gate.isHeld;},get closed(){return session.gate.closed;}};
+    const getStore=()=>this.readStore(),updateGate={enter:()=>this.writes.enter(),track:op=>this.writes.track(op),
+      failed:reason=>this.markUntrusted(reason),
+      get isHeld(){return session.gate.isHeld;},get closed(){return session.writes.closed;}};
+    const getCacheLimit=()=> (this.owner?.computationSettings?.cacheLimitMiB??this.limit)*1024**2;
+    const emit=type=>{if(!this.gate.isHeld&&!this.gate.closed)this.owner?.emit?.({type});};
+    this.expedition=new types.expedition(storageDir,{getStore,updateGate});
+    this.quest=new types.quest({getState:getStore,updateGate});
+    this.practice=new types.practice(path.join(storageDir,'practice-history'),{updateGate});
+    this.questProgress=new types.questProgress(storageDir,{getCacheLimit,updateGate});
+    this.questProgressObserver=new types.questProgressObserver({progress:this.questProgress,updateGate,onChange:()=>emit('questProgress')});
+    this.sauryHistory=new types.sauryHistory(storageDir,{getCacheLimit,updateGate,onChange:()=>emit('sauryHistory')});
+    this.sortieReturnObserver=new types.sortieReturnObserver();
+    this.quest.setCache(this.questProgress);
+    this.raw=new types.raw({window:target,getRemote,getStore,updateGate:readGate,onDiagnostic:code=>this.diagnostics.report(code),
+      isBusy:()=>!this.owner||this.gate.isHeld||this.gate.closed||!!(this.owner.controller?.running||this.owner.activeJobId)});
+    this.reader=new types.reader({reader:this.raw,updateGate:readGate,onContext:context=>this.observeSession(context)});
+    this.auto=new types.auto({updateGate:readGate,getContext:async({cached=false}={})=>{
+      const quick=await this.reader.context({cached:true});
+      return cached||!quick.ready||this.quest.hasFreshComplete()?quick:this.reader.context();
+    },getQuestState:()=>({known:this.quest.hasFreshComplete()}),read:options=>this.syncTasks(options)});
+    this.practiceSync=new types.practiceSync({reader:this.reader,observer:this.practice,getStore,updateGate:readGate,
+      isActive:()=>this.pages.has('practice')||this.practiceSync.listDirty===true});
+    this.basic=new types.basic({reader:this.reader,getStore,expedition:this.expedition,updateGate:readGate});
+    this.hub=attachLiveObservers(target,this);
+    try{this.sortieReturnObserver.observe(null,this.view());}catch(_){/* The store may still be loading. */}
+  }
+  // Only compatible, fully drained generations may change implementations.
+  // Preserve object identity (including inter-observer references) rather
+  // than importing stale snapshots over changes observed during the switch.
+  static adopt(session,{types,gate,readStore,storageDir}){
+    if(session?.schema!==schema||session.storageDir!==storageDir||session.owner||!session.hub?.active||
+      session.writes.closed||!gate.isHeld||!session.gate.closed)throw Error('Observation handoff is not ready');
+    const entries=Object.entries(types);
+    if(entries.some(([name,Type])=>!session[name]||!Type?.prototype||!Object.isExtensible(session[name])))throw Error('Incompatible observation state');
+    // The host enable callback can itself be asynchronous. A new passive
+    // write may have arrived since the last drain. Keep its implementation
+    // intact until the commit point, even if the new panel is already visible.
+    session.gate=gate;
+    session.commitObservers=()=>{
+      if(session.gate!==gate||!gate.isHeld||session.writes.active)throw Error('Observation writes still pending');
+      Object.setPrototypeOf(session,ObservationSession.prototype);
+      for(const [name,Type] of entries)Object.setPrototypeOf(session[name],Type.prototype);
+      session.readStore=readStore;delete session.commitObservers;
+    };
+    return session;
+  }
+  attach(service){
+    if(this.owner)throw Error('Observation session already has an owner');
+    this.owner=service;
+    this.limit=service.computationSettings?.cacheLimitMiB??this.limit;
+  }
+  detach(){
+    for(const page of this.pages)this.auto.setActive(page,false);
+    this.pages.clear();this.owner=null;
+  }
+  verified(store){
+    return !!this.raw.sessionKey&&this.raw.verifiedSessionKey===this.raw.sessionKey&&
+      (!this.raw.matchesAccount||this.raw.matchesAccount(store));
+  }
+  identity(){
+    const store=this.readStore();
+    if(!this.hub.active||this.failure||!this.verified(store)||!this.raw.matchesSession?.(store))return null;
+    return this.raw.sessionKey;
+  }
+  observeSession(context){
+    if(!context?.ready||!context.sessionKey)return;
+    if(this.observedSession&&this.observedSession!==context.sessionKey)this.reset();
+    this.observedSession=context.sessionKey;
+  }
+  reset(){
+    this.generation++;this.observedSession=null;this.diagnostics.resetSession();
+    this.quest.resetSession();this.auto.resetSession();this.practice.resetSession();this.practiceSync.reset();
+    this.basic.reset();this.questProgressObserver.resetSession();this.sauryHistory.resetSession();this.sortieReturnObserver.reset();
+    this.expedition.sync?.({});
+  }
+  markUntrusted(reason){
+    this.failure=reason;this.generation++;
+    // Preserve the latest in-memory events even if disk persistence failed.
+    // Force a new authoritative refresh, never promote a cached read to proof.
+    this.quest.fresh=false;
+    this.basic.request('missions');this.practiceSync.listDirty=true;
+    this.diagnostics.report('observation_invalid');
+  }
+  invalidate(reason){
+    this.failure=reason;
+    try{this.reset();this.reader.observeFailure({suspend:true});}catch(_){/* Remain untrusted. */}
+    this.diagnostics.report('observation_invalid');
+  }
+  deliver(type,detail,store){
+    if(type==='game.start'){
+      this.reset();this.reader.observeStart();return;
+    }
+    const data=detail?.body?.api_data??detail?.body;
+    const port=type==='game.response'&&String(detail?.path||'').split('?')[0]==='/kcsapi/api_port/port';
+    if(port&&data?.api_basic?.api_member_id!=null&&account({info:{basic:data.api_basic}})!==account(store)){
+      this.invalidate('foreign_port');return;
+    }
+    if(this.raw.verifiedSessionKey&&(!this.verified(store)||this.gate.isHeld&&!this.raw.matchesSession?.(store))){
+      this.invalidate('session_changed');return;
+    }
+    if(type==='network.error'||type==='network.invalid.result'){
+      this.invalidate('network_failure');return;
+    }
+    if(type==='game.request'){
+      this.reader.observeRequest(detail);
+      this.basic.observeRequest(detail,store);
+      if(this.verified(store))this.questProgressObserver.observeRequest(detail,this.view(store));
+      return;
+    }
+    this.reader.observeResponse(detail);
+    this.expedition.observe(detail,store);
+    if(this.verified(store)){
+      const prior=this.view(store);
+      this.questProgressObserver.observe(detail,prior);
+      this.sauryHistory.observe(detail,prior);
+      this.quest.observe(detail,store);
+    }
+    this.practice.observe(detail,store);this.practiceSync.observeResult(detail);
+    this.basic.observe(detail,store);this.sortieReturnObserver.observe(detail,store);
+  }
+  view(raw=this.readStore()){
+    const state=this.basic.view(raw),view=this.quest.view(state),complete=this.quest.hasComplete(state);
+    if(view!==this.lastView||this.publicView?.complete!==complete){
+      this.lastView=view;this.publicView=Object.freeze({...view,complete});
+    }
+    return {...state,expeditionProgress:this.expedition.view(state),
+      practiceState:this.verified(raw)?this.practice.view(state):unknownPractice,questState:this.publicView};
+  }
+  syncTasks(options){
+    const service=this.owner;
+    return syncQuests({observer:this.quest,reader:this.reader,service,updateGate:this.gate,isCurrent:()=>!!service&&this.owner===service,...options});
+  }
+  async tick(){
+    const reader=this.reader,owner=this.owner;
+    const context=await reader.context({cached:true});
+    if(!owner||owner!==this.owner)return;
+    if(context.blocked||context.backoff||!context.ready||!context.compatible||!context.sessionKey){
+      this.auto.suspend();
+      if(context.blocked||context.backoff)this.diagnostics.report(context.blocked?'session_paused':'session_backoff');
+      return;
+    }
+    const session=context.sessionKey,generation=this.generation;
+    const current=()=>owner===this.owner&&this.generation===generation;
+    const verified=()=>current()&&session===this.raw.sessionKey&&this.verified(this.readStore());
+    if(!context.identityVerified){
+      const identity=await reader.read({sessionKey:session,kind:'identity'});
+      if(!verified()||!identity?.identityVerified)return;
+      owner.emit?.({type:'sauryHistory'});
+    }
+    if(!verified())return;
+    const store=this.view();
+    this.questProgressObserver.remember(store);
+    const checkPractice=this.pages.has('practice')||this.practiceSync.listDirty;
+    if(context.identityVerified&&this.basic.isCached(session,store)&&this.quest.hasFreshComplete(store)&&
+      (!checkPractice||this.practiceSync.isCached(session,store.practiceState))){
+      this.auto.cached(session);this.failure=null;
+      this.diagnostics.report('quest_cached');
+      if(checkPractice)this.diagnostics.report('practice_cached');
+      return;
+    }
+    await this.basic.tick().catch(()=>{});
+    if(!verified())return;
+    const quest=await this.auto.tick().catch(()=>({status:'failed'}));
+    if(!current())return;
+    if(quest.status!=='cached'||verified())this.diagnostics.report('quest_'+quest.status);
+    if(verified()&&(this.pages.has('practice')||this.practiceSync.listDirty)){
+      const practice=await this.practiceSync.tick().catch(()=>({status:'failed'}));
+      if(current()&&(practice.status!=='cached'||verified()))this.diagnostics.report('practice_'+practice.status);
+    }
+  }
+  async dispose(){
+    this.hub.dispose();this.reader.cancel();
+    const tasks=[this.auto,this.practiceSync,this.basic,this.reader,this.quest,this.practice,this.expedition,this.questProgressObserver,this.sauryHistory];
+    const results=await Promise.allSettled(tasks.map(async item=>item.dispose?.()));
+    for(const item of [this.raw,this.questProgress])try{await item.dispose?.();}catch(reason){results.push({status:'rejected',reason});}
+    await this.writes.close();
+    const errors=results.filter(row=>row.status==='rejected').map(row=>row.reason);
+    if(errors.length)throw new AggregateError(errors,'Observation shutdown failed');
+  }
+}
+module.exports={ObservationSession,schema};
