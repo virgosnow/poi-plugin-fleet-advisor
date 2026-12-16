@@ -213,8 +213,9 @@ test('read-only status UI switches live fleets, refreshes data and offers no sch
   const metrics=find(tree,n=>n.props['aria-label']==='舰队状态指标');assert.equal(metrics.children.length,2);
   assert.deepEqual(metrics.children.map(n=>n.props.className),['paa-fleet-metric combat','paa-fleet-metric expedition']);
   const parts=find(metrics.children[0],n=>n.props.className==='paa-fleet-metric-parts');
-  assert.deepEqual(parts.children.map(n=>n.props.className),['paa-fleet-metric-part speed','paa-fleet-metric-part los','paa-fleet-metric-part air']);
-  const los=parts.children[1],scores=F.inspect(s,1).metrics.lineOfSight.scoresByCoefficient;
+  assert.deepEqual(parts.children.map(n=>n.props.className),['paa-fleet-metric-part speed','paa-fleet-metric-part air','paa-fleet-metric-part los']);
+  assert.deepEqual(parts.children.map(n=>text(n.children[0])),['速力','制空值','索敌']);
+  const los=parts.children[2],scores=F.inspect(s,1).metrics.lineOfSight.scoresByCoefficient;
   assert(!find(tree,n=>n.type==='select'));assert.equal(los.children[1].children[0],scores[4].toFixed(1));assert.equal(los.props.tabIndex,0);
   const losTable=JSON.parse(los.props['data-tooltip-content']);
   assert.match(losTable.sections[0].title,/主显示系数 4/);
