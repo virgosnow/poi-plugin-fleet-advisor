@@ -41,14 +41,11 @@ module.exports=`
   .paa[data-narrow-pane=fleet] .paa-current-status .paa-fleet-status-body { gap:6px; align-self:stretch }
   .paa[data-narrow-pane=fleet] .paa-current-status .paa-fleet-heading { order:0 }
   .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-ships { flex:1 }
-  /* Keep the fleet command row consistent with the normal-map workbench. */
-  .paa[data-narrow-pane=fleet] .paa-workbench:is([data-kind=expedition],[data-kind=practice]) .paa-wb-right>.paa-wb-command-area {
-    order:0; padding:0 0 10px; border:0; border-radius:0; background:var(--paa-card);
+  /* Match the fleet heading; extra rows remain available when controls wrap. */
+  .paa[data-narrow-pane=fleet] .paa-workbench[data-kind] .paa-wb-right>.paa-wb-command-area {
+    order:0; padding:0; border:0; border-radius:0; background:var(--paa-card);
   }
-  .paa[data-narrow-pane=fleet] .paa-workbench[data-kind=expedition] .paa-wb-command-row :is(button,select) { height:auto; min-height:32px }
-}
-@container (max-width:600px) {
-  .paa[data-narrow-pane=fleet] .paa-workbench:is([data-kind=expedition],[data-kind=practice]) .paa-wb-right>.paa-wb-command-area { padding-block:5px }
+  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-command-row :is(button,select) { min-height:36px }
 }
 @container (max-width:500px) {
   .paa[data-narrow-pane=fleet] .paa-workbench[data-kind=expedition] .paa-wb-apply-controls { gap:6px;flex:1 1 144px;min-width:144px;flex-wrap:nowrap;justify-content:flex-end }
@@ -543,24 +540,39 @@ module.exports=`
   .paa .paa-practice-opponent-layout[data-has-opponents=true] { min-height:216px }
   .paa .paa-practice-opponent-row,.paa .paa-practice-opponent-placeholder,
   .paa .paa-practice-opponent-select { height:41px; min-height:41px }
-  .paa .paa-fleet-metric { height:44px; padding-block:3px }
+  .paa :is(.paa-fleet-metrics,.paa-wb-metrics) { --paa-metric-row:50px }
+  .paa :is(.paa-fleet-metric,.paa-wb-metric) { padding-block:2px }
   @container (max-width:600px) {
     .paa[data-narrow-pane] .paa-narrow-panes { margin-bottom:5px }
     .paa .paa-practice-opponent-layout[data-has-opponents=true] { min-height:190px }
     .paa .paa-practice-opponent-row,.paa .paa-practice-opponent-placeholder,
     .paa .paa-practice-opponent-select { height:36px; min-height:36px }
     .paa[data-narrow-pane=fleet] .paa-wb-ships .paa-wb-gear { min-height:19px }
-    .paa[data-narrow-pane=fleet] .paa-practice-resources { padding-block:3px }
   }
 }
-@container (max-width:600px) {
+/* Match the gap to the pane, not the narrower nested card container. */
+@container paa-pane (max-width:600px) {
   .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-right { padding:6px; gap:6px }
   .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-fleet-results-content { gap:6px }
   .paa[data-narrow-pane=fleet] .paa-workbench:is([data-kind=normal],[data-kind=expedition],[data-kind=practice]) .paa-wb-ships { margin-block-start:-2px }
-  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-command-area { padding-block:5px }
-  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-metric { min-height:30px; padding-block:3px }
-  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-metric>small:not(.paa-practice-resource-items) { display:none }
-  .paa[data-narrow-pane=fleet] .paa-practice-resource-items { flex-wrap:wrap; overflow:visible }
+}
+/* Keep two rows on narrow fleet panels. Stack each paired reading inside
+   its own cell rather than adding a third row or hiding its value. */
+@container paa-cards (max-width:420px) {
+  .paa .paa-wb-metric:is(.air,.los) {
+    --paa-metric-heading-size:12px;--paa-metric-value-size:15px;
+    grid-template-columns:minmax(0,1fr);padding-inline:6px;
+  }
+  .paa .paa-wb-metric:is(.air,.los)>strong { grid-area:2/1;justify-content:flex-start;line-height:17px }
+  .paa .paa-wb-metric:is(.air,.los):has(>strong+small) {
+    --paa-metric-heading-height:15px;--paa-metric-hint-height:14px;
+    grid-template-rows:15px 17px 14px;row-gap:0;
+  }
+  .paa .paa-wb-metric:is(.air,.los)>strong+small { grid-row:3 }
+  .paa .paa-wb-metric.paa-practice-resources { --paa-metric-heading-height:15px;grid-template-rows:15px 28px }
+  .paa .paa-practice-resources .paa-practice-resource-items:has(.paa-practice-consumption-item) {
+    display:grid;grid-template-columns:repeat(2,minmax(max-content,1fr));gap:0 4px;line-height:14px;
+  }
 }
 
 /* Grow content uniformly across the fleet when the viewport has room. */
@@ -616,8 +628,6 @@ module.exports=`
   @container (max-width:780px) {
     .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-ships { row-gap:4px }
     .paa[data-narrow-pane=fleet] .paa-workbench[data-kind] .paa-wb-right { padding-block:4px }
-    .paa[data-narrow-pane=fleet] .paa-current-status .paa-fleet-heading { min-height:28px;padding-block:0 }
-    .paa[data-narrow-pane=fleet] .paa-current-status .paa-fleet-status-body { gap:4px }
   }
 }
 .paa .paa-wb-ships .paa-wb-mechanisms { position:relative;min-width:0;flex-wrap:nowrap }

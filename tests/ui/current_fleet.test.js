@@ -147,6 +147,16 @@ test('current fleet header and status share one card even when compact layouts a
   assert.doesNotMatch(styles,/\.paa-wb-right\)?\s*\{[^}]*background:\s*transparent/);
   assert.doesNotMatch(styles,/\.paa-fleet-(?:heading|status-body)\s*\{[^}]*border(?:-top|-bottom)?:/);
 });
+test('fleet and workbench status strips share their row height and wrap to the same two rows',()=>{
+  const css=require('../../src/ui/shell/styles');
+  assert.match(css,/\.paa-wb-metrics,\.paa-fleet-metrics\{[^}]*--paa-metric-row:56px;[^}]*grid-auto-rows:var\(--paa-metric-row\)/);
+  assert.match(css,/:is\(\.paa-fleet-metrics,\.paa-wb-metrics\) \{ --paa-metric-row:50px/);
+  for(const [,body] of css.matchAll(/\.paa-(?:fleet|wb)-metric\b(?!-)[^{}\s>]*\s*\{([^}]*)\}/g))
+    assert.doesNotMatch(body,/(?:^|;)\s*height:\s*\d+px/,'individual cards must not override the shared row height');
+  assert.match(css,/@container\(max-width:600px\)\{\.paa-fleet-metrics\{grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(css,/@container\(max-width:600px\)\{\s*\.paa-wb-metrics\[data-columns="3"\]\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.doesNotMatch(css,/\.paa-wb-metrics\[data-columns="3"\]\{grid-template-columns:minmax\(0,1fr\)/);
+});
 test('current fleet participates in task synchronization only while visible and idle',()=>{
   const s=store(),effects=[],active=[];
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
