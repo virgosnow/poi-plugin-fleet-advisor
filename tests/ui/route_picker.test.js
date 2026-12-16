@@ -224,6 +224,16 @@ test('mouse clear keeps the selector visually idle until the pointer leaves',()=
   assert.equal(anchor().props['data-mute-hover'],undefined,'keyboard activation retains normal focus feedback');
 });
 
+test('opening the picker checks freshness and never advertises a dispatch screen as a final tier',()=>{
+  const {fromRatio}=require('../../src/domain/combat/combat_balance');let checks=0;
+  const combat={status:'estimated',samples:256,balance:fromRatio(2.99)};
+  const ui=harness({options:[{key:'preview',nodes:['A'],name:'预览',combat}],onOpen:()=>checks++});
+  ui.open();assert.equal(checks,1);assert(!ui.find(n=>n.props['data-tier']));
+  assert(ui.find(n=>n.type==='small'&&n.children.includes('待计算')));
+  combat.samples=1024;combat.balance=fromRatio(3.1);ui.render();
+  assert(ui.find(n=>n.props['data-tier']==='压倒性优势'));ui.open();assert.equal(checks,1);
+});
+
 test('battle predictions replace priority labels and rank routes within each phase without changing selections',()=>{
   const {fromRatio}=require('../../src/domain/combat/combat_balance');
   const combat=ratio=>({status:'estimated',balance:fromRatio(ratio)});

@@ -842,6 +842,29 @@ test('switching routes does not reuse a cached fleet after in-place account chan
   assert.equal(calls,2,'same object references must not reuse a pre-change recommendation');
 });
 
+test('3-4 opening the picker after a battle mutation retires the old score without a background search',async()=>{
+  const h=harness(),{fromRatio}=require('../../src/domain/combat/combat_balance');
+  h.set('area','3-4');h.store.sortie={sortieStatus:[true]};
+  const options=W.mapOverview('3-4').options.filter(o=>['guide:3-4-05','guide:3-4-06'].includes(o.key));
+  const queries=[];
+  h.service.recommendNormalFleet=args=>{queries.push(args);return {
+    routeResults:options.map((o,i)=>({...o,status:'available',chance:{probability:1},recommendationIndex:i})),
+    recommendations:options.map((o,i)=>({routeKey:o.key,scheme:W.scheme([W.entry(h.store,i+1)],1),
+      questPlan:{objectiveKey:'boss-S',winRate:.6-i*.1}}))};};
+  const assessments=[];h.service.assessWorkbenchCombat=async({option})=>{assessments.push(option.key);return {status:'estimated',samples:1024,balance:fromRatio(2)};};
+  const menu=()=>h.find(h.render(),n=>n.type?.name==='RoutePicker').props;
+  await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+  const old=menu(),draft=h.get('slots');assert.equal(old.value,options[0].key);
+  assert(old.options.find(o=>o.key===options[1].key).combat.balance);
+  h.store.info.ships[1].api_nowhp=12;
+  old.onOpen?.();const fresh=menu();
+  assert(!fresh.options.some(o=>o.combat?.balance||o.row?.questPlan));
+  assert.equal(h.get('slots'),draft);assert.equal(queries.length,1);assert.equal(assessments.length,2);
+  assert(!h.find(h.render(),n=>n.props.className==='paa-balance-tier'));
+  await fresh.onChange(options[1].key);assert.equal(queries.length,2);assert.equal(queries[1].routeKey,options[1].key);
+  assert.equal(menu().value,options[1].key);assert(!h.get('routeDrafts')[options[0].key].combat?.balance);
+});
+
 test('completed route assessments switch immediately and preserve each route draft',async()=>{
   const h=harness(),options=require('../../src/domain/routes/route_plans').recommendedOptions('3-5').filter(o=>!o.fallback).slice(0,2);
   h.set('mapRoute',options[0].key);let searches=0;
@@ -1371,6 +1394,30 @@ test('one-click completion without a selected route uses the anchored stage',asy
   assert.equal(query.phase,'gauge1');assert.deepEqual(query.fixedShipIds,[2]);assert.equal(h.get('slots')[0].id,2);
 });
 
+test('3-4 during battle uses the same final forecast for the default, the menu and the fast-plus draft',async()=>{
+  const h=harness(),{fromRatio}=require('../../src/domain/combat/combat_balance');
+  const picker=require('../../src/ui/components/route_picker');
+  h.set('area','3-4');h.store.sortie={sortieStatus:[true,false,false,false]};
+  const options=['guide:3-4-06','guide:3-4-05'].map(key=>W.mapOverview('3-4').options.find(o=>o.key===key));
+  const calls=[];h.service.recommendNormalFleet=()=>({routeResults:options.map((o,i)=>({...o,status:'available',chance:{probability:1},recommendationIndex:i})),
+    recommendations:options.map((o,i)=>({routeKey:o.key,scheme:W.scheme([W.entry(h.store,i+1)],1)}))});
+  h.service.assessWorkbenchCombat=async({option,samples,adaptive})=>{
+    calls.push([option.key,samples,adaptive]);const fast=option.key===options[1].key;
+    return {status:'estimated',samples:fast&&adaptive?4096:samples,balance:fromRatio(!fast?2.99:adaptive?3.1383:2.9382)};
+  };
+  const menu=()=>h.find(h.render(),n=>n.type?.name==='RoutePicker').props;
+  await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+  assert.equal(h.get('mapRoute'),options[1].key);assert.equal(h.get('slots')[0].id,2);
+  assert.equal(picker.routeNeighbor(menu().options,'','',1),options[1].key);
+  for(const o of options){
+    const before=menu().options.find(x=>x.key===o.key).combat;
+    assert(before.samples>=1024);await menu().onChange(o.key);
+    const after=menu().options.find(x=>x.key===o.key).combat;
+    assert.deepEqual(after,before);assert.equal(h.find(h.render(),n=>n.props.className==='paa-balance-tier').props['data-tier'],before.balance.label);
+  }
+  assert.equal(calls.length,2);assert(calls.every(([,samples,adaptive])=>samples===1024&&adaptive));
+});
+
 test('completion without a preselected route chooses the first ranked option and its matching fleet',async()=>{
   const assessment=require('../../src/application/route_combat_assessments'),original=assessment.assessRouteChoices;
   const workbenchPath=require.resolve('../../src/ui/workbench/workbench'),cached=require.cache[workbenchPath];
@@ -1378,7 +1425,15 @@ test('completion without a preselected route chooses the first ranked option and
   try{
     const plans=require('../../src/domain/routes/route_plans'),options=plans.recommendedOptions('3-5').filter(o=>!o.fallback);
     const combat={[options[0].key]:{status:'estimated',balance:fromRatio(.5)},[options[1].key]:{status:'estimated',balance:fromRatio(4)}};
-    let evaluations=0;assessment.assessRouteChoices=async()=>{evaluations++;return combat;};
+    let evaluations=0;assessment.assessRouteChoices=async(args,deps)=>{
+      evaluations++;
+      for(const option of args.options.filter(o=>o.row)){
+        const slots=deps.merge(args.store,args.slots,option.row.scheme,{preservePositions:false});
+        const report=deps.inspect(args.service,args.store,slots,args.settings);
+        args.onPrepared(option,{slots,report,combat:combat[option.key]});
+      }
+      return combat;
+    };
     delete require.cache[workbenchPath];const h=harness();
     const held={...W.entry(h.store,2),pin:true};h.set('slots',[held,null,null,null,null,null]);
     h.service.recommendNormalFleet=()=>({routeResults:options.slice(0,2).map((option,i)=>({...option,status:'available',chance:{probability:1},recommendationIndex:i}))
@@ -1550,7 +1605,7 @@ test('resuming a hidden page clears completed battle results from an older snaps
   for(let i=0;i<80&&!Object.keys(h.get('batchRouteChoices')||{}).length;i++){await new Promise(resolve=>setTimeout(resolve,10));h.render();}
   assert(Object.keys(h.get('routeCombatResults')).length);
   h.render({hidden:true});h.store.info.ships[2].api_cond--;h.render({hidden:false});
-  const effect=h.effects.filter(e=>String(e.fn).includes('snapshot=routeCombatSnapshot.current')).at(-1);
+  const effect=h.effects.filter(e=>String(e.fn).includes('expireRouteResults(getStore())')).at(-1);
   assert(effect);effect.fn();assert.deepEqual(h.get('routeCombatResults'),{});assert.deepEqual(h.get('batchRouteChoices'),{});
 });
 

@@ -1,6 +1,16 @@
 'use strict';
 const snapshots=require('../../application/snapshots');
 const crypto=require('node:crypto');
+const jets=require('../../domain/combat/jet_aviation');
+const {encounterStage}=require('../../domain/combat/encounter_stage');
+
+function jetSteel(store,items){
+  for(const id of items){
+    const item=store.info?.equips?.[id];
+    if(jets.isJet(store.const?.$equips?.[item?.api_slotitem_id]?.api_type?.[2]))return jets.steelAvailable(store);
+  }
+  return null;
+}
 // Signatures detect relevant in-place host mutations without changing drafts.
 function draftDataKey(store,slots,{area,fleet,missionId}){
   // Host snapshots can be mutated in place. Check only the six displayed hulls
@@ -25,7 +35,7 @@ function normalSnapshotKey(store){
 // A draft depends on its own hulls and equipment, fleet assignments and the
 // owners of equipment it intends to use; unrelated hull stats do not affect it.
 // Capture values, not object identities, because poi can mutate in place.
-function normalDraftWatchKey(store,slots,{area,fleet,missionId,landBases=[]}){
+function watchedEquipment(store,slots,landBases){
   const items=new Set();
   for(const slot of slots){
     if(!slot)continue;
@@ -44,12 +54,34 @@ function normalDraftWatchKey(store,slots,{area,fleet,missionId,landBases=[]}){
   }
   const bases=(store.info?.airbase||[]).map(base=>[base.api_area_id,base.api_rid,
     (base.api_plane_info||[]).map(plane=>[plane.api_squadron_id,plane.api_slotid]).filter(([,id])=>items.has(Number(id)))]).filter(row=>row[2].length);
-  return JSON.stringify([draftDataKey(store,slots,{area,fleet,missionId}),store.info?.fleets,equipment,owners,bases]);
+  return {items,equipment,owners,bases};
+}
+function normalDraftWatchKey(store,slots,options){
+  const {equipment,owners,bases}=watchedEquipment(store,slots,options.landBases);
+  return JSON.stringify([draftDataKey(store,slots,options),store.info?.fleets,equipment,owners,bases]);
+}
+// A completed forecast is not an inventory search. Fleet names, unrelated
+// repairs, expedition timers and resource refreshes cannot change its result.
+function normalForecastKey(store,slots,{area,fleet,phase,landBases}){
+  const {items,equipment,owners,bases}=watchedEquipment(store,slots,landBases);
+  const {info}=store,related=new Set(owners.map(([id])=>Number(id)));
+  const hulls=slots.filter(Boolean).map(({id,slots,ex})=>{
+    related.add(id);
+    const ship=info.ships?.[id],master=store.const?.$ships?.[ship?.api_ship_id];
+    return [id,slots,ex,ship,master,store.const?.$shipTypes?.[master?.api_stype],store.const?.$equipShip?.[ship?.api_ship_id]];
+  });
+  const fleets=info.fleets?.map((row,i)=>{
+    const ids=row.api_ship?.filter(id=>id>0&&(i===fleet-1||related.has(id)));
+    return i===fleet-1||ids?.length?[ids,row.api_mission?.[0]]:null;
+  });
+  const repairs=info.repairs?.map(row=>Number(row?.api_ship_id??row)).filter(id=>related.has(id));
+  return JSON.stringify([info.server,info.basic?.api_member_id,info.basic?.api_level,area,phase,encounterStage(store,area,phase),
+    fleet,hulls,fleets,repairs,equipment,owners,bases,jetSteel(store,items),info.useitems?.[95]?.api_count,store.selectorTables]);
 }
 // Compare the submitted instances with the actual fleet after application.
 // Equipment ownership, fitted panel totals, supply and transfer status change
 // during a successful run; they must still be watched normally afterwards.
-function normalApplicationKey(store,scheme,draft,bases,observed,planned=[]){
+function fleetApplicationKey(store,scheme,draft,bases){
   if(!scheme?.ships?.length||scheme.ships.length!==draft?.ships?.length||
     scheme.ships.some((row,i)=>!row||row.id!==draft.ships[i]?.id||!Array.isArray(row.slots)||!Array.isArray(draft.ships[i].slots)))return null;
   const {info}=store,items=new Set();
@@ -57,16 +89,20 @@ function normalApplicationKey(store,scheme,draft,bases,observed,planned=[]){
     const ship=info.ships[id],original=draft.ships[index];
     for(const item of [...slots,ex,...original.slots,original.ex])if(item>0)items.add(item);
     return [ship?.api_ship_id,ship?.api_lv,ship?.api_cond,ship?.api_nowhp,ship?.api_maxhp,ship?.api_lucky,
-      ship?.api_kyouka,ship?.api_onslot_max,store.const.$ships[ship?.api_ship_id]];
+      ship?.api_kyouka,ship?.api_onslot_max,ship?.api_sp_effect_items,store.const.$ships[ship?.api_ship_id]];
   });
   for(const base of bases||[])for(const slot of base?.slots||[])if(slot?.itemId>0)items.add(slot.itemId);
   const equipment=[...items].map(id=>{const item=info.equips?.[id];
     return [id,item?.api_slotitem_id,item?.api_level??0,item?.api_alv??0,store.const.$equips?.[item?.api_slotitem_id]];});
+  return JSON.stringify([info.server,info.basic?.api_member_id,info.basic?.api_level,scheme,draft,hulls,equipment,jetSteel(store,items)]);
+}
+function normalApplicationKey(store,scheme,draft,bases,observed,planned=[]){
+  const key=fleetApplicationKey(store,scheme,draft,bases);
   const layout=observed?.map(base=>{
     const target=planned.find(row=>row.areaId===base.areaId&&row.rid===base.rid);
     return [base.areaId,base.rid,target?.modePlanned?target.mode:base.mode,
       (target||base).slots?.map(slot=>[slot?.slotId,slot?.itemId])];
   });
-  return JSON.stringify([info.server,info.basic?.api_member_id,info.basic?.api_level,scheme,draft,hulls,equipment,layout]);
+  return key&&JSON.stringify([key,layout,store.info.useitems?.[95]?.api_count,store.selectorTables]);
 }
-module.exports={draftDataKey,normalSnapshotKey,normalDraftWatchKey,normalApplicationKey};
+module.exports={draftDataKey,normalSnapshotKey,normalDraftWatchKey,normalForecastKey,fleetApplicationKey,normalApplicationKey};

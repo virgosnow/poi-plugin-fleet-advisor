@@ -4,6 +4,7 @@ const routePlans=require('../../domain/routes/route_plans');
 const {routeFormula}=require('../models/route_presentation');
 const renderCombatBalance=require('./combat_balance');
 const {LABELS}=require('../../domain/combat/combat_balance');
+const {FINAL}=require('../../domain/combat/forecast_samples');
 const usePickerToggle=require('./picker_hover');
 const {pickerPlacement}=require('./picker_placement');
 const {t,useLocale}=require('../../shared/i18n');
@@ -79,7 +80,7 @@ function routeGroups(options,currentPhase,value){
 }
 module.exports=function createRoutePicker(React){
   const h=React.createElement,placementEffect=React.useLayoutEffect||React.useEffect;
-  return function RoutePicker({options=[],value='',onChange,currentPhase,disabled=false,hidden=false,area}){
+  return function RoutePicker({options=[],value='',onChange,onOpen,currentPhase,disabled=false,hidden=false,area}){
     useLocale(React);
     const chevron=open=>h('svg',{className:'paa-fleet-chevron', 'data-open':open,viewBox:'0 0 16 16',
       width:14,height:14,fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
@@ -87,7 +88,7 @@ module.exports=function createRoutePicker(React){
     const [open,setOpen]=React.useState(false),anchor=React.useRef(null),trigger=React.useRef(null),panel=React.useRef(null),pointerInside=React.useRef(false);
     const [expanded,setExpanded]=React.useState({});
     const [muteHover,setMuteHover]=React.useState(false);
-    const show=()=>{setExpanded({});setOpen(true);};
+    const show=()=>{onOpen?.();setExpanded({});setOpen(true);};
     const picker=usePickerToggle(React,{enabled:!disabled&&!hidden,open,anchor,onOpen:show,onClose:()=>setOpen(false)});
     const close=()=>{picker.dismiss();setOpen(false);trigger.current?.focus({preventScroll:true});};
     // Confirming the displayed automatic winner is also a manual choice.
@@ -170,7 +171,7 @@ module.exports=function createRoutePicker(React){
               const expanded=isExpanded(group),id=`paa-routes-${area}-${group.phase}`;
               const row=(option,visible)=>h('button',{key:option.key,type:'button',className:'paa-route-option',role:'option',disabled:routeBlocked(option),tabIndex:visible&&!routeBlocked(option)?0:-1,'aria-selected':option.key===value,onClick:()=>{if(visible&&!routeBlocked(option))choose(option.key);}},
                 h('span',{className:'paa-route-option-head'},h('span',null,localized.routeName(option)),
-                  combatScore(option)?renderCombatBalance.renderTier(h,option.combat):
+                  combatScore(option)?option.combat.samples<FINAL?h('small',null,t('待计算')):renderCombatBalance.renderTier(h,option.combat):
                     h('small',null,t(option.status==='notFound'?'上次未找到方案':option.status==='unconfirmed'?'方案待确认':option.combat?.status==='pending'?'计算中':option.combat?'暂不可评估':''))),
                 h('span',{className:'paa-route-option-path'},path(option)));
               const regular=group.options.filter(option=>!specialRoute(option));

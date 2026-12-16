@@ -116,7 +116,7 @@ async function normalApplication(t,includeLandBase=true,area='6-5'){
     assert.equal(h.flushChecks(),1);assert.equal(h.flushChecks(),0);
   };
   const poll=()=>{h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()')).fn();h.render();};
-  return {h,store,slots,landBases,plane,button,forecast,air,worker,before,reading,start,apply,resume,poll,get requests(){return requests;}};
+  return {h,store,slots,landBases,plane,button,forecast,air,worker,before,reading,start,apply,resume,poll,finish:ok=>finish(ok),get requests(){return requests;}};
 }
 
 for(const include of [true,false])test(`normal application keeps the completed forecast and route air table ${include?'with relocating bases':'without applying bases'}`,async t=>{
@@ -137,6 +137,57 @@ for(const include of [true,false])test(`normal application keeps the completed f
   }
   store.info.ships[1].api_nowhp=10;store.sortieReturnRevision=1;a.poll();
   assert.match(a.forecast(),/一键补全后计算/);assert.equal(a.worker(),undefined);
+});
+
+for(const timing of ['before','after'])test(`unrelated port updates ${timing} application keep the selected forecast and route air`,async t=>{
+  const a=await normalApplication(t),{h,store}=a;
+  const update=()=>{store.info.fleets[1].api_name='another fleet';store.info.resources=[101,100,100,100];};
+  if(timing==='before')update();
+  const pending=a.start();a.apply();await a.resume(pending);
+  if(timing==='after')update();
+  find(h.tree,n=>n.type?.name==='RoutePicker').props.onOpen();h.render();
+  assert.equal(a.forecast(),a.before);assert.equal(a.air()['data-tooltip-content'],a.reading['data-tooltip-content']);
+  h.render({hidden:true});h.render({hidden:false});a.poll();
+  assert.equal(a.forecast(),a.before);assert.equal(a.worker(),undefined);
+  store.info.useitems={68:{api_count:20}};a.plane.api_state=1;a.poll();h.flushChecks();
+  assert.equal(a.forecast(),a.before);assert.equal(a.worker(),undefined);assert.equal(a.requests,1);
+});
+
+test('normal application waits for its receipt even when the resume check fires first',async t=>{
+  const a=await normalApplication(t),pending=a.start();a.apply();
+  a.h.render({busy:false});a.h.flushChecks();
+  assert.equal(a.button().props.disabled,true);assert.equal(a.forecast(),a.before);assert.equal(a.worker(),undefined);
+  a.finish(true);await pending;a.h.render();a.h.flushChecks();
+  assert.equal(a.button().props.disabled,false);assert.equal(a.forecast(),a.before);assert.equal(a.worker(),undefined);
+});
+
+test('a fleet-only run on a base map survives a map-info refresh without borrowing the old batch',async t=>{
+  const a=await normalApplication(t,false),pending=a.start();a.apply();await a.resume(pending);
+  for(const complete of [false,true]){
+    a.store.airbaseSync.complete=complete;a.poll();a.h.flushChecks();
+    assert.equal(a.forecast(),a.before);assert.equal(a.worker(),undefined);
+  }
+});
+
+test('a changed hull after application cannot recover an old prediction on a display refresh',async t=>{
+  const a=await normalApplication(t),pending=a.start();a.apply();await a.resume(pending);
+  a.store.info.ships[1].api_cond=39;a.poll();assert.doesNotMatch(a.forecast(),/明显优势/);
+  a.h.set('includeLandBase',false);a.h.render();
+  assert.doesNotMatch(a.forecast(),/明显优势/);assert.equal(a.worker(),undefined);
+});
+
+for(const [reason,change] of Object.entries({
+  'equipment moved':a=>a.store.info.ships[1].api_slot[1]=12,
+  'equipment improved':a=>a.store.info.equips[901].api_level++,
+  'hull replaced':a=>a.store.info.fleets[0].api_ship[0]=7,
+  'hull damaged':a=>a.store.info.ships[1].api_nowhp--,
+  'account changed':a=>a.store.info.basic.api_member_id++
+}))test(`the verified prediction expires on the next poll when ${reason}`,async t=>{
+  const a=await normalApplication(t,false,'1-1'),pending=a.start();a.apply();await a.resume(pending);
+  assert.equal(a.forecast(),a.before);change(a);a.poll();
+  assert.match(a.forecast(),/一键补全后计算/);assert.equal(a.worker(),undefined);
+  const menu=()=>find(a.h.tree,n=>n.type?.name==='RoutePicker').props;
+  assert(!menu().options.find(o=>o.key===menu().value).combat?.balance);
 });
 
 test('normal application on a map without bases keeps the forecast but uses fresh air power after resupply',async t=>{
@@ -201,6 +252,80 @@ test('workbench coalesces battle data updates until return while quest state sta
   assert.equal(h.get('returnRefresh'),2,'a return while hidden refreshes once when the page is shown');
   assert.equal(rows.mock.callCount(),oldRows+2);assert.equal(inspect.mock.callCount(),oldInspections);
   assert.equal(overview.mock.callCount(),oldOverviews);
+});
+
+for(const adaptive of [false,true])test(`one-click completion keeps the selected ${adaptive?'adaptive policy':'fixed route'} and final score after applying`,async t=>{
+  const store=fixture(),area=adaptive?'4-5':'3-4',controller=new Controller({getStore:()=>store});
+  store.info.basic.api_member_id=1;store.airbaseSync={complete:true,relocationsComplete:true};
+  const {fromRatio}=require('../../src/domain/combat/combat_balance');
+  const adaptivePlan={playerChoices:[{from:'A',to:'B'},{from:'C',to:'F'}],paths:[[...'ABEMNT'],[...'CFIGHT']],probability:1};
+  const options=W.mapOverview(area).options;
+  const routes=adaptive?[{...options.find(o=>o.fallback),adaptivePlan,nodes:adaptivePlan.paths[0]}]:
+    options.filter(o=>['guide:3-4-05','guide:3-4-06'].includes(o.key));
+  const score={status:'estimated',samples:1024,balance:fromRatio(3.2)};
+  let forecasts=0,submitted,finish;
+  const service={getRecommendationFilters:()=>({}),createSnapshot:()=>({snapshotId:'s'}),listNormalMaps:()=>({maps:[]}),
+    preview:(...args)=>controller.preview(...args),assessWorkbenchCombat:async()=>{forecasts++;return score;},
+    recommendNormalFleet:()=>({routeResults:routes.map((o,i)=>({...o,chance:{probability:1},status:'available',recommendationIndex:i})),
+      recommendations:routes.map((o,i)=>({routeKey:o.key,scheme:W.scheme([1,2,3,4,5,6].map(id=>W.entry(store,id+i)),1),questPlan:{objectiveKey:'boss-S',winRate:.7-i*.1}}))})};
+  const h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
+  h.render({kind:'normal',busy:false,hidden:false,automaticOperations:true,onApply:scheme=>{submitted=scheme;return new Promise(resolve=>finish=resolve);}});
+  h.set('area',area);h.render();h.flushChecks();
+  const work=find(h.tree,n=>n.props.className==='paa-wb-complete').props.onClick();
+  for(let i=0;i<20&&h.get('working');i++){
+    for(const timer of h.timeouts.filter(t=>t.active&&[0,20,50,120].includes(t.ms))){timer.active=false;timer.fn();}
+    await new Promise(resolve=>setImmediate(resolve));h.render();
+  }
+  assert(!h.get('working'));await work;
+  const picker=()=>find(h.tree,n=>n.type?.name==='RoutePicker').props;
+  const selected=()=>picker().options.find(o=>o.key===picker().value);
+  const before=selected(),count=forecasts;
+  assert.equal(before.key,routes[0].key);assert.deepEqual(before.combat,score);
+  if(adaptive)assert.deepEqual(before.displayPaths,adaptivePlan.paths);
+  const pending=find(h.tree,n=>n.props.className==='paa-primary paa-wb-apply').props.onClick();h.render({busy:true});
+  store.info={...store.info,fleets:store.info.fleets.map((row,i)=>i?row:{...row,api_ship:submitted.ships.map(s=>s.id)})};
+  finish(true);h.render({busy:false});await pending;h.flushChecks();
+  const verify=()=>{
+    assert.equal(selected().key,before.key);assert.deepEqual(selected().adaptivePlan,before.adaptivePlan);
+    assert.deepEqual(selected().displayPaths,before.displayPaths);assert.deepEqual(selected().combat,score);
+    assert(!picker().options.some(o=>o.row?.questPlan||o.key!==before.key&&o.combat?.balance));
+    assert(!h.timeouts.some(timer=>timer.active&&timer.ms===350));assert.equal(forecasts,count);
+  };
+  verify();picker().onOpen();h.render();verify();
+  store.airbaseSync.complete=false;
+  h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()')).fn();h.render();h.flushChecks();verify();
+});
+
+test('3-4 battle packets retire the ranked batch once, keep the draft and never restart forecasting on return',async t=>{
+  let store=fixture();store.info.basic.api_member_id=1;store.sortie={sortieStatus:[true]};store.airbaseSync={complete:true,relocationsComplete:true};
+  const controller=new Controller({getStore:()=>store}),{fromRatio}=require('../../src/domain/combat/combat_balance');
+  const routes=W.mapOverview('3-4').options.filter(o=>['guide:3-4-05','guide:3-4-06'].includes(o.key));
+  let searches=0,batches=0;
+  const service={getRecommendationFilters:()=>({}),createSnapshot:()=>({snapshotId:'s'}),listNormalMaps:()=>({maps:[]}),
+    preview:(...args)=>controller.preview(...args),assessWorkbenchCombat:()=>assert.fail('must reuse the settled comparison'),
+    recommendNormalFleet:()=>{searches++;return {routeResults:routes.map((o,i)=>({...o,chance:{probability:1},status:'available',recommendationIndex:i})),
+      recommendations:routes.map((o,i)=>({routeKey:o.key,scheme:W.scheme([W.entry(store,i+1)],1),questPlan:{objectiveKey:'boss-S',winRate:.7-i*.1}}))};},
+    compareWorkbenchRoutes:async(_store,rows)=>{batches++;return rows.map(()=>({status:'estimated',samples:1024,balance:fromRatio(3.2)}));}};
+  const h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
+  h.render({kind:'normal',busy:false,hidden:false});h.set('area','3-4');h.render();h.flushChecks();
+  const work=find(h.tree,n=>n.props.className==='paa-wb-complete').props.onClick();
+  for(let i=0;i<20&&h.get('working');i++){
+    for(const timer of h.timeouts.filter(t=>t.active&&[0,20,50,120].includes(t.ms))){timer.active=false;timer.fn();}
+    await new Promise(resolve=>setImmediate(resolve));h.render();
+  }
+  assert(!h.get('working'));await work;
+  const picker=()=>find(h.tree,n=>n.type?.name==='RoutePicker').props;
+  const poll=()=>{h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()')).fn();h.render();};
+  assert.equal(picker().value,routes[0].key);assert.equal(picker().options.filter(o=>o.combat?.balance).length,2);
+  const draft=h.get('slots');
+  for(const hp of [28,22,19]){
+    store={...store,info:{...store.info,ships:{...store.info.ships,1:{...store.info.ships[1],api_nowhp:hp,api_maxhp:38}}}};poll();
+    assert(!picker().options.some(o=>o.combat?.balance||o.row?.questPlan));assert.equal(h.get('slots'),draft);
+  }
+  store={...store,sortieReturnRevision:1,sortie:{sortieStatus:[false]},airbaseSync:{complete:false,relocationsComplete:true}};poll();h.flushChecks();
+  store.airbaseSync.complete=true;poll();h.flushChecks();
+  assert.equal(h.get('returnRefresh'),1);assert(!picker().options.some(o=>o.combat?.balance));
+  assert(!h.timeouts.some(timer=>timer.active&&timer.ms===350));assert.equal(searches,1);assert.equal(batches,1);
 });
 
 test('normal gauge updates independently of route and battle calculations while preserving drafts',async t=>{
