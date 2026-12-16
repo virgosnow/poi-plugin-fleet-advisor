@@ -61,7 +61,7 @@ class FleetAdvisorService {
     try{
     this.controller=controller;this.getStore=getStore;this.now=now;this.storageDir=storageDir;this.updateGate=updateGate;
     if(controller instanceof Controller&&updateGate&&!controller.updateGate)controller.updateGate=updateGate;
-    this.work=new Set();this.activated=false;this.ownsObservations=!observations;
+    this.work=new Set();this.activated=false;this.ownsObservations=!observations;this.observations=observations;
     // Admission precedes any mutation or scheduling. Preserve synchronous APIs
     // and return rejected promises (not synchronous exceptions) to UI effects.
     const guard=(kind,names,asynchronous=false)=>{
@@ -147,7 +147,10 @@ class FleetAdvisorService {
           this.saveJobDiagnostics(job);if(job.diagnosticLog)this.needsPersist=true;
         }
         if(this.needsPersist||!fs.existsSync(this.stateFile))this.persist();
-      }catch(e){this.mcpEnabled=false;this.persistenceReady=false;this.storageError=e.message;}
+      }catch(e){
+        this.mcpEnabled=false;this.persistenceReady=false;this.storageError=e.message;
+        this.observations?.setBattleMonitoring?.(false);
+      }
       // Reconcile older cache files with the shared budget after loading settings.
       this.cacheReady=this.recommendations.maintain(()=>this.maintainDiskCache()).catch(e=>({error:e.message}));
       if(this.recommendationPages.size)this.scheduleRecommendationWarmup();
@@ -230,6 +233,7 @@ class FleetAdvisorService {
     try{this.persist();return this.persistenceReady;}
     catch(e){
       this.persistenceReady=false;this.mcpEnabled=false;this.storageError=e.message;
+      this.observations?.setBattleMonitoring?.(false);
       job.persistenceError=e.message;
       return false;
     }
@@ -438,6 +442,7 @@ class FleetAdvisorService {
     this.mcpEnabled=value===true;
     try{this.persist();}catch(e){this.mcpEnabled=previous;this.persistenceReady=false;this.storageError=e.message;
       throw error('PERSISTENCE_UNAVAILABLE','任务记录不可写，不能更改 MCP 接入');}
+    this.observations?.setBattleMonitoring?.(this.mcpEnabled);
     return this.mcpEnabled; // async bridge flip is driven by the panel wrapper
   }
   // Panel polling needs live job/bridge state, not a game data readiness check.
@@ -456,7 +461,7 @@ class FleetAdvisorService {
         numericMetrics:['airPower','lineOfSight','speed','openingASW'],route:true,eventRoutes:false,
         normalRouteBranches:true,normalRouteAirControl:true,
         normalFleetRecommendation:true,expeditionFleetRecommendation:true,
-        currentFleets:true,gamePresets:true,shipMechanisms:true,normalMapDetails:true,
+        currentFleets:true,battleEvents:!!this.observations?.battleEvents,gamePresets:true,shipMechanisms:true,normalMapDetails:true,
         normalEquipmentRecommendation:true,expeditionEquipmentRecommendation:true,manualConstraints:true},
       recognition:'current-plugin-runtime',bridgeError:this.bridgeError||this.storageError||null};
   }
@@ -495,6 +500,11 @@ class FleetAdvisorService {
     return this.startMcpServer().then(()=>this.getPanelStatus().mcpHttp);
   }
   getContract(){return contract();}
+  queryBattleEvents(args){
+    const session=this.observations;
+    if(this.mcpEnabled&&!this.disposed&&session?.battleEvents&&session.identity())return session.battleEvents.query(args);
+    return {status:this.mcpEnabled?'not_ready':'disabled',items:[],nextCursor:null,hasMore:false,gap:null,truncated:false,observationErrors:null};
+  }
   queryFleets({snapshotId}){return {snapshotId,...pageQueries.fleets(this.snapshots.get(snapshotId).store,this.now())};}
   queryFleetPresets({snapshotId}){return {snapshotId,...pageQueries.presets(this.snapshots.get(snapshotId).store)};}
   queryFleetStatus(args){

@@ -3,15 +3,36 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=require('node:vm');
 const {replace}=require('../../tools/dev/reload-transaction');
 const {TRANSFER}=require('../../src/infrastructure/sync/session_handoff');
+const {ObservationSession}=require('../../src/infrastructure/sync/observation_session');
 const {FleetAdvisorService}=require('../../src/application/fleet_advisor_service');
 const {listOverviewQuests}=require('../../src/domain/quests/quest_overview');
 const fixture=require('../helpers/workbench_fixture');
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
 function hold(){let finish;const promise=new Promise(resolve=>{finish=resolve;});return {promise,finish};}
 
-// Load separate CommonJS generations. Only the game transport, wall timer,
-// module manager and React rendering are doubles. Persistence is real and isolated.
-async function host(t){
+// Model the old layout and its same-version rollback loader. Only the new
+// generation may migrate or undo the migration of this live session.
+class LegacySession extends ObservationSession{
+  constructor(options){
+    super(options);this.schema=1;delete this.battleEvents;delete this.battleMonitoring;
+  }
+  setBattleMonitoring(){} // Legacy attach/dispose had no journal to configure.
+  reset(){assert.fail('A verified handoff must not reset the legacy session');}
+  static adopt(session,{gate,types,readStore}){
+    assert.equal(session.schema,1);assert.equal(Object.getPrototypeOf(session),LegacySession.prototype);
+    assert.equal(session.owner,null);assert(session.gate.closed&&gate.isHeld);
+    session.gate=gate;
+    session.commitObservers=()=>{
+      // The restored v1 module installs its own fresh prototypes on these same objects.
+      for(const [name,Type] of Object.entries(types))if(name!=='battleEvents')Object.setPrototypeOf(session[name],Type.prototype);
+      session.readStore=readStore;delete session.commitObservers;return ()=>{};
+    };
+    return session;
+  }
+}
+
+// Load separate CommonJS generations. Persistence is real and isolated.
+async function host(t,{legacy=false}={}){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'fa-test-swap-')),window=new EventTarget(),timers=new Set();
   const store=fixture();store.info.basic.api_member_id=1;store.info.fleets[0].api_ship=[1,-1,-1,-1,-1,-1];
   store.const.$ships[545]={api_id:545,api_name:'Saratoga Mk.II',api_stype:11,api_aftershipid:550};
@@ -29,9 +50,11 @@ async function host(t){
     observeStart(){this.verifiedSessionKey=null;this.sessionKey=null;}
     async dispose(){this.closed=true;}
   }
-  function load(){
+  function load(asLegacy=false){
     const out={};
     const local=name=>{
+      if(asLegacy&&name==='./src/infrastructure/sync/observation_session')return {ObservationSession:LegacySession};
+      if(asLegacy&&name==='./'+protocolFile)return {version:1,schema:1,migrateFrom:[]};
       if(name==='react')return {};
       if(name==='os')return {homedir:()=>root};
       if(name==='@fortawesome/fontawesome-svg-core')return {library:{}};
@@ -46,11 +69,12 @@ async function host(t){
     };
     vm.runInNewContext(fs.readFileSync(entry,'utf8'),{exports:out,require:local,window,__dirname:path.dirname(entry),
       setInterval:fn=>{timers.add(fn);return fn;},clearInterval:fn=>timers.delete(fn)});
+    if(asLegacy)out.updateProtocol={version:1,schema:1};
     return out;
   }
   const emit=(type,api,body={},postBody={})=>window.dispatchEvent(Object.assign(new Event(type),{detail:{path:'/kcsapi/'+api,body,postBody}}));
   const response=(...args)=>emit('game.response',...args);
-  running=load();running.pluginDidLoad();
+  running=load(legacy);running.pluginDidLoad();
   const ready=async()=>{await service.cacheReady;await service.updateGate.onIdle();await turn();};
   await ready();
   const begin=()=>{
@@ -73,13 +97,22 @@ async function host(t){
     get running(){return running;},navigate(){doc++;}};
 }
 
-async function renderer(t){
-  const f=await host(t),sourceRoot=path.join(f.root,'src'),installed=path.join(f.root,'installed');
-  const id='poi-plugin-fleet-advisor',old={id,pluginPath:installed},pkg={name:id,main:'index.js',files:['index.js']};
+const protocolFile='src/infrastructure/sync/observation_protocol.json';
+function rendererPackages(root){
+  const sourceRoot=path.join(root,'src'),installed=path.join(root,'installed'),id='poi-plugin-fleet-advisor';
+  const pkg={name:id,main:'index.js',files:['index.js',protocolFile]};
   for(const dir of [sourceRoot,installed]){
-    fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify(pkg));
+    const protocol=path.join(dir,protocolFile);
+    fs.mkdirSync(path.dirname(protocol),{recursive:true});
+    fs.copyFileSync(path.resolve(__dirname,'../..',protocolFile),protocol);
+    fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify(pkg));
     fs.writeFileSync(path.join(dir,'index.js'),dir===installed?'exports.v=1;':'exports.v=2;');
   }
+  return {sourceRoot,installed,id};
+}
+
+async function renderer(t){
+  const f=await host(t),{sourceRoot,installed,id}=rendererPackages(f.root),old={id,pluginPath:installed};
   const saved={mode:'normal',workbenches:['manual','normal','expedition','practice'].map((kind,i)=>({kind,
     values:i?{fleet:i,slots:[{id:i,slots:[-1,-1],ex:-1,keep:{0:true},pin:true},null,null,null,null,null]}:{sourceFleet:2}}))};
   const updater=require('../../tools/dev/reload-transaction'),original=f.running,log=[];
@@ -98,17 +131,12 @@ async function renderer(t){
   const args={expectedDigest:dry.snapshotDigest,expectedInstanceId:api.instanceId,expectedDocumentId:123,report:{}};
   t.after(()=>{if(args.report.backup){assert.equal(path.dirname(args.report.backup),os.tmpdir());
     assert(path.basename(args.report.backup).startsWith('poi-fleet-advisor-update-'));fs.rmSync(args.report.backup,{recursive:true,force:true});}});
-  return {f,args,log,ui,api,run,saved,dir:installed,get draft(){return draft;},get loads(){return next;}};
+  return {f,args,log,ui,api,run,saved,sourceRoot,dir:installed,get draft(){return draft;},get loads(){return next;}};
 }
 
 test('the actual renderer script switches four React drafts, releases the panel and never sends game input',async t=>{
   const f=await host(t),{window,root,store}=f;
-  const sourceRoot=path.join(root,'source'),installed=path.join(root,'installed'),id='poi-plugin-fleet-advisor';
-  const runtime=path.resolve(__dirname,'../..'),pkg={name:id,main:'index.js',files:['index.js']};
-  for(const dir of [sourceRoot,installed]){
-    fs.mkdirSync(dir);fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify(pkg));
-    fs.writeFileSync(path.join(dir,'index.js'),dir===installed?'exports.v=1;':'exports.v=2;');
-  }
+  const {sourceRoot,installed,id}=rendererPackages(root),runtime=path.resolve(__dirname,'../..');
   const wc={id:1,getOSProcessId:()=>1234,getURL:()=> 'https://play.games.dmm.com/game/kancolle/',debugger:{isAttached:()=>false},
     mainFrame:{framesInSubtree:[{url:'https://test.kancolle-server.com/kcs2/index.php',executeJavaScript:async script=>{
       assert.equal(script,'performance.timeOrigin');return 123;
@@ -173,6 +201,44 @@ test('renderer binds files, document and instance; activity between inspection a
   assert.equal(f.window[TRANSFER],undefined);assert.deepEqual(h.log,[]);assert.equal(args.report.backup,undefined);
 });
 
+for(const [reason,patch,toSchema] of [
+  ['missing_declaration',null,null],
+  ['unsupported_protocol',{version:2},3],
+  ['invalid_schema',{schema:undefined},null],
+  ['invalid_migration_declaration',{migrateFrom:[1]},3],
+  ['downgrade',{schema:2},2],
+  ['unsupported_schema',{schema:4},4]
+])test(`renderer reports ${reason} in dry-run and rejects the reviewed snapshot without writes`,async t=>{
+  const h=await renderer(t),entry=path.join(h.sourceRoot,patch?protocolFile:'package.json');
+  const declaration=JSON.parse(fs.readFileSync(entry,'utf8'));
+  // Leave a valid file on disk when the manifest does not include it in the snapshot.
+  if(patch)Object.assign(declaration,patch);else declaration.files=['index.js'];
+  fs.writeFileSync(entry,JSON.stringify(declaration));
+  const apply=t.mock.method(require('../../tools/dev/live-update-files'),'apply');
+  const dry=await h.run({dryRun:true});
+  assert.equal(dry.ok,true);assert.notEqual(dry.snapshotDigest,h.args.expectedDigest);
+  assert.deepEqual(dry.compatibility,{compatible:false,fromSchema:3,toSchema,mode:'reject',reason});
+  await assert.rejects(h.run({...h.args,expectedDigest:dry.snapshotDigest}),/incompatible/);
+  assert.equal(apply.mock.callCount(),0);assert.equal(h.args.report.backup,undefined);
+  assert.deepEqual(h.log,[]);assert.equal(h.loads,0);assert(h.api.inspect().idle);
+  assert.equal(h.f.window[TRANSFER],undefined);assert.equal(fs.readFileSync(path.join(h.dir,'index.js'),'utf8'),'exports.v=1;');
+});
+
+test('the live session must match the inspected schema before freezing the UI or touching files',async t=>{
+  const h=await renderer(t),session=h.f.service.observations;
+  session.schema=2;
+  try{await assert.rejects(h.run(h.args),/incompatible with preflight/);}finally{session.schema=3;}
+  assert.deepEqual(h.log,[]);assert.equal(h.args.report.backup,undefined);assert(h.api.inspect().idle);
+});
+
+test('runtime migration support must match the approved declaration before enabling the replacement',async t=>{
+  const h=await renderer(t),load=h.ui.load;
+  h.ui.load=()=>{const mod=load();if(h.loads===1)mod.updateProtocol.migrateFrom=[];return mod;};
+  await assert.rejects(h.run(h.args),/migration declaration differs/);await h.f.ready();
+  assert.equal(h.args.report.rollback,true);assert.equal(h.loads,2);
+  assert.equal(h.f.generations.length,2);assert.equal(h.f.running.getUpdateGate().inspect().idle,true);
+});
+
 test('matching files never acquire a maintenance lease, make a backup or disable the panel',async t=>{
   const h=await renderer(t);
   fs.copyFileSync(path.join(h.f.root,'src','index.js'),path.join(h.dir,'index.js'));
@@ -219,6 +285,98 @@ test('the active service, reader, observer writes and a retained lease exclude c
   const reads=f.reads;for(const tick of f.timers)await tick();assert.equal(f.reads,reads);
   const write=hold.ticket.session.writes.enter();hold.release();hold.release();assert(!gate.inspect().idle);write();
   assert(gate.inspect().idle);assert.equal(f.window[TRANSFER],undefined);
+});
+
+for(const [outcome,failure] of [['commits on activation',null],['rolls back a failed preview','preview'],
+  ['reverts the committed layout after startup fails','startup']])test(`schema 1 to 3 ${outcome} without losing passive observations`,async t=>{
+  const f=await host(t,{legacy:true}),{options,ticket,run,release,report,log}=f.begin(),{session}=ticket;
+  const {raw,questProgressObserver,sortieReturnObserver,readStore}=session;
+  const readerPrototype=Object.getPrototypeOf(raw),observerPrototype=Object.getPrototypeOf(questProgressObserver);
+  function legacyLayout(){
+    assert.equal(session.schema,1);assert.equal(Object.getPrototypeOf(session),LegacySession.prototype);
+    assert.equal('battleEvents' in session,false);assert.equal('battleMonitoring' in session,false);
+    assert.equal(Object.getPrototypeOf(raw),readerPrototype);assert.equal(Object.getPrototypeOf(questProgressObserver),observerPrototype);
+    assert.equal(session.readStore,readStore);
+  }
+  function migratedLayout(){
+    assert.equal(session.schema,3);assert.equal(Object.getPrototypeOf(session),ObservationSession.prototype);
+    assert.notEqual(Object.getPrototypeOf(raw),readerPrototype);assert.notEqual(Object.getPrototypeOf(questProgressObserver),observerPrototype);
+    assert.equal(session.battleMonitoring,false);assert.deepEqual(session.battleEvents.query().items,[]);
+  }
+  options.compatibility={compatible:true,fromSchema:1,toSchema:3,mode:'migrate',reason:null};
+  options.load=()=>f.load(log.includes('restore'));
+  options.validate=async(mod,rollback)=>{
+    legacyLayout();assert(mod.getUpdateGate().isStaged(ticket));
+    if(rollback){assert.equal(f.service.getSortieReturn().revision,1);return;}
+    assert.deepEqual(JSON.parse(JSON.stringify(mod.updateProtocol)),{schema:3,version:1,migrateFrom:[1,2]});
+    f.response('api_req_map/start',{api_no:1},{api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1});
+    const port=()=>f.response('api_port/port',{api_basic:{api_member_id:1}});
+    if(failure==='startup'){
+      // Deliver the return *after* commit: even reverting to the preview state would lose it.
+      f.service.activate=()=>{migratedLayout();port();throw Error('startup failure');};
+    }else{
+      port();if(failure==='preview')throw Error('preview failure');
+    }
+  };
+  if(failure){
+    const restore=options.restore;
+    options.restore=()=>{legacyLayout();assert.equal(sortieReturnObserver.revision,1);restore();};
+    await assert.rejects(run(),new RegExp(failure+' failure'));
+    assert.equal(report.rollback,true,report.rollbackError);assert.equal(report.filesRestored,true);
+    assert.equal(f.running.updateProtocol.schema,1);assert.equal(session.schema,1);
+    assert.equal(Object.getPrototypeOf(session),LegacySession.prototype);assert(!('battleEvents' in session));
+    assert.notEqual(Object.getPrototypeOf(raw),readerPrototype);assert.notEqual(Object.getPrototypeOf(questProgressObserver),observerPrototype);
+    assert.notEqual(session.readStore,readStore);assert.equal(session.readStore().info,f.store.info);
+  }else{
+    await run();assert(report.maintenanceProtected);migratedLayout();
+    assert.equal(f.running.updateProtocol.schema,3);
+  }
+  release();await f.ready();
+  assert.equal(f.service.observations,session);assert.equal(session.raw,raw);assert.equal(session.questProgressObserver,questProgressObserver);
+  assert.equal(session.sortieReturnObserver,sortieReturnObserver);assert.equal(f.service.getSortieReturn().revision,1);
+  assert.equal(session.hub.sequence,2);assert.equal(ticket.phase,'finished');assert(f.running.getUpdateGate().inspect().idle);
+});
+
+test('schema 2 migration includes events observed during staging and continues the cursor',async t=>{
+  const f=await host(t),session=f.service.observations,legacy=session.battleEvents;
+  f.service.setMcpEnabled(true);await f.ready();
+  session.schema=f.running.updateProtocol.schema=2;
+  // Model a full schema 2 FIFO. The old generation is still the writer during preview.
+  legacy.rows=Array.from({length:500},(_,i)=>({seq:501+i,type:'node'}));legacy.seq=1000;
+  const cursor=`${legacy.stream}:1000`;
+  const tx=f.begin();
+  tx.options.compatibility={compatible:true,fromSchema:2,toSchema:3,mode:'migrate',reason:null};
+  tx.options.validate=async()=>{
+    assert.equal(session.battleEvents,legacy);assert.equal(session.schema,2);
+    legacy.rows.shift();legacy.rows.push({seq:++legacy.seq,type:'day'});
+    f.service.startMcpServer=async()=>{};
+  };
+  await tx.run();tx.release();await f.ready();
+  assert.equal(session.schema,3);assert.notEqual(session.battleEvents,legacy);
+  const page=f.service.queryBattleEvents({cursor});assert.equal(page.gap,null);
+  assert.deepEqual(page.items,[{seq:1001,type:'day'}]);
+  assert.equal(session.battleEvents.rows.length,500);
+});
+
+test('schema 3 to 3 keeps the same battle cursor and sortie across detach, preview and activation',async t=>{
+  const f=await host(t),session=f.service.observations,journal=session.battleEvents;
+  assert(f.service.setMcpEnabled(true));
+  f.response('api_req_map/start',{api_no:1},{api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1});
+  const before=f.service.queryBattleEvents({});assert.deepEqual(before.items.map(row=>row.type),['sortie_start','node']);
+  await f.ready();
+  const {options,run,release}=f.begin();
+  options.copy=()=>{assert.equal(session.owner,null);f.response('api_req_sortie/battle',{api_deck_id:1});};
+  options.validate=async()=>{
+    f.service.startMcpServer=async()=>{}; // Exercise the persisted switch without opening a listener.
+    f.response('api_req_sortie/battleresult',{api_win_rank:'S'});
+  };
+  await run();release();await f.ready();
+  assert.equal(f.service.observations,session);assert.equal(session.schema,3);assert.equal(session.battleEvents,journal);
+  f.response('api_port/port',{api_basic:{api_member_id:1}});
+  const after=f.service.queryBattleEvents({cursor:before.nextCursor});
+  assert.equal(after.gap,null);assert.deepEqual(after.items.map(row=>row.type),['day','result','return']);
+  assert(after.items.every((row,i)=>row.seq===i+3&&row.runId===before.items[0].runId&&!row.partial));
+  assert.deepEqual(f.service.queryBattleEvents({cursor:after.nextCursor}).items,[]);
 });
 
 test('a v1 read gate inherited without categories follows the new generation and reports background reads',async t=>{

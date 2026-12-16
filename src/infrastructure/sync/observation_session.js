@@ -10,7 +10,8 @@ const path=require('node:path');
 // A single journal owner, including across a hot swap. All observers run on
 // the dispatch stack. Their request-time records, voyage state, period clocks
 // and serial write queues stay together; no raw response is persisted here.
-const schema=1;
+const {schema}=require('./observation_protocol.json');
+const {prepareMigration}=require('./observation_migration');
 const unknownPractice=Object.freeze({known:false,opponents:Object.freeze([]),revision:0});
 function readOperations(session){
   return {enter:()=>session.gate.enter('background_read'),track:op=>session.gate.track(op,'background_read')};
@@ -40,6 +41,7 @@ class ObservationSession{
     this.questProgressObserver=new types.questProgressObserver({progress:this.questProgress,updateGate,onChange:()=>emit('questProgress')});
     this.sauryHistory=new types.sauryHistory(storageDir,{getCacheLimit,updateGate,onChange:()=>emit('sauryHistory')});
     this.sortieReturnObserver=new types.sortieReturnObserver();
+    this.battleEvents=new types.battleEvents();this.battleMonitoring=false;
     this.quest.setCache(this.questProgress);
     this.raw=new types.raw({window:target,getRemote,getStore,updateGate:readGate,onDiagnostic:code=>this.diagnostics.report(code),
       isBusy:()=>!this.owner||this.gate.isHeld||this.gate.closed||!!(this.owner.controller?.running||this.owner.activeJobId)});
@@ -58,28 +60,31 @@ class ObservationSession{
   // Preserve object identity (including inter-observer references) rather
   // than importing stale snapshots over changes observed during the switch.
   static adopt(session,{types,gate,readStore,storageDir}){
-    if(session?.schema!==schema||session.storageDir!==storageDir||session.owner||!session.hub?.active||
+    if(!session||session.storageDir!==storageDir||session.owner||!session.hub?.active||
       session.writes.closed||!gate.isHeld||!session.gate.closed)throw Error('Observation handoff is not ready');
-    const entries=Object.entries(types);
-    if(entries.some(([name,Type])=>!session[name]||!Type?.prototype||!Object.isExtensible(session[name])))throw Error('Incompatible observation state');
+    const migrate=prepareMigration(session,types);
     // The host enable callback can itself be asynchronous. A new passive
     // write may have arrived since the last drain. Keep its implementation
     // intact until the commit point, even if the new panel is already visible.
     session.gate=gate;
     session.commitObservers=()=>{
       if(session.gate!==gate||!gate.isHeld||session.writes.active)throw Error('Observation writes still pending');
-      // All readers retain the same proxy; its v1 closures predate work categories.
-      Object.assign(session.reader.updateGate,readOperations(session));
-      Object.setPrototypeOf(session,ObservationSession.prototype);
-      for(const [name,Type] of entries)Object.setPrototypeOf(session[name],Type.prototype);
-      session.readStore=readStore;delete session.commitObservers;
+      const revert=migrate(ObservationSession.prototype,readStore,readOperations(session));
+      delete session.commitObservers;
+      return revert;
     };
     return session;
   }
   attach(service){
     if(this.owner)throw Error('Observation session already has an owner');
     this.owner=service;
+    this.setBattleMonitoring(service.mcpEnabled);
     this.limit=service.computationSettings?.cacheLimitMiB??this.limit;
+  }
+  // Keep observing during a compatible handoff, even while there is no owner.
+  setBattleMonitoring(enabled){
+    this.battleMonitoring=enabled===true;
+    if(!this.battleMonitoring)this.battleEvents.reset();
   }
   detach(){
     for(const page of this.pages)this.auto.setActive(page,false);
@@ -100,7 +105,7 @@ class ObservationSession{
     this.observedSession=context.sessionKey;
   }
   reset(){
-    this.generation++;this.observedSession=null;this.diagnostics.resetSession();
+    this.generation++;this.observedSession=null;this.diagnostics.resetSession();this.battleEvents.reset();
     this.quest.resetSession();this.auto.resetSession();this.practice.resetSession();this.practiceSync.reset();
     this.basic.reset();this.questProgressObserver.resetSession();this.sauryHistory.resetSession();this.sortieReturnObserver.reset();
     this.expedition.sync?.({});
@@ -143,6 +148,13 @@ class ObservationSession{
     this.expedition.observe(detail,store);
     if(this.verified(store)){
       const prior=this.view(store);
+      if(this.battleMonitoring){
+        try{this.battleEvents.observe(detail,store);}
+        catch(_){
+          this.battleEvents.interrupt();
+          this.diagnostics.report('battle_event_failed');
+        }
+      }
       this.questProgressObserver.observe(detail,prior);
       this.sauryHistory.observe(detail,prior);
       this.quest.observe(detail,store);
@@ -201,7 +213,7 @@ class ObservationSession{
     }
   }
   async dispose(){
-    this.hub.dispose();this.reader.cancel();
+    this.hub.dispose();this.setBattleMonitoring(false);this.reader.cancel();
     const tasks=[this.auto,this.practiceSync,this.basic,this.reader,this.quest,this.practice,this.expedition,this.questProgressObserver,this.sauryHistory];
     const results=await Promise.allSettled(tasks.map(async item=>item.dispose?.()));
     for(const item of [this.raw,this.questProgress])try{await item.dispose?.();}catch(reason){results.push({status:'rejected',reason});}

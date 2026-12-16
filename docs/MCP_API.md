@@ -79,6 +79,14 @@ Full recommendation may add other hulls. Equipment-only recommendation keeps exa
 
 `query_ships` and `query_equipment`: default `limit=50` (1–100), `sort=instanceId`, `order=asc`. Ties break by instanceId ascending; unknown values sort last. Optional `fields` always retains `instanceId` and `name`; unavailable projected values are null. When using `nextCursor`, keep the same snapshot, filters, sort, order and fields. All sort/field allowlists are in the generated tables below. Equipment inventory lists individual instances; `query_equipment_options` instead groups legal replacements by master ID + improvement + proficiency.
 
+#### Battle event polling
+
+Call `fleet_advisor_query_battle_events` without `snapshotId`. With no `cursor`, `items` contains the latest `limit` events (default 20, maximum 100), oldest first. Pass `nextCursor` as `cursor` to read newer events. Continue while `hasMore` is true, then keep the cursor for the next poll. There is no push stream.
+
+Only a verified game session with MCP enabled records events. The last 5,000 summaries stay in a memory-only ring buffer without raw game data. Disabling MCP, restarting or logging in again clears it. `observationErrors` counts recording failures in the current stream (null when unavailable). An increase means events may be missing even when `gap` is null. Previously recorded summaries remain readable, and the next observation starts with fresh battle context. `gap` is normally `null`. A previous session's cursor returns the latest page of the new session with `session_reset`; a cursor behind retained history resumes at the oldest available event with `history_truncated`.
+
+Each event has `seq`, `observedAt` (ISO observation time, not animation time), `type` (`sortie_start`, `node`, `day`, `night`, `result`, `return`), `mode` (`sortie` or `practice`), `runId`, `fleet`, `area`, numeric `node` and `partial`. Optional fields include `battleType`, `combined`, `rank`, `mvp` (1-based), `escortMvp`, `dropShipId` and `damage` (simulated by poi).
+
 ### Output map
 
 All successful tool calls return data in MCP `result.structuredContent`; `content` also supplies JSON text. Large ship/equipment pages use a compact text summary to avoid duplicating a large structured payload; text-only clients should request small `limit` and `fields`.
@@ -88,6 +96,7 @@ All successful tool calls return data in MCP `result.structuredContent`; `conten
 | `get_status` | dataReady, mcpEnabled, activeJobId, recommendationFilters, capabilities, mcpHttp |
 | `get_contract` | version=2, schemeSchema, semantics, workflow and limits |
 | `create_snapshot` | snapshotId, capturedAt, expiresAt, shipCount, equipmentCount, fleets, resources |
+| `query_battle_events` | status (`recording`, `not_ready` or `disabled`), items, nextCursor, hasMore, gap, truncated (boolean), observationErrors |
 | `query_useitems` | snapshotId, synced, total, items (catalog id, game name, count), nextCursor; null count means unknown. Without ids, lists observed entries; explicit ids include zero-count items when inventory is available. Does not include resources stored separately by poi. |
 | `query_fleets` | items: number, exists, ids, state, mission, remaining/returnAt, composition, totals, signals, issues, unknown |
 | `query_fleet_presets` | synced, items: id, name, ids |
@@ -183,11 +192,22 @@ Parameters: `{}`.
 
 #### `fleet_advisor_create_snapshot`
 
-Capture account data already observed by poi. Does not refresh the game. Subsequent queries/recommendations use this immutable snapshot.
+Capture account data already observed by poi. Does not refresh the game. Tools accepting snapshotId use this immutable snapshot.
 
 Effect: **read-only**.
 
 Parameters: `{}`.
+
+#### `fleet_advisor_query_battle_events`
+
+Poll observed sortie and practice summaries without a snapshot. The first page returns the latest events oldest first. Pass nextCursor to read new events; check gap for session resets or lost history. Observation times are not animation times.
+
+Effect: **read-only**.
+
+| Parameter | Type / allowed values | Required | Meaning / constraints |
+| --- | --- | --- | --- |
+| `cursor` | string | no | Opaque nextCursor from the previous poll. minLength=1 |
+| `limit` | integer | no | Default 20. minimum=1; maximum=100 |
 
 #### `fleet_advisor_query_useitems`
 

@@ -4,7 +4,10 @@ const {parseArgs,uniqueTarget,run}=require('../../tools/dev/poi-hot-reload.cjs')
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const home={version:1,documentId:123,frameId:'frame',valid:true,scene:'home',blocked:false};
 const idleGate={supported:true,idle:true,instanceId:'plugin-instance'};
-const dry={ok:true,dryRun:true,changedFiles:['src/example.js'],snapshotDigest:'a'.repeat(64),gate:idleGate};
+const adopt={compatible:true,fromSchema:3,toSchema:3,mode:'adopt',reason:null};
+const migrate={...adopt,fromSchema:2,mode:'migrate'};
+const reject={compatible:false,fromSchema:1,toSchema:3,mode:'reject',reason:'unsupported migration'};
+const dry={ok:true,dryRun:true,changedFiles:['src/example.js'],snapshotDigest:'a'.repeat(64),gate:idleGate,compatibility:adopt};
 const completed={ok:true,freshComponent:true,preview:true,draftPreserved:true,gameIdentityUnchanged:true,gameUnchanged:false,debuggerDetached:true,maintenanceProtected:true};
 const game={id:'game',type:'webview',url:'https://play.games.dmm.com/game/kancolle/',webSocketDebuggerUrl:'ws://127.0.0.1:9222/devtools/page/game'};
 const main={id:'main',type:'page',url:'file:///poi/index.html',webSocketDebuggerUrl:'ws://127.0.0.1:9222/devtools/page/main'};
@@ -82,15 +85,25 @@ const mcpOff={available:false,reason:'MCP disabled'};
 test('probe and dry-run only inspect the renderer and diagnose missing, unsupported or busy gates',async()=>{
   for(const mode of ['probe','dry-run'])for(const gate of [undefined,{supported:false,idle:false,reason:'legacy'},
     {...idleGate,idle:false,reason:'busy'},idleGate]){
-    const f=fixture({dryResult:{...dry,gate},jobs:[mcpOff]});
+    const dryResult=mode==='probe'?{ok:true,dryRun:true,gate}:{...dry,gate};
+    const f=fixture({dryResult,jobs:[mcpOff]});
     await run({mode,port:9222,sourceRoot:'root'},f.deps);
     assert.deepEqual(reloads(f),[['reload',mode==='probe'?{dryRun:true,inspectOnly:true}:{dryRun:true}]]);
     assert.equal(f.output[0].stage,mode);
+    if(mode==='probe')assert(!f.calls.some(([name])=>name==='job'));
     if(gate)assert.deepEqual(f.output[0].gate,gate);
     else {
       assert.equal(f.output[0].gate.supported,false);assert.equal(f.output[0].gate.idle,false);
       assert.match(f.output[0].gate.reason,/gate unavailable/);
     }
+  }
+});
+test('dry-run preserves the full review even when compatibility is unknown or rejected',async()=>{
+  for(const compatibility of [adopt,migrate,reject,{...reject,fromSchema:null,toSchema:null,reason:'unknown schema'},undefined]){
+    const dryResult={...dry,installed:'/installed',workbenchDrafts:4,compatibility};
+    const f=fixture({dryResult});await run({mode:'dry-run'},f.deps);
+    assert.equal(f.output.length,1);noUpdate(f);
+    for(const [key,value] of Object.entries(dryResult))assert.deepEqual(f.output[0][key],value);
   }
 });
 test('legacy, malformed, busy or unbound plugin gates cannot be replaced by MCP idle or disabled',async()=>{
@@ -120,7 +133,7 @@ test('stable host and idle gate allow scene changes with MCP off; apply binds re
 const update={...apply,mode:'update'};
 const busy=reason=>({...idleGate,idle:false,reason});
 const post={...dry,changedFiles:[],gate:{...idleGate,instanceId:'replacement'}};
-function updateFixture({gates=[idleGate],after=post,accept=true,result=completed}={}){
+function updateFixture({gates=[idleGate],before=dry,after=post,accept=true,result=completed}={}){
   const f=fixture({probes:[home,home,home],targets:Array(3).fill([game,main]),jobs:Array(3).fill(mcpOff)});
   let time=0,applied=false;
   f.deps.now=()=>time;
@@ -131,7 +144,7 @@ function updateFixture({gates=[idleGate],after=post,accept=true,result=completed
     if(!options.dryRun){assert(!applied,'never retry a write');applied=true;return result;}
     if(applied)return after;
     const gate=gates.length>1?gates.shift():gates[0];
-    return options.inspectOnly?{ok:true,dryRun:true,gate}:{...dry,gate};
+    return options.inspectOnly?{ok:true,dryRun:true,gate}:{...before,gate};
   };
   return f;
 }
@@ -143,11 +156,42 @@ test('update accepts only bounded waits and never upgrades a rejected review to 
   assert.equal(f.output.at(-1).reason,'not_confirmed');
   const mismatch=updateFixture();await assert.rejects(run({...update,expectedDigest:'b'.repeat(64)},mismatch.deps),/digest/);noUpdate(mismatch);
 });
+test('incompatible or malformed preflight stops both commands before waiting, confirmation or writing',async()=>{
+  const invalid=[undefined,null,{},reject,{...reject,compatible:true},{...adopt,compatible:false},
+    {...adopt,compatible:'true'},{...adopt,mode:'unknown'},{...adopt,reason:undefined},{...adopt,reason:42},
+    {...adopt,fromSchema:2},{...migrate,fromSchema:3},{...migrate,fromSchema:4},
+    {...adopt,fromSchema:4,toSchema:4},{...migrate,toSchema:4},{...adopt,reason:'mismatch'}];
+  for(const value of [undefined,null,0,-1,1.5,'3'])invalid.push({...migrate,fromSchema:value},{...migrate,toSchema:value});
+  for(const compatibility of invalid)for(const options of [apply,update,{...update,expectedDigest:undefined}]){
+    const f=updateFixture({before:{...dry,compatibility},gates:[busy('cache'),idleGate]});
+    await assert.rejects(run(options,f.deps),compatibility===reject?/unsupported migration/:/compatibility/);
+    assert.deepEqual(f.output.map(row=>row.stage),['dry-run']);
+    assert.deepEqual(f.output[0].compatibility,compatibility);
+    assert(!f.calls.some(([name])=>name==='wait'||name==='confirm'));
+    assert.deepEqual(reloads(f),[['reload',{dryRun:true}]]);
+  }
+});
 test('no differences means no confirmation, no waiting and no unload for either command',async()=>{
-  for(const mode of ['apply','update']){
-    const f=fixture({dryResult:{...dry,changedFiles:[],gate:busy('cache')}});
-    await run({...apply,mode},f.deps);noUpdate(f);assert.equal(reloads(f).length,1);
-    assert.deepEqual(f.output.at(-1),{ok:true,stage:mode,skipped:true,reason:'no_changes'});
+  for(const compatibility of [adopt,undefined,reject])for(const options of [apply,{...update,expectedDigest:undefined}]){
+    const f=updateFixture({before:{...dry,changedFiles:[],compatibility},gates:[busy('cache')]});
+    await run(options,f.deps);noUpdate(f);assert.equal(reloads(f).length,1);
+    assert(!f.calls.some(([name])=>name==='wait'||name==='confirm'));
+    assert.deepEqual(f.output.at(-1),{ok:true,stage:options.mode,skipped:true,reason:'no_changes'});
+  }
+});
+test('migration is admitted for both commands; update verifies adoption of the reviewed target',async()=>{
+  for(const options of [apply,update]){
+    const f=updateFixture({before:{...dry,compatibility:migrate}});
+    await run(options,f.deps);
+    assert.equal(f.output.at(-1).stage,options.mode);assert.equal(f.output.at(-1).ok,true);
+    assert.deepEqual(reloads(f).map(([,o])=>o.dryRun),options===apply?[true,false]:[true,false,true]);
+  }
+  for(const compatibility of [undefined,reject,migrate,{...adopt,fromSchema:2,toSchema:2},{...adopt,fromSchema:4,toSchema:4},
+    {...adopt,fromSchema:null},{...adopt,toSchema:4},{...adopt,compatible:false}]){
+    const f=updateFixture({before:{...dry,compatibility:migrate},after:{...post,compatibility}});
+    await assert.rejects(run(update,f.deps),/compatibility|Post-update verification/);
+    assert.deepEqual(reloads(f).map(([,o])=>o.dryRun),[true,false,true]);
+    assert(!f.output.some(row=>row.stage==='update'&&row.ok));
   }
 });
 test('update retries lightweight background inspections only, then verifies the replacement and the zero diff',async()=>{

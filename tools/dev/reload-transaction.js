@@ -16,8 +16,34 @@ function compatible(mod,schema){
     typeof mod.pluginDidLoad!=='function'||typeof mod.pluginWillUnload!=='function')
     throw Error('Replacement lacks the required startup maintenance handshake');
 }
-async function replace({original,ticket,disable,enable,load,copy,restore,verify,validate,report,timeout=8000}){
+// Inspect only bytes covered by the file digest. Never require the candidate's
+// entry point (or its cached JSON) while the installed plugin is still active.
+const migrationSources=[1,2];
+const knownMigrations=list=>Array.isArray(list)&&list.length===migrationSources.length&&migrationSources.every((n,i)=>list[i]===n);
+function supportsTransition(from,to,mode){
+  return to===3&&(mode==='adopt'?from===to:mode==='migrate'&&migrationSources.includes(from));
+}
+function preflight(original,snapshot){
+  const file=snapshot.files.find(f=>f.name.replace(/\\/g,'/')==='src/infrastructure/sync/observation_protocol.json');
+  const target=file?JSON.parse(Buffer.from(file.data,'base64').toString('utf8')):null;
+  const fromSchema=original?.updateProtocol?.schema??null,toSchema=target?.schema??null;
+  const reject=reason=>({compatible:false,fromSchema,toSchema,mode:'reject',reason});
+  if(!file)return reject('missing_declaration');
+  if(original?.updateProtocol?.version!==1||target?.version!==1)return reject('unsupported_protocol');
+  if(!Number.isSafeInteger(fromSchema)||!Number.isSafeInteger(toSchema))return reject('invalid_schema');
+  if(fromSchema>toSchema)return reject('downgrade');
+  // This updater knows only the audited observation layouts and direct edges.
+  const mode=fromSchema===toSchema?'adopt':'migrate';
+  if(!supportsTransition(fromSchema,toSchema,mode))return reject('unsupported_schema');
+  if(!knownMigrations(target.migrateFrom))return reject('invalid_migration_declaration');
+  return {compatible:true,fromSchema,toSchema,mode,reason:null};
+}
+async function replace({original,ticket,disable,enable,load,copy,restore,verify,validate,report,compatibility,timeout=8000}){
   let running=original,changed=false;
+  const from=original.updateProtocol.schema;
+  if(ticket.session.schema!==from||compatibility&&(compatibility.compatible!==true||compatibility.fromSchema!==from||
+    !supportsTransition(from,compatibility.toSchema,compatibility.mode)))
+    throw Error('Observation session incompatible with preflight');
   const drain=()=>bounded(ticket.drain(),'Observation writes',timeout);
   const stop=async()=>{
     const mod=running;
@@ -31,7 +57,11 @@ async function replace({original,ticket,disable,enable,load,copy,restore,verify,
   const launch=async rollback=>{
     await drain();
     const mod=load();
-    compatible(mod,original.updateProtocol.schema);
+    const expected=rollback?from:compatibility?.toSchema??from;
+    compatible(mod,expected);
+    if(ticket.session.schema!==from)throw Error('Observation schema changed before activation');
+    if(!rollback&&compatibility&&!knownMigrations(mod.updateProtocol.migrateFrom))
+      throw Error('Loaded migration declaration differs from preflight');
     if(mod===original||mod.reactClass===original.reactClass)throw Error('Stale plugin module cache');
     ticket.expect(mod);
     running=mod;
@@ -107,10 +137,12 @@ async function run({original,old,ui,report,sourceRoot,dryRun,expectedDigest,expe
   report.files=snapshot.files.length;report.snapshotDigest=snapshot.digest;
   report.changedFiles=snapshot.files.filter(f=>f.sha256!==f.beforeHash).map(f=>f.name);
   report.id=old.id;report.installed=snapshot.installed;report.gate=inspect(original);
+  const compatibility=report.compatibility=preflight(original,snapshot);
   if(dryRun){
     if(!report.gate.supported||report.gate.idle)report.workbenchDrafts=capture(ui).workbenches.length;
     return {...report,ok:true,dryRun:true};
   }
+  if(!compatibility.compatible)throw Error('Observation session incompatible: '+compatibility.reason);
   if(!hex(expectedDigest)||expectedDigest!==snapshot.digest)throw Error('Snapshot digest missing or changed; run dry-run again');
   if(!Number.isFinite(expectedDocumentId)||expectedDocumentId<=0)throw Error('Game document identity unavailable');
   await ui.document(expectedDocumentId);
@@ -125,12 +157,13 @@ async function run({original,old,ui,report,sourceRoot,dryRun,expectedDigest,expe
     const ticket=release?.ticket;
     if(typeof release!=='function'||!ticket||ticket.phase!=='reserved'||ticket.instanceId!==expectedInstanceId||
       Number(ticket.session.raw.documentId)!==expectedDocumentId)throw Error('Plugin maintenance lease or document not confirmed');
+    if(ticket.session.schema!==compatibility.fromSchema)throw Error('Live observation schema incompatible with preflight');
     ticket.check();ui.check(original);ui.freeze();
     const draft=capture(ui);report.workbenchDrafts=draft.workbenches.length;
     backupDraft(report,draft,snapshot);
     const initial=ui.gameState();
     const check=()=>{ticket.check();ui.identity();};
-    await replace({original,ticket,report,disable:ui.disable,enable:ui.enable,load:ui.load,
+    await replace({original,ticket,report,compatibility,disable:ui.disable,enable:ui.enable,load:ui.load,
       copy(){check();files.apply(snapshot,expectedDigest);},
       restore(){files.restore(snapshot);files.verify(snapshot,true);},
       async validate(mod){
@@ -150,4 +183,4 @@ async function run({original,old,ui,report,sourceRoot,dryRun,expectedDigest,expe
     if(report.rollback!==false&&typeof release==='function')release();
   }
 }
-module.exports={run,inspect,replace};
+module.exports={run,inspect,preflight,supportsTransition,replace};

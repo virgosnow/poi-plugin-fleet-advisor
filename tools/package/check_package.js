@@ -17,6 +17,8 @@ assert.equal(metadata?.name,'poi-plugin-fleet-advisor','Incorrect published pack
 assert.equal(metadata.poiPlugin.id,metadata.name,'poi identity differs from package name');
 assert.equal(metadata.poiPlugin.title,'舰队参谋','Incorrect Chinese title');
 assert.equal(metadata.poiPlugin.i18nDir,'src/ui/i18n','Missing poi plugin translation directory');
+for(const file of ['observation_protocol.json','observation_migration.js','observation_session.js','battle_events.js'])
+  assert(names.includes('package/src/infrastructure/sync/'+file),'Missing observation runtime '+file);
 for(const locale of ['zh-CN','zh-TW','ja-JP','en-US'])assert(names.includes(`package/${metadata.poiPlugin.i18nDir}/${locale}.json`),'Missing poi title translation '+locale);
 for(const name of ['data/quests/requirements.json','src/domain/quests/quest_requirements.js','src/domain/quests/fleet_requirements.js','src/infrastructure/quests/quest_observer.js','src/infrastructure/quests/quest_auto_read.js','src/host/quest_reader.js','src/ui/components/quest_section.js','src/ui/components/quest_section_styles.js','src/ui/components/quest_rewards.js','src/ui/components/disclosure_cue.js','src/ui/components/disclosure_cue_styles.js'])
   assert(names.includes('package/'+name),'Missing related task runtime '+name);

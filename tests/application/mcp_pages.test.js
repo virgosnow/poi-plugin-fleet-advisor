@@ -95,6 +95,17 @@ test('equipment replacements group equivalent instances, reserve other candidate
   assert.equal(filtered.items.reduce((n,r)=>n+r.count,0),11);
   assert.throws(()=>s.queryEquipmentOptions({snapshotId,shipId:1,slot:4}),e=>e.code==='INVALID_QUERY');
 });
+test('battle event polling forwards only an optional cursor and bounded limit without a snapshot',()=>{
+  const name='fleet_advisor_query_battle_events',mock={queryBattleEvents:args=>args};
+  const schema=TOOL_DEFS.find(t=>t.name===name).inputSchema;
+  assert.deepEqual(Object.keys(schema.properties).sort(),['cursor','limit']);
+  assert.equal(schema.properties.limit.default,20);
+  for(const args of [{},{cursor:'opaque'},{limit:1},{cursor:'opaque',limit:100}])
+    assert.deepEqual(invokeTool(mock,name,args),args);
+  for(const args of [{snapshotId:'11111111-1111-4111-8111-111111111111'},{offset:0},{cursor:''},{cursor:1},{cursor:null},
+    {limit:0},{limit:101},{limit:1.5},{limit:'20'}])
+    assert.throws(()=>invokeTool(mock,name,args),e=>e.code==='INVALID_QUERY');
+});
 test('HTTP tool validation and catalog reject old names, unknown arguments and conflicting scheme sources',()=>{
   assert.deepEqual(new Set(TOOL_DEFS.map(t=>t.name)),new Set(Object.keys(METHODS)));
   const sid='11111111-1111-4111-8111-111111111111';let calls=0;
@@ -171,7 +182,7 @@ test('all read-only MCP tools have a reproducible complete Markdown parameter re
   const generator=require('../../tools/dev/generate-mcp-reference');
   const doc=fs.readFileSync(path.join(__dirname,'../../docs/MCP_API.md'),'utf8');
   assert.equal(doc.slice(doc.indexOf(generator.marker)),generator.reference());
-  assert.equal(TOOL_DEFS.length,21);assert(TOOL_DEFS.every(tool=>tool.readOnly));
+  assert.equal(TOOL_DEFS.length,22);assert(TOOL_DEFS.every(tool=>tool.readOnly));
   for(const tool of TOOL_DEFS)assert(doc.includes('\n#### `'+tool.name+'`\n'));
 });
 test('two independent HTTP clients query, recommend and refit without write tools',async t=>{
@@ -194,7 +205,7 @@ test('two independent HTTP clients query, recommend and refit without write tool
   };
   const a=client(),b=client();
   for(const c of [a,b])await c.rpc('initialize',{protocolVersion:'2026-07-28',capabilities:{},clientInfo:{name:'offline-test',version:'1'}});
-  assert.equal((await a.rpc('tools/list')).tools.length,21);
+  assert.equal((await a.rpc('tools/list')).tools.length,22);
   const resource=(await b.rpc('resources/list')).resources[0];
   assert.equal(JSON.parse((await b.rpc('resources/read',{uri:resource.uri})).contents[0].text).version,'2');
   const {snapshotId}=await a.tool('create_snapshot'),args={snapshotId};

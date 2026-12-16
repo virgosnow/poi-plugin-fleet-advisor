@@ -70,6 +70,17 @@ function ensureReport(report,apply=false){
   if(apply&&['freshComponent','preview','draftPreserved','gameIdentityUnchanged','debuggerDetached','maintenanceProtected'].some(key=>report[key]!==true))
     throw Error('Hot reload verification is incomplete; inspect its result and backup');
 }
+function ensureCompatibility(compatibility,expectedSchema){
+  const {compatible,fromSchema,toSchema,mode,reason}=compatibility??{};
+  const {supportsTransition}=require('./reload-transaction');
+  if(compatible!==true||!supportsTransition(fromSchema,toSchema,mode)||reason!==null){
+    const stage=expectedSchema===undefined?'Hot reload preflight':'Post-update verification';
+    throw Error(`${stage} failed: compatibility check refused (${nonempty(reason)?reason:'missing or invalid report'})`);
+  }
+  if(expectedSchema!==undefined&&(mode!=='adopt'||toSchema!==expectedSchema))
+    throw Error(`Post-update verification failed: expected adoption of schema ${expectedSchema}`);
+  return toSchema;
+}
 function ensureIdle(job){
   if(job?.activeJobId!=null)throw Error('Active plugin job reported by MCP; wait before updating');
   if(job?.available!==false&&(job?.available!==true||job.activeJobId!==null))throw Error('Cannot verify plugin job status via MCP');
@@ -187,6 +198,7 @@ async function run(options,deps=defaults){
   if(mode==='dry-run')return;
   if(expectedDigest!==undefined&&expectedDigest!==snapshotDigest)throw Error('Reviewed snapshot digest missing or changed; inspect dry-run and retry');
   if(!changedFiles.length){deps.write({stage:mode,ok:true,skipped:true,reason:'no_changes'});return;}
+  const targetSchema=ensureCompatibility(dry.compatibility);
   ensureIdle(job);
   if(!isSnapshotAllowed(probe))throw Error(classification.reason);
   const instanceId=gate.instanceId;
@@ -218,6 +230,7 @@ async function run(options,deps=defaults){
   deps.write({...result,stage:'apply'});ensureReport(result,true);
   if(mode==='apply')return;
   const verified=await deps.reload(await verifyIdentity(),sourceRoot,{dryRun:true});ensureReport(verified);
+  ensureCompatibility(verified.compatibility,targetSchema);
   if(verified.dryRun!==true||!Array.isArray(verified.changedFiles)||verified.changedFiles.length||!validDigest(verified.snapshotDigest)||
     verified.installed!==dry.installed||verified.gate?.supported!==true||!nonempty(verified.gate.instanceId)||verified.gate.instanceId===instanceId||
     typeof verified.gate.idle!=='boolean'||['offline','initializing','maintenance','session_unverified'].includes(verified.gate.reason))

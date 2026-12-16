@@ -9,14 +9,15 @@ const {PoiHost}=require('./src/host/poi_host');
 const {readStore}=require('./src/host/store');
 const {WorkerObserver}=require('./src/vision/worker_observer');
 const {UpdateGate,instanceId:newInstanceId}=require('./src/infrastructure/update_gate');
-const {ObservationSession,schema}=require('./src/infrastructure/sync/observation_session');
+const {ObservationSession}=require('./src/infrastructure/sync/observation_session');
+const protocol=require('./src/infrastructure/sync/observation_protocol.json');
 const {TRANSFER,beginTransfer}=require('./src/infrastructure/sync/session_handoff');
 const storageDir=path.join(os.homedir(),'.poi-plugin-fleet-advisor');
 const lifecycle=Symbol.for('poi-plugin-fleet-advisor.lifecycle.v1');
 exports.HOT_PROBE='observation-session-v1';
 // A module loaded by the updater is only armed after it has proved that it
 // supports this exact handoff protocol. The host still owns both callbacks.
-exports.updateProtocol={schema,version:1};
+exports.updateProtocol={...protocol,migrateFrom:[...protocol.migrateFrom]};
 let current=null,unloadCompletion=null;
 const readRaw=()=>readStore(window);
 const currentStore=()=>current?.session?.view()??readRaw();
@@ -33,6 +34,7 @@ function observationTypes(){
     practiceSync:require('./src/infrastructure/practice/practice_sync').PracticeSync,
     basic:require('./src/infrastructure/persistence/basic_data_sync').BasicDataSync,
     sauryHistory:require('./src/infrastructure/persistence/saury_history').SauryHistory,
+    battleEvents:require('./src/infrastructure/sync/battle_events').BattleEvents,
     sortieReturnObserver:require('./src/infrastructure/sync/sortie_return').SortieReturnObserver
   };
 }
@@ -117,10 +119,12 @@ function gateApi(state){
     activate(ticket){
       if(!this.isStaged(ticket)||state.session.writes.active)throw Error('Cannot activate unverified replacement');
       ticket.check();
-      state.session.commitObservers();
-      state.releaseStartup();
-      try{start(state);ticket.finish(instanceId);state.ticket=null;}
-      catch(error){state.gate.close();throw error;}
+      const revert=state.session.commitObservers();
+      try{
+        if(state.session.schema!==protocol.schema)throw Error('Observation migration did not commit');
+        state.releaseStartup();
+        start(state);ticket.finish(instanceId);state.ticket=null;
+      }catch(error){state.gate.close();revert();throw error;}
     }
   });
 }

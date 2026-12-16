@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "schema": 3,
+  "migrateFrom": [1, 2]
+}

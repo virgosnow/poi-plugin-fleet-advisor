@@ -32,7 +32,9 @@ const tool=(suffix,description,properties={},required=[],readOnly=true,extra={})
 const TOOL_DEFS=Object.freeze([
   tool('get_status','Read data readiness, MCP permission, active job, global recommendation filters and supported capabilities.'),
   tool('get_contract','Read scheme JSON format, ID/slot semantics, workflow, calculation limits and stable error conventions.'),
-  tool('create_snapshot','Capture account data already observed by poi. Does not refresh the game. Subsequent queries/recommendations use this immutable snapshot.'),
+  tool('create_snapshot','Capture account data already observed by poi. Does not refresh the game. Tools accepting snapshotId use this immutable snapshot.'),
+  tool('query_battle_events','Poll observed sortie and practice summaries without a snapshot. The first page returns the latest events oldest first. Pass nextCursor to read new events; check gap for session resets or lost history. Observation times are not animation times.',
+    {cursor:str('Opaque nextCursor from the previous poll.',{minLength:1}),limit:{...int(1,100,'Default 20.'),default:20}}),
   tool('query_useitems','Read observed use-item inventory, including special armament materials. synced=false means the inventory was unavailable; counts may be null. Without ids, lists observed inventory entries; explicit ids also return zero for absent entries when synced. This does not include resources stored separately by poi.',
     {...paging,ids:{type:'array',items:int(1),uniqueItems:true,maxItems:100,description:'Use-item catalog IDs, not equipment instance IDs.'},name:str('Game item name substring, simplified/traditional matching.')},['snapshotId']),
   tool('query_quests','Read all currently available quests in the background without opening the game quest screen. Guarded game requests collect the full list; if interrupted or incomplete, status is not ready and no partial list is returned. Period uses catalog or game label; unknown values remain null.',
@@ -69,7 +71,7 @@ const TOOL_DEFS=Object.freeze([
     {snapshotId,...source,...mapArgs,heldSlots},['snapshotId','area','scheme']),
 
 ]);
-const instructions='Fleet Advisor MCP is read-only. Read status/contract, create a snapshot, then query, evaluate or recommend using inline schemes. IDs are owned instances unless labeled masterId. ships is the COMPLETE fleet, not a patch. Game presets store hulls only. Recommendations do not change the game. Route probability excludes battle retreat. Keep unknown data unknown. Tools use fleet_advisor_ prefix.';
+const instructions='Fleet Advisor MCP is read-only. Read status/contract. Poll query_battle_events without a snapshot. For fleet queries, evaluations and recommendations, create a snapshot and use inline schemes where requested. IDs are owned instances unless labeled masterId. ships is the COMPLETE fleet, not a patch. Game presets store hulls only. Recommendations do not change the game. Route probability excludes battle retreat. Keep unknown data unknown. Tools use fleet_advisor_ prefix.';
 const SERVER_INFO={name:'poi-plugin-fleet-advisor',version:require('../../package.json').version};
 const PROTOCOL_VERSION='2026-07-28';
 const SUPPORTED_PROTOCOL_VERSIONS=['2025-03-26','2025-06-18','2025-11-25',PROTOCOL_VERSION];

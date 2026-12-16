@@ -216,6 +216,10 @@ node tools/package/smoke_package.js "dist/$packageName"
 
 poi 不会等待 `pluginWillUnload()`，更新器因此另等卸载回执，再复制差异文件。新实例由宿主启动，在只读维护状态下核对挂载、预览、草稿、文件和游戏身份后才开放服务。验证失败先等替代实例退出，再恢复文件和草稿；卸载未确认、会话已变或回滚失败则停止并保留备份，不能跳过验证。`gameUnchanged` 只描述游戏数据摘要有无变化，不把自然战况推进归因于更新。
 
+`dry-run` 从已计入 `snapshotDigest` 的 `src/infrastructure/sync/observation_protocol.json` 读取目标协议，不加载待安装插件。`compatibility` 报告 `fromSchema`、`toSchema`、`mode`（`adopt`、`migrate` 或 `reject`）、`compatible` 和 `reason`。`ok` 只代表预检完成。正式更新重新预检，在备份、停用和复制前拒绝未声明的路径、降级和不支持的协议；加载后再次核对模块声明。`probe` 仅检查运行状态，不判断目标兼容性。
+
+观察会话支持 1→3（从激活时起按 MCP 开关记录战报）、2→3（按提交时的最新战报队列迁移，保留已有事件、游标及当前战斗）和 3→3（原样接管）。迁移在写队列排空后同步完成，更新观察器及诊断原型；启动失败时只撤销结构修改，再由原事务恢复文件与旧实例。旧版没有记录或已淘汰的事件无法补录。新增路径应同步更新协议声明、预检允许列表、迁移实现及成功与回滚测试。
+
 旧实例没有完整门禁时不能在线替换，请通过普通安装升级。更新工具不负责跨重启迁移，也不会清理用户已有的草稿和安装备份。
 
 插件数据位于 `~/.poi-plugin-fleet-advisor/`，运行与诊断日志位于其 `recommendation-cache/logs/`。账号快照、凭据、缓存、日志、原始网页、临时产物和历史备份不提交。数据导入、性能测量和发行包工具分别见 [`tools/data/`](../tools/data/)、[`tools/bench/`](../tools/bench/) 和 [`tools/package/`](../tools/package/)。
