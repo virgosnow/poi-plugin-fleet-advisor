@@ -1,6 +1,7 @@
 'use strict';
 module.exports=`
-.paa{--paa-airstrike-highlight:#ffdc8b}
+.paa{--paa-airstrike-highlight:#ffdc8b;--paa-airstrike-ink:#855d0e;--paa-patrol-outline:#e0fff2;--paa-airbase-retreat:#686868;--paa-airbase-rest:#7953a7;--paa-airbase-unknown:#bd4236}
+:is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme="dark"]) .paa{--paa-airstrike-ink:#ebc87b;--paa-patrol-outline:#204b40;--paa-airbase-retreat:#b9b9b9;--paa-airbase-rest:#c7a6f5;--paa-airbase-unknown:#ff9689}
 .paa-airbase-strips,.paa-airbase-empty{grid-column:1/-1}
 .paa-airbase-strips,.paa-airbase-empty{align-items:center;gap:4px 6px;min-width:0}
 .paa-airbase-empty{display:flex;flex-wrap:wrap}
@@ -11,8 +12,11 @@ module.exports=`
 .paa-airbase-units{display:flex;flex-wrap:wrap;gap:4px;min-width:0;margin-inline-start:-3px}
 .paa .paa-airbase-strip{--unit-ink:var(--paa-muted);position:relative;display:flex;flex:1 1 64px;flex-wrap:wrap;align-items:center;column-gap:1px;box-sizing:border-box;width:auto;min-width:0;min-height:22px;margin:0;padding:0 6px 0 8px;border:0;border-radius:11px;outline:0;background:var(--paa-bg);color:var(--unit-ink);font:inherit;line-height:1;white-space:nowrap;container:airbase-strip / inline-size}
 .paa .paa-airbase-strip::after{content:'';position:absolute;inset:0;z-index:1;pointer-events:none;border-radius:inherit;outline:1px solid var(--paa-line);outline-offset:-1px}
-.paa .paa-airbase-strip[data-mode="出击"]{--unit-ink:var(--paa-accent)}
-.paa .paa-airbase-strip[data-mode="防空"]{--unit-ink:var(--paa-good)}
+.paa :is(.paa-airbase-strip,.paa-airbase-mode)[data-mode="出击"]{--unit-ink:var(--paa-airstrike-ink)}
+.paa :is(.paa-airbase-strip,.paa-airbase-mode)[data-mode="防空"]{--unit-ink:var(--paa-good)}
+.paa :is(.paa-airbase-strip,.paa-airbase-mode)[data-mode="退避"]{--unit-ink:var(--paa-airbase-retreat)}
+.paa :is(.paa-airbase-strip,.paa-airbase-mode)[data-mode="休息"]{--unit-ink:var(--paa-airbase-rest)}
+.paa :is(.paa-airbase-strip,.paa-airbase-mode)[data-mode="状态待确认"]{--unit-ink:var(--paa-airbase-unknown)}
 .paa .paa-airbase-strip[data-selected=true]{background:color-mix(in srgb,var(--unit-ink) 12%,var(--paa-bg))}
 .paa .paa-airbase-strip:is(:hover,:focus-within,[data-selected=true])::after{outline-color:var(--paa-airstrike-highlight)}
 .paa .paa-airbase-strip:focus-visible::after{outline:2px solid var(--paa-airstrike-highlight);outline-offset:1px}
@@ -29,6 +33,9 @@ module.exports=`
   .paa-airbase-mini-slot .paa-equipment-icon-name{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--paa-text);font-size:11px;line-height:1.2;text-align:start}
 }
 .paa-airbase-mini-slot[data-relocating=true]{border-bottom:1px dotted currentColor}
+@container airbase-strip (width > 92px){
+  .paa-airbase-unit-label{margin-inline-end:3px}
+}
 @container airbase-strip (max-width:92px){
   .paa-airbase-unit-label{flex-basis:100%;justify-content:center;margin-block:6px 1px}
 }
@@ -47,7 +54,7 @@ module.exports=`
 .paa-airbase-patrol-ring{fill:none;stroke:#8edbbf;stroke-width:1.3;stroke-dasharray:3 4;filter:drop-shadow(0 1px 1px #163e35)}
 .paa-airbase-patrol-orbit{transform-origin:0 0;animation:paa-airbase-patrol 4.5s linear 1}
 @keyframes paa-airbase-patrol{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
-.paa-airstrike-layer[data-mode="防空"] .paa-airstrike-plane{fill:#c1f5df;stroke:#204b40;transform:rotate(180deg) scale(var(--paa-flight-scale,1))}
+.paa-airstrike-layer[data-mode="防空"] .paa-airstrike-plane{fill:var(--paa-good);stroke:var(--paa-patrol-outline);transform:rotate(180deg) scale(var(--paa-flight-scale,1))}
 .paa-airstrike-layer[data-mode="防空"] .paa-airstrike-origin circle{fill:#8edbbf}
 .paa-airstrike-impact{fill:#ffb84e55;stroke:#fff0be;stroke-width:1.8}
 .paa-airstrike-flight text{font-weight:650;fill:#fff0be;stroke:#3c3326;stroke-width:3;paint-order:stroke}
