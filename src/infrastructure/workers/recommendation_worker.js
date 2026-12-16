@@ -118,33 +118,92 @@ if(!isMainThread&&workerData?.kind==='fleet-recommendation')
 
 class RecommendationWorker {
   constructor({createWorker=(filename,options)=>new Worker(filename,options),cacheDir,getSettings=()=>undefined,
-    getDiagnostics=()=>perf.options(),onProfile,prepareWorker,releaseWorker}={}){
+    getDiagnostics=()=>perf.options(),onProfile,prepareWorker,releaseWorker,waitForRelease,idleMs=60000,updateGate}={}){
     this.createWorker=createWorker;this.cacheDir=cacheDir;this.pending=Promise.resolve();this.active=null;this.closed=false;
     this.getSettings=getSettings;this.queued=0;this.generation=0;
     this.getDiagnostics=getDiagnostics;this.onProfile=onProfile;this.lastProfile=null;
-    this.prepareWorker=prepareWorker;this.releaseWorker=releaseWorker;this.warmEnabled=false;
+    this.prepareWorker=prepareWorker;this.releaseWorker=releaseWorker;this.warmEnabled=false;this.updateGate=updateGate;
+    this.waitForRelease=waitForRelease;this.idleMs=idleMs;this.warmVersion=0;this.background=new Set();
+  }
+  isIdle(){
+    return !this.closed&&!this.active&&!this.queued&&!this.background.size&&!this.cleanupFailure&&!this.warmFailure;
+  }
+  backgroundWork(operation){
+    let release;try{release=this.updateGate?.enter();}catch(error){return Promise.reject(error);}
+    const task=(async()=>operation())().finally(()=>{this.background.delete(task);release?.();});
+    this.background.add(task);return task;
+  }
+  // An unsuccessful kill is not proof of exit. Keep a separate lease after
+  // reporting the error, until exit notification or a successful cleanup retry.
+  unconfirmed(key,error,wait,worker){
+    if(this[key])return;
+    const gate=this.updateGate;
+    const release=gate&&!gate.closed&&!gate.isHeld?gate.enter():null;
+    const failure=this[key]={worker,error,confirm:()=>{
+      if(this[key]===failure){this[key]=null;release?.();}
+    }};
+    if(wait)Promise.resolve().then(wait).then(failure.confirm,()=>{/* Fail closed until a confirmed retry. */});
+  }
+  invalidateSpare(){clearTimeout(this.idleTimer);this.warmVersion++;this.warming=null;}
+  async releaseSpare(){
+    this.invalidateSpare();
+    try{await this.releaseWorker?.();this.warmFailure?.confirm();}
+    catch(error){this.unconfirmed('warmFailure',error,this.waitForRelease);throw error;}
   }
   prepare(){
-    if(!this.closed&&this.warmEnabled&&!this.queued&&!this.active)
-      void Promise.resolve().then(()=>{if(!this.closed&&this.warmEnabled&&!this.queued)return this.prepareWorker?.();}).catch(()=>{});
+    if(this.closed||!this.warmEnabled||this.queued||this.active||!this.prepareWorker||this.warmFailure)return;
+    if(this.warming)return this.warming;
+    const version=this.warmVersion;
+    const current=()=>version===this.warmVersion&&!this.closed&&this.warmEnabled&&!this.queued&&!this.active;
+    const task=this.backgroundWork(async()=>{
+      await Promise.resolve();
+      if(!current())return;
+      let ready;
+      try{ready=await this.prepareWorker();}
+      catch(error){
+        if(error?.code==='RECOMMENDATION_PROCESS_STOP_TIMEOUT')this.unconfirmed('warmFailure',error,this.waitForRelease);
+        return;
+      }
+      if(!current()||ready===false)return;
+      clearTimeout(this.idleTimer);
+      this.idleTimer=setTimeout(()=>{
+        if(current())void this.backgroundWork(()=>this.releaseSpare()).catch(()=>{});
+      },this.idleMs);
+      this.idleTimer.unref?.();
+    });
+    this.warming=task;
+    const done=()=>{if(this.warming===task)this.warming=null;};
+    task.then(done,done);return task;
   }
   async setWarmEnabled(active){
-    this.warmEnabled=active===true;
-    if(this.warmEnabled)this.prepare();else await this.releaseWorker?.();
+    if(this.closed)throw cancelled();
+    return this.backgroundWork(()=>{
+      this.warmEnabled=active===true;
+      return this.warmEnabled?this.prepare():this.releaseSpare();
+    });
   }
   // Cache maintenance uses this same queue, so an older search cannot refill
   // files immediately after the user has cleared them.
   maintain(operation){return this.enqueue(operation);}
   enqueue(operation){
     if(this.closed)return Promise.reject(cancelled());
+    let release;try{release=this.updateGate?.enter();}catch(e){return Promise.reject(e);}
     this.queued++;
-    const task=this.pending.then(()=>{if(this.closed)throw cancelled();return operation();});
-    const tracked=task.finally(()=>{this.queued--;this.prepare();});
+    const task=this.pending.then(()=>{
+      if(this.closed)throw cancelled();
+      if(this.warmFailure)throw this.warmFailure.error;
+      return operation();
+    });
+    const tracked=task.finally(()=>{this.queued--;try{this.prepare();}finally{release?.();}});
     this.pending=tracked.catch(()=>{});return tracked;
   }
   run(method,store,args,onProgress,isCurrent){
     if(this.closed)return Promise.reject(cancelled());
     if(!METHODS.has(method))return Promise.reject(Error('Unsupported recommendation method'));
+    let release;try{release=this.updateGate?.enter();}catch(error){return Promise.reject(error);}
+    try{return this.schedule(method,store,args,onProgress,isCurrent);}finally{release?.();}
+  }
+  schedule(method,store,args,onProgress,isCurrent){
     // A new foreground request must not wait for a superseded background
     // forecast. Reap only that stale job; keep the queue and other jobs intact.
     if(this.active?.isCurrent){
@@ -159,6 +218,7 @@ class RecommendationWorker {
       return new Promise((resolve,reject)=>{
         const settings=require('../../config/computation_settings').normalize(this.getSettings());
         const started=diagnostics?performance.now():0;
+        this.invalidateSpare();
         const worker=this.createWorker(__filename,{workerData:{kind:'fleet-recommendation',method,store,args,cacheDir:this.cacheDir,settings,diagnostics,emitProgress:typeof onProgress==='function'}});
         let finishing=false,received=false,wasCancelled=false,completion;
         const active={worker,isCurrent,cancel:()=>{wasCancelled=true;return finish(cancelled());}};
@@ -172,10 +232,13 @@ class RecommendationWorker {
               // Reap before the next request or maintenance: no orphan workers,
               // late writes after clear, or accumulating per-search heaps.
               await worker.terminate();
+              // Native Worker.terminate resolves on exit. The remote host also
+              // supplies an independent, listener-loss-safe exit receipt.
+              if(typeof worker.waitForExit==='function')await worker.waitForExit();
             }catch(error){
               if(reap)reap.error=error;
               this.closed=true;reason=Object.assign(Error(error?.message||'计算进程回收失败'),error);
-              this.cleanupFailure={worker,error:reason};
+              this.unconfirmed('cleanupFailure',reason,typeof worker.waitForExit==='function'?()=>worker.waitForExit():null,worker);
             }
             const teardownMs=performance.now()-receivedAt;
             let reaping;
@@ -213,7 +276,10 @@ class RecommendationWorker {
           void finish(message.ok?null:message.error||Error('推荐计算失败'),message.result,message);
         });
         worker.once('error',e=>{if(!received)void finish(e);});
-        worker.once('exit',code=>{if(!received)void finish(Error('推荐计算提前退出（'+code+'）'));});
+        worker.once('exit',code=>{
+          if(this.cleanupFailure?.worker===worker)this.cleanupFailure.confirm();
+          if(!received)void finish(Error('推荐计算提前退出（'+code+'）'));
+        });
         try{worker.start?.();}catch(error){void finish(error);}
       });
     });
@@ -221,27 +287,39 @@ class RecommendationWorker {
   // Only reap an already-invalidated UI request. An active MCP request or a
   // current request from another page must never be cancelled by this action.
   async cancelStale(request){
-    const active=this.active;
-    if(!active?.isCurrent||request&&request!==active.isCurrent)return false;
-    let current=false;try{current=active.isCurrent();}catch(_){/* invalid freshness is stale */}
-    if(current||this.active!==active)return false;
-    await active.cancel();return true;
+    if(this.closed)return false;
+    return this.backgroundWork(async()=>{
+      const active=this.active;
+      if(!active?.isCurrent||request&&request!==active.isCurrent)return false;
+      let current=false;try{current=active.isCurrent();}catch(_){/* invalid freshness is stale */}
+      if(current||this.active!==active)return false;
+      await active.cancel();
+      if(this.cleanupFailure)throw this.cleanupFailure.error;
+      return true;
+    });
   }
-  async cancel(){
+  cancel(){return this.backgroundWork(()=>this.cancelOwned());}
+  async cancelOwned(){
     this.generation++;
-    await this.active?.cancel();
-    await this.releaseWorker?.();
-    if(this.cleanupFailure){
-      // A failed kill must also fail unload/hot reload. A later confirmed exit
-      // permits cleanup, but this closed queue is never reused for searches.
-      await this.cleanupFailure.worker.terminate();
-      this.cleanupFailure=null;
+    // A warm process can be waiting for its handshake; releasing it is what
+    // settles prepareWorker, so never await the prewarm promise first.
+    const results=await Promise.allSettled([this.active?.cancel(),this.releaseSpare()]);
+    const failure=this.cleanupFailure;
+    if(failure){
+      await failure.worker.terminate();
+      if(typeof failure.worker.waitForExit==='function')await failure.worker.waitForExit();
+      failure.confirm();
     }
+    const failed=results.find(row=>row.status==='rejected');if(failed)throw failed.reason;
   }
   async dispose(){
-    this.closed=true;
-    await this.cancel();
-    await this.pending;
+    this.closed=true;this.warmEnabled=false;
+    const gate=this.updateGate,release=gate&&!gate.closed&&!gate.isHeld?gate.enter():null;
+    try{
+      const results=await Promise.allSettled([this.cancelOwned(),this.pending,...this.background]);
+      const failed=results.find(row=>row.status==='rejected');if(failed)throw failed.reason;
+      if(this.warmFailure)throw this.warmFailure.error;
+    }finally{release?.();}
   }
 }
 module.exports={RecommendationWorker,parallelExpeditionGoals,runRecommendation};

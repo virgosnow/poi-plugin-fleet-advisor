@@ -9,6 +9,31 @@ function setup(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'fleet-advisor-
 const report=()=>({version:1,level:'modules',method:'recommendNormalFleet',area:'4-5',status:'success',elapsedMs:100,workerMs:90,startupAndTransferMs:10,queueMs:0,
   stages:[{name:'batch.gear',ms:89}],spans:[{name:'air.trial',calls:12,totalMs:18,selfMs:5}],counters:{'air.trial.hit':9},children:[],dispatch:[]});
 
+test('log admission includes queued work and final temporary file cleanup, and skips writes during updates',async t=>{
+  const root=setup(t),gate=new (require('../../src/infrastructure/update_gate').UpdateGate)(),logs=new PerformanceLogs(root,{updateGate:gate});
+  const unlink=fs.promises.unlink.bind(fs.promises);let cleanup,finish;
+  const entered=new Promise(resolve=>{cleanup=resolve;});
+  t.mock.method(fs.promises,'unlink',async file=>{
+    if(file.startsWith(root)&&file.endsWith('.tmp')){cleanup();await new Promise(resolve=>{finish=resolve;});}
+    return unlink(file);
+  });
+  const writing=logs.write(report());assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  await entered;assert.throws(()=>gate.acquire(),{code:'BUSY'});finish();await writing;
+  const hold=gate.acquire();assert.equal((await logs.write(report())).saved,false);hold();
+  assert.equal((await cacheFiles(root,'logs')).length,1);
+});
+
+test('a failed budget scan drains all its sibling directory reads before reporting failure',async t=>{
+  const root=path.join(setup(t),'cache'),read=fs.promises.lstat.bind(fs.promises);let finish,settled=false;
+  t.mock.method(fs.promises,'lstat',async file=>{
+    if(file===root)throw Error('injected failure');
+    if(file===path.dirname(root))await new Promise(resolve=>{finish=resolve;});
+    return read(file);
+  });
+  const pending=assert.rejects(reserveCacheSpace(root,{}),/injected failure/).then(()=>{settled=true;});
+  await new Promise(resolve=>setImmediate(resolve));assert(!settled);finish();await pending;
+});
+
 test('logs whitelist diagnostics, respect capacity without evicting existing logs and preserve unrelated files',async t=>{
   const root=setup(t),logs=new PerformanceLogs(root,{getLimitBytes:()=>6000});
   const value=report();Object.assign(value,{store:{nickname:'PRIVATE_TEST'},args:{token:'PRIVATE_TEST'},error:'PRIVATE_TEST'});

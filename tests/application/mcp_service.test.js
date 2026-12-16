@@ -5,6 +5,9 @@ const {Snapshots}=require('../../src/application/snapshots');
 const {FleetAdvisorService}=require('../../src/application/fleet_advisor_service');
 const {McpHttpServer}=require('../../src/bridge/http_server');
 const {Controller}=require('../../src/application/controller');
+const {UpdateGate}=require('../../src/infrastructure/update_gate');
+const nextTurn=()=>new Promise(resolve=>setImmediate(resolve));
+function deferred(){let finish;const promise=new Promise(resolve=>{finish=resolve;});return {promise,finish};}
 
 function state(){
   const equips={101:{api_slotitem_id:1,api_level:0,api_alv:0}};
@@ -17,6 +20,106 @@ function state(){
 }
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'paa-mcp-test-'));
 const clean=dir=>{if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('unsafe test cleanup');fs.rmSync(dir,{recursive:true,force:true});};
+
+test('update gate tracks quest reads and worker maintenance without interrupting them',async()=>{
+  const dir=temp();let count=0,locked=false,finish;
+  const busy=()=>Object.assign(Error('busy'),{code:'BUSY'});
+  const gate={enter(){if(locked)throw busy();count++;let done=false;return ()=>{if(!done){done=true;count--;}};},
+    tryAcquire(){if(locked||count)throw busy();locked=true;let done=false;return ()=>{if(!done){done=true;locked=false;}};}};
+  const service=new FleetAdvisorService({controller:{dispose(){},stop(){}},getStore:state,storageDir:dir,updateGate:gate,
+    readQuests:()=>new Promise(resolve=>{finish=resolve;})});
+  try{
+    await service.cacheReady;
+    const read=service.queryQuests();assert.throws(()=>service.acquireUpdateGate(),{code:'BUSY'});
+    finish({status:'unavailable'});await read;
+    let end;const maintenance=service.recommendations.maintain(()=>new Promise(resolve=>{end=resolve;}));
+    await Promise.resolve();assert.throws(()=>service.acquireUpdateGate(),{code:'BUSY'});end();await maintenance;
+    assert.throws(()=>service.acquireUpdateGate(),{code:'BUSY'}); // Host coverage is incomplete even when idle.
+    const release=gate.tryAcquire();
+    assert.throws(()=>service.queryQuests(),{code:'BUSY'});
+    await assert.rejects(service.recommendations.maintain(()=>{}),{code:'BUSY'});
+    release();release();service.readQuests=async()=>({status:'unavailable'});await service.queryQuests();
+    assert.equal(locked,false);assert.equal(count,0);
+  }finally{finish?.({status:'unavailable'});await service.dispose();clean(dir);}
+});
+
+test('deferred replacement attaches the existing observation island read-only and activates exactly once',async t=>{
+  const dir=temp(),gate=new UpdateGate(),jobId='legacy',file=path.join(dir,'mcp-state.json');
+  const original=JSON.stringify({language:'en-US',mcpEnabled:true,experimentalSettings:{performanceDebug:true},jobs:[
+    {jobId,state:'running',createdAt:new Date().toISOString(),diagnostics:[{kind:'legacy'}]},
+    {jobId:'other',state:'failed',diagnosticLog:'job-0000000000000-00000000-0000-0000-0000-000000000000.json'}]});
+  fs.writeFileSync(file,original);
+  const observations={questProgress:{get pending(){throw Error('island is externally owned');}},questProgressObserver:{},sauryHistory:{},sortieReturnObserver:{}};
+  let prepared=0,reads=0;
+  const options={getStore(){reads++;return state();},storageDir:dir,eventTarget:null,controller:{dispose(){},preview:()=>42},
+    updateGate:gate,deferredStart:true,observations,prepareRecommendationWorker:()=>{prepared++;}};
+  assert.throws(()=>new FleetAdvisorService({...options,observations:undefined}),/观察对象/);
+  const hold=gate.acquire(),service=new FleetAdvisorService(options);
+  t.after(async()=>{hold();await service.dispose();clean(dir);});
+  assert.equal(reads,0);assert.equal(service.preview(),42);assert.equal(service.getPanelStatus().mcpEnabled,true);
+  for(const [name,value] of Object.entries(observations))assert.equal(service[name],value);
+  service.setRecommendationPageActive('normal',true);service.recordWorkbenchTiming([{name:'route.base',ms:5}]);
+  assert.throws(()=>service.activate(),{code:'BUSY'});assert.equal(service.diagnosticLogs.write('job',{}),null);
+  await nextTurn();assert.equal(prepared,0);assert.equal(service.isUpdateIdle(),true);
+  assert.deepEqual(fs.readdirSync(dir),['mcp-state.json']);assert.equal(fs.readFileSync(file,'utf8'),original);
+  hold();const ready=service.activate();assert.equal(service.activate(),ready);
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});await ready;await gate.onIdle();
+  assert.equal(prepared,1);assert.equal(service.bridge,null);assert.equal(service.isUpdateIdle(),true);
+  const job=JSON.parse(fs.readFileSync(file,'utf8')).jobs[0];assert.equal(job.state,'interrupted');assert(job.diagnosticLog);
+  await service.dispose();assert(!service.isUpdateIdle());
+  const missing=path.join(dir,'absent'),other=new FleetAdvisorService({...options,storageDir:missing});
+  const lease=gate.acquire();await other.dispose();assert(!fs.existsSync(missing));lease();
+});
+
+test('service gates mutation, asynchronous cache scans and reconciliation callbacks, preserving pure panel reads',async t=>{
+  const dir=temp(),gate=new UpdateGate(),controller={dispose(){},stop(){},preview:()=>42};
+  const service=new FleetAdvisorService({storageDir:dir,controller,getStore:state,updateGate:gate,updateGateComplete:true});
+  t.after(async()=>{await service.dispose();clean(dir);});await service.cacheReady;
+  for(const [object,key,value] of [[controller,'running',true],[service,'activeJobId','job'],[service.recommendations,'queued',1]]){
+    const old=object[key];object[key]=value;assert(!service.isUpdateIdle());assert.throws(()=>service.acquireUpdateGate(),{code:'BUSY'});object[key]=old;
+  }
+  const scan=deferred(),started=deferred();
+  service.questProgress.inspectCache=()=>{started.finish();return scan.promise;};
+  const status=service.getComputationStatus();await started.promise;
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});scan.finish({files:0,bytes:0});await status;
+  const reconcile=deferred();let activeDuringEmit=false;
+  service.questProgress.reconcile=()=>reconcile.promise;
+  service.subscribe(()=>{activeDuringEmit=gate.active>0;});
+  const task=service.reconcileQuestProgress([]);assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  reconcile.finish();await task;assert(activeDuringEmit);
+  const file=fs.readFileSync(service.stateFile,'utf8'),hold=service.acquireUpdateGate();
+  assert.equal(typeof hold,'function');assert.equal(service.preview(),42);assert.equal(service.getPanelStatus().activeJobId,null);
+  for(const change of [()=>service.setLanguage('en-US'),()=>service.setMcpEnabled(true),()=>service.setHttpPort(5678),
+    ()=>service.setSauryUiEnabled(false),()=>service.setExperimentalSettings({performanceDebug:true}),()=>service.setRecommendationFilters({})])
+    assert.throws(change,{code:'BUSY'});
+  for(const method of ['assessWorkbenchCombat','cancelStaleWorkbenchRecommendation','setComputationSettings','clearRecommendationCache',
+    'getComputationStatus','maintainDiskCache','startMcpServer','stopMcpServer','run'])await assert.rejects(service[method](),{code:'BUSY'});
+  assert.equal(service.diagnosticLogs.sync('blocked','blocked'),false);
+  assert.equal(fs.readFileSync(service.stateFile,'utf8'),file);await service.dispose();hold();
+  assert.throws(()=>service.acquireUpdateGate(),{code:'BUSY'});
+});
+
+test('service disposal drains outstanding reads, async log cleanup and controller disposal independently',async t=>{
+  const dir=temp(),gate=new UpdateGate(),read=deferred(),logged=deferred(),controller=deferred();
+  const service=new FleetAdvisorService({storageDir:dir,getStore:state,controller:{dispose:()=>controller.promise},
+    readQuests:()=>read.promise,updateGate:gate});
+  t.after(()=>clean(dir));await service.cacheReady;service.setExperimentalSettings({performanceDebug:true});
+  service.performanceLogs.save=()=>logged.promise;const writing=service.performanceLogs.write({}),reading=service.queryQuests();
+  let disposed=false;const cleanup=service.dispose().then(()=>{disposed=true;});
+  await nextTurn();assert(!disposed);assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  read.finish({status:'unavailable'});await reading;assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  logged.finish();await writing;await nextTurn();assert(!disposed);
+  controller.finish();await cleanup;assert.equal(gate.active,0);
+});
+
+test('controller retains cleanup through synchronous stop and the losing branch of an execution deadline',async()=>{
+  const gate=new UpdateGate(),observed=deferred(),stopped=deferred(),controller=new Controller({getStore:state,updateGate:gate});
+  controller.host={check(){},cancel(){}};controller.observer={dispose:()=>stopped.promise};controller.createSession({});
+  await assert.rejects(controller.session.bounded(observed.promise,1),/deadline/);
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  assert(controller.stop().stopped);observed.finish();await nextTurn();assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  const cleanup=controller.dispose();stopped.finish();await cleanup;assert.equal(gate.active,0);
+});
 
 test('panel polling reads live service flags without waking game data or inspecting the disk cache',async()=>{
   const dir=temp();let reads=0;
@@ -248,6 +351,38 @@ test('HTTP-only MCP accepts URL-only clients, rejects origins and serves the sha
   assert.equal((await post({id:2,method:'ping'})).status,400);
   const get=await fetch(bridge.httpAddress);assert.equal(get.status,405);
   assert(!require('fs').existsSync(require('path').join(__dirname,'../../mcp/package.json')),'no stdio adapter shipped');
+});
+
+test('standalone MCP admission spans body upload, client disconnect, tool completion and listener close',async t=>{
+  const gate=new UpdateGate(),entered=deferred(),tool=deferred();let calls=0;
+  const bridge=new McpHttpServer({getStatus(){calls++;entered.finish();return tool.promise;}},{httpPort:0,updateGate:gate});
+  t.after(async()=>{tool.finish({});await bridge.dispose();});
+  const starting=bridge.start();assert.throws(()=>gate.acquire(),{code:'BUSY'});await starting;
+  const body=JSON.stringify({jsonrpc:'2.0',method:'tools/call',id:1,params:{name:'fleet_advisor_get_status'}});
+  const hold=gate.acquire();
+  const busy=await fetch(bridge.httpAddress,{method:'POST',headers:{'content-type':'application/json'},body});
+  assert.equal(busy.status,503);assert.equal((await busy.json()).error.code,'BUSY');assert.equal(calls,0);
+  await assert.rejects(bridge.close(),{code:'BUSY'});hold();
+  const accepted=deferred();bridge.server.once('request',accepted.finish);
+  const upload=require('node:http').request(bridge.httpAddress,{method:'POST',headers:{'content-type':'application/json'}});
+  upload.on('error',()=>{});upload.write(body.slice(0,5));await accepted.promise;
+  assert.equal(calls,0);assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  upload.end(body.slice(5));await entered.promise;upload.destroy();await nextTurn();
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  let closed=false;const stopping=bridge.close().then(()=>{closed=true;});
+  await nextTurn();assert(!closed);assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  tool.finish({});await stopping;assert.equal(calls,1);assert.equal(gate.active,0);
+});
+
+test('MCP transitions serialize and teardown under maintenance drains even a partially opened listener',async t=>{
+  const dir=temp(),gate=new UpdateGate(),service=new FleetAdvisorService({controller:{dispose(){}},storageDir:dir,getStore:state,updateGate:gate});
+  t.after(async()=>{await service.dispose();clean(dir);});await service.cacheReady;service.httpPort=0;
+  const start=service.startMcpServer(),stop=service.stopMcpServer();assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  await Promise.all([start,stop]);assert.equal(service.bridge,null);
+  await service.startMcpServer();const bridge=service.bridge,hold=gate.acquire();
+  await service.dispose();assert.equal(bridge.server,null);hold();assert.equal(gate.active,0);
+  const direct=new McpHttpServer({},{httpPort:0,updateGate:gate});
+  await Promise.all([direct.start(),direct.close()]);assert.equal(direct.server,null);assert.equal(gate.active,0);
 });
 
 test('HTTP port collision fails explicitly; rebinding uses only the configured address',async t=>{

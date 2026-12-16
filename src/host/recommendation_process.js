@@ -43,6 +43,11 @@ function createRecommendationProcess(options,ownerId,{electron=require('electron
   // Deferred jobs start only after the caller has registered result/error/exit
   // listeners. A warm cache hit can finish before remote listeners attach.
   handle.start=()=>{requested=true;send();};
+  // A kill timeout rejects the operation, not the independent proof of exit.
+  // Keep that signal even if owner loss removes every renderer listener.
+  let confirmExit;
+  const exitedPromise=new Promise(resolve=>{confirmExit=resolve;});
+  handle.waitForExit=()=>exitedPromise;
   const exit=new Promise((resolve,reject)=>{resolveExit=resolve;rejectExit=reject;});
   exit.catch(()=>{});
   const clearTimers=()=>{clearTimeout(startTimer);clearTimeout(stopTimer);clearTimeout(retryTimer);};
@@ -67,7 +72,8 @@ function createRecommendationProcess(options,ownerId,{electron=require('electron
       retryTimer=setTimeout(kill,Math.min(1000,stopMs/2));
       stopTimer=setTimeout(()=>{
         // Do not allow another job/cache maintenance after an unconfirmed kill.
-        rejectExit({message:'计算进程未能退出，请重新启动 poi',code:'RECOMMENDATION_PROCESS_STOP_TIMEOUT'});
+        const reason={message:'计算进程未能退出，请重新启动 poi',code:'RECOMMENDATION_PROCESS_STOP_TIMEOUT'};
+        rejectReady(reason);rejectExit(reason);
       },stopMs);
     }
     if(reaping)termination.then(()=>reaping.mark('terminationResolved'),error=>reaping.mark('terminationRejected',{error:errorInfo(error)}));
@@ -77,7 +83,7 @@ function createRecommendationProcess(options,ownerId,{electron=require('electron
   function navigate(_event,_url,isInPlace,isMainFrame){if(isMainFrame&&!isInPlace)ownerGone();}
   owner.once('destroyed',ownerGone);owner.once('render-process-gone',ownerGone);
   owner.on('did-start-navigation',navigate);app.once('before-quit',ownerGone);
-  child.once('spawn',()=>{if(reaping)reaping.pid=child.pid;if(stopping)observedKill();});
+  child.once('spawn',()=>{if(reaping)reaping.pid=child.pid;if(stopping)try{observedKill();}catch(_){/* pending retry/timeout */}});
   child.on('message',message=>{
     if(stopping||exited)return;
     if(message?.ready){
@@ -97,15 +103,23 @@ function createRecommendationProcess(options,ownerId,{electron=require('electron
   child.once('error',type=>fail(`推荐计算进程异常（${typeof type==='string'?type:'启动失败'}）`));
   child.once('exit',code=>{
     reaping?.mark('exitNotified',{exitCode:code});
-    exited=true;exitCode=code;clearTimers();unbind();processes.delete(handle);resolveExit(code);
+    exited=true;exitCode=code;clearTimers();unbind();processes.delete(handle);confirmExit(code);resolveExit(code);
     if(!ready)rejectReady({message:`预热计算进程已退出（${code}）`,code:'RECOMMENDATION_PREWARM_EXIT'});
     handle.emit('exit',code);
   });
-  startTimer=setTimeout(()=>{fail('推荐计算进程启动超时','RECOMMENDATION_PROCESS_START_TIMEOUT');ownerGone();},startupMs);
+  startTimer=setTimeout(()=>{
+    const message='推荐计算进程启动超时',code='RECOMMENDATION_PROCESS_START_TIMEOUT';
+    rejectReady({message,code});fail(message,code);
+    // Unlike renderer loss, a startup failure must preserve exit listeners.
+    void handle.terminate().catch(()=>{});
+  },startupMs);
   return handle;
 }
 class RecommendationProcessHost {
-  constructor(ownerId,options={}){this.ownerId=ownerId;this.options=options;this.idle=null;this.closed=false;this.failure=null;this.stops=new Set();}
+  constructor(ownerId,options={}){
+    this.ownerId=ownerId;this.options=options;this.idle=null;this.closed=false;this.failure=null;
+    this.stops=new Set();this.releasing=new Set();
+  }
   createPacked(bytes){return this.create(v8.deserialize(bytes),true);}
   create(options,packed=false){
     if(this.closed)throw Error('计算进程宿主已关闭');
@@ -114,28 +128,43 @@ class RecommendationProcessHost {
     const handle=spare?.available()?spare:createRecommendationProcess({},this.ownerId,{...this.options,deferred:true});
     handle.setJob(options.workerData,packed);return handle;
   }
-  prewarm(){
+  prewarm({managed=false}={}){
     if(this.closed||this.failure)return Promise.resolve(false);
-    if(this.idle)return this.idle.ready;
+    if(this.idle)return this.warming;
     const handle=createRecommendationProcess({},this.ownerId,{...this.options,deferred:true});
     this.idle=handle;
-    handle.once('exit',()=>{if(this.idle===handle){this.idle=null;clearTimeout(this.idleTimer);}});
-    return handle.ready.then(result=>{
-      if(this.idle===handle){
+    handle.waitForExit().then(()=>{if(this.idle===handle){this.idle=null;clearTimeout(this.idleTimer);}});
+    this.warming=handle.ready.then(result=>{
+      // Managed spares use the renderer timer so admission is synchronous
+      // with the update lock. Standalone hosts retain their own idle timer.
+      if(!managed&&this.idle===handle){
         this.idleTimer=setTimeout(()=>{void this.release().catch(()=>{});},this.options.idleMs??60000);
         this.idleTimer.unref?.();
       }
       return result;
     },async()=>{if(this.idle===handle)await this.release();return false;});
+    return this.warming;
   }
   async release(){
     const handle=this.idle;this.idle=null;clearTimeout(this.idleTimer);
     if(handle){
+      this.releasing.add(handle);
+      handle.waitForExit().then(()=>{
+        this.releasing.delete(handle);
+        if(!this.releasing.size)this.failure=null;
+      });
       const stop=handle.terminate();this.stops.add(stop);
-      try{await stop;}catch(error){this.failure=error;throw error;}finally{this.stops.delete(stop);}
+      stop.then(()=>this.stops.delete(stop),error=>{
+        this.stops.delete(stop);if(this.releasing.has(handle))this.failure=error;
+      });
     }
-    await Promise.all(this.stops);
+    const results=await Promise.allSettled([...this.stops]);
+    const failed=results.find(row=>row.status==='rejected');if(failed)throw failed.reason;
     if(this.failure)throw this.failure;
+  }
+  async waitForRelease(){
+    await Promise.all([...this.releasing].map(handle=>handle.waitForExit()));
+    return true;
   }
   async dispose(){this.closed=true;await this.release();unload();}
 }

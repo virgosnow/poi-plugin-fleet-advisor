@@ -5,25 +5,50 @@ const {handleMcpPost}=require('./mcp_http');
 const {publicError}=require('./service_api');
 const DEFAULT_HTTP_PORT=47615;
 class McpHttpServer {
-  constructor(service,{httpPort=DEFAULT_HTTP_PORT}={}){
+  constructor(service,{httpPort=DEFAULT_HTTP_PORT,updateGate=service.updateGate}={}){
     this.service=service;this.instanceId=crypto.randomUUID();this.server=null;
-    this.wantedHttpPort=httpPort;this.httpError=null;
+    this.wantedHttpPort=httpPort;this.httpError=null;this.updateGate=updateGate;
+    this.requests=new Set();this.disposed=false;
   }
   get httpPort(){const address=this.server?.address();return address&&typeof address==='object'?address.port:null;}
   get httpAddress(){return this.httpPort?`http://127.0.0.1:${this.httpPort}/mcp`:null;}
   async start(){
-    if(this.server)throw Error('MCP HTTP server already started');
-    const server=this.server=http.createServer((request,response)=>{
-      void this.handle(request,response).catch(()=>{if(!response.writableEnded){response.writeHead(500);response.end();}});
-    });
+    if(this.server||this.closing||this.disposed)throw Error('MCP HTTP server already started or closed');
+    const release=this.updateGate?.enter();
     try{
-      await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(this.wantedHttpPort,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});});
+      const server=this.server=http.createServer((request,response)=>this.accept(request,response));
+      this.starting=new Promise((resolve,reject)=>{
+        server.once('error',reject);
+        server.listen(this.wantedHttpPort,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});
+      });
+      try{await this.starting;}
+      catch(e){
+        this.server=null;await new Promise(resolve=>server.close(resolve));
+        if(e.code==='EADDRINUSE')e.message=`端口 ${this.wantedHttpPort} 已被占用，请在设置中更换 HTTP 端口`;
+        throw e;
+      }
       return {instanceId:this.instanceId,port:this.httpPort,httpAddress:this.httpAddress,httpError:null};
-    }catch(e){
-      this.server=null;server.close();
-      if(e.code==='EADDRINUSE')e.message=`端口 ${this.wantedHttpPort} 已被占用，请在设置中更换 HTTP 端口`;
-      throw e;
+    }finally{this.starting=null;release?.();}
+  }
+  accept(request,response){
+    // Admit *before* reading the first body byte, even for ping, tools/list
+    // and other RPCs which never call into a guarded service method.
+    let release;
+    try{
+      if(this.closing||this.disposed||this.service.disposed)throw Error('MCP 已停止');
+      release=this.updateGate?.enter();
+    }catch(_){
+      response.writeHead(503,{'connection':'close','cache-control':'no-store','content-type':'application/json'});
+      response.end(JSON.stringify({error:publicError({code:'BUSY',message:'更新维护进行中'})}));return;
     }
+    // A disconnected client does not cancel its tool, and response.end()
+    // does not mean all bytes have been flushed. Drain both independently.
+    const flushed=new Promise(resolve=>{response.once('finish',resolve);response.once('close',resolve);});
+    const handled=this.handle(request,response).catch(()=>{
+      if(!response.writableEnded&&!response.destroyed){response.statusCode=500;response.end();}
+    });
+    const task=Promise.allSettled([handled,flushed]).finally(()=>{this.requests.delete(task);release?.();});
+    this.requests.add(task);
   }
   async handle(request,response){
     const send=(status,body)=>{
@@ -54,6 +79,25 @@ class McpHttpServer {
     const outcome=await handleMcpPost(this.service,Buffer.concat(buffers).toString('utf8'));
     send(outcome.status,outcome.body);
   }
-  async close(){const server=this.server;this.server=null;if(server)await new Promise(resolve=>server.close(()=>resolve()));}
+  close(){return this.shutdown(false);}
+  dispose(){this.disposed=true;return this.shutdown(true);}
+  async shutdown(teardown){
+    if(this.closing)return this.closing;
+    const gate=this.updateGate;
+    const release=teardown&&(gate?.closed||gate?.isHeld)?null:gate?.enter();
+    this.closing=(async()=>{
+      if(this.starting)await this.starting.catch(()=>{});
+      const server=this.server;this.server=null;
+      if(server){
+        const closed=new Promise(resolve=>server.close(resolve));
+        // Do not let a half-uploaded body or idle keep-alive stall shutdown.
+        // Running handlers are drained below even when their sockets die.
+        server.closeAllConnections?.();
+        await closed;
+      }
+      await Promise.allSettled([...this.requests]);
+    })().finally(()=>{this.closing=null;release?.();});
+    return this.closing;
+  }
 }
 module.exports={McpHttpServer,DEFAULT_HTTP_PORT};

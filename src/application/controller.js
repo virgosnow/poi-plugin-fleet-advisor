@@ -16,8 +16,9 @@ const {createLandBaseRecoveryGuard}=require('../execution/land_base_recovery');
 const ignoreReturnHomeFailure=error=>{if(error?.code==='EXPEDITION_RETURN_REQUIRED')throw error;};
 
 class Controller {
-  constructor({getStore,createHost,createObserver,onProgress=()=>{},onDiagnostic=()=>{}}) {
+  constructor({getStore,createHost,createObserver,onProgress=()=>{},onDiagnostic=()=>{},updateGate}) {
     this.getStore=getStore;this.createHost=createHost;this.createObserver=createObserver;this.onProgress=onProgress;this.onDiagnostic=onDiagnostic;
+    this.updateGate=updateGate;this.pending=new Set();
     this.planner=createFleetPlanner(getStore,{resolveOrganization:resolvePlan});
     this.running=false;this.disposed=false;
   }
@@ -32,8 +33,22 @@ class Controller {
     if(base.bases.some(row=>row.desired.some(id=>id>0&&fleetItems.has(id))))throw Error('舰队与基地方案重复使用同一装备');
     return {...plan,landBase:base,done:plan.done&&base.changed===0,changed:plan.changed+base.changed};
   }
-  async run(kind,scheme,{operationWaitMs=0,recognitionMode='controls',landBase:baseRequest}={}) {
-    if(this.running||this.disposed)throw new Error('Assistant busy or disabled');
+  // Session deadlines and synchronous stop() can return before their host or
+  // observer promises. Keep the original work alive through final settlement.
+  watch(promise){
+    const task=Promise.resolve(promise);
+    const gate=this.updateGate,release=gate&&!gate.closed&&!gate.isHeld?gate.enter():null;
+    this.pending.add(task);
+    const done=()=>{this.pending.delete(task);release?.();};
+    task.then(done,done);
+    return task;
+  }
+  async run(kind,scheme,options={}){
+    const release=this.updateGate?.enter();
+    try{return await this.watch(this.execute(kind,scheme,options));}finally{release?.();}
+  }
+  async execute(kind,scheme,{operationWaitMs=0,recognitionMode='controls',landBase:baseRequest}={}) {
+    if(this.running||this.disposed||this.cleanupFailure)throw new Error('Assistant busy or disabled');
     if(!['image','controls'].includes(recognitionMode))throw Error('Unsupported recognition mode');
     this.running=true;this.cancelled=false;this.fallbackUsed=false;this.initialFallback=null;
     const started=performance.now();let success=false;
@@ -60,13 +75,28 @@ class Controller {
       success=true;
       return {...result,metrics:{...this.session.metrics,startupMs:this.session.metrics.started-started,totalMs:performance.now()-started}};
     } finally {
-      if(this.session)this.session.stop();
-      await Promise.allSettled([this.host&&this.host.dispose(),!success&&this.observer&&this.observer.dispose()]);
-      this.host=null;if(!success)this.observer=null;this.session=null;this.running=false;
+      try{
+        if(this.session)this.session.stop();
+      }finally{
+        const cleanup=await Promise.allSettled([
+          (async()=>this.host?.dispose())(),!success&&this.releaseObserver()
+        ]);
+        const failure=cleanup.find(row=>row.status==='rejected');
+        this.host=null;this.session=null;this.running=false;
+        if(failure){this.cleanupFailure=failure.reason;throw failure.reason;}
+      }
     }
   }
+  releaseObserver(){
+    const observer=this.observer;this.observer=null;
+    if(!observer)return;
+    return this.watch((async()=>{
+      try{await observer.dispose();}catch(error){this.cleanupFailure=error;throw error;}
+    })());
+  }
   async startObserver(mode){
-    if(this.observer&&this.observerMode!==mode){await this.observer.dispose();this.observer=null;}
+    if(this.observer&&this.observerMode!==mode)await this.releaseObserver();
+    if(this.cancelled||this.disposed)throw Error('Run stopped');
     this.observerMode=mode;
     if(!this.observer)this.observer=this.createObserver(this.host,mode);
     await this.observer.start(this.host);
@@ -86,7 +116,7 @@ class Controller {
     }
   }
   createSession({recognitionMode,...options}){
-    this.session=new Session(this.host,this.observer,{...options,onProgress:this.onProgress,onDiagnostic:this.onDiagnostic,allowControlFallback:this.observerMode==='controls'});
+    this.session=new Session(this.host,this.observer,{...options,watch:promise=>this.watch(promise),onProgress:this.onProgress,onDiagnostic:this.onDiagnostic,allowControlFallback:this.observerMode==='controls'});
     Object.assign(this.session.metrics,{recognitionMode,finalRecognitionMode:this.observerMode,
       recognitionFallbacks:this.initialFallback?[this.initialFallback]:[]});
     if(this.initialFallback)this.session.resetImagePicker=true;
@@ -298,18 +328,27 @@ class Controller {
     return {ok:true,done:true,changed:stages.organization.changed+stages.equipment.changed+(stages.supply?.changed||0)+(stages.landBase?.changed||0),stages,metrics:{...this.session.metrics}};
   }
 
-  stop() {
+  requestStop(){
     this.cancelled=true;
-    if(this.session)this.session.stop();else if(this.host)this.host.cancel();
-    // stop() can arrive while a successful run is disposing its host. That
-    // run retains its warm observer on success, so drop this reference here
-    // before terminating it; the next run must create a fresh observer.
-    const observer=this.observer;this.observer=null;
-    if(observer)void observer.dispose();
-    // A request already sent to the server cannot be cancelled. Capture
-    // the current store for diagnostics; do not report a rollback.
-    return {stopped:true,fleets:this.getStore().info.fleets};
+    // A successful run can be disposing its host while retaining its warm
+    // observer. Drop the reference synchronously, but track the actual exit.
+    try{if(this.session)this.session.stop();else if(this.host)this.host.cancel();}
+    finally{this.releaseObserver();}
   }
-  dispose(){this.disposed=true;this.stop();}
+  stop(){
+    const release=this.updateGate?.enter();
+    try{
+      this.requestStop();
+      // A request already sent to the server cannot be cancelled. Capture
+      // the current store for diagnostics; do not report a rollback.
+      return {stopped:true,fleets:this.getStore().info.fleets};
+    }finally{release?.();}
+  }
+  async dispose(){
+    this.disposed=true;
+    try{this.requestStop();}
+    finally{while(this.pending.size)await Promise.allSettled([...this.pending]);}
+    if(this.cleanupFailure)throw this.cleanupFailure;
+  }
 }
 module.exports={Controller};

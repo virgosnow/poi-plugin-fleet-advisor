@@ -52,31 +52,63 @@ function observedState(state,shipIds=[]) {
 }
 
 class FleetAdvisorService {
-  constructor({controller,getStore,storageDir,hostLocale,now=()=>Date.now(),createRecommendationWorker,prepareRecommendationWorker,releaseRecommendationWorker,readQuests,isSaurySessionVerified=()=>true,eventTarget=globalThis.window}) {
-    this.controller=controller;this.getStore=getStore;this.now=now;this.storageDir=storageDir;
+  constructor({controller,getStore,storageDir,hostLocale,now=()=>Date.now(),createRecommendationWorker,prepareRecommendationWorker,releaseRecommendationWorker,waitForRecommendationWorkerExit,readQuests,isSaurySessionVerified=()=>true,eventTarget=globalThis.window,updateGate,updateGateComplete=false,observations,deferredStart=false}) {
+    // Only an externally owned observation island can be attached without
+    // starting the standalone progress store's asynchronous backup repair.
+    if(deferredStart&&!observations)throw Error('延后启动需要已初始化的观察对象');
+    const releaseInitialization=deferredStart&&updateGate?.isHeld&&!updateGate.closed?null:updateGate?.enter();
+    try{
+    this.controller=controller;this.getStore=getStore;this.now=now;this.storageDir=storageDir;this.updateGate=updateGate;this.updateGateComplete=updateGateComplete===true;
+    if(controller instanceof Controller&&updateGate&&!controller.updateGate)controller.updateGate=updateGate;
+    this.work=new Set();this.activated=false;this.ownsObservations=!observations;
+    // Admission precedes any mutation or scheduling. Preserve synchronous APIs
+    // and return rejected promises (not synchronous exceptions) to UI effects.
+    const guard=name=>{
+      const operation=this[name].bind(this);
+      return (...args)=>this.trackUpdateWork(()=>operation(...args));
+    };
+    for(const name of ['setLanguage','setSauryUiEnabled','setExperimentalSettings','setRecommendationFilters',
+      'setMcpEnabled','setHttpPort','queryQuests','stop','cancelJob','newJob',
+      'observeQuestProgress','observeSauryHistory'])this[name]=guard(name);
+    for(const name of ['getComputationStatus','maintainDiskCache','setComputationSettings','resetRecommendationSettings',
+      'clearRecommendationCache','recommendExpeditionFleet','recommendNormalFleet','recommendPracticeFleet','recommendWithFilters',
+      'recommendNormalEquipment','recommendExpeditionEquipment','runWorkbenchCombat','compareWorkbenchRoutes',
+      'assessWorkbenchCombat','selectWorkbenchLandBaseCombat','assessPracticeCombat','cancelStaleWorkbenchRecommendation',
+      'run','finishJob','startMcpServer','stopMcpServer']){
+      const guarded=guard(name);
+      this[name]=async(...args)=>guarded(...args);
+    }
     this.isSaurySessionVerified=isSaurySessionVerified;
     this.workbenchCombatCache=new WorkbenchCombatCache();
-    this.sortieReturnObserver=new (sortieReturn.SortieReturnObserver)({now});
-    try{this.sortieReturnObserver.observe(null,getStore());}catch(_){/* Store may not be ready at startup. */}
-    this.sortieEventTarget=eventTarget;
-    this.onSortieResponse=event=>{try{this.sortieReturnObserver.observe(event.detail,getStore());}catch(_){}};
-    this.onSortieSessionStart=()=>this.sortieReturnObserver.reset();
-    this.onQuestRequest=event=>{try{const api=String(event.detail?.path||'').split('?')[0];
-      if(['/kcsapi/api_req_kousyou/destroyitem2','/kcsapi/api_req_kaisou/powerup','/kcsapi/api_req_hensei/change',
-        '/kcsapi/api_req_kaisou/slotset','/kcsapi/api_req_kaisou/unsetslot_all','/kcsapi/api_req_kaisou/slot_deprive'].includes(api)&&this.isSaurySessionVerified())
-        this.questProgressObserver.observeRequest(event.detail,getStore());}catch(_){}};
     this.readQuests=readQuests;
     this.snapshots=new Snapshots(getStore,now);
     this.computationSettings=computationSettings.normalizePreferences();
-    this.diagnosticLogs=new DiagnosticLogs(path.join(storageDir,'recommendation-cache'),
-      {getLimitBytes:()=>this.computationSettings.cacheLimitMiB*1024**2,now});
-    this.questProgress=new QuestProgress(storageDir,{now,getCacheLimit:()=>this.computationSettings.cacheLimitMiB*1024**2});
-    this.questProgressObserver=new QuestProgressObserver({progress:this.questProgress,now,onChange:()=>this.emit({type:'questProgress'})});
-    this.sauryHistory=new (require('../infrastructure/persistence/saury_history').SauryHistory)(storageDir,{now,getCacheLimit:()=>this.computationSettings.cacheLimitMiB*1024**2,onChange:()=>this.emit({type:'sauryHistory'})});
+    const getLimitBytes=()=>this.computationSettings.cacheLimitMiB*1024**2;
+    const canLog=()=>this.activated&&!this.disposed;
+    this.diagnosticLogs=new DiagnosticLogs(path.join(storageDir,'recommendation-cache'),{getLimitBytes,now,updateGate,canLog});
+    if(observations){
+      for(const name of ['questProgress','questProgressObserver','sauryHistory','sortieReturnObserver']){
+        if(!observations[name])throw Error('缺少观察对象：'+name);
+        this[name]=observations[name];
+      }
+    }else{
+      this.sortieReturnObserver=new (sortieReturn.SortieReturnObserver)({now});
+      try{this.sortieReturnObserver.observe(null,getStore());}catch(_){/* Store may not be ready at startup. */}
+      this.sortieEventTarget=eventTarget;
+      this.onSortieResponse=event=>{try{this.sortieReturnObserver.observe(event.detail,getStore());}catch(_){}};
+      this.onSortieSessionStart=()=>this.sortieReturnObserver.reset();
+      this.onQuestRequest=event=>{try{const api=String(event.detail?.path||'').split('?')[0];
+        if(['/kcsapi/api_req_kousyou/destroyitem2','/kcsapi/api_req_kaisou/powerup','/kcsapi/api_req_hensei/change',
+          '/kcsapi/api_req_kaisou/slotset','/kcsapi/api_req_kaisou/unsetslot_all','/kcsapi/api_req_kaisou/slot_deprive'].includes(api)&&this.isSaurySessionVerified())
+          this.questProgressObserver.observeRequest(event.detail,getStore());}catch(_){}};
+      this.questProgress=new QuestProgress(storageDir,{now,updateGate,getCacheLimit:getLimitBytes});
+      this.questProgressObserver=new QuestProgressObserver({progress:this.questProgress,now,onChange:()=>this.emit({type:'questProgress'})});
+      this.sauryHistory=new (require('../infrastructure/persistence/saury_history').SauryHistory)(storageDir,{now,getCacheLimit:getLimitBytes,onChange:()=>this.emit({type:'sauryHistory'})});
+    }
     this.performanceLogs=new PerformanceLogs(path.join(storageDir,'recommendation-cache'),
-      {getLimitBytes:()=>this.computationSettings.cacheLimitMiB*1024**2,isEnabled:()=>this.experimentalSettings?.performanceDebug===true});
+      {getLimitBytes,updateGate,isEnabled:()=>canLog()&&this.experimentalSettings?.performanceDebug===true});
     this.recommendations=new RecommendationWorker({createWorker:createRecommendationWorker,cacheDir:path.join(storageDir,'recommendation-cache'),
-      prepareWorker:prepareRecommendationWorker,releaseWorker:releaseRecommendationWorker,
+      prepareWorker:prepareRecommendationWorker,releaseWorker:releaseRecommendationWorker,waitForRelease:waitForRecommendationWorkerExit,updateGate,
       getSettings:()=>this.computationSettings,
       getDiagnostics:()=>this.experimentalSettings?.performanceDebug?{level:'modules'}:performanceTrace.options(),
       onProfile:report=>this.experimentalSettings?.performanceDebug?this.performanceLogs.write(report):undefined});
@@ -92,14 +124,57 @@ class FleetAdvisorService {
     // detected supported preference so future host changes do not overwrite a
     // choice already made in this plugin.
     this.language=normalizeLocale(hostLocale);
-    try{fs.mkdirSync(storageDir,{recursive:true,mode:0o700});this.persistenceReady=true;this.load();
-      if(!fs.existsSync(this.stateFile))this.persist();}
-    catch(e){this.mcpEnabled=false;this.persistenceReady=false;this.storageError=e.message;}
-    // Reconcile older cache files with the shared budget after loading settings.
-    this.cacheReady=this.recommendations.maintain(()=>this.maintainDiskCache()).catch(e=>({error:e.message}));
-    eventTarget?.addEventListener?.('game.response',this.onSortieResponse);
-    eventTarget?.addEventListener?.('game.request',this.onQuestRequest);
-    eventTarget?.addEventListener?.('game.start',this.onSortieSessionStart);
+    this.cacheReady=Promise.resolve();this.bridgePending=Promise.resolve();
+    this.load();
+    if(!deferredStart)this.activate();
+    this.sortieEventTarget?.addEventListener?.('game.response',this.onSortieResponse);
+    this.sortieEventTarget?.addEventListener?.('game.request',this.onQuestRequest);
+    this.sortieEventTarget?.addEventListener?.('game.start',this.onSortieSessionStart);
+    }finally{releaseInitialization?.();}
+  }
+  activate(){
+    if(this.disposed)throw error('PLUGIN_OFFLINE','插件已卸载');
+    if(this.activated)return this.cacheReady;
+    const release=this.updateGate?.enter();
+    try{
+      this.activated=true;
+      try{
+        fs.mkdirSync(this.storageDir,{recursive:true,mode:0o700});this.persistenceReady=true;
+        for(const job of this.jobs.values())if(!job.diagnosticLog&&(job.diagnostics||job.error?.diagnostics)){
+          this.saveJobDiagnostics(job);if(job.diagnosticLog)this.needsPersist=true;
+        }
+        if(this.needsPersist||!fs.existsSync(this.stateFile))this.persist();
+      }catch(e){this.mcpEnabled=false;this.persistenceReady=false;this.storageError=e.message;}
+      // Reconcile older cache files with the shared budget after loading settings.
+      this.cacheReady=this.recommendations.maintain(()=>this.maintainDiskCache()).catch(e=>({error:e.message}));
+      if(this.recommendationPages.size)this.scheduleRecommendationWarmup();
+      return this.cacheReady;
+    }finally{release?.();}
+  }
+  trackUpdateWork(operation){
+    if(this.disposed)throw error('PLUGIN_OFFLINE','插件已卸载');
+    if(!this.activated)throw error('BUSY','插件尚未激活');
+    const release=this.updateGate?.enter();
+    let result;
+    try{
+      result=operation();
+      if(result&&typeof result.then==='function'){
+        const task=Promise.resolve(result).finally(()=>{this.work.delete(task);release?.();});
+        this.work.add(task);return task;
+      }
+    }catch(e){release?.();throw e;}
+    release?.();return result;
+  }
+  isUpdateIdle(){
+    return !!this.updateGate&&!this.updateGate.closed&&this.updateGate.active===0&&!this.disposed&&!this.work.size&&
+      !this.activeJobId&&!this.controller.running&&!this.controller.disposed&&!this.controller.cleanupFailure&&!this.controller.pending?.size&&
+      !this.recommendationWarmScheduled&&this.recommendations.isIdle();
+  }
+  acquireUpdateGate(){
+    // A partial integration must never claim full plugin quiescence.
+    if(!this.updateGateComplete||!this.isUpdateIdle()||typeof this.updateGate.acquire!=='function')
+      throw error('BUSY','后台工作尚未结束或未完整纳入更新门禁');
+    return this.updateGate.acquire();
   }
   load() {
     if(!fs.existsSync(this.stateFile))return;
@@ -126,7 +201,7 @@ class FleetAdvisorService {
           const log=this.diagnosticLogs.readJob(job.diagnosticLog);
           if(log?.records)job.diagnostics=log.records;
           if(log?.errorDiagnostics&&job.error)job.error.diagnostics=log.errorDiagnostics;
-        }else if(job.diagnostics||job.error?.diagnostics){this.saveJobDiagnostics(job);if(job.diagnosticLog)changed=true;}
+        }
         this.jobs.set(job.jobId,job);
       }
     }catch(_){
@@ -136,10 +211,11 @@ class FleetAdvisorService {
     }
     // Valid unchanged state need not be rewritten every time poi reloads.
     // Write failures must not be mistaken for corrupt JSON.
-    if(changed)this.persist();
+    this.needsPersist=changed;
   }
   persist() {
     if(!this.persistenceReady)return;
+    if(this.updateGate?.isHeld||this.updateGate?.closed)throw error('BUSY','更新维护进行中');
     for(const [id,job] of this.jobs){
       if(TERMINAL.has(job.state)&&this.now()-Date.parse(job.createdAt)>JOB_RETENTION_MS){
         this.jobs.delete(id);
@@ -173,14 +249,21 @@ class FleetAdvisorService {
   setRecommendationPageActive(kind,active){
     if(this.disposed||!['normal','expedition','practice'].includes(kind))return;
     if(active)this.recommendationPages.add(kind);else this.recommendationPages.delete(kind);
-    // React cleans up the old tab before activating its peer. Coalesce that
-    // transition so all recommendation tabs can share the same empty process.
-    if(this.recommendationWarmScheduled)return;
-    this.recommendationWarmScheduled=true;
-    queueMicrotask(()=>{
-      this.recommendationWarmScheduled=false;
-      if(!this.disposed)void this.recommendations.setWarmEnabled(this.recommendationPages.size>0).catch(()=>{});
-    });
+    this.scheduleRecommendationWarmup();
+  }
+  scheduleRecommendationWarmup(){
+    // Admit before posting the microtask: maintenance cannot slip between a
+    // tab switch and the start (or release) of its shared empty process.
+    if(!this.activated||this.disposed||this.recommendationWarmScheduled)return;
+    try{
+      this.trackUpdateWork(()=>{
+        this.recommendationWarmScheduled=true;
+        return Promise.resolve().then(()=>{
+          this.recommendationWarmScheduled=false;
+          if(!this.disposed)return this.recommendations.setWarmEnabled(this.recommendationPages.size>0);
+        });
+      }).catch(()=>{});
+    }catch(_){/* Maintenance: keep only the page intent for activation. */}
   }
   getRecommendationFilters(){return selectionFilters.normalize(this.recommendationFilters);}
   getComputationSettings(){return computationSettings.normalizePreferences(this.computationSettings);}
@@ -209,7 +292,7 @@ class FleetAdvisorService {
     const allowed=new Set(['workbench.search','workbench.routeSort','workbench.finalBase','route.inspect','route.base','route.combat']);
     const safe=stages.filter(row=>allowed.has(row?.name)&&Number.isFinite(row?.ms)&&row.ms>=0)
       .slice(0,128).map(row=>({name:row.name,ms:row.ms}));
-    if(safe.length)void this.performanceLogs.write({method:'recommendNormalFleet',level:'stages',stages:safe}).catch(()=>{});
+    if(safe.length)try{void this.trackUpdateWork(()=>this.performanceLogs.write({method:'recommendNormalFleet',level:'stages',stages:safe})).catch(()=>{});}catch(_){/* Updating: do not start diagnostic work. */}
   }
   setExperimentalSettings(value){
     if(!this.persistenceReady)throw error('PERSISTENCE_UNAVAILABLE','设置不可写');
@@ -245,7 +328,14 @@ class FleetAdvisorService {
   }
   getQuestGoalProgressForTasks(tasks){return this.questProgress.getMany(this.getStore(),tasks);}
   getQuestProgressError(){return this.questProgress.error||this.questProgress.lastError;}
-  reconcileQuestProgress(rows){void this.questProgress.reconcile(this.getStore(),rows).then(()=>this.emit({type:'questProgress'})).catch(()=>this.emit({type:'questProgress'}));}
+  reconcileQuestProgress(rows){
+    try{
+      return this.trackUpdateWork(async()=>{
+        try{await this.questProgress.reconcile(this.getStore(),rows);}catch(_){/* Exposed by getQuestProgressError. */}
+        if(!this.disposed)this.emit({type:'questProgress'});
+      });
+    }catch(_){/* A stale sync callback must not enqueue work during maintenance. */}
+  }
   observeQuestProgress(detail){this.questProgressObserver.observe(detail,this.getStore());}
   async maintainDiskCache(){
     const options={limitMiB:this.computationSettings.cacheLimitMiB};
@@ -376,15 +466,26 @@ class FleetAdvisorService {
   }
   // (Re)creates the loopback bridge with the current httpPort. Owned here so
   // a panel port change takes effect without reloading the plugin.
-  async startMcpServer(){
-    if(this.disposed)throw error('PLUGIN_OFFLINE','插件已卸载');
-    const previous=this.bridge;this.bridge=null;
-    if(previous)await previous.close().catch(()=>{});
-    const bridge=new McpHttpServer(this,{httpPort:this.httpPort});
-    try{await bridge.start();}
-    catch(e){this.bridgeError=e.message;throw e;}
-    this.bridge=bridge;this.bridgeError=null;this.emit({type:'bridge',port:bridge.httpPort});
-    return {instanceId:bridge.instanceId,httpAddress:bridge.httpAddress,httpError:bridge.httpError};
+  startMcpServer(){return this.changeMcpServer(true);}
+  stopMcpServer(){return this.changeMcpServer(false);}
+  changeMcpServer(start){
+    // Serialize port changes and toggles, including the interval in which a
+    // listener has started binding but is not yet published as this.bridge.
+    this.bridgeWanted=start;
+    const operation=this.bridgePending.then(async()=>{
+      if(this.disposed)throw error('PLUGIN_OFFLINE','插件已卸载');
+      if(this.bridge){await this.bridge.close();this.bridge=null;}
+      this.bridgeError=null;
+      if(!start)return;
+      if(this.disposed)throw error('PLUGIN_OFFLINE','插件已卸载');
+      const bridge=new McpHttpServer(this,{httpPort:this.httpPort});
+      try{await bridge.start();}
+      catch(e){this.bridgeError=e.message;throw e;}
+      if(this.disposed){await bridge.dispose();throw error('PLUGIN_OFFLINE','插件已卸载');}
+      this.bridge=bridge;this.emit({type:'bridge',port:bridge.httpPort});
+      return {instanceId:bridge.instanceId,httpAddress:bridge.httpAddress,httpError:bridge.httpError};
+    });
+    this.bridgePending=operation.catch(()=>{});return operation;
   }
   setHttpPort(port){
     if(!Number.isInteger(port)||port<1||port>65535)throw error('INVALID_QUERY','端口必须是 1-65535 的整数');
@@ -394,7 +495,7 @@ class FleetAdvisorService {
       throw error('PERSISTENCE_UNAVAILABLE','端口设置不可写');}
     // Editable while disabled too: when the bridge is down (MCP off) the port
     // only persists; it takes effect on the next enable.
-    if(!this.bridge)return Promise.resolve(this.getPanelStatus().mcpHttp);
+    if(!this.bridgeWanted&&!this.bridge)return Promise.resolve(this.getPanelStatus().mcpHttp);
     return this.startMcpServer().then(()=>this.getPanelStatus().mcpHttp);
   }
   getContract(){return contract();}
@@ -656,9 +757,35 @@ class FleetAdvisorService {
     return {jobId,state:'stopping'};
   }
   stop(){if(this.activeJobId)return this.cancelJob({jobId:this.activeJobId});return this.controller.stop();}
-  async dispose(){this.disposed=true;this.workbenchCombatCache?.clear();this.sortieEventTarget?.removeEventListener?.('game.response',this.onSortieResponse);
+  dispose(){
+    if(this.disposing)return this.disposing;
+    this.disposed=true;
+    // Cleanup belongs to the owner, not a new admission: allow teardown with
+    // the gate held/closed and never wait on unrelated passive observations.
+    const gate=this.updateGate,release=gate&&!gate.closed&&!gate.isHeld?gate.enter():null;
+    this.disposing=this.drain().catch(reason=>{this.disposing=null;throw reason;}).finally(()=>release?.());
+    return this.disposing;
+  }
+  async drain(){
+    this.sortieEventTarget?.removeEventListener?.('game.response',this.onSortieResponse);
     this.sortieEventTarget?.removeEventListener?.('game.start',this.onSortieSessionStart);
     this.sortieEventTarget?.removeEventListener?.('game.request',this.onQuestRequest);
-    if(this.activeJobId)this.controller.stop();await this.recommendations.dispose();if(this.bridge)await this.bridge.close();await this.questProgress.pending;this.controller.dispose();}
+    const results=await Promise.allSettled([
+      // Controller.dispose cancels through its owner-only path, even if the
+      // gate has already been closed. Standalone adapters may only expose stop.
+      (async()=>{
+        if(this.activeJobId&&!(this.controller instanceof Controller))await this.controller.stop();
+        await this.controller.dispose();
+      })(),
+      this.recommendations.dispose(),this.cacheReady,this.performanceLogs.pending,
+      this.ownsObservations?this.questProgress.pending:null,
+      (async()=>{await this.bridgePending;if(this.bridge){await this.bridge.dispose();this.bridge=null;}})(),
+      // Job failures/cancellation are reported to callers, not unload errors.
+      Promise.allSettled([...this.work])
+    ]);
+    this.workbenchCombatCache?.clear();this.listeners.clear();
+    const failures=results.filter(row=>row.status==='rejected').map(row=>row.reason);
+    if(failures.length)throw new AggregateError(failures,'服务清理未完成');
+  }
 }
 module.exports={FleetAdvisorService,observedState};

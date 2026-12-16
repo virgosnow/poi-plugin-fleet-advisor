@@ -31,18 +31,22 @@ function sanitize(report){
       ({kind:row.kind,...numbers(row,['worker','batches','items','roundTripMs','computeMs'])}))};
 }
 class PerformanceLogs {
-  constructor(root,{getLimitBytes=()=>256*1024**2,now=()=>Date.now(),isEnabled=()=>true}={}){
+  constructor(root,{getLimitBytes=()=>256*1024**2,now=()=>Date.now(),isEnabled=()=>true,updateGate}={}){
     this.root=path.resolve(root);this.directory=path.join(this.root,'logs');this.getLimitBytes=getLimitBytes;this.now=now;
-    this.pending=Promise.resolve();this.lastError=null;this.isEnabled=isEnabled;
+    this.pending=Promise.resolve();this.lastError=null;this.isEnabled=isEnabled;this.updateGate=updateGate;
   }
   write(report){
     if(!this.isEnabled())return Promise.resolve({saved:false,disabled:true});
-    const task=this.pending.then(()=>this.save(report));this.pending=task.catch(()=>{});return task;
+    let release;
+    try{release=this.updateGate?.enter();}catch(_){return Promise.resolve({saved:false,disabled:true});}
+    const task=this.pending.then(()=>this.save(report)).finally(()=>release?.());
+    this.pending=task.catch(()=>{});return task;
   }
   async save(report){
-    let temporary;
+    let temporary,release;
     try{
       if(!this.isEnabled())return {saved:false,disabled:true};
+      try{release=this.updateGate?.enter();}catch(_){return {saved:false,disabled:true};}
       const now=this.now(),profile=sanitize(report),data=JSON.stringify({version:1,createdAt:new Date(now).toISOString(),summary:summarize(profile),profile},null,2)+'\n';
       const bytes=Buffer.byteLength(data),limitBytes=this.getLimitBytes();
       if(bytes>4*1024**2||bytes>limitBytes)throw Error('性能日志超过缓存容量，未保存');
@@ -63,7 +67,10 @@ class PerformanceLogs {
       await reserveCacheSpace(this.root,{limitBytes,now});
       this.lastError=null;return {saved:true};
     }catch(error){this.lastError=error.code?'性能日志写入失败：'+error.code:error.message;return {saved:false,error:this.lastError};}
-    finally{if(temporary)try{await fs.promises.unlink(temporary);}catch(_){};}
+    finally{
+      if(temporary)try{await fs.promises.unlink(temporary);}catch(_){}
+      release?.();
+    }
   }
 }
 module.exports={PerformanceLogs,sanitize};

@@ -72,7 +72,11 @@ function* evictions(files,{limitBytes=DEFAULTS.cacheLimitMiB*1024**2,replace,byt
   return {removed,failed,fits:total<=limitBytes,bytes:total};
 }
 async function reserveCacheSpace(root,options){
-  const files=(await Promise.all(KINDS.map(kind=>cacheFiles(root,kind)))).flat();
+  // Do not let a failed category release the owner's maintenance lease while
+  // sibling directory scans are still performing asynchronous filesystem I/O.
+  const scans=await Promise.allSettled(KINDS.map(kind=>cacheFiles(root,kind)));
+  const failed=scans.find(row=>row.status==='rejected');if(failed)throw failed.reason;
+  const files=scans.flatMap(row=>row.value);
   const plan=evictions(files,options);let step=plan.next();
   while(!step.done)step=plan.next(await removeCacheFile(step.value.file));
   return step.value;

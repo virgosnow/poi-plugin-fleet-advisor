@@ -2,6 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),{EventEmitter}=require('node:events');
 const {createRecommendationProcess,RecommendationProcessHost}=require('../../src/host/recommendation_process');
 const {RecommendationWorker}=require('../../src/infrastructure/workers/recommendation_worker');
+const {UpdateGate}=require('../../src/infrastructure/update_gate');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function fixture({autoExit=true,startupMs=1000,stopMs=1000}={}){
   const owner=new EventEmitter(),app=new EventEmitter(),children=[];owner.isDestroyed=()=>false;
@@ -144,6 +145,48 @@ test('cancellation cannot hide a failed kill or allow unload before confirmed ex
   await assert.rejects(runner.dispose(),{code:'RECOMMENDATION_PROCESS_STOP_TIMEOUT'});
   f.children[0].emit('exit',0);await runner.dispose();
 });
+test('update leases survive failed cancellation until late utility exit, even after renderer listener loss',async()=>{
+  const f=fixture({autoExit:false,stopMs:20}),gate=new UpdateGate();
+  const runner=new RecommendationWorker({createWorker:f.createWorker,updateGate:gate});
+  const timeout={code:'RECOMMENDATION_PROCESS_STOP_TIMEOUT'};
+  const result=assert.rejects(runner.run('recommendNormalFleet',{},{}),timeout);await tick();
+  const cancel=assert.rejects(runner.cancel(),timeout);f.owner.emit('destroyed');await Promise.all([cancel,result]);
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});await assert.rejects(runner.dispose(),timeout);
+  f.children[0].emit('exit',0);await gate.onIdle();await runner.dispose();assert.equal(gate.active,0);
+});
+
+test('managed prewarm and idle release are both admitted and a late spare exit clears the timeout lease',async()=>{
+  const f=fixture({autoExit:false,stopMs:25}),gate=new UpdateGate(),host=new RecommendationProcessHost(1,{...f.options,idleMs:1});
+  const runner=new RecommendationWorker({updateGate:gate,prepareWorker:()=>host.prewarm({managed:true}),
+    releaseWorker:()=>host.release(),waitForRelease:()=>host.waitForRelease(),idleMs:60000});
+  const warming=runner.setWarmEnabled(true);assert.throws(()=>gate.acquire(),{code:'BUSY'});await tick();
+  const spare=f.children[0];spare.emit('message',{ready:true});await warming;
+  const hold=gate.acquire();await new Promise(resolve=>setTimeout(resolve,10));assert.equal(spare.kills,0);
+  await assert.rejects(runner.setWarmEnabled(false),{code:'BUSY'});assert.equal(spare.kills,0);hold();
+  const stop=runner.setWarmEnabled(false);assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  await assert.rejects(stop,{code:'RECOMMENDATION_PROCESS_STOP_TIMEOUT'});
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});assert(!runner.isIdle());
+  spare.emit('exit',0);await gate.onIdle();assert(runner.isIdle());
+  const lease=gate.acquire();await runner.dispose();await host.dispose();lease();
+});
+
+test('renderer idle timer cannot start a release under maintenance; teardown can and awaits exit',async()=>{
+  const f=fixture({autoExit:false}),gate=new UpdateGate(),host=new RecommendationProcessHost(1,f.options);
+  const runner=new RecommendationWorker({updateGate:gate,prepareWorker:()=>host.prewarm({managed:true}),releaseWorker:()=>host.release(),idleMs:2});
+  const warming=runner.setWarmEnabled(true);await tick();const spare=f.children[0];spare.emit('message',{ready:true});await warming;
+  const release=gate.acquire();await new Promise(resolve=>setTimeout(resolve,15));assert.equal(spare.kills,0);
+  let disposed=false;const cleanup=runner.dispose().then(()=>{disposed=true;});await tick();assert(!disposed);assert.equal(spare.kills,1);
+  spare.emit('exit',0);await cleanup;await host.dispose();release();
+});
+
+test('shutdown during a pending prewarm waits for both release and the original asynchronous result',async()=>{
+  let finish,disposing=false,released=0;
+  const gate=new UpdateGate(),runner=new RecommendationWorker({updateGate:gate,prepareWorker:()=>new Promise(resolve=>{finish=resolve;}),releaseWorker:()=>released++});
+  const warming=runner.setWarmEnabled(true);await tick();const cleanup=runner.dispose().then(()=>{disposing=true;});
+  await tick();assert.equal(released,1);assert(!disposing);assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  finish();await Promise.all([warming,cleanup]);assert.equal(gate.active,0);
+});
+
 test('prewarm is snapshot-free, shared by tabs and claimed only after result listeners attach',async()=>{
   const f=fixture(),host=new RecommendationProcessHost(1,f.options);
   const first=host.prewarm(),second=host.prewarm();assert.equal(f.children.length,1);

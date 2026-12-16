@@ -21,6 +21,7 @@ class Session {
       captureBreakdown:{checkMs:0,commandMs:0,base64Ms:0,maxCommandMs:0,maxEventLoopLagMs:0,slowCaptures:0},slowCaptures:[]};
     this.onProgress = options.onProgress || (() => {});
     this.onDiagnostic = options.onDiagnostic || (() => {});
+    this.watch=options.watch;
   }
   check(full = true) {
     if (this.abort.signal.aborted) throw new Error('Run stopped');
@@ -64,6 +65,8 @@ class Session {
     this.check(false);
   }
   async bounded(promise, timeoutMs = 15000) {
+    // The deadline/abort races only end the caller's wait, not the host work.
+    this.watch?.(promise);
     this.check(false);
     let timer, onAbort;
     try {

@@ -157,8 +157,10 @@ class RecommendationPool {
   }
   async dispose(){
     this.closed=true;
-    await Promise.all(this.workers.map(slot=>slot.worker.terminate()));
-    this.workers=[];this.snapshot=null;
+    const stopped=await Promise.allSettled(this.workers.map(async slot=>slot.worker.terminate()));
+    this.workers=this.workers.filter((_,index)=>stopped[index].status==='rejected');
+    const failed=stopped.find(row=>row.status==='rejected');if(failed)throw failed.reason;
+    this.snapshot=null;
   }
   async flush(){
     if((!this.mergeEquipmentEntries&&!this.mergeHullEntries&&!this.trace)||this.closed)return;
