@@ -208,6 +208,70 @@ test('practice application retains an equivalent current equipment instance',()=
  const button=walk(tree).find(n=>n.props.className==='paa-primary paa-wb-apply');assert(!button.props.disabled);button.props.onClick();
  assert.equal(applied.ships[0].slots[0],101);assert.equal(states[0][0].slots[0],102);
 });
+async function appliedPractice(t,{early=false,recommend=false,success=true,change=()=>{},supplyOnly=false}={}){
+ const store=fixture(),opponent={id:10,index:1,level:100,ships:[{masterId:1,level:55}]};
+ store.info.basic.api_member_id=1;store.practiceState={known:true,opponents:[opponent]};
+ Object.assign(store.const.$ships[1],{api_ctype:1,api_aftershipid:'0',api_taik:[30,40],api_houg:[10,40],api_raig:[10,70],api_souk:[10,30],api_leng:1});
+ store.const.$shipTypes[3]={api_equip_type:{2:1}};
+ store.const.$equips[340]={api_id:340,api_name:'测试主炮',api_type:[0,0,2,2],api_houg:8,api_souk:1,api_leng:2};
+ for(const id of [101,102,103])store.info.equips[id]={api_id:id,api_slotitem_id:340,api_level:id===103?2:0,api_alv:0};
+ const ship=store.info.ships[1];
+ Object.assign(ship,{api_nowhp:30,api_maxhp:30,api_kyouka:[0,0,0,0,0],api_lucky:[20,99],api_fuel:0,api_slot:[101,-1]});
+ if(supplyOnly){ship.api_slot=[101,103];ship.api_karyoku=[26,40];store.info.fleets[0].api_ship=[1];}
+ const draft={...W.entry(store,1),slots:[102,103]},scheme=W.scheme([draft],1);
+ const controller=new (require('../../src/application/controller').Controller)({getStore:()=>store});
+ const {states,render,walk,flush,calls}=forecastPage(t,store,{preview:(...args)=>controller.preview(...args),
+  createSnapshot:()=>({snapshotId:'s'}),recommendPracticeFleet:async()=>({scheme,enemyKnown:true,
+   practiceCombat:assessPracticeCombat(store,{scheme,opponent})})});
+ let finish,submitted;
+ states[2]=10;render({automaticOperations:true,onApply:value=>{submitted=value;return new Promise(resolve=>finish=resolve);}});
+ if(recommend){
+  const job=walk(render()).find(n=>n.props.className==='paa-wb-complete').props.onClick();
+  render();t.mock.timers.tick(20);await job;
+ }else states[0]=[draft,null,null,null,null,null];
+ render();const tree=await flush(),original=states[0];
+ const reading=tree=>walk(tree).filter(n=>['paa-practice-pie','paa-wb-metric speed','paa-wb-metric air'].includes(n.props.className)).map(n=>n.props['aria-label']);
+ const before=reading(tree);assert.equal(before.length,3);assert.equal(calls.length,recommend?0:1);
+ const pending=walk(tree).find(n=>n.props.className==='paa-primary paa-wb-apply').props.onClick();
+ assert.deepEqual(submitted.ships[0].slots,[101,103]);render({busy:true});
+ store.info.fleets[0].api_ship=[1];ship.api_slot=[101,103];ship.api_karyoku=[26,40];ship.api_fuel=10;
+ if(recommend)store.info=structuredClone(store.info);
+ assert.deepEqual(reading(render()),before);change(store,opponent,states);
+ finish(success);
+ if(early){const first=reading(render({busy:false}));if(recommend)assert.deepEqual(first,before);}
+ await pending;
+ const after=reading(render({busy:false}));assert.equal(states[0],original);assert.deepEqual(original[0].slots,[102,103]);
+ const poll=async()=>{t.mock.timers.tick(1000);return reading(await flush());};
+ return {before,after,store,opponent,poll,calls,show:hidden=>reading(render({hidden}))};
+}
+
+for(const recommend of [false,true])test(`practice keeps ${recommend?'recommended':'manually fitted'} results, XP and air through a verified application`,async t=>{
+ const a=await appliedPractice(t,{recommend,early:recommend});
+ assert.deepEqual(a.after,a.before);assert.deepEqual(await a.poll(),a.before);
+ a.show(true);assert.deepEqual(a.show(false),a.before);
+ assert.equal(a.calls.length,recommend?0:1);
+ a.store.info.ships[1].api_cond--;assert.notDeepEqual(await a.poll(),a.before);
+ assert.equal(a.calls.length,recommend?0:1);
+});
+
+test('practice resupply alone preserves the forecast until the selected opponent changes',async t=>{
+ const a=await appliedPractice(t,{supplyOnly:true,early:true});
+ assert.deepEqual(a.after,a.before);a.opponent.comment='updated';assert.deepEqual(await a.poll(),a.before);
+ a.opponent.ships[0].level++;assert.equal((await a.poll()).length,2);assert.equal(a.calls.length,1);
+});
+
+for(const [reason,change] of Object.entries({
+ 'failed run':()=>{},'wrong live instance':s=>s.info.ships[1].api_slot[0]=102,'extra ship':s=>s.info.fleets[0].api_ship.push(2),
+ 'changed formation':(_s,_o,states)=>states[17]='doubleLine','changed result':(_,o)=>o.rank='S',
+ 'away fleet':s=>s.info.fleets[0].api_mission[0]=1,'sortie':s=>s.sortie={sortieStatus:[true]},
+ 'new account':s=>s.info.basic.api_member_id++,'damage':s=>s.info.ships[1].api_nowhp--,'morale':s=>s.info.ships[1].api_cond--,
+ 'changed equipment':s=>s.info.equips[103].api_level++,'new opponent fleet':(_,o)=>o.ships[0].level++,
+ 'changed reference data':s=>s.const.$shipTypes[3].api_equip_type[2]=0
+}))test(`practice does not transfer results after ${reason}`,async t=>{
+ const a=await appliedPractice(t,{early:true,success:reason!=='failed run',change});
+ assert.equal(a.after.length,2);assert.equal((await a.poll()).length,2);assert.equal(a.calls.length,1);
+});
+
 test('practice imports a live fleet as a draft and schedules a new forecast without refitting',async t=>{
  const store=fixture();let calls=0;
  store.info.fleets[2].api_ship=[2,3];store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:50}]}],revision:1};

@@ -222,7 +222,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     void revision;
     const trainingFit=usePortraitFit(React,trainingShipIds.length,hidden);
     const enemy=hidden?null:opponentProfile(store,selected),disabled=busy||working;
-    const {forecast,experience,beginForecast}=usePracticeForecast(React,{getStore,getController,store,slots,fleet,
+    const {forecast,experience,beginForecast,apply}=usePracticeForecast(React,{getStore,getController,store,slots,fleet,
       opponentId,selected,known:!!enemy?.known,ownFormation:practiceFormation,hidden,busy,working});
     // poi may mutate the observed store in place even while execution is busy.
     // Keep the displayed supply observation stable until the page resumes.
@@ -557,7 +557,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             if(imported.status!=='ready'){setMessage({error:true,reason:({empty:'空舰队',unsynced:'舰队资料未同步',unsupported:'超过六艘'})[imported.status]||'舰队资料未同步'});setMessageCopied('');return;}updateSlots(imported.slots);setCompletedQuests([]);setPopup(null);setMessage('');}})),
         automaticOperations||busy?h('div',{className:'paa-wb-apply-controls'},h(FleetTargetPicker,{value:fleet,disabled,hidden,onChange:setFleet,
           options:[1,2,3,4].map(n=>{const f=store.info?.fleets?.[n-1],unavailable=!f||!Array.isArray(f.api_mission),away=f&&!unavailable&&Number(f.api_mission[0])!==0;return {value:n,label:t('第 {n} 舰队',{n})+(unavailable?t('（未同步）'):away?t('（远征中）'):''),disabled:unavailable||away};})}),
-          h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:applyDisabled,'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):supplyHint?t(supplyHint):undefined,onClick:e=>{if(busy){if(!stopping)onStop?.(e);}else if(!disabled&&!targetUnavailable&&preview){const current=getStore(),questError=applySelectionError(selectedQuests,completedQuests,current.questState);if(questError){setMessage({error:true,reason:questError});setMessageCopied('');return;}setMessage('');onApply?.(equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet));}}},t(busy?(stopping?'正在停止…':'停止操作'):canAutoSupply&&supply.state==='low'?'应用并补给':'应用编成'))):null)),
+          h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:applyDisabled,'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):supplyHint?t(supplyHint):undefined,onClick:e=>{if(busy){if(!stopping)onStop?.(e);}else if(!disabled&&!targetUnavailable&&preview){const current=getStore(),questError=applySelectionError(selectedQuests,completedQuests,current.questState);if(questError){setMessage({error:true,reason:questError});setMessageCopied('');return;}setMessage('');return apply(current,equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet),onApply);}}},t(busy?(stopping?'正在停止…':'停止操作'):canAutoSupply&&supply.state==='low'?'应用并补给':'应用编成'))):null)),
         operationFeedback,message?.error?h('div',{className:'paa-error-toast',key:errorRevision},
           h('button',{type:'button',className:'paa-error-toast-close','aria-label':t('关闭'),onClick:()=>{setMessage('');setMessageCopied('');}},'×'),
           h('p',{className:'paa-operation-feedback','data-state':'error',role:'alert'},message.key?t(message.key,{reason:formatError(message.reason)}):formatError(message.reason)),

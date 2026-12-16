@@ -1,5 +1,6 @@
 'use strict';
 const {rosterSignature}=require('../workbench/ship_picker_cache');
+const {fleetApplicationKey}=require('../workbench/state_signature');
 const {REFERENCE_EQUIPMENT_IDS}=require('../../domain/combat/practice_enemy_loadout');
 const {practiceForecastKey,practiceSteel}=require('../../application/practice_combat');
 
@@ -34,4 +35,13 @@ function practiceDataKey(store,slots,fleet,{picker=false}={}){
   return JSON.stringify([info.basic?.api_member_id,info.basic?.api_level,draft,fleetStates,permissions,practice.known,
     opponents,template,inventory,store.selectorTables,practiceSteel(store,slots)]);
 }
-module.exports={practiceDataKey,practiceForecastKey};
+// Reuse the forecast's opponent, permission and template dependencies without
+// including our pre-application equipment or fitted panel totals a second time.
+function practiceApplicationKey(store,submitted,draft,opponentId){
+  const opponent=store.practiceState?.opponents?.find(row=>row.id===opponentId);
+  if(!store.practiceState?.known||!opponent?.ships?.length||store.info?.fleets?.[submitted.fleet-1]?.api_mission?.[0]!==0||
+    Array.isArray(store.sortie?.sortieStatus)&&store.sortie.sortieStatus.some(Boolean))return null;
+  const key=fleetApplicationKey(store,submitted,draft);
+  return key&&JSON.stringify([key,practiceForecastKey(store,[],opponent),opponent.state,opponent.rank]);
+}
+module.exports={practiceDataKey,practiceForecastKey,practiceApplicationKey};

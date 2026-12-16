@@ -1,6 +1,7 @@
 'use strict';
-const {scheme}=require('../../application/draft_fleet');
-const {practiceForecastKey}=require('./practice_signature');
+const {scheme,importFleet}=require('../../application/draft_fleet');
+const {practiceForecastKey,practiceApplicationKey}=require('./practice_signature');
+const {FINAL}=require('../../domain/combat/forecast_samples');
 const {deferUiWork}=require('../update_work');
 
 const waiting={experience:{status:'unknown',reason:'战况预测待确认'}};
@@ -10,7 +11,7 @@ const stale={...waiting,forecast:{status:'unknown',reason:'对手或舰娘资料
 
 module.exports=function usePracticeForecast(React,{getStore,getController,store,slots,fleet,opponentId,selected,known,ownFormation,hidden,busy,working}){
   const commit=React.useLayoutEffect||React.useEffect;
-  const cache=React.useRef(null),page=React.useRef(null),[,refresh]=React.useState(0);
+  const cache=React.useRef(null),page=React.useRef(null),application=React.useRef(null),[,refresh]=React.useState(0);
   const visible=!hidden&&!busy,active=visible&&!working;
   React.useEffect(()=>{
     if(!visible)return;
@@ -36,17 +37,49 @@ module.exports=function usePracticeForecast(React,{getStore,getController,store,
   const sameDraft=saved?.slots===slots&&saved.fleet===fleet&&saved.opponentId===opponentId;
   const filled=!!opponentId&&slots.some(Boolean);
   const fingerprint=active&&filled&&selected?practiceForecastKey(store,slots,selected):null;
+  // The panel can unlock before its promise resolves. Keep the completed
+  // reading separate until both the receipt and the live fleet are verified.
+  const sameSelection=sameDraft&&saved.ownFormation===ownFormation;
+  const apply=async(live,submitted,onApply)=>{
+    const opponent=live.practiceState?.opponents?.find(row=>row.id===opponentId);
+    const forecast=saved?.value?.forecast;
+    const key=active&&sameSelection&&known&&forecast?.status==='estimated'&&forecast.samples>=FINAL&&
+      opponent&&saved.fingerprint===practiceForecastKey(live,slots,opponent)&&
+      practiceApplicationKey(live,submitted,scheme(slots,fleet),opponentId);
+    const run=application.current=key?{key,saved}:null;
+    let success=false;
+    try{success=await onApply?.(submitted);return success;}
+    finally{
+      if(run&&application.current===run){run.success=success===true;refresh(n=>n+1);}
+    }
+  };
+  commit(()=>()=>{application.current=null;},[]);
+  commit(()=>{
+    const run=application.current;
+    if(!run)return;
+    if(hidden||working||!sameSelection||saved!==run.saved||busy&&run.started)application.current=null;
+    else if(busy)run.started=true;
+  },[busy,hidden,working,slots,fleet,opponentId,ownFormation]);
+  const run=active&&sameSelection&&application.current?.saved===saved?application.current:null;
+  const waitingForReceipt=run&&run.success===undefined;
+  let matchesFleet=false;
+  if(run&&known&&run.success!==false){
+    const live=importFleet(store,fleet);
+    matchesFleet=live.status==='ready'&&run.key===practiceApplicationKey(store,scheme(live.slots,fleet),scheme(slots,fleet),opponentId);
+  }
   // A passive opponent rotation can also reset the formation to auto. That
   // reset is not a manual request to simulate a changed account or opponent.
-  const changed=active&&sameDraft&&saved.fingerprint!==fingerprint;
-  const current=sameDraft&&(changed||saved.ownFormation===ownFormation)?saved:null;
+  const changed=active&&sameDraft&&(run?!matchesFleet:saved.fingerprint!==fingerprint);
+  const current=changed||sameSelection?saved:null;
 
   // Only a new draft/selection is a request. A refreshed host record may
   // invalidate that request, but must never silently start a replacement.
   commit(()=>{
-    if(!active)return;
+    if(!active||waitingForReceipt)return;
+    if(run)application.current=null;
     if(!filled){cache.current=null;return;}
     const entry=cache.current=current||{slots,fleet,opponentId,ownFormation,fingerprint};
+    if(run?.success&&matchesFleet)entry.fingerprint=fingerprint;
     if(changed)entry.value=stale;
     if(!known||entry.value)return;
     let disposed=false,running=false,service;
@@ -75,7 +108,7 @@ module.exports=function usePracticeForecast(React,{getStore,getController,store,
       disposed=true;cancel?.();
       if(running)void Promise.resolve(service?.cancelStaleWorkbenchRecommendation?.(isCurrent)).catch(()=>{});
     };
-  },[active,slots,fleet,opponentId,ownFormation,fingerprint,known]);
+  },[active,slots,fleet,opponentId,ownFormation,fingerprint,known,run,waitingForReceipt]);
   const result=!filled||!selected?{}:changed?stale:current?.value||(active&&known?pending:waiting);
-  return {...result,beginForecast};
+  return {...result,beginForecast,apply};
 };
