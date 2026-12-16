@@ -29,16 +29,16 @@ test('battle details translate simulated rates and keep fractional loss and supp
   const before=JSON.stringify(assessment);
   try{
     i18n.setLocale('ja-JP');const ja=text(render.renderDetails(h,assessment));
-    for(const value of ['32 回','15.6%','40%','12.5%','80%'])assert(ja.includes(value),value);
+    for(const value of ['32 回','15.6%','40.0%','12.5%','80%'])assert(ja.includes(value),value);
     assert.match(ja,/目標マス到達後のS勝利率（夜戦を含む）55.6%/);
     assert.match(ja,/目標マス到達後の敵旗艦撃沈率66.7%/);
-    assert.match(ja,/目標マス敵旗艦の平均損傷40%/);assert.match(ja,/道中大破撤退/);
+    assert.match(ja,/目標マス敵旗艦の平均損傷40\.0%/);assert.match(ja,/道中大破撤退/);
     assert.match(ja,/各マスの戦況/);
     assert.doesNotMatch(ja,/10%|30%|B→D|目標戦後の味方大破/);
     i18n.setLocale('zh-TW');const tw=text(render.renderDetails(h,assessment));
     assert.match(tw,/抵達目標點後 S 勝率（含夜戰）55.6%/);assert.match(tw,/道中大破撤退率15.6%/);
     assert.match(tw,/抵達目標點後敵旗艦擊沉率66.7%/);
-    assert.match(tw,/目標點敵方旗艦平均損傷40%/);assert.match(tw,/道中大破撤退/);
+    assert.match(tw,/目標點敵方旗艦平均損傷40\.0%/);assert.match(tw,/道中大破撤退/);
     assert.match(tw,/逐點戰況/);
     assert.doesNotMatch(tw,/10%|30%|B→D|目標戰後我方大破/);
     assert.equal(JSON.stringify(assessment),before);

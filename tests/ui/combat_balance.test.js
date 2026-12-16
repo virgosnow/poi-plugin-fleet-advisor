@@ -124,7 +124,7 @@ test('target summary aligns values, labels night combat and removes explanatory 
     representativePath:['A','C'],supplyEstimates:[{strongChance:.1,assumedBaseRate:true}],nodes:[]}});
   const summary=v.children[0],rows=summary.children.filter(n=>n?.props?.className==='paa-balance-summary-row');
   assert.deepEqual(rows.map(row=>row.children.map(text)),[
-    ['道中大破撤退率','0.0%'],['抵达目标点后 S 胜率（含夜战）','100.0%'],['目标点敌方旗舰平均损伤','40%']]);
+    ['道中大破撤退率','0.0%'],['抵达目标点后 S 胜率（含夜战）','100.0%'],['目标点敌方旗舰平均损伤','40.0%']]);
   assert(!summary.children.some(node=>node?.type==='p'),'supplementary notes are omitted');
   const styles=require('../../src/ui/workbench/workbench_styles');
   assert.match(styles,/\.paa-balance-summary-row\{display:grid;grid-template-columns:minmax\(0,1fr\) max-content/);
@@ -137,6 +137,13 @@ test('target summary aligns values, labels night combat and removes explanatory 
     'summary headings and rows keep the same left edge');
   assert.match(styles,/\.paa-balance-summary-row>span\{[^}]*padding-inline-start:var\(--paa-result-inset\)/);
   assert.match(styles,/\.paa-balance-summary-row>span::before\{[^}]*content:""[^}]*border-radius:50%/);
+});
+
+test('flagship average damage uses one decimal place',()=>{
+  for(const [damage,expected] of [[0,'0.0%'],[.437,'43.7%'],[1,'100.0%']]){
+    const view=render.renderDetails(h,{diagnostics:{target:{visits:1,flagshipDamage:damage}}});
+    assert.match(text(view.children[0]),new RegExp(`目标点敌方旗舰平均损伤${expected.replace('.','\\.')}`));
+  }
 });
 
 test('forecast clipping leaves paint room for glyphs without shifting the text columns',()=>{

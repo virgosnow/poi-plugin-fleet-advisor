@@ -56,7 +56,7 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[]}={}){
   const sampleCount=journeys?.samples,shipNames=new Map(ships.map(ship=>[ship.id,ship.name]));
   const stopped=rate(journeys?.stoppedBeforeTarget,sampleCount);
   const target=assessment?.diagnostics?.target;
-  const targetDamage=Number.isFinite(target?.flagshipDamage)?`${(target.flagshipDamage*100).toFixed(0)}%`:'';
+  const targetDamage=Number.isFinite(target?.flagshipDamage)?`${(target.flagshipDamage*100).toFixed(1)}%`:'';
   const outcome=target?.visits===0?t('combat.targetNotReached'):rate(target?.sVictories,target?.visits);
   const flagship=rate(target?.flagshipSunk,target?.visits);
   const taskA=showTaskA&&!assessment?.diagnostics?.branchUncertain&&!assessment?.diagnostics?.branches?.length?
