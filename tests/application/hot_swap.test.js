@@ -82,7 +82,7 @@ async function renderer(t){
   }
   const saved={mode:'normal',workbenches:['manual','normal','expedition','practice'].map((kind,i)=>({kind,
     values:i?{fleet:i,slots:[{id:i,slots:[-1,-1],ex:-1,keep:{0:true},pin:true},null,null,null,null,null]}:{sourceFleet:2}}))};
-  const updater=require('../../tools/dev/renderer-update'),original=f.running,log=[];
+  const updater=require('../../tools/dev/reload-transaction'),original=f.running,log=[];
   let draft=structuredClone(saved),next=0;
   const ui={identity:()=>{},document:async doc=>assert.equal(doc,123),check:mod=>assert.equal(mod,f.running),
     capture:()=>structuredClone(draft),freeze:()=>log.push('freeze'),gameState:()=>f.store.info.ships[1].api_cond,
@@ -173,27 +173,13 @@ test('renderer binds files, document and instance; activity between inspection a
   assert.equal(f.window[TRANSFER],undefined);assert.deepEqual(h.log,[]);assert.equal(args.report.backup,undefined);
 });
 
-test('offline draft restore refuses a new map-only selection, then restores an empty panel exactly once under the gate',async t=>{
-  const h=await renderer(t),{f,ui}=h;
-  const directory=path.join(f.root,'bootstrap');
-  const helper=require('../../tools/dev/bootstrap-drafts'),exportDraft=helper.exportDraft,loadDraft=helper.loadDraft,finishDraft=helper.finishDraft;
-  const state={...f.store,const:{...f.store.const,$ships:{...f.store.const.$ships,545:{...f.store.const.$ships[545],api_slot_num:2}}}};
-  const {draftDigest}=exportDraft({installed:h.dir,snapshotDigest:h.args.expectedDigest,draft:h.saved,store:state,directory});
-  fs.writeFileSync(path.join(directory,'ready.json'),JSON.stringify({version:1,installed:h.dir,snapshotDigest:h.args.expectedDigest,draftDigest}));
-  t.mock.method(helper,'loadDraft',opts=>loadDraft({...opts,directory}));
-  t.mock.method(helper,'finishDraft',opts=>finishDraft({...opts,directory}));
-  fs.copyFileSync(path.join(f.root,'src','index.js'),path.join(h.dir,'index.js'));
-  const blank={mode:'manual',workbenches:['manual','normal','expedition','practice'].map(kind=>({kind,
-    values:kind==='manual'?{sourceFleet:1}:{fleet:kind==='expedition'?2:1,slots:Array(6).fill(null),area:'1-1',target:'boss',missionId:1,
-      incomeUnit:'trip',goal:kind==='expedition'?'success':'great',practiceFormation:'auto'}}))};
-  ui.store=()=>state;ui.capture=()=>structuredClone(blank);
-  const dry=await h.run({dryRun:true});
-  const args={...h.args,bootstrap:'restore-drafts',draftDigest,expectedDigest:dry.snapshotDigest};
-  blank.workbenches[1].values.area='6-5';
-  await assert.rejects(h.run(args),/empty workbenches/);assert(h.api.inspect().idle);
-  blank.workbenches[1].values.area='1-1';const result=await h.run(args);
-  assert(result.draftRestored);assert(h.api.inspect().idle);assert.deepEqual(h.draft,h.saved);
-  await assert.rejects(h.run(args),/consumed/);assert.equal(h.loads,0);assert(!h.log.includes('disable'));
+test('matching files never acquire a maintenance lease, make a backup or disable the panel',async t=>{
+  const h=await renderer(t);
+  fs.copyFileSync(path.join(h.f.root,'src','index.js'),path.join(h.dir,'index.js'));
+  const dry=await h.run({dryRun:true});assert.deepEqual(dry.changedFiles,[]);
+  const result=await h.run({...h.args,expectedDigest:dry.snapshotDigest});
+  assert(result.skipped);assert.equal(result.reason,'no_changes');assert.deepEqual(h.log,[]);
+  assert.equal(h.f.window[TRANSFER],undefined);assert.equal(result.backup,undefined);
 });
 
 test('renderer verifies four drafts and a real file swap even when the game progresses naturally',async t=>{

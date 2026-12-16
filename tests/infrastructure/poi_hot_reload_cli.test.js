@@ -9,18 +9,13 @@ const completed={ok:true,freshComponent:true,preview:true,draftPreserved:true,ga
 const game={id:'game',type:'webview',url:'https://play.games.dmm.com/game/kancolle/',webSocketDebuggerUrl:'ws://127.0.0.1:9222/devtools/page/game'};
 const main={id:'main',type:'page',url:'file:///poi/index.html',webSocketDebuggerUrl:'ws://127.0.0.1:9222/devtools/page/main'};
 const apply={mode:'apply',port:9222,sourceRoot:'root',expectedDigest:dry.snapshotDigest};
-const draftDigest='b'.repeat(64);
-const exportDrafts={...apply,mode:'export-drafts'};
-const restoreDrafts={mode:'restore-drafts',port:9222,sourceRoot:'root',draftDigest};
-const legacyDry={...dry,gate:{supported:false,idle:false,reason:'legacy'}};
-const installedDry={...dry,changedFiles:[],snapshotDigest:'c'.repeat(64)};
 function fixture({probes=[home,home],jobs=[{available:true,activeJobId:null},{available:true,activeJobId:null}],result=completed,dryResult=dry,targets=[[game,main],[game,main]]}={}){
   const calls=[],output=[];
   const deps={listTargets:async port=>{calls.push(['targets',port]);return targets.shift()||[];},
     probeGame:async()=>{calls.push(['probe']);return probes.shift();},
     readJobStatus:async()=>{calls.push(['job']);return jobs.shift();},
-    reload:async(_tabs,_root,isDry,...args)=>{
-      calls.push(['reload',isDry,...args]);return isDry?dryResult:result;
+    reload:async(_tabs,_root,options)=>{
+      calls.push(['reload',options]);return options.dryRun?dryResult:result;
     },
     write:value=>output.push(value)};
   return {deps,calls,output};
@@ -56,7 +51,7 @@ test('renderer refuses legacy gates and refuses startup without an atomic handsh
 });
 
 test('CLI validates action and options',()=>{
-  assert.throws(()=>parseArgs([]),/Usage/);assert.throws(()=>parseArgs(['update']),/Usage/);
+  assert.throws(()=>parseArgs([]),/Usage/);assert.equal(parseArgs(['update']).mode,'update');
   assert.throws(()=>parseArgs(['apply','--cdp-port','0']),/Invalid/);
   assert.throws(()=>parseArgs(['apply','--cdp-port','9222','--cdp-port','9223']),/Usage/);
   assert.equal(parseArgs(['probe','--cdp-port','1234']).port,1234);
@@ -66,20 +61,13 @@ test('CLI validates action and options',()=>{
   assert.throws(()=>parseArgs(['apply','--maintenance']),/Usage/);
   assert.equal(parseArgs(['--help']).help,true);
 });
-test('draft commands take only their designated digest and reject unknown actions before preflight',async()=>{
-  const snapshot=['--expected-digest',dry.snapshotDigest],draft=['--draft-digest',draftDigest];
-  assert.equal(parseArgs(['export-drafts',...snapshot]).expectedDigest,dry.snapshotDigest);
-  assert.equal(parseArgs(['restore-drafts',...draft]).draftDigest,draftDigest);
-  for(const args of [[],['apply'],['export-drafts'],['restore-drafts'],['restore-drafts',...snapshot],
-    ['export-drafts',...draft],['apply',...snapshot,...draft],['dry-run',...draft],['probe',...snapshot],
-    ['restore-drafts',...draft,...draft],['restore-drafts',...draft,...snapshot],['export-drafts',...snapshot,...draft],
-    ['restore-drafts','--draft-digest','z'.repeat(64)],['restore-drafts','--draft-digest','a'.repeat(63)],
-    ['export-drafts','--expected-digest','a'.repeat(65)],['restore',...snapshot]])assert.throws(()=>parseArgs(args));
-  for(const options of [{...apply,mode:'restore'},{...apply,mode:'__proto__'},{...apply,mode:undefined},
-    {...restoreDrafts,draftDigest:undefined},{...restoreDrafts,draftDigest:[draftDigest]},
-    {...exportDrafts,expectedDigest:undefined},{...exportDrafts,draftDigest},{...apply,draftDigest}]){
-    const f=fixture();await assert.rejects(run(options,f.deps));assert.deepEqual(f.calls,[]);
+test('unknown commands and obsolete flags never reach preflight',async()=>{
+  for(const mode of ['restore','__proto__',undefined,'export-drafts','restore-drafts']){
+    assert.throws(()=>parseArgs([mode]),/Usage/);
+    const f=fixture();await assert.rejects(run({...apply,mode},f.deps));assert.deepEqual(f.calls,[]);
   }
+  assert.throws(()=>parseArgs(['apply','--draft-digest',dry.snapshotDigest]),/Usage/);
+  const f=fixture();await assert.rejects(run({...apply,force:true},f.deps),/Usage/);assert.deepEqual(f.calls,[]);
 });
 test('CDP target selection rejects ambiguity and non-loopback debugger URLs',()=>{
   const target={type:'page',webSocketDebuggerUrl:'ws://127.0.0.1:9222/devtools/page/1'};
@@ -89,14 +77,14 @@ test('CDP target selection rejects ambiguity and non-loopback debugger URLs',()=
   assert.throws(()=>uniqueTarget([{...target,webSocketDebuggerUrl:'ws://example.com/x'}],()=>true,'main'),/loopback/);
 });
 const reloads=f=>f.calls.filter(([name])=>name==='reload');
-const noUpdate=f=>assert(!reloads(f).some(([,isDry])=>isDry!==true));
+const noUpdate=f=>assert(reloads(f).every(([,options])=>options.dryRun===true));
 const mcpOff={available:false,reason:'MCP disabled'};
 test('probe and dry-run only inspect the renderer and diagnose missing, unsupported or busy gates',async()=>{
   for(const mode of ['probe','dry-run'])for(const gate of [undefined,{supported:false,idle:false,reason:'legacy'},
     {...idleGate,idle:false,reason:'busy'},idleGate]){
     const f=fixture({dryResult:{...dry,gate},jobs:[mcpOff]});
     await run({mode,port:9222,sourceRoot:'root'},f.deps);
-    assert.deepEqual(reloads(f),[['reload',true]]);
+    assert.deepEqual(reloads(f),[['reload',mode==='probe'?{dryRun:true,inspectOnly:true}:{dryRun:true}]]);
     assert.equal(f.output[0].stage,mode);
     if(gate)assert.deepEqual(f.output[0].gate,gate);
     else {
@@ -124,69 +112,77 @@ test('stable host and idle gate allow scene changes with MCP off; apply binds re
     for(const probes of [[home,observed],[observed,home]]){
       const f=fixture({probes,jobs:[mcpOff,mcpOff],dryResult:{...dry,gate}});
       await run(apply,f.deps);
-      assert.deepEqual(reloads(f),[['reload',true],['reload',false,apply.expectedDigest,gate.instanceId,undefined,home.documentId]]);
+      assert.deepEqual(reloads(f),[['reload',{dryRun:true}],['reload',{dryRun:false,expectedDigest:apply.expectedDigest,expectedInstanceId:gate.instanceId,expectedDocumentId:home.documentId}]]);
       assert.equal(f.output.at(-1).stage,'apply');
     }
   }
 });
-test('explicit draft commands bind the fresh document and snapshot and emit only their own receipt',async()=>{
-  const documentId=456.25,probes=[{...home,documentId},{...home,documentId,scene:'battle',valid:false,blocked:true}];
-  for(const [command,dryResult,bootstrap,receipt,jobs] of [
-    [exportDrafts,legacyDry,{bootstrap:'export-drafts'},{exported:true,draftDigest}],
-    [restoreDrafts,installedDry,{bootstrap:'restore-drafts',draftDigest},{draftRestored:true},[mcpOff,mcpOff]],
-  ]){
-    const result={ok:true,stage:'apply',draft:'not-for-output',...receipt};
-    const f=fixture({dryResult,probes:[...probes],result,jobs});
-    await run(command,f.deps);
-    assert.deepEqual(f.calls.map(([name])=>name),['targets','probe','job','reload','targets','probe','job','reload']);
-    assert.deepEqual(reloads(f),[['reload',true],['reload',false,dryResult.snapshotDigest,dryResult.gate.instanceId,bootstrap,documentId]]);
-    assert.deepEqual(f.output.at(-1),{ok:true,stage:command.mode,...receipt});
-    assert.doesNotMatch(JSON.stringify(f.output),/not-for-output/);
+const update={...apply,mode:'update'};
+const busy=reason=>({...idleGate,idle:false,reason});
+const post={...dry,changedFiles:[],gate:{...idleGate,instanceId:'replacement'}};
+function updateFixture({gates=[idleGate],after=post,accept=true,result=completed}={}){
+  const f=fixture({probes:[home,home,home],targets:Array(3).fill([game,main]),jobs:Array(3).fill(mcpOff)});
+  let time=0,applied=false;
+  f.deps.now=()=>time;
+  f.deps.pause=async ms=>{time+=ms;f.calls.push(['wait',ms]);};
+  f.deps.confirm=async report=>{f.calls.push(['confirm',report.snapshotDigest]);return accept;};
+  f.deps.reload=async(_tabs,_root,options)=>{
+    f.calls.push(['reload',options]);
+    if(!options.dryRun){assert(!applied,'never retry a write');applied=true;return result;}
+    if(applied)return after;
+    const gate=gates.length>1?gates.shift():gates[0];
+    return options.inspectOnly?{ok:true,dryRun:true,gate}:{...dry,gate};
+  };
+  return f;
+}
+test('update accepts only bounded waits and never upgrades a rejected review to an apply',async()=>{
+  assert.equal(parseArgs(['update','--wait-ms','0']).waitMs,0);
+  for(const wait of ['-1','1.2','30001','NaN'])assert.throws(()=>parseArgs(['update','--wait-ms',wait]));
+  assert.throws(()=>parseArgs(['apply','--expected-digest',dry.snapshotDigest,'--wait-ms','1']));
+  const f=updateFixture({accept:false});await run({...update,expectedDigest:undefined},f.deps);noUpdate(f);
+  assert.equal(f.output.at(-1).reason,'not_confirmed');
+  const mismatch=updateFixture();await assert.rejects(run({...update,expectedDigest:'b'.repeat(64)},mismatch.deps),/digest/);noUpdate(mismatch);
+});
+test('no differences means no confirmation, no waiting and no unload for either command',async()=>{
+  for(const mode of ['apply','update']){
+    const f=fixture({dryResult:{...dry,changedFiles:[],gate:busy('cache')}});
+    await run({...apply,mode},f.deps);noUpdate(f);assert.equal(reloads(f).length,1);
+    assert.deepEqual(f.output.at(-1),{ok:true,stage:mode,skipped:true,reason:'no_changes'});
   }
 });
-test('export requires explicit legacy status, matching review and two available idle MCP observations',async()=>{
-  for(const gate of [undefined,null,{},idleGate,{...idleGate,idle:false},{supported:'false'}]){
-    const f=fixture({dryResult:{...legacyDry,gate}});
-    await assert.rejects(run(exportDrafts,f.deps),/legacy/);noUpdate(f);
+test('update retries lightweight background inspections only, then verifies the replacement and the zero diff',async()=>{
+  const f=updateFixture({gates:[busy('background_read'),busy('observation_write'),idleGate]});
+  await run({...update,expectedDigest:undefined},f.deps);
+  assert.deepEqual(f.calls.filter(([k])=>k==='confirm'),[['confirm',dry.snapshotDigest]]);
+  assert.deepEqual(f.output.map(o=>o.stage),['dry-run','waiting','waiting','apply','update']);
+  assert.deepEqual(reloads(f).map(([,o])=>o.inspectOnly?'probe':o.dryRun?'scan':'apply'),['scan','probe','probe','apply','scan']);
+  assert.equal(f.output.at(-1).remainingFiles,0);assert.equal(f.output.at(-1).gate.instanceId,'replacement');
+  assert.equal(reloads(f)[3][1].expectedDigest,dry.snapshotDigest);
+});
+test('update refuses execution, unknown work, identity drift and exceeded wait budgets before writing',async()=>{
+  for(const reason of ['execution','recommendation','worker_exit','maintenance','session_unverified','plugin_busy','unknown']){
+    const f=updateFixture({gates:[busy(reason)]});await assert.rejects(run(update,f.deps),new RegExp(reason));
+    assert.equal(f.deps.now(),0);noUpdate(f);
   }
-  const changed=fixture({dryResult:legacyDry});
-  await assert.rejects(run({...exportDrafts,expectedDigest:installedDry.snapshotDigest},changed.deps),/Reviewed snapshot digest/);noUpdate(changed);
-  const idle={available:true,activeJobId:null};
-  for(const bad of [mcpOff,{available:false,activeJobId:null},{available:true},undefined]){
-    for(const jobs of [[idle,bad],[bad,idle]]){
-      const f=fixture({dryResult:legacyDry,jobs});await assert.rejects(run(exportDrafts,f.deps),/MCP/);noUpdate(f);
-    }
+  for(const gate of [busy('execution'),{...idleGate,instanceId:'another'},undefined]){
+    const f=updateFixture({gates:[busy('warmup'),gate]});await assert.rejects(run(update,f.deps),/maintenance gate/);noUpdate(f);
+  }
+  for(const waitMs of [0,510]){
+    const f=updateFixture({gates:[busy('cache')]});await assert.rejects(run({...update,waitMs},f.deps),/cache/);
+    assert.equal(f.deps.now(),waitMs);noUpdate(f);
   }
 });
-test('restore requires a matching installation and a complete, idle, identified gate',async()=>{
-  for(const dryResult of [dry,{...installedDry,changedFiles:null},...[
-    undefined,legacyDry.gate,{...idleGate,idle:false},{...idleGate,instanceId:' '},{...idleGate,supported:1},
-  ].map(gate=>({...installedDry,gate}))]){
-    const f=fixture({dryResult});await assert.rejects(run(restoreDrafts,f.deps),/changed files|dry-run response|maintenance gate/);noUpdate(f);
-  }
+test('an activated replacement may already be reading again during the post-check',async()=>{
+  const f=updateFixture({after:{...post,gate:{...post.gate,idle:false,reason:'background_read'}}});
+  await run(update,f.deps);assert.equal(f.output.at(-1).stage,'update');assert(f.output.at(-1).ok);
 });
-test('draft commands reject identity drift or active jobs on either side of preflight',async()=>{
-  const busy={available:true,activeJobId:'active'},idle={available:true,activeJobId:null};
-  for(const [command,dryResult] of [[exportDrafts,legacyDry],[restoreDrafts,installedDry]]){
-    for(const options of [
-      {probes:[{},home]},{probes:[home,{...home,documentId:124}]},{probes:[home,{...home,frameId:'new'}]},
-      {targets:[[game,main],[{...game,id:'other'},main]]},{targets:[[game,main],[game,{...main,id:'other'}]]},
-      {jobs:[busy,idle]},{jobs:[idle,busy]},
-    ]){
-      const f=fixture({dryResult,...options});await assert.rejects(run(command,f.deps),/identity|plugin job/);noUpdate(f);
-    }
-  }
-});
-test('draft actions require positive action-specific receipts and never retry as apply',async()=>{
-  for(const [command,dryResult,invalid] of [
-    [exportDrafts,legacyDry,[{ok:true,exported:true},{ok:true,exported:true,draftDigest:'bad'},{ok:true,exported:false,draftDigest}]],
-    [restoreDrafts,installedDry,[{ok:true,draftRestored:false},{ok:true,draftRestored:1}]],
-  ]){
-    for(const result of [...invalid,completed,{ok:false,error:'Document changed'}]){
-      const f=fixture({dryResult,result});await assert.rejects(run(command,f.deps));
-      assert.equal(reloads(f).length,2);assert.equal(reloads(f).at(-1)[4].bootstrap,command.mode);
-      assert.equal(f.output.at(-1).stage,'dry-run');
-    }
+test('a failed update or post-check never retries apply or reports completed verification',async()=>{
+  const blocked=['initializing','maintenance','offline','session_unverified'].map(reason=>({after:{...post,gate:{...post.gate,idle:false,reason}}}));
+  for(const settings of [{result:{ok:false,error:'busy',rollback:true}},{after:dry},{after:{...post,gate:idleGate}},
+    ...blocked,{after:{...post,snapshotDigest:null}}]){
+    const f=updateFixture(settings);await assert.rejects(run(update,f.deps));
+    assert.equal(reloads(f).filter(([,options])=>!options.dryRun).length,1);
+    assert(!f.output.some(row=>row.stage==='update'&&row.ok));
   }
 });
 test('missing or changed host or document identity prevents apply even at home',async()=>{
@@ -223,7 +219,7 @@ test('invalid dry-run, including failed renderer occupancy checks, prevents appl
 test('apply requires the reviewed digest',async()=>{
   for(const expectedDigest of [undefined,'b'.repeat(64)]){
     const f=fixture();await assert.rejects(run({...apply,expectedDigest},f.deps),/Reviewed snapshot digest/);
-    assert(!f.calls.some(([name,value])=>name==='reload'&&value===false));
+    noUpdate(f);
   }
 });
 test('failed update or incomplete gate and identity verification is reported',async()=>{

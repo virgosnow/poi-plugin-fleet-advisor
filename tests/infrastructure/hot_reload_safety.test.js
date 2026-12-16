@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {classifySnapshot,isSnapshotAllowed,sameIdentity}=require('../../tools/dev/hot-reload-safety');
+const {classifySnapshot,isSnapshotAllowed,sameIdentity}=require('../../tools/dev/poi-hot-reload.cjs');
 const documentIdentity={documentId:123,frameId:'frame'};
 
 test('document identification is independent of the scene and game input guards',()=>{

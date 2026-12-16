@@ -54,16 +54,9 @@
     while(fiber){if(fiber.type?.name==='FleetAdvisorPanel')return fiber.type;fiber=fiber.return;}
     return null;
   }
-  function setValue(el,value,prototype,event) {
-    Object.getOwnPropertyDescriptor(prototype,'value').set.call(el,value);
-    el.dispatchEvent(new Event(event,{bubbles:true}));
-  }
   // Development-only reload preservation. Resolve the committed tree, then map
   // this source's leading useState hooks by name, never by hard-coded indices.
-  const statusFields=['sourceFleet','shipDetails'];
-  // Capture only live fields, including when reloading an older mounted version
-  // that still has the retired JSON editor and local-library state hooks.
-  const draftFields=['slots','fleet','area','purpose','target','phase','missionId','goal','incomeUnit','style','choices','excluded','sourceFleet','shipType','shipLock','draftContext','pathIndex','nodeId','mapRoute','autoRouteKey','routeDrafts','landBaseDrafts','includeLandBase','routeRulesOpen','combatDeferredPhase','routePhaseAnchor','shipDetails','attributeDetails','selectedQuests','completedQuests','expeditionCompleted','opponentId','questsOpen','practiceGoal','practiceFormation','trainingShipIds','openOpponents'];
+  const draftFields=['slots','fleet','area','purpose','target','phase','missionId','goal','incomeUnit','style','choices','excluded','sourceFleet','shipType','shipLock','draftContext','pathIndex','nodeId','mapRoute','autoRouteKey','routeDrafts','landBaseDrafts','includeLandBase','routeRulesOpen','combatDeferredPhase','routePhaseAnchor','shipDetails','attributeDetails','selectedQuests','completedQuests','expeditionCompleted','opponentId','questsOpen','practiceFormation','trainingShipIds','openOpponents'];
   function workbenchHooks() {
     const el=panel();let root=el?.[Object.keys(el||{}).find(k=>k.startsWith('__reactFiber$'))];
     if(!root)return [];
@@ -72,7 +65,7 @@
     const walk=fiber=>{
       if(!fiber)return;
       if(['Workbench','CurrentFleet','PracticePage'].includes(fiber.type?.name)){
-        const componentSource=String(fiber.type),source=componentSource.split('React.useRef')[0];
+        const source=String(fiber.type).split('React.useRef')[0];
         const names=[...source.matchAll(/\[\s*(\w+)\s*,\s*\w+\s*\]\s*=\s*React\.useState\(/g)].map(m=>m[1]);
         const hooks={};let hook=fiber.memoizedState;
         for(const name of names){
@@ -80,97 +73,44 @@
           hooks[name]={value:hook.memoizedState,dispatch:hook.queue.dispatch};hook=hook.next;
         }
         if(fiber.type.name==='CurrentFleet'?!hooks.sourceFleet:!Array.isArray(hooks.slots?.value)||!hooks.fleet)throw Error('Cannot identify workbench draft');
-        // Older expedition workbenches stored successful completion in a ref.
-        // Carry it into the new state field without inferring it from the fleet.
-        let legacyExpeditionCompleted;
-        if(fiber.memoizedProps.kind==='expedition'&&!hooks.expeditionCompleted){
-          const refs=[...componentSource.split('React.useEffect')[0].matchAll(/\b(\w+)\s*=\s*React\.useRef\(/g)].map(m=>m[1]);
-          for(const name of refs){if(!hook)break;if(name==='prepared'){legacyExpeditionCompleted=hook.memoizedState?.current===true;break;}hook=hook.next;}
-        }
-        found.push({kind:fiber.memoizedProps.kind,hooks,legacyExpeditionCompleted});
+        found.push({kind:fiber.memoizedProps.kind,hooks});
       }
       walk(fiber.child);walk(fiber.sibling);
     };
     walk(root.stateNode?.current||root);return found;
   }
   function captureWorkbenches() {
-    return workbenchHooks().map(({kind,hooks,legacyExpeditionCompleted})=>{
+    return workbenchHooks().map(({kind,hooks})=>{
       if(hooks.working?.value)throw Error('Workbench is calculating; wait before updating');
-      // These preferences belong to CurrentFleet; older editable workbenches
-      // still carried unused copies before the retired editor was removed.
-      const values=Object.fromEntries(draftFields.filter(name=>hooks[name]&&(kind==='manual'||!statusFields.includes(name))).map(name=>[name,hooks[name].value]));
-      if(kind==='expedition'&&!hooks.expeditionCompleted&&legacyExpeditionCompleted!==undefined)values.expeditionCompleted=legacyExpeditionCompleted;
+      const values=Object.fromEntries(draftFields.filter(name=>hooks[name]).map(name=>[name,hooks[name].value]));
       return {kind,values:JSON.parse(JSON.stringify(values))};
     });
   }
-  function workbenchesRestored(saved){
+  const tabName=tab=>tab?.getAttribute('aria-label')||tab?.textContent.trim()||'';
+  function workbenchesRestored(draft){
     const current=captureWorkbenches();
-    return saved.every(before=>{
-      const after=current.find(w=>w.kind===before.kind);
-      if(after?.kind==='manual'&&!Object.hasOwn(after.values,'slots'))return after.values.sourceFleet===(before.values.sourceFleet||1)&&statusFields.filter(name=>Object.hasOwn(before.values,name)).every(name=>JSON.stringify(after.values[name])===JSON.stringify(before.values[name]));
-      return after&&Object.entries(before.values).every(([name,value])=>
-        before.kind==='practice'&&name==='practiceGoal'&&!Object.hasOwn(after.values,name)||
-        JSON.stringify(after.values[name])===JSON.stringify(value));
-    })&&current.every(after=>saved.some(before=>before.kind===after.kind)||after.kind==='practice');
+    return tabName(panel()?.querySelector('.paa-tabs button[aria-pressed=true]'))===draft.mode&&
+      current.length===draft.workbenches.length&&draft.workbenches.every(({kind,values})=>{
+        const after=current.find(row=>row.kind===kind);
+        return after&&Object.entries(values).every(([name,value])=>JSON.stringify(after.values[name])===JSON.stringify(value));
+      });
   }
-  async function restoreDraft(draft,check) {
-    await until(()=>panel(),'Updated panel did not mount');
-    if(draft?.workbenches?.length){
-      // Activate the original page first. Its mount/resume effect can choose a
-      // currently idle fleet; run that effect before restoring the user's
-      // saved selection, including an expedition fleet already at sea.
-      const mode=['自定义 JSON','编成方案'].includes(draft.mode)?'当前舰队':draft.mode;
-      const tab=[...panel().querySelectorAll('.paa-tabs button')].find(b=>(b.getAttribute('aria-label')||b.textContent.trim())===mode);
-      if(tab)tab.click();
-      await pause(200);
-      check();
-      const current=workbenchHooks();
-      for(const saved of draft.workbenches){
-        const target=current.find(w=>w.kind===saved.kind);
-        if(!target)throw Error('Updated workbench missing: '+saved.kind);
-        for(const [name,value] of Object.entries(saved.values)){
-          // The former practice goal selector was removed. Its value remains
-          // in the backup; the new recommendation has one fixed objective.
-          if(saved.kind==='practice'&&name==='practiceGoal'&&!target.hooks[name])continue;
-          // The current-fleet page deliberately has no editable draft anymore.
-          // Preserve its selection and disclosures while retaining both real drafts.
-          if(saved.kind==='manual'&&!target.hooks.slots){
-            if(statusFields.includes(name)&&target.hooks[name])target.hooks[name].dispatch(name==='sourceFleet'?value||1:value);
-            continue;
-          }
-          if(!target.hooks[name])throw Error('Updated draft field missing: '+name);
-          target.hooks[name].dispatch(value);
-        }
-        // First deployment of independent map preview: migrate only the
-        // visible route selection; never regenerate or replace a fleet draft.
-        if(saved.kind==='normal'&&!Object.hasOwn(saved.values,'mapRoute')&&target.hooks.mapRoute){
-          const v=saved.values,context=v.draftContext?JSON.parse(v.draftContext):null;
-          const choice=(v.choices||[]).find(c=>JSON.stringify(c.row?.scheme?.ships?.map(s=>s.id))===JSON.stringify(v.slots?.filter(Boolean).map(s=>s.id)));
-          const route=context?.[1]===v.area?(v.area==='3-5'&&v.target==='boss'?v.style:choice?.row?.profile?.examples?.[0]?.join('>')||''):'';
-          target.hooks.mapRoute.dispatch(route);
-        }
+  async function restoreDraft(draft,check){
+    check();
+    const tab=[...panel().querySelectorAll('.paa-tabs button')].find(node=>tabName(node)===draft.mode);
+    if(!tab)throw Error('Cannot identify the original plugin tab');
+    tab.click();
+    await until(()=>{check();return tabName(panel()?.querySelector('.paa-tabs button[aria-pressed=true]'))===draft.mode;},'Original tab did not mount');
+    const current=workbenchHooks();
+    for(const {kind,values} of draft.workbenches){
+      const target=current.find(row=>row.kind===kind);
+      if(!target)throw Error('Updated workbench missing: '+kind);
+      for(const [name,value] of Object.entries(values)){
+        if(!target.hooks[name])throw Error('Updated draft field missing: '+name);
+        target.hooks[name].dispatch(value);
       }
-      await until(()=>{check();return workbenchesRestored(draft.workbenches);},'Workbench drafts were not fully restored');
-      return;
     }
-    // Nothing captured (user sat on a recommendation tab) — leave the fresh
-    // panel on its default tab instead of forcing the editor open.
-    if(!draft||!draft.text){
-      const tab=[...panel().querySelectorAll('.paa-tabs button')].find(b=>(b.getAttribute('aria-label')||b.textContent.trim())===draft?.mode);
-      if(tab)tab.click();
-      return;
-    }
-    // The guided UI keeps the JSON editor on the 手动方案 tab; switch there
-    // before restoring the draft (legacy single-editor panels skip this).
-    const manual=[...panel().querySelectorAll('.paa-tabs button')]
-      .find(b=>['手动方案','自定义 JSON','编成方案','当前舰队'].includes(b.textContent.trim()));
-    if(manual)manual.click();
-    await until(()=>panel()?.querySelector('textarea'),'Updated panel did not mount');
-    const select=panel().querySelector('.paa-workbench:not([hidden]) .paa-wb-apply-controls select')||panel().querySelector('select');
-    if(select&&draft.fleet!==undefined)setValue(select,draft.fleet,HTMLSelectElement.prototype,'change');
-    await pause(50);
-    setValue(panel().querySelector('textarea'),draft.text,HTMLTextAreaElement.prototype,'input');
-    await pause(100);
+    await until(()=>{check();return workbenchesRestored(draft);},'Workbench drafts were not fully restored');
   }
   async function previewSmoke() {
     const state=window.getStore(),root=find().pluginPath,observed=require(path.join(root,'src/host/store')).readStore(window);
@@ -193,39 +133,22 @@
       try{const preview=controller.preview('fleet',candidate);scheme=candidate;plan=preview;break;}catch(_){/* Try another idle fleet. */}
     }
     if(!scheme)throw Error('No available idle fleet for read-only preview');
-    if(panel().querySelector('.paa-current-status')){
-      if(plan.organization.targets.join(',')!==scheme.ships.join(','))throw Error('Read-only fleet preview mismatch');
-      const current=workbenchHooks().find(w=>w.kind==='manual'),fleet=current?.hooks.sourceFleet?.value||1;
-      const preset=current?.hooks.sourcePreset?.value,ids=(preset!=null?state.info.presets?.api_deck?.[preset]?.api_ship||[]:state.info.fleets[fleet-1]?.api_ship||[]).filter(id=>id>0).slice(0,6);
-      await until(()=>panel().querySelectorAll('.paa-current-status .paa-wb-ship').length===ids.length,'Current fleet status did not render');
-      return;
-    }
-    const manual=[...panel().querySelectorAll('.paa-tabs button')]
-      .find(b=>['手动方案','自定义 JSON','编成方案','当前舰队'].includes(b.textContent.trim()));
-    if(manual)manual.click();
-    await until(()=>panel()?.querySelector('textarea'),'Manual JSON editor did not mount for preview smoke');
-    const destination=panel().querySelector('.paa-workbench:not([hidden]) .paa-wb-apply-controls select');
-    if(destination)setValue(destination,String(scheme.fleet),HTMLSelectElement.prototype,'change');
-    await pause(50);
-    setValue(panel().querySelector('textarea'),JSON.stringify(scheme),HTMLTextAreaElement.prototype,'input');
-    await pause(100);
-    const workbench=panel().querySelector('.paa-workbench:not([hidden])');
-    if(workbench){
-      await until(()=>workbench.querySelectorAll('.paa-wb-ship').length===scheme.ships.length&&
-        !workbench.querySelector('.paa-wb-apply')?.disabled,'Continuous JSON preview did not complete');
-      return;
-    }
-    const button=[...panel().querySelectorAll('button')].find(b=>b.textContent.trim()==='预览变更');
-    if(!button||button.disabled)throw Error('Unified preview button unavailable');
-    button.click();
-    await until(()=>panel()?.querySelector('.paa-status')?.dataset.state==='preview','Preview did not complete');
+    if(plan.organization.targets.join(',')!==scheme.ships.join(','))throw Error('Read-only fleet preview mismatch');
+    const current=workbenchHooks().find(w=>w.kind==='manual'),fleet=current?.hooks.sourceFleet?.value;
+    if(!fleet||!panel().querySelector('.paa-current-status'))throw Error('Current fleet preview is unavailable');
+    await until(()=>{
+      const ids=window.getStore().info.fleets[fleet-1]?.api_ship;
+      return ids&&panel().querySelectorAll('.paa-current-status .paa-wb-ship').length===ids.filter(id=>id>0).slice(0,6).length;
+    },'Current fleet status did not render');
   }
 
   window.__hotReload=async function(options={}) {
-    const {sourceRoot,dryRun=false,bootstrap}=options;
+    const {sourceRoot,dryRun=false,inspectOnly=false}=options;
+    if(Object.keys(options).some(key=>!['sourceRoot','dryRun','inspectOnly','expectedDigest','expectedInstanceId','expectedDocumentId'].includes(key))||
+      typeof dryRun!=='boolean'||typeof inspectOnly!=='boolean'||inspectOnly&&!dryRun)throw Error('Invalid update options');
     if(window.__fleetAdvisorUpdateBusy)throw Error('An update is already running');
     const report={ok:false},frozen=new Map();
-    const mutating=!dryRun&&bootstrap!=='export-drafts';
+    const mutating=!dryRun;
     try {
       const old=find(),el=panel();
       if(!old?.enabled||!old.isRead||old.isBroken||!el)throw Error('Open the enabled assistant panel before updating');
@@ -245,7 +168,7 @@
         if(!root||!live?.enabled||!live.isRead||live.isBroken||live.pluginPath!==old.pluginPath||
           live.reactClass!==mod.reactClass||mountedType()!==mod.reactClass||require(old.pluginPath)!==mod)
           throw Error('Plugin module, registry and mounted component disagree');
-        if(root.querySelector('.paa-workspace[aria-busy=true]')||['running','stopping'].includes(root.querySelector('.paa-status')?.dataset.state))
+        if(mutating&&(root.querySelector('.paa-workspace[aria-busy=true]')||['running','stopping'].includes(root.querySelector('.paa-status')?.dataset.state)))
           throw Error('Assistant is running; wait for it to finish');
       };
       check(original);
@@ -256,10 +179,11 @@
       }
       if(!sourceRoot)throw Error('Missing source root');
       const tool=name=>require.resolve(path.join(path.resolve(sourceRoot),'tools/dev',name));
-      for(const name of ['renderer-update.js','reload-transaction.js','live-update-files.js','bootstrap-drafts.js'])delete require.cache[tool(name)];
-      const updater=require(tool('renderer-update.js'));
+      for(const name of ['reload-transaction.js','live-update-files.js'])delete require.cache[tool(name)];
+      const updater=require(tool('reload-transaction.js'));
+      if(inspectOnly)return {ok:true,dryRun:true,gate:updater.inspect(original)};
       if(mutating)window.__fleetAdvisorUpdateBusy=true;
-      const ui={check,identity,gameState,store:()=>window.getStore(),
+      const ui={check,identity,gameState,
         async document(expected){
           identity();
           const frames=(wc.mainFrame?.framesInSubtree||[]).filter(frame=>{
@@ -274,7 +198,7 @@
         },
         capture(){
           const tab=panel()?.querySelector('.paa-tabs button[aria-pressed=true]');
-          return {mode:tab?.getAttribute('aria-label')||tab?.textContent.trim()||'',workbenches:captureWorkbenches()};
+          return {mode:tabName(tab),workbenches:captureWorkbenches()};
         },
         freeze(){const root=panel();if(!frozen.has(root))frozen.set(root,root===el&&root.inert);root.inert=true;},
         async disable(mod){
@@ -294,7 +218,7 @@
         },
         enable:()=>manager.enablePlugin({...old,isBroken:false}),
         async mount(){await reopenNativeWindow();await until(()=>panel(),'New panel did not mount');},
-        preview:previewSmoke,restore:restoreDraft,restored:draft=>workbenchesRestored(draft.workbenches)
+        preview:previewSmoke,restore:restoreDraft,restored:workbenchesRestored
       };
       return await updater.run({...options,original,old,ui,report});
     }catch(error){report.error=error.message;return report;}

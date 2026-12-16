@@ -204,21 +204,19 @@ node tools/package/smoke_package.js "dist/$packageName"
 
 源码测试、发行包检查、poi 只读验证和实际游戏操作是不同的证据，应分别报告。现场工具须先确认其行为和授权；热更新遵循 [工程约定](../AGENTS.md) 的安全流程并保留草稿。推送和发布需单独授权。
 
-### 热更新与首次迁移
+### 本机热更新
 
-开发时用 Node.js 22 运行 `node tools/dev/poi-hot-reload.cjs probe` 和 `node tools/dev/poi-hot-reload.cjs dry-run`，检查插件门禁、安装路径、四份工作台草稿及差异文件。主窗口与游戏文档身份必须稳定，画面名称只是诊断信息。战斗、任务、弹窗、过渡本身不拦截；无法确认游戏文档、账号、插件实例，调试器被占用，或者插件仍在工作时停止。默认使用本机 CDP 9222，支持 `--cdp-port` 和 `--source-root`。MCP 忙碌是额外的否决条件，MCP 空闲不是更新许可。
+日常开发使用 Node.js 22 和 `node tools/dev/poi-hot-reload.cjs update`。交互终端先列出目标目录、差异文件和快照摘要，确认后才写入；非交互环境先用 `dry-run` 审阅清单，再用 `update --expected-digest <snapshotDigest>`。更新后自动复查新实例、文件零差异和 MCP。没有文件变化时不备份、不卸载。保留只读的 `probe`（轻量检查）、`dry-run`（完整预检）和分步的 `apply --expected-digest <snapshotDigest>`。默认使用本机 CDP 9222，支持 `--cdp-port` 和 `--source-root`。
 
-`node tools/dev/poi-hot-reload.cjs apply --expected-digest <snapshotDigest>` 只接受审阅过的源目录、安装目录、文件清单和双向内容摘要。更新器先向实际挂载的插件同步取得排他租约。执行、推荐与预热、后台读取、页面延迟任务、地图加载、HTTP、日志、缓存维护等从准入起计数，取消和超时不等于底层工作已结束。进入维护后不得启动新工作；只读渲染供预览和草稿验证使用。
+主窗口与游戏文档身份必须稳定，战斗、任务、弹窗、过渡本身不拦截。`gate.reason` 只报告固定的工作类别，不含任务参数。`update` 对后台读取、观察写入、缓存、地图、预热和日志默认等待 3 秒，可通过 `--wait-ms 0..30000` 调整，只重试只读检查。执行编成、推荐、战况计算、未确认退出、身份不明或调试器占用时直接停止。MCP 忙碌是额外的否决条件，MCP 空闲不是更新许可。
+
+只有实际挂载的宿主可以同步取得排他租约。`trackWork` 统一管理同步、异步及异常释放；需要独立销毁的服务仍保留本地待完成集合。入口已完整等待的内部步骤不重复计数，可能在超时或取消后继续的底层操作必须单独保护。进入维护后阻止新工作，保留只读预览和四个工作台的草稿校验。
 
 `ObservationSession` 独立于可替换的服务。热更新期间只保留一个同步事件分发器，继续用事件发生时的状态维护出击、演习、远征、任务和陆航记录，不缓存完整流量，也不向游戏重放事件。被动写入有单独计数，开始维护和最终交接时都要归零。兼容版本在提交点复用同一批对象的状态并切换方法；更改其内存布局或构造回调契约时须升级交接版本，拒绝不兼容的热更新。会话变动、观察失败或有效请求记录溢出时明确失效，不用较早快照覆盖后到事件。
 
 poi 不会等待 `pluginWillUnload()`，更新器因此另等卸载回执，再复制差异文件。新实例由宿主启动，在只读维护状态下核对挂载、预览、草稿、文件和游戏身份后才开放服务。验证失败先等替代实例退出，再恢复文件和草稿；卸载未确认、会话已变或回滚失败则停止并保留备份，不能跳过验证。`gameUnchanged` 只描述游戏数据摘要有无变化，不把自然战况推进归因于更新。
 
-**旧版首次迁移**：没有完整门禁的旧实例一律不能在线替换。取得用户同意后，保持旧面板打开、MCP 空闲，确认 `draftExportReady`，再按下面的顺序操作。导出后不要再编辑草稿；退出前确认插件空闲，重开后不要先编辑新草稿。每一步都须得到成功回执，任一步失败即停止。
-
-1. 运行 `node tools/dev/poi-hot-reload.cjs export-drafts --expected-digest <snapshotDigest>`，保存 `draftDigest`。只导出编辑状态，不导出游戏响应、对手账号和预测缓存。有效期 24 小时。
-2. 由用户完全退出 poi。仅支持 Windows 标准安装位置。运行 `node tools/dev/offline-bootstrap.cjs apply --expected-digest <snapshotDigest> --draft-digest <draftDigest>`，核对退出状态、旧目录、独立备份及临时目录后交换。已有交接冲突或备份目录时不重试；若意外中断，保持 poi 关闭，人工核对 `~/.poi-plugin-fleet-advisor/offline-bootstrap-backup/` 的 `backup`、`previous` 和安装目录。
-3. 用户重开 poi、登录同一账号，确认插件面板打开且没有新增草稿；待身份校验完成、预检零差异后运行 `node tools/dev/poi-hot-reload.cjs restore-drafts --draft-digest <draftDigest>`。逐项验证舰船和装备实例后恢复，成功才消费交接文件。草稿及回执保存在本机 `~/.poi-plugin-fleet-advisor/bootstrap/`，不要提交或公开。
+旧实例没有完整门禁时不能在线替换，请通过普通安装升级。更新工具不负责跨重启迁移，也不会清理用户已有的草稿和安装备份。
 
 插件数据位于 `~/.poi-plugin-fleet-advisor/`，运行与诊断日志位于其 `recommendation-cache/logs/`。账号快照、凭据、缓存、日志、原始网页、临时产物和历史备份不提交。数据导入、性能测量和发行包工具分别见 [`tools/data/`](../tools/data/)、[`tools/bench/`](../tools/bench/) 和 [`tools/package/`](../tools/package/)。
 

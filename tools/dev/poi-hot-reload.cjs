@@ -1,36 +1,38 @@
 'use strict';
 // Development-only CDP client. Never sends game input or calls game handlers.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const safety=require('./hot-reload-safety');
 const DEFAULT_ROOT=path.resolve(__dirname,'../..');
-const USAGE='Usage: node tools/dev/poi-hot-reload.cjs <probe|dry-run|apply --expected-digest SHA256|export-drafts --expected-digest SHA256|restore-drafts --draft-digest SHA256> [--cdp-port PORT] [--source-root PATH]';
+const USAGE='Usage: node tools/dev/poi-hot-reload.cjs <probe|dry-run|update [--expected-digest SHA256] [--wait-ms 0..30000]|apply --expected-digest SHA256> [--cdp-port PORT] [--source-root PATH]';
 const validDigest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
-function validateCommand({mode,expectedDigest,draftDigest,maintenance,confirmUnknown}){
-  if(!['probe','dry-run','apply','export-drafts','restore-drafts'].includes(mode)||maintenance||confirmUnknown)throw Error(USAGE);
-  const reviewed=mode==='apply'||mode==='export-drafts';
-  if((!reviewed&&expectedDigest!==undefined)||(mode!=='restore-drafts'&&draftDigest!==undefined))throw Error(USAGE);
-  if(reviewed&&expectedDigest===undefined)throw Error('Reviewed snapshot digest missing; '+USAGE);
-  if(reviewed&&!validDigest(expectedDigest))throw Error('Invalid expected digest');
-  if(mode==='restore-drafts'&&!validDigest(draftDigest))throw Error('Invalid or missing draft digest; '+USAGE);
+const nonempty=value=>typeof value==='string'&&value.trim().length>0;
+const transient=new Set(['background_read','observation_write','logging','warmup','cache','map_load']);
+function validateCommand(options){
+  const {mode,expectedDigest,waitMs}=options;
+  if(!['probe','dry-run','apply','update'].includes(mode)||
+    Object.keys(options).some(key=>!['mode','port','sourceRoot','expectedDigest','waitMs'].includes(key)))throw Error(USAGE);
+  if(waitMs!==undefined&&(mode!=='update'||!Number.isInteger(waitMs)||waitMs<0||waitMs>30000))throw Error(USAGE);
+  if(mode==='apply'&&expectedDigest===undefined)throw Error('Reviewed snapshot digest missing; '+USAGE);
+  if(expectedDigest!==undefined){
+    if(!['apply','update'].includes(mode))throw Error(USAGE);
+    if(!validDigest(expectedDigest))throw Error('Invalid expected digest');
+  }
 }
 function parseArgs(args){
   if(args.length===1&&['-h','--help'].includes(args[0]))return {help:true};
-  const mode=args[0];
-  let port=9222,sourceRoot=DEFAULT_ROOT,expectedDigest,draftDigest;const seen=new Set();
+  const options={mode:args[0],port:9222,sourceRoot:DEFAULT_ROOT},seen=new Set();
   for(let i=1;i<args.length;){
     const key=args[i++],value=args[i++];
-    if(!['--cdp-port','--source-root','--expected-digest','--draft-digest'].includes(key)||seen.has(key)||!value||value.startsWith('--'))throw Error(USAGE);
+    if(seen.has(key)||!value||value.startsWith('--'))throw Error(USAGE);
     seen.add(key);
     if(key==='--cdp-port'){
       if(!/^\d+$/.test(value)||Number(value)<1||Number(value)>65535)throw Error('Invalid CDP port');
-      port=Number(value);
-    }else if(key==='--expected-digest')expectedDigest=value;
-    else if(key==='--draft-digest')draftDigest=value;
-    else sourceRoot=path.resolve(value);
+      options.port=Number(value);
+    }else if(key==='--expected-digest')options.expectedDigest=value;
+    else if(key==='--source-root')options.sourceRoot=path.resolve(value);
+    else if(key==='--wait-ms'&&/^\d+$/.test(value))options.waitMs=Number(value);
+    else throw Error(USAGE);
   }
-  const options={mode,port,sourceRoot,expectedDigest,draftDigest};
-  validateCommand(options);
-  return options;
+  validateCommand(options);return options;
 }
 function uniqueTarget(tabs,predicate,label){
   const matches=tabs.filter(predicate);
@@ -41,29 +43,42 @@ function uniqueTarget(tabs,predicate,label){
 }
 function mainTarget(tabs){
   const target=uniqueTarget(tabs,t=>t.type==='page'&&t.url?.endsWith('/index.html'),'poi main window');
-  if(typeof target.id!=='string'||!target.id.trim()||!target.url.startsWith('file:///'))throw Error('Main window identity is unavailable');
+  if(!nonempty(target.id)||!target.url.startsWith('file:///'))throw Error('Main window identity is unavailable');
   return target;
 }
 function gameTarget(tabs){
   const target=uniqueTarget(tabs,t=>t.type==='webview'&&/^https:\/\/play\.games\.dmm\.com\/game\/kancolle(?:[/?#]|$)/.test(t.url),'game webview');
-  if(typeof target.id!=='string'||!target.id.trim())throw Error('Game webview identity is unavailable');
+  if(!nonempty(target.id))throw Error('Game webview identity is unavailable');
   return target;
+}
+// Input guards and scenes do not identify a game document. Navigation can
+// keep both the target and frame IDs, so also bind performance.timeOrigin.
+function isSnapshotAllowed(snapshot){
+  return !!snapshot&&typeof snapshot==='object'&&!Array.isArray(snapshot)&&nonempty(snapshot.frameId)&&
+    Number.isFinite(snapshot.documentId)&&snapshot.documentId>0;
+}
+function classifySnapshot(snapshot){
+  return isSnapshotAllowed(snapshot)?{classification:'identified',reason:'Game document identified'}:
+    {classification:'unknown',reason:'Game document identity unavailable'};
+}
+function sameIdentity(before,after){
+  return isSnapshotAllowed(before)&&isSnapshotAllowed(after)&&nonempty(before.id)&&nonempty(before.url)&&
+    before.id===after.id&&before.url===after.url&&before.frameId===after.frameId&&before.documentId===after.documentId;
 }
 function ensureReport(report,apply=false){
   if(report?.ok!==true)throw Error(`Hot reload failed: ${report?.error||'invalid response'}`);
   if(apply&&['freshComponent','preview','draftPreserved','gameIdentityUnchanged','debuggerDetached','maintenanceProtected'].some(key=>report[key]!==true))
     throw Error('Hot reload verification is incomplete; inspect its result and backup');
 }
-function ensureIdle(job,requireMcp=false){
-  // Only the legacy draft export requires positive MCP evidence of idle.
+function ensureIdle(job){
   if(job?.activeJobId!=null)throw Error('Active plugin job reported by MCP; wait before updating');
-  if(job?.available===false&&!requireMcp)return;
-  if(job?.available!==true||job.activeJobId!==null)throw Error('Cannot verify plugin job status via MCP');
+  if(job?.available!==false&&(job?.available!==true||job.activeJobId!==null))throw Error('Cannot verify plugin job status via MCP');
 }
-function ensureGate(gate){
+function ensureGate(gate,instanceId){
   if(gate?.supported!==true)throw Error('Plugin maintenance gate unavailable; update refused');
-  if(gate.idle!==true)throw Error('Plugin maintenance gate is busy or idle state is unknown; update refused');
-  if(typeof gate.instanceId!=='string'||!gate.instanceId.trim())throw Error('Plugin maintenance gate instance identity unavailable; update refused');
+  if(!nonempty(gate.instanceId)||instanceId!==undefined&&gate.instanceId!==instanceId)
+    throw Error('Plugin maintenance gate instance identity unavailable or changed; update refused');
+  if(gate.idle!==true)throw Error(`Plugin maintenance gate is busy: ${gate.reason||'unknown'}`);
 }
 function connect(target){
   if(typeof WebSocket!=='function')throw Error('This development tool requires Node.js 22 or newer');
@@ -132,82 +147,89 @@ async function readJobStatus(){
   if(response?.error||response?.result?.isError||!status||!Object.hasOwn(status,'activeJobId'))throw Error('Cannot verify plugin job status');
   return {available:true,activeJobId:status.activeJobId};
 }
-async function reload(tabs,sourceRoot,dryRun,expectedDigest,expectedInstanceId,bootstrapOptions,expectedDocumentId){
+async function reload(tabs,sourceRoot,options){
   const client=await connect(mainTarget(tabs));
   try{
     const source=fs.readFileSync(path.join(sourceRoot,'tools/dev/hot-reload.js'),'utf8');
     await client.evaluate(source);
-    const options={dryRun,sourceRoot,expectedDigest,expectedInstanceId,expectedDocumentId,...bootstrapOptions};
-    return await client.evaluate(`window.__hotReload(${JSON.stringify(options)})`);
+    return await client.evaluate(`window.__hotReload(${JSON.stringify({sourceRoot,...options})})`);
   }finally{client.close();}
+}
+async function confirm(){
+  if(!process.stdin.isTTY||!process.stdout.isTTY)throw Error('Review the dry-run and supply --expected-digest to update non-interactively');
+  const terminal=require('node:readline/promises').createInterface({input:process.stdin,output:process.stderr});
+  try{return (await terminal.question('应用以上文件差异？[y/N] ')).trim().toLowerCase()==='y';}
+  finally{terminal.close();}
 }
 function gameIdentity(tabs,probe){
   const {id,url}=gameTarget(tabs);
   return {id,url,documentId:probe?.documentId,frameId:probe?.frameId};
 }
-async function run(options,deps={listTargets,probeGame,readJobStatus,reload,write:value=>console.log(JSON.stringify(value))}){
+const defaults={listTargets,probeGame,readJobStatus,reload,confirm,write:value=>console.log(JSON.stringify(value))};
+async function run(options,deps=defaults){
   if(options.help){deps.write(USAGE);return;}
   validateCommand(options);
-  const {mode,expectedDigest,draftDigest}=options;
-  const tabs=await deps.listTargets(options.port),main=mainTarget(tabs);
-  const probe=await deps.probeGame(tabs,options.sourceRoot),identity=gameIdentity(tabs,probe);
-  const classification=safety.classifySnapshot(probe);
+  const {mode,expectedDigest,sourceRoot,port}=options;
+  const tabs=await deps.listTargets(port),main=mainTarget(tabs);
+  const probe=await deps.probeGame(tabs,sourceRoot),identity=gameIdentity(tabs,probe);
+  const classification=classifySnapshot(probe);
   const job=mode==='probe'?null:await deps.readJobStatus();
-  // Even a legacy plugin without a maintenance API must be diagnosable. Only
-  // the renderer can inspect the installed module; MCP cannot supply a gate.
-  const dry=await deps.reload(tabs,options.sourceRoot,true);ensureReport(dry);
+  const inspect=()=>deps.reload(tabs,sourceRoot,{dryRun:true,inspectOnly:true});
+  const dry=mode==='probe'?await inspect():await deps.reload(tabs,sourceRoot,{dryRun:true});
+  ensureReport(dry);
   if(dry.dryRun!==true)throw Error('Invalid hot reload dry-run response');
   const gate=dry.gate??{supported:false,idle:false,reason:'Plugin maintenance gate unavailable'};
-  // Keep the target URL, document identifiers and job IDs out of diagnostics.
   const observation={probe:{scene:probe?.scene,valid:probe?.valid,blocked:probe?.blocked,reason:probe?.reason,interruption:probe?.interruption},classification,gate};
   if(mode==='probe'){deps.write({stage:'probe',...observation});return;}
-  const {snapshotDigest}=dry;
-  if(!Array.isArray(dry.changedFiles)||!validDigest(snapshotDigest))throw Error('Invalid hot reload dry-run response');
+  const {snapshotDigest,changedFiles}=dry;
+  if(!Array.isArray(changedFiles)||!validDigest(snapshotDigest))throw Error('Invalid hot reload dry-run response');
   deps.write({...dry,...observation,stage:'dry-run',job:{available:job?.available,busy:job?.activeJobId!=null,reason:job?.reason}});
   if(mode==='dry-run')return;
-  if(mode!=='restore-drafts'&&expectedDigest!==snapshotDigest)throw Error('Reviewed snapshot digest missing or changed; inspect dry-run and retry');
-  let bootstrapOptions;
-  switch(mode){
-    case 'apply':
-      ensureGate(dry.gate);
-      break;
-    case 'export-drafts':
-      // A diagnostic fallback for a missing response is not evidence of a legacy plugin.
-      if(dry.gate?.supported!==false)throw Error('Draft export requires a confirmed legacy plugin without a maintenance gate');
-      bootstrapOptions={bootstrap:mode};
-      break;
-    case 'restore-drafts':
-      ensureGate(dry.gate);
-      if(dry.changedFiles.length)throw Error('Draft restore requires no changed files; finish the manual installation first');
-      bootstrapOptions={bootstrap:mode,draftDigest};
-      break;
-    default:throw Error(USAGE);
+  if(expectedDigest!==undefined&&expectedDigest!==snapshotDigest)throw Error('Reviewed snapshot digest missing or changed; inspect dry-run and retry');
+  if(!changedFiles.length){deps.write({stage:mode,ok:true,skipped:true,reason:'no_changes'});return;}
+  ensureIdle(job);
+  if(!isSnapshotAllowed(probe))throw Error(classification.reason);
+  const instanceId=gate.instanceId;
+  const pause=deps.pause||require('node:timers/promises').setTimeout,now=deps.now||(()=>performance.now());
+  const deadline=now()+(mode==='update'?options.waitMs??3000:0);
+  let current=gate;
+  while(current?.supported===true&&nonempty(instanceId)&&current.instanceId===instanceId&&current.idle===false&&transient.has(current.reason)){
+    const remaining=Math.ceil(deadline-now());if(remaining<=0)break;
+    deps.write({stage:'waiting',reason:current.reason,remainingMs:remaining});
+    await pause(Math.min(250,remaining));
+    const status=await inspect();ensureReport(status);
+    if(status.dryRun!==true)throw Error('Invalid maintenance gate inspection');
+    current=status.gate;
   }
-  const expectedInstanceId=dry.gate?.instanceId;
-  ensureIdle(job,mode==='export-drafts');
-  if(!safety.isSnapshotAllowed(probe))throw Error(classification.reason);
-  const freshTabs=await deps.listTargets(options.port),freshMain=mainTarget(freshTabs);
-  if(freshMain.id!==main.id||freshMain.url!==main.url)throw Error('Main window identity changed during preflight');
-  const freshProbe=await deps.probeGame(freshTabs,options.sourceRoot);
-  if(!safety.sameIdentity(identity,gameIdentity(freshTabs,freshProbe)))throw Error('Game webview or document identity changed during preflight');
-  ensureIdle(await deps.readJobStatus(),mode==='export-drafts');
-  const result=await deps.reload(freshTabs,options.sourceRoot,false,snapshotDigest,expectedInstanceId,bootstrapOptions,freshProbe.documentId);
-  if(mode==='apply'){
-    deps.write({...result,stage:mode});ensureReport(result,true);
-    return;
+  ensureGate(current,instanceId);
+  if(!expectedDigest&&(await deps.confirm?.(dry))!==true){
+    deps.write({stage:mode,ok:false,skipped:true,reason:'not_confirmed'});return;
   }
-  ensureReport(result);
-  // Only return the receipt, never draft contents or arbitrary renderer fields.
-  if(mode==='export-drafts'){
-    if(result.exported!==true||!validDigest(result.draftDigest))throw Error('Invalid draft export receipt');
-    deps.write({ok:true,stage:mode,draftDigest:result.draftDigest,exported:true});
-  }else{
-    if(result.draftRestored!==true)throw Error('Draft restoration not confirmed');
-    deps.write({ok:true,stage:mode,draftRestored:true,...(result.cleanupRequired===true?{cleanupRequired:true}:{})});
-  }
+  const verifyIdentity=async()=>{
+    const freshTabs=await deps.listTargets(port),freshMain=mainTarget(freshTabs);
+    if(freshMain.id!==main.id||freshMain.url!==main.url)throw Error('Main window identity changed during preflight');
+    const freshProbe=await deps.probeGame(freshTabs,sourceRoot);
+    if(!sameIdentity(identity,gameIdentity(freshTabs,freshProbe)))throw Error('Game webview or document identity changed during preflight');
+    return freshTabs;
+  };
+  const freshTabs=await verifyIdentity();ensureIdle(await deps.readJobStatus());
+  // Only read-only admission probes may be retried. A write is never retried.
+  const result=await deps.reload(freshTabs,sourceRoot,{dryRun:false,expectedDigest:snapshotDigest,expectedInstanceId:instanceId,expectedDocumentId:identity.documentId});
+  deps.write({...result,stage:'apply'});ensureReport(result,true);
+  if(mode==='apply')return;
+  const verified=await deps.reload(await verifyIdentity(),sourceRoot,{dryRun:true});ensureReport(verified);
+  if(verified.dryRun!==true||!Array.isArray(verified.changedFiles)||verified.changedFiles.length||!validDigest(verified.snapshotDigest)||
+    verified.installed!==dry.installed||verified.gate?.supported!==true||!nonempty(verified.gate.instanceId)||verified.gate.instanceId===instanceId||
+    typeof verified.gate.idle!=='boolean'||['offline','initializing','maintenance','session_unverified'].includes(verified.gate.reason))
+    throw Error('Post-update verification failed; inspect the installed files and instance');
+  const after=await deps.readJobStatus();
+  if(typeof after?.available!=='boolean'||job.available&&!after.available||after.available&&!Object.hasOwn(after,'activeJobId'))
+    throw Error('MCP did not return after update');
+  deps.write({stage:'update',ok:true,updatedFiles:changedFiles.length,remainingFiles:0,workbenchDrafts:result.workbenchDrafts,
+    draftPreserved:result.draftPreserved,gate:verified.gate,job:{available:after.available,busy:after.activeJobId!=null}});
 }
 if(require.main===module){
   try{run(parseArgs(process.argv.slice(2))).catch(error=>{console.error(error.message);process.exitCode=1;});}
   catch(error){console.error(error.message);process.exitCode=1;}
 }
-module.exports={parseArgs,uniqueTarget,ensureIdle,ensureReport,run};
+module.exports={parseArgs,uniqueTarget,ensureIdle,ensureReport,run,classifySnapshot,isSnapshotAllowed,sameIdentity};

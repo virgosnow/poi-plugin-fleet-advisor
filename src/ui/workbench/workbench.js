@@ -270,7 +270,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const observed=React.useRef(null),view=React.useRef(null),page=React.useRef(null),resumePending=React.useRef(false),initialized=React.useRef(false),routeSelection=React.useRef(null),airbaseSnapshot=React.useRef(null),progressView=React.useRef(null),progressKey=React.useRef(null);
     React.useEffect(()=>setMapFormationIndex(0),[area,nodeId]);
     const restoring=React.useRef(updating),paused=busy||hidden;
-    // First-install draft recovery can start after this hidden page mounted.
+    // A maintenance pause can start after this hidden page mounted.
     if(updating)restoring.current=true;
     React.useEffect(()=>{
       getController()?.setRecommendationPageActive?.(kind,!paused);
