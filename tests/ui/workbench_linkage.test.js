@@ -1149,6 +1149,77 @@ test('1-6 noncombat destination shows two distinct enroute enemies under one tit
   assert.equal(cards.length,2);assert.match(text(section),/最大威胁/);
   assert.notEqual(text(cards[0]),text(cards[1]));assert.doesNotMatch(text(section),/资料待确认/);
 });
+test('noncombat destination reserves a blank second slot when fewer than two threats exist',t=>{
+  const h=harness();h.set('area','1-6');h.set('target','N');h.set('mapRoute',W.mapOverview('1-6','N').options[0].key);
+  const original=W.displayThreat;let enemies=1,status='partial';
+  t.mock.method(W,'displayThreat',(...args)=>{const result=original(...args);return {...result,status,enemies:(result?.enemies||[]).slice(0,enemies)};});
+  t.mock.method(require('../../src/ui/components/combat_balance'),'renderTier',(_h,combat)=>{combat.balance={label:'势均力敌',blueShare:0.5};return {type:'strong',props:{},children:[]};});
+  const findAll=(node,pred)=>!node||typeof node!=='object'?[]:
+    [...(pred(node)?[node]:[]),...(node.children||[]).flatMap(child=>findAll(child,pred))];
+  const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join(' ');
+  for(const count of [1,0])for(const detailed of [false,true]){
+    enemies=count;status=count?'partial':'none';h.set('revision',count*2+Number(detailed));h.set('combatDetailsOpen',detailed);
+    const section=h.find(h.render(),n=>n.props.className==='paa-wb-threat');
+    const grid=h.find(section,n=>n.props.className==='paa-threat-cards');
+    const cards=findAll(section,n=>n.props.className==='paa-threat-card');
+    const placeholders=findAll(section,n=>n.props.className==='paa-threat-placeholder');
+    assert.equal(grid.props['data-detailed'],detailed||undefined);
+    assert.equal(cards.length,1);assert.equal(placeholders.length,1);
+    assert.equal(grid.children.length,3);assert.equal(grid.children[2],placeholders[0]);
+    assert.equal(placeholders[0].props['aria-hidden'],true);assert.equal(text(placeholders[0]),'');
+    if(count)assert.doesNotMatch(text(section),/无战斗/);
+    else assert.match(text(cards[0]),/无战斗/);
+  }
+});
+test('resource threats use both enroute enemies, deduplicate and preserve unknown evidence',t=>{
+  const h=harness(),area='2-1',target='R2',overview=W.mapOverview(area,target);
+  h.set('area',area);h.set('target',target);h.set('mapRoute',overview.options[0].key);
+  h.set('phase','gauge1');h.set('combatDeferredPhase','gauge1');
+  const base=W.displayThreat(overview.profile,null).enemies[0];assert(base);
+  const a={...base,familyKey:'test-a',name:'测试敌甲'},b={...base,familyKey:'test-b',name:'测试敌乙'};
+  let targetData,enrouteData;
+  t.mock.method(W,'displayThreat',(_profile,node)=>node?targetData:enrouteData);
+  t.mock.method(W,'displayBossFlagship',()=>targetData);
+  const findAll=(node,pred)=>!node||typeof node!=='object'?[]:
+    [...(pred(node)?[node]:[]),...(node.children||[]).flatMap(child=>findAll(child,pred))];
+  const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join(' ');
+  const check=(revision)=>{h.set('revision',revision);const grid=h.find(h.render(),n=>n.props.className==='paa-threat-cards');
+    return {cards:findAll(grid,n=>n.props.className==='paa-threat-card'),empty:findAll(grid,n=>n.props.className==='paa-threat-placeholder')};};
+  targetData={status:'none',enemies:[]};enrouteData={status:'qualitative',enemies:[a,b]};
+  let result=check(1);assert.equal(result.cards.length,2);assert.equal(result.empty.length,0);
+  assert.match(text(result.cards[0]),/测试敌甲/);assert.match(text(result.cards[1]),/测试敌乙/);
+  targetData={status:'qualitative',enemies:[a]};enrouteData={status:'qualitative',enemies:[a,b]};
+  result=check(2);assert.equal(result.cards.length,2);assert.match(text(result.cards[0]),/测试敌甲/);assert.match(text(result.cards[1]),/测试敌乙/);
+  targetData={status:'unknown',enemies:[]};enrouteData={status:'qualitative',enemies:[a]};
+  result=check(3);assert.equal(result.cards.length,2);assert.equal(result.empty.length,0);assert.match(text(result.cards[1]),/敌情暂不可用/);
+  targetData={status:'none',enemies:[]};enrouteData={status:'qualitative',enemies:[a]};
+  result=check(4);assert.equal(result.cards.length,1);assert.equal(result.empty.length,1);
+  targetData={status:'none',enemies:[]};enrouteData={status:'qualitative',enemies:[a]};
+  h.set('slots',[W.entry(h.store,2)]);
+  result=check(5);assert.equal(result.cards.length,1);assert.equal(result.empty.length,1);
+  h.set('slots',[]);enrouteData={status:'incomplete',enemies:[a]};
+  result=check(6);assert.equal(result.cards.length,2);assert.match(text(result.cards[1]),/敌情暂不可用/);
+  targetData={status:'qualitative',enemies:[{...a,nodes:['H']}]};
+  enrouteData={status:'qualitative',enemies:[{...a,nodes:['E']}]};
+  result=check(7);assert.equal(result.cards.length,1);assert.match(text(result.cards[0]),/H.*E|E.*H/);
+});
+test('resource routes keep two threat positions for empty and populated fleets',()=>{
+  const h=harness(),findAll=(node,pred)=>!node||typeof node!=='object'?[]:
+    [...(pred(node)?[node]:[]),...(node.children||[]).flatMap(child=>findAll(child,pred))];
+  const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join(' ');
+  for(const [area,target] of [['2-1','R1'],['2-1','R2'],['2-4','R1'],['6-3','R1'],['7-4','O']]){
+    const overview=W.mapOverview(area,target),option=overview.options[0];
+    h.set('area',area);h.set('target',target);h.set('mapRoute',option.key);
+    for(const slots of [[],[W.entry(h.store,2)]]){
+    h.set('slots',slots);
+    const section=h.find(h.render(),n=>n.props.className==='paa-wb-threat');
+    const cards=findAll(section,n=>n.props.className==='paa-threat-card');
+    const placeholders=findAll(section,n=>n.props.className==='paa-threat-placeholder');
+    assert.equal(cards.length+placeholders.length,2,area+target);
+    if(placeholders.length)assert.equal(text(placeholders[0]),'');
+    }
+  }
+});
 test('battle target keeps target then enroute threat as independent cards',()=>{
   const h=harness(),slots=[W.entry(h.store,2)],settings={kind:'normal',fleet:1,area:'1-1',target:'boss',phase:'',missionId:1,revision:0};
   h.set('area','1-1');h.set('slots',slots);h.set('mapRoute',W.mapOverview('1-1').options[0].key);

@@ -1155,7 +1155,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           assessCombat({store,report,option:selectedRoute,dirty:dirty||preselecting||working,landBases:routeBases,...finalForecast})):
         currentDraftCombat||{status:'awaitingCompletion'};
       if(selectedRoute&&combat?.balance&&!dirty&&!preselecting&&!working)selectedRoute.combat=combat;
-      const fallbackThreat=item=>item&&rows.length?{...item,status:'partial',warnings:['尚未按当前舰队核对']} : item;
+      const fallbackThreat=item=>item&&rows.length?{...item,referenceStatus:item.status,status:'partial',warnings:['尚未按当前舰队核对']} : item;
       const threat=combat?.threats?.enroute||fallbackThreat(referenceThreat),
         targetThreat=targetNode?.boss?W.displayBossFlagship(mapProfile,targetNode.id):combat?.threats?.target||fallbackThreat(referenceTargetThreat);
       const routeReady=!dirty&&report.valid&&report.route?.area===area&&rows.length>0;
@@ -1549,17 +1549,36 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const showTaskA=kind==='normal'&&area==='6-4'&&target==='boss'&&selectedQuests.includes('B170');
     const questNote=kind==='normal'&&selectedQuests.length&&!conditionsChanged&&!dirty&&report.valid&&!presentation?.stale&&
       routePickerModule.questNote(selectedRoute,mapRoute!==autoRouteKey);
-    const threatRows=!mapRoute?[{unselected:true}]:targetNonCombat?(threat?.enemies?.length?threat.enemies.slice(0,2).map(enemy=>({enemy,item:threat})):[{item:threat}]):
-      [{enemy:targetThreat?.enemies?.[0],item:targetThreat},{enemy:threat?.enemies?.[0],item:threat}];
+    const ordinaryThreatRows=[{enemy:targetThreat?.enemies?.[0],item:targetThreat},{enemy:threat?.enemies?.[0],item:threat}];
+    const resourceRows=[];
+    if(selectedRoute?.resource){
+      const sources=targetNonCombat?[threat]:[targetThreat,threat],seen=new Map();
+      for(const item of sources)for(const enemy of item?.enemies||[]){
+        const key=enemy.familyKey||enemy.apiId||enemy.name,previous=key!=null?seen.get(key):null;
+        if(previous){previous.enemy={...previous.enemy,nodes:[...new Set([...(previous.enemy.nodes||[]),...(enemy.nodes||[])])]};continue;}
+        const row={enemy,item};if(key!=null)seen.set(key,row);
+        resourceRows.push(row);
+      }
+      resourceRows.length=Math.min(resourceRows.length,2);
+      for(const item of sources){
+        if(resourceRows.length>=2)break;
+        const status=item?.referenceStatus||item?.status;
+        if(item&&(['unknown','incomplete','partial'].includes(status)||!item.enemies?.length&&status!=='none'))resourceRows.push({item});
+      }
+      if(!resourceRows.length)resourceRows.push({item:sources.find(item=>(item?.referenceStatus||item?.status)==='none')||sources.find(Boolean)});
+      while(resourceRows.length<2)resourceRows.push({placeholder:true});
+    }
+    const threatRows=!mapRoute?[{unselected:true}]:selectedRoute?.resource?resourceRows:targetNonCombat?(threat?.enemies?.length?
+      [0,1].map(index=>threat.enemies[index]?{enemy:threat.enemies[index],item:threat}:{placeholder:true}):[{item:threat},{placeholder:true}]):ordinaryThreatRows;
     const threatNodes=showCombatDetails?new Set(threatRows.flatMap(({enemy})=>enemy?.nodes||[])):null;
     const threatCards=h('div',{className:'paa-threat-cards','data-detailed':showCombatDetails||undefined},h('strong',{className:'paa-threat-title'},t('最大威胁')),
-      ...threatRows.map(({enemy,item,unselected},index)=>h('div',{key:index,className:unselected?'paa-threat-empty':'paa-threat-card'},
-        enemy?showCombatDetails?enemyThreatCard.render(h,{enemy:withThreatMechanisms(enemy,combat?.threats),store,EquipmentIcon,displayName:mapLocalization.enemyName(enemy),
+      ...threatRows.map(({enemy,item,unselected,placeholder},index)=>h('div',{key:index,className:placeholder?'paa-threat-placeholder':unselected?'paa-threat-empty':'paa-threat-card',...(placeholder?{'aria-hidden':true}:{})},
+        placeholder?null:enemy?showCombatDetails?enemyThreatCard.render(h,{enemy:withThreatMechanisms(enemy,combat?.threats),store,EquipmentIcon,displayName:mapLocalization.enemyName(enemy),
           nodeKinds:(enemy.nodes||[]).map(id=>mapProfile?.mapPreview?.nodes?.find(node=>node.id===id)?.kind).filter(Boolean),
           portrait:portrait({name:mapLocalization.enemyName(enemy),portrait:V.portraitUrl(store,enemy.apiId)})}):
           enemyThreatCard.compact(h,{enemy,displayName:mapLocalization.enemyName(enemy),
             portrait:portrait({name:mapLocalization.enemyName(enemy),portrait:V.portraitUrl(store,enemy.apiId)})}):
-          h('span',{className:'paa-muted'},unselected?'—':t(item?.status==='none'?'无战斗':'敌情暂不可用')))));
+          h('span',{className:'paa-muted'},unselected?'—':t((item?.referenceStatus||item?.status)==='none'?'无战斗':'敌情暂不可用')))));
     const rendered=h('div',{className:'paa-workbench','data-kind':kind,hidden},
       h('div',{className:'paa-wb-columns'},
         h('section',{className:'paa-wb-left',ref:questFocusRef,'data-quest-focus':questFocusOpen||undefined,'data-calculating':resultsPending||undefined},

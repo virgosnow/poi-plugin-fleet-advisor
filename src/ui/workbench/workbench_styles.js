@@ -517,8 +517,11 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-enemy-detail-nodes{grid-column:2;grid-row:2;display:flex;align-items:center;flex-wrap:wrap;gap:3px 5px}
 .paa-enemy-node-chip{display:inline-block;padding:0 6px;border:1px solid currentColor;border-radius:4px;color:var(--paa-text);color:color-mix(in srgb,var(--paa-text) 65%,#c98000);background:color-mix(in srgb,#efa914 12%,var(--paa-card));font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .paa-threat-cards[data-detailed=true]>.paa-threat-card:has(>.paa-enemy-detail-card){display:contents}
+@container(max-width:300px){.paa-threat-placeholder{display:none}}
+.paa .paa-threat-cards[data-detailed=true]>.paa-threat-placeholder{display:none}
 @container forecast (min-width:252px){
   .paa .paa-balance-scroll .paa-threat-cards[data-detailed=true]{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .paa .paa-balance-scroll .paa-threat-cards[data-detailed=true]>.paa-threat-placeholder{display:block}
   @supports (grid-template-rows:subgrid){
     /* Share the name, nodes, stats, mechanisms and equipment tracks across the two cards. */
     .paa-balance-scroll .paa-enemy-detail-card{grid-row:span 5;grid-template-rows:subgrid}
