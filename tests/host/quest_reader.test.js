@@ -2,8 +2,10 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm');
 const {PNG}=require('pngjs');
 const {QuestReader}=require('../../src/host/quest_reader');
+const {UpdateGate}=require('../../src/infrastructure/update_gate');
 const PORT='/kcsapi/api_port/port',QUEST='/kcsapi/api_get_member/questlist';
-function fixture({wrappedFetch=false}={}){
+const step=()=>new Promise(resolve=>setImmediate(resolve));
+function fixture({wrappedFetch=false,updateGate,onDiagnostic}={}){
   const f={time:10000,busy:false,visible:true,screen:'home',captures:0,observations:0,requests:[],identityRequests:[],identityMember:123,listeners:new Map(),
     state:{info:{basic:{api_member_id:123}},plugins:[]}};
   f.buffer=PNG.sync.write(new PNG({width:1200,height:720}));
@@ -39,7 +41,7 @@ function fixture({wrappedFetch=false}={}){
   f.window={getStore:key=>key==='layout.webview.ref'?{getWebContentsId:()=>7}:f.state};
   f.remote={webContents:{fromId:id=>{assert.equal(id,7);return f.wc;}}};
   f.reader=new QuestReader({window:f.window,getRemote:()=>f.remote,getStore:()=>f.state,now:()=>f.time,
-    isBusy:()=>f.busy,observeScreen:async()=>{f.observations++;return {valid:f.screen!=='unknown',mode:f.screen};}});
+    updateGate,onDiagnostic,isBusy:()=>f.busy,observeScreen:async()=>{f.observations++;return {valid:f.screen!=='unknown',mode:f.screen};}});
   f.fire=name=>f.listeners.get(name)?.({type:name});
   f.port=async()=>{
     await f.reader.installation;f.time+=10;
@@ -50,6 +52,82 @@ function fixture({wrappedFetch=false}={}){
 }
 const plain=value=>JSON.parse(JSON.stringify(value));
 
+test('maintenance suppresses early and login installs, but not passive invalidation; the next probe recovers',async t=>{
+  const gate=new UpdateGate(),unlock=gate.acquire(),f=fixture({updateGate:gate});
+  t.after(()=>{unlock();return f.reader.dispose();});
+  await f.reader.installation;assert.equal(f.listeners.size,0);
+  f.reader.observeStart();await f.reader.installation;assert.equal(f.reader.loginBarrier,'unobserved');
+  await f.port();assert.notEqual(f.reader.portAt,null);assert.equal(f.listeners.size,0);
+  assert.deepEqual(await f.reader.context(),{ready:false,idle:false,compatible:false,sessionKey:null});
+  assert.deepEqual(await f.reader.read(),{deferred:true});assert.deepEqual(await f.reader.readAll(),{status:'deferred'});
+  assert.equal(f.requests.length,0);assert.equal(f.identityRequests.length,0);
+  unlock();assert.equal((await f.reader.context({cached:true})).ready,true);assert.equal(f.listeners.size,4);
+  f.time+=2100;assert.equal((await f.reader.readAll()).status,'ready');assert.equal(gate.active,0);
+});
+test('synchronous session validation rechecks account, frame and document without executing game code',async t=>{
+  const gate=new UpdateGate(),f=fixture({updateGate:gate});t.after(()=>f.reader.dispose());await f.port();
+  const {sessionKey}=await f.reader.context();assert.equal(f.reader.matchesSession(f.state),false);
+  await f.reader.read({sessionKey,kind:'identity'});
+  const unlock=gate.acquire(),execute=f.frame.executeJavaScript;let executed=0;
+  f.frame.executeJavaScript=()=>{executed++;throw Error('no probes');};
+  try{
+    assert.equal(f.reader.matchesAccount(f.state),true);assert.equal(f.reader.matchesSession(f.state),true);
+    f.state.info.basic.api_member_id=456;assert.equal(f.reader.matchesAccount(f.state),false);assert.equal(f.reader.matchesSession(f.state),false);
+    f.state.info.basic.api_member_id=123;
+    for(const [owner,key,value] of [[f.wc,'id',2],[f.frame,'processId',3],[f.frame,'routingId',4],[f.reader,'documentId','new'],
+      [f.context.location,'href',f.context.location.href+'&changed=1'],[f.wc.mainFrame,'framesInSubtree',[]]]){
+      const initial=owner[key];owner[key]=value;assert.equal(f.reader.matchesSession(f.state),false,key);owner[key]=initial;
+    }
+    f.reader.observeFailure();assert.equal(f.reader.matchesSession(f.state),false);assert.equal(executed,0);
+  }finally{f.frame.executeJavaScript=execute;unlock();}
+});
+test('fresh remote wrappers must still carry the same web contents and routing identifiers',async t=>{
+  const f=fixture();t.after(()=>f.reader.dispose());await f.port();
+  f.wc.id=7;f.frame.processId=21;f.frame.routingId=8;
+  const {sessionKey}=await f.reader.context();await f.reader.read({sessionKey,kind:'identity'});
+  const frame={...f.frame};f.remote.webContents.fromId=()=>({id:7,mainFrame:{framesInSubtree:[frame]}});
+  assert.equal(f.reader.matchesSession(f.state),true);
+  frame.routingId++;assert.equal(f.reader.matchesSession(f.state),false);
+});
+test('a timed-out early install still blocks maintenance and finishes before listener removal',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const gate=new UpdateGate(),calls=[];let install,remove;
+  const frame={url:'https://example.test/kcs2/index.php?api_token=test',executeJavaScript:source=>new Promise(resolve=>{
+    if(source.includes(',"install",')){calls.push('install');install=resolve;}
+    else{calls.push('dispose');remove=resolve;}
+  })};
+  const reader=new QuestReader({updateGate:gate,window:{getStore:()=>({mainFrame:{framesInSubtree:[frame]}})}});
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});t.mock.timers.tick(1500);await reader.installation;
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});let closed=0;
+  const closing=Promise.all([reader.dispose(),reader.dispose()].map(p=>p.then(()=>{closed++;})));
+  await step();assert.deepEqual(calls,['install']);install();await step();assert.deepEqual(calls,['install','dispose']);
+  t.mock.timers.tick(1500);await step();assert.equal(closed,0);assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  remove();await closing;assert.equal(closed,2);assert.equal(gate.active,0);
+});
+test('caller timeouts and cancellation cannot retire an unfinished transport or abort cleanup',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const gate=new UpdateGate(),f=fixture({updateGate:gate});await f.port();
+  const {sessionKey}=await f.reader.context();await f.reader.read({sessionKey,kind:'identity'});
+  const execute=f.frame.executeJavaScript;let finish,abort;
+  f.frame.executeJavaScript=source=>{
+    if(source.includes(',"read",'))return new Promise(resolve=>{finish=resolve;});
+    if(source.includes(',"abort",'))return new Promise(resolve=>{abort=resolve;});
+    return execute(source);
+  };
+  const controller=new AbortController(),reading=f.reader.read({sessionKey,signal:controller.signal});
+  await step();controller.abort();assert.equal(typeof abort,'function');
+  t.mock.timers.tick(12000);await assert.rejects(reading,/Quest list unavailable/);
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});finish();await step();assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  const closing=f.reader.dispose();abort();await closing;assert.equal(gate.active,0);assert.equal(f.listeners.size,0);
+});
+test('an async diagnostic is isolated from probes but drained on shutdown even when admission closes first',async()=>{
+  const gate=new UpdateGate();let finish;
+  const f=fixture({updateGate:gate,onDiagnostic:()=>new Promise(resolve=>{finish=resolve;})});
+  await f.reader.installation;assert.equal((await f.reader.context()).idle,false);
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  let closed=false;const closing=Promise.all([gate.close(),f.reader.dispose()]).then(()=>{closed=true;});
+  await step();assert.equal(closed,false);assert.equal(f.listeners.size,0);finish();await closing;assert.equal(gate.active,0);
+});
 test('late plugin startup verifies the current account without requiring a port event',async t=>{
   const f=fixture();t.after(()=>f.reader.dispose());await f.reader.installation;f.time+=2100;
   const context=await f.reader.context();assert.equal(context.idle,true);

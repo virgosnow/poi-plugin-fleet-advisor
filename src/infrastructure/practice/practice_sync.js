@@ -1,12 +1,14 @@
 'use strict';
 const {cycle}=require('./practice_observer');
 const retry=require('../sync/retry_policy');
+const {runRead,drainPending}=require('../sync/read_scheduler');
 const FLEET_REFRESH_MS=5*60*1000;
 // Share the guarded game-frame reader with task synchronization. Each actual
 // successful data is scoped to a session and rotation. Temporary failures
 // are retried with bounded backoff and never masquerade as completed data.
 class PracticeSync{
-  constructor({reader,observer,getStore,now=()=>Date.now(),isActive=()=>true}={}){
+  constructor({reader,observer,getStore,now=()=>Date.now(),isActive=()=>true,updateGate}={}){
+    this.updateGate=updateGate;this.pendingReads=new Set();
     this.reader=reader;this.observer=observer;this.getStore=getStore;this.now=now;this.isActive=isActive;
     this.session=null;this.period=null;this.attempted=new Set();this.retries=new Map();this.running=false;this.closed=false;this.abort=null;
     this.listDirty=false;this.refreshVersion=0;
@@ -31,9 +33,14 @@ class PracticeSync{
       this.period===cycle(this.now())&&!!state&&!this.needsList(state)&&!(state.opponents||[]).some(row=>this.needsFleet(row));
   }
   suspend(){this.abort?.abort();}
-  dispose(){this.closed=true;this.abort?.abort();}
-  async tick(){
-    if(this.closed||this.running||!this.isActive())return {status:'deferred'};this.running=true;
+  dispose(){this.closed=true;this.abort?.abort();return drainPending(this.pendingReads);}
+  tick(){
+    if(this.closed||this.running)return Promise.resolve({status:'deferred'});
+    return runRead(this,()=>this.syncOnce());
+  }
+  async syncOnce(){
+    if(!this.isActive())return {status:'deferred'};
+    this.running=true;
     let attempt=null,sessionKey=null,period=null,revision=null;
     try{
       const session=await this.reader.context({cached:true});period=cycle(this.now());
@@ -54,7 +61,10 @@ class PracticeSync{
       revision=before.revision;const refreshVersion=this.refreshVersion,controller=new AbortController();this.abort=controller;
       const result=await this.reader.read({signal:controller.signal,sessionKey:session.sessionKey,
         kind:attempt==='list'?'practice':'practice-enemy',...(attempt!=='list'?{enemyId:enemy.id}:{})});
-      const latest=await this.reader.context({cached:true}),state=this.observer.view(this.getStore());
+      if(this.closed||controller.signal.aborted)return {status:'deferred'};
+      const latest=await this.reader.context({cached:true});
+      if(this.closed)return {status:'deferred'};
+      const state=this.observer.view(this.getStore());
       if(this.closed||!this.isActive()||controller.signal.aborted||result?.deferred||latest.sessionKey!==session.sessionKey||cycle(this.now())!==period||state.revision!==revision||refreshVersion!==this.refreshVersion){
         if(!this.closed&&!controller.signal.aborted&&this.session===sessionKey&&this.period===period&&state.revision===revision){
           if(result?.attempted)this.failure(attempt);

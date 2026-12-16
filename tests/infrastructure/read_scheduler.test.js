@@ -1,17 +1,54 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {ReadScheduler}=require('../../src/infrastructure/sync/read_scheduler');
+const {UpdateGate}=require('../../src/infrastructure/update_gate');
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
 const step=()=>new Promise(resolve=>setImmediate(resolve));
-function fixture(){
+function fixture(options={}){
   const log=[],gates=[],reader={
     async context(options){log.push(`context:${!!options.cached}`);return {ready:true,idle:true,compatible:true,sessionKey:'session'};},
     async read(options){log.push(`read:${options.kind||'quest'}:${options.enemyId||''}`);const gate=deferred();gates.push({gate,signal:options.signal});return gate.promise;},
     async readAll(options){log.push('all:page1');const gate=deferred();gates.push({gate,signal:options.signal});await gate.promise;log.push('all:page2');return {status:'ready',tasks:[]};},
     observeStart(){log.push('start');},observeRequest(){log.push('request');},observeResponse(){log.push('response');},observeFailure(){log.push('failure');}
   };
-  return {reader,log,gates,scheduler:new ReadScheduler({reader,spacingMs:0})};
+  return {reader,log,gates,scheduler:new ReadScheduler({reader,spacingMs:0,...options})};
 }
+test('maintenance defers every probe and read, but passive events still reach the reader',async()=>{
+  const gate=new UpdateGate(),contexts=[],f=fixture({updateGate:gate,onContext:value=>contexts.push(value)});
+  const unlock=gate.acquire();
+  assert.deepEqual(await f.scheduler.context(),{ready:false,idle:false,compatible:false,sessionKey:null});
+  assert.deepEqual(await f.scheduler.read(),{deferred:true});assert.deepEqual(await f.scheduler.readAll(),{status:'deferred'});
+  assert.deepEqual(await f.scheduler.readAll({sessionKey:'a'}),{status:'deferred'});
+  f.scheduler.observeRequest();f.scheduler.observeResponse();f.scheduler.observeFailure();f.scheduler.observeStart();
+  assert.deepEqual(f.log,['request','response','failure','start']);assert.deepEqual(contexts,[]);
+  unlock();const full=f.scheduler.readAll();assert.throws(()=>gate.acquire(),{code:'BUSY'});await step();
+  assert.equal(contexts.length,1);assert.equal(contexts[0].sessionKey,'session');
+  f.gates[0].gate.resolve();assert.equal((await full).status,'ready');assert.equal(gate.active,0);
+  assert.equal(await f.scheduler.context(),contexts[1]);await f.scheduler.dispose();
+});
+test('releasing the last consumer or cancelling queued work does not release a running transport',async()=>{
+  const gate=new UpdateGate(),f=fixture({updateGate:gate}),controller=new AbortController();
+  const running=f.scheduler.read({signal:controller.signal}),queued=f.scheduler.readAll({sessionKey:'next'});
+  await step();controller.abort();assert.deepEqual(await running,{deferred:true});
+  let closed=false;const closing=f.scheduler.dispose().then(()=>{closed=true;});
+  assert.deepEqual(await queued,{status:'deferred'});await step();assert.equal(closed,false);
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});f.gates[0].gate.reject(Error('late rejection'));
+  await closing;assert.equal(gate.active,0);assert.equal(f.gates.length,1);
+});
+test('login inside onContext invalidates an unbound read before its second enqueue',async()=>{
+  const gate=new UpdateGate(),f=fixture({updateGate:gate,onContext:()=>{
+    assert.throws(()=>gate.acquire(),{code:'BUSY'});f.scheduler.observeStart();
+  }});
+  assert.deepEqual(await f.scheduler.readAll(),{status:'deferred'});assert.deepEqual(f.log,['context:true','start']);
+  assert.equal(gate.active,0);await f.scheduler.dispose();
+});
+test('passive interruption during spacing releases the timer and settles the waiting consumer',async()=>{
+  const gate=new UpdateGate(),f=fixture({updateGate:gate,spacingMs:60000});
+  f.scheduler.lastReadAt=Date.now();const waiting=f.scheduler.read();await step();
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});f.scheduler.observeRequest();
+  assert.deepEqual(await waiting,{deferred:true});assert.deepEqual(f.log,['request']);
+  await f.scheduler.dispose();assert.equal(gate.active,0);
+});
 test('all readers and context probes are FIFO; pagination is one transaction',async()=>{
   const f=fixture(),a=f.scheduler.readAll({sessionKey:'a'}),b=f.scheduler.read({sessionKey:'a',kind:'practice'}),c=f.scheduler.context();
   await step();assert.deepEqual(f.log,['all:page1']);f.gates[0].gate.resolve();await a;await step();

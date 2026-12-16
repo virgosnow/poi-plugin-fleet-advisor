@@ -1,6 +1,7 @@
 'use strict';
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {atomicWriteSync}=require('./atomic_write');
+const {trackPending,drainPending}=require('../sync/read_scheduler');
 const {reserveCacheSpaceSync}=require('../cache/disk_cache_budget');
 const {DEFAULTS}=require('../../config/computation_settings');
 const {nodes,inventory}=require('../../domain/routes/saury');
@@ -41,10 +42,14 @@ function summarize(rows,area){
   return {points,total:matches.length};
 }
 class SauryHistory{
-  constructor(directory,{now=()=>Date.now(),onChange=()=>{},getCacheLimit=()=>DEFAULTS.cacheLimitMiB*1024**2}={}){this.directory=directory;this.now=now;this.onChange=onChange;this.getCacheLimit=getCacheLimit;this.key=null;this.rows=[];this.sortie=null;this.error=null;this.badPrimary=false;}
+  constructor(directory,{now=()=>Date.now(),onChange=()=>{},getCacheLimit=()=>DEFAULTS.cacheLimitMiB*1024**2,updateGate}={}){this.directory=directory;this.now=now;this.updateGate=updateGate;this.pendingWrites=new Set();this.closed=false;this.onChange=onChange;this.getCacheLimit=getCacheLimit;this.key=null;this.rows=[];this.sortie=null;this.error=null;this.badPrimary=false;}
   file(){return path.join(this.directory,'saury-history-'+this.key+'.json');}
-  sync(store){const key=account(store);if(key===this.key)return;this.key=key;this.rows=[];this.sortie=null;this.error=null;this.badPrimary=false;
-    if(!key)return;try{
+  sync(store){
+    const key=account(store);if(this.closed||key===this.key)return;
+    const release=this.updateGate?.enter();
+    this.key=key;this.rows=[];this.sortie=null;this.error=null;this.badPrimary=false;
+    try{
+      if(!key)return;
       const read=file=>{const data=JSON.parse(fs.readFileSync(file,'utf8'));
         if(Number.isInteger(data?.version)&&data.version>1)throw Error('记录版本过新');
         if(data?.version!==1||!Array.isArray(data.rows))throw new SyntaxError('记录格式无效');return data;};
@@ -54,11 +59,14 @@ class SauryHistory{
         catch(backup){if(main.code==='ENOENT'&&backup.code==='ENOENT')return;throw Error(`主记录：${main.message}；备份：${backup.message}`);}
       }
       this.rows=data.rows.filter(r=>r&&Number.isFinite(r.at)&&typeof r.area==='string'&&nodes[r.area]?.includes(r.node)&&['S','A'].includes(r.rank)&&(r.fish===null||Number.isSafeInteger(r.fish)&&r.fish>=0&&r.fish<=99)).slice(-2000);
-    }catch(e){if(e.code!=='ENOENT')this.error=e.message;}}
+    }catch(e){if(e.code!=='ENOENT')this.error=e.message;}finally{release?.();}
+  }
+  dispose(){this.closed=true;return drainPending(this.pendingWrites);}
   resetSession(){this.key=null;this.rows=[];this.sortie=null;this.error=null;this.badPrimary=false;}
   view(store,area){this.sync(store);if(!this.key)return {points:[],total:0,pending:true};
     return {...summarize(this.rows,area),field:estimateField(this.rows,area,this.now()),error:this.error};}
   observe(detail,store){
+    if(this.closed)return;
     this.sync(store);if(!this.key||this.error||new Date(this.now()).getUTCFullYear()!==2026)return;
     const api=String(detail?.path||'').split('?')[0],raw=detail?.body;
     if(!raw||raw.api_result!=null&&Number(raw.api_result)!==1)return;
@@ -74,13 +82,15 @@ class SauryHistory{
       const rank=String(body.api_win_rank||'').toUpperCase();
       if(!s.node||!nodes[s.area]?.includes(s.node)||!['S','A'].includes(rank))return;
       const row={at:this.now(),area:s.area,node:s.node,rank,fish:fishResult(body,store)},next=[...this.rows,row].slice(-2000);
+      const release=this.updateGate?.enter();
       try{fs.mkdirSync(this.directory,{recursive:true,mode:0o700});const file=this.file(),backup=file+'.bak',content=JSON.stringify({version:1,rows:next});
         const previous=JSON.stringify({version:1,rows:this.rows.length?this.rows:next});
         const space=reserveCacheSpaceSync(path.join(this.directory,'recommendation-cache'),{limitBytes:this.getCacheLimit(),replace:[file,backup],bytes:Buffer.byteLength(content)+Buffer.byteLength(previous),now:this.now()});
         if(!space.fits)throw Error('缓存空间不足');
         if(this.badPrimary){try{fs.copyFileSync(file,`${file}.corrupt-${crypto.randomUUID()}`,fs.constants.COPYFILE_EXCL);}catch(e){if(e.code!=='ENOENT')throw e;}}
-        atomicWriteSync(backup,previous);atomicWriteSync(file,content);this.badPrimary=false;this.rows=next;this.onChange();}
-      catch(e){this.error=e.message;this.onChange();}
+        atomicWriteSync(backup,previous);atomicWriteSync(file,content);this.badPrimary=false;this.rows=next;}
+      catch(e){this.error=e.message;this.updateGate?.failed?.('saury_write');}
+      finally{void trackPending(this.pendingWrites,()=>this.onChange(),release).catch(()=>{});}
     }
   }
   node(body){if(!this.sortie)return;const n=Number(body?.api_no);if(!Number.isSafeInteger(n)||n<=0){this.sortie.node=null;return;}

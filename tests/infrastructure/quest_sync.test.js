@@ -15,6 +15,16 @@ function fixture(){
     read:args=>syncQuests({observer,reader,service,...args})});
   return {store,observer,reader,auto,get calls(){return calls;},get reconciled(){return reconciled;},setTime:value=>{time=value;}};
 }
+test('standalone synchronization counts the full commit including asynchronous reconciliation',async()=>{
+  const {UpdateGate}=require('../../src/infrastructure/update_gate');
+  const gate=new UpdateGate(),unlock=gate.acquire(),f=fixture();let start,finish;
+  const started=new Promise(resolve=>{start=resolve;});
+  const service={reconcileQuestProgress:()=>new Promise(resolve=>{finish=resolve;start();})};
+  const sync=()=>syncQuests({updateGate:gate,reader:f.reader,observer:f.observer,sessionKey:'session',service});
+  assert.deepEqual(await sync(),{status:'deferred'});assert.equal(f.calls,0);unlock();
+  const pending=sync();await started;assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  finish();assert.deepEqual(await pending,{status:'ready'});assert.equal(gate.active,0);
+});
 test('login sync upgrades a partial active cache and all pages share one full observation',async()=>{
   const f=fixture();f.observer.acceptList({api_list:[row(1,2)]});assert.equal(f.observer.hasComplete(),false);
   f.auto.setActive('login',true);assert.equal((await f.auto.tick()).status,'waiting');f.setTime(2000);

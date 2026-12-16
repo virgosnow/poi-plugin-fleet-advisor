@@ -1,5 +1,6 @@
 'use strict';
 const crypto=require('node:crypto');
+const {trackPending,drainPending}=require('../sync/read_scheduler');
 
 const DAY=24*60*60*1000;
 // A task day starts at 05:00 JST. Expire all observed statuses conservatively;
@@ -34,7 +35,8 @@ function postId(postBody){
 // The last complete server snapshot is persisted per account. A restored
 // snapshot can be used immediately but still triggers a fresh login read.
 class QuestObserver {
-  constructor({getState=()=>({}),now=()=>Date.now()}={}){
+  constructor({getState=()=>({}),now=()=>Date.now(),updateGate}={}){
+    this.updateGate=updateGate;this.pendingWrites=new Set();
     this.readStore=getState;this.now=now;this.key=null;this.day=null;
     this.records=new Map();this.claimed=new Set();this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.cache=null;this.revision=0;this.closed=false;
     this.state=Object.freeze({known:false,tasks:Object.freeze([])});
@@ -56,7 +58,8 @@ class QuestObserver {
     if(!this.key||!this.known||!this.baseline||!this.cache?.saveQuestSnapshot)return;
     const snapshot={version:1,capturedAt:this.now(),complete:this.complete,
       tasks:this.state.tasks.map(task=>taskCopy(task)),claimedTaskIds:[...this.claimed]};
-    void this.cache.saveQuestSnapshot(this.key,snapshot).catch(()=>{});
+    const release=(this.updateGate??this.cache.updateGate)?.enter();
+    void trackPending(this.pendingWrites,()=>this.cache.saveQuestSnapshot(this.key,snapshot),release).catch(()=>{});
   }
   sync(store){
     const key=memberKey(store),day=questDay(this.now());
@@ -167,8 +170,11 @@ class QuestObserver {
         this.known=true;
       }else return;
       this.publish();this.persist();
-    }catch(error){/* Never throw into poi's game.response dispatcher. */}
+    }catch(error){this.updateGate?.failed?.('quest_observation');}
   }
-  dispose(){this.closed=true;this.records.clear();this.claimed.clear();this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.key=null;this.publish();}
+  dispose(){
+    this.closed=true;this.records.clear();this.claimed.clear();this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.key=null;this.publish();
+    return drainPending(this.pendingWrites);
+  }
 }
 module.exports={QuestObserver,questDay};

@@ -1,8 +1,39 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),os=require('os');
 const {ExpeditionProgress,expeditionPeriod}=require('../../src/infrastructure/persistence/expedition_progress');
+const {UpdateGate}=require('../../src/infrastructure/update_gate');
 const stamp=s=>Date.parse(s),LIST='/kcsapi/api_get_member/mission',RESULT='/kcsapi/api_req_mission/result';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+test('passive account loads and queued mission writes stay admitted through temp cleanup during maintenance',async t=>{
+  const f=fixture(t),gate=new UpdateGate(),updateGate={isHeld:true,enter:()=>gate.enter()};
+  const tracker=new ExpeditionProgress(f.dir,{updateGate}),read=fs.readFileSync,unlink=fs.promises.unlink;
+  let finish,started;const loads=[];
+  const blocked=new Promise(resolve=>{finish=resolve;}),cleaning=new Promise(resolve=>{started=resolve;});
+  t.mock.method(fs,'readFileSync',function(file,...args){
+    if(String(file).startsWith(tracker.directory))loads.push(gate.active);
+    return read.call(this,file,...args);
+  });
+  t.mock.method(fs.promises,'unlink',async file=>{
+    if(String(file).startsWith(tracker.directory)){started();await blocked;}
+    return unlink(file);
+  });
+  tracker.view(f.store);assert.equal(gate.active,0);
+  f.store.info.basic.api_member_id='new';
+  for(const api_state of [1,2])tracker.observe({path:LIST,body:[{api_mission_id:1,api_state}]},f.store);
+  assert.equal(loads.length,2);assert.ok(loads.every(n=>n>0));assert.equal(tracker.view(f.store).records[1].state,2);
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});await cleaning;
+  let disposed=false;const closing=tracker.dispose().then(()=>{disposed=true;});
+  await tick();assert.equal(disposed,false);assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  finish();await closing;assert.equal(gate.active,0);
+  assert.equal(f.create().view(f.store).records[1].state,2);
+});
+test('optional refresh is counted before scheduling and through the load even after disposal',async t=>{
+  const f=fixture(t),gate=new UpdateGate();let finish;
+  const tracker=new ExpeditionProgress(f.dir,{updateGate:gate,getStore:()=>f.store,load:()=>new Promise(resolve=>{finish=resolve;})});
+  tracker.view(f.store);assert.throws(()=>gate.acquire(),{code:'BUSY'});await tick();
+  const closing=tracker.dispose();assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  finish([{api_mission_id:1,api_state:2}]);await closing;assert.equal(gate.active,0);assert.deepEqual(tracker.records,{});
+});
 test('automatic refresh waits for login, coalesces polling and refreshes after monthly reset',async t=>{
   const f=fixture(t);let calls=0,resolve;
   const tracker=new ExpeditionProgress(f.dir,{now:()=>Date.parse(trackerTime),getStore:()=>f.store,load:()=>{calls++;return new Promise(r=>{resolve=r;});}});

@@ -1,11 +1,13 @@
 'use strict';
 const retry=require('../sync/retry_policy');
+const {runRead,drainPending}=require('../sync/read_scheduler');
 
 // Coordinates a single background quest-list read across both workbenches.
 // The host supplies an opaque session key and performs its own final guard
 // immediately before any request. This component knows no game credentials.
 class QuestAutoRead {
-  constructor({now=()=>Date.now(),getContext,getQuestState,read,stableMs=2000,initialState}={}){
+  constructor({now=()=>Date.now(),getContext,getQuestState,read,stableMs=2000,initialState,updateGate}={}){
+    this.updateGate=updateGate;this.pendingReads=new Set();
     if(typeof getContext!=='function'||typeof getQuestState!=='function'||typeof read!=='function')
       throw new TypeError('QuestAutoRead requires getContext, getQuestState and read');
     this.now=now;this.getContext=getContext;this.getQuestState=getQuestState;this.read=read;
@@ -46,9 +48,11 @@ class QuestAutoRead {
     this.consumed.delete(key);this.stable=null;
   }
   dispose(){
-    if(this.closed)return;
-    this.closed=true;this.generation++;this.owners.clear();this.stable=null;
-    this.operation?.controller.abort();
+    if(!this.closed){
+      this.closed=true;this.generation++;this.owners.clear();this.stable=null;
+      this.operation?.controller.abort();
+    }
+    return drainPending(this.pendingReads);
   }
   safe(context){
     return typeof context?.sessionKey==='string'&&!!context.sessionKey.trim()&&
@@ -124,7 +128,11 @@ class QuestAutoRead {
       return this.closed?{status:'disposed'}:{status:'deferred'};
     }finally{this.probing=false;}
   }
-  async tick(){
+  tick(){
+    if(this.closed)return Promise.resolve({status:'disposed'});
+    return runRead(this,()=>this.syncOnce());
+  }
+  async syncOnce(){
     const prepared=await this.prepare();
     if(!prepared.operation)return prepared;
     const operation=prepared.operation;

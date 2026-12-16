@@ -6,6 +6,7 @@ const {findDefinition,taskSnapshot}=require('../../domain/quests/quest_requireme
 const {listOverviewQuests,missionId}=require('../../domain/quests/quest_overview');
 const {evaluateFleetRequirements,familyIndex}=require('../../domain/quests/fleet_requirements');
 const {accountKey,cycle}=require('../persistence/quest_progress');
+const {trackPending,drainPending}=require('../sync/read_scheduler');
 const {normalizeName}=require('../../shared/name_matching');
 const enemyCatalog=require('../../../data/sortie/enemy_catalog.json');
 const enemyTargets=require('../../../data/quests/requirements.json').enemyTargets;
@@ -72,7 +73,28 @@ function knownSinks(goal,ships,rank,result){
   return (flagship?1:0)+Math.max(0,sunk-(flagship?1:0)-nonTargets);
 }
 class QuestProgressObserver {
-  constructor({progress,now=()=>Date.now(),onChange=()=>{}}){this.progress=progress;this.now=now;this.onChange=onChange;this.sortie=null;this.practice=null;this.departures=new Map();this.consumed=new Map();this.otherSeen=new Map();this.pendingDiscards=new Map();this.pendingModernizations=new Map();this.pendingFactoryResets=new Map();this.account=null;}
+  constructor({progress,now=()=>Date.now(),onChange=()=>{},updateGate}){
+    this.updateGate=updateGate;this.pendingWrites=new Set();this.closed=false;
+    this.progress=progress;this.now=now;this.onChange=onChange;this.sortie=null;this.practice=null;this.departures=new Map();this.consumed=new Map();this.otherSeen=new Map();this.pendingDiscards=new Map();this.pendingModernizations=new Map();this.pendingFactoryResets=new Map();this.account=null;
+  }
+  dispose(){this.closed=true;return drainPending(this.pendingWrites);}
+  persist(operation,onlyChanges=false){
+    if(this.closed)return;
+    const release=(this.updateGate??this.progress.updateGate)?.enter();
+    // Capture the actual event now, not after an earlier disk write finishes.
+    // Keep notification failures isolated from both the game and subsequent writes.
+    void trackPending(this.pendingWrites,async()=>{
+      let changed;
+      try{changed=await operation();}catch(_){changed=true;}
+      if(!onlyChanges||changed)await this.onChange();
+    },release).catch(()=>{});
+  }
+  trimRequests(records){
+    if(records.size<=20)return;
+    const oldest=records.keys().next().value,age=this.now()-records.get(oldest).at;
+    records.delete(oldest);
+    if(age>=0&&age<=30000)this.updateGate?.failed?.('request_overflow');
+  }
   sync(store){const key=accountKey(store);if(key!==this.account){this.account=key;this.sortie=null;this.practice=null;this.departures.clear();this.consumed.clear();this.otherSeen.clear();this.pendingDiscards.clear();this.pendingModernizations.clear();this.pendingFactoryResets.clear();}return key;}
   resetSession(){this.account=null;this.sortie=null;this.practice=null;this.departures.clear();this.consumed.clear();this.otherSeen.clear();this.pendingDiscards.clear();this.pendingModernizations.clear();this.pendingFactoryResets.clear();}
   // poi retains the active mission ID even when this plugin is enabled after
@@ -204,9 +226,10 @@ class QuestProgressObserver {
       if(definition&&['B','C','D'].includes(definition.category))active.add(`${Number(live.api_no)}:${definition.code}`);
     }
     const updates=candidates.filter(({task})=>active.has(`${task.id}:${task.code}`)).map(({task,display,amount})=>({task,goal:display,amount}));
-    if(updates.length)void this.progress.incrementMany(store,updates).then(changed=>{if(changed)this.onChange();}).catch(()=>this.onChange());
+    if(updates.length)this.persist(()=>this.progress.incrementMany(store,updates),true);
   }
   observeRequest(detail,store){
+    if(this.closed)return;
     try{
       if(!this.sync(store))return;
       const path=String(detail?.path||'').split('?')[0];
@@ -229,7 +252,7 @@ class QuestProgressObserver {
           Number(store.info.useitems[mochiIds[0]]?.api_count||0):null;
         this.pendingModernizations.set(key,{at:this.now(),account:this.account,targetType,targetClass,materialTypes,materialClasses,mochi,
           resources:Array.isArray(store?.info?.resources)?store.info.resources.slice(0,8):null,tasks});
-        if(this.pendingModernizations.size>20)this.pendingModernizations.delete(this.pendingModernizations.keys().next().value);return;
+        this.trimRequests(this.pendingModernizations);return;
       }
       if(path!=='/kcsapi/api_req_kousyou/destroyitem2')return;
       const itemIds=discardIds(post(detail.body,'api_slotitem_ids'));if(!itemIds.length)return;
@@ -270,8 +293,8 @@ class QuestProgressObserver {
       this.pendingDiscards.set(key,{at:this.now(),account:this.account,items,inventory,flagship,fleet,resources:Array.isArray(store?.info?.resources)?store.info.resources.slice(0,8):null,
         fcoin:store?.info?.basic?.api_fcoin,useitemNames:Object.fromEntries(Object.entries(store?.const?.$useitems||{}).filter(([,row])=>row?.api_name).map(([id,row])=>[row.api_name,Number(id)])),
         useitems:Object.fromEntries(Object.entries(store?.info?.useitems||{}).map(([id,row])=>[id,{api_count:row?.api_count}])),tasks});
-      if(this.pendingDiscards.size>20)this.pendingDiscards.delete(this.pendingDiscards.keys().next().value);
-    }catch(_){/* Never throw into poi's event dispatcher. */}
+      this.trimRequests(this.pendingDiscards);
+    }catch(_){this.updateGate?.failed?.('request_observation');}
   }
   factoryResetKey(path,body){
     const keys=path.endsWith('/change')?['api_id','api_ship_idx','api_ship_id']:
@@ -300,13 +323,13 @@ class QuestProgressObserver {
     else changes=id===flagship&&Number(ship.api_slot?.[0])>0;
     const key=this.factoryResetKey(path,body);if(!changes||!key)return;
     this.pendingFactoryResets.set(key,{at:this.now(),account:this.account});
-    if(this.pendingFactoryResets.size>20)this.pendingFactoryResets.delete(this.pendingFactoryResets.keys().next().value);
+    this.trimRequests(this.pendingFactoryResets);
   }
   finishFactoryReset(path,detail,store,success){
     const key=this.factoryResetKey(path,detail?.postBody),pending=key&&this.pendingFactoryResets.get(key);
     if(key)this.pendingFactoryResets.delete(key);
     if(!success||!pending||pending.account!==this.account||this.now()<pending.at||this.now()-pending.at>30000)return;
-    void this.progress.clearTask(store,1137).then(()=>this.onChange()).catch(()=>this.onChange());
+    this.persist(()=>this.progress.clearTask(store,1137));
   }
   recordDiscard(detail,store){
     const itemIds=discardIds(post(detail?.postBody,'api_slotitem_ids'));if(!itemIds.length)return;
@@ -315,7 +338,7 @@ class QuestProgressObserver {
     const updates=snapshot.tasks.flatMap(task=>task.goals.filter(goal=>goal.otherEvent==='destory_item').flatMap(goal=>{
       const amount=countDiscard(task,goal,snapshot);return amount>0?[{task,goal,amount}]:[];
     }));
-    if(updates.length)void this.progress.incrementMany(store,updates).then(changed=>{if(changed)this.onChange();}).catch(()=>this.onChange());
+    if(updates.length)this.persist(()=>this.progress.incrementMany(store,updates),true);
   }
   recordModernization(detail,store,body){
     const target=Number(post(detail?.postBody,'api_id')),materials=discardIds(post(detail?.postBody,'api_id_items'));
@@ -339,7 +362,7 @@ class QuestProgressObserver {
           !Number.isSafeInteger(snapshot.resources?.[i])||snapshot.resources[i]<n))return [];
       return task.goals.filter(goal=>goal.otherEvent==='remodel_ship').map(goal=>({task,goal,amount:1}));
     });
-    if(updates.length)void this.progress.incrementMany(store,updates).then(changed=>{if(changed)this.onChange();}).catch(()=>this.onChange());
+    if(updates.length)this.persist(()=>this.progress.incrementMany(store,updates),true);
   }
   recordOther(store,detail,api,body){
     const ids=key=>{const value=String(post(detail.postBody,key)||'');
@@ -366,9 +389,10 @@ class QuestProgressObserver {
     const tasks=listOverviewQuests({state:store,now:this.now()}).tasks;
     const updates=tasks.filter(task=>task.progressCode&&active.has(task.id)).flatMap(task=>
       task.goals.filter(goal=>goal.otherTracked&&goal.otherEvent===event).map(goal=>({task,goal,amount})));
-    if(updates.length)void this.progress.incrementMany(store,updates).then(changed=>{if(changed)this.onChange();}).catch(()=>this.onChange());
+    if(updates.length)this.persist(()=>this.progress.incrementMany(store,updates),true);
   }
   observe(detail,store){
+    if(this.closed)return;
     try{
       if(!this.sync(store))return;
       const api=String(detail?.path||'').split('?')[0],body=detail?.body?.api_data||detail?.body;
@@ -383,9 +407,9 @@ class QuestProgressObserver {
       if(api==='/kcsapi/api_req_kaisou/powerup')this.recordModernization(detail,store,body);
       this.recordOther(store,detail,api,body);
       if(api==='/kcsapi/api_get_member/questlist'){
-        if(Array.isArray(body.api_list))void this.progress.reconcile(store,body.api_list).then(()=>this.onChange()).catch(()=>this.onChange());
+        if(Array.isArray(body.api_list))this.persist(()=>this.progress.reconcile(store,body.api_list));
       }else if(api==='/kcsapi/api_req_quest/clearitemget'){
-        const id=Number(post(detail.postBody,'api_quest_id'));if(id>0)void this.progress.clearTask(store,id).then(()=>this.onChange()).catch(()=>this.onChange());
+        const id=Number(post(detail.postBody,'api_quest_id'));if(id>0)this.persist(()=>this.progress.clearTask(store,id));
       }else if(api==='/kcsapi/api_req_practice/battle'){
         const deck=Number(post(detail.postBody,'api_deck_id'));
         this.practice=Number.isInteger(deck)&&deck>=1&&deck<=4?{deck,day:cycle('daily',this.now()),prepared:this.eligible(store,deck)}:null;
@@ -440,7 +464,7 @@ class QuestProgressObserver {
         }
       }
       if(api!=='/kcsapi/api_req_mission/start'&&api!=='/kcsapi/api_req_mission/result')this.remember(store);
-    }catch(e){/* A partial game event must never affect gameplay. */}
+    }catch(e){this.updateGate?.failed?.('progress_observation');}
   }
   node(body,store){if(!this.sortie)return;const node=Number(body?.api_no),boss=Number(body?.api_bosscell_no),event=Number(body?.api_event_id),color=Number(body?.api_color_no);
     if(Number.isInteger(node)&&node>0&&this.sortie.node===node)return;

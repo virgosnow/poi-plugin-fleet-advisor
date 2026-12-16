@@ -24,14 +24,18 @@ const accountKey=store=>{
 // Status persistence and optional read-only startup refresh. No game input,
 // synthetic response events or interception of normal game requests.
 class ExpeditionProgress {
-  constructor(directory,{now=()=>Date.now(),load=null,getStore=null}={}){
-    this.directory=path.join(directory,'expedition-status');this.now=now;
+  constructor(directory,{now=()=>Date.now(),load=null,getStore=null,updateGate}={}){
+    this.directory=path.join(directory,'expedition-status');this.now=now;this.updateGate=updateGate;
     this.key=null;this.records={};this.list=null;this.departures=new Map();this.pending=Promise.resolve();this.viewState=null;
     this.load=load;this.getStore=getStore;this.refreshState=null;this.loading=null;this.closed=false;this.revision=0;
   }
   sync(store){
     const key=accountKey(store);
-    if(key===this.key)return;
+    if(this.closed||key===this.key)return;
+    const release=this.updateGate?.enter();
+    try{this.loadAccount(key,store);}finally{release?.();}
+  }
+  loadAccount(key,store){
     this.key=key;this.records={};this.list=null;this.departures.clear();this.viewState=null;this.refreshState=null;this.revision++;
     if(key)try{
       const saved=JSON.parse(fs.readFileSync(path.join(this.directory,key+'.json'),'utf8'));
@@ -67,7 +71,13 @@ class ExpeditionProgress {
     if(this.refreshState?.period!==period)this.refreshState={period,attempts:0,complete:false,next:0};
     const state=this.refreshState;
     if(state.complete||state.attempts>=3||this.now()<state.next)return;
-    const key=this.key,revision=this.revision,records=this.records;state.attempts++;state.next=this.now()+30000;
+    // Only the optional active refresh may be deferred; local observations
+    // and their disk writes continue through the passive gate during a swap.
+    if(this.updateGate?.isHeld)return;
+    const key=this.key,revision=this.revision,records=this.records,next=this.now()+30000;
+    let release;
+    try{release=this.updateGate?.enter();}catch(error){if(error.code==='BUSY')return;throw error;}
+    state.attempts++;state.next=next;
     this.loading=Promise.resolve().then(()=>this.closed?null:this.load()).then(body=>{
       if(this.closed||!body)return;
       const current=this.getStore();this.sync(current);
@@ -84,11 +94,12 @@ class ExpeditionProgress {
       // once the previous request has settled rather than accepting stale locks.
       if(!this.closed&&this.key===key&&this.refreshState===state&&this.revision!==revision&&!state.complete)
         this.refresh(this.getStore());
-    });
+    }).finally(()=>release?.());
   }
   save(){
-    if(!this.key)return;
+    if(this.closed||!this.key)return;
     const file=path.join(this.directory,this.key+'.json'),record=JSON.stringify({schemaVersion:1,records:this.records,list:this.list});
+    const release=this.updateGate?.enter();
     this.viewState=null;
     this.pending=this.pending.then(async()=>{
       const temporary=file+'.'+crypto.randomBytes(6).toString('hex')+'.tmp';
@@ -98,11 +109,12 @@ class ExpeditionProgress {
         for(let attempt=0;;attempt++)try{await fs.promises.rename(temporary,file);break;}
         catch(error){if(!['EBUSY','EPERM','EACCES'].includes(error.code)||attempt===2)throw error;
           await new Promise(resolve=>setTimeout(resolve,40*(attempt+1)));}
-      }catch(error){/* UI can still use the observed in-memory record. */}
+      }catch(error){this.updateGate?.failed?.('expedition_write');}
       finally{await fs.promises.unlink(temporary).catch(()=>{});}
-    });
+    }).finally(()=>release?.());
   }
   acceptMissions(body,store){
+    if(this.closed)return false;
     this.sync(store);if(!this.key)return false;
     const period=expeditionPeriod(this.now()),list=Array.isArray(body)?body:body?.api_list_items||body?.api_list;
     const limit=Number(body?.api_limit_time),limitMs=limit<1e11?limit*1000:limit;
@@ -114,7 +126,10 @@ class ExpeditionProgress {
     this.revision++;this.save();if(this.refreshState?.period===listPeriod)this.refreshState.complete=true;return true;
   }
   observe(detail,store){
+    if(this.closed)return;
+    let release;
     try{
+      release=this.updateGate?.enter();
       this.sync(store);if(!this.key)return;
       const {path:api,body,postBody={}}=detail||{},period=expeditionPeriod(this.now());
       if(api==='/kcsapi/api_get_member/mission'){
@@ -138,7 +153,8 @@ class ExpeditionProgress {
       // A result may already have cleared the fleet in Redux: use the previous
       // departure above before capturing the newly observed fleet state.
       this.remember(store);
-    }catch(error){/* Never throw into poi's game.response dispatcher. */}
+    }catch(error){this.updateGate?.failed?.('expedition_observation');}
+    finally{release?.();}
   }
   async dispose(){this.closed=true;await this.loading;await this.pending;}
 }

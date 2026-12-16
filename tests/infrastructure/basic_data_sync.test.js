@@ -10,6 +10,20 @@ function setup(){
   const sync=new BasicDataSync({reader,getStore:()=>store,expedition,now:()=>time});
   return {store,calls,reader,sync,missions:()=>missions,setSession:v=>session=v,setReady:v=>ready=v,advance:ms=>time+=ms};
 }
+test('a guarded basic tick defers without reads and disposal waits for the cancelled operation',async()=>{
+  const {UpdateGate}=require('../../src/infrastructure/update_gate');
+  const gate=new UpdateGate(),unlock=gate.acquire(),f=setup();let finish,start,closed=false,probes=0;
+  const started=new Promise(resolve=>{start=resolve;});
+  const reader={context:args=>{probes++;return f.reader.context(args);},read:({signal})=>new Promise(resolve=>{finish=resolve;start(signal);})};
+  const sync=new BasicDataSync({updateGate:gate,reader,getStore:()=>f.store});
+  sync.observe({path:'/kcsapi/api_get_member/mapinfo',body:{api_map_info:[{api_id:11}],api_air_base:[]}},f.store);
+  assert.equal(sync.pending.has('mapinfo'),false);assert.deepEqual(await sync.tick(),{status:'deferred'});assert.equal(probes,0);
+  unlock();const pending=sync.tick(),signal=await started;
+  const closing=sync.dispose().then(()=>{closed=true;});await Promise.resolve();
+  assert.equal(signal.aborted,true);assert.equal(closed,false);assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  finish({presets:{}});assert.equal((await pending).status,'deferred');await closing;
+  assert.equal(sync.presets,null);assert.equal(probes,2);assert.equal(gate.active,0);
+});
 test('a basic-data request stops after ten retries and a new session can try again',async()=>{
   const f=setup(),{retryDelay}=require('../../src/infrastructure/sync/retry_policy');let calls=0;
   const original=f.reader.read;f.reader.read=async()=>{calls++;throw Error('unavailable');};

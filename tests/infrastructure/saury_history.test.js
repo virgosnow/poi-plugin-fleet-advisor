@@ -3,6 +3,17 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('fs'),os=require('os'),path=require('path');
 const {SauryHistory,fishResult,summarize}=require('../../src/infrastructure/persistence/saury_history');
 const state=id=>({info:{basic:{api_member_id:id},useitems:{68:{api_count:0}}},const:{$useitems:{68:{api_name:'秋刀魚'}}}});
+test('passive fishing persistence holds admission for cache accounting and asynchronous notification',async t=>{
+  const {UpdateGate}=require('../../src/infrastructure/update_gate');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-saury-gate-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const gate=new UpdateGate(),updateGate={isHeld:true,enter:()=>gate.enter()},store=state('test');let active,finish;
+  const tracker=new SauryHistory(dir,{updateGate,now:()=>Date.UTC(2026,10,30),
+    getCacheLimit:()=>{active=gate.active;return 1024**2;},onChange:()=>new Promise(resolve=>{finish=resolve;})});
+  tracker.observe({path:'/kcsapi/api_req_map/start',postBody:{api_maparea_id:3,api_mapinfo_no:2},body:{api_no:10}},store);
+  tracker.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:'S',api_get_eventflag:0}},store);
+  assert.ok(active>0);assert.equal(tracker.view(store,'3-2').total,1);assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  const closing=tracker.dispose();finish();await closing;assert.equal(gate.active,0);
+});
 test('records verified fishing results once per node, separates accounts and persists only confirmed facts',t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-saury-test-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   let time=Date.parse('2026-11-30T00:00:00Z'),changes=0;

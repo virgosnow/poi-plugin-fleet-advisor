@@ -3,6 +3,24 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const {PracticeObserver,cycle}=require('../../src/infrastructure/practice/practice_observer');
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'paa-practice-'));
 const clean=dir=>{if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep+'paa-practice-'))throw Error('unsafe cleanup');fs.rmSync(dir,{recursive:true,force:true});};
+test('passive practice cache imports and writes are counted synchronously during maintenance',t=>{
+  const {UpdateGate}=require('../../src/infrastructure/update_gate');
+  const gate=new UpdateGate(),updateGate={isHeld:true,enter:()=>gate.enter()},dir=temp(),store={info:{basic:{api_member_id:1}}};
+  const observer=new PracticeObserver(dir,{updateGate}),seen=[];
+  try{
+    for(const method of ['readFileSync','mkdirSync']){
+      const original=fs[method];
+      t.mock.method(fs,method,function(file,...args){
+        if(String(file).startsWith(dir))seen.push([method,gate.active]);
+        return original.call(this,file,...args);
+      });
+    }
+    observer.observe({path:'/kcsapi/api_get_member/practice',body:{api_list:[{api_enemy_id:5}]}},store);
+    assert.equal(observer.view(store).opponents[0].id,5);assert.equal(gate.active,0);
+    assert.deepEqual([...new Set(seen.map(([method])=>method))],['readFileSync','mkdirSync']);
+    assert.ok(seen.every(([,count])=>count>0));
+  }finally{observer.dispose();clean(dir);}
+});
 test('a verified empty opponent list is ready and survives a same-session handoff',()=>{
   const dir=temp(),observer=new PracticeObserver(dir),store={info:{basic:{api_member_id:123}}};
   try{assert.equal(observer.view(store).known,false);assert.equal(observer.acceptList({api_list:[]},store),true);

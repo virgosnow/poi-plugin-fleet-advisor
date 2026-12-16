@@ -11,6 +11,17 @@ function fixture(){
   const sync=new PracticeSync({reader,observer,getStore:()=>store,now:()=>now});
   return {sync,state,reader,requests,setReady:v=>ready=v,advance:ms=>now+=ms};
 }
+test('a maintenance lease permits passive battle events, not practice reads, and disposal drains a pending probe',async()=>{
+  const {UpdateGate}=require('../../src/infrastructure/update_gate');
+  const gate=new UpdateGate(),unlock=gate.acquire();let finish,closed=false;
+  const reader={context:()=>new Promise(resolve=>{finish=resolve;})};
+  const sync=new PracticeSync({reader,updateGate:gate});
+  sync.observeResult({path:'/kcsapi/api_req_practice/battle_result',body:{api_win_rank:'S'}});
+  assert.equal(sync.listDirty,true);assert.deepEqual(await sync.tick(),{status:'deferred'});assert.equal(finish,undefined);
+  unlock();const pending=sync.tick();assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  const closing=sync.dispose().then(()=>{closed=true;});await Promise.resolve();assert.equal(closed,false);
+  finish({ready:true,sessionKey:'s'});assert.equal((await pending).status,'deferred');await closing;assert.equal(gate.active,0);
+});
 test('a practice data request stops after ten retries until the session changes',async()=>{
   const f=fixture(),{retryDelay}=require('../../src/infrastructure/sync/retry_policy');let calls=0;
   const original=f.reader.read;f.reader.read=async()=>{calls++;throw Error('unavailable');};

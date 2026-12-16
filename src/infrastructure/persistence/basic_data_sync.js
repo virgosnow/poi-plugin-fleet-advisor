@@ -1,6 +1,7 @@
 'use strict';
 const crypto=require('crypto');
 const retry=require('../sync/retry_policy');
+const {runRead,drainPending}=require('../sync/read_scheduler');
 const {expeditionPeriod}=require('./expedition_progress');
 const endpoints={mapinfo:'/kcsapi/api_get_member/mapinfo',presets:'/kcsapi/api_get_member/preset_deck',missions:'/kcsapi/api_get_member/mission'};
 const account=store=>store?.info?.basic?.api_member_id==null?null:crypto.createHash('sha256').update(String(store.info.basic.api_member_id)).digest('hex');
@@ -14,7 +15,8 @@ function portRelocations(data,previous){
 // Data is held only by this plugin. Natural poi updates win; never dispatch a
 // fabricated game response or mutate the host's Redux state.
 class BasicDataSync{
-  constructor({reader,getStore,expedition,now=()=>Date.now()}={}){
+  constructor({reader,getStore,expedition,now=()=>Date.now(),updateGate}={}){
+    this.updateGate=updateGate;this.pendingReads=new Set();
     this.reader=reader;this.getStore=getStore;this.expedition=expedition;this.now=now;
     this.key=null;this.session=null;this.pending=new Set(Object.keys(endpoints));this.attempted=new Set();this.retries=new Map();
     this.maps=null;this.airbase=null;this.presets=null;this.relocations=null;this.relocationsComplete=false;this.pendingPlane=null;this.planeRequestPending=false;this.missionPeriod=null;this.overlayCache=null;this.revision=0;this.closed=false;this.running=false;this.abort=null;
@@ -114,13 +116,17 @@ class BasicDataSync{
     if(!this.maps||!this.airbase){this.pending.add('mapinfo');this.attempted.delete('mapinfo');}
     if(!this.presets){this.pending.add('presets');this.attempted.delete('presets');}
     this.pending.add('missions');this.attempted.delete('missions');this.retries.clear();this.revision++;}
-  dispose(){this.closed=true;this.abort?.abort();}
+  dispose(){this.closed=true;this.abort?.abort();return drainPending(this.pendingReads);}
   isCached(sessionKey,store){
     return !this.closed&&!this.running&&!!sessionKey&&this.session===sessionKey&&!!this.key&&this.key===account(store)&&
       !this.pending.size&&this.missionPeriod===expeditionPeriod(this.now());
   }
-  async tick(){
-    if(this.closed||this.running)return {status:'deferred'};this.running=true;
+  tick(){
+    if(this.closed||this.running)return Promise.resolve({status:'deferred'});
+    return runRead(this,()=>this.syncOnce());
+  }
+  async syncOnce(){
+    this.running=true;
     let kind=null,revision=null,key=null,sessionKey=null;
     try{
       this.syncAccount(this.getStore());const period=expeditionPeriod(this.now());
@@ -134,7 +140,10 @@ class BasicDataSync{
       const ready=await this.reader.context();if(this.closed||!ready.idle||!ready.compatible||ready.sessionKey!==cached.sessionKey)return {status:'deferred'};
       revision=this.revision;key=this.key;const controller=new AbortController();this.abort=controller;
       const result=await this.reader.read({signal:controller.signal,sessionKey:cached.sessionKey,kind});
-      const latest=await this.reader.context({cached:true});this.syncAccount(this.getStore());
+      if(this.closed||controller.signal.aborted)return {status:'deferred'};
+      const latest=await this.reader.context({cached:true});
+      if(this.closed)return {status:'deferred'};
+      this.syncAccount(this.getStore());
       if(this.closed||controller.signal.aborted||result?.deferred||latest.sessionKey!==cached.sessionKey||this.key!==key||this.revision!==revision){
         if(!this.closed&&!controller.signal.aborted&&this.key===key&&this.revision===revision&&this.session===sessionKey){
           if(result?.attempted)this.failure(kind);

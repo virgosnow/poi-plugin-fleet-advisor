@@ -14,6 +14,18 @@ function fixture(overrides={}){
 }
 async function due(f){f.model.setActive('normal',true);await f.model.tick();f.time(2000);}
 
+test('maintenance defers ticks before probing and disposal drains cancelled reads',async()=>{
+  const {UpdateGate}=require('../../src/infrastructure/update_gate');
+  const gate=new UpdateGate(),unlock=gate.acquire(),started=deferred(),finish=deferred();let probes=0;
+  const f=fixture({updateGate:gate,stableMs:0,getContext:()=>{probes++;return {ready:true,idle:true,compatible:true,sessionKey:'s'};},
+    read:({signal})=>{started.resolve(signal);return finish.promise;}});
+  f.model.setActive('normal',true);
+  assert.deepEqual(await f.model.tick(),{status:'deferred'});assert.equal(probes,0);unlock();
+  const active=f.model.tick(),signal=await started.promise;let closed=false;
+  const closing=f.model.dispose().then(()=>{closed=true;});await Promise.resolve();
+  assert.equal(signal.aborted,true);assert.equal(closed,false);assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  finish.reject(Error('late failure'));assert.equal((await active).status,'disposed');await closing;assert.equal(gate.active,0);
+});
 test('requires an active workbench and two stable seconds before one shared read',async()=>{
   const f=fixture();assert.equal((await f.model.tick()).status,'inactive');
   f.model.setActive('normal',true);assert.equal((await f.model.tick()).status,'waiting');

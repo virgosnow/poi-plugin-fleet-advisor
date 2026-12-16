@@ -1,6 +1,7 @@
 'use strict';
 const crypto=require('node:crypto');
 const retry=require('../infrastructure/sync/retry_policy');
+const {runRead,trackPending,drainPending}=require('../infrastructure/sync/read_scheduler');
 const PORT='/kcsapi/api_port/port';
 const START_DATA='/kcsapi/api_start2/getData';
 const QUIET_MS=2000;
@@ -178,10 +179,15 @@ async function bounded(operation,timeout){
   })]);}finally{clearTimeout(timer);}
 }
 
+const digest=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+function sessionDigest(member,{wc,frame},documentId){
+  return digest([String(member),frame.url,[wc.id??'',frame.processId??'',frame.routingId??'',documentId]]);
+}
+const unready=()=>({ready:false,idle:false,compatible:false,sessionKey:null});
 class QuestReader{
-  constructor({window,getRemote,getStore,now=()=>Date.now(),isBusy=()=>false,onDiagnostic=()=>{}}={}){
+  constructor({window,getRemote,getStore,now=()=>Date.now(),isBusy=()=>false,onDiagnostic=()=>{},updateGate}={}){
     this.window=window;this.getRemote=getRemote;this.getStore=getStore;this.now=now;this.isBusy=isBusy;
-    this.onDiagnostic=onDiagnostic;
+    this.onDiagnostic=onDiagnostic;this.updateGate=updateGate;this.pendingReads=new Set();this.pendingInstalls=new Set();this.accountProof=null;
     this.key='__fleetAdvisorQuestRead_'+crypto.randomBytes(12).toString('hex');
     this.portAt=null;this.lastApiAt=Number(now());this.epoch=0;
     this.failed=false;this.closed=false;this.sessionKey=null;this.verifiedSessionKey=null;this.frame=null;this.wc=null;
@@ -193,7 +199,14 @@ class QuestReader{
     this.installation=this.installEarly();
   }
   execute(frame,action,args){
-    return bounded(frame.executeJavaScript(`(${frameOperation.toString()})(${JSON.stringify(this.key)},${JSON.stringify(action)},${JSON.stringify(args||{})})`),action==='read'?12000:1500);
+    const cleanup=action==='dispose'||action==='abort';
+    if(this.closed&&!cleanup)return Promise.resolve({deferred:true});
+    // A host timeout ends the caller's wait, not executeJavaScript. Keep the
+    // transport admitted independently, including late installs and aborts.
+    const send=()=>frame.executeJavaScript(`(${frameOperation.toString()})(${JSON.stringify(this.key)},${JSON.stringify(action)},${JSON.stringify(args||{})})`);
+    const pending=action==='install'?this.pendingInstalls:this.pendingReads;
+    if(cleanup&&this.updateGate?.closed)return trackPending(this.pendingReads,send);
+    return runRead(this,()=>bounded(trackPending(pending,send,this.updateGate?.enter()),action==='read'?12000:1500),{deferred:true});
   }
   discover(){
     const ref=this.window?.getStore('layout.webview.ref');
@@ -208,9 +221,32 @@ class QuestReader{
     if(candidates.length!==1||typeof candidates[0].executeJavaScript!=='function')return null;
     return {wc,frame:candidates[0]};
   }
-  async installEarly(){
-    try{const target=this.discover();if(target){this.frames.add(target.frame);await this.execute(target.frame,'install');}}
-    catch(error){/* Discovery is optional until a context probe succeeds. */}
+  // Never probe or call into the game here. The cheap account check is bound
+  // to the last verified session and does not keep a raw member ID or URL.
+  matchesAccount(store){
+    try{
+      const member=store?.info?.basic?.api_member_id;
+      return !this.closed&&!!this.sessionKey&&this.verifiedSessionKey===this.sessionKey&&member!=null&&String(member)!==''&&
+        this.accountProof===digest([this.sessionKey,String(member)]);
+    }catch(_){return false;}
+  }
+  matchesSession(store){
+    try{
+      if(!this.matchesAccount(store)||!this.documentId)return false;
+      const target=this.discover();
+      if(!target)return false;
+      // A remote wrapper may be recreated around the same native object. Use
+      // reference equality only when the host omits stable routing identifiers.
+      if(target.wc.id==null&&target.wc!==this.wc)return false;
+      if((target.frame.processId==null||target.frame.routingId==null)&&target.frame!==this.frame)return false;
+      return sessionDigest(store.info.basic.api_member_id,target,this.documentId)===this.sessionKey;
+    }catch(_){return false;}
+  }
+  installEarly(){
+    if(this.closed)return Promise.resolve();
+    return runRead(this,async()=>{
+      const target=this.discover();if(target){this.frames.add(target.frame);await this.execute(target.frame,'install');}
+    }).catch(()=>{/* Discovery is optional until a context probe succeeds. */});
   }
   invalidate(){this.epoch++;this.ticket=null;}
   observeRequest(detail){
@@ -242,6 +278,7 @@ class QuestReader{
   }
   observeError(){this.observeFailure();}
   observeStart(){
+    if(this.closed)return;
     // poi emits game.start for both main.js and start2, including twice in
     // the same document. Keep the previous frame blocked until navigation or
     // a complete start2 -> port sequence, followed by account validation.
@@ -282,10 +319,15 @@ class QuestReader{
     this.identityRetryAt=Number(this.now())+Math.min(300000,2000*2**(this.identityFailures-1));
     return {deferred:true,attempted:true,reason,retryAt:this.identityRetryAt};
   }
-  diagnostic(code){try{this.onDiagnostic(code);}catch(error){/* Diagnostics must never block synchronization. */}}
-  async context({cached=false}={}){
-    const result={ready:false,idle:false,compatible:false,sessionKey:null};
-    if(this.closed)return result;
+  diagnostic(code){
+    if(!this.closed)void runRead(this,()=>this.onDiagnostic(code)).catch(()=>{});
+  }
+  context(options={}){
+    if(this.closed)return Promise.resolve(unready());
+    return runRead(this,()=>this.probeContext(options),unready());
+  }
+  async probeContext({cached=false}){
+    const result=unready(),started=this.epoch;
     this.ticket=null;
     try{
       const target=this.discover(),state=this.getStore?.();
@@ -293,17 +335,17 @@ class QuestReader{
       const member=state?.info?.basic?.api_member_id;
       if(member==null||String(member)===''){this.diagnostic('account_unavailable');return result;}
       await this.installation;
-      if(this.closed)return {...result,ready:false};
+      if(this.closed||this.epoch!==started)return result;
       this.frames.add(target.frame);
       const before=await this.execute(target.frame,'install');
+      if(this.closed||this.epoch!==started)return result;
       result.compatible=before.nativeFetch===true;
       if(!before.documentId||!before.current||!before.attached){this.diagnostic('document_unready');return result;}
       if(this.loginBarrier&&(
         this.loginBarrier==='unobserved'?this.portAt===null:before.documentId===this.loginBarrier&&!this.loginReady)){this.diagnostic('session_transition');return result;}
       this.loginBarrier=null;
-      const frameIdentity=[target.wc.id??'',target.frame.processId??'',target.frame.routingId??'',before.documentId];
       // Never persist or return the URL, token, member ID or raw document key.
-      const sessionKey=crypto.createHash('sha256').update(JSON.stringify([String(member),target.frame.url,frameIdentity])).digest('hex');
+      const sessionKey=sessionDigest(member,target,before.documentId);
       const changed=this.sessionKey&&this.sessionKey!==sessionKey;
       if(changed){this.observeFailure();this.resumeSession();this.documentId=null;this.resetIdentity(sessionKey);}
       this.sessionKey=sessionKey;result.sessionKey=sessionKey;result.ready=true;
@@ -326,13 +368,16 @@ class QuestReader{
       if(!result.compatible||!latest||latest.frame!==target.frame||this.epoch!==epoch||!this.safeTimeline()||
         !after.current||!after.attached||after.documentId!==before.documentId||after.inputCount!==before.inputCount)return result;
       const latestMember=this.getStore?.()?.info?.basic?.api_member_id;
-      if(latestMember==null||crypto.createHash('sha256').update(JSON.stringify([String(latestMember),latest.frame.url,frameIdentity])).digest('hex')!==sessionKey)return result;
+      if(latestMember==null||sessionDigest(latestMember,latest,after.documentId)!==sessionKey)return result;
       this.ticket={...target,epoch,documentId:after.documentId,inputCount:after.inputCount,member:String(member),sessionKey};
       result.idle=true;return result;
     }catch(error){this.diagnostic('context_failed');return result;}
   }
-  async read({signal,sessionKey,page,kind='quest',enemyId,countSuccess=true}={}){
-    if(this.closed||this.reading||signal?.aborted)return {deferred:true};
+  read(options={}){
+    if(this.closed||this.reading||options.signal?.aborted)return Promise.resolve({deferred:true});
+    return runRead(this,()=>this.readPage(options),{deferred:true});
+  }
+  async readPage({signal,sessionKey,page,kind='quest',enemyId,countSuccess=true}){
     const context=await this.context();
     if(context.blocked)return {deferred:true,blocked:true,reason:context.reason};
     if(context.backoff)return {deferred:true,reason:context.reason,retryAt:context.retryAt};
@@ -356,17 +401,19 @@ class QuestReader{
         if(!identity?.identityMatch||signal?.aborted||this.closed||this.epoch!==ticket.epoch||!this.safeTimeline())
           return identity?.attempted||identity?.identityMatch===true?this.deferIdentity(sessionKey,'identity_interrupted'):{deferred:true};
         const fresh=await this.context({cached:true});
-        if(fresh.sessionKey!==sessionKey||this.epoch!==ticket.epoch||!this.safeTimeline())
+        if(fresh.sessionKey!==sessionKey||signal?.aborted||this.epoch!==ticket.epoch||!this.safeTimeline())
           return this.deferIdentity(sessionKey,'identity_interrupted');
         this.resetIdentity(sessionKey);this.verifiedSessionKey=sessionKey;
+        this.accountProof=digest([sessionKey,ticket.member]);
         this.diagnostic('identity_verified');
       }
+      if(signal?.aborted||this.closed||this.epoch!==ticket.epoch)return {deferred:true};
       if(kind==='identity')return {identityVerified:true};
       const result=await this.execute(ticket.frame,'read',{documentId:ticket.documentId,
         inputCount:ticket.inputCount,...(page!==undefined?{page}:{}),...(kind!=='quest'?{kind}:{}),...(enemyId!==undefined?{enemyId}:{})});
       if(this.epoch!==ticket.epoch||!this.safeTimeline()||signal?.aborted||this.closed)return {deferred:true};
       const latest=await this.context({cached:true});
-      if(latest.sessionKey!==sessionKey)return {deferred:true};
+      if(latest.sessionKey!==sessionKey||signal?.aborted||this.closed||this.epoch!==ticket.epoch)return {deferred:true};
       if(countSuccess&&!result?.deferred)this.resumeSession();
       return result;
     }catch(error){if(!signal?.aborted&&!this.closed&&this.epoch===ticket.epoch&&this.safeTimeline())this.pauseSession(sessionKey);
@@ -376,8 +423,11 @@ class QuestReader{
   // Explicit and automatic reads collect every page independently, rechecking the
   // existing game-screen and session guards before each request. Never return
   // a partially collected list as complete.
-  async readAll({signal,sessionKey}={}){
-    if(this.collecting||this.closed||signal?.aborted)return {status:'deferred'};
+  readAll(options={}){
+    if(this.collecting||this.closed||options.signal?.aborted)return Promise.resolve({status:'deferred'});
+    return runRead(this,()=>this.collect(options));
+  }
+  async collect({signal,sessionKey}){
     this.collecting=true;
     try{
       const context=await this.context();
@@ -416,11 +466,21 @@ class QuestReader{
     finally{this.collecting=false;}
   }
   async dispose(){
-    if(this.closed)return;
+    if(this.closing)return this.closing;
+    // A closed gate cannot grant further work, but teardown must still remove
+    // the listeners. In that case the owner awaits this promise directly.
+    const release=this.updateGate?.closed?null:this.updateGate?.enter();
     this.closed=true;this.invalidate();
-    await this.installation;
+    this.closing=this.cleanup().finally(()=>release?.());
+    return this.closing;
+  }
+  async cleanup(){
+    // Late installations must finish before removal. Conversely, dispose in
+    // the frame aborts fetch, so do not wait for outstanding reads first.
+    await drainPending(this.pendingInstalls);
     await Promise.allSettled([...this.frames].map(frame=>this.execute(frame,'dispose')));
-    this.frames.clear();this.frame=null;this.wc=null;
+    await drainPending(this.pendingReads);
+    this.frames.clear();this.frame=null;this.wc=null;this.accountProof=null;
   }
 }
 module.exports={QuestReader};

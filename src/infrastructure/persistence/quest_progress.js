@@ -87,20 +87,29 @@ async function writeRecord(file,body){
   }finally{await fs.promises.rm(temp,{force:true});}
 }
 class QuestProgress {
-  constructor(storageDir,{now=()=>Date.now(),getCacheLimit=()=>DEFAULTS.cacheLimitMiB*1024**2}={}){
+  constructor(storageDir,{now=()=>Date.now(),getCacheLimit=()=>DEFAULTS.cacheLimitMiB*1024**2,updateGate}={}){
+    const releaseInitialization=updateGate?.enter();
+    try{
     // Old progress files mix manual and observed values, so preserve them but
     // do not treat them as game observations in the new store.
     this.file=path.join(storageDir,'quest-observations.json');this.root=path.join(storageDir,'recommendation-cache');
-    this.now=now;this.getCacheLimit=getCacheLimit;this.pending=Promise.resolve();this.records={};this.snapshots={};this.error=null;this.lastError=null;
+    this.now=now;this.getCacheLimit=getCacheLimit;this.updateGate=updateGate;this.closed=false;this.pending=Promise.resolve();this.records={};this.snapshots={};this.error=null;this.lastError=null;
     this.backup=this.file+'.bak';this.lastBody=null;
     try{
       const record=loadRecord(this.file,this.backup);
       if(record){this.records=record.saved.records;this.snapshots=record.saved.snapshots||{};this.lastBody=record.body;}
       // Serve the validated backup immediately. Serialize its repair ahead of every later save.
-      if(record?.fromBackup)this.pending=writeRecord(this.file,record.body).catch(e=>{this.lastError=`任务记录主文件恢复失败：${e.message}`;});
+      if(record?.fromBackup){const release=this.updateGate?.enter();this.pending=writeRecord(this.file,record.body).catch(e=>{this.lastError=`任务记录主文件恢复失败：${e.message}`;}).finally(()=>release?.());}
     }catch(e){this.error=`任务记录读取失败：${e.message}`;}
+    }finally{releaseInitialization?.();}
   }
-  enqueue(fn){const result=this.pending.then(fn).catch(e=>{this.lastError=e.message;throw e;});this.pending=result.catch(()=>{});return result;}
+  dispose(){this.closed=true;return this.pending;}
+  enqueue(fn){
+    if(this.closed)return Promise.reject(Object.assign(Error('任务记录已关闭'),{code:'BUSY'}));
+    let release;try{release=this.updateGate?.enter();}catch(e){return Promise.reject(e);}
+    const result=this.pending.then(fn).catch(e=>{this.lastError=e.message;this.updateGate?.failed?.('quest_write');throw e;}).finally(()=>release?.());
+    this.pending=result.catch(()=>{});return result;
+  }
   getQuestSnapshot(account){
     if(typeof account!=='string'||!/^[a-f0-9]{64}$/.test(account))return null;
     const value=this.snapshots[account];return value?JSON.parse(JSON.stringify(value)):null;
