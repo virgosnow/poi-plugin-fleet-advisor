@@ -209,7 +209,7 @@ class QuestProgressObserver {
         if(goal.within&&goal.within!=='sameDay'||goal.items)return;
         if(goal.stage>1){
           const prior=task.goals.filter(item=>Number.isInteger(item.stage)&&item.stage<goal.stage);
-          if(!prior.length||prior.some(item=>this.progress.get(store,task,item)<item.count))return;
+          if(!prior.length||prior.some(item=>this.progress.get(store,task,item,{observedOnly:true})<item.count))return;
         }
         const rule=rules.find(rule=>goal.kind===rule.kind&&(!(goal.phase||goal.node)||rule.allowLocation===true)&&rule.match(goal));
         if(!rule)return;

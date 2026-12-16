@@ -23,6 +23,45 @@ test('observed progress persists by account and goal and clears on claim',async 
   await reopened.clearTask(f.store,task.id);assert.equal(reopened.get(f.store,task,goal),0);
   assert(!fs.readFileSync(reopened.file,'utf8').includes('测试舰'));
 });
+test('local corrections persist separately and keep counting even after observations have capped',async t=>{
+  const f=fixture(t),{progress,store}=f,task=f.task('Bd7'),goal=task.goals[0];
+  const edit=(expected,value)=>progress.correct(()=>({store,task}),[{key:goal.key,expected,value}],progress.now());
+  const count=()=>progress.get(store,task,goal),observed=()=>progress.get(store,task,goal,{observedOnly:true});
+  assert(await edit(0,3));assert.equal(count(),3);assert.equal(observed(),0);
+  await progress.increment(store,task,goal);assert.equal(count(),4);assert.equal(observed(),1);
+  await progress.incrementMany(store,[{task,goal,amount:8}]);assert.equal(observed(),5);assert.equal(count(),5);
+  assert(await edit(5,0));assert.equal(count(),0);assert.equal(observed(),5);
+  const corrected=new Set(),key=`${task.id}:${goal.key}`;
+  assert.equal(progress.getMany(store,[task],corrected).get(key),0);assert(corrected.has(key));
+  const reopened=new QuestProgress(f.dir,{now:f.now});assert.equal(reopened.get(store,task,goal),0);
+  await reopened.increment(store,task,goal);assert.equal(reopened.get(store,task,goal),1);
+  assert.equal(reopened.get({...store,info:{basic:{api_member_id:2}}},task,goal),0);
+  await reopened.clearTask(store,task.id);assert.equal(reopened.get(store,task,goal),0);
+});
+test('a correction changes only one goal, loses to newer observations and resets on flag regression',async t=>{
+  const f=fixture(t,['Bw1']),{progress,store}=f,task=f.task('Bw1'),[goal,other]=task.goals;
+  task.progressFlag=1;
+  const edit=(expected,value)=>progress.correct(()=>({store,task}),[{key:goal.key,expected,value}],progress.now());
+  await progress.increment(store,task,other);assert(await edit(0,2));
+  const event=progress.increment(store,task,goal);assert.equal(await edit(2,0),false);await event;
+  assert.equal(progress.get(store,task,goal),3);assert.equal(progress.get(store,task,other),1);
+  assert.equal(progress.lastError,null);
+  await progress.reconcile(store,[{api_no:task.id,api_state:2,api_progress_flag:0}]);
+  assert.equal(progress.get(store,task,goal),0);
+  t.mock.method(progress,'persist',async()=>{throw Error('write failed');});
+  await assert.rejects(edit(0,1),/write failed/);assert.equal(progress.get(store,task,goal),0);
+});
+test('corrected same-day objectives respect their own daily reset and monthly latch',async t=>{
+  const f=fixture(t,['P318']),{store,progress}=f;store.questState.tasks[0].api_category=3;
+  const task=f.task('P318'),goal=task.goals.find(g=>g.kind==='practice');
+  let at=f.now();progress.now=()=>at;
+  const count=()=>progress.get(store,task,goal),set=value=>progress.correct(()=>({store,task}),[{key:goal.key,expected:count(),value}],at);
+  await set(1);at+=86400000;assert.equal(count(),0);
+  await progress.increment(store,task,goal);assert.equal(count(),1);
+  await set(3);at+=86400000;assert.equal(count(),3);
+  assert.equal(progress.get(store,task,goal,{observedOnly:true}),0);
+  at=Date.parse('2026-12-01T00:00:00Z');assert.equal(count(),0);
+});
 test('B106 records only an observed 6-5 boss S win with the correct flagship',async t=>{
   const f=fixture(t,['B106']),observer=new QuestProgressObserver({progress:f.progress,now:f.now}),task=f.task('B106'),goal=task.goals[0];
   f.store.const.$ships[545]={api_id:545,api_name:'Saratoga Mk.II',api_stype:11,api_aftershipid:550};
@@ -580,7 +619,8 @@ test('a staged practice task credits later sorties only after the observed pract
   const send=(path,body,postBody={})=>observer.observe({path:'/kcsapi/'+path,body,postBody},f.store);
   const sortie=()=>{send('api_req_map/start',{api_no:3,api_bosscell_no:3},{api_deck_id:1,api_maparea_id:2,api_mapinfo_no:2});send('api_req_sortie/battleresult',{api_win_rank:'A'});};
   const exercise=()=>{send('api_req_practice/battle',{}, {api_deck_id:1});send('api_req_practice/battle_result',{api_win_rank:'S'});};
-  sortie();await f.progress.pending;assert.equal(f.progress.get(f.store,task,boss),0,'sorties before the practice stage are not credited');
+  await f.progress.correct(()=>({store:f.store,task}),[{key:practice.key,expected:0,value:3}],f.now());
+  sortie();await f.progress.pending;assert.equal(f.progress.get(f.store,task,boss),0,'a local correction cannot prove completion of a prerequisite');
   for(let i=0;i<3;i++)exercise();await f.progress.pending;assert.equal(f.progress.get(f.store,task,practice),3);
   sortie();await f.progress.pending;assert.equal(f.progress.get(f.store,task,boss),1);
 });

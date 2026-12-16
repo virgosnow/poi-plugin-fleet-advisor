@@ -451,6 +451,7 @@ test('related objectives use none, partial and complete progress states in every
     for(const [value,expected] of [[0,'none'],[1,'partial'],[3,'complete']]){
       observed=value;ui.render();const progress=ui.find(n=>n.props.className==='paa-quest-goal-progress');
       assert.equal(progress.props['data-progress'],expected,`${locale} ${kind} ${value}`);
+      assert.equal(progress.props.title,undefined);assert.equal(progress.props['data-tooltip'],undefined);
       assert.equal(progress.children[0],`${value} / 3`);
     }
   }}finally{setLocale('zh-CN');}

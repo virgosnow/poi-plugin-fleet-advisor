@@ -39,6 +39,7 @@ test('current fleet task overview shows actual saury inventory independently of 
     info:{useitems:{68:{api_count:5}}},const:{$useitems:{68:{api_name:'秋刀魚'}},$equips:{}}};
   const ui=harness({state}),progress=()=>ui.find(n=>n.props.className==='paa-overview-goal-status');
   assert.equal(progress().children[0],'5 / 8');assert.equal(progress().props['data-progress-source'],'inventory');
+  assert.equal(progress().props.onPointerDown,undefined);
   state.info.useitems[68].api_count=9;ui.render();assert.equal(progress().children[0],'9 / 8');assert.equal(progress().props['data-complete'],true);
   delete state.info.useitems;ui.render();assert.equal(progress().children[0],'0 / 8');assert.equal(progress().props['data-progress-source'],'unknown');
 });
@@ -78,7 +79,7 @@ test('overview task goals navigate separately without changing game state',()=>{
   assert(walk(disabled,node=>node.type==='button').every(node=>node.props.disabled));
 });
 
-test('overview single and multiple destinations keep read-only progress outside native navigation buttons',()=>{
+test('overview single and multiple destinations keep progress outside native navigation buttons',()=>{
   for(const [code,expectedAreas] of [['B131',['1-4']],['Bd7',['2-1','2-2','2-3','2-4','2-5']]]){
     const calls=[],state={questState:{known:true,tasks:[task(code)]}},before=JSON.stringify(state);
     const ui=harness({state,onNavigate:value=>calls.push(value)},{getController:()=>({getQuestGoalProgress:()=>1})});
@@ -606,6 +607,7 @@ test('goal progress distinguishes unknown, observed lower bounds and completed c
   observed=0;assert.equal(status().children[0],'0 / 5');
   observed=2;assert.equal(status().children[0],'2 / 5');assert.equal(status().props['data-complete'],false);assert.equal(status().props['data-progress'],'partial');
   assert.equal(status().props['aria-label'],'已观察目标进度至少 2/5');
+  assert.equal(status().props.title,undefined);assert.equal(status().props['data-tooltip'],undefined);
   observed=5;assert.equal(status().children[0],'5 / 5');assert.equal(status().props['data-complete'],true);assert.equal(status().props['data-progress'],'complete');
   observed=9;assert.equal(status().children[0],'5 / 5');assert.equal(observed,9);
 });

@@ -51,6 +51,7 @@ function displayGoalRows(task){
 
 module.exports=function createQuestSection(React,options={}){
   const h=React.createElement,rewardView=require('./quest_rewards')(React),badges=require('./quest_badges')(React),useWikiMenu=require('./quest_wiki_menu')(React);let nextContentId=0;
+  const useProgressEditor=require('./quest_progress_editor')(React);
   const toggleCardSpace=event=>{
     if(event.defaultPrevented||event.button!==undefined&&event.button!==0)return;
     const card=event.currentTarget,target=event.target?.nodeType===3?event.target.parentElement:event.target;
@@ -67,7 +68,8 @@ module.exports=function createQuestSection(React,options={}){
   return function QuestSection({state,slots,deckId,kind='normal',mapId,missionId,questState,selectedQuests=[],onToggleQuest,onClearQuests,onNavigateQuest,disabled=false,paused=false,calculating=false,defaultOpen=false,open:controlledOpen,onOpenChange,readOnly=false,listTasks,countTasks,sauryUiEnabled=true}){
     const [internalOpen,setOpen]=React.useState(!!defaultOpen),open=controlledOpen===undefined?internalOpen:!!controlledOpen;
     const active=useQuestActivity(React,open?options.subscribe:null,paused);
-    const wiki=useWikiMenu({enabled:open&&active,openExternal:options.openExternal,getController:options.getController});
+    const editor=useProgressEditor({enabled:open&&active&&!disabled&&!calculating&&!readOnly,getController:options.getController,state});
+    const wiki=useWikiMenu({enabled:open&&active,openExternal:options.openExternal,getController:options.getController,progressAction:editor.action});
     const view=React.useRef(null),summaryRef=React.useRef(null);
     const displayQuestState=questState??state?.questState;
     const contentId=React.useRef(null);if(!contentId.current)contentId.current=`paa-quest-content-${++nextContentId}`;
@@ -84,7 +86,7 @@ module.exports=function createQuestSection(React,options={}){
     const unavailable=incomplete&&displayQuestState?.known!==true;
     const tasks=ready&&Array.isArray(related.tasks)?related.tasks.filter(task=>task&&[1,2,3].includes(Number(task.state))&&(sauryUiEnabled||!require('./saury_visibility').isSauryTask(task)))
       .sort((a,b)=>Number(b.state)-Number(a.state)):[];
-    const service=open?options.getController?.():null,counts=open&&tasks.length?service?.getQuestGoalProgressForTasks?.(tasks):null;
+    const service=open?options.getController?.():null,corrected=new Set(),counts=open&&tasks.length?service?.getQuestGoalProgressForTasks?.(tasks,corrected):null;
     const liveTasks=open||selectedQuests.length?new Map(taskSnapshot(state,displayQuestState).tasks.filter(row=>row&&Number.isSafeInteger(Number(row.api_no)))
       .map(row=>[Number(row.api_no),row])):new Map();
     let equipmentByName;
@@ -144,7 +146,9 @@ module.exports=function createQuestSection(React,options={}){
             return h('li',{key:index,'data-related':related?'true':'false'},body,
               fish?h('span',{className:'paa-quest-goal-progress','data-complete':fish.complete,'data-progress':fish.complete?'complete':fish.count>0?'partial':'none',
                 'aria-label':fish.known?t('秋刀鱼库存：{count} / {total}',fish):t('秋刀鱼库存待同步')},`${fish.known?fish.count:'—'} / ${fish.total}`):
-              amount?h('span',{className:'paa-quest-goal-progress','data-complete':n>=amount,'data-progress':n>=amount?'complete':n>0?'partial':'none','aria-label':n?t('已观察目标进度至少 {count}/{total}',{count:n,total:amount}):t('目标进度未确认'),...!n?{title:t('目标进度未确认')}:{}},`${n} / ${amount}`):null);
+              amount?h('span',{className:'paa-quest-goal-progress','data-complete':n>=amount,'data-progress':n>=amount?'complete':n>0?'partial':'none',
+                'aria-label':taskState===2&&corrected.has(`${task.id}:${key}`)?t('quest.progressLocal',{count:n,total:amount}):
+                  n?t('已观察目标进度至少 {count}/{total}',{count:n,total:amount}):t('目标进度未确认')},`${n} / ${amount}`):null);
           }))),
         rewardView({...task,rewards:rewardData},state,lookup));
     };
@@ -180,7 +184,7 @@ module.exports=function createQuestSection(React,options={}){
           !tasks.length?h('p',{className:'paa-quest-empty'},t('暂无可受领或进行中的相关任务')):
             h('div',{className:'paa-quest-list',role:'region','aria-label':t('相关任务要求'),tabIndex:0},...tasks.map(taskView))
       ]:[])),
-      wiki.element);
+      editor.element,wiki.element);
     return view.current;
   };
 };

@@ -29,6 +29,8 @@ function host(t){
       for(let turn=0;turn<6;turn++){
         owner.dirty=false;owner.index=0;owner.pending=[];owner.renders++;owner.tree=type(props);
         if(node)owner.tree.props.ref.current=node;
+        const dialog=find(owner.tree,n=>n.type==='dialog'&&n.props.className==='paa-quest-progress-editor');
+        if(dialog&&owner.dialog)dialog.props.ref.current=owner.dialog;
         for(const fn of owner.pending)fn();
         if(!owner.dirty)return owner.tree;
       }
@@ -44,6 +46,81 @@ function timers(t){
   t.mock.method(global,'setInterval',fn=>{active.add(fn);return fn;});t.mock.method(global,'clearInterval',fn=>active.delete(fn));
   return {active,tick(time){now=time;for(const fn of [...active])fn();}};
 }
+
+function progressEditor(t,kind,save,{code=({normal:'Bd7',manual:'Bd7',expedition:'D39',practice:'P317'})[kind],status=2,values=[]}={}){
+  const {React,mount}=host(t),state=fixture(),overview=kind==='manual';
+  const q=require('../../data/quests/requirements.json').quests.find(row=>row.code===code);
+  state.questState={known:true,tasks:[{api_no:q.ids[0],api_title:q.title,api_state:status,api_category:{B:2,C:3,D:4}[q.category]}]};
+  const service={beginQuestProgressEdit(task,view){
+    assert.equal(task.code,code);assert.equal(view,state);
+    return {counts:new Map(task.goals.map((g,i)=>[task.id+':'+g.key,values[i]??0])),save};
+  }};
+  const Component=require(overview?'../../src/ui/fleet/overview_quests':'../../src/ui/components/quest_section')(React,{getController:()=>service});
+  const props={kind,state,mapId:code==='Bq8'?'7-2':'2-2',missionId:kind==='expedition'?30:undefined,defaultOpen:true,
+    onToggleQuest:()=>assert.fail('unexpected preselection'),onNavigateQuest:()=>assert.fail('unexpected jump'),
+    listTasks:kind==='practice'?require('../../src/domain/quests/practice_quests').listPracticeQuests:undefined};
+  const ui=mount(Component,props),anchor={isConnected:true,closest:()=>null,focus(){this.focused=true;},getBoundingClientRect:()=>({left:10,top:20,width:100,height:60})};
+  const input={focus(){this.focused=true;},select(){this.selected=true;}};
+  ui.dialog={open:false,showModal(){this.open=true;},close(){this.open=false;},querySelector:()=>input};
+  const event={currentTarget:anchor,clientX:35,clientY:51,preventDefault(){},stopPropagation(){}};
+  const menu=keyboard=>{
+    const card=find(ui.tree,n=>n.type==='article');
+    if(keyboard)card.props.onKeyDown({...event,shiftKey:true,key:'F10',target:anchor});else card.props.onContextMenu(event);
+    ui.flush();assert(!ui.dialog.open);assert.equal(walk(ui.tree).filter(n=>n.type==='a'&&n.props.role==='menuitem').length,2);
+    return find(ui.tree,n=>n.type==='button'&&n.props.role==='menuitem');
+  };
+  const open=keyboard=>{menu(keyboard).props.onClick();ui.flush();assert(!find(ui.tree,n=>n.props.role==='menu'));assert(ui.dialog.open);};
+  const inputs=()=>walk(ui.tree).filter(n=>n.type==='input');
+  const submit=async values=>{
+    const elements=Object.fromEntries(inputs().map((n,i)=>[n.props.name,{...input,value:values[i]??n.props.defaultValue}]));
+    await find(ui.tree,n=>n.type==='form').props.onSubmit({...event,currentTarget:{elements}});ui.flush();return elements;
+  };
+  return {ui,props,menu,open,submit,inputs,event,anchor,input};
+}
+for(const kind of ['manual','normal','expedition','practice'])test(kind+' edits progress only through the task menu',async t=>{
+  const saved=[],{ui,open,submit,inputs,input,anchor}=progressEditor(t,kind,async changes=>{saved.push([...changes.values()]);return true;});
+  const status=find(ui.tree,n=>['paa-quest-goal-progress','paa-overview-goal-status'].includes(n.props.className));
+  for(const attr of ['title','data-tooltip','onPointerDown','onPointerUp','onClick','onContextMenu'])assert.equal(status.props[attr],undefined);
+  open();assert(input.focused&&input.selected);assert.equal(inputs()[0].props.defaultValue,'0');
+  assert.equal(inputs().length,kind==='practice'?5:1,'shared map targets use one field, separate goals use individual fields');
+  for(const value of ['','-1','1.5','1e0','999']){await submit([value]);assert(find(ui.tree,n=>n.props.role==='alert'));assert(ui.dialog.open);}
+  assert.deepEqual(saved,[]);await submit(['2']);assert.deepEqual(saved,[[2]]);assert(!ui.dialog.open&&anchor.focused);
+});
+test('Bq8 keeps both 7-2 phases and edits only changed fields in all three languages',async t=>{
+  const i18n=require('../../src/shared/i18n');t.after(()=>i18n.setLocale('zh-CN'));
+  for(const locale of i18n.SUPPORTED)for(const kind of ['manual','normal']){
+    i18n.setLocale(locale);const saves=[];
+    const {ui,menu,inputs,submit}=progressEditor(t,kind,async changes=>{saves.push(changes);return true;},{code:'Bq8',values:[3,1,0,2]});
+    const item=menu(true);assert.equal(text(item),i18n.t('quest.progressMenu'));item.props.onClick();ui.flush();
+    assert.deepEqual(inputs().map(n=>n.props.defaultValue),['3','1','0','2']);
+    const labels=walk(ui.tree).filter(n=>n.type==='label').map(text);assert.equal(labels.length,4);
+    for(const [i,part] of ['1-5','7-1','7-2 G','7-2 M'].entries())assert(labels[i].includes(part),labels[i]);
+    const keys=inputs().map(n=>n.props.name.slice(5));assert.equal(new Set(keys).size,4);
+    const fields=await submit(['1','1','4','3']);assert.equal(saves.length,0);assert(fields['goal-'+keys[2]].focused);
+    assert(inputs()[2].props['aria-invalid']);assert(!inputs()[0].props['aria-invalid']);
+    await submit(['1','1','2','3']);assert.equal(saves.length,1);assert.deepEqual([...saves[0]],[[keys[0],1],[keys[2],2],[keys[3],3]]);
+  }
+});
+test('task menu omits read-only counts; cancel, no changes and hidden pages never write',async t=>{
+  const noSave=()=>assert.fail('unexpected save');
+  for(const status of [1,3])assert.equal(progressEditor(t,'normal',noSave,{status}).menu(),undefined);
+  const {ui,props,open,submit,event}=progressEditor(t,'practice',noSave,{code:'P318'});
+  open();assert.equal(walk(ui.tree).filter(n=>n.type==='input').length,1,'equipped inventory stays read-only');
+  find(ui.tree,n=>n.type==='dialog').props.onCancel(event);ui.flush();assert(!ui.dialog.open);
+  open();await submit(['0']);assert(!ui.dialog.open);
+  open();ui.render(props,false);assert(!ui.dialog.open);ui.render(props,true);assert(!ui.dialog.open);
+});
+test('the progress editor reports stale edits and failed writes in each interface language',async t=>{
+  const i18n=require('../../src/shared/i18n');t.after(()=>i18n.setLocale('zh-CN'));
+  for(const [locale,title] of [['zh-CN','修改本地进度'],['zh-TW','修改本機進度'],['ja-JP','ローカル進捗を編集']]){
+    i18n.setLocale(locale);let attempt=0;
+    const {ui,open,submit}=progressEditor(t,'normal',async()=>{if(!attempt++)throw Error('write');return false;});
+    open();assert.equal(find(ui.tree,n=>n.type==='dialog').props['aria-label'],title);
+    await submit(['2']);assert.equal(text(find(ui.tree,n=>n.props.role==='alert')),i18n.t('quest.progressFailed'));
+    await submit(['1']);assert.equal(text(find(ui.tree,n=>n.props.role==='alert')),i18n.t('quest.progressStale'));
+    assert(find(ui.tree,n=>n.props.type==='submit').props.disabled);
+  }
+});
 
 test('page activity reaches only the visible idle subtree without changing page keys',()=>{
   const states=[];let cursor=0;

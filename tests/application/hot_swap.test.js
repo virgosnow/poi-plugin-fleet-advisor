@@ -287,6 +287,59 @@ test('the active service, reader, observer writes and a retained lease exclude c
   assert(gate.inspect().idle);assert.equal(f.window[TRANSFER],undefined);
 });
 
+test('a local quest edit is bound to the active session, task and cycle and drains before maintenance',async t=>{
+  const f=await host(t),service=f.service,session=service.observations,gate=f.running.getUpdateGate();
+  const q=require('../../data/quests/requirements.json').quests.find(row=>row.code==='Bd7');
+  const live={api_no:q.ids[0],api_title:q.title,api_category:2,api_state:2,api_progress_flag:1};
+  session.quest.acceptComplete([live],f.store);await session.writes.onIdle();
+  const view=session.view(),task=listOverviewQuests({state:view}).tasks[0],goal=task.goals[0];
+  const edit=(owner=service)=>{
+    const editor=owner.beginQuestProgressEdit(task,view);
+    return editor?value=>editor.save(new Map([[goal.key,value]])):null;
+  };
+  const save=edit();assert.equal(typeof save,'function');
+  assert.equal(service.beginQuestProgressEdit({...task,goals:[{...goal,count:99}]},view),null);
+  for(const value of [-1,1.5,'2',NaN,goal.count+1])assert.equal(await save(value),false);
+  const reserved=f.begin();assert.equal(edit(),null);await assert.rejects(save(1),{code:'BUSY'});reserved.release();
+  const notices=[];service.subscribe(e=>{if(e.type==='questProgress')notices.push(gate.inspect().reason);});
+  const writing=save(2);assert.throws(()=>gate.acquireUpdateGate(),{code:'BUSY'});assert(await writing);
+  assert.deepEqual(notices,['ui']);assert.equal(service.getQuestGoalProgress(task,goal),2);
+  assert.equal(await save(4),false);assert.equal(service.getQuestProgressError(),null);
+  const stale=edit(),clock=service.now;service.now=()=>clock()+86400000;
+  assert.equal(await stale(0),false);service.now=clock;
+  session.quest.acceptComplete([{...live,api_state:3}],f.store);assert.equal(await stale(0),false);
+  session.quest.acceptComplete([live],f.store);await session.writes.onIdle();
+  const tx=f.begin();await tx.run();tx.release();await f.ready();
+  assert.equal(f.service.getQuestGoalProgress(task,goal),2);await assert.rejects(stale(0),{code:'PLUGIN_OFFLINE'});
+  const beforeSwitch=edit(f.service);
+  f.store.info.basic.api_member_id=2;assert.equal(await beforeSwitch(1),false);
+  assert.equal(session.failure,null);assert.equal(live.api_progress_flag,1);
+});
+
+test('Bq8 saves changed objectives together without overwriting a concurrent observation on another row',async t=>{
+  const f=await host(t),{service}=f,session=service.observations,progress=service.questProgress;
+  const q=require('../../data/quests/requirements.json').quests.find(row=>row.code==='Bq8');
+  session.quest.acceptComplete([{api_no:q.ids[0],api_title:q.title,api_category:2,api_state:2}],f.store);await session.writes.onIdle();
+  const view=session.view(),task=listOverviewQuests({state:view}).tasks[0],[first,second,g,m]=task.goals;
+  const read=()=>task.goals.map(goal=>service.getQuestGoalProgress(task,goal));
+  const edit=()=>service.beginQuestProgressEdit(task,view),notices=[];
+  service.subscribe(e=>{if(e.type==='questProgress')notices.push(e.type);});
+  const dialog=edit();await progress.increment(view,task,second);
+  const writes=t.mock.method(progress,'persist');
+  assert.equal(await dialog.save(new Map([[first.key,3],['unknown',1]])),false);
+  assert.equal(await dialog.save(new Map([[first.key,3],[m.key,4]])),false);
+  assert.equal(await dialog.save(new Map([[first.key,3],[second.key,2]])),false);
+  assert.equal(writes.mock.callCount(),0);assert.deepEqual(read(),[0,1,0,0]);
+  assert(await dialog.save(new Map([[first.key,3],[m.key,2],[g.key,1]])));
+  assert.equal(writes.mock.callCount(),1);assert.deepEqual(notices,['questProgress']);assert.deepEqual(read(),[3,1,1,2]);
+  const {QuestProgress}=require('../../src/infrastructure/persistence/quest_progress');
+  const reopened=new QuestProgress(path.dirname(progress.file));
+  assert.deepEqual(task.goals.map(goal=>reopened.get(view,task,goal)),[3,1,1,2]);
+  const corrected=new Set();service.getQuestGoalProgressForTasks([task],corrected);
+  assert.equal(corrected.size,3);assert(!corrected.has(`${task.id}:${second.key}`));
+  await progress.increment(view,task,g);assert.deepEqual(read(),[3,1,2,2]);
+});
+
 for(const [outcome,failure] of [['commits on activation',null],['rolls back a failed preview','preview'],
   ['reverts the committed layout after startup fails','startup']])test(`schema 1 to 3 ${outcome} without losing passive observations`,async t=>{
   const f=await host(t,{legacy:true}),{options,ticket,run,release,report,log}=f.begin(),{session}=ticket;

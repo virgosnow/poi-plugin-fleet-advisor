@@ -5,7 +5,7 @@ const {createUiWork}=require('../update_work');
 
 // The workbenches and fleet overview share positioning, dismissal and trusted
 // external-browser handling, including when the task list is scrolled.
-module.exports=React=>function useQuestWikiMenu({enabled=true,openExternal,getController}={}){
+module.exports=React=>function useQuestWikiMenu({enabled=true,openExternal,getController,progressAction}={}){
   const h=React.createElement;
   const [menu,setMenu]=React.useState?React.useState(null):[null,()=>{}];
   const ref=React.useRef?React.useRef(null):{current:null};
@@ -42,7 +42,7 @@ module.exports=React=>function useQuestWikiMenu({enabled=true,openExternal,getCo
     const y=keyboard?rect.top+Math.min(24,rect.height):event.clientY;
     const win=anchor.ownerDocument?.defaultView;
     if(win?.CustomEvent&&Number.isFinite(x)&&Number.isFinite(y))anchor.dispatchEvent(new win.CustomEvent('paa-tooltip-pointer-guard',{bubbles:true,detail:{x,y}}));
-    setMenu({x,y,anchor,links:questWiki.links(task)});
+    setMenu({x,y,anchor,links:questWiki.links(task),edit:progressAction?.(task,anchor)});
   };
   const launch=createUiWork(getController)(async url=>{
     try{await questWiki.openExternal(url,openExternal);}
@@ -57,6 +57,8 @@ module.exports=React=>function useQuestWikiMenu({enabled=true,openExternal,getCo
       const items=[...event.currentTarget.querySelectorAll('[role=menuitem]')],index=items.indexOf(event.target);if(!items.length)return;
       event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?items.length-1:(index+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;
       items[next].focus({preventScroll:true});}},
+    menu.edit&&progressAction?h('button',{type:'button',role:'menuitem','aria-haspopup':'dialog',
+      onClick:()=>{setMenu(null);menu.edit();}},t('quest.progressMenu')):null,
     ...[['japanese','quest.wikiJapanese'],['chinese','quest.wikiChinese']].map(([key,label])=>h('a',{
       key,role:'menuitem',href:menu.links[key],target:'_blank',rel:'noopener noreferrer',
       onClick:event=>openLink(event,menu.links[key]),onAuxClick:event=>{if(event.button===1)openLink(event,menu.links[key]);}},t(label)))):null;

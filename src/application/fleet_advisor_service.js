@@ -10,7 +10,8 @@ const {Controller}=require('./controller');
 const {trackWork}=require('../infrastructure/update_gate');
 const {Snapshots,fingerprint,businessState,error}=snapshotModule;
 const {validateSchemeShape}=require('./scheme_validation');
-const {QuestProgress}=require('../infrastructure/persistence/quest_progress');
+const {QuestProgress,accountKey,cycle}=require('../infrastructure/persistence/quest_progress');
+const {listOverviewQuests,canEditQuestGoal}=require('../domain/quests/quest_overview');
 const {QuestProgressObserver}=require('../infrastructure/quests/quest_progress_observer');
 const {contract}=require('./contract');
 const {evaluateCandidate,RULE_VERSION}=require('../domain/fleet/fleet_metrics');
@@ -326,7 +327,41 @@ class FleetAdvisorService {
     const read=typeof this.readQuests==='function'?await this.readQuests():{status:'unavailable'};
     return questQueries.queryQuests(read,args,this.now());
   }
-  getQuestGoalProgressForTasks(tasks){return this.questProgress.getMany(this.getStore(),tasks);}
+  getQuestGoalProgressForTasks(tasks,corrected){return this.questProgress.getMany(this.getStore(),tasks,corrected);}
+  // Snapshot just this task. Re-resolve inside the write queue so a stale
+  // dialog cannot overwrite a new session or another task with the same ID.
+  beginQuestProgressEdit(displayed,view){
+    const session=this.observations,identity=session?.identity?.(),account=accountKey(view);
+    const rows=displayed.goals.filter(goal=>canEditQuestGoal(displayed,goal));
+    if(!identity||!account||!rows.length||new Set(rows.map(row=>row.key)).size!==rows.length)return null;
+    const {id,gameTitle}=displayed,code=displayed.code||displayed.progressCode;
+    const start=this.now(),period=cycle(displayed.period,start);
+    const resolve=()=>{
+      if(this.disposed||!this.activated||this.updateGate?.isHeld||this.activeJobId||this.controller.running||session.identity()!==identity)return null;
+      const store=this.getStore(),now=this.now();
+      if(accountKey(store)!==account||!session.quest.hasFreshComplete(store))return null;
+      const task=listOverviewQuests({state:store,now}).tasks.find(row=>row.id===id);
+      if(!task||task.gameTitle!==gameTitle||(task.code||task.progressCode)!==code||cycle(task.period,now)!==period)return null;
+      const goals=task.goals.filter(goal=>canEditQuestGoal(task,goal));
+      if(goals.length!==rows.length||rows.some(row=>!goals.some(g=>g.key===row.key&&g.count===row.count)))return null;
+      return {store,task};
+    };
+    const current=resolve();if(!current)return null;
+    const counts=this.questProgress.getMany(current.store,[current.task]);
+    const expected=new Map(rows.map(goal=>[goal.key,counts.get(`${id}:${goal.key}`)]));
+    const save=async changes=>this.trackUpdateWork(async()=>{
+      if(!(changes instanceof Map)||!changes.size)return false;
+      const updates=[];
+      for(const [key,value] of changes){
+        if(!expected.has(key))return false;
+        updates.push({key,value,expected:expected.get(key)});
+      }
+      const saved=await this.questProgress.correct(resolve,updates,start);
+      if(saved&&!this.disposed)this.emit({type:'questProgress'});
+      return saved;
+    },'ui');
+    return {counts,save};
+  }
   getQuestProgressError(){return this.questProgress.error||this.questProgress.lastError;}
   reconcileQuestProgress(rows){
     try{

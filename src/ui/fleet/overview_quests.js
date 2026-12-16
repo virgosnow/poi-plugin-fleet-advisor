@@ -15,10 +15,12 @@ const {rewardOwnedCount,rewardItemId}=require('../models/reward_inventory');
 const useQuestActivity=require('../components/quest_activity');
 module.exports=function createOverviewQuests(React,{getController,subscribe=()=>()=>{},openExternal}={}){
   const h=React.createElement,rewardView=require('../components/quest_rewards')(React),badges=require('../components/quest_badges')(React),useWikiMenu=require('../components/quest_wiki_menu')(React);
+  const useProgressEditor=require('../components/quest_progress_editor')(React);
   function OverviewQuests({state,questState,sourceFleet=1,onNavigate,disabled=false,paused=false,sauryUiEnabled=true}){
     const active=useQuestActivity(React,subscribe,paused);
     const [category,setCategory]=React.useState?React.useState('B'):['B',()=>{}];
-    const wiki=useWikiMenu({enabled:active&&!disabled,openExternal,getController});
+    const editor=useProgressEditor({enabled:active&&!disabled,getController,state});
+    const wiki=useWikiMenu({enabled:active&&!disabled,openExternal,getController,progressAction:editor.action});
     const view=React.useRef?React.useRef(null):{current:null};
     const list=()=>active?listOverviewQuests({state,questState}):null;
     const result=React.useMemo?React.useMemo(list,[active,state,questState]):list();
@@ -31,7 +33,7 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
     const tasks=sauryUiEnabled?result.tasks:result.tasks.filter(task=>!require('../components/saury_visibility').isSauryTask(task));
     const taskCategory=task=>['B','C','D','F'].includes(task.category)?task.category:'other';
     const visibleTasks=tasks.filter(task=>taskCategory(task)===category);
-    const counts=visibleTasks.length?service?.getQuestGoalProgressForTasks?.(visibleTasks):null;
+    const corrected=new Set(),counts=visibleTasks.length?service?.getQuestGoalProgressForTasks?.(visibleTasks,corrected):null;
     let equipmentByName;
     const lookup=name=>{if(!equipmentByName){equipmentByName=new Map();for(const [id,row] of Object.entries(state?.const?.$equips||{}))if(row?.api_name&&!equipmentByName.has(row.api_name))equipmentByName.set(row.api_name,row.api_id?row:{...row,api_id:Number(id)});}return equipmentByName.get(name);};
     const goalView=(task,goal,index)=>{
@@ -40,13 +42,15 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
       const count=task.state===3?goal.count:Number.isSafeInteger(observed)?Math.max(0,Math.min(observed,goal.count)):0;
       const hasCount=Number.isSafeInteger(goal.count)&&goal.count>0,complete=hasCount&&count>=goal.count;
       const progressText=`${count} / ${goal.count}`;
-      const progressDescription=complete?t('已观察目标进度 {count}/{total}',{count,total:goal.count}):
+      let label=goal.kind?questDisplay.structuredGoal(goal,task.period):goal.label==='目标条件待确认'?t('目标条件待确认'):questDisplay.goal(goal.label,!!goal.key||goal.known===true);
+      if(hasCount)label=label.replace(/\s+\d+(?:次|回)$/,'');
+      const manual=task.state===2&&corrected.has(`${task.id}:${goal.key}`);
+      const progressDescription=manual?t('quest.progressLocal',{count,total:goal.count}):complete?t('已观察目标进度 {count}/{total}',{count,total:goal.count}):
         count>0?t('已观察目标进度至少 {count}/{total}',{count,total:goal.count}):t('目标进度未确认');
       const status=fish?h('span',{className:'paa-overview-goal-status','data-complete':fish.complete,'data-progress':fish.complete?'complete':fish.count>0?'partial':'none',
         'data-progress-source':fish.known?(fish.placement?'equipment':'inventory'):'unknown','aria-label':fish.known?t(saury?'秋刀鱼库存：{count} / {total}':fish.placement?'当前装备：{count} / {total}':'当前持有：{count} / {total}',fish):t(saury?'秋刀鱼库存待同步':'库存待同步')},`${fish.known?fish.count:0} / ${fish.total}`):
         hasCount?h('span',{className:'paa-overview-goal-status','data-complete':complete,'data-progress':complete?'complete':count>0?'partial':'none',
-        'data-progress-source':count>0?'observed':'unknown','aria-label':progressDescription,
-        ...count>0&&!complete?{title:t('根据已观察到的记录，实际进度可能更高')}:count===0?{title:t('目标进度未确认')}:{}},progressText):null;
+        'data-progress-source':manual?'manual':count>0?'observed':'unknown','aria-label':progressDescription},progressText):null;
       const button=(destination,label,key,showStatus=false)=>{
         label=questDisplay.navigationLabel(label,destination,goal);
         const area=String(label).match(/^(\d+-\d+)(.*)$/);
@@ -55,8 +59,6 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
         'aria-label':t('{label}：前往{destination}并预选{title}{progress}',{label,destination:t(destination.kind==='normal'?'海域':destination.kind==='practice'?'演习':'远征'),title:task.title,progress:showStatus&&hasCount?`，${progressDescription}`:''})},
         h('span',{className:'paa-overview-target-label'},area?h(React.Fragment||'span',null,h('strong',null,area[1]),area[2]):label));
       };
-      let label=goal.kind?questDisplay.structuredGoal(goal,task.period):goal.label==='目标条件待确认'?t('目标条件待确认'):questDisplay.goal(goal.label,!!goal.key||goal.known===true);
-      if(hasCount)label=label.replace(/\s+\d+(?:次|回)$/,'');
       const content=choices.length===1?button(choices[0],choices[0].suggested?`${label}（${questDisplay.destination(choices[0])}）`:label,index,true):
         choices.length>1?h(React.Fragment||'span',null,h('span',{className:'paa-overview-goal-label'},label),
           h('div',{className:'paa-overview-quest-choices'},...choices.map((destination,i)=>button(destination,questDisplay.destination(destination),i)))):
@@ -113,10 +115,11 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
               const inventory=cost.kind==='equipment'?factoryEquipmentProgress(cost,state):null;
               return {label,known:true,destinations:[],inventory:inventory||{count:known?value:0,total:cost.quantity,known,complete:known&&value>=cost.quantity}};
             });
+            const openMenu=(event,keyboard)=>wiki.open(event,{...task,goals:visibleGoals},keyboard);
             return h('article',{key:task.id,className:'paa-overview-quest','data-quest-id':task.id,tabIndex:disabled?-1:0,'aria-haspopup':'menu',
-              onContextMenu:event=>wiki.open(event,task),
+              onContextMenu:event=>openMenu(event),
               onKeyDown:event=>{if(event.target?.closest?.('button,a,input,select,textarea'))return;
-                if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10')wiki.open(event,task,true);}},
+                if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10')openMenu(event,true);}},
               h('div',{className:'paa-overview-quest-header'},
                 h('div',{className:'paa-overview-quest-heading'},periodBadge,h('h4',titleTooltip(task.description,{plain:true,number,hasBadge:!!periodBadge}),task.title)),
                 h('div',{className:'paa-overview-quest-meta'},badges.status(task.state))),
@@ -139,7 +142,7 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
                 h('div',{className:'paa-quest-goals'},h('span',{className:'paa-quest-row-label'},t('目标')),
                   h('div',null,!structured&&currentFleet?.preserveDescription&&(referenceDescription||task.description)?h('div',{className:'paa-overview-game-description'},referenceDescription||task.description):null,
                   h('ul',{className:'paa-overview-task-goals','aria-label':t('任务行动目标')},...visibleGoals.map((goal,index)=>goalView(task,goal,index)),...structuredGoals.map((goal,index)=>goalView(task,goal,task.goals.length+index)),...preparation&&!currentFleet?.preserveDescription?[goalView(task,preparation,task.goals.length)]:[]))):null,
-              rewardView(task,state,lookup));})))),wiki.element);
+              rewardView(task,state,lookup));})))),editor.element,wiki.element);
     return view.current;
   };
   return React.memo?React.memo(OverviewQuests):OverviewQuests;

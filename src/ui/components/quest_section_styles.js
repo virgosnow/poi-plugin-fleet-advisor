@@ -108,8 +108,9 @@ module.exports=`
 .paa .paa-quest-item[aria-disabled=true]{cursor:default}
 .paa .paa-quest-item button:disabled,.paa .paa-quest-item button:disabled *{cursor:default}
 .paa .paa-quest-wiki-menu{position:fixed;inset:auto;margin:0;padding:5px;min-width:144px;max-width:calc(100vw - 16px);border:1px solid var(--paa-line);border-radius:8px;background:var(--paa-card);color:var(--paa-text);box-shadow:0 8px 24px #0006;z-index:10002}
-.paa .paa-quest-wiki-menu a{display:block;padding:6px 10px;border-radius:5px;color:var(--paa-text);font-size:12px;line-height:20px;text-decoration:none;white-space:nowrap;cursor:pointer}
-.paa .paa-quest-wiki-menu a:hover,.paa .paa-quest-wiki-menu a:focus-visible{background:var(--paa-soft);color:var(--paa-accent);outline:none}
+.paa .paa-quest-wiki-menu [role=menuitem]{display:block;width:100%;padding:6px 10px;border:0;border-radius:5px;color:var(--paa-text);font-size:12px;line-height:20px;text-align:left;text-decoration:none;white-space:nowrap;cursor:pointer}
+.paa .paa-quest-wiki-menu [role=menuitem]:is(:hover,:focus-visible){background:var(--paa-soft);color:var(--paa-accent);outline:none}
+.paa .paa-quest-wiki-menu button+a{margin-top:7px;position:relative}.paa .paa-quest-wiki-menu button+a::before{content:'';position:absolute;inset:-4px 5px auto;border-top:1px solid var(--paa-line)}
 .paa .paa-workbench[data-kind] .paa-quest-meta{align-items:center}
 .paa .paa-workbench[data-kind] .paa-quest-state{font-size:11px;line-height:19px}
 .paa .paa-workbench[data-kind] .paa-quest-heading{margin:0 0 8px}
@@ -126,6 +127,16 @@ module.exports=`
 .paa .paa-quest-item .paa-quest-goals li{align-items:flex-start}
 .paa .paa-quest-item .paa-quest-goals>ul{gap:6px}
 .paa .paa-overview-goal-status,.paa .paa-quest-goal-progress{position:relative;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-width:62px;min-height:20px;padding:0 17px;border:1px solid var(--paa-line);border-radius:5px;background:color-mix(in srgb,var(--paa-soft) 50%,transparent);color:var(--paa-muted);font-size:12px;line-height:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.paa .paa-quest-progress-editor{width:min(320px,calc(100vw - 24px));max-height:calc(100vh - 24px);margin:auto;padding:0;border:1px solid var(--paa-line);border-radius:10px;box-shadow:0 16px 60px #0006;background:var(--paa-card);color:var(--paa-text);font:inherit;overflow-wrap:anywhere}
+.paa-quest-progress-editor::backdrop{background:#07101a80}
+.paa-quest-progress-editor form{display:flex;flex-direction:column;max-height:calc(100vh - 26px);padding:14px 16px;gap:10px}
+.paa .paa-progress-heading h3{font-size:15px;line-height:20px}.paa .paa-progress-heading p{color:var(--paa-muted);font-size:12px;line-height:17px;margin-top:4px}
+.paa-progress-rows{min-height:0;overflow-y:auto;overscroll-behavior:contain;border-block:1px solid var(--paa-line);padding:4px 0}
+.paa-progress-rows label{display:grid;grid-template-columns:minmax(0,1fr) 48px 4ch;column-gap:8px;align-items:center;padding:4px 0;font-variant-numeric:tabular-nums;line-height:18px}
+.paa .paa-progress-rows input{width:48px;height:28px;min-height:0;padding:3px 5px;border-radius:5px;text-align:center;font-variant-numeric:tabular-nums}
+.paa .paa-progress-rows input[aria-invalid=true]{border-color:var(--paa-bad)}.paa-progress-limit{white-space:nowrap;color:var(--paa-muted)}
+.paa-quest-progress-editor .paa-error{grid-column:1/-1;font-size:12px}.paa-progress-actions{display:flex;justify-content:flex-end;gap:8px}
+.paa .paa-progress-actions button{min-height:28px;padding:3px 13px;font-size:13px;line-height:20px}
 .paa .paa-overview-goal-status[data-progress=partial],.paa .paa-quest-goal-progress[data-progress=partial]{color:#236fae}
 :is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa :is(.paa-overview-goal-status,.paa-quest-goal-progress)[data-progress=partial]{color:#70bdff}
 .paa .paa-overview-goal-status[data-complete=true],.paa .paa-quest-goal-progress[data-complete=true]{color:var(--paa-good)}

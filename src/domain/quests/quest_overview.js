@@ -186,4 +186,13 @@ function listOverviewQuests({state,questState,now=Date.now()}={}){
   tasks.sort((a,b)=>a.id-b.id);
   return {status:'ready',tasks};
 }
-module.exports={listOverviewQuests,destinations,missionId,rewards,gameDescription};
+// Only cumulative actions have a local count. Inventory, equipment and fleet
+// checks must always follow the current game state, even if they have a key.
+const actions=new Set(['battle','bossWin','departSortie','sinkEnemy','reachGoal','reachNode','mapGaugeClear','battleWin',
+  'sortie','bossReach','practice','practiceWin','expeditionDepart','expeditionReturn']);
+const otherActions=new Set(['supply','repair','create_ship','create_item','destroy_ship','destory_item','remodel_item','remodel_ship']);
+function canEditQuestGoal(task,goal){
+  return task?.state===2&&!!(task.code||task.progressCode)&&!!goal?.key&&Number.isSafeInteger(goal.count)&&goal.count>0&&
+    (actions.has(goal.kind)||otherActions.has(goal.otherEvent));
+}
+module.exports={listOverviewQuests,destinations,missionId,rewards,gameDescription,canEditQuestGoal};

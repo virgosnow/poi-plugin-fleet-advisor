@@ -2,6 +2,14 @@
 // Compact, presentation-only copy. Keep identifiers and game names unchanged.
 const {registerCatalog}=require('../../shared/i18n');
 const entries={
+  'quest.progressMenu': ['修改进度','進捗を編集','修改進度'],
+  'quest.progressEdit': ['修改本地进度','ローカル進捗を編集','修改本機進度'],
+  'quest.progressLocal': ['本地修正进度 {count}/{total}','修正後の進捗 {count}/{total}','本機修正進度 {count}/{total}'],
+  'quest.progressRange': ['请输入 0 到 {total} 之间的整数','0～{total} の整数を入力してください','請輸入 0 到 {total} 之間的整數'],
+  'quest.progressStale': ['无法核对当前进度，请同步任务后重新编辑。','現在の進捗を確認できません。任務の同期後にもう一度編集してください。','無法核對目前進度，請同步任務後重新編輯。'],
+  'quest.progressFailed': ['未能保存本地进度，请稍后重试。','進捗を保存できませんでした。しばらくしてから再度お試しください。','未能儲存本機進度，請稍後再試。'],
+  'quest.progressSave': ['保存','保存','儲存'],
+  'quest.progressCancel': ['取消','キャンセル','取消'],
   'quest.wikiMenu': ['查看任务详情','任務の詳細を見る','查看任務詳情'],
   'quest.wikiJapanese': ['日文 Wiki','日本語 Wiki','日文 Wiki'],
   'quest.wikiChinese': ['中文 Wiki','中国語 Wiki','中文 Wiki'],

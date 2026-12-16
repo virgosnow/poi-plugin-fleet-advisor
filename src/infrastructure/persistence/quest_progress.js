@@ -49,6 +49,24 @@ function cycle(period,now){
 // weekly, or one-time lifecycle. Other goals retain their original cycle.
 const goalCycle=(goal,now)=>goal?.withinDay===true||goal?.within==='sameDay'?cycle('daily',now):null;
 
+// A correction is an independent counter, not an offset: the observation may
+// already be capped when the player lowers the displayed count.
+function correction(row,goal,day){
+  const entry=row?.manual?.[goal.key];
+  if(!Number.isSafeInteger(entry?.value)||entry.value<0||entry.value>goal.count)return null;
+  if(day&&entry.day!==day&&!(goal.latchUntilMonthlyReset&&entry.value===goal.count))return 0;
+  return entry.value;
+}
+function readCount(store,task,goal,row,now,corrected,observedOnly=false){
+  const equipped=equippedGoalCount(store,task,goal);if(equipped!==null)return equipped;
+  if(!row)return 0;
+  const day=goalCycle(goal,now),manual=observedOnly?null:correction(row,goal,day);
+  if(manual!==null){corrected?.add(`${task.id}:${goal.key}`);return manual;}
+  const latched=goal.latchUntilMonthlyReset===true&&Number(row.goals?.[goal.key])>=goal.count;
+  if(day&&row.goalCycles?.[goal.key]!==day&&!latched)return 0;
+  const n=observedGoalValue(task,goal,row);
+  return Number.isSafeInteger(n)&&n>0?Math.min(n,goal.count):0;
+}
 const isMap=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 function readRecord(file){
   const body=fs.readFileSync(file,'utf8'),saved=JSON.parse(body);
@@ -123,27 +141,42 @@ class QuestProgress {
       await this.persist(this.records,snapshots);this.snapshots=snapshots;return true;
     });
   }
-  get(store,task,goal){
-    const equipped=equippedGoalCount(store,task,goal);if(equipped!==null)return equipped;
-    const account=accountKey(store),row=account&&this.records[account]?.[task.code||task.progressCode];
-    const inferred=0;
-    if(!row||row.cycle!==cycle(task.period,this.now())||row.id!==task.id)return inferred;
-    const day=goalCycle(goal,this.now()),latched=goal.latchUntilMonthlyReset===true&&Number(row.goals?.[goal.key])>=goal.count;
-    if(day&&row.goalCycles?.[goal.key]!==day&&!latched)return inferred;
-    const n=observedGoalValue(task,goal,row);return Math.max(inferred,Number.isSafeInteger(n)&&n>0?Math.min(n,goal.count):0);
+  get(store,task,goal,{observedOnly=false}={}){
+    const now=this.now(),account=accountKey(store),row=account&&this.records[account]?.[task.code||task.progressCode];
+    const valid=row&&row.id===task.id&&row.cycle===cycle(task.period,now);
+    return readCount(store,task,goal,valid?row:null,now,null,observedOnly);
   }
-  getMany(store,tasks){
+  getMany(store,tasks,corrected){
     const account=accountKey(store),now=this.now(),entries=account?this.records[account]||{}:{},result=new Map();
     for(const task of tasks||[]){
       const row=entries[task.code||task.progressCode],valid=row&&row.id===task.id&&row.cycle===cycle(task.period,now);
-      for(const goal of task.goals||[])if(goal.key){
-        const equipped=equippedGoalCount(store,task,goal);if(equipped!==null){result.set(`${task.id}:${goal.key}`,equipped);continue;}
-        const day=goalCycle(goal,now),latched=valid&&goal.latchUntilMonthlyReset===true&&Number(row.goals?.[goal.key])>=goal.count;
-        const value=valid&&(!day||row.goalCycles?.[goal.key]===day||latched)&&observedGoalValue(task,goal,row);
-        result.set(`${task.id}:${goal.key}`,Number.isSafeInteger(value)&&value>0?Math.min(value,goal.count):0);
-      }
+      for(const goal of task.goals||[])if(goal.key)
+        result.set(`${task.id}:${goal.key}`,readCount(store,task,goal,valid?row:null,now,corrected));
     }
     return result;
+  }
+  correct(resolve,updates,start){
+    return this.enqueue(async()=>{
+      // Validate only changed rows, after earlier observations settle. Build a
+      // private patch first: a stale or invalid row must reject the whole edit.
+      const current=resolve();if(!current)return false;
+      const {store,task}=current,account=accountKey(store),code=task.code||task.progressCode;
+      const now=this.now(),period=cycle(task.period,now),patch={};
+      if(!account||!code||!updates.length||period!==cycle(task.period,start))return false;
+      const tasks=this.records[account]||{},old=tasks[code];
+      const row=old?.id===task.id&&old.cycle===period?{...old}:{id:task.id,cycle:period,goals:{}};
+      for(const {key,expected,value} of updates){
+        const goal=task.goals.find(item=>item.key===key);
+        if(!goal||!key||Object.hasOwn(patch,key)||!Number.isSafeInteger(value)||value<0||value>goal.count||
+          readCount(store,task,goal,row,now)!==expected||goalCycle(goal,now)!==goalCycle(goal,start))return false;
+        patch[key]={value,day:goalCycle(goal,now)};
+      }
+      if(this.error)throw Error(this.error);
+      row.manual={...row.manual,...patch};
+      if([0,1,2].includes(task.progressFlag))row.flag=task.progressFlag;
+      const records={...this.records,[account]:{...tasks,[code]:row}};
+      await this.persist(records);this.records=records;return true;
+    });
   }
   increment(store,task,goal){
     return this.incrementMany(store,[{task,goal}]);
@@ -167,6 +200,10 @@ class QuestProgress {
         if([0,1,2].includes(task.progressFlag)&&(![0,1,2].includes(row.flag)||task.progressFlag>row.flag)){row.flag=task.progressFlag;changed=true;}
         const before=observedGoalValue(task,goal,row),next=Math.min(goal.count,before+amount);
         if(next!==before){row.goals[goal.key]=next;changed=true;}
+        const manual=correction(row,goal,day);
+        if(manual!==null&&manual<goal.count){
+          row.manual[goal.key]={value:Math.min(goal.count,manual+amount),day};changed=true;
+        }
         tasks[code]=row;
       }
       if(!changed)return false;
@@ -185,7 +222,7 @@ class QuestProgress {
         const actual=observed.find(item=>item.id===row.id);if(!actual)continue;
         if(actual.state===3)continue;
         if(![0,1,2].includes(actual.flag))continue;
-        if([0,1,2].includes(row.flag)&&actual.flag<row.flag){row.goals={};changed=true;}
+        if([0,1,2].includes(row.flag)&&actual.flag<row.flag){row.goals={};delete row.manual;changed=true;}
         if(row.flag!==actual.flag){row.flag=actual.flag;changed=true;}
       }
       if(!Object.keys(tasks).length)delete records[account];
