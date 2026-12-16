@@ -11,7 +11,7 @@ function fixture(){
 }
 test('full runtime manifest includes new assets and metadata, verifies copies and rolls back exact files',()=>{
   const f=fixture(),s=F.prepare(f.source,f.installed);
-  assert.equal(s.files.length,3);F.apply(s);
+  assert.equal(s.files.length,3);F.apply(s,s.digest);
   assert.match(fs.readFileSync(path.join(f.installed,'index.js'),'utf8'),/version:2/);
   assert(fs.existsSync(path.join(f.installed,'data/new.json')));F.restore(s);
   assert.match(fs.readFileSync(path.join(f.installed,'index.js'),'utf8'),/version:1/);
@@ -29,9 +29,57 @@ test('out of tree manifests and application data are refused',()=>{
 });
 test('file drift aborts before copying and rollback does not overwrite the new external edit',()=>{
   const f=fixture(),s=F.prepare(f.source,f.installed);fs.writeFileSync(path.join(f.installed,'index.js'),'external edit');
-  assert.throws(()=>F.apply(s),/changed during preparation/);F.restore(s);assert.equal(fs.readFileSync(path.join(f.installed,'index.js'),'utf8'),'external edit');assert.deepEqual(s.written,[]);
+  assert.throws(()=>F.apply(s,s.digest),/changed during preparation/);F.restore(s);assert.equal(fs.readFileSync(path.join(f.installed,'index.js'),'utf8'),'external edit');assert.deepEqual(s.written,[]);
 });
 
+test('approval binds roots, file contents, destination state and complete manifest',()=>{
+  const f=fixture(),s=F.prepare(f.source,f.installed);
+  assert.match(s.digest,/^[a-f0-9]{64}$/);assert.equal(F.prepare(f.source,f.installed).digest,s.digest);
+  const other=fixture();assert.notEqual(F.prepare(other.source,other.installed).digest,s.digest);
+  for(const expected of [undefined,'bad','0'.repeat(64)])assert.throws(()=>F.apply(s,expected),/digest/);
+  assert.deepEqual(s.written,[]);
+  fs.writeFileSync(path.join(f.source,'data/added.json'),'{}');
+  assert.throws(()=>F.apply(s,s.digest),/changed during preparation/);
+  assert.deepEqual(s.written,[]);assert.match(fs.readFileSync(path.join(f.installed,'index.js'),'utf8'),/version:1/);
+});
+test('source edits, removals and destination additions invalidate approval',()=>{
+  for(const change of [
+    f=>fs.writeFileSync(path.join(f.source,'index.js'),'module.exports=3;'),
+    f=>fs.unlinkSync(path.join(f.source,'data/new.json')),
+    f=>fs.writeFileSync(path.join(f.installed,'data/new.json'),'external')
+  ]){
+    const f=fixture(),s=F.prepare(f.source,f.installed);change(f);
+    assert.throws(()=>F.apply(s,s.digest),/changed during preparation/);assert.deepEqual(s.written,[]);
+  }
+});
+test('partial copy failure restores previous bytes and removes newly copied files',()=>{
+  const f=fixture(),s=F.prepare(f.source,f.installed),rename=fs.renameSync;
+  try {
+    fs.renameSync=function(from,to){
+      if(to===path.join(f.installed,'index.js'))throw Error('injected copy failure');
+      return rename.call(this,from,to);
+    };
+    assert.throws(()=>F.apply(s,s.digest),/injected copy failure/);
+  } finally {fs.renameSync=rename;}
+  assert.deepEqual(fs.readdirSync(f.installed).filter(name=>name.endsWith('.tmp')),[]);
+  F.restore(s);
+  assert.equal(fs.readFileSync(path.join(f.installed,'index.js'),'utf8'),'module.exports={version:1};');
+  assert(!fs.existsSync(path.join(f.installed,'data/new.json')));
+});
+test('rollback refuses a later external edit before restoring any other files',()=>{
+  const f=fixture(),s=F.prepare(f.source,f.installed);F.apply(s,s.digest);
+  fs.writeFileSync(path.join(f.installed,'index.js'),'external edit');
+  assert.throws(()=>F.restore(s),/External change/);
+  assert.equal(fs.readFileSync(path.join(f.installed,'index.js'),'utf8'),'external edit');
+  assert(fs.existsSync(path.join(f.installed,'data/new.json')));
+});
+test('mutating snapshot bytes cannot bypass digest or poison rollback',()=>{
+  for(const field of ['data','before']){
+    const f=fixture(),s=F.prepare(f.source,f.installed),item=s.files.find(x=>x.name==='index.js');
+    item[field]=Buffer.from('tampered').toString('base64');
+    assert.throws(()=>F.apply(s,s.digest),/digest/);assert.deepEqual(s.written,[]);
+  }
+});
 test('hot updates exclude development sea-map PNGs but retain metadata and common symbols',()=>{
   const f=fixture(),maps=path.join(f.source,'data/sortie/maps');fs.mkdirSync(maps,{recursive:true});
   for(const name of ['1-1.png','5-6.png','map_common.png','index.json','.npmignore'])
