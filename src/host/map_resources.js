@@ -29,7 +29,7 @@ function requestResource(net,session,url,timeoutMs=15000){
 }
 
 function hostRemote(){try{return require('@electron/remote');}catch(error){return require('electron').remote;}}
-function createPoiMapResources({remote=hostRemote(),directory=path.join(os.homedir(),'.poi-plugin-fleet-advisor','map-cache')}={}){
+function createPoiMapResources({remote=hostRemote(),directory=path.join(os.homedir(),'.poi-plugin-fleet-advisor','map-cache'),updateGate}={}){
   let modern,config,cacheDirectory;
   try{modern=remote.require('./lib/kcs-resource').readKcsResource;}catch(error){/* Older poi. */}
   try{config=remote.require('./lib/config');cacheDirectory=config.get('poi.misc.cache.path',remote.getGlobal('DEFAULT_CACHE_PATH'));}catch(error){/* No shared disk cache. */}
@@ -45,7 +45,7 @@ function createPoiMapResources({remote=hostRemote(),directory=path.join(os.homed
     if(buffer.length>MAX_BYTES)throw Error('海图资源过大');
     return buffer;
   };
-  return new MapResourceCache({directory,fetchResource,readResource:async(resource,ip)=>{
+  return new MapResourceCache({directory,updateGate,fetchResource,readResource:async(resource,ip)=>{
     // Never reconfigure poi's resource handlers or intercept game requests.
     if(typeof modern==='function')return modern(resource,ip);
     if(typeof cacheDirectory==='string'){

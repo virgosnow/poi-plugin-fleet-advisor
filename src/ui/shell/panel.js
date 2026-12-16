@@ -11,9 +11,12 @@ registerCatalog('ja',shellCatalog.ja);registerCatalog('zh-TW',shellCatalog.zhTW)
 const createWorkbench=require('../workbench/workbench');
 const useNavigationMotion=require('./navigation_motion');
 const useExecutionFeedbackPosition=require('../components/execution_feedback_position');
+const {createUiWork,isUpdatePaused,useUpdatePaused}=require('../update_work');
+const {copyText}=require('../components/copy_text');
 const MIN_FAILURE_PRESENTATION_MS=500;
 // React comes from poi's entry point, keeping a single host React instance.
 module.exports=function createPanel(React,{getController,getStore,subscribe,appendLog,getMcpStatus,setMcpEnabled,setMcpHttpPort,setQuestPageActive}){
+  const work=createUiWork(getController);
   const log=entry=>{try{if(appendLog)appendLog(entry);}catch(e){}};
   const h=React.createElement,settingFeedback=require('../settings/settings_feedback');
   const activity=require('../components/page_activity').pageActivity(React);
@@ -43,10 +46,12 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     const tooltipRoot=React.useRef(null),feedbackOverlay=React.useRef(null),resetInFlight=React.useRef(false);
     useTooltip(React,tooltipRoot,mode,getStore);
     useNavigationMotion(React,tooltipRoot,mode);
+    const updating=useUpdatePaused(React,getController,subscribe);
     React.useEffect(()=>{
-      pluginTitle.syncPluginTitle({host:typeof window==='undefined'?null:window,
-        document:tooltipRoot.current?.ownerDocument,React,locale});
-    },[locale]);
+      if(updating)return;
+      work(()=>{pluginTitle.syncPluginTitle({host:typeof window==='undefined'?null:window,
+        document:tooltipRoot.current?.ownerDocument,React,locale});})();
+    },[locale,updating]);
     React.useEffect(()=>{
       const root=tooltipRoot.current;if(!root)return;
       const window=root.ownerDocument.defaultView;let idle;
@@ -64,17 +69,10 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     const [experimentalSettings,setExperimentalSettings]=React.useState(()=>getController()?.getExperimentalSettings?.()||experimentalSettingsConfig.normalize());
     const [sauryUiEnabled,setSauryUiEnabled]=React.useState(()=>getController()?.getSauryUiEnabled?.()!==false);
     const [narrowPanes,setNarrowPanes]=React.useState({});
-    const copyMcpAddress=async text=>{
-      const document=tooltipRoot.current?.ownerDocument,navigator=document?.defaultView?.navigator;
-      try{await navigator.clipboard.writeText(text);}
-      catch(e){
-        try{
-          const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);
-          ta.select();document.execCommand('copy');ta.remove();
-        }catch(e2){return;}
-      }
+    const copyMcpAddress=work(async text=>{
+      if(!await copyText(tooltipRoot.current?.ownerDocument,text))return;
       setMcpCopied(true);setTimeout(()=>setMcpCopied(false),2500);
-    };
+    });
     const active=React.useRef(false),stopped=React.useRef(false),mounted=React.useRef(true),progressRef=React.useRef(''),executionPlan=React.useRef(null),executionSettled=React.useRef(false);
     const stopButton=React.useRef(null),returnFocus=React.useRef(null),workspace=React.useRef(null),questNavigationId=React.useRef(0),running=busy||!!externalJob;
     React.useEffect(()=>{
@@ -126,9 +124,9 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       setStatus({state:'idle',title:'准备方案',text:''});setDetail('');setCopied('');progressRef.current='';
     },[externalJob?.jobId]);
     React.useEffect(()=>{
-      if(!getMcpStatus)return;
+      if(!getMcpStatus||updating)return;
       const refresh=()=>{
-        const service=getController();if(!service)return;
+        const service=getController();if(!service||isUpdatePaused(service))return;
         const current=getMcpStatus();setMcpEnabledState(current.mcpEnabled);
         const experiments=current.experimentalSettings||service.getExperimentalSettings?.()||experimentalSettingsConfig.normalize();
         setExperimentalSettings(previous=>JSON.stringify(previous)===JSON.stringify(experiments)?previous:experiments);
@@ -140,7 +138,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
         setExternalJob(previous=>previous?.jobId===job?.jobId&&previous?.state===job?.state?previous:job);
       };
       refresh();const timer=setInterval(refresh,1000);return()=>clearInterval(timer);
-    },[]);
+    },[updating]);
     const reset=()=>{setDetail('');progressRef.current='';setStatus({state:'idle',title:'准备方案',text:''});};
     const home=()=>{
       if(running||active.current||getMcpStatus?.()?.activeJobId)return;
@@ -155,13 +153,12 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       setNarrowPanes(previous=>({...previous,[destination.kind]:'details'}));
       setQuestNavigation({...destination,id:++questNavigationId.current});setMode(destination.kind);if(!['error','success','stopped'].includes(status.state))reset();
     };
-    const copyDetail=async text=>{
-      const document=tooltipRoot.current?.ownerDocument;
-      const copied=await require('../components/copy_text').copyText(document,text);
+    const copyDetail=work(async text=>{
+      const copied=await copyText(tooltipRoot.current?.ownerDocument,text);
       setCopied(copied?'已复制到剪贴板':'复制失败，请在下方详细信息中手动选择');
       setTimeout(()=>setCopied(''),2500);
-    };
-    const action=async(execute,source,options)=>{
+    });
+    const action=work(async(execute,source,options)=>{
       if(execute&&!experimentalSettings.automaticOperations)return false;
       if(active.current||getMcpStatus?.()?.activeJobId)return false;
       stopped.current=false;
@@ -198,9 +195,9 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
         active.current=false;executionSettled.current=false;if(mounted.current)setBusy(false);
         log({time:new Date().toISOString(),kind:'fleet',scheme:source.slice(0,4000),status:outcome.state+' · '+outcome.title+' · '+outcome.text,detail:diagnostic.slice(0,8000),progress:progressRef.current});
       }
-    };
+    });
     const stop=event=>{
-      if(executionSettled.current)return;
+      if(executionSettled.current||isUpdatePaused(getController()))return;
       const native=event?.nativeEvent||event;
       try{getController()?.recordDiagnostic?.({phase:'execution',stage:'stop-request',source:'panel',page:mode,
         trusted:typeof native?.isTrusted==='boolean'?native.isTrusted:null,
@@ -214,7 +211,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       if(!active.current||stopped.current)return;
       try{getController()?.stop();stopped.current=true;setStatus({state:'stopping',title:'正在停止',text:'正在结束后续操作并释放资源。'});}catch(error){fail(error);}
     };
-    const resetSettings=async()=>{
+    const resetSettings=work(async()=>{
       if(running||resourceBusy||resetInFlight.current)return;
       resetInFlight.current=true;setResettingSettings(true);reportSetting('reset','pending','正在恢复默认…');
       try{
@@ -226,7 +223,14 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
           '默认设置已恢复，部分缓存未能整理：'+(maintenance.error||`${maintenance.failed} 个文件被占用`):'已恢复出击、远征、演习、计算和缓存默认设置');
       }catch(e){if(mounted.current)reportSetting('reset','error',e.message);}
       finally{resetInFlight.current=false;if(mounted.current)setResettingSettings(false);}
-    };
+    });
+    const saveMcp=work(async(target,save)=>{
+      reportSetting(target,'pending',t('正在保存…'));
+      try{
+        const applied=await save();
+        reportSetting(target,'success',t(target==='agentSwitch'?'已保存':applied?.active?'端口已保存并生效。':'端口已保存，将在开启 MCP 后生效。'));
+      }catch(error){reportSetting(target,'error',error.message);}
+    });
     const stopping=status.state==='stopping'||externalJob?.state==='stopping';
     const feedbackStatus=externalJob&&['error','success','stopped'].includes(status.state)?{state:'running',title:'正在执行',text:''}:status;
     const feedback=running||['error','success','stopped'].includes(status.state)?h(ExecutionFeedback,
@@ -238,7 +242,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       setNarrowPanes(previous=>({...previous,[mode]:pane}));
       if(tooltipRoot.current)tooltipRoot.current.scrollTop=0;
     };
-    return h('section',{className:'paa',ref:tooltipRoot,'aria-label':t('舰队参谋'),lang:locale,
+    return h('section',{className:'paa',ref:tooltipRoot,'aria-label':t('舰队参谋'),lang:locale,inert:updating?'':undefined,
       'data-narrow-pane':mode==='settings'?undefined:narrowPane,
       'data-windows-font':windowsFontLocale(locale,typeof process==='object'?process.platform:undefined)},
       h('style',null,css),
@@ -280,7 +284,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
             onApply:(candidate,options)=>action(true,M.format(candidate),options),navigationIntent:questNavigation?.kind===kind?questNavigation:null
           }:{onViewFleet:()=>{if(tooltipRoot.current?.querySelector('.paa-narrow-panes')?.getClientRects().length)switchNarrowPane('fleet');}})
         });
-        return activity?h(activity.Provider,{key,value:visible&&!running},page):page;
+        return activity?h(activity.Provider,{key,value:visible&&!running&&!updating},page):page;
       }),
       h('section',{className:'paa-settings-page',hidden:mode!=='settings','aria-label':t('设置面板')},
       h('section',{className:'paa-settings-card'},h('div',{className:'paa-settings-row'},
@@ -293,7 +297,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
         try{setRecommendationFilters(getController().setRecommendationFilters(value));reportSetting(target,'success',t('已保存'));}
         catch(e){reportSetting(target,'error',e.message);}
       }}),
-      h(ComputationSettings,{key:resourceEpoch,active:mode==='settings',disabled:running||resettingSettings,onBusyChange:setResourceBusy}),
+      h(ComputationSettings,{key:resourceEpoch,active:mode==='settings'&&!updating,disabled:running||resettingSettings||updating,onBusyChange:setResourceBusy}),
       experimentalControls({value:experimentalSettings,disabled:running||resettingSettings,
         extraControls:h('div',{className:'paa-settings-row'},
           h('span',{className:'paa-settings-label'},t('秋刀鱼活动界面'),settingFeedback(React,undefined,{label:t('秋刀鱼活动界面'),text:t('关闭后隐藏活动路线、任务入口和渔场信息；已观察的渔获记录仍会保存。')})),
@@ -310,12 +314,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
         h('div',{className:'paa-settings-row paa-experimental-mcp-head'},
           h('div',{className:'paa-settings-label'},h('span',null,t('AI 工具接入（MCP）')),settingFeedback(React,undefined,{label:t('AI 工具接入（MCP）'),text:t('readability.mcpHelp')})),
           h('div',{className:'paa-settings-value'},h('button',{type:'button',role:'switch','aria-checked':String(mcpEnabled),className:'paa-switch',disabled:busy||settingsFeedbacks.agentSwitch?.kind==='pending',
-            'aria-label':t('MCP 接入开关'),onClick:()=>{
-              reportSetting('agentSwitch','pending',t('正在保存…'));
-              Promise.resolve().then(()=>setMcpEnabled?.(!mcpEnabled))
-                .then(()=>reportSetting('agentSwitch','success',t('已保存')))
-                .catch(error=>reportSetting('agentSwitch','error',error.message));
-            }},
+            'aria-label':t('MCP 接入开关'),onClick:()=>saveMcp('agentSwitch',()=>setMcpEnabled?.(!mcpEnabled))},
             h('span',{className:'paa-switch-track','aria-hidden':true},h('span',{className:'paa-switch-knob'})),
             h('span',{className:'paa-switch-label'},t(mcpEnabled?'已开启':'已关闭'))),settingFeedback(React,settingsFeedbacks.agentSwitch))),
         h('div',{className:'paa-agent-connection'},
@@ -323,13 +322,8 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
             h('label',{htmlFor:'paa-agent-http-port',className:'paa-agent-label'},t('HTTP 端口')),
             h('div',{className:'paa-agent-control'},
               h('input',{id:'paa-agent-http-port',type:'number',min:1,max:65535,value:portDraft,disabled:busy||settingsFeedbacks.agentPort?.kind==='pending','aria-label':t('MCP HTTP 端口'),onChange:e=>setPortDraft(e.target.value)}),
-              h('button',{type:'button',disabled:busy||!portDraft||settingsFeedbacks.agentPort?.kind==='pending',onClick:()=>{
-                reportSetting('agentPort','pending',t('正在保存…'));
-                const port=Number(portDraft);
-                Promise.resolve().then(()=>setMcpHttpPort(port))
-                  .then(applied=>reportSetting('agentPort','success',t(applied&&applied.active?'端口已保存并生效。':'端口已保存，将在开启 MCP 后生效。')))
-                  .catch(error=>reportSetting('agentPort','error',error.message));
-              }},t('应用端口')),settingFeedback(React,settingsFeedbacks.agentPort))),
+              h('button',{type:'button',disabled:busy||!portDraft||settingsFeedbacks.agentPort?.kind==='pending',
+                onClick:()=>saveMcp('agentPort',()=>setMcpHttpPort(Number(portDraft)))},t('应用端口')),settingFeedback(React,settingsFeedbacks.agentPort))),
           h('div',{className:'paa-settings-row paa-agent-endpoint'},
             h('span',{className:'paa-settings-label'},h('span',{className:'paa-agent-label'},t('连接地址'))),
             h('div',{className:'paa-agent-address','data-active':!!(mcpEnabled&&mcpHttp?.active&&mcpHttp?.address)},

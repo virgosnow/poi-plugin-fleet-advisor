@@ -17,13 +17,15 @@ function validateImage(data,resource){
 // Only immutable, verified game images are stored here. No account state,
 // navigation decisions or executable content enters this cache.
 class MapResourceCache {
-  constructor({directory,readResource,fetchResource,timeoutMs=15000}){
-    this.directory=directory;this.readResource=readResource;this.fetchResource=fetchResource;
+  constructor({directory,readResource,fetchResource,timeoutMs=15000,updateGate}){
+    this.directory=directory;this.readResource=readResource;this.fetchResource=fetchResource;this.updateGate=updateGate;
     this.timeoutMs=timeoutMs;this.pending=new Map();this.ready=new Map();
   }
   async timed(action){
     let timer;
-    try{return await Promise.race([Promise.resolve().then(action),new Promise((_,reject)=>{
+    // Losing the timeout race does not cancel a poi read or session.fetch.
+    const read=()=>Promise.resolve().then(action);
+    try{return await Promise.race([this.updateGate?this.updateGate.track(read):read(),new Promise((_,reject)=>{
       timer=setTimeout(()=>reject(Error('海图读取超时')),this.timeoutMs);
     })]);}finally{clearTimeout(timer);}
   }
@@ -47,6 +49,12 @@ class MapResourceCache {
     }finally{if(temporary)await fs.promises.unlink(temporary).catch(()=>{});}
   }
   async loadResource(resource,serverIp){
+    // One failed stage rejects loadMap immediately; the other stages may still
+    // be reading, renaming or deleting their temporary files.
+    const load=()=>this.#loadStage(resource,serverIp);
+    return this.updateGate?this.updateGate.track(load):load();
+  }
+  async #loadStage(resource,serverIp){
     if(!/^[a-f0-9]{64}$/.test(resource.sha256)||!/^\/kcs2\/resources\/map\/\d{3}\/\d{2}_image\d*\.png$/.test(resource.path)||
       !Number.isInteger(resource.width)||!Number.isInteger(resource.height)||resource.width<1||resource.height<1||
       resource.width*resource.height>32*1024*1024)throw Error('无效的海图资源索引');

@@ -7,7 +7,9 @@ const cache=new Map(),CACHE_LIMIT=8;
 function loadImage(doc,src){
   return new Promise((resolve,reject)=>{
     const image=doc.createElement('img');
-    const timer=setTimeout(()=>reject(Error('Map image load timed out')),10000);
+    const timer=setTimeout(()=>{
+      image.onload=image.onerror=null;image.removeAttribute('src');reject(Error('Map image load timed out'));
+    },10000);
     image.onload=()=>{clearTimeout(timer);resolve(image);};
     image.onerror=()=>{clearTimeout(timer);reject(Error('Map image unavailable'));};
     image.src=src;
@@ -18,7 +20,10 @@ function loadImage(doc,src){
 // every RGB channel with the same constant while retaining source alpha.
 async function renderMutedRoutes(map,parts,doc,{readImage=loadImage,lineKeys}={}){
   if(!map||!parts?.length||!doc?.createElement)throw Error('Map resources unavailable');
-  const images=await Promise.all(parts.map(part=>readImage(doc,part.image)));
+  // A failed stage must not finish the layer while sibling decodes are live.
+  const loaded=await Promise.allSettled(parts.map(async part=>readImage(doc,part.image)));
+  const failure=loaded.find(row=>row.status==='rejected');if(failure)throw failure.reason;
+  const images=loaded.map(row=>row.value);
   const canvas=doc.createElement('canvas');canvas.width=map.width;canvas.height=map.height;
   const ctx=canvas.getContext('2d');if(!ctx)throw Error('Map canvas unavailable');
   for(const [key,route] of Object.entries(map.lines)){
@@ -46,14 +51,17 @@ function cachedMutedRoutes(area,parts,doc,phase){
   return promise;
 }
 
-function createMutedRouteLayer(React){
+function createMutedRouteLayer(React,work){
   return function useMutedRouteLayer(area,asset,phase){
     const [result,setResult]=React.useState(null);
     React.useEffect(()=>{
       if(!area||asset?.area!==area||asset.status!=='ready'||typeof document==='undefined')return;
       let active=true;
       // Leave the original SVG routes visible while the shared layer is built.
-      cachedMutedRoutes(area,asset.parts,document,phase).then(image=>{if(active&&image)setResult({area,phase,parts:asset.parts,image});});
+      work(async()=>{
+        const image=await cachedMutedRoutes(area,asset.parts,document,phase);
+        if(active&&image)setResult({area,phase,parts:asset.parts,image});
+      })();
       return()=>{active=false;};
     },[area,asset,phase]);
     return result?.area===area&&result.phase===phase&&result.parts===asset?.parts?result.image:null;

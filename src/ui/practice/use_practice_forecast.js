@@ -1,6 +1,7 @@
 'use strict';
 const {scheme}=require('../../application/draft_fleet');
 const {practiceForecastKey}=require('./practice_signature');
+const {deferUiWork}=require('../update_work');
 
 const waiting={experience:{status:'unknown',reason:'战况预测待确认'}};
 const pending={...waiting,forecast:{status:'pending',reason:'计算中…'}};
@@ -55,7 +56,7 @@ module.exports=function usePracticeForecast(React,{getStore,getController,store,
     };
     const isCurrent=()=>!disposed&&cache.current===entry&&!!matches(getStore());
     // Coalesce drag, import and equipment edits before cloning any snapshot.
-    const timer=setTimeout(async()=>{
+    const cancel=deferUiWork(getController,150,async()=>{
       if(disposed)return;
       let value;
       try{
@@ -69,9 +70,9 @@ module.exports=function usePracticeForecast(React,{getStore,getController,store,
       running=false;
       if(disposed||cache.current!==entry)return;
       entry.value=value;refresh(n=>n+1);
-    },150);
+    });
     return()=>{
-      disposed=true;clearTimeout(timer);
+      disposed=true;cancel?.();
       if(running)void Promise.resolve(service?.cancelStaleWorkbenchRecommendation?.(isCurrent)).catch(()=>{});
     };
   },[active,slots,fleet,opponentId,ownFormation,fingerprint,known]);

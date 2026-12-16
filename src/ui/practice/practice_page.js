@@ -32,6 +32,7 @@ const {fleetMechanisms,fleetSpeed,aircraftCapacity}=require('../../domain/combat
 const practiceForecast=require('../../domain/combat/practice_forecast');
 const practiceResources=require('../../domain/combat/practice_resources');
 const usePracticeForecast=require('./use_practice_forecast');
+const {createUiWork,isUpdatePaused}=require('../update_work');
 const {projectShip,airPower}=require('../../domain/fleet/fleet_metrics');
 const {remodelExperience,compareRemodelExperience}=require('../../domain/fleet/remodel_experience');
 const metricTooltips=require('../models/metric_tooltips');
@@ -70,6 +71,7 @@ const rankText=rank=>`${rank}${t(['SS','S','A','B'].includes(rank)?'胜':'败')}
 const {listPracticeQuests:practiceTasks,countPracticeQuests}=require('../../domain/quests/practice_quests');
 module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
   const h=React.createElement,EquipmentIcon=require('../components/equipment_icon')(React),ResourceIcon=require('../components/resource_icon')(React),badges=require('../components/mechanism_badges')(React),QuestSection=require('../components/quest_section')(React,{getController,subscribe}),ShipPicker=shipPicker(React),EquipmentPicker=equipmentPicker(React);
+  const work=createUiWork(getController);
   const BadgeRow=require('../components/mechanism_badge_row')(React);
   const CalculationProgress=createProgressComponent(React),placementEffect=React.useLayoutEffect||React.useEffect;
   const FleetTargetPicker=require('../components/fleet_target_picker')(React);
@@ -119,7 +121,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             h('path',{d:'M5 7V5a3 3 0 0 1 6 0v2',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round'})):null);
       })),rows.length?null:h('div',{className:'paa-practice-training-empty'},t('没有匹配舰娘，请调整筛选或搜索。')));
   }
-  return function PracticePage({kind='practice',hidden=false,busy=false,stopping=false,onStop,stopButtonRef,onApply,onNavigateQuest,operationFeedback,executionPlan,automaticOperations,automaticFilters,navigationIntent,sauryUiEnabled=true}){
+  return function PracticePage({kind='practice',hidden:pageHidden=false,busy=false,stopping=false,onStop,stopButtonRef,onApply,onNavigateQuest,operationFeedback,executionPlan,automaticOperations,automaticFilters,navigationIntent,sauryUiEnabled=true}){
     const [slots,setSlots]=React.useState(empty),[fleet,setFleet]=React.useState(1),[opponentId,setOpponentId]=React.useState(null);
     const [attributeDetails,setAttributeDetails]=React.useState({}),[popup,setPopup]=React.useState(null),[search,setSearch]=React.useState('');
     const updateSlots=next=>{setAttributeDetails(previous=>details.retainDetails(previous,next));setSlots(next);};
@@ -138,12 +140,13 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const [errorActionStatus,setErrorActionStatus]=React.useState(null);
     const setMessage=value=>{setMessageValue(value);if(value?.error)setErrorRevision(current=>current+1);};
     useLocale(React);
+    const updating=isUpdatePaused(getController()),hidden=pageHidden||updating;
     const observed=React.useRef(null),previewRef=React.useRef(null),handledNavigation=React.useRef(null),moraleSnapshot=React.useRef(new Map());
     if(!busy||!observed.current)observed.current=getStore();
     const grid=React.useRef(null),popupList=React.useRef(null),opponentList=React.useRef(null),attributeCache=React.useRef(new Map()),closingEnemy=React.useRef(null),store=observed.current,practice=store.practiceState||{},quest=store.questState||{};
     React.useEffect(()=>{details.retainStats(attributeCache.current,slots);},[slots]);
     React.useEffect(()=>{if(!hidden&&!busy&&!working)setSelectedQuests(current=>withoutClaimed(current,quest));},[quest,hidden,busy,working]);
-    React.useEffect(()=>{if(!sauryUiEnabled)setSelectedQuests(current=>current.filter(code=>!['2611C2','2611C3'].includes(code)));},[sauryUiEnabled]);
+    React.useEffect(()=>{if(!updating&&!sauryUiEnabled)setSelectedQuests(current=>current.filter(code=>!['2611C2','2611C3'].includes(code)));},[sauryUiEnabled,updating]);
     const trainingAnchor=React.useRef(null),trainingDialog=React.useRef(null),trainingTrigger=React.useRef(null),trainingPointerInside=React.useRef(false),trainingList=React.useRef(null),editingTrainingSearch=React.useRef(false);
     const calculationChannel=React.useRef({value:'',listeners:new Set()}),progressTimer=React.useRef(null);
     React.useEffect(()=>()=>clearInterval(progressTimer.current),[]);
@@ -178,7 +181,9 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       setSelectedQuests(previous=>previous.includes(intent.code)?previous:[...previous,intent.code].sort());
       changeQuestFocus(false);setMessage('');
     },[navigationIntent,hidden,busy,working]);
-    React.useEffect(()=>{if(hidden||busy)return;let previous=getStore(),signature=pickerDataKey(previous);const timer=setInterval(()=>{const next=getStore();
+    React.useEffect(()=>{if(hidden||busy)return;let previous=getStore(),signature=pickerDataKey(previous);const timer=setInterval(()=>{
+      if(isUpdatePaused(getController()))return;
+      const next=getStore();
       const nextSignature=pickerDataKey(next);
       if(next.questState!==previous.questState||nextSignature!==signature){
         previous=next;signature=nextSignature;setRevision(v=>v+1);}},1000);return()=>clearInterval(timer);},[hidden,busy,slots,fleet,popup,trainingOpen]);
@@ -192,14 +197,14 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     useOpponentMotion(React,opponentList,hidden,!!practice.known,opponentKey,selected?.id);
     const selectionRef=React.useRef(null);selectionRef.current={opponentId:selected?.id??null,opponentKey};
     const lastOpponentList=React.useRef(null),accountId=store.info?.basic?.api_member_id??null;
-    React.useEffect(()=>{if(!practice.known)return;const previous=lastOpponentList.current;
+    React.useEffect(()=>{if(updating||!practice.known)return;const previous=lastOpponentList.current;
       if(previous&&(previous.key!==opponentKey||previous.accountId!==accountId)){
         setOpenOpponents({});setPracticeFormation('auto');
         if(previous.selectedId!=null&&(previous.selectedId!==selected?.id||previous.accountId!==accountId)){
           setPopup(null);setMessage('');
         }
       }
-      lastOpponentList.current={key:opponentKey,accountId,selectedId:selected?.id??null};},[practice.known,opponentKey,accountId,selected?.id]);
+      lastOpponentList.current={key:opponentKey,accountId,selectedId:selected?.id??null};},[practice.known,opponentKey,accountId,selected?.id,updating]);
     React.useEffect(()=>{if(hidden||busy||working){trainingPicker.dismiss();setTrainingOpen(false);}},[hidden,busy,working]);
     placementEffect(()=>{if(!trainingOpen||hidden||busy||working)return;const root=trainingAnchor.current,panel=trainingDialog.current;if(!root||!panel)return;
       const doc=root.ownerDocument,win=doc.defaultView;
@@ -352,7 +357,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       .sort((a,b)=>isRemodelSort(shipSort)?compareRemodelExperience(a,b,shipSort==='remodel-exp-desc'):shipSort==='level-asc'?a.level-b.level||a.id-b.id:
         shipSort==='name'?a.name.localeCompare(b.name,'ja')||b.level-a.level||a.id-b.id:b.level-a.level||a.id-b.id):[];
     const currentEquipment=popup?.slot!==undefined?(popup.slot==='ex'?slots[popup.index]?.ex:slots[popup.index]?.slots[popup.slot]):null;
-    const refreshEquipment=async(next)=>{
+    const refreshEquipment=work(async(next)=>{
       const acceptForecast=beginForecast();
       const initialStore=getStore(),startSelection={...selectionRef.current},channel=calculationChannel.current;
       const progress=createCalculationProgress();let active=true;
@@ -375,7 +380,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         updateSlots(updated);
       }catch(error){setMessage({error:true,key:'自动配装未完成：{reason}',reason:practiceError(error,'请重新补全')});setMessageCopied('');}
       finally{active=false;clearInterval(progressTimer.current);progressTimer.current=null;setWorking(false);}
-    };
+    });
     const pick=row=>{const next=slots.slice(),replacing=popup.slot===undefined&&!!next[popup.index];
       if(popup.slot===undefined){if(next[popup.index]?.id===row.id){setPopup(null);return;}next[popup.index]={...W.entry(store,row.id),pin:true};}
       else{const old=next[popup.index],s={...old,slots:old.slots.slice(),keep:{...old.keep,[popup.slot]:true}};if(popup.slot==='ex')s.ex=row.id;else s.slots[popup.slot]=row.id;next[popup.index]=s;}
@@ -395,7 +400,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const errorActionText=status=>status?.status==='ok'?t('已固定 {name}',status):t(({stale:'舰娘资料已变化，请重新补全',
       expedition:'舰娘正在远征，无法固定',repairing:'舰娘正在入渠，无法固定',family:'草稿已有同舰的其他实例，请先调整',
       full:'舰队草稿已满，请先移除一艘舰娘',position:'任务要求的舰位已占用，请先调整草稿',pool:'请先将该舰加入优先培养名单'})[status?.status]||'舰娘资料已变化，请重新补全');
-    const complete=async()=>{if(disabled||!selected)return;const startSelection={...selectionRef.current},acceptForecast=beginForecast();
+    const complete=work(async()=>{if(disabled||!selected)return;const startSelection={...selectionRef.current},acceptForecast=beginForecast();
       const activeQuestCodes=withoutClaimed(selectedQuests,getStore().questState);
       let completedTasks=[];
       const progress=createCalculationProgress(),channel=calculationChannel.current;
@@ -427,7 +432,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       }
       if(result.planningOnly)setMessage('方案包含目前不能编入的舰娘，请等待远征或入渠结束。');
       else if(!result.enemyKnown)setMessage('尚未取得完整对手编成，已按通用演习配装。');
-    }catch(error){setMessage({error:true,reason:practiceError(error,'未找到可用编成')});setMessageCopied('');}finally{setSelectedQuests(previous=>withoutClaimed(previous,getStore().questState));clearInterval(progressTimer.current);progressTimer.current=null;setWorking(false);}};
+    }catch(error){setMessage({error:true,reason:practiceError(error,'未找到可用编成')});setMessageCopied('');}finally{setSelectedQuests(previous=>withoutClaimed(previous,getStore().questState));clearInterval(progressTimer.current);progressTimer.current=null;setWorking(false);}});
     const card=(slot,index)=>{
       if(!slot)return h('button',{type:'button',className:'paa-wb-empty',key:`empty-${index}`,'data-fleet-slot':index,'data-empty':'true',disabled,onClick:()=>choose(index)},h('span',null,'＋'),t('第 {n} 位 · 选择舰娘',{n:index+1}));
       const ship=store.info.ships[slot.id],master=ownedShipMaster(store,ship),row=rowById.get(slot.id);if(!ship||!master||!row)return h('div',{key:slot.id,className:'paa-wb-empty'},t('舰娘资料待同步'));
@@ -557,10 +562,10 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
           h('button',{type:'button',className:'paa-error-toast-close','aria-label':t('关闭'),onClick:()=>{setMessage('');setMessageCopied('');}},'×'),
           h('p',{className:'paa-operation-feedback','data-state':'error',role:'alert'},message.key?t(message.key,{reason:formatError(message.reason)}):formatError(message.reason)),
           h('div',{className:'paa-error-actions paa-practice-error-actions'},...errorShips.map(ship=>h('button',{type:'button',key:ship.id,disabled,
-            'data-practice-pin-ship':ship.id,onClick:()=>pinErrorShip(ship)},t('固定 {name} Lv.{level}（第 {fleet} 舰队）',ship))),h('button',{type:'button',onClick:async event=>{
+            'data-practice-pin-ship':ship.id,onClick:()=>pinErrorShip(ship)},t('固定 {name} Lv.{level}（第 {fleet} 舰队）',ship))),h('button',{type:'button',onClick:work(async event=>{
             const text=message.key?t(message.key,{reason:formatError(message.reason)}):formatError(message.reason);
             const copied=await require('../components/copy_text').copyText(event.currentTarget.ownerDocument,text);setMessageCopied(copied?'已复制':'复制失败');
-          }},t('复制错误')),messageCopied?h('span',{className:'paa-muted',role:'status'},t(messageCopied)):null),
+          })},t('复制错误')),messageCopied?h('span',{className:'paa-muted',role:'status'},t(messageCopied)):null),
           errorActionStatus?.revision===errorRevision?h('p',{className:'paa-practice-error-action-status',role:'status'},errorActionText(errorActionStatus)):null):
           message?h('p',{className:'paa-fleet-warning',role:'status'},message.key?t(message.key,{reason:formatError(message.reason)}):formatError(message)):null,
         !message&&filled.some(slot=>slot.imported)&&!preview?h('p',{className:'paa-fleet-warning',role:'status'},t('导入舰队当前仅供参考，暂不可应用')):null,

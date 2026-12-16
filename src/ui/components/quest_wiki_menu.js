@@ -1,10 +1,11 @@
 'use strict';
 const {t}=require('../../shared/i18n');
 const questWiki=require('./quest_wiki_links');
+const {createUiWork}=require('../update_work');
 
 // The workbenches and fleet overview share positioning, dismissal and trusted
 // external-browser handling, including when the task list is scrolled.
-module.exports=React=>function useQuestWikiMenu({enabled=true,openExternal}={}){
+module.exports=React=>function useQuestWikiMenu({enabled=true,openExternal,getController}={}){
   const h=React.createElement;
   const [menu,setMenu]=React.useState?React.useState(null):[null,()=>{}];
   const ref=React.useRef?React.useRef(null):{current:null};
@@ -43,10 +44,12 @@ module.exports=React=>function useQuestWikiMenu({enabled=true,openExternal}={}){
     if(win?.CustomEvent&&Number.isFinite(x)&&Number.isFinite(y))anchor.dispatchEvent(new win.CustomEvent('paa-tooltip-pointer-guard',{bubbles:true,detail:{x,y}}));
     setMenu({x,y,anchor,links:questWiki.links(task)});
   };
+  const launch=createUiWork(getController)(async url=>{
+    try{await questWiki.openExternal(url,openExternal);}
+    catch(error){console.error('Could not open quest wiki in the default browser:',error);}
+  });
   const openLink=(event,url)=>{
-    event.preventDefault();setMenu(null);
-    Promise.resolve().then(()=>questWiki.openExternal(url,openExternal))
-      .catch(error=>console.error('Could not open quest wiki in the default browser:',error));
+    event.preventDefault();setMenu(null);return launch(url);
   };
   const element=menu&&enabled?h('div',{className:'paa-quest-wiki-menu',role:'menu','aria-label':t('quest.wikiMenu'),popover:'manual',ref,style:{visibility:'hidden'},
     onClick:event=>event.stopPropagation(),onKeyDown:event=>{

@@ -4,6 +4,7 @@ const i18n=require('../../shared/i18n');
 const F=require('./current_fleet_model'),V=require('../models/presentation_model');
 const T=require('../models/metric_tooltips');
 const {retain,hiddenPage}=require('../components/retained_view');
+const {isUpdatePaused}=require('../update_work');
 const useCountdown=require('../components/countdown');
 const collapse=require('../components/collapse');
 const shipDetailsView=require('../components/ship_details');
@@ -41,7 +42,10 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
     const attributeCache=React.useRef(new Map());
     const content=React.useRef(null),selectionScroll=React.useRef(null);
     const view=React.useRef(null),storeView=React.useRef(null),page=React.useRef(null);
-    const paused=hidden||busy,live=paused?null:getStore(),inputs=pageInputs(live);
+    // The updater verifies the restored fleet even when another tab is open.
+    // Keep this read-only projection live, but do not poll or activate tasks.
+    const updating=isUpdatePaused(getController?.()),paused=hidden||busy||updating;
+    const retainView=busy||hidden&&!updating,live=retainView?null:getStore(),inputs=pageInputs(live);
     const selectSource=update=>{
       if(busy)return;
       const node=content.current,positions=[];
@@ -64,6 +68,7 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
       // Compare with what was rendered, not a second read at effect setup.
       // A new store wrapper or a passing second is not a data change.
       const timer=setInterval(()=>{
+        if(isUpdatePaused(getController?.()))return;
         const next=pageInputs(getStore());
         if(next.some((value,i)=>!Object.is(value,inputs[i])))setRevision(n=>n+1);
       },1000);
@@ -88,13 +93,13 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
       selectionScroll.current=null;
     },[sourceFleet,hidden]);
     i18n.useLocale(React);
-    const store=retain(storeView,paused,inputs,()=>live);
-    const data=retain(view,paused,[sourceFleet,...fleetInputs(store)],()=>{
+    const store=retain(storeView,retainView,inputs,()=>live);
+    const data=retain(view,retainView,[sourceFleet,...fleetInputs(store)],()=>{
       const fleets=[1,2,3,4].map(n=>{const fleet=F.fleetHeading(store,n),supplyNeeded=fleet.state==='idle'&&fleet.ids.length>0&&F.needsSupply(store,fleet.ids);
         return {...fleet,supplyNeeded,displayStatus:supplyNeeded?'补给不足':fleet.status};});
       return {fleets,current:fleets[sourceFleet-1],reading:F.inspect(store,sourceFleet)};
     });
-    if(hidden)return hiddenPage(h,page.current,{className:'paa-workbench paa-current-status','data-kind':'manual',hidden,ref:content});
+    if(hidden&&!updating)return hiddenPage(h,page.current,{className:'paa-workbench paa-current-status','data-kind':'manual',hidden,ref:content});
     if(!data)return h('div',{className:'paa-workbench paa-current-status','data-kind':'manual',ref:content},operationFeedback,
       busy?h('button',{type:'button',ref:stopButtonRef,disabled:stopping,onClick:event=>{if(!stopping)onStop?.(event);}},stopping?t('正在停止…'):t('停止操作')):null);
     const {reading,fleets,current}=data,air=reading.metrics.airPower,los=reading.metrics.lineOfSight;

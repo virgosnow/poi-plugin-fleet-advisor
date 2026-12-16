@@ -15,6 +15,7 @@ const mapLocalization=require('../maps/map_localization'),metricDisplay=require(
 const airbaseView=require('./airbase_view');
 const airbaseEditor=require('./airbase_editor');
 const {retain,hiddenPage}=require('../components/retained_view');
+const {createUiWork,deferUiWork,isUpdatePaused}=require('../update_work');
 const renderCombatBalance=require('../components/combat_balance');
 const enemyThreatCard=require('../components/enemy_threat_card');
 const {withThreatMechanisms}=require('../models/enemy_threat_evidence');
@@ -119,7 +120,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
   const FleetImportPicker=require('../components/fleet_import_picker')(React);
   const ShipPicker=require('../components/ship_picker')(React);
   const EquipmentPicker=equipmentPicker(React);
-  const useMapLoading=require('../maps/map_loading')(React,{getStore});
+  const work=createUiWork(getController);
+  const useMapLoading=require('../maps/map_loading')(React,{getStore,getController});
   const CalculationProgress=createProgressComponent(React);
   const summaryMetric=(reading,kind,{unselected=false}={})=>{
     const good=kind==='air'?['supremacy','superiority'].includes(reading.stateCode):['meets','notRequired'].includes(reading.stateCode);
@@ -152,7 +154,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         h('span',{className:'paa-wb-rule-number'},`${number}.${i+1}`),
         h('div',null,conditionView(child,active&&child.met===true,`${number}.${i+1}`))))));
   };
-  return function Workbench({kind,busy,automaticFilters,automaticOperations=false,stopping=false,onStop,stopButtonRef,onApply,onActivity,onNavigateQuest,operationFeedback,executionPlan,hidden=false,navigationIntent,sauryUiEnabled=true}){
+  return function Workbench({kind,busy,automaticFilters,automaticOperations=false,stopping=false,onStop,stopButtonRef,onApply,onActivity,onNavigateQuest,operationFeedback,executionPlan,hidden:pageHidden=false,navigationIntent,sauryUiEnabled=true}){
+    const updating=isUpdatePaused(getController()),hidden=pageHidden||updating;
     const selectionSettings=automaticFilters||getController()?.getRecommendationFilters?.()?.[kind];
     const defaultGoal=kind==='expedition'?'success':'great';
     const [slots,setSlots]=React.useState(blank),[fleet,setFleet]=React.useState(kind==='expedition'?2:1);
@@ -220,13 +223,14 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         routeCache.current=null;basePlanner.current=null;baseSelector.current=null;
         if(kind==='normal')invalidateRouteCombat();
       }
-      if(event?.type!=='sauryHistory'||kind!=='normal'||hidden||busy)return;
+      if(event?.type!=='sauryHistory'||kind!=='normal'||hidden||busy||isUpdatePaused(getController()))return;
       const sortie=getStore()?.sortie?.sortieStatus;
       if(!(Array.isArray(sortie)&&sortie.some(Boolean)))setReturnRefresh(value=>value+1);
     }),[kind,hidden,busy]);
     React.useEffect(()=>{
       if(kind!=='normal'||hidden||busy||!sauryUiEnabled||!sauryRegistry.nodes[area])return;
       const timer=setInterval(()=>{
+        if(isUpdatePaused(getController()))return;
         const sortie=getStore()?.sortie?.sortieStatus;
         if(!(Array.isArray(sortie)&&sortie.some(Boolean)))setSauryClock(value=>value+1);
       },5*60*1000);
@@ -265,7 +269,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const routeDraftCombatSnapshots=React.useRef(new WeakMap());
     const observed=React.useRef(null),view=React.useRef(null),page=React.useRef(null),resumePending=React.useRef(false),initialized=React.useRef(false),routeSelection=React.useRef(null),airbaseSnapshot=React.useRef(null),progressView=React.useRef(null),progressKey=React.useRef(null);
     React.useEffect(()=>setMapFormationIndex(0),[area,nodeId]);
-    const paused=busy||hidden;
+    const restoring=React.useRef(updating),paused=busy||hidden;
+    // First-install draft recovery can start after this hidden page mounted.
+    if(updating)restoring.current=true;
     React.useEffect(()=>{
       getController()?.setRecommendationPageActive?.(kind,!paused);
       return()=>getController()?.setRecommendationPageActive?.(kind,false);
@@ -282,19 +288,19 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       seenSortieReturn.current=sortieRevision(observed.current);
     // Persist the completion state with manually selected ships across reloads.
     if(kind==='normal'&&!prepared.current&&slots.some(Boolean)&&slots.every(s=>!s||s.preselectionComplete!==false&&(!s.preselected||s.preselectionComplete)))prepared.current=true;
-    const disabled=busy||working,store=observed.current;
+    const disabled=busy||working||updating,store=observed.current;
     const progress=retain(progressView,paused,[kind,area,slots,progressRevision],()=>{
       if(kind!=='normal')return null;
       const current=getStore();progressKey.current=mapProgressKey(current,area);return W.mapProgress(current,area);
     });
     React.useEffect(()=>{if(!paused&&!working)setSelectedQuests(current=>withoutClaimed(current,questState));},[questState,paused,working]);
     React.useEffect(()=>{
-      if(sauryUiEnabled||kind!=='normal')return;
+      if(sauryUiEnabled||kind!=='normal'||updating)return;
       const selected=routePlans.routeOptions(area,target).find(option=>option.key===mapRoute);
       if(selected?.saury){displayRoute('');setTarget('boss');setChoices([]);setReport({valid:false});}
       const codes=new Set(require('../../../data/quests/limited/2026-saury.json').quests.map(quest=>quest.code));
       setSelectedQuests(current=>current.filter(code=>!codes.has(code)));
-    },[sauryUiEnabled,kind,area,target,mapRoute]);
+    },[sauryUiEnabled,kind,area,target,mapRoute,updating]);
     const landBaseEntry=kind==='normal'?landBaseDrafts[area]:null;
     const landBases=kind==='normal'?(landBaseEntry?.bases||airbaseEditor.observedDraft(store,area)):null;
     const landBaseItems=[...new Set((landBaseEntry?.bases||[]).flatMap(base=>base.slots||[]).map(slot=>slot.itemId).filter(id=>id>0))];
@@ -333,8 +339,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(paused||working)return;
       // Precompute only plain data; images are requested lazily on opening.
       const host=grid.current?.ownerDocument?.defaultView;let idle;
-      const prepare=()=>{try{pickerCache.current.get(getStore(),{kind,filters:selectionSettings,fleet});}catch(_){}};
-      const timer=setTimeout(()=>{if(host?.requestIdleCallback)idle=host.requestIdleCallback(prepare,{timeout:1200});else prepare();},200);
+      const prepare=work(()=>{try{pickerCache.current.get(getStore(),{kind,filters:selectionSettings,fleet});}catch(_){}});
+      const timer=setTimeout(()=>{
+        if(isUpdatePaused(getController()))return;
+        if(host?.requestIdleCallback)idle=host.requestIdleCallback(prepare,{timeout:1200});else prepare();
+      },200);
       return()=>{clearTimeout(timer);if(idle!==undefined)host?.cancelIdleCallback?.(idle);};
     },[paused,working,revision,filterKey,kind,fleet]);
     const commit=(next,inspection)=>{
@@ -393,7 +402,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     };
     React.useEffect(()=>{
       const intent=navigationIntent;
-      if(hidden||busy||working||!intent||intent.kind!==kind||handledNavigation.current===intent.id)return;
+      if(paused||working||!intent||intent.kind!==kind||handledNavigation.current===intent.id)return;
       handledNavigation.current=intent.id;
       const current=getStore(),nextArea=intent.area||area,nextMission=intent.missionId??missionId;
       const related=questRequirements.listRelatedQuests({state:current,slots,deckId:fleet,
@@ -421,7 +430,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       setSelectedQuests(previous=>changed?kind==='normal'?[...new Set([...carriedQuests,intent.code])].sort():[intent.code]:
         previous.includes(intent.code)?previous:[...previous,intent.code].sort());
       changeQuestFocus(false);setError('');
-    },[navigationIntent,hidden,busy,working]);
+    },[navigationIntent,paused,working]);
     React.useEffect(()=>{
       alive.current=true;
       return()=>{alive.current=false;operation.current++;routeCombatGeneration.current++;routeCombatRelease.current?.();};
@@ -431,7 +440,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       initialized.current=true;
       try{const service=getController(),{snapshotId}=service.createSnapshot();
         setCatalog(kind==='normal'?service.listNormalMaps({snapshotId}).maps:kind==='expedition'?service.listExpeditions({snapshotId}).missions:[]);
-        if(kind==='expedition')setFleet(previous=>fleetTargetSelection.initialExpeditionFleet(getStore().info?.fleets,previous));
+        // A restored fleet may deliberately be away. Do not replace it when
+        // the deferred first catalog read finally runs, even on a hidden tab.
+        if(kind==='expedition'&&!restoring.current)setFleet(previous=>fleetTargetSelection.initialExpeditionFleet(getStore().info?.fleets,previous));
       }catch(e){setError(e.message);}
     },[paused]);
     const expeditionFleetStates=React.useRef(null);
@@ -485,7 +496,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       // A hidden page may have missed task-list responses. Show the latest
       // statuses on resume instead of flashing the old synchronization hint.
       setQuestState(previous.questState);
-      const timer=setInterval(()=>{const next=getStore();
+      const timer=setInterval(()=>{
+        if(isUpdatePaused(getController()))return;
+        const next=getStore();
         refreshProgress(next);
         // Quest changes update this small read-only section without invalidating
         // the route/loadout inspection or the recommendation caches.
@@ -554,7 +567,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         (kind!=='expedition'||report.expeditionInput===expeditionWatchKey)&&
         (kind!=='normal'||report.route?.encounterStage===encounterStage.encounterStage(getStore(),area,effectivePhase))&&
         JSON.stringify(report.scheme)===JSON.stringify(W.scheme(slots,fleet)))return;
-      const timer=setTimeout(()=>{if(alive.current){
+      return deferUiWork(getController,80,()=>{if(alive.current){
         const current=getStore(),next=kind==='normal'&&!prepared.current?{valid:false}:W.inspect(getController(),current,slots,settings);
         const run=applyingDraft.current;applyingDraft.current=null;appliedForecast.current=null;
         if(run?.key&&run.started&&run.success&&run.report===report&&run.token===operation.current&&
@@ -569,8 +582,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               relocating:run.includesBase&&observedBases?.some(base=>base.slots.some(slot=>slot.state===2))};
         }
         observed.current=current;resumePending.current=false;setReport(kind==='expedition'?{...next,expeditionInput:expeditionAssessmentKey(current,slots,fleet,missionId)}:next);
-      }},80);
-      return()=>clearTimeout(timer);
+      }});
     },[slots,fleet,area,target,effectivePhase,missionId,revision,paused,expeditionWatchKey]);
     React.useEffect(()=>shipDrag(grid.current,(a,b)=>{
       // Capture positions only for an explicit drag swap, relative to the grid.
@@ -704,7 +716,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       routeCombatRelease.current=release;
       let visited=0;
       const total=routeChoices.length;
-      const batch=runRouteCombatBatch({firstPhase:current,firstResult:found,isCancelled:cancelled,
+      // The foreground search can finish before the remaining comparisons.
+      const batch=work(runRouteCombatBatch)({firstPhase:current,firstResult:found,isCancelled:cancelled,
         evaluate:requested=>assessRouteChoices({store:baseStore,service,slots,fleet,
           settings:{...settings,phase:requested},options:routeChoices,isCancelled:cancelled,priorityKey,
           // Adaptive selection waits for the complete batch below. Deferring
@@ -749,7 +762,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       batch.then(()=>resolvePriority(null),()=>resolvePriority(null));
       return {all:batch,priority,release};
     };
-    const complete=async(requestedStyle=style,automatic=false,requestedRoute=mapRoute,requestedGoal=goal)=>{
+    const complete=work(async(requestedStyle=style,automatic=false,requestedRoute=mapRoute,requestedGoal=goal)=>{
       if(disabled)return;
       // The new explicit search supersedes unfinished route comparisons from
       // an earlier result. Preserve the draft while retiring their workers.
@@ -983,7 +996,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         }
         if(releaseRouteBatch)setTimeout(releaseRouteBatch,50);
       }
-    };
+    });
     const changeGoal=value=>{
       if(disabled||value===goal)return;
       if(expeditionCompleted){
@@ -1015,7 +1028,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       }
       setGoal(value);setChoices([]);
     };
-    const refreshEquipment=async(next,{activate=false}={})=>{
+    const refreshEquipment=work(async(next,{activate=false}={})=>{
       if(!next.some(Boolean))return;
       const activateDraft=items=>{
         if(!activate)return items;
@@ -1066,7 +1079,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           if(alive.current&&token===operation.current){setWorking(false);setActivity('');}
         }
       }
-    };
+    });
     if(!paused&&resumePending.current&&view.current&&view.current.value.contextKey!==conditionKey)resumePending.current=false;
     // Picker typing, map-node focus and disclosure changes do not alter the
     // fleet or route. Keep the expensive fleet/map derivation across those
@@ -1245,14 +1258,13 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         setCombatRevision(x=>x+1);
       };
       // Coalesce short bursts; a superseded queued job is skipped before it starts.
-      const timer=setTimeout(()=>{
+      const cancel=deferUiWork(getController,data.combat?.status==='estimated'?0:350,async()=>{
         if(!isCurrent()){publish({status:'awaitingCompletion'});return;}
         const service=getController();
-        Promise.resolve(service.assessWorkbenchCombat({store,report,option:selectedRoute,landBases:routeBases,...finalForecast},isCurrent))
-          .then(publish)
-          .catch(()=>publish({status:'unknown',reasons:['战力资料暂无法计算']}));
-      },data.combat?.status==='estimated'?0:350);
-      return()=>{active=false;clearTimeout(timer);};
+        try{publish(await service.assessWorkbenchCombat({store,report,option:selectedRoute,landBases:routeBases,...finalForecast},isCurrent));}
+        catch(_){publish({status:'unknown',reasons:['战力资料暂无法计算']});}
+      });
+      return()=>{active=false;cancel?.();};
     },[paused,report,data?.requestCombat,data?.combatKey]);
     React.useEffect(()=>{
       if(!paused&&!resumePending.current&&kind==='normal'&&mapRoute&&!routeOptions.some(o=>o.key===mapRoute))displayRoute('');
@@ -1676,10 +1688,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           error?h('div',{className:'paa-error-toast',key:errorRevision},
             h('button',{type:'button',className:'paa-error-toast-close','aria-label':t('关闭'),onClick:()=>{setError('');setErrorCopied('');}},'×'),
             h('p',{className:'paa-operation-feedback','data-state':'error',role:'alert'},formatError(error)),
-            h('div',{className:'paa-error-actions'},h('button',{type:'button',onClick:async event=>{
+            h('div',{className:'paa-error-actions'},h('button',{type:'button',onClick:work(async event=>{
               const copied=await require('../components/copy_text').copyText(event.currentTarget.ownerDocument,formatError(error));
               setErrorCopied(copied?'已复制':'复制失败');
-            }},t('复制错误')),errorCopied?h('span',{className:'paa-muted',role:'status'},t(errorCopied)):null)):null,
+            })},t('复制错误')),errorCopied?h('span',{className:'paa-muted',role:'status'},t(errorCopied)):null)):null,
           kind!=='expedition'&&!dirty&&report.planningOnly?h('p',{className:'paa-operation-feedback','data-state':'warning',role:'status'},t('导入舰队当前仅供参考，暂不可应用')):null,
           operationFeedback,
           h('div',{className:'paa-wb-fleet-results','aria-busy':!!resultsPending},

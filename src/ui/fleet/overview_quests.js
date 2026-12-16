@@ -13,17 +13,17 @@ const {sauryProgress,factoryEquipmentProgress}=require('../models/quest_inventor
 const {structuredOther}=require('../../domain/quests/other_structured');
 const {rewardOwnedCount,rewardItemId}=require('../models/reward_inventory');
 const useQuestActivity=require('../components/quest_activity');
-module.exports=function createOverviewQuests(React,{getController=()=>null,subscribe=()=>()=>{},openExternal}={}){
+module.exports=function createOverviewQuests(React,{getController,subscribe=()=>()=>{},openExternal}={}){
   const h=React.createElement,rewardView=require('../components/quest_rewards')(React),badges=require('../components/quest_badges')(React),useWikiMenu=require('../components/quest_wiki_menu')(React);
   function OverviewQuests({state,questState,sourceFleet=1,onNavigate,disabled=false,paused=false,sauryUiEnabled=true}){
     const active=useQuestActivity(React,subscribe,paused);
     const [category,setCategory]=React.useState?React.useState('B'):['B',()=>{}];
-    const wiki=useWikiMenu({enabled:active&&!disabled,openExternal});
+    const wiki=useWikiMenu({enabled:active&&!disabled,openExternal,getController});
     const view=React.useRef?React.useRef(null):{current:null};
     const list=()=>active?listOverviewQuests({state,questState}):null;
     const result=React.useMemo?React.useMemo(list,[active,state,questState]):list();
     if(!active)return view.current;
-    const t=i18n.t,service=getController();
+    const t=i18n.t,service=getController?.();
     const incomplete=(questState??state?.questState)?.complete===false;
     const unavailable=incomplete&&(questState??state?.questState)?.known!==true;
     let fleetEvaluator;

@@ -3,6 +3,7 @@ require('../i18n/readability');
 require('../shared_catalog');
 const i18n=require('../../shared/i18n');
 const defaults=require('../../config/computation_settings');
+const {isUpdatePaused}=require('../update_work');
 const formatBytes=bytes=>bytes===null||bytes===undefined?'—':bytes<1024?`${bytes} B`:bytes<1024*1024?`${(bytes/1024).toFixed(1)} KiB`:`${(bytes/1024/1024).toFixed(1)} MiB`;
 const kinds=['results','calculations','gameData','logs'];
 const refreshEvents=new Set(['computationSettings','recommendationCacheCleared','questProgress','sauryHistory']);
@@ -36,7 +37,7 @@ module.exports=(React,{getController})=>{
       // Keep a single scan even across a quick tab switch. Events received
       // during a scan request one trailing pass; periodic ticks never pile up.
       const refresh=async()=>{
-        if(working.current||stats.reading)return;
+        if(working.current||stats.reading||isUpdatePaused(service))return;
         const id=++stats.version;stats.reading=true;stats.again=false;
         try{
           const next=await service.getComputationStatus();
@@ -47,7 +48,7 @@ module.exports=(React,{getController})=>{
         finally{stats.reading=false;if(stats.again)stats.schedule?.();}
       };
       const schedule=()=>{
-        if(working.current||timer!==null)return;
+        if(working.current||timer!==null||isUpdatePaused(service))return;
         if(stats.reading){stats.again=true;return;}
         timer=setTimeout(()=>{timer=null;refresh();},MERGE_MS);
       };
@@ -57,7 +58,7 @@ module.exports=(React,{getController})=>{
       // Worker queue transitions do not emit service events. Sample only the
       // in-memory flag and reconcile disk usage once the queue drains.
       const busyTimer=service?.isComputationBusy&&setInterval(()=>{
-        if(working.current||!stats.value)return;
+        if(working.current||!stats.value||isUpdatePaused(service))return;
         const busy=service.isComputationBusy();
         if(busy===stats.value.busy)return;
         publish({...stats.value,busy});if(!busy)schedule();

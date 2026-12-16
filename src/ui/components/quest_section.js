@@ -67,7 +67,7 @@ module.exports=function createQuestSection(React,options={}){
   return function QuestSection({state,slots,deckId,kind='normal',mapId,missionId,questState,selectedQuests=[],onToggleQuest,onClearQuests,onNavigateQuest,disabled=false,paused=false,calculating=false,defaultOpen=false,open:controlledOpen,onOpenChange,readOnly=false,listTasks,countTasks,sauryUiEnabled=true}){
     const [internalOpen,setOpen]=React.useState(!!defaultOpen),open=controlledOpen===undefined?internalOpen:!!controlledOpen;
     const active=useQuestActivity(React,open?options.subscribe:null,paused);
-    const wiki=useWikiMenu({enabled:open&&active,openExternal:options.openExternal});
+    const wiki=useWikiMenu({enabled:open&&active,openExternal:options.openExternal,getController:options.getController});
     const view=React.useRef(null),summaryRef=React.useRef(null);
     const displayQuestState=questState??state?.questState;
     const contentId=React.useRef(null);if(!contentId.current)contentId.current=`paa-quest-content-${++nextContentId}`;
