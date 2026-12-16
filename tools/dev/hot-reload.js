@@ -1,9 +1,9 @@
 (async()=>{
   // Evaluate in poi's MAIN renderer. Merely evaluating installs the helper.
   // __hotReload({dryRun:true,sourceRoot:'D:/Game/KancolleAI/poi-plugin-fleet-advisor'})
-  // __hotReload({sourceRoot:'D:/Game/KancolleAI/poi-plugin-fleet-advisor'})
-  // Omit sourceRoot to reload installed files only. Never call pluginDidLoad
-  // manually: the host enable path already calls it exactly once.
+  // Use the CLI for mutations: it also binds the active instance and document.
+  // Never invoke lifecycle hooks directly. Only the host loads and unloads
+  // instances; the transaction checks their explicit completion receipts.
   const fs=require('fs'),path=require('path'),crypto=require('crypto');
   const hostRoot=path.dirname(require('url').fileURLToPath(location.href));
   const id='poi-plugin-fleet-advisor';
@@ -113,7 +113,7 @@
         JSON.stringify(after.values[name])===JSON.stringify(value));
     })&&current.every(after=>saved.some(before=>before.kind===after.kind)||after.kind==='practice');
   }
-  async function restoreDraft(draft) {
+  async function restoreDraft(draft,check) {
     await until(()=>panel(),'Updated panel did not mount');
     if(draft?.workbenches?.length){
       // Activate the original page first. Its mount/resume effect can choose a
@@ -123,6 +123,7 @@
       const tab=[...panel().querySelectorAll('.paa-tabs button')].find(b=>(b.getAttribute('aria-label')||b.textContent.trim())===mode);
       if(tab)tab.click();
       await pause(200);
+      check();
       const current=workbenchHooks();
       for(const saved of draft.workbenches){
         const target=current.find(w=>w.kind===saved.kind);
@@ -149,7 +150,7 @@
           target.hooks.mapRoute.dispatch(route);
         }
       }
-      await until(()=>workbenchesRestored(draft.workbenches),'Workbench drafts were not fully restored');
+      await until(()=>{check();return workbenchesRestored(draft.workbenches);},'Workbench drafts were not fully restored');
       return;
     }
     // Nothing captured (user sat on a recommendation tab) — leave the fresh
@@ -220,81 +221,91 @@
     await until(()=>panel()?.querySelector('.paa-status')?.dataset.state==='preview','Preview did not complete');
   }
 
-  window.__hotReload=async function({sourceRoot,dryRun=false}={}) {
+  window.__hotReload=async function(options={}) {
+    const {sourceRoot,dryRun=false,bootstrap}=options;
     if(window.__fleetAdvisorUpdateBusy)throw Error('An update is already running');
-    window.__fleetAdvisorUpdateBusy=true;
-    let old,snapshot,fileTools,draft,backup,disabled=false,writeStarted=false;
-    const report={ok:false};
+    const report={ok:false},frozen=new Map();
+    const mutating=!dryRun&&bootstrap!=='export-drafts';
     try {
-      old=find();const el=panel(),textarea=el?.querySelector('.paa-workbench:not([hidden]) textarea')||(!el?.querySelector('.paa-workbench')?el?.querySelector('textarea'):null)||null;
-      // The guided UI may sit on a recommendation tab without a JSON editor;
-      // restoreDraft switches to 手动方案 as needed, so only require a panel.
+      const old=find(),el=panel();
       if(!old?.enabled||!old.isRead||old.isBroken||!el)throw Error('Open the enabled assistant panel before updating');
-      if(textarea?.disabled||el.querySelector('.paa-workspace[aria-busy=true]')||['running','stopping'].includes(el.querySelector('.paa-status')?.dataset.state))throw Error('Assistant is running; wait for it to finish');
-      const remote=require('@electron/remote'),ref=window.getStore('layout.webview.ref');
-      const wc=remote.webContents.fromId(ref.getWebContentsId());
-      if(wc.debugger.isAttached())throw Error('Game debugger is occupied; wait for active work to finish');
-      const before={id:wc.id,process:wc.getOSProcessId(),url:wc.getURL(),state:gameState()};
-      const original=require(old.pluginPath),oldType=mountedType();
-      if(old.reactClass!==original.reactClass||oldType!==old.reactClass)throw Error('Registered module and mounted panel already differ; diagnose before updating');
-      if(sourceRoot) {
-        const helper=require.resolve(path.join(path.resolve(sourceRoot),'tools/dev/live-update-files.js'));
-        delete require.cache[helper];fileTools=require(helper);
-        snapshot=fileTools.prepare(sourceRoot,old.pluginPath);
-        report.files=snapshot.files.length;
-        report.changedFiles=snapshot.files.filter(f=>f.sha256!==f.beforeHash).map(f=>f.name);
+      const remote=require('@electron/remote');
+      const webview=()=>remote.webContents.fromId(window.getStore('layout.webview.ref').getWebContentsId());
+      const wc=webview(),before={id:wc.id,process:wc.getOSProcessId(),url:wc.getURL()};
+      const identity=()=>{
+        const live=webview();
+        if(!live||live.isDestroyed?.()||live.id!==before.id||live.getOSProcessId()!==before.process||live.getURL()!==before.url)
+          throw Error('Game webview identity changed');
+        if(live.debugger.isAttached())throw Error('Game debugger is occupied; wait for active work to finish');
+      };
+      const original=require(old.pluginPath);
+      const check=mod=>{
+        identity();
+        const live=find(),root=panel();
+        if(!root||!live?.enabled||!live.isRead||live.isBroken||live.pluginPath!==old.pluginPath||
+          live.reactClass!==mod.reactClass||mountedType()!==mod.reactClass||require(old.pluginPath)!==mod)
+          throw Error('Plugin module, registry and mounted component disagree');
+        if(root.querySelector('.paa-workspace[aria-busy=true]')||['running','stopping'].includes(root.querySelector('.paa-status')?.dataset.state))
+          throw Error('Assistant is running; wait for it to finish');
+      };
+      check(original);
+      if(mutating){
+        if(typeof original.getUnloadCompletion!=='function')throw Error('Plugin cannot confirm unload completion; update refused');
+        if(original.updateProtocol?.version!==1)throw Error('Replacement startup maintenance handshake unavailable; update refused');
+        if(original.getUpdateGate?.()?.updateGateCoverage!=='complete-v1')throw Error('Incomplete plugin maintenance coverage; update refused');
       }
-      const workbenches=captureWorkbenches();
-      report.id=id;report.installed=old.pluginPath;report.workbenchDrafts=workbenches.length;
-      if(dryRun)return {...report,ok:true,dryRun:true};
-      let draftFleet=el.querySelector('.paa-workbench:not([hidden]) .paa-wb-apply-controls select')?.value;
-      if(draftFleet===undefined&&textarea){try{draftFleet=JSON.parse(textarea.value).fleet;}catch(_){}}
-      draft={mode:(el.querySelector('.paa-tabs button[aria-pressed=true]')?.getAttribute('aria-label')||el.querySelector('.paa-tabs button[aria-pressed=true]')?.textContent?.trim()),text:textarea?textarea.value:'',fleet:draftFleet,status:el.querySelector('.paa-status')?.innerText,details:[...el.querySelectorAll('pre')].map(p=>p.textContent)};
-      draft.workbenches=workbenches;
-      backup=fs.mkdtempSync(path.join(require('os').tmpdir(),'poi-fleet-advisor-update-'));
-      fs.writeFileSync(path.join(backup,'draft.json'),JSON.stringify(draft,null,2));
-      if(snapshot)fs.writeFileSync(path.join(backup,'files.json'),JSON.stringify(snapshot));
-      report.backup=backup;
-      disabled=true;await manager.disablePlugin(old);
-      await until(()=>!panel(),'Old panel did not unmount; no files copied');
-      if(snapshot){writeStarted=true;fileTools.apply(snapshot);}
-      await manager.enablePlugin({...old,isBroken:false});
-      await reopenNativeWindow();
-      await until(()=>panel(),'New panel did not mount');
-      const fresh=find(),mod=require(fresh.pluginPath);
-      if(!fresh.enabled||fresh.isBroken||!fresh.isRead||fresh.reactClass!==mod.reactClass||mountedType()!==mod.reactClass||mod.reactClass===oldType)
-        throw Error('Fresh module/registry/mounted component verification failed');
-      await previewSmoke();
-      await restoreDraft(draft);
-      report.probe=mod.HOT_PROBE;report.freshComponent=true;report.preview=true;
-      report.draftPreserved=draft.workbenches.length?workbenchesRestored(draft.workbenches):!draft.text||panel().querySelector('textarea')?.value===draft.text;
-      report.gameUnchanged=wc.id===before.id&&wc.getOSProcessId()===before.process&&wc.getURL()===before.url&&gameState()===before.state;
-      report.debuggerDetached=!wc.debugger.isAttached();
-      if(!report.draftPreserved||!report.gameUnchanged||!report.debuggerDetached)throw Error('Post-update state changed; inspect the audit');
-      report.ok=true;
-      return report;
-    } catch(error) {
-      report.error=error.message;
-      if(disabled) {
-        try {
-          const current=find();if(current?.enabled)await manager.disablePlugin(current);
-          await until(()=>!panel(),'Rollback could not unmount panel');
-          if(writeStarted)fileTools.restore(snapshot);
-          await manager.enablePlugin({...old,isBroken:false});
-          await reopenNativeWindow();
-          await restoreDraft(draft);
-          const restored=find(),mod=require(restored.pluginPath);
-          report.rollback=restored.enabled&&!restored.isBroken&&restored.reactClass===mod.reactClass&&mountedType()===mod.reactClass;
-        } catch(rollbackError){report.rollback=false;report.rollbackError=rollbackError.message;}
+      if(!sourceRoot)throw Error('Missing source root');
+      const tool=name=>require.resolve(path.join(path.resolve(sourceRoot),'tools/dev',name));
+      for(const name of ['renderer-update.js','reload-transaction.js','live-update-files.js','bootstrap-drafts.js'])delete require.cache[tool(name)];
+      const updater=require(tool('renderer-update.js'));
+      if(mutating)window.__fleetAdvisorUpdateBusy=true;
+      const ui={check,identity,gameState,store:()=>window.getStore(),
+        async document(expected){
+          identity();
+          const frames=(wc.mainFrame?.framesInSubtree||[]).filter(frame=>{
+            try{const url=new URL(frame.url);return ['http:','https:'].includes(url.protocol)&&
+              (url.hostname==='kancolle-server.com'||url.hostname.endsWith('.kancolle-server.com'))&&
+              ['/kcs2/index.php','/kcs2/index.html'].includes(url.pathname);}
+            catch(_){return false;}
+          });
+          if(frames.length!==1||await frames[0].executeJavaScript('performance.timeOrigin')!==expected)
+            throw Error('Game document changed during maintenance');
+          identity();
+        },
+        capture(){
+          const tab=panel()?.querySelector('.paa-tabs button[aria-pressed=true]');
+          return {mode:tab?.getAttribute('aria-label')||tab?.textContent.trim()||'',workbenches:captureWorkbenches()};
+        },
+        freeze(){const root=panel();if(!frozen.has(root))frozen.set(root,root===el&&root.inert);root.inert=true;},
+        async disable(mod){
+          const live=find();
+          if(live?.enabled){
+            if(live.pluginPath!==old.pluginPath||live.reactClass!==mod.reactClass)throw Error('Refusing to disable an unexpected instance');
+            await manager.disablePlugin(live);
+          }
+          await until(()=>!panel(),'Previous panel did not unmount');
+        },
+        load(){
+          // A failed import can leave cached dependencies even without an
+          // enabled instance. Only clear entries in this exact plugin tree.
+          const root=path.resolve(old.pluginPath)+path.sep;
+          for(const key of Object.keys(require.cache))if(key.startsWith(root))delete require.cache[key];
+          return require(old.pluginPath);
+        },
+        enable:()=>manager.enablePlugin({...old,isBroken:false}),
+        async mount(){await reopenNativeWindow();await until(()=>panel(),'New panel did not mount');},
+        preview:previewSmoke,restore:restoreDraft,restored:draft=>workbenchesRestored(draft.workbenches)
+      };
+      return await updater.run({...options,original,old,ui,report});
+    }catch(error){report.error=error.message;return report;}
+    finally{
+      if(report.backup)try{fs.writeFileSync(path.join(report.backup,'result.json'),JSON.stringify(report,null,2),{flag:'wx',mode:0o600});}
+      catch(_){report.auditWriteFailed=true;}
+      if(report.rollback!==false){
+        for(const [root,inert] of frozen)root.inert=inert;
+        if(mutating)window.__fleetAdvisorUpdateBusy=false;
       }
-      return report;
-    } finally {
-      try {if(backup){
-        if(snapshot)fs.writeFileSync(path.join(backup,'files.json'),JSON.stringify(snapshot));
-        fs.writeFileSync(path.join(backup,'result.json'),JSON.stringify(report,null,2));
-      }}
-      finally {window.__fleetAdvisorUpdateBusy=false;}
     }
   };
-  return 'Updater ready. Call __hotReload({dryRun:true,sourceRoot:"D:/Game/KancolleAI/poi-plugin-fleet-advisor"}) to inspect.';
+  return 'Updater ready. Inspect the plugin and reviewed file digest with dry-run.';
 })()

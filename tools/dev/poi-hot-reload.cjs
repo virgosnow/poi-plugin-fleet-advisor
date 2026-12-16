@@ -1,27 +1,36 @@
 'use strict';
 // Development-only CDP client. Never sends game input or calls game handlers.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const safety=require('./hot-reload-safety');
 const DEFAULT_ROOT=path.resolve(__dirname,'../..');
-const USAGE='Usage: node tools/dev/poi-hot-reload.cjs <probe|dry-run|apply> [--maintenance] [--cdp-port PORT] [--source-root PATH]';
+const USAGE='Usage: node tools/dev/poi-hot-reload.cjs <probe|dry-run|apply --expected-digest SHA256|export-drafts --expected-digest SHA256|restore-drafts --draft-digest SHA256> [--cdp-port PORT] [--source-root PATH]';
+const validDigest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+function validateCommand({mode,expectedDigest,draftDigest,maintenance,confirmUnknown}){
+  if(!['probe','dry-run','apply','export-drafts','restore-drafts'].includes(mode)||maintenance||confirmUnknown)throw Error(USAGE);
+  const reviewed=mode==='apply'||mode==='export-drafts';
+  if((!reviewed&&expectedDigest!==undefined)||(mode!=='restore-drafts'&&draftDigest!==undefined))throw Error(USAGE);
+  if(reviewed&&expectedDigest===undefined)throw Error('Reviewed snapshot digest missing; '+USAGE);
+  if(reviewed&&!validDigest(expectedDigest))throw Error('Invalid expected digest');
+  if(mode==='restore-drafts'&&!validDigest(draftDigest))throw Error('Invalid or missing draft digest; '+USAGE);
+}
 function parseArgs(args){
   if(args.length===1&&['-h','--help'].includes(args[0]))return {help:true};
-  const mode=args[0];if(!['probe','dry-run','apply'].includes(mode))throw Error(USAGE);
-  let port=9222,sourceRoot=DEFAULT_ROOT,maintenance=false;const seen=new Set();
+  const mode=args[0];
+  let port=9222,sourceRoot=DEFAULT_ROOT,expectedDigest,draftDigest;const seen=new Set();
   for(let i=1;i<args.length;){
-    const key=args[i++];
-    if(key==='--maintenance'){
-      if(seen.has(key))throw Error(USAGE);
-      seen.add(key);maintenance=true;continue;
-    }
-    const value=args[i++];
-    if(!['--cdp-port','--source-root'].includes(key)||seen.has(key)||!value||value.startsWith('--'))throw Error(USAGE);
+    const key=args[i++],value=args[i++];
+    if(!['--cdp-port','--source-root','--expected-digest','--draft-digest'].includes(key)||seen.has(key)||!value||value.startsWith('--'))throw Error(USAGE);
     seen.add(key);
     if(key==='--cdp-port'){
       if(!/^\d+$/.test(value)||Number(value)<1||Number(value)>65535)throw Error('Invalid CDP port');
       port=Number(value);
-    }else sourceRoot=path.resolve(value);
+    }else if(key==='--expected-digest')expectedDigest=value;
+    else if(key==='--draft-digest')draftDigest=value;
+    else sourceRoot=path.resolve(value);
   }
-  return {mode,port,sourceRoot,maintenance};
+  const options={mode,port,sourceRoot,expectedDigest,draftDigest};
+  validateCommand(options);
+  return options;
 }
 function uniqueTarget(tabs,predicate,label){
   const matches=tabs.filter(predicate);
@@ -30,24 +39,31 @@ function uniqueTarget(tabs,predicate,label){
   if(ws.protocol!=='ws:'||!['127.0.0.1','localhost','[::1]'].includes(ws.hostname))throw Error('CDP target is not loopback');
   return matches[0];
 }
-function ensureHome(probe){
-  if(probe?.valid!==true||probe.scene!=='home'||probe.blocked!==false)
-    throw Error(`Game is not confirmed at idle home: ${probe?.reason||probe?.scene||'unknown'}`);
+function mainTarget(tabs){
+  const target=uniqueTarget(tabs,t=>t.type==='page'&&t.url?.endsWith('/index.html'),'poi main window');
+  if(typeof target.id!=='string'||!target.id.trim()||!target.url.startsWith('file:///'))throw Error('Main window identity is unavailable');
+  return target;
 }
-function maintenanceTarget(tabs,probe){
-  if(probe?.valid!==false||probe?.blocked!==true||probe?.reason!=='Game renderer unavailable in game frames')
-    throw Error('Maintenance mode requires an unavailable game renderer; other states remain blocked');
+function gameTarget(tabs){
   const target=uniqueTarget(tabs,t=>t.type==='webview'&&/^https:\/\/play\.games\.dmm\.com\/game\/kancolle(?:[/?#]|$)/.test(t.url),'game webview');
-  if(!target.id)throw Error('Game webview identity is unavailable');
-  return {id:target.id,url:target.url};
+  if(typeof target.id!=='string'||!target.id.trim())throw Error('Game webview identity is unavailable');
+  return target;
 }
 function ensureReport(report,apply=false){
-  if(!report?.ok)throw Error(`Hot reload failed: ${report?.error||'invalid response'}`);
-  if(apply&&['freshComponent','preview','draftPreserved','gameUnchanged','debuggerDetached'].some(key=>report[key]!==true))
+  if(report?.ok!==true)throw Error(`Hot reload failed: ${report?.error||'invalid response'}`);
+  if(apply&&['freshComponent','preview','draftPreserved','gameIdentityUnchanged','debuggerDetached','maintenanceProtected'].some(key=>report[key]!==true))
     throw Error('Hot reload verification is incomplete; inspect its result and backup');
 }
-function ensureIdle(job){
-  if(job?.available!==true||job.activeJobId!==null)throw Error('Cannot confirm no active plugin job; enable MCP and retry');
+function ensureIdle(job,requireMcp=false){
+  // Only the legacy draft export requires positive MCP evidence of idle.
+  if(job?.activeJobId!=null)throw Error('Active plugin job reported by MCP; wait before updating');
+  if(job?.available===false&&!requireMcp)return;
+  if(job?.available!==true||job.activeJobId!==null)throw Error('Cannot verify plugin job status via MCP');
+}
+function ensureGate(gate){
+  if(gate?.supported!==true)throw Error('Plugin maintenance gate unavailable; update refused');
+  if(gate.idle!==true)throw Error('Plugin maintenance gate is busy or idle state is unknown; update refused');
+  if(typeof gate.instanceId!=='string'||!gate.instanceId.trim())throw Error('Plugin maintenance gate instance identity unavailable; update refused');
 }
 function connect(target){
   if(typeof WebSocket!=='function')throw Error('This development tool requires Node.js 22 or newer');
@@ -88,16 +104,15 @@ async function listTargets(port){
   if(!Array.isArray(tabs))throw Error('Invalid CDP target list');return tabs;
 }
 async function probeGame(tabs,sourceRoot){
-  const target=uniqueTarget(tabs,t=>t.type==='webview'&&/^https:\/\/play\.games\.dmm\.com\/game\/kancolle(?:[/?#]|$)/.test(t.url),'game webview');
-  const client=await connect(target);
+  const client=await connect(gameTarget(tabs));
   try{
     const reader=require(path.join(sourceRoot,'src/host/control_reader.js')).readControlSnapshot;
     await client.call('Runtime.enable');
-    const contexts=client.contexts.filter(c=>c.auxData?.isDefault&&/^https?:\/\/[^/]*kancolle-server\.com(?::\d+)?$/.test(c.origin||''));
+    const contexts=client.contexts.filter(c=>c.auxData?.isDefault&&/^https?:\/\/(?:[a-z0-9-]+\.)*kancolle-server\.com(?::\d+)?$/.test(c.origin||''));
     const results=[];
     for(const context of contexts){
-      try{const result=await client.evaluate(`(()=>{const r=(${reader.toString()})();return {valid:r.valid,scene:r.scene,blocked:r.blocked,reason:r.reason,interruption:r.interruption}})()`,context.id);
-        if(result?.valid||result?.reason!=='Game renderer unavailable')results.push(result);
+      try{const result=await client.evaluate(`(()=>{const {documentId,valid,scene,blocked,reason,interruption}=(${reader.toString()})();return {documentId,valid,scene,blocked,reason,interruption}})()`,context.id);
+        if(result?.valid||result?.reason!=='Game renderer unavailable')results.push({...result,frameId:context.auxData.frameId});
       }catch(error){if(!/context|Cannot find/i.test(error.message))throw error;}
     }
     if(results.length>1)throw Error('Multiple game frames returned control observations');
@@ -115,43 +130,84 @@ async function readJobStatus(){
     body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'fleet_advisor_get_status',arguments:{}}})});
   const status=response?.result?.structuredContent;
   if(response?.error||response?.result?.isError||!status||!Object.hasOwn(status,'activeJobId'))throw Error('Cannot verify plugin job status');
-  if(status.activeJobId!==null)throw Error('Plugin job is active; wait before updating');
-  return {available:true,activeJobId:null};
+  return {available:true,activeJobId:status.activeJobId};
 }
-async function reload(tabs,sourceRoot,dryRun){
-  const target=uniqueTarget(tabs,t=>t.type==='page'&&t.url.endsWith('/index.html'),'poi main window');
-  const client=await connect(target);
+async function reload(tabs,sourceRoot,dryRun,expectedDigest,expectedInstanceId,bootstrapOptions,expectedDocumentId){
+  const client=await connect(mainTarget(tabs));
   try{
     const source=fs.readFileSync(path.join(sourceRoot,'tools/dev/hot-reload.js'),'utf8');
     await client.evaluate(source);
-    return await client.evaluate(`window.__hotReload(${JSON.stringify({dryRun,sourceRoot})})`);
+    const options={dryRun,sourceRoot,expectedDigest,expectedInstanceId,expectedDocumentId,...bootstrapOptions};
+    return await client.evaluate(`window.__hotReload(${JSON.stringify(options)})`);
   }finally{client.close();}
+}
+function gameIdentity(tabs,probe){
+  const {id,url}=gameTarget(tabs);
+  return {id,url,documentId:probe?.documentId,frameId:probe?.frameId};
 }
 async function run(options,deps={listTargets,probeGame,readJobStatus,reload,write:value=>console.log(JSON.stringify(value))}){
   if(options.help){deps.write(USAGE);return;}
-  const tabs=await deps.listTargets(options.port),probe=await deps.probeGame(tabs,options.sourceRoot);
-  if(options.mode==='probe'){deps.write({probe});return;}
-  const maintenance=options.maintenance?maintenanceTarget(tabs,probe):null;
-  if(!maintenance)ensureHome(probe);
-  const job=await deps.readJobStatus();
-  // Dry runs can diagnose unavailable MCP; an actual update fails closed
-  // unless an independent live status read confirms there is no active job.
+  validateCommand(options);
+  const {mode,expectedDigest,draftDigest}=options;
+  const tabs=await deps.listTargets(options.port),main=mainTarget(tabs);
+  const probe=await deps.probeGame(tabs,options.sourceRoot),identity=gameIdentity(tabs,probe);
+  const classification=safety.classifySnapshot(probe);
+  const job=mode==='probe'?null:await deps.readJobStatus();
+  // Even a legacy plugin without a maintenance API must be diagnosable. Only
+  // the renderer can inspect the installed module; MCP cannot supply a gate.
   const dry=await deps.reload(tabs,options.sourceRoot,true);ensureReport(dry);
-  if(dry.dryRun!==true||!Array.isArray(dry.changedFiles))throw Error('Invalid hot reload dry-run response');
-  deps.write({stage:'dry-run',probe,job,...dry});
-  if(options.mode==='dry-run')return;
-  ensureIdle(job);
-  const freshTabs=await deps.listTargets(options.port),freshProbe=await deps.probeGame(freshTabs,options.sourceRoot);
-  if(maintenance){
-    const fresh=maintenanceTarget(freshTabs,freshProbe);
-    if(fresh.id!==maintenance.id||fresh.url!==maintenance.url)throw Error('Game webview changed during maintenance preflight');
-  }else ensureHome(freshProbe);
-  ensureIdle(await deps.readJobStatus());
-  const result=await deps.reload(freshTabs,options.sourceRoot,false);
-  deps.write({stage:'apply',...result});ensureReport(result,true);
+  if(dry.dryRun!==true)throw Error('Invalid hot reload dry-run response');
+  const gate=dry.gate??{supported:false,idle:false,reason:'Plugin maintenance gate unavailable'};
+  // Keep the target URL, document identifiers and job IDs out of diagnostics.
+  const observation={probe:{scene:probe?.scene,valid:probe?.valid,blocked:probe?.blocked,reason:probe?.reason,interruption:probe?.interruption},classification,gate};
+  if(mode==='probe'){deps.write({stage:'probe',...observation});return;}
+  const {snapshotDigest}=dry;
+  if(!Array.isArray(dry.changedFiles)||!validDigest(snapshotDigest))throw Error('Invalid hot reload dry-run response');
+  deps.write({...dry,...observation,stage:'dry-run',job:{available:job?.available,busy:job?.activeJobId!=null,reason:job?.reason}});
+  if(mode==='dry-run')return;
+  if(mode!=='restore-drafts'&&expectedDigest!==snapshotDigest)throw Error('Reviewed snapshot digest missing or changed; inspect dry-run and retry');
+  let bootstrapOptions;
+  switch(mode){
+    case 'apply':
+      ensureGate(dry.gate);
+      break;
+    case 'export-drafts':
+      // A diagnostic fallback for a missing response is not evidence of a legacy plugin.
+      if(dry.gate?.supported!==false)throw Error('Draft export requires a confirmed legacy plugin without a maintenance gate');
+      bootstrapOptions={bootstrap:mode};
+      break;
+    case 'restore-drafts':
+      ensureGate(dry.gate);
+      if(dry.changedFiles.length)throw Error('Draft restore requires no changed files; finish the manual installation first');
+      bootstrapOptions={bootstrap:mode,draftDigest};
+      break;
+    default:throw Error(USAGE);
+  }
+  const expectedInstanceId=dry.gate?.instanceId;
+  ensureIdle(job,mode==='export-drafts');
+  if(!safety.isSnapshotAllowed(probe))throw Error(classification.reason);
+  const freshTabs=await deps.listTargets(options.port),freshMain=mainTarget(freshTabs);
+  if(freshMain.id!==main.id||freshMain.url!==main.url)throw Error('Main window identity changed during preflight');
+  const freshProbe=await deps.probeGame(freshTabs,options.sourceRoot);
+  if(!safety.sameIdentity(identity,gameIdentity(freshTabs,freshProbe)))throw Error('Game webview or document identity changed during preflight');
+  ensureIdle(await deps.readJobStatus(),mode==='export-drafts');
+  const result=await deps.reload(freshTabs,options.sourceRoot,false,snapshotDigest,expectedInstanceId,bootstrapOptions,freshProbe.documentId);
+  if(mode==='apply'){
+    deps.write({...result,stage:mode});ensureReport(result,true);
+    return;
+  }
+  ensureReport(result);
+  // Only return the receipt, never draft contents or arbitrary renderer fields.
+  if(mode==='export-drafts'){
+    if(result.exported!==true||!validDigest(result.draftDigest))throw Error('Invalid draft export receipt');
+    deps.write({ok:true,stage:mode,draftDigest:result.draftDigest,exported:true});
+  }else{
+    if(result.draftRestored!==true)throw Error('Draft restoration not confirmed');
+    deps.write({ok:true,stage:mode,draftRestored:true,...(result.cleanupRequired===true?{cleanupRequired:true}:{})});
+  }
 }
 if(require.main===module){
   try{run(parseArgs(process.argv.slice(2))).catch(error=>{console.error(error.message);process.exitCode=1;});}
   catch(error){console.error(error.message);process.exitCode=1;}
 }
-module.exports={parseArgs,uniqueTarget,ensureHome,ensureIdle,ensureReport,run};
+module.exports={parseArgs,uniqueTarget,ensureIdle,ensureReport,run};
