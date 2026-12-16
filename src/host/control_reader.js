@@ -277,6 +277,23 @@ function readControlSnapshot(){
       }
       result.controls=[];
     }
+    // A field signature alone also exists while the page is being built. Only
+    // identify the ordinary list when every native component is visibly
+    // attached under this view, fully opaque, and it is the sole content.
+    // This publishes no quest controls; existing port navigation is unchanged.
+    const view=own(quest,'_view'),parts=['_list','_tab','_back_btn','_pager'].map(k=>own(view,k));
+    const stablePart=part=>{
+      if(!connected(part).rendered)return false;
+      let insideView=false;
+      for(let n=part,i=0;n&&i<60;i++,n=own(n,'parent')){
+        if((own(n,'alpha')??1)!==1)return false;
+        if(n===view)insideView=true;
+        if(n===stage)return insideView;
+      }
+      return false;
+    };
+    if(content.length===1&&!active(own(root,'_mapLayer'))&&connected(view).rendered&&
+      new Set(parts).size===parts.length&&parts.every(stablePart))result.scene='quest';
   }
   if(organization){
     knownOverlays.push(own(organization,'presetButtonLayer'));

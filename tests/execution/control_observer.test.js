@@ -637,6 +637,27 @@ test('only the native quest poster can expose its dismiss control and other over
   assert(plain.controls.some(c=>c.id==='navigate.home'&&c.enabled));
 });
 
+test('ordinary quest list recognition requires a complete visible stable native view',()=>{
+  const f=treeFixture(),parts=Array.from({length:4},()=>f.node());
+  const view=f.node({_list:parts[0],_tab:parts[1],_back_btn:parts[2],_pager:parts[3]},parts);
+  const quest=f.node({_view:view},[view]);quest.parent=f.content;f.content.children=[quest];
+  const s=f.read();assert(s.valid);assert.equal(s.scene,'quest');
+  assert(!s.controls.some(c=>c.id.startsWith('quest.')),'list recognition exposes no quest input');
+  assert(s.controls.some(c=>c.id==='navigate.home'&&c.enabled),'existing port return remains available');
+  for(const part of parts){
+    part.visible=false;assert.notEqual(f.read().scene,'quest');part.visible=true;
+    part.renderable=false;assert.notEqual(f.read().scene,'quest');part.renderable=true;
+    part.alpha=0.5;assert.notEqual(f.read().scene,'quest');part.alpha=1;
+    const parent=part.parent;part.parent=null;assert.notEqual(f.read().scene,'quest');part.parent=parent;
+  }
+  view.alpha=0.5;assert.notEqual(f.read().scene,'quest');view.alpha=1;
+  view._pager=parts[0];assert.notEqual(f.read().scene,'quest');view._pager=parts[3];
+  const extra=f.node();extra.parent=f.content;f.content.children.push(extra);assert.notEqual(f.read().scene,'quest');f.content.children.pop();
+  f.root._mapLayer.visible=true;assert.notEqual(f.read().scene,'quest');f.root._mapLayer.visible=false;
+  f.guard.visible=true;assert.equal(f.read().valid,false);f.guard.visible=false;
+  const popup=f.node();popup.parent=f.over;f.over.children=[popup];assert.equal(f.read().valid,false);
+});
+
 test('only the attached and rendered native expedition alert interrupts, including above unknown overlays',()=>{
   const f=treeFixture(),alert=f.node({visible:false,_activated:true});f.port._expedition_alert=alert;alert.parent=f.port;f.port.children.push(alert);
   assert.equal(f.read().interruption,undefined,'a prebuilt hidden alert is normal');
