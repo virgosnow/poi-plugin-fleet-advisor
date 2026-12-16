@@ -41,7 +41,7 @@ test('automatic comparison recovers from a failed batch and drops a superseded b
   const run=createRouteCombatAssessor({merge:()=>[],inspect:()=>({valid:true}),yieldControl:async()=>{},
     assess:({option,samples})=>{if(option.key==='a')throw Error('unavailable');return {status:'estimated',samples};}});
   const fallback=await run({options,service:{compareWorkbenchRoutes:async()=>{throw Error('worker failed');}}});
-  assert.equal(fallback.a.status,'unknown');assert.equal(fallback.b.samples,256);
+  assert.equal(fallback.a.status,'unknown');assert.equal(fallback.b.samples,1024);
   let stale=false;
   const cancelled=await run({options,service:{compareWorkbenchRoutes:async()=>{stale=true;return [];}},
     isCancelled:()=>stale,onPrepared:()=>assert.fail(),onResult:()=>assert.fail()});
@@ -72,6 +72,17 @@ test('the selected route is assessed and published before other routes finish',a
   for(let i=0;i<10&&!release;i++)await new Promise(resolve=>setImmediate(resolve));
   assert(release);assert.deepEqual(events,[['selected','estimated']]);
   release();await promise;assert.deepEqual(events,[['selected','estimated'],['other','estimated']]);
+});
+
+test('the selected forecast is published once before batching the remaining settled routes',async()=>{
+  const events=[],options=['a','selected','b'].map(key=>({key,row:{scheme:{}}}));
+  const run=createRouteCombatAssessor({merge:()=>[],inspect:()=>({valid:true}),yieldControl:async()=>{},
+    assess:async({option,samples})=>{events.push([option.key,samples]);return {status:'estimated',samples};}});
+  await run({options,priorityKey:'selected',service:{compareWorkbenchRoutes:async(_store,rows)=>{
+    events.push(rows.map(row=>row.option.key));assert(rows.every(row=>row.samples===1024&&row.adaptive));
+    return rows.map(()=>({status:'estimated',samples:1024}));}},
+    onResult:option=>events.push(option.key),waitAfterPriority:async()=>events.push('released')});
+  assert.deepEqual(events,[['selected',1024],'selected','released',['a','b'],'a','b']);
 });
 
 test('other routes wait until the selected result has been released',async()=>{
@@ -143,17 +154,20 @@ test('exceptions in one route do not prevent independent routes being checked',a
   assert.equal(result.bad.status,'unknown');assert.match(result.bad.reasons[0],/失效/);
   assert.equal(result.good.status,'estimated');
 });
-test('only the priority route runs the adaptive final forecast during route comparison',async()=>{
+test('all settled routes get the adaptive final forecast and only unresolved air dispatch stays preliminary',async()=>{
   const seen=[];
   const run=createRouteCombatAssessor({merge:()=>[],inspect:()=>({valid:true}),yieldControl:async()=>{},
     assess:({option,samples,adaptive})=>{seen.push([option.key,samples,!!adaptive]);
       return {status:'estimated',uncertain:true,samples};}});
   const options=['a','b'].map(key=>({key,row:{scheme:{}}}));
   const result=await run({slots:[],options,priorityKey:'b'});
-  assert.deepEqual(seen,[['b',1024,true],['a',256,false]]);
-  assert.equal(result.a.samples,256);assert.equal(result.b.samples,1024);
+  assert.deepEqual(seen,[['b',1024,true],['a',1024,true]]);
+  assert.equal(result.a.samples,1024);assert.equal(result.b.samples,1024);
   seen.length=0;await run({slots:[],options});
-  assert.deepEqual(seen,[['a',256,false],['b',256,false]]);
+  assert.deepEqual(seen,[['a',1024,true],['b',1024,true]]);
+  options[1].row.questPlan={proposal:{bases:[{rid:1,targets:['M','M']}]}};
+  seen.length=0;await run({slots:[],options,awaitingDispatch:true});
+  assert.deepEqual(seen,[['a',256,false],['b',1024,true]]);
 });
 
 test('real workbench merge and preview preserve held ships while inspecting each recommendation',async()=>{

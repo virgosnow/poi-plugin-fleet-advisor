@@ -12,7 +12,7 @@ const plans=require('../domain/routes/route_plans');
 function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
   yieldControl=()=>new Promise(resolve=>setTimeout(resolve,0))}={}){
   if(typeof merge!=='function'||typeof inspect!=='function')throw new TypeError('Route assessor requires merge and inspect functions');
-  return async function assessRouteChoices({store,service,slots,fleet,settings={},options,landBases,selectLandBaseCombat,refineLandBaseEquipment,onTiming,onPrepared,onResult,priorityKey,waitAfterPriority,
+  return async function assessRouteChoices({store,service,slots,fleet,settings={},options,landBases,selectLandBaseCombat,refineLandBaseEquipment,onTiming,onPrepared,onResult,priorityKey,waitAfterPriority,awaitingDispatch=false,
     isCancelled=()=>false}){
     const outcomes=Object.create(null),inspections=new Map();
     const notify=async option=>{
@@ -22,8 +22,8 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
     const ordered=priorityKey?[...(options||[])].sort((a,b)=>Number(b?.key===priorityKey)-Number(a?.key===priorityKey)):options||[];
     // A selected route must still publish immediately and release other work
     // later. Only batch independent comparisons with a fixed proposal.
-    const batch=!priorityKey&&!landBases&&!refineLandBaseEquipment&&ordered.length>1&&
-      typeof service?.compareWorkbenchRoutes==='function';
+    const batch=!landBases&&!refineLandBaseEquipment&&ordered.length>1&&typeof service?.compareWorkbenchRoutes==='function';
+    const batched=option=>batch&&option.key!==priorityKey;
     const pending=[],comparisons=[],identical=new Map();
     for(const option of ordered){
       if(isCancelled())return null;
@@ -34,7 +34,7 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         // A bounded recommendation search not finding a candidate does not
         // prove that the route is physically impossible.
         outcomes[option.key]={status:option.status==='notFound'?'notFound':'unknown'};
-        if(!batch)await notify(option);
+        if(!batched(option))await notify(option);
         continue;
       }
       try{
@@ -51,19 +51,22 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         if(!report.valid){outcomes[option.key]={status:'unknown',reasons:report.error?[report.error]:[]};continue;}
         const taskProposal=option.row.questPlan?.proposal;
         const proposal=taskProposal||(typeof landBases==='function'?landBases(option,merged,report):landBases);
+        // A fleet-only reading before dispatch can shortlist a route, but must
+        // never masquerade as the selected fleet's final combat tier.
+        const forecast=awaitingDispatch&&!proposal?{samples:COMPARISON}:finalForecast;
         const planned=onTiming?performance.now():0;
-        if(batch){
+        if(batched(option)){
           // Two different guide keys can resolve to the exact same inspected
           // fleet, journeys and dispatch. Share only the numerical comparison;
           // preserve the original route objects, warnings and draft callbacks.
           const bases=proposal?.bases||proposal;
-          const signature=option.nodes&&!option.fallback?JSON.stringify([inspectionKey,plans.optionPaths(option),bases]):null;
+          const signature=option.nodes&&!option.fallback?JSON.stringify([inspectionKey,plans.optionPaths(option),bases,forecast.samples]):null;
           let index=signature===null?undefined:identical.get(signature);
           if(index===undefined){
             index=comparisons.length;
             if(signature!==null)identical.set(signature,index);
             const {row,combat,variants,...route}=option;
-            comparisons.push({option:route,report,landBases:bases});
+            comparisons.push({option:route,report,landBases:bases,...forecast});
           }
           pending.push({option,report,merged,proposal,index});
           onTiming?.([{name:'route.inspect',ms:inspected-started},{name:'route.base',ms:planned-inspected}]);
@@ -72,8 +75,7 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         if(selectLandBaseCombat&&proposal&&!taskProposal){
           const selected=await selectLandBaseCombat({store,report,option,proposal});
           outcomes[option.key]={...selected.assessment,landBaseProposal:selected.proposal};
-        }else outcomes[option.key]=await assess({store,report,option,dirty:false,landBases:proposal?.bases||proposal,
-          ...(option.key===priorityKey?finalForecast:{samples:COMPARISON})});
+        }else outcomes[option.key]=await assess({store,report,option,dirty:false,landBases:proposal?.bases||proposal,...forecast});
         if(taskProposal)outcomes[option.key]={...outcomes[option.key],landBaseProposal:taskProposal};
         if(isCancelled())return null;
         let chosen=outcomes[option.key].landBaseProposal||proposal;
@@ -130,7 +132,7 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
       }catch(error){
         outcomes[option.key]={status:'unknown',reasons:[error?.message||'战况暂无法计算']};
       }finally{
-        if(!batch)await notify(option);
+        if(!batched(option))await notify(option);
       }
     }
     if(batch){
@@ -144,9 +146,9 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
           if(isCancelled())return null;
           // A failed group must not prevent the other routes from being assessed.
           results=[];
-          for(const {option,report,landBases} of comparisons){
+          for(const input of comparisons){
             if(isCancelled())return null;
-            try{results.push(await assess({store,option,report,landBases,samples:COMPARISON}));}
+            try{results.push(await assess({store,...input}));}
             catch(e){results.push({status:'unknown',reasons:[e.message||'战况暂无法计算']});}
           }
         }
@@ -160,7 +162,7 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
       }
       for(const option of ordered){
         if(isCancelled())return null;
-        if(option?.key)await notify(option);
+        if(option?.key&&batched(option))await notify(option);
       }
     }
     return isCancelled()?null:outcomes;

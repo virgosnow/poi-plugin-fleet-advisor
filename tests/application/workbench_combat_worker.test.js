@@ -8,7 +8,7 @@ const W=require('../../src/ui/workbench/workbench_model');
 const plans=require('../../src/domain/routes/route_plans');
 const {WorkbenchCombatCache}=require('../../src/application/workbench_combat_cache');
 
-test('paired workbench comparisons share a worker and resume each independent checkpoint',async()=>{
+test('settled comparisons share one worker, resume matching checkpoints and serve the exact detail forecast',async()=>{
   const {store,...input}=require('../helpers/air_support_fixture')();
   const other=structuredClone(input),calls=[];
   other.landBases[0].targets=['I','I'];
@@ -16,16 +16,19 @@ test('paired workbench comparisons share a worker and resume each independent ch
   service.workbenchCombatCache=new WorkbenchCombatCache();
   service.recommendations=new RecommendationWorker({createWorker:(file,options)=>{
     const {args,method}=options.workerData;
-    calls.push([method,args.comparisons?.length,args.checkpoints?.['B>F>I>J>M']?.ran]);
+    calls.push([method,args.comparisons?.map(row=>[row.samples,row.adaptive,row.checkpoints?.['B>F>I>J>M']?.ran])]);
     return new Worker(file,options);
   }});
   try{
+    const first=await service.compareWorkbenchRoutes(store,[{...input,samples:256}],()=>true);
+    assert.equal(first[0].samples,256);assert.equal(service.getCachedWorkbenchCombat({store,...input}),null);
     const rows=await service.compareWorkbenchRoutes(store,[input,other],()=>true);
-    assert.deepEqual(rows.map(r=>r.samples),[256,256]);
+    assert(rows.every(r=>r.samples>=1024));
     assert(!rows.some(r=>r.checkpoints));assert.notDeepEqual(rows[0].diagnostics,rows[1].diagnostics);
     assert.deepEqual(await service.compareWorkbenchRoutes(store,[other,input]),[rows[1],rows[0]]);
     const final=await service.assessWorkbenchCombat({store,...other});
-    assert.deepEqual(calls,[['compareWorkbenchRoutes',2,undefined],['assessWorkbenchCombat',undefined,256]]);
+    assert.deepEqual(final,rows[1]);assert.deepEqual(await service.assessWorkbenchCombat({store,...input}),rows[0]);
+    assert.deepEqual(calls,[['compareWorkbenchRoutes',[[256,false,undefined]]],['compareWorkbenchRoutes',[[1024,true,256],[1024,true,undefined]]]]);
     const fresh=await service.assessWorkbenchCombat({store,...other,bypassCache:true});
     assert.deepEqual(final.diagnostics,fresh.diagnostics);
   }finally{await service.recommendations.dispose();}

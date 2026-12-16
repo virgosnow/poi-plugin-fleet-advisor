@@ -593,14 +593,14 @@ class FleetAdvisorService {
   async compareWorkbenchRoutes(store,rows,isCurrent){
     const cache=this.workbenchCombatCache,results=[],pending=[];
     rows.forEach((row,index)=>{
-      const input={...row,store,samples:COMPARISON};
-      const key=cache&&workbenchCombatKey(input),cached=key&&cache.getKey(key);
+      const input={...row,store,...(row.samples===COMPARISON?{samples:COMPARISON,adaptive:false}:finalForecast)};
+      const {key,comparison}=cache&&workbenchCombatKeys(input)||{},cached=key&&cache.getKey(key);
       if(cached)results[index]=cached;
-      else pending.push({index,key,input});
+      else pending.push({index,key,input,comparison});
     });
     if(!pending.length)return results;
-    const comparisons=pending.map(({input:{report,option,landBases},key})=>({
-      report,option,landBases,samples:COMPARISON,checkpoints:key?{}:undefined
+    const comparisons=pending.map(({input:{report,option,landBases,samples,adaptive},key,comparison})=>({
+      report,option,landBases,samples,adaptive,checkpoints:key&&samples===COMPARISON?{}:cache?.getCheckpoints(comparison)
     }));
     const values=await this.runWorkbenchCombat('compareWorkbenchRoutes',{store,comparisons},isCurrent);
     const current=!isCurrent||isCurrent();
