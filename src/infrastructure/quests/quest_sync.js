@@ -4,7 +4,7 @@
 // session and natural-response revision are unchanged.
 async function syncQuests({observer,reader,service,isCurrent=()=>true,signal,sessionKey,updateGate}){
   let release;
-  try{release=updateGate?.enter();}catch(error){if(error.code==='BUSY')return {status:'deferred'};throw error;}
+  try{release=updateGate?.enter('background_read');}catch(error){if(error.code==='BUSY')return {status:'deferred'};throw error;}
   try{
     if(signal?.aborted||!isCurrent())return {status:'deferred'};
     observer.view();

@@ -48,9 +48,8 @@ function recommendationHost(state){
 }
 function tick(state){
   if(current!==state||!state.started||state.pending||state.gate.isHeld||state.gate.closed)return;
-  const release=state.gate.enter();
-  state.pending=Promise.resolve().then(()=>state.session.tick()).catch(()=>state.session.diagnostics.report('tick_failed'))
-    .finally(()=>{state.pending=null;release();});
+  state.pending=state.gate.track(()=>Promise.resolve().then(()=>state.session.tick())
+    .catch(()=>state.session.diagnostics.report('tick_failed')).finally(()=>{state.pending=null;}),'background_read');
   return state.pending;
 }
 function setQuestPageActive(owner,active){
@@ -80,7 +79,9 @@ function status(state){
   const {service,session,gate}=state;
   if(!service||!session||!state.started||current!==state||gate.closed)return 'initializing';
   if(gate.isHeld||state.ticket)return 'maintenance';
-  if(gate.active||state.pending||!service.isUpdateIdle())return 'plugin_busy';
+  const reason=service.updateBlocker();
+  if(reason)return reason;
+  if(state.pending)return 'background_read';
   if(session.writes.active)return 'observation_write';
   if(!session.identity())return 'session_unverified';
   return null;
@@ -91,7 +92,7 @@ function gateApi(state){
   // event session. An isolated service or a legacy module is not a gate.
   const supported=service.updateGate===state.gate&&service.questProgress===state.session.questProgress&&
     service.questProgressObserver===state.session.questProgressObserver&&service.sortieReturnObserver===state.session.sortieReturnObserver&&
-    service.sauryHistory===state.session.sauryHistory&&state.session.hub.active&&typeof service.isUpdateIdle==='function';
+    service.sauryHistory===state.session.sauryHistory&&state.session.hub.active&&typeof service.updateBlocker==='function';
   if(!supported)return null;
   return Object.freeze({
     instanceId,updateGateCoverage:'complete-v1',
@@ -133,7 +134,7 @@ exports.pluginDidLoad=()=>{
   if(ticket)ticket.start(exports,instanceId);
   const state={instanceId,ticket,gate,started:false,pending:null,timer:null,host:null,service:null,session:null};
   current=state;window[lifecycle]=state;unloadCompletion=null;
-  const release=ticket?gate.acquire():gate.enter();
+  const release=ticket?gate.acquire():gate.enter('initializing');
   if(ticket)state.releaseStartup=release;
   try{
     const options={target:window,storageDir,types:observationTypes(),readStore:readRaw,gate,
@@ -196,12 +197,10 @@ exports.reactClass=require('./src/ui/shell/panel')(React,{
   getMcpStatus:()=>current?.service?.getPanelStatus(),
   setMcpEnabled:async value=>{
     const service=current?.service;if(!service)return false;
-    return service.trackUpdateWork(async()=>{
-      const enabled=service.setMcpEnabled(value);
-      if(enabled){try{await service.startMcpServer();}catch(_){/* Visible in bridge status. */}}
-      else await service.stopMcpServer();
-      return enabled;
-    });
+    const enabled=service.setMcpEnabled(value);
+    if(enabled){try{await service.startMcpServer();}catch(_){/* Visible in bridge status. */}}
+    else await service.stopMcpServer();
+    return enabled;
   },
   setMcpHttpPort:port=>current?.service?.setHttpPort(port),
   setQuestPageActive,

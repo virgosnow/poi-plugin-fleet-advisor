@@ -13,7 +13,7 @@ class DiagnosticLogs{
   }
   enter(){
     if(!this.canLog())throw Error('日志已停用');
-    return this.updateGate?.enter();
+    return this.updateGate?.enter('logging');
   }
   prepare(create=true){
     for(const dir of [this.root,this.directory]){

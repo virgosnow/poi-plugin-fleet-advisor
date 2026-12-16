@@ -1,6 +1,7 @@
 'use strict';
 const workerStarted=performance.now();
 const perf=require('../../shared/performance_trace');
+const {trackWork}=require('../update_gate');
 const reapingDiagnostics=require('../../shared/reaping_diagnostics');
 const {Worker,isMainThread,parentPort,workerData}=require('worker_threads');
 const METHODS=new Set(['recommendNormalFleet','recommendNormalEquipment','recommendExpeditionFleet','recommendExpeditionEquipment','recommendPracticeFleet','assessPracticeCombat','assessWorkbenchCombat','compareWorkbenchRoutes','selectWorkbenchLandBaseCombat']);
@@ -128,17 +129,15 @@ class RecommendationWorker {
   isIdle(){
     return !this.closed&&!this.active&&!this.queued&&!this.background.size&&!this.cleanupFailure&&!this.warmFailure;
   }
-  backgroundWork(operation){
-    let release;try{release=this.updateGate?.enter();}catch(error){return Promise.reject(error);}
-    const task=(async()=>operation())().finally(()=>{this.background.delete(task);release?.();});
-    this.background.add(task);return task;
+  async backgroundWork(operation,kind='worker_exit'){
+    return trackWork(this.updateGate,operation,kind,this.background);
   }
   // An unsuccessful kill is not proof of exit. Keep a separate lease after
   // reporting the error, until exit notification or a successful cleanup retry.
   unconfirmed(key,error,wait,worker){
     if(this[key])return;
     const gate=this.updateGate;
-    const release=gate&&!gate.closed&&!gate.isHeld?gate.enter():null;
+    const release=gate&&!gate.closed&&!gate.isHeld?gate.enter('worker_exit'):null;
     const failure=this[key]={worker,error,confirm:()=>{
       if(this[key]===failure){this[key]=null;release?.();}
     }};
@@ -152,10 +151,13 @@ class RecommendationWorker {
   }
   prepare(){
     if(this.closed||!this.warmEnabled||this.queued||this.active||!this.prepareWorker||this.warmFailure)return;
+    return this.backgroundWork(()=>this.#prewarm(),'warmup');
+  }
+  #prewarm(){
     if(this.warming)return this.warming;
     const version=this.warmVersion;
     const current=()=>version===this.warmVersion&&!this.closed&&this.warmEnabled&&!this.queued&&!this.active;
-    const task=this.backgroundWork(async()=>{
+    const task=(async()=>{
       await Promise.resolve();
       if(!current())return;
       let ready;
@@ -170,7 +172,7 @@ class RecommendationWorker {
         if(current())void this.backgroundWork(()=>this.releaseSpare()).catch(()=>{});
       },this.idleMs);
       this.idleTimer.unref?.();
-    });
+    })();
     this.warming=task;
     const done=()=>{if(this.warming===task)this.warming=null;};
     task.then(done,done);return task;
@@ -179,31 +181,34 @@ class RecommendationWorker {
     if(this.closed)throw cancelled();
     return this.backgroundWork(()=>{
       this.warmEnabled=active===true;
-      return this.warmEnabled?this.prepare():this.releaseSpare();
-    });
+      if(!this.warmEnabled)return this.releaseSpare();
+      if(!this.queued&&!this.active&&this.prepareWorker&&!this.warmFailure)return this.#prewarm();
+    },active?'warmup':'worker_exit');
   }
   // Cache maintenance uses this same queue, so an older search cannot refill
   // files immediately after the user has cleared them.
-  maintain(operation){return this.enqueue(operation);}
-  enqueue(operation){
-    if(this.closed)return Promise.reject(cancelled());
-    let release;try{release=this.updateGate?.enter();}catch(e){return Promise.reject(e);}
+  maintain(operation){return this.enqueue(operation,'cache');}
+  async enqueue(operation,kind='recommendation'){
+    if(this.closed)throw cancelled();
+    return trackWork(this.updateGate,()=>this.#queue(operation),kind);
+  }
+  #queue(operation){
     this.queued++;
     const task=this.pending.then(()=>{
       if(this.closed)throw cancelled();
       if(this.warmFailure)throw this.warmFailure.error;
       return operation();
     });
-    const tracked=task.finally(()=>{this.queued--;try{this.prepare();}finally{release?.();}});
+    const tracked=task.finally(()=>{this.queued--;this.prepare();});
     this.pending=tracked.catch(()=>{});return tracked;
   }
-  run(method,store,args,onProgress,isCurrent){
-    if(this.closed)return Promise.reject(cancelled());
-    if(!METHODS.has(method))return Promise.reject(Error('Unsupported recommendation method'));
-    let release;try{release=this.updateGate?.enter();}catch(error){return Promise.reject(error);}
-    try{return this.schedule(method,store,args,onProgress,isCurrent);}finally{release?.();}
+  async run(method,store,args,onProgress,isCurrent){
+    if(this.closed)throw cancelled();
+    if(!METHODS.has(method))throw Error('Unsupported recommendation method');
+    const kind=method.startsWith('recommend')?'recommendation':'forecast';
+    return trackWork(this.updateGate,()=>this.#schedule(method,store,args,onProgress,isCurrent),kind);
   }
-  schedule(method,store,args,onProgress,isCurrent){
+  #schedule(method,store,args,onProgress,isCurrent){
     // A new foreground request must not wait for a superseded background
     // forecast. Reap only that stale job; keep the queue and other jobs intact.
     if(this.active?.isCurrent){
@@ -213,7 +218,7 @@ class RecommendationWorker {
     const requested=this.getDiagnostics(),diagnostics=requested?{level:requested.level==='modules'?'modules':'stages'}:null;
     const queuedAt=diagnostics?performance.now():0,generation=this.generation;
     // Serialize heavy work from different tabs/MCP callers to avoid CPU spikes.
-    return this.enqueue(()=>{
+    return this.#queue(()=>{
       if(generation!==this.generation||isCurrent&&!isCurrent())throw cancelled();
       return new Promise((resolve,reject)=>{
         const settings=require('../../config/computation_settings').normalize(this.getSettings());
@@ -314,7 +319,7 @@ class RecommendationWorker {
   }
   async dispose(){
     this.closed=true;this.warmEnabled=false;
-    const gate=this.updateGate,release=gate&&!gate.closed&&!gate.isHeld?gate.enter():null;
+    const gate=this.updateGate,release=gate&&!gate.closed&&!gate.isHeld?gate.enter('worker_exit'):null;
     try{
       const results=await Promise.allSettled([this.cancelOwned(),this.pending,...this.background]);
       const failed=results.find(row=>row.status==='rejected');if(failed)throw failed.reason;

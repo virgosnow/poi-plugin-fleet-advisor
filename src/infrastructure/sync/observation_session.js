@@ -12,6 +12,9 @@ const path=require('node:path');
 // and serial write queues stay together; no raw response is persisted here.
 const schema=1;
 const unknownPractice=Object.freeze({known:false,opponents:Object.freeze([]),revision:0});
+function readOperations(session){
+  return {enter:()=>session.gate.enter('background_read'),track:op=>session.gate.track(op,'background_read')};
+}
 class ObservationSession{
   constructor({target,storageDir,readStore,getRemote,types,gate,log}){
     this.schema=schema;this.storageDir=storageDir;this.readStore=readStore;
@@ -23,9 +26,9 @@ class ObservationSession{
     }});
     // The read side follows the current generation. Passive writes deliberately
     // have their own admission counter; there must never be a second writer.
-    const session=this,readGate={enter:()=>this.gate.enter(),track:op=>this.gate.track(op),
+    const session=this,readGate={...readOperations(this),
       get isHeld(){return session.gate.isHeld;},get closed(){return session.gate.closed;}};
-    const getStore=()=>this.readStore(),updateGate={enter:()=>this.writes.enter(),track:op=>this.writes.track(op),
+    const getStore=()=>this.readStore(),updateGate={enter:()=>this.writes.enter('observation_write'),track:op=>this.writes.track(op,'observation_write'),
       failed:reason=>this.markUntrusted(reason),
       get isHeld(){return session.gate.isHeld;},get closed(){return session.writes.closed;}};
     const getCacheLimit=()=> (this.owner?.computationSettings?.cacheLimitMiB??this.limit)*1024**2;
@@ -65,6 +68,8 @@ class ObservationSession{
     session.gate=gate;
     session.commitObservers=()=>{
       if(session.gate!==gate||!gate.isHeld||session.writes.active)throw Error('Observation writes still pending');
+      // All readers retain the same proxy; its v1 closures predate work categories.
+      Object.assign(session.reader.updateGate,readOperations(session));
       Object.setPrototypeOf(session,ObservationSession.prototype);
       for(const [name,Type] of entries)Object.setPrototypeOf(session[name],Type.prototype);
       session.readStore=readStore;delete session.commitObservers;

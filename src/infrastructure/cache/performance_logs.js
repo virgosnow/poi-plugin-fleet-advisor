@@ -38,15 +38,15 @@ class PerformanceLogs {
   write(report){
     if(!this.isEnabled())return Promise.resolve({saved:false,disabled:true});
     let release;
-    try{release=this.updateGate?.enter();}catch(_){return Promise.resolve({saved:false,disabled:true});}
-    const task=this.pending.then(()=>this.save(report)).finally(()=>release?.());
+    try{release=this.updateGate?.enter('logging');}catch(_){return Promise.resolve({saved:false,disabled:true});}
+    const task=this.pending.then(()=>this.#save(report)).finally(()=>release?.());
     this.pending=task.catch(()=>{});return task;
   }
-  async save(report){
-    let temporary,release;
+  async #save(report){
+    // write() owns the queue lease until the temporary file is cleaned up.
+    let temporary;
     try{
       if(!this.isEnabled())return {saved:false,disabled:true};
-      try{release=this.updateGate?.enter();}catch(_){return {saved:false,disabled:true};}
       const now=this.now(),profile=sanitize(report),data=JSON.stringify({version:1,createdAt:new Date(now).toISOString(),summary:summarize(profile),profile},null,2)+'\n';
       const bytes=Buffer.byteLength(data),limitBytes=this.getLimitBytes();
       if(bytes>4*1024**2||bytes>limitBytes)throw Error('性能日志超过缓存容量，未保存');
@@ -69,7 +69,6 @@ class PerformanceLogs {
     }catch(error){this.lastError=error.code?'性能日志写入失败：'+error.code:error.message;return {saved:false,error:this.lastError};}
     finally{
       if(temporary)try{await fs.promises.unlink(temporary);}catch(_){}
-      release?.();
     }
   }
 }

@@ -18,7 +18,7 @@ test('log admission includes queued work and final temporary file cleanup, and s
     return unlink(file);
   });
   const writing=logs.write(report());assert.throws(()=>gate.acquire(),{code:'BUSY'});
-  await entered;assert.throws(()=>gate.acquire(),{code:'BUSY'});finish();await writing;
+  await entered;assert.throws(()=>gate.acquire(),{code:'BUSY'});assert.equal(gate.active,1);assert.equal(gate.reason,'logging');finish();await writing;
   const hold=gate.acquire();assert.equal((await logs.write(report())).saved,false);hold();
   assert.equal((await cacheFiles(root,'logs')).length,1);
 });

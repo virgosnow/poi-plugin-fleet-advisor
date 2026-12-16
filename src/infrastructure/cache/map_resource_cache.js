@@ -25,7 +25,7 @@ class MapResourceCache {
     let timer;
     // Losing the timeout race does not cancel a poi read or session.fetch.
     const read=()=>Promise.resolve().then(action);
-    try{return await Promise.race([this.updateGate?this.updateGate.track(read):read(),new Promise((_,reject)=>{
+    try{return await Promise.race([this.updateGate?this.updateGate.track(read,'map_load'):read(),new Promise((_,reject)=>{
       timer=setTimeout(()=>reject(Error('海图读取超时')),this.timeoutMs);
     })]);}finally{clearTimeout(timer);}
   }
@@ -52,7 +52,7 @@ class MapResourceCache {
     // One failed stage rejects loadMap immediately; the other stages may still
     // be reading, renaming or deleting their temporary files.
     const load=()=>this.#loadStage(resource,serverIp);
-    return this.updateGate?this.updateGate.track(load):load();
+    return this.updateGate?this.updateGate.track(load,'map_load'):load();
   }
   async #loadStage(resource,serverIp){
     if(!/^[a-f0-9]{64}$/.test(resource.sha256)||!/^\/kcs2\/resources\/map\/\d{3}\/\d{2}_image\d*\.png$/.test(resource.path)||

@@ -5,7 +5,7 @@ const {phaseVisibility}=require('./phase_visibility');
 
 const {createUiWork,isUpdatePaused}=require('../update_work');
 module.exports=function createMapLoading(React,{getStore,getController,createCache=mapResources.createPoiMapResources}){
-  const work=createUiWork(getController);
+  const work=createUiWork(getController,'map_load');
   let cache,cacheGate;const useMutedRouteLayer=require('./muted_route_layer').createMutedRouteLayer(React,work);
   return function useMapLoading(area,active,phase){
     const service=getController?.(),gate=service?.updateGate;

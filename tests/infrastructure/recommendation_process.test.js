@@ -159,7 +159,7 @@ test('managed prewarm and idle release are both admitted and a late spare exit c
   const f=fixture({autoExit:false,stopMs:25}),gate=new UpdateGate(),host=new RecommendationProcessHost(1,{...f.options,idleMs:1});
   const runner=new RecommendationWorker({updateGate:gate,prepareWorker:()=>host.prewarm({managed:true}),
     releaseWorker:()=>host.release(),waitForRelease:()=>host.waitForRelease(),idleMs:60000});
-  const warming=runner.setWarmEnabled(true);assert.throws(()=>gate.acquire(),{code:'BUSY'});await tick();
+  const warming=runner.setWarmEnabled(true);assert.throws(()=>gate.acquire(),{code:'BUSY'});assert.equal(gate.reason,'warmup');await tick();
   const spare=f.children[0];spare.emit('message',{ready:true});await warming;
   const hold=gate.acquire();await new Promise(resolve=>setTimeout(resolve,10));assert.equal(spare.kills,0);
   await assert.rejects(runner.setWarmEnabled(false),{code:'BUSY'});assert.equal(spare.kills,0);hold();

@@ -7,6 +7,7 @@ const expeditionPlanningStore=require('../domain/fleet/expedition_planning_store
 const landBaseRecommendation=require('../recommendation/land_base');
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {Controller}=require('./controller');
+const {trackWork}=require('../infrastructure/update_gate');
 const {Snapshots,fingerprint,businessState,error}=snapshotModule;
 const {validateSchemeShape}=require('./scheme_validation');
 const {QuestProgress}=require('../infrastructure/persistence/quest_progress');
@@ -52,32 +53,34 @@ function observedState(state,shipIds=[]) {
 }
 
 class FleetAdvisorService {
-  constructor({controller,getStore,storageDir,hostLocale,now=()=>Date.now(),createRecommendationWorker,prepareRecommendationWorker,releaseRecommendationWorker,waitForRecommendationWorkerExit,readQuests,isSaurySessionVerified=()=>true,eventTarget=globalThis.window,updateGate,updateGateComplete=false,observations,deferredStart=false}) {
+  constructor({controller,getStore,storageDir,hostLocale,now=()=>Date.now(),createRecommendationWorker,prepareRecommendationWorker,releaseRecommendationWorker,waitForRecommendationWorkerExit,readQuests,isSaurySessionVerified=()=>true,eventTarget=globalThis.window,updateGate,observations,deferredStart=false}) {
     // Only an externally owned observation island can be attached without
     // starting the standalone progress store's asynchronous backup repair.
     if(deferredStart&&!observations)throw Error('延后启动需要已初始化的观察对象');
-    const releaseInitialization=deferredStart&&updateGate?.isHeld&&!updateGate.closed?null:updateGate?.enter();
+    const releaseInitialization=deferredStart&&updateGate?.isHeld&&!updateGate.closed?null:updateGate?.enter('initializing');
     try{
-    this.controller=controller;this.getStore=getStore;this.now=now;this.storageDir=storageDir;this.updateGate=updateGate;this.updateGateComplete=updateGateComplete===true;
+    this.controller=controller;this.getStore=getStore;this.now=now;this.storageDir=storageDir;this.updateGate=updateGate;
     if(controller instanceof Controller&&updateGate&&!controller.updateGate)controller.updateGate=updateGate;
     this.work=new Set();this.activated=false;this.ownsObservations=!observations;
     // Admission precedes any mutation or scheduling. Preserve synchronous APIs
     // and return rejected promises (not synchronous exceptions) to UI effects.
-    const guard=name=>{
-      const operation=this[name].bind(this);
-      return (...args)=>this.trackUpdateWork(()=>operation(...args));
+    const guard=(kind,names,asynchronous=false)=>{
+      for(const name of names){
+        const operation=this[name].bind(this);
+        const run=(...args)=>this.trackUpdateWork(()=>operation(...args),kind);
+        this[name]=asynchronous?async(...args)=>run(...args):run;
+      }
     };
-    for(const name of ['setLanguage','setSauryUiEnabled','setExperimentalSettings','setRecommendationFilters',
-      'setMcpEnabled','setHttpPort','queryQuests','stop','cancelJob','newJob',
-      'observeQuestProgress','observeSauryHistory'])this[name]=guard(name);
-    for(const name of ['getComputationStatus','maintainDiskCache','setComputationSettings','resetRecommendationSettings',
-      'clearRecommendationCache','recommendExpeditionFleet','recommendNormalFleet','recommendPracticeFleet','recommendWithFilters',
-      'recommendNormalEquipment','recommendExpeditionEquipment','runWorkbenchCombat','compareWorkbenchRoutes',
-      'assessWorkbenchCombat','selectWorkbenchLandBaseCombat','assessPracticeCombat','cancelStaleWorkbenchRecommendation',
-      'run','finishJob','startMcpServer','stopMcpServer']){
-      const guarded=guard(name);
-      this[name]=async(...args)=>guarded(...args);
-    }
+    guard('settings',['setLanguage','setSauryUiEnabled','setExperimentalSettings','setRecommendationFilters','setMcpEnabled','setHttpPort']);
+    guard('background_read',['queryQuests']);
+    guard('execution',['stop','cancelJob']);
+    guard('observation_write',['observeQuestProgress','observeSauryHistory']);
+    guard('cache',['getComputationStatus','maintainDiskCache','setComputationSettings','resetRecommendationSettings','clearRecommendationCache'],true);
+    guard('recommendation',['recommendExpeditionFleet','recommendNormalFleet','recommendPracticeFleet','recommendNormalEquipment','recommendExpeditionEquipment'],true);
+    guard('forecast',['compareWorkbenchRoutes','assessWorkbenchCombat','selectWorkbenchLandBaseCombat','assessPracticeCombat'],true);
+    guard('worker_exit',['cancelStaleWorkbenchRecommendation'],true);
+    guard('execution',['run'],true);
+    guard('mcp',['startMcpServer','stopMcpServer'],true);
     this.isSaurySessionVerified=isSaurySessionVerified;
     this.workbenchCombatCache=new WorkbenchCombatCache();
     this.readQuests=readQuests;
@@ -135,7 +138,7 @@ class FleetAdvisorService {
   activate(){
     if(this.disposed)throw error('PLUGIN_OFFLINE','插件已卸载');
     if(this.activated)return this.cacheReady;
-    const release=this.updateGate?.enter();
+    const release=this.updateGate?.enter('initializing');
     try{
       this.activated=true;
       try{
@@ -151,31 +154,24 @@ class FleetAdvisorService {
       return this.cacheReady;
     }finally{release?.();}
   }
-  trackUpdateWork(operation){
+  trackUpdateWork(operation,kind){
     if(this.disposed)throw error('PLUGIN_OFFLINE','插件已卸载');
     if(!this.activated)throw error('BUSY','插件尚未激活');
-    const release=this.updateGate?.enter();
-    let result;
-    try{
-      result=operation();
-      if(result&&typeof result.then==='function'){
-        const task=Promise.resolve(result).finally(()=>{this.work.delete(task);release?.();});
-        this.work.add(task);return task;
-      }
-    }catch(e){release?.();throw e;}
-    release?.();return result;
+    return trackWork(this.updateGate,operation,kind,this.work);
   }
-  isUpdateIdle(){
-    return !!this.updateGate&&!this.updateGate.closed&&this.updateGate.active===0&&!this.disposed&&!this.work.size&&
-      !this.activeJobId&&!this.controller.running&&!this.controller.disposed&&!this.controller.cleanupFailure&&!this.controller.pending?.size&&
-      !this.recommendationWarmScheduled&&this.recommendations.isIdle();
+  // Only the host can authorize maintenance. Keep independent ownership checks
+  // even when all normal admissions have drained (e.g. a failed worker exit).
+  updateBlocker(){
+    const gate=this.updateGate,controller=this.controller,worker=this.recommendations;
+    if(!gate||gate.closed||this.disposed||controller.disposed)return 'offline';
+    if(this.activeJobId||controller.running||controller.pending?.size||controller.cleanupFailure)return 'execution';
+    if(worker.cleanupFailure||worker.warmFailure||worker.closed)return 'worker_exit';
+    if(gate.active)return gate.reason||'plugin_busy';
+    if(this.recommendationWarmScheduled||worker.warming)return 'warmup';
+    if(worker.queued||worker.active)return 'recommendation';
+    return this.work.size||!worker.isIdle()?'plugin_busy':null;
   }
-  acquireUpdateGate(){
-    // A partial integration must never claim full plugin quiescence.
-    if(!this.updateGateComplete||!this.isUpdateIdle()||typeof this.updateGate.acquire!=='function')
-      throw error('BUSY','后台工作尚未结束或未完整纳入更新门禁');
-    return this.updateGate.acquire();
-  }
+  isUpdateIdle(){return this.updateBlocker()===null;}
   load() {
     if(!fs.existsSync(this.stateFile))return;
     let changed=false;
@@ -262,7 +258,7 @@ class FleetAdvisorService {
           this.recommendationWarmScheduled=false;
           if(!this.disposed)return this.recommendations.setWarmEnabled(this.recommendationPages.size>0);
         });
-      }).catch(()=>{});
+      },'warmup').catch(()=>{});
     }catch(_){/* Maintenance: keep only the page intent for activation. */}
   }
   getRecommendationFilters(){return selectionFilters.normalize(this.recommendationFilters);}
@@ -292,7 +288,7 @@ class FleetAdvisorService {
     const allowed=new Set(['workbench.search','workbench.routeSort','workbench.finalBase','route.inspect','route.base','route.combat']);
     const safe=stages.filter(row=>allowed.has(row?.name)&&Number.isFinite(row?.ms)&&row.ms>=0)
       .slice(0,128).map(row=>({name:row.name,ms:row.ms}));
-    if(safe.length)try{void this.trackUpdateWork(()=>this.performanceLogs.write({method:'recommendNormalFleet',level:'stages',stages:safe})).catch(()=>{});}catch(_){/* Updating: do not start diagnostic work. */}
+    if(safe.length)void this.performanceLogs.write({method:'recommendNormalFleet',level:'stages',stages:safe}).catch(()=>{});
   }
   setExperimentalSettings(value){
     if(!this.persistenceReady)throw error('PERSISTENCE_UNAVAILABLE','设置不可写');
@@ -333,7 +329,7 @@ class FleetAdvisorService {
       return this.trackUpdateWork(async()=>{
         try{await this.questProgress.reconcile(this.getStore(),rows);}catch(_){/* Exposed by getQuestProgressError. */}
         if(!this.disposed)this.emit({type:'questProgress'});
-      });
+      },'observation_write');
     }catch(_){/* A stale sync callback must not enqueue work during maintenance. */}
   }
   observeQuestProgress(detail){this.questProgressObserver.observe(detail,this.getStore());}
@@ -525,7 +521,7 @@ class FleetAdvisorService {
       income:expeditionIncome.missionIncome(snapshot.store,resolved.ships,missionId)};
   }
   async recommendExpeditionFleet(args,onProgress,isCurrent){
-    return this.recommendWithFilters('recommendExpeditionFleet','expedition',args,onProgress,isCurrent);
+    return this.#recommendWithFilters('recommendExpeditionFleet','expedition',args,onProgress,isCurrent);
   }
   listNormalMaps({snapshotId}){
     this.snapshots.get(snapshotId);
@@ -536,7 +532,7 @@ class FleetAdvisorService {
     return {snapshotId,...pageQueries.evaluateRoute(snapshot.store,{...args,fleet:args.fleet??args.scheme?.fleet??1},this.getRecommendationFilters().normal)};
   }
   async recommendNormalFleet(args,onProgress,isCurrent){
-    return this.recommendWithFilters('recommendNormalFleet','normal',args,onProgress,isCurrent);
+    return this.#recommendWithFilters('recommendNormalFleet','normal',args,onProgress,isCurrent);
   }
   cancelStaleWorkbenchRecommendation(request){return this.recommendations.cancelStale(request);}
   // The visible draft forecast is pure and must not block poi's renderer.
@@ -606,7 +602,7 @@ class FleetAdvisorService {
     const snapshot=this.snapshots.get(snapshotId),settings=this.getRecommendationFilters().practice;
     return {snapshotId,...await this.recommendations.run('recommendPracticeFleet',snapshot.store,{...args,settings},onProgress)};
   }
-  async recommendWithFilters(method,kind,args,onProgress,isCurrent){
+  async #recommendWithFilters(method,kind,args,onProgress,isCurrent){
     const snapshot=this.snapshots.get(args.snapshotId),filters=this.getRecommendationFilters()[kind];
     args=pageQueries.recommendationArgs(snapshot.store,args);
     const filtered=selectionFilters.planningStore(snapshot.store,filters);
@@ -706,13 +702,13 @@ class FleetAdvisorService {
   }
   preview(kind,scheme,options){return this.controller.preview(kind,scheme,options);}
   assertIdle(){if(this.disposed||this.activeJobId||this.controller.running)throw error('BUSY','已有编成或换装任务正在执行');}
-  newJob(affectedIds){
+  #newJob(affectedIds){
     const job={jobId:crypto.randomUUID(),source:'panel',state:'accepted',createdAt:nowIso(),updatedAt:nowIso(),
       events:[],progress:null,result:null,error:null,partialApplied:false,verified:false,affectedShipIds:affectedIds};
     this.jobs.set(job.jobId,job);this.activeJobId=job.jobId;
     this.saveJobState(job);return job;
   }
-  async finishJob(job,scheme,beforeFingerprint,options={}){
+  async #finishJob(job,scheme,beforeFingerprint,options={}){
     try{
       if(job.state==='stopping')throw error('CANCELLED','任务在启动前已停止');
       this.assertAutomaticOperations();
@@ -741,8 +737,8 @@ class FleetAdvisorService {
     this.assertIdle();
     const plan=this.controller.preview('fleet',scheme,options),targets=plan.pinned.org.ships.map(x=>x.id);
     const beforeFingerprint=fingerprint(this.getStore());
-    const job=this.newJob(targets);
-    return this.finishJob(job,scheme,beforeFingerprint,options);
+    const job=this.#newJob(targets);
+    return this.#finishJob(job,scheme,beforeFingerprint,options);
   }
   getJob({jobId}){
     const job=this.jobs.get(jobId);

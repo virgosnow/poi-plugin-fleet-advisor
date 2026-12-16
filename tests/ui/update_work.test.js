@@ -60,7 +60,7 @@ test('staged panel resumes on updateReady, keeps the restored away fleet and onl
   busy(gate);t.mock.timers.tick(80);await tick();assert.equal(gate.active,0);assert.equal(expedition.get('slots'),slots);
 });
 
-test('a mounted hidden expedition page retains the restored fleet when bootstrap pauses and resumes it',async t=>{
+test('a mounted hidden expedition page retains the restored fleet across a maintenance pause',async t=>{
   t.mock.timers.enable({apis:['setTimeout','setInterval']});
   const {gate,store,options,emit}=setup();store.info.fleets[2].api_mission=[1,1];
   const panel=mount(t,require('../../src/ui/shell/panel'),options);
@@ -83,7 +83,9 @@ test('staged normal map waits for admission and an unmounted load still owns its
   ui.restore({slots:draft,area:'3-5',mapRoute:'guide:3-5-01'});ui.render();t.mock.timers.tick(1000);
   assert.deepEqual(calls,[]);assert.equal(ui.get('mapRoute'),'guide:3-5-01');assert.equal(ui.get('slots'),draft);
   release();ui.render();assert(calls.includes('cache'));busy(gate);
+  assert.equal(gate.reason,'forecast','the pending inspection also blocks the update');
   ui.unmount();service.updateGate=new UpdateGate();busy(gate);assert.equal(service.updateGate.active,0);
+  assert.equal(gate.reason,'map_load','the old map request is still alive after the timer was cancelled');
   load.resolve({status:'ready',parts:[]});await gate.onIdle();assert.equal(gate.active,0);
 });
 

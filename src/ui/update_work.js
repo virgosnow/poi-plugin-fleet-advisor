@@ -24,12 +24,12 @@ function useUpdatePaused(React,getController,subscribe){
 
 // Resolve the instance at admission, not when the module or page is created.
 // A denied UI action must not enter the normal failure/draft recovery paths.
-function createUiWork(getController){
+function createUiWork(getController,kind='ui'){
   return operation=>(...args)=>{
     const service=getController?.();
     if(getController&&!service||isUpdatePaused(service))return;
     const gate=service?.updateGate;
-    return gate?gate.track(()=>operation(...args)):operation(...args);
+    return gate?gate.track(()=>operation(...args),kind):operation(...args);
   };
 }
 
@@ -38,7 +38,7 @@ function createUiWork(getController){
 function deferUiWork(getController,delay,operation){
   const service=getController?.();
   if(getController&&!service||isUpdatePaused(service))return;
-  const release=service?.updateGate?.enter();
+  const release=service?.updateGate?.enter('forecast');
   let started=false;
   const timer=setTimeout(async()=>{
     started=true;

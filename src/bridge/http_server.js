@@ -14,7 +14,7 @@ class McpHttpServer {
   get httpAddress(){return this.httpPort?`http://127.0.0.1:${this.httpPort}/mcp`:null;}
   async start(){
     if(this.server||this.closing||this.disposed)throw Error('MCP HTTP server already started or closed');
-    const release=this.updateGate?.enter();
+    const release=this.updateGate?.enter('mcp');
     try{
       const server=this.server=http.createServer((request,response)=>this.accept(request,response));
       this.starting=new Promise((resolve,reject)=>{
@@ -36,7 +36,7 @@ class McpHttpServer {
     let release;
     try{
       if(this.closing||this.disposed||this.service.disposed)throw Error('MCP 已停止');
-      release=this.updateGate?.enter();
+      release=this.updateGate?.enter('mcp');
     }catch(_){
       response.writeHead(503,{'connection':'close','cache-control':'no-store','content-type':'application/json'});
       response.end(JSON.stringify({error:publicError({code:'BUSY',message:'更新维护进行中'})}));return;
@@ -84,7 +84,7 @@ class McpHttpServer {
   async shutdown(teardown){
     if(this.closing)return this.closing;
     const gate=this.updateGate;
-    const release=teardown&&(gate?.closed||gate?.isHeld)?null:gate?.enter();
+    const release=teardown&&(gate?.closed||gate?.isHeld)?null:gate?.enter('mcp');
     this.closing=(async()=>{
       if(this.starting)await this.starting.catch(()=>{});
       const server=this.server;this.server=null;

@@ -16,7 +16,7 @@ async function drainPending(pending){
 }
 function runRead(owner,operation,deferred={status:'deferred'}){
   let release;
-  try{release=owner.updateGate?.enter();}
+  try{release=owner.updateGate?.enter('background_read');}
   catch(error){
     if(error.code==='BUSY'||owner.updateGate?.closed)return Promise.resolve(deferred);
     return Promise.reject(error);
@@ -70,7 +70,7 @@ class ReadScheduler {
       const args={...options};delete args.signal;
       job={kind,key,args,controller:new AbortController(),waiters:new Set(),active:false};
       // Admission belongs to the actual job, not its cancellable consumers.
-      try{job.release=this.updateGate?.enter();}
+      try{job.release=this.updateGate?.enter('background_read');}
       catch(error){
         if(error.code==='BUSY'||this.updateGate?.closed)return Promise.resolve(this.deferred(kind));
         return Promise.reject(error);

@@ -1,5 +1,6 @@
 'use strict';
 const {Session}=require('../execution/session');
+const {trackWork}=require('../infrastructure/update_gate');
 const {resolvePlan,restoreOrganization}=require('../execution/organize');
 const {createFleetPlanner}=require('../domain/fleet/fleet_plan');
 const {restoreEquipment}=require('../execution/equipment');
@@ -37,15 +38,14 @@ class Controller {
   // observer promises. Keep the original work alive through final settlement.
   watch(promise){
     const task=Promise.resolve(promise);
-    const gate=this.updateGate,release=gate&&!gate.closed&&!gate.isHeld?gate.enter():null;
+    const gate=this.updateGate,release=gate&&!gate.closed&&!gate.isHeld?gate.enter('execution'):null;
     this.pending.add(task);
     const done=()=>{this.pending.delete(task);release?.();};
     task.then(done,done);
     return task;
   }
   async run(kind,scheme,options={}){
-    const release=this.updateGate?.enter();
-    try{return await this.watch(this.execute(kind,scheme,options));}finally{release?.();}
+    return trackWork(this.updateGate,()=>this.execute(kind,scheme,options),'execution',this.pending);
   }
   async execute(kind,scheme,{operationWaitMs=0,recognitionMode='controls',landBase:baseRequest}={}) {
     if(this.running||this.disposed||this.cleanupFailure)throw new Error('Assistant busy or disabled');
@@ -336,7 +336,7 @@ class Controller {
     finally{this.releaseObserver();}
   }
   stop(){
-    const release=this.updateGate?.enter();
+    const release=this.updateGate?.enter('execution');
     try{
       this.requestStop();
       // A request already sent to the server cannot be cancelled. Capture

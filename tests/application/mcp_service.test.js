@@ -22,24 +22,22 @@ const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'paa-mcp-test-'));
 const clean=dir=>{if(!path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep))throw Error('unsafe test cleanup');fs.rmSync(dir,{recursive:true,force:true});};
 
 test('update gate tracks quest reads and worker maintenance without interrupting them',async()=>{
-  const dir=temp();let count=0,locked=false,finish;
-  const busy=()=>Object.assign(Error('busy'),{code:'BUSY'});
-  const gate={enter(){if(locked)throw busy();count++;let done=false;return ()=>{if(!done){done=true;count--;}};},
-    tryAcquire(){if(locked||count)throw busy();locked=true;let done=false;return ()=>{if(!done){done=true;locked=false;}};}};
+  const dir=temp(),gate=new UpdateGate();let finish;
   const service=new FleetAdvisorService({controller:{dispose(){},stop(){}},getStore:state,storageDir:dir,updateGate:gate,
     readQuests:()=>new Promise(resolve=>{finish=resolve;})});
   try{
     await service.cacheReady;
-    const read=service.queryQuests();assert.throws(()=>service.acquireUpdateGate(),{code:'BUSY'});
-    finish({status:'unavailable'});await read;
+    const read=service.queryQuests();assert.throws(()=>gate.acquire(),{code:'BUSY'});
+    assert.equal(service.updateBlocker(),'background_read');finish({status:'unavailable'});await read;
     let end;const maintenance=service.recommendations.maintain(()=>new Promise(resolve=>{end=resolve;}));
-    await Promise.resolve();assert.throws(()=>service.acquireUpdateGate(),{code:'BUSY'});end();await maintenance;
-    assert.throws(()=>service.acquireUpdateGate(),{code:'BUSY'}); // Host coverage is incomplete even when idle.
-    const release=gate.tryAcquire();
+    await Promise.resolve();assert.throws(()=>gate.acquire(),{code:'BUSY'});
+    assert.equal(service.updateBlocker(),'cache');end();await maintenance;
+    assert.equal(service.acquireUpdateGate,undefined);
+    const release=gate.acquire();
     assert.throws(()=>service.queryQuests(),{code:'BUSY'});
     await assert.rejects(service.recommendations.maintain(()=>{}),{code:'BUSY'});
     release();release();service.readQuests=async()=>({status:'unavailable'});await service.queryQuests();
-    assert.equal(locked,false);assert.equal(count,0);
+    assert.equal(gate.isHeld,false);assert.equal(gate.active,0);
   }finally{finish?.({status:'unavailable'});await service.dispose();clean(dir);}
 });
 
@@ -73,10 +71,10 @@ test('deferred replacement attaches the existing observation island read-only an
 
 test('service gates mutation, asynchronous cache scans and reconciliation callbacks, preserving pure panel reads',async t=>{
   const dir=temp(),gate=new UpdateGate(),controller={dispose(){},stop(){},preview:()=>42};
-  const service=new FleetAdvisorService({storageDir:dir,controller,getStore:state,updateGate:gate,updateGateComplete:true});
+  const service=new FleetAdvisorService({storageDir:dir,controller,getStore:state,updateGate:gate});
   t.after(async()=>{await service.dispose();clean(dir);});await service.cacheReady;
   for(const [object,key,value] of [[controller,'running',true],[service,'activeJobId','job'],[service.recommendations,'queued',1]]){
-    const old=object[key];object[key]=value;assert(!service.isUpdateIdle());assert.throws(()=>service.acquireUpdateGate(),{code:'BUSY'});object[key]=old;
+    const old=object[key];object[key]=value;assert(!service.isUpdateIdle());assert(service.updateBlocker());object[key]=old;
   }
   const scan=deferred(),started=deferred();
   service.questProgress.inspectCache=()=>{started.finish();return scan.promise;};
@@ -87,7 +85,7 @@ test('service gates mutation, asynchronous cache scans and reconciliation callba
   service.subscribe(()=>{activeDuringEmit=gate.active>0;});
   const task=service.reconcileQuestProgress([]);assert.throws(()=>gate.acquire(),{code:'BUSY'});
   reconcile.finish();await task;assert(activeDuringEmit);
-  const file=fs.readFileSync(service.stateFile,'utf8'),hold=service.acquireUpdateGate();
+  const file=fs.readFileSync(service.stateFile,'utf8'),hold=gate.acquire();
   assert.equal(typeof hold,'function');assert.equal(service.preview(),42);assert.equal(service.getPanelStatus().activeJobId,null);
   for(const change of [()=>service.setLanguage('en-US'),()=>service.setMcpEnabled(true),()=>service.setHttpPort(5678),
     ()=>service.setSauryUiEnabled(false),()=>service.setExperimentalSettings({performanceDebug:true}),()=>service.setRecommendationFilters({})])
@@ -96,7 +94,7 @@ test('service gates mutation, asynchronous cache scans and reconciliation callba
     'getComputationStatus','maintainDiskCache','startMcpServer','stopMcpServer','run'])await assert.rejects(service[method](),{code:'BUSY'});
   assert.equal(service.diagnosticLogs.sync('blocked','blocked'),false);
   assert.equal(fs.readFileSync(service.stateFile,'utf8'),file);await service.dispose();hold();
-  assert.throws(()=>service.acquireUpdateGate(),{code:'BUSY'});
+  assert.equal(service.updateBlocker(),'offline');
 });
 
 test('service disposal drains outstanding reads, async log cleanup and controller disposal independently',async t=>{
@@ -104,7 +102,8 @@ test('service disposal drains outstanding reads, async log cleanup and controlle
   const service=new FleetAdvisorService({storageDir:dir,getStore:state,controller:{dispose:()=>controller.promise},
     readQuests:()=>read.promise,updateGate:gate});
   t.after(()=>clean(dir));await service.cacheReady;service.setExperimentalSettings({performanceDebug:true});
-  service.performanceLogs.save=()=>logged.promise;const writing=service.performanceLogs.write({}),reading=service.queryQuests();
+  service.performanceLogs.pending=logged.promise;
+  const writing=service.performanceLogs.write({}),reading=service.queryQuests();
   let disposed=false;const cleanup=service.dispose().then(()=>{disposed=true;});
   await nextTurn();assert(!disposed);assert.throws(()=>gate.acquire(),{code:'BUSY'});
   read.finish({status:'unavailable'});await reading;assert.throws(()=>gate.acquire(),{code:'BUSY'});

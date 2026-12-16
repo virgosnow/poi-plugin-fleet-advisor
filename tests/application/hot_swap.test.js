@@ -20,7 +20,7 @@ async function host(t){
   window.getStore=()=>store;window.document={};let running,doc=123,reads=0,service;
   const generations=[];
   class Reader{
-    constructor(){this.sessionKey='verified';this.verifiedSessionKey='verified';this.documentId=123;}
+    constructor({updateGate}){this.updateGate=updateGate;this.sessionKey='verified';this.verifiedSessionKey='verified';this.documentId=123;}
     matchesAccount(state){return state.info.basic.api_member_id===1;}
     matchesSession(state){return this.matchesAccount(state)&&this.documentId===doc;}
     async context(){reads++;return {ready:false};}
@@ -224,13 +224,38 @@ test('a second validation failure leaves the rollback instance in maintenance wi
 
 test('the active service, reader, observer writes and a retained lease exclude competing reloads',async t=>{
   const f=await host(t),gate=f.running.getUpdateGate();
-  const finish=f.service.updateGate.enter();assert.equal(gate.inspect().idle,false);assert.throws(()=>gate.acquireUpdateGate(),{code:'BUSY'});finish();
+  const finish=f.service.updateGate.enter('cache');assert.equal(gate.inspect().idle,false);assert.throws(()=>gate.acquireUpdateGate(),{code:'BUSY'});
+  assert.equal(gate.inspect().reason,'cache');f.service.activeJobId='private-job';
+  assert.deepEqual({...gate.inspect()},{idle:false,reason:'execution'});f.service.activeJobId=null;finish();
   const hold=f.begin();assert.throws(()=>gate.acquireUpdateGate(),{code:'BUSY'});
   assert.throws(()=>f.service.setLanguage('ja-JP'),{code:'BUSY'});
   await assert.rejects(f.service.getComputationStatus(),{code:'BUSY'});
   const reads=f.reads;for(const tick of f.timers)await tick();assert.equal(f.reads,reads);
   const write=hold.ticket.session.writes.enter();hold.release();hold.release();assert(!gate.inspect().idle);write();
   assert(gate.inspect().idle);assert.equal(f.window[TRANSFER],undefined);
+});
+
+test('a v1 read gate inherited without categories follows the new generation and reports background reads',async t=>{
+  const f=await host(t),old=f.service.updateGate,tx=f.begin(),{session}=tx.ticket;
+  const readers=[session.raw,session.reader,session.auto,session.practiceSync,session.basic];
+  // The original v1 proxy forwarded calls without a category, ignoring any arguments.
+  const proxy=session.reader.updateGate;
+  proxy.enter=()=>session.gate.enter();proxy.track=op=>session.gate.track(op);
+  tx.options.validate=async()=>{
+    for(const reader of readers)assert.throws(()=>reader.updateGate.enter(),{code:'BUSY'});
+  };
+  await tx.run();tx.release();await f.ready();
+  assert(old.closed);assert.throws(()=>old.enter(),{code:'BUSY'});
+  const api=f.running.getUpdateGate();
+  for(const reader of readers){
+    const release=reader.updateGate.enter();
+    try{assert.equal(api.inspect().reason,'background_read');assert.throws(()=>api.acquireUpdateGate(),{code:'BUSY'});}
+    finally{release();}
+    assert(api.inspect().idle);
+  }
+  const wait=hold(),task=session.reader.updateGate.track(()=>wait.promise);
+  try{assert.equal(api.inspect().reason,'background_read');}finally{wait.finish();await task;}
+  assert(api.inspect().idle);
 });
 
 test('one live consumer keeps sortie evidence, request-time slots and exact return events through asynchronous unload and activation',async t=>{
