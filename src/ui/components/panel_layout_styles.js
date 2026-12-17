@@ -200,8 +200,12 @@ module.exports=`
   max-height:none;overflow:visible;scrollbar-gutter:auto;padding-top:10px;
 }
 .paa-forecast-preview .paa-balance-summary { gap:2px }
+/* Keep the full list measurable, but let the key figures use its space first. */
+.paa-forecast-preview:not([data-summary]) .paa-balance-ship-risks { order:1 }
 .paa-forecast-preview[data-summary] .paa-balance-summary,
-.paa-forecast-preview[data-nodes] table { visibility:visible }
+.paa-forecast-preview[data-partial] .paa-balance-summary>.paa-balance-summary-head,
+.paa-forecast-preview[data-partial] .paa-balance-summary-row[data-visible],
+.paa-forecast-preview[data-nodes] :is(.paa-balance-node-head,table) { visibility:visible }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]) .paa-quest-selected-compact {
   max-height:min(120px,15vh);
   overflow-y:auto;

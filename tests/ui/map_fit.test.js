@@ -82,18 +82,50 @@ test('the compact forecast reveals only whole summary and node blocks that fit t
   const footer=h.left.getBoundingClientRect().bottom-9-52-12-9;
   const top=()=>footer-height+2*h.headingSpace();
   const preview={getBoundingClientRect:()=>rect(Math.max(footer,top()),400,top()),
+    querySelectorAll:()=>[],
     querySelector:selector=>({getBoundingClientRect:()=>{
       const table=selector==='table';
-      return rect(top()+(table?174:76)+2*h.headingSpace(),table?tableWidth:400,top());
+      return rect(top()+(table?174:76)+(table?4:2)*h.headingSpace(),table?tableWidth:400,top());
     }}),
     toggleAttribute:(name,on)=>on?flags.add(name):flags.delete(name)};
   const find=h.left.querySelector;h.left.querySelector=s=>s==='.paa-forecast-preview'?preview:find(s);
   h.flush();const mapHeight=h.height();
   for(const [space,width,expected,gap] of [[75,320,[],6],[76,320,['data-summary'],0],[90,320,['data-summary'],3],
-    [174,320,['data-summary','data-nodes'],0],[202,320,['data-summary','data-nodes'],6],[225,480,['data-summary'],6],[12,320,[],6],[4,320,[],2]]){
+    [174,320,['data-summary','data-nodes'],0],[202,320,['data-summary','data-nodes'],4],[210,320,['data-summary','data-nodes'],6],
+    [225,480,['data-summary'],6],[12,320,[],6],[4,320,[],2]]){
     height=space;tableWidth=width;h.resize();
     for(let i=0;i<2;i++){
       assert.deepEqual([...flags],expected);assert.equal(h.height(),mapHeight);assert.equal(h.headingSpace(),gap);h.resize();
+    }
+  }
+  h.cleanup();
+});
+
+test('a long ship risk list yields to complete forecast rows without shrinking the map',()=>{
+  const h=harness({rows:[0,0]}),flags=new Set(),shown=new Set();
+  const footer=h.left.getBoundingClientRect().bottom-9-52-12-9;
+  let height=129,wrapped=0;
+  const top=()=>footer-height+2*h.headingSpace();
+  const rect=bottom=>({top:top(),height:bottom-top(),bottom,right:370});
+  const block=height=>({getBoundingClientRect:()=>rect(top()+height+2*h.headingSpace())});
+  const rows=[45,64,83,102].map((end,index)=>({
+    getBoundingClientRect:()=>block(end+(index?wrapped:0)+(index&&flags.has('data-summary')?136:0)).getBoundingClientRect(),
+    toggleAttribute(name,on){assert.equal(name,'data-visible');if(on)shown.add(index);else shown.delete(index);}
+  }));
+  const preview={getBoundingClientRect:()=>rect(Math.max(footer,top())),
+    querySelector:selector=>selector==='.paa-balance-summary'?block(238+wrapped):selector.endsWith('summary-head')?block(26):null,
+    querySelectorAll:selector=>selector==='.paa-balance-summary-row'?rows:[],
+    toggleAttribute(name,on){if(on)flags.add(name);else flags.delete(name);}};
+  const find=h.left.querySelector;h.left.querySelector=s=>s==='.paa-forecast-preview'?preview:find(s);
+  h.flush();const initial=h.height();
+  for(const [space,wrap,mode,count,gap] of [[129,0,'partial',4,6],[238,0,'summary',4,0],[237,0,'partial',4,6],
+    [102,0,'partial',4,0],[101,0,'partial',3,4],[80,17,'partial',1,6],[81,17,'partial',2,0],
+    [44,0,'none',0,6],[45,0,'partial',1,0],[240,0,'summary',4,0],[65,0,'partial',2,0]]){
+    height=space;wrapped=wrap;
+    for(let i=0;i<3;i++){
+      h.resize();assert.equal(h.height(),initial);assert.equal(h.headingSpace(),gap,`spacing at ${space}`);
+      assert.deepEqual([...flags],mode==='none'?[]:['data-'+mode]);
+      if(mode==='partial')assert.deepEqual([...shown],rows.slice(0,count).map((_,index)=>index));
     }
   }
   h.cleanup();

@@ -9,16 +9,34 @@ function fitHeadingSpace(node,free,sides,current){
 }
 function fitForecastPreview(node,preview,limit,current){
   const bounds=preview.getBoundingClientRect(),bottom=Math.min(bounds.bottom,limit);
-  const sides=preview.querySelector('.paa-balance-summary-head')?4:2;
-  // Compare whole blocks at their compact height before spending any spare space.
+  const summary=preview.querySelector('.paa-balance-summary');
+  const heading=preview.querySelector('.paa-balance-summary>.paa-balance-summary-head');
+  const sides=heading?4:2;
   let free=bottom-bounds.top+2*current,visibleSides=2;
-  for(const [selector,attribute] of [['.paa-balance-summary','data-summary'],['table','data-nodes']]){
-    const box=preview.querySelector(selector)?.getBoundingClientRect();
-    const room=box?bottom-box.bottom+sides*current:-1;
-    const visible=!!box&&box.height>0&&room>=0&&box.right<=bounds.right+1;
-    preview.toggleAttribute(attribute,visible);
-    if(visible){free=Math.min(free,room);visibleSides=sides;}
+  function fits(element,paddingSides){
+    const box=element?.getBoundingClientRect();
+    if(!box||box.height<=0||box.right>bounds.right+1)return false;
+    const room=bottom-box.bottom+paddingSides*current;
+    if(room<0)return false;
+    free=room;visibleSides=paddingSides;
+    return true;
   }
+  const full=fits(summary,sides);
+  preview.toggleAttribute('data-summary',full);
+  // Without the full summary the grid moves the ship list after the figures.
+  // Measure a prefix of whole rows, including any wrapped, localized labels.
+  let partial=false;
+  if(heading&&!full){
+    let visible=true;
+    for(const row of preview.querySelectorAll('.paa-balance-summary-row')){
+      visible=visible&&fits(row,sides);
+      row.toggleAttribute('data-visible',visible);
+      if(visible)partial=true;
+    }
+  }
+  preview.toggleAttribute('data-partial',partial);
+  const nodes=(!heading||full)&&fits(preview.querySelector('table'),sides+2);
+  preview.toggleAttribute('data-nodes',nodes);
   fitHeadingSpace(node,free,visibleSides,current);
 }
 function fit(node,win,map,calculation,content){
