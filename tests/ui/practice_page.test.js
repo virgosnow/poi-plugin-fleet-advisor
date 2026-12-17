@@ -517,16 +517,13 @@ test('overview navigation selects an active practice quest without clearing the 
  assert.equal(section.props.open,true);assert.deepEqual(section.props.selectedQuests,['P371']);assert.equal(states[0][0].id,1);
  assert(walk(tree).some(n=>n.props.className==='paa-error-toast'),'failed navigation reports an error');
 });
-test('turning off saury UI clears both selected saury practice tasks',()=>{
- const store=fixture(),states=[],refs=[],effects=[];let i=0,j=0;
- const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:fn=>effects.push(fn),
-  useRef(initial){const at=j++;return refs[at]||(refs[at]={current:initial});},
-  useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
- const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({})});
- const render=()=>{i=0;j=0;effects.length=0;return Page({sauryUiEnabled:false});};
- render();states[23]=['2611C2','2611C3','P371'];render();
- effects.find(fn=>String(fn).includes("['2611C2','2611C3']"))();
- assert.deepEqual(states[23],['P371']);
+test('turning off the fishing display preserves selected practice tasks',t=>{
+ const {render,walk}=forecastPage(t,fixture());
+ const section=props=>walk(render(props)).find(n=>n.type?.name==='QuestSection').props;
+ const tasks=['2611C2','2611C3','P371'];
+ for(const code of tasks)section({sauryUiEnabled:true}).onToggleQuest(code);
+ section({sauryUiEnabled:false});
+ assert.deepEqual(section().selectedQuests,tasks);
 });
 test('practice task focus compresses the upper sections and keeps the fleet draft',()=>{
  const store=fixture(),states=[],refs=[];let i=0,j=0;

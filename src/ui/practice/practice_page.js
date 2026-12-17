@@ -121,7 +121,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             h('path',{d:'M5 7V5a3 3 0 0 1 6 0v2',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round'})):null);
       })),rows.length?null:h('div',{className:'paa-practice-training-empty'},t('没有匹配舰娘，请调整筛选或搜索。')));
   }
-  return function PracticePage({kind='practice',hidden:pageHidden=false,busy=false,stopping=false,onStop,stopButtonRef,onApply,onNavigateQuest,operationFeedback,executionPlan,automaticOperations,automaticFilters,navigationIntent,sauryUiEnabled=true}){
+  return function PracticePage({kind='practice',hidden:pageHidden=false,busy=false,stopping=false,onStop,stopButtonRef,onApply,onNavigateQuest,operationFeedback,executionPlan,automaticOperations,automaticFilters,navigationIntent}){
     const [slots,setSlots]=React.useState(empty),[fleet,setFleet]=React.useState(1),[opponentId,setOpponentId]=React.useState(null);
     const [attributeDetails,setAttributeDetails]=React.useState({}),[popup,setPopup]=React.useState(null),[search,setSearch]=React.useState('');
     const updateSlots=next=>{setAttributeDetails(previous=>details.retainDetails(previous,next));setSlots(next);};
@@ -146,7 +146,6 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const grid=React.useRef(null),popupList=React.useRef(null),opponentList=React.useRef(null),attributeCache=React.useRef(new Map()),closingEnemy=React.useRef(null),store=observed.current,practice=store.practiceState||{},quest=store.questState||{};
     React.useEffect(()=>{details.retainStats(attributeCache.current,slots);},[slots]);
     React.useEffect(()=>{if(!hidden&&!busy&&!working)setSelectedQuests(current=>withoutClaimed(current,quest));},[quest,hidden,busy,working]);
-    React.useEffect(()=>{if(!updating&&!sauryUiEnabled)setSelectedQuests(current=>current.filter(code=>!['2611C2','2611C3'].includes(code)));},[sauryUiEnabled,updating]);
     const trainingAnchor=React.useRef(null),trainingDialog=React.useRef(null),trainingTrigger=React.useRef(null),trainingPointerInside=React.useRef(false),trainingList=React.useRef(null),editingTrainingSearch=React.useRef(false);
     const calculationChannel=React.useRef({value:'',listeners:new Set()}),progressTimer=React.useRef(null);
     React.useEffect(()=>()=>clearInterval(progressTimer.current),[]);
@@ -546,7 +545,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             h('div',null,forecastChart())):
           h(React.Fragment,null,h('h3',null,t('战况预测')),
             h('p',{className:'paa-muted'},t(!selected?'选择对手后查看。':!enemy.known?'对手舰队资料待同步。':!filled.length?'添加己方舰娘后查看。':forecast?.reason||'战斗资料不足。')))),
-        h(QuestSection,{state:store,slots,deckId:fleet,kind:'practice',sauryUiEnabled,onNavigateQuest,questState:quest,paused:hidden||busy,disabled,open:questsOpen,onOpenChange:changeQuestFocus,listTasks:practiceTasks,countTasks:countPracticeQuests,
+        h(QuestSection,{state:store,slots,deckId:fleet,kind:'practice',onNavigateQuest,questState:quest,paused:hidden||busy,disabled,open:questsOpen,onOpenChange:changeQuestFocus,listTasks:practiceTasks,countTasks:countPracticeQuests,
           selectedQuests,onToggleQuest:code=>{if(!disabled){setSelectedQuests(current=>current.includes(code)?current.filter(item=>item!==code):[...current,code].sort());setCompletedQuests(current=>current.filter(task=>task.code!==code));setMessage('');}},
           onClearQuests:()=>{if(!disabled){setSelectedQuests([]);setCompletedQuests([]);setMessage('');}}})),
       h('section',{className:'paa-wb-right'},h('div',{className:'paa-wb-command-area','data-running':!!busy},h('div',{className:'paa-wb-command-row'},

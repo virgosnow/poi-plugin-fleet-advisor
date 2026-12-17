@@ -300,8 +300,6 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(sauryUiEnabled||kind!=='normal'||updating)return;
       const selected=routePlans.routeOptions(area,target).find(option=>option.key===mapRoute);
       if(selected?.saury){displayRoute('');setTarget('boss');setChoices([]);setReport({valid:false});}
-      const codes=new Set(require('../../../data/quests/limited/2026-saury.json').quests.map(quest=>quest.code));
-      setSelectedQuests(current=>current.filter(code=>!codes.has(code)));
     },[sauryUiEnabled,kind,area,target,mapRoute,updating]);
     const landBaseEntry=kind==='normal'?landBaseDrafts[area]:null;
     const landBases=kind==='normal'?(landBaseEntry?.bases||airbaseEditor.observedDraft(store,area)):null;
@@ -460,7 +458,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           setWorking(false);setActivity('');displayRoute('');setPathIndex(0);setNodeId(null);
         }
         if(changed){setTarget(nextTarget);setPhase(nextPhase);setCombatDeferredPhase(nextPhase);setRoutePhaseAnchor(nextPhase);setPurpose('clear');}
-        if(intent.routeKey)displayRoute(intent.routeKey);
+        if(intent.routeKey&&(sauryUiEnabled||!routePlans.routeOptions(nextArea,nextTarget).some(o=>o.key===intent.routeKey&&o.saury)))displayRoute(intent.routeKey);
       }else if(Number(nextMission)!==missionId){changed=true;changeMission(nextMission);}
       setSelectedQuests(previous=>changed?kind==='normal'?[...new Set([...carriedQuests,intent.code])].sort():[intent.code]:
         previous.includes(intent.code)?previous:[...previous,intent.code].sort());
@@ -1737,7 +1735,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               previewCombatDetails?h('div',{className:'paa-forecast-preview'},renderCombatBalance.renderDetails(h,combat,showTaskA,{ships:rows})):null))),
           resultsPending?h('div',{ref:sharedVeil,className:'paa-wb-calculating paa-wb-shared-calculation',role:'status'},
             h('span',{className:'paa-wb-calculation-label'},h('span',{className:'paa-wb-calculation-spinner','aria-hidden':true}),t('计算中…'))):null,
-          h(QuestSection,{key:navigationIntent?.id||'default',state:store,slots,deckId:fleet,kind,sauryUiEnabled,onNavigateQuest,open:questFocusOpen,onOpenChange:changeQuestFocus,mapId:kind==='normal'?area:undefined,
+          h(QuestSection,{key:navigationIntent?.id||'default',state:store,slots,deckId:fleet,kind,onNavigateQuest,open:questFocusOpen,onOpenChange:changeQuestFocus,mapId:kind==='normal'?area:undefined,
             missionId:kind==='expedition'?missionId:undefined,questState,paused,disabled,calculating:resultsPending,selectedQuests,onToggleQuest:code=>{
               if(disabled)return;operation.current++;routeCache.current=null;setRouteDrafts({});setChoices([]);invalidateRouteCombat();
               setSelectedQuests(current=>current.includes(code)?current.filter(item=>item!==code):[...current,code].sort());setCompletedQuests(current=>current.filter(task=>task.code!==code));setError('');

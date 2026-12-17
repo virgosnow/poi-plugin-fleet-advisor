@@ -22,15 +22,33 @@ test('current fleet task overview uses the shared accessible status icon',()=>{
   assert.equal(status.children.at(-1),'进行中');
 });
 
-test('activity display setting hides the fishing task without removing ordinary tasks',()=>{
-  const q=require('../../data/quests/limited/2026-saury.json').quests[0];
-  const practice=require('../../data/quests/limited/2026-saury.json').quests.find(row=>row.code==='2611C3');
-  const state={questState:{known:true,tasks:[task('B131'),{api_no:q.ids[0],api_title:q.title,api_state:2,api_category:2},
-    {api_no:practice.ids[0],api_title:practice.title,api_state:2,api_category:3}]}};
-  const visible=harness({state,sauryUiEnabled:true}).render(),hidden=harness({state,sauryUiEnabled:false}).render();
-  assert.match(strings(visible),/秋刀魚/);assert.doesNotMatch(strings(hidden),/秋刀魚/);
-  assert.equal(require('../../src/ui/components/saury_visibility').isSauryTask({code:'2611C3'}),true);
-  assert.match(strings(hidden),/7-2/);
+test('activity display does not hide sortie, practice or factory tasks or change their categories',()=>{
+  const quests=require('../../data/quests/limited/2026-saury.json').quests;
+  const rows=[quests.find(q=>q.category==='B'),...['2611C3','2611F1','2611F2'].map(code=>quests.find(q=>q.code===code))];
+  const state={questState:{known:true,tasks:rows.map((q,i)=>({api_no:q.ids[0],api_title:q.title,api_detail:'原文<br>条件',api_state:i===3?3:2,api_category:[2,3,11,11][i]}))}};
+  for(const sauryUiEnabled of [false,true]){
+    const ui=harness({state,sauryUiEnabled});
+    const tab=label=>{ui.find(n=>n.type==='button'&&strings(n).startsWith(label)).props.onClick();ui.render();return ui.all(n=>n.type==='article');};
+    assert.match(strings(tab('出击')[0]),/秋刀魚/);assert.match(strings(tab('演习')[0]),/秋刀魚/);
+    const factory=tab('工厂');assert.deepEqual(factory.map(n=>n.props['data-quest-id']),[1110,1144]);
+    for(const card of factory){
+      assert(walk(card,n=>n.props['data-tooltip']==='原文\n条件').length);
+      assert.match(strings(card),/编成.*目标.*报酬/s);
+    }
+    assert.equal(tab('其他').length,0);
+  }
+});
+
+test('uncatalogued tasks show game facts and progress flags without placeholder checks or estimated counts',()=>{
+  for(const [api_category,label,api_progress_flag,progress] of [[2,'出击',1,'进度 50% 以上'],[3,'演习',2,'进度 80% 以上'],[4,'远征',0,'进度未满 50%'],[11,'工厂',null,null]]){
+    const live={api_no:999991,api_category,api_state:2,api_progress_flag,api_title:'臨時任務',api_detail:'艦隊を編成<br>出撃せよ！',api_get_material:[300,0,0,0]};
+    const ui=harness({state:{questState:{known:true,tasks:[live]}}});
+    ui.find(n=>n.type==='button'&&strings(n).startsWith(label)).props.onClick();ui.render();
+    const card=ui.find(n=>n.type==='article');assert.match(strings(card),/臨時任務.*进行中.*艦隊を編成\n出撃せよ！/);
+    assert(walk(card,n=>n.props['aria-label']==='燃料 300').length);
+    assert.equal(walk(card,n=>n.props.className==='paa-overview-game-progress')[0]?.children[0]??null,progress);
+    assert.doesNotMatch(strings(card),/待确认|\d+ \/ \d+/);assert(!walk(card,n=>n.props.className==='paa-quest-requirements').length);
+  }
 });
 
 test('current fleet task overview shows actual saury inventory independently of observed battle progress',()=>{

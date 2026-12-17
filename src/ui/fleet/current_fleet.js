@@ -34,7 +34,7 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
     return end>0?h(RepairHealth,{end,hp,health:ship.health}):
       h('span',{className:'paa-fleet-health','data-health':ship.health,'data-tooltip':hp,tabIndex:0},i18n.t(ship.repair?'入渠中':ship.health));
   };
-  return function CurrentFleet({hidden=false,busy=false,stopping=false,onStop,stopButtonRef,operationFeedback,onNavigateQuest,onViewFleet,sauryUiEnabled=true}){
+  return function CurrentFleet({hidden=false,busy=false,stopping=false,onStop,stopButtonRef,operationFeedback,onNavigateQuest,onViewFleet}){
     const t=i18n.t;
     const [sourceFleet,setSourceFleet]=React.useState(1);
     const [revision,setRevision]=React.useState(0);
@@ -129,7 +129,7 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
               return shipPortrait(h,{name,...V.shipPortrait(store,ship),sparkled:shipPortrait.isSparkled(ship?.api_cond)},{tag:'span',props:{key:id,className:'paa-source-portrait','data-tooltip':name}});
             })),h('span',{className:'paa-fleet-choice-state','data-state':fleet.state,'data-supply':fleet.supplyNeeded||undefined},h('span',{'data-tooltip':fleet.mission||undefined},fleet.mission||t(fleet.displayStatus)),fleet.remaining?h(FleetClock,{end:fleet.returnAt}):null));
         }))),
-        h(OverviewQuests,{state:store,questState:store.questState,sourceFleet,onNavigate:onNavigateQuest,disabled:busy,paused,sauryUiEnabled}))),
+        h(OverviewQuests,{state:store,questState:store.questState,sourceFleet,onNavigate:onNavigateQuest,disabled:busy,paused}))),
       h('section',{className:'paa-wb-right'},
         h('div',{className:'paa-fleet-heading'},h('div',null,h('h3',null,t('第 {n} 舰队',{n:sourceFleet})),current.name?h('span',{className:'paa-muted'},current.name):null),
           h('div',{className:'paa-fleet-duty','data-state':current.state,'data-supply':current.supplyNeeded||undefined},h('span',null,t(current.displayStatus)),current.mission?h('span',null,current.mission):null,current.remaining?h(FleetClock,{end:current.returnAt,tooltip:current.returnAt?new Date(current.returnAt).toLocaleString(i18n.getLocale()):undefined}):null)),

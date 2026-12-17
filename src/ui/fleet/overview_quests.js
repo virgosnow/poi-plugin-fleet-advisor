@@ -16,7 +16,7 @@ const useQuestActivity=require('../components/quest_activity');
 module.exports=function createOverviewQuests(React,{getController,subscribe=()=>()=>{},openExternal}={}){
   const h=React.createElement,rewardView=require('../components/quest_rewards')(React),badges=require('../components/quest_badges')(React),useWikiMenu=require('../components/quest_wiki_menu')(React);
   const useProgressEditor=require('../components/quest_progress_editor')(React);
-  function OverviewQuests({state,questState,sourceFleet=1,onNavigate,disabled=false,paused=false,sauryUiEnabled=true}){
+  function OverviewQuests({state,questState,sourceFleet=1,onNavigate,disabled=false,paused=false}){
     const active=useQuestActivity(React,subscribe,paused);
     const [category,setCategory]=React.useState?React.useState('B'):['B',()=>{}];
     const editor=useProgressEditor({enabled:active&&!disabled,getController,state});
@@ -30,7 +30,7 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
     const unavailable=incomplete&&(questState??state?.questState)?.known!==true;
     let fleetEvaluator;
     const evaluateFleet=(fleet,slots,deck)=>{if(!fleetEvaluator)fleetEvaluator=createFleetRequirementEvaluator(state);return fleetEvaluator(fleet,slots,deck);};
-    const tasks=sauryUiEnabled?result.tasks:result.tasks.filter(task=>!require('../components/saury_visibility').isSauryTask(task));
+    const tasks=result.tasks;
     const taskCategory=task=>['B','C','D','F'].includes(task.category)?task.category:'other';
     const visibleTasks=tasks.filter(task=>taskCategory(task)===category);
     const corrected=new Set(),counts=visibleTasks.length?service?.getQuestGoalProgressForTasks?.(visibleTasks,corrected):null;
@@ -80,8 +80,9 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
           h('div',{className:'paa-overview-quests-list',role:'region','aria-label':t('进行中的任务列表'),tabIndex:0},...visibleTasks.map(task=>{
             const number=questText.number(task.otherReference?.code?{...task,code:task.otherReference.code}:task,state),requirements=task.fleetRequirements,periodBadge=badges.period(task.period,number);
             const referenceDescription=i18n.getLocale()==='zh-CN'&&task.otherReference?.description;
-            const gameOnlyDescription=!task.code&&!['B','C','D'].includes(task.category);
-            const structured=gameOnlyDescription?structuredOther(task):null;
+            const uncatalogued=!task.code&&!task.otherReference;
+            const gameOnlyDescription=uncatalogued||!task.code&&!['B','C','D'].includes(task.category);
+            const structured=gameOnlyDescription&&!uncatalogued?structuredOther(task):null;
             let currentFleet=gameOnlyDescription&&task.otherReference?otherFleet({id:task.id,...task.otherReference,category:task.category},state,evaluateFleet,sourceFleet):null;
             if(!gameOnlyDescription&&task.code){
               const definition=findDefinition({api_no:task.id,api_title:task.gameTitle,api_category:({B:2,C:3,D:4,F:6})[task.category]},Date.now());
@@ -94,7 +95,7 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
             }
             const preparation=!structured&&currentFleet?.preparation.length?{kind:'factoryPrepare',items:currentFleet.preparation,known:true,destinations:[]}:null;
             if(preparation)preparation.label=goalLabel(preparation);
-            const visibleGoals=task.goals.filter(goal=>!(currentFleet&&task.category==='A'&&goal.otherEvent==='formation')&&
+            const visibleGoals=uncatalogued?[]:task.goals.filter(goal=>!(currentFleet&&task.category==='A'&&goal.otherEvent==='formation')&&
               !((currentFleet?.preserveDescription||structured)&&goal.label==='目标条件待确认')&&
               !(structured&&goal.otherEvent==='factory_operation')).map(goal=>task.id===1103&&goal.otherEvent==='destory_item'?{...goal,label:'废弃 61cm三連装(酸素)魚雷'}:
                 structured?.modernization&&goal.otherEvent==='remodel_ship'?{...goal,label:t(structured.modernization)}:
@@ -142,6 +143,8 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
                 h('div',{className:'paa-quest-goals'},h('span',{className:'paa-quest-row-label'},t('目标')),
                   h('div',null,!structured&&currentFleet?.preserveDescription&&(referenceDescription||task.description)?h('div',{className:'paa-overview-game-description'},referenceDescription||task.description):null,
                   h('ul',{className:'paa-overview-task-goals','aria-label':t('任务行动目标')},...visibleGoals.map((goal,index)=>goalView(task,goal,index)),...structuredGoals.map((goal,index)=>goalView(task,goal,task.goals.length+index)),...preparation&&!currentFleet?.preserveDescription?[goalView(task,preparation,task.goals.length)]:[]))):null,
+              uncatalogued&&task.state===2&&[0,1,2].includes(task.progressFlag)?
+                h('small',{className:'paa-overview-game-progress'},t(['进度未满 50%','进度 50% 以上','进度 80% 以上'][task.progressFlag])):null,
               rewardView(task,state,lookup));})))),editor.element,wiki.element);
     return view.current;
   };

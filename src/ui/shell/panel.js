@@ -278,7 +278,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       ...['normal','practice','expedition','manual'].map(kind=>{
         const key=`${kind}:${draftEpoch}`,visible=mode===kind;
         const page=h(kind==='manual'?CurrentFleet:kind==='practice'?PracticePage:Workbench,{
-          key,kind,locale,sauryUiEnabled,automaticFilters:recommendationFilters[kind],automaticOperations:experimentalSettings.automaticOperations,
+          key,kind,locale,...(kind==='normal'?{sauryUiEnabled}:{}),automaticFilters:recommendationFilters[kind],automaticOperations:experimentalSettings.automaticOperations,
           hidden:!visible,busy:running,stopping,onStop:stop,stopButtonRef:visible?stopButton:undefined,operationFeedback:visible&&!floatingFeedback?feedback:null,
           executionPlan:busy?executionPlan.current:null,onNavigateQuest:navigateQuest,...(kind!=='manual'?{
             onApply:(candidate,options)=>action(true,M.format(candidate),options),navigationIntent:questNavigation?.kind===kind?questNavigation:null
@@ -300,7 +300,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       h(ComputationSettings,{key:resourceEpoch,active:mode==='settings'&&!updating,disabled:running||resettingSettings||updating,onBusyChange:setResourceBusy}),
       experimentalControls({value:experimentalSettings,disabled:running||resettingSettings,
         extraControls:h('div',{className:'paa-settings-row'},
-          h('span',{className:'paa-settings-label'},t('秋刀鱼活动界面'),settingFeedback(React,undefined,{label:t('秋刀鱼活动界面'),text:t('关闭后隐藏活动路线、任务入口和渔场信息；已观察的渔获记录仍会保存。')})),
+          h('span',{className:'paa-settings-label'},t('秋刀鱼活动界面'),settingFeedback(React,undefined,{label:t('秋刀鱼活动界面'),text:t('关闭后隐藏打捞路线和渔场信息，不影响任务显示、预选或渔获记录。')})),
           h('div',{className:'paa-settings-value'},h('button',{type:'button',role:'switch',className:'paa-switch',disabled:running||resettingSettings,
             'aria-label':t('秋刀鱼活动界面'),'aria-checked':String(sauryUiEnabled),onClick:()=>{
               try{setSauryUiEnabled(getController().setSauryUiEnabled(!sauryUiEnabled));reportSetting('saury','success',t('已保存'));}

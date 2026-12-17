@@ -360,9 +360,20 @@ test('saury switch hides route options and field estimates, and clears only the 
   assert(picker.props.options.every(option=>!option.saury));
   assert(!h.find(tree,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
   h.set('slots',[W.entry(h.store,2),null,null,null,null,null]);const before=JSON.stringify(h.get('slots'));
+  h.set('selectedQuests',['2611B1','Bd7']);
   h.set('target','boss');h.set('mapRoute','guide:1-4-light-saury');h.render({sauryUiEnabled:false});
   const effect=h.effects.filter(item=>String(item.fn).includes('if(sauryUiEnabled||kind')).at(-1);effect.fn();
+  assert.deepEqual(h.get('selectedQuests'),['2611B1','Bd7']);
   assert.equal(h.get('target'),'boss');assert.equal(h.get('mapRoute'),'');assert.equal(JSON.stringify(h.get('slots')),before);
+});
+
+test('a collection task still opens its map and stays selected without enabling a hidden fishing route',()=>{
+  const h=harness('normal'),q=require('../../data/quests/limited/2026-saury.json').quests[0];
+  h.store.questState={known:true,tasks:[{api_no:q.ids[0],api_title:q.title,api_category:2,api_state:2}]};
+  const intent={kind:'normal',area:'1-4',target:'boss',routeKey:'guide:1-4-light-saury',code:q.code,id:12};
+  h.set('area','1-1');h.render({navigationIntent:intent,sauryUiEnabled:false});
+  h.effects.filter(item=>String(item.fn).includes('handledNavigation.current===intent.id')).at(-1).fn();
+  assert.equal(h.get('area'),'1-4');assert.deepEqual(h.get('selectedQuests'),[q.code]);assert.equal(h.get('mapRoute'),'');
 });
 
 test('saury field uses one row and all known nodes remain marked without a fishing route',()=>{

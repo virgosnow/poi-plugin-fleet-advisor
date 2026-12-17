@@ -65,7 +65,7 @@ module.exports=function createQuestSection(React,options={}){
   // Evaluate while expanded or while selected tasks must remain visible.
   const listRelatedQuests=options.listRelatedQuests||((input)=>questRequirements.listRelatedQuests(input));
   const countRelatedQuests=options.countRelatedQuests||((input)=>questRequirements.countRelatedQuests(input));
-  return function QuestSection({state,slots,deckId,kind='normal',mapId,missionId,questState,selectedQuests=[],onToggleQuest,onClearQuests,onNavigateQuest,disabled=false,paused=false,calculating=false,defaultOpen=false,open:controlledOpen,onOpenChange,readOnly=false,listTasks,countTasks,sauryUiEnabled=true}){
+  return function QuestSection({state,slots,deckId,kind='normal',mapId,missionId,questState,selectedQuests=[],onToggleQuest,onClearQuests,onNavigateQuest,disabled=false,paused=false,calculating=false,defaultOpen=false,open:controlledOpen,onOpenChange,readOnly=false,listTasks,countTasks}){
     const [internalOpen,setOpen]=React.useState(!!defaultOpen),open=controlledOpen===undefined?internalOpen:!!controlledOpen;
     const active=useQuestActivity(React,open?options.subscribe:null,paused);
     const editor=useProgressEditor({enabled:open&&active&&!disabled&&!calculating&&!readOnly,getController:options.getController,state});
@@ -76,7 +76,7 @@ module.exports=function createQuestSection(React,options={}){
     const countEnabled=kind==='normal'||kind==='expedition'||kind==='practice'&&!!countTasks;
     const count=React.useMemo(()=>active&&countEnabled?(kind==='practice'?countTasks:countRelatedQuests)({state,mapId,missionId,questState:displayQuestState}):null,
       [kind,mapId,missionId,displayQuestState,state?.questState,state?.info?.quests,active,countTasks]);
-    const needsTasks=open||selectedQuests.length>0||!sauryUiEnabled;
+    const needsTasks=open||selectedQuests.length>0;
     const related=React.useMemo(()=>active&&needsTasks?(listTasks||listRelatedQuests)({state,slots,deckId,kind,mapId,missionId,questState:displayQuestState}):null,
       [active,needsTasks,state,slots,deckId,kind,mapId,missionId,displayQuestState,listTasks]);
     if(!active)return view.current;
@@ -84,7 +84,7 @@ module.exports=function createQuestSection(React,options={}){
     const ready=related?.status==='ready';
     const incomplete=displayQuestState?.complete===false;
     const unavailable=incomplete&&displayQuestState?.known!==true;
-    const tasks=ready&&Array.isArray(related.tasks)?related.tasks.filter(task=>task&&[1,2,3].includes(Number(task.state))&&(sauryUiEnabled||!require('./saury_visibility').isSauryTask(task)))
+    const tasks=ready&&Array.isArray(related.tasks)?related.tasks.filter(task=>task&&[1,2,3].includes(Number(task.state)))
       .sort((a,b)=>Number(b.state)-Number(a.state)):[];
     const service=open?options.getController?.():null,corrected=new Set(),counts=open&&tasks.length?service?.getQuestGoalProgressForTasks?.(tasks,corrected):null;
     const liveTasks=open||selectedQuests.length?new Map(taskSnapshot(state,displayQuestState).tasks.filter(row=>row&&Number.isSafeInteger(Number(row.api_no)))
@@ -158,7 +158,7 @@ module.exports=function createQuestSection(React,options={}){
     view.current=h('section',{className:'paa-quest-section','aria-label':t('相关任务'),'aria-busy':!!calculating,onClick:calculating?undefined:toggleCardSpace},
       h('details',{className:'paa-quest-disclosure',open,inert:calculating?'':undefined,onToggle:event=>{const next=Boolean(event.currentTarget.open);setOpen(next);onOpenChange?.(next);}},
         h('summary',{ref:summaryRef,'aria-controls':contentId.current},h('span',null,t('相关任务')),
-          compactSelection&&count?.status==='ready'?h('span',{className:'paa-quest-count'},t('{n} 件',{n:!sauryUiEnabled&&ready?tasks.length:count.count})+(selectedQuests.length?t(' · 预选 {n}',{n:selectedQuests.length}):'')):
+          compactSelection&&count?.status==='ready'?h('span',{className:'paa-quest-count'},t('{n} 件',{n:count.count})+(selectedQuests.length?t(' · 预选 {n}',{n:selectedQuests.length}):'')):
             selectedQuests.length?h('span',{className:'paa-quest-count'},t(compactSelection?'预选 {n}':'已选 {n}',{n:selectedQuests.length})):open&&ready?h('span',{className:'paa-quest-count'},t('{n} 项',{n:tasks.length})):null,
           compactSelection&&selectedQuests.length?h('span',{className:'paa-quest-clear-space','aria-hidden':true},t('清除选择')):null,
           disclosureCue(h))),

@@ -171,7 +171,8 @@ test('activity display switch saves and updates mounted pages without resetting 
   assert.equal(experiments.children.at(-1).props.className,'paa-settings-row');
   assert.equal(toggle.props['aria-checked'],'true');toggle.props.onClick();tree=render();
   assert.equal(saved,false);assert.equal(find(tree,n=>n.type==='button'&&n.props['aria-label']==='秋刀鱼活动界面').props['aria-checked'],'false');
-  assert.deepEqual(workbenches(tree).map(n=>n.props.key),keys);assert(workbenches(tree).every(n=>n.props.sauryUiEnabled===false));
+  assert.deepEqual(workbenches(tree).map(n=>n.props.key),keys);
+  for(const {props} of workbenches(tree))assert.equal(props.sauryUiEnabled,props.kind==='normal'?false:undefined);
 });
 
 test('real recommendation work runs off the UI thread and preserves calculation results',async()=>{

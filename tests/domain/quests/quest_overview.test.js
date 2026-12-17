@@ -270,8 +270,8 @@ test('saury factory tasks identify their titles, consumptions and rewards withou
   assert(tasks.every(task=>task.goals.every(goal=>goal.known&&!goal.key&&goal.destinations.length===0)));
   assert.equal(read([{...live[0],api_title:'其他任务'}])[0].code,null);
   assert(read(live,'2026-11-23T12:00:00+09:00').every(task=>task.code===null));
-  const hidden=require('../../../src/ui/components/saury_visibility').isSauryTask;
-  assert(tasks.every(hidden),'the saury display switch also hides the new factory tasks');
+  const seasonal=read(live.map(row=>({...row,api_category:11})));
+  assert.deepEqual(seasonal.map(task=>[task.category,task.code]),[['F','2611F1'],['F','2611F2']]);
   const i18n=require('../../../src/shared/i18n'),display=require('../../../src/ui/i18n/quest_display');
   const previous=i18n.getLocale();
   try{

@@ -84,6 +84,15 @@ test('quest cards toggle selection by click and keyboard without a separate butt
   article().props.onKeyDown({key:'Enter',repeat:false,preventDefault(){}});assert.deepEqual(selected,[]);
 });
 
+test('all workbenches keep related limited and unrecognized tasks in the list',()=>{
+  for(const kind of ['normal','practice','expedition']){
+    const ui=harness({kind,defaultOpen:true,sauryUiEnabled:false},{status:'ready',tasks:[
+      task({title:'秋刀魚祭り',code:'2611C3'}),task({id:999992,title:'新任務',code:null,description:'原文'})]});
+    assert.equal(ui.all(n=>n.type==='article').length,2);assert.match(ui.text(),/秋刀魚祭り/);assert.match(ui.text(),/新任務/);
+    assert(ui.find(n=>n.props['data-tooltip']==='原文'));
+  }
+});
+
 test('quest magnifier exposes the original game description in all workbenches and locales',()=>{
   const {setLocale}=require('../../src/shared/i18n');
   const description='【編成】<b>艦隊</b>を編成！<br>出撃 &amp; 勝利 &#x2605;';
