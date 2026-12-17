@@ -8,7 +8,7 @@ const {listOverviewQuests}=require('../../domain/quests/quest_overview');
 const {otherFleet}=require('../../domain/quests/other_fleet');
 const {goalLabel,findDefinition}=require('../../domain/quests/quest_requirements');
 const {createFleetRequirementEvaluator}=require('../../domain/quests/fleet_requirements');
-const {titleTooltip}=require('../components/quest_title_tooltip');
+const {questTitle}=require('../components/quest_title_tooltip');
 const {sauryProgress,factoryEquipmentProgress}=require('../models/quest_inventory_progress');
 const {structuredOther}=require('../../domain/quests/other_structured');
 const {rewardOwnedCount,rewardItemId}=require('../models/reward_inventory');
@@ -121,7 +121,7 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
               onKeyDown:event=>{if(event.target?.closest?.('button,a,input,select,textarea'))return;
                 if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10')openMenu(event,true);}},
               h('div',{className:'paa-overview-quest-header'},
-                h('div',{className:'paa-overview-quest-heading'},periodBadge,h('h4',titleTooltip(task.description,{plain:true,number,hasBadge:!!periodBadge}),task.title)),
+                h('div',{className:'paa-overview-quest-heading'},periodBadge,questTitle(h,task.title,task.description,{plain:true,number:!periodBadge&&number})),
                 h('div',{className:'paa-overview-quest-meta'},badges.status(task.state))),
               gameOnlyDescription&&!currentFleet?null:h('div',{className:'paa-quest-requirements'},h('span',{className:'paa-quest-row-label'},t('编成')),
                 currentFleet?.descriptionOnly?h('div',{className:'paa-overview-game-description'},currentFleet.descriptionKey?t(currentFleet.descriptionKey):referenceDescription||task.description,

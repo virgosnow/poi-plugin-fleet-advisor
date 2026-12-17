@@ -8,7 +8,7 @@ const questDisplay=require('../i18n/quest_display');
 const questText=require('../i18n/quest_localization');
 const {taskSnapshot,findDefinition}=questRequirements;
 const {rewards}=questOverview;
-const {titleTooltip}=require('./quest_title_tooltip');
+const {questTitle}=require('./quest_title_tooltip');
 const disclosureCue=require('./disclosure_cue');
 const {sauryProgress}=require('../models/quest_inventory_progress');
 const useQuestActivity=require('./quest_activity');
@@ -58,7 +58,7 @@ module.exports=function createQuestSection(React,options={}){
     if(card.querySelector(':scope > details[open]'))return;
     // A folded list of preselected task names is part of the open target.
     // Keep the expanded reading/scrolling area and its controls independent.
-    if(!target||target.closest?.('summary, .paa-quest-content:not(.paa-quest-selected-compact), button, a, input, select, textarea'))return;
+    if(!target||target.closest?.('[data-quest-description]')||target.closest?.('summary, .paa-quest-content:not(.paa-quest-selected-compact), button, a, input, select, textarea'))return;
     if(card.ownerDocument?.getSelection?.()?.isCollapsed===false)return;
     card.querySelector(':scope > details > summary')?.click();
   };
@@ -105,17 +105,17 @@ module.exports=function createQuestSection(React,options={}){
           task.summary&&text(task.summary)!==goalText(task)?[{label:text(task.summary)}]:[{label:t('readability.fleetUnknown')}];
       const additional=readOnly||!Array.isArray(task.fleetRequirements)?[]:checks.filter(check=>check.code!=='selectShip'&&check.label!=='请先选择舰娘'&&!task.fleetRequirements.some(rule=>typeof rule==='string'?rule===check.label:sameRule(rule,check.rule)));
       const periodBadge=badges.period(period,number);
-      const heading=h('div',{className:'paa-quest-heading'},periodBadge,h('h4',titleTooltip(task.description||live?.api_detail,{number,hasBadge:!!periodBadge}),text(task.title)||text(task.code)||t('任务 {id}',{id:task.id})));
+      const heading=h('div',{className:'paa-quest-heading'},periodBadge,questTitle(h,text(task.title)||text(task.code)||t('任务 {id}',{id:task.id}),task.description||live?.api_detail,{number:!periodBadge&&number}));
       const meta=h('div',{className:'paa-quest-meta'},badges.status(taskState));
       return h('article',{key:task.id??task.code,className:'paa-quest-item',style:readOnly?{cursor:'default'}:undefined,...readOnly?{}:{role:'checkbox',tabIndex:disabled||unavailable||!task.code?-1:0,
         'aria-checked':selected,'aria-disabled':disabled||unavailable||!task.code||undefined,'aria-label':t('选择任务：{title}',{title:text(task.title)||text(task.code)})},
         'data-quest-id':task.id,'data-condition-status':readOnly?undefined:conditionStatus,'data-selected':selected||undefined,'aria-haspopup':'menu',
-        onClick:readOnly?undefined:event=>{if(event.defaultPrevented||event.button!==undefined&&event.button!==0||event.target?.closest?.('button,a'))return;
+        onClick:readOnly?undefined:event=>{if(event.defaultPrevented||event.button!==undefined&&event.button!==0||event.target?.closest?.('button,a')||event.target?.closest?.('[data-quest-description]'))return;
           if(event.currentTarget.ownerDocument?.getSelection?.()?.isCollapsed===false)return;toggle();},
         onContextMenu:event=>wiki.open(event,task),
         onKeyDown:readOnly?undefined:event=>{if(event.target?.closest?.('button,a,input,select,textarea,summary'))return;
           if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10'){wiki.open(event,task,true);return;}
-          if(event.target?.closest?.('[data-tooltip]')&&!event.target?.closest?.('[data-quest-description]'))return;
+          if(event.target?.closest?.('[data-tooltip]'))return;
           if((event.key===' '||event.key==='Enter')&&!event.repeat){event.preventDefault();toggle();}}},
         selected?h('span',{className:'paa-quest-preselected'},t('预选')):null,
         h('div',{className:'paa-quest-header'},heading,meta),
@@ -170,7 +170,7 @@ module.exports=function createQuestSection(React,options={}){
             onClearQuests();}},t('清除选择'))):null,
       compactSelection&&!open&&selectedQuests.length?h('div',{className:'paa-quest-content paa-quest-selected-compact',inert:calculating?'':undefined},
         selectedTasks.length?h('ul',{'aria-label':t('已预选任务')},...selectedTasks.map(task=>
-          h('li',{key:task.id??task.code,...titleTooltip(task.description||liveTasks.get(Number(task.id))?.api_detail,{focusable:false})},text(task.title)||text(task.code)||t('任务 {id}',{id:task.id})))):null,
+          h('li',{key:task.id??task.code},questTitle(h,text(task.title)||text(task.code)||t('任务 {id}',{id:task.id}),task.description||liveTasks.get(Number(task.id))?.api_detail,{compact:true})))):null,
         missing.length?h('p',{className:'paa-quest-empty'},t('任务资料待同步或已变化：{codes}',{codes:missing.join('、')})):null):
       !compactSelection&&selectedQuests.length?h('div',{className:'paa-quest-content paa-quest-selected',inert:calculating?'':undefined},
         h('div',{className:'paa-quest-selection'},h('span',null,t('已选 {n} 项，补全时同时满足编成要求',{n:selectedQuests.length})),

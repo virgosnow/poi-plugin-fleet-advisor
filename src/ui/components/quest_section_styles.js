@@ -59,6 +59,10 @@ module.exports=`
 .paa-quest-header,.paa-overview-quest-header{display:flex;align-items:flex-start;gap:8px;min-width:0}.paa-quest-heading,.paa-overview-quest-heading{flex:1 1 0;align-items:flex-start;min-width:0}
 .paa-quest-heading,.paa-overview-quest-heading{display:grid;grid-template-columns:48px minmax(0,1fr);column-gap:12px;align-items:start;min-width:0}
 .paa-quest-heading{margin-bottom:4px}
+.paa .paa-quest-original{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-inline-start:3px;vertical-align:middle;color:var(--paa-muted);cursor:help;border-radius:3px}
+.paa .paa-quest-original svg{pointer-events:none}
+.paa .paa-quest-original:is(:hover,:focus-visible){color:var(--paa-accent);background:var(--paa-soft)}
+.paa .paa-quest-original:focus-visible{outline:2px solid var(--paa-accent)}
 .paa-quest-heading h4,.paa-overview-quest-heading h4{grid-column:2;min-width:0}
 .paa .paa-workbench .paa-wb-left .paa-quest-heading h4{min-width:0;margin:0;font-size:14px;font-weight:600;line-height:22px;color:var(--paa-text);overflow-wrap:anywhere}
 .paa-quest-meta,.paa-overview-quest-meta{display:flex;flex:none;align-items:center;min-height:19px;margin:0;white-space:nowrap}
@@ -104,7 +108,7 @@ module.exports=`
 .paa .paa-workbench[data-kind] .paa-quest-item[role=checkbox]:not([aria-disabled=true]):hover{border-color:var(--paa-accent);box-shadow:0 0 0 1px color-mix(in srgb,var(--paa-accent) 28%,transparent)}
 .paa .paa-workbench[data-kind] .paa-quest-item[data-selected=true]{border-color:#d6ae50}
 .paa .paa-workbench[data-kind] .paa-quest-item[data-selected=true]:not([aria-disabled=true]):hover{border-color:#f0cb6e;box-shadow:0 0 0 1px color-mix(in srgb,#f0cb6e 30%,transparent)}
-.paa .paa-quest-item[role=checkbox]:not([aria-disabled=true]) :not(button):not(a){cursor:pointer}
+.paa .paa-quest-item[role=checkbox]:not([aria-disabled=true]) :not(button):not(a):not(.paa-quest-original){cursor:pointer}
 .paa .paa-quest-item[aria-disabled=true]{cursor:default}
 .paa .paa-quest-item button:disabled,.paa .paa-quest-item button:disabled *{cursor:default}
 .paa .paa-quest-wiki-menu{position:fixed;inset:auto;margin:0;padding:5px;min-width:144px;max-width:calc(100vw - 16px);border:1px solid var(--paa-line);border-radius:8px;background:var(--paa-card);color:var(--paa-text);box-shadow:0 8px 24px #0006;z-index:10002}

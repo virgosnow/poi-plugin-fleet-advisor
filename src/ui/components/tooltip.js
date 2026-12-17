@@ -235,10 +235,22 @@ function renderStructured(doc,tip,raw,store){
   if(notes.length)tip.appendChild(text('div','paa-tooltip-section paa-tooltip-notes',notes.join('\n')));
   return true;
 }
-function position(rect,size,viewport){
-  const gap=8,pad=8;
-  return {left:Math.max(pad,Math.min(rect.left,viewport.width-size.width-pad)),
-    top:Math.max(pad,Math.min(rect.bottom+gap+size.height<=viewport.height-pad?rect.bottom+gap:rect.top-size.height-gap,viewport.height-size.height-pad))};
+function position(rect,size,viewport,quest){
+  const pad=8,maxTop=viewport.height-size.height-pad,maxLeft=viewport.width-size.width-pad;
+  const above=rect.top-size.height-pad;
+  let left=rect.left,top=rect.bottom+pad;
+  if(quest){
+    const x=Number.isFinite(quest.x)?quest.x:rect.right;
+    // Pick the side for the entire icon so moving across it cannot flip the panel.
+    const cursorGap=28;
+    if(rect.right+cursorGap<=maxLeft){
+      left=x+cursorGap;top=quest.titleTop;
+    }else{
+      left=x-size.width-4;top=rect.bottom+(rect.left-size.width-4>=pad?2:16);
+      if(top>maxTop)top=above;
+    }
+  }else if(top>maxTop)top=above;
+  return {left:Math.max(pad,Math.min(left,maxLeft)),top:Math.max(pad,Math.min(top,maxTop))};
 }
 function structuredWidth(content,viewportWidth){
   const columns=Math.max(0,...content.sections.map(s=>s.columns.length));
@@ -423,10 +435,11 @@ module.exports=function useTooltip(React,root,scope,getStore){
     const doc=page.ownerDocument,win=doc.defaultView;
     let tip=null,target=null,anchor=null,previousDescription=null,timer=null,leaveTimer=null,descriptionAdded=false,shownText=null,shownContent=null,shownTitle=null,pointerGuard=null,pendingPopover=null,lastPointer=null,fastTip=false;
     const popoverTimers=new Set();
+    let followQuest=null;
     const hide=()=>{
       if(timer!==null){win.clearTimeout(timer);timer=null;}
       if(leaveTimer!==null){win.clearTimeout(leaveTimer);leaveTimer=null;}
-      tip?.remove();tip=null;shownText=null;shownContent=null;shownTitle=null;fastTip=false;
+      tip?.remove();tip=null;followQuest=null;shownText=null;shownContent=null;shownTitle=null;fastTip=false;
       if(anchor&&descriptionAdded){if(previousDescription===null)anchor.removeAttribute('aria-describedby');else anchor.setAttribute('aria-describedby',previousDescription);}
       target=null;anchor=null;descriptionAdded=false;
     };
@@ -434,18 +447,21 @@ module.exports=function useTooltip(React,root,scope,getStore){
     // locale. Dismiss immediately; the next hover renders the current locale.
     const unsubscribeLocale=subscribeLocale(hide);
     const cancelLeave=()=>{if(leaveTimer!==null){win.clearTimeout(leaveTimer);leaveTimer=null;}};
+    const instant=node=>node?.dataset.questDescription||node?.dataset.tooltipInstant==='true';
     const scheduleLeave=()=>{
-      if(!tip){hide();return;}
+      if(!tip||instant(target)){hide();return;}
       if(leaveTimer===null)leaveTimer=win.setTimeout(hide,fastTip?EQUIPMENT_CLOSE_DELAY:CLOSE_DELAY);
     };
     const visible=node=>node?.isConnected&&page.contains(node)&&node.getClientRects().length>0&&!node.closest('[hidden],[inert],[aria-hidden="true"]');
-    const display=()=>{
+    const display=pointerX=>{
       timer=null;
       if(!visible(target)||!visible(anchor)||!target.dataset.tooltip||!tooltipAllowed(target)){hide();return;}
       tip=doc.createElement('div');tip.className='paa-tooltip';tip.id=`paa-tip-${++nextId}`;tip.setAttribute('role','tooltip');
       if(target.dataset.tooltipSize==='large')tip.setAttribute('data-tooltip-size','large');
       if(page.dataset?.windowsFont)tip.setAttribute('data-windows-font',page.dataset.windowsFont);
-      if(page.lang)tip.setAttribute('lang',page.lang);
+      if(instant(target))tip.style.pointerEvents='none';
+      if(target.dataset.questDescription)tip.setAttribute('lang','ja');
+      else if(page.lang)tip.setAttribute('lang',page.lang);
       shownText=target.dataset.tooltip;shownContent=target.dataset.tooltipContent;shownTitle=target.dataset.tooltipTitle;
       let store;try{store=getStore?.();}catch(_){/* An unavailable inventory must not block the tooltip. */}
       const structured=shownContent&&renderStructured(doc,tip,shownContent,store);
@@ -474,8 +490,14 @@ module.exports=function useTooltip(React,root,scope,getStore){
       if(typeof tip.showPopover==='function'&&!page.querySelector('.paa-airstrike-layer:popover-open')){tip.setAttribute('popover','manual');doc.body.appendChild(tip);tip.showPopover();}
       else (anchor.closest('dialog[open]')||doc.body).appendChild(tip);
       if(content?.kind==='equipment')fitEquipmentStats(tip);
-      const xy=position(anchorRect(anchor),tip.getBoundingClientRect(),{width:win.innerWidth,height:win.innerHeight});
+      const rect=anchorRect(anchor),size=tip.getBoundingClientRect(),viewport={width:win.innerWidth,height:win.innerHeight};
+      const quest=target.dataset.questDescription?{titleTop:target.closest('h4,li')?.getBoundingClientRect().top??rect.top,x:pointerX}:null;
+      const xy=position(rect,size,viewport,quest);
       tip.style.left=xy.left+'px';tip.style.top=xy.top+'px';
+      if(quest)followQuest=x=>{
+        if(!Number.isFinite(x)||x===quest.x)return;
+        quest.x=x;tip.style.left=position(rect,size,viewport,quest).left+'px';
+      };
       previousDescription=anchor.getAttribute('aria-describedby');anchor.setAttribute('aria-describedby',[previousDescription,tip.id].filter(Boolean).join(' '));descriptionAdded=true;
     };
     const show=event=>{
@@ -495,15 +517,15 @@ module.exports=function useTooltip(React,root,scope,getStore){
       if(inGroup)next=group;
       if(pointer&&!inGroup&&next?.hasAttribute?.('data-tooltip-focus-only')){scheduleLeave();return;}
       if(!next||!page.contains(next)||!next.dataset.tooltip||!tooltipAllowed(next)){scheduleLeave();return;}
-      if(next===target){cancelLeave();return;}
+      if(next===target){cancelLeave();if(pointer)followQuest?.(event.clientX);return;}
       hide();target=next;
       const control=event.target.closest('button,input,select');
       anchor=next.dataset.tooltipAnchorSelf==='true'?next:control&&next.contains(control)?control:next.querySelector('button,input,select')||next;
       // Equipment and explicitly marked value breakdowns follow the pointer immediately.
-      if(pointer&&(equipmentTooltipTarget(next)||next.dataset.tooltipFast==='true'))display();
+      if(instant(next)||pointer&&(equipmentTooltipTarget(next)||next.dataset.tooltipFast==='true'))display(event.clientX);
       else timer=win.setTimeout(display,350);
     };
-    const leave=event=>{if(target?.contains(event.relatedTarget)||(!fastTip&&tip?.contains(event.relatedTarget)))return;scheduleLeave();};
+    const leave=event=>{if(target?.contains(event.relatedTarget)||(!fastTip&&!instant(target)&&tip?.contains(event.relatedTarget)))return;scheduleLeave();};
     const focusLeave=event=>{if(!event.target||target?.contains(event.target)||anchor?.contains(event.target))hide();};
     const dismiss=event=>{if(!tip?.contains(event.target))hide();};
     const guardPointer=event=>{if(Number.isFinite(event.detail?.x)&&Number.isFinite(event.detail?.y)){pointerGuard=event.detail;hide();}};

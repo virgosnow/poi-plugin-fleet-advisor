@@ -54,6 +54,40 @@ function harness(structured,tooltipText='测试提示',getStore){
   return {page,doc,win,target,other,popovers,get tip(){return currentTip;},cleanup};
 }
 
+test('quest originals show and hide synchronously on pointer and focus, including Escape',()=>{
+  const h=harness(false,'原文\n出撃！');h.target.dataset.questDescription='true';
+  for(const [enter,leave] of [['pointerover','pointerout'],['focusin','focusout']]){
+    h.page.emit(enter,{type:enter,target:h.target});assert.equal(h.tip.textContent,'原文\n出撃！');assert.equal(h.tip.attributes.lang,'ja');
+    h.page.emit(leave,{target:h.target,relatedTarget:h.other});assert.equal(h.tip,null);
+    h.page.emit(enter,{type:enter,target:h.target});assert(h.tip);h.doc.emit('keydown',{key:'Escape'});assert.equal(h.tip,null);
+  }
+  h.cleanup();
+});
+
+test('quest originals track the cursor horizontally while staying aligned with the title',()=>{
+  const h=harness(false,'航路護衛任務');h.target.dataset.questDescription='true';
+  const rect={left:120,right:138,top:60,bottom:78,width:18,height:18};let reads=0;
+  h.target.getBoundingClientRect=()=>{reads++;return rect;};
+  h.target.closest=selector=>selector==='[data-tooltip]'?h.target:selector==='h4,li'?{getBoundingClientRect:()=>({top:56})}:null;
+  const move=(type,clientX,clientY)=>h.page.emit(type,{type,target:h.target,clientX,clientY});
+  move('pointerover',122,61);const tip=h.tip;
+  assert.equal(tip.style.left,'150px');assert.equal(tip.style.top,'56px');
+  move('pointermove',137,77);assert.equal(h.tip,tip);assert.equal(tip.style.left,'165px');assert.equal(tip.style.top,'56px');
+  assert.equal(reads,1);h.page.emit('pointerout',{target:h.target,relatedTarget:h.other});assert.equal(h.tip,null);h.cleanup();
+});
+
+test('quest originals avoid the title near the right edge and flip above near the bottom',()=>{
+  const css=require('../../src/ui/components/quest_section_styles');
+  assert.match(css,/\.paa-quest-original\{[^}]*cursor:help/);
+  assert.match(css,/\.paa-quest-item\[role=checkbox\][^{]*:not\(\.paa-quest-original\)\{cursor:pointer/);
+  for(const [left,top,width,x,y] of [[20,180,1000,57,180],[970,12,1000,875,32],[970,770,1000,875,722],[40,180,120,8,214]]){
+    const h=harness(false,'航路護衛任務');h.target.dataset.questDescription='true';h.win.innerWidth=width;
+    Object.assign(h.target.getBoundingClientRect(),{left,right:left+18,top,bottom:top+18,height:18,width:18});
+    h.page.emit('pointerover',{type:'pointerover',target:h.target,clientX:left+9,clientY:top+17});
+    assert.equal(h.tip.style.top,y+'px');assert.equal(h.tip.style.left,x+'px');h.cleanup();
+  }
+});
+
 test('only live plain-text hints update in place while hovered or focused',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   for(const event of ['pointerover','focusin'])for(const kind of ['live','static','structured']){
@@ -227,13 +261,22 @@ test('equipment tooltip stays open throughout the expanded rectangle and closes 
   move(44,49.8);assert.equal(h.tip,null,'the rectangle remains inside its row');
   h.cleanup();
 });
-test('reward item inventory is read when the delayed tooltip opens',t=>{
-  t.mock.timers.enable({apis:['setTimeout']});
-  const store={info:{useitems:{59:{api_count:1}}}},h=harness(true,'伊良湖',()=>store);
-  h.target.dataset.tooltipContent=JSON.stringify({kind:'reward-item',title:'伊良湖',rewardItemId:59,sections:[]});
-  h.page.emit('pointerover',{target:h.target,buttons:0});store.info.useitems[59].api_count=2;
-  t.mock.timers.tick(350);assert(h.tip);
-  assert.equal(h.tip.children.find(n=>n.className==='paa-tooltip-reward-owned').textContent,'持有 2 件');
+test('fixed and selectable rewards open and close immediately and read live inventory on each entry',()=>{
+  const store={info:{useitems:{64:{api_count:4}}}},h=harness(false,'补强增设',()=>store);
+  const render=require('../../src/ui/components/quest_rewards')({createElement:(type,props,...children)=>({type,props,children:children.flat()})});
+  const tree=render({rewards:{fixed:[{kind:13,id:64,name:'补强增设',count:1}],choices:[[{kind:12,id:47,name:'三式水中探信儀',count:1}]],resources:[]}},store);
+  const items=n=>n?.props?.className==='paa-overview-reward-item'?[n]:(n?.children||[]).flatMap(items);
+  const rows=items(tree);assert.equal(rows.length,2);
+  for(const {props} of [rows[0],rows[1],rows[0]]){
+    assert.equal(props['data-tooltip-instant'],true);
+    h.target.dataset={tooltip:props['data-tooltip'],tooltipContent:props['data-tooltip-content'],tooltipInstant:'true'};
+    h.page.emit('pointerover',{type:'pointerover',target:h.target,buttons:0});assert(h.tip);
+    if(props===rows[0].props){
+      const owned=h.tip.children.find(n=>n.className==='paa-tooltip-reward-owned');
+      assert.equal(owned.textContent,`持有 ${store.info.useitems[64].api_count++} 件`);
+    }
+    h.page.emit('pointerout',{target:h.target,relatedTarget:h.other});assert.equal(h.tip,null);
+  }
   h.cleanup();
 });
 

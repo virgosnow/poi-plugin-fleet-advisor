@@ -13,6 +13,7 @@ const entries={
   'quest.wikiMenu': ['查看任务详情','任務の詳細を見る','查看任務詳情'],
   'quest.wikiJapanese': ['日文 Wiki','日本語 Wiki','日文 Wiki'],
   'quest.wikiChinese': ['中文 Wiki','中国語 Wiki','中文 Wiki'],
+  'quest.original': ['任务原文','任務の原文','任務原文'],
   'quest.number': ['任务编号：{number}','任務番号：{number}','任務編號：{number}'],
   'readability.and': ['且','かつ','且'],
   'readability.resourceRewards': ['资源报酬','資源報酬','資源報酬'],
