@@ -2,6 +2,8 @@
 
 <p align="center"><a href="README.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文</a> · <strong>日本語</strong>｜<a href="#インストール">導入</a> · <a href="docs/ARCHITECTURE.md">技術資料</a></p>
 
+<h2></h2>
+
 <p align="center">艦隊参謀は『艦これ』用の poi プラグインです。<br>
 手持ちの艦娘と装備をもとに編成を提案し、道中の消耗や目標マスでの勝率を編成ごとに比較できます。</p>
 
@@ -162,5 +164,7 @@ poi のプラグイン管理で [poi-plugin-fleet-advisor](https://www.npmjs.com
 **ローカル MCP（読み取り専用）**　MCP 対応の AI アシスタントから所持艦・装備、任務、戦闘記録を参照し、編成の評価やルートの比較ができます。質問例：「手持ちの装備で開幕雷撃を維持したまま高速＋に統一できる？」 [API 仕様](docs/MCP_API.md)
 
 **開発者向け**　設定の「自動操作」は、開発者がプラグインの動作をテストするための実験機能です。初期設定では無効です。実際のゲームプレイでの使用は禁止します。
+
+<h2></h2>
 
 <p align="center"><a href="https://github.com/virgosnow/poi-plugin-fleet-advisor/issues">不具合報告・ご要望</a> · <a href="LICENSE">MIT ライセンス</a> · <a href="THIRD_PARTY.md">第三者の著作物について</a></p>
