@@ -128,15 +128,25 @@ test('trend compares two complete batches on the same node and excludes unknown 
   assert.deepEqual([j.known,j.drops,j.recent,j.recentDrops,j.trend],[20,8,10,2,'lower']);
   assert.equal(k.trend,'insufficient');assert.equal(summarize(rows.slice(0,19),'3-2').points[0].trend,'insufficient');
 });
-test('activity display preference persists independently of game and other settings',async t=>{
+test('saury display defaults off for new and legacy settings and remembers either choice',async t=>{
   const {FleetAdvisorService}=require('../../src/application/fleet_advisor_service');
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-saury-settings-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const controller={dispose(){},stop(){}};
   const create=()=>new FleetAdvisorService({controller,getStore:()=>state('one'),storageDir:dir,eventTarget:null});
-  let service=create();assert.equal(service.getSauryUiEnabled(),true);
+  let service=create();assert.equal(service.getSauryUiEnabled(),false);
+  const file=service.stateFile;
+  await service.dispose();
+  for(const legacy of [{},{sauryUiEnabled:true},{sauryUiEnabled:false}]){
+    fs.writeFileSync(file,JSON.stringify({language:'zh-CN',...legacy}));
+    service=create();assert.equal(service.getSauryUiEnabled(),false);
+    await service.dispose();
+  }
+  service=create();
+  assert.equal(service.setSauryUiEnabled(true),true);await service.dispose();
+  service=create();assert.equal(service.getSauryUiEnabled(),true);
   assert.equal(service.setSauryUiEnabled(false),false);assert.throws(()=>service.setSauryUiEnabled('false'));
   await service.dispose();service=create();assert.equal(service.getSauryUiEnabled(),false);
-  assert.equal(service.setSauryUiEnabled(true),true);await service.dispose();
+  await service.dispose();
 });
 test('field tooltip shows inventory and observed catches without inventing unknown results',()=>{
   const render=require('../../src/ui/components/saury_history'),h=(type,props,...children)=>({type,props:props||{},children});

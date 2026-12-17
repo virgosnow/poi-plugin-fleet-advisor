@@ -122,7 +122,7 @@ class FleetAdvisorService {
     this.stateFile=path.join(storageDir,'mcp-state.json');
     this.mcpEnabled=false;this.persistenceReady=false;this.httpPort=DEFAULT_HTTP_PORT;
     this.experimentalSettings=experimentalSettings.normalize();
-    this.sauryUiEnabled=true;
+    this.sauryUiEnabled=false;
     this.recommendationFilters=selectionFilters.normalize();
     // poi exposes its selected language as window.language. Persist the first
     // detected supported preference so future host changes do not overwrite a
@@ -184,7 +184,8 @@ class FleetAdvisorService {
       this.recommendationFilters=selectionFilters.normalize(saved.recommendationFilters);
       this.computationSettings=computationSettings.normalizePreferences(saved.computationSettings);
       this.experimentalSettings=experimentalSettings.normalize(saved.experimentalSettings);
-      this.sauryUiEnabled=saved.sauryUiEnabled!==false;
+      // Older versions persisted the default-on state even without a user choice.
+      this.sauryUiEnabled=saved.sauryUiOptIn===true;
       if(SUPPORTED_LANGUAGES.includes(saved.language))this.language=saved.language;
       else changed=true; // Persist the host language once for legacy settings.
       this.mcpEnabled=saved.mcpEnabled===true;
@@ -222,7 +223,7 @@ class FleetAdvisorService {
       }
     }
     const record={mcpEnabled:this.mcpEnabled,httpPort:this.httpPort,language:this.language,recommendationFilters:this.recommendationFilters,
-      computationSettings:this.computationSettings,experimentalSettings:this.experimentalSettings,sauryUiEnabled:this.sauryUiEnabled,jobs:[...this.jobs.values()].map(job=>{
+      computationSettings:this.computationSettings,experimentalSettings:this.experimentalSettings,sauryUiOptIn:this.sauryUiEnabled,jobs:[...this.jobs.values()].map(job=>{
         if(!job.diagnosticLog)return job;
         const {diagnostics,...rest}=job;
         if(rest.error?.diagnostics){const {diagnostics:ignored,...error}=rest.error;rest.error=error;}

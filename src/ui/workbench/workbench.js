@@ -157,7 +157,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         h('span',{className:'paa-wb-rule-number'},`${number}.${i+1}`),
         h('div',null,conditionView(child,active&&child.met===true,`${number}.${i+1}`))))));
   };
-  return function Workbench({kind,busy,automaticFilters,automaticOperations=false,stopping=false,onStop,stopButtonRef,onApply,onActivity,onNavigateQuest,operationFeedback,executionPlan,hidden:pageHidden=false,navigationIntent,sauryUiEnabled=true}){
+  return function Workbench({kind,busy,automaticFilters,automaticOperations=false,stopping=false,onStop,stopButtonRef,onApply,onActivity,onNavigateQuest,operationFeedback,executionPlan,hidden:pageHidden=false,navigationIntent,sauryUiEnabled=false}){
     const updating=isUpdatePaused(getController()),hidden=pageHidden||updating;
     const selectionSettings=automaticFilters||getController()?.getRecommendationFilters?.()?.[kind];
     const defaultGoal=kind==='expedition'?'success':'great';

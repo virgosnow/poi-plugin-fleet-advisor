@@ -3,6 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture'),W=require('../../src/ui/workbench/workbench_model');
 const {Controller}=require('../../src/application/controller');
 const {recommendNormalEquipment}=require('../../src/recommendation/index');
+const normalDraftContext=area=>JSON.stringify(['normal',area,'boss','','clear','lower',1,'great',JSON.stringify([null,false])]);
 
 test('all support modes retain the ordinary expedition metrics above the ship cards',()=>{
   const h=harness('expedition'),E=require('../../src/domain/expeditions/expeditions');
@@ -356,7 +357,7 @@ test('saury switch hides route options and field estimates, and clears only the 
   let tree=h.render({sauryUiEnabled:true}),picker=h.find(tree,n=>n.type?.name==='RoutePicker');
   assert(picker.props.options.some(option=>option.saury));
   assert(h.find(tree,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
-  tree=h.render({sauryUiEnabled:false});picker=h.find(tree,n=>n.type?.name==='RoutePicker');
+  tree=h.render();picker=h.find(tree,n=>n.type?.name==='RoutePicker');
   assert(picker.props.options.every(option=>!option.saury));
   assert(!h.find(tree,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
   h.set('slots',[W.entry(h.store,2),null,null,null,null,null]);const before=JSON.stringify(h.get('slots'));
@@ -381,11 +382,11 @@ test('saury field uses one row and all known nodes remain marked without a fishi
   h.store.const.$useitems={68:{api_name:'秋刀魚'}};h.store.info.useitems={68:{api_count:7}};
   const now=Date.now(),rows=Array.from({length:20},(_,i)=>({at:now-i,area:'3-2',node:'J',fish:i<5?1:0}));
   h.service.getSauryHistory=()=>({...require('../../src/infrastructure/persistence/saury_history').summarize(rows,'3-2'),field:require('../../src/domain/routes/saury_field_estimate').estimateField(rows,'3-2',now)});
-  let tree=h.render(),map=h.find(tree,n=>n.props['aria-label']==='海域地图与攻略进度');
+  let tree=h.render({sauryUiEnabled:true}),map=h.find(tree,n=>n.props['aria-label']==='海域地图与攻略进度');
   assert(h.find(map,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
   assert(!h.find(tree,n=>n.props['data-kind']==='saury'));
   assert(!h.find(tree,n=>n.props.className==='paa-resource-guidance'));
-  h.set('target','boss');h.set('mapRoute','guide:3-2-01');tree=h.render();map=h.find(tree,n=>n.props['aria-label']==='海域地图与攻略进度');
+  h.set('target','boss');h.set('mapRoute','guide:3-2-01');tree=h.render({sauryUiEnabled:true});map=h.find(tree,n=>n.props['aria-label']==='海域地图与攻略进度');
   const list=h.find(map,n=>n.props.className==='paa-wb-progress-list');assert(list);
   const field=h.find(list,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field');assert(field);
   assert(h.find(field,n=>n.props.className==='paa-saury-icon'));assert.match(JSON.stringify(field),/偏少/);
@@ -403,7 +404,7 @@ test('boss and fishing progress share the list and use the selected locale',()=>
     i18n.setLocale(locale);
     const h=harness('normal');h.set('area','7-4');h.set('catalog',[{area:'7-4',bossNodes:['P']}]);
     h.store.info.maps={74:{api_gauge_type:1,api_gauge_num:1,api_required_defeat_count:5,api_defeat_count:1}};
-    const group=h.find(h.render(),n=>n.props.className==='paa-wb-progress-reveal');
+    const group=h.find(h.render({sauryUiEnabled:true}),n=>n.props.className==='paa-wb-progress-reveal');
     const [list]=group.children;assert.equal(list.props.className,'paa-wb-progress-list');
     const [bases,boss,fish]=list.children;assert.equal(bases.props['data-state'],'pending');assert(boss.props['data-state']);assert(h.find(boss,n=>n.type==='progress'));
     const bossIcon=h.find(boss,n=>n.props.className==='paa-map-boss-icon'),fishIcon=h.find(fish,n=>n.props.className==='paa-saury-icon');
@@ -427,9 +428,9 @@ test('both map sizes show rates on the fishing node and badge without a separate
     assert(!h.find(map,n=>n.props['data-kind']==='saury'));
     assert(!h.find(map,n=>n.props.className==='paa-saury-point-rates'));
   };
-  const compact=()=>h.find(h.render(),n=>n.props['aria-label']==='海域地图与攻略进度');
-  check(compact());await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();check(compact());
-  h.set('mapExpanded',true);check(h.find(h.render(),n=>n.type==='dialog'));
+  const compact=()=>h.find(h.render({sauryUiEnabled:true}),n=>n.props['aria-label']==='海域地图与攻略进度');
+  check(compact());await h.find(h.render({sauryUiEnabled:true}),n=>n.props.className==='paa-wb-complete').props.onClick();check(compact());
+  h.set('mapExpanded',true);check(h.find(h.render({sauryUiEnabled:true}),n=>n.type==='dialog'));
   assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-map-saury-marker'));
 });
 
@@ -437,15 +438,15 @@ test('ordinary routes mark known fishing points on both maps while the event is 
   for(const [area,target,key] of [['1-4','I','guide:1-4-01'],['1-5','H','guide:1-5-01'],['3-4','N','guide:3-4-01']]){
     const h=harness('normal');h.set('area',area);h.set('target','boss');h.set('mapRoute',key);
     h.set('catalog',[{area,bossNodes:[area==='1-4'?'L':area==='1-5'?'J':'P']}]);
-    const tree=h.render();assert(require('../../src/domain/routes/saury').nodes[area].includes(target));
+    const tree=h.render({sauryUiEnabled:true});assert(require('../../src/domain/routes/saury').nodes[area].includes(target));
     assert(h.find(tree,n=>n.props.className==='paa-map-saury-marker'),`${area} ${target} marker`);
     assert(h.find(tree,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
-    h.set('mapExpanded',true);const expanded=h.render(),dialog=h.find(expanded,n=>n.type==='dialog');
+    h.set('mapExpanded',true);const expanded=h.render({sauryUiEnabled:true}),dialog=h.find(expanded,n=>n.type==='dialog');
     assert(h.find(dialog,n=>n.props.className==='paa-map-saury-marker'));assert(h.find(dialog,n=>n.props.className==='paa-wb-progress paa-saury-progress paa-saury-field'));
     assert(!h.find(h.render({sauryUiEnabled:false}),n=>n.props.className==='paa-map-saury-marker'));
   }
   const h=harness('normal');h.set('area','3-4');h.set('target','boss');h.set('catalog',[{area:'3-4',bossNodes:['P']}]);
-  const picker=h.find(h.render(),n=>n.type?.name==='RoutePicker');
+  const picker=h.find(h.render({sauryUiEnabled:true}),n=>n.type?.name==='RoutePicker');
   assert(picker.props.options.every(option=>!option.saury));
 });
 
@@ -1304,9 +1305,11 @@ test('battle target keeps target then enroute threat as independent cards',()=>{
 test('route selection uses a grouped anchored component and keeps names separate from path letters',()=>{
   const h=harness(),options=W.mapOverview('1-4').options;
   h.set('area','1-4');
+  const visible=h.find(h.render(),n=>n.type?.name==='RoutePicker').props.options;
   for(const option of options){
+    assert.equal(visible.some(o=>o.key===option.key),!option.saury);
     h.set('mapRoute',option.key);
-    const picker=h.find(h.render(),n=>n.type?.name==='RoutePicker');
+    const picker=h.find(h.render({sauryUiEnabled:true}),n=>n.type?.name==='RoutePicker');
     assert.equal(picker.props.value,option.key);
     assert(picker.props.options.some(o=>o.key===option.key&&o.name===option.name));
   }
@@ -1868,7 +1871,7 @@ test('manual completion and cached forecasts stay within the selected fishing or
   h.service.assessWorkbenchCombat=async({option})=>{forecasts.push(option.key);return {status:'estimated'};};
   const complete=async key=>{
     h.set('mapRoute',key);
-    await h.find(h.render(),node=>node.props.className==='paa-wb-complete').props.onClick();
+    await h.find(h.render({sauryUiEnabled:true}),node=>node.props.className==='paa-wb-complete').props.onClick();
     for(let i=0;i<100&&!h.get('batchRouteChoices')[key];i++)await new Promise(resolve=>setTimeout(resolve,10));
     assert.equal(h.get('error'),'');assert.equal(h.get('mapRoute'),key);
     assert(h.get('batchRouteChoices')[key]);
@@ -1894,8 +1897,8 @@ test('selecting fishing retires the ordinary forecasts still queued behind the s
       recommendations:batch.map(o=>({routeKey:o.key,scheme:W.scheme([W.entry(h.store,1)],1)}))};
   };
   h.service.assessWorkbenchCombat=async({option})=>{forecasts.push(option.key);return {status:'estimated'};};
-  await h.find(h.render(),node=>node.props.className==='paa-wb-complete').props.onClick();
-  await h.find(h.render(),node=>node.type?.name==='RoutePicker').props.onChange(fish.key);
+  await h.find(h.render({sauryUiEnabled:true}),node=>node.props.className==='paa-wb-complete').props.onClick();
+  await h.find(h.render({sauryUiEnabled:true}),node=>node.type?.name==='RoutePicker').props.onChange(fish.key);
   assert.equal(h.get('mapRoute'),fish.key);assert.deepEqual(requests,[undefined,fish.key]);
   assert(!regular.slice(1).some(option=>forecasts.includes(option.key)));
   assert(!regular.some(option=>h.get('routeCombatResults')[option.key]?.status==='pending'));
@@ -2161,7 +2164,7 @@ test('each route restores its own edited fleet and state without another recomme
   const h=harness(),options=W.mapOverview('3-5').options,first=options[0],second=options[1];
   const original=[{...W.entry(h.store,2),pin:true,preselected:true,preselectionComplete:true},W.entry(h.store,1),null,null,null,null];
   original[1].keep={0:true};h.set('slots',original);h.set('mapRoute',first.key);h.set('pathIndex',1);h.set('nodeId','A');h.set('routeRulesOpen',true);h.set('notice','保留的状态');
-  h.set('draftContext',JSON.stringify(['normal','3-5','boss','','clear','lower',1,'great',null]));
+  h.set('draftContext',normalDraftContext('3-5'));
   h.service.recommendNormalFleet=()=>{h.calls.fleet++;return {routeResults:[{...second,status:'available',chance:{probability:1},recommendationIndex:0}],
     recommendations:[{routeKey:second.key,scheme:W.scheme([W.entry(h.store,2),W.entry(h.store,1),W.entry(h.store,3)],1)}]};};
   await h.control(h.render(),'参考路线').props.onChange({target:{value:second.key}});
@@ -2185,7 +2188,7 @@ test('a valid saved route stays selectable when another fleet cannot satisfy it'
   h.set('area','3-2');h.set('mapRoute',first.key);h.set('slots',[1,2,3,4,5,6].map(id=>W.entry(h.store,id)));
   const settings={kind:'normal',fleet:1,area:'3-2',target:'boss',phase:'',missionId:1,revision:0};
   const report=W.inspect(h.service,h.store,h.get('slots'),settings);assert(report.valid);assert.equal(W.draftRouteIssue(report,first,true),null);
-  h.set('report',report);h.set('draftContext',JSON.stringify(['normal','3-2','boss','','clear','lower',1,'great',null]));
+  h.set('report',report);h.set('draftContext',normalDraftContext('3-2'));
   h.service.recommendNormalFleet=()=>({routeResults:[{...first,status:'notFound',recommendationIndex:null},{...second,status:'available',chance:{probability:1},recommendationIndex:0}],
     recommendations:[{routeKey:second.key,scheme:W.scheme([1,2,3,4,5,6].map(id=>W.entry(h.store,id)),1)}]});
   await h.control(h.render(),'参考路线').props.onChange({target:{value:second.key}});
@@ -3995,7 +3998,7 @@ test('same-scheme route switches and pin or keep changes retain inspected probab
   h.find(h.render(),n=>n.type==='button'&&n.children.includes('交给自动配装')).props.onClick();
   assert.equal(h.get('report'),report);assert(marker(h.render(),'G>I'));
 
-  h.set('choices',options);h.set('draftContext',JSON.stringify(['normal','2-3','boss','','clear','lower',1,'great',null]));
+  h.set('choices',options);h.set('draftContext',normalDraftContext('2-3'));
   h.service.recommendNormalFleet=()=>({routeResults:options.map((o,i)=>({...o,chance:{min:1,max:1},recommendationIndex:i})),
     recommendations:options.map(o=>({routeKey:o.key,scheme:W.scheme(slots,1)}))});
   const pending=h.control(h.render(),'参考路线').props.onChange({target:{value:options[1].key}});
@@ -4015,7 +4018,7 @@ test('a route recommendation inspects the final changed hulls before the first c
   const before=[1,2,3,4,5,6].map(id=>W.entry(h.store,id)),after=[8,2,3,4,5,6].map(id=>W.entry(h.store,id));
   const options=W.mapOverview('2-3').options.slice(0,2),old=W.inspect(h.service,h.store,before,settings);
   h.set('area','2-3');h.set('slots',before);h.set('mapRoute',options[0].key);h.set('report',old);
-  h.set('choices',options);h.set('draftContext',JSON.stringify(['normal','2-3','boss','','clear','lower',1,'great',null]));
+  h.set('choices',options);h.set('draftContext',normalDraftContext('2-3'));
   h.service.recommendNormalFleet=()=>({routeResults:options.map((o,i)=>({...o,chance:{min:1,max:1},recommendationIndex:i})),
     recommendations:options.map((o,i)=>({routeKey:o.key,scheme:W.scheme(i?after:before,1),route:{obsolete:true}}))});
   await h.control(h.render(),'参考路线').props.onChange({target:{value:options[1].key}});
@@ -4289,7 +4292,7 @@ test('progress renders one compact boss row per stage, including completed and u
   assert.equal(unknown.children.filter(row=>row?.props['data-state']).length,3);assert.equal(unknown.props['data-has-current'],false);
   assert(unknown.children.filter(row=>row?.props['data-state']).every(row=>h.find(row,n=>n.props.className==='paa-wb-progress-unknown')));
   h.set('area','1-1');h.set('phase','');h.store.info.maps[11]={api_cleared:1};
-  const tree=h.render(),onlyFish=h.find(tree,n=>n.props.className==='paa-wb-progress-list');
+  const tree=h.render({sauryUiEnabled:true}),onlyFish=h.find(tree,n=>n.props.className==='paa-wb-progress-list');
   assert.equal(onlyFish.children.length,1);assert(h.find(onlyFish,n=>n.props.className==='paa-saury-icon'));
   const mapSection=h.find(tree,n=>n.props.className==='paa-wb-map-section');
   assert(h.find(mapSection,n=>n.props.className==='paa-route-preview'));

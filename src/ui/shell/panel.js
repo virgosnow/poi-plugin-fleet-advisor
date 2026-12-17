@@ -67,7 +67,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     const [questNavigation,setQuestNavigation]=React.useState(null);
     const [recommendationFilters,setRecommendationFilters]=React.useState(()=>getController()?.getRecommendationFilters?.()||recommendationFilterConfig.normalize());
     const [experimentalSettings,setExperimentalSettings]=React.useState(()=>getController()?.getExperimentalSettings?.()||experimentalSettingsConfig.normalize());
-    const [sauryUiEnabled,setSauryUiEnabled]=React.useState(()=>getController()?.getSauryUiEnabled?.()!==false);
+    const [sauryUiEnabled,setSauryUiEnabled]=React.useState(()=>getController()?.getSauryUiEnabled?.()===true);
     const [narrowPanes,setNarrowPanes]=React.useState({});
     const copyMcpAddress=work(async text=>{
       if(!await copyText(tooltipRoot.current?.ownerDocument,text))return;
