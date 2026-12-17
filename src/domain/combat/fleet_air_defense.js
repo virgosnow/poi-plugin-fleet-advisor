@@ -1,6 +1,6 @@
 'use strict';
 // Reference: https://wikiwiki.jp/kancolle/対空砲火 and 航空戦.
-const {weightedAntiAir,fleetDefense,fleetAntiAir}=require('./anti_air_cutin');
+const {weightedAntiAir,fleetDefense,fleetAntiAir,rocketBarrage}=require('./anti_air_cutin');
 const constants={supremacy:1,superiority:3,parity:5,disadvantage:7,loss:10};
 function stateFor(step){
   const before=step?.before,required=step?.required;
@@ -19,7 +19,16 @@ function prepare(store,targets,formation,steps){
   if(weights.some(v=>v===null)||defense===null)reasons.push('部分我方对空资料不足，缺失防空数值按零参考');
   if(!cutins.known||cutins.rows.some(c=>c.fixed===null||c.multiplier===null))reasons.push('部分对空 cut-in 效果或发动率待确认，未知效果未计入');
   if(states.some(s=>!s))reasons.push('节点制空资料不足，敌机未计制空击坠');
-  return {weights,defense:defense??0,cutins:cutins.rows,states,reasons};
+  const barrages=[];
+  targets.forEach((target,position)=>{
+    const barrage=rocketBarrage(target,store);
+    if(!barrage)return;
+    if(barrage.rate===null){
+      reasons.push(`第 ${position+1} 舰喷进弹幕发动率待确认，未计入免伤`);
+    }else if(barrage.rate>0)barrages.push({position,rate:barrage.rate});
+  });
+  if(barrages.length&&steps.length>1)reasons.push('喷进弹幕按每轮航空战独立判定估算');
+  return {weights,defense:defense??0,cutins:cutins.rows,barrages,states,reasons};
 }
 function selectCutin(rows,hp,rng){
   // Each eligible recipe rolls independently in priority order; the first

@@ -492,6 +492,7 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,fuel=1,trace,
     nightBonuses={own:practiceNightContact.activate(surviving(contact.own,ohp),state,'own',rng),
       enemy:practiceNightContact.activate(surviving(contact.enemy,ehp),state,'enemy',rng)};
   };
+  let barrageMask=0;
   const fire=(attacker,attackerHp,defenders,defenderHp,phase,formation,power,record,selectionHp=defenderHp,spotting)=>{
     if(!canAct(attacker,attackerHp,phase))return;
     const target=pickTarget(attacker,defenders,selectionHp,phase,rng);
@@ -540,6 +541,9 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,fuel=1,trace,
     if(Array.isArray(trace))trace.push({stage,phase,side:attacker.side,attacker:attacker.index,
       target:target.i,...(dayMode?{dayMode}:{}),targetGroup:attacker.side==='own'&&prepared.combined?
         (target.i<prepared.mainCount?'main':'escort'):null});
+    // Only the actual target is protected. Interception and target selection
+    // have already run; no retargeting, and carrier shelling is not an air hit.
+    if(phase==='air'&&attacker.side==='enemy'&&(barrageMask&(1<<target.i)))return;
     const spec=typeof p==='object'?p:{power:p,hits:1};
     if(!FINITE(spec.power)){partial=true;return;}
     for(let hit=0;hit<(spec.hits||1)&&defenderHp[target.i]>0;hit++){
@@ -609,6 +613,16 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,fuel=1,trace,
     const defense=prepared.fleetAirDefense,defenders=[];
     if(defense&&hasEnemy)for(let i=0;i<ownBefore.length;i++)if(ownBefore[i]>0)defenders.push(i);
     const cutin=defenders.length?fleetDefense.selectCutin(defense.cutins,ownBefore,rng):null;
+    // Wiki 12cm30連装噴進砲改二: one roll per ship, not per incoming slot.
+    // For two waves use the per-airPhase estimate in KC3Kai/kancolle-replay
+    // js/kcsim.js (AADefenceBombersAndAirstrike resets it after each wave).
+    barrageMask=0;
+    if(hasEnemy&&defense?.barrages?.length)for(const {position,rate} of defense.barrages){
+      if(ownBefore[position]<=0)continue;
+      const active=rng()<rate;
+      if(active)barrageMask|=1<<position;
+      if(Array.isArray(trace))trace.push({stage,phase:'rocketBarrage',side:'own',attacker:position,active});
+    }
     for(const launch of list){
       const p=launch.p,lo=p.powerMin,hi=p.powerMax;if(!FINITE(lo)||!FINITE(hi)){partial=true;continue;}
       // Aircraft loss intervals are bounds, not a two-point distribution.

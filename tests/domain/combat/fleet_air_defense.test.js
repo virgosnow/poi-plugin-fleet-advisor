@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const defense=require('../../../src/domain/combat/fleet_air_defense');
-const {fleetDefense}=require('../../../src/domain/combat/anti_air_cutin');
+const {fleetDefense,rocketBarrage}=require('../../../src/domain/combat/anti_air_cutin');
 const {projectShip}=require('../../../src/domain/fleet/fleet_metrics');
 const {prepareBattle,runScenario,random}=require('../../../src/domain/combat/combat_battle');
 const {enemyRecord}=require('../../../src/domain/combat/combat_encounters');
@@ -60,6 +60,55 @@ test('actual battle uses configured AA, cancels emptied slots, and carries remai
   assert.equal(stopped.find(x=>x.phase==='airDefense').remaining,0);
   assert(!stopped.some(x=>x.side==='enemy'&&x.phase==='air'));
   assert.deepEqual(runScenario(p,random(12)),runScenario(p,random(12)));
+});
+function barrageBattle(kind,barrages,slots=1){
+  const friendly={status:'known',stype:6,hp:1000,initialHp:1000,armor:0,fire:1,torpedo:0,intrinsicTorpedo:0,range:1,condition:49};
+  const enemy=enemyRecord({apiId:1510,apiIdStatus:'verified'});
+  const attacks=Array.from({length:slots},(_,slot)=>({slot,planesMax:10,powerMin:0,powerMax:100,aircraftType:7,aircraftStat:10}));
+  const p=prepareBattle([friendly,friendly],[enemy],{kind,enemyAir:[{status:'known',attacks}]});
+  p.fleetAirDefense={weights:[0,0],defense:0,cutins:[],states:[null,null],barrages};
+  return p;
+}
+test('defense uses the projected launcher rate; no launcher or unknown rate consumes no barrage rolls',()=>{
+  const {store,target}=setup();
+  Object.assign(target.master,{api_name:'测试航巡',api_stype:6,api_ctype:999});
+  target.ship.api_lucky=[20,99];
+  const read=()=>defense.prepare(store,[target],'lineAhead',[undefined,undefined]);
+  const absent=read();assert.deepEqual(absent.barrages,[]);
+  Object.assign(store.const.$equips[101],{api_name:'12cm30連装噴進砲改二',api_type:[0,0,21],api_tyku:8});
+  target.items[0].type=21;
+  const active=read(),rate=rocketBarrage(target,store).rate;
+  assert(rate>0&&rate<1);assert.deepEqual(active.barrages,[{position:0,rate}]);
+  assert(active.reasons.some(r=>r.includes('每轮航空战')));
+  delete target.ship.api_lucky;
+  const unknown=read();assert.deepEqual(unknown.barrages,[]);assert(unknown.reasons.some(r=>r.includes('未计入免伤')));
+  for(const rows of [undefined,absent.barrages,unknown.barrages]){
+    // One defender, two interception rolls, power, target and hit (miss) per round.
+    let draws=0;runScenario(barrageBattle('aerialCombat',rows),()=>{draws++;return .9;});
+    assert.equal(draws,12);
+  }
+});
+test('barrage rolls once per equipped ship per wave, not per slot, without retargeting or extra kills',()=>{
+  const p=barrageBattle('aerialCombat',[{position:0,rate:.5},{position:1,rate:.5}],2);
+  const trace=[];
+  const result=runScenario(p,()=>trace.filter(row=>row.phase==='air').length>=2?.6:.2,{trace});
+  assert.deepEqual(trace.filter(r=>r.phase==='rocketBarrage').map(r=>[r.stage,r.attacker,r.active]),
+    [['air',0,true],['air',1,true],['air2',0,false],['air2',1,false]]);
+  assert.deepEqual(trace.filter(r=>r.phase==='airDefense').map(r=>r.remaining),[9,9,8,8]);
+  assert.deepEqual(trace.filter(r=>r.phase==='air').map(r=>r.target),[0,0,1,1]);
+  assert.equal(result.ownHp[0],1000);assert(result.ownHp[1]<1000);
+  assert.equal(result.damageByEnemy[0],1000-result.ownHp[1]);
+});
+test('barrage protects only its ship against air strikes, not adjacent ships or carrier shelling',()=>{
+  const rows=[{position:0,rate:1}],raid=barrageBattle('aerialRaid',rows);
+  assert.deepEqual(runScenario(raid,()=>.2).ownHp,[1000,1000]);
+  const other=runScenario(raid,()=>.6);
+  assert.equal(other.ownHp[0],1000);assert(other.ownHp[1]<1000);
+  const p=barrageBattle('battle',rows),trace=[];
+  const result=runScenario(p,()=>.2,{trace});
+  assert(trace.some(row=>row.side==='enemy'&&row.phase==='shelling'&&row.target===0));
+  assert(result.ownHp[0]<1000);
+  assert.deepEqual(result.ownHp,runScenario({...p,enemyAir:[]},()=>.2).ownHp);
 });
 test('missing AA or air-state information is disclosed',()=>{
   const {store,target}=setup();delete target.ship.api_kyouka;delete target.ship.api_taiku;

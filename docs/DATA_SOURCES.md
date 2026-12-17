@@ -41,6 +41,7 @@
 | 敌方昼间航空战斗能力 | `data/sortie/enemy_air_combat.json`，按常规海域已整理敌舰装备、游戏装备主数据类别及日文 Wiki 敌舰表整理 | 按敌舰配装、实际编成制空及剩余载机参考弹着和空母 CI；敌空母还需有该型号可发动 CI 的资料。发动率与载机损失采用模拟假设，并非实测概率；未确认的敌舰能力不作为已确认 CI 模拟 |
 | 敌方雷击命中参考 | `data/sortie/enemy_accuracy.json`、[中文 Wiki 深海栖舰列表](https://zh.kcwiki.cn/wiki/深海栖舰列表)、[日文 Wiki 命中与回避](https://wikiwiki.jp/kancolle/命中と回避について) | 按敌舰编号及日文名称核对等级、运和装备命中；部分等级存在来源差异，固有雷击命中修正部分来自推测。冲突及缺失数据不导入 |
 | 装备、战斗机制与加成 | poi 选择器表、`data/equipment_rules.json`、`data/asw_bonuses.json`、`data/combat_bonuses.json`、`data/installation_effects.json` 和计算代码 | 来源包括 Wiki 与其他开源资料；可能存在未确认条件，计算结果不等同游戏实际战果 |
+| 喷进弹幕 | [12cm30連装噴進砲改二](https://wikiwiki.jp/kancolle/12cm30連装噴進砲改二)、[KC3Kai 航空战模拟](https://github.com/KC3Kai/kancolle-replay/blob/298a9bd4c56c4fcad0bfe1a595afdad30422280a/js/kcsim.js#L2587-L2679) | 发动率按装备、加重对空、运等估算；双轮航空战各轮独立判定为模拟假设，并非已确认的实测规律。 |
 | 地图图片 | 插件地图缓存、poi 资源读取器或 poi 磁盘缓存；缺失时尝试游戏服务器或资料中配置的备用地址 | 先核对图片尺寸与哈希再使用和缓存；坐标索引和公共素材随插件提供 |
 | 控件与画面识别 | 游戏当前渲染树；必要时游戏视口截图与插件内置识别模板 | 用于明确授权的编成、换装及状态核对；识别结果不是游戏服务器返回的账号资料 |
 | 推荐、路线概率、制空、索敌及战况预测 | 插件从游戏数据与内置规则计算 | 路线概率不包含战斗撤退；有界推荐不保证最优；演习对手参考配装不是真实装备，战况分布不是实测胜率 |
