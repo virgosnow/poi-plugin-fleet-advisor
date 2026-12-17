@@ -57,7 +57,7 @@ function hullShortlist(rows,{key,roles,limit=48}){
 // Keep the best existing fit, then give other journeys and hull shapes a
 // chance before variations on the same six ships. Preserve order within a
 // shape: position-locked and special-attack fleets are not interchangeable.
-function adaptiveShortlist(ranked,path,eligible,limit=8){
+function adaptiveShortlist(ranked,path,eligible,limit=8,challenger=null){
   const kept=[],seen=new Set(),paths=new Set(),shapes=new Set(),fleets=new Set();
   const byShape=[],byFleet=[],others=[];
   for(const row of ranked){
@@ -70,6 +70,13 @@ function adaptiveShortlist(ranked,path,eligible,limit=8){
     paths.add(journey);shapes.add(shape);fleets.add(fleet);list.push(row);
     if(kept.length===limit)break;
   }
-  return kept.concat(byShape,byFleet,others).slice(0,limit);
+  const selected=kept.concat(byShape,byFleet,others).slice(0,limit);
+  // Reserve one place for a complete same-hull refit. Keep the incumbent
+  // first for matched pilots and tie-breaking; never expand the budget.
+  if(challenger&&selected.length&&eligible(challenger)){
+    const fit=JSON.stringify(challenger.scheme.ships);
+    if(!selected.some(row=>JSON.stringify(row.scheme.ships)===fit))selected.splice(1,0,challenger);
+  }
+  return selected.slice(0,limit);
 }
 module.exports={gearShortlist,reserveForRoutes,hullShortlist,adaptiveShortlist};

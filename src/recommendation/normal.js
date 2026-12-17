@@ -29,6 +29,7 @@ const {profileForRoute,previewForMap}=require('../domain/routes/sortie_profile')
 const {encounterStage}=require('../domain/combat/encounter_stage');
 const aswCombat=require('../domain/combat/asw_combat');
 const {fitAswLoadouts}=require('./loadout/asw_fitting');
+const arrivalEscort=require('./loadout/arrival_escort');
 const selectionFilters=require('../config/recommendation_filters');
 const {routeAirReference}=require('../domain/routes/route_air');
 const {aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,oaswCapableNow,schemeOf,shipFamilyKey,stableHash,usableSlots}=require('./context');
@@ -510,6 +511,9 @@ function* normalFleetSteps(store,args,onProgress){
   // C-point training is an air-raid retreat, not a normal battle or air-power
   // objective. Its loadout is validated by per-ship protection instead.
   if(args.area==='5-2'&&args.target==='C')args={...args,airGoal:'ignore'};
+  // Use the same default for worker-prepared route scores and the local
+  // terminal refit; an omitted goal must not compare ignore vs superiority.
+  if(args.area==='1-6'&&args.target==='N'&&args.airGoal===undefined)args={...args,airGoal:'superiority'};
   // A pure submarine resource fleet cannot use carrier fighters and cannot
   // be hit by ordinary air strikes. Retain the real displayed air assessment.
   if(args.area==='7-4'&&args.target==='O')args={...args,airGoal:'ignore'};
@@ -1398,8 +1402,27 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   for(const group of groups){
     const {search,members,preferred}=group;
     const ranked=rankedFor(search);
+    let challenger=null;
+    if(area==='1-6'&&target==='N'){
+      const base=ranked.viable.find(executable);
+      if(base){
+        const profile=profileForRoute(area,base.route,routeProfilePaths(base.route,search));
+        challenger=arrivalEscort.bestRefit(store,base,equipmentForFleet(inventory,base.scheme.ships,args.automaticFilters),{
+          profile,heldSlots:args.heldSlots,goal:airGoal,scoreFor:row=>pathScores(row,search),evaluate:scheme=>{
+            variantAttempts++;
+            const trial=evaluateCandidate(scheme.ships.map(e=>ctx.byId.get(e.id)),scheme,true);
+            if(!validFor(trial,search)||base.guideSuitable&&!trial.guideSuitable||
+              planning(base,search).nodes.join('>')!==planning(trial,search).nodes.join('>')||
+              taskAdaptiveArrival(trial,search)<taskAdaptiveArrival(base,search)||
+              !require('../application/joint_fitting_comparison').preservesRouting(base,trial,search,args.landBases)||!executable(trial))return null;
+            return trial;
+          }});
+        if((!adaptiveTask||airGoal==='supremacy')&&arrivalEscort.improvesArrival(store,base,challenger,planning(base,search).nodes,args.landBases))
+          ranked.viable.unshift(challenger);
+      }
+    }
     if(adaptiveTask&&!yamatoQuest&&airGoal!=='supremacy'){
-      const contenders=adaptiveShortlist(ranked.viable,row=>planning(row,search).nodes,executable);
+      const contenders=adaptiveShortlist(ranked.viable,row=>planning(row,search).nodes,executable,8,challenger);
       const destination=contenders.length&&planning(contenders[0],search).nodes.at(-1);
       const goal=target==='boss'?bossVictory.objective(quests,area,phase,destination):
         arrivalObjective(quests,area,phase,target,destination);
@@ -2179,6 +2202,21 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
       };
       checked=chooseBossFleet(store,selectedRoute,[checked],row=>row,cover,()=>true,landBases).fitted;
     }
+  }
+  if(area==='1-6'&&target==='N'){
+    const base=checked;
+    const challenger=arrivalEscort.bestRefit(store,base,inventory,{profile:base.profile,heldSlots,scoreFor:row=>row.scores,evaluate:scheme=>{
+      const trial=evaluate(scheme,true);if(!trial||!preservesCombat(trial))return null;
+      if(selectedRoute){
+        if(!routePlans.fleetRequirementAssessment(trial.route,selectedRoute).eligible||
+          routePlans.strategyAssessment(trial.route,selectedRoute)?.eligible===false||
+          trial.planning.nodes.join('>')!==base.planning.nodes.join('>')||
+          !require('../application/joint_fitting_comparison').preservesRouting(base,trial,selectedRoute,landBases))return null;
+      }else if(!trial.evidence||trial.evidence.selectedPath.join('>')!==base.evidence.selectedPath.join('>')||
+        trial.evidence.pathChance.probability<base.evidence.pathChance.probability)return null;
+      return trial;
+    }});
+    if(arrivalEscort.improvesArrival(store,base,challenger,base.planning?.nodes||base.evidence?.selectedPath,landBases))checked=challenger;
   }
   return {scheme:checked.scheme,variants:candidates.length,selectedPath:selectedRoute?(routePlans.optionPaths(selectedRoute).length>1?checked.planning.nodes:selectedRoute.nodes):checked.evidence.selectedPath,
     pathChance:selectedRoute?(routePlans.strategyAssessment(checked.route,selectedRoute)?.chance||routePlans.optionPlanning(checked.route,selectedRoute).chance):checked.evidence.pathChance};

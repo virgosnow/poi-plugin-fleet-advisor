@@ -168,4 +168,4 @@ function fitTraining(store,scheme,inventory,args={}){
   }
   return next.ships.every(gapFree)&&assessTraining(store,next,args)?next:null;
 }
-module.exports={assessTraining,fitTraining,whirlpoolChance,trainingFuelEstimate,flagshipNeedsCover,orderTrainingSubmarines};
+module.exports={assessTraining,fitTraining,whirlpoolChance,trainingFuelEstimate,flagshipNeedsCover,orderTrainingSubmarines,launcher,rate};

@@ -192,12 +192,17 @@ function coastalHybrid(store,scheme,inventory,heldSlots,profile){
   return best;
 }
 
+// Count on a single journey, not the union of different single-ASW paths.
+function multiAswArrival(profile){
+  return profile?.area==='1-6'&&profile.targetNodes?.includes('N')&&profile.counts?.asw?.maximum>=2;
+}
 function fitAswLoadouts(store,scheme,inventory,options){
   const timing=perf.begin('loadout.asw');
   try{return fitAswLoadoutsCore(store,scheme,inventory,options);}finally{perf.end(timing);}
 }
-function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[]}={}){
+function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[],arrival=false}={}){
   if(!submarineEncounters(profile).length||!escorts?.size)return [];
+  const terminal=arrival&&multiAswArrival(profile);
   const held=new Map(heldSlots.filter(Boolean).map(e=>[e.id,e.keep||{}]));
   const coastal=require('./loadout_policy').coastalAswPriority(store,scheme.ships,profile);
   const pure=profile.counts?.surface?.maximum===0&&profile.counts?.air?.maximum===0;
@@ -220,22 +225,35 @@ function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[]
   const patterns=[[],['sonar'],['projector'],['depth'],['projector','depth'],['sonar','projector'],['sonar','depth'],['sonar','mortar'],
     ['sonar','projector','depth'],['sonar','sonar','projector'],['sonar','projector','projector']];
   const results=[];
-  for(const maxSlots of [1,2,3]){
+  for(const maxSlots of terminal?[2,3]:[1,2,3]){
     const current={fleet:scheme.fleet,ships:seed.ships.map(e=>({...e,slots:e.slots.slice()}))};
     for(const original of current.ships.filter(e=>escorts.has(e.id)&&!aviation.has(e.id))){
       const keep=held.get(original.id)||{},usedElsewhere=new Set(current.ships.filter(e=>e.id!==original.id).flatMap(e=>e.slots.concat(e.ex)).filter(id=>id>0));
       const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
-      const positions=original.slots.map((_,k)=>k).filter(k=>!keep[k]&&!protectedTypes.has(kind(master(original.slots[k])))&&
+      // Only the terminal refit buys back water-fighter cover on another hull.
+      // Try the smallest aircraft slots last, after non-aircraft weapons.
+      const water=k=>kind(master(original.slots[k]))===45;
+      const positions=original.slots.map((_,k)=>k).filter(k=>!keep[k]&&
+        (!protectedTypes.has(kind(master(original.slots[k])))||terminal&&water(k))&&
         !(coastal&&[12,13,93].includes(kind(master(original.slots[k])))));
+      if(terminal){
+        const ship=store.info.ships[original.id],target={ship,master:store.const.$ships[ship.api_ship_id]};
+        positions.sort((a,b)=>Number(water(a))-Number(water(b))||(water(a)?capacity(target,a)-capacity(target,b):0));
+      }
       if(!positions.length)continue;
       const legal=(item,k)=>{try{return !usedElsewhere.has(item.id)&&canEquip(store,original.id,item.id,k)&&
         (!item.sourceShipId||item.sourceShipId===original.id||acceptsOtherSlot(store,original.id,item.id,k));}catch(_){return false;}};
       const fixedAsw=original.slots.filter((id,k)=>keep[k]&&isAswWeapon(master(id))).length;
       let best=original,bestValue=-Infinity,bestCost=Infinity,bestChanges=Infinity;
       const consider=entry=>{
-        const value=assessAsw(store,{fleet:scheme.fleet,ships:current.ships.map(e=>e.id===entry.id?entry:e)},profile,{limit:escorts.size});
-        if(value.status!=='known')return;
-        const score=value.readiness*10000+value.score;
+        // Capped fleet readiness can already be full before this ship gets a
+        // sonar. On a multi-ASW journey seek an actual synergistic opener,
+        // preserving cover before buying extra power beyond that package.
+        const value=terminal?reading(store,entry):assessAsw(store,{fleet:scheme.fleet,
+          ships:current.ships.map(e=>e.id===entry.id?entry:e)},profile,{limit:escorts.size});
+        if(value.status!=='known'||terminal&&value.opening!==true)return;
+        const score=terminal?Number(value.synergy>1)*10000+entry.slots.filter(id=>kind(master(id))===45).length*1000+value.power:
+          value.readiness*10000+value.score;
         const cost=entry.slots.filter(id=>isAswWeapon(master(id))).length;
         const changes=entry.slots.filter((id,k)=>id!==original.slots[k]).length;
         if(score>bestValue+1e-8||Math.abs(score-bestValue)<1e-8&&(cost<bestCost||cost===bestCost&&changes<bestChanges)){
@@ -266,10 +284,11 @@ function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[]
     const filled=require('./loadout_policy').completeCombatLoadout(store,current,inventory,{area:profile.area,asw:false,profile,heldSlots});
     filled.ships=filled.ships.map(entry=>escorts.has(entry.id)?entry:scheme.ships.find(e=>e.id===entry.id));
     if(JSON.stringify(filled)!==JSON.stringify(scheme)&&!results.some(r=>JSON.stringify(r)===JSON.stringify(filled)))results.push(filled);
+    if(terminal)continue;
     const hybrid=coastalHybrid(store,filled,inventory,heldSlots,profile);
     if(hybrid&&!results.some(r=>JSON.stringify(r)===JSON.stringify(hybrid)))results.push(hybrid);
   }
-  if(!pure)for(const variant of aviationOpeningVariants(store,scheme,inventory,heldSlots)){
+  if(!pure&&!terminal)for(const variant of aviationOpeningVariants(store,scheme,inventory,heldSlots)){
     if(!results.some(row=>JSON.stringify(row)===JSON.stringify(variant)))results.push(variant);
     // Once aviation supplies opening ASW, also let a surplus surface escort
     // refit for guns/AA. Candidate selection must still check the complete
@@ -289,4 +308,4 @@ function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[]
   }
   return results;
 }
-module.exports={fitAswLoadouts,aswCandidates,coastalHybrid,aviationOpeningVariants};
+module.exports={fitAswLoadouts,aswCandidates,coastalHybrid,aviationOpeningVariants,multiAswArrival};
