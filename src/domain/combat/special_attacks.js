@@ -34,6 +34,18 @@ const yamatoTriple=(second,third)=>
   matches(second,'武蔵改二')&&matches(third,'長門改二|陸奥改二')||
   YAMATO_PAIRS.some(([a,b])=>matches(second,a)&&matches(third,b)||matches(second,b)&&matches(third,a));
 
+// https://wikiwiki.jp/kancolle/大和改二#SpecialAttack1 (extra 16% in a day battle)
+// https://en.kancollewiki.net/Special_Attacks#Yamato_3-Ship_Special_Attack
+// Participating ships spend 1.8x normal ammo, affecting only subsequent nodes.
+// Night costs are estimates from that factor; as in route supply, ignore unit rounding.
+function specialAmmoCost(special,size,kind,followupNight){
+  if(special.attackKind!=='yamatoTriple')return null;
+  const extra=kind==='nightBattle'?.08:followupNight?.24:.16;
+  const costs=Array(size).fill(0);
+  for(const {index} of special.attacks)costs[index]=extra;
+  return costs;
+}
+
 // Per-ship equipment multipliers, checked 2026-10-16 against the Wiki
 // SpecialAttack/isseisya/ColoTouch sections. No shared equipment multiplier.
 function specialMultipliers(kind,slots){
@@ -403,4 +415,4 @@ function arrangeSpecialAttack(rows,core,{locked=new Map(),power=row=>row.power||
   return attack?.state==='conditional'?slots:null;
 }
 
-module.exports={fleetSpecialAttacks,specialAttackCores,arrangeSpecialAttack};
+module.exports={fleetSpecialAttacks,specialAttackCores,arrangeSpecialAttack,specialAmmoCost};

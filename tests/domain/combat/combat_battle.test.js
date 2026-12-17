@@ -522,17 +522,55 @@ test('night aviation distinguishes unknown losses, known remaining planes, and o
   master.api_name='赤城改二';
   assert.deepEqual(deriveOwnNight(store,entry),{status:'known',available:false,reasons:[]});
 });
-test('special shelling requires the explicit matching reference formation and cannot fire twice',()=>{
-  const store=require('../../helpers/workbench_fixture')();
+function specialFleet(names){
+  const store=fixture();
   for(let i=1;i<=6;i++){
-    Object.assign(store.const.$ships[i],{api_name:i===1?'Nelson改':`测试舰${i}`,api_stype:9,
+    Object.assign(store.const.$ships[i],{api_name:names[i-1]||`测试舰${i}`,api_stype:9,
       api_houg:[100,100],api_raig:[20,100],api_ctype:0,api_aftershipid:'0'});
     Object.assign(store.info.ships[i],{api_nowhp:100,api_maxhp:100,api_karyoku:[100,100],api_raisou:[20,100],
       api_kyouka:[0,0,0,0,0],api_lucky:[40,99],api_lv:99});
   }
   const entries=Array.from({length:6},(_,i)=>({id:i+1,slots:[-1,-1],ex:0}));
   const {projectedHull}=require('../../../src/domain/combat/combat_projection');
-  const fleet=entries.map(entry=>projectedHull(store,entry)),special=deriveFleetSpecial(store,entries);
+  return {fleet:entries.map(entry=>projectedHull(store,entry)),special:deriveFleetSpecial(store,entries)};
+}
+test('Yamato triple charges only the participants, once, and only after a real activation',()=>{
+  const {fleet,special}=specialFleet(['大和改二','武蔵改二','長門改二']);
+  assert.equal(special.attackKind,'yamatoTriple');
+  const foe={...enemy(1501),hp:10000,armor:0,fire:0,torpedo:0};
+  const prepare=options=>prepareBattle(fleet,[foe],{special,ownFormation:special.formation,...options});
+  const day=prepare(),fire=prep=>runScenario(prep,()=>.1);
+  const first=fire(day);
+  assert.equal(first.specialUsed,true);
+  assert.deepEqual(first.specialAmmoCost,[.16,.16,.16,0,0,0]);
+  const sameShots=fire({...day,special:{...special,attackKind:'colorado'}});
+  assert.deepEqual(first.damageByOwn,sameShots.damageByOwn);
+  assert.equal(sameShots.specialAmmoCost,null);
+  const pair=specialFleet(['大和改二','武蔵改二']);
+  const pairResult=fire(prepareBattle(pair.fleet,[foe],{special:pair.special,ownFormation:pair.special.formation}));
+  assert.equal(pairResult.specialUsed,true);assert.equal(pairResult.specialAmmoCost,null);
+  assert.equal(runScenario(day,()=>.1,{specialUsed:true}).specialAmmoCost,null);
+  assert.equal(fire(prepare({special:{...special,rate:0}})).specialAmmoCost,null);
+  assert.equal(fire(prepare({ownFormation:'lineAhead'})).specialAmmoCost,null);
+  assert.equal(runScenario(day,()=>.1,{initialHp:[100,50,100,100,100,100]}).specialAmmoCost,null);
+  assert.deepEqual(fire(prepare({kind:'nightBattle'})).specialAmmoCost,[.08,.08,.08,0,0,0]);
+  assert.deepEqual(fire(prepare({includeNight:true})).specialAmmoCost,[.24,.24,.24,0,0,0]);
+  assert.deepEqual(fire(prepare({includeNight:true,escort:[foe]})).specialAmmoCost,[.24,.24,.24,0,0,0]);
+  const swept=prepare({ownAir:[{attacks:[{powerMin:11000,powerMax:11000}]}]});
+  assert.equal(fire(swept).specialUsed,false);assert.equal(fire(swept).specialAmmoCost,null);
+});
+test('prior ammo costs affect each friendly attacker separately, with the scalar as fallback',()=>{
+  const foe={...enemy(1501),hp:10000,armor:0,fire:10,torpedo:0};
+  const fleet=Array.from({length:4},()=>({...ship,hp:400,initialHp:400,fire:100,torpedo:0,armor:0}));
+  const prep=prepareBattle(fleet,[foe],{kind:'nightBattle'});
+  const options={specialUsed:true,ammo:.8,ammoByShip:[.48,.54,1]};
+  const result=runScenario(prep,()=>.1,options);
+  assert.deepEqual(result.damageByOwn,[48,54,100,80]);
+  assert.deepEqual(result.damageByEnemy,runScenario(prep,()=>.1).damageByEnemy);
+  assert.equal(result.specialAmmoCost,null);
+});
+test('special shelling requires the explicit matching reference formation and cannot fire twice',()=>{
+  const {fleet,special}=specialFleet(['Nelson改']);
   assert.equal(special.status,'known');assert.equal(special.label,'Nelson Touch');
   assert.equal(special.formation,'doubleLine');assert(special.rate>0&&special.rate<1);
   const foe={...enemy(1501),hp:{min:1000,max:1000},armor:{min:1000,max:1000}};

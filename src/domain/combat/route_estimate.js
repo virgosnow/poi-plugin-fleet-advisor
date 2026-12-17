@@ -546,7 +546,7 @@ function simulatePrepared({fleet,steps,path,branchUncertain,refineNodeThreats,su
   const initial=fleet.map(s=>s.initialHp);
   let limit=samples,backup=null,refinementTimedOut=false;
   for(let sample=ran;sample<limit;sample++){
-    let hp=initial,stopped=false,specialUsed=false,reachedTarget=false,targetProgress=0,landBaseState={counts:{}};
+    let hp=initial,stopped=false,specialUsed=false,specialAmmoCost=null,reachedTarget=false,targetProgress=0,landBaseState={counts:{}};
     for(const step of prepared){
       const before=hp;
       const selected=step.distribution?observedFormations.choose(step.distribution,battle.random(nodeScenarioSeed(seed,sample,step.id+':enemy'))):null;
@@ -555,15 +555,16 @@ function simulatePrepared({fleet,steps,path,branchUncertain,refineNodeThreats,su
       let result=step.outcomes?.[sample];
       if(!result){
         const rng=battle.random(nodeScenarioSeed(seed,sample,step.id));
-        result=battle.runScenario(activePrep,rng,{plan:variant?.plan||step.plan,initialHp:hp,ammo:Math.min(1,step.ammo*2),fuel:step.supplyBefore.fuel,specialUsed,landBaseState});
+        const ammoByShip=specialAmmoCost?.map(cost=>Math.min(1,Math.max(0,step.ammo-cost)*2));
+        result=battle.runScenario(activePrep,rng,{plan:variant?.plan||step.plan,initialHp:hp,ammo:Math.min(1,step.ammo*2),ammoByShip,
+          fuel:step.supplyBefore.fuel,specialUsed,landBaseState});
         if(step.outcomes)step.outcomes[sample]=result;
       }
       if(result.status==='unknown')return unknown(`${step.id} 点战斗状态待确认`,threats);
       if(result.status==='partial')return unknown(`${step.id} 点部分攻击能力待确认`,threats);
       hp=result.ownHp;specialUsed=result.specialUsed;
-      // Damage sustained during the final target battle cannot prevent a
-      // battle already fought. A pre-battle stop, or damage on the way to a
-      // noncombat destination, does prevent reaching the selected target.
+      if(result.specialAmmoCost)specialAmmoCost=result.specialAmmoCost;
+      // A pre-battle stop never counts as a visit to the target battle.
       const countVictory=!result.stopped&&(step===targetBattle||recordNodeVictories&&step.prep.kind!=='aerialRaid');
       let targetCleared=false;
       if(countVictory){
