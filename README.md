@@ -1,69 +1,170 @@
-# 舰队参谋 / Fleet Advisor
+<h1 align="center"><img src="docs/images/masthead.png" alt="舰队参谋 · Fleet Advisor"></h1>
 
-简体中文 | [繁體中文](README.zh-TW.md) | [日本語](README.ja-JP.md)
+<p align="center"><strong>简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja-JP.md">日本語</a>｜<a href="#安装">安装</a> · <a href="docs/ARCHITECTURE.md">技术文档</a></p>
 
-<img src="https://raw.githubusercontent.com/virgosnow/poi-plugin-fleet-advisor/main/docs/images/fleet-advisor-icon.png" alt="舰队参谋图标" width="128">
+---
 
-**舰队参谋**是 poi 的编成与配装助手。它根据你实际拥有的舰娘和装备，为出击、远征和演习推荐方案。你可以先固定想带的舰娘和装备，再用「一键补全」搭配其余舰位。
+<p align="center">舰队参谋是《舰队收藏》的 poi 插件。<br>
+它可以根据你持有的舰娘和装备，为你规划出击路线、推荐编成与配装，并通过战斗推演比较不同方案的道中损耗与目标点胜率。</p>
 
-| 页面 | 可以做什么 |
-| --- | --- |
-| 当前舰队 | 查看舰娘状态、装备和任务进度，从相关任务跳转到对应海域或远征。 |
-| 常规海域 | 比较各条路线的编成与配装，核对带路、制空和索敌，展开战况预测查看沿途各点的战损和大破率。 |
-| 远征 | 核对出航条件，在「成功即可」与「优先大成功」之间切换，比较大成功概率和扣除燃弹补给后的净收益。 |
-| 演习 | 指定想练级的舰娘，针对对手搭配队友和装备，比较预期战果、经验与消耗。 |
+[![常规海域 3-2 キス島沖：1 轻巡、5 驱逐，全队高速＋，海图标出 C 点的两条分支及概率](docs/images/normal-map.jpg)](docs/images/normal-map.jpg)
 
-## 快速上手
+<p align="center"><strong>示例：3-2 キス島沖</strong> / 1 轻巡 · 5 驱逐 / 高速＋</p>
 
-在 poi 的插件管理中搜索、安装并启用 [`poi-plugin-fleet-advisor`](https://www.npmjs.com/package/poi-plugin-fleet-advisor)。载入游戏数据后，打开「舰队参谋」。
+## 安装
 
-### 6-5 哪条路线更适合你的舰队？
+在 poi 插件管理中搜索 [poi-plugin-fleet-advisor](https://www.npmjs.com/package/poi-plugin-fleet-advisor)，点击安装即可。
 
-1. 在「常规海域」选择 6-5。可以从空白草稿开始，也可以导入现有舰队，先看看它能走哪些路线。
-2. 按需勾选相关任务，点击「一键补全」。插件会同时规划舰队配装、基地航空队的飞机和派遣目标。
-3. 比较下路、下转上和上路的制空与战损。相似编成只占一个路线选项。例如，下路的大船和航战编成会在后台比较，列表只显示本轮选出的编成。
-4. 展开「战况预测」查看道中风险。预选了可评估的 A 胜或 S 胜任务时，推荐优先比较每次出击取得所需战果的机会，包括偏航和道中撤退。手选路线仍然优先；若没有可用的预设，插件会尝试一条自适应方案。
+## 路线规划
 
-**一键补全只更新草稿。** 切换海域会清空草稿，建议先选海域再编辑。
+选定海域后，插件按舰种、速力、电探和索敌条件筛选路线。可以先固定想用的舰娘或装备，再让插件补全其余位置。
 
-## 界面预览
+<table width="100%">
+<tr><th width="50%">3-2 · 分支概率</th><th width="50%">6-5 · 陆航派遣</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/route-probability.png"><img width="100%" src="docs/images/route-probability.png" alt="3-2 高速＋编成在 C 点的两条分支"></a></td>
+<td width="50%" align="center"><a href="docs/images/airstrike.webp"><img width="100%" src="docs/images/airstrike.webp" alt="第一航空队的两波攻击均投向 M 点"></a></td>
+</tr>
+<tr>
+<td valign="top">C 点有 <strong>40%</strong> 的概率前往 E 点，<strong>60%</strong> 的概率经过 G 点燃料漩涡。两条路径在 F 点汇合，都通往 L 点。</td>
+<td valign="top">青色为舰队航线，黄色为陆航航迹。图中第一航空队两波集中攻击 M 点，也可比较分兵支援道中的方案。</td>
+</tr>
+</table>
 
-截图使用简体中文界面，演习对手的提督名已替换为示例名称。
+<table width="100%">
+<tr><th width="50%">2-1 · 双目标空母流</th><th width="50%">2-4 · 开发资材周回</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/task-route.png"><img width="100%" src="docs/images/task-route.png" alt="2-1 双目标空母流，C → B → A"></a></td>
+<td width="50%" align="center"><a href="docs/images/resource-route.png"><img width="100%" src="docs/images/resource-route.png" alt="2-4 从 B 点直达或经 C 点前往 G 点取得开发资材，再经 H 点前往 I 点"></a></td>
+</tr>
+<tr>
+<td valign="top">同时接取击沉空母和补给舰的日常任务后，无需预选，任务栏会自动推荐 <strong>2-1 A 点</strong>。这里有 1 艘轻空母和 2 艘运输舰，两项目标可以一起推进。</td>
+<td valign="top">从 B 点直达 G 点，或绕经 C 点的燃料漩涡，都能在 <strong>G 点</strong>取得开发资材。图中方案经 H 点前往 I 点，战斗后撤退。</td>
+</tr>
+</table>
 
-![常规海域：路线、舰队与配装](https://raw.githubusercontent.com/virgosnow/poi-plugin-fleet-advisor/main/docs/images/normal-map.jpg)
+## 战斗推演
 
-<details>
-<summary>查看远征与演习界面</summary>
+<p align="center"><a href="docs/images/4-4.jpg"><img width="340" src="docs/images/4-4.jpg" alt="4-4 侧栏海图：从右侧出发，经 A、E、I 三个道中战斗点抵达 K 点"></a></p>
 
-![远征：出航条件、成功概率与收益](https://raw.githubusercontent.com/virgosnow/poi-plugin-fleet-advisor/main/docs/images/expedition.jpg)
+**4-4 推演示例**　沿 A → E → I → K 前进。每条路径模拟 **1,024 次**，必要时增至 **4,096 次**。模拟会将每战结束时的耐久、燃弹和剩余机数带入下一战，结果仅供参考。
 
-![演习：对手、战况预测与推荐编成](https://raw.githubusercontent.com/virgosnow/poi-plugin-fleet-advisor/main/docs/images/practice.jpg)
+<table width="100%">
+<tr><th width="50%">逐舰大破率</th><th width="50%">逐点大破率</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/ship-risk.png"><img width="100%" src="docs/images/ship-risk.png" alt="道中大破撤退率 15.1%，夕立改二 5.3%，五十铃改二 5.0%"></a></td>
+<td width="50%" align="center"><a href="docs/images/node-risk.png"><img width="100%" src="docs/images/node-risk.png" alt="A 点 3.0%、E 点 5.4%、I 点 7.5%、K 点 29.2%"></a></td>
+</tr>
+<tr>
+<td valign="top">全部模拟出击中，舰队因道中大破撤退的比例为 <strong>15.1%</strong>。其中夕立改二最容易大破，可优先尝试换舰或调整配装。</td>
+<td valign="top">按各点的抵达次数统计，道中最容易劝退的是 I 点，大破率为 <strong>7.5%</strong>。K 点是 Boss 点，战后大破不计入道中撤退。</td>
+</tr>
+</table>
 
-</details>
+默认优先推荐战力更强的方案。如果预选任务要求 A 胜以上或 S 胜，且能评估达成条件，则优先比较**每次出击的达标率**，偏航和道中撤退也计算在内。
 
-## 怎样看预测
+## 装备调优
 
-- **抵达概率**只考虑路线分歧。即使显示 100%，舰队也可能因道中大破而撤退。
-- **战况预测**用于比较方案，不能当作实战胜率。演习对手的装备不可见，预测采用参考配装。
-- **「待确认」**表示资料不足。推荐不保证最优，任务进度以游戏内显示为准。
+以同一艘**由良改二**为例。三个常规装备槽不变，换装后，卡片上的能力标签会显示这套配装能发动哪些攻击。
 
-<details>
-<summary>更多设置与功能</summary>
+<table width="100%">
+<tr><th width="50%">水上战 · 先制雷击与夜战连击</th><th width="50%">对潜战 · 先制对潜与协同</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/yura-surface.png"><img width="100%" src="docs/images/yura-surface.png" alt="由良改二搭载两门 15.2cm 连装炮和甲标的甲型"></a></td>
+<td width="50%" align="center"><a href="docs/images/yura-asw.png"><img width="100%" src="docs/images/yura-asw.png" alt="由良改二搭载四式水听、三式爆雷投射机和二式爆雷"></a></td>
+</tr>
+<tr>
+<td valign="top">甲标的用于先制雷击，两门主炮保留夜战连击。</td>
+<td valign="top">水听、爆雷投射机和爆雷组成三件套。这艘由良满足先制对潜条件，同时获得对潜协同加成。</td>
+</tr>
+</table>
 
-- 支持简体中文、繁體中文和日本語。可分别设置出击、远征和演习的舰娘筛选与装备借用范围。远征中的舰娘和基地航空队不能借出装备。
-- 在 6-4、6-5 和 7-4 可以调整基地航空队的飞机、行动方式和目标点。转场需要时间，补给会消耗资源。
-- 南方海域支援远征（33、34）可比较不同支援方式的效果和基础到达率。
-- 开启秋刀鱼活动后，可在海域图上查看渔点、参考出鱼率和近期渔获。打捞推荐会兼顾带路、渔具和战斗能力。
-- 清理游戏数据缓存会删除本地任务进度记录。
-- 在设置中启用 MCP 后，同一台电脑上的 AI 工具可通过 [MCP 接口](docs/MCP_API.md) 只读查询、评估和推荐方案。
-- 仅在 MCP 开启且游戏会话已验证时，插件才在内存中保留最近 5,000 条出击和演习事件摘要，供 AI 按需查询。摘要不含原始数据，不主动推送，重新登录或重启后清空。时间指 poi 观察到事件的时刻，不是动画播放时间；战损由 poi 模拟。
+<table width="100%">
+<tr><th width="50%">航空战 · 开幕航空攻击</th><th width="50%">对地攻击 · 登陆与火箭</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/yura-air.png"><img width="100%" src="docs/images/yura-air.png" alt="由良改二三槽分别搭载瑞云、瑞云 12 型和瑞云（六三四空）"></a></td>
+<td width="50%" align="center"><a href="docs/images/yura-ground.png"><img width="100%" src="docs/images/yura-ground.png" alt="由良改二搭载战车大发、WG42 和特二式内火艇"></a></td>
+</tr>
+<tr>
+<td valign="top">三个槽位都搭载瑞云系列水上轰炸机，参与开幕航空战。由良搭载量小，需留意沿途损耗。</td>
+<td valign="top">用战车大发、WG42 和特二式内火艇对付陆上目标。具体加成取决于敌方设施类型。</td>
+</tr>
+</table>
 
-</details>
+## 远征
 
-自动操作默认关闭，启用可能带来账号风险。
+远征推荐会核对舰种、等级、运输桶数量和搭载舰数，并根据目标分配大发动艇。可以优先满足出航条件，也可以优先争取大成功。
 
-## 文档与反馈
+<table width="100%">
+<tr><th width="50%">远征 38 · 东京急行（贰）</th><th width="50%">每小时净收益</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/expedition-gear.png"><img width="100%" src="docs/images/expedition-gear.png" alt="初霜改二搭载两艘大发动艇和一个运输桶"></a></td>
+<td width="50%" align="center"><a href="docs/images/expedition.jpg"><img width="100%" src="docs/images/expedition.jpg" alt="成功与大成功时扣除补给后的每小时净收益"></a></td>
+</tr>
+<tr>
+<td valign="top">4 艘舰合计搭载 10 个运输桶。图中初霜改二分担 1 个运输桶，另配 2 艘大发动艇；全队装备收益加成为 <strong>20%</strong>。</td>
+<td valign="top">扣除燃弹补给后，每小时燃料净收益为成功 <strong>+142.6</strong>、大成功 <strong>+229</strong>。可切换为单次收益，按远征时长比较方案。</td>
+</tr>
+</table>
 
-[架构与维护](docs/ARCHITECTURE.md) · [数据来源与同步](docs/DATA_SOURCES.md) · [MCP API](docs/MCP_API.md) · [问题反馈与建议](https://github.com/virgosnow/poi-plugin-fleet-advisor/issues)
+## 演习
 
-[virgosnow](https://github.com/virgosnow) · [MIT License](LICENSE) · [第三方声明](THIRD_PARTY.md)
+你可以指定优先培养的舰娘。舰队参谋会根据演习对手的编成推荐僚舰与配装，并估算胜率和可获得的经验。
+
+<table width="100%">
+<tr><th width="50%">旗舰与随伴经验</th><th width="50%">演习胜负预测</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/practice-training.png"><img width="100%" src="docs/images/practice-training.png" alt="飞龙改二任旗舰，预计经验 903～1,089，随伴 602～726"></a></td>
+<td width="50%" align="center"><a href="docs/images/practice.jpg"><img width="100%" src="docs/images/practice.jpg" alt="预计 S 胜约 97%，A 胜约 3%，B 胜不足 1%"></a></td>
+</tr>
+<tr>
+<td valign="top">图中以飞龙改二为旗舰，预计获得 <strong>903～1,089</strong> 经验，随伴舰为 602～726。</td>
+<td valign="top">对手装备不可见，模拟采用参考配装。本例预计 S 胜率约为 <strong>97%</strong>。</td>
+</tr>
+</table>
+
+## 任务 · 多编成预选
+
+预选多项任务后，插件会推荐一支同时满足各项编成要求的舰队，并规划合适的路线。
+
+<table width="100%">
+<tr><th width="50%">2-3 · 双任务预选示例</th><th width="50%">推荐编成 · 第一舰队</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/tasks.png"><img width="100%" src="docs/images/tasks.png" alt="B103 旗艦「由良」、抜錨！和 Bq9 空母戦力の投入による兵站線戦闘哨戒，2-3 水母轻航流"></a></td>
+<td width="50%" align="center"><a href="docs/images/quest-fleet.png"><img width="100%" src="docs/images/quest-fleet.png" alt="按推荐顺序为由良改二、三隈改二特、隼鹰改二、夕立改二、初月改二、村雨改二"></a></td>
+</tr>
+<tr>
+<td valign="top"><strong>B103</strong> 要求由良改二担任第一舰队旗舰，并从指定舰中选 2 艘随伴；<strong>Bq9</strong> 要求至少编入 1 艘空母。</td>
+<td valign="top">插件选了<strong>夕立改二、村雨改二</strong>作为指定随伴，由<strong>隼鹰改二</strong>满足空母要求，再补入三隈改二特和初月改二。</td>
+</tr>
+</table>
+
+两项任务均已在游戏中接取时，一次 Boss S 胜即可同时完成各自的 **2-3 目标**。预选不会代为接取任务。
+
+## 资料范围与限时活动
+
+目前支持常规海域。限时活动海域（E 图）尚未开放，相关支持已列入开发计划。活动开放后，我们会第一时间跟进适配。
+
+舰娘与装备库存来自 poi，内置资料分项更新。
+
+<table width="100%">
+<tr><th width="190">类别</th><th width="490">收录内容</th><th width="250">核对或采集日期</th></tr>
+<tr><td>常规海域</td><td>路线与编成预设</td><td align="center">2026-10-29</td></tr>
+<tr><td>敌情</td><td>按海域、攻略阶段核对敌方编成</td><td align="center">2026-12-15</td></tr>
+<tr><td>基地航空队</td><td>派遣与航空战资料</td><td align="center">2026-11-04</td></tr>
+<tr><td>装备加成</td><td>对潜加成<br>战斗加成</td><td align="center">2026-10-14<br>2026-10-16</td></tr>
+<tr><td>任务</td><td>编成条件<br>任务目标表</td><td align="center">2026-10-22<br>2026-12-17</td></tr>
+<tr><td>远征</td><td>远征报酬与资源收益</td><td align="center">2026-10-21</td></tr>
+</table>
+
+**限时活动**　收录 2026 年南瓜祭、秋月型演习及秋刀鱼祭的部分任务。秋刀鱼祭支持渔点、参考出鱼率、本机渔获记录，以及 1-5、1-4、3-3 的专用周回路线。活动开放时间以游戏为准。[资料来源](docs/DATA_SOURCES.md)
+
+## 高级功能
+
+**本机只读 MCP**　可让支持 MCP 的 AI 助手查询库存、任务与战报，评估编成或比较常规路线。例如：“用我现有的装备，能否让这支舰队达到高速＋，同时保留先制雷击？” [接口文档](docs/MCP_API.md)
+
+**开发测试**　设置中的「自动操作」是默认关闭的实验功能，仅供开发人员测试插件运行，禁止用于实际游戏操作。
+
+---
+
+<p align="center"><a href="https://github.com/virgosnow/poi-plugin-fleet-advisor/issues">问题反馈</a> · <a href="LICENSE">MIT 许可</a> · <a href="THIRD_PARTY.md">第三方声明</a></p>

@@ -100,7 +100,7 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 | `data/icons/items/` | [游戏静态资源](https://w16s.kancolle-server.com/kcs2/resources/useitem/card/059.png)中的道具图标；家具币使用游戏的 `card_` 资源 |
 | 数字与控件 JSON 模板 | 从游戏画面提取，用于 `src/vision/` |
 | `tests/fixtures/` | 依据 `privacy.json` 脱敏的识别测试素材 |
-| `docs/images/` | 裁去窗口边框的插件运行截图 |
+| `docs/images/` | 三语页眉使用项目图标、字标及原创海图等深线。界面素材取自 poi 插件面板，按组裁切、拼排或补齐背景，不含自定义舰队名、提督名、签名或实验操作入口。路线图分别展示 3-2、6-5、2-1 和 2-4；`airstrike.webp` 是陆航派遣预览，不是游戏录像。`4-4.jpg` 为常规海域侧栏的原生海图预览，`ship-risk.png`、`node-risk.png` 为同一路线的战况特写。`yura-*.png` 为由良改二的四套手动示例配装。远征和演习图为插件实拍。`tasks.png`、`quest-fleet.png` 取自独立演示工作台：使用 B103 和 Bq9 的示例任务状态与实际库存生成推荐，按原舰序拼排六张舰娘卡片的头像与舰名，非账号任务实况。 |
 
 这些图像、模板和轮廓不构成游戏美术的独立 MIT 授权。识别使用本地像素模板与游戏状态核对，不捆绑 OCR 引擎。
 

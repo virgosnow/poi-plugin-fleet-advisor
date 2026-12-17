@@ -7,7 +7,7 @@
   },
   "license": "MIT",
   "bundledDependencies": true,
-  "description": "舰队参谋：出击、远征、演习，深度推理的编成配装助手 | 出撃・遠征・演習、艦隊編成も装備もこれひとつ",
+  "description": "舰队参谋：路线规划 · 战斗推演 · 装备调优 | 艦隊参謀：ルート選択・戦闘シミュレーション・装備の最適化",
   "homepage": "https://github.com/virgosnow/poi-plugin-fleet-advisor#readme",
   "repository": {
     "type": "git",

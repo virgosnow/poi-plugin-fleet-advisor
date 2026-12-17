@@ -1,68 +1,170 @@
-# 艦隊參謀 / Fleet Advisor
+<h1 align="center"><img src="docs/images/zh-TW/masthead.png" alt="艦隊參謀 · Fleet Advisor"></h1>
 
-[简体中文](README.md) | 繁體中文 | [日本語](README.ja-JP.md)
+<p align="center"><a href="README.md">简体中文</a> · <strong>繁體中文</strong> · <a href="README.ja-JP.md">日本語</a>｜<a href="#安裝">安裝</a> · <a href="docs/ARCHITECTURE.md">技術文件</a></p>
 
-<img src="https://raw.githubusercontent.com/virgosnow/poi-plugin-fleet-advisor/main/docs/images/fleet-advisor-icon.png" alt="艦隊參謀圖示" width="128">
+---
 
-**艦隊參謀**是 poi 的編成與配裝助手。它根據你實際擁有的艦娘和裝備，為出擊、遠征和演習推薦方案。你可以先固定想帶的艦娘和裝備，再用「一鍵補全」搭配其餘艦位。
+<p align="center">艦隊參謀是《艦隊收藏》的 poi 外掛。<br>
+它可以依據你持有的艦娘與裝備，為你規劃出擊路線、推薦編成與配裝，並透過戰鬥模擬比較不同方案的道中損耗與目標點勝率。</p>
 
-| 頁面 | 可以做什麼 |
-| --- | --- |
-| 目前艦隊 | 查看艦娘狀態、裝備和任務進度，從相關任務前往對應海域或遠征。 |
-| 常規海域 | 比較各條路線的編成與配裝，確認帶路、制空和索敵，展開戰況預測查看沿途各點的戰損和大破率。 |
-| 遠征 | 確認出航條件，在「成功即可」與「優先大成功」之間切換，比較大成功機率和扣除燃彈補給後的淨收益。 |
-| 演習 | 指定想練等的艦娘，針對對手搭配隊友和裝備，比較預期戰果、經驗值與消耗。 |
+[![常規海域 3-2 キス島沖：1 輕巡、5 驅逐，全隊高速＋，海圖標出 C 點的兩條分歧路線與機率](docs/images/zh-TW/normal-map.jpg)](docs/images/zh-TW/normal-map.jpg)
 
-## 快速上手
+<p align="center"><strong>範例：3-2 キス島沖</strong> / 1 輕巡 · 5 驅逐 / 高速＋</p>
 
-在 poi 的外掛管理中搜尋、安裝並啟用 [`poi-plugin-fleet-advisor`](https://www.npmjs.com/package/poi-plugin-fleet-advisor)。載入遊戲資料後，開啟「艦隊參謀」。
+## 安裝
 
-### 6-5 哪條路線更適合你的艦隊？
+在 poi 的外掛管理中搜尋 [poi-plugin-fleet-advisor](https://www.npmjs.com/package/poi-plugin-fleet-advisor)，點選「安裝」即可。
 
-1. 在「常規海域」選擇 6-5。可以從空白草稿開始，也可以匯入現有艦隊，先看看能走哪些路線。
-2. 視需要勾選相關任務，點選「一鍵補全」。外掛會一併規劃艦隊配裝、基地航空隊的飛機和派遣目標。
-3. 切換推薦路線，比較沿途的制空和戰損。展開「戰況預測」，看看哪一戰最容易大破，再比較各方案在 Boss 點的表現。
+## 路線規劃
 
-**一鍵補全只會更新草稿。** 切換海域會清空草稿，建議先選海域再編輯。
+選定海域後，外掛會依艦種、速力、電探與索敵條件篩選路線。也能先指定想用的艦娘或裝備，再由外掛補齊其餘位置。
 
-## 介面預覽
+<table width="100%">
+<tr><th width="50%">3-2 · 分歧機率</th><th width="50%">6-5 · 陸航派遣</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/zh-TW/route-probability.png"><img width="100%" src="docs/images/zh-TW/route-probability.png" alt="3-2 高速＋編成在 C 點的兩條分歧路線"></a></td>
+<td width="50%" align="center"><a href="docs/images/zh-TW/airstrike.webp"><img width="100%" src="docs/images/zh-TW/airstrike.webp" alt="第一航空隊的兩波攻擊都集中在 M 點"></a></td>
+</tr>
+<tr>
+<td valign="top">從 C 點出發，有 <strong>40%</strong> 的機率前往 E 點，<strong>60%</strong> 的機率經過 G 點的燃料漩渦。兩條路線在 F 點會合，都通往 L 點。</td>
+<td valign="top">青色為艦隊航線，黃色為陸航航跡。圖中第一航空隊兩波都集中攻擊 M 點，也能比較分兵支援道中的方案。</td>
+</tr>
+</table>
 
-截圖使用繁體中文介面，演習對手的提督名已替換為示例名稱。
+<table width="100%">
+<tr><th width="50%">2-1 · 雙目標空母流</th><th width="50%">2-4 · 開發資材周回</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/zh-TW/task-route.png"><img width="100%" src="docs/images/zh-TW/task-route.png" alt="2-1 雙目標空母流，C → B → A"></a></td>
+<td width="50%" align="center"><a href="docs/images/zh-TW/resource-route.png"><img width="100%" src="docs/images/zh-TW/resource-route.png" alt="2-4 從 B 點直達或經 C 點前往 G 點取得開發資材，再經 H 點前往 I 點"></a></td>
+</tr>
+<tr>
+<td valign="top">同時接取擊沉空母與補給艦的每日任務後，不必預選，任務欄會自動推薦 <strong>2-1 A 點</strong>。這裡有 1 艘輕空母與 2 艘運輸艦，可同時累計兩項任務的進度。</td>
+<td valign="top">從 B 點出發，無論直達或經過 C 點的燃料漩渦，都能在 <strong>G 點</strong>取得開發資材。圖中編成再經 H 點前往 I 點，戰鬥後撤退。</td>
+</tr>
+</table>
 
-![常規海域：路線、艦隊與配裝](https://raw.githubusercontent.com/virgosnow/poi-plugin-fleet-advisor/main/docs/images/zh-TW/normal-map.jpg)
+## 戰鬥推演
 
-<details>
-<summary>查看遠征與演習介面</summary>
+<p align="center"><a href="docs/images/zh-TW/4-4.jpg"><img width="340" src="docs/images/zh-TW/4-4.jpg" alt="4-4 側欄海圖：從右側出發，經 A、E、I 三個道中戰鬥點抵達 K 點"></a></p>
 
-![遠征：出航條件、成功機率與收益](https://raw.githubusercontent.com/virgosnow/poi-plugin-fleet-advisor/main/docs/images/zh-TW/expedition.jpg)
+**4-4 模擬範例**　沿 A → E → I → K 前進。每條路徑模擬 **1,024 次**，必要時增加至 **4,096 次**。每場戰鬥後的耐久、燃彈與剩餘機數會帶入下一戰，模擬結果僅供參考。
 
-![演習：對手、戰況預測與推薦編成](https://raw.githubusercontent.com/virgosnow/poi-plugin-fleet-advisor/main/docs/images/zh-TW/practice.jpg)
+<table width="100%">
+<tr><th width="50%">各艦大破機率</th><th width="50%">各點大破機率</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/zh-TW/ship-risk.png"><img width="100%" src="docs/images/zh-TW/ship-risk.png" alt="道中大破撤退率 15.1%，夕立改二 5.3%，五十鈴改二 5.0%"></a></td>
+<td width="50%" align="center"><a href="docs/images/zh-TW/node-risk.png"><img width="100%" src="docs/images/zh-TW/node-risk.png" alt="A 點 3.0%、E 點 5.4%、I 點 7.5%、K 點 29.2%"></a></td>
+</tr>
+<tr>
+<td valign="top">以全部模擬出擊次數計算，艦隊因道中大破撤退的比例為 <strong>15.1%</strong>。夕立改二的大破機率最高，可優先嘗試換艦或調整配裝。</td>
+<td valign="top">以抵達該點的次數計算，I 點的道中大破機率最高，為 <strong>7.5%</strong>。K 點是王點，戰後大破不計入道中撤退。</td>
+</tr>
+</table>
 
-</details>
+預設優先推薦戰力較強的方案。若預選的任務要求 A 勝以上或 S 勝，且可評估達成條件，則優先比較**每趟出擊達標的機率**，偏航與道中撤退也計入總出擊次數。
 
-## 如何解讀預測
+## 配裝最佳化
 
-- **抵達機率**只考慮路線分歧。即使顯示 100%，艦隊也可能因道中大破而撤退。
-- **戰況預測**可用來比較方案，無法直接當作實戰勝率。演習對手的裝備不可見，預測採用參考配裝。
-- **「待確認」**表示資料不足。推薦不保證是最佳方案，任務進度以遊戲內顯示為準。
+以同一艘**由良改二**為例。三個一般裝備欄不變，換裝後，艦娘卡片上的能力標籤會顯示這套配裝能發動哪些攻擊。
 
-<details>
-<summary>更多設定與功能</summary>
+<table width="100%">
+<tr><th width="50%">水上戰 · 先制雷擊與夜戰連擊</th><th width="50%">對潛戰 · 先制對潛與協同</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/zh-TW/yura-surface.png"><img width="100%" src="docs/images/zh-TW/yura-surface.png" alt="由良改二搭載兩門 15.2cm 連裝砲和甲標的甲型"></a></td>
+<td width="50%" align="center"><a href="docs/images/zh-TW/yura-asw.png"><img width="100%" src="docs/images/zh-TW/yura-asw.png" alt="由良改二搭載四式水聽、三式爆雷投射機和二式爆雷"></a></td>
+</tr>
+<tr>
+<td valign="top">甲標的用於先制雷擊，兩門主砲則保留夜戰連擊。</td>
+<td valign="top">水聽、爆雷投射機與爆雷組成三件套。這艘由良符合先制對潛條件，也能獲得對潛協同加成。</td>
+</tr>
+</table>
 
-- 支援簡體中文、繁體中文和日文。可分別設定出擊、遠征和演習的艦娘篩選與裝備借用範圍。遠征中的艦娘和基地航空隊無法借出裝備。
-- 在 6-4、6-5 和 7-4 可以調整基地航空隊的飛機、行動方式和目標點。轉場需要時間，補給會消耗資源。
-- 南方海域支援遠征（33、34）可比較不同支援方式的效果和基礎抵達率。
-- 開啟秋刀魚活動後，可在海域圖上查看漁點、參考出魚率和近期漁獲。捕撈推薦會兼顧帶路、漁具和戰鬥能力。
-- 清除遊戲資料快取會刪除本機任務進度紀錄。
-- 在設定中啟用 MCP 後，同一台電腦上的 AI 工具可透過 [MCP 介面](docs/MCP_API.md) 唯讀查詢、評估和推薦方案。
-- 僅在 MCP 開啟且遊戲工作階段已驗證時，外掛才在記憶體中保留最近 5,000 筆出擊和演習事件摘要，供 AI 按需查詢。摘要不含原始資料，不主動推送，重新登入或重新啟動後清空。時間指 poi 觀察到事件的時刻，不是動畫播放時間；戰損由 poi 模擬。
+<table width="100%">
+<tr><th width="50%">航空戰 · 開幕航空攻擊</th><th width="50%">對地攻擊 · 登陸與火箭</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/zh-TW/yura-air.png"><img width="100%" src="docs/images/zh-TW/yura-air.png" alt="由良改二三格分別搭載瑞雲、瑞雲 12 型與瑞雲（六三四空）"></a></td>
+<td width="50%" align="center"><a href="docs/images/zh-TW/yura-ground.png"><img width="100%" src="docs/images/zh-TW/yura-ground.png" alt="由良改二搭載戰車大發、WG42 與特二式內火艇"></a></td>
+</tr>
+<tr>
+<td valign="top">三格都搭載瑞雲系列水上轟炸機，參與開幕航空戰。由良搭載量小，須留意沿途損耗。</td>
+<td valign="top">以戰車大發、WG42 與特二式內火艇對付陸上目標。實際加成依敵方設施類型而異。</td>
+</tr>
+</table>
 
-</details>
+## 遠征
 
-自動操作預設關閉，啟用可能帶來帳號風險。
+遠征推薦會核對艦種、等級、運輸桶數量與搭載艦數，並依目標分配大發動艇。可選擇優先滿足出航條件，或優先爭取大成功。
 
-## 文件與回饋
+<table width="100%">
+<tr><th width="50%">遠征 38 · 東京急行（貳）</th><th width="50%">每小時淨收益</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/zh-TW/expedition-gear.png"><img width="100%" src="docs/images/zh-TW/expedition-gear.png" alt="初霜改二搭載兩艘大發動艇和一個運輸桶"></a></td>
+<td width="50%" align="center"><a href="docs/images/zh-TW/expedition.jpg"><img width="100%" src="docs/images/zh-TW/expedition.jpg" alt="成功與大成功時扣除補給後的每小時淨收益"></a></td>
+</tr>
+<tr>
+<td valign="top">4 艘艦合計搭載 10 個運輸桶。圖中初霜改二分擔 1 個運輸桶，另配 2 艘大發動艇；全隊裝備收益加成為 <strong>20%</strong>。</td>
+<td valign="top">扣除燃彈補給後，每小時燃料淨收益為成功 <strong>+142.6</strong>、大成功 <strong>+229</strong>。也能切換為單次收益，依遠征時間比較方案。</td>
+</tr>
+</table>
 
-[架構與維護](docs/ARCHITECTURE.md) · [資料來源與同步](docs/DATA_SOURCES.md) · [MCP API](docs/MCP_API.md) · [問題回報與建議](https://github.com/virgosnow/poi-plugin-fleet-advisor/issues)
+## 演習
 
-[virgosnow](https://github.com/virgosnow) · [MIT License](LICENSE) · [第三方聲明](THIRD_PARTY.md)
+你可以指定優先培養的艦娘。艦隊參謀會依演習對手的編成推薦僚艦與配裝，並預估勝率和可獲得的經驗值。
+
+<table width="100%">
+<tr><th width="50%">旗艦與僚艦經驗值</th><th width="50%">演習勝負預測</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/zh-TW/practice-training.png"><img width="100%" src="docs/images/zh-TW/practice-training.png" alt="飛龍改二擔任旗艦，預估經驗值 903～1,089，僚艦 602～726"></a></td>
+<td width="50%" align="center"><a href="docs/images/zh-TW/practice.jpg"><img width="100%" src="docs/images/zh-TW/practice.jpg" alt="預估 S 勝約 97%，A 勝約 3%，B 勝不到 1%"></a></td>
+</tr>
+<tr>
+<td valign="top">圖中以飛龍改二為旗艦，預估獲得 <strong>903～1,089</strong> 經驗值，僚艦為 602～726。</td>
+<td valign="top">對手裝備不公開，模擬採用假設配裝。本例預估 S 勝機率約為 <strong>97%</strong>。</td>
+</tr>
+</table>
+
+## 任務 · 多項編成條件預選
+
+預選多項任務後，外掛會推薦一支同時符合各項編成條件的艦隊，並規劃合適的路線。
+
+<table width="100%">
+<tr><th width="50%">2-3 · 雙任務預選範例</th><th width="50%">推薦編成 · 第一艦隊</th></tr>
+<tr>
+<td width="50%" align="center"><a href="docs/images/zh-TW/tasks.png"><img width="100%" src="docs/images/zh-TW/tasks.png" alt="B103 旗艦「由良」、抜錨！與 Bq9 空母戦力の投入による兵站線戦闘哨戒，2-3 水母輕航流"></a></td>
+<td width="50%" align="center"><a href="docs/images/zh-TW/quest-fleet.png"><img width="100%" src="docs/images/zh-TW/quest-fleet.png" alt="推薦順序為由良改二、三隈改二特、隼鷹改二、夕立改二、初月改二、村雨改二"></a></td>
+</tr>
+<tr>
+<td valign="top"><strong>B103</strong> 要求由良改二擔任第一艦隊旗艦，並從指定艦中選 2 艘隨伴；<strong>Bq9</strong> 要求至少編入 1 艘空母。</td>
+<td valign="top">外掛選用<strong>夕立改二、村雨改二</strong>作為指定僚艦，以<strong>隼鷹改二</strong>滿足空母條件，再補入三隈改二特與初月改二。</td>
+</tr>
+</table>
+
+兩項任務都已在遊戲中接取時，一次王點 S 勝就能同時達成各自的 **2-3 目標**。預選不會代為接取任務。
+
+## 資料範圍與期間限定活動
+
+目前支援常規海域。期間限定海域（E 圖）尚未開放，相關功能已納入開發計畫。活動開放後，我們會第一時間跟進支援。
+
+艦娘與裝備庫存來自 poi，內建資料分項更新。
+
+<table width="100%">
+<tr><th width="190">類別</th><th width="490">收錄內容</th><th width="250">核對或蒐集日期</th></tr>
+<tr><td>常規海域</td><td>路線與編成預設</td><td align="center">2026-10-29</td></tr>
+<tr><td>敵情</td><td>依海域、攻略階段核對敵方編成</td><td align="center">2026-12-15</td></tr>
+<tr><td>基地航空隊</td><td>派遣與航空戰資料</td><td align="center">2026-11-04</td></tr>
+<tr><td>裝備加成</td><td>對潛加成<br>戰鬥加成</td><td align="center">2026-10-14<br>2026-10-16</td></tr>
+<tr><td>任務</td><td>編成條件<br>任務目標表</td><td align="center">2026-10-22<br>2026-12-17</td></tr>
+<tr><td>遠征</td><td>遠征報酬與資源收益</td><td align="center">2026-10-21</td></tr>
+</table>
+
+**期間限定活動**　收錄 2026 年南瓜祭、秋月型演習及秋刀魚祭的部分任務。秋刀魚祭可查看漁點、參考掉落率與本機漁獲紀錄，並提供 1-5、1-4、3-3 專用周回路線。活動開放時間以遊戲為準。[資料來源](docs/DATA_SOURCES.md)
+
+## 進階功能
+
+**本機唯讀 MCP**　可讓支援 MCP 的 AI 助理查詢庫存、任務與戰報，評估編成或比較常規路線。例如：「用我現有的裝備，能否讓這支艦隊達到高速＋，同時保留先制雷擊？」[介面文件](docs/MCP_API.md)
+
+**開發測試**　設定中的「自動操作」是預設關閉的實驗功能，僅供開發人員測試外掛運作，禁止用於實際遊戲操作。
+
+---
+
+<p align="center"><a href="https://github.com/virgosnow/poi-plugin-fleet-advisor/issues">問題回報</a> · <a href="LICENSE">MIT 授權</a> · <a href="THIRD_PARTY.md">第三方聲明</a></p>
