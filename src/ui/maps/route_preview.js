@@ -188,7 +188,7 @@ const nodePopoverRef=focus=>{
 
 module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,disabled,
   mapMode='actual',zoomed=false,onMode,onZoom,onExpand,onPreviousRoute,onNextRoute,idSuffix='',onAssetError,assetError,mapAsset,compact=false,fixedNodes=false,showDetails=true,nodePopup=false,enemyPortrait,showPaths=true,onBackground,textOnly=false,
-  airbases=[],airstrikePreview,FlightLayer,sauryPoints,threatNodes,equipmentIcon,enemyEquipmentIndex,formationIndex=0,onFormationIndex}){
+  airbases=[],airstrikePreview,FlightLayer,sauryPoints,threatNodes,ownFormations,equipmentIcon,enemyEquipmentIndex,formationIndex=0,onFormationIndex}){
   const compactColors={battle:'#ff767b',nightBattle:'#b180ed',asw:'#ff767b',aerialCombat:'#ff767b',aerialRaid:'#ff767b',airRecon:'#b8d16b',resources:'#9bd65c',whirlpool:'#d2baff',noBattle:'#53c9ee',activeBranch:'#53c9ee',start:'#53c9ee',unknown:'#d9e1ea'};
   const compactBackgrounds={battle:'#482d38',asw:'#482d38',nightBattle:'#3e2d5c',whirlpool:'#443c5b',aerialCombat:'#253646',aerialRaid:'#3f2d38',resources:'#30472e',airRecon:'#354329',noBattle:'#203e50',activeBranch:'#203e50',start:'#203e50'};
   const nodeColor=(kind,type)=>compact?(compactColors[canonicalKind(kind)]||type.color):type.color;
@@ -213,6 +213,8 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
   // The small workbench map is hover-only, even when the enlarged map still
   // has a selected node. Keep that selection confined to the enlarged map.
   const focus=textOnly?null:positions.get(nodeId)||(showDetails?(positions.get(threat?.node)||positions.get(path.at(-1))):null);
+  const ownFormation=node=>ownFormations&&active.has(node.id)&&['battle','nightBattle','asw','aerialCombat','aerialRaid'].includes(node.kind)?ownFormations.get(node.id):null;
+  const focusFormation=focus&&ownFormation(focus);
   const focusEnemies=focus?.enemyFamilies||focus?.enemies||[];
   const tint=`paa-route-tint-${profile.area||'schematic'}${idSuffix}`;
   const mutedTint=`${tint}-muted`;
@@ -255,6 +257,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
     h('div',{key:'heading',className:'paa-map-node-heading'},
       h('strong',null,focus.id.startsWith('start')?t('出发'):`${t('map.node',{node:focus.id})} · ${focus.boss?t('map.bossBattle'):''}${t(V.nodeKind[focus.kind]||'资料不足')}${focus.target&&!focus.boss?t('map.targetSuffix'):''}`),
       hasLandBase&&!focus.id.startsWith('start')?h('span',{className:'paa-map-node-radius'},t('map.radius',{radius:focusRadius===null?t('待确认'):focusRadius})):null),
+    focusFormation?h('strong',{key:'own-formation',className:'paa-map-own-formation'},focusFormation):null,
     !textOnly&&focusOffRoute?h('span',{key:'off-route',className:'paa-result-warning'},t('此点不在当前路线，基地攻击不会生效')):null,
     !textOnly&&focusedAirbases.length?h('div',{key:'airbases',className:'paa-map-airstrike-details','aria-label':t('攻击此点的基地航空队')},
       h('strong',null,t('基地航空队')),...focusedAirbases.map(({base,waves})=>h('div',{key:base.id,className:'paa-map-airstrike-unit'},
@@ -353,16 +356,17 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
         baseRadius=hasLandBase&&!start?landBaseNodeRadius(profile.area,node.id):null,
         radiusHint=hasLandBase&&!start?` · ${t('map.radius',{radius:baseRadius===null?t('待确认'):baseRadius})}`:'',
         strikes=airTargets.get(node.id)||[],strikeHint=strikes.length?` · ${strikes.map(({base,waves})=>t('map.baseWave',{base:localized.airbaseName(base),waves:waves.join('、')})).join('、')}${profile.highlightPaths?.length&&!onRoute?t('（不在当前路线）'):''}`:'',
-        sauryTip=sauryPoints?.get(node.id),threat=threatNodes?.has(node.id),threatHint=threat?' · '+t('最大威胁'):'';
+        sauryTip=sauryPoints?.get(node.id),threat=threatNodes?.has(node.id),threatHint=threat?' · '+t('最大威胁'):'',
+        formation=ownFormation(node),formationHint=formation?`\n${formation}`:'';
         return h('g',{key:node.id,role:textOnly?'img':'button',tabIndex:disabled?-1:0,
         ...markerSize(node),
         'data-kind':node.kind||'unknown','data-boss':boss||undefined,
         style:{cursor:textOnly?'pointer':undefined,'--paa-node-color':compact?nodeColor(node.kind,type):!onRoute?'#8593a5':boss?'#ff7f90':type.color,
           '--paa-node-background':compact?(compactBackgrounds[canonicalKind(node.kind)]||'#303b4b'):!onRoute?'#253345':boss?'#293a4b':type.background},
-        'aria-label':`${node.id.startsWith('start')?t('出发'):t('map.node',{node:node.id})} · ${t(V.nodeKind[node.kind]||'资料不足')}${boss?' · Boss':''}${node.target?t('map.targetSuffix'):''}${strikeHint}${sauryTip?' · '+t('秋刀鱼打捞点'):''}${threatHint}`,
+        'aria-label':`${node.id.startsWith('start')?t('出发'):t('map.node',{node:node.id})} · ${t(V.nodeKind[node.kind]||'资料不足')}${boss?' · Boss':''}${node.target?t('map.targetSuffix'):''}${strikeHint}${sauryTip?' · '+t('秋刀鱼打捞点'):''}${threatHint}${formationHint}`,
         'aria-pressed':textOnly?undefined:focus?.id===node.id,
         'data-tooltip':nodePopup&&showDetails&&!textOnly&&nodeId===node.id?sauryTip:
-          `${node.id.startsWith('start')?t('出发点'):t('map.node',{node:node.id})} · ${boss?t('map.bossBattle'):''}${t(V.nodeKind[node.kind]||'资料不足')}${radiusHint}${strikeHint}${sauryTip?'\n'+sauryTip:''}${threatHint}`,
+          `${node.id.startsWith('start')?t('出发点'):t('map.node',{node:node.id})} · ${boss?t('map.bossBattle'):''}${t(V.nodeKind[node.kind]||'资料不足')}${radiusHint}${strikeHint}${sauryTip?'\n'+sauryTip:''}${threatHint}${formationHint}`,
         className:`paa-map-node${onRoute?' active':' inactive'}${node.target?' target':''}${focus?.id===node.id?' focused':''}`,
         onClick:e=>{e.stopPropagation();if(!disabled&&!textOnly)onNode(node.id);},onKeyDown:e=>{if(!disabled&&!textOnly&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onNode(node.id);}}},
         node.target&&!compact?h('circle',{cx:node.x,cy:node.y,r:radius+3,className:'paa-map-target-ring'}):null,

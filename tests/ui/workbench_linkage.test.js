@@ -1087,6 +1087,35 @@ test('map gauge changes wait for an explicit route calculation',()=>{
   h.set('revision',1);h.render();assert.equal(phase().current.value,'gauge2');
 });
 
+test('only current final forecasts supply map formations, including prepared raids without a combat tier',()=>{
+  const h=harness(),slots=[1,2,3,4,5,6].map(id=>W.entry(h.store,id));h.set('slots',slots);
+  const select=(area,target)=>{
+    h.set('area',area);h.set('target',target);h.set('mapRoute',W.mapOverview(area,target).options.find(o=>o.fallback).key);
+    const settings={kind:'normal',fleet:1,area,target,phase:'',missionId:1,revision:0};
+    h.set('report',W.inspect(h.service,h.store,slots,settings));assert(h.get('report').valid);
+  };
+  const marker=(tree,role)=>h.find(tree,n=>n.props.role===role&&n.props['aria-label']?.startsWith('C 点')).props;
+  const forecast={status:'estimated',path:['A','C'],samples:1024,diagnostics:{nodes:[{id:'C',ownFormation:'lineAhead'}]}};
+  let result=forecast;h.service.getCachedWorkbenchCombat=()=>result;
+  select('1-1','boss');h.set('mapExpanded',true);
+  const hint=()=>marker(h.render(),'img')['data-tooltip'];
+  assert(!h.get('combatDetailsOpen'));assert.match(hint(),/我方推荐阵形：单纵阵/);
+  assert.match(marker(h.render(),'button')['data-tooltip'],/我方推荐阵形：单纵阵/);
+  h.set('nodeId','C');const label=()=>h.find(h.render(),n=>n.props.className==='paa-map-own-formation')?.children[0];
+  assert.equal(label(),'我方推荐阵形：单纵阵');
+  for(const change of [{samples:256},{status:'unknown'},{status:'pending'},{status:'awaitingCompletion'},{path:['B','C']}]){
+    result={...forecast,...change};h.set('combatRevision',h.get('combatRevision')+1);
+    assert.doesNotMatch(hint(),/推荐阵形/);assert.equal(label(),undefined);
+  }
+  result={status:'unknown',reasonCode:'airRaidOnly',path:['B','C'],samples:1024,diagnostics:{nodes:[{id:'C',kind:'aerialRaid',ownFormation:'diamond'}]}};
+  select('5-2','C');assert.match(hint(),/我方推荐阵形：轮形阵/);assert.equal(label(),'我方推荐阵形：轮形阵');
+  assert(!h.find(h.render(),n=>n.props.className==='paa-balance-tier'));
+  h.set('draftContext','old');assert.doesNotMatch(hint(),/推荐阵形/);h.set('draftContext',null);
+  assert.equal(label(),'我方推荐阵形：轮形阵');
+  h.store.info.ships[1].api_cond=21;h.set('returnRefresh',1);
+  assert.doesNotMatch(hint(),/推荐阵形/);assert.equal(label(),undefined);
+});
+
 test('map node selection never replaces route-level combat assessment or its two threat cards',()=>{
   const h=harness(),slots=[W.entry(h.store,2)],settings={kind:'normal',fleet:1,area:'1-1',target:'boss',phase:'',missionId:1,revision:0};
   h.set('area','1-1');h.set('slots',slots);h.set('mapRoute',W.mapOverview('1-1').options[0].key);

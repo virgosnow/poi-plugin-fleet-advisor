@@ -61,6 +61,32 @@ test('all route variants have distinct localized names in their stage and keep e
   }finally{i18n.setLocale('zh-CN');}
 });
 
+test('own formations translate all five choices and qualify conflicting or incomplete branch readings',()=>{
+  const paths=[['A','C','D','G','M'],['A','C','E','H','G','M']];
+  const rows=[['A','lineAhead'],['C','echelon'],['D','doubleLine'],['G','diamond'],['M','lineAhead']]
+    .map(([id,ownFormation])=>({id,ownFormation}));
+  const branches=[{path:paths[0],formations:rows},{path:paths[1],formations:[
+    {id:'E',ownFormation:'lineAbreast'},{id:'G',ownFormation:'diamond'},{id:'C',ownFormation:'doubleLine'}]}];
+  const combat={diagnostics:{nodes:rows,branches}};
+  try{
+    for(const [locale,prefix,names] of [
+      ['zh-CN','我方推荐阵形：',['单纵阵','复纵阵','轮形阵','梯形阵','单横阵']],
+      ['zh-TW','我方推薦陣形：',['單縱陣','複縱陣','輪形陣','梯形陣','單橫陣']],
+      ['ja-JP','自艦隊の推奨陣形：',['単縦陣','複縦陣','輪形陣','梯形陣','単横陣']]]){
+      i18n.setLocale(locale);
+      const labels=localized.ownFormations(combat,paths);
+      assert.equal(labels.get('E'),prefix+names[4]);assert.equal(labels.get('D'),prefix+names[1]);
+      assert.equal(labels.get('G'),prefix+names[2]);
+      assert.equal(labels.get('C'),`${prefix}${names[3]}（A→C→D→G→M）／${names[1]}（A→C→E→H→G→M）`);
+      assert.equal(labels.get('M'),`${prefix}${names[0]}（A→C→D→G→M）`);
+    }
+    const single=localized.ownFormations({path:paths[0],diagnostics:{nodes:[{id:'C',formation:'lineAhead'},
+      {id:'M',ownFormation:'unknown'},{id:'E',ownFormation:'diamond'}]}},paths);
+    assert.equal(single.size,0,'no comparison flags, unsupported values, or nodes outside the forecast path');
+    assert.equal(localized.ownFormations({path:paths[1],diagnostics:{nodes:rows}},[paths[0]]).size,0);
+  }finally{i18n.setLocale('zh-CN');}
+});
+
 test('map translation retains combat values, source paths, and game enemy identities',()=>{
   const profile=previewForMap('1-4'),before=JSON.stringify(profile),source=formations.nodeFormations('1-4','H');
   const air=formations.landBaseAirState({power:{min:100,max:100}},{landBaseAirPower:60});

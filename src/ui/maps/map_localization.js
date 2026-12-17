@@ -35,6 +35,29 @@ function airState(value){
   if(!match)return value;
   return t('map.predictedAir',{state:t(match[1])+(match[2]?'～'+t(match[2]):'')});
 }
+// The top-level rows describe only the representative path, not every branch.
+function ownFormations(combat,paths){
+  const {nodes,branches,representativePath}=combat.diagnostics||{};
+  const readings=branches?.length?branches:[{path:representativePath||combat.path||(paths.length===1?paths[0]:null),formations:nodes}];
+  const byNode=new Map(),labels=new Map();
+  for(const {path,formations} of readings){
+    if(!Array.isArray(path)||!Array.isArray(formations))continue;
+    const source=path.join('→');
+    if(!paths.some(p=>p.join('→')===source))continue;
+    for(const {id,ownFormation} of formations){
+      const key=`map.formation.${ownFormation}`;
+      if(!path.includes(id)||!Object.hasOwn(catalog.zhCN,key))continue;
+      if(!byNode.has(id))byNode.set(id,new Map());
+      byNode.get(id).set(source,t(key));
+    }
+  }
+  for(const [id,choices] of byNode){
+    const shared=choices.size===paths.filter(path=>path.includes(id)).length&&new Set(choices.values()).size===1;
+    const formation=shared?choices.values().next().value:[...choices].map(([path,name])=>`${name}（${path}）`).join('／');
+    labels.set(id,t('map.ownFormation',{formation}));
+  }
+  return labels;
+}
 function enemyName(enemy){
   const original=enemy?.name||'',id=Number(enemy?.apiId),entry=enemiesById.get(id);
   if(!entry||enemy?.identityVerified===false)return original;
@@ -46,4 +69,4 @@ function enemyName(enemy){
     getLocale()==='zh-TW'?(enemyNamesTW[String(id)]||original):original;
 }
 function airbaseName(base){return base?.nameIsFallback?t('map.airbaseName',{number:base.id}):base?.name||'';}
-module.exports={routeName,arrivalMessage,phaseLabel,airState,enemyName,airbaseName};
+module.exports={routeName,arrivalMessage,phaseLabel,airState,ownFormations,enemyName,airbaseName};

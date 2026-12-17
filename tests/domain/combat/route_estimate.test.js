@@ -162,6 +162,30 @@ test('1-6 distinguishes new escort damage on the fixed terminal exit from an act
     }
   }
 });
+test('1-6 chooses legal air defense formations and carries a fired special cost only into later battles',t=>{
+  const battle=require('../../../src/domain/combat/combat_battle'),p=transportProfile('CHKMLIDN');
+  let fire=false,seen;
+  t.mock.method(battle,'runScenario',(prep,rng,opts)=>{
+    const fired=fire&&prep.nodeId==='K';
+    if(opts?.landBaseState)seen.set(prep.nodeId,{formation:prep.ownFormation,ammo:opts.ammoByShip});
+    return {status:'estimated',ownHp:prep.allies.map(s=>s.initialHp),enemyHp:prep.foes.map(()=>1),enemyLost:0,
+      severe:false,damageByEnemy:prep.foes.map(()=>0),specialUsed:fired||opts?.specialUsed,
+      specialAmmoCost:fired?[.16,.16,.16,0,0,0]:null};
+  });
+  for(const [count,formation] of [[4,'doubleLine'],[5,'diamond'],[6,'diamond']]){
+    seen=new Map();fire=count===6;
+    const r=assess(transportFleet(count),p);assert.equal(r.status,'estimated',r.reasons?.join('；'));
+    assert.deepEqual(r.diagnostics.nodes.map(n=>n.ownFormation),['lineAbreast','lineAhead',formation,'lineAbreast',formation]);
+    for(const node of r.diagnostics.nodes)assert.equal(node.ownFormation,seen.get(node.id).formation);
+    assert.equal(seen.get('K').ammo,undefined);
+    if(fire){
+      assert.deepEqual(seen.get('L').ammo,[1,1,1,1,1,1]);
+      assert.deepEqual(seen.get('I').ammo.map(n=>+n.toFixed(2)),[.88,.88,.88,1,1,1]);
+      assert.deepEqual(seen.get('D').ammo,seen.get('I').ammo);
+    }else assert.equal(seen.get('D').ammo,undefined);
+  }
+});
+
 test('the same real 1-1 route distinguishes strong and weak synthetic fleets',()=>{
   const p=profile('1-1','雷巡流');
   const weak=assess(fixture({fire:15,torpedo:10,armor:5,hp:20}),p);
@@ -264,6 +288,8 @@ test('air raids do not count as a missed friendly attack and enemy air damage st
     assert.equal(quiet.diagnostics.nodes[0].enemyHpLoss,null,'enemy fleet cannot be attacked in an air raid');
     assert.equal(airOnly.status,'unknown');assert.equal(airOnly.balance,undefined);
     assert.match(airOnly.reasons[0],/只有空袭/);
+    assert.equal(airOnly.reasonCode,'airRaidOnly');assert.equal(airOnly.diagnostics.nodes[0].ownFormation,'doubleLine');
+    assert.equal(assess(fixture({count:3}),p(['A'])).diagnostics.nodes[0].ownFormation,undefined);
     map.nodes.A.phases.base.patterns=[{pattern:1,enemyShips:[ref(1889)],formation:['輪形']}];
     const dangerous=assess(f,p(['A','C']));
     assert.equal(dangerous.status,'estimated',dangerous.reasons?.join('；'));
@@ -577,6 +603,10 @@ test('route evaluation actually simulates both weighted paths with their own his
     assert.deepEqual(result.diagnostics.branches.map(row=>row.weight),[.8,.2]);
     assert.deepEqual(result.diagnostics.branches.map(row=>row.path),[['A','C'],['B','C']]);
     assert(result.diagnostics.branches.every(row=>row.journeys.samples===32));
+    for(const branch of result.diagnostics.branches){
+      assert.deepEqual(branch.formations.map(n=>n.id),branch.path);
+      assert(branch.formations.every(n=>n.ownFormation==='lineAhead'));
+    }
     const {evaluateRouteSeeds}=require('../../../src/domain/combat/route_estimate');
     const seeds=[23,7,9,23];
     const readings=evaluateRouteSeeds(f.store,f.scheme,p,{route:{area:p.area},now:()=>0},seeds);
@@ -658,6 +688,17 @@ test('qualifying Nelson fleet uses the explicit special-attack formation as a re
   const r=assess(f,profile('1-1','雷巡流'));
   assert.equal(r.status,'estimated');
   assert(r.reasons.some(reason=>reason.includes('特殊炮击发动阵形')));
+  assert.equal(r.diagnostics.nodes[0].ownFormation,'doubleLine');
+  const phase=require('../../../data/sortie/encounters/1-1.json').nodes.A.phases.base,original=phase.patterns;
+  try{
+    // Even a node labelled battle can lack a target for special shelling.
+    for(const [apiId,formation] of [[1530,'lineAbreast'],[1665,'lineAhead']]){
+      phase.patterns=[{pattern:1,enemyShips:[{apiId,apiIdStatus:'verified(test)'}],formation:['単縦']}];
+      const result=assess(f,profile('1-1','雷巡流'));
+      assert.equal(result.status,'estimated',result.reasons?.join('；'));
+      assert.equal(result.diagnostics.nodes[0].ownFormation,formation);
+    }
+  }finally{phase.patterns=original;}
 });
 test('1-5 ASW equipment improves the same fleet and unknown bonuses never become zero attacks',()=>{
   const f=fixture({count:4,type:1,fire:20,torpedo:20,armor:12,hp:25});

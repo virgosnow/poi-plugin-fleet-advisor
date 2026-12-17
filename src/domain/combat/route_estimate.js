@@ -66,6 +66,12 @@ function chooseMixedFormation(prep,{fuel=1,ammo=1,nodeId='',target=false,withFor
   return Number.isFinite(candidates[0].score)?candidates[0].candidate:prep;
 }
 function laterBattleExists(path,pathStep,nodes){return path.slice(pathStep+1).some(id=>nodes.has(id));}
+// https://wikiwiki.jp/kancolle/陣形 — four ships may use double line, five
+// are required for circular. Smaller fleets receive automatic line ahead.
+function airFormation(count){return count>=5?'diamond':count===4?'doubleLine':undefined;}
+function formationReading(step){
+  return step.prep.allies.length>=4?{ownFormation:step.prep.ownFormation}:{};
+}
 // Only the fixed B/D -> N exits on 1-6 have this verified exception. Never
 // infer it just because a simulated path happens to end after a battle.
 function transportExit(map,path){
@@ -181,7 +187,8 @@ function combineBranches(readings){
   const conservative=weighted.slice().sort((a,b)=>a.result.balance.ratio-b.result.balance.ratio)[0].result;
   const uncertain=weighted.some(row=>row.result.uncertain);
   const summary=weighted.map(({weight,probability,result})=>({path:result.path,weight,probability,
-    balance:result.balance,journeys:result.diagnostics.journeys,target:result.diagnostics.target}));
+    balance:result.balance,journeys:result.diagnostics.journeys,target:result.diagnostics.target,
+    formations:(result.diagnostics.nodes||[]).filter(node=>node.ownFormation).map(({id,ownFormation})=>({id,ownFormation}))}));
   return {...conservative,balance,uncertain,...(weighted.some(row=>row.result.refinementTimedOut)?{refinementTimedOut:true}:{}),
     reasons:[...new Set([...weighted.flatMap(row=>row.result.reasons||[]),
     '总评价在所选分支内按参考概率加权；逐点明细为综合较不利分支的参考场景'])],
@@ -331,7 +338,9 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
     }):undefined;
     const prep=battle.prepareBattle(fleet,formation.ships,{kind:node.kind,area:profile.area,nodeId:node.id,
       escort:formation.escort,enemyFormation:enemyFormation(formation,fleet,node.kind),ownAir,ownAirSecond,enemyAir,ownNight,ownSpotting,hitModel:'route',includeNight,ground,
-      ...(specialReady&&['battle','nightBattle'].includes(node.kind)?{special,ownFormation:special.formation}:{})});
+      ...(['aerialRaid','aerialCombat'].includes(node.kind)?{ownFormation:airFormation(fleet.length)}:
+        specialReady&&!ground&&['battle','nightBattle'].includes(node.kind)&&allEnemies.some(e=>e.kind==='surface')?
+          {special,ownFormation:special.formation}:{})});
     // Resolve per-formation aircraft only where enemy day specials can occur.
     // Unknown identities/slots leave the special unmodelled, not guaranteed
     // absent. Engine comments retain this approximation without extra UI copy.
@@ -396,7 +405,6 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       ()=>now()-start>timeMs);
     if(checked.status!=='known')return unknown(checked.reason,threats,checked.reasonCode);
   }
-  const omittedBase=`未计支援、基地航空队${specialReady?'':'、特殊炮击'}；敌方命中资料不足时按参考值估算`;
   const supplyTracker=createSupplyTracker(store,scheme);
   let remainingAmmo=1,supply=supplyTracker.snapshot();const prepared=[],warnings=new Set(['按当前舰队及可达分支的较高威胁编成估计',
     '模型使用参考命中条件，不是实际通过率或大破率',
@@ -405,12 +413,11 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
     '敌舰等级、运和装备命中优先使用中文 Wiki 的参考资料（部分等级有争议）；未收录时基础命中项按100参考，未收录的固有雷击命中修正按0参考',
     '暴击按参考命中和可确认熟练度估算；空母低熟练度暴击率、航空触接及部分修正未完整计入',
     '索敌、交战形态及烟幕等仍未完整计入；敌舰固有雷击命中修正来自推测资料，实际命中可能不同',
-    '昼战弹着按节点制空和飞机存活范围中间值参考；装备回避蓝字及部分命中补正未计',omittedBase]);
+    '昼战弹着按节点制空和飞机存活范围中间值参考；装备回避蓝字及部分命中补正未计']);
   if(!_singleBranch&&candidates.length>1)warnings.add('分支参考概率不完整，暂按较危险分支估计');
   for(const reason of preflightAssumptions)warnings.add(reason);
   for(const node of evidence.nodes)for(const warning of node.sourceWarnings||[])warnings.add(`${node.id} 点：${warning}`);
-  if(specialReady)warnings.add('按特殊炮击发动阵形参考，实际须选择该阵形');
-  else if(special.status==='unknown')warnings.add('特殊攻击资格或发动率待确认');
+  if(special.status==='unknown')warnings.add('特殊攻击资格或发动率待确认');
   if(candidates.length>1&&candidates.some(path=>path.nodes.some(node=>ranked.get(node.id)?.scoreRange?.max>ranked.get(node.id)?.scoreRange?.min)))
     warnings.add('航空损耗可能改变较高威胁分支');
   for(const [pathStep,id] of chosen.path.nodes.entries()){
@@ -424,7 +431,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
       if(!rank?.enemy)warnings.add(`${id} 点按敌舰面板选取参考编成，刮伤威胁待确认`);
       if(rank?.warnings?.some(reason=>reason.includes('主要敌舰可能改变')))warnings.add(`${id} 点敌机损耗可能改变主要威胁`);
       let {prep,allEnemies,includeNight}=prepareFor(node,formation,chosen.index);
-      if(!specialReady){
+      if(!prep.special){
         const original=prep;
         prep=chooseMixedFormation(original,{fuel:supply.fuel??1,ammo:Math.min(1,remainingAmmo*2),nodeId:node.id,target:node.target,
           withFormation:ownFormation=>{
@@ -451,8 +458,9 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
           let alternative=value.prep;
           // Choose the player's formation once for the node, before the
           // unknown enemy fleet is drawn, and retain it for every variant.
-          if(prep.formationCompared){
-            alternative={...alternative,ownFormation:prep.ownFormation,formationCompared:true};
+          if(prep.formationCompared||alternative.ownFormation!==prep.ownFormation){
+            alternative={...alternative,ownFormation:prep.ownFormation,formationCompared:prep.formationCompared,
+              special:alternative.special?.formation===prep.ownFormation?alternative.special:null};
             if(alternative.fleetAirDefense){
               const steps=[1,...(node.kind==='aerialCombat'?[2]:[])].map(round=>
                 airEstimate?.paths?.[chosen.index]?.steps?.find(row=>row.node===node.id&&row.round===round));
@@ -483,13 +491,14 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
     warnings.delete('按当前舰队及可达分支的较高威胁编成估计');
     warnings.add('未收录出现频率的节点仍按较高威胁编成参考');
   }
-  if(prepared.some(step=>step.prep.landBase?.waves?.length)){
-    warnings.delete(omittedBase);warnings.add(`未计支援${specialReady?'':'、特殊炮击'}；敌方命中资料不足时按参考值估算`);
-  }
+  const hasSpecial=prepared.some(step=>step.prep.special),hasBase=prepared.some(step=>step.prep.landBase?.waves?.length);
+  if(hasSpecial)warnings.add('按特殊炮击发动阵形参考，实际须选择该阵形');
+  warnings.add(`未计支援${hasBase?'':'、基地航空队'}${hasSpecial?'':'、特殊炮击'}；敌方命中资料不足时按参考值估算`);
   // An air-raid node offers no opportunity to damage the enemy fleet. It
   // affects subsequent HP and retreat but is not a failed friendly attack.
   const attackableSteps=prepared.filter(step=>step.prep.kind!=='aerialRaid').length;
-  if(!attackableSteps)return unknown('所选路线只有空袭，缺少可比较的交战节点',threats);
+  if(!attackableSteps)return {...unknown('所选路线只有空袭，缺少可比较的交战节点',threats,'airRaidOnly'),
+    path:chosen.path.nodes,samples,diagnostics:{nodes:prepared.map(step=>({id:step.id,kind:step.prep.kind,...formationReading(step)}))}};
   if(series?.prefix)shareOpeningSteps(series.prefix,chosen.path.nodes,fleet,prepared);
   const context={fleet,steps:prepared,path:chosen.path.nodes,terminalExit:transportExit(map,chosen.path.nodes),branchUncertain:!_singleBranch&&candidates.length>1,
     refineNodeThreats:evidence.paths.length===1&&series?.includeThreats!==false,supplyEstimates:supplyTracker.estimates,threats,warnings,
@@ -691,7 +700,8 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
   const diagnostics={journeys:{samples:ran,completed,stoppedBeforeTarget,
     ...(terminal?{terminalExit,escortArrivals:terminal.observed.escortArrivals||0}:{})},enrouteSevere,target:targetResults,
     ...(branchUncertain?{branchUncertain:true,representativePath:path}:{}),
-    supplyEstimates,nodes:prepared.map(step=>({id:step.id,kind:step.prep.kind,...(step.prep.formationCompared?{formation:step.prep.ownFormation}:{}),supplyBefore:step.supplyBefore,
+    supplyEstimates,nodes:prepared.map(step=>({id:step.id,kind:step.prep.kind,...formationReading(step),
+    ...(step.prep.formationCompared?{formation:step.prep.ownFormation}:{}),supplyBefore:step.supplyBefore,
     visits:step.observed.visits,severe:step.observed.severe,
     ...(recordNodeVictories&&step.prep.kind!=='aerialRaid'?{sVictories:step.observed.sVictories}:{}),
     ownHpLoss:step.observed.visits?step.observed.loss/step.observed.visits:null,

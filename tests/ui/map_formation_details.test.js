@@ -216,6 +216,26 @@ test('small map uses hover-only node hints; large map contains selectable format
   assert(all(large,n=>n.props.role==='button'&&n.props['aria-pressed']===true).length>0);
 });
 
+test('both map sizes append own formation to hover and keyboard labels without replacing other node data',()=>{
+  const profile={...previewForMap('6-5'),highlightPaths:[['B','F','I','J','M']]};
+  const hint='我方推荐阵形：单纵阵',fish='I 点 · 秋刀鱼打捞点\n近期出鱼率约 25%（5/20）';
+  const shared={profile,compact:true,nodePopup:true,showDetails:false,ownFormations:new Map([['I',hint],['C',hint]]),
+    sauryPoints:new Map([['I',fish]]),threatNodes:new Set(['I']),enemyPortrait:()=>null,
+    airbases:[{id:1,name:'第一航空队',targets:['I','I'],slots:[],air:{label:'出击制空',value:'123'}}]};
+  const marker=(tree,id)=>all(tree,n=>n.props.key===id&&n.props.className?.startsWith('paa-map-node '))[0].props;
+  for(const textOnly of [true,false]){
+    const tree=preview(h,{...shared,textOnly,fixedNodes:!textOnly}),node=marker(tree,'I');
+    assert.equal(node.tabIndex,0);assert(node['aria-label'].includes(hint));
+    for(const part of ['基地航程 3','第一航空队第 1、2 波',fish,'最大威胁',hint])assert(node['data-tooltip'].includes(part),part);
+    for(const id of ['C','M'])assert.doesNotMatch(marker(tree,id)['data-tooltip'],/推荐阵形/);
+  }
+  const selected=preview(h,{...shared,nodeId:'I',fixedNodes:true,showDetails:true});
+  assert.equal(marker(selected,'I')['data-tooltip'],fish,'the selected fish hint remains independent of the popup');
+  const details=all(selected,n=>n.props['aria-label']==='节点详情')[0];
+  assert.equal(label(details,'paa-map-own-formation'),hint);assert.equal(label(details,'paa-map-node-radius'),'基地航程 3');
+  assert(all(details,n=>n.props.role==='tab').length);assert(all(details,n=>n.props.className==='paa-map-airstrike-unit').length);
+});
+
 test('formation tabs switch the entire visible fleet and expose verified HP',()=>{
   const profile=previewForMap('6-4'),rows=nodeFormations('6-4','C');let selected=0;
   const render=()=>preview(h,{profile,nodeId:'C',onNode(){},onBackground(){},compact:true,nodePopup:true,showDetails:true,
