@@ -2,8 +2,6 @@
 
 <p align="center"><strong>简体中文</strong> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja-JP.md">日本語</a>｜<a href="#安装">安装</a> · <a href="docs/ARCHITECTURE.md">技术文档</a></p>
 
----
-
 <p align="center">舰队参谋是《舰队收藏》的 poi 插件。<br>
 它可以根据你持有的舰娘和装备，为你规划出击路线、推荐编成与配装，并通过战斗推演比较不同方案的道中损耗与目标点胜率。</p>
 
@@ -164,7 +162,5 @@
 **本机只读 MCP**　可让支持 MCP 的 AI 助手查询库存、任务与战报，评估编成或比较常规路线。例如：“用我现有的装备，能否让这支舰队达到高速＋，同时保留先制雷击？” [接口文档](docs/MCP_API.md)
 
 **开发测试**　设置中的「自动操作」是默认关闭的实验功能，仅供开发人员测试插件运行，禁止用于实际游戏操作。
-
----
 
 <p align="center"><a href="https://github.com/virgosnow/poi-plugin-fleet-advisor/issues">问题反馈</a> · <a href="LICENSE">MIT 许可</a> · <a href="THIRD_PARTY.md">第三方声明</a></p>

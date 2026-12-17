@@ -2,8 +2,6 @@
 
 <p align="center"><a href="README.md">简体中文</a> · <strong>繁體中文</strong> · <a href="README.ja-JP.md">日本語</a>｜<a href="#安裝">安裝</a> · <a href="docs/ARCHITECTURE.md">技術文件</a></p>
 
----
-
 <p align="center">艦隊參謀是《艦隊收藏》的 poi 外掛。<br>
 它可以依據你持有的艦娘與裝備，為你規劃出擊路線、推薦編成與配裝，並透過戰鬥模擬比較不同方案的道中損耗與目標點勝率。</p>
 
@@ -164,7 +162,5 @@
 **本機唯讀 MCP**　可讓支援 MCP 的 AI 助理查詢庫存、任務與戰報，評估編成或比較常規路線。例如：「用我現有的裝備，能否讓這支艦隊達到高速＋，同時保留先制雷擊？」[介面文件](docs/MCP_API.md)
 
 **開發測試**　設定中的「自動操作」是預設關閉的實驗功能，僅供開發人員測試外掛運作，禁止用於實際遊戲操作。
-
----
 
 <p align="center"><a href="https://github.com/virgosnow/poi-plugin-fleet-advisor/issues">問題回報</a> · <a href="LICENSE">MIT 授權</a> · <a href="THIRD_PARTY.md">第三方聲明</a></p>
