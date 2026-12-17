@@ -11,7 +11,8 @@ const {normalizeName}=require('../../shared/name_matching');
 const missions=require('../../../data/expedition_rewards.json').missions;
 const guides=require('../../../data/normal_route_guides.json').maps;
 const rewardCatalog=require('../../../data/quests/rewards.json').quests;
-const eventRewards={...require('../../../data/quests/limited/2026-halloween-rewards.json').quests,
+const eventRewards={...require('../../../data/quests/limited/2022-seaplanes-rewards.json').quests,
+  ...require('../../../data/quests/limited/2026-halloween-rewards.json').quests,
   ...require('../../../data/quests/limited/2026-saury-preparation-rewards.json').quests,
   ...require('../../../data/quests/limited/2026-saury-rewards.json').quests,
   ...require('../../../data/quests/factory-rewards.json').quests};
@@ -107,9 +108,9 @@ function rewardItem(item,state,lookup){
   if(item?.rewardType==='capacity'&&item.name==='装备栏位')return {name:item.name,count,rewardType:'capacity'};
   // These quest reward IDs are presentation tokens, not use-item inventory.
   // B170: https://wikiwiki.jp/kancolle/任務/出撃任務 (戦果+800).
-  // B211/B214 use the +2/+12 equipment-capacity cards respectively.
+  // Verified capacity cards include B211 (+2), F134/B216 (+4) and B214 (+12).
   if(kind===13&&id===898)return {name:'战果',count:800*count,rewardType:'ranking'};
-  if(kind===13&&[902,908,912].includes(id))return {name:'装备栏位',count:({902:2,908:8,912:12})[id]*count,rewardType:'capacity'};
+  if(kind===13&&[902,904,908,912].includes(id))return {name:'装备栏位',count:(id-900)*count,rewardType:'capacity'};
   // Quest reward 5 aliases the material stored in poi under ID 2.
   if(kind===13&&id===5)return {name:'高速建造材',count,kind,id:2};
   // The repair team is a slot item even when the quest API calls it a use item.

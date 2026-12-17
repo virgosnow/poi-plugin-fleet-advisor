@@ -1,6 +1,6 @@
 {
   "source": "https://wikiwiki.jp/kancolle/任務/新着任務#id-F144",
-  "reviewedAt": "2026-11-12",
+  "reviewedAt": "2026-12-17",
   "quests": {
     "F144": {
       "id": 1172,
@@ -15,6 +15,7 @@
         [
           {
             "name": "装备栏位",
+            "rewardType": "capacity",
             "count": 6
           },
           {
@@ -23,7 +24,7 @@
             "count": 1
           },
           {
-            "name": "开发资材",
+            "name": "高速建造材",
             "count": 28
           }
         ]

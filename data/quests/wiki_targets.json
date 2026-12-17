@@ -1,13 +1,13 @@
 {
-  "checkedAt": "2026-11-12",
+  "checkedAt": "2026-12-17",
   "sources": {
     "main": {
       "url": "https://zh.kcwiki.cn/wiki/%E4%BB%BB%E5%8A%A1",
-      "sha256": "82025e320779a1057ef5e640d36b273e5e5239e01876b71926d913aeca037a9d"
+      "sha256": "fe8f45a1a5ccc9f7eae281b18d001e5608dcc96cd7f12f347735611d5d27a94e"
     },
     "limited": {
       "url": "https://zh.kcwiki.cn/wiki/%E4%BB%BB%E5%8A%A1/%E6%9C%9F%E9%97%B4%E9%99%90%E5%AE%9A%E4%BB%BB%E5%8A%A1",
-      "sha256": "e12972271e05776b0013d3489a96591129b3c033cc12144085a89dc1246107e6"
+      "sha256": "1836e5da205ff9b7a1ac957115a208bdc3ca7f9a6ad99f06fd751963dec735ba"
     }
   },
   "notes": [
@@ -1095,7 +1095,7 @@
       "anchor": "B216"
     },
     "B217": {
-      "title": "改装多目的搭載母艦「北上改三」、出撃ッ!",
+      "title": "改装多目的搭載母艦「北上改三」、出撃ッ！",
       "page": "main",
       "anchor": "B217"
     },
@@ -1318,6 +1318,16 @@
       "title": "重巡戦隊、西へ!",
       "page": "main",
       "anchor": "By4"
+    },
+    "By18": {
+      "title": "改装「1YB3H」旗艦、敵中を突破せよ！",
+      "page": "main",
+      "anchor": "By18"
+    },
+    "By17": {
+      "title": "「第九戦隊」抜錨！前線展開せよッ！",
+      "page": "main",
+      "anchor": "By17"
     },
     "By16": {
       "title": "「吹雪改三」抜錨します!見てくださいっ!",
@@ -1939,6 +1949,16 @@
       "page": "limited",
       "anchor": "2610F1"
     },
+    "2611B1": {"title": "秋刀魚漁：鎮守府秋刀魚祭り、二航戦出ます！", "page": "main", "anchor": "2611B1"},
+    "2611B2": {"title": "秋刀魚漁：こんな量じゃ、多聞丸に怒られちゃうなぁ！", "page": "main", "anchor": "2611B2"},
+    "2611B3": {"title": "秋刀魚漁：どんな逆境でも、大漁にしてみせます！", "page": "main", "anchor": "2611B3"},
+    "2611C3": {"title": "【鎮守府秋刀魚祭り】秋刀魚塩焼き演習！", "page": "main", "anchor": "2611Cw3"},
+    "2611F1": {"title": "秋刀魚祭り【拡張任務】新秋刀魚を美味しく料理！", "page": "main", "anchor": "2611F1"},
+    "2611F2": {"title": "超秋刀魚祭り【局戦震電持ち専用】特別拡張任務", "page": "main", "anchor": "2611F2"},
+    "2212B1": {"title": "【期間限定任務】飛べ！世界の下駄履き機！", "page": "main", "anchor": "2212B1"},
+    "P313": {"title": "秋季大演習", "page": "main", "anchor": "Cs8"},
+    "P314": {"title": "冬季大演習", "page": "main", "anchor": "Cs2"},
+    "P315": {"title": "春季大演習", "page": "main", "anchor": "Cs3"},
     "F144": {
       "title": "【雷装強化工廠任務】夜戦突撃装備の強化【I】",
       "page": "main",

@@ -41,8 +41,24 @@ def main():
     rows = []
     practice_ids = set()
     retained_practice = []
+    # These reviewed sorties may be missing from the audit or use temporary
+    # Japanese wiki codes instead of the stable local progress keys.
+    supplements = {row["code"]: row for row in previous_by_code.values()
+                   if row["category"] == "B" and row.get("requireTitleMatch") and row.get("source", {}).get("idSource")}
+    aliases = {key: row["code"] for row in supplements.values() for key in (row["code"], row.get("wikiCode")) if key}
+    def title_key(value):
+        return re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(value or "")))
+
     for quest in quests:
         if quest["category"] not in ("B", "C", "D"):
+            continue
+        if quest["category"] == "B" and quest["code"] in aliases:
+            code = aliases[quest["code"]]
+            old = previous_by_code[code]
+            if title_key(old["title"]) != title_key(quest["title"]) or quest.get("wikiGameId") not in [None, *old["ids"]]:
+                raise ValueError(f"Reviewed sortie {code} changed identity; review before importing")
+            if code in supplements:
+                rows.append(supplements.pop(code))
             continue
         if same_audit and quest["category"] in ("B", "D") and quest["code"] in previous_by_code:
             rows.append(previous_by_code[quest["code"]])
@@ -76,7 +92,6 @@ def main():
         row.update(fleet=compact(quest["fleet"]), goals=compact(quest["goals"]), source=source)
         if quest["category"] == "C" and number in reviewed:
             old = reviewed[number]
-            title_key = lambda value: re.sub(r"\s+", "", unicodedata.normalize("NFKC", str(value or "")))
             if old.get("title") and title_key(old["title"]) != title_key(row["title"]) and row["code"] not in args.accept_practice_change:
                 raise ValueError(f"Practice quest {number} changed title; review its identity before accepting it")
         if quest["category"] == "C" and number in reviewed and row["code"] not in args.accept_practice_change:
@@ -104,6 +119,7 @@ def main():
         if model.get("acceptanceInitialization"):
             row["acceptanceInitialization"] = model["acceptanceInitialization"]
         rows.append(row)
+    rows.extend(supplements.values())
     # Seasonal task IDs are reused. Retain reviewed, title-guarded entries
     # when the permanent audit does not enumerate the seasonal tables.
     for number, old in reviewed.items():

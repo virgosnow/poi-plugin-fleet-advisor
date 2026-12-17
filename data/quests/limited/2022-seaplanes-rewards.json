@@ -1,0 +1,13 @@
+{
+  "source": "https://wikiwiki.jp/kancolle/任務/新着任務#id-2212B1",
+  "reviewedAt": "2026-12-17",
+  "quests": {
+    "2212B1": {
+      "id": 915, "resources": [200, 200, 200, 600],
+      "choices": [
+        [{"kind":12,"id":414,"name":"SOC Seagull","count":2},{"kind":12,"id":163,"name":"Ro.43水偵","count":2},{"kind":12,"id":194,"name":"Laté 298B","count":2}],
+        [{"kind":12,"id":304,"name":"S9 Osprey","count":2},{"kind":12,"id":367,"name":"Swordfish(水上機型)","count":2},{"kind":13,"id":57,"name":"勋章","count":1}]
+      ]
+    }
+  }
+}

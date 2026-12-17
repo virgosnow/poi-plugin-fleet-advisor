@@ -32,4 +32,6 @@ test('import matches full-width titles and distinguishes confirmed empty from un
   assert.deepEqual(generated.Dd1.fixed,[{kind:13,id:3,count:1}]);
   assert.deepEqual(generated.Dd2,{id:empty.ids[0],fixed:[],choices:[]});
   assert.equal(generated.B3,undefined);
+  const previous=require('../../../data/quests/rewards.json').quests;
+  for(const [code,row] of Object.entries(previous))if(row.source)assert.deepEqual(generated[code],row,code);
 });

@@ -70,6 +70,19 @@ class QuestAuditImportTest(unittest.TestCase):
             self.run_import()
         self.assertEqual(self.output.read_text(encoding='utf8'), 'unchanged')
 
+    def test_reviewed_sortie_survives_missing_or_aliased_wiki_row_without_changing_progress_code(self):
+        old = {'code':'By17','wikiCode':'2609B1','category':'B','period':'年常','ids':[1050],
+               'title':'第九戦隊！','requireTitleMatch':True,'source':{'idSource':'reviewed'},
+               'fleet':{'allOf':[]},'goals':[{'kind':'bossWin','map':'1-4','count':1,'rankMin':'S'}]}
+        self.original.write_text(json.dumps({'quests':[self.old,old]}), encoding='utf8')
+        wiki = {'code':'2609B1','category':'B','wikiGameId':1050,'title':'第九戦隊!'}
+        for entries in ([], [wiki], [wiki, dict(wiki, code='By17')]):
+            self.write_audit([self.quest, *entries])
+            self.assertEqual([q for q in self.run_import()['quests'] if q['category']=='B'], [old])
+        self.write_audit([self.quest, dict(wiki, title='別任務')])
+        with self.assertRaisesRegex(ValueError, 'changed identity'):
+            self.run_import()
+
     def test_same_audit_preserves_previously_corrected_sortie_and_expedition_rules(self):
         sortie={'code':'B1','category':'B','period':'单次','title':'出撃','wikiGameId':201,
                 'gameIdCandidates':[201],'url':'https://wikiwiki.jp/kancolle/任務',

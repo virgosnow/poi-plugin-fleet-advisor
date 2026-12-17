@@ -17122,7 +17122,7 @@
       "period": "单次",
       "title": "激闘!「第三戦隊」精鋭第二小隊!",
       "ids": [
-        1018
+        1019
       ],
       "fleet": {
         "distinctCompositionGroups": true,
@@ -17210,6 +17210,7 @@
       ],
       "source": {
         "url": "https://wikiwiki.jp/kancolle/任務/出撃任務#id-B205",
+        "idSource": "https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json",
         "crossCheckUrl": "https://zh.kcwiki.cn/wiki/任务"
       },
       "requireTitleMatch": true
@@ -18359,10 +18360,11 @@
       "code": "B217",
       "category": "B",
       "period": "单次",
-      "title": "改装多目的搭載母艦「北上改三」、出撃ッ!",
+      "title": "改装多目的搭載母艦「北上改三」、出撃ッ！",
       "ids": [
         1052
       ],
+      "requireTitleMatch": true,
       "fleet": {
         "allOf": [
           {
@@ -18373,6 +18375,7 @@
               "masterIds": [
                 1071
               ],
+              "exactMasterIds": true,
               "formPolicy": "literal-wiki-reference"
             },
             "min": 1,
@@ -18489,7 +18492,8 @@
       ],
       "source": {
         "url": "https://wikiwiki.jp/kancolle/任務/出撃任務#id-B217",
-        "crossCheckUrl": "https://zh.kcwiki.cn/wiki/任务"
+        "crossCheckUrl": "https://zh.kcwiki.cn/wiki/任务#B217",
+        "idSource": "https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json"
       }
     },
     {
@@ -20818,7 +20822,59 @@
       }
     },
     {
+      "code": "By18",
+      "wikiCode": "2609B2",
+      "category": "B",
+      "period": "年常",
+      "title": "改装「1YB3H」旗艦、敵中を突破せよ！",
+      "ids": [1051],
+      "requireTitleMatch": true,
+      "fleet": {
+        "distinctCompositionGroups": true,
+        "uniqueShipFamilies": true,
+        "allOf": [
+          {
+            "kind": "count",
+            "selector": {"kind": "ship", "name": "山城改二補", "masterIds": [749], "exactMasterIds": true, "formPolicy": "literal-wiki-reference"},
+            "min": 1, "positions": [1]
+          },
+          {
+            "kind": "count",
+            "selector": {"anyOf": [
+              {"kind": "ship", "name": "扶桑", "masterIds": [26], "formPolicy": "literal-wiki-reference"},
+              {"kind": "ship", "name": "時雨", "masterIds": [43], "formPolicy": "literal-wiki-reference"}
+            ]},
+            "min": 1, "positions": [2, 3, 4, 5, 6]
+          },
+          {
+            "kind": "count",
+            "selector": {"anyOf": [
+              {"kind": "ship", "name": "最上", "masterIds": [70], "formPolicy": "literal-wiki-reference"},
+              {"kind": "ship", "name": "満潮", "masterIds": [97], "formPolicy": "literal-wiki-reference"},
+              {"kind": "ship", "name": "朝雲", "masterIds": [413], "formPolicy": "literal-wiki-reference"},
+              {"kind": "ship", "name": "山雲", "masterIds": [414], "formPolicy": "literal-wiki-reference"}
+            ]},
+            "min": 2, "positions": [2, 3, 4, 5, 6]
+          },
+          {"kind": "freeSlots", "required": false}
+        ]
+      },
+      "goals": [
+        {"kind": "bossWin", "map": "1-5", "count": 1, "rankMin": "A"},
+        {"kind": "reachGoal", "map": "1-6", "count": 1},
+        {"kind": "bossWin", "map": "2-3", "count": 1, "rankMin": "A"},
+        {"kind": "bossWin", "map": "2-5", "count": 1, "rankMin": "A"},
+        {"kind": "bossWin", "map": "4-3", "count": 1, "rankMin": "A"}
+      ],
+      "source": {
+        "url": "https://wikiwiki.jp/kancolle/任務/新着任務#id-2609B2",
+        "crossCheckUrl": "https://zh.kcwiki.cn/wiki/任务#By18",
+        "idSource": "https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json"
+      }
+    },
+    {
       "code": "By17",
+      "wikiCode": "2609B1",
       "category": "B",
       "period": "年常",
       "title": "「第九戦隊」抜錨！前線展開せよッ！",
@@ -20863,8 +20919,9 @@
         {"kind": "bossWin", "map": "2-3", "count": 1, "rankMin": "S"}
       ],
       "source": {
-        "url": "https://zekamashi.net/kancolle-kouryaku/daikyuusentai-zensen/",
-        "crossCheckUrl": "https://wikiwiki.jp/kancolle/任務/新着任務"
+        "url": "https://wikiwiki.jp/kancolle/任務/新着任務#id-2609B1",
+        "crossCheckUrl": "https://zh.kcwiki.cn/wiki/任务#By17",
+        "idSource": "https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json"
       }
     },
     {
@@ -26797,7 +26854,7 @@
         }
       ],
       "source": {
-        "url": "https://wikiwiki.jp/kancolle/任務/新着任務#id-B218",
+        "url": "https://wikiwiki.jp/kancolle/任務/出撃任務#id-B218",
         "crossCheckUrl": "https://zh.kcwiki.cn/wiki/任务"
       }
     },

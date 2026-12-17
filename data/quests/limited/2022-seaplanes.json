@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "event": "飛べ！世界の下駄履き機！",
+  "startDate": "2022-12-06",
+  "endDate": null,
+  "timeZone": "Asia/Tokyo",
+  "quests": [
+    {
+      "code": "2212B1", "category": "B", "period": "限时单次", "ids": [915], "requireTitleMatch": true,
+      "title": "【期間限定任務】飛べ！世界の下駄履き機！",
+      "fleet": {
+        "uniqueShipFamilies": true, "distinctCompositionGroups": true,
+        "allOf": [
+          {"kind": "count", "selector": {"kind": "shipType", "name": "水上機母艦", "stypeIds": [16]}, "positions": [1], "min": 1},
+          {"kind": "count", "selector": {"anyOf": [
+            {"kind": "shipType", "name": "駆逐艦", "stypeIds": [2]},
+            {"kind": "shipType", "name": "海防艦", "stypeIds": [1]}
+          ]}, "positions": [2, 3, 4, 5, 6], "min": 2},
+          {"kind": "freeSlots", "required": false}
+        ]
+      },
+      "goals": [
+        {"kind": "bossWin", "map": "1-4", "rankMin": "S", "count": 1},
+        {"kind": "bossWin", "map": "2-3", "rankMin": "S", "count": 1},
+        {"kind": "bossWin", "map": "2-4", "rankMin": "S", "count": 1}
+      ],
+      "source": {
+        "url": "https://wikiwiki.jp/kancolle/任務/新着任務#id-2212B1",
+        "crossCheckUrl": "https://zh.kcwiki.cn/wiki/任务#2212B1",
+        "idSource": "https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json",
+        "reviewedAt": "2026-12-17"
+      }
+    }
+  ]
+}

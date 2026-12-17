@@ -18,6 +18,29 @@ test('By17 provides sortie goals and reviewed rewards; unknown category 10 remai
   assert.equal(rows.find(row=>row.id===1099).category,'B');
 });
 
+test('September sorties match live category 10 titles, verified wiki links and typed choice rewards',()=>{
+  const targets=require('../../../data/quests/wiki_targets.json').quests;
+  const cases=[
+    [1050,'By17','2609B1','年常','「第九戦隊」抜錨！前線展開せよッ！'],
+    [1051,'By18','2609B2','年常','改装「1YB3H」旗艦、敵中を突破せよ！'],
+    [1052,'B217','B217','单次','改装多目的搭載母艦「北上改三」、出撃ッ！']
+  ];
+  for(const [api_no,code,anchor,period,api_title] of cases){
+    const task={api_no,api_title,api_category:10,api_state:2},row=query([task]).tasks[0];
+    assert.equal(row.code,code);assert.equal(row.period,period);assert.equal(row.category,'B');
+    assert.equal(new URL(row.source.url).hash,`#id-${anchor}`);
+    assert.deepEqual(targets[code],{title:api_title,page:'main',anchor:code});
+    assert.notEqual(query([{...task,api_title:'別任務'}]).tasks[0].code,code);
+  }
+  const [yamashiro,kita]=['By18','B217'].map(code=>query([live(code)]).tasks[0]);
+  assert.equal(yamashiro.goals.find(g=>g.map==='1-6').destinations[0].target,'N');
+  const typed=row=>row.rewards.choices.map(group=>group.map(item=>[item.kind,item.id,item.count,item.level||0]));
+  assert.deepEqual(typed(yamashiro),[[[13,33,2500,0],[13,1,12,0],[13,105,1,0]],[[13,104,2,0],[13,75,2,0],[13,57,2,0]]]);
+  assert.deepEqual(typed(kita),[[[13,64,1,0],[12,68,4,0],[12,58,1,5]],[[13,57,3,0],[12,494,1,2],[12,364,1,0]]]);
+  assert.deepEqual(yamashiro.rewards.resources.map(r=>[r.name,r.amount]),[['燃料',1000],['弹药',1000],['铝土',1000]]);
+  assert.deepEqual(kita.rewards.resources.map(r=>[r.name,r.amount]),[['燃料',1300],['弹药',1300],['钢材',1300]]);
+});
+
 test('overview includes observed sortie and expedition tasks with real destinations and phases',()=>{
   const result=query([live('B131'),live('Dw2'),live('2610B2'),live('B2',1),live('B2',3)]);
   const task=code=>result.tasks.find(row=>row.code===code);
@@ -138,7 +161,7 @@ test('game rewards distinguish observed resources, selections and unknown data',
 test('special quest rewards have the same semantic amounts in game choices and the local catalog',()=>{
   const {rewards}=require('../../../src/domain/quests/quest_overview');
   const read=(id,code)=>rewards({api_no:id},{},{code}).choices.flat();
-  const cases=[['B170',949,898,'战果',800,'ranking'],['B211',0,902,'装备栏位',2,'capacity'],['B214',0,912,'装备栏位',12,'capacity']];
+  const cases=[['B170',949,898,'战果',800,'ranking'],['B211',0,902,'装备栏位',2,'capacity'],['B216',1047,904,'装备栏位',4,'capacity'],['B214',0,912,'装备栏位',12,'capacity']];
   const catalog=require('../../../data/quests/rewards.json').quests||require('../../../data/quests/rewards.json');
   for(const [code,fallback,id,name,count,rewardType] of cases){
     const questId=catalog[code]?.id||fallback,local=read(questId,code).find(row=>row.rewardType===rewardType);
@@ -196,6 +219,8 @@ test('new preparation practices and factory task retain requirements and verifie
   assert.deepEqual(result.map(t=>t.code).sort(),['2611C1','2611C2','F144']);
   for(const code of ['2611C1','2611C2']){const row=result.find(t=>t.code===code);assert.equal(row.rewards.choices.length,2);assert.equal(row.goals[0].count,3);}
   const f=result.find(t=>t.code==='F144');assert.equal(f.category,'F');assert.equal(f.rewards.fixed[0].level,10);assert.equal(f.rewards.fixed[0].count,2);
+  assert.deepEqual(f.rewards.choices[0].map(item=>[item.name,item.count]),[['装备栏位',6],['61cm四連装(酸素)魚雷後期型',1],['高速建造材',28]]);
+  assert.equal(f.rewards.choices[0][0].rewardType,'capacity');
   assert.deepEqual(f.goals.map(g=>g.kind),['factoryEquip','factoryEquip','factoryDiscard','factoryPrepare']);
   assert(f.goals.every(g=>!g.key&&g.count===undefined&&g.destinations.length===0));
   const unmatched=listOverviewQuests({state:{},questState:{known:true,tasks:[{...seen[2],api_title:'不同任务'}]}}).tasks[0];
@@ -271,6 +296,20 @@ test('saury factory flagship alternatives enforce marriage and the first fleet',
   assert.equal(check(first.fleet,[{id:2}],1).status,'met');
   assert.equal(check(first.fleet,[{id:2}],2).status,'unmet');
   assert.equal(check(second.fleet,[{id:3}],1).status,'met');
+});
+
+test('reviewed rewards cover recent sorties, recurring exercises and the live seaplane quest',()=>{
+  const rows=query(['B205','B216','B218','By16','P313','P314','P315','P326'].map(code=>live(code))
+    .concat({api_no:915,api_title:'【期間限定任務】飛べ！世界の下駄履き機！',api_category:2,api_state:2})).tasks;
+  const reward=code=>rows.find(row=>row.code===code).rewards;
+  assert(rows.every(row=>row.rewards.reference));
+  assert.deepEqual(reward('2212B1').choices.map(group=>group.map(item=>item.id)),[[414,163,194],[304,367,57]]);
+  assert.deepEqual(reward('B205').choices.map(group=>group.length),[2,3]);
+  assert.equal(reward('B218').choices[1][1].level,10);assert.equal(reward('By16').choices[1][0].level,6);
+  assert.deepEqual(reward('P313').fixed.map(item=>item.id),[54,104]);
+  assert.deepEqual(reward('P314').fixed.map(item=>item.count),[3,1]);
+  assert.deepEqual(reward('P315').fixed.map(item=>item.id),[54,60]);
+  assert.deepEqual(reward('P326').choices.map(group=>group.length),[2,3]);
 });
 
 test('reference rewards are tied to known quest IDs and retain complete choices',()=>{

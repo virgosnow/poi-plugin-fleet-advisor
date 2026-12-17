@@ -1,8 +1,9 @@
 {
   "source": "https://wikiwiki.jp/kancolle/任務/新着任務",
-  "reviewedAt": "2026-11-12",
+  "reviewedAt": "2026-12-17",
   "quests": {
     "2611C1": {
+      "resources": [100, 200, 100, 200],
       "choices": [
         [
           {
@@ -29,6 +30,7 @@
           },
           {
             "name": "装备栏位",
+            "rewardType": "capacity",
             "count": 2
           }
         ]
@@ -36,6 +38,7 @@
       "id": 381
     },
     "2611C2": {
+      "resources": [0, 280, 280, 280],
       "choices": [
         [
           {
@@ -58,6 +61,7 @@
           },
           {
             "name": "装备栏位",
+            "rewardType": "capacity",
             "count": 1
           },
           {

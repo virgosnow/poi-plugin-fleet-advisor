@@ -14,7 +14,14 @@ function item(value){
   return {kind,...id!==undefined?{id}:{},count,...level>0?{level}:{}};
 }
 const rows={};
+// Per-record sources identify reviewed supplements, not upstream imports.
+const supplements=require('../../data/quests/rewards.json').quests;
 for(const quest of quests){
+  const reviewed=supplements[quest.code];
+  if(reviewed?.source&&quest.ids.includes(reviewed.id)){
+    rows[quest.code]=reviewed;
+    continue;
+  }
   // Practice uses P + game ID internally; the source uses its community C
   // number. Only import when that number is explicit in the reviewed source.
   const wikiId=quest.category==='C'?quest.source?.url?.match(/#id-(C[a-zA-Z0-9]+)$/)?.[1]:quest.code;

@@ -31,6 +31,16 @@ test('related quest count matches full results without reading fleet or equipmen
 });
 const codeList=answer=>answer.tasks.map(task=>task.code);
 
+test('2212B1 is offered only for a live matching task and checks the seaplane tender and two escorts',()=>{
+  const {state,add}=fixture(),q=require('../../../data/quests/limited/2022-seaplanes.json').quests[0];
+  const av=add(1,1,'水母',16),dd=add(2,2,'駆逐',2),de=add(3,3,'海防',1);
+  const task={api_no:915,api_category:2,api_title:q.title,api_state:2};
+  const read=(slots,mapId='2-3',live=task)=>query(state,slots,[],{mapId,questState:{known:true,tasks:[live]}}).tasks;
+  for(const area of ['1-4','2-3','2-4'])assert.equal(read([av,dd,de],area)[0].status,'met');
+  assert.equal(read([dd,av,de])[0].status,'unmet');assert.equal(read([av,dd])[0].status,'unmet');
+  assert.deepEqual(read([av,dd,de],'2-5'),[]);assert.deepEqual(read([],undefined,{...task,api_title:'別任務'}),[]);
+});
+
 test('By17 accepts either specified flagship, requires both ships and two destroyers',()=>{
   const {state,add}=fixture(),q=byCode.get('By17');
   const kita2=add(1,119,'北上改二',3),kita3=add(2,1071,'北上改三',3),oi=add(3,118,'大井改二',3);
@@ -39,6 +49,29 @@ test('By17 accepts either specified flagship, requires both ships and two destro
   for(const ships of [[kita2,oi,dd1,dd2],[kita3,oi,dd1,dd2],[oi,kita2,dd1,dd2],[oi,kita3,dd1,dd2]])assert.equal(evaluate(ships),'met');
   for(const ships of [[other,kita2,oi,dd1,dd2],[kita2,dd1,dd2],[oi,dd1,dd2],[kita2,oi,dd1]])assert.equal(evaluate(ships),'unmet');
   assert.deepEqual(q.goals.map(g=>[g.map,g.rankMin,g.count]),[['1-4','S',1],['2-1','S',1],['2-2','S',1],['2-3','S',1]]);
+});
+
+test('By18 needs 山城改二補, one and two escorts from separate groups, and arrival rather than a battle on 1-6',()=>{
+  const {state,add}=fixture(),q=byCode.get('By18');
+  const flagship=add(1,749,'山城改二補',10),earlier=add(2,412,'山城改二',10,{api_aftershipid:749});
+  const fuso=add(3,26,'扶桑',9),shigure=add(4,43,'時雨',2),mogami=add(5,70,'最上',5),michishio=add(6,97,'満潮',2);
+  const asagumo=add(7,413,'朝雲',2),yamagumo=add(8,414,'山雲',2);
+  const evaluate=slots=>evaluateFleetRequirements(q.fleet,state,slots,1).status;
+  for(const slots of [[flagship,fuso,mogami,michishio],[flagship,asagumo,yamagumo,shigure]])assert.equal(evaluate(slots),'met');
+  for(const slots of [[earlier,fuso,mogami,michishio],[fuso,flagship,mogami,michishio],[flagship,mogami,michishio,asagumo],
+    [flagship,fuso,shigure,mogami]])assert.equal(evaluate(slots),'unmet');
+  assert.deepEqual(q.goals.filter(g=>g.map!=='1-6'),['1-5','2-3','2-5','4-3'].map(map=>({kind:'bossWin',map,count:1,rankMin:'A'})));
+  assert.deepEqual(q.goals.find(g=>g.map==='1-6'),{kind:'reachGoal',map:'1-6',count:1});
+});
+
+test('B217 requires 北上改三 as flagship and two specified escorts for two S wins per map',()=>{
+  const {state,add}=fixture(),q=byCode.get('B217');
+  const flagship=add(1,1071,'北上改三',3),earlier=add(2,119,'北上改二',4,{api_aftershipid:1071});
+  const ushio=add(3,16,'潮',2),kashi=add(4,993,'樫',2),other=add(5,43,'時雨',2);
+  const evaluate=slots=>evaluateFleetRequirements(q.fleet,state,slots,1).status;
+  assert.equal(evaluate([flagship,ushio,kashi]),'met');
+  for(const slots of [[earlier,ushio,kashi],[ushio,flagship,kashi],[flagship,ushio,other]])assert.equal(evaluate(slots),'unmet');
+  assert.deepEqual(q.goals,['1-3','2-4','4-5'].map(map=>({kind:'bossWin',map,count:2,rankMin:'S'})));
 });
 
 test('B106 requires the exact Saratoga Mk.II flagship and one 6-5 boss S win',()=>{
@@ -444,17 +477,20 @@ test('Bm7 mapping conflicts require exact normalized title, for both numeric can
   }
 });
 
-test('other duplicate numeric IDs are disambiguated by title',()=>{
+test('B205 and By15 use distinct verified game IDs and reject mismatched titles',()=>{
   const {state,add}=fixture(),slots=[add(1,1,'甲',2)];
-  for(const code of ['B205','By15']){
-    const q=byCode.get(code),map=q.goals.find(g=>g.map&&g.map!=='any').map;
-    assert.equal(query(state,slots,[code],{mapId:map}).tasks[0].code,code);
+  for(const [code,id,other] of [['B205',1019,'By15'],['By15',1018,'B205']]){
+    const q=byCode.get(code),mapId=q.goals.find(g=>g.map&&g.map!=='any').map;
+    assert.deepEqual(q.ids,[id]);assert.equal(q.requireTitleMatch,true);
+    const match=title=>query(state,slots,[],{mapId,questState:{known:true,tasks:[{api_no:id,api_title:title,api_state:2}]}});
+    assert.deepEqual(codeList(match(q.title.replaceAll('!','！'))),[code]);
+    assert.deepEqual(codeList(match(byCode.get(other).title)),[]);
   }
 });
 
 test('imported scope and provenance are complete without raw page content',()=>{
-  assert.equal(DATA.quests.length,379);
-  assert.equal(DATA.quests.filter(q=>q.category==='B').length,274);
+  assert.equal(DATA.quests.length,380);
+  assert.equal(DATA.quests.filter(q=>q.category==='B').length,275);
   assert.equal(DATA.quests.filter(q=>q.category==='C').length,62);
   assert.equal(DATA.quests.filter(q=>q.category==='D').length,43);
   assert.ok(DATA.source.sources.every(source=>source.url&&source.sha256));

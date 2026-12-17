@@ -9,7 +9,7 @@
   "quests": {
     "By17": {
       "id": 1050,
-      "source": "https://zekamashi.net/kancolle-kouryaku/daikyuusentai-zensen/",
+      "source": "https://wikiwiki.jp/kancolle/任務/新着任務#id-2609B1",
       "resources": [300, 300, 300, 0],
       "fixed": [],
       "choices": [
@@ -23,6 +23,113 @@
           {"kind": 13, "id": 57, "name": "勋章", "count": 1},
           {"kind": 13, "id": 94, "name": "新型兵装资材", "count": 2}
         ]
+      ]
+    },
+    "By18": {
+      "id": 1051,
+      "source": "https://wikiwiki.jp/kancolle/任務/新着任務#id-2609B2",
+      "resources": [1000, 1000, 0, 1000],
+      "fixed": [],
+      "choices": [
+        [
+          {"kind": 13, "id": 33, "name": "钢材", "count": 2500},
+          {"kind": 13, "id": 1, "count": 12},
+          {"kind": 13, "id": 105, "name": "格納庫増設", "count": 1}
+        ],
+        [
+          {"kind": 13, "id": 104, "name": "工厂资源", "count": 2},
+          {"kind": 13, "id": 75, "name": "新型炮熕兵装资材", "count": 2},
+          {"kind": 13, "id": 57, "name": "勋章", "count": 2}
+        ]
+      ]
+    },
+    "B217": {
+      "id": 1052,
+      "source": "https://wikiwiki.jp/kancolle/任務/出撃任務#id-B217",
+      "resources": [1300, 1300, 1300, 0],
+      "fixed": [],
+      "choices": [
+        [
+          {"kind": 13, "id": 64, "name": "补强增设", "count": 1},
+          {"kind": 12, "id": 68, "name": "大発動艇", "count": 4},
+          {"kind": 12, "id": 58, "name": "61cm五連装(酸素)魚雷", "count": 1, "level": 5}
+        ],
+        [
+          {"kind": 13, "id": 57, "name": "勋章", "count": 3},
+          {"kind": 12, "id": 494, "name": "特大発動艇+チハ", "count": 1, "level": 2},
+          {"kind": 12, "id": 364, "name": "甲標的 丁型改(蛟龍改)", "count": 1}
+        ]
+      ]
+    },
+    "B205": {
+      "id": 1019,
+      "source": "https://wikiwiki.jp/kancolle/任務/出撃任務#id-B205",
+      "resources": [1300, 1300, 1300, 0],
+      "fixed": [],
+      "choices": [
+        [{"kind": 12, "id": 329, "count": 2}, {"kind": 12, "id": 530, "count": 1}],
+        [{"kind": 13, "id": 78, "count": 1}, {"kind": 13, "id": 75, "count": 6}, {"kind": 13, "id": 4, "count": 10}]
+      ]
+    },
+    "B216": {
+      "id": 1047,
+      "source": "https://wikiwiki.jp/kancolle/任務/出撃任務#id-B216",
+      "resources": [1943, 0, 2026, 0],
+      "fixed": [],
+      "choices": [
+        [{"kind": 13, "id": 64, "count": 1}, {"kind": 13, "id": 904, "count": 1}, {"kind": 13, "id": 104, "count": 4}],
+        [{"kind": 13, "id": 94, "count": 4}, {"kind": 12, "id": 575, "count": 1}, {"kind": 13, "id": 78, "count": 2}]
+      ]
+    },
+    "B218": {
+      "id": 1053,
+      "source": "https://wikiwiki.jp/kancolle/任務/出撃任務#id-B218",
+      "resources": [2026, 1941, 0, 0],
+      "fixed": [],
+      "choices": [
+        [{"kind": 13, "id": 104, "count": 3}, {"kind": 13, "id": 3, "count": 28}, {"kind": 12, "id": 47, "count": 3}],
+        [{"kind": 13, "id": 94, "count": 3}, {"kind": 12, "id": 63, "count": 1, "level": 10}, {"kind": 13, "id": 57, "count": 3}]
+      ]
+    },
+    "By16": {
+      "id": 1045,
+      "source": "https://wikiwiki.jp/kancolle/任務/出撃定期#id-By16",
+      "resources": [1945, 1946, 0, 0],
+      "fixed": [],
+      "choices": [
+        [{"kind": 13, "id": 104, "count": 5}, {"kind": 13, "id": 100, "count": 3}, {"kind": 13, "id": 3, "count": 88}],
+        [{"kind": 12, "id": 379, "count": 1, "level": 6}, {"kind": 12, "id": 573, "count": 1}, {"kind": 13, "id": 57, "count": 5}]
+      ]
+    },
+    "P313": {
+      "id": 313,
+      "source": "https://wikiwiki.jp/kancolle/任務/新着任務#id-Cs1",
+      "resources": [1000, 0, 300, 0],
+      "fixed": [{"kind": 13, "id": 54, "count": 1}, {"kind": 13, "id": 104, "count": 1}],
+      "choices": []
+    },
+    "P314": {
+      "id": 314,
+      "source": "https://wikiwiki.jp/kancolle/任務/演習任務#id-Cs2",
+      "resources": [300, 1000, 0, 0],
+      "fixed": [{"kind": 13, "id": 1, "count": 3}, {"kind": 13, "id": 54, "count": 1}],
+      "choices": []
+    },
+    "P315": {
+      "id": 315,
+      "source": "https://wikiwiki.jp/kancolle/任務/演習任務#id-Cs3",
+      "resources": [0, 0, 1000, 300],
+      "fixed": [{"kind": 13, "id": 54, "count": 1}, {"kind": 13, "id": 60, "count": 1}],
+      "choices": []
+    },
+    "P326": {
+      "id": 326,
+      "source": "https://wikiwiki.jp/kancolle/任務/演習任務#id-Cs7",
+      "resources": [0, 300, 0, 1000],
+      "fixed": [],
+      "choices": [
+        [{"kind": 13, "id": 54, "count": 1}, {"kind": 13, "id": 3, "count": 8}],
+        [{"kind": 13, "id": 60, "count": 1}, {"kind": 12, "id": 42, "count": 1}, {"kind": 12, "id": 68, "count": 1}]
       ]
     },
     "B3": {
