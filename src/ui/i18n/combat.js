@@ -3,6 +3,7 @@
 module.exports={
   "zhCN": {
     "combat.enroute": "道中大破撤退率",
+    "combat.escortArrival": "{node}→N 仅僚舰大破仍抵达",
     "combat.shipHeavy": "道中各舰大破率",
     "combat.shipBranch": "参考分支 {path}",
     "combat.shipPosition": "第 {position} 舰",
@@ -35,6 +36,7 @@ module.exports={
   },
   "ja": {
     "combat.enroute": "道中大破撤退率",
+    "combat.escortArrival": "{node}→N 随伴艦のみ大破で到達",
     "combat.shipHeavy": "各艦の道中大破率",
     "combat.shipBranch": "参考分岐 {path}",
     "combat.shipPosition": "第 {position} 艦",
@@ -90,6 +92,7 @@ module.exports={
   },
   "zhTW": {
     "combat.enroute": "道中大破撤退率",
+    "combat.escortArrival": "{node}→N 僅僚艦大破仍抵達",
     "combat.shipHeavy": "道中各艦大破率",
     "combat.shipBranch": "參考分歧 {path}",
     "combat.shipPosition": "第 {position} 艦",

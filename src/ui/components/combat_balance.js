@@ -80,6 +80,7 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[]}={}){
         h('span',null,t('combat.referenceCases')),Number.isSafeInteger(sampleCount)&&sampleCount>0?
           h('span',{className:'paa-balance-samples'},t('combat.sampleCount',{count:sampleCount})):null):null,
       summaryRow(t('combat.enroute'),stopped),
+      journeys?.terminalExit?summaryRow(t('combat.escortArrival',{node:journeys.terminalExit}),rate(journeys.escortArrivals,sampleCount)):null,
       shipRisks.length?h('div',{className:'paa-balance-ship-risks'},
         ...shipRisks.map(entry=>h('div',{className:'paa-balance-ship-row',key:entry.shipId},
           h('span',{className:'paa-balance-ship-name',title:shipNames.get(entry.shipId)||t('combat.shipPosition',{position:entry.index+1})},shipNames.get(entry.shipId)||t('combat.shipPosition',{position:entry.index+1})),

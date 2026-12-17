@@ -106,6 +106,10 @@ test('route details show the simulation count once and retreat risk per departur
   const v=render.renderDetails(h,{diagnostics:{journeys:{samples:32,completed:0,stoppedBeforeTarget:32},nodes:[]}});
   assert.equal(text(v.children[0]),'模拟结果32 次道中大破撤退率100.0%');
 });
+test('transport stops and terminal escort damage are distinct per-departure outcomes',()=>{
+  const v=render.renderDetails(h,{diagnostics:{journeys:{samples:100,completed:81,stoppedBeforeTarget:19,terminalExit:'D',escortArrivals:6},nodes:[]}});
+  assert.match(text(v.children[0]),/道中大破撤退率19\.0%.*D→N 仅僚舰大破仍抵达6\.0%/);
+});
 test('route details show each damaged ship and its own scenario fraction',()=>{
   const diagnostics={journeys:{samples:32,stoppedBeforeTarget:10},representativePath:['A','C'],branches:[{}],
     enrouteSevere:[{shipId:1,count:4},{shipId:2,count:9},{shipId:3,count:0},{shipId:4,count:33}],nodes:[]};

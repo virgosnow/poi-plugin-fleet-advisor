@@ -66,6 +66,13 @@ function chooseMixedFormation(prep,{fuel=1,ammo=1,nodeId='',target=false,withFor
   return Number.isFinite(candidates[0].score)?candidates[0].candidate:prep;
 }
 function laterBattleExists(path,pathStep,nodes){return path.slice(pathStep+1).some(id=>nodes.has(id));}
+// Only the fixed B/D -> N exits on 1-6 have this verified exception. Never
+// infer it just because a simulated path happens to end after a battle.
+function transportExit(map,path){
+  if(map.area!=='1-6'||path.at(-1)!=='N'||map.nodes.N?.kind!=='resources')return null;
+  const from=path.at(-2),rules=routeData.getRoute(map.area);
+  return rules.terminalNodes.includes('N')&&rules.fixedEdges?.[from]==='N'?from:null;
+}
 function spottingAtNode(store,targets,losses,step,context){
   const power=step?.before&&Number.isFinite(step.before.min)&&Number.isFinite(step.before.max)?(step.before.min+step.before.max)/2:null;
   const state=power!==null&&step.required?(power>=step.required.supremacy?'supremacy':power>=step.required.superiority?'superiority':null):null;
@@ -484,7 +491,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   const attackableSteps=prepared.filter(step=>step.prep.kind!=='aerialRaid').length;
   if(!attackableSteps)return unknown('所选路线只有空袭，缺少可比较的交战节点',threats);
   if(series?.prefix)shareOpeningSteps(series.prefix,chosen.path.nodes,fleet,prepared);
-  const context={fleet,steps:prepared,path:chosen.path.nodes,branchUncertain:!_singleBranch&&candidates.length>1,
+  const context={fleet,steps:prepared,path:chosen.path.nodes,terminalExit:transportExit(map,chosen.path.nodes),branchUncertain:!_singleBranch&&candidates.length>1,
     refineNodeThreats:evidence.paths.length===1&&series?.includeThreats!==false,supplyEstimates:supplyTracker.estimates,threats,warnings,
     samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,now,timeMs};
   series?.runs.set(branch,context);
@@ -507,7 +514,7 @@ function shareOpeningSteps(prefix,path,fleet,steps){
     step.shared=entry.results;
   }
 }
-function simulatePrepared({fleet,steps,path,branchUncertain,refineNodeThreats,supplyEstimates,threats,warnings:initialWarnings,
+function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineNodeThreats,supplyEstimates,threats,warnings:initialWarnings,
   samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,now,timeMs},seed,start){
   const warnings=new Set(initialWarnings);
   const prepared=steps.map(step=>({...step,observed:{visits:0,sVictories:0,severe:0,loss:0,enemyLoss:0,damage:step.enemies.map(()=>0)}}));
@@ -608,12 +615,16 @@ function simulatePrepared({fleet,steps,path,branchUncertain,refineNodeThreats,su
       step.observed.severe+=Number(result.severe);
       result.damageByEnemy.forEach((damage,i)=>{const index=variant?variant.damageIndices[i]:i;
         if(index>=0&&Number.isFinite(damage))step.observed.damage[index]+=damage;});
-      // Count each severely damaged ship at the retreat point once per
-      // departure. Multiple ships can be damaged in the same scenario.
-      // Damage after a fought target battle is not an en-route retreat.
-      if(result.severe&&(step!==targetBattle||result.stopped))
-        fleet.forEach((ship,i)=>{if(hp[i]<=ship.hp*.25)enrouteSevere[i].count++;});
-      if(result.severe){stopped=true;break;}
+      if(result.severe){
+        if(step!==targetBattle||result.stopped)
+          fleet.forEach((ship,i)=>{if(hp[i]<=ship.hp*.25)enrouteSevere[i].count++;});
+        // Still record every taiha. Only a newly damaged escort on the
+        // confirmed final leg can finish without another combat encounter.
+        const escortOnly=step.id===terminalExit&&step===prepared.at(-1)&&!result.stopped&&
+          hp[0]>fleet[0].hp*.25&&hp.every(value=>value>0)&&hp.some((value,i)=>value<=fleet[i].hp*.25);
+        if(escortOnly)step.observed.escortArrivals=(step.observed.escortArrivals||0)+1;
+        stopped=!escortOnly;break;
+      }
     }
     // A route assessment must not credit a failed journey as a successful
     // one merely because it damaged the enemy before retreating. Keep the
@@ -676,7 +687,9 @@ function simulatePrepared({fleet,steps,path,branchUncertain,refineNodeThreats,su
   }
   // These are the existing bounded scenario observations, not actual damage
   // forecasts or event probabilities. Unvisited nodes have no average.
-  const diagnostics={journeys:{samples:ran,completed,stoppedBeforeTarget},enrouteSevere,target:targetResults,
+  const terminal=terminalExit&&prepared.at(-1).id===terminalExit?prepared.at(-1):null;
+  const diagnostics={journeys:{samples:ran,completed,stoppedBeforeTarget,
+    ...(terminal?{terminalExit,escortArrivals:terminal.observed.escortArrivals||0}:{})},enrouteSevere,target:targetResults,
     ...(branchUncertain?{branchUncertain:true,representativePath:path}:{}),
     supplyEstimates,nodes:prepared.map(step=>({id:step.id,kind:step.prep.kind,...(step.prep.formationCompared?{formation:step.prep.ownFormation}:{}),supplyBefore:step.supplyBefore,
     visits:step.observed.visits,severe:step.observed.severe,

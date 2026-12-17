@@ -111,15 +111,23 @@ test('a whirlpool keeps numeric before-battle supply on subsequent route nodes',
     assert.equal(result.diagnostics.supplyEstimates[0].radarShips,0);
   }finally{if(old)map.nodes.W=old;else delete map.nodes.W;}
 });
-test('1-6 noncombat destination keeps two distinct evaluated enroute threats',()=>{
-  const f=fixture({count:6,type:2,fire:50,torpedo:50,armor:20,hp:35});
+function transportFleet(count=6){
+  const f=fixture({count,type:2,fire:50,torpedo:50,armor:20,hp:35});
   for(const ship of f.scheme.ships){
     Object.assign(f.store.const.$ships[ship.id],{api_ctype:0,api_aftershipid:'0'});
     f.store.info.ships[ship.id].api_taisen=[60,60];
   }
   const names=[['深海棲艦戦 Mark.II',6],['深海棲艦攻 Mark.II',8],['深海棲艦爆 Mark.II',7],
-    ['深海棲艦爆',7],['深海棲艦攻',8],['深海棲艦戦',6],['深海ソナー Mk.II',14]];
+    ['深海棲艦爆',7],['深海棲艦攻',8],['深海棲艦戦',6],['深海ソナー Mk.II',14],
+    ['水上レーダ― Mark.I',12],['深海猫艦戦',6],['深海地獄艦爆',7],['深海復讐艦攻',8]];
   names.forEach(([name,type],i)=>{f.store.const.$equips[200+i]={api_id:200+i,api_name:name,api_type:[0,0,type],api_baku:type===7?6:0,api_raig:type===8?6:0};});
+  return f;
+}
+function transportProfile(path){
+  return {...previewForMap('1-6',{target:'N',paths:[[...path]]}),referenceOnly:false,selectedPathsVerified:true,incomplete:false,truncated:false};
+}
+test('1-6 noncombat destination keeps two distinct evaluated enroute threats',()=>{
+  const f=transportFleet();
   const option=plans.recommendedOptions('1-6','N').find(row=>row.name==='下路水雷护航流');
   const map=previewForMap('1-6',{target:'N',paths:plans.optionPaths(option)}),p={...map,referenceOnly:false,selectedPathsVerified:true,incomplete:false,truncated:false};
   const result=assess(f,p,{route:{area:'1-6',targetNodes:['N']}});
@@ -132,6 +140,27 @@ test('1-6 noncombat destination keeps two distinct evaluated enroute threats',()
     assert.deepEqual(enemy.mechanisms,sameNode.mechanisms);
   }
   assert(!result.reasons.some(reason=>reason.includes('N 点弹药消耗')));
+});
+test('1-6 distinguishes new escort damage on the fixed terminal exit from an actual stop',t=>{
+  const battle=require('../../../src/domain/combat/combat_battle'),f=transportFleet();
+  let hit,ship,stopped;
+  t.mock.method(battle,'runScenario',(prep,rng,options)=>{
+    const ownHp=prep.allies.map(s=>s.initialHp),severe=prep.nodeId===hit;
+    if(severe)ownHp[ship]=1;
+    return {status:'estimated',ownHp,enemyHp:prep.foes.map(()=>1),severe,stopped:severe&&stopped,
+      enemyLost:0,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  for(const [path,earlier] of [['AEGFBN','F'],['CHKMLIDN','I']]){
+    const p=transportProfile(path),last=path.at(-2);
+    for(const [node,index,blocked,completed] of [[last,1,false,32],[earlier,1,false,0],[last,0,false,0],[last,1,true,0]]){
+      hit=node;ship=index;stopped=blocked;
+      const result=assess(f,p);assert.equal(result.status,'estimated',result.reasons?.join('；'));
+      const d=result.diagnostics;
+      assert.deepEqual(d.journeys,{samples:32,completed,stoppedBeforeTarget:32-completed,terminalExit:last,escortArrivals:completed});
+      assert.equal(d.enrouteSevere[ship].count,32);assert.equal(d.nodes.find(n=>n.id===node).severe,32);
+      if(node===earlier)assert.equal(d.nodes.at(-1).visits,0);
+    }
+  }
 });
 test('the same real 1-1 route distinguishes strong and weak synthetic fleets',()=>{
   const p=profile('1-1','雷巡流');
