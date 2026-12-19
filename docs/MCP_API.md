@@ -57,7 +57,7 @@ Omitting `slots` keeps the observed normal equipment. Providing `slots` defines 
 
 #### Manual constraints
 
-`fixedShipIds` requires those hulls to be included; it does not specify positions. `excludedShipIds` prevents inclusion. They cannot overlap. Automatic filters come from the independent sortie/expedition settings; manual hulls override soft filters, while actual availability and legal equipment allocation are still checked. `planningOnly` means the result is not currently executable merely because recommendation succeeded.
+`fixedShipIds` requires those hulls to be included; it does not specify positions. `excludedShipIds` prevents inclusion. They cannot overlap. Automatic filters come from the independent sortie, practice and expedition settings; manual hulls override soft filters, while actual availability and legal equipment allocation are still checked. `planningOnly` means the result is not currently executable merely because recommendation succeeded.
 
 `heldSlots` is a position-indexed array of up to six entries. Preserve holes with `null`. A row has `id`, optional `pin`, `slots` (up to five instance IDs / `-1` / `null`), `ex`, and `keep`. `pin:true` retains the hull in this position. `keep` keys are `"0"`–`"4"` or `"ex"`, with value `true`; these also retain the hull/position. A retained value `-1` deliberately leaves that slot empty. Retained equipment must exist, be equippable, and must not be claimed twice. Rows without pin/keep are not manual constraints.
 
@@ -100,6 +100,8 @@ All successful tool calls return data in MCP `result.structuredContent`; `conten
 | `query_useitems` | snapshotId, synced, total, items (catalog id, game name, count), nextCursor; null count means unknown. Without ids, lists observed entries; explicit ids include zero-count items when inventory is available. Does not include resources stored separately by poi. |
 | `query_fleets` | items: number, exists, ids, state, mission, remaining/returnAt, composition, totals, signals, issues, unknown |
 | `query_fleet_presets` | synced, items: id, name, ids |
+| `query_practice_opponents` | known, listUpdatedAt, opponents with opponentIndex, rank, fleetUpdatedAt, ships (masterId, name, level) |
+| `recommend_practice_fleet` | scheme, planningOnly, ownFormation, forecast, training (samples, winRate, saRate, flagshipId, flagshipMvpRate, flagshipExpectedXp) |
 | `query_fleet_status` | source, heading, scheme, ships (equipment, aircraft, stats, badges), metrics, speed, expedition, bonusPercent, warnings; candidate statsSource labels observed raw stats |
 | `query_ships` / `query_equipment` | snapshotId, total, items, nextCursor |
 | `query_equipment_options` | shipId, slot, currentItemId, items: instanceId/id, masterId, count, category, stars/improvement, proficiency, current, statsText; use another owned instance when equipping multiple copies |
@@ -125,6 +127,10 @@ Arrival excludes retreat/battle outcomes. `arrival` describes selected/merged ro
 Expedition `eligible` and `greatSuccess` are separate. Recommendations may include unsupplied ships if all other requirements are met; their actual `evaluation.eligible` remains false and `checks` reports the failed `resupply` condition until the ships are supplied. `income.rows[].net/greatNet` deduct fuel/ammo supply; catalog reference income is not the proposed fleet's income. Recommendation defaults to `goal=great`; supply assumptions and uncertain probabilities remain explicit. The saved expedition borrowing setting applies independently of sortie: when disabled, only warehouse equipment and equipment on the candidate fleet are available. A recommendation may be prepared for an away destination fleet, but excludes ships and equipment currently on expedition; preview and execution still require the real destination fleet to be available.
 
 ### Workflows
+
+For practice, call `query_practice_opponents` with a fresh snapshot. Use an `opponentIndex` from that response and the same `snapshotId` in `recommend_practice_fleet`. Player names, comments and account IDs are omitted. If the list or a fleet is missing, wait for normal synchronization and take a new snapshot. Neither call requests data from the game.
+
+For example, `{"snapshotId":"<snapshotId>","opponentIndex":1,"heldSlots":[{"id":1234}]}` fixes owned ship 1234 as flagship. Practice entries default to pinned positions. Use `pin:false` for a replaceable ship and `keep` to retain a particular item or empty slot. The recommendation uses the player's practice filters. S/A/B count as wins. Rates are fractions over all simulated battles. The MVP rate counts battles where the flagship survives and receives MVP. Unknown forecasts return null training metrics. Expected XP incorporates the simulated rank and MVP bonuses, with zero XP on a simulated sinking.
 
 Monthly expedition fitting adjusts unlocked equipment against firepower, anti-air, ASW and LoS deficits, including bounded joint exchanges of scarce items. It reserves mandatory drums and manual slots, allocates owned available instances, and checks dispatch attributes again after reward fitting. Evaluation removes original raw/blue bonuses before adding the candidate outfit, uses expedition-specific improvement rules, and uses full aircraft capacity. Unresolved aircraft contributions use a conservative lower bound: a total check with `estimated=true` reports that bound in `left`, explains it in `detail`, and is satisfied only when the bound itself meets `right`. These are dispatch stats, not combat power or formula-33 LoS.
 
@@ -337,6 +343,32 @@ Effect: **read-only**.
 | `snapshotId` | uuid | yes | Immutable snapshot ID from create_snapshot. Sliding TTL: 15 minutes. |
 | `scheme` | object | yes | — |
 | `conditions` | object | no | — |
+
+#### `fleet_advisor_query_practice_opponents`
+
+List already observed practice opponents by snapshot-local opponentIndex (1 to 5). Includes public hulls, levels, last observed rank and timestamps in milliseconds. Null ships means details are unavailable. Never refreshes the game.
+
+Effect: **read-only**.
+
+| Parameter | Type / allowed values | Required | Meaning / constraints |
+| --- | --- | --- | --- |
+| `snapshotId` | uuid | yes | Immutable snapshot ID from create_snapshot. Sliding TTL: 15 minutes. |
+
+#### `fleet_advisor_recommend_practice_fleet`
+
+Recommend a practice fleet against a synced opponent from the same snapshot. Uses saved practice settings. Returns scheme, forecast, and training with winRate (S/A/B), saRate, flagshipMvpRate and flagshipExpectedXp. Rates are fractions estimated with assumed enemy equipment. No game action.
+
+Effect: **read-only**.
+
+| Parameter | Type / allowed values | Required | Meaning / constraints |
+| --- | --- | --- | --- |
+| `snapshotId` | uuid | yes | Immutable snapshot ID from create_snapshot. Sliding TTL: 15 minutes. |
+| `opponentIndex` | integer | yes | From query_practice_opponents on this snapshot. minimum=1; maximum=5 |
+| `fleet` | integer | no | Observed/destination fleet number, 1-based. minimum=1; maximum=4 |
+| `capacity` | integer | no | Fleet size, default 6. minimum=1; maximum=6 |
+| `heldSlots` | array<null or object> | no | Position-indexed practice draft. Use null holes. Each ship defaults to pinned at that position. Set pin=false for an automatic choice. A kept equipment slot also pins the ship. maxItems=6 |
+| `trainingShipIds` | array<integer> | no | Preferred owned ship IDs. More than six restricts selection to this pool. |
+| `questCodes` | array<string> | no | maxItems=10 |
 
 #### `fleet_advisor_query_expeditions`
 

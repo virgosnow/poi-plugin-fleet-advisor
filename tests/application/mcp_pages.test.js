@@ -106,6 +106,42 @@ test('battle event polling forwards only an optional cursor and bounded limit wi
     {limit:0},{limit:101},{limit:1.5},{limit:'20'}])
     assert.throws(()=>invokeTool(mock,name,args),e=>e.code==='INVALID_QUERY');
 });
+test('practice MCP uses immutable observed opponents and never forwards identity or game actions',async t=>{
+  const data=store(),s=service(t,data);
+  const query=snapshotId=>invokeTool(s,'fleet_advisor_query_practice_opponents',{snapshotId});
+  const recommend=args=>invokeTool(s,'fleet_advisor_recommend_practice_fleet',args);
+  const missing=s.createSnapshot().snapshotId;
+  assert.equal(query(missing).known,false);
+  await assert.rejects(recommend({snapshotId:missing,opponentIndex:1}),{code:'STORE_NOT_READY'});
+  data.practiceState={known:true,listUpdatedAt:12,opponents:[
+    {index:1,id:1234567,name:'private',comment:'private',rank:'A',ships:[{masterId:1,level:50}],fleetUpdatedAt:13},
+    {index:2,ships:null}]};
+  const snapshotId=s.createSnapshot().snapshotId,args={snapshotId,opponentIndex:1,heldSlots:[{id:1}],trainingShipIds:[2]};
+  data.practiceState.opponents[0].ships[0].level=90;
+  const list=query(snapshotId);
+  assert.deepEqual(list.opponents[0],{opponentIndex:1,rank:'A',fleetUpdatedAt:13,
+    ships:[{masterId:1,level:50,name:data.const.$ships[1].api_name}]});
+  list.opponents[0].ships[0].level=10;
+  assert.equal(query(snapshotId).opponents[0].ships[0].level,50);
+  assert(!JSON.stringify(s.snapshots.get(snapshotId).practice).includes('private'));
+  await assert.rejects(recommend({...args,opponentIndex:2}),{code:'STORE_NOT_READY'});
+  await assert.rejects(recommend({...args,opponentIndex:3}),{code:'INVALID_QUERY'});
+  await assert.rejects(recommend({...args,heldSlots:[{id:1},{id:1}]}),{code:'INVALID_QUERY'});
+  for(const extra of [{opponent:{}},{settings:{}},{execute:true},{opponentIndex:0},{heldSlots:[{id:1,holdPosition:false}]}])
+    assert.throws(()=>recommend({...args,...extra}),{code:'INVALID_QUERY'});
+  let input;
+  s.recommendations.run=async(method,store,args)=>{
+    assert.equal(method,'recommendPracticeFleet');input=args;
+    return {scheme:{fleet:1,ships:[{id:1}]},planningOnly:false,practiceCombat:{
+      ownFormation:'lineAhead',forecast:{status:'estimated'},training:{flagshipMvpRate:.5},fingerprint:'private'}};
+  };
+  const result=await recommend(args);
+  assert.equal(input.slots[0].pin,true);assert.equal(input.opponent.ships[0].level,50);
+  assert.deepEqual(input.settings,s.getRecommendationFilters().practice);
+  assert.equal(input.includeForecast,true);assert.equal(result.training.flagshipMvpRate,.5);
+  assert(!JSON.stringify(result).includes('private'));
+  assert.equal(query(s.createSnapshot().snapshotId).opponents[0].ships[0].level,90);
+});
 test('HTTP tool validation and catalog reject old names, unknown arguments and conflicting scheme sources',()=>{
   assert.deepEqual(new Set(TOOL_DEFS.map(t=>t.name)),new Set(Object.keys(METHODS)));
   const sid='11111111-1111-4111-8111-111111111111';let calls=0;
@@ -182,7 +218,7 @@ test('all read-only MCP tools have a reproducible complete Markdown parameter re
   const generator=require('../../tools/dev/generate-mcp-reference');
   const doc=fs.readFileSync(path.join(__dirname,'../../docs/MCP_API.md'),'utf8');
   assert.equal(doc.slice(doc.indexOf(generator.marker)),generator.reference());
-  assert.equal(TOOL_DEFS.length,22);assert(TOOL_DEFS.every(tool=>tool.readOnly));
+  assert.equal(TOOL_DEFS.length,24);assert(TOOL_DEFS.every(tool=>tool.readOnly));
   for(const tool of TOOL_DEFS)assert(doc.includes('\n#### `'+tool.name+'`\n'));
 });
 test('two independent HTTP clients query, recommend and refit without write tools',async t=>{
@@ -205,7 +241,7 @@ test('two independent HTTP clients query, recommend and refit without write tool
   };
   const a=client(),b=client();
   for(const c of [a,b])await c.rpc('initialize',{protocolVersion:'2026-07-28',capabilities:{},clientInfo:{name:'offline-test',version:'1'}});
-  assert.equal((await a.rpc('tools/list')).tools.length,22);
+  assert.equal((await a.rpc('tools/list')).tools.length,24);
   const resource=(await b.rpc('resources/list')).resources[0];
   assert.equal(JSON.parse((await b.rpc('resources/read',{uri:resource.uri})).contents[0].text).version,'2');
   const {snapshotId}=await a.tool('create_snapshot'),args={snapshotId};

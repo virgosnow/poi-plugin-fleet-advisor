@@ -23,6 +23,11 @@ const mapArgs={area:str('Normal map ID, e.g. 5-2.',{pattern:'^[1-7]-[1-6]$'}),
     phase:enumOf(['gauge1','gauge2','gauge3','gimmick'],'Optional gauge phase. Evaluation and fleet recommendations default to the observed stage, or phase 1 planning if unknown. Set phase to plan another stage; fleet recommendations search only that stage. An explicit routeKey can identify its own stage.'),
   routeKey:str('Exact query_normal_map.routes[].key, including merged branches and speed strategies.')};
 const constraints={fleet,fixedShipIds:ids,excludedShipIds:{type:'array',uniqueItems:true,items:int(1)},heldSlots};
+const practiceSlots={type:'array',maxItems:6,description:'Position-indexed practice draft. Use null holes. Each ship defaults to pinned at that position. Set pin=false for an automatic choice. A kept equipment slot also pins the ship.',
+  items:{oneOf:[{type:'null'},object({id:int(1),pin:bool('Retain hull and position, default true.'),
+    slots:{type:'array',maxItems:5,items:nullableItem},ex:nullableItem,
+    keep:object(Object.fromEntries(['0','1','2','3','4','ex'].map(k=>[k,{type:'boolean',const:true}])))
+  },['id'])]}};
 const airGoal=enumOf(['ignore','superiority','supremacy'],'MCP default superiority. Known Boss routes with air raids can use node-specific priorities, including raid parity and friendly/enemy combat needs. A six-submarine 2-3 fleet prioritizes torpedoes. Actual air status is reported separately; explicit supremacy remains prioritized. Estimates are not combat guarantees.');
 const goal=enumOf(['success','great','shelling','aviation','asw','torpedo'],'success: meet dispatch requirements, prefer unsparkled automatic hulls while considering resource cost, and optimize net income; spare slots may hold drums that improve great-success probability. great: prioritize estimated great-success probability. Missions 33/34 also accept shelling, aviation, asw, or torpedo. Manual hulls/equipment remain fixed.');
 const paging={snapshotId,limit:int(1,100,'Default 50.'),cursor:str('Opaque nextCursor; retain all other query arguments when paging.')};
@@ -52,6 +57,12 @@ const TOOL_DEFS=Object.freeze([
     {snapshotId,shipId:int(1),slot,scheme:schemeSchema,search:str('Name/category search.')},['snapshotId','shipId','slot']),
   tool('evaluate_fleet','Validate candidate structure, instance availability, equipment, air-power range, LoS, speed and opening ASW. For routing and route-loss air estimates use evaluate_normal_route.',
     {snapshotId,...source,conditions:object({enemyAirPower:int(0),los:object({coefficient:int(1,4),minimum:{type:'number',minimum:0},maximum:{type:'number',minimum:0}},['coefficient'])})},['snapshotId','scheme']),
+  tool('query_practice_opponents','List already observed practice opponents by snapshot-local opponentIndex (1 to 5). Includes public hulls, levels, last observed rank and timestamps in milliseconds. Null ships means details are unavailable. Never refreshes the game.',{snapshotId},['snapshotId']),
+  tool('recommend_practice_fleet','Recommend a practice fleet against a synced opponent from the same snapshot. Uses saved practice settings. Returns scheme, forecast, and training with winRate (S/A/B), saRate, flagshipMvpRate and flagshipExpectedXp. Rates are fractions estimated with assumed enemy equipment. No game action.',
+    {snapshotId,opponentIndex:int(1,5,'From query_practice_opponents on this snapshot.'),fleet,capacity:int(1,6,'Fleet size, default 6.'),heldSlots:practiceSlots,
+      trainingShipIds:{type:'array',items:int(1),uniqueItems:true,description:'Preferred owned ship IDs. More than six restricts selection to this pool.'},
+      questCodes:{type:'array',items:str('Practice quest code.',{minLength:1,maxLength:24}),uniqueItems:true,maxItems:10}},
+    ['snapshotId','opponentIndex']),
   tool('query_expeditions','Read requirements, rewards, duration, unlock/completion/running state and reference net hourly income. evaluate_expedition calculates candidate income and identifies reference repair costs.',
     {snapshotId,missionId:int(1),search:str('Number/name/duration/resource search.'),sort:enumOf(['number','short','long','fuel','ammo','steel','bauxite'],'Default number; resources sort by reference net hourly income.')},['snapshotId']),
   tool('evaluate_expedition','Evaluate observed fleet (default 2) or an inline scheme: dispatch checks, estimated great-success probability and success/great net rewards after resupply. For combat expeditions income.repair describes a reference damage scenario, not an expected loss; net rows subtract its fuel/steel cost when known. repair.time estimates additional summed dock occupancy, not elapsed time or actual damage. For Southern Area (5-x) support missions 33 (route) and 34 (boss), support reports type and estimated base arrivalPercent; greatSuccess and income are null. Does not dispatch.',

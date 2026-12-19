@@ -496,7 +496,7 @@ class FleetAdvisorService {
       capabilities:{snapshot:true,preview:false,execute:false,structuralEvaluation:true,numericEvaluation:true,
         numericMetrics:['airPower','lineOfSight','speed','openingASW'],route:true,eventRoutes:false,
         normalRouteBranches:true,normalRouteAirControl:true,
-        normalFleetRecommendation:true,expeditionFleetRecommendation:true,
+        normalFleetRecommendation:true,expeditionFleetRecommendation:true,practiceOpponents:true,practiceFleetRecommendation:true,
         currentFleets:true,battleEvents:!!this.observations?.battleEvents,gamePresets:true,shipMechanisms:true,normalMapDetails:true,
         normalEquipmentRecommendation:true,expeditionEquipmentRecommendation:true,manualConstraints:true},
       recognition:'current-plugin-runtime',bridgeError:this.bridgeError||this.storageError||null};
@@ -647,6 +647,26 @@ class FleetAdvisorService {
   async recommendPracticeFleet({snapshotId,...args},onProgress){
     const snapshot=this.snapshots.get(snapshotId),settings=this.getRecommendationFilters().practice;
     return {snapshotId,...await this.recommendations.run('recommendPracticeFleet',snapshot.store,{...args,settings},onProgress)};
+  }
+  queryPracticeOpponents({snapshotId}){
+    const {practice}=this.snapshots.get(snapshotId);
+    return {snapshotId,...structuredClone(practice)};
+  }
+  async recommendPracticeOpponent({snapshotId,opponentIndex,fleet=1,capacity=6,heldSlots=[],trainingShipIds=[],questCodes=[]}){
+    const {practice,store}=this.snapshots.get(snapshotId);
+    const opponent=practice.opponents.find(row=>row.opponentIndex===opponentIndex);
+    if(!practice.known||opponent&&!opponent.ships?.length)
+      throw error('STORE_NOT_READY','演习对手舰队资料待同步，请在同步后重新建立快照');
+    if(!opponent)throw error('INVALID_QUERY','演习对手序号不在当前快照中');
+    const slots=heldSlots.map(slot=>slot?{pin:true,...slot}:null);
+    const ids=slots.filter(Boolean).map(s=>s.id);
+    if(new Set(ids).size!==ids.length||[...ids,...trainingShipIds].some(id=>!store.info.ships[id]))
+      throw error('INVALID_QUERY','演习舰娘必须使用快照中的实例，舰位不能重复指定同一艘舰娘');
+    const {scheme,planningOnly,practiceCombat}=await this.recommendPracticeFleet({snapshotId,opponent:{ships:opponent.ships},
+      fleet,capacity,slots,trainingShipIds,questCodes,includeForecast:true});
+    const {forecast,training,ownFormation}=practiceCombat||{};
+    return {snapshotId,opponentIndex,scheme,planningOnly,ownFormation,training:training??null,
+      forecast:forecast??{status:'unknown',reason:'演习战况资料不足'}};
   }
   async #recommendWithFilters(method,kind,args,onProgress,isCurrent){
     const snapshot=this.snapshots.get(args.snapshotId),filters=this.getRecommendationFilters()[kind];

@@ -116,8 +116,17 @@ function ownership(store) {
 class Snapshots {
   constructor(getStore,now=()=>Date.now()) {this.getStore=getStore;this.now=now;this.items=new Map();}
   create() {
-    const capturedAt=this.now(),store=clone(businessState(this.getStore()));
-    const id=crypto.randomUUID(),snapshot={id,store,capturedAt,expiresAt:capturedAt+TTL_MS};
+    const capturedAt=this.now(),state=this.getStore(),store=clone(businessState(state));
+    // Keep practice data outside the shared worker store and cache keys.
+    // No opposing player identifiers, names or free-form text are needed.
+    const source=state.practiceState,known=source?.known===true;
+    const practice={known,listUpdatedAt:source?.listUpdatedAt??null,opponents:known?
+      (source.opponents||[]).slice(0,5).map((row,i)=>({
+        opponentIndex:row.index??i+1,rank:row.rank??null,fleetUpdatedAt:row.fleetUpdatedAt??null,
+        ships:row.ships?.map(({masterId,level})=>({masterId,level:level??null,
+          name:store.const.$ships[masterId]?.api_name??null}))??null
+      })):[]};
+    const id=crypto.randomUUID(),snapshot={id,store,practice,capturedAt,expiresAt:capturedAt+TTL_MS};
     this.items.set(id,snapshot);
     for(const [key,value] of this.items)if(value.expiresAt<=capturedAt||this.items.size>5)this.items.delete(key);
     return {snapshotId:id,capturedAt:new Date(capturedAt).toISOString(),lastGameUpdateAt:null,
