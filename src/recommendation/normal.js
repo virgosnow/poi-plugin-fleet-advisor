@@ -35,7 +35,7 @@ const {routeAirReference}=require('../domain/routes/route_air');
 const {aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,oaswCapableNow,schemeOf,shipFamilyKey,stableHash,usableSlots}=require('./context');
 const {airLoadout,antiGroundShips,fitGuideStrategy,gearVariant,oneOneOpeningLoadout,routeEscortLoadout,routingLoadout,speedHolds,strategyFailure,surfaceLoadout}=require('./fitting');
 const {combatHullRanker,plannedCombatStat,plannedTorpedoStat,scoreRoute}=require('./scoring');
-const {positionUpgrades,combineUpgrades,finalHullUpgrades}=require('./refinement');
+const {positionUpgrades,combineUpgrades,reinforceSpecialists,finalHullUpgrades}=require('./refinement');
 const {routeDifficulty}=require('./route_economy');
 const {fleetOrderChoices}=require('./fleet_order');
 const {questRequirements,createQuestChecker,createQuestPrecheck,questSeeds}=require('./quest_constraints');
@@ -1209,7 +1209,27 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     if(!base||area==='1-1')continue;
     const profile=profileForRoute(area,base.route,routeProfilePaths(base.route,option)),difficulty=routeDifficulty(profile);
     const rows=base.scheme.ships.map(e=>ctx.byId.get(e.id));
-    const choices=finalHullUpgrades(rows,ctx.roster,{lockedIds,score:combatHullRanker(store,profile),
+    const score=combatHullRanker(store,profile);
+    // A speed kit competes for the same slots as AA gear. Give one fitted
+    // cut-in fleet the same opportunity to upgrade its other hulls.
+    const defense=row=>pathScores(row,option).antiAirDefense;
+    if(option.strategy?.minimumSpeed&&defense(base)?.exposure>0&&!defense(base).value){
+      const aa=candidates.filter(r=>validFor(r,option)&&defense(r)?.value>0)
+        .sort((a,b)=>pathRank(b,option)-pathRank(a,option)).find(executable);
+      if(aa){
+        const {antiAirCutins}=require('../domain/combat/anti_air_cutin');
+        const {targetFor}=require('./loadout/combat_value');
+        const specialists=aa.scheme.ships.filter(e=>antiAirCutins(targetFor(store,e)).length).map(e=>e.id);
+        const original=aa.scheme.ships.map(e=>ctx.byId.get(e.id));
+        const next=reinforceSpecialists(original,rows,{lockedIds,score,specialists});
+        if(idsKey(next)!==idsKey(original)){
+          lightening.tried++;
+          lightTasks.push({ids:next.map(r=>r.id),base:{scheme:aa.scheme,profile},option});
+          lightOwners.push({base:aa,option});
+        }
+      }
+    }
+    const choices=finalHullUpgrades(rows,ctx.roster,{lockedIds,score,
       difficulty,surface:profile.counts?.surface?.maximum>0});
     const seen=new Set([idsKey(rows)]);let count=0;
     for(const next of choices){

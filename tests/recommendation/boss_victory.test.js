@@ -391,6 +391,15 @@ test('final reserve includes candidates with distinct ASW and ground capabilitie
   assert(result.some(row=>row.scheme===asw.scheme));assert(result.some(row=>row.scheme===ground.scheme));
 });
 
+test('a cut-in alternative outside the leading fleets gets one combat comparison',()=>{
+  const rows=[1,2,3,4].map(id=>candidate('base',[id],[id]).row);
+  rows.forEach((row,i)=>{row.scores={antiAirDefense:{value:[0,0,15,25][i]}};});
+  const alternative=()=>reserveFits(rows,rows[0],row=>row!==rows[3]).filter(f=>f.name==='search-aa');
+  assert.deepEqual(alternative().map(f=>f.scheme),[rows[2].scheme]);
+  rows[0].scores.antiAirDefense.value=15;
+  assert.deepEqual(alternative(),[]);
+});
+
 test('the workbench keeps the winning fleet and scored base targets together',async()=>{
   const {createRouteCombatAssessor}=require('../../src/application/route_combat_assessments');
   const scheme={fleet:1,ships:[{id:1}]},proposal={bases:[{mode:1,targets:['D','D']}],warnings:[]};

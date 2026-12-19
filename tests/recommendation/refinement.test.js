@@ -5,6 +5,15 @@ const row=(id,stype,power,family=id)=>({id,stype,power,ship:{api_ship_id:family}
 const score=r=>r.power;
 const options={lockedIds:new Set(),score};
 
+test('speed fleet reinforcement preserves cut-in ships, locks and class counts',()=>{
+  const {reinforceSpecialists}=require('../../src/recommendation/refinement');
+  const fleet=[row(1,2,5),row(2,2,10),row(3,3,20),row(4,11,30),row(5,7,30)];
+  const leaders=[row(6,2,70),row(7,2,60),row(8,3,80),row(9,11,90),row(10,18,100)];
+  const result=reinforceSpecialists(fleet,leaders,{lockedIds:new Set([4]),specialists:[1],score});
+  assert.deepEqual(result.map(r=>r.id),[1,6,8,4,5]);
+  assert.deepEqual(fleet.map(r=>r.id),[1,2,3,4,5]);
+});
+
 test('a strong light carrier is compared before related carriers with larger naked-hull estimates',()=>{
   const rows=[row(1,7,50)],roster=[...rows,row(2,7,80),row(3,7,70),row(4,11,200),row(5,18,190)];
   const choices=positionUpgrades(rows,roster,options)[0].choices;

@@ -33,6 +33,15 @@ function combineUpgrades(rows,gains,lockedIds){
   }
   return combined;
 }
+// Keep a specialist's hull and fill other positions from the leading fleet
+// without changing the class mix required for routing.
+function reinforceSpecialists(rows,leaders,{lockedIds,score,specialists}){
+  const keep=new Set([...lockedIds,...specialists]);
+  const gains=positionUpgrades(rows,leaders,{lockedIds:keep,score})
+    .filter(({index,choices})=>choices[0].stype===rows[index].stype)
+    .map(({index,choices:[row]})=>({index,row,gain:score(row)-score(rows[index])}));
+  return combineUpgrades(rows,gains,keep);
+}
 // Specialist fitting can promote a weak escort after early refinement. Hard
 // surface/installation routes still deserve a strong-DD comparison, without
 // enabling the easy-map economy policy. These are proposals only: the caller
@@ -52,4 +61,4 @@ function finalHullUpgrades(rows,roster,{lockedIds,score,difficulty,surface}){
     ...changes.slice(0,2).map(c=>rows.map((r,i)=>i===c.index?c.row:r)),
     ...escorts.slice(0,difficulty.enabled?1:2).map(c=>rows.map((r,i)=>i===c.index?c.row:r))];
 }
-module.exports={positionUpgrades,combineUpgrades,finalHullUpgrades};
+module.exports={positionUpgrades,combineUpgrades,reinforceSpecialists,finalHullUpgrades};

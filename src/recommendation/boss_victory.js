@@ -36,11 +36,12 @@ function reserveFits(viable,ordinary,executable){
     if(fits.size===2)break;
   }
   // A strength-ranked prefix can omit a fleet that trades surface power for
-  // additional opening ASW or installation damage. Let the same combat
+  // opening ASW, installation damage or an AA cut-in. Let the same combat
   // scenarios decide whether those alternatives actually help this route.
   for(const [name,value] of [
     ['search-asw',row=>row.scores?.openingAswCount],
-    ['search-ground',row=>row.scores?.groundAttack?.bonus]
+    ['search-ground',row=>row.scores?.groundAttack?.bonus],
+    ['search-aa',row=>ordinary.scores?.antiAirDefense?.value?0:row.scores?.antiAirDefense?.value]
   ]){
     const candidate=viable.filter(row=>fitKey(row.scheme)!==original&&Number.isFinite(value(row))&&value(row)>0)
       .sort((a,b)=>value(b)-value(a)).find(executable);
