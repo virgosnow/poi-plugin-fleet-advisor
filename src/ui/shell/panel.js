@@ -74,7 +74,10 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       setMcpCopied(true);setTimeout(()=>setMcpCopied(false),2500);
     });
     const active=React.useRef(false),stopped=React.useRef(false),mounted=React.useRef(true),progressRef=React.useRef(''),executionPlan=React.useRef(null),executionSettled=React.useRef(false);
-    const stopButton=React.useRef(null),returnFocus=React.useRef(null),workspace=React.useRef(null),questNavigationId=React.useRef(0),running=busy||!!externalJob;
+    // Hidden workbenches retain their button nodes. Switching back does not
+    // reattach an unchanged ref, so each page must own its stop target.
+    const stopButtons={manual:React.useRef(null),normal:React.useRef(null),expedition:React.useRef(null),practice:React.useRef(null)};
+    const stopButton=stopButtons[mode],returnFocus=React.useRef(null),workspace=React.useRef(null),questNavigationId=React.useRef(0),running=busy||!!externalJob;
     React.useEffect(()=>{
       const root=tooltipRoot.current,content=workspace.current,host=root?.ownerDocument.defaultView;
       if(!content||!host?.ResizeObserver)return;
@@ -279,7 +282,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
         const key=`${kind}:${draftEpoch}`,visible=mode===kind;
         const page=h(kind==='manual'?CurrentFleet:kind==='practice'?PracticePage:Workbench,{
           key,kind,locale,...(kind==='normal'?{sauryUiEnabled}:{}),automaticFilters:recommendationFilters[kind],automaticOperations:experimentalSettings.automaticOperations,
-          hidden:!visible,busy:running,stopping,onStop:stop,stopButtonRef:visible?stopButton:undefined,operationFeedback:visible&&!floatingFeedback?feedback:null,
+          hidden:!visible,busy:running,stopping,onStop:stop,stopButtonRef:stopButtons[kind],operationFeedback:visible&&!floatingFeedback?feedback:null,
           executionPlan:busy?executionPlan.current:null,onNavigateQuest:navigateQuest,...(kind!=='manual'?{
             onApply:(candidate,options)=>action(true,M.format(candidate),options),navigationIntent:questNavigation?.kind===kind?questNavigation:null
           }:{onViewFleet:()=>{if(tooltipRoot.current?.querySelector('.paa-narrow-panes')?.getClientRects().length)switchNarrowPane('fleet');}})

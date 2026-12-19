@@ -343,7 +343,7 @@ test('panel preserves the execution error code and original stack for localized 
   assert.equal(feedback.props.status.text,error.message);assert.equal(feedback.props.detail,error.stack);
 });
 
-test('execution moves focus off the replaced stop button while keeping it keyboard reachable',async()=>{
+test('execution after switching retained workbenches locks only the siblings of the visible stop button',async()=>{
   const state=[],refs=[],effects=[];let index=0,refIndex=0,finish;
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
     useState(initial){const i=index++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;
@@ -363,9 +363,19 @@ test('execution moves focus off the replaced stop button while keeping it keyboa
   const stop={parentElement:parent,inert:false,isConnected:true,focus(){document.activeElement=this;}};
   parent.children=[stop,sibling];workspace.children=[parent,outside];document.activeElement=stop;
   workspaceNode.props.ref.current=workspace;normal.props.stopButtonRef.current=stop;
-  const pending=normal.props.onApply({fleet:1,ships:[1]});tree=render();
+  // Hidden workbenches retain their button nodes. React does not reattach an
+  // unchanged ref when the existing normal page becomes visible again.
+  find(tree,node=>node.type==='button'&&node.children.includes('远征')).props.onClick();tree=render();
+  const expedition=workbenches(tree).find(node=>node.props.kind==='expedition');
+  const otherStop={parentElement:outside,inert:false};
+  outside.children=[otherStop];outside.parentElement=workspace;
+  expedition.props.stopButtonRef.current=otherStop;
+  find(tree,node=>node.type==='button'&&node.children.includes('常规海域')).props.onClick();tree=render();
+  const returned=workbenches(tree).find(node=>node.props.kind==='normal');
+  const pending=returned.props.onApply({fleet:1,ships:[1]});tree=render();
   const effect=effects.filter(entry=>String(entry.fn).includes('const previous=new Map()')).at(-1),cleanup=effect.fn();
   assert.equal(document.activeElement,workspace,'Enter or Space cannot activate the stop button without focusing it');
+  assert.equal(parent.inert,false,'the visible workbench must not be blocked by the execution mask');
   assert.equal(stop.inert,false,'the stop button remains reachable by Tab');assert(sibling.inert&&outside.inert);
   stop.focus();assert.equal(document.activeElement,stop,'keyboard users can still deliberately focus stop');
   cleanup();assert(!sibling.inert&&!outside.inert);
