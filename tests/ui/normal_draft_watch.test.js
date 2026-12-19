@@ -1,7 +1,35 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {normalDraftWatchKey,normalForecastKey}=require('../../src/ui/workbench/state_signature');
+const {normalSnapshotKeys,normalDraftWatchKey,normalForecastKey}=require('../../src/ui/workbench/state_signature');
 const fixture=require('../helpers/workbench_fixture');
+
+test('normal searches distinguish battle bookkeeping from roster, stage and aircraft availability changes',()=>{
+  const store=fixture(),{info}=store;
+  info.basic.api_member_id=1;
+  info.maps={45:{api_defeat_count:1},65:{api_defeat_count:1}};
+  info.airbase=[{api_area_id:6,api_rid:1,api_plane_info:[{api_squadron_id:1,api_slotid:101,api_state:1,api_count:18}]}];
+  store.airbaseSync={complete:true,relocationsComplete:true};
+  const key=(area='4-5')=>normalSnapshotKeys(store,area);
+  const original=key(),withBases=key('6-5');
+  store.airbaseSync.complete=false;
+  assert.notEqual(key('6-5').inputs,withBases.inputs);
+  assert.equal(key().inputs,original.inputs);
+  info.basic.api_experience=50;info.maps[65].api_defeat_count++;
+  info.airbase[0].api_plane_info[0].api_count--;
+  store.expeditionProgress={period:'2026-12'};
+  assert.equal(key().inputs,original.inputs);
+  assert.notEqual(key().full,original.full);
+  for(const change of [
+    s=>s.info.basic.api_member_id++,s=>s.info.basic.api_level++,s=>s.info.maps[45].api_defeat_count++,
+    s=>s.info.ships[1].api_cond--,s=>s.info.ships[1].api_lv++,s=>s.info.ships[1].api_slot[0]=101,
+    s=>s.info.equips[101]={api_id:101,api_level:1},s=>s.info.fleets[1].api_mission[0]=1,
+    s=>s.info.airbase[0].api_plane_info[0].api_slotid=102,s=>s.info.airbaseRelocations=[{itemId:102}],
+    s=>s.airbaseSync.relocationsComplete=false
+  ]){
+    const next=structuredClone(store);change(next);
+    assert.notEqual(normalSnapshotKeys(next,'4-5').inputs,original.inputs,String(change));
+  }
+});
 
 for(const signature of [normalDraftWatchKey,normalForecastKey])test(`${signature.name} ignores unrelated modernization but tracks ships, equipment and ownership`,()=>{
   const store=fixture(),slots=[{id:1,slots:[101,-1],ex:-1}],settings={area:'3-5',fleet:1,missionId:1};

@@ -24,6 +24,8 @@ poi 持有游戏返回的舰娘、装备、舰队等状态。插件通过宿主�
 
 快照固定一次查询或推荐所依据的游戏资料。推荐计算可能需要一段时间，期间玩家的舰队、装备、任务或选择可能变化；因此结果返回时还要检查是否仍属于当前输入，不能让旧计算覆盖新的草稿。预览则将草稿与当时的实际状态比较，检查实例和槽位是否合法，并生成需要改变的内容。执行时会再次核对实时状态，预览通过不等于以后一定仍可执行。
 
+常规海域用 [`state_signature.js`](../src/ui/workbench/state_signature.js) 分别核对缓存与计算中的方案。复用完整推荐仍须匹配完整快照。选船、战况比较和填入草稿期间，单纯的提督经验增长、其他海域进度或远征记录刷新不会中断计算。无陆航支援的海域仍检查飞机归属与转场状态，允许全局海图同步标记变化。账号、司令部等级、舰船和装备状态、当前海域进度等实际输入变化会阻止旧结果写入。
+
 这部分由 [`src/application/draft_fleet.js`](../src/application/draft_fleet.js)、[`src/application/fleet_advisor_service.js`](../src/application/fleet_advisor_service.js) 和 [`src/domain/fleet/fleet_plan.js`](../src/domain/fleet/fleet_plan.js) 协作完成。
 
 ## 二、玩家使用的主要功能

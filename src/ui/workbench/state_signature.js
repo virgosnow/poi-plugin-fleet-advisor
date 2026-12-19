@@ -28,10 +28,26 @@ function draftDataKey(store,slots,{area,fleet,missionId}){
     return [slot,ship,master,store.const?.$shipTypes?.[master?.api_stype],graph,equipment];
   })]);
 }
-function normalSnapshotKey(store){
-  // Manual completion can reuse a whole recommendation; match the worker's
-  // complete input, including resources, map stages and item counts.
-  return crypto.createHash('sha256').update(JSON.stringify(snapshots.businessState(store))).digest('hex');
+const landBaseAreas=new Set(require('../../../data/sortie/land_base/maps.json').maps.filter(row=>row.available).map(row=>row.id));
+const digest=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+// Battle results mark mapinfo pending globally, including on maps without
+// base support. Relocations still affect warehouse aircraft on every map.
+function normalAirbaseSyncKey(store,area){
+  return JSON.stringify(landBaseAreas.has(area)?store.airbaseSync:store.airbaseSync?.relocationsComplete);
+}
+function normalSnapshotKeys(store,area){
+  const {info,airbaseSync,expeditionProgress,...tables}=snapshots.businessState(store);
+  const {basic,maps,presets,airbase,...inventory}=info;
+  // Hash the large inventory and master tables once. Cached recommendations
+  // require the full snapshot, while a running search can survive an HQ XP
+  // tick, an unrelated gauge refresh or a change in expedition progress.
+  const shared=digest([inventory,tables]);
+  const full=digest([shared,basic,maps,presets,airbase,airbaseSync,expeditionProgress]);
+  const mapId=Number(area.replace('-',''));
+  const planes=landBaseAreas.has(area)?airbase:airbase.flatMap(base=>(base.api_plane_info||[])
+    .filter(slot=>slot.api_slotid>0).map(slot=>[base.api_area_id,base.api_rid,slot.api_squadron_id,slot.api_slotid,slot.api_state]));
+  const inputs=digest([shared,basic?.api_member_id,basic?.api_level,maps[mapId],planes,normalAirbaseSyncKey(store,area)]);
+  return {full,inputs};
 }
 // A draft depends on its own hulls and equipment, fleet assignments and the
 // owners of equipment it intends to use; unrelated hull stats do not affect it.
@@ -112,4 +128,4 @@ function normalApplicationKey(store,scheme,draft,bases,observed,planned=[]){
   });
   return key&&JSON.stringify([key,layout,store.info.useitems?.[95]?.api_count,store.selectorTables]);
 }
-module.exports={draftDataKey,normalSnapshotKey,normalDraftWatchKey,normalForecastKey,fleetApplicationKey,normalApplicationKey};
+module.exports={draftDataKey,normalSnapshotKeys,normalAirbaseSyncKey,normalDraftWatchKey,normalForecastKey,fleetApplicationKey,normalApplicationKey};

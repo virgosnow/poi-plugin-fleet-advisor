@@ -1643,6 +1643,37 @@ test('hot reload includes the deferred phase gate and route phase anchor',()=>{
   assert.match(fields,/'shipLock'/);
 });
 
+test('4-5 B132 accepts the adaptive result across battle XP and mapinfo refreshes, but keeps the full cache check',async()=>{
+  const h=harness(),quest=require('../../data/quests/requirements.json').quests.find(q=>q.code==='B132');
+  h.set('area','4-5');h.set('selectedQuests',[quest.code]);
+  h.store.questState={known:true,complete:true,tasks:[{api_no:quest.ids[0],api_title:quest.title,api_state:2}]};
+  h.store.airbaseSync={complete:true,relocationsComplete:true};
+  const option=W.mapOverview('4-5').options.find(o=>o.fallback),queries=[];
+  const refresh=()=>{
+    const {info,airbaseSync}=h.store;
+    h.store.info={...info,basic:{...info.basic,api_experience:(info.basic.api_experience||0)+50}};
+    h.store.airbaseSync={...airbaseSync,complete:!airbaseSync.complete};
+  };
+  const scheme=W.scheme([1,2,3,4,5,6].map(id=>W.entry(h.store,id)),1);
+  let forecasts=0;
+  h.service.recommendNormalFleet=async query=>{
+    queries.push(query);if(queries.length===1)refresh();
+    return {routeResults:[{...option,status:'available',chance:{probability:1},recommendationIndex:0}],
+      recommendations:[{routeKey:option.key,scheme}]};
+  };
+  h.service.assessWorkbenchCombat=async()=>{
+    if(++forecasts===1)refresh();
+    return {status:'estimated',samples:1024};
+  };
+  const complete=()=>h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+  await complete();h.render();
+  assert.deepEqual(queries[0].questCodes,['B132']);assert.equal(h.get('error'),'');
+  assert.equal(h.get('mapRoute'),option.key);assert.equal(h.get('slots').filter(Boolean).length,6);
+  assert.equal(h.get('routeCombatResults')[option.key].status,'estimated');
+  await complete();assert.equal(queries.length,2,'a refreshed account requires a new full search');
+  await complete();assert.equal(queries.length,2,'stable inputs reuse that search');
+});
+
 test('a changed snapshot during foreground completion cannot apply a stale recommendation',async()=>{
   const h=harness();let finish;h.set('area','1-1');
   h.set('slots',[{...W.entry(h.store,2),pin:true},null,null,null,null,null]);

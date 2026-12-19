@@ -56,7 +56,7 @@ function gaugeDisplay(gauge){
     gauge.remaining!==null?t('剩余 {remaining} / {total}{unit}',{remaining:gauge.remaining,total:gauge.total,unit:gauge.unitKind==='transport'?' TP':''}):t('进度未知');
   return {label,detail};
 }
-const {normalSnapshotKey,normalDraftWatchKey,normalForecastKey,normalApplicationKey}=require('./state_signature');
+const {normalSnapshotKeys,normalAirbaseSyncKey,normalDraftWatchKey,normalForecastKey,normalApplicationKey}=require('./state_signature');
 // Only fields consumed by mapProgress belong here. In-place poi updates must
 // also be noticed without invalidating route or combat calculations.
 const inSortie=state=>Array.isArray(state?.sortie?.sortieStatus)&&state.sortie.sortieStatus.some(Boolean);
@@ -384,11 +384,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       {area,fleet,phase:entry.phase,landBases:entry.landBaseProposal?.bases});
     const draftMatches=(current,draft,saved)=>saved?.inputKey&&
       saved.inputKey===normalForecastKey(current,draft.slots,{area,fleet,phase:saved.phase,landBases:saved.bases});
-    // A full snapshot guards searches, not the lifetime of a displayed score.
-    // Check each completed route against its own ships, gear and dispatch.
+    // Guard active searches by their inputs. A completed forecast only
+    // depends on the ships, gear and dispatch in that particular draft.
     const expireRouteResults=(current,checkDraft=false)=>{
       const snapshot=routeCombatSnapshot.current,displayed=view.current?.value;
-      const fingerprint=snapshot&&normalSnapshotKey(current);
+      const fingerprint=snapshot&&normalSnapshotKeys(current,area).inputs;
       const returned=snapshot&&snapshot.sortie!==sortieRevision(current);
       const staleBatch=snapshot&&(returned||fingerprint!==snapshot.observed);
       if(!staleBatch&&!checkDraft)return false;
@@ -557,7 +557,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       };
       let previousPicker=pickerKey(previous),previousExpedition=kind==='expedition'?expeditionDisplayKey(previous,slots,fleet,missionId):null,previousMorale=moraleKey(previous);
       let previousBase=kind==='normal'?baseKey(previous):null;
-      let previousSync=JSON.stringify(previous.airbaseSync);
+      let previousSync=normalAirbaseSyncKey(previous,area);
       let previousSupply=kind==='normal'?supplySignature(previous,slots):null;
       if(kind==='expedition'){
         observeDeparture(previous);
@@ -597,7 +597,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             if(nextSupply!==previousSupply){previousSupply=nextSupply;observed.current=next;setSupplyRevision(value=>value+1);}
           }
           const displayed=view.current?.value,applied=appliedForecast.current;
-          const nextBase=baseKey(next),sync=JSON.stringify(next.airbaseSync),syncChanged=!inSortie(next)&&sync!==previousSync;
+          const nextBase=baseKey(next),sync=normalAirbaseSyncKey(next,area),syncChanged=!inSortie(next)&&sync!==previousSync;
           const baseChanged=!inSortie(next)&&(nextBase!==previousBase||syncChanged&&!displayed?.report?.valid);
           if(syncChanged){
             previousSync=sync;observed.current=next;
@@ -764,7 +764,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const entry=preparedRoutes.current.get(key);
       if(!entry||
         entry.signature!==JSON.stringify([kind,area,target,purpose,missionId,goal,fleet,excluded,filterKey,normalHolds(rows),selectedQuests])||
-        entry.fingerprint!==normalSnapshotKey(current,area)||
+        entry.fingerprint!==normalSnapshotKeys(current,area).full||
         entry.baseSignature!==null&&entry.baseSignature!==airbaseView.planningSignature(current)||
         entry.report.settingsKey!==JSON.stringify({...settings,phase:phaseForRoute(key,current)}))return null;
       return entry;
@@ -794,13 +794,13 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     };
     const isFishingRoute=key=>!!key&&routeOptions.some(option=>option.key===key&&option.saury);
     const routeVisible=key=>sauryUiEnabled||!isFishingRoute(key);
-    const startRouteCombat=(found,options,requestedPhase,initialStore,baseStore,baseSignature,sourceFingerprint,signature,proposeLandBases,selectLandBaseCombat,timings,planningBases,priorityKey,onProgress,routeOnly)=>{
+    const startRouteCombat=(found,options,requestedPhase,initialStore,baseStore,baseSignature,sourceKeys,signature,proposeLandBases,selectLandBaseCombat,timings,planningBases,priorityKey,onProgress,routeOnly)=>{
       const generation=++routeCombatGeneration.current,context=routeCombatContext.current,service=getController();
       const initialInfo=initialStore.info,initialMaster=initialStore.const;
       const prepared=routeOnly?new Map(preparedRoutes.current):new Map();
       if(routeOnly)prepared.delete(priorityKey);
       preparedRoutes.current=prepared;
-      const snapshot=routeCombatSnapshot.current={observed:sourceFingerprint,sortie:sortieRevision(initialStore)};
+      const snapshot=routeCombatSnapshot.current={observed:sourceKeys.inputs,sortie:sortieRevision(initialStore)};
       const fishing=isFishingRoute(priorityKey);
       const routeChoices=options.filter(option=>isFishingRoute(option.key)===fishing);
       const routeOptions=routeOnly?routeChoices:routePlans.recommendedOptions(area,target,undefined,selectionSettings,initialStore)
@@ -843,7 +843,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           selectLandBaseCombat:selectLandBaseCombat?(args=>selectLandBaseCombat(args,()=>!cancelled())):undefined,
           onTiming:timings?rows=>timings.push(...rows):undefined,
           onPrepared:(option,result)=>{
-            const entry={...result,phase:option.phase||requestedPhase||'',fingerprint:sourceFingerprint,baseSignature,signature};
+            const entry={...result,phase:option.phase||requestedPhase||'',fingerprint:sourceKeys.full,baseSignature,signature};
             entry.inputKey=forecastKeyFor(baseStore,entry);
             prepared.set(option.key,entry);
             if(option.key===priorityKey&&!cancelled())preparedRoutes.current=prepared;
@@ -897,9 +897,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const planningItems=[...new Set((planningBases||[]).flatMap(base=>base.slots||[]).map(slot=>slot.itemId).filter(id=>id>0))].sort((a,b)=>a-b);
       const bossBases=kind==='normal'&&target==='boss'&&planningBases?.length?planningBases:null;
       const initialInfo=initialStore.info,initialMaster=initialStore.const;
-      let baseSignature=null,baseStore=initialStore,sourceFingerprint=null;
+      let baseSignature=null,baseStore=initialStore,sourceKeys=null;
       try{
-        if(kind==='normal')sourceFingerprint=normalSnapshotKey(initialStore,area);
+        if(kind==='normal')sourceKeys=normalSnapshotKeys(initialStore,area);
         if(kind==='normal'&&landBases?.length){
           baseSignature=airbaseView.planningSignature(initialStore);
           // The observed airbase list can be an Electron cross-window proxy.
@@ -908,6 +908,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           if(airbaseView.planningSignature(initialStore)!==baseSignature)throw Error('基地航空队资料已变化，请重新补全');
         }
       }catch(error){setError(error?.message||'基地航空队资料读取失败，请重试');return;}
+      const sourceFingerprint=sourceKeys?.full;
+      const inputsChanged=current=>normalSnapshotKeys(current,area).inputs!==sourceKeys.inputs;
+      const refreshedInputs=current=>(current.info!==initialInfo||current.const!==initialMaster)&&inputsChanged(current);
       const holds=normalHolds(slots);
       const combatSignature=JSON.stringify([kind,area,target,purpose,missionId,requestedGoal,fleet,excluded,filterKey,holds,activeQuestCodes]);
       const fishing=kind==='normal'&&isFishingRoute(requestedRoute);
@@ -961,8 +964,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         // The synchronized view may recreate info on every read. For
         // expeditions compare the actual account data, including in-place
         // mutations, instead of the wrapper's object identity.
-        if(kind==='expedition'?snapshots.fingerprint(currentStore)!==stamp:
-          (currentStore.info!==initialInfo||currentStore.const!==initialMaster)&&normalSnapshotKey(currentStore)!==sourceFingerprint)throw Error('舰队资料已变化，请重新补全');
+        if(kind==='expedition'?snapshots.fingerprint(currentStore)!==stamp:refreshedInputs(currentStore))throw Error('舰队资料已变化，请重新补全');
         if(baseSignature!==null&&airbaseView.planningSignature(currentStore)!==baseSignature)throw Error('基地航空队资料已变化，请重新补全');
         if(activeQuestCodes.length){
           const current=getStore(),related=questRequirements.listRelatedQuests({state:current,slots,deckId:fleet,
@@ -998,7 +1000,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         if(kind==='normal'){
           setCombatDeferredPhase('');
           const sortStart=timings?performance.now():0;
-          const combatBatch=startRouteCombat(found,options,requestedPhase,initialStore,baseStore,baseSignature,sourceFingerprint,combatSignature,proposeLandBases,selectLandBaseCombat,timings,planningBases,priorityKey,onProgress,routeOnly);
+          const combatBatch=startRouteCombat(found,options,requestedPhase,initialStore,baseStore,baseSignature,sourceKeys,combatSignature,proposeLandBases,selectLandBaseCombat,timings,planningBases,priorityKey,onProgress,routeOnly);
           combatRequest=combatBatch.all;priorityCombat=combatBatch.priority;releaseRouteBatch=combatBatch.release;
           if(timings)combatRequest.then(()=>timings.push({name:'workbench.routeSort',ms:performance.now()-sortStart}),()=>{});
           // With no player-selected route, wait for the same assessments that
@@ -1008,7 +1010,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             const combat=await (priorityKey&&!String(priorityKey).startsWith('fallback:')?priorityCombat:combatRequest);rankedCombat=combat;
             if(!alive.current||token!==operation.current||![origin,key].includes(latest.current))return;
             const assessedStore=getStore();
-            if((assessedStore.info!==initialInfo||assessedStore.const!==initialMaster)&&normalSnapshotKey(assessedStore)!==sourceFingerprint)throw Error('舰队资料已变化，请重新补全');
+            if(refreshedInputs(assessedStore))throw Error('舰队资料已变化，请重新补全');
             if(baseSignature!==null&&airbaseView.planningSignature(assessedStore)!==baseSignature)throw Error('基地航空队资料已变化，请重新补全');
             if(!keepRoute){
               const byKey=new Map(options.map(option=>[option.key,option]));
@@ -1077,7 +1079,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         if(kind==='normal')onProgress({stage:'verify'});
         const finalStore=getStore();
         if(baseSignature!==null&&airbaseView.planningSignature(finalStore)!==baseSignature)throw Error('基地航空队资料已变化，请重新补全');
-        if(sourceFingerprint!==null&&normalSnapshotKey(finalStore,area)!==sourceFingerprint)throw Error('舰队或装备资料已变化，请重新补全');
+        if(sourceKeys&&inputsChanged(finalStore))throw Error('舰队或装备资料已变化，请重新补全');
         choosePlan(row,resultKey,preferredRoute,ready);
         publishChoices();
         if(kind==='normal'&&preferredRoute&&!keepRoute&&row.routeKey!==preferredRoute)
@@ -1608,7 +1610,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           const current=getStore(),nextSettings={...settings,phase:phaseForRoute(value,current)};
           const snapshot=routeDraftCombatSnapshots.current.get(saved);
           const reusable=snapshot?.report&&snapshot.info===current.info&&snapshot.master===current.const&&
-            snapshot.fingerprint===normalSnapshotKey(current,area)&&snapshot.report.settingsKey===JSON.stringify(nextSettings)&&
+            snapshot.fingerprint===normalSnapshotKeys(current,area).full&&snapshot.report.settingsKey===JSON.stringify(nextSettings)&&
             saved.revision===revision&&saved.fleet===fleet;
           const inspection=saved.prepared?(reusable?snapshot.report:W.inspect(getController(),current,saved.slots,nextSettings)):{valid:false};
           operation.current++;observed.current=current;prepared.current=!!saved.prepared;
