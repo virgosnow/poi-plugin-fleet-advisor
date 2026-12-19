@@ -1,5 +1,6 @@
 'use strict';
 const snapshots=require('../../application/snapshots');
+const {forecastShip,forecastItem}=require('../../application/forecast_inputs');
 const crypto=require('node:crypto');
 const jets=require('../../domain/combat/jet_aviation');
 const {encounterStage}=require('../../domain/combat/encounter_stage');
@@ -48,9 +49,14 @@ function watchedEquipment(store,slots,landBases){
   const equipment=[...items].map(id=>{const item=store.info?.equips?.[id];
     return [id,item,store.const?.$equips?.[item?.api_slotitem_id]];});
   const owners=[];
-  if(items.size)for(const [shipId,ship] of Object.entries(store.info?.ships||{})){
-    const held=[...ship?.api_slot||[],ship?.api_slot_ex].map((id,index)=>[index,id]).filter(([,id])=>items.has(Number(id)));
-    if(held.length)owners.push([shipId,held]);
+  // A published batch may check several routes together. Allocate owner
+  // records only for the handful of items used by each draft.
+  if(items.size)for(const shipId of Object.keys(store.info?.ships||{})){
+    const ship=store.info.ships[shipId],slots=ship?.api_slot||[];
+    for(let index=0;index<=slots.length;index++){
+      const id=index===slots.length?ship?.api_slot_ex:slots[index];
+      if(items.has(Number(id)))owners.push([shipId,index,id]);
+    }
   }
   const bases=(store.info?.airbase||[]).map(base=>[base.api_area_id,base.api_rid,
     (base.api_plane_info||[]).map(plane=>[plane.api_squadron_id,plane.api_slotid]).filter(([,id])=>items.has(Number(id)))]).filter(row=>row[2].length);
@@ -68,15 +74,16 @@ function normalForecastKey(store,slots,{area,fleet,phase,landBases}){
   const hulls=slots.filter(Boolean).map(({id,slots,ex})=>{
     related.add(id);
     const ship=info.ships?.[id],master=store.const?.$ships?.[ship?.api_ship_id];
-    return [id,slots,ex,ship,master,store.const?.$shipTypes?.[master?.api_stype],store.const?.$equipShip?.[ship?.api_ship_id]];
+    return [id,slots,ex,forecastShip(ship),master,store.const?.$shipTypes?.[master?.api_stype],store.const?.$equipShip?.[ship?.api_ship_id]];
   });
-  const fleets=info.fleets?.map((row,i)=>{
-    const ids=row.api_ship?.filter(id=>id>0&&(i===fleet-1||related.has(id)));
-    return i===fleet-1||ids?.length?[ids,row.api_mission?.[0]]:null;
+  const fleets=info.fleets?.map(row=>{
+    const ids=row.api_ship?.filter(id=>id>0&&related.has(id));
+    return ids?.length?[ids,row.api_mission?.[0]]:null;
   });
   const repairs=info.repairs?.map(row=>Number(row?.api_ship_id??row)).filter(id=>related.has(id));
   return JSON.stringify([info.server,info.basic?.api_member_id,info.basic?.api_level,area,phase,encounterStage(store,area,phase),
-    fleet,hulls,fleets,repairs,equipment,owners,bases,jetSteel(store,items),info.useitems?.[95]?.api_count,store.selectorTables]);
+    fleet,hulls,fleets,repairs,equipment.map(([id,item,master])=>[id,forecastItem(item),master]),
+    owners,bases,jetSteel(store,items),info.useitems?.[95]?.api_count,store.selectorTables]);
 }
 // Compare the submitted instances with the actual fleet after application.
 // Equipment ownership, fitted panel totals, supply and transfer status change

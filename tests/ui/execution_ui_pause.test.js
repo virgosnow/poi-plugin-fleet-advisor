@@ -161,6 +161,18 @@ test('normal application waits for its receipt even when the resume check fires 
   assert.equal(a.button().props.disabled,false);assert.equal(a.forecast(),a.before);assert.equal(a.worker(),undefined);
 });
 
+test('a completed 6-5 draft survives unrelated bases, sync flags and a different page using the execution lock',async t=>{
+  const a=await normalApplication(t,false),{store,h}=a;
+  store.info.airbase.push({api_area_id:7,api_rid:1,api_plane_info:[{api_slotid:99999,api_state:2}]});
+  store.info.airbaseRelocations=[{itemId:99999}];
+  store.airbaseSync.complete=false;a.poll();assert.equal(h.flushChecks(),0);
+  store.airbaseSync.complete=true;store.info.airbase[1].api_plane_info[0].api_state=1;
+  a.poll();assert.equal(h.flushChecks(),0);assert.equal(a.forecast(),a.before);
+  h.render({busy:true});store.info.fleets[1].api_mission=[1,1,123];h.render({busy:false});
+  assert.equal(h.flushChecks(),1);assert.equal(a.forecast(),a.before);
+  assert.equal(a.worker(),undefined);assert.equal(a.requests,1);
+});
+
 test('a fleet-only run on a base map survives a map-info refresh without borrowing the old batch',async t=>{
   const a=await normalApplication(t,false),pending=a.start();a.apply();await a.resume(pending);
   for(const complete of [false,true]){
@@ -171,7 +183,8 @@ test('a fleet-only run on a base map survives a map-info refresh without borrowi
 
 test('a changed hull after application cannot recover an old prediction on a display refresh',async t=>{
   const a=await normalApplication(t),pending=a.start();a.apply();await a.resume(pending);
-  a.store.info.ships[1].api_cond=39;a.poll();assert.doesNotMatch(a.forecast(),/明显优势/);
+  a.store.info.ships[1].api_cond=46;a.poll();assert.equal(a.forecast(),a.before);
+  a.store.info.ships[1].api_cond=29;a.poll();assert.doesNotMatch(a.forecast(),/明显优势/);
   a.h.set('includeLandBase',false);a.h.render();
   assert.doesNotMatch(a.forecast(),/明显优势/);assert.equal(a.worker(),undefined);
 });

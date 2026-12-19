@@ -198,9 +198,10 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const lastOpponentList=React.useRef(null),accountId=store.info?.basic?.api_member_id??null;
     React.useEffect(()=>{if(updating||!practice.known)return;const previous=lastOpponentList.current;
       if(previous&&(previous.key!==opponentKey||previous.accountId!==accountId)){
-        setOpenOpponents({});setPracticeFormation('auto');
-        if(previous.selectedId!=null&&(previous.selectedId!==selected?.id||previous.accountId!==accountId)){
-          setPopup(null);setMessage('');
+        setOpenOpponents({});
+        if(previous.selectedId!==(selected?.id??null)||previous.accountId!==accountId){
+          setPracticeFormation('auto');
+          if(previous.selectedId!=null){setPopup(null);setMessage('');}
         }
       }
       lastOpponentList.current={key:opponentKey,accountId,selectedId:selected?.id??null};},[practice.known,opponentKey,accountId,selected?.id,updating]);

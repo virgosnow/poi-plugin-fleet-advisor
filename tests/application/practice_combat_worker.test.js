@@ -67,12 +67,14 @@ test('practice prediction inputs track account, levels, selected permissions and
   const base=key(input);
   for(const change of [x=>x.store.info.basic.api_member_id++,x=>x.store.info.basic.api_level++,x=>x.opponent.level++,
     x=>x.opponent.ships[1].level++,x=>x.store.const.$shipTypes[2].api_equip_type[1]=0,
-    x=>x.store.const.$equipShip[1]={api_equip_type:{1:null}},x=>x.store.info.ships[2].api_cond--,
+    x=>x.store.const.$equipShip[1]={api_equip_type:{1:null}},x=>x.store.info.ships[2].api_cond=29,
     x=>x.scheme.ships[0].slots[0]=11,x=>x.store.const.$equips[3].api_houg++]){
     const next=structuredClone(input);change(next);assert.notEqual(key(next),base,change.toString());
   }
   const {store,scheme,opponent}=input;store.info.resources=[1,2,3,4];store.info.ships[7].api_cond--;
+  Object.assign(store.info.ships[2],{api_cond:46,api_fuel:2,api_bull:0,api_locked:0,api_exp:[100,20]});
   opponent.comment='test';opponent.fleetUpdatedAt=123;assert.equal(key(input),base);
+  assert.equal(practiceCombatStore(store,scheme,opponent).info.ships[2].api_cond,46,'the worker still gets the actual morale');
   store.info.equips[99]={api_id:99,api_slotitem_id:199,api_level:0};
   store.const.$equips[199]={api_type:[0,0,57,57],api_id:199};scheme.ships[0].slots[0]=99;
   const jetKey=key(input);assert.equal(practiceCombatStore(store,scheme,opponent).info.resources.steel,3);

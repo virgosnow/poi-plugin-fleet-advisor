@@ -2,6 +2,7 @@
 const {createHash}=require('node:crypto');
 const {REFERENCE_EQUIPMENT_IDS}=require('../domain/combat/practice_enemy_loadout');
 const jets=require('../domain/combat/jet_aviation');
+const {forecastShip,forecastItem}=require('./forecast_inputs');
 
 function practiceSteel(store,slots){
   const hasJet=slots.some(entry=>entry?.slots?.some(id=>id>0&&jets.isJet(
@@ -28,7 +29,7 @@ function inputs(store,slots,opponent){
     if(master)$shipTypes[master.api_stype]=masters.$shipTypes?.[master.api_stype];
   }
   for(const id of REFERENCE_EQUIPMENT_IDS)$equips[id]=masters.$equips?.[id];
-  return {info:{ships,equips,fleets:[],resources:practiceSteel(store,slots),
+  return {info:{ships,equips,fleets:[],server:info.server||null,resources:practiceSteel(store,slots),
     basic:{api_member_id:info.basic?.api_member_id,api_level:info.basic?.api_level}},
     const:{$ships,$equips,$shipTypes,$equipShip},selectorTables:store.selectorTables};
 }
@@ -36,7 +37,10 @@ function inputs(store,slots,opponent){
 function practiceForecastKey(store,slots,opponent){
   // The worker sees a packed scheme; the UI also has empty positions and pins.
   const draft=slots.filter(Boolean).map(({id,slots,ex})=>[id,slots,ex]);
-  return createHash('sha256').update(JSON.stringify([draft,opponent?.id,opponent?.level,opponent?.ships,inputs(store,slots,opponent)])).digest('hex');
+  const view=inputs(store,slots,opponent);
+  for(const id of Object.keys(view.info.ships))view.info.ships[id]=forecastShip(view.info.ships[id]);
+  for(const id of Object.keys(view.info.equips))view.info.equips[id]=forecastItem(view.info.equips[id]);
+  return createHash('sha256').update(JSON.stringify([draft,opponent?.id,opponent?.level,opponent?.ships,view])).digest('hex');
 }
 
 function practiceCombatStore(store,scheme,opponent){

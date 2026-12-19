@@ -250,7 +250,9 @@ for(const recommend of [false,true])test(`practice keeps ${recommend?'recommende
  assert.deepEqual(a.after,a.before);assert.deepEqual(await a.poll(),a.before);
  a.show(true);assert.deepEqual(a.show(false),a.before);
  assert.equal(a.calls.length,recommend?0:1);
- a.store.info.ships[1].api_cond--;assert.notDeepEqual(await a.poll(),a.before);
+ Object.assign(a.store.info.ships[1],{api_fuel:1,api_exp:[200,100],api_cond:46});
+ assert.deepEqual(await a.poll(),a.before);
+ a.store.info.ships[1].api_cond=19;assert.notDeepEqual(await a.poll(),a.before);
  assert.equal(a.calls.length,recommend?0:1);
 });
 
@@ -395,7 +397,9 @@ test('a combined practice forecast is reused once, stays stale across passive ed
  states[2]=10;const job=walk(render()).find(n=>n.props.className==='paa-wb-complete').props.onClick();
  render();t.mock.timers.tick(20);await job;render();const tree=await flush();
  assert(walk(tree).some(n=>n.props.className==='paa-practice-forecast'));assert(walk(tree).some(n=>n.children.includes('旗舰经验 约 31')));
- assert.equal(calls.length,0);render({hidden:true});store.info.ships[1].api_cond--;render({hidden:false});
+ assert.equal(calls.length,0);render({hidden:true});store.info.ships[1].api_cond=46;render({hidden:false});
+ assert(walk(await flush()).some(n=>n.props.className==='paa-practice-forecast'));
+ render({hidden:true});store.info.ships[1].api_cond=29;render({hidden:false});
  const stale=await flush();assert.equal(calls.length,0);assert(!walk(stale).some(n=>n.props.className==='paa-practice-forecast'));
  assert(walk(stale).some(n=>n.children.includes('对手或舰娘资料已变化，请重新补全或调整编成。')));
  store.info.basic.api_member_id=123;render();await flush();assert.equal(states[17],'auto');
@@ -712,7 +716,9 @@ test('practice preserves restored formation until an observed opponent list actu
  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
  const update=()=>{stateIndex=0;refIndex=0;effects=[];Page({kind:'practice',hidden:true});const effect=effects.find(fn=>String(fn).includes('lastOpponentList.current'));assert(effect);effect();};
  update();store.practiceState={known:true,opponents:[{id:10}],revision:2};update();assert.deepEqual(calls,[]);
- store.practiceState={known:true,opponents:[{id:20}],revision:3};update();assert.deepEqual(calls,[[16,{}],[17,'auto'],[4,null],[8,'']],'background opponent rotation retains the draft');
+ store.practiceState={known:true,opponents:[{id:20},{id:10}],revision:3};update();assert.deepEqual(calls,[[16,{}]],'a different opponent does not change our formation');
+ calls.length=0;
+ store.practiceState={known:true,opponents:[{id:20}],revision:4};update();assert.deepEqual(calls,[[16,{}],[17,'auto'],[4,null],[8,'']],'background opponent rotation retains the draft');
 });
 
 test('selecting another practice opponent keeps the connected panel open and updates it immediately',()=>{

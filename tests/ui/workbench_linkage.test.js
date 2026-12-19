@@ -901,6 +901,28 @@ test('completed route assessments switch immediately and preserve each route dra
   }finally{W.inspect=inspected;}
 });
 
+test('in port only the affected route loses its score, while a new search still checks the full inventory',async()=>{
+  const h=harness(),routes=require('../../src/domain/routes/route_plans').recommendedOptions('3-5').filter(o=>!o.fallback).slice(0,2);
+  h.set('mapRoute',routes[0].key);let searches=0;
+  h.service.recommendNormalFleet=()=>{searches++;return {
+    routeResults:routes.map((o,i)=>({...o,status:'available',chance:{probability:1},recommendationIndex:i})),
+    recommendations:routes.map((o,i)=>({routeKey:o.key,scheme:W.scheme([W.entry(h.store,i+1)],1)}))};};
+  h.service.assessWorkbenchCombat=async()=>({status:'estimated',samples:1024,balance:{label:'明显优势',blueShare:.7}});
+  const menu=()=>h.find(h.render(),n=>n.type?.name==='RoutePicker').props;
+  const complete=()=>h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+  await complete();h.render();
+  for(let i=0;i<100&&!h.get('batchRouteChoices')[routes[1].key];i++){
+    await new Promise(resolve=>setTimeout(resolve,10));h.render();
+  }
+  const results=()=>routes.map(o=>h.get('routeCombatResults')[o.key]?.samples);
+  assert.deepEqual(results(),[1024,1024]);
+  h.store.info.ships[7].api_lv++;menu().onOpen();h.render();
+  assert.deepEqual(results(),[1024,1024]);
+  h.store.info.ships[2].api_nowhp=5;menu().onOpen();h.render();
+  assert.deepEqual(results(),[1024,undefined]);assert.equal(searches,1);
+  await complete();assert.equal(searches,2);
+});
+
 test('completed route assessments are not reused after an in-place account change',async()=>{
   const h=harness(),options=require('../../src/domain/routes/route_plans').recommendedOptions('3-5').filter(o=>!o.fallback).slice(0,2);
   h.set('mapRoute',options[0].key);let searches=0;
@@ -1656,7 +1678,7 @@ test('expedition completion rejects in-place ship or equipment changes during ca
   }
 });
 
-test('resuming a hidden page clears completed battle results from an older snapshot',async()=>{
+test('resuming a hidden page keeps unaffected battle results but retires changed combat inputs',async()=>{
   const h=harness(),plans=require('../../src/domain/routes/route_plans');
   h.set('area','1-1');h.set('slots',[{...W.entry(h.store,2),pin:true},null,null,null,null,null]);
   h.service.recommendNormalFleet=args=>{const options=plans.recommendedOptions(args.area,'boss',args.phase);return {
@@ -1665,9 +1687,23 @@ test('resuming a hidden page clears completed battle results from an older snaps
   await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();h.render();
   for(let i=0;i<80&&!Object.keys(h.get('batchRouteChoices')||{}).length;i++){await new Promise(resolve=>setTimeout(resolve,10));h.render();}
   assert(Object.keys(h.get('routeCombatResults')).length);
-  h.render({hidden:true});h.store.info.ships[2].api_cond--;h.render({hidden:false});
-  const effect=h.effects.filter(e=>String(e.fn).includes('expireRouteResults(getStore())')).at(-1);
-  assert(effect);effect.fn();assert.deepEqual(h.get('routeCombatResults'),{});assert.deepEqual(h.get('batchRouteChoices'),{});
+  const scores=h.get('routeCombatResults'),choices=h.get('batchRouteChoices');
+  const resume=()=>{
+    h.render({hidden:false});
+    const effect=h.effects.filter(e=>String(e.fn).includes('expireRouteResults(getStore())')).at(-1);
+    assert(effect);effect.fn();h.render();
+  };
+  h.render({hidden:true});
+  h.store.info={...h.store.info,ships:{...h.store.info.ships}};
+  h.store.info.ships[8].api_lv++;h.store.info.fleets[2].api_mission=[1,1,123];
+  Object.assign(h.store.info.ships[2],{api_cond:46,api_bull:0,api_exp:[100,200]});
+  resume();
+  for(const [key,choice] of Object.entries(choices))if(choice.row){
+    assert.equal(h.get('batchRouteChoices')[key],choice);
+    assert.equal(h.get('routeCombatResults')[key],scores[key]);
+  }
+  h.render({hidden:true});h.store.info.ships[2].api_cond=29;resume();
+  assert.deepEqual(h.get('routeCombatResults'),{});assert.deepEqual(h.get('batchRouteChoices'),{});
 });
 
 test('automatic 1-5 completion selects the first reachable recommended route',async()=>{
@@ -1909,12 +1945,14 @@ test('route picker prefers a matching saved draft battle result over a recommend
   const saved={status:'estimated',balance:{label:'压倒性优势',rank:4,ratio:3,blueShare:.75}};
   const recommended={status:'estimated',balance:{label:'明显劣势',rank:1,ratio:.5,blueShare:1/3}};
   h.set('routeCombatResults',{[options[0].key]:recommended});
-  const draft={usable:true,revision:0,fleet:1,combat:saved};
+  const draft={usable:true,revision:0,fleet:1,combat:saved,slots:[W.entry(h.store,2)]};
   const snapshots=h.refs.find(ref=>ref.current instanceof WeakMap)?.current;assert(snapshots);
-  snapshots.set(draft,{info:h.store.info,master:h.store.const});h.set('routeDrafts',{[options[0].key]:draft});
+  const inputKey=require('../../src/ui/workbench/state_signature').normalForecastKey(h.store,draft.slots,{area:'1-4',fleet:1});
+  snapshots.set(draft,{inputKey});h.set('routeDrafts',{[options[0].key]:draft});
   const choice=()=>h.find(h.render(),n=>n.type?.name==='RoutePicker').props.options.find(o=>o.key===options[0].key);
   assert.equal(choice().combat,saved);
-  h.store.info={...h.store.info};h.set('revision',1);assert.equal(choice().combat,recommended,'a stale draft result is not displayed');
+  h.store.info={...h.store.info};h.set('routeDrafts',{[options[0].key]:draft});assert.equal(choice().combat,saved);
+  h.set('revision',1);assert.equal(choice().combat,recommended,'a stale draft result is not displayed');
 });
 
 test('saved route drafts do not serialize the account store or master data',async()=>{
