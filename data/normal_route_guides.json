@@ -997,6 +997,9 @@
       "phase": null,
       "minLevel": 25,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:1-3-04": "下路轻母雷巡流"
+      },
       "routes": [
         {
           "id": "1-3-04",
@@ -1321,6 +1324,9 @@
       "phase": null,
       "minLevel": 30,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:1-4-01": "中路潜水母舰流"
+      },
       "routes": [
         {
           "id": "1-4-01",
@@ -1915,6 +1921,9 @@
       "phase": null,
       "minLevel": 1,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:1-5-04": "右路反潜流"
+      },
       "routes": [
         {
           "id": "1-5-01",
@@ -2169,6 +2178,9 @@
       "phase": null,
       "minLevel": 30,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:1-6-01": "下路护航流"
+      },
       "routes": [
         {
           "id": "1-6-01",
@@ -2550,6 +2562,10 @@
       "phase": null,
       "minLevel": 35,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:2-1-01": "上路水母流",
+        "guide:2-1-03": "下路空母流"
+      },
       "routes": [
         {
           "id": "2-1-01",
@@ -3166,6 +3182,9 @@
       "phase": null,
       "minLevel": 35,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:2-2-04": "水母混编流"
+      },
       "routes": [
         {
           "id": "2-2-01",
@@ -3533,6 +3552,10 @@
       "phase": null,
       "minLevel": 40,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:2-3-01": "空母流",
+        "guide:2-3-03": "水母流"
+      },
       "routes": [
         {
           "id": "2-3-01",
@@ -4171,6 +4194,9 @@
       "phase": null,
       "minLevel": 50,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:2-4-carrier": "上下随机轻母流"
+      },
       "routes": [
         {
           "id": "2-4-carrier",
@@ -4486,6 +4512,9 @@
       "phase": null,
       "minLevel": 50,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:2-5-04": "中路双空母流"
+      },
       "routes": [
         {
           "id": "2-5-04",
@@ -4829,6 +4858,9 @@
       "phase": null,
       "minLevel": 50,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:3-1-01": "空母雷巡流"
+      },
       "routes": [
         {
           "id": "3-1-01",
@@ -5185,6 +5217,10 @@
       "phase": null,
       "minLevel": 55,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:3-2-01": "两战流·高速＋",
+        "guide:3-2-03": "水雷流·常规"
+      },
       "routes": [
         {
           "id": "3-2-01",
@@ -5763,6 +5799,10 @@
       "phase": null,
       "minLevel": 65,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:3-4-01": "下路两战流",
+        "guide:3-4-06": "上路洗地·常规"
+      },
       "routes": [
         {
           "id": "3-4-four-carriers",
@@ -6531,6 +6571,9 @@
       "phase": null,
       "minLevel": 55,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:4-1-01": "上下汇合流"
+      },
       "routes": [
         {
           "id": "4-1-01",
@@ -6899,6 +6942,9 @@
       "phase": null,
       "minLevel": 55,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:4-2-01": "双空母流"
+      },
       "routes": [
         {
           "id": "4-2-01",
@@ -7665,6 +7711,10 @@
       "phase": null,
       "minLevel": 65,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:4-4-01": "空母巡洋流",
+        "guide:4-4-05": "轻母流"
+      },
       "routes": [
         {
           "id": "4-4-01",
@@ -9538,6 +9588,10 @@
       "phase": null,
       "minLevel": 60,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:5-2-02": "五航战流",
+        "guide:5-2-03": "空母巡洋流"
+      },
       "routes": [
         {
           "id": "5-2-02",
@@ -11200,6 +11254,9 @@
       "phase": "gauge1",
       "minLevel": 80,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:5-6-01": "水母运输流"
+      },
       "routes": [
         {
           "id": "5-6-01",
@@ -11631,6 +11688,9 @@
       "phase": "gauge2",
       "minLevel": 80,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:5-6-air-cruiser": "双空母流"
+      },
       "routes": [
         {
           "id": "5-6-air-cruiser",
@@ -12122,6 +12182,9 @@
       "phase": "gauge3",
       "minLevel": 80,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:5-6-14": "下路空母·高速＋"
+      },
       "routes": [
         {
           "id": "5-6-heavy-balanced",
@@ -12682,6 +12745,9 @@
       "phase": null,
       "minLevel": 60,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:6-1-06": "中路潜艇护航流"
+      },
       "routes": [
         {
           "id": "6-1-01",
@@ -13560,6 +13626,10 @@
       "phase": null,
       "minLevel": 70,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:6-3-01": "最短护航流",
+        "guide:6-3-03": "绕路三轻巡流"
+      },
       "routes": [
         {
           "id": "6-3-01",
@@ -14500,6 +14570,9 @@
       "phase": null,
       "minLevel": 80,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:6-5-01": "下路战舰流"
+      },
       "routes": [
         {
           "id": "6-5-01",
@@ -14929,6 +15002,9 @@
       "minLevel": 60,
       "coastalMinLevel": 40,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:7-1-02": "左路海防混编流"
+      },
       "routes": [
         {
           "id": "7-1-01",
@@ -15224,6 +15300,9 @@
       "phase": "gauge1",
       "minLevel": 40,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:7-2-03": "轻母护航流"
+      },
       "routes": [
         {
           "id": "7-2-03",
@@ -15449,6 +15528,9 @@
       "phase": "gauge2",
       "minLevel": 70,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:7-2-06": "战舰空母流"
+      },
       "routes": [
         {
           "id": "7-2-06",
@@ -16443,6 +16525,9 @@
       "minLevel": 70,
       "coastalMinLevel": 40,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:7-4-01": "上路轻母流"
+      },
       "routes": [
         {
           "id": "7-4-01",
@@ -16817,6 +16902,9 @@
       "phase": "gauge1",
       "minLevel": 70,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:7-5-02": "巡洋流"
+      },
       "routes": [
         {
           "id": "7-5-water-guns",
@@ -17527,6 +17615,10 @@
       "phase": "gauge2",
       "minLevel": 75,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:7-5-ground-cruiser": "航战流",
+        "guide:7-5-12": "轻母流"
+      },
       "routes": [
         {
           "id": "7-5-ground-cruiser",
@@ -17988,6 +18080,9 @@
       "phase": "gauge3",
       "minLevel": 80,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:7-5-16": "航战流"
+      },
       "routes": [
         {
           "id": "7-5-16",

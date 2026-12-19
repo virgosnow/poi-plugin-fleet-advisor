@@ -751,9 +751,11 @@ test('base changes during completion discard the result and preserve the fleet d
   await pending;assert.equal(JSON.stringify(h.get('slots')),before);assert.match(h.get('error'),/基地航空队资料已变化/);
 });
 
-test('7-4 completion does not wait for another route after the selected route is ready',async()=>{
-  const h=harness(),options=require('../../src/domain/routes/route_plans').recommendedOptions('7-4','boss').filter(o=>!o.fallback).slice(0,2);
-  h.set('area','7-4');h.set('mapRoute',options[1].key);
+test('7-4 completion does not wait for another route after the selected group winner is ready',async()=>{
+  const h=harness(),routes=require('../../src/domain/routes/route_plans').recommendedOptions('7-4','boss');
+  const [first,second]=routes.filter(o=>o.groupKey==='guide:7-4-01');
+  const options=[routes.find(o=>o.key==='guide:7-4-04'),second];
+  h.set('area','7-4');h.set('mapRoute',first.key);
   h.store.airbaseSync={complete:true,relocationsComplete:true};
   h.store.info.airbase=[{api_area_id:7,api_rid:1,api_action_kind:0,api_distance:8,
     api_plane_info:Array.from({length:4},(_,i)=>({api_squadron_id:i+1,api_slotid:0,api_count:0,api_max_count:18,api_state:0}))}];
@@ -777,6 +779,7 @@ test('7-4 completion does not wait for another route after the selected route is
   for(let i=0;i<40&&!settled;i++)await new Promise(resolve=>setTimeout(resolve,10));
   try{assert(settled,'selected route completion does not wait for the other route');
     assert.deepEqual(seen,[options[1].key]);assert.equal(h.get('working'),false);
+    assert.equal(h.get('mapRoute'),second.key);
     assert.equal(h.get('routeCombatResults')[options[1].key].status,'estimated','selected forecast is available while other routes are still being assessed');
   }finally{release();await completed;}
 });
@@ -1457,6 +1460,62 @@ test('one-click completion without a selected route uses the anchored stage',asy
     recommendations:[{routeKey:first[0].key,scheme:W.scheme([W.entry(h.store,2)],1)}]};};
   await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();h.render();
   assert.equal(query.phase,'gauge1');assert.deepEqual(query.fixedShipIds,[2]);assert.equal(h.get('slots')[0].id,2);
+});
+
+test('every grouped main route requests the stage without pinning a concrete fleet',async()=>{
+  const routes=require('../../src/domain/routes/route_plans');
+  for(const [scope,entry] of Object.entries(require('../../data/normal_route_guides.json').maps)){
+    const area=scope.split(':')[0],phase=entry.phase||undefined;
+    const groups=routes.groupOptions(routes.recommendedOptions(area,entry.target,phase));
+    for(const group of groups.filter(g=>g.length>1)){
+      const h=harness();h.set('area',area);h.set('target',entry.target);
+      const queries=[];
+      h.service.recommendNormalFleet=query=>{queries.push(query);return {recommendations:[],routeResults:[]};};
+      const menu=h.find(h.render(),n=>n.type?.name==='RoutePicker').props;
+      await menu.onChange(group[0].key);
+      assert.equal(queries.length,0,scope);
+      await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+      assert.equal(queries.length,1,scope);
+      const [query]=queries;
+      assert.equal(query.phase,phase,scope);assert.equal(query.target,entry.target,scope);
+      assert.equal(query.preferredRouteKey,undefined,scope);assert.equal(query.routeKey,undefined,scope);
+    }
+  }
+});
+
+test('manual ship selection follows the active gauge on every main map and leaves special targets alone',async()=>{
+  for(const [scope,entry] of Object.entries(require('../../data/normal_route_guides.json').maps)){
+    const h=harness(),area=scope.split(':')[0];
+    h.set('area',area);h.set('target',entry.target);h.set('routePhaseAnchor',entry.phase||'');
+    const menu=()=>h.find(h.render(),n=>n.type?.name==='RoutePicker').props;
+    const adaptive=menu().options.find(o=>o.fallback&&(o.phase||'')===(entry.phase||''));
+    h.set('popup',{index:0});
+    const list=h.find(h.render(),n=>n.props.className==='paa-wb-popup-list');
+    await list.children.find(n=>n?.type==='button'&&n.props.key===1).props.onClick();
+    if(entry.target==='boss'||scope==='1-6'){
+      assert(adaptive,scope);assert.equal(menu().value,adaptive.key,scope);
+      assert.equal(h.get('autoRouteKey'),adaptive.key,scope);
+    }else assert.equal(menu().value,'',scope);
+    assert.equal(h.calls.fleet+h.calls.equipment,0,scope);
+  }
+});
+
+test('3-4 manual ship selection displays the hidden adaptive option without starting searches or overriding a preset',async()=>{
+  const h=harness();h.set('area','3-4');
+  const menu=()=>h.find(h.render(),n=>n.type?.name==='RoutePicker').props;
+  const pick=async(index,id)=>{
+    h.set('popup',{index});
+    const list=h.find(h.render(),n=>n.props.className==='paa-wb-popup-list');
+    await list.children.find(n=>n?.type==='button'&&n.props.key===id).props.onClick();
+  };
+  const adaptive=menu().options.find(o=>o.fallback);
+  await pick(0,1);assert.equal(menu().value,adaptive.key);
+  await pick(0,2);assert.equal(menu().value,adaptive.key);
+  const card=h.find(h.render(),n=>n.props['data-ship-id']===2);
+  await h.find(card,n=>n.props.className==='paa-wb-remove').props.onClick();
+  assert.equal(menu().value,'');
+  await menu().onChange('guide:3-4-05');await pick(0,1);
+  assert.equal(menu().value,'guide:3-4-05');assert.equal(h.calls.fleet+h.calls.equipment,0);
 });
 
 test('3-4 free completion prefers more S wins per departure and retains a manual fast fleet',async()=>{

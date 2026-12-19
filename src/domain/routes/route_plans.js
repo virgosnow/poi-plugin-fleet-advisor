@@ -163,6 +163,9 @@ function adaptiveArrival(route,option,playerChoices=option?.adaptivePlan?.player
 function displayFleetPaths(route,option){
   return option?.fallback?(adaptiveArrival(route,option)?.branches||[]).map(branch=>branch.nodes):fleetPaths(route,option);
 }
+function isMainTarget(area,target){
+  return target==='boss'||area==='1-6'&&target==='N';
+}
 function routeOptions(area,target='boss',phase){
   const phases=target==='boss'&&!phase?Object.keys(mapFor(area).bossPhases||{}):[];
   if(phases.length)return phases.flatMap((p,i)=>routeOptions(area,target,p).map(r=>({...r,phase:p,phaseLabel:`第 ${i+1} 阶段`,label:`第 ${i+1} 阶段·${r.label}`})));
@@ -170,7 +173,7 @@ function routeOptions(area,target='boss',phase){
   const catalog=require('../../../data/normal_route_guides.json').maps;
   const phaseGuides=!phase?Object.entries(catalog).filter(([key])=>key.startsWith(area+':gauge')).map(([,value])=>value):[];
   const combined=phaseGuides.length?{source:phaseGuides[0].source,routes:phaseGuides.flatMap((g,i)=>g.routes.map(r=>({...r,name:`第 ${i+1} 阶段·${r.name}`})))}:null;
-  const mainTarget=target==='boss'||area==='1-6'&&target==='N';
+  const mainTarget=isMainTarget(area,target);
   const guide=catalog[area+':'+(phase||target)]||catalog[area+':'+target]||
     (mainTarget?(catalog[area]||combined):null);
   const guidePaths=(guide?.routes||[]).filter(g=>optionPaths(g).every(nodes=>paths.some(p=>p.nodes.join('>')===nodes.join('>'))));
@@ -181,6 +184,7 @@ function routeOptions(area,target='boss',phase){
   const choices=[...guidePaths,...(fallback?[fallback]:[]),...paths.filter(p=>!used.has(p.nodes.join('>'))).map(p=>({nodes:p.nodes,name:'自选路线',recommend:false,fleetRequirement:mapFor(area).sortieRequirement}))];
   const results=choices.map(p=>({key:p.key||p.nodes.join('>'),id:p.id,
     ...(mainTarget&&p.groupKey?{groupKey:p.groupKey}:{}),
+    ...(guide?.pickerNames?.[p.groupKey||p.key]?{pickerName:guide.pickerNames[p.groupKey||p.key]}:{}),
     name:p.name,label:`${p.name}（${p.strategy?.pathLabel||p.pathLabel||p.nodes.join('→')}）`,nodes:p.nodes,
     ...(p.paths?{paths:p.paths,pathLabel:p.pathLabel}:{}),
     ...(p.fixedPathNames?{fixedPathNames:p.fixedPathNames}:{}),
@@ -863,4 +867,4 @@ function hullSeeds(ctx,options,family){
   const unique=lists=>[...new Map(lists.flatMap(([,rows])=>rows).map(s=>[s.rows.map(r=>r.id).join(','),s.rows])).values()];
   return {rows:unique(beams),baselineRows:unique(beams.filter(([key])=>!key.endsWith(':combat'))),attempted,truncated};
 }
-module.exports={optionPaths,bossArrivalChance,pathLabel,fleetPaths,displayFleetPaths,adaptiveArrival,fleetPathOption,orderedPathNodes,optionPlanning,fleetRequirementAssessment,routeOptions,recommendedOptions,groupOptions,currentPhase,pathChance,isPlayerChoice,requirements,requirementDetails,hullSeeds,hullCache,mergeHullParts,possiblePoint,routeFleetSizes,planningPath,hullPath,strategyAssessment,routeDiagnostics,routingNeeds,losGates,losWindows,createLoSWindowReader,withPlanningCache,namedShipRequirements};
+module.exports={optionPaths,bossArrivalChance,pathLabel,fleetPaths,displayFleetPaths,adaptiveArrival,fleetPathOption,orderedPathNodes,optionPlanning,fleetRequirementAssessment,isMainTarget,routeOptions,recommendedOptions,groupOptions,currentPhase,pathChance,isPlayerChoice,requirements,requirementDetails,hullSeeds,hullCache,mergeHullParts,possiblePoint,routeFleetSizes,planningPath,hullPath,strategyAssessment,routeDiagnostics,routingNeeds,losGates,losWindows,createLoSWindowReader,withPlanningCache,namedShipRequirements};

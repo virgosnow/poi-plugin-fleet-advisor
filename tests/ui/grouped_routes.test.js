@@ -25,7 +25,7 @@ const [other,first,last,winner]=guides;
 test('each route has one direct button for its actual winner, with no nested alternatives in any locale',()=>{
   const selected={...winner,displayPathLabel:'D→G→J',status:'available'},options=[first,selected,last];
   assert.strictEqual(picker.routeGroups(options)[0].options[0],selected);
-  for(const [locale,label] of [['zh-CN','右路驱逐流'],['zh-TW','右路驅逐流'],['ja-JP','右・駆逐艦編成']]){
+  for(const [locale,label] of [['zh-CN','右路反潜流'],['zh-TW','右路反潛流'],['ja-JP','右・対潜編成']]){
     setLocale(locale);
     try{
       const calls=[],ui=hooks(picker,{area:'1-5',options,value:last.key,onChange:key=>calls.push(key)});
@@ -37,6 +37,38 @@ test('each route has one direct button for its actual winner, with no nested alt
       assert.deepEqual(calls,[]);buttons[0].props.onClick();assert.deepEqual(calls,[winner.key]);
     }finally{setLocale('zh-CN');}
   }
+});
+test('3-4 keeps the same four picker titles for all lower fleets and the fixed upper branch',()=>{
+  const options=W.mapOverview('3-4').options,lower=options.filter(o=>o.groupKey==='guide:3-4-01');
+  const upper=options.find(o=>o.key==='guide:3-4-06');
+  const ships=[11,18,7,3,2,2].map((stype,i)=>({instanceId:i+1,stype,name:'测试舰'}));
+  const direct=plans.fleetPathOption({area:'3-4',targetNodes:['P'],ships,speed:{status:'computed',fleetSpeed:'fastPlus',
+    ships:ships.map(s=>({shipId:s.instanceId,status:'computed',speed:'fastPlus'}))}},upper);
+  assert.equal(direct.displayPathLabel,'A→C→F→J→P');assert.notEqual(direct.name,upper.name);
+  assert.equal(lower.length,3);
+  const menu=(value='',rows=options)=>{
+    const ui=hooks(picker,{area:'3-4',options:rows,value});
+    ui.byClass('paa-area-trigger paa-route-trigger').props.onClick();
+    const buttons=all(ui.render(),n=>n.props.role==='option');
+    const title=row=>text(all(row,n=>n.props.className==='paa-route-option-head')[0].children[0]);
+    return {titles:buttons.map(title).sort(),value:text(ui.byClass('paa-wb-route-name')),
+      selected:buttons.filter(row=>row.props['aria-selected']).map(title),path:text(ui.byClass('paa-wb-route-path'))};
+  };
+  try{
+    for(const [locale,lowerName,upperName] of [['zh-CN','下路两战流','上路洗地·常规'],['zh-TW','下路兩戰流','上路洗地·常規'],['ja-JP','下・2戦ルート','上・通常・開幕重視']]){
+      setLocale(locale);
+      const initial=menu().titles;
+      assert.equal(initial.length,4);assert.equal(new Set(initial).size,4);
+      if(locale==='zh-CN')assert.deepEqual(initial,['下路两战流','上路洗地·高速＋','上路洗地·常规','上转中洗地流'].sort());
+      for(const member of [...lower,direct]){
+        const displayed=menu(member.key,options.map(o=>o.key===member.key?{...member,groupWinner:true,status:'available'}:o));
+        assert.deepEqual(displayed.titles,initial);
+        assert.equal(displayed.value,member===direct?upperName:lowerName);
+        assert.deepEqual(displayed.selected,[displayed.value]);
+        assert.equal(displayed.path,member===direct?'A→C→F→J→P':'D→H→L→J→P');
+      }
+    }
+  }finally{setLocale('zh-CN');}
 });
 test('an adaptive route localizes its pending caption and path without becoming a manual option',()=>{
   const fallback=plans.recommendedOptions('4-5').find(o=>o.fallback);
@@ -119,10 +151,24 @@ function workbench(area='1-5',code='B48'){
   return {...ui,current,complete,toggle,fleet,result,service,queries,assessed,store};
 }
 const taskPlan=winRate=>({questPlan:{code:'B48',destination:'J',objectiveKey:JSON.stringify(['1-5','','B48','A']),winRate}});
-test('a quest change re-ranks the automatic selection and keeps the chosen hulls, while reconfirmation pins its exact key',async()=>{
+test('selecting the shared 3-4 lower route accepts the winning concrete fleet and keeps the group selected',async()=>{
+  const ui=workbench('3-4'),options=ui.current().options;
+  const lower=options.find(o=>o.key==='guide:3-4-01'),second=options.find(o=>o.key==='guide:3-4-02');
+  ui.store.const.$ships[2].api_stype=3;
+  const ids=[1,2,3,4,5,6],upper=options.find(o=>o.key==='guide:3-4-05');
+  ui.service.result=()=>ui.result([upper,[7,8]],[second,ids]);
+  await ui.current().onChange(lower.key);assert.equal(ui.queries.length,0);
+  await ui.complete();
+  assert.equal(ui.queries[0].preferredRouteKey,undefined);assert.equal(ui.queries[0].routeKey,undefined);
+  assert.equal(ui.current().value,second.key);assert.deepEqual(ui.fleet(),ids);
+  assert.equal(text(hooks(picker,ui.current()).byClass('paa-wb-route-name')),'下路两战流');
+  await ui.complete();assert.equal(ui.current().value,second.key);assert.equal(ui.queries.length,1);
+});
+test('a quest change re-ranks the automatic selection and reconfirmation keeps the route open to a different member',async()=>{
   const ui=workbench();
-  ui.service.result=query=>ui.result([other,[1]],[winner,[2,3,4,5],query.questCodes?taskPlan(.4):undefined]);
+  ui.service.result=query=>ui.result([other,[1]],query.questCodes?[winner,[2,3,4,5],taskPlan(.4)]:[first,[1,2,3,4]]);
   await ui.complete();assert.equal(ui.current().value,other.key);
+  ui.assessed.length=0;
   ui.toggle();await ui.complete();assert.equal(ui.current().value,winner.key);assert.deepEqual(ui.fleet(),[2,3,4,5]);
   assert.deepEqual(ui.queries[1].questCodes,['B48']);assert.equal(ui.queries[1].preferredRouteKey,undefined);
   assert.match(text(ui.byClass('paa-route-quest-note')),/40%/);
@@ -131,28 +177,27 @@ test('a quest change re-ranks the automatic selection and keeps the chosen hulls
   const menu=hooks(picker,ui.current());menu.find(n=>n.props['aria-haspopup']==='dialog').props.onClick();
   menu.find(n=>n.props.role==='option'&&n.props.key===winner.key).props.onClick();
   assert.equal(ui.queries.length,2,'confirming the same route must not re-run the search');
-  ui.toggle();await ui.complete();assert.equal(ui.current().value,winner.key);
-  assert.equal(ui.queries.at(-1).preferredRouteKey,winner.key);assert.equal(ui.queries.at(-1).routeKey,undefined);
+  ui.toggle();await ui.complete();assert.equal(ui.current().value,first.key);
+  assert.deepEqual(ui.fleet(),[1,2,3,4]);
+  assert.equal(ui.queries.at(-1).preferredRouteKey,undefined);assert.equal(ui.queries.at(-1).routeKey,undefined);
   assert.equal(ui.byClass('paa-route-quest-note'),undefined);
 });
-test('an exact sibling switch, a preferred-stage completion and a free-stage completion have separate caches and drafts',async()=>{
+test('switching into a group reuses the stage winner and keeps drafts for other routes',async()=>{
   const ui=workbench();
-  ui.service.result=query=>query.routeKey?ui.result([first,[1,2,3,4]]):query.preferredRouteKey?
-    ui.result([first,[1,2,3,4]],[other,[1]]):ui.result([winner,[2,3,4,5]]);
+  ui.service.result=()=>ui.result([other,[1]],[winner,[2,3,4,5]]);
+  await ui.complete();assert.equal(ui.current().value,other.key);
+  await ui.current().onChange(first.key);assert.equal(ui.current().value,winner.key);assert.deepEqual(ui.fleet(),[2,3,4,5]);
   await ui.complete();assert.equal(ui.current().value,winner.key);
-  await ui.current().onChange(first.key);assert.equal(ui.current().value,first.key);assert.deepEqual(ui.fleet(),[1,2,3,4]);
-  assert.equal(ui.queries[1].routeKey,first.key);assert.equal(ui.queries[1].preferredRouteKey,undefined);
-  await ui.complete();assert.equal(ui.queries[2].preferredRouteKey,first.key);assert.equal(ui.queries[2].routeKey,undefined);
-  await ui.complete();assert.equal(ui.queries.length,3);
+  await ui.current().onChange(other.key);assert.deepEqual(ui.fleet(),[1]);
   await ui.current().onChange(winner.key);assert.deepEqual(ui.fleet(),[2,3,4,5]);
-  await ui.current().onChange('');await ui.complete();assert.equal(ui.current().value,winner.key);
-  assert.equal(ui.queries.length,3,'clearing a preference reuses the unpinned stage, not the last exact result');
+  await ui.current().onChange('');await ui.complete();assert.equal(ui.current().value,other.key);
+  assert.equal(ui.queries.length,1,'switching, reconfirming and clearing a group all reuse the same stage');
 });
 test('preselecting a grouped key remains idle; a failed explicit member may give way to a viable sibling for the quest',async()=>{
   const ui=workbench();ui.toggle();await ui.current().onChange(first.key);assert.equal(ui.queries.length,0);
   ui.service.result=()=>{const found=ui.result([winner,[2,3,4,5],taskPlan(0)]);
     found.routeResults.unshift({...first,status:'notFound',chance:null,recommendationIndex:null});return found;};
-  await ui.complete();assert.equal(ui.queries[0].preferredRouteKey,first.key);
+  await ui.complete();assert.equal(ui.queries[0].preferredRouteKey,undefined);
   assert.equal(ui.current().value,winner.key);assert.equal(ui.current().options.find(o=>o.key===first.key).status,'notFound');
   assert.match(text(ui.byClass('paa-route-quest-note')),/0%/);
   await ui.current().onChange(first.key);assert.equal(ui.queries.length,1);assert.equal(ui.current().value,winner.key);

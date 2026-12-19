@@ -16,14 +16,44 @@ test('route names follow stable route keys and do not change grouping, paths, or
   const option=options.find(row=>row.key==='guide:1-4-01'),order=picker.routeGroups(options).flatMap(row=>row.options.map(x=>x.key));
   assert(option);
   try{
-    i18n.setLocale('ja-JP');assert.equal(localized.routeName(option),'中・軽空母編成');
+    i18n.setLocale('ja-JP');assert.equal(localized.routeName(option),'中・潜水母艦編成');
     assert.equal(localized.phaseLabel('第 2 阶段'),'第 2 段階');
     assert.deepEqual(picker.routeGroups(options).flatMap(row=>row.options.map(x=>x.key)),order);
-    const renamed={...option,name:'上路直达洗地流'};
+    const renamed={...options.find(o=>!o.groupKey&&!o.fallback),name:'上路直达洗地流'};
     assert.equal(localized.routeName(renamed),'上・直行・開幕航空攻撃重視','a changed name must not reuse the old preset translation');
-    i18n.setLocale('zh-TW');assert.equal(localized.routeName(option),'中路輕母流');
+    i18n.setLocale('zh-TW');assert.equal(localized.routeName(option),'中路潛水母艦流');
     assert.equal(localized.phaseLabel('第 2 阶段'),'第 2 階段');
     assert.equal(JSON.stringify(options),original);
+  }finally{i18n.setLocale('zh-CN');}
+});
+
+test('each main stage keeps one distinct picker name per group when its winner or path changes',()=>{
+  const {maps}=require('../../data/normal_route_guides.json'),translations=require('../../src/ui/i18n/maps');
+  try{
+    for(const [locale,field] of [['zh-CN',null],['zh-TW','zhTW'],['ja-JP','ja']]){
+      i18n.setLocale(locale);
+      for(const [scope,entry] of Object.entries(maps)){
+        if(entry.target!=='boss'&&scope!=='1-6')continue;
+        const options=routes.recommendedOptions(scope.split(':')[0],entry.target,entry.phase||undefined)
+          .filter(o=>!o.fallback&&!o.saury);
+        const groups=routes.groupOptions(options),labels=new Set();
+        for(const group of groups){
+          const first=group[0],title=localized.routeName(first);
+          assert(!labels.has(title),locale+' '+scope+' '+title);labels.add(title);
+          if(group.length>1||first.fixedPathNames){
+            assert(first.pickerName,first.key);
+            if(field)assert.equal(title,translations[field][first.pickerName],first.key);
+          }
+          for(const member of group){
+            assert.equal(localized.routeName(member),title,member.key);
+            for(const name of Object.values(member.fixedPathNames||{}))
+              assert.equal(localized.routeName({...member,name}),title,member.key);
+            if(member.strategy?.minimumSpeed==='fastPlus')assert.match(title,/高速＋/,member.key);
+            if(member.strategy?.minimumSpeed==='fastest')assert.match(title,/最速/,member.key);
+          }
+        }
+      }
+    }
   }finally{i18n.setLocale('zh-CN');}
 });
 

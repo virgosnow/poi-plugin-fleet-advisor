@@ -11,6 +11,9 @@ registerCatalog('zh-CN',catalog.zhCN);registerCatalog('ja',catalog.ja);registerC
 function routeName(option){
   if(!option)return '';
   if(option.saury)return t('秋刀鱼')+' · '+routeName({key:option.baseKey,name:option.baseName});
+  // The route title stays fixed when a different template wins or a fleet
+  // resolves a fork. The path beside it still reflects the actual fleet.
+  if(option.pickerName)return t(option.pickerName);
   const item=routeNames[option.key],name=option.name||'';
   if(item&&item.source===name){
     const locale=getLocale();
