@@ -19,7 +19,9 @@ function item(store,id,master,type,stats){
 test('combat expedition favors shorter dock time without changing ordinary expeditions or fixed ships',()=>{
   const store=empty(),base={firepower:100,antiAir:100,asw:100,los:100};
   for(let id=1;id<=7;id++){
-    const shipType=id===1?3:2;hull(store,id,shipType,base,2,20);
+    // Give the faster-repairing ship a real supply disadvantage. At equal
+    // cost the ordinary expedition would now prefer its lower level too.
+    const shipType=id===1?3:2;hull(store,id,shipType,base,2,id===7?24:20);
     store.const.$shipTypes[shipType]={api_equip_type:{}};
     Object.assign(store.info.ships[id],{api_lv:id===7?60:99,api_maxhp:40,api_nowhp:40,api_cond:49});
     store.const.$ships[id].api_taik=[40,40];
@@ -34,6 +36,46 @@ test('combat expedition favors shorter dock time without changing ordinary exped
   assert(ordinary?.evaluation.eligible);assert(!ordinary.scheme.ships.some(s=>s.id===7),'ordinary expeditions do not apply the repair preference');
   assert.equal(JSON.stringify(store),before);
 });
+test('ordinary expeditions keep low-level flags and escorts beyond the old ID cutoff',()=>{
+  const store=empty(),levels=[...Array(12).fill(98),7,6,5,4,3,2,1];
+  store.const.$shipTypes[2]={api_equip_type:{}};
+  store.const.$missions[2]={api_use_fuel:.5,api_use_bull:0};
+  levels.forEach((lv,i)=>{hull(store,i+1,2);Object.assign(store.info.ships[i+1],{api_lv:lv,api_cond:49});});
+  const args={missionId:2,fleet:2,limit:1},before=JSON.stringify(store);
+  const pick=options=>recommendExpeditionFleet(store,{...args,...options}).recommendations[0].evaluation.ships;
+  const chosen=pick({});
+  assert.deepEqual(chosen.map(s=>s.level).sort((a,b)=>a-b),[1,2,3,4]);
+  assert(chosen[0].level>=2);
+  const fixed=pick({fixedFlagshipId:1,excludedShipIds:[18],automaticFilters:{minLevel:2}});
+  assert.equal(fixed[0].instanceId,1);
+  assert.deepEqual(fixed.slice(1).map(s=>s.level),[3,4,5]);
+  assert.equal(JSON.stringify(store),before);
+  for(const ship of Object.values(store.info.ships))ship.api_cond=60;
+  assert.deepEqual(pick({goal:'great'}).map(s=>s.level).sort((a,b)=>a-b),[1,2,3,4,5,6]);
+});
+
+test('level sum search spreads the deficit and stops rewarding surplus levels',()=>{
+  const store=empty(),levels=[60,98,97,96,46,47,47,1];
+  store.const.$shipTypes[13]={api_equip_type:{}};
+  levels.forEach((lv,i)=>{hull(store,i+1,13);store.info.ships[i+1].api_lv=lv;});
+  const args={missionId:31,fleet:2,limit:1,fixedFlagshipId:1};
+  const row=recommendExpeditionFleet(store,args).recommendations[0];
+  assert(row.evaluation.eligible);
+  assert.deepEqual(row.evaluation.ships.map(s=>s.level),[60,47,47,46]);
+  const required=recommendExpeditionFleet(store,{...args,excludedShipIds:[5,6,7]}).recommendations[0];
+  assert(required.evaluation.eligible);
+  assert(required.evaluation.ships.some(s=>s.level>90));
+});
+
+test('flagship great-success bonus still outweighs lower levels',()=>{
+  const store=empty();
+  for(const type of [21,2])store.const.$shipTypes[type]={api_equip_type:{}};
+  [95,5,6,7].forEach((lv,i)=>{hull(store,i+1,i<2?21:2);Object.assign(store.info.ships[i+1],{api_lv:lv,api_cond:49});});
+  const pair=require('../../src/recommendation/expedition').recommendExpeditionGoals(store,{missionId:32,fleet:2,limit:1});
+  assert.equal(pair.success.recommendations[0].evaluation.ships[0].level,5);
+  assert.equal(pair.great.recommendations[0].evaluation.ships[0].level,95);
+});
+
 function concealedHullFixture(){
   const s=empty();
   for(const type of [2,3,5])s.const.$shipTypes[type]={api_equip_type:{14:1}};
@@ -72,6 +114,22 @@ function drumFixture(missionId,drums=DATA.missions[missionId].gs.max+4){
   for(let i=0;i<4;i++)item(store,4000+i,68,24,{});
   return {store,spec,scheme:{fleet:2,ships:types.map((_,i)=>({id:i+1}))}};
 }
+
+test('44 keeps enough cargo and drum slots when replacing high-level ships',()=>{
+  const {store}=drumFixture(44);
+  for(const id of [1,2,3,4,5,6]){
+    store.info.ships[id].api_cond=60;
+    const t=store.const.$ships[id].api_stype;
+    hull(store,10+id,t,{antiAir:90,asw:90,los:90},1);
+    store.info.ships[10+id].api_lv=40;
+  }
+  const row=recommendExpeditionFleet(store,{missionId:44,fleet:2,goal:'great',limit:1}).recommendations[0];
+  assert(row.evaluation.eligible);
+  assert.equal(row.evaluation.greatSuccess.estimatedPercent,100);
+  assert.equal(row.income.bonus,.2);
+  assert(row.evaluation.ships.some(s=>s.level===40));
+  assert(row.evaluation.ships.some(s=>s.level===99));
+});
 
 for(const missionId of [44,142])test(`${missionId} great-success search refits sparkling candidates even when a non-sparkling current outfit is already eligible`,()=>{
   const {store,spec}=drumFixture(missionId);

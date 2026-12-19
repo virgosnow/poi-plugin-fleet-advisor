@@ -17,6 +17,15 @@ const {context,holdDraftEquipment,idsKey,num,schemeOf,shipCost,shipFamilyKey,usa
 // A planning preference, not a resource cost or a predicted repair bill.
 // One hour of additional dock occupancy is weighted like 15 resource units.
 const REPAIR_HOUR_WEIGHT=15;
+const lowerLevel=(a,b)=>a.level-b.level||a.id-b.id;
+// Compare the strongest ships first. A very low level escort should not
+// compensate for unnecessarily tying up one of the player's best ships.
+function levelOrder(a,b){
+  for(let i=0;i<Math.min(a.levels.length,b.levels.length);i++){
+    const diff=a.levels[i]-b.levels[i];if(diff)return diff;
+  }
+  return a.levels.length-b.levels.length;
+}
 
 function missionRates(store,missionId){
   const m=store.const.$missions?.[missionId];
@@ -268,7 +277,8 @@ function searchExpeditionFleet(store,args,shared={}){
     if(rejected.length>16)rejected.pop();
   };
   const engagement=expeditionRepair.typeOf(missionId);
-  const candidateRow=(scheme,evaluation,ordered)=>({scheme,evaluation,incomePotential:incomeSearch.potential(ordered),incomeCapacity:incomeSearch.summary(ordered).slots,
+  const candidateRow=(scheme,evaluation,ordered)=>({scheme,evaluation,levels:ordered.map(r=>r.level).sort((a,b)=>b-a),
+    incomePotential:incomeSearch.potential(ordered),incomeCapacity:incomeSearch.summary(ordered).slots,
     repair:engagement?expeditionRepair.repairReference(store,scheme.ships,missionId,evaluation):null,
     cost:{fuel:ordered.reduce((n,r)=>n+r.fuel*rates.fuel,0),ammo:ordered.reduce((n,r)=>n+r.ammo*rates.ammo,0),unit:'fullSupplyEquivalent',source:rates.source}});
   // Several deterministic cost/attribute trade-offs cover alternative
@@ -410,21 +420,21 @@ function searchExpeditionFleet(store,args,shared={}){
   const selected=new Set(),distinct=[];
   // Inventory and preview indexes belong to this immutable search only.
   // Reuse them while fitting the bounded shortlist, never for live actions.
-  const fitRows=rows=>{for(let row of rows){
+  const fit=raw=>{
+    try{
+      const scheme=args.heldSlots?.some(Boolean)?holdDraftEquipment(store,raw,args.heldSlots):raw;
+      const tier=Math.max(spec.drums||0,spec.drumCarriers||0,goal==='great'&&spec.gs.kind==='drum'?spec.gs.max||0:0);
+      const fitKey=JSON.stringify([scheme,tier,goal]);
+      let fitted=fits.get(fitKey);
+      if(!fitted){fitted=fitExpeditionEquipment(store,{missionId,goal,scheme,heldSlots:args.heldSlots,automaticFilters:args.automaticFilters},{ctx,inventory,readStats:prepared.readStats});fits.set(fitKey,fitted);}
+      if(questMatches(fitted.scheme))return fitted;
+    }catch(_){/* unavailable or incompatible outfit */}
+  };
+  const fitRows=rows=>{for(const row of rows){
     const key=hullKey(row);
     if(selected.has(key))continue;
-    try{
-      {
-        const scheme=args.heldSlots?.some(Boolean)?holdDraftEquipment(store,row.scheme,args.heldSlots):row.scheme;
-        const tier=Math.max(spec.drums||0,spec.drumCarriers||0,goal==='great'&&spec.gs.kind==='drum'?spec.gs.max||0:0);
-        const fitKey=JSON.stringify([scheme,tier,goal]);
-        let fitted=fits.get(fitKey);
-        if(!fitted){fitted=fitExpeditionEquipment(store,{missionId,goal,scheme,heldSlots:args.heldSlots,automaticFilters:args.automaticFilters},{ctx,inventory,readStats:prepared.readStats});fits.set(fitKey,fitted);}
-        if(!questMatches(fitted.scheme))continue;
-        row={...row,scheme:fitted.scheme,evaluation:fitted.evaluation,income:fitted.income,gap:gapScore(fitted.evaluation)};
-      }
-    }catch(_){continue;}
-    selected.add(key);distinct.push(row);
+    const fitted=fit(row.scheme);if(!fitted)continue;
+    selected.add(key);distinct.push({...row,scheme:fitted.scheme,evaluation:fitted.evaluation,income:fitted.income,gap:gapScore(fitted.evaluation)});
   }};
   fitRows(shortlist);
   // Do not publish a closest reference just because the current-outfit beam
@@ -458,14 +468,60 @@ function searchExpeditionFleet(store,args,shared={}){
   }
   const net=row=>{const value=expeditionLoadout.planningNet(row.income,missionId,goal==='great'?row.evaluation.greatSuccess.estimatedPercent/100:0);
     return value===undefined?undefined:value-sparkleCost(row)-timePenalty(row);};
-  const usage=new Map(distinct.map(row=>[row,expeditionLoadout.cargoUse(store,row.scheme.ships,inventory)]));
-  distinct.sort((a,b)=>Number(planningEligible(b.evaluation))-Number(planningEligible(a.evaluation))||
+  const usage=new Map();
+  const cargo=row=>{
+    if(!usage.has(row))usage.set(row,expeditionLoadout.cargoUse(store,row.scheme.ships,inventory));
+    return usage.get(row);
+  };
+  const compare=(a,b)=>Number(planningEligible(b.evaluation))-Number(planningEligible(a.evaluation))||
     (!planningEligible(a.evaluation)&&!planningEligible(b.evaluation)?gapOrder(a,b):0)||probabilityOrder(a,b)||sparkleOrder(a,b)||(net(a)!==undefined&&net(b)!==undefined?net(b)-net(a):0)||
-    usage.get(a).count-usage.get(b).count||usage.get(a).combat-usage.get(b).combat||
-    usage.get(a).borrowed-usage.get(b).borrowed||usage.get(a).special-usage.get(b).special||oldOrder(a,b));
+    cargo(a).count-cargo(b).count||cargo(a).combat-cargo(b).combat||
+    cargo(a).borrowed-cargo(b).borrowed||cargo(a).special-cargo(b).special||oldOrder(a,b)||levelOrder(a,b);
+  distinct.sort(compare);
   const available=distinct.filter(r=>planningEligible(r.evaluation)),closest=!available.length&&distinct[0];
-  const publicRow=({gap,incomeCapacity,...row})=>row;
-  return {missionId,goal,fleet:ctx.fleet,recommendations:available.slice(0,limit).map((row,i)=>{
+  // Search the full eligible roster after fitting. Low-level ships excluded by
+  // the cost/stat beam can replace a veteran without crowding out the only
+  // fleet with enough drum slots, reward gear or great-success probability.
+  const locked=new Set([...ctx.fixed,...(args.heldSlots||[]).filter(s=>s&&(s.pin||Object.keys(s.keep||{}).length)).map(s=>s.id)]);
+  const releaseVeterans=initial=>{
+    let current=initial;
+    const ships=current.scheme.ships.map(s=>ctx.byId.get(s.id));
+    const free=ships.map((_,i)=>i).filter(i=>!locked.has(ships[i].id)).sort((i,j)=>ships[j].level-ships[i].level);
+    for(const [step,i] of free.entries()){
+      const original=ships[i],rest=ships.filter((_,j)=>i!==j),families=new Set(rest.map(family));
+      const minimum=(spec.levelSum||0)-rest.reduce((n,r)=>n+r.level,0);
+      // Leave enough of the level budget for subsequent substitutions.
+      const remaining=free.slice(step+1);
+      const share=Math.ceil((minimum+remaining.reduce((n,j)=>n+ships[j].level,0))/(remaining.length+1));
+      const roles=compositions.map(parts=>parts.filter(([type,n])=>rest.filter(r=>members.get(type).has(r.id)).length<n));
+      const conserveSparkle=goal==='great'&&metadata.get(original.id).sparkled;
+      const choices=pool.filter(r=>r.level<original.level&&r.level>=minimum&&(i!==0||flagshipEligible(r))&&
+        !families.has(family(r))&&roles.some(parts=>parts.every(([type])=>members.get(type).has(r.id)))&&
+        (goal==='great'||!metadata.get(r.id).sparkled||metadata.get(original.id).sparkled))
+        .sort((a,b)=>(conserveSparkle?Number(metadata.get(b.id).sparkled)-Number(metadata.get(a.id).sparkled):0)||
+          cost(a)-cost(b)||Number(a.level<share)-Number(b.level<share)||lowerLevel(a,b));
+      let attempts=0;
+      for(const replacement of choices){
+        const next=ships.slice();next[i]=replacement;
+        if(incomeSearch.active&&incomeSearch.potential(next)+1e-10<Math.min(.2,current.income?.bonus||0))continue;
+        if(attempts++>=4)break;
+        const fitted=fit(schemeOf(ctx.fleet,next));
+        if(!fitted||!planningEligible(fitted.evaluation)||current.income&&(!fitted.income||fitted.income.bonus+1e-10<Math.min(.2,current.income.bonus)))continue;
+        const row={...candidateRow(fitted.scheme,fitted.evaluation,next),income:fitted.income};
+        if(compare(row,current)>=0)continue;
+        current=row;ships[i]=replacement;break;
+      }
+    }
+    return current;
+  };
+  for(const row of available.slice(0,limit)){
+    const improved=releaseVeterans(row);
+    if(improved!==row)available.push(improved);
+  }
+  const unique=new Map();
+  for(const row of available.sort(compare))if(!unique.has(hullKey(row)))unique.set(hullKey(row),row);
+  const publicRow=({gap,incomeCapacity,levels,...row})=>row;
+  return {missionId,goal,fleet:ctx.fleet,recommendations:[...unique.values()].slice(0,limit).map((row,i)=>{
     const pool=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
     const improved=refineExpeditionEquipment(store,row,{missionId,heldSlots:args.heldSlots,inventory:pool,preview:ctx.preview,questMatches});
     return {rank:i+1,...publicRow(improved)};
@@ -473,7 +529,7 @@ function searchExpeditionFleet(store,args,shared={}){
     ...(closest?{closestRecommendation:{...publicRow(closest),rank:1,status:'closest',departureReady:false,shortfalls:expeditions.requirementGaps(closest.evaluation)}}:{}),
     search:{kind:'boundedHeuristic',evaluated,compositions:options.length,globalOptimal:false,
       ...(spec.totals?{fitted:distinct.length,rescue:rescueAttempted}:{}),
-      reason:'满足出航与大成功目标后，比较至20%加成为止的净收益；优先大发并节省装备，不追逐额外收益'+(engagement?'，并参考交战损伤的修理消耗与入渠时间':'')},
+      reason:'满足出航与大成功目标后，比较至20%加成为止的净收益，优先大发并节省装备，同等条件下优先低等级舰娘'+(engagement?'，并参考交战损伤的修理消耗与入渠时间':'')},
     ...(available.length?{}:{reason:quests.length?'本轮未找到同时满足已选任务和远征条件的编成，请调整勾选任务或固定舰娘。':closest?'未找到达标方案，已提供最接近的参考编成；请调整未满足的出航条件':'未找到可预览的参考编成；请检查可用舰娘、排除设置与固定舰娘'})};
 }
 // Fit only the chosen hulls. Mandatory drums and the selected probability
