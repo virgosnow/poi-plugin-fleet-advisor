@@ -153,7 +153,7 @@ function combatPools(inventory){
 
 // Complete the whole fleet together so an instance cannot be assigned twice.
 // Route-specific air/LoS/engine/ground variants may replace these utility slots.
-function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=false,profile,heldSlots=[],daySpotting=true}={}){
+function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=false,profile,heldSlots=[],daySpotting=true,escortOpening=true}={}){
   const pool=combatPools(inventory),locks=new Map(heldSlots.filter(Boolean).map(s=>[s.id,s.keep||{}]));
   const entries=scheme.ships.map(s=>({...s,slots:s.slots.slice()}));
   const initiallyEmpty=new Map(entries.map(e=>[e.id,e.slots.map(id=>id<=0)]));
@@ -198,7 +198,7 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
     }
     // SS/SSV gain opening torpedoes at level 10. A midget submarine is
     // redundant then and does not count toward a two-torpedo night cut-in.
-    if(!pure&&!(sub&&Number(ship.api_lv)>=10)&&!count([22]))assign(opening);
+    if((escortOpening||entry===entries[0])&&!pure&&!(sub&&Number(ship.api_lv)>=10)&&!count([22]))assign(opening);
     if(asw&&pure&&[1,2,3,4,21,22].includes(stype)){
       if(!count([14,40]))assign(pool.sonar);
       if(pure&&!count([15]))assign(pool.depth);

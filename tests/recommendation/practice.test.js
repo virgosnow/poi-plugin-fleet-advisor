@@ -114,7 +114,7 @@ test('practice does not claim opening ASW when required gear is unavailable',()=
   assert(!result.scheme.ships.some(e=>{const ship=s.info.ships[e.id];return openingASW(s,{id:e.id,ship,master:s.const.$ships[ship.api_ship_id],before:{slots:ship.api_slot,ex:ship.api_slot_ex},after:e}).eligible===true;}));
  }finally{forecast.estimate=original;}
 });
-test('opening torpedo is preferred over an automatically selected carrier, while a manual carrier is retained',()=>{
+test('unscored surface practice avoids an optional carrier while retaining a manual carrier',()=>{
  const s=openingRoleFixture(),forecast=require('../../src/domain/combat/practice_forecast'),original=forecast.estimate;
  s.const.$ships[102]={api_id:102,api_name:'敌航母',api_stype:11,api_souk:[20,50]};
  try{forecast.estimate=()=>({status:'unknown'});
@@ -171,12 +171,53 @@ test('opening roles do not displace a better or known practice forecast',()=>{
   assert(!recommendPractice(s,args).scheme.ships.some(ship=>ship.id===4),'a zero-win role fleet must not replace a winning fleet');
   roleResult='unknown';
   assert(!recommendPractice(s,args).scheme.ships.some(ship=>ship.id===4),'an unknown role forecast must not replace a known one');
-  roleResult='good';otherResult='good';
-  assert(recommendPractice(s,args).scheme.ships.some(ship=>ship.id===4),'comparable winning fleets retain the opening role preference');
   roleResult='good';otherResult='unknown';
   assert(recommendPractice(s,args).scheme.ships.some(ship=>ship.id===4),'a known forecast can replace an unknown one');
  }finally{[forecast.estimate,xp.estimateFromScenarios,resources.estimate]=originals;}
 });
+test('flagship MVP beats opening torpedoes at equal success, but never at the expense of wins or A ranks',()=>{
+ const s=openingRoleFixture(),forecast=require('../../src/domain/combat/practice_forecast'),original=forecast.estimate;
+ const flag={id:1,pin:true,slots:[-1,-1,-1],ex:-1,keep:{}};
+ const args={capacity:2,slots:[flag],trainingShipIds:[],opponent:{ships:[{masterId:101,level:80}]}};
+ const opening=scheme=>scheme.ships[1].slots.some(id=>s.info.equips[id]?.api_slotitem_id===503);
+ const pick=()=>recommendPractice(s,args).scheme;
+ let alternate='S',finalOnly=false;
+ const reviewed=new Set();
+ try{
+  forecast.estimate=(_store,scheme,_enemy,{samples})=>{
+   const torpedo=opening(scheme),rank=torpedo||finalOnly&&samples<1024?'S':alternate;
+   if(samples===1024)reviewed.add(torpedo);
+   return {status:'estimated',samples,rows:[{label:rank,count:samples}],
+    xpScenarios:Array.from({length:samples},()=>({rank,ownHp:[30,30],mvpIndex:torpedo?1:0}))};
+  };
+  assert.equal(opening(pick()),false);
+  assert.equal(reviewed.size,2,'compare both options at the displayed sample count');
+  alternate='B';assert.equal(opening(pick()),true,'preserve S+A even if both fleets win');
+  alternate='D';assert.equal(opening(pick()),true);
+  finalOnly=true;assert.equal(opening(pick()),true,'a lucky pilot cannot hide losses in the full batch');
+ }finally{forecast.estimate=original;}
+});
+
+test('a fixed flagship can train with a selected torpedo escort without changing ships or held gear',()=>{
+ const s=openingRoleFixture(),forecast=require('../../src/domain/combat/practice_forecast'),original=forecast.estimate;
+ const slots=[1,4].map(id=>({id,pin:true,slots:[-1,-1,-1],ex:-1,keep:{}}));
+ const args={capacity:2,slots,trainingShipIds:[4],opponent:{ships:[{masterId:101,level:80}]}};
+ const opening=scheme=>scheme.ships[1].slots.some(id=>s.info.equips[id]?.api_slotitem_id===503);
+ try{
+  forecast.estimate=(_store,scheme)=>({status:'estimated',samples:1,rows:[{label:'S',count:1}],
+   xpScenarios:[{rank:'S',ownHp:[30,30],mvpIndex:opening(scheme)?1:0}]});
+  for(const equipmentOnly of [false,true]){
+   const {scheme}=recommendPractice(s,{...args,equipmentOnly});
+   assert.deepEqual(scheme.ships.map(x=>x.id),[1,4]);assert.equal(opening(scheme),false);
+  }
+  slots[1].slots[0]=5031;slots[1].keep[0]=true;
+  assert.equal(recommendPractice(s,args).scheme.ships[1].slots[0],5031);
+  slots.reverse();slots[0].keep={};slots[0].slots[0]=-1;
+  const own=recommendPractice(s,args).scheme.ships[0];
+  assert.equal(own.id,4);assert(own.slots.some(id=>s.info.equips[id]?.api_slotitem_id===503));
+ }finally{forecast.estimate=original;}
+});
+
 test('opening ASW trial does not borrow equipment held by a different manual ship',()=>{
  const s=openingRoleFixture(),forecast=require('../../src/domain/combat/practice_forecast'),original=forecast.estimate;
  for(const [id,item] of Object.entries(s.info.equips))if(item.api_slotitem_id===501&&Number(id)!==5011)delete s.info.equips[id];
@@ -456,6 +497,67 @@ test('practice can replace one automatic high-level battleship without moving ma
   needsBattleship=false;result=recommendPractice(s,{...args,trainingShipIds:[1,2]});
   assert.deepEqual(result.scheme.ships.map(x=>x.id),[1,2,3],'explicit training targets remain mandatory');
  }finally{[forecast.estimate,xp.estimateFromScenarios,resources.estimate]=originals;}
+});
+
+test('practice releases a previous automatic flagship and scales escorts to the opponent',()=>{
+ const s=fixture(),forecast=require('../../src/domain/combat/practice_forecast'),original=forecast.estimate;
+ s.const.$ships[100]={api_id:100,api_stype:2,api_souk:[10,30]};
+ for(const [i,level] of [98,96,90,80,14,12,8,5].entries()){
+  const id=i+1,heavy=id<=2;
+  Object.assign(s.const.$ships[id],{api_stype:heavy?9:2,api_fuel_max:heavy?100:15,api_bull_max:heavy?120:15});
+  Object.assign(s.info.ships[id],{api_lv:level,api_karyoku:[heavy?150:level,150],api_raisou:[0,0]});
+ }
+ const slots=[1,2,3,4].map(id=>({id,pin:false,slots:[-1,-1],ex:-1,keep:{}}));
+ const args={capacity:4,slots,trainingShipIds:[],opponent:{ships:[{masterId:100,level:80}]}};
+ const before=JSON.stringify({s,args}),run=options=>recommendPractice(s,{...args,...options}).scheme.ships.map(x=>x.id);
+ let difficult=false;
+ try{
+  forecast.estimate=(_store,scheme,_enemy,{samples})=>{
+   const battleships=scheme.ships.filter(x=>x.id<=2).length;
+   const wins=battleships?samples:Math.round(samples*(difficult?.6:.99));
+   return {status:'estimated',samples,rows:[{label:'S',count:wins},{label:'D',count:samples-wins}],
+    xpScenarios:Array.from({length:samples},(_,i)=>({rank:i<wins?'S':'D',ownHp:[20,20,20,20],mvpIndex:0}))};
+  };
+  assert.deepEqual(run().sort(),[5,6,7,8],'safe trainees can replace every old choice, including the flagship');
+  const pinned=run({slots:[{...slots[0],pin:true}],trainingShipIds:[3]});
+  assert.equal(pinned[0],1);assert(pinned.includes(3));
+  difficult=true;
+  const protectedFleet=run();
+  assert.equal(protectedFleet.filter(id=>id<=2).length,1,'keep a battleship only when needed');
+  assert.equal(protectedFleet.filter(id=>id>=5).length,3);
+  assert.equal(JSON.stringify({s,args}),before);
+ }finally{forecast.estimate=original;}
+});
+
+test('practice gives a near-remodel veteran one slot while retaining wins, pins and light trainees',()=>{
+ const s=fixture(),forecast=require('../../src/domain/combat/practice_forecast'),original=forecast.estimate;
+ s.const.$ships[100]={api_id:100,api_stype:2,api_souk:[10,30]};
+ for(const [i,level] of [86,52,90,67,14,12,8,5].entries()){
+  const id=i+1;
+  Object.assign(s.const.$ships[id],{api_stype:id===1?9:2,api_aftershipid:i<4?String(201+i):'0',
+   api_afterlv:[88,55,88,88][i]||0,api_fuel_max:id===1?250:15,api_bull_max:id===1?300:15});
+  Object.assign(s.info.ships[id],{api_lv:level,api_karyoku:[id===1?160:level,160],api_raisou:[0,0]});
+ }
+ const args={capacity:4,slots:[{id:8,pin:true,slots:[-1,-1],keep:{0:true}}],trainingShipIds:[7],
+  opponent:{ships:[{masterId:100,level:80}]}};
+ const before=JSON.stringify({s,args}),run=options=>recommendPractice(s,{...args,...options}).scheme.ships;
+ let safe=true;
+ try{
+  forecast.estimate=(_store,scheme,_enemy,{samples})=>{
+   const rank=!safe&&scheme.ships.some(x=>x.id===1)?'D':'S';
+   return {status:'estimated',samples,rows:[{label:rank,count:samples}],xpScenarios:[{rank,ownHp:[20,20,20,20],mvpIndex:0}]};
+  };
+  const chosen=run();
+  assert.equal(chosen[0].id,8);assert.equal(chosen[0].slots[0],-1);
+  assert.deepEqual(chosen.map(s=>s.id).sort(),[1,6,7,8]);
+  safe=false;
+  assert.deepEqual(run().map(s=>s.id).sort(),[2,6,7,8]);
+  safe=true;
+  assert.deepEqual(run({trainingShipIds:[7,5,6]}).map(s=>s.id).sort(),[5,6,7,8]);
+  assert.equal(JSON.stringify({s,args}),before);
+  s.info.ships[1].api_locked=0;
+  assert.deepEqual(run({settings:{excludeUnlocked:true}}).map(s=>s.id).sort(),[2,6,7,8]);
+ }finally{forecast.estimate=original;}
 });
 
 test('practice compares a light fleet when multiple automatic battleships are unnecessary',()=>{

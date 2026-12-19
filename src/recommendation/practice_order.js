@@ -5,7 +5,7 @@ const {projectedHull}=require('../domain/combat/combat_projection');
 const {deriveOwnNight}=require('../domain/combat/combat_battle');
 const CARRIERS=new Set([7,11,18]),BATTLESHIPS=new Set([8,9,10,12]);
 const number=value=>Number.isFinite(value)?Math.max(0,value):0;
-function practiceOrderCandidates(store,scheme,args,enemy){
+function practiceOrderCandidates(store,scheme,args,enemy,compareFlags=false){
   const ships=scheme.ships,held=new Set();
   (args.slots||[]).forEach((slot,index)=>{
     if(slot&&(args.trainingShipIds===undefined||slot.pin||Object.keys(slot.keep||{}).length))held.add(index);
@@ -16,7 +16,7 @@ function practiceOrderCandidates(store,scheme,args,enemy){
   const add=ordered=>{const key=JSON.stringify(ordered.map(ship=>ship.id));if(seen.has(key))return;seen.add(key);out.push({...scheme,ships:ordered});};
   // A selected training ship is a required hull, not a position lock. Test
   // each available flagship while leaving the user's explicit holds intact.
-  if(args.trainingShipIds?.length&&free.includes(0))for(const index of free){
+  if((compareFlags||args.trainingShipIds?.length)&&free.includes(0))for(const index of free){
     if(index===0)continue;const ordered=ships.slice();[ordered[0],ordered[index]]=[ordered[index],ordered[0]];add(ordered);
   }
   let readings;try{readings=ships.map(ship=>projectedHull(store,ship));}catch(_){return out;}

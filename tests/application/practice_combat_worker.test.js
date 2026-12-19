@@ -39,6 +39,7 @@ test('practice worker captures a narrow immutable snapshot, preserving 1024 resu
   const {xpScenarios,...expected}=forecast.estimate(store,scheme,opponentProfile(store,opponent),{ownFormation});
   assert.equal(expected.status,'estimated',expected.reason);assert.equal(xpScenarios.length,1024);
   const expectedXp=experience.estimateForecast(store,scheme,opponent,expected),fingerprint=practiceForecastKey(store,scheme.ships,opponent);
+  const flagshipExpectedXp=experience.estimateFromScenarios(store,scheme,opponent,xpScenarios).expectedPerShip[0];
   let release;const blocked=runner.enqueue(()=>new Promise(resolve=>{release=resolve;}));
   await new Promise(resolve=>setImmediate(resolve));
   const job=service.assessPracticeCombat(input,()=>true);
@@ -53,6 +54,11 @@ test('practice worker captures a narrow immutable snapshot, preserving 1024 resu
   assert.equal(snapshot.const.$ships[7].api_aftershipid,'2');assert.deepEqual(Object.keys(snapshot.info.equips),['11','12','13','14']);
   assert.equal(result.forecast.samples,1024);assert.equal(result.forecast.xpScenarios,undefined);
   assert.deepEqual(result.forecast,expected);assert.equal(result.experience.status,'estimated');
+  const count=fn=>xpScenarios.filter(fn).length/xpScenarios.length;
+  assert.deepEqual(result.training,{samples:1024,flagshipId:scheme.ships[0].id,
+    winRate:count(s=>['SS','S','A','B'].includes(s.rank)),saRate:count(s=>['SS','S','A'].includes(s.rank)),
+    flagshipMvpRate:count(s=>s.ownHp[0]>0&&s.mvpIndex===0),
+    flagshipExpectedXp});
   assert.deepEqual(result.experience,expectedXp);assert.equal(result.fingerprint,fingerprint);
 });
 

@@ -55,13 +55,22 @@ function assessPracticeCombat(store,{scheme,opponent,ownFormation}){
   const enemy=require('../recommendation/practice').opponentProfile(store,opponent);
   const combat=require('../domain/combat/practice_forecast');
   ownFormation??=combat.recommendFormation(store,scheme,enemy)||'auto';
-  let forecast,experience;
+  let forecast,experience,training=null;
   try{
     const {xpScenarios,...summary}=combat.estimate(store,scheme,enemy,{ownFormation});
     forecast=summary;
+    if(xpScenarios?.length){
+      const samples=xpScenarios.length;
+      const rates=Object.fromEntries(summary.rows.map(row=>[row.label,row.count/samples]));
+      const saRate=(rates.S||0)+(rates.A||0);
+      const xp=require('../domain/combat/practice_experience').estimateFromScenarios(store,scheme,opponent,xpScenarios);
+      training={samples,winRate:saRate+(rates.B||0),saRate,flagshipId:scheme.ships[0].id,
+        flagshipMvpRate:xpScenarios.filter(s=>s.ownHp[0]>0&&s.mvpIndex===0).length/samples,
+        flagshipExpectedXp:xp.expectedPerShip?.[0]??null};
+    }
   }catch(_){forecast={status:'unknown',reason:'战斗资料不足'};}
   try{experience=require('../domain/combat/practice_experience').estimateForecast(store,scheme,opponent,forecast);}
   catch(_){experience={status:'unknown',reason:'经验资料不足'};}
-  return {forecast,experience,ownFormation,fingerprint:practiceForecastKey(store,scheme.ships,opponent)};
+  return {forecast,experience,training,ownFormation,fingerprint:practiceForecastKey(store,scheme.ships,opponent)};
 }
 module.exports={practiceForecastKey,practiceCombatStore,assessPracticeCombat,practiceSteel};
