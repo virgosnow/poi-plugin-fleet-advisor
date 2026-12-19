@@ -208,6 +208,29 @@ function backupFixture(types,names={}){
   for(const [id,name] of Object.entries(names))store.const.$ships[id].api_name=name;
   return store;
 }
+test('3-4 replacing slow Yubari with Yahagi frees the extra boiler and refills the combat slots',()=>{
+  const {recommendationBatch}=require('../../../src/recommendation/normal');
+  const store=speedFleetFixture([11,11,7,2,2,3]);
+  store.const.$exslotEquipShips[33]={api_stypes:{99:1}};
+  store.const.$ships[6].api_name='矢矧改二乙';
+  store.const.$ships[7]={...store.const.$ships[6],api_id:7,api_name:'夕張改二特',api_soku:5};
+  store.info.ships[7]={...store.info.ships[6],api_id:7,api_ship_id:7,api_soku:5};
+  const option=routeOptions('3-4').find(o=>o.key==='guide:3-4-05');
+  const ships=[1,2,3,4,5,7].map((id,i)=>({id,slots:[118+i,id===7?124:-1,-1,-1],ex:100+i}));
+  const base={scheme:{fleet:1,ships},profile:{}},before=structuredClone(base);
+  const run=heldSlots=>recommendationBatch(store,{kind:'refinement',args:{area:'3-4',heldSlots},
+    items:[{base,ids:[1,2,3,4,5,6],option}]})[0].candidate;
+  const result=run([]),ship=result.scheme.ships[5],mid=id=>store.info.equips[id]?.api_slotitem_id;
+  assert.equal(result.route.speed.fleetSpeed,'fastPlus');
+  assert.equal(result.route.speed.ships[5].speed,'fastPlus');
+  assert.equal(ship.slots.filter(id=>mid(id)===87).length,1);
+  assert.equal(mid(ship.ex),33);
+  assert.equal(ship.slots.filter(id=>[1,3].includes(mid(id))).length,2);
+  const held=run([null,null,null,null,null,{id:6,slots:[123,124],keep:{0:true,1:true}}]);
+  assert.deepEqual(held.scheme.ships[5].slots.slice(0,2),[123,124]);
+  assert.equal(held.route.speed.ships[5].speed,'fastest');
+  assert.deepEqual(base,before);
+});
 test('7-4 upper route supports a coastal defense flagship as well as three destroyers',()=>{
   const P=require('../../../src/domain/routes/route_plans');
   const option=routeOptions('7-4','boss').find(row=>row.key==='guide:7-4-01');

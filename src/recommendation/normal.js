@@ -223,12 +223,20 @@ function calculateBatch(store,batch,onProgress){
     const inventory=equipmentForFleet(allInventory,ids,args.automaticFilters);
     const result=candidate=>({candidate,attempts,paths:candidatePathFacts(store,candidate,[option],args,ctx)});
     if(!rows.length||rows.length>6||new Set(ids).size!==ids.length||hasDuplicateShipFamily(rows))return result(null);
-    const scheme={fleet:ctx.fleet,ships:base.scheme.ships.map((entry,i)=>{
+    let scheme={fleet:ctx.fleet,ships:base.scheme.ships.map((entry,i)=>{
       const row=rows[i];if(row.id===entry.id)return entry;
+      // A replacement may need fewer engines. Rebuild its combat roles around
+      // the new hull's minimum propulsion, keeping the other ships intact.
+      if(option.strategy?.minimumSpeed)
+        return emptyLoadout(store,{fleet:ctx.fleet,ships:[{id:row.id}]},args.heldSlots).ships[0];
       const keep=(id,slot)=>{try{return id>0&&canEquip(store,row.id,id,slot)&&acceptsOtherSlot(store,row.id,id,slot)?id:-1;}catch(_){return -1;}};
       return {id:row.id,slots:usableSlots(store,row.id).map((_,slot)=>keep(entry.slots[slot],slot)),
         ex:row.ship.api_slot_ex===0?-1:keep(entry.ex,'ex')};
     })};
+    if(option.strategy?.minimumSpeed){
+      scheme=fitGuideStrategy(store,scheme,inventory,option,args.heldSlots);
+      if(!scheme)return result(null);
+    }
     let trial=evaluate(rows,scheme);if(!trial)return result(null);
     let fitted=trial.scheme;
     if(option.strategy){const v=fitGuideStrategy(store,fitted,inventory,option,args.heldSlots);if(v)fitted=v;}
