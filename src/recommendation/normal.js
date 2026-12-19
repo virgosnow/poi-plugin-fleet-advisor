@@ -14,7 +14,7 @@ const {routeGroundTargets}=require('../domain/combat/installation_attack');
 const {nightLoadout}=require('./loadout/night_equipment');
 const {auxiliaryVariants}=require('./loadout/auxiliary_refinement');
 const {hasRedundantCargo}=require('./loadout/boss_fitting');
-const {gearShortlist,reserveForRoutes,hullShortlist,adaptiveShortlist}=require('./gear_shortlist');
+const {gearShortlist,reserveForRoutes,hullShortlist,adaptiveShortlist,strongestHullFit}=require('./gear_shortlist');
 const {jetLoadouts}=require('./loadout/jet_fitting');
 const {jetCutInAllowed}=require('./loadout/carrier_policy');
 const {specialAttackCores,arrangeSpecialAttack}=require('../domain/combat/special_attacks');
@@ -678,7 +678,10 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     return collect?collectCandidate(candidate,!schemeOverride||asSeed):candidate;
   };
 
-  if(quests.length)for(const rows of questSeeds(store,ctx,args,quests,{routes:requestedRoutes,templates:requestedRoutes.flatMap(option=>option.templates||[])}))evaluate(rows);
+  const adaptiveTask=fallbackOnly&&quests.length>0;
+  const adaptiveTemplates=adaptiveTask?policy?.adaptiveTemplates:null;
+  const taskTemplates=options=>adaptiveTemplates||options.flatMap(option=>option.templates||[]);
+  if(quests.length)for(const rows of questSeeds(store,ctx,args,quests,{routes:requestedRoutes,templates:taskTemplates(requestedRoutes)}))evaluate(rows);
   // Adaptive search compares different physical paths, including their arrival
   // probabilities. Matched combat fits below compete within a named boss route.
   const bossRoutes=requestedRoutes.filter(option=>target==='boss'&&option.arrivalMode==='boss'&&!option.fallback&&
@@ -689,13 +692,12 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     const goal=bossVictory.objective(quests,area,option.phase,option.nodes.at(-1));
     if(goal)taskRanks.set(option,goal.rank);
   }
-  const adaptiveTask=fallbackOnly&&quests.length>0;
   const adaptiveBoss=fallbackOnly&&!quests.length&&target==='boss'&&airGoal!=='supremacy';
   const yamatoQuest=area==='6-5'&&args.questCodes?.includes('B182');
   if(taskRanks.size||adaptiveTask){
     const victoryRoutes=adaptiveTask?requestedRoutes:[...taskRanks.keys()];
     // The level-ranked beam and combat-ranked beam can fill free slots differently.
-    const templates=victoryRoutes.flatMap(option=>option.templates||[]);
+    const templates=taskTemplates(victoryRoutes);
     for(const rows of questSeeds(store,ctx,args,quests,{routes:victoryRoutes,templates,rankPower:ctx.combatScore}))evaluate(rows);
   }
   if(area==='1-1'&&target==='boss')for(const rows of oneOneSeeds(ctx)){
@@ -907,12 +909,16 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     cached.set(key,rank);return rank;
   };
   const gearKey=seed=>idsKey(seed.rows);
+  // Unrestricted beams can fill every free slot with capital ships. Give a
+  // route-friendly hull set one trial, keeping its best routing/air fit.
+  const taskChallenger=(ranked,eligible=()=>true)=>adaptiveTemplates?.length?
+    strongestHullFit(ranked,row=>guideHull({templates:adaptiveTemplates},row.route.ships),eligible):null;
   const groupCoverage=[];
   const perPathSeeds=requestedRoutes.flatMap(option=>{
     const ranked=seeds.filter(s=>pathRank(s,option,true)>-Infinity)
       .sort((a,b)=>pathRank(b,option,true)-pathRank(a,option,true));
     if(adaptiveTask||adaptiveBoss){
-      const diverse=adaptiveShortlist(ranked,row=>planning(row,option).nodes,()=>true,8);
+      const diverse=adaptiveShortlist(ranked,row=>planning(row,option).nodes,()=>true,8,taskChallenger(ranked));
       groupCoverage.push(...diverse);
       return [...new Set([...diverse,...ranked.slice(0,24)])].slice(0,24);
     }
@@ -1488,6 +1494,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       // Give a powerful fleet its own pilot even when smaller fleets have
       // better routing odds or occupy all of the first journey buckets.
       if(adaptiveBoss)challenger=ranked.viable.slice().sort((a,b)=>b.scores.strengthProxy-a.scores.strengthProxy).find(executable);
+      challenger??=taskChallenger(ranked.viable,executable);
       const contenders=adaptiveShortlist(ranked.viable,row=>planning(row,search).nodes,executable,8,challenger);
       const destination=contenders.length&&planning(contenders[0],search).nodes.at(-1);
       const goal=target==='boss'?bossVictory.objective(quests,area,phase,destination):
@@ -1788,6 +1795,19 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending,note:row.note}};
       }
       finalists[0]=finalist({name:'search',scheme:row.scheme})||finalists[0];
+      // A mixed journey can first emerge after the adaptive branch choice.
+      // Try one opening ASW escort against the unchanged installation fit.
+      if(adaptiveTask&&option.adaptivePlan&&!row.scores.openingAswCount&&
+        require('./loadout/mixed_escort_context').mixedEscortContext(row.profile)?.ground){
+        const stock=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
+        const escorts=aswEscortIds(store,row.scheme.ships,aswEscortLimit(row.profile,store),row.profile);
+        for(const scheme of fitAswLoadouts(store,row.scheme,stock,{profile:row.profile,escorts,heldSlots:args.heldSlots})){
+          const fit=finalist({name:'search-asw',scheme});
+          if(fit?.row.scores.openingAswCount>0&&fit.row.scores.airRankingTier>=row.scores.airRankingTier){
+            finalists.push(fit);break;
+          }
+        }
+      }
       for(const fit of fits){
         const candidate=finalist(fit);if(candidate)finalists.push(candidate);
       }

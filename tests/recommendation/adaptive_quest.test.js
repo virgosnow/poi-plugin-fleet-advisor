@@ -110,6 +110,44 @@ test('1-6 reach objectives use completed journeys without needing or inventing a
   assert.deepEqual(plans.fleetPaths(rows[1].route,chosen.option),chosen.option.adaptivePlan.paths);
 });
 
+test('B132 on 4-5 pits a full K shortcut against stronger capital ships without adding a preset',async()=>{
+  const {recommendNormalFleetParallel}=require('../../src/recommendation/normal');
+  const store=fixture(),area='4-5',pilots=[];
+  const ship=store.info.ships[1],master=store.const.$ships[1];
+  store.const.$equips[32]={api_id:32,api_name:'電探',api_type:[0,0,13,11],api_saku:15,api_houm:8};
+  // Several stronger capital ships compete for the four free positions.
+  [10,10,18,18,11,11,18,11,10,10,7,6,3].forEach((type,index)=>{
+    const id=index+1,mid=id<=2?552+id:id,speed=type===10?5:10;
+    store.const.$ships[mid]={...master,api_id:mid,api_stype:type,api_soku:speed,
+      api_name:['伊勢改二','日向改二'][index]||'Ship'+id};
+    store.info.ships[id]={...ship,api_id:id,api_ship_id:mid,api_lv:id<=10?99:50,api_soku:speed,
+      api_sakuteki:[95,99],api_nowhp:60,api_maxhp:60,api_karyoku:[id<=10?90:30,99],api_slot:[id,-1]};
+    store.info.equips[id]={api_id:id,api_slotitem_id:32,api_level:0};
+    store.const.$shipTypes[type]={api_equip_type:{13:1}};
+  });
+  const args={area,target:'boss',fleet:1,questCodes:['B132'],includeSaury:false};
+  const result=await recommendNormalFleetParallel(store,args,(batch,run)=>{
+    if(!['boss-pilot','boss-final','boss-dispatch'].includes(batch.kind))return run();
+    if(!pilots.length)pilots.push(...batch.inputs);
+    // Stub only combat outcomes. The real search must find both branches,
+    // meet the LoS threshold and fit a light carrier alongside both BBVs.
+    return batch.items.map(([i])=>{
+      const {basis,report}=batch.inputs[i];
+      const short=basis.paths.every(path=>['ADHKT','CDHKT'].includes(path.join('')));
+      const balanced=report.route.ships.some(s=>s.stype===7)&&report.route.ships.length===6;
+      return {arrivals:52*basis.probability,wins:(short&&balanced?40:10)*basis.probability};
+    });
+  });
+  assert(pilots.some(i=>i.basis.paths.some(path=>path.includes('M'))));
+  const row=result.recommendations[0],option=result.routeResults.find(o=>o.key===row.routeKey);
+  assert.equal(row.routeKey,fallback(area).key);
+  assert.deepEqual(option.adaptivePlan.paths,[[...'ADHKT'],[...'CDHKT']]);
+  assert.equal(row.questPlan.winRate,40/64);
+  const ids=row.scheme.ships.map(s=>s.id);
+  assert.equal(ids.length,6);
+  assert([1,2,11].every(id=>ids.includes(id)));
+});
+
 test('4-5 explores nested exits with one fleet, preserves per-input choices through finishRoutes and closes each policy separately',()=>{
   const option=fallback('4-5'),row=candidate('4-5'),goal=objective('4-5');
   const simulate=assess((scheme,path)=>({visits:58,sVictories:({ABEMNT:40,CFIJHT:50,CFIGHT:20})[path]||10}));

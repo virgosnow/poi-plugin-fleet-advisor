@@ -8164,6 +8164,16 @@
       "phase": null,
       "minLevel": 75,
       "arrivalMode": "boss",
+      "adaptiveTemplates": [
+        [
+          [8, 9, 10],
+          [8, 9, 10],
+          [11, 18],
+          [7],
+          [5, 6],
+          [3, 4]
+        ]
+      ],
       "routes": [
         {
           "id": "4-5-01",

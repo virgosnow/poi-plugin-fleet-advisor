@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const plans=require('../../src/domain/routes/route_plans');
 const {recommendNormalFleet,recommendNormalFleetParallel}=require('../../src/recommendation/normal');
 const {searchGroups,chooseMembers,betterResult}=require('../../src/recommendation/route_groups');
-const {adaptiveShortlist}=require('../../src/recommendation/gear_shortlist');
+const {adaptiveShortlist,strongestHullFit}=require('../../src/recommendation/gear_shortlist');
 const {Controller}=require('../../src/application/controller');
 const {mapDetail,evaluateRoute}=require('../../src/application/page_queries');
 const fixture=require('../helpers/air_support_fixture');
@@ -98,6 +98,17 @@ test('one adaptive result ties the stricter of two quests to its final fleet, ma
   assert.deepEqual(map.selectedMapProfile(overview,option.key,row.profile,row.route).highlightPaths,option.displayPaths);
   assert.equal(map.routeArrival({route:row.route},option,true).probability,1);
   require('../../src/application/page_queries').verifyConstraints(result,args,false,store);
+});
+
+test('adaptive challenger takes one slot for the best legal fit of a strong matching hull set',()=>{
+  const row=(id,strengthProxy,gear)=>({scheme:{ships:[{id,slots:[gear]}]},scores:{strengthProxy},route:{ships:[{stype:3}]}});
+  const lead=row(1,90,1),other=row(2,30,2),blocked=row(3,15,3),best=row(3,20,4),raw=row(3,60,5);
+  const ranked=[lead,other,blocked,best,raw],matches=r=>r!==lead,eligible=r=>r!==blocked;
+  const challenger=strongestHullFit(ranked,matches,eligible);
+  assert.equal(challenger,best);
+  assert.deepEqual(adaptiveShortlist(ranked,r=>[r.scheme.ships[0].id],eligible,2,challenger),[lead,best]);
+  assert.equal(strongestHullFit(ranked,matches,r=>r===other),other);
+  assert.equal(strongestHullFit(ranked,()=>false,eligible),null);
 });
 
 test('adaptive selection keeps a different journey and fleet ahead of duplicate escort fits',()=>{
