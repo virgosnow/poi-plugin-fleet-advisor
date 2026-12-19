@@ -71,16 +71,31 @@ function expeditionDraftKey(store,slots){
     const ship=store.info?.ships?.[slot.id],master=store.const?.$ships?.[ship?.api_ship_id];
     const items=[...slot.slots||[],slot.ex,...ship?.api_slot||[],ship?.api_slot_ex].filter(id=>id>0)
       .map(id=>{const item=store.info?.equips?.[id];return [item,store.const?.$equips?.[item?.api_slotitem_id]];});
-    return [ship,master,items];
+    return [slot.id,slot.slots,slot.ex,ship,master,items];
   }));
 }
-function expeditionAssessmentKey(store,slots,fleet,missionId){
-  return JSON.stringify([expeditionDraftKey(store,slots),store.info?.basic?.api_member_id,
-    store.info?.fleets?.[fleet-1]?.api_mission,store.info?.fleets?.[fleet-1]?.api_ship,store.const?.$missions?.[missionId]]);
+function expeditionInputs(store,slots,fleet,missionId){
+  const expeditionResultKey=JSON.stringify([store.info?.server,store.info?.basic?.api_member_id,missionId,
+    store.const?.$missions?.[missionId],expeditionDraftKey(store,slots)]);
+  // After the target follows an idle fleet, the original fleet can still
+  // hold draft ships or borrowed gear. Observe its return as well.
+  const ships=new Set(slots.filter(Boolean).map(slot=>slot.id));
+  const items=new Set(slots.flatMap(slot=>slot?[...slot.slots||[],slot.ex]:[]).filter(id=>id>0));
+  const related=id=>{
+    if(ships.has(id))return true;
+    const ship=store.info?.ships?.[id];
+    return items.size>0&&(items.has(ship?.api_slot_ex)||ship?.api_slot?.some(item=>items.has(item)));
+  };
+  const fleets=store.info?.fleets?.map((row,i)=>{
+    const ids=i===fleet-1?row?.api_ship:row?.api_ship?.filter(related);
+    return i===fleet-1||ids?.length?[row?.api_mission?.[0],ids]:null;
+  });
+  const repairs=store.info?.repairs?.map(row=>Number(row?.api_ship_id??row)).filter(related);
+  return {expeditionResultKey,expeditionInput:expeditionResultKey+JSON.stringify([fleet,fleets,repairs])};
 }
 function expeditionDisplayKey(store,slots,fleet,missionId){
-  return JSON.stringify([store.info?.basic?.api_member_id,expeditionDraftKey(store,slots),
-    (store.info?.fleets||[]).map((row,index)=>[row?.api_mission,index===fleet-1?row?.api_ship:null]),store.expeditionProgress,store.const?.$missions?.[missionId]]);
+  return expeditionInputs(store,slots,fleet,missionId).expeditionInput+
+    JSON.stringify([store.info?.fleets?.map(row=>row?.api_mission),store.expeditionProgress]);
 }
 module.exports=function createWorkbench(React,{getController,getStore,subscribe,setQuestPageActive}){
   const routePlans=require('../../domain/routes/route_plans');
@@ -495,7 +510,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         const missions=(state.info?.fleets||[]).map(f=>({api_mission:Array.isArray(f?.api_mission)?f.api_mission.slice():null}));
         if(expeditionFleetStates.current){
           const target=fleetTargetSelection.afterExpeditionDeparture(expeditionFleetStates.current,missions,fleet);
-          if(target!==fleet){setFleet(target);setReport({valid:false});}
+          if(target!==fleet)setFleet(target);
         }
         expeditionFleetStates.current=missions;
       };
@@ -596,7 +611,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         previous=next;previousPicker=nextPicker;deferred=ongoing;
       },1000);return()=>clearInterval(timer);
     },[paused,kind,area,effectivePhase,slots,fleet,missionId,popup,landBaseEntry]);
-    const expeditionWatchKey=kind==='expedition'?expeditionAssessmentKey(store,slots,fleet,missionId):null;
+    const {expeditionResultKey:estimateKey,expeditionInput:expeditionWatchKey}=kind==='expedition'?expeditionInputs(store,slots,fleet,missionId):{};
     React.useEffect(()=>{
       if(paused)return;
       // Prepared route changes already inspected the exact merged draft.
@@ -623,7 +638,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             (run.includesBase||run.baseKey===JSON.stringify(observedBases)))appliedForecast.current={...run,report:next,
               inputKey:normalForecastKey(current,slots,{area,fleet,phase:effectivePhase,landBases:run.bases})};
         }
-        observed.current=current;resumePending.current=false;setReport(kind==='expedition'?{...next,expeditionInput:expeditionAssessmentKey(current,slots,fleet,missionId)}:next);
+        observed.current=current;resumePending.current=false;
+        setReport(kind==='expedition'?{...next,...expeditionInputs(current,slots,fleet,missionId)}:next);
       }});
     },[slots,fleet,area,target,effectivePhase,missionId,revision,paused,expeditionWatchKey,receiptRevision]);
     React.useEffect(()=>shipDrag(grid.current,(a,b)=>{
@@ -669,7 +685,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         JSON.stringify(ready.report.scheme)===JSON.stringify(W.scheme(next,fleet));
       if(!sameInspection&&!row.planningOnly)getController().preview('fleet',W.scheme(next,fleet));
       const inspection=sameInspection?ready.report:W.inspect(getController(),current,next,nextSettings);
-      observed.current=current;commit(next,kind==='expedition'?{...inspection,expeditionInput:expeditionAssessmentKey(current,next,fleet,missionId)}:inspection);prepared.current=true;setDraftContext(key);setPathIndex(0);setNodeId(null);setNotice('路线与编成已同步');
+      observed.current=current;commit(next,kind==='expedition'?{...inspection,...expeditionInputs(current,next,fleet,missionId)}:inspection);prepared.current=true;setDraftContext(key);setPathIndex(0);setNodeId(null);setNotice('路线与编成已同步');
       if(kind==='expedition')setExpeditionCompleted(true);
       displayRoute(nextRoute,nextRoute!==selectedRoute);
     };
@@ -688,7 +704,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         displayRoute(adaptive?.key||'',true);
       }
       const inspection=W.inspect(getController(),current,next,settings);
-      commit(next,kind==='expedition'?{...inspection,expeditionInput:expeditionAssessmentKey(current,next,fleet,missionId)}:inspection);setDraftContext(conditionKey);
+      commit(next,kind==='expedition'?{...inspection,...expeditionInputs(current,next,fleet,missionId)}:inspection);setDraftContext(conditionKey);
       if(kind==='expedition')setExpeditionCompleted(false);
     };
     const cacheKey=(requestedGoal=goal,requestedPhase=phase,reserved=landBaseItems)=>JSON.stringify([kind,area,target,requestedPhase,purpose,missionId,requestedGoal,fleet,excluded,filterKey,reserved,
@@ -1280,7 +1296,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     // Keep the last inspected values visible until the resume inspection has
     // replaced them; the apply button is already locked by busy/resumePending.
     const expeditionStale=kind==='expedition'&&!busy&&!resumePending.current&&data?.expeditionInput!==expeditionWatchKey;
-    const expedition=expeditionStale?null:data?.expedition,rate=expeditionStale?null:data?.rate,income=expeditionStale?null:data?.income;
+    // Availability can change without changing the calculation. Keep its
+    // reading during revalidation, while expeditionStale still blocks apply.
+    const hideEstimate=expeditionStale&&data?.report?.expeditionResultKey!==estimateKey;
+    const expedition=hideEstimate?null:data?.expedition,rate=hideEstimate?null:data?.rate,income=hideEstimate?null:data?.income;
     if(kind==='expedition'&&!paused&&data){
       const previous=expeditionPresentation.current,displayKey=expeditionDraftKey(store,slots);
       if(!previous||previous.data!==data)expeditionPresentation.current={data,revision:pickerRevision,displayKey,rows:data.rows,rowById:data.rowById,mechanisms:data.mechanisms,status:data.expeditionStatus};

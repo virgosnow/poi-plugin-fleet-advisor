@@ -186,7 +186,7 @@ module.exports=React=>{
       h('section',{className:'paa-exp-outcome','aria-label':t('出航条件'),'data-ready':expedition?.eligible,tabIndex:0,
         onClick:event=>toggleOutcomeSpace(event,disabled)},
         h('details',{key:mission?.missionId,name:'paa-expedition-detail',className:'paa-exp-requirements','aria-label':t('出航条件')},
-          h('summary',null,t('出航条件'),h('span',{className:'paa-exp-ready','data-ready':expedition?.eligible},readyIcon(expedition?.eligible),h('span',null,ready)),disclosureCue(h)),
+          h('summary',null,t('出航条件'),expedition?.draftOnly?' · '+t('草稿估算'):null,h('span',{className:'paa-exp-ready','data-ready':expedition?.eligible},readyIcon(expedition?.eligible),h('span',null,ready)),disclosureCue(h)),
           h('div',{className:'paa-exp-requirements-content'},conditionList(conditions,expedition?.checks,mission))),
         missing.length?h('div',{className:'paa-exp-shortfalls','aria-label':t('未满足的出航条件')},h('div',{className:'paa-exp-condition-caption'},t(supplyOnly?'尚未满足出航条件 · 等待补给':'参考编成 · 尚未满足出航条件')),conditionList(missing,expedition?.checks,mission),
           supplyOnly?h('p',{className:'paa-exp-condition-detail'},t(canAutoSupply?'点击应用将尝试自动补给；完成后请核对出航条件':'补给尚未完成，请核对出航条件')):null):null),

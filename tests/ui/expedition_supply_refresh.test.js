@@ -90,6 +90,46 @@ test('target fleet departure and return refresh busy evaluation without unrelate
   h.poll();assert.equal(h.flush(),0);
 });
 
+for(const follows of [true,false])test(`a dispatched draft keeps its calculation and waits for return (follow idle fleet: ${follows})`,t=>{
+  const h=harness(t),fleets=h.store.info.fleets,departing=fleets[1],draft=h.get('slots');
+  const apply=()=>find(h.tree,n=>n.props.className==='paa-primary paa-wb-apply');
+  const income=()=>find(h.tree,n=>n.props.className==='paa-exp-income');
+  h.render({automaticOperations:true});
+  if(!follows)fleets[2].api_mission=fleets[3].api_mission=[1,5,0];
+  departing.api_ship=[1,2,3,4,-1,-1];h.poll();h.flush();
+  const before=h.get('report').expedition,rate=income().props['data-rate'];
+  assert(before.eligible);assert.notEqual(rate,'unknown');assert.equal(apply().props.disabled,false);
+  departing.api_mission[0]=1;departing.api_mission[1]=1;h.poll();
+  assert.equal(h.get('fleet'),follows?3:2);assert.equal(h.get('slots'),draft);
+  assert.equal(apply().props.disabled,true);assert.equal(income().props['data-rate'],rate);
+  assert.equal(h.flush(),1);
+  const report=h.get('report');
+  assert.equal(report.valid,false);assert.equal(report.expedition.draftOnly,true);
+  assert.deepEqual(report.expedition.greatSuccess,before.greatSuccess);
+  assert.deepEqual(report.expedition.checks,before.checks);
+  assert.equal(income().props['data-rate'],rate);assert.equal(apply().props.disabled,true);
+  departing.api_mission[2]=123456;h.poll();assert.equal(h.flush(),0);
+  departing.api_mission[0]=0;h.poll();assert.equal(h.flush(),1);
+  assert.equal(h.get('report').valid,true);assert.equal(apply().props.disabled,false);
+  assert.equal(h.get('slots'),draft);
+});
+
+test('a borrowed drum remains in the estimate while its donor is away and an illegal duplicate cannot inherit it',t=>{
+  const h=harness(t),store=h.store,donor=store.info.fleets[2];
+  store.const.$equips[75]={api_id:75,api_name:'运输桶',api_type:[0,0,30,30]};
+  store.const.$shipTypes[3]={api_equip_type:{30:1}};
+  store.info.equips[101]={api_id:101,api_slotitem_id:75,api_level:0};
+  donor.api_ship=[8];store.info.ships[8].api_slot[0]=101;
+  const slots=h.get('slots').slice();slots[0]={...slots[0],slots:[101,-1]};
+  h.set('slots',slots);h.render();h.flush();assert.equal(h.get('report').valid,true);
+  donor.api_mission=[1,5,0];h.poll();assert.equal(h.flush(),1);
+  assert.equal(h.get('report').valid,false);assert.equal(h.get('report').expedition.greatSuccess.drums,1);
+  h.set('slots',[{...slots[0],slots:[101,101]},...slots.slice(1)]);h.render();h.flush();
+  assert.equal(h.get('report').expedition,null);
+  h.set('slots',slots);h.render();h.flush();assert.equal(h.get('report').expedition.draftOnly,true);
+  donor.api_mission[0]=0;h.poll();assert.equal(h.flush(),1);assert.equal(h.get('report').valid,true);
+});
+
 test('observed mission master updates refresh the evaluated mission',t=>{
   const h=harness(t),mission=h.store.const.$missions[1];
   mission.api_name='更新后的远征';h.poll();assert.equal(h.flush(),1);
