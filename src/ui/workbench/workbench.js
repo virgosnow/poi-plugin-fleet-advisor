@@ -928,7 +928,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         // requirements of a deliberately preselected route.
         const canSwitch=kind==='normal'&&!routeOnly&&(activeQuestCodes.length>0||slots.some(Boolean));
         const keepRoute=canSwitch&&!requestedAvailable?'':preferredRoute;
-        const priorityKey=rescue?.key||keepRoute;
+        const priorityKey=keepRoute&&requestedAvailable?keepRoute:rescue?.key||keepRoute;
         let defaultRoute=null,rankedCombat=null;
         if(kind==='normal'){
           setCombatDeferredPhase('');
@@ -958,7 +958,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         // route for which the search found no fleet (for example 1-5's
         // coastal-defence route). Select the first result that has both an
         // arrival chance and a matching recommendation instead.
-        const selectedKey=rescue?.key||keepRoute||defaultRoute||found.routeResults?.find(result=>routeVisible(result.key)&&result.chance&&
+        const selectedKey=priorityKey||defaultRoute||found.routeResults?.find(result=>routeVisible(result.key)&&result.chance&&
           found.recommendations?.some(row=>row.routeKey===result.key))?.key||
           (!found.routeResults?.length?found.recommendations?.find(row=>routeVisible(row.routeKey))?.routeKey:undefined);
         const routeResult=found.routeResults?.find(r=>r.key===selectedKey);

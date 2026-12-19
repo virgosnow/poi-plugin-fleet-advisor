@@ -37,17 +37,15 @@ function victory(option){
   return {key:plan.objectiveKey||plan.code,rate,arrival,task:!!(option.questObjectiveKey||plan.code)};
 }
 function rankRoutes(options){
-  // Ordinary Boss fitting also produces an S-rate. Only a selected quest
-  // can put that objective ahead of the displayed combat score.
+  // Compare rates only for matching goals. Combat breaks exact ties.
   const scores=new Map(options.map(option=>[option,victory(option)]));
   options.sort((a,b)=>Number(!!scores.get(b)?.task)-Number(!!scores.get(a)?.task)||
-    compareCombat(a,b)||Number(!!scores.get(b))-Number(!!scores.get(a)));
+    Number(!!scores.get(b))-Number(!!scores.get(a))||compareCombat(a,b));
   const objectives=new Map();
   options.forEach((option,index)=>{
     const score=scores.get(option);
     if(!score)return;
-    // Without a quest, rates may only break exact ties (or missing scores).
-    const key=JSON.stringify([score.key,score.task?'quest':combatScore(option)?.ratio]);
+    const key=score.key;
     if(!objectives.has(key))objectives.set(key,[]);
     objectives.get(key).push({option,index,rate:score.rate,arrival:score.arrival});
   });

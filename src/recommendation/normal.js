@@ -513,6 +513,15 @@ function chooseBossFleet(store,option,viable,finish,coverVariants,executable,lan
   onProgress?.({stage:'boss-review',completed:shortlist.size,total:shortlist.size});
   return best||fallback;
 }
+// Run a second, bounded search only when even the best measured preset
+// needs more than five departures per S on average. Never reinterpret an
+// unknown estimate, an explicit route or a special objective as a loss.
+const BROADEN_BELOW=.20;
+function weakBossPlan(result,args){
+  if((args.target||'boss')!=='boss'||args.questCodes?.length||args.airGoal==='supremacy')return false;
+  const plan=result.recommendations[0]?.questPlan;
+  return plan?.rank==='S'&&!plan.code&&Number.isFinite(plan.winRate)&&plan.winRate<BROADEN_BELOW;
+}
 function* normalFleetSteps(store,args,onProgress){
   // Open the table in the coordinator even if all ranking runs in workers.
   require('./loadout/combat_value').prepareLoadoutScores(store);
@@ -529,7 +538,7 @@ function* normalFleetSteps(store,args,onProgress){
     const selected=routePlans.routeOptions(args.area,args.target||'boss',args.phase).find(o=>o.key===args.routeKey);
     if(!selected)throw error('INVALID_QUERY','Unknown routeKey for this area, target and phase');
     if(selected.saury&&args.includeSaury===false)throw error('INVALID_QUERY','秋刀鱼活动已关闭');
-    if(selected.fallback)throw error('INVALID_QUERY','自适应路线仅在预设路线均无方案时自动搜索');
+    if(selected.fallback)throw error('INVALID_QUERY','自适应路线由推荐器自动搜索');
     return yield* searchNormalFleet(store,{...args,phase:selected.phase||args.phase},[selected],onProgress);
   }
   // The complete catalog is cheap to browse; fleet/equipment search is scoped
@@ -543,9 +552,23 @@ function* normalFleetSteps(store,args,onProgress){
   if(!fallback)return yield* searchNormalFleet(store,scoped,curated,onProgress);
   if(!curated.length)return yield* searchNormalFleet(store,scoped,[fallback],onProgress,false);
   const primary=yield* searchNormalFleet(store,scoped,curated,onProgress);
-  // Search the broad route only after all curated routes have failed.
-  if(primary.recommendations.length||primary.sortieConflict)return primary;
+  const hasPreset=primary.recommendations.length>0;
+  if(primary.sortieConflict||hasPreset&&!weakBossPlan(primary,scoped))return primary;
   const rescue=yield* searchNormalFleet(store,scoped,[fallback],onProgress,false);
+  if(hasPreset){
+    const alternative=rescue.recommendations[0],best=primary.recommendations[0];
+    if(!alternative||!betterResult(alternative,best))return primary;
+    // Keep every guide selectable, and expose only a verified improvement.
+    // The workbench treats an available fallback as the automatic choice.
+    const recommendations=[alternative,...primary.recommendations].map((r,i)=>({...r,rank:i+1}));
+    const presets=primary.routeResults.map(r=>r.recommendationIndex==null?r:{...r,recommendationIndex:r.recommendationIndex+1});
+    const airGoalSummary={...primary.airGoalSummary};
+    for(const field of ['returnedCount','confirmedCount','combatPriorityCount'])
+      airGoalSummary[field]+=rescue.airGoalSummary[field];
+    if(airGoalSummary.confirmedCount)airGoalSummary.status='confirmedOptions';
+    return {...primary,recommendations,airGoalSummary,routeResults:[...presets,...rescue.routeResults],
+      search:{...primary.search,adaptive:rescue.search}};
+  }
   return {...rescue,routeResults:[...primary.routeResults,...rescue.routeResults],
     ...(primary.guideWarnings?{guideWarnings:[...primary.guideWarnings,...(rescue.guideWarnings||[])]}:{})};
 }
@@ -667,6 +690,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     if(goal)taskRanks.set(option,goal.rank);
   }
   const adaptiveTask=fallbackOnly&&quests.length>0;
+  const adaptiveBoss=fallbackOnly&&!quests.length&&target==='boss'&&airGoal!=='supremacy';
   const yamatoQuest=area==='6-5'&&args.questCodes?.includes('B182');
   if(taskRanks.size||adaptiveTask){
     const victoryRoutes=adaptiveTask?requestedRoutes:[...taskRanks.keys()];
@@ -729,7 +753,19 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         if(used.has(row.id)||hasDuplicateShipFamily([...rows,row]))continue;
         rows.push(row);used.add(row.id);
       }
-      if(rows.length===count){if(ranking===combatGraded)combatSeedRows.push(rows);else evaluate(rows);}
+      if(rows.length!==count)continue;
+      // Adaptive searches skip the later combat batch. Seed the combat fleet
+      // here and try at most twelve one-hull variations around its full team.
+      if(ranking===combatGraded&&!adaptiveBoss)combatSeedRows.push(rows);
+      else evaluate(rows);
+      if(adaptiveBoss&&ranking===combatGraded&&count===6){
+        for(const spare of ranking.filter(s=>!used.has(s.id)).slice(0,2)){
+          for(let pos=fixed.length;pos<count;pos++){
+            if(rows[pos].stype===spare.stype)continue;
+            const swap=rows.slice();swap[pos]=spare;evaluate(swap);
+          }
+        }
+      }
     }
     for(let iteration=0;iteration<Math.ceil(budget/6);iteration++){
       const rows=fixed.slice(),used=new Set(ctx.fixed);
@@ -875,7 +911,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   const perPathSeeds=requestedRoutes.flatMap(option=>{
     const ranked=seeds.filter(s=>pathRank(s,option,true)>-Infinity)
       .sort((a,b)=>pathRank(b,option,true)-pathRank(a,option,true));
-    if(adaptiveTask){
+    if(adaptiveTask||adaptiveBoss){
       const diverse=adaptiveShortlist(ranked,row=>planning(row,option).nodes,()=>true,8);
       groupCoverage.push(...diverse);
       return [...new Set([...diverse,...ranked.slice(0,24)])].slice(0,24);
@@ -1448,7 +1484,10 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           ranked.viable.unshift(challenger);
       }
     }
-    if(adaptiveTask&&!yamatoQuest&&airGoal!=='supremacy'){
+    if((adaptiveTask||adaptiveBoss)&&!yamatoQuest&&airGoal!=='supremacy'){
+      // Give a powerful fleet its own pilot even when smaller fleets have
+      // better routing odds or occupy all of the first journey buckets.
+      if(adaptiveBoss)challenger=ranked.viable.slice().sort((a,b)=>b.scores.strengthProxy-a.scores.strengthProxy).find(executable);
       const contenders=adaptiveShortlist(ranked.viable,row=>planning(row,search).nodes,executable,8,challenger);
       const destination=contenders.length&&planning(contenders[0],search).nodes.at(-1);
       const goal=target==='boss'?bossVictory.objective(quests,area,phase,destination):
@@ -1561,7 +1600,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       return variants;
     },executable,args.landBases,{hullLimit:taskRank==='S'?16:taskRank==='A'?4:1,planBases:true,rank:taskRank,onProgress});
     const item=combatWinner?.row||reconWinner||fishing?.winner||ordinary,chance=item?strictChance(item,option):null;
-    if(item&&(!adaptiveTask||option.adaptivePlan||yamatoQuest)&&target==='boss'&&airGoal!=='supremacy'&&!compact&&!option.resource&&!option.resourceGoal&&
+    if(item&&(!adaptiveTask||option.adaptivePlan||yamatoQuest)&&target==='boss'&&airGoal!=='supremacy'&&!option.resource&&!option.resourceGoal&&
       !option.training&&!sauryFarming.applies(option)&&!transportFarming.applies(option)&&!dualTarget.applies(option)){
       const paths=routePlans.fleetPaths(item.route,option),destination=paths[0]?.at(-1);
       const goal=item.route.targetNodes?.includes(destination)&&paths.every(p=>p.at(-1)===destination)&&
@@ -1791,7 +1830,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       }
       function aircraftGroups(candidate){
         const scheme=candidate.row.scheme,stock=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
-        return require('./loadout/observation_aircraft').observationAircraftGroups(store,scheme,stock,args.heldSlots||[])
+        const tryBomber=adaptiveBoss&&candidate.row.scores.airGoalShortfall>0;
+        return require('./loadout/observation_aircraft').observationAircraftGroups(store,scheme,stock,args.heldSlots||[],tryBomber)
           .map(group=>({...group,candidates:group.candidates.map(finalist).filter(Boolean)}))
           .filter(group=>group.candidates.length);
       }
@@ -1825,7 +1865,14 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     const group=finalRoutes.get(row.routeKey).groupKey||row.routeKey,previous=winners.get(group);
     if(!previous||betterResult(row,previous))winners.set(group,row);
   }
-  const recommendations=[...winners.values()].map((row,i)=>({...row,rank:i+1}));
+  const ordered=[...winners.values()];
+  // Within a common goal prefer completed simulations per departure. Leave
+  // unrelated objectives in catalogue order and break ties by safe arrival.
+  const goalKey=ordered.find(r=>r.questPlan?.objectiveKey)?.questPlan.objectiveKey;
+  if(goalKey&&ordered.every(r=>!r.questPlan||r.questPlan.objectiveKey===goalKey))
+    ordered.sort((a,b)=>Number(!!b.questPlan)-Number(!!a.questPlan)||
+      (betterResult(a,b)?-1:betterResult(b,a)?1:0));
+  const recommendations=ordered.map((row,i)=>({...row,rank:i+1}));
   const confirmedCount=recommendations.filter(item=>item.scores.airGoalTier===3).length;
   const combatPriorityCount=recommendations.filter(item=>item.scores.airPriority==='combat').length;
   const submarinePriorityCount=recommendations.filter(item=>item.scores.airPriority==='combat'&&!item.scores.airPolicy).length;

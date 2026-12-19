@@ -63,9 +63,10 @@ function* chooseAdaptiveSteps(store,option,candidates,bases,goal){
   const ordinary=candidates[0],fallback={row:ordinary,option,compared:false};
   const {area,phase,target}=ordinary?.route||{};
   const applicable=goal?.rank==='arrival'?target===goal.destination:target==='boss'&&['A','S'].includes(goal?.rank);
-  if(!area||!applicable||!option?.fallback||!goal?.code||
+  const ordinaryBoss=target==='boss'&&goal?.rank==='S'&&goal.code===null;
+  if(!area||!applicable||!option?.fallback||!goal?.code&&!ordinaryBoss||
     goal.objectiveKey&&goal.objectiveKey!==JSON.stringify([area,phase||'',goal.code,goal.rank])||
-    area==='6-5'&&goal.code.split('+').includes('B182'))return fallback;
+    area==='6-5'&&goal.code?.split('+').includes('B182'))return fallback;
   const args={area,phase},trials=[],seen=new Set(),rows=[];
   let remaining=BUDGET,maxChallenger=0;
   function add(candidate){

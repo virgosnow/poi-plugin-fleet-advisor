@@ -41,6 +41,8 @@ test('S and A use weighted wins per departure, not a representative path, arriva
     {visits:61,sVictories:path==='BEFJN'?36:5,aOrBetter:39}:{visits:45,sVictories:30,aOrBetter:45});
   const s=run(choice(option,rows,objective('2-3')),simulate);
   assert.equal(s.compared,true);assert.equal(s.row,rows[1]);
+  const regular=run(choice(option,rows,victory.objective([],'2-3',null,'N')),simulate);
+  assert.equal(regular.row,rows[1]);assert.equal(regular.compared,true);
   assert(s.option.adaptivePlan.paths.every(path=>path[0]==='C'));
   assert.equal(s.option.paths,option.paths);assert.equal(s.option.key,option.key);
   const goal=objective('2-3','A'),a=run(choice(option,rows,goal),simulate);
@@ -54,6 +56,40 @@ test('S and A use weighted wins per departure, not a representative path, arriva
   assert(Math.abs(result.winRate-39*.9787375/64)<1e-9);
   assert(Math.abs(result.arrivalRate-61*.9787375/64)<1e-9);
   assert(Math.abs(final('S').winRate-(36*.43425+5*(.9787375-.43425))/64)<1e-9);
+});
+
+test('a weak starter preset admits a stronger adaptive challenger without dropping presets or overriding route locks',async()=>{
+  const {recommendNormalFleetParallel}=require('../../src/recommendation/normal');
+  const store=fixture(),area='1-2';
+  for(const id of [7,8])delete store.info.ships[id];
+  for(const ship of Object.values(store.info.ships))ship.api_lv=5;
+  store.const.$ships[6].api_stype=11;
+  store.const.$ships[6].api_aftershipid='106';
+  const run=async(wins,routeKey)=>{
+    let searches=0;
+    const result=await recommendNormalFleetParallel(store,{area,routeKey},(batch,local)=>{
+      if(batch.kind==='hulls')searches++;
+      if(!batch.kind.startsWith('boss-'))return local();
+      return batch.items.map(([i])=>{
+        const entry=batch.inputs[i],p=entry.basis.probability;
+        return {arrivals:60*p,wins:p*(entry.report.scheme.ships.some(s=>s.id===6)?55:wins)};
+      });
+    });
+    return {...result,searches};
+  };
+  const weak=await run(1);
+  assert.equal(weak.searches,2);
+  assert(weak.recommendations[0].scheme.ships.some(s=>s.id===6));
+  assert(weak.recommendations[0].routeKey.startsWith('fallback:'));
+  const preset=weak.routeResults.find(r=>!r.fallback&&r.status==='available');
+  assert(preset);
+  for(const r of weak.routeResults.filter(r=>r.status==='available'))
+    assert.equal(weak.recommendations[r.recommendationIndex].routeKey,r.key);
+  const strong=await run(50);
+  assert.equal(strong.searches,1);
+  const manual=await run(1,preset.key);
+  assert.equal(manual.searches,1);
+  assert.equal(manual.recommendations[0].routeKey,preset.key);
 });
 
 test('1-6 reach objectives use completed journeys without needing or inventing a target victory',()=>{
@@ -127,7 +163,7 @@ test('one admissible candidate still supplies formal path evidence; unknown, tru
   for(const invalid of [{...policy,paths:policy.paths.slice(0,1)},{...policy,probability:1},{...policy,playerChoices:[{from:'A',to:'D'}]}])
     assert.equal(victory.routeBasis(base,{...option,adaptivePlan:invalid},'N'),null);
   for(const [original,rows,g] of [[option,[unknown,base],goal],[{...option,paths:[result.option.nodes]},[base],goal],
-    [option,[base],victory.objective([],'2-3',null,'N')],[option,[base],objective('1-3')],
+    [option,[base],objective('1-3')],
     [option,[base],{...goal,destination:'J'}],[option,[base],null],[option,[base],{...goal,rank:'B'}],
     [fallback('6-5'),[candidate('6-5')],objective('6-5','S','B143+B182')]]){
     const picked=run(choice(original,rows,g),assert.fail);

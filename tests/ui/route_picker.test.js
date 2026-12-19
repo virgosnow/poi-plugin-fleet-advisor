@@ -1,16 +1,16 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const create=require('../../src/ui/components/route_picker');
-test('ordinary routes prioritize combat, while matching quest objectives prioritize success per departure',()=>{
+test('ordinary and quest routes prioritize measured success per departure within the same objective',()=>{
   const {fromRatio}=require('../../src/domain/combat/combat_balance');
   const route=(key,ratio,winRate)=>({key,row:{questPlan:{objectiveKey:'boss-S',winRate}},
     combat:{status:'estimated',samples:1024,balance:fromRatio(ratio)}});
   const first=route('stronger',3,.5),next=route('more-wins',2,.55),middle=route('no-rate',2.5);
   const best=()=>create.routeNeighbor([first,middle,next],'','',1);
-  assert.deepEqual(create.routeGroups([first,middle,next],'')[0].options.map(o=>o.key),['stronger','no-rate','more-wins']);
-  middle.combat.balance=fromRatio(4);assert.equal(best(),'no-rate');
-  middle.combat=null;next.combat=first.combat;assert.equal(best(),'more-wins','a rate breaks a combat tie');
-  next.combat=null;assert.equal(best(),'stronger','a missing forecast must not beat a measured score');
+  assert.deepEqual(create.routeGroups([first,middle,next],'')[0].options.map(o=>o.key),['more-wins','stronger','no-rate']);
+  middle.combat.balance=fromRatio(4);assert.equal(best(),'more-wins');
+  middle.combat=null;next.combat=first.combat;assert.equal(best(),'more-wins');
+  next.combat=null;assert.equal(best(),'more-wins','a measured win rate survives a missing display estimate');
   first.combat=null;assert.equal(best(),'more-wins','fall back to a shared objective if forecasts are absent');
   first.combat=route('a',3).combat;next.combat=route('b',1).combat;
   first.questObjectiveKey=next.questObjectiveKey='boss-S';assert.equal(best(),'more-wins');

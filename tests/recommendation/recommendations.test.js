@@ -1606,7 +1606,7 @@ test('4-3 route scoring rewards fitting an owned anti-ground hitter',()=>{
   assert(row.scheme.ships.some(ship=>ship.slots?.includes(1900)));
   assert.doesNotThrow(()=>new Controller({getStore:()=>store}).preview('fleet',row.scheme));
   const fallbackKey=require('../../src/domain/routes/route_plans').recommendedOptions('4-3').find(option=>option.fallback).key;
-  assert.throws(()=>recommendNormalFleet(store,{area:'4-3',routeKey:fallbackKey}),/仅在预设路线均无方案时自动搜索/);
+  assert.throws(()=>recommendNormalFleet(store,{area:'4-3',routeKey:fallbackKey}),/自适应路线由推荐器自动搜索/);
 });
 
 test('adaptive search accepts a real random route to an installation without requiring special ground equipment',()=>{
@@ -1633,9 +1633,11 @@ test('adaptive search retains a low but positive, individually verified Boss rou
   const held={id:1,pin:true,holdPosition:true,slots:[-1,-1],ex:-1,keep:{0:true}};
   const result=recommendNormalFleet(store,{area:'2-4',fixedShipIds,excludedShipIds:[7,8],heldSlots:[held]});
   const fallback=result.routeResults.find(row=>row.fallback);
-  assert.equal(fallback.status,'available');assert(Math.abs(fallback.chance.probability-0.021)<1e-9);
+  assert.equal(fallback.status,'available');assert(Math.abs(fallback.chance.probability-0.035)<1e-9);
   const item=result.recommendations[fallback.recommendationIndex],plans=require('../../src/domain/routes/route_plans');
-  assert.deepEqual(plans.planningPath(item.route,item.selectedPath,{allowTentative:false}).chance,fallback.chance);
+  const probability=nodes=>plans.planningPath(item.route,nodes,{allowTentative:false}).chance.probability;
+  assert(Math.abs(probability(item.selectedPath)-0.021)<1e-9);
+  assert(Math.abs(fallback.adaptivePlan.paths.reduce((sum,nodes)=>sum+probability(nodes),0)-0.035)<1e-9);
   assert.equal(item.selectedPath.at(-1),'P');
   assert(fixedShipIds.every(id=>item.scheme.ships.some(ship=>ship.id===id)));
   assert.equal(item.scheme.ships[0].id,1);assert.equal(item.scheme.ships[0].slots[0],-1);
