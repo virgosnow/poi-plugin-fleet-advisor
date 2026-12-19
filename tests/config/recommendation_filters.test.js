@@ -37,7 +37,10 @@ test('target fleet members bypass only the fleet-membership exclusion',()=>{
   }
 });
 test('independent defaults, remodel graph, inclusive level boundary and sortie-specific exclusions',()=>{
-  const s=source(),normal=F.evaluator(s,'normal'),exp=F.evaluator(s,'expedition');
+  const s=source(),normal=F.evaluator(s,'normal',{minLevel:30,excludeUnremodeled:true}),exp=F.evaluator(s,'expedition');
+  assert.equal(F.DEFAULTS.normal.minLevel,1);
+  assert.deepEqual(F.evaluator(s,'normal')(1),[]);
+  assert.deepEqual(F.evaluator(s,'normal')(4),[]);
   assert.deepEqual(normal(1),['未改造']);assert.deepEqual(normal(2),[]);assert.deepEqual(normal(3),[]);
   assert.deepEqual(normal(4),['等级低于 30']);s.info.ships[4].api_lv=30;assert.deepEqual(normal(4),[]);
   assert.deepEqual(normal(5),['士气低于 40']);assert.deepEqual(normal(6),['大破']);assert.deepEqual(normal(7),['未锁定']);
@@ -73,12 +76,13 @@ test('damage exclusion covers moderate and heavy damage without changing the sav
 });
 test('fleet search filters automatic choices while manual candidates remain visible with reasons',()=>{
   const s=source(),R=require('../../src/recommendation/index'),W=require('../../src/ui/workbench/workbench_model');
-  const r=R.recommendNormalFleet(s,{area:'1-1'});
+  const automaticFilters={...F.DEFAULTS.normal,minLevel:30,excludeUnremodeled:true};
+  const r=R.recommendNormalFleet(s,{area:'1-1',automaticFilters});
   assert(r.recommendations.length);assert(r.recommendations.every(r=>r.scheme.ships.every(s=>[2,3,8].includes(s.id))));
-  const fixed=R.recommendNormalFleet(s,{area:'1-1',fixedShipIds:[1]});
+  const fixed=R.recommendNormalFleet(s,{area:'1-1',automaticFilters,fixedShipIds:[1]});
   assert(fixed.recommendations.length);assert(fixed.recommendations.every(r=>r.scheme.ships.some(s=>s.id===1)));
   const slots=[W.entry(s,1)];
-  const candidates=W.replacementCandidates(s,slots,0,'','all',{kind:'normal',filters:F.DEFAULTS.normal});
+  const candidates=W.replacementCandidates(s,slots,0,'','all',{kind:'normal',filters:automaticFilters});
   const eligible=candidates.map(r=>r.id);
   assert(eligible.includes(1),'current explicit ship stays visible');assert(eligible.includes(4));assert(eligible.includes(5));
   assert.deepEqual(candidates.find(r=>r.id===4).preferenceReasons,['等级低于 30']);
@@ -284,7 +288,7 @@ test('fleet exclusion covers four fleets, leaves manual ships intact, and never 
 });
 
 test('routing ship warnings distinguish ownership, filters, alternatives and manual overrides',()=>{
-  const s=source(),settings=F.DEFAULTS.normal;
+  const s=source(),settings={...F.DEFAULTS.normal,minLevel:30,excludeUnremodeled:true};
   s.const.$ships[1].api_name='神風';s.const.$ships[2].api_name='羽黒改二';
   const makeContext=()=>({excluded:[],byId:new Map(Object.entries(s.info.ships).map(([id,ship])=>{
     const master=s.const.$ships[ship.api_ship_id];return [Number(id),{id:Number(id),ship,master,name:master.api_name,level:ship.api_lv,available:!F.evaluator(s,'normal',settings)(id).length}];}))});

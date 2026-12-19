@@ -48,7 +48,7 @@ const dualTarget=require('./dual_target_farming');
 const bossVictory=require('./boss_victory');
 const {arrivalObjective}=require('./adaptive_quest');
 const {searchGroups,representatives,chooseMembers,betterResult}=require('./route_groups');
-const {guideHull,guidePolicy,guideReady,guideSeeds,guideShipAllowed,guideSource,oneOneSeeds,specialFleetSeeds,specialPositionLocks,trainingFormationSeeds}=require('./strategies');
+const {guideHull,guidePolicy,guideReady,guideSeeds,guideSource,oneOneSeeds,specialFleetSeeds,specialPositionLocks,trainingFormationSeeds}=require('./strategies');
 const previewForSnapshot=(store,area,options={})=>previewForMap(area,{...options,encounterStage:encounterStage(store,area,options.phase)});
 
 // Combat-first submarine fleets may use spare aircraft slots, but an air
@@ -681,17 +681,17 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     for(const rows of trainingFormationSeeds(ctx)){evaluate(rows);guideSeedKeys.add(idsKey(rows));}
   // Seed every original role (including equipment-dependent opening attacks),
   // but run path fitting and the hull beam only once per comparison group.
-  for(const option of catalog)if(option.templates)for(const rows of guideSeeds(ctx,{...policy,minLevel:policy?.minLevel||1,templates:dualTarget.templates(option),fleetRequirement:option.fleetRequirement})){
+  for(const option of catalog)if(option.templates)for(const rows of guideSeeds(ctx,{...policy,templates:dualTarget.templates(option),fleetRequirement:option.fleetRequirement})){
     evaluate(rows);guideSeedKeys.add(idsKey(rows));
   }
   for(const rows of guideSeeds(ctx,policy)){
     evaluate(rows);guideSeedKeys.add(idsKey(rows));
   }
   const specialSeeds=specialFleetSeeds(ctx,[policy,...requestedRoutes.filter(o=>o.templates).map(o=>
-    ({...policy,minLevel:policy?.minLevel||1,templates:o.templates})),
+    ({...policy,templates:o.templates})),
     // A route can permit a combined-arms touch fleet outside its guide examples.
     // This is a role template; actual routing and equipment still decide validity.
-    {minLevel:1,templates:[[[8,9,10],[7],[5,6],[3],[2],[2]],[[8,9,10],[11,18],[5,6],[3],[2],[2]]]}],args.heldSlots,
+    {templates:[[[8,9,10],[7],[5,6],[3],[2],[2]],[[8,9,10],[11,18],[5,6],[3],[2],[2]]]}],args.heldSlots,
     previewForSnapshot(store,area,{target,phase}).counts?.night?.maximum>0);
   for(const rows of specialSeeds)evaluate(rows);
   let pathSeeds=null;
@@ -1072,8 +1072,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       const {option}=state,base=state.base,rows=base.scheme.ships.map(e=>ctx.byId.get(e.id));
       const profile=profileForRoute(area,base.route,routeProfilePaths(base.route,option));
       const hullScore=combatHullRanker(store,profile);
-      const upgrades=positionUpgrades(rows,ctx.roster,{lockedIds,score:hullScore,
-        allowed:row=>!base.guideSuitable||guideShipAllowed(policy,area,phase,row)});
+      const upgrades=positionUpgrades(rows,ctx.roster,{lockedIds,score:hullScore});
       const single=(index,row)=>({rows:rows.map((r,i)=>i===index?row:r),index});
       const fresh=upgrades.filter(u=>u.choices[0].stype===rows[u.index].stype)
         .map(u=>({index:u.index,beforeId:rows[u.index].id,row:u.choices[0],gain:hullScore(u.choices[0])-hullScore(rows[u.index])}))
@@ -1863,7 +1862,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       globalOptimal:false,reason:'按路线条件、练度与作战能力保留不同候选，配装后复核路线并有界尝试局部战力升级；保留攻略、制空、索敌和手动条件，不保证全局最优'},
     ...(policy?{guide:{source:guideSource(area),minLevel:policy.minLevel,
         note:area==='1-1'? '1-1 敌舰最多四艘，优先小编成的先制雷击或开幕航空攻击；伊势型改二可搭载水爆／舰爆并带来第二轮炮击，但燃弹消耗较高，Boss 方向仍是随机。':
-          '按路线目录的舰种结构、最低练度与关键作战装备筛选；练度线是推荐安全启发值，不是 wiki 带路条件或胜利保证。'},
+          '攻略练度仅供参考。选舰遵循玩家设置的等级限制，并按舰种、装备与实际战斗能力比较。'},
       guideWarnings}:area==='1-5'&&target==='boss'?{guide:{source:guideSource(area),
         note:'1-5 沿用四舰以内的对潜专用推荐，优先能先制对潜的舰娘与声呐／爆雷；此处没有额外设置练度线，战斗结果仍需实战确认。'},
       guideWarnings:[]}:{}),

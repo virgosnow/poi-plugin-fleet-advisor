@@ -1,7 +1,7 @@
 'use strict';
 // Preferences affect automatic selection, never the user's explicit draft.
 const DEFAULTS={
-  normal:{borrowIdleShips:true,borrowFleetShips:true,minLevel:30,excludeUnremodeled:true,excludeExpedition:true,excludeRepairing:true,excludeUnlocked:true,excludeHeavyDamage:true,excludeFatigued:true,excludeFleetShips:false},
+  normal:{borrowIdleShips:true,borrowFleetShips:true,minLevel:1,excludeUnremodeled:false,excludeExpedition:true,excludeRepairing:true,excludeUnlocked:true,excludeHeavyDamage:true,excludeFatigued:true,excludeFleetShips:false},
   practice:{borrowIdleShips:true,borrowFleetShips:false,minLevel:0,excludeUnremodeled:false,excludeUnlocked:true,excludeExpedition:true,excludeRepairing:true,excludeHeavyDamage:true,excludeFatigued:true,excludeFleetShips:true},
   expedition:{borrowIdleShips:true,borrowFleetShips:false,minLevel:0,excludeUnremodeled:false,excludeExpedition:true,excludeRepairing:true,excludeUnlocked:true,excludeHeavyDamage:true,excludeFatigued:true,excludeFleetShips:true},
 };

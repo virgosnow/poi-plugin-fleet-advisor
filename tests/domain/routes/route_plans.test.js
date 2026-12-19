@@ -1036,7 +1036,7 @@ test('unavailable historical routing ships appear in both API message and visibl
   store.const.$ships[2].api_name='神風';store.const.$ships[2].api_aftershipid='99';
   store.const.$ships[99]={...store.const.$ships[2],api_id:99,api_name:'神風改',api_aftershipid:0};
   const before=JSON.stringify(store),key='guide:7-3-06';
-  const r=recommendNormalFleet(store,{area:'7-3',phase:'gauge2',});
+  const r=recommendNormalFleet(store,{area:'7-3',phase:'gauge2',automaticFilters:{excludeUnremodeled:true}});
   const selected=r.routeResults.find(r=>r.key===key);
   assert.equal(selected.status,'notFound');
   assert.match(selected.message,/神風 Lv.50 已持有.*出击设置「未改造」/);

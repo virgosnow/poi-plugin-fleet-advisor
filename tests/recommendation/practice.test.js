@@ -296,7 +296,7 @@ test('opponents retain both torpedo and balanced candidates for battle compariso
 test('practice defaults are independent and keep lower-level unremodeled ships eligible',()=>{
  const s=fixture();s.info.ships[1].api_lv=10;s.info.ships[1].api_locked=0;s.const.$ships[1].api_aftershipid='2';
  assert.deepEqual(F.evaluator(s,'practice')(1),['未锁定'],'unlocked ships are excluded by default');
- assert(F.evaluator(s,'normal')(1).includes('等级低于 30'));
+ assert(F.evaluator(s,'normal',{minLevel:30})(1).includes('等级低于 30'));
  assert.equal(F.DEFAULTS.practice.excludeExpedition,true);assert.equal(F.DEFAULTS.practice.excludeRepairing,true);
  assert.equal(F.DEFAULTS.practice.excludeUnlocked,true,'practice excludes unlocked ships by default');
  // A locked ship at low level (no minLevel for practice) should still be included

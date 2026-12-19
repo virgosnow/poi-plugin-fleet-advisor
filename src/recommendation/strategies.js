@@ -13,13 +13,13 @@ const {carrierStrike,openingAirStrike,openingTorpedo}=require('./scoring');
 const catalog=require('../../data/normal_route_guides.json').maps;
 const dualTarget=require('./dual_target_farming');
 const guideSource=area=>catalog[area]?.source||Object.entries(catalog).find(([key])=>key.startsWith(area+':'))?.[1].source;
+// Guide levels are advice. Only the player's selection filters restrict levels.
 const guidePolicy=(area,target='boss',phase)=>{
   const entry=catalog[area+':'+(phase||target)]||catalog[area+':'+target]||catalog[area];
   if(!entry||entry.target!==target)return null;
   const templates=[...new Map(entry.routes.flatMap(r=>dualTarget.templates(r).map(t=>[JSON.stringify(t),t]))).values()];
   return {...entry,area,phase,templates,minShips:Math.min(...templates.map(t=>t.length))};
 };
-const guideShipAllowed=(policy,area,phase,row)=>row.level>=(row.stype===1&&policy.coastalMinLevel||policy.minLevel||1);
 function remainingSlots(rows,slots){
   if(!rows.length)return slots;
   const row=rows[0];
@@ -32,7 +32,7 @@ function remainingSlots(rows,slots){
 function guideHull(policy,rows){
   if(!policy)return true;
   const minShips=policy.minShips||Math.min(...policy.templates.map(slots=>slots.length));
-  if(rows.length<minShips||rows.some(row=>!guideShipAllowed(policy,policy.area,policy.phase,row)))return false;
+  if(rows.length<minShips)return false;
   if(!policy.templates)return rows.every(row=>
     !(policy.area==='1-1'?[19,20,22]:[13,14,19,20,22]).includes(row.stype)||
     policy.allowedAuxiliaryStypes?.includes(row.stype)||
@@ -93,11 +93,11 @@ function guideSeeds(ctx,policy,sorterLimit=6){
   for(const slots of policy.templates)for(const compare of sorters.slice(0,sorterLimit)){
     const rows=ctx.fixed.map(id=>ctx.byId.get(id));
     const remaining=remainingSlots(rows,slots);
-    if(!remaining||openingEscorts&&!openingPairPossible(rows)||rows.some(row=>!guideShipAllowed(policy,policy.area,policy.phase,row)))continue;
+    if(!remaining||openingEscorts&&!openingPairPossible(rows))continue;
     const used=new Set(rows.map(row=>row.id));let complete=true;
     for(const types of remaining){
       const next=ctx.roster.filter(row=>types.includes(row.stype)&&
-        guideShipAllowed(policy,policy.area,policy.phase,row)&&!used.has(row.id)&&
+        !used.has(row.id)&&
         (!openingEscorts||openingPairPossible([...rows,row]))&&
         !hasDuplicateShipFamily([...rows,row])).sort(compare)[0];
       if(!next){complete=false;break;}
@@ -187,7 +187,7 @@ function guideReady(policy,area,phase,store,scheme,rows,route,profile){
   // Preset identity is checked per selected option, not against the union of
   // every preset. Explicit physical-path queries must still compare strong
   // legal fleets outside those examples on the same combat-readiness basis.
-  if(rows.some(row=>!guideShipAllowed(policy,area,phase,row))||!['known','possible'].includes(profile?.status))return false;
+  if(!['known','possible'].includes(profile?.status))return false;
   if(['training','resource'].includes(policy.category))return true;
   const counts=type=>rows.filter(row=>type.includes(row.stype)).length;
   const destroyers=scheme.ships.filter(entry=>Number(store.const.$ships[
@@ -260,4 +260,4 @@ function specialFleetSeeds(ctx,policies,heldSlots,night){
 }
 
 
-module.exports={guideHull,guidePolicy,guideReady,guideSeeds,guideShipAllowed,guideSource,oneOneSeeds,remainingSlots,specialFleetSeeds,specialPositionLocks,trainingFormationSeeds};
+module.exports={guideHull,guidePolicy,guideReady,guideSeeds,guideSource,oneOneSeeds,remainingSlots,specialFleetSeeds,specialPositionLocks,trainingFormationSeeds};

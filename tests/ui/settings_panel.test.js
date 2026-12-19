@@ -64,8 +64,8 @@ test('sortie and expedition exclusion controls autosave separately and propagate
   const find=(n,p)=>n&&typeof n==='object'&&(p(n)?n:n.children?.map(c=>find(c,p)).find(Boolean));
   let tree=render();const original=workbenches(tree).map(n=>n.type);
   const control=label=>find(tree,n=>n.props['aria-label']===label);
-  assert.equal(control('出击设置最低等级').props.value,30);assert.equal(control('远征设置等级限制').props.checked,false);
-  assert.equal(control('出击设置：排除未改造舰').props.checked,true);assert.equal(control('远征设置：排除未改造舰').props.checked,false);
+  assert.equal(control('出击设置最低等级').props.value,1);assert.equal(control('远征设置等级限制').props.checked,false);
+  assert.equal(control('出击设置：排除未改造舰').props.checked,false);assert.equal(control('远征设置：排除未改造舰').props.checked,false);
   control('出击设置最低等级').props.onChange({target:{value:'60'}});tree=render();
   assert.equal(saved.normal.minLevel,60);assert.equal(saved.expedition.minLevel,0);
   control('远征设置：排除未改造舰').props.onChange({target:{checked:true}});tree=render();
