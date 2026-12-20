@@ -26,6 +26,7 @@ registerCatalog('zh-TW',{
  'route.missing.moderateDamage':'中破','route.missing.heavyDamage':'大破','route.missing.fatigued':'士氣低於 40','route.missing.firstFleet':'第一艦隊成員','route.missing.fleetShips':'編隊內的艦娘'
 });
 registerCatalog('ja',{
+ 'route.blocked.deadEnd':'このマスが終点のため、先には進めません',
  'route.blocked.stageNotOpen':'この段階では該当マスは未開放','route.blocked.stageUnknown':'この段階で該当マスが開放済みかは未確認',
  'route.blocked.tentative':'ルールのサンプル不足：{reason}','route.blocked.unknownExit':'行き先は要確認',
  'route.blocked.matched':'現在の編成が該当：{condition} → {destinations}',
@@ -39,6 +40,7 @@ registerCatalog('ja',{
  'route.blocked.incompatible':'{path}：ルートの組み合わせに矛盾。{reason}'
 });
 registerCatalog('zh-TW',{
+ 'route.blocked.deadEnd':'此處為終點，無法繼續前進',
  'route.blocked.stageNotOpen':'目前階段尚未開放此節點','route.blocked.stageUnknown':'目前階段是否開放此節點待確認',
  'route.blocked.tentative':'規則樣本不足：{reason}','route.blocked.unknownExit':'出口待確認',
  'route.blocked.matched':'目前命中：{condition} → {destinations}',
@@ -130,7 +132,7 @@ function formatBlockedRoute(detail){
  if(detail?.code!=='routeBlocked')return detail?.text||'';
  const current=detail.current;if(!current||!Array.isArray(detail.requirements))return detail.text||'';
  let text;
- if(current.code==='stageNotOpen'||current.code==='stageUnknown'||current.code==='unknownRule')text=t('route.blocked.'+current.code);
+ if(current.code==='deadEnd'||current.code==='stageNotOpen'||current.code==='stageUnknown'||current.code==='unknownRule')text=t('route.blocked.'+current.code);
  else if(current.code==='fixed')text=t('route.blocked.fixed',{destination:current.destination});
  else if(current.code==='matched'){
    // Unknown free-text reasons can come from external rule data; do not guess.

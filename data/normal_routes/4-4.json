@@ -513,12 +513,16 @@
   "graphComplete": true,
   "fixedEdges": {
     "A": "E",
-    "D": "F",
-    "H": "K"
+    "D": "E"
   },
   "deadEnds": [
     "C",
+    "H",
     "J"
+  ],
+  "reviewNotes": [
+    "4-4 地图连线核对：D 固定前往 E，F 和 I 均可到 H，H 为终点。进入 K 的唯一连线是 I→K。",
+    "https://github.com/KagamiChan/kcs2-mapdata/blob/796a7564eac5de79d32ae0e086a673052ee65ad0/data/final.json#L2491-L2565"
   ],
   "airControl": {
     "source": "user-provided-quick-reference-2026-09-24",

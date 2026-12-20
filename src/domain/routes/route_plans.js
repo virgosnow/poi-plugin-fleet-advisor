@@ -231,6 +231,8 @@ function recommendedOptions(area,target='boss',phase,settings,store){
   // Legacy route-budget settings no longer hide or skip recommendations.
   return routeOptions(area,target,phase).filter(option=>option.recommend!==false);
 }
+// A dead end can be the requested destination, never a transit node.
+const isDeadEnd=(map,node,phase)=>map.deadEnds?.includes(node)||!!phase&&map.deadEnds?.includes(`${node}#${phase}`);
 // Probability of this exact path, not the sum of all paths to the same boss.
 // Missing conditions remain intervals; missing random odds use the selected-exit reference policy.
 function pathChance(route,nodes,assessmentAt){
@@ -239,7 +241,7 @@ function pathChance(route,nodes,assessmentAt){
   if((map.incompatiblePathSegments||[]).some(r=>sequence.includes('>'+r.nodes.join('>')+'>')))return {min:0,max:0,probability:0};
   let min=1,max=1,from='start';
   for(const to of nodes){
-    if(map.unavailableByPhase?.[phase]?.includes(to))return {min:0,max:0,probability:0};
+    if(isDeadEnd(map,from,phase)||map.unavailableByPhase?.[phase]?.includes(to))return {min:0,max:0,probability:0};
     if(map.uncertainAvailabilityByPhase?.[phase]?.includes(to))min=0;
     const fixed=map.fixedEdges?.[`${from}#${phase}`]??map.fixedEdges?.[from];
     if(fixed){if(fixed!==to)return {min:0,max:0,probability:0};}
@@ -576,16 +578,17 @@ function routeDiagnostics(route,option,{structured=false}={}){
       const weightsKnown=a?.status==='random'&&!a.tentative&&a.probabilities?.every(p=>Number.isFinite(p.probability))&&Math.abs(a.probabilities.reduce((s,p)=>s+p.probability,0)-1)<1e-9;
       const referenceProbability=a?.referencePathProbability??(a?.status==='random'&&(!a.probabilities?.length||a.probabilities.some(p=>!Number.isFinite(p.probability)))?0.5:null);
       const unavailable=map.unavailableByPhase?.[route.phase]?.includes(to),availabilityUnknown=map.uncertainAvailabilityByPhase?.[route.phase]?.includes(to);
-      const status=unavailable||destinations.length&&!destinations.includes(to)||weightsKnown&&weight===0?'blocked':
+      const deadEnd=isDeadEnd(map,from,route.phase);
+      const status=deadEnd||unavailable||destinations.length&&!destinations.includes(to)||weightsKnown&&weight===0?'blocked':
         availabilityUnknown?'unknown':fixed===to||a?.status==='fixed'&&destinations.includes(to)||isPlayerChoice(a)&&destinations.includes(to)?'fixed':
         weightsKnown&&Number.isFinite(weight)||referenceProbability?'random':'unknown';
       if(status!=='fixed'){
         const label=`${from==='start'?'出发点':from} → ${to}`;
-        const current=unavailable?'当前阶段尚未开放该节点':availabilityUnknown?'当前阶段是否开放该节点待确认':a?.tentative?`规则样本不足：${a.rule||hit?.condition||'出口待核实'}`:hit?`当前命中：${hit.condition} → ${hit.destinations}${a?.status==='unknown'&&a.reason?'；'+a.reason:''}`:
+        const current=deadEnd?'此处为终点，无法继续前进':unavailable?'当前阶段尚未开放该节点':availabilityUnknown?'当前阶段是否开放该节点待确认':a?.tentative?`规则样本不足：${a.rule||hit?.condition||'出口待核实'}`:hit?`当前命中：${hit.condition} → ${hit.destinations}${a?.status==='unknown'&&a.reason?'；'+a.reason:''}`:
           a?.reason||a?.rule||(fixed?`当前固定前往 ${fixed}`:'该点带路规则尚未确认');
         // Parallel display metadata. The legacy strings above remain intact
         // for existing clients and all route/recommendation decisions.
-        const currentDetail=!structured?null:unavailable?{code:'stageNotOpen'}:availabilityUnknown?{code:'stageUnknown'}:
+        const currentDetail=!structured?null:deadEnd?{code:'deadEnd'}:unavailable?{code:'stageNotOpen'}:availabilityUnknown?{code:'stageUnknown'}:
           a?.tentative?{code:'tentative',...(a.rule?{reason:a.rule}:hit?{conditionTree:hit.conditionTree,chance:hit.chance,destinations:hit.destinations}:{reasonCode:'unknownExit'})}:
           hit?{code:'matched',conditionTree:hit.conditionTree,chance:hit.chance,destinations:hit.destinations,
             ...(a?.status==='unknown'&&a.reason?{reason:a.reason}:{})}:

@@ -5,6 +5,17 @@ const routePreview=require('../../src/ui/maps/route_preview');
 const h=(type,props,...children)=>({type,props:props||{},children});
 const find=(node,predicate)=>!node||typeof node!=='object'?null:predicate(node)?node:(node.children||[]).map(c=>find(c,predicate)).find(Boolean);
 
+test('4-4 draws D to E and both arrivals at H, with no outgoing line from H',()=>{
+  const preview=W.selectedMapProfile(W.mapOverview('4-4'),'').mapPreview;
+  const layout=actualMapLayout('4-4',preview,[]);
+  const edges=layout.edges.map(e=>e.from+'>'+e.to);
+  assert.deepEqual(edges.filter(e=>e.startsWith('D>')),['D>E']);
+  assert.deepEqual(edges.filter(e=>e.endsWith('>H')).sort(),['F>H','I>H']);
+  assert(!edges.some(e=>e.startsWith('H>')));
+  assert.deepEqual(edges.filter(e=>e.endsWith('>K')),['I>K']);
+  assert(layout.edges.every(e=>e.sprite));
+});
+
 test('speed hints name the selected strategy gates without promoting optional fastest shortcuts',()=>{
   const P=require('../../src/domain/routes/route_plans');
   const options=P.routeOptions('3-2');

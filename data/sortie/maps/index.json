@@ -16455,10 +16455,7 @@
         }
       },
       "missingCoordinates": [],
-      "missingLineSprites": [
-        "D>F",
-        "H>K"
-      ],
+      "missingLineSprites": [],
       "source": {
         "url": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/004/04_image.png",
         "infoUrl": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/004/04_info.json",

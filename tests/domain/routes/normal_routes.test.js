@@ -539,6 +539,25 @@ test('4-4 wiki central fix AEIK holds; G three-way coin retains explicit referen
   assert.equal(swarm.pointAssessments.find(point=>point.from==='E').assessment.status,'random');
 });
 
+test('4-4 ends at H and only the I to K branch counts towards Boss arrival',()=>{
+  const plans=require('../../../src/domain/routes/route_plans');
+  const types=[11,7,3,4,2,2],route=reviewRoute('4-4',types);
+  assert.equal(route.verdict,'possibleRandom');
+  assert.equal(route.probability,.75);
+  const diversion=reviewRoute('4-4',types,{target:'H'});
+  assert.equal(diversion.probability,.25);
+  assert.equal(plans.pathChance(diversion,[...'AEIH']).probability,.25);
+  const fallback=plans.recommendedOptions('4-4').find(o=>o.fallback);
+  assert.equal(plans.adaptiveArrival(route,fallback).arrival.probability,.75);
+  assert.deepEqual(fallback.paths.map(nodes=>nodes.join('')).sort(),
+    ['AEGIK','AEIK','BAEGIK','BAEIK','BDEGIK','BDEIK','BFIK']);
+  const invalid=[...'AEIHK'];
+  assert.equal(plans.pathChance(route,invalid).max,0);
+  assert.equal(plans.hullPath(route,invalid).max,0);
+  const diagnostic=plans.routeDiagnostics(route,{nodes:invalid},{structured:true});
+  assert.equal(diagnostic.points.find(p=>p.from==='H').status,'blocked');
+});
+
 test('4-5 active branches stay open while M/R speed tiers pin the return lanes',()=>{
   const store=fixture();
   // 軽巡1+駆逐3+空母1+戦艦1 at fast+ satisfies both wiki DHT conditions

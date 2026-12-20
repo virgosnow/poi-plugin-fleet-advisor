@@ -52,6 +52,24 @@ test('manual fleet route blockers keep all nodes and conditions while localizing
  }finally{setLocale('zh-CN');}
 });
 
+test('a stale 4-4 route explains the dead end at H in every locale',()=>{
+ const {evaluateNormalRoute}=require('../../src/domain/routes/normal_routes');
+ const W=require('../../src/ui/workbench/workbench_model'),store=fixture();
+ [11,7,3,4,2,2].forEach((type,i)=>store.const.$ships[i+1].api_stype=type);
+ const route=evaluateNormalRoute(store,{area:'4-4',scheme:{fleet:1,ships:[1,2,3,4,5,6]}});
+ const issue=W.draftRouteIssue({route},{nodes:[...'AEIHK']},true);
+ assert(issue.unreachable);
+ const detail=issue.warningDetails.find(row=>row.from==='H');
+ assert.equal(detail.current.code,'deadEnd');
+ try{
+  for(const [locale,reason] of [['zh-CN','终点'],['zh-TW','終點'],['ja-JP','終点']]){
+   setLocale(locale);
+   const text=formatBlockedRoute(detail);
+   assert(text.includes('H → K')&&text.includes(reason),text);
+  }
+ }finally{setLocale('zh-CN');}
+});
+
 test('strategy speed and radar warnings use codes and do not claim unknown speed is insufficient',()=>{
  const {evaluateNormalRoute}=require('../../src/domain/routes/normal_routes'),P=require('../../src/domain/routes/route_plans');
  const W=require('../../src/ui/workbench/workbench_model'),store=fixture();
