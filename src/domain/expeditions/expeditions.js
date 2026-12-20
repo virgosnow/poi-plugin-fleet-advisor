@@ -136,6 +136,15 @@ function greatSuccessEstimate(spec,fleetView){
     source:'https://wikiwiki.jp/kancolle/遠征#success',
     note:'Wiki 社区参考估算；普通远征少于 4 舰为线性参考；优先大成功不要求达到 100%'};
 }
+// Optimistic ceiling for a replacement before assigning any equipment.
+// Both drum tiers matter; flagship/ordinary missions depend only on hulls.
+function greatSuccessCeiling(spec,ships){
+  const estimate=(drums,spread=false)=>greatSuccessEstimate(spec,{ships:ships.map((row,i)=>({
+    level:row.level,sparkled:Number(row.ship.api_cond)>=50,drums:spread||i===0?drums:0
+  }))}).estimatedPercent;
+  if(spec.gs.kind!=='drum')return estimate(0);
+  return Math.max(estimate(spec.gs.min||0),estimate(spec.gs.max||0,true));
+}
 function checkGreatSuccess(spec,fleetView){
   const {ships}=fleetView,checks=[],gs=spec.gs;
   if(gs.kind==='drum')
@@ -200,4 +209,4 @@ function requirementGaps(evaluation){
     ...(c.uncertain?{uncertain:true}:{}),
     ...(c.detail?{detail:c.detail}:{})}));
 }
-module.exports={evaluateExpedition,createEvaluator,listExpeditions,expeditionFleet,isESType,STYPE,DATA,requirementGaps};
+module.exports={evaluateExpedition,createEvaluator,greatSuccessCeiling,listExpeditions,expeditionFleet,isESType,STYPE,DATA,requirementGaps};

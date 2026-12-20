@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {readShipStats,improvement}=require('../../../src/domain/expeditions/expedition_stats');
+const {readShipStats,improvement,createStatReader}=require('../../../src/domain/expeditions/expedition_stats');
 const {createEvaluator,evaluateExpedition}=require('../../../src/domain/expeditions/expeditions');
 function fixture(){
   const ship={api_id:1,api_ship_id:543,api_lv:99,api_cond:60,api_slot:[-1,-1,-1],api_slot_ex:0,
@@ -11,6 +11,27 @@ function fixture(){
     store.const.$equips[id]={api_id:id,api_type:[0,0,type,0],...raw};return instance;};
   return {store,ship,gear,read:slots=>readShipStats(store,1,{slots,ex:0})};
 }
+test('cached expedition stats share permutations but distinguish worn equipment from a lookalike',()=>{
+  const f=fixture(),unknown=f.gear(99999,1,{api_houg:2}),radar=f.gear(28,12,{api_saku:5});
+  f.store.info.equips[777]={...f.store.info.equips[unknown]};
+  f.ship.api_slot=[unknown,radar,-1];
+  const read=createStatReader(f.store),observed=read(1);
+  assert.equal(observed.firepower.lower,40);
+  assert.equal(read(1,{slots:[radar,-1,-1],ex:unknown}),observed);
+  const draft={slots:[777,radar,-1],ex:-1};
+  assert.deepEqual(read(1,draft),readShipStats(f.store,1,draft));
+  assert.equal(read(1,draft).firepower.upper,null);
+  f.ship.api_karyoku[0]=51;
+  assert.equal(createStatReader(f.store)(1).firepower.lower,51,'new search reads the new snapshot');
+});
+test('incomplete class bonus for firepower does not invalidate other dispatch stats',()=>{
+  const f=fixture(),gun=f.gear(5,2,{api_houg:3,api_tyku:2,api_saku:1});
+  delete f.store.const.$ships[543].api_ctype;
+  const stats=createStatReader(f.store)(1,{slots:[gun,-1,-1],ex:-1});
+  assert.equal(stats.firepower.upper,null);
+  assert.equal(stats.antiAir.lower,32);
+  assert.equal(stats.los.lower,21);
+});
 test('monthly projections remove original raw and blue stats before applying new equipment and improvement',()=>{
   const f=fixture(),gun=f.gear(267,1,{api_houg:5}),radar=f.gear(28,12,{api_saku:5},4);
   f.ship.api_slot=[gun,-1,-1];f.ship.api_karyoku=[48,100];

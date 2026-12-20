@@ -32,6 +32,9 @@ function cargoUse(store,entries,inventory){
 function planningNet(income,missionId,greatChance=0){
   if(!income)return undefined;
   if(income.bonus<=.2+1e-10)return income.rows.reduce((n,r)=>n+r.net+(r.greatNet-r.net)*greatChance,0);
+  return maximumPlanningNet(income,missionId,greatChance);
+}
+function maximumPlanningNet(income,missionId,greatChance){
   return rewards[missionId].resources.reduce((n,v)=>n+Math.floor(v*6/5)*(1-greatChance)+Math.floor(v*9/5)*greatChance,0)-
     income.cost.fuelCost-income.cost.ammoCost-(income.repair?.status==='reference'?income.repair.fuel+income.repair.steel:0);
 }
@@ -145,4 +148,4 @@ function incomeSearch(store,pool,inventory,spec,missionId,heldSlots=[]){
   return {active:resourceTotal(missionId)>0&&(cargo.length>0||pool.some(r=>Number(r.ship.api_ship_id)===487)),
     potential,summary,value:fromSummary,withRow,capacity,resources:resourceTotal(missionId)};
 }
-module.exports={isCargo,isAutomaticCargo,bonus,cargoUse,planningNet,fits,fitIncomeEquipment,incomeSearch,automaticSlotLimit,optionalDrumScheme};
+module.exports={isCargo,isAutomaticCargo,bonus,cargoUse,planningNet,maximumPlanningNet,fits,fitIncomeEquipment,incomeSearch,automaticSlotLimit,optionalDrumScheme};

@@ -34,22 +34,32 @@ function improvement(item,key){
   }
   return {value:tenth(factor*root),known};
 }
-function readShipStats(store,id,loadout){
+// The same rules supply firepower, AA and LoS. An incomplete rule for one
+// stat must not turn a known reading for another into an unknown one.
+function bonusReader(store,target){
+  const combined=combatBonuses(store,target);
+  return stat=>combined.known?combined:combatBonuses(store,target,{stat});
+}
+function readShipStats(store,id,loadout,baseline={}){
   const ship=store.info.ships[id],master=store.const.$ships[ship.api_ship_id],before=state(ship),requested=loadout||before;
-  const worn=items(store,before),requestedItems=items(store,requested);
+  const worn=baseline.worn??=items(store,before),requestedItems=items(store,requested);
   const aircraftIds=new Set(requestedItems.filter(e=>AIR.has(e.type)).map(e=>e.id));
   const after={slots:(requested.slots||[]).map(eid=>aircraftIds.has(eid)?-1:eid),ex:aircraftIds.has(requested.ex)?-1:requested.ex};
-  const fitted=items(store,after),same=ids(before).slice().sort((a,b)=>a-b).join()===ids(after).slice().sort((a,b)=>a-b).join();
+  const fitted=aircraftIds.size?items(store,after):requestedItems;
+  const same=(baseline.ids??=ids(before).sort((a,b)=>a-b).join())===ids(after).sort((a,b)=>a-b).join();
   const target={id,ship,master,before,after,items:fitted},out={};
+  let nextBonus,fullBonus;
+  const incomplete=worn.some(e=>!e.master)||requestedItems.some(e=>!e.master);
   for(const [key,[api,raw,blue]]of Object.entries(FIELDS)){
     const observed=first(ship[api]),reasons=[];let panel=observed;
-    if(!Number.isFinite(observed)||[...worn,...requestedItems].some(e=>!e.master))reasons.push('舰娘或装备属性资料不完整');
+    if(!Number.isFinite(observed)||incomplete)reasons.push('舰娘或装备属性资料不完整');
     else if(!same){
       if(key==='asw'){
         const stats=aswStats(store,target);panel=stats.total;
         if(panel===null)reasons.push(stats.reason);
       }else{
-        const old=combatBonuses(store,{...target,items:worn},{stat:blue}),next=combatBonuses(store,target,{stat:blue});
+        const old=(baseline.bonus??=bonusReader(store,{...target,items:worn}))(blue);
+        const next=(nextBonus??=bonusReader(store,target))(blue);
         const projected=projectPanel({observed,worn,fitted,field:raw,oldBonus:old[blue],newBonus:next[blue],
           bonusKnown:old.known&&next.known,requireKnownBonus:true,requireNonnegativeHull:true,clamp:false});
         if(projected.value===null)reasons.push('无法完整还原本体与装备蓝字');else panel=projected.value;
@@ -65,8 +75,8 @@ function readShipStats(store,id,loadout){
         if(full.total===null)reasons.push('无法确认航空装备的对潜负加成');
         else aircraftPenalty=Math.min(0,full.total-panel-rawValues.reduce((n,v)=>n+v,0));
       }else{
-        const full=combatBonuses(store,{...target,after:requested,items:requestedItems},{stat:blue});
-        const without=combatBonuses(store,target,{stat:blue});
+        const full=(fullBonus??=bonusReader(store,{...target,after:requested,items:requestedItems}))(blue);
+        const without=(nextBonus??=bonusReader(store,target))(blue);
         if(!full.known||!without.known)reasons.push('无法确认航空装备的负加成');
         else aircraftPenalty=Math.min(0,full[blue]-without[blue]);
       }
@@ -84,11 +94,20 @@ function readShipStats(store,id,loadout){
   return out;
 }
 function createStatReader(store){
-  const cache=new Map();
+  // Expedition stats ignore slot position (including expansion) and exclude
+  // aircraft regardless of capacity. Keep physical IDs: an observed outfit
+  // can still be known when an apparently identical refit cannot be projected.
+  // Rotate generations instead of losing all five unchanged ships at once.
+  const baselines=new Map();
+  let recent=new Map(),previous=new Map();
   return (id,loadout)=>{
-    const key=JSON.stringify([id,loadout?.slots||store.info.ships[id].api_slot,loadout?.ex??store.info.ships[id].api_slot_ex]);
-    if(cache.has(key))return cache.get(key);
-    const reading=readShipStats(store,id,loadout);if(cache.size>=8192)cache.clear();cache.set(key,reading);return reading;
+    const gear=ids(loadout||state(store.info.ships[id])).sort((a,b)=>a-b);
+    const key=id+':'+gear.join(',');
+    const hit=recent.get(key);if(hit)return hit;
+    if(!baselines.has(id))baselines.set(id,{});
+    const reading=previous.get(key)||readShipStats(store,id,loadout,baselines.get(id));
+    if(recent.size>=16384){previous=recent;recent=new Map();}
+    recent.set(key,reading);return reading;
   };
 }
 module.exports={FIELDS,AIR,improvement,readShipStats,createStatReader};

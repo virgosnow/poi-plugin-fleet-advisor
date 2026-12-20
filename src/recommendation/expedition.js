@@ -135,8 +135,9 @@ function prepareExpeditionSearch(store,args,spec,missionId){
   // At most five can be excluded, so this hull can never be chosen.
   const rankAll=rankPool(all);for(const [type,rows] of pools)pools.set(type,rankPool(rows));
   const readStats=spec.totals?require('../domain/expeditions/expedition_stats').createStatReader(store):null;
+  const statIndex=spec.totals?require('./loadout/expedition_stats').createStatFitIndex(store,inventory,spec):null;
   return {ctx,rates,pool,inventory,incomeSearch,metadata,members,pools,all,incomeGroups,
-    rankingKey,rankAll,typeKeys,want:Object.entries(spec.totals||{}),readStats,evaluate:expeditions.createEvaluator(store,ctx.fleet,missionId,{readStats}),
+    rankingKey,rankAll,typeKeys,want:Object.entries(spec.totals||{}),readStats,statIndex,evaluate:expeditions.createEvaluator(store,ctx.fleet,missionId,{readStats}),
     rankings:new Map(),rankingKeys:[],rankingCursor:0,fits:new Map()};
 }
 const EXPEDITION_WEIGHTS=[0,0.05,0.12,0.25,0.5,1,2,4];
@@ -382,9 +383,11 @@ function searchExpeditionFleet(store,args,shared={}){
   const sparkleOrder=(a,b)=>goal==='success'&&!economicComparison?a.evaluation.greatSuccess.sparkledCount-b.evaluation.greatSuccess.sparkledCount:0;
   // For stat-gated dispatches, avoiding sparkle is a preference rather than a
   // reason to spend hundreds of additional resources on a heavy hull.
-  const sparkleCost=row=>economicComparison&&goal==='success'?20*row.evaluation.greatSuccess.sparkledCount:0;
+  const sparklePenalty=count=>economicComparison&&goal==='success'?20*count:0;
+  const sparkleCost=row=>sparklePenalty(row.evaluation.greatSuccess.sparkledCount);
   const repairCost=row=>row.repair?.status==='reference'?row.repair.fuel+row.repair.steel:0;
-  const timePenalty=row=>row.scheme.ships.reduce((sum,ship)=>sum+(metadata.get(ship.id)?.timePenalty||0),0);
+  const dockPenalty=ships=>ships.reduce((sum,ship)=>sum+(metadata.get(ship.id)?.timePenalty||0),0);
+  const timePenalty=row=>dockPenalty(row.scheme.ships);
   const candidateCost=row=>row.cost.fuel+row.cost.ammo+repairCost(row)+timePenalty(row)+sparkleCost(row);
   const oldOrder=(a,b)=>probabilityOrder(a,b)||sparkleOrder(a,b)||
     (goal==='great'?a.evaluation.greatSuccess.sparkledCount-b.evaluation.greatSuccess.sparkledCount:0)||
@@ -426,7 +429,8 @@ function searchExpeditionFleet(store,args,shared={}){
       const tier=Math.max(spec.drums||0,spec.drumCarriers||0,goal==='great'&&spec.gs.kind==='drum'?spec.gs.max||0:0);
       const fitKey=JSON.stringify([scheme,tier,goal]);
       let fitted=fits.get(fitKey);
-      if(!fitted){fitted=fitExpeditionEquipment(store,{missionId,goal,scheme,heldSlots:args.heldSlots,automaticFilters:args.automaticFilters},{ctx,inventory,readStats:prepared.readStats});fits.set(fitKey,fitted);}
+      if(!fitted){fitted=fitExpeditionEquipment(store,{missionId,goal,scheme,heldSlots:args.heldSlots,automaticFilters:args.automaticFilters},
+        {ctx,inventory,readStats:prepared.readStats,statIndex:prepared.statIndex});fits.set(fitKey,fitted);}
       if(questMatches(fitted.scheme))return fitted;
     }catch(_){/* unavailable or incompatible outfit */}
   };
@@ -483,6 +487,26 @@ function searchExpeditionFleet(store,args,shared={}){
   // the cost/stat beam can replace a veteran without crowding out the only
   // fleet with enough drum slots, reward gear or great-success probability.
   const locked=new Set([...ctx.fixed,...(args.heldSlots||[]).filter(s=>s&&(s.pin||Object.keys(s.keep||{}).length)).map(s=>s.id)]);
+  const manualGear=args.heldSlots?.some(s=>s&&Object.keys(s.keep||{}).length);
+  // Only reject a trial that cannot beat the incumbent even with perfect
+  // equipment. Keep ties for the cargo, ship cost and level tie-breakers.
+  const canImprove=(next,current)=>{
+    const chance=goal==='great'?expeditions.greatSuccessCeiling(spec,next):0;
+    const required=goal==='great'?current.evaluation.greatSuccess.estimatedPercent:0;
+    if(chance<required)return false;
+    if(!spec.totals)return true;
+    if(chance===required&&current.income){
+      const slots=next.map(r=>({id:r.id,slots:[],ex:-1}));
+      const income=expeditionIncome.missionIncome(store,slots,missionId);
+      if(income){
+        const penalty=dockPenalty(next)+sparklePenalty(next.filter(r=>metadata.get(r.id).sparkled).length);
+        if(expeditionLoadout.maximumPlanningNet(income,missionId,chance/100)-penalty+1e-8<net(current))return false;
+      }
+    }
+    if(manualGear)return true;
+    const upper=next.map(r=>prepared.statIndex.ceiling(r.id,usableSlots(store,r.id).length,prepared.readStats));
+    return prepared.want.every(([key,need])=>upper.reduce((n,s)=>n+s[key],0)+1e-8>=need);
+  };
   const releaseVeterans=initial=>{
     let current=initial;
     const ships=current.scheme.ships.map(s=>ctx.byId.get(s.id));
@@ -504,7 +528,9 @@ function searchExpeditionFleet(store,args,shared={}){
       for(const replacement of choices){
         const next=ships.slice();next[i]=replacement;
         if(incomeSearch.active&&incomeSearch.potential(next)+1e-10<Math.min(.2,current.income?.bonus||0))continue;
+        // Charge the same trial budget even when the bound saves a refit.
         if(attempts++>=4)break;
+        if(!canImprove(next,current))continue;
         const fitted=fit(schemeOf(ctx.fleet,next));
         if(!fitted||!planningEligible(fitted.evaluation)||current.income&&(!fitted.income||fitted.income.bonus+1e-10<Math.min(.2,current.income.bonus)))continue;
         const row={...candidateRow(fitted.scheme,fitted.evaluation,next),income:fitted.income};
@@ -652,7 +678,7 @@ function fitExpeditionEquipment(store,{scheme,missionId,goal='success',heldSlots
       used.delete(s.slots[k]);s.slots[k]=-1;
     }
   }
-  if(spec.totals)require('./loadout/expedition_stats').fitStatEquipment(store,entries,inventory,held,spec,shared.readStats);
+  if(spec.totals)require('./loadout/expedition_stats').fitStatEquipment(store,entries,inventory,held,spec,shared.readStats,shared.statIndex);
   expeditionLoadout.fitIncomeEquipment(store,entries,inventory,held,spec,missionId);
   let fitted=orderEquipment(store,{fleet:ctx.fleet,ships:entries},heldSlots);ctx.preview.preview('fleet',fitted);
   let evaluation=expeditions.evaluateExpedition(store,ctx.fleet,missionId,fitted);

@@ -287,6 +287,49 @@ function monthlyFixture(missionId,worn=false,composition=0){
   }
   return s;
 }
+test('monthly replacement ceilings cover both goals, all drum tiers and capped flagship odds',()=>{
+  const {greatSuccessCeiling}=require('../../src/domain/expeditions/expeditions');
+  for(const missionId of DATA.unlocks.monthly){
+    const store=monthlyFixture(missionId),spec=DATA.missions[missionId];
+    const ships=Object.values(store.info.ships).map(ship=>({id:ship.api_id,level:ship.api_lv,ship}));
+    for(const sparkled of [0,2,4,6]){
+      ships.forEach(({ship},i)=>{ship.api_cond=i<sparkled?60:49;});
+      const ceiling=greatSuccessCeiling(spec,ships);
+      const chances=[0,spec.gs.min||0,spec.gs.max||0].map(drums=>{
+        const scheme={fleet:2,ships:ships.map(({id},i)=>({id,slots:Array.from({length:4},(_,k)=>i+k*6<drums?3000+i+k*6:-1)}))};
+        return evaluateExpedition(store,2,missionId,scheme).greatSuccess.estimatedPercent;
+      });
+      assert.equal(ceiling,Math.max(...chances),String(missionId));
+    }
+  }
+});
+test('one-ship replacements reuse unchanged trials but always reallocate the available inventory',()=>{
+  const {createStatFitIndex,fitStatEquipment}=require('../../src/recommendation/loadout/expedition_stats');
+  const {readShipStats}=require('../../src/domain/expeditions/expedition_stats');
+  const store=empty(),spec={totals:{firepower:12}};
+  store.const.$shipTypes[2]={api_equip_type:{1:1}};
+  for(const id of [1,2,3])hull(store,id,2,{firepower:1},1);
+  for(const id of [2000,2001])item(store,id,500,1,{api_houg:5});
+  const inventory=require('../../src/recommendation/loadout/loadout_policy').availableEquipment(store);
+  const index=createStatFitIndex(store,inventory,spec),reads=[];
+  const fit=(other,stock,cached)=>{
+    const entries=[1,other].map(id=>({id,slots:[-1],ex:-1}));
+    const result=fitStatEquipment(store,entries,stock,new Map(),spec,(id,loadout)=>{
+      if(id===1&&loadout.slots[0]>0)reads.push(loadout.slots[0]);
+      return readShipStats(store,id,loadout);
+    },cached);
+    return {entries,result};
+  };
+  assert.equal(fit(2,inventory,index).result.gap,0);assert(reads.length>0);
+  reads.length=0;
+  const swapped=fit(3,inventory,index);
+  assert.equal(reads.length,0);
+  assert.deepEqual(swapped,fit(3,inventory));
+  const restricted=inventory.filter(item=>item.id!==2000),partial=fit(3,restricted,index);
+  assert(partial.result.gap>0);
+  assert.deepEqual(partial,fit(3,restricted));
+  assert(!partial.entries.some(s=>s.slots.includes(2000)));
+});
 test('all monthly missions refit empty and full irrelevant outfits before classifying them as closest',()=>{
   for(const missionId of DATA.unlocks.monthly)for(let composition=0;composition<DATA.missions[missionId].fleetCompos.length;composition++)for(const worn of [false,true]){
     const store=monthlyFixture(missionId,worn,composition),before=JSON.stringify(store);
@@ -356,6 +399,10 @@ test('attribute fitting admits radar that supplies only a required blue synergy,
   const scheme={fleet:2,ships:[543,2,3,4].map(id=>({id}))};
   const witness={fleet:2,ships:[{id:543,slots:[2000,2001]},...scheme.ships.slice(1)]};
   assert(evaluateExpedition(store,2,101,witness).eligible);
+  const index=require('../../src/recommendation/loadout/expedition_stats').createStatFitIndex(store,
+    require('../../src/recommendation/loadout/loadout_policy').availableEquipment(store),DATA.missions[101]);
+  const read=require('../../src/domain/expeditions/expedition_stats').createStatReader(store);
+  assert(index.ceiling(543,2,read).firepower>=read(543,witness.ships[0]).firepower.lower);
   const result=recommendExpeditionEquipment(store,{missionId:101,scheme});
   assert(result.evaluation.eligible,'the radar unlocks +3 firepower even though mission 101 has no LoS requirement');
   assert(result.scheme.ships.find(s=>s.id===543).slots.includes(2001));
