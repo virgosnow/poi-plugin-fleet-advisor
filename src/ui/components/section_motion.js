@@ -40,6 +40,9 @@ function shouldAnimate(node,event){
 function sizeExpeditionContent(node,win){
   const detail=node.querySelector?.('.paa-exp-requirements');
   if(!detail?.open||node.hasAttribute('data-quest-focus')||!win.CSS?.supports?.('interpolate-size','allow-keywords'))return;
+  // Reward fitting already measured the final geometry. The next animation
+  // frame still sees transitioning text and would overwrite that height.
+  if(node.querySelector?.('.paa-exp-income:not(.paa-exp-support)')?.hasAttribute?.('data-exp-reward-compact'))return;
   node.setAttribute('data-exp-measure','true');
   try{
     if(!detail.getClientRects?.().length)return;

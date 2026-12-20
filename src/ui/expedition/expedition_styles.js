@@ -42,6 +42,10 @@ module.exports=`
 }
 .paa-exp-income:not(.paa-exp-support)>*{zoom:var(--paa-exp-reward-scale,1)}
 .paa-exp-income:not(.paa-exp-support)>.paa-exp-income-table{display:flex;flex-direction:column;flex:1 0 auto}
+/* With conditions open, keep the reward card at its content height. */
+.paa .paa-workbench[data-kind=expedition] .paa-wb-left:not([data-quest-focus=true])>.paa-wb-calculation-region>.paa-wb-calculation-content:has(.paa-exp-requirements[open])>.paa-exp-income:not(.paa-exp-support){flex:0 0 auto}
+.paa .paa-workbench[data-kind=expedition] .paa-wb-calculation-content[data-exp-reward-probe] *,
+.paa .paa-workbench[data-kind=expedition] .paa-wb-calculation-content[data-exp-reward-probe] details::details-content{transition:none!important;animation:none!important}
 /* Wrapped reward names keep their natural height. Only spare space is capped. */
 @supports (max-height:calc-size(max-content,max(42px,size))){
   .paa-exp-income:not(.paa-exp-support)>.paa-exp-income-table>.paa-exp-income-row:not(.paa-exp-income-heading){

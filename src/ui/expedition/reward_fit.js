@@ -42,6 +42,18 @@ function resetReward(income){
   income.removeAttribute('data-exp-reward-priority');
   income.style.removeProperty(scaleProperty);
 }
+function largestScale(copy,fits){
+  let low=.75,high=1;
+  copy.style.setProperty(scaleProperty,String(low));
+  if(!fits())return low;
+  while(high-low>.01){
+    const mid=(low+high)/2;
+    copy.style.setProperty(scaleProperty,String(mid));
+    if(fits())low=mid;else high=mid;
+  }
+  copy.style.setProperty(scaleProperty,String(low));
+  return low;
+}
 function measureReward(income,includeNormal=false,room=Infinity){
   const parent=income.parentElement,doc=income.ownerDocument;
   if(!parent||!doc)return null;
@@ -59,17 +71,49 @@ function measureReward(income,includeNormal=false,room=Infinity){
     if(tight>room+0.5){
       // Zoom in layout space so wrapped item names and the time-unit selector
       // are measured at their final width. Keep small-window text readable.
-      let low=.75,high=1;
-      while(high-low>.01){
-        const mid=(low+high)/2;
-        copy.style.setProperty(scaleProperty,String(mid));
-        if(copy.getBoundingClientRect().height<=room)low=mid;else high=mid;
-      }
-      sizes.scale=low;
-      copy.style.setProperty(scaleProperty,String(low));
+      sizes.scale=largestScale(copy,()=>copy.getBoundingClientRect().height<=room);
       sizes.scaledHeight=copy.getBoundingClientRect().height;
     }
     return sizes;
+  }finally{copy.remove();}
+}
+
+// Measure the final open layout independently of the animated height, the
+// previous zoom and the space freed by collapsing the prerequisite chain.
+function expandedFit(region,income){
+  const source=income.parentElement,copy=source.cloneNode(true);
+  const detail=copy.querySelector('.paa-exp-requirements'),content=copy.querySelector('.paa-exp-requirements-content');
+  const reward=copy.querySelector('.paa-exp-income');
+  // A second open member of the same named details group can close the real one.
+  detail.removeAttribute('name');
+  detail.style.removeProperty('--paa-exp-target-height');
+  content.removeAttribute('data-exp-condition-compact');
+  resetReward(reward);
+  copy.setAttribute('data-exp-reward-probe','');copy.setAttribute('aria-hidden','true');copy.setAttribute('inert','');
+  Object.assign(copy.style,{position:'fixed',left:'-10000px',top:'0',width:source.clientWidth+'px',
+    height:region.clientHeight+'px',visibility:'hidden',pointerEvents:'none',boxSizing:'border-box'});
+  reward.setAttribute('data-exp-reward-compact','space');
+  region.appendChild(copy);
+  try{
+    const fits=()=>copy.scrollHeight<=copy.clientHeight+1&&content.scrollHeight<=content.clientHeight+1;
+    const result={mode:'space'};
+    if(!fits()){
+      result.mode='tight';reward.setAttribute('data-exp-reward-compact','tight');
+      if(!fits()){
+        result.compact=true;content.setAttribute('data-exp-condition-compact','');
+        if(!fits())result.scale=largestScale(reward,fits);
+        result.priority=copy.scrollHeight>copy.clientHeight+1;
+        if(result.priority)reward.setAttribute('data-exp-reward-priority','');
+      }
+    }
+    // Measuring the live details on every resize restarts its transition
+    // and triggers another resize in short windows.
+    const win=income.ownerDocument.defaultView;
+    if(win?.CSS?.supports?.('interpolate-size','allow-keywords')){
+      const height=parseFloat(win.getComputedStyle(detail,'::details-content').blockSize);
+      if(Number.isFinite(height)&&height>=0)result.height=height;
+    }
+    return result;
   }finally{copy.remove();}
 }
 
@@ -141,18 +185,26 @@ function listen(node){
       if(!support)fitScale(sizes,room);
       return;
     }
+    if(!support){
+      const result=expandedFit(region,income);
+      if(current!==result.mode)income.setAttribute('data-exp-reward-compact',result.mode);
+      content.toggleAttribute('data-exp-condition-compact',!!result.compact);
+      income.toggleAttribute('data-exp-reward-priority',!!result.priority);
+      if(result.scale)income.style.setProperty(scaleProperty,String(result.scale));else income.style.removeProperty(scaleProperty);
+      if(result.height!==undefined)detail.style.setProperty('--paa-exp-target-height',result.height+'px');
+      return;
+    }
     if(current!=='space'&&current!=='tight'){
       income.setAttribute('data-exp-reward-compact','space');schedule(300);return;
     }
     sizeExpeditionContent(node,win);
-    const room=support?Infinity:rewardRoom(region,income),sizes=measureReward(income,false,room);if(!sizes)return;
+    const sizes=measureReward(income);if(!sizes)return;
     const condition=measureConditions(node,content,win);
     const normal=normalConditionHeight(content,win);
     // The outcome stops growing once every condition fits; remaining space
     // belongs to the reward card and must also count when restoring spacing.
     const spare=Math.max(0,income.getBoundingClientRect().height-(current==='tight'?sizes.tight:sizes.space));
-    const next=Math.min(room,income.getBoundingClientRect().height)+1<sizes.space?'tight':choose(current,condition.available,normal,sizes.space,sizes.tight,spare);
-    if(!support)fitScale(sizes,room);
+    const next=income.getBoundingClientRect().height+1<sizes.space?'tight':choose(current,condition.available,normal,sizes.space,sizes.tight,spare);
     if(next!==current){income.setAttribute('data-exp-reward-compact',next);sizeExpeditionContent(node,win);schedule(300);}
     const compact=next==='tight'&&normal-condition.available-Math.max(0,spare)>1;
     if(compact!==content.hasAttribute('data-exp-condition-compact')){
@@ -166,10 +218,14 @@ function listen(node){
     if(!relevant)return;
     const toggled=records.find(record=>record.type==='attributes'&&record.attributeName==='open'&&record.target?.matches?.('.paa-exp-requirements'));
     if(toggled){
+      if(timer!==null){win.clearTimeout(timer);timer=null;}
       const income=select().income;
       if(toggled.target.open&&income?.querySelector('.paa-exp-income-table')){
-        income.setAttribute('data-exp-reward-compact','space');update();
-      }else{resetReward(income);select().content?.removeAttribute('data-exp-condition-compact');}
+        update();
+      }else{
+        resetReward(income);select().content?.removeAttribute('data-exp-condition-compact');
+        toggled.target.style?.removeProperty('--paa-exp-target-height');
+      }
       notBefore=Date.now()+430;
     }
     schedule();

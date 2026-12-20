@@ -55,26 +55,56 @@ test('the most readable scale that fits is measured at the rendered width',()=>{
   assert.equal(measureReward(income,true,240).scale,undefined);
 });
 
-test('opening conditions starts compression for both base rewards and net income',t=>{
+test('reopening conditions fits base rewards and net income independently of the previous layout',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   for(const preview of ['true','false']){
-    let mutate,resize,stage=null;
+    let mutate,resize,stage=null,compact=false,scale=null,required=80,probes=0;
+    const style=()=>({setProperty(k,v){this[k]=v;},removeProperty(k){delete this[k];}});
+    const cloneLayout=()=>{
+      const section={name:'paa-expedition-detail',style:{...style(),'--paa-exp-target-height':'5px'},removeAttribute(k){delete this[k];}};
+      const reward={style:{...style(),'--paa-exp-reward-scale':'0.75'},setAttribute(k,v){this[k]=v;},removeAttribute(k){delete this[k];}};
+      const list={setAttribute(k,v){this[k]=v;},removeAttribute(k){delete this[k];},
+        get scrollHeight(){return required-('data-exp-condition-compact' in this?20:0);},
+        get clientHeight(){
+          const size=reward['data-exp-reward-compact']==='space'?230:190;
+          return 330-size*Number(reward.style['--paa-exp-reward-scale']||1);
+        }};
+      return {style:{},clientHeight:330,scrollHeight:330,setAttribute(){},remove(){probes--;},
+        querySelector:s=>({'.paa-exp-requirements':section,'.paa-exp-income':reward,'.paa-exp-requirements-content':list})[s]};
+    };
     const table={dataset:{preview}},copy={style:{},setAttribute(key,value){this[key]=value},removeAttribute(key){delete this[key];},
       getBoundingClientRect(){return {height:({space:230,tight:190})[this['data-exp-reward-compact']]??275}},remove(){}};
     const win={setTimeout,clearTimeout,CSS:{supports:()=>false},getComputedStyle:()=>({paddingBottom:'0',marginBottom:'0'}),
       ResizeObserver:class{constructor(callback){resize=callback}observe(){}disconnect(){}},MutationObserver:class{constructor(callback){mutate=callback}observe(){}disconnect(){}}};
-    const detail={open:true,matches:s=>s==='.paa-exp-requirements'},content={clientHeight:100,scrollTop:0,clientTop:0,hasAttribute:()=>false,removeAttribute(){},
-      getBoundingClientRect:()=>({top:100}),children:[{getClientRects:()=>[1],getBoundingClientRect:()=>({bottom:180})}]};
-    const income={ownerDocument:{},style:{removeProperty(){}},parentElement:{appendChild(){}},getClientRects:()=>[1],getBoundingClientRect:()=>({width:400,height:230,top:20}),cloneNode:()=>copy,
+    const detail={open:true,matches:s=>s==='.paa-exp-requirements'},content={toggleAttribute(k,on){compact=on;},removeAttribute(){compact=false;}};
+    const income={ownerDocument:{},style:{removeProperty(){scale=null;},setProperty(k,v){scale=Number(v);}},
+      parentElement:{appendChild(){},clientWidth:400,cloneNode:cloneLayout},getClientRects:()=>[1],getBoundingClientRect:()=>({width:400,height:230,top:20}),cloneNode:()=>copy,
       querySelector:selector=>selector==='.paa-exp-income-table'?table:null,getAttribute:()=>stage,hasAttribute:()=>false,toggleAttribute(){},
       setAttribute:(key,value)=>{if(key==='data-exp-reward-compact')stage=value;},removeAttribute:key=>{if(key==='data-exp-reward-compact')stage=null;}};
-    let bottom=260;const region={getBoundingClientRect:()=>({bottom})};
+    let bottom=260;const region={clientHeight:330,getBoundingClientRect:()=>({bottom}),appendChild(probe){
+      probes++;
+      const section=probe.querySelector('.paa-exp-requirements');
+      assert.equal(section.name,undefined);assert.equal(section.style['--paa-exp-target-height'],undefined);
+    }};
     const node={ownerDocument:{defaultView:win},querySelector:s=>({'.paa-exp-requirements':detail,'.paa-exp-income':income,'.paa-exp-requirements-content':content,'.paa-wb-calculation-region':region})[s],hasAttribute:()=>false};
     const stop=listen(node);mutate([{type:'attributes',attributeName:'open',target:detail}]);assert.equal(stage,'space',`preview=${preview}`);
     detail.open=false;mutate([{type:'attributes',attributeName:'open',target:detail}]);
     t.mock.timers.tick(500);assert.equal(stage,'space','closed conditions still fit the reward card');
     bottom=220;resize();t.mock.timers.tick(500);assert.equal(stage,'tight');
     bottom=340;resize();t.mock.timers.tick(500);assert.equal(stage,null,'larger windows restore normal text');
+    const toggle=open=>{detail.open=open;mutate([{type:'attributes',attributeName:'open',target:detail}]);};
+    required=185;
+    toggle(true);assert.equal(stage,'tight');assert(compact);assert(scale>.85&&scale<.9);
+    const first=scale;
+    for(const delay of [0,100,500]){
+      toggle(false);assert.equal(scale,null);assert(!compact);
+      t.mock.timers.tick(delay);
+      toggle(true);resize();t.mock.timers.tick(600);
+      assert.deepEqual([stage,compact,scale],['tight',true,first]);
+    }
+    required=80;resize();t.mock.timers.tick(600);
+    assert.deepEqual([stage,compact,scale],['space',false,null]);
+    assert.equal(probes,0);
     stop();
   }
 });

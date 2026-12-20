@@ -43,6 +43,16 @@ test('expedition disclosure measures its bounded content before animating and af
   f.properties.clear();f.node.setAttribute('data-quest-focus','true');f.resize();assert.equal(f.properties.size,0);
   stop();
 });
+test('section motion leaves the measured reward layout in charge during a quick reversal',()=>{
+  const f=fixture(),stop=listen(f.node);
+  const income={hasAttribute:name=>name==='data-exp-reward-compact'};
+  f.node.querySelector=selector=>selector.includes('.paa-exp-income')?income:f.detail;
+  f.trigger.expedition=true;f.click();f.detail.open=true;
+  f.properties.set('--paa-exp-target-height','96px');
+  f.flush();f.resize();
+  assert.equal(f.properties.get('--paa-exp-target-height'),'96px');
+  stop();
+});
 test('switching to tasks or resizing interrupts pending and playing disclosures before the next fit',()=>{
   for(const interrupt of ['.paa-quest-disclosure>summary','.paa-quest-focus-row','resize']){
     const f=fixture(),stop=listen(f.node);f.trigger.map=true;
