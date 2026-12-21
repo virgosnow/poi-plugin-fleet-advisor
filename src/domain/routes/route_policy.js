@@ -36,4 +36,22 @@ function referenceWeights(choices,shipCount){
   else return {weights,referencePathProbability:.5};
   return {weights};
 }
-module.exports={effectiveRule,referenceWeights,isPlayerChoice};
+// A terminal is a valid destination, never a source of further hops.
+function isTerminal(map,node,phase){
+  return map.deadEnds?.includes(node)||!!phase&&map.deadEnds?.includes(`${node}#${phase}`)||
+    map.terminalNodes.includes(node)||map.bossNodes.includes(node);
+}
+function phasePoints(map,phase){
+  if(!phase)return map.branchPoints;
+  const scoped=new Set(map.branchPoints.filter(p=>p.phase===phase).map(p=>p.from));
+  return map.branchPoints.filter(p=>(p.phase?p.phase===phase:!scoped.has(p.from))&&
+    !isTerminal(map,p.from,phase)&&!map.unavailableByPhase?.[phase]?.includes(p.from));
+}
+// The exits at 5-6 C1 and Q2 depend solely on the approach. Even a
+// fleetless preview can resolve them, unlike mixed hull / LoS rules.
+function historyExit(map,node,phase,visited){
+  const rules=map.machineRules?.[`${node}#${phase}`]??map.machineRules?.[node];
+  if(!rules?.[0]?.when?.pathIncludes||!rules.every(r=>r.to&&(r.when===true||r.when.pathIncludes)))return;
+  return rules.find(r=>r.when===true||visited.has(r.when.pathIncludes))?.to;
+}
+module.exports={effectiveRule,referenceWeights,isPlayerChoice,isTerminal,phasePoints,historyExit};

@@ -9,8 +9,8 @@ test('shipped enemy aircraft agree with all normal route stages and observed fle
   assert.deepEqual(report.errors,[]);
   assert.equal(report.maps,37);assert(report.nodes>=300&&report.formations>=1258);
   assert(report.ships>=131&&report.baseFormations>=159&&report.observations>=139);
-  // 5-1 now has four paths: ADEGJ replaces ADFJ and ADFGJ.
-  assert.equal(report.paths,404);assert.equal(report.pathChecks,4*report.paths);
+  // Full stage paths after correcting terminal exits and approach-dependent forks.
+  assert.equal(report.paths,377);assert.equal(report.pathChecks,4*report.paths);
   for(const id of [1971,1974,2061])assert(report.estimated.includes(id));
 });
 

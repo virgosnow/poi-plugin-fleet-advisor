@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {renderMutedRoutes}=require('../../src/ui/maps/muted_route_layer');
+const {renderMutedRoutes,cachedMutedRoutes}=require('../../src/ui/maps/muted_route_layer');
 
 test('muted routes are composited from the correct atlas parts and preserve trimmed offsets',async()=>{
   const calls=[],ctx={save(){calls.push(['save']);},restore(){calls.push(['restore']);},beginPath(){},
@@ -32,4 +32,27 @@ test('compositing only includes routes for the selected stage',async()=>{
   const doc={createElement:()=>({getContext:()=>ctx,toDataURL:()=>'ok'})};
   await renderMutedRoutes(map,[{image:'atlas',offsetY:0,height:10}],doc,{readImage:async()=>({}),lineKeys:new Set(['early'])});
   assert.equal(draws.length,1);assert.equal(draws[0][5],1);
+});
+
+test('cached charts isolate unlock, early, late and unfiltered route sprites',async()=>{
+  const maps=require('../../data/sortie/maps/index.json').maps;
+  for(const [area,stages] of [['5-6',['gauge1','gimmick','gauge2','gauge3']],['7-5',['gauge1','gimmick','gauge3']]]){
+    const map=maps[area],parts=map.resources.map((part,i)=>({...part,image:String(i)}));
+    const doc={createElement(type){
+      if(type==='img')return {set src(value){this.index=Number(value);this.onload();}};
+      const draws=[],ctx={save(){},restore(){},beginPath(){},rect(){},clip(){},fillRect(){},
+        drawImage(image,x,y){draws.push([image.index,x,y]);}};
+      return {getContext:()=>ctx,toDataURL:()=>JSON.stringify(draws)};
+    }};
+    const load=phase=>cachedMutedRoutes(area,parts,doc,phase);
+    const full=JSON.parse(await load());assert.equal(full.length,Object.keys(map.lines).length);
+    for(const [i,phase] of stages.entries()){
+      const layer=load(phase);assert.equal(load(phase),layer);
+      // On these two pinned charts the reviewed phase boundaries coincide
+      // with atlas increments. The renderer must not draw a future sprite.
+      const expected=full.filter(([part])=>part<=i);
+      assert.deepEqual(JSON.parse(await layer),expected,`${area} ${phase}`);
+    }
+    if(area==='7-5')assert.equal(await load('gauge2'),await load('gimmick'));
+  }
 });

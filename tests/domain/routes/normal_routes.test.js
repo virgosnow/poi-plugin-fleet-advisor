@@ -571,9 +571,9 @@ test('4-5 active branches stay open while M/R speed tiers pin the return lanes',
   assert(!require('../../../src/ui/models/presentation_model').routeReasons({route:central,
     profile:{examples:[['A','D','H','T']]}}).some(reason=>reason.startsWith('D 点')));
   assert.deepEqual(central.pointAssessments.find(point=>point.from==='H').assessment.destinations,['T']);
-  // every lane (including all 能動分岐 picks and K's LOS coin) funnels to T: DD6 also guaranteed
+  // Some player choices lead to K, where a diversion to L ends the sortie.
   const swarm=evaluateNormalRoute(store,{area:'4-5',scheme:{fleet:1,ships:[2,3,4,6,7,8]}});
-  assert.equal(swarm.verdict,'guaranteed');
+  assert.equal(swarm.verdict,'possibleUnverified');
   // 補給艦1+軽巡1+駆逐4 rides E→M and M's (戦艦級+正空)1以下 rule pins N→T
   store.const.$ships[16].api_stype=15;
   const supply=evaluateNormalRoute(store,{area:'4-5',scheme:{fleet:1,ships:[16,1,2,3,4,6]}});
@@ -755,14 +755,15 @@ test('7-x multi-gauge phases route correctly; active branches stay unknown',()=>
   const resupply=evaluateNormalRoute(convoy,{area:'7-4',scheme:{fleet:1,ships:[5,8,9,10,2]}});
   assert.deepEqual(resupply.pointAssessments.find(point=>point.from==='C').assessment.destinations,['E']);
   assert.deepEqual(resupply.pointAssessments.find(point=>point.from==='J').assessment.destinations,['K']);
-  // 7-5: heavy fleets strand at C; the light escort reaches the F 能動 branch open
+  // 7-5: heavy fleets rejoin via C→D and E→F; F remains a player choice.
   const light=evaluateNormalRoute(fixture(),{area:'7-5',phase:'gauge1',
     scheme:{fleet:1,ships:[14,1,2,3,4,6]}});
   assert.equal(light.pointAssessments.find(point=>point.from==='B').assessment.destinations[0],'D');
   assert.equal(light.pointAssessments.find(point=>point.from==='F').assessment.status,'unknown');
   const bb=fixture();bb.const.$ships[5].api_stype=8;for(const id of [2,3])bb.const.$ships[id].api_stype=8;
-  assert.equal(evaluateNormalRoute(bb,{area:'7-5',phase:'gauge1',
-    scheme:{fleet:1,ships:[5,2,3,4,6,7]}}).verdict,'unreachable');
+  const heavy75=evaluateNormalRoute(bb,{area:'7-5',phase:'gauge1',scheme:{fleet:1,ships:[5,2,3,4,6,7]}});
+  assert.equal(heavy75.verdict,'possibleUnverified');
+  assert.deepEqual(heavy75.pointAssessments.find(p=>p.from==='B').assessment.destinations,['C']);
 });
 
 test('1-3 uses individual observed battleship speed and preserves unspecified random weights',()=>{

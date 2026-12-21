@@ -4,6 +4,7 @@ const V=require('../models/presentation_model');
 const {t}=require('../../shared/i18n');
 const localized=require('./map_localization');
 const {actualMapLayout,bossSymbol,startSymbol,bossDisplaySymbol}=require('./map_assets');
+const {stagePreview}=require('./phase_visibility');
 const {airbasePosition,airbaseSymbol}=require('./airbase_markers');
 const {mapPan}=require('./map_pan');
 const airstrike=require('./airstrike_overlay');
@@ -204,9 +205,12 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
   const nodeColor=(kind,type)=>compact?(compactColors[canonicalKind(kind)]||type.color):type.color;
   const paths=profile?.routePaths||[],path=paths[pathIndex]?.nodes||profile?.examples?.[0]||[];
   const actual=mapMode==='actual'?actualMapLayout(profile?.area,profile?.mapPreview,path,mapAsset,profile?.phase,profile?.highlightPaths):null;
-  const layout=actual||V.mapLayout(profile?.mapPreview);
+  const layout=actual||V.mapLayout(stagePreview(profile?.area,profile?.mapPreview,profile?.phase,[path,...(profile?.highlightPaths||[])]));
   if(!layout)return h('div',{className:'paa-map-empty'},t('路线地图待确认'));
-  const travels=(profile.highlightPaths||[path]).filter(nodes=>nodes.length).map(nodes=>[layout.startId||'start',...nodes]);
+  const travels=(profile.highlightPaths||[path]).filter(nodes=>nodes.length).map(nodes=>{
+    const start=actual?.edges.find(edge=>edge.to===nodes[0]&&edge.from.startsWith('start#'))?.from;
+    return [start||layout.startId||'start',...nodes];
+  }).filter(travel=>!profile.phase||travel.slice(1).every((to,i)=>layout.edges.some(edge=>edge.from===travel[i]&&edge.to===to)));
   const active=new Set(travels.flat()),activeEdges=new Set(travels.flatMap(travel=>travel.slice(1).map((to,i)=>`${travel[i]}>${to}`)));
   const positions=new Map(layout.nodes.map(n=>[n.id,n]));
   const airTargets=new Map();

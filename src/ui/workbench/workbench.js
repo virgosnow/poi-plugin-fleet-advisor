@@ -327,7 +327,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const phaseOptions=React.useRef(null);
     const phaseForRoute=(value,current=store)=>phase||(kind==='normal'?
       (value?retain(phaseOptions,false,[area,target],()=>routePlans.routeOptions(area,target)).find(row=>row.key===value)?.phase:routePhaseAnchor)||
-      (target==='boss'?routePlans.currentPhase(area,current):''):'')||'';
+      (target==='boss'?routePlans.currentPhase(area,current):routePlans.targetPhase(area,target)):'')||'';
     const mapAsset=useMapLoading(kind==='normal'?area:null,!paused,paused?routeSelection.current?.value:phaseForRoute(mapRoute));
     React.useEffect(()=>{
       const dialog=mapDialog.current;

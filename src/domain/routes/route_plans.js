@@ -2,7 +2,8 @@
 const routeData=require('../../shared/route_data');
 const {previewForMap}=require('./sortie_profile');
 const {evaluatePoint,predicate,preparePredicate,preparePoint,bossArrivalChance:bossChance}=require('./normal_routes');
-const {effectiveRule,isPlayerChoice}=require('./route_policy');
+const {effectiveRule,isPlayerChoice,isTerminal,historyExit}=require('./route_policy');
+const {targetPhase}=require('./target_nodes');
 const {calculationTable}=require('../../shared/calculation_cache');
 // Rules originate in JSON data; never expose mutable references to those rules
 // from presentation trees returned to callers.
@@ -167,6 +168,7 @@ function isMainTarget(area,target){
   return target==='boss'||area==='1-6'&&target==='N';
 }
 function routeOptions(area,target='boss',phase){
+  phase||=targetPhase(area,target);
   const phases=target==='boss'&&!phase?Object.keys(mapFor(area).bossPhases||{}):[];
   if(phases.length)return phases.flatMap((p,i)=>routeOptions(area,target,p).map(r=>({...r,phase:p,phaseLabel:`第 ${i+1} 阶段`,label:`第 ${i+1} 阶段·${r.label}`})));
   const paths=previewForMap(area,{target,phase}).routePaths;
@@ -231,8 +233,6 @@ function recommendedOptions(area,target='boss',phase,settings,store){
   // Legacy route-budget settings no longer hide or skip recommendations.
   return routeOptions(area,target,phase).filter(option=>option.recommend!==false);
 }
-// A dead end can be the requested destination, never a transit node.
-const isDeadEnd=(map,node,phase)=>map.deadEnds?.includes(node)||!!phase&&map.deadEnds?.includes(`${node}#${phase}`);
 // Probability of this exact path, not the sum of all paths to the same boss.
 // Missing conditions remain intervals; missing random odds use the selected-exit reference policy.
 function pathChance(route,nodes,assessmentAt){
@@ -240,8 +240,14 @@ function pathChance(route,nodes,assessmentAt){
   const sequence='>start>'+nodes.join('>')+'>';
   if((map.incompatiblePathSegments||[]).some(r=>sequence.includes('>'+r.nodes.join('>')+'>')))return {min:0,max:0,probability:0};
   let min=1,max=1,from='start';
+  const visited=route.area==='5-6'?new Set():null;
   for(const to of nodes){
-    if(isDeadEnd(map,from,phase)||map.unavailableByPhase?.[phase]?.includes(to))return {min:0,max:0,probability:0};
+    if(visited){
+      const exit=historyExit(map,from,phase,visited);
+      if(exit&&exit!==to)return {min:0,max:0,probability:0};
+      visited.add(from);
+    }
+    if(isTerminal(map,from,phase)||map.unavailableByPhase?.[phase]?.includes(to))return {min:0,max:0,probability:0};
     if(map.uncertainAvailabilityByPhase?.[phase]?.includes(to))min=0;
     const fixed=map.fixedEdges?.[`${from}#${phase}`]??map.fixedEdges?.[from];
     if(fixed){if(fixed!==to)return {min:0,max:0,probability:0};}
@@ -300,6 +306,7 @@ function fleetRequirementAssessment(route,option){
 function requirements(area,nodes,phase){
   const map=mapFor(area);let from='start';const result=[];
   for(const to of nodes){
+    if(isTerminal(map,from,phase)||map.unavailableByPhase?.[phase]?.includes(to))break;
     const rules=map.machineRules?.[`${from}#${phase}`]??map.machineRules?.[from];
     if(rules)result.push({from,to,rules:rules.map(source=>{const r=effectiveRule(source);return {condition:describe(r.when)+(Number.isFinite(r.chance)?`；${Math.round(r.chance*10000)/100}% 进入 ${r.to}，否则继续判断`:''),destinations:r.to||r.assumedTo||(r.choices||[]).map(c=>c.to).join('/'),chance:r.chance,tentative:false};})});
     from=to;
@@ -423,6 +430,7 @@ const thresholds=value=>{
 function losGates(area,nodes,phase){
   const map=mapFor(area),result=[];let from='start';
   for(const to of nodes){
+    if(isTerminal(map,from,phase)||map.unavailableByPhase?.[phase]?.includes(to))break;
     const rules=map.machineRules?.[`${from}#${phase}`]??map.machineRules?.[from];
     const borders=(rules||[]).flatMap(r=>thresholds(r.when));
     const point=map.branchPoints.find(p=>p.from===from&&(!phase||!p.phase||p.phase===phase));
@@ -443,6 +451,7 @@ function planningPath(route,nodes,{allowTentative=true,allowEstimatedSpeed=true,
     return allowTentative&&a.status==='tentative'&&a.destinations.length===1?{...a,status:'fixed',possibleDestinations:a.destinations}:a;};
   const points=[],losRequirements=[];let from='start';
   for(const to of nodes){
+    if(isTerminal(map,from,route.phase)||map.unavailableByPhase?.[route.phase]?.includes(to))break;
     metrics.visitedNodes=nodes.slice(0,Math.max(0,nodes.indexOf(from)+1));
     const rules=map.machineRules?.[`${from}#${route.phase}`]??map.machineRules?.[from];
     if(rules){
@@ -578,7 +587,7 @@ function routeDiagnostics(route,option,{structured=false}={}){
       const weightsKnown=a?.status==='random'&&!a.tentative&&a.probabilities?.every(p=>Number.isFinite(p.probability))&&Math.abs(a.probabilities.reduce((s,p)=>s+p.probability,0)-1)<1e-9;
       const referenceProbability=a?.referencePathProbability??(a?.status==='random'&&(!a.probabilities?.length||a.probabilities.some(p=>!Number.isFinite(p.probability)))?0.5:null);
       const unavailable=map.unavailableByPhase?.[route.phase]?.includes(to),availabilityUnknown=map.uncertainAvailabilityByPhase?.[route.phase]?.includes(to);
-      const deadEnd=isDeadEnd(map,from,route.phase);
+      const deadEnd=isTerminal(map,from,route.phase);
       const status=deadEnd||unavailable||destinations.length&&!destinations.includes(to)||weightsKnown&&weight===0?'blocked':
         availabilityUnknown?'unknown':fixed===to||a?.status==='fixed'&&destinations.includes(to)||isPlayerChoice(a)&&destinations.includes(to)?'fixed':
         weightsKnown&&Number.isFinite(weight)||referenceProbability?'random':'unknown';
@@ -608,6 +617,7 @@ function routeDiagnostics(route,option,{structured=false}={}){
           `${label}：${status==='blocked'?'受阻':'待确认'}，${current}${needed}`;
         points.set(key,{from,to,status,current,requirements,summary,...structured?{currentDetail,requirementDetails}:{}});
       }
+      if(deadEnd||unavailable)break;
       from=to;
     }
     const sequence='>start>'+nodes.join('>')+'>';
@@ -870,4 +880,4 @@ function hullSeeds(ctx,options,family){
   const unique=lists=>[...new Map(lists.flatMap(([,rows])=>rows).map(s=>[s.rows.map(r=>r.id).join(','),s.rows])).values()];
   return {rows:unique(beams),baselineRows:unique(beams.filter(([key])=>!key.endsWith(':combat'))),attempted,truncated};
 }
-module.exports={optionPaths,bossArrivalChance,pathLabel,fleetPaths,displayFleetPaths,adaptiveArrival,fleetPathOption,orderedPathNodes,optionPlanning,fleetRequirementAssessment,isMainTarget,routeOptions,recommendedOptions,groupOptions,currentPhase,pathChance,isPlayerChoice,requirements,requirementDetails,hullSeeds,hullCache,mergeHullParts,possiblePoint,routeFleetSizes,planningPath,hullPath,strategyAssessment,routeDiagnostics,routingNeeds,losGates,losWindows,createLoSWindowReader,withPlanningCache,namedShipRequirements};
+module.exports={optionPaths,bossArrivalChance,pathLabel,fleetPaths,displayFleetPaths,adaptiveArrival,fleetPathOption,orderedPathNodes,optionPlanning,fleetRequirementAssessment,isMainTarget,routeOptions,recommendedOptions,groupOptions,currentPhase,targetPhase,pathChance,isPlayerChoice,requirements,requirementDetails,hullSeeds,hullCache,mergeHullParts,possiblePoint,routeFleetSizes,planningPath,hullPath,strategyAssessment,routeDiagnostics,routingNeeds,losGates,losWindows,createLoSWindowReader,withPlanningCache,namedShipRequirements};

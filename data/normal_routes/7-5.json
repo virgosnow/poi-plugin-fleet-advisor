@@ -1283,15 +1283,19 @@
   "fixedEdges": {
     "start": "A",
     "A": "B",
+    "C": "D",
+    "E": "F",
     "G": "H",
-    "R": "T",
-    "L": "M"
+    "L": "M",
+    "N": "O",
+    "R": "T"
   },
   "deadEnds": [
-    "C",
-    "E",
+    "I#gauge1",
+    "J#gauge1",
     "M",
-    "N",
+    "P#gauge2",
+    "P#gimmick",
     "S"
   ],
   "unavailableByPhase": {
@@ -1306,20 +1310,20 @@
       "S",
       "T"
     ],
+    "gauge2": [
+      "R",
+      "S",
+      "T"
+    ],
     "gimmick": [
       "R",
       "S",
       "T"
     ]
   },
-  "uncertainAvailabilityByPhase": {
-    "gauge2": [
-      "R",
-      "S",
-      "T"
-    ]
-  },
   "reviewNotes": [
+    "KCNav 2026-01-01 至 2026-12-20（cleared=1）：C→D（edge 12）67 条、E→F（edge 13）19 条、N→O（edge 17）54 条记录。按阶段地图，C→D、E→F 自第一血条开放，N→O 自第二血条开放。",
+    "第一血条到 I、J 为止；第二血条及解谜期间到 P 为止，R、S、T 均未开放。第三血条全图开放，I、J、P 的分岐条件沿用 NGA。",
     "2026-09-24 wikiwiki maps: gauge1 already contains J but L–Q are absent; gauge2 map contains L–Q and L→M; R–T appear after the gimmick, and are present on the gauge3 map.",
     "https://cdn.wikiwiki.jp/to/w/kancolle/%E5%8D%97%E8%A5%BF%E6%B5%B7%E5%9F%9F/::attach/7-5-1.jpg?rev=691cc33bde5098e9ea367731128e8a98&t=20230121022201",
     "https://cdn.wikiwiki.jp/to/w/kancolle/%E5%8D%97%E8%A5%BF%E6%B5%B7%E5%9F%9F/::attach/7-5-2.jpg?rev=b5c237cb35facb1b3a70b917932bc6e3&t=20230121022204",

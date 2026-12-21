@@ -270,9 +270,9 @@ test('7-5 LoS boundaries depend on hulls at both nodes, with priority for the la
       for(const score of [border-2,border-.001])distribution(assess('7-5',node,types,{score,speed:'fastest'}),{[bad]:.5,[good]:.5});
       distribution(assess('7-5',node,types,{score:border,speed:'fastest'}),{[good]:1});
       const route={area:'7-5',phase:'gauge3',ships:ships(types),...metrics(border,'fastest'),targetNodes:['T']};
-      const gates=planningPath(route,['A','B','D','F','G','H','I','M','O','P','T']).losRequirements;
-      assert(gates.some(g=>g.from===node&&g.coefficient===4&&g.required===border),`${node} threshold ${border}`);
       const nodes=node==='I'?['A','B','D','F','G','H','I','M']:['A','B','D','F','J','O','P','T'];
+      const gates=planningPath(route,nodes).losRequirements;
+      assert(gates.some(g=>g.from===node&&g.coefficient===4&&g.required===border),`${node} threshold ${border}`);
       const lineOfSight={...route.lineOfSight,scoresByCoefficient:{4:border}};
       const card=require('../../../src/ui/workbench/workbench_model').fleetSummary({route,metrics:{lineOfSight}},{area:'7-5'},nodes).los;
       assert.equal(card.coefficient,4);assert.equal(card.value,border.toFixed(1));

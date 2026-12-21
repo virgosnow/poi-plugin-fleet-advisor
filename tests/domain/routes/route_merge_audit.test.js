@@ -19,7 +19,7 @@ const ids=[1,2,3,4,5,6];
 const vectors={
  '1-3:A>E>F>J':['AEFJ','ADBEFJ'], '2-1:C>D>H':['CDH','CEDH'],
  '2-2:C>E>G>H>K':['CEGHK','CEGK'], '2-3:C>F>G>K>N':['CFGKN','CFGIKN','CDFGKN','CDFGIKN'],
- '3-3:A>B>F>J>M':['ABFJM','ABDFJM'], '5-3:D>G>I>O>K>E>Q':['DGIOKEQ','DGIOKHEQ'],
+ '5-3:D>G>I>O>K>E>Q':['DGIOKEQ','DGIOKHEQ'],
  '5-3:D>G>J>L>O>K>E>Q':['DGJLOKEQ','DGJLOKHEQ'], '7-3:A>C>D>G>J>P':['ACDGJP','ACDGIJP']};
 const option=(area,key)=>{const paths=vectors[area+':'+key].map(s=>[...s]);return {key,nodes:paths[0],paths,...area==='2-3'?{arrivalMode:'boss'}:{},...area==='7-3'?{phase:'gauge2'}:{}};};
 const assess=(store,area)=>evaluateNormalRoute(store,{area,scheme:{fleet:1,ships:ids}});
@@ -75,13 +75,14 @@ test('2-3 all-submarine preset includes every viable Boss journey and its comple
   assert.equal(card.noteLines.filter(r=>r.nodes).length,8);assert.deepEqual(card.warnings,[]);
 });
 
-test('3-3 B-D-F and B-F merge, but the remaining F-H diversion is still a real failure',()=>{
-  const selected=option('3-3','A>B>F>J>M'),route=assess(fleet([13,2,2,2,2,2]),'3-3');
+test('3-3 a stale merged selection cannot continue from D or inflate arrival odds',()=>{
+  const selected={nodes:[...'ABFJM'],paths:[[...'ABFJM'],[...'ABDFJM']]},route=assess(fleet([13,2,2,2,2,2]),'3-3');
   assert.deepEqual(P.optionPaths(selected),[[...'ABFJM'],[...'ABDFJM']]);
   const planned=P.optionPlanning(route,selected);
-  assert.deepEqual(planned.branches.map(b=>b.chance.probability),[.25,.25]);
-  assert.equal(planned.chance.probability,.5);
-  assert.equal(W.routeArrival({route},selected,true).value,'到达概率 50%');
+  assert.deepEqual(planned.branches.map(b=>b.chance.probability),[.25,0]);
+  assert.equal(planned.chance.probability,.25);
+  assert.equal(W.routeArrival({route},selected,true).value,'到达概率 25%');
+  assert.deepEqual(P.fleetPaths(route,selected),[[...'ABFJM']]);
   const direct=assess(fleet([3,2,2,2,2,2]),'3-3');
   assert.deepEqual(P.optionPlanning(direct,selected).branches.map(b=>b.chance.probability),[1,0]);
 });
@@ -104,7 +105,7 @@ test('5-3 resource pickup at H keeps both night strategies reachable and leaves 
 test('every reviewed merged guide highlights exactly its full journeys in both map and route profile',()=>{
   for(const [area,key] of [
     ['1-3','A>E>F>J'],['2-1','C>D>H'],['2-2','C>E>G>H>K'],['2-3','C>F>G>K>N'],
-    ['3-3','A>B>F>J>M'],['5-3','D>G>I>O>K>E>Q'],['5-3','D>G>J>L>O>K>E>Q'],
+    ['5-3','D>G>I>O>K>E>Q'],['5-3','D>G>J>L>O>K>E>Q'],
     ['7-3','A>C>D>G>J>P']
   ]){
     const selected=option(area,key),overview=W.mapOverview(area,'boss',selected.phase,{maxRoutes:20}),profile=W.selectedMapProfile({...overview,options:[selected]},key);

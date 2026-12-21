@@ -445,17 +445,21 @@ test('multi-gauge charts show the selected stage while preserving every recommen
   const plans=require('../../src/domain/routes/route_plans');
   const cases=[['5-6','gauge1','G','N'],['5-6','gauge2','N','Z'],
     ['7-2','gauge1','G','M'],['7-3','gauge1','E','P'],
-    ['7-5','gauge1','K','Q'],['7-5','gauge2','Q','T']];
-  for(const [area,phase,visible,hidden] of cases){
-    const preview=previewForMap(area,{phase}).mapPreview;
+    ['7-5','gauge1','K','Q'],['7-5','gauge2','Q','T'],
+    ['5-6','gimmick','R','I','R'],['7-5','gimmick','M','T','M']];
+  for(const [area,phase,visible,hidden,target='boss'] of cases){
+    const preview=previewForMap(area,{phase,target}).mapPreview;
     const layout=actualMapLayout(area,preview,[],undefined,phase);
     assert(layout.nodes.some(node=>node.id===visible),`${area} ${phase} ${visible}`);
     assert(!layout.nodes.some(node=>node.id===hidden),`${area} ${phase} ${hidden}`);
     assert(layout.phaseFiltered);
-    for(const option of plans.recommendedOptions(area,'boss',phase))for(const path of plans.optionPaths(option)){
+    const options=plans.recommendedOptions(area,target,phase);
+    assert(options.length,`${area} ${phase}`);
+    for(const option of options)for(const path of plans.optionPaths(option)){
       const selected=actualMapLayout(area,preview,path,undefined,phase,[path]);
       assert(selected.phaseFiltered,`${area} ${phase} ${path}`);
       assert(path.every(node=>selected.nodes.some(n=>n.id===node)));
+      assert(path.every((to,i)=>selected.edges.some(edge=>edge.from===(path[i-1]||selected.startId)&&edge.to===to)),`${area} ${phase} ${path}`);
     }
   }
   const preview=previewForMap('7-5',{phase:'gauge2'}).mapPreview;
@@ -467,6 +471,69 @@ test('multi-gauge charts show the selected stage while preserving every recommen
   assert.equal(actualMapLayout('7-5',preview,[],{mutedRoutesImage:'wrong',mutedRoutesPhase:'gauge1'},'gauge2').mutedRoutesImage,undefined);
   const later=actualMapLayout('7-5',preview,[],undefined,'gauge3');
   assert(later.nodes.some(n=>n.id==='T'));
+});
+
+test('phase endpoints constrain both the active graph and the muted chart, even with stale selections',()=>{
+  const {previewForMap}=require('../../src/domain/routes/sortie_profile');
+  for(const [area,phase,ends,hidden,required,stale] of [
+    ['5-6','gauge1',['C'],['H','R','start#2'],['A2>C'],['A2','C','H','R']],
+    ['5-6','gimmick',['R'],['start#2','I','N'],['C>H','H>R'],['I','J','K','L','N']],
+    ['5-6','gauge2',['Q1','Q2'],['S','T','V'],['P>Q1','Q>Q2'],['I','O','P','Q1','Q2']],
+    ['5-6','gauge3',[],[],['Q1>Q2','Q2>V','Q>U'],[]],
+    ['7-5','gauge1',['I','J'],['L','M','N','O'],['C>D','E>F'],[...'ABDFJOQ']],
+    ['7-5','gauge2',['P'],['R','S','T'],['N>O','O>P'],[...'ABDFJOPT']],
+    ['7-5','gimmick',['P'],['R','S','T'],['N>O','I>M','L>M'],[...'ABDFJOPRT']],
+    ['7-5','gauge3',[],[],['P>R','P>S','P>T','R>T'],[]],
+    ['7-2','gauge1',['D'],['H','I','J','K','L','M'],['C>D'],[...'CDIM']],
+    ['7-2','gauge2',[],[],['J>K'],[]],
+    ['7-3','gauge1',[],[...'GHIJKLMNOP'],['D>E'],[...'ACDGP']],
+  ]){
+    const preview=previewForMap(area,{phase}).mapPreview,label=`${area} ${phase}`;
+    const layout=actualMapLayout(area,preview,stale,{mutedRoutesImage:'full'},phase,[stale]);
+    assert.equal(layout.displayStage,phase,label);assert.equal(layout.mutedRoutesImage,undefined,label);
+    assert(layout.nodes.some(n=>n.id===layout.startId),label);
+    for(const id of hidden)assert(!layout.nodes.some(n=>n.id===id),`${label} ${id}`);
+    for(const id of ends)assert(layout.nodes.some(n=>n.id===id),`${label} ${id}`);
+    const lines=layout.backgroundRoutes.map(route=>route.key.replace(/^(\d+)>/,'start#$1>'));
+    for(const keys of [lines,layout.edges.map(edge=>`${edge.from}>${edge.to}`)]){
+      for(const id of [...ends,...hidden])assert(!keys.some(key=>key.startsWith(id+'>')),`${label} ${id}`);
+      for(const key of required)assert(keys.includes(key),`${label} ${key}`);
+    }
+  }
+});
+
+test('a newly documented path can fall back without letting atlas-only lines expand the cached stage',t=>{
+  const area='synthetic-stage',routeData=require('../../src/shared/route_data'),original=routeData.getRoute;
+  const atlas=data.maps['1-1'];data.maps[area]=atlas;
+  t.after(()=>{delete data.maps[area];});
+  const rules={graphComplete:true,bossPhases:{gauge1:['B'],gauge2:['C']},bossNodes:['B','C'],
+    terminalNodes:[],branchPoints:[],fixedEdges:{start:'A',A:'B'}};
+  t.mock.method(routeData,'getRoute',key=>key===area?rules:original(key));
+  const preview={nodes:['start','A','B','C'].map(id=>({id})),
+    edges:[{from:'start',to:'A'},{from:'A',to:'B'},{from:'A',to:'C'}]};
+  const draw=path=>actualMapLayout(area,preview,path,{mutedRoutesImage:'early',mutedRoutesPhase:'gauge1'},'gauge1');
+  assert(!draw([]).backgroundRoutes.some(route=>route.key==='A>C'));
+  const selected=draw(['A','C']);assert.equal(selected.displayStage,'final');
+  assert(selected.edges.some(edge=>edge.from==='A'&&edge.to==='C'));
+  assert.equal(selected.mutedRoutesImage,undefined);
+  assert.equal(draw([]).mutedRoutesImage,'early');assert(!draw([]).nodes.some(node=>node.id==='C'));
+});
+
+test('a stale later departure cannot reopen the chart or hide a selected unlock route',()=>{
+  const h=(type,props,...children)=>({type,props:props||{},children});
+  const collect=(tree,p)=>!tree||typeof tree!=='object'?[]:[...(p(tree)?[tree]:[]),...(tree.children||[]).flatMap(n=>collect(n,p))];
+  const render=require('../../src/ui/maps/route_preview');
+  const profile=require('../../src/domain/routes/sortie_profile').previewForMap('5-6',{phase:'gimmick',target:'R'});
+  const valid=['A2','C','H','R'],stale=['I','J','K','L','N'];
+  for(const mapMode of ['actual','schematic'])for(const fixedNodes of [false,true]){
+    const tree=render(h,{profile:{...profile,routePaths:[{nodes:valid}],highlightPaths:[stale,valid]},mapMode,pathIndex:0,
+      compact:true,fixedNodes,mapAsset:{mutedRoutesImage:'late',mutedRoutesPhase:'gauge2'}});
+    const nodes=collect(tree,n=>n.props.className?.includes('paa-map-node '));
+    assert(!nodes.some(n=>['start#2','I','N'].includes(n.props.key)));
+    assert(valid.every(id=>nodes.some(n=>n.props.key===id&&n.props.className.includes(' active'))));
+    assert(collect(tree,n=>n.props.key==='H>R').length);
+    assert(!collect(tree,n=>n.props.key==='muted-2>I'||n.props.key==='muted-layer').length);
+  }
 });
 
 test('stage filtering masks hidden native markers in both map sizes',()=>{
@@ -499,12 +566,16 @@ test('a merged muted layer keeps active lines, nodes and their interactions inta
   nodes[0].props.onClick({stopPropagation(){}});assert.notEqual(selected,null);
 });
 
-test('actual-map preview can be switched, enlarged and reports line-shape fallback honestly',()=>{
+test('actual-map preview can be switched, enlarged and reports line-shape fallback honestly',t=>{
   const h=(type,props,...children)=>({type,props:props||{},children});
-  const preview={nodes:[{id:'start',kind:'start'},{id:'C',kind:'battle'},{id:'E',kind:'battle'},
-    {id:'D',kind:'battle'},{id:'F',kind:'battle'}],edges:[{from:'start',to:'C'},
-    {from:'C',to:'E'},{from:'E',to:'D'},{from:'D',to:'F'}]};
-  const profile={area:'3-2',mapPreview:preview,examples:[['C','E','D','F']]};
+  // Borrow only the atlas geometry. Deliberately omit the last sprite from
+  // this synthetic chart rather than inventing an exit on a real map.
+  const atlas=data.maps['1-1'],area='missing-sprite';
+  data.maps[area]={...atlas,lines:{'1>A':atlas.lines['1>A']}};
+  t.after(()=>{delete data.maps[area];});
+  const preview={nodes:[{id:'start',kind:'start'},{id:'A',kind:'battle'},{id:'B',kind:'battle'}],
+    edges:[{from:'start',to:'A'},{from:'A',to:'B'}]};
+  const profile={area,mapPreview:preview,examples:[['A','B']]};
   const render=require('../../src/ui/maps/route_preview'),switched=[],zoom=[];
   const tree=render(h,{profile,onMode:value=>switched.push(value),onZoom:value=>zoom.push(value),
     onPath:()=>{},onNode:()=>{}});

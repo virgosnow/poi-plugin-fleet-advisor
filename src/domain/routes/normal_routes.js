@@ -8,7 +8,8 @@ const {projectFleet,evaluateProjectedCandidate}=require('../fleet/fleet_metrics'
 const {createFleetPlanner}=require('../fleet/fleet_plan');
 const {losPredicate}=require('../fleet/line_of_sight');
 const {snapshotMemo}=require('../fleet/equipment_planner');
-const {effectiveRule,referenceWeights,isPlayerChoice}=require('./route_policy');
+const {effectiveRule,referenceWeights,isPlayerChoice,isTerminal,phasePoints}=require('./route_policy');
+const targets=require('./target_nodes');
 const ROOT=path.join(__dirname,'../../../data/normal_routes');
 const maps=new Map(fs.readdirSync(ROOT).filter(name=>/^\d-\d\.json$/.test(name))
   .map(name=>{const map=require(path.join(ROOT,name));return [map.area,map];}));
@@ -350,8 +351,7 @@ function graphChance(map,node,targets,ships,metrics,seen=new Set(),phase=null,as
   if(targets.includes(node))return availabilityUnknown?[0,1,[]]:[1,1,[]];
   if(map.unresolvedNodes?.includes(node))return [0,1,[]];
   if(seen.has(node))return [0,1,[]];
-  if(map.deadEnds?.includes(node)||map.deadEnds?.includes(`${node}#${phase}`)||
-    map.terminalNodes.includes(node)||map.bossNodes.includes(node))return [0,0,[]];
+  if(isTerminal(map,node,phase))return [0,0,[]];
   const next=new Set(seen);next.add(node);
   const fixedEdge=map.fixedEdges?.[`${node}#${phase}`]??map.fixedEdges?.[node];
   if(fixedEdge)return graphChance(map,fixedEdge,targets,ships,metrics,next,phase,assumeTentative,assess);
@@ -418,8 +418,7 @@ function bossArrivalChance(route,paths){
 function reachableHops(map,node,targets,ships,metrics,seen=new Set(),phase=null,assess){
   if(phase&&map.unavailableByPhase?.[phase]?.includes(node))return [];
   if(targets.includes(node))return [0];
-  if(seen.has(node)||map.deadEnds?.includes(node)||map.terminalNodes.includes(node)||
-    map.bossNodes.includes(node))return [];
+  if(seen.has(node)||isTerminal(map,node,phase))return [];
   const next=new Set(seen);next.add(node);
   const fixed=map.fixedEdges?.[`${node}#${phase}`]??map.fixedEdges?.[node];
   if(fixed)return reachableHops(map,fixed,targets,ships,metrics,next,phase,assess).map(n=>n+1);
@@ -450,6 +449,7 @@ function evaluateNormalRouteCore(store,{area,target='boss',fleet=1,scheme,phase}
   if(scheme&&scheme.fleet!==fleet)throw error('INVALID_QUERY','scheme.fleet 必须与 fleet 相同');
   if(phase!==undefined&&!['gauge1','gauge2','gauge3','gimmick'].includes(phase))
     throw error('INVALID_QUERY','phase 须为 gauge1、gauge2、gauge3 或 gimmick');
+  phase??=targets.targetPhase(area,target);
   const {ships,metrics}=resolveFleet(store,fleet,scheme,search);
   const assess=createRouteAssessor(ships,metrics);
   const airControl=assessAirControl(map,metrics.airPower,phase);
@@ -460,8 +460,8 @@ function evaluateNormalRouteCore(store,{area,target='boss',fleet=1,scheme,phase}
     lineOfSight:metrics.lineOfSight,airControl,
     bossNodes:map.bossNodes,terminalNodes:map.terminalNodes,source:map.source,
     message:map.terminalNodes.length?'该海域没有 Boss，请指定终点点位':'尚未确认该海域的 Boss 点'};
-  const targetNodes=require('./target_nodes').targetNodes(area,target,bossNodes);
-  const pointAssessments=map.branchPoints.filter(point=>!phase||!point.phase||point.phase===phase)
+  const targetNodes=targets.targetNodes(area,target,bossNodes);
+  const pointAssessments=phasePoints(map,phase)
     .map(point=>{
       const fixed=map.fixedEdges?.[`${point.from}#${phase}`]??map.fixedEdges?.[point.from];
       return {from:point.from,phase:point.phase||null,
@@ -522,9 +522,8 @@ function fixedArrivalCondition(route){
         [candidate.coefficient]:candidate.gte+margin}}};
     let node='start',failed=false;const seen=new Set(),requirements=[];
     while(!route.targetNodes.includes(node)){
-      if(seen.has(node)||map.unresolvedNodes?.includes(node)||map.deadEnds?.includes(node)||
-        map.deadEnds?.includes(`${node}#${route.phase}`)||map.terminalNodes.includes(node)||
-        map.bossNodes.includes(node)||map.unavailableByPhase?.[route.phase]?.includes(node)||
+      if(seen.has(node)||map.unresolvedNodes?.includes(node)||isTerminal(map,node,route.phase)||
+        map.unavailableByPhase?.[route.phase]?.includes(node)||
         map.uncertainAvailabilityByPhase?.[route.phase]?.includes(node)){failed=true;break;}
       seen.add(node);
       const edge=map.fixedEdges?.[`${node}#${route.phase}`]??map.fixedEdges?.[node];

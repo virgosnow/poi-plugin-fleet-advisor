@@ -95,12 +95,12 @@ test('7-4 still follows F to J on the physical lower path without a dedicated pr
   assert.deepEqual(chance.playerChoices,[{from:'F',to:'J'}]);assert.equal(chance.probability,1);
 });
 
-test('random Boss-bound detours stay included and maps without manual choices keep their graph odds',()=>{
+test('random terminal detours are excluded and maps without manual choices keep their graph odds',()=>{
   const detour=sample(witnesses.find(w=>w.id==='4-5-09'));
   detour.route.lineOfSight.rawScoresByCoefficient[2]=65;
   assert.equal(P.optionPlanning(detour.route,detour.option).chance.probability,.5);
-  assert.equal(P.bossArrivalChance(detour.route,detour.option).probability,1,
-    'the K-L detour can still reach Boss and must not be discarded');
+  assert.equal(P.bossArrivalChance(detour.route,detour.option).probability,.5,
+    'K-L ends at L and cannot rejoin via M');
   const diversion=sample(witnesses.find(w=>w.id==='5-5-01'));
   diversion.route.lineOfSight.rawScoresByCoefficient[2]=75;
   assert.equal(P.bossArrivalChance(diversion.route,diversion.option).probability,.5,

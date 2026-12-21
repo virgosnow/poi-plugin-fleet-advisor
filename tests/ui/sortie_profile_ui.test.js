@@ -5,8 +5,8 @@ const W=require('../../src/ui/workbench/workbench_model');
 const fixed=(from,to)=>({from,assessment:{status:'fixed',destinations:[to]}});
 
 test('boss display retains first documented main-fleet flagship independently of threat ranking',()=>{
-  for(const [area,node,apiId] of [['1-1','C',1505],['2-5','O',1529],['5-6','G',1548],['5-6','Z',1971]]){
-    const profile=W.mapOverview(area).profile;
+  for(const [area,node,apiId,phase] of [['1-1','C',1505],['2-5','O',1529],['5-6','G',1548,'gauge1'],['5-6','Z',1971,'gauge3']]){
+    const profile=W.mapOverview(area,'boss',phase).profile;
     const summary=profile.mapPreview.nodes.find(row=>row.id===node);
     assert(summary?.boss,`${area} ${node} must be a boss node`);
     assert.equal(summary.bossFlagship.apiId,apiId);

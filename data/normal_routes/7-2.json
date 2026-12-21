@@ -767,15 +767,17 @@
   "fixedEdges": {
     "A": "B",
     "B": "C",
-    "H": "I"
+    "H": "I",
+    "J": "K"
   },
   "deadEnds": [
-    "J",
     "D#gauge1",
     "F",
+    "K",
     "L"
   ],
   "reviewNotes": [
+    "KCNav 2026-01-01 至 2026-12-20（cleared=1）：J→K（edge 13）8 条记录。第一血条到 D 为止；第二血条从 J 固定前往燃料终点 K。",
     "2026-09-24 wikiwiki maps: E→F and I→L are off-route dead ends; F and L have no outgoing arrows.",
     "https://cdn.wikiwiki.jp/to/w/kancolle/%E5%8D%97%E8%A5%BF%E6%B5%B7%E5%9F%9F/::attach/map2nd7-2a.jpg?rev=9eac263ed07f5c5eff14c5f40fdde33a&t=20181117233600",
     "https://cdn.wikiwiki.jp/to/w/kancolle/%E5%8D%97%E8%A5%BF%E6%B5%B7%E5%9F%9F/::attach/map2nd7-2b.jpg?rev=b3b5d486773bc022b1f32c8118325eb6&t=20181118022732"

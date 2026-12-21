@@ -74,7 +74,7 @@ function mapDetail(store,{area,target='boss',phase,routeKey,nodeId},settings){
   }
   const overview=mapModel.mapOverview(area,target,phase,settings,store);
   if(selected&&!overview.options.some(o=>o.key===selected.key))overview.options.push(selected);
-  const displayPhase=phase||plans.currentPhase(area,store);
+  const displayPhase=overview.profile.phase||plans.currentPhase(area,store);
   const profile=routeKey?mapModel.selectedMapProfile(overview,routeKey,null,null,false,store):
     phase?overview.profile:mapModel.mapOverview(area,target,displayPhase,settings,store).profile;
   if(nodeId!==undefined&&!profile.mapPreview.nodes.some(n=>n.id===nodeId))throw error('INVALID_QUERY','Unknown nodeId for this map');

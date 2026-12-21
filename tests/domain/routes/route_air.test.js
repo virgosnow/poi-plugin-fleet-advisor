@@ -116,7 +116,7 @@ test('only an independent known formation can cover a bounded air dispute at the
 
 test('all five paths previously blocked at 2-5 L and 6-4 H return a loss table in every stage',()=>{
   const T=require('../../../src/ui/models/metric_tooltips');
-  for(const [area,paths,limiter,air] of [['2-5',['CEGLO','BFEGLO'],'L',76],['6-4',['MKHJN','MKHJIN','MKHJLN'],'J',132]]){
+  for(const [area,paths,limiter,air] of [['2-5',['CEGLO','BFEGLO'],'L',76],['6-4',['MKHJN','MKHJIN','MKHJLIN'],'J',132]]){
     for(const encounterStage of ['before','final','after','unknown'])for(const path of paths){
       const route={area,encounterStage},reading=aircraft(25,20);
       const summary=W.fleetSummary({valid:true,route,scheme:{ships:[]},metrics:{airPower:reading}},route,[[...path]]).air;

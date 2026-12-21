@@ -837,12 +837,15 @@
   "graphComplete": true,
   "fixedEdges": {
     "D": "H",
-    "E": "H",
-    "J": "L"
+    "E": "G"
   },
   "deadEnds": [
     "M",
-    "I"
+    "I",
+    "J"
+  ],
+  "reviewNotes": [
+    "2026-12-21 用户确认：J 为终点，删除 J→L；E→H 更正为 E→G。依据原始图集、KC3Kai edges.json 及日中 Wiki 复核固定出口，保留 NGA 分歧规则与玩家裁定。KCNav 公开汇总（2026-01-01 至 2026-12-20，cleared=1）：E→G 155 例。"
   ],
   "airControl": {
     "source": "user-provided-quick-reference-2026-09-24",

@@ -1030,13 +1030,16 @@
     "B": "C",
     "E": "F",
     "I": "O",
-    "K": "O"
+    "K": "O",
+    "J": "L",
+    "M": "K"
   },
   "deadEnds": [
     "H",
-    "J",
-    "M",
     "N"
+  ],
+  "reviewNotes": [
+    "2026-12-21 用户确认：J、M 不是终点，补入 J→L、M→K；L→N 的条件仍未知，保留原判定。依据原始图集、KC3Kai edges.json 及日中 Wiki 复核固定出口，保留 NGA 分歧规则与玩家裁定。KCNav 公开汇总（2026-01-01 至 2026-12-20，cleared=1）：J→L 8 例、M→K 2 例。"
   ],
   "airControl": {
     "source": "user-provided-quick-reference-2026-09-24",

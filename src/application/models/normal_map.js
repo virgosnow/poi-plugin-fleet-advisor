@@ -12,7 +12,7 @@ const routeData=require('../../shared/route_data');
 // Shared route projections for workbench and application queries.
 const {withArrivalNotes}=require('./route_notes');
 function mapOverview(area,target='boss',phase,settings,store){
-  const activePhase=phase||(target==='boss'?routePlans.currentPhase(area,store):undefined);
+  const activePhase=phase||(target==='boss'?routePlans.currentPhase(area,store):routePlans.targetPhase(area,target));
   const encounterStage=encounterStageRules.encounterStage(store,area,activePhase);
   const profile=sortieProfile.previewForMap(area,{target,phase:activePhase,encounterStage});
   const options=routePlans.recommendedOptions(area,target,phase,settings,store);
@@ -50,14 +50,14 @@ function routeEdgeProbabilities(route,option){
 function selectedMapProfile(overview,selection,actual,route,hasFleet=!!route?.ships?.length,store){
   const option=overview.options.find(o=>o.key===selection);
   if(option?.phase){const encounterStage=encounterStageRules.encounterStage(store,overview.profile.area,option.phase);
-    overview={...overview,profile:sortieProfile.previewForMap(overview.profile.area,{phase:option.phase,encounterStage})};}
+    overview={...overview,profile:sortieProfile.previewForMap(overview.profile.area,{target:overview.profile.target,phase:option.phase,encounterStage})};}
   const plans=routePlans;
-  const requested=option?plans.optionPaths(option):[selection?selection.split('>'):[]];
+  const requested=option?plans.optionPaths(option):selection?overview.profile.routePaths.filter(p=>p.nodes.join('>')===selection).map(p=>p.nodes):[];
   const current=route?.area===overview.profile.area&&route.ships?.length&&(!option?.phase||option.phase===route.phase);
   // The full style is a preview only for an empty draft. A blocked fleet or
   // stale inspection must not make impossible alternatives look reachable.
   // Unknown (but not disproved) branches remain visible alongside random ones.
-  const paths=!hasFleet?requested:current?plans.displayFleetPaths(route,option||{nodes:requested[0]}):[];
+  const paths=!hasFleet?requested:current&&requested.length?plans.displayFleetPaths(route,option||{nodes:requested[0]}):[];
   // Reference targets/encounters remain available even for a blocked draft;
   // highlightPaths alone describes the currently traversable alternatives.
   const selected=(paths.length?paths:requested).flatMap(nodes=>{

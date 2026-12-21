@@ -706,18 +706,19 @@
     "B": "H",
     "G": "J",
     "J": "P",
-    "K": "P",
     "E": "G",
     "N": "P"
   },
   "deadEnds": [
     "I",
-    "O"
+    "O",
+    "K"
   ],
   "reviewNotes": [
     "2026-09-24 wikiwiki map: D→H, E→G and N→P arrows; F→I is also drawn, branching condition unknown.",
     "https://cdn.wikiwiki.jp/to/w/kancolle/%E5%8C%97%E6%96%B9%E6%B5%B7%E5%9F%9F/::attach/map2nd3-4.jpg?rev=60c74bfc0719b5e41e057e4ae9ad94b8&t=20180825160710",
-    "2026-10-13 用户确认：F→I 不作为可行连接，I 保留为未使用点；覆盖此前依据底图保留的未知分支。"
+    "2026-10-13 用户确认：F→I 不作为可行连接，I 保留为未使用点；覆盖此前依据底图保留的未知分支。",
+    "2026-12-21 用户确认：K 为终点，删除 K→P。依据原始图集、KC3Kai edges.json 及日中 Wiki 复核固定出口，保留 NGA 分歧规则与玩家裁定。"
   ],
   "airControl": {
     "source": "user-provided-quick-reference-2026-09-24",

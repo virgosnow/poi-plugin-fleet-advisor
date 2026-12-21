@@ -504,15 +504,18 @@
   },
   "graphComplete": true,
   "fixedEdges": {
+    "A": "C",
     "C": "E",
     "E": "G",
     "F": "G",
     "G": "H"
   },
   "deadEnds": [
-    "A",
     "I",
     "J"
+  ],
+  "reviewNotes": [
+    "KCNav 2026-01-01 至 2026-12-20（cleared=1）：A→C（edge 3）126 条记录。A 为固定通路，不是终点；B 的分岐条件沿用 NGA。"
   ],
   "airControl": {
     "source": "user-provided-quick-reference-2026-09-24",

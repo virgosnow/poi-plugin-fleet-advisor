@@ -9840,9 +9840,7 @@
         }
       },
       "missingCoordinates": [],
-      "missingLineSprites": [
-        "D>F"
-      ],
+      "missingLineSprites": [],
       "source": {
         "url": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/003/02_image.png",
         "infoUrl": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/003/02_info.json",
@@ -10760,10 +10758,7 @@
         }
       },
       "missingCoordinates": [],
-      "missingLineSprites": [
-        "D>F",
-        "L>M"
-      ],
+      "missingLineSprites": [],
       "source": {
         "url": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/003/03_image.png",
         "infoUrl": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/003/03_info.json",
@@ -11968,9 +11963,7 @@
         }
       },
       "missingCoordinates": [],
-      "missingLineSprites": [
-        "K>P"
-      ],
+      "missingLineSprites": [],
       "source": {
         "url": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/003/04_image.png",
         "infoUrl": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/003/04_info.json",
@@ -14414,10 +14407,7 @@
         }
       },
       "missingCoordinates": [],
-      "missingLineSprites": [
-        "B>J",
-        "F>L"
-      ],
+      "missingLineSprites": [],
       "source": {
         "url": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/004/02_image.png",
         "infoUrl": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/004/02_info.json",
@@ -15544,10 +15534,7 @@
         }
       },
       "missingCoordinates": [],
-      "missingLineSprites": [
-        "E>H",
-        "J>L"
-      ],
+      "missingLineSprites": [],
       "source": {
         "url": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/004/03_image.png",
         "infoUrl": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/004/03_info.json",
@@ -17992,9 +17979,7 @@
         }
       },
       "missingCoordinates": [],
-      "missingLineSprites": [
-        "L>M"
-      ],
+      "missingLineSprites": [],
       "source": {
         "url": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/004/05_image.png",
         "infoUrl": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/004/05_info.json",
@@ -20879,10 +20864,7 @@
         }
       },
       "missingCoordinates": [],
-      "missingLineSprites": [
-        "M>O",
-        "P>Q"
-      ],
+      "missingLineSprites": [],
       "source": {
         "url": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/005/03_image.png",
         "infoUrl": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/005/03_info.json",
@@ -23359,9 +23341,7 @@
         }
       },
       "missingCoordinates": [],
-      "missingLineSprites": [
-        "J>H"
-      ],
+      "missingLineSprites": [],
       "source": {
         "url": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/005/05_image.png",
         "infoUrl": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/005/05_info.json",
@@ -26949,10 +26929,7 @@
         }
       },
       "missingCoordinates": [],
-      "missingLineSprites": [
-        "G>N",
-        "L>N"
-      ],
+      "missingLineSprites": [],
       "source": {
         "url": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/006/04_image.png",
         "infoUrl": "https://raw.githubusercontent.com/KagamiChan/kcs2-mapdata/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/006/04_info.json",

@@ -5,6 +5,26 @@ const routePreview=require('../../src/ui/maps/route_preview');
 const h=(type,props,...children)=>({type,props:props||{},children});
 const find=(node,predicate)=>!node||typeof node!=='object'?null:predicate(node)?node:(node.children||[]).map(c=>find(c,predicate)).find(Boolean);
 
+test('unlock objectives keep their own map and target before and after selection, including API queries',()=>{
+  const store=require('../helpers/workbench_fixture')(),queries=require('../../src/application/page_queries');
+  for(const [area,target,hidden] of [['5-6','R',['I','N','Z']],['7-5','M',['R','S','T']]]){
+    const overview=W.mapOverview(area,target,'',null,store),first=overview.options[0];
+    assert(first&&overview.options.every(o=>o.phase==='gimmick'));
+    const query=queries.mapDetail(store,{area,target});
+    assert.equal(query.phase,'gimmick');
+    for(const profile of [overview.profile,W.selectedMapProfile(overview,first.key),query.profile,
+      queries.mapDetail(store,{area,target,routeKey:first.key}).profile]){
+      assert.equal(profile.phase,'gimmick');assert.deepEqual(profile.targetNodes,[target]);
+      assert(profile.mapPreview.nodes.some(n=>n.id===target&&n.target));
+      assert(!profile.mapPreview.nodes.some(n=>hidden.includes(n.id)));
+      assert(profile.routePaths.length&&profile.routePaths.every(p=>p.nodes.at(-1)===target));
+    }
+    const locked=W.mapOverview(area,target,'gauge1');
+    assert.equal(locked.profile.phase,'gauge1');assert.deepEqual(locked.options,[]);
+    assert.deepEqual(W.selectedMapProfile(locked,first.nodes.join('>')).highlightPaths,[]);
+  }
+});
+
 test('4-4 draws D to E and both arrivals at H, with no outgoing line from H',()=>{
   const preview=W.selectedMapProfile(W.mapOverview('4-4'),'').mapPreview;
   const layout=actualMapLayout('4-4',preview,[]);

@@ -658,13 +658,16 @@
   "graphComplete": true,
   "fixedEdges": {
     "start": "A",
-    "D": "F",
-    "E": "G",
-    "L": "M"
+    "E": "G"
   },
   "deadEnds": [
     "H",
-    "I"
+    "I",
+    "D",
+    "L"
+  ],
+  "reviewNotes": [
+    "2026-12-21 用户确认：D、L 为终点，删除 D→F、L→M。依据原始图集、KC3Kai edges.json 及日中 Wiki 复核固定出口，保留 NGA 分歧规则与玩家裁定。"
   ],
   "airControl": {
     "source": "user-provided-quick-reference-2026-09-24",

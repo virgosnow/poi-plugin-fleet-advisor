@@ -3,7 +3,7 @@ const path=require('path'),{pathToFileURL}=require('url');
 const manifest=require('../../../data/sortie/maps/index.json');
 const common=require('../../../data/sortie/maps/map_common.json');
 const commonSource=require('../../../data/sortie/maps/map_common.source.json');
-const {phaseVisibility}=require('./phase_visibility');
+const {visibilityForPaths}=require('./phase_visibility');
 const bossSymbol={image:pathToFileURL(path.join(__dirname,'../../../data/sortie/maps/map_common.png')).href,
   frame:common.frames[commonSource.bossFrame].frame,width:common.meta.size.w,height:common.meta.size.h};
 const startSymbol={...bossSymbol,frame:common.frames[commonSource.startFrame].frame};
@@ -30,12 +30,7 @@ function actualMapLayout(area,preview,selectedPath=[],asset,phase,highlightPaths
       sprite:map.lines[`${start}>${edge.to}`]}));
     return map.spots[edge.from]&&map.spots[edge.to]?[{...edge,sprite:map.lines[`${edge.from}>${edge.to}`]||null}]:[];
   });
-  let visibility=phaseVisibility(area,phase);
-  // A manually selected or newly documented route must never disappear just
-  // because the display graph has incomplete phase information.
-  if(visibility&&[selectedPath,...highlightPaths].some(path=>{
-    let from='start';return path.some(to=>{const missing=!visibility.nodes.has(to)||!visibility.edges.has(`${from}>${to}`);from=to;return missing;});
-  }))visibility=null;
+  const visibility=visibilityForPaths(area,phase,[selectedPath,...highlightPaths]);
   const routes=Object.entries(map.lines).map(([key,route])=>({key,...route}));
   const backgroundRoutes=visibility?routes.filter(route=>visibility.lineKeys.has(route.key)):routes;
   const startIds=visibility?new Set(backgroundRoutes.filter(route=>map.starts.includes(route.key.split('>')[0]))
@@ -47,8 +42,8 @@ function actualMapLayout(area,preview,selectedPath=[],asset,phase,highlightPaths
   const filtered=!!visibility&&(nodes.length!==allNodes.length||backgroundRoutes.length!==routes.length);
   return {width:map.width,height:map.height,nodes,edges,
     ...(filtered?{allNodes,phaseFiltered:true}:{}),
-    startId:initial.length===1?`start#${initial[0]}`:nodes.find(n=>n.id.startsWith('start#'))?.id,
-    displayStage:'final',backgrounds:map.backgrounds,spriteWidth:map.spriteWidth,spriteHeight:map.spriteHeight,
+    startId:ids.has(`start#${initial[0]}`)?`start#${initial[0]}`:nodes.find(n=>n.id.startsWith('start#'))?.id,
+    displayStage:visibility?phase:'final',backgrounds:map.backgrounds,spriteWidth:map.spriteWidth,spriteHeight:map.spriteHeight,
     // Physical route sprites only mute lines already present on the game map.
     // They are display data, not additional navigable edges.
     backgroundRoutes,

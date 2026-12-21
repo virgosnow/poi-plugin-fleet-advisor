@@ -544,7 +544,7 @@ function* normalFleetSteps(store,args,onProgress){
   }
   // The complete catalog is cheap to browse; fleet/equipment search is scoped
   // to one gauge. Explicit phases and route keys still allow planning ahead.
-  const phase=args.phase||((args.target||'boss')==='boss'?routePlans.currentPhase(args.area,store):undefined);
+  const phase=args.phase||((args.target||'boss')==='boss'?routePlans.currentPhase(args.area,store):routePlans.targetPhase(args.area,args.target));
   // Seasonal fishing is an explicit route choice. Exclude it before hulls,
   // equipment, fallback selection and combat comparisons are scheduled.
   const scoped={...args,phase},options=routePlans.recommendedOptions(args.area,args.target||'boss',phase,args.automaticFilters)
@@ -1984,6 +1984,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
 }
 
 function recommendNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=[],routeKey,automaticFilters,landBases,combatBaseline,includeSaury}){
+  phase||=routePlans.targetPhase(area,target);
   if(routeKey&&(!phase||includeSaury===false)){
     const selected=routePlans.routeOptions(area,target,phase).find(row=>row.key===routeKey);
     if(selected?.saury&&includeSaury===false)throw error('INVALID_QUERY','秋刀鱼活动已关闭');

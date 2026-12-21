@@ -102,7 +102,7 @@ def navigation():
         'bossPhases':{'gauge1':['G'],'gauge2':['N'],'gauge3':['Z']},
         'phaseNotes':{'gauge1':'运输阶段；第二出发点尚未解锁。','gauge2':'需先完成运输并抵达 R 点，解锁第二出发点。',
                       'gauge3':'需先击破第二血条，开放 Q→U、Q→W 及 Z 点。'},
-        'branchPoints':branches,'machineRules':rules,'fixedEdges':fixed,'deadEnds':['F','M','R','S','T','Y','Q2#gauge2'],
+        'branchPoints':branches,'machineRules':rules,'fixedEdges':fixed,'deadEnds':['F','M','R','S','T','Y','C#gauge1','Q1#gauge2','Q2#gauge2'],
         'unavailableByPhase':{'gauge1':['H','R']+late,'gimmick':late,'gauge2':['S','T','U','V','W','X','Y','Z']},
         'graphComplete':True,'evaluation':{'mode':'reviewedMachineRules','notes':['所选阶段表示规划前提，不执行或自动判断解锁。Q1索敌数值仍未知。']},
         'ngaReview':{'date':'2026-10-14','priority':'用户指定NGA原文为主来源','changedNodes':[],

@@ -67,7 +67,9 @@ test('missing random journeys, unknown totals and non-normalized three-way rolls
     assert.deepEqual(plans.fleetPaths(current,selected(catalog,summary)),[]);
   }
   const unknown=setup('5-3',Array(6).fill(13)),summary=plans.adaptiveArrival(unknown.route,unknown.option);
-  assert.equal(summary.arrival.probability,.5);
+  assert.equal(summary.arrival.probability,null);
+  assert.deepEqual([summary.arrival.min,summary.arrival.max],[0,.5]);
+  assert(summary.branches.every(b=>!b.nodes.includes('M')));
   assert(summary.branches.some(b=>b.pointAssessments.some(p=>p.assessment.referencePathProbability)));
   assert.equal(summary.closed,false);
 });

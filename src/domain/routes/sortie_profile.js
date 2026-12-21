@@ -5,6 +5,7 @@ const path=require('path');
 const fs=require('fs');
 const {groupNodeEnemies,routeThreat}=require('./route_threats');
 const targetNodes=require('./target_nodes');
+const {isTerminal,phasePoints,historyExit}=require('./route_policy');
 const encounterStageRules=require('../combat/encounter_stage');
 const ROOT=path.join(__dirname,'../../../data');
 const routeMaps=new Map(),encounters=new Map();
@@ -116,14 +117,17 @@ function previewGraph(map,route,data){
   const key=`${map.area}:${route.phase||''}:${route.encounterStage||'unknown'}:${route.targetNodes.join(',')}`;
   if(previewCache.has(key))return previewCache.get(key);
   const edges=new Map(),ids=new Set(['start']);
-  const add=(from,to)=>{ids.add(from);ids.add(to);edges.set(`${from}>${to}`,{from,to});};
+  const closed=map.unavailableByPhase?.[route.phase];
+  const add=(from,to)=>{
+    if(closed?.includes(from)||closed?.includes(to)||isTerminal(map,from,route.phase))return;
+    ids.add(from);ids.add(to);edges.set(`${from}>${to}`,{from,to});
+  };
   for(const [key,to] of Object.entries(map.fixedEdges||{})){
     const [from,phase]=key.split('#');if(phase&&phase!==route.phase)continue;
     const scoped=route.phase&&map.fixedEdges?.[`${from}#${route.phase}`];
     if(!phase&&scoped)continue;add(from,to);
   }
-  for(const point of map.branchPoints){
-    if(point.phase&&route.phase&&point.phase!==route.phase)continue;
+  for(const point of phasePoints(map,route.phase)){
     for(const to of point.destinations)add(point.from,to);
   }
   const result={nodes:[...ids].map(id=>({...nodeSummary(id,data.nodes[id],map.area,route.encounterStage,route.phase),
@@ -150,10 +154,9 @@ function profileForRoute(area,route,selectedPaths){
     }
     if(visited.has(node)){incomplete=true;return;}
     if(map.unresolvedNodes?.includes(node)){incomplete=true;return;}
-    if(map.deadEnds?.includes(node)||map.deadEnds?.includes(`${node}#${route.phase}`)||
-      map.terminalNodes.includes(node)||map.bossNodes.includes(node))return;
+    if(isTerminal(map,node,route.phase))return;
     const next=new Set(visited);next.add(node);
-    const fixed=map.fixedEdges?.[`${node}#${route.phase}`]??map.fixedEdges?.[node];
+    const fixed=map.fixedEdges?.[`${node}#${route.phase}`]??map.fixedEdges?.[node]??historyExit(map,node,route.phase,visited);
     if(fixed){visit(fixed,next,fixed==='start'?travel:[...travel,fixed],uncertain);return;}
     const point=points.get(node);
     if(!point?.destinations?.length){incomplete=true;return;}
@@ -267,18 +270,20 @@ const overviewCache=new Map();
 // Reference display before a fleet exists. Edges still come only from the
 // reviewed route graph; these paths are not a verdict that a fleet can sail them.
 function previewForMap(area,{target='boss',phase,paths,encounterStage='unknown'}={}){
+  phase||=targetNodes.targetPhase(area,target);
   const key=JSON.stringify([area,target,phase||null,paths||null,encounterStage]);
   if(overviewCache.has(key))return overviewCache.get(key);
   const map=routeMaps.get(area),data=encounters.get(area);
   if(!map||!data)return {area,status:'unavailable',routePaths:[],examples:[]};
   const route={targetNodes:targetNodes.targetNodes(area,target,phase?map.bossPhases?.[phase]||map.bossNodes:map.bossNodes),phase,encounterStage,
-    pointAssessments:map.branchPoints.filter(p=>!phase||!p.phase||p.phase===phase).map(p=>({from:p.from,phase:p.phase,
+    pointAssessments:phasePoints(map,phase).map(p=>({from:p.from,phase:p.phase,
       assessment:{status:'unknown',destinations:p.destinations}}))};
   const profile=profileForRoute(area,route,paths),graph=previewGraph(map,route,data);
   const known=new Set(graph.nodes.map(n=>n.id));
-  const result={...profile,area,referenceOnly:true,targetNodes:route.targetNodes,
+  const result={...profile,area,target,phase:phase||null,referenceOnly:true,targetNodes:route.targetNodes,
     routePaths:profile.routePaths||[],examples:profile.examples||[],
-    mapPreview:{...graph,nodes:graph.nodes.concat(Object.entries(data.nodes).filter(([id])=>!known.has(id)).map(([id,node])=>nodeSummary(id,node,area,encounterStage,phase)))}};
+    mapPreview:{...graph,nodes:graph.nodes.concat(Object.entries(data.nodes).filter(([id])=>
+      !known.has(id)&&!map.unavailableByPhase?.[phase]?.includes(id)).map(([id,node])=>nodeSummary(id,node,area,encounterStage,phase)))}};
   overviewCache.set(key,result);return result;
 }
 module.exports={profileForRoute,previewForMap,consumption,hasAswNodes};

@@ -614,10 +614,11 @@ test('5-6 P to Q1 paths cannot reach the third Boss through Q2, regardless of th
   const route=evaluateNormalRoute(store,{area:'5-6',phase:'gauge3',scheme:{fleet:1,ships:[1,2,3,4,5,6]}});
   const option=P.recommendedOptions('5-6','boss','gauge3').find(row=>row.fallback);
   const paths=P.optionPaths(option).filter(nodes=>nodes.includes('Q1'));
-  assert(paths.length>0);
-  for(const nodes of paths){
-    assert(nodes.includes('P'));assert(nodes.includes('Q2'));assert(nodes.includes('V'));
+  assert.deepEqual(paths,[]);
+  for(const via of [[],['W']]){
+    const nodes=['I','O','P','Q1','Q2','V',...via,'X','Z'];
     assert.equal(P.planningPath(route,nodes,{allowTentative:false}).chance.max,0);
+    assert.equal(P.pathChance(route,nodes).max,0);
   }
 });
 test('requirements expose ordered alternatives and ship type conditions, without inventing one mandatory template',()=>{

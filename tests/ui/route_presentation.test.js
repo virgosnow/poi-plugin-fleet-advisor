@@ -138,16 +138,15 @@ test('adaptive single fixed paths stay compact and unknown Boss odds remain unkn
   assert.equal(unknown.value,'到达率待确认');assert.equal(unknown.probability,null);
 });
 
-test('adaptive three-way unknown rolls that rejoin do not count three 50% references',()=>{
+test('5-3 adaptive J rolls stay unknown when L and N rejoin but M ends the sortie',()=>{
   const store=require('../helpers/workbench_fixture')(),W=require('../../src/ui/workbench/workbench_model');
   for(let i=1;i<=6;i++)store.const.$ships[i].api_stype=13;
   const route=require('../../src/domain/routes/normal_routes').evaluateNormalRoute(store,{area:'5-3',scheme:{fleet:1,ships:[1,2,3,4,5,6]}});
   const selected=P.recommendedOptions('5-3').find(o=>o.fallback),arrival=W.routeArrival({route},selected,true);
-  assert.equal(arrival.value,'到达概率 50%');
+  assert.equal(arrival.value,'到达率待确认');assert.equal(arrival.probability,null);
   const rows=arrival.noteLines.filter(row=>row.nodes);
-  assert.deepEqual(rows.map(row=>row.value),['30%','20%']);
-  assert(rows.every(row=>row.nodes.includes('L/M/N')));
-  assert(Math.abs(rows.reduce((sum,row)=>sum+row.probability,0)-arrival.probability)<1e-9);
+  assert.deepEqual(rows.map(row=>row.nodes.join('')).sort(),['CDGJLOKEQ','CDGJNOKEQ','DGJLOKEQ','DGJNOKEQ']);
+  assert(rows.every(row=>row.probability===null&&row.value==='待确认'));
   assert.match(arrival.note,/能动分歧：O 点选 K/);
 });
 

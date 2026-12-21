@@ -7,4 +7,7 @@ function targetNodes(area,target,bossNodes){
   const guide=guides[`${area}:${target}`];
   return guide?.category==='resource'&&Array.isArray(guide.targetNodes)?guide.targetNodes:[target];
 }
-module.exports={targetNodes};
+function targetPhase(area,target){
+  return target!=='boss'&&guides[`${area}:${target}`]?.phase==='gimmick'?'gimmick':undefined;
+}
+module.exports={targetNodes,targetPhase};
