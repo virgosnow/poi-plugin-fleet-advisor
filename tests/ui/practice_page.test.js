@@ -1076,6 +1076,49 @@ test('training picker waits for label focus before dismissing on blur',t=>{
  assert(!walk(tree).some(n=>n.props.className==='paa-practice-training-panel'),'focus leaving closes panel');
 });
 
+test('practice claim events remove only selections made before the claim',t=>{
+ const store=fixture(),task=(id,state=2)=>({api_no:id,api_category:3,api_state:state,api_title:id===368?'「十六駆」演習！':'春です！「春雨」、演習しますっ！'});
+ const evidence=(seq,events=[])=>({accountKey:'account',sessionId:'session',seq,events});
+ store.questState={known:true,complete:true,tasks:[task(368),task(371)],claimEvents:evidence(0)};
+ const page=forecastPage(t,store),section=()=>page.walk(page.render()).find(n=>n.type?.name==='QuestSection');
+ const selected=()=>section().props.selectedQuests;
+ section().props.onToggleQuest('P368');section().props.onToggleQuest('P371');
+ assert.deepEqual(selected(),['P368','P371']);
+ store.questState={...store.questState,tasks:[task(368,3),task(371)],claimEvents:evidence(0)};
+ assert.deepEqual(selected(),['P368','P371'],'completion without a claim retains both');
+ store.questState={...store.questState,tasks:[task(371)],claimEvents:evidence(1,[{seq:1,taskId:368}])};
+ section();assert.deepEqual(selected(),['P371'],'the newly claimed selection is removed');
+ store.questState={...store.questState,tasks:[task(368),task(371)]};section();
+ section().props.onToggleQuest('P368');assert.deepEqual(selected(),['P368','P371'],'the old event cannot erase a reselection');
+ section();assert.deepEqual(selected(),['P368','P371']);
+ store.questState={...store.questState,tasks:[task(371)],claimEvents:evidence(2,[{seq:1,taskId:368},{seq:2,taskId:368}])};
+ section();assert.deepEqual(selected(),['P371'],'a later claim removes the reselected task');
+});
+
+test('practice keeps a selection made after an earlier claim and after completion',t=>{
+ const store=fixture(),event={seq:1,taskId:368};
+ store.questState={known:true,complete:true,tasks:[{api_no:368,api_category:3,api_state:2,api_title:'「十六駆」演習！'}],
+  claimEvents:{accountKey:'account',sessionId:'session',seq:1,events:[event]}};
+ const page=forecastPage(t,store),section=()=>page.walk(page.render()).find(n=>n.type?.name==='QuestSection');
+ section().props.onToggleQuest('P368');assert.deepEqual(section().props.selectedQuests,['P368']);
+ store.questState={...store.questState,tasks:[{...store.questState.tasks[0],api_state:3}]};
+ section();assert.deepEqual(section().props.selectedQuests,['P368']);
+});
+
+for(const pause of ['hidden','busy'])test(`practice processes claims after ${pause} resumes`,t=>{
+ const store=fixture(),evidence=(seq,events=[])=>({accountKey:'account',sessionId:'session',seq,events});
+ const task={api_no:368,api_category:3,api_state:2,api_title:'「十六駆」演習！'};
+ store.questState={known:true,complete:true,tasks:[task],claimEvents:evidence(0)};
+ const page=forecastPage(t,store),section=props=>page.walk(page.render(props)).find(n=>n.type?.name==='QuestSection');
+ section().props.onToggleQuest('P368');assert.deepEqual(section().props.selectedQuests,['P368']);
+ page.render({[pause]:true});
+ store.questState={...store.questState,tasks:[],claimEvents:evidence(1,[{seq:1,taskId:368}])};
+ page.render();page.render({[pause]:false});
+ assert.deepEqual(section().props.selectedQuests,[],'a claim missed during the pause is processed after resuming');
+ store.questState={...store.questState,tasks:[task]};section();
+ section().props.onToggleQuest('P368');assert.deepEqual(section().props.selectedQuests,['P368'],'resume does not replay the event against a new selection');
+});
+
 test('practice quest preselection is passed into completion and unavailable task data is rejected',async()=>{
  const store=fixture(),states=[],requests=[];let i=0;store.practiceState={known:true,opponents:[{id:10,index:1,name:'对手',ships:[{masterId:1,level:10}]}],revision:1};
  store.questState={known:true,complete:false,tasks:[{api_no:368,api_category:3,api_state:2,api_title:'「十六駆」演習！'}]};

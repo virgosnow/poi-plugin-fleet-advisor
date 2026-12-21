@@ -12,13 +12,14 @@ registerCatalog('zh-TW',{
   '还未接取预选任务【{names}】，请先接取任务再尝试应用编成':'尚未接取預選任務【{names}】，請先接取任務再嘗試套用編成',
   '预选任务【{names}】的状态尚未同步，请刷新任务后再尝试应用编成':'預選任務【{names}】的狀態尚未同步，請重新整理任務後再嘗試套用編成'
 });
-const idsByCode=new Map(),codesById=new Map(),definitionsByCode=new Map();
+const idsByCode=new Map(),codesById=new Map(),definitionsByCode=new Map(),definitionsById=new Map();
 for(const quest of [...quests,...factory,...limited.flatMap(event=>event.quests)]){
   if(!quest.code)continue;
   const definitions=definitionsByCode.get(quest.code)||[];definitions.push(quest);definitionsByCode.set(quest.code,definitions);
   const ids=idsByCode.get(quest.code)||new Set();
   for(const raw of quest.ids||[]){
     const id=Number(raw);ids.add(id);
+    const matches=definitionsById.get(id)||[];matches.push(quest);definitionsById.set(id,matches);
     const codes=codesById.get(id)||new Set();codes.add(quest.code);codesById.set(id,codes);
   }
   idsByCode.set(quest.code,ids);
@@ -41,6 +42,48 @@ function safelyClaimed(code,state){
 function withoutClaimed(selected,questState){
   if(!selected.length||!questState?.known)return selected;
   const kept=selected.filter(code=>!safelyClaimed(code,questState));
+  return kept.length===selected.length?selected:kept;
+}
+// The observer's session stream is volatile. A watermark is meaningful only
+// with both its account and session; never substitute persisted claimed IDs.
+function claimWatermark(claimEvents){
+  const {accountKey,sessionId,seq}=claimEvents||{};
+  return typeof accountKey==='string'&&accountKey.length>0&&
+    typeof sessionId==='string'&&sessionId.length>0&&Number.isSafeInteger(seq)&&seq>=0?
+    {accountKey,sessionId,seq}:null;
+}
+// Call once for every actual selection change, including deselection. Keep the
+// returned Map in a ref, outside React state updater functions. An unavailable
+// watermark is retained as null, not silently replaced on a later render.
+function updateClaimBaselines(previous,selected,claimEvents){
+  const old=previous instanceof Map?previous:new Map(),next=new Map(),mark=claimWatermark(claimEvents);
+  for(const code of selected)next.set(code,old.has(code)?old.get(code):mark&&{...mark});
+  return next;
+}
+// Pure/read-only, suitable for both rendering and async checks. Missing or
+// malformed evidence must not convert an old selection into a fresh claim.
+function withoutFreshClaims(selected,questState,baselines){
+  if(!selected.length||questState?.known!==true||!Array.isArray(questState.tasks)||!(baselines instanceof Map))return selected;
+  const evidence=questState.claimEvents,mark=claimWatermark(evidence);
+  if(!mark||!Array.isArray(evidence.events))return selected;
+  const seen=new Set();
+  for(const event of evidence.events){
+    if(!Number.isSafeInteger(event?.seq)||event.seq<=0||event.seq>mark.seq||seen.has(event.seq)||
+      !Number.isSafeInteger(event.taskId)||event.taskId<=0)return selected;
+    seen.add(event.seq);
+  }
+  const kept=selected.filter(code=>{
+    const baseline=claimWatermark(baselines.get(code));
+    if(!baseline||baseline.accountKey!==mark.accountKey||baseline.sessionId===mark.sessionId&&baseline.seq>mark.seq)return true;
+    const since=baseline.sessionId===mark.sessionId?baseline.seq:0;
+    const definitions=definitionsByCode.get(code)||[],ids=idsFor(code);
+    if(definitions.length!==1||!ids.length||ids.some(id=>questState.tasks.some(row=>Number(row?.api_no)===id)))return true;
+    return !evidence.events.some(event=>{
+      const matches=definitionsById.get(event.taskId)||[];
+      return event.seq>since&&ids.includes(event.taskId)&&matches.length===1&&
+        matches[0]===definitions[0]&&!matches[0].requireTitleMatch;
+    });
+  });
   return kept.length===selected.length?selected:kept;
 }
 function completedSelection(codes,tasks){
@@ -77,4 +120,4 @@ function applySelectionError(selected,completed,questState){
   return missing.length?t('还未接取预选任务【{names}】，请先接取任务再尝试应用编成',{names:missing.join('、')}):
     unknown.length?t('预选任务【{names}】的状态尚未同步，请刷新任务后再尝试应用编成',{names:unknown.join('、')}):'';
 }
-module.exports={withoutClaimed,completedSelection,applySelectionError};
+module.exports={withoutClaimed,updateClaimBaselines,withoutFreshClaims,completedSelection,applySelectionError};

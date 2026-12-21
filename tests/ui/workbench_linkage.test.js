@@ -2855,7 +2855,7 @@ test('sortie and expedition guard selected quests after importing a fleet withou
     h.store.questState={known:true,complete:false,tasks:[]};apply().props.onClick();
     assert.equal(applied,1,`${kind}: partial state is not acceptance`);assert.match(h.get('error'),/状态尚未同步/);
     h.store.questState={known:true,complete:true,tasks:[]};h.set('questState',h.store.questState);
-    h.render();h.effects.filter(e=>String(e.fn).includes('withoutClaimed(current,questState)')).at(-1).fn();
+    h.render();h.effects.filter(e=>String(e.fn).includes('unclaimedQuests(selectedQuests,questState)')).at(-1).fn();
     assert.deepEqual(h.get('selectedQuests'),[quest.code],`${kind}: synchronization effect preserves the missing selection`);
     apply().props.onClick();assert.equal(applied,1,`${kind}: absence from a complete list is not proof of a claim`);assert.match(h.get('error'),/状态尚未同步/);
     h.store.questState={known:true,complete:false,tasks:[],claimedTaskIds:[quest.ids[0]]};apply().props.onClick();
@@ -2883,7 +2883,7 @@ test('a uniquely identified claimed one-time quest is removed and cannot block i
     h.service[kind==='normal'?'recommendNormalFleet':'recommendExpeditionFleet']=query=>{args=query;throw Error('测试结束');};
     await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
     assert(args,kind);assert.equal(args.questCodes,undefined);
-    const effect=h.effects.filter(e=>String(e.fn).includes('withoutClaimed(current,questState)')).at(-1);effect.fn();
+    const effect=h.effects.filter(e=>String(e.fn).includes('unclaimedQuests(selectedQuests,questState)')).at(-1);effect.fn();
     assert.deepEqual(h.get('selectedQuests'),[]);
   }
 });
@@ -2897,7 +2897,7 @@ test('historical periodic quest claims preserve selections and block completion 
     h.store.questState={known:true,complete:true,tasks:[],claimedTaskIds:[quest.ids[0]]};
     h.set('questState',h.store.questState);h.set('selectedQuests',[quest.code]);
     h.find(h.render(),n=>n.type?.name==='FleetImportPicker').props.onImport(3);
-    h.render();h.effects.filter(e=>String(e.fn).includes('withoutClaimed(current,questState)')).at(-1).fn();
+    h.render();h.effects.filter(e=>String(e.fn).includes('unclaimedQuests(selectedQuests,questState)')).at(-1).fn();
     assert.deepEqual(h.get('selectedQuests'),[quest.code],`${kind}: historical claim must not erase a recurring selection`);
     let applied=0;const apply=()=>h.find(h.render({onApply:()=>applied++}),n=>n.props.className==='paa-primary paa-wb-apply');
     assert.equal(apply().props.disabled,false,kind);apply().props.onClick();
@@ -2920,7 +2920,7 @@ test('a selected achieved quest remains active until its reward is claimed',asyn
     h.set('questState',h.store.questState);let args;
     h.service[kind==='normal'?'recommendNormalFleet':'recommendExpeditionFleet']=query=>{args=query;throw Error('测试结束');};
     await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();assert.deepEqual(args.questCodes,[quest.code]);
-    const effect=h.effects.filter(e=>String(e.fn).includes('withoutClaimed(current,questState)')).at(-1);effect.fn();
+    const effect=h.effects.filter(e=>String(e.fn).includes('unclaimedQuests(selectedQuests,questState)')).at(-1);effect.fn();
     assert.deepEqual(h.get('selectedQuests'),[quest.code]);
   }
 });

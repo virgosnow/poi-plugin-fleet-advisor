@@ -47,7 +47,7 @@ const usePickerToggle=require('../components/picker_hover');
 const useOpponentMotion=require('./opponent_motion');
 const {normalizeName}=require('../../shared/name_matching');
 const equipmentPicker=require('../components/equipment_picker');
-const {withoutClaimed,completedSelection,applySelectionError}=require('../components/quest_selection');
+const {withoutClaimed,updateClaimBaselines,withoutFreshClaims,completedSelection,applySelectionError}=require('../components/quest_selection');
 const {practiceError,formatError}=require('../models/recommendation_error');
 const {pinShip}=require('./practice_error_actions');
 const {createShipPickerCache}=require('../workbench/ship_picker_cache');
@@ -133,6 +133,17 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const [trainingShipIds,setTrainingShipIds]=React.useState([]),[trainingOpen,setTrainingOpen]=React.useState(false),[trainingSearch,setTrainingSearch]=React.useState('');
     const [trainingType,setTrainingType]=React.useState('all'),[trainingSort,setTrainingSort]=React.useState('level-asc');
     const [selectedQuests,setSelectedQuests]=React.useState([]);
+    const selectedQuestsRef=React.useRef(selectedQuests),claimBaselines=React.useRef(new Map());
+    const selectQuests=(codes,state=getStore().questState)=>{
+      claimBaselines.current=updateClaimBaselines(claimBaselines.current,codes,state?.claimEvents);
+      selectedQuestsRef.current=codes;setSelectedQuests(codes);
+    };
+    const freshQuests=(codes,state)=>withoutFreshClaims(withoutClaimed(codes,state),state,claimBaselines.current);
+    const pruneQuests=state=>{
+      const current=selectedQuestsRef.current,next=freshQuests(current,state);
+      if(next!==current)selectQuests(next,state);
+      return next;
+    };
     const [trainingLock,setTrainingLock]=React.useState(true);
     const [messageCopied,setMessageCopied]=React.useState('');
     const [completedQuests,setCompletedQuests]=React.useState([]);
@@ -145,7 +156,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     if(!busy||!observed.current)observed.current=getStore();
     const grid=React.useRef(null),popupList=React.useRef(null),opponentList=React.useRef(null),attributeCache=React.useRef(new Map()),closingEnemy=React.useRef(null),store=observed.current,practice=store.practiceState||{},quest=store.questState||{};
     React.useEffect(()=>{details.retainStats(attributeCache.current,slots);},[slots]);
-    React.useEffect(()=>{if(!hidden&&!busy&&!working)setSelectedQuests(current=>withoutClaimed(current,quest));},[quest,hidden,busy,working]);
+    React.useEffect(()=>{if(!hidden&&!busy&&!working)pruneQuests(getStore().questState);},[quest,hidden,busy,working]);
     const trainingAnchor=React.useRef(null),trainingDialog=React.useRef(null),trainingTrigger=React.useRef(null),trainingPointerInside=React.useRef(false),trainingList=React.useRef(null),editingTrainingSearch=React.useRef(false);
     const calculationChannel=React.useRef({value:'',listeners:new Set()}),progressTimer=React.useRef(null);
     React.useEffect(()=>()=>clearInterval(progressTimer.current),[]);
@@ -177,7 +188,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       if(related.status!=='ready'||!related.tasks.some(task=>task.code===intent.code&&task.supported&&[2,3].includes(task.state))){
         setMessage({error:true,reason:'任务已变化或未同步，请重新选择任务'});setMessageCopied('');return;
       }
-      setSelectedQuests(previous=>previous.includes(intent.code)?previous:[...previous,intent.code].sort());
+      const previous=pruneQuests(current.questState);
+      selectQuests(previous.includes(intent.code)?previous:[...previous,intent.code].sort(),current.questState);
       changeQuestFocus(false);setMessage('');
     },[navigationIntent,hidden,busy,working]);
     React.useEffect(()=>{if(hidden||busy)return;let previous=getStore(),signature=pickerDataKey(previous);const timer=setInterval(()=>{
@@ -401,7 +413,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       expedition:'舰娘正在远征，无法固定',repairing:'舰娘正在入渠，无法固定',family:'草稿已有同舰的其他实例，请先调整',
       full:'舰队草稿已满，请先移除一艘舰娘',position:'任务要求的舰位已占用，请先调整草稿',pool:'请先将该舰加入优先培养名单'})[status?.status]||'舰娘资料已变化，请重新补全');
     const complete=work(async()=>{if(disabled||!selected)return;const startSelection={...selectionRef.current},acceptForecast=beginForecast();
-      const activeQuestCodes=withoutClaimed(selectedQuests,getStore().questState);
+      let activeQuestCodes=pruneQuests(getStore().questState);
       let completedTasks=[];
       const progress=createCalculationProgress(),channel=calculationChannel.current;
       const publish=value=>{channel.progress=progress.snapshot();channel.value=value;for(const listener of channel.listeners)listener(value);};
@@ -411,6 +423,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       // Allow React to display the stable calculation overlay before snapshot preparation.
       await new Promise(resolve=>setTimeout(resolve,20));
       try{
+      activeQuestCodes=freshQuests(activeQuestCodes,getStore().questState);
       if(activeQuestCodes.length){
         const current=getStore(),related=practiceTasks({state:current,slots,deckId:fleet,questState:current.questState});
         if(related.status!=='ready'||activeQuestCodes.some(code=>!related.tasks.some(task=>task.code===code)))throw Error('所选任务已变化或尚未同步，请重新选择');
@@ -418,9 +431,11 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         completedTasks=completedSelection(activeQuestCodes,related.tasks);
       }
       const service=getController(),{snapshotId}=service.createSnapshot();
+      // Snapshot creation may observe a claim after the initial validation.
+      if(freshQuests(activeQuestCodes,getStore().questState)!==activeQuestCodes)return;
       const result=await service.recommendPracticeFleet({snapshotId,fleet,slots,opponent:selected,capacity:6,trainingShipIds,includeForecast:true,...activeQuestCodes.length?{questCodes:activeQuestCodes}: {}},value=>publish(progress.update(value)));
       if(activeQuestCodes.length){const current=getStore(),related=practiceTasks({state:current,slots,deckId:fleet,questState:current.questState});
-        if(withoutClaimed(activeQuestCodes,current.questState)!==activeQuestCodes){setSelectedQuests(previous=>withoutClaimed(previous,current.questState));return;}
+        if(freshQuests(activeQuestCodes,current.questState)!==activeQuestCodes)return;
         if(related.status!=='ready'||activeQuestCodes.some(code=>!related.tasks.some(task=>task.code===code)))throw Error('所选任务已变化，请重新选择');}
       if(selectionRef.current.opponentId!==startSelection.opponentId||selectionRef.current.opponentKey!==startSelection.opponentKey)return;
       const old=new Map(slots.filter(Boolean).map(s=>[s.id,s]));
@@ -432,7 +447,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       }
       if(result.planningOnly)setMessage('方案包含目前不能编入的舰娘，请等待远征或入渠结束。');
       else if(!result.enemyKnown)setMessage('尚未取得完整对手编成，已按通用演习配装。');
-    }catch(error){setMessage({error:true,reason:practiceError(error,'未找到可用编成')});setMessageCopied('');}finally{setSelectedQuests(previous=>withoutClaimed(previous,getStore().questState));clearInterval(progressTimer.current);progressTimer.current=null;setWorking(false);}});
+    }catch(error){setMessage({error:true,reason:practiceError(error,'未找到可用编成')});setMessageCopied('');}finally{clearInterval(progressTimer.current);progressTimer.current=null;setWorking(false);}});
     const card=(slot,index)=>{
       if(!slot)return h('button',{type:'button',className:'paa-wb-empty',key:`empty-${index}`,'data-fleet-slot':index,'data-empty':'true',disabled,onClick:()=>choose(index)},h('span',null,'＋'),t('第 {n} 位 · 选择舰娘',{n:index+1}));
       const ship=store.info.ships[slot.id],master=ownedShipMaster(store,ship),row=rowById.get(slot.id);if(!ship||!master||!row)return h('div',{key:slot.id,className:'paa-wb-empty'},t('舰娘资料待同步'));
@@ -547,8 +562,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
           h(React.Fragment,null,h('h3',null,t('战况预测')),
             h('p',{className:'paa-muted'},t(!selected?'选择对手后查看。':!enemy.known?'对手舰队资料待同步。':!filled.length?'添加己方舰娘后查看。':forecast?.reason||'战斗资料不足。')))),
         h(QuestSection,{state:store,slots,deckId:fleet,kind:'practice',onNavigateQuest,questState:quest,paused:hidden||busy,disabled,open:questsOpen,onOpenChange:changeQuestFocus,listTasks:practiceTasks,countTasks:countPracticeQuests,
-          selectedQuests,onToggleQuest:code=>{if(!disabled){setSelectedQuests(current=>current.includes(code)?current.filter(item=>item!==code):[...current,code].sort());setCompletedQuests(current=>current.filter(task=>task.code!==code));setMessage('');}},
-          onClearQuests:()=>{if(!disabled){setSelectedQuests([]);setCompletedQuests([]);setMessage('');}}})),
+          selectedQuests,onToggleQuest:code=>{if(!disabled){const state=getStore().questState,current=pruneQuests(state);selectQuests(current.includes(code)?current.filter(item=>item!==code):[...current,code].sort(),state);setCompletedQuests(current=>current.filter(task=>task.code!==code));setMessage('');}},
+          onClearQuests:()=>{if(!disabled){selectQuests([]);setCompletedQuests([]);setMessage('');}}})),
       h('section',{className:'paa-wb-right'},h('div',{className:'paa-wb-command-area','data-running':!!busy},h('div',{className:'paa-wb-command-row'},
         h('div',{className:'paa-wb-edit-controls'},h('button',{type:'button',className:'paa-wb-complete',disabled:disabled||!selected,onClick:complete},
           h('svg',{width:15,height:15,viewBox:'0 0 20 20',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:'m4 16 9-9 3 3-9 9zM4 3v4M2 5h4M14 1v3M12.5 2.5h3'})),t(working?'计算中…':'一键补全')),
@@ -557,7 +572,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             if(imported.status!=='ready'){setMessage({error:true,reason:({empty:'空舰队',unsynced:'舰队资料未同步',unsupported:'超过六艘'})[imported.status]||'舰队资料未同步'});setMessageCopied('');return;}updateSlots(imported.slots);setCompletedQuests([]);setPopup(null);setMessage('');}})),
         automaticOperations||busy?h('div',{className:'paa-wb-apply-controls'},h(FleetTargetPicker,{value:fleet,disabled,hidden,onChange:setFleet,
           options:[1,2,3,4].map(n=>{const f=store.info?.fleets?.[n-1],unavailable=!f||!Array.isArray(f.api_mission),away=f&&!unavailable&&Number(f.api_mission[0])!==0;return {value:n,label:t('第 {n} 舰队',{n})+(unavailable?t('（未同步）'):away?t('（远征中）'):''),disabled:unavailable||away};})}),
-          h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:applyDisabled,'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):supplyHint?t(supplyHint):undefined,onClick:e=>{if(busy){if(!stopping)onStop?.(e);}else if(!disabled&&!targetUnavailable&&preview){const current=getStore(),questError=applySelectionError(selectedQuests,completedQuests,current.questState);if(questError){setMessage({error:true,reason:questError});setMessageCopied('');return;}setMessage('');return apply(current,equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet),onApply);}}},t(busy?(stopping?'正在停止…':'停止操作'):canAutoSupply&&supply.state==='low'?'应用并补给':'应用编成'))):null)),
+          h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:applyDisabled,'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):supplyHint?t(supplyHint):undefined,onClick:e=>{if(busy){if(!stopping)onStop?.(e);}else if(!disabled&&!targetUnavailable&&preview){const current=getStore(),activeQuests=pruneQuests(current.questState),questError=applySelectionError(activeQuests,completedQuests,current.questState);if(questError){setMessage({error:true,reason:questError});setMessageCopied('');return;}setMessage('');return apply(current,equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet),onApply);}}},t(busy?(stopping?'正在停止…':'停止操作'):canAutoSupply&&supply.state==='low'?'应用并补给':'应用编成'))):null)),
         operationFeedback,message?.error?h('div',{className:'paa-error-toast',key:errorRevision},
           h('button',{type:'button',className:'paa-error-toast-close','aria-label':t('关闭'),onClick:()=>{setMessage('');setMessageCopied('');}},'×'),
           h('p',{className:'paa-operation-feedback','data-state':'error',role:'alert'},message.key?t(message.key,{reason:formatError(message.reason)}):formatError(message.reason)),

@@ -76,5 +76,9 @@ test('a claimed task is removed from the saved baseline until the next full refr
   first.observer.observe({path:'/kcsapi/api_req_quest/clearitemget',postBody:{api_quest_id:10},body:{}});await first.cache.pending;
   const restored=f.make();assert.deepEqual(restored.observer.view().tasks.map(x=>x.api_no),[20]);
   assert.deepEqual(restored.observer.view().claimedTaskIds,[10]);assert.equal(restored.observer.hasComplete(),false);
+  const previous=first.observer.view().claimEvents,evidence=restored.observer.view().claimEvents;
+  assert.equal(previous.seq,1);assert.notEqual(evidence.sessionId,previous.sessionId);
+  assert.equal(evidence.accountKey,previous.accountKey);assert.equal(evidence.seq,0);assert.deepEqual(evidence.events,[]);
+  assert(!fs.readFileSync(first.cache.file,'utf8').includes(previous.sessionId));
   assert.equal(restored.observer.hasFreshComplete(),false);
 });

@@ -39,7 +39,8 @@ class QuestObserver {
     this.updateGate=updateGate;this.pendingWrites=new Set();
     this.readStore=getState;this.now=now;this.key=null;this.day=null;
     this.records=new Map();this.claimed=new Set();this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.cache=null;this.revision=0;this.closed=false;
-    this.state=Object.freeze({known:false,tasks:Object.freeze([])});
+    this.claimEvents=null;
+    this.state=Object.freeze({known:false,tasks:Object.freeze([]),claimEvents:null});
   }
   setCache(cache){this.cache=cache;if(this.key&&!this.known){this.loadCached();this.publish();}}
   loadCached(){
@@ -63,18 +64,34 @@ class QuestObserver {
   }
   sync(store){
     const key=memberKey(store),day=questDay(this.now());
-    if(key===this.key){if(day!==this.day){this.day=day;this.revision++;}return;}
+    if(key===this.key){
+      if(day!==this.day){this.day=day;this.revision++;}
+      // Older live observers may be adopted across a compatible hot swap.
+      if(key&&!this.claimEvents){this.newClaimSession(key);this.publish();}
+      return;
+    }
     this.key=key;this.day=day;this.records.clear();this.claimed.clear();this.known=false;this.complete=false;this.fresh=false;this.baseline=false;
+    this.newClaimSession(key);
     if(key)this.loadCached();this.publish();
+  }
+  // This journal is deliberately separate from claimedTaskIds: cached claims
+  // describe task state, while only live responses prove new claim events.
+  // Retain all events until reset so paused consumers can resume from a watermark.
+  newClaimSession(key){
+    this.claimEvents=key?Object.freeze({accountKey:key,sessionId:crypto.randomUUID(),seq:0,events:Object.freeze([])}):null;
+  }
+  recordClaim(id){
+    const previous=this.claimEvents,seq=previous.seq+1;
+    this.claimEvents=Object.freeze({...previous,seq,events:Object.freeze([...previous.events,Object.freeze({seq,taskId:id})])});
   }
   publish(){
     const tasks=[...this.records.values()].filter(task=>[1,2,3].includes(task.api_state))
       .sort((a,b)=>b.api_state-a.api_state||a.api_no-b.api_no);
     // Repeated list responses should not cause unnecessary workbench renders.
     const claimedTaskIds=[...this.claimed].sort((a,b)=>a-b);
-    if(this.state.known===this.known&&JSON.stringify(this.state.tasks)===JSON.stringify(tasks)&&
+    if(this.state.known===this.known&&this.state.claimEvents===this.claimEvents&&JSON.stringify(this.state.tasks)===JSON.stringify(tasks)&&
       JSON.stringify(this.state.claimedTaskIds||[])===JSON.stringify(claimedTaskIds))return;
-    this.state=Object.freeze({known:this.known,tasks:Object.freeze(tasks.map(task=>Object.freeze({...task}))),
+    this.state=Object.freeze({known:this.known,tasks:Object.freeze(tasks.map(task=>Object.freeze({...task}))),claimEvents:this.claimEvents,
       ...(claimedTaskIds.length?{claimedTaskIds:Object.freeze(claimedTaskIds)}:{})});
     this.revision++;
   }
@@ -87,7 +104,7 @@ class QuestObserver {
   query(store){return this.view(store);}
   resetSession(){
     if(this.closed)return;
-    this.key=null;this.day=null;this.records.clear();this.claimed.clear();this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.publish();
+    this.key=null;this.day=null;this.records.clear();this.claimed.clear();this.claimEvents=null;this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.publish();
   }
   hasComplete(store){this.view(store);return this.complete;}
   hasFreshComplete(store){this.view(store);return this.complete&&this.fresh;}
@@ -160,6 +177,7 @@ class QuestObserver {
       }else if(['/kcsapi/api_req_quest/start','/kcsapi/api_req_quest/stop','/kcsapi/api_req_quest/clearitemget'].includes(api)){
         const id=postId(detail.postBody);if(!id)return;
         if(api.endsWith('/clearitemget')){
+          this.recordClaim(id);
           this.records.delete(id);
           this.claimed.add(id);
           // Claiming can unlock tasks absent from the old complete list.
@@ -173,7 +191,7 @@ class QuestObserver {
     }catch(error){this.updateGate?.failed?.('quest_observation');}
   }
   dispose(){
-    this.closed=true;this.records.clear();this.claimed.clear();this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.key=null;this.publish();
+    this.closed=true;this.records.clear();this.claimed.clear();this.claimEvents=null;this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.key=null;this.publish();
     return drainPending(this.pendingWrites);
   }
 }

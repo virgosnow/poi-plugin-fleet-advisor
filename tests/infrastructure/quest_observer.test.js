@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {QuestObserver,questDay}=require('../../src/infrastructure/quests/quest_observer');
+const {ObservationSession}=require('../../src/infrastructure/sync/observation_session');
 const LIST='/kcsapi/api_get_member/questlist',QUEST='/kcsapi/api_req_quest/';
 function fixture(){
   let now=Date.parse('2026-10-23T12:00:00+09:00');
@@ -9,12 +10,13 @@ function fixture(){
   return {observer,store,setTime:value=>{now=Date.parse(value);},get now(){return now;}};
 }
 const row=(id,state=1)=>({api_no:id,api_state:state,api_title:'Task '+id,api_get_material:[1,2,3,4]});
+const status=({known,tasks})=>({known,tasks});
 test('quest days reset at JST 05:00 rather than local midnight',()=>{
   const before=questDay(Date.parse('2026-10-23T04:59:59+09:00'));
   assert.equal(questDay(Date.parse('2026-10-23T05:00:00+09:00')),before+1);
 });
 test('only logged-in, actually observed available and ongoing tasks are shown; partial filtered pages merge',()=>{
-  const {observer,store}=fixture();assert.deepEqual(observer.view(),{known:false,tasks:[]});
+  const {observer,store}=fixture();assert.deepEqual(status(observer.view()),{known:false,tasks:[]});
   const original=row(101);observer.observe({path:LIST,postBody:{api_tab_id:3,api_page_no:2},body:{api_list:[original,-1,row(102,2),row(103,3)]}});
   assert.equal(observer.view().known,true);assert.deepEqual(observer.view().tasks.map(t=>t.api_no),[103,102,101]);
   observer.observe({path:LIST,postBody:{api_tab_id:1,api_page_no:1},body:{api_list:[row(104),-1]}});
@@ -22,12 +24,12 @@ test('only logged-in, actually observed available and ongoing tasks are shown; p
   assert.equal(original.api_state,1);original.api_get_material[0]=999;
   assert.equal(observer.view().tasks.find(t=>t.api_no===101).api_get_material[0],1);
   assert.deepEqual(store.info.quests.activeQuests,{});
-  delete store.info.basic.api_member_id;assert.deepEqual(observer.query(),{known:false,tasks:[]});
+  delete store.info.basic.api_member_id;assert.deepEqual(status(observer.query()),{known:false,tasks:[]});
   observer.observe({path:LIST,body:{api_list:[row(999)]}});assert.equal(observer.getState().known,false);
 });
 test('empty observed pages are known but absence never deletes another page or implies a completed quest',()=>{
   const {observer}=fixture();observer.observe({path:LIST,body:{api_list:[]}});
-  assert.deepEqual(observer.view(),{known:true,tasks:[]});
+  assert.deepEqual(status(observer.view()),{known:true,tasks:[]});
   observer.observe({path:LIST,body:{api_list:[row(1)]}});
   const stable=observer.view();observer.observe({path:LIST,body:{api_list:[]}});assert.equal(observer.view(),stable);
   observer.observe({path:LIST,body:{api_list:[row(1,3)]}});assert.equal(observer.view().tasks[0].api_state,3);
@@ -67,6 +69,52 @@ test('claims are retained through handoff, scoped to the account, and cleared wh
   restored.observe({path:QUEST+'clearitemget',postBody:{api_quest_id:7},body:{}});
   f.store.info.basic.api_member_id='other';assert.equal(restored.view().claimedTaskIds,undefined);
 });
+test('claim event watermarks survive later updates and distinguish every successful claim',()=>{
+  const {observer,store}=fixture(),initial=observer.view().claimEvents;
+  assert.match(initial.accountKey,/^[0-9a-f]{64}$/);assert.match(initial.sessionId,/^[0-9a-f-]{36}$/);
+  assert.equal(initial.seq,0);assert.deepEqual(initial.events,[]);
+  const claim=(id,body={})=>observer.observe({path:QUEST+'clearitemget',postBody:{api_quest_id:id},body});
+  claim(12,{api_result:0});claim(0);claim(12,{api_result:1,api_data:{}});claim(13);claim(12);
+  const evidence=observer.view().claimEvents;
+  assert.equal(evidence.sessionId,initial.sessionId);assert.equal(evidence.seq,3);
+  assert.deepEqual(evidence.events,[{seq:1,taskId:12},{seq:2,taskId:13},{seq:3,taskId:12}]);
+  assert.deepEqual(initial.events,[]);assert(Object.isFrozen(evidence.events));assert(Object.isFrozen(evidence.events[0]));
+  observer.observe({path:QUEST+'start',postBody:{api_quest_id:12},body:{}});
+  observer.acceptComplete([row(12,2)]);observer.acceptList({api_list:[row(13)]});
+  assert.equal(observer.view().claimEvents,evidence);
+  observer.resetSession();const next=observer.view().claimEvents;
+  assert.notEqual(next.sessionId,evidence.sessionId);assert.equal(next.accountKey,evidence.accountKey);assert.equal(next.seq,0);
+  store.info.basic.api_member_id='other';const other=observer.view().claimEvents;
+  assert.notEqual(other.accountKey,next.accountKey);assert.notEqual(other.sessionId,next.sessionId);assert.equal(other.seq,0);
+  delete store.info.basic.api_member_id;assert.equal(observer.view().claimEvents,null);
+});
+test('session view forwards claim evidence independently of cached task status',()=>{
+  const {observer,store}=fixture();
+  const session=Object.assign(Object.create(ObservationSession.prototype),{
+    readStore:()=>store,basic:{view:value=>value},quest:observer,
+    expedition:{view:()=>null},practice:{view:()=>null},verified:()=>false
+  });
+  const before=session.view().questState.claimEvents;
+  observer.observe({path:QUEST+'clearitemget',postBody:{api_quest_id:8},body:{}});
+  const after=session.view().questState.claimEvents;
+  assert.equal(after.sessionId,before.sessionId);assert.deepEqual(after.events,[{seq:1,taskId:8}]);
+  observer.acceptList({api_list:[row(9)]});assert.equal(session.view().questState.claimEvents,after);
+});
+test('session continues recording several claims while the UI gate is held',()=>{
+  const {observer,store}=fixture(),noop=()=>{};
+  const session=Object.assign(Object.create(ObservationSession.prototype),{
+    readStore:()=>store,basic:{view:value=>value,observe:noop},quest:observer,
+    expedition:{view:()=>null,observe:noop},practice:{view:()=>null,observe:noop},verified:()=>true,
+    raw:{},gate:{isHeld:true},reader:{observeResponse:noop},questProgressObserver:{observe:noop},
+    sauryHistory:{observe:noop},practiceSync:{observeResult:noop},sortieReturnObserver:{observe:noop}
+  });
+  const before=session.view().questState.claimEvents;
+  for(const id of [31,32])session.deliver('game.response',{path:QUEST+'clearitemget',postBody:{api_quest_id:id},body:{}},store);
+  observer.acceptList({api_list:[row(31,2)]});
+  const evidence=session.view().questState.claimEvents;
+  assert.equal(evidence.sessionId,before.sessionId);assert.equal(evidence.seq,2);
+  assert.deepEqual(evidence.events.filter(event=>event.seq>before.seq),[{seq:1,taskId:31},{seq:2,taskId:32}]);
+});
 test('malformed or failed responses do not change status and view identity stays stable',()=>{
   const {observer}=fixture();observer.observe({path:LIST,body:{api_list:[row(1)]}});const stable=observer.view();
   for(const detail of [null,{}, {path:LIST,body:{api_list:42}},
@@ -86,7 +134,7 @@ test('startup does not infer tasks from poi active rows or progress records',()=
       3:{detail:row(3,3),time:now},4:{detail:row(4,1),time:now},
       5:{detail:row(5,2)},6:{detail:row(6,2),time:now+1}
     }};
-  assert.deepEqual(observer.view(),{known:false,tasks:[]});
+  assert.deepEqual(status(observer.view()),{known:false,tasks:[]});
   observer.observe({path:LIST,body:{api_list:[row(3,3)]}});
   assert.deepEqual(observer.view().tasks.map(task=>task.api_no),[3]);
 });
@@ -94,9 +142,9 @@ test('account changes clear observations and never import poi active rows',()=>{
   const {observer,store,now}=fixture();store.info.quests.activeQuests={1:{detail:row(1,2),time:now}};
   assert.equal(observer.view().tasks.length,0);
   observer.observe({path:LIST,body:{api_list:[row(2)]}});
-  store.info.basic.api_member_id='account-b';assert.deepEqual(observer.view(),{known:false,tasks:[]});
+  store.info.basic.api_member_id='account-b';assert.deepEqual(status(observer.view()),{known:false,tasks:[]});
   observer.observe({path:LIST,body:{api_list:[row(3)]}});assert.deepEqual(observer.view().tasks.map(t=>t.api_no),[3]);
-  store.info.basic.api_member_id='account-a';assert.deepEqual(observer.view(),{known:false,tasks:[]});
+  store.info.basic.api_member_id='account-a';assert.deepEqual(status(observer.view()),{known:false,tasks:[]});
   assert(!JSON.stringify(observer).includes('account-a'));assert(!JSON.stringify(observer).includes('account-b'));
 });
 test('a new task day retains the last list until fresh data arrives',()=>{
@@ -110,7 +158,7 @@ test('a new task day retains the last list until fresh data arrives',()=>{
 });
 test('closing the observer erases memory and ignores subsequent host events',()=>{
   const {observer}=fixture();observer.observe({path:LIST,body:{api_list:[row(1)]}});
-  observer.dispose();const closed=observer.view();assert.deepEqual(closed,{known:false,tasks:[]});
+  observer.dispose();const closed=observer.view();assert.deepEqual(closed,{known:false,tasks:[],claimEvents:null});
   observer.observe({path:LIST,body:{api_list:[row(2)]}});assert.equal(observer.view(),closed);
 });
 test('hot-reload handoff restores cloned observed tasks within thirty seconds for the same account',()=>{
@@ -132,7 +180,7 @@ test('hot-reload handoff restores cloned observed tasks within thirty seconds fo
 test('hot-reload handoff preserves known empty lists and rejects invalid rows atomically',()=>{
   const f=fixture();f.observer.observe({path:LIST,body:{api_list:[]}});
   const snapshot=f.observer.snapshot(),next=new QuestObserver({getState:()=>f.store,now:()=>f.now});
-  assert.equal(next.restore(snapshot,f.store),true);assert.deepEqual(next.view(),{known:true,tasks:[]});
+  assert.equal(next.restore(snapshot,f.store),true);assert.deepEqual(status(next.view()),{known:true,tasks:[]});
   for(const tasks of [[-1],[row(1,8)],[row(1),row(1)]]){
     const stable=next.view();assert.equal(next.restore({...snapshot,tasks}),false);assert.equal(next.view(),stable);
   }
@@ -144,7 +192,7 @@ test('hot-reload handoff cannot cross accounts, task days, logout or its expiry,
   for(const invalid of [null,{}, {...snapshot,accountKey:'another-account'},
     {...snapshot,day:snapshot.day-1},{...snapshot,capturedAt:f.now-30001},
     {...snapshot,capturedAt:f.now+1},{...snapshot,capturedAt:'invalid'}]){
-    assert.equal(next.restore(invalid),false);assert.deepEqual(next.view(),{known:false,tasks:[]});
+    assert.equal(next.restore(invalid),false);assert.deepEqual(status(next.view()),{known:false,tasks:[]});
   }
   f.store.info.basic.api_member_id='account-b';assert.equal(next.restore(snapshot),false);
   delete f.store.info.basic.api_member_id;assert.equal(next.restore(snapshot),false);assert.equal(next.snapshot(),null);

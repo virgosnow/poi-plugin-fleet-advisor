@@ -37,7 +37,7 @@ const {createShipPickerCache}=require('./ship_picker_cache');
 const {useEquipmentPickerCache}=require('./equipment_picker_cache');
 const {shipGroup,matchesLock}=require('../components/ship_picker');
 const equipmentPicker=require('../components/equipment_picker');
-const {withoutClaimed,completedSelection,applySelectionError}=require('../components/quest_selection');
+const {withoutClaimed,updateClaimBaselines,withoutFreshClaims,completedSelection,applySelectionError}=require('../components/quest_selection');
 const {recommendationError,formatError}=require('../models/recommendation_error');
 const blank=()=>Array(6).fill(null),pad=rows=>rows.concat(Array(Math.max(0,6-rows.length)).fill(null));
 const {createCalculationProgress,createProgressComponent}=require('../components/calculation_progress');
@@ -227,6 +227,12 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     // contain mapRoute still behave like a deliberate preselection.
     const [autoRouteKey,setAutoRouteKey]=React.useState('');
     const displayRoute=(key,automatic=false)=>{setMapRoute(key);setAutoRouteKey(automatic?key:'');};
+    const claimBaselines=React.useRef(new Map()),selectedQuestsRef=React.useRef(selectedQuests);
+    const selectQuests=(codes,state=getStore().questState)=>{
+      claimBaselines.current=updateClaimBaselines(claimBaselines.current,codes,state?.claimEvents);
+      selectedQuestsRef.current=codes;setSelectedQuests(codes);
+    };
+    const unclaimedQuests=(codes,state)=>withoutFreshClaims(withoutClaimed(codes,state),state,claimBaselines.current);
     const fishingView=React.useRef(null);
     const setError=value=>{setErrorValue(value);if(value)setErrorRevision(current=>current+1);};
     const {ref:questFocusRef,change:changeQuestFocus}=useQuestFocus(questFocusOpen,hidden,setQuestFocusOpen);
@@ -313,7 +319,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       if(kind!=='normal')return null;
       const current=getStore();progressKey.current=mapProgressKey(current,area);return W.mapProgress(current,area);
     });
-    React.useEffect(()=>{if(!paused&&!working)setSelectedQuests(current=>withoutClaimed(current,questState));},[questState,paused,working]);
+    React.useEffect(()=>{
+      if(paused||working)return;
+      const current=unclaimedQuests(selectedQuests,questState);
+      if(current!==selectedQuests)selectQuests(current,questState);
+    },[questState,selectedQuests,paused,working]);
     React.useEffect(()=>{
       if(sauryUiEnabled||kind!=='normal'||updating)return;
       const selected=routePlans.routeOptions(area,target).find(option=>option.key===mapRoute);
@@ -459,7 +469,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       // Retire pending recommendations before clearing the old map's draft.
       operation.current++;routeCache.current=null;prepared.current=false;
       invalidateRouteCombat();
-      commit(blank());setChoices([]);setRouteDrafts({});setLandBaseDrafts({});setSelectedQuests([]);setCompletedQuests([]);setExcluded([]);setPopup(null);setNoPlan('');setSearch('');setShipLock('locked');
+      commit(blank());setChoices([]);setRouteDrafts({});setLandBaseDrafts({});selectQuests([]);setCompletedQuests([]);setExcluded([]);setPopup(null);setNoPlan('');setSearch('');setShipLock('locked');
       setWorking(false);setActivity('');
       setArea(value);const selected=catalog.find(m=>m.area===value);
       setTarget(selected?.bossNodes?.length?'boss':selected?.terminalNodes?.[0]||'boss');
@@ -470,7 +480,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       operation.current++;routeCache.current=null;prepared.current=false;resultViews.current.clear();
       setExpeditionCompleted(false);
       if(preserveDraft){setReport({valid:false});setError('');setNotice('');}else{commit(blank());setShipLock('locked');}
-      setChoices([]);setSelectedQuests([]);setCompletedQuests([]);setExcluded([]);setPopup(null);setNoPlan('');setSearch('');
+      setChoices([]);selectQuests([]);setCompletedQuests([]);setExcluded([]);setPopup(null);setNoPlan('');setSearch('');
       setWorking(false);setActivity('');
       setShipType('all');setEquipmentCategory('all');setMissionId(value);setGoal(supportTarget(value)?'shelling':defaultGoal);
     };
@@ -487,6 +497,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       // changeArea clears the old draft and its task selection. Capture the
       // existing selection first, retaining only quests related to the new map.
       const carriedQuests=kind==='normal'?selectedQuests.filter(code=>related.tasks.some(task=>task.code===code)):[];
+      const previousBaselines=claimBaselines.current;
       observed.current=current;setQuestState(current.questState);
       let changed=false;
       if(kind==='normal'){
@@ -501,8 +512,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         if(changed){setTarget(nextTarget);setPhase(nextPhase);setCombatDeferredPhase(nextPhase);setRoutePhaseAnchor(nextPhase);setPurpose('clear');}
         if(intent.routeKey&&(sauryUiEnabled||!routePlans.routeOptions(nextArea,nextTarget).some(o=>o.key===intent.routeKey&&o.saury)))displayRoute(intent.routeKey);
       }else if(Number(nextMission)!==missionId){changed=true;changeMission(nextMission);}
-      setSelectedQuests(previous=>changed?kind==='normal'?[...new Set([...carriedQuests,intent.code])].sort():[intent.code]:
-        previous.includes(intent.code)?previous:[...previous,intent.code].sort());
+      const nextQuests=changed?kind==='normal'?[...new Set([...carriedQuests,intent.code])].sort():[intent.code]:
+        selectedQuests.includes(intent.code)?selectedQuests:[...selectedQuests,intent.code].sort();
+      claimBaselines.current=previousBaselines;
+      selectQuests(nextQuests,current.questState);
       changeQuestFocus(false);setError('');
     },[navigationIntent,paused,working]);
     React.useEffect(()=>{
@@ -890,7 +903,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const token=++operation.current,key=JSON.stringify([kind,area,target,phase,'clear',requestedStyle,missionId,requestedGoal,filterKey,...(selectedQuests.length?[selectedQuests]:[])]);
       const progress=createCalculationProgress({sortie:kind==='normal'});let progressActive=true,completed=false;
       const origin=conditionKey,initialStore=getStore(),requestedPhase=phaseForRoute(requestedRoute,initialStore);
-      const activeQuestCodes=withoutClaimed(selectedQuests,initialStore.questState),questSelectionChanged=activeQuestCodes!==selectedQuests;
+      const activeQuestCodes=unclaimedQuests(selectedQuests,initialStore.questState),questSelectionChanged=activeQuestCodes!==selectedQuests;
       const resultKey=questSelectionChanged?JSON.stringify([kind,area,target,phase,'clear',requestedStyle,missionId,requestedGoal,filterKey,
         ...(activeQuestCodes.length?[activeQuestCodes]:[])]):key;
       const planningBases=kind==='normal'?airbaseEditor.rebaseDraft(initialStore,area,landBases):null;
@@ -971,7 +984,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         if(activeQuestCodes.length){
           const current=getStore(),related=questRequirements.listRelatedQuests({state:current,slots,deckId:fleet,
             mapId:kind==='normal'?area:undefined,missionId:kind==='expedition'?missionId:undefined,questState:current.questState});
-          if(withoutClaimed(activeQuestCodes,current.questState)!==activeQuestCodes){setSelectedQuests(previous=>withoutClaimed(previous,current.questState));return;}
+          if(unclaimedQuests(activeQuestCodes,current.questState)!==activeQuestCodes){selectQuests(unclaimedQuests(selectedQuests,current.questState),current.questState);return;}
           if(related.status!=='ready'||activeQuestCodes.some(code=>!related.tasks.some(task=>task.code===code)))throw Error('所选任务已变化，请重新选择任务');
         }
         if(!routeCache.current)routeCache.current=new Map();
@@ -1083,6 +1096,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         const finalStore=getStore();
         if(baseSignature!==null&&airbaseView.planningSignature(finalStore)!==baseSignature)throw Error('基地航空队资料已变化，请重新补全');
         if(sourceKeys&&inputsChanged(finalStore))throw Error('舰队或装备资料已变化，请重新补全');
+        if(unclaimedQuests(activeQuestCodes,finalStore.questState)!==activeQuestCodes){
+          selectQuests(unclaimedQuests(selectedQuests,finalStore.questState),finalStore.questState);return;
+        }
         choosePlan(row,resultKey,preferredRoute,ready);
         publishChoices();
         if(kind==='normal'&&preferredRoute&&!keepRoute&&row.routeKey!==preferredRoute)
@@ -1106,7 +1122,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         progressActive=false;
         clearInterval(progressTimer);
         if(alive.current&&token===operation.current){
-          if(questSelectionChanged)setSelectedQuests(previous=>withoutClaimed(previous,getStore().questState));
+          if(questSelectionChanged){const state=getStore().questState;selectQuests(unclaimedQuests(selectedQuests,state),state);}
           if(completed){publishCalculation(progress.complete(),progress);await new Promise(resolve=>setTimeout(resolve,120));}
           if(alive.current&&token===operation.current){setWorking(false);setActivity('');}
         }
@@ -1121,7 +1137,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         const current=getStore(),signature=JSON.stringify([cacheKey(supportTarget(missionId)?value:'both'),revision]),cached=routeCache.current?.get(signature);
         let reusable=false;
         try{
-          const active=withoutClaimed(selectedQuests,current.questState);
+          const active=unclaimedQuests(selectedQuests,current.questState);
           const related=active.length?questRequirements.listRelatedQuests({state:current,slots,deckId:fleet,
             missionId,questState:current.questState}):null;
           reusable=active===selectedQuests&&(!active.length||related.status==='ready'&&active.every(code=>related.tasks.some(task=>task.code===code)))&&
@@ -1163,7 +1179,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         const isCurrent=()=>alive.current&&token===operation.current;
         const refitKey=kind==='normal'&&['4-1','5-1','5-5','6-3'].includes(area)?
           W.refitRoute(initialStore,next,routeOptions,selectedRoute)?.key||mapRoute:mapRoute;
-        const refitQuests=kind==='normal'?withoutClaimed(selectedQuests,initialStore.questState):[];
+        const refitQuests=kind==='normal'?unclaimedQuests(selectedQuests,getStore().questState):[];
         const result=await (kind==='expedition'?service.recommendExpeditionEquipment({snapshotId,scheme:W.scheme(next,fleet),missionId,goal,heldSlots:next.filter(Boolean)},onProgress,isCurrent):
           service.recommendNormalEquipment({snapshotId,scheme:W.scheme(next,fleet),area,target,phase:effectivePhase||undefined,heldSlots:next.filter(Boolean),routeKey:refitKey,
             ...(refitQuests.length?{refitQuestCodes:refitQuests}:{}),
@@ -1171,6 +1187,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         if(!alive.current||token!==operation.current||latest.current!==key)return;
         publishCalculation(progress.update({stage:'verify'}),progress);
         if(getStore().info!==initialStore.info||getStore().const!==initialStore.const)throw Error('舰队资料已变化，已保留换船结果，请重新补全');
+        const currentQuestState=getStore().questState;
+        if(unclaimedQuests(refitQuests,currentQuestState)!==refitQuests){
+          selectQuests(unclaimedQuests(selectedQuestsRef.current,currentQuestState),currentQuestState);return;
+        }
         const updated=activateDraft(W.withEquipment(next,result.scheme));
         if(kind==='expedition'&&Number(initialStore.info.fleets?.[fleet-1]?.api_mission?.[0])!==0){
           const validated=W.inspect(service,initialStore,updated,settings);if(!validated.valid)throw Error(validated.error||'编成需要调整');
@@ -1672,7 +1692,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           const bases=applyLandBase?W.landBasesForApplication(routeBases,airbaseEditor.observedDraft(getStore(),area))
             .map(({areaId,rid,mode,modePlanned,slots})=>({areaId,rid,mode,modePlanned,slots})):[];
           const options=bases.length?{landBase:{area,bases}}:undefined;
-          const current=getStore(),questError=applySelectionError(selectedQuests,completedQuests,current.questState);
+          const current=getStore(),active=unclaimedQuests(selectedQuests,current.questState);
+          if(active!==selectedQuests)selectQuests(active,current.questState);
+          const questError=applySelectionError(active,completedQuests,current.questState);
           if(questError){setError(questError);return;}
           setError('');
           const scheme=equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet,options);
@@ -1829,8 +1851,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           h(QuestSection,{key:navigationIntent?.id||'default',state:store,slots,deckId:fleet,kind,onNavigateQuest,open:questFocusOpen,onOpenChange:changeQuestFocus,mapId:kind==='normal'?area:undefined,
             missionId:kind==='expedition'?missionId:undefined,questState,paused,disabled,calculating:resultsPending,selectedQuests,onToggleQuest:code=>{
               if(disabled)return;operation.current++;routeCache.current=null;setRouteDrafts({});setChoices([]);invalidateRouteCombat();
-              setSelectedQuests(current=>current.includes(code)?current.filter(item=>item!==code):[...current,code].sort());setCompletedQuests(current=>current.filter(task=>task.code!==code));setError('');
-            },onClearQuests:()=>{if(disabled)return;operation.current++;routeCache.current=null;setRouteDrafts({});setChoices([]);invalidateRouteCombat();setSelectedQuests([]);setCompletedQuests([]);setError('');}})),
+              const state=getStore().questState,current=unclaimedQuests(selectedQuestsRef.current,state);
+              if(current!==selectedQuestsRef.current)selectQuests(current,state);
+              selectQuests(current.includes(code)?current.filter(item=>item!==code):[...current,code].sort(),state);setCompletedQuests(current=>current.filter(task=>task.code!==code));setError('');
+            },onClearQuests:()=>{if(disabled)return;operation.current++;routeCache.current=null;setRouteDrafts({});setChoices([]);invalidateRouteCombat();selectQuests([]);setCompletedQuests([]);setError('');}})),
         h('section',{className:'paa-wb-right','aria-busy':working},commandControls,
           error?h('div',{className:'paa-error-toast',key:errorRevision},
             h('button',{type:'button',className:'paa-error-toast-close','aria-label':t('关闭'),onClick:()=>{setError('');setErrorCopied('');}},'×'),
