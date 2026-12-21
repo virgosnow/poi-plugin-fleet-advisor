@@ -13,6 +13,7 @@ const nightCI=require('./night_cutin');
 const carrierCI=require('./carrier_cutin');
 const tooltip=require('../../shared/mechanism_text'),spotting=require('./day_spotting');
 const openingPower=require('./opening_attack_power');
+const smoke=require('./smoke');
 const jets=require('./jet_aviation');
 const {assaultBadge}=require('./jet_assault_badge');
 const {fishingBadge}=require('../routes/saury_support');
@@ -273,6 +274,8 @@ function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDo
   const speedRows=(speedReading||fleetSpeed(store,entries)).ships;
   const specialAttacks=fleetSpecialAttacks(targets,entries,{store});
   const antiAir=fleetAntiAir(targets);
+  const smokeReading=!practice&&entries?.[0]?.id===targets[0]?.id&&entries?.filter(Boolean).length===targets.length?
+    smoke.profile(store,targets):null;
   const lighting=targets.some(target=>target.items.some(e=>[29,33,42].includes(e.type)));
   let observation;
   const carrierContext=()=>observation||(observation=carrierCI.createContext(store,targets,profile,
@@ -324,9 +327,16 @@ function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDo
       const activation='满足先制雷击条件时固定发动',notes=[(items.some(e=>e.type===22)?'已装备甲标的。':`潜水舰等级：${Number(ship.api_lv)}\n门槛：10。`),'同航战、单纵阵，按完好状态计算。',...power.reasons];
       add('torpedo','先制雷击','ready',tooltip(activation,power.detail,notes),{attacks:[{label:'鱼雷',power:power.power,hits:1}],tooltipData:{kind:'modes',activation,notes}});
     }
-    const smoke=items.filter(e=>/^発煙装置(?:改)?\(煙幕\)$/.test(compact(e.master?.api_name)));
-    if(smoke.length)add('smoke','烟幕',targets.length>=4?'conditional':'blocked',tooltip(targets.length>=4?'发动率：待确认':'发动率：0.0%',
-      `降低敌我命中。\n本舰数量：${smoke.length} 件\n出击内成功次数：1 次`,`${targets.length<4?'当前不足 4 舰，无法选择阵形和烟幕。':'阵形选择时手动开启。'}开幕夜战和演习不可用。`));
+    const generators=items.filter(e=>smoke.isSmoke(e.master)).length;
+    if(generators&&!practice){
+      const rate=targets.length<4?0:smokeReading?.rate??null;
+      const pct=p=>p===null?'待确认':`${(p*100).toFixed(1)}%`;
+      const layers=smokeReading?.layers;
+      const activation=[`参考发动率：${pct(rate)}`,layers&&`全队一重／二重／三重：${layers.map(pct).join('／')}`];
+      add('smoke','烟幕',rate===0?'blocked':'conditional',tooltip(activation,
+        `降低敌我昼战命中。\n本舰数量：${generators} 件\n出击内成功次数：1 次`,
+        `${targets.length<4?'当前不足 4 舰，无法选择阵形和烟幕。':'阵形选择时手动开启。'}开幕夜战和演习不可用。`),{rate,layers:layers??null});
+    }
     const light=illumination(target);if(light)badges.push(light);
     const main=items.filter(mainGun).length,secondary=items.some(e=>e.type===4);
     const planes=aircraftSlots(target).filter(x=>[10,11].includes(x.equipment.type));

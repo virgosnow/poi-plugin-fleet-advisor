@@ -19,6 +19,19 @@ test('mechanism attack tooltip parses original data before translating, preservi
   }finally{locale.setLocale('zh-CN');}
 });
 
+test('smoke tooltip keeps the fleet rates, daytime scope and activation limits in all three locales',()=>{
+  const raw='参考发动率：80.0%\n全队一重／二重／三重：50.4%／29.6%／0.0%\n\n降低敌我昼战命中。\n本舰数量：1 件\n出击内成功次数：1 次\n\n阵形选择时手动开启。开幕夜战和演习不可用。';
+  try{
+    for(const [language,rate,layer,scope,limit] of [['zh-CN','参考发动率','全队','昼战','演习不可用'],
+      ['zh-TW','參考發動率','全隊','晝戰','演習不可用'],['ja-JP','参考発動率','艦隊の','昼戦','演習では使用不可']]){
+      locale.setLocale(language);
+      const text=all(render(raw,'smoke')).map(n=>n.textContent).join('');
+      assert(text.includes(rate+'：80.0%'));assert(text.includes(layer+'一重／二重／三重：50.4%／29.6%／0.0%'));
+      assert(text.includes(scope));assert(text.includes(limit));
+    }
+  }finally{locale.setLocale('zh-CN');}
+});
+
 test('anti-air tooltip keeps its parsed columns and uncertainty in both languages',()=>{
   const raw='参考发动率：待确认\n\n1型：30.0%，固定击坠×1.4，保底+5机\n2型：待确认，击落加成待确认';
   try{

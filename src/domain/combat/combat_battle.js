@@ -20,7 +20,9 @@ const enemyPlanes=require('./enemy_land_air');
 const {fleetSpecialAttacks,specialAmmoCost}=require('./special_attacks');
 const {groundAttackPower}=require('./combat_ground');
 const {sortedRanges,shuffleRanges}=require('./range_order');
-const {referenceHit,enemyTorpedoBonus,friendlyAswHit}=require('./combat_hit');
+const {referenceHit,enemyTorpedoBonus,friendlyAswHit,fallbackHit}=require('./combat_hit');
+// Any radar, as in day spotting. Surface-only mitigation is unconfirmed.
+const radarType=type=>type===12||type===13||type===93;
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(e=>[e.apiId,e]));
 const enemyAccuracy=require('../../../data/sortie/enemy_accuracy.json').enemies;
 const CARRIERS=new Set([7,11,18]),BATTLESHIPS=new Set([8,9,10,12]);
@@ -69,6 +71,7 @@ function enemyActor(record,index,nodeKind,airReading,combined=false){
   // Keep the simulator's reference rates separate from conditional card power.
   const nightMode=recipe?{multiplier:recipe.multiplier,hits:recipe.hits,rate:recipe.id==='doubleAttack' ? .7 : .4}:null;
   return {side:'enemy',index,id:record.apiId,name:record.name||name,hp,armor,fire,torpedo,
+    radar:enemyDay.loadout(record.apiId)?.types?.some(radarType)??master?.equipment?.some(e=>/レーダ|電探/.test(e.name)),
     torpedoAccuracyBonus:enemyTorpedoBonus(name),torpedoReferenceStats:enemyAccuracy[record.apiId]||null,
     range:RANGE[master?.stats?.射程]??null,submarine:type.submarine,carrier:type.carrier,
     battleship:type.battleship,installation:record.kind==='installation'||type.installation,aswCapable:possibleAsw,
@@ -168,7 +171,7 @@ function deriveFleetSpecial(store,entries){
 function airByShip(readings,index){
   const value=readings?.[index];return value?.attacks||[];
 }
-function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormation,ownAir,ownAirSecond,enemyAir,ownNight,ownSpotting,hitModel,includeNight=false,escort=[],special,ground,area,nodeId}={}){
+function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormation,ownAir,ownAirSecond,enemyAir,ownNight,ownSpotting,hitModel,includeNight=false,escort=[],special,ground,area,nodeId,projected}={}){
   if(!Array.isArray(friendly)||!Array.isArray(enemies)||!Array.isArray(escort)||!friendly.length||!enemies.length||friendly.length>6||enemies.length>6||escort.length>6)
     return {status:'unknown',reasons:['舰队或敌编成资料不完整']};
   if(!['battle','asw','nightBattle','aerialRaid','aerialCombat'].includes(kind))
@@ -182,6 +185,7 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
   // nodes. Keep conflicting source evidence visible on the assessment.
   if(kind==='battle'||kind==='asw')for(const foe of foes)if(foe.master?.rangeSourceNote)reasons.add(foe.master.rangeSourceNote);
   for(let i=0;i<allies.length;i++){
+    if(projected?.[i]?.items)allies[i].radar=projected[i].items.some(item=>radarType(item.type));
     // Night ASW is based on intrinsic ASW; plane-only BBV/CAV/AV/CVL do not
     // inherit their ordinary daytime ASW targeting. Other unusual exceptions
     // remain disclosed as incomplete.
@@ -472,8 +476,9 @@ function scenarioPlan(prepared){
 // between route nodes. Enemies always start at full HP on every new node.
 // ammoByShip overrides the entry damage multiplier, not the remaining ammo
 // fraction. specialAmmoCost reports only this node's new cost as hull fractions.
-function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fuel=1,trace,specialUsed=false,landBaseState}={}){
+function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fuel=1,trace,specialUsed=false,landBaseState,smokeLevel=0}={}){
   if(!prepared||prepared.status==='unknown')return {status:'unknown'};
+  if(!Number.isInteger(smokeLevel)||smokeLevel<1||smokeLevel>3)smokeLevel=0;
   const own=prepared.allies,enemy=prepared.foes;
   if(initialHp&&(!Array.isArray(initialHp)||initialHp.length!==own.length||initialHp.some((v,i)=>!FINITE(v)||v>own[i].hp)))return {status:'unknown'};
   const ohp=own.map((s,i)=>initialHp?initialHp[i]:s.initialHp),ehp=enemy.map(s=>s.hp),damageByEnemy=enemy.map(()=>0),damageByOwn=own.map(()=>0);
@@ -551,12 +556,13 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
     for(let hit=0;hit<(spec.hits||1)&&defenderHp[target.i]>0;hit++){
       // Only route estimation opts into the incomplete enemy hit reference;
       // other callers retain their own existing assumptions.
-      const hit=prepared.hitModel==='route'&&attacker.side==='own'&&['openingAsw','asw','nightAsw'].includes(phase)?
-        friendlyAswHit(attacker,target.s,{attackerFormation:formation,defenderFormation:prepared.enemyFormation}):prepared.hitModel==='route'?referenceHit(attacker,target.s,
-        {phase,defenderFormation:prepared.ownFormation,attackerFormation:formation,fuel,combined:prepared.combined,attackPower:spec.power}):null;
+      const reference=prepared.hitModel==='route'&&attacker.side==='own'&&['openingAsw','asw','nightAsw'].includes(phase)?
+        friendlyAswHit(attacker,target.s,{attackerFormation:formation,defenderFormation:prepared.enemyFormation,smokeLevel:phase==='nightAsw'?0:smokeLevel}):prepared.hitModel==='route'?referenceHit(attacker,target.s,
+        {phase,defenderFormation:prepared.ownFormation,attackerFormation:formation,fuel,combined:prepared.combined,attackPower:spec.power,smokeLevel}):null;
       const enemyTorpedo=prepared.hitModel==='route'&&attacker.side==='enemy'&&['openingTorpedo','torpedo'].includes(phase);
-      if(enemyTorpedo&&hit===null){partial=true;return;}
-      const roll=rng();if(roll>=(hit??.75))continue;
+      if(enemyTorpedo&&reference===null){partial=true;return;}
+      const hit=reference??(smokeLevel?fallbackHit(attacker,phase,smokeLevel):.75);
+      const roll=rng();if(roll>=hit)continue;
       // Hit and critical share one roll. Torpedo critical rate is based on
       // the capped hit term and is an unconditional fraction of attacks.
       let proficiency={rateBonus:0,damageBonus:0};
@@ -564,9 +570,7 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
         if(phase==='air'&&spec.proficiency)proficiency=spec.proficiency;
         else if(phase==='shelling'&&attacker.carrier)proficiency=plan.proficiency[attacker.index];
       }
-      const critical=prepared.hitModel==='route'?
-        roll<critModel.chance(phase,hit??.75,proficiency.rateBonus):
-        enemyTorpedo&&roll<(Math.floor(1.5*Math.sqrt(Math.max(0,hit*100-1)))+1)/100;
+      const critical=prepared.hitModel==='route'&&roll<critModel.chance(phase,hit,proficiency.rateBonus);
       const isAsw=phase==='asw'||phase==='openingAsw'||phase==='nightAsw';
       const modifier=attacker.side==='own'?(ammoByShip?.[attacker.index]??ammo):1;
       const before=defenderHp[target.i],value=hitDamage(critical?Math.floor(spec.power*1.5*(1+proficiency.damageBonus)):spec.power,target.s,rng,modifier,isAsw,isAsw?(attacker.asw?.penetration||0):0,before);
@@ -638,7 +642,7 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
         const key=`${launch.i}:${p.slot}`;
         const before=enemyPlaneSlots.has(key)?enemyPlaneSlots.get(key):Math.floor(p.planesMax*enemyAircraftRatio);
         const defender=pick(defenders,rng),state=enemyDayState||defense.states[stage==='air2'?1:0]||defense.states[0];
-        const remaining=fleetDefense.intercept(before,state,defense.weights[defender],defense.defense,cutin,rng,prepared.combined?.8:1);
+        const remaining=fleetDefense.intercept(before,state,defense.weights[defender],defense.defense,cutin,rng,prepared.combined?.8:1,smokeLevel);
         enemyPlaneSlots.set(key,remaining);
         const powers=enemyPlanePower(p.aircraftType,{torpedo:p.aircraftStat,bomb:p.aircraftStat},remaining);
         if(!powers){partial=true;continue;}

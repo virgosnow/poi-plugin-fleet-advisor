@@ -206,6 +206,10 @@ function prepareSupport(store,{report,option,routeNodes,bases}){
   const proposal=land.recommendLandBases(store,{area:report.route.area,routeNodes,scheme:report.scheme,bases});
   return createLandBaseCombatSelector({assess:assessComparison})({store,report,option,proposal}).proposal;
 }
+function victorySeeds(count){
+  let seed=4026727;
+  return Array.from({length:count},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
+}
 function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,dispatchReviewBatches=64}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
@@ -282,8 +286,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     plansByFit.set(key,plans);return plans;
   }
   for(const candidate of candidates)register(candidate);
-  let seed=4026727;
-  const seeds=Array.from({length:Math.max(batches,dispatchReviewBatches)},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
+  const seeds=victorySeeds(Math.max(batches,dispatchReviewBatches));
   function* measure(plans,until,stage){
     if(Number.isFinite(remaining)){
       // A pilot cannot exhaust the full comparison. Keep the incumbent and
@@ -495,4 +498,4 @@ function choosePlan(store,option,candidates,bases,goal,settings={}){
   return step.value;
 }
 
-module.exports={objective,fitKey,reserveFits,fleetFits,prepareSupport,routeBasis,chooseAdaptiveSteps,choosePlan,choosePlanSteps,runVictoryBatch,finishRoutes,stages};
+module.exports={objective,fitKey,reserveFits,fleetFits,prepareSupport,routeBasis,sampleOutcome,victorySeeds,chooseAdaptiveSteps,choosePlan,choosePlanSteps,runVictoryBatch,finishRoutes,stages};

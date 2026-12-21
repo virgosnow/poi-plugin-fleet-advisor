@@ -192,6 +192,23 @@ test('draft mechanisms ignore old equipment, include expansion slots and leave s
   assert.equal(JSON.stringify(f.store),before);assert.equal(JSON.stringify(f.draft),draft);
 });
 
+test('smoke badges share a fleet estimate from actual flagship luck, without promoting a draft hole',()=>{
+  const f=setup(),kai=f.equip('発煙装置改(煙幕)',54);f.draft.ex=f.equip('発煙装置(煙幕)',54);
+  const entries=[2,3,4].map(id=>({id,slots:[-1,-1],ex:-1}));entries[0].slots[0]=kai;entries.push(f.draft);
+  f.store.info.ships[2].api_lucky=[18,99];f.store.info.ships[1].api_lucky=[50,99];
+  const badges=fleetMechanisms(f.store,entries);
+  for(const id of [1,2]){
+    const badge=badges.get(id).find(b=>b.key==='smoke');
+    assert.equal(badge.rate,1);assert.deepEqual(badge.layers,[.48,.3,.22]);
+    assert.match(badge.detail,/参考发动率：100.0%\n全队一重／二重／三重：48.0%／30.0%／22.0%/);
+    assert.match(badge.detail,/本舰数量：1 件/);
+  }
+  assert(!badges.get(3).some(b=>b.key==='smoke'));
+  assert.equal(f.read('smoke',[null,...entries]).rate,null);
+  assert.equal(f.read('smoke').rate,0);
+  delete f.store.info.equips[kai].api_level;assert.match(f.read('smoke',entries).detail,/参考发动率：待确认/);
+});
+
 test('ASW thresholds use calculated bonuses, and equivalent replacement copies remain certain',()=>{
   const f=setup(),sonar=f.equip('声呐',14,{api_tais:10});f.draft.slots[0]=sonar;f.worn();
   f.store.info.ships[1].api_taisen=[99,100];assert(!f.read('asw'));

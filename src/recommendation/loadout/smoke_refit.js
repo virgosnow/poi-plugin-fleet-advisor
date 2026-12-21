@@ -1,0 +1,181 @@
+'use strict';
+const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
+const {projectShip}=require('../../domain/fleet/fleet_metrics');
+const smoke=require('../../domain/combat/smoke');
+const {reading,isAswWeapon,requiresAswPackages}=require('../../domain/combat/asw_combat');
+const planning=require('../../domain/combat/smoke_planning');
+const {preservesRouting}=require('../../application/joint_fitting_comparison');
+const assessment=require('../../application/combat_assessment');
+const {routeBasis,sampleOutcome,victorySeeds}=require('../boss_victory');
+
+const master=(store,id)=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
+const type=item=>Number(item?.api_type?.[2]);
+// Do not pull out attack aircraft, propulsion, cargo, installation weapons or
+// the special attack participants' equipment. Prefer spare/utility positions.
+const costs=new Map([[21,1],[27,1],[39,1],[4,2],[12,3],[13,3],[10,4],[5,5],[1,6],[2,6],[22,8],[45,9]]);
+function legal(store,entry,k,item){
+  try{return canEquip(store,entry.id,item.id,k)&&(!item.sourceShipId||item.sourceShipId===entry.id||acceptsOtherSlot(store,entry.id,item.id,k));}
+  catch(_){return false;} // Missing slot permissions cannot qualify a challenger.
+}
+// A four-slot escort can spend two slots on smoke without surrendering
+// opening ASW. Keep the strongest effective pair, not the first two slots.
+function aswPair(store,entry,keep){
+  const weapons=entry.slots.flatMap((id,k)=>isAswWeapon(master(store,id))?[k]:[]);
+  if(weapons.length<=2)return new Set(weapons);
+  let best=weapons,power=-1;
+  for(const i of weapons)for(const j of weapons){
+    if(i>=j||weapons.some(k=>keep[k]&&k!==i&&k!==j))continue;
+    const slots=entry.slots.map((id,k)=>weapons.includes(k)&&k!==i&&k!==j?-1:id);
+    const attack=reading(store,{...entry,slots});
+    if(attack.opening&&attack.power>power){best=[i,j];power=attack.power;}
+  }
+  return new Set(best);
+}
+function* variants(store,base,heldSlots,devices,inventory){
+  const {scheme,scores}=base,holds=new Map(heldSlots.filter(Boolean).map(e=>[e.id,e.keep||{}]));
+  const protectedIds=new Set(scores.specialAttack?.participants?.map(p=>p.id));
+  const slots=[];
+  for(const entry of scheme.ships){
+    if(protectedIds.has(entry.id))continue;
+    const keep=holds.get(entry.id)||{};
+    const pair=aswPair(store,entry,keep),asw=pair.size;
+    for(const [k,id] of entry.slots.entries()){
+      if(keep[k]||pair.has(k))continue;
+      const gear=master(store,id),kind=type(gear);
+      const cost=id<=0?0:isAswWeapon(gear)?5:costs.get(kind);
+      if(cost==null||!devices.some(item=>legal(store,entry,k,item)))continue;
+      slots.push({entry,k,cost,asw});
+    }
+  }
+  slots.sort((a,b)=>a.cost-b.cost||b.asw-a.asw||b.entry.slots.length-a.entry.slots.length);
+  const leaders=[...new Set(slots.map(s=>s.entry))].map(e=>slots.find(s=>s.entry===e));
+  const same=s=>slots.find(t=>t!==s&&t.entry===s.entry);
+  // Round-robin across roles: a compact escort fit, a split pair, three
+  // devices and a single must not crowd one another out of the pilot.
+  const pairs=leaders.filter(s=>same(s)).sort((a,b)=>b.asw-a.asw);
+  const layouts=[];
+  for(const [i,leader] of leaders.entries()){
+    if(devices.length>=2&&pairs[i])layouts.push([pairs[i],same(pairs[i])]);
+    if(devices.length>=2&&leaders[i+1])layouts.push([leader,leaders[i+1]]);
+    if(devices.length>=3&&!i&&slots.length>=3)layouts.push(slots.slice(0,3));
+    layouts.push([leader]);
+  }
+  const mixed=requiresAswPackages(base.profile);
+  const usedIds=new Set(scheme.ships.flatMap(e=>e.slots.concat(e.ex)));
+  const spares=mixed?inventory.filter(item=>!usedIds.has(item.id)&&isAswWeapon(item.master))
+    .sort((a,b)=>Number(b.master.api_tais||0)-Number(a.master.api_tais||0)):[];
+  let reinforced=false;
+  for(const positions of layouts){
+    const ships=scheme.ships.map(e=>({...e,slots:e.slots.slice()}));
+    const used=new Set();
+    for(const {entry,k} of positions){
+      const device=devices.find(item=>!used.has(item.id)&&legal(store,entry,k,item));
+      if(!device)break;
+      used.add(device.id);ships.find(e=>e.id===entry.id).slots[k]=device.id;
+    }
+    if(used.size!==positions.length||ships.some(e=>e.slots.some((id,k)=>k&&id>0&&e.slots[k-1]<=0)))continue;
+    const projected=ships.map(e=>projectShip(store,e.id,e));
+    if(!smoke.profile(store,projected)?.rate)continue;
+    const changed=[...new Set(positions.map(s=>s.entry))];
+    const preserves=changed.every(entry=>{
+      const old=reading(store,entry),next=reading(store,ships.find(e=>e.id===entry.id));
+      return !old.opening||next.opening===true&&(!mixed||!(old.synergy>1)||next.synergy>1);
+    });
+    if(!preserves)continue;
+    const layout=positions.length===2&&changed.length>1?'spread':positions.length;
+    if(!reinforced&&layout===2&&positions[0].asw===1&&spares.length){
+      const entry=ships.find(e=>e.id===changed[0].id);
+      const spare=slots.find(s=>s.entry===changed[0]&&!positions.includes(s));
+      if(spare&&entry.slots.length===4){
+        const k=spare.k;
+        for(const item of spares){
+          if(!legal(store,entry,k,item))continue;
+          const refit={...entry,slots:entry.slots.slice()};refit.slots[k]=item.id;
+          const attack=reading(store,refit);
+          if(!attack.opening||!(attack.synergy>1))continue;
+          yield {scheme:{...scheme,ships:ships.map(e=>e===entry?refit:e)},layout};
+          reinforced=true;break;
+        }
+      }
+    }
+    yield {scheme:{...scheme,ships},layout};
+  }
+}
+
+function safe(base,trial,option,landBases){
+  const a=base.scores,b=trial.scores;
+  return !(b.airRankingTier<a.airRankingTier||b.airGoalTier<a.airGoalTier||b.airGoalShortfall>a.airGoalShortfall||
+    a.routeAirEstimate?.margins?.supremacy?.min>=0&&!(b.routeAirEstimate?.margins?.supremacy?.min>=0)||
+    b.openingAswCount<a.openingAswCount||b.specialAttack?.bonus<a.specialAttack?.bonus||
+    a.specialAttack?.bonus>0&&(a.specialAttack.label!==b.specialAttack?.label||
+      JSON.stringify(a.specialAttack.participants)!==JSON.stringify(b.specialAttack?.participants)))&&
+    preservesRouting(base,trial,option,landBases);
+}
+
+// Use the *chosen* dispatch and the Boss final's exact seed prefix, never a
+// conditional Boss-only reading or an independently refitted base squadron.
+function compareSmoke({store,base,option,goal,inventory,heldSlots=[],landBases,makeTrial}){
+  if(!goal||!option||base.scheme.ships.length<4||base.scheme.ships.some(e=>
+    e.slots.concat(e.ex).some(id=>smoke.isSmoke(master(store,id)))))return base;
+  const devices=inventory.filter(item=>smoke.isSmoke(item.master)&&Number.isInteger(store.info.equips[item.id]?.api_level));
+  if(!devices.length)return base;
+  const basis=routeBasis(base,option,goal.destination);
+  if(!basis)return base;
+  const previous=base.questPlan,paths=basis.paths.length;
+  const batches=previous?previous.samples/(64*paths):16;
+  if(!Number.isInteger(batches)||batches<16||batches*paths>512)return base;
+  landBases=previous?.proposal?.bases||landBases;
+  const input=row=>({store,option,landBases,samples:64,timeBudgetMs:1200,
+    report:{valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}}});
+  const pilot=assessment.assessComparison(input(base));
+  if(!planning.hotspots(pilot,base.route.area).length||!sampleOutcome(pilot.diagnostics,basis,goal))return base;
+  const stars=item=>Number(store.info.equips[item.id].api_level);
+  devices.sort((a,b)=>Number(b.master.api_name.includes('改'))-Number(a.master.api_name.includes('改'))||stars(b)-stars(a)||a.id-b.id);
+  const candidates=[],layouts=new Set();
+  for(const {scheme,layout} of variants(store,base,heldSlots,devices,inventory)){
+    const trial=makeTrial(scheme);
+    if(!trial||!safe(base,trial,option,landBases)||JSON.stringify(routeBasis(trial,option,goal.destination))!==JSON.stringify(basis))continue;
+    const result={row:trial,first:!layouts.has(layout)};
+    layouts.add(layout);candidates.push(result);
+    if(candidates.length===8)break;
+  }
+  // Keep distinct layouts even when several cruisers can carry both units.
+  candidates.sort((a,b)=>Number(b.first)-Number(a.first));
+  const ranked=[];
+  for(const {row} of candidates.slice(0,4)){
+    const result=assessment.assessComparison(input(row));
+    if(!planning.hasPlan(result))continue;
+    const value=sampleOutcome(result.diagnostics,basis,goal);
+    if(value)ranked.push({row,...value});
+  }
+  if(!ranked.length)return base;
+  const seeds=victorySeeds(batches);
+  function review(row){
+    const results=assessment.assessVictorySeeds(input(row),seeds,{comparison:true});
+    if(results.length!==batches)return null;
+    let wins=0,arrivals=0;
+    for(const result of results){
+      if(result?.status!=='estimated'||result.refinementTimedOut||row!==base&&!planning.hasPlan(result))return null;
+      const value=sampleOutcome(result.diagnostics,basis,goal);if(!value)return null;
+      wins+=value.wins;arrivals+=value.arrivals;
+    }
+    return {winRate:wins/(64*batches),arrivalRate:arrivals/(64*batches),
+      ...(paths===1&&basis.probability===1?{wins,arrivals}:{})};
+  }
+  const baseline=previous||review(base);
+  if(!baseline)return base;
+  let best=baseline,winner=base;
+  // A two-point absolute gain per departure is required; more arrivals
+  // alone are not enough for a Boss win goal, and vice versa.
+  ranked.sort((a,b)=>b.wins-a.wins||b.arrivals-a.arrivals);
+  for(const {row} of ranked.slice(0,batches*paths>64?1:2)){
+    const value=review(row);
+    if(!value||value.winRate-baseline.winRate<.02||value.arrivalRate<baseline.arrivalRate||
+      value.winRate<best.winRate||value.winRate===best.winRate&&value.arrivalRate<=best.arrivalRate)continue;
+    best=value;winner=row;
+  }
+  if(!previous||winner===base)return winner;
+  const {comparisons=[],proposal,...old}=previous,summary={...old,...best,name:'smoke'};
+  return {...winner,questPlan:{...summary,proposal,comparisons:[...comparisons,{...summary,ships:winner.scheme.ships}]}};
+}
+module.exports={compareSmoke};

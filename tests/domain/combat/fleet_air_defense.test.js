@@ -33,6 +33,19 @@ test('AA interception matches wiki example, including independent rolls and cut-
   assert.equal(defense.intercept(0,'supremacy',224,38,cutin,()=>0),0);
   assert.equal(defense.intercept(180,null,224,38.46,cutin,()=>0,.8),57);
 });
+test('smoke limits friendly fixed interception, retaining proportional losses and cut-in guarantees',()=>{
+  const cutin={fixed:7,multiplier:1.7};
+  assert.equal(defense.intercept(180,null,224,38.46,cutin,()=>0,1,0),28);
+  assert.equal(defense.intercept(180,null,224,38.46,cutin,()=>0,1,1),70);
+  assert.equal(defense.intercept(180,null,224,38.46,cutin,()=>.9,1,3),172);
+  const enemy=enemyRecord({apiId:1510,apiIdStatus:'verified'});
+  const friendly={status:'known',stype:2,hp:1000,initialHp:1000,armor:1000,fire:1,torpedo:1,range:1,condition:49};
+  const enemyAir=[{status:'known',attacks:[{slot:0,planesMax:24,powerMin:0,powerMax:100,aircraftType:7,aircraftStat:10}]}];
+  const p=prepareBattle([friendly],[enemy],{kind:'aerialCombat',enemyAir});
+  p.fleetAirDefense={weights:[0],defense:100,cutins:[],states:[null,null]};
+  const trace=[];runScenario(p,()=>0,{smokeLevel:2,trace});
+  assert.deepEqual(trace.filter(row=>row.phase==='airDefense').map(row=>row.remaining),[21,18]);
+});
 test('air superiority shoots down more enemy planes than air loss for the same rolls',()=>{
   assert(defense.intercept(100,'supremacy',0,0,null,()=>.999)<defense.intercept(100,'loss',0,0,null,()=>.999));
   assert.equal(defense.stateFor({before:{min:150,max:150},required:{supremacy:300}}),'superiority');

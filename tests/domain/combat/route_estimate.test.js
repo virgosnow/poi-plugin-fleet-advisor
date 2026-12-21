@@ -212,6 +212,36 @@ test('land-base waves affect only their assigned reachable node, and other maps 
   const unrelated=profile('1-1','雷巡流');
   assert.deepEqual(assess(f,unrelated,{landBases:bases}),assess(f,unrelated));
 });
+test('a smoked node uses an independent stream and survives comparison, resumption and shared prefixes',t=>{
+  const f=fixture({count:4}),p=profile('1-1','雷巡流'),battle=require('../../../src/domain/combat/combat_battle');
+  const {evaluateRouteSeeds}=require('../../../src/domain/combat/route_estimate');
+  for(const entry of f.scheme.ships)Object.assign(f.store.const.$ships[entry.id],{api_ctype:1,api_aftershipid:'0'});
+  for(const [id,name] of [[801,'発煙装置改(煙幕)'],[802,'発煙装置(煙幕)']]){
+    f.store.const.$equips[id]={api_id:id,api_name:name,api_type:[0,0,54,54]};
+    f.store.info.equips[id]={api_id:id,api_slotitem_id:id,api_level:0};
+  }
+  const dry=structuredClone(f.scheme);f.scheme.ships[3].slots=[801,802];
+  const levels=new Set();
+  t.mock.method(battle,'runScenario',(prep,rng,opts)=>{
+    const hp=prep.allies.map(s=>s.initialHp),severe=prep.nodeId==='A'&&!opts?.smokeLevel;
+    if(opts?.smokeLevel){assert.equal(prep.nodeId,'A');levels.add(opts.smokeLevel);}
+    if(severe)hp[2]=1;
+    return {status:'estimated',ownHp:hp,enemyHp:prep.foes.map(()=>0),enemyLost:1,severe,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  const checkpoints={},pilot=assess(f,p,{samples:256,checkpoints});
+  assert.equal(pilot.status,'estimated',pilot.reasons?.join('；'));
+  assert.equal(pilot.diagnostics.nodes[0].smoke.rate,1);
+  assert.equal(pilot.diagnostics.nodes[1].smoke,undefined);
+  assert.deepEqual([...levels].sort(),[1,2,3]);
+  const resumed=assess(f,p,{samples:1024,checkpoints});
+  assert.deepEqual(resumed,assess(f,p,{samples:1024}));
+  assert.equal(resumed.diagnostics.target.sVictories,1024);
+  const prefix=new Map(),options={route:{area:p.area},now:()=>0,samples:64},seeds=[10,11];
+  const run=(scheme,prefix)=>evaluateRouteSeeds(f.store,scheme,p,options,seeds,{prefix});
+  const before=run(dry,prefix);assert.equal(before[0].diagnostics.journeys.completed,0);
+  assert.deepEqual(run(f.scheme,prefix),run(f.scheme));
+  assert.deepEqual(run(dry,prefix),before);
+});
 test('5-5 upper path identifies RE-class threat without putting it on the middle path',()=>{
   const f=fixture({count:6,fire:55,torpedo:50,armor:30,hp:45});
   const upper=assess(f,profile('5-5','上路大船流'));

@@ -37,7 +37,7 @@ function selectCutin(rows,hp,rng){
     return row.fixed===null||row.multiplier===null?null:row;
   return null;
 }
-function intercept(count,state,weight,defense,cutin,rng,combinedFactor=1){
+function intercept(count,state,weight,defense,cutin,rng,combinedFactor=1,smokeLevel=0){
   if(count<=0)return 0;
   if(constants[state]){
     const max=11-constants[state],roll=()=>Math.floor(rng()*(max+1));
@@ -45,6 +45,10 @@ function intercept(count,state,weight,defense,cutin,rng,combinedFactor=1){
   }
   const proportional=rng()<.5?Math.floor(count*(weight??0)*combinedFactor/400):0;
   const fixed=rng()<.5?Math.floor(((weight??0)+defense)*combinedFactor*(cutin?.multiplier??1)/10):0;
-  return Math.max(0,count-proportional-fixed-1-(cutin?.fixed??0));
+  // https://en.kancollewiki.net/Combat/Day_Battle#Smoke_Screen
+  // Observed friendly fixed shootdowns only, not a confirmed hard cap. No
+  // established multiplier for proportional AA, rocket barrages or guarantees.
+  const effectiveFixed=smokeLevel?Math.min(2,fixed):fixed;
+  return Math.max(0,count-proportional-effectiveFixed-1-(cutin?.fixed??0));
 }
 module.exports={prepare,stateFor,selectCutin,intercept};

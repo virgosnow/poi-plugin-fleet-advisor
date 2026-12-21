@@ -1,6 +1,28 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {evadeTerm,referenceHit,friendlyAswHit}=require('../../../src/domain/combat/combat_hit');
+test('smoke scales the accuracy term before evasion; radar only mitigates shelling on its own ship',()=>{
+  const {fallbackHit}=require('../../../src/domain/combat/combat_hit');
+  const defender={side:'own',evasion:20,luck:0,condition:49,radar:true};
+  const enemy={side:'enemy',torpedoAccuracyBonus:0},own={side:'own'};
+  const values=fn=>[1,2,3].map(fn);
+  const hit=(actor,phase)=>values(smokeLevel=>referenceHit(actor,defender,{phase,attackPower:50,smokeLevel}));
+  assert.deepEqual(hit(enemy,'shelling'),[.5,.5,.5]);
+  assert.deepEqual(hit({...enemy,radar:true},'shelling'),[.72,.64,.56]);
+  for(const phase of ['torpedo','openingTorpedo']){
+    assert.deepEqual(hit({...enemy,radar:true},phase),[.58,.47,.36]);
+    assert.deepEqual(values(level=>fallbackHit(own,phase,level)),[.34,.32,.32]);
+  }
+  assert.deepEqual(values(level=>fallbackHit(own,'shelling',level)),[.19,.19,.19]);
+  assert.deepEqual(values(level=>fallbackHit({...own,radar:true},'shelling',level)),[.26,.19,.19]);
+  assert.deepEqual(hit(enemy,'night'),[.61,.61,.61]);assert.deepEqual(hit(enemy,'air'),[.76,.76,.76]);
+  for(const phase of ['night','nightAsw','air'])assert.equal(fallbackHit(own,phase,3),.75);
+  assert.equal(fallbackHit(enemy,'asw',3),.75);
+  const sonar={...own,level:100,luck:0,radar:true,asw:{accuracy:{smallSonar:10,improvement:0}}};
+  const sub={id:1572,torpedoReferenceStats:{luck:0}};
+  assert.equal(friendlyAswHit(sonar,sub),.97);
+  assert.deepEqual(values(smokeLevel=>friendlyAswHit(sonar,sub,{smokeLevel})),[.16,.16,.16]);
+});
 test('friendly ASW uses small sonar, improvement, morale and both formations',()=>{
   const attacker={level:50,luck:12,condition:49,asw:{accuracy:{smallSonar:0,improvement:0}}};
   const enemy={id:1572,torpedoReferenceStats:{luck:45}};

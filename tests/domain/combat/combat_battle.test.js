@@ -9,6 +9,41 @@ const enemy=id=>enemyRecord({apiId:id,apiIdStatus:'verified'});
 const ship={status:'known',stype:2,hp:30,initialHp:30,armor:10,fire:40,torpedo:35,
   intrinsicTorpedo:30,openingTorpedo:false,range:1,condition:49,submarine:false,hasAircraft:false,
   asw:{status:'known',normal:true,opening:true,power:90,penetration:0}};
+test('scenario smoke uses individual projected and enemy radars, and critical shares the reduced day hit roll',()=>{
+  const friendly={...ship,fire:95,torpedo:0,intrinsicTorpedo:0,hp:1000,initialHp:1000,armor:0,evasion:20,luck:0};
+  const target={...enemy(1501),hp:1000,armor:0,fire:95,torpedo:0};
+  const make=radar=>prepareBattle([friendly],[target],{hitModel:'route',projected:[{items:radar?[{type:12}]:[]}]});
+  const plain=make(false),radar=make(true);
+  assert.equal(plain.foes[0].radar,false);assert.equal(radar.allies[0].radar,true);
+  assert.equal(prepareBattle([friendly],[enemy(1524)]).foes[0].radar,true);
+  const run=(p,x,smokeLevel=1)=>runScenario(p,()=>x,{smokeLevel});
+  assert.equal(run(plain,.22).enemyHp[0],1000);assert.equal(run(radar,.22).enemyHp[0],900);
+  assert.equal(run(radar,.22,2).enemyHp[0],1000);
+  assert.equal(run(plain,.09,0).enemyHp[0],850);assert.equal(run(plain,.09).enemyHp[0],900);
+  assert.equal(run(plain,.55).ownHp[0],1000);assert.equal(run(plain,.55,0).ownHp[0],900);
+  plain.special={rate:1,hpLimits:[],attacks:[{index:0,power:200,hits:1}]};
+  assert.equal(run(plain,.4).specialUsed,true);assert.equal(run(plain,.4).enemyHp[0],1000,'no guaranteed special hit');
+});
+test('smoke leaves night and the default RNG stream unchanged and never mutates a shared plan',()=>{
+  const {scenarioPlan}=require('../../../src/domain/combat/combat_battle');
+  for(const kind of ['battle','asw','nightBattle']){
+    const p=prepareBattle([{...ship,level:60,luck:18,evasion:40,nightBase:90}],
+      [enemy(kind==='asw'?1532:1501)],{kind,includeNight:true,hitModel:'route'});
+    const plan=scenarioPlan(p);
+    const run=options=>{const rng=random(235),trace=[];const out=runScenario(p,rng,{trace,plan,...options});return {out,trace,next:rng()};};
+    const base=run({}),active=run({smokeLevel:3});
+    if(kind==='nightBattle')assert.deepEqual(active,base);
+    assert.deepEqual(run({smokeLevel:0}),base);assert.deepEqual(run({}),base);
+  }
+});
+test('day ASW smoke applies to opening and ordinary attacks, but not a follow-up night action',()=>{
+  const friendly={...ship,hp:1000,initialHp:1000,evasion:80,luck:0,level:100,
+    asw:{...ship.asw,hull:40,accuracy:{smallSonar:10,improvement:0}}};
+  const target={...enemy(1532),hp:1000,armor:0,torpedo:0};
+  const run=(includeNight,smokeLevel)=>runScenario(prepareBattle([friendly],[target],{hitModel:'route',includeNight}),()=>.5,{smokeLevel});
+  assert(run(false,0).enemyHp[0]<1000);assert.equal(run(false,1).enemyHp[0],1000);
+  assert(run(true,1).enemyHp[0]<1000);
+});
 test('three-ship fleets are forced to line ahead at all battle types',()=>{
   for(const kind of ['asw','battle','aerialRaid','nightBattle']){
     for(const size of [1,2,3]){

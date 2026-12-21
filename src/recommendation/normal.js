@@ -30,6 +30,7 @@ const {encounterStage}=require('../domain/combat/encounter_stage');
 const aswCombat=require('../domain/combat/asw_combat');
 const {fitAswLoadouts}=require('./loadout/asw_fitting');
 const arrivalEscort=require('./loadout/arrival_escort');
+const {compareSmoke}=require('./loadout/smoke_refit');
 const selectionFilters=require('../config/recommendation_filters');
 const {routeAirReference}=require('../domain/routes/route_air');
 const {aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,oaswCapableNow,schemeOf,shipFamilyKey,stableHash,usableSlots}=require('./context');
@@ -1885,7 +1886,23 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     const group=finalRoutes.get(row.routeKey).groupKey||row.routeKey,previous=winners.get(group);
     if(!previous||betterResult(row,previous))winners.set(group,row);
   }
-  const ordered=[...winners.values()];
+  const ordered=[...winners.values()].map(base=>{
+    const option=finalRoutes.get(base.routeKey);
+    if(!ordinaryCombatRoute(option))return base;
+    const destination=base.selectedPath?.at(-1),goal=base.questPlan||(target==='boss'?
+      bossVictory.objective(quests,area,option.phase||phase,destination):quests.length?
+      arrivalObjective(quests,area,option.phase||phase,target,destination):{rank:'arrival',destination:target});
+    const hulls=base.scheme.ships.map(ship=>ctx.byId.get(ship.id));
+    return compareSmoke({store,base,goal,option,inventory:equipmentForFleet(inventory,hulls,args.automaticFilters),
+      heldSlots:args.heldSlots,landBases:args.landBases,makeTrial:scheme=>{
+        const trial=evaluateCandidate(hulls,scheme,'asEquipped');
+        if(!validFor(trial,option)||!executable(trial)||!trial.guideSuitable&&policy&&
+          guideReady(policy,area,phase,store,base.scheme,hulls,base.route,base.profile))return null;
+        return {...base,scheme:trial.scheme,route:{...trial.route,fixedArrivalCondition:routes.fixedArrivalCondition(trial.route)},
+          profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
+          donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending};
+      }});
+  });
   // Within a common goal prefer completed simulations per departure. Leave
   // unrelated objectives in catalogue order and break ties by safe arrival.
   const goalKey=ordered.find(r=>r.questPlan?.objectiveKey)?.questPlan.objectiveKey;
@@ -2311,6 +2328,16 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
       return trial;
     }});
     if(arrivalEscort.improvesArrival(store,base,challenger,base.planning?.nodes||base.evidence?.selectedPath,landBases))checked=challenger;
+  }
+  if(ordinaryCombatRoute(selectedRoute)){
+    const option=selectedRoute||{nodes:checked.evidence?.selectedPath},destination=(checked.planning?.nodes||option.nodes)?.at(-1);
+    const goal=target==='boss'?bossVictory.objective([],area,phase,destination):{rank:'arrival',destination:target};
+    checked=compareSmoke({store,base:checked,option,goal,inventory,heldSlots,landBases,makeTrial:scheme=>{
+      const trial=evaluate(scheme,true);if(!trial||!preservesCombat(trial))return null;
+      if(selectedRoute)return routePlans.fleetRequirementAssessment(trial.route,option).eligible&&
+        routePlans.strategyAssessment(trial.route,option)?.eligible!==false?trial:null;
+      return trial.evidence?.selectedPath.join('>')===option.nodes.join('>')?trial:null;
+    }});
   }
   return {scheme:checked.scheme,variants:candidates.length,selectedPath:selectedRoute?(routePlans.optionPaths(selectedRoute).length>1?checked.planning.nodes:selectedRoute.nodes):checked.evidence.selectedPath,
     pathChance:selectedRoute?(routePlans.strategyAssessment(checked.route,selectedRoute)?.chance||routePlans.optionPlanning(checked.route,selectedRoute).chance):checked.evidence.pathChance};

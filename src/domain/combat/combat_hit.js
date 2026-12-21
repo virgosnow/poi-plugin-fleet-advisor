@@ -27,7 +27,28 @@ function enemyTorpedoBonus(name){return Object.hasOwn(TORPEDO_BONUS,name)?TORPED
 // conservative So-flagship reference, not a fabricated observed stat.
 // https://wikiwiki.jp/kancolle/練習ページ/1001/海域便覧 (7-1)
 const SUB_EVASION={1530:1,1531:1,1532:5,1533:5,1571:10,1572:15};
-function friendlyAswHit(attacker,defender,{attackerFormation='lineAhead',defenderFormation='lineAhead'}={}){
+// https://en.kancollewiki.net/Combat/Day_Battle#Smoke_Screen
+// Preliminary upper bounds are NOT evidence that more smoke improves aim.
+// No radar: enemy <.69/.70/.70, own <.30/.33/.37. Use .69 as an enemy
+// upper estimate, .25 for allies so radar (.35/.25/<.37) is never a penalty.
+const SMOKE={ownTorpedo:[1,.45,.42,.42],enemyTorpedo:[1,.7,.6,.5],
+  ownRadar:[1,.35,.25,.25],enemyRadar:[1,.91,.83,.75]};
+function smokeTerm(term,attacker,phase,level){
+  if(!Number.isInteger(level)||level<1||level>3)return term;
+  const enemy=attacker.side==='enemy';
+  let factor;
+  if(phase==='torpedo'||phase==='openingTorpedo')factor=(enemy?SMOKE.enemyTorpedo:SMOKE.ownTorpedo)[level];
+  else if(phase==='shelling')factor=attacker.radar?(enemy?SMOKE.enemyRadar:SMOKE.ownRadar)[level]:enemy?.69:.25;
+  else if(!enemy&&(phase==='openingAsw'||phase==='asw'))factor=.25;
+  else return term;
+  return Math.floor(term*factor+1e-9);
+}
+// Where no evasion model exists, represent the existing 75% fallback by
+// a term of 74 with zero avoidance, then apply the same cap and +1 point.
+function fallbackHit(attacker,phase,smokeLevel){
+  return (Math.max(10,smokeTerm(74,attacker,phase,smokeLevel))+1)/100;
+}
+function friendlyAswHit(attacker,defender,{attackerFormation='lineAhead',defenderFormation='lineAhead',smokeLevel=0}={}){
   const gear=attacker.asw?.accuracy;
   if(!finite(attacker.level)||!finite(attacker.luck)||!gear||!finite(gear.smallSonar)||!finite(gear.improvement))return null;
   let formation=['doubleLine','echelon','lineAbreast'].includes(attackerFormation)?1.2:1;
@@ -42,7 +63,8 @@ function friendlyAswHit(attacker,defender,{attackerFormation='lineAhead',defende
   const raw=Math.floor(factor*(evasion+Math.sqrt(2*luck)));
   const capped=raw<40?raw:raw<65?Math.floor(40+3*Math.sqrt(raw-40)):Math.floor(55+2*Math.sqrt(raw-65));
   const avoid=defenderFormation==='echelon'?capped*1.4:capped;
-  return (Math.floor(Math.min(96,Math.max(10,hit-avoid)))+1)/100;
+  const term=smokeTerm(hit,attacker,'asw',smokeLevel);
+  return (Math.floor(Math.min(96,Math.max(10,term-avoid)))+1)/100;
 }
 function evadeTerm(evasion,luck,formation='lineAhead',fuel=1,phase='shelling'){
   if(!finite(evasion)||!finite(luck)||!finite(fuel))return null;
@@ -55,7 +77,7 @@ function evadeTerm(evasion,luck,formation='lineAhead',fuel=1,phase='shelling'){
   const capped=raw<40?raw:raw<65?Math.floor(40+3*Math.sqrt(raw-40)):Math.floor(55+2*Math.sqrt(raw-65));
   return capped-Math.max(0,75-Math.floor(fuel*100+1e-8));
 }
-function referenceHit(attacker,defender,{phase,defenderFormation='lineAhead',attackerFormation='lineAhead',fuel=1,combined=false,attackPower}={}){
+function referenceHit(attacker,defender,{phase,defenderFormation='lineAhead',attackerFormation='lineAhead',fuel=1,combined=false,attackPower,smokeLevel=0}={}){
   if(attacker?.side!=='enemy'||defender?.side!=='own'||!['air','shelling','night','torpedo','openingTorpedo'].includes(phase))return null;
   let avoid=evadeTerm(defender.evasion,defender.luck,defenderFormation,fuel,phase);
   if(avoid===null)return null;
@@ -76,6 +98,7 @@ function referenceHit(attacker,defender,{phase,defenderFormation='lineAhead',att
   if(torpedo)avoid=Math.floor(avoid+(defender.torpedoEvasionBonus||0));
   const cond=defender.condition;
   const morale=finite(cond)?cond<=19?1.4:cond<=29?1.2:cond>=(combined?50:53)?0.7:1:1;
-  return (Math.floor(Math.min(96,Math.max(10,term-avoid)*morale))+1)/100;
+  const accuracy=smokeTerm(term,attacker,phase,smokeLevel);
+  return (Math.floor(Math.min(96,Math.max(10,accuracy-avoid)*morale))+1)/100;
 }
-module.exports={evadeTerm,referenceHit,enemyTorpedoBonus,friendlyAswHit,SUB_EVASION};
+module.exports={evadeTerm,referenceHit,enemyTorpedoBonus,friendlyAswHit,fallbackHit,SUB_EVASION};

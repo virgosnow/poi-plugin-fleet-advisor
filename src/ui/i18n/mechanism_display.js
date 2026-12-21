@@ -4,7 +4,7 @@
 const {t,registerCatalog,getLocale}=require('../../shared/i18n');
 const catalog=require('./mechanism_catalog');
 registerCatalog('ja',catalog.ja);registerCatalog('zh-TW',catalog.zhTW);
-const prefixes=new Set(['攻击力','发动率','参考发动率','照明弹发动率','本舰数量','出击内成功次数','门槛','对潜','士气','潜水舰等级','速度群','提速装备','提速来源','本舰钢材消耗','装备加成']);
+const prefixes=new Set(['攻击力','发动率','参考发动率','照明弹发动率','全队一重／二重／三重','本舰数量','出击内成功次数','门槛','对潜','士气','潜水舰等级','速度群','提速装备','提速来源','本舰钢材消耗','装备加成']);
 const status=new Set(['待确认','未知','不可用','未就绪']);
 const knownReasons=new Set(['舰队舰娘资料缺失','舰队基础索敌资料不足','无法还原舰娘基础索敌','水侦／水爆索敌或容量资料不足',
   '舰娘属性缺失','舰娘火力或近代化资料缺失','舰娘雷装或近代化资料缺失','装备改修资料缺失',

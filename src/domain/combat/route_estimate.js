@@ -10,6 +10,9 @@ const observedFormations=require('./encounter_distribution');
 const {projectedHull}=require('./combat_projection');
 const {rankThreats,nodeThreat,equipmentLookup,simulateNodeThreat,uniqueThreatCandidates}=require('./combat_threat');
 const battle=require('./combat_battle');
+const smoke=require('./smoke');
+const smokePlanning=require('./smoke_planning');
+const {snapshotMemo}=require('../fleet/equipment_planner');
 const spotting=require('./day_spotting');
 const landBase=require('./land_base');
 const air=require('./combat_air_asw');
@@ -70,7 +73,7 @@ function laterBattleExists(path,pathStep,nodes){return path.slice(pathStep+1).so
 // are required for circular. Smaller fleets receive automatic line ahead.
 function airFormation(count){return count>=5?'diamond':count===4?'doubleLine':undefined;}
 function formationReading(step){
-  return step.prep.allies.length>=4?{ownFormation:step.prep.ownFormation}:{};
+  return step.prep.allies.length>=4?{ownFormation:step.prep.ownFormation,...(step.smoke?{smoke:step.smoke}:{})}:{};
 }
 // Only the fixed B/D -> N exits on 1-6 have this verified exception. Never
 // infer it just because a simulated path happens to end after a battle.
@@ -188,7 +191,9 @@ function combineBranches(readings){
   const uncertain=weighted.some(row=>row.result.uncertain);
   const summary=weighted.map(({weight,probability,result})=>({path:result.path,weight,probability,
     balance:result.balance,journeys:result.diagnostics.journeys,target:result.diagnostics.target,
-    formations:(result.diagnostics.nodes||[]).filter(node=>node.ownFormation).map(({id,ownFormation})=>({id,ownFormation}))}));
+    nodes:(result.diagnostics.nodes||[]).map(({id,kind,visits,severe})=>({id,kind,visits,severe})),
+    formations:(result.diagnostics.nodes||[]).filter(node=>node.ownFormation)
+      .map(({id,ownFormation,smoke})=>({id,ownFormation,...(smoke?{smoke}:{})}))}));
   return {...conservative,balance,uncertain,...(weighted.some(row=>row.result.refinementTimedOut)?{refinementTimedOut:true}:{}),
     reasons:[...new Set([...weighted.flatMap(row=>row.result.reasons||[]),
     '总评价在所选分支内按参考概率加权；逐点明细为综合较不利分支的参考场景'])],
@@ -212,7 +217,36 @@ function evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats=t
   const series={runs:new Map(),includeThreats,prefix};
   return seeds.map(seed=>evaluateRoute(store,scheme,profile,{...options,seed,checkpoints:undefined},series));
 }
-function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,timeBudgetMs,_singleBranch=false}={},series){
+function evaluateRoute(store,scheme,profile,options={},series){
+  if(series?.planned!==undefined)return series.planned?.status==='unknown'?series.planned:
+    evaluateScenarios(store,scheme,profile,options,series,series.planned);
+  if(series)series.planned=null;
+  const equipped=id=>id>0&&smoke.isSmoke(store.const?.$equips?.[store.info?.equips?.[id]?.api_slotitem_id]);
+  if(!profile?.selectedPathsVerified||profile.referenceOnly||!(scheme?.ships?.length>=4)||scheme.ships.length>6||
+    !scheme.ships.some(entry=>entry?.slots?.some(equipped)||equipped(entry?.ex))||
+    scheme.ships.some(entry=>!store.info.ships[entry?.id]||!Array.isArray(entry.slots)))
+    return evaluateScenarios(store,scheme,profile,options,series);
+  const {route,airPower,landBases,now,timeBudgetMs}=options;
+  const projected=scheme.ships.map(e=>require('../fleet/fleet_metrics').projectShip(store,e.id,{slots:e.slots,ex:e.ex}));
+  const reading=smoke.profile(store,projected);
+  if(!reading?.rate)return evaluateScenarios(store,scheme,profile,options,series);
+  // Choose once over the complete set of feasible paths, not separately for
+  // each still-unknown exit. Allow only one designated node per departure.
+  const key=JSON.stringify([profile.area,profile.phase,profile.encounterStage,profile.targetNodes,profile.routePaths,scheme,airPower,landBases]);
+  const pilots=snapshotMemo(store,'smokePilot',key,()=>({}));
+  const plan=pilots.decision||smokePlanning.choose(profile.area,(node,samples,seed)=>
+    evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now,timeBudgetMs,samples,seed},
+      {runs:new Map(),includeThreats:false},{node,reading}));
+  if(plan.status==='unknown'){
+    if(series)series.planned=plan;
+    return plan;
+  }
+  pilots.decision=plan;
+  const planned={node:plan.node,reading};
+  if(series)series.planned=planned;
+  return evaluateScenarios(store,scheme,profile,options,series,planned);
+}
+function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,timeBudgetMs,_singleBranch=false}={},series,planned){
   if(!scheme?.ships?.length||scheme.ships.length>6)return unknown('舰队资料不足');
   if(!profile||profile.referenceOnly||!profile.selectedPathsVerified)return unknown('所选路线尚未核对');
   if(!Number.isInteger(samples)||samples<LIMITS.samples||samples>EXTENDED||samples%2)return unknown('参考场景数量无效');
@@ -222,8 +256,8 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
     if(chances.every(value=>Number.isFinite(value)&&value>0)&&chances.reduce((a,b)=>a+b,0)<=1+1e-8){
       const rows=[];
       for(let i=0;i<profile.routePaths.length;i++){
-        const result=evaluateRoute(store,scheme,{...profile,routePaths:[profile.routePaths[i]]},
-          {route,airPower,landBases,now,seed,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,timeBudgetMs,_singleBranch:true},series);
+        const result=evaluateScenarios(store,scheme,{...profile,routePaths:[profile.routePaths[i]]},
+          {route,airPower,landBases,now,seed,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,timeBudgetMs,_singleBranch:true},series,planned);
         if(result.status!=='estimated')return result;
         rows.push({probability:chances[i],result});
       }
@@ -336,7 +370,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
         return groundCache.get(cacheKey);
       });
     }):undefined;
-    const prep=battle.prepareBattle(fleet,formation.ships,{kind:node.kind,area:profile.area,nodeId:node.id,
+    const prep=battle.prepareBattle(fleet,formation.ships,{kind:node.kind,area:profile.area,nodeId:node.id,projected,
       escort:formation.escort,enemyFormation:enemyFormation(formation,fleet,node.kind),ownAir,ownAirSecond,enemyAir,ownNight,ownSpotting,hitModel:'route',includeNight,ground,
       ...(['aerialRaid','aerialCombat'].includes(node.kind)?{ownFormation:airFormation(fleet.length)}:
         specialReady&&!ground&&['battle','nightBattle'].includes(node.kind)&&allEnemies.some(e=>e.kind==='surface')?
@@ -412,7 +446,7 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
     '敌方航空、昼炮、雷击和夜战命中按我方回避、士气及燃料参考；雷击计入双方阵形、威力及已知敌舰命中修正',
     '敌舰等级、运和装备命中优先使用中文 Wiki 的参考资料（部分等级有争议）；未收录时基础命中项按100参考，未收录的固有雷击命中修正按0参考',
     '暴击按参考命中和可确认熟练度估算；空母低熟练度暴击率、航空触接及部分修正未完整计入',
-    '索敌、交战形态及烟幕等仍未完整计入；敌舰固有雷击命中修正来自推测资料，实际命中可能不同',
+    '索敌、交战形态等仍未完整计入；敌舰固有雷击命中修正来自推测资料，实际命中可能不同',
     '昼战弹着按节点制空和飞机存活范围中间值参考；装备回避蓝字及部分命中补正未计']);
   if(!_singleBranch&&candidates.length>1)warnings.add('分支参考概率不完整，暂按较危险分支估计');
   for(const reason of preflightAssumptions)warnings.add(reason);
@@ -499,6 +533,13 @@ function evaluateRoute(store,scheme,profile,{route,airPower,landBases,now=()=>pe
   const attackableSteps=prepared.filter(step=>step.prep.kind!=='aerialRaid').length;
   if(!attackableSteps)return {...unknown('所选路线只有空袭，缺少可比较的交战节点',threats,'airRaidOnly'),
     path:chosen.path.nodes,samples,diagnostics:{nodes:prepared.map(step=>({id:step.id,kind:step.prep.kind,...formationReading(step)}))}};
+  if(planned?.node){
+    const attempt=prepared.find(step=>step.id===planned.node&&['battle','asw'].includes(step.prep.kind));
+    if(attempt){
+      attempt.smoke=planned.reading;
+      warnings.add(`${attempt.id} 点按手动施放烟幕估算；昼战命中与固定击坠为参考，未计烟幕对比例击坠、喷进弹幕及航空命中的影响`);
+    }
+  }
   if(series?.prefix)shareOpeningSteps(series.prefix,chosen.path.nodes,fleet,prepared);
   const context={fleet,steps:prepared,path:chosen.path.nodes,terminalExit:transportExit(map,chosen.path.nodes),branchUncertain:!_singleBranch&&candidates.length>1,
     refineNodeThreats:evidence.paths.length===1&&series?.includeThreats!==false,supplyEstimates:supplyTracker.estimates,threats,warnings,
@@ -517,7 +558,7 @@ function shareOpeningSteps(prefix,path,fleet,steps){
   if(!isDeepStrictEqual(initial,chain.initial))return;
   for(const [i,step] of steps.entries()){
     if(step.target||step.prep.landBase?.waves?.length||step.alternatives.some(v=>v.prep.landBase?.waves?.length))break;
-    const inputs=[step.id,step.ammo,step.supplyBefore.fuel,step.distribution,step.prep,step.alternatives.map(v=>v.prep)];
+    const inputs=[step.id,step.smoke,step.ammo,step.supplyBefore.fuel,step.distribution,step.prep,step.alternatives.map(v=>v.prep)];
     const entry=chain.nodes[i]??={inputs,results:new Map()};
     if(entry.inputs!==inputs&&!isDeepStrictEqual(entry.inputs,inputs))break;
     step.shared=entry.results;
@@ -547,7 +588,8 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
   const batches=[{progress:0,count:0},{progress:0,count:0}];
   // The workbench owns the complete battle key. Only raw sums cross worker
   // boundaries, never a mutable fleet, an RNG or already averaged diagnostics.
-  const pathKey=path.join('>');
+  const attempt=prepared.find(step=>step.smoke);
+  const pathKey=path.join('>')+(attempt?JSON.stringify([attempt.id,attempt.smoke]):'');
   const save=()=>JSON.parse(JSON.stringify({ran,completed,stoppedBeforeTarget,objectiveProgress,squaredProgress,
     batches,targetResults,enrouteSevere,nodes:prepared.map(step=>step.observed)}));
   const restore=state=>{
@@ -572,8 +614,9 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
       if(!result){
         const rng=battle.random(nodeScenarioSeed(seed,sample,step.id));
         const ammoByShip=specialAmmoCost?.map(cost=>Math.min(1,Math.max(0,step.ammo-cost)*2));
+        const smokeLevel=step.smoke?smoke.roll(step.smoke,battle.random(nodeScenarioSeed(seed,sample,step.id+':smoke'))):0;
         result=battle.runScenario(activePrep,rng,{plan:variant?.plan||step.plan,initialHp:hp,ammo:Math.min(1,step.ammo*2),ammoByShip,
-          fuel:step.supplyBefore.fuel,specialUsed,landBaseState});
+          fuel:step.supplyBefore.fuel,specialUsed,landBaseState,smokeLevel});
         if(step.outcomes)step.outcomes[sample]=result;
       }
       if(result.status==='unknown')return unknown(`${step.id} 点战斗状态待确认`,threats);
