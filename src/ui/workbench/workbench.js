@@ -1163,8 +1163,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         const isCurrent=()=>alive.current&&token===operation.current;
         const refitKey=kind==='normal'&&['4-1','5-1','5-5','6-3'].includes(area)?
           W.refitRoute(initialStore,next,routeOptions,selectedRoute)?.key||mapRoute:mapRoute;
+        const refitQuests=kind==='normal'?withoutClaimed(selectedQuests,initialStore.questState):[];
         const result=await (kind==='expedition'?service.recommendExpeditionEquipment({snapshotId,scheme:W.scheme(next,fleet),missionId,goal,heldSlots:next.filter(Boolean)},onProgress,isCurrent):
           service.recommendNormalEquipment({snapshotId,scheme:W.scheme(next,fleet),area,target,phase:effectivePhase||undefined,heldSlots:next.filter(Boolean),routeKey:refitKey,
+            ...(refitQuests.length?{refitQuestCodes:refitQuests}:{}),
             ...(landBaseItems.length?{landBaseEquipmentIds:landBaseItems}:{})},onProgress,isCurrent));
         if(!alive.current||token!==operation.current||latest.current!==key)return;
         publishCalculation(progress.update({stage:'verify'}),progress);

@@ -182,7 +182,7 @@ function oneOneSeeds(ctx){
   }
   return results;
 }
-function guideReady(policy,area,phase,store,scheme,rows,route,profile){
+function guideReady(policy,area,phase,store,scheme,rows,route,profile,{verifyOpeners=false}={}){
   if(!policy)return true;
   // Preset identity is checked per selected option, not against the union of
   // every preset. Explicit physical-path queries must still compare strong
@@ -194,7 +194,11 @@ function guideReady(policy,area,phase,store,scheme,rows,route,profile){
     store.info.ships[entry.id].api_ship_id]?.api_stype)===2);
   const guns=destroyers.map(entry=>surfaceWeaponCount(store,entry));
   const escorts=aswEscortIds(store,scheme.ships,aswEscortLimit(profile,store),profile);
-  const armed=minimum=>destroyers.every((entry,i)=>guns[i]>=minimum||escorts.has(entry.id)&&
+  // The seed budget ranks by panel ASW. A newly equipped automatic opener
+  // can displace another real opener without invalidating its two-piece kit.
+  const escort=entry=>escorts.has(entry.id)||verifyOpeners&&profile.counts?.asw?.maximum>0&&
+    aswCombat.reading(store,entry).opening===true;
+  const armed=minimum=>destroyers.every((entry,i)=>guns[i]>=minimum||escort(entry)&&
     aswCombat.requiresAswPackages(profile)&&entry.slots.filter(id=>aswCombat.isAswWeapon(
       store.const.$equips[store.info.equips[id]?.api_slotitem_id])).length>=2);
   // A real ASW escort may trade guns for a useful package. Do not veto it

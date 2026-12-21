@@ -7,6 +7,8 @@ const planning=require('../../domain/combat/smoke_planning');
 const {preservesRouting}=require('../../application/joint_fitting_comparison');
 const assessment=require('../../application/combat_assessment');
 const {routeBasis,sampleOutcome,victorySeeds}=require('../boss_victory');
+const {branchProbabilities}=require('../boss_economy');
+const {aswChallengers,reinforceOpener,multiAswArrival}=require('./asw_fitting');
 
 const master=(store,id)=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
 const type=item=>Number(item?.api_type?.[2]);
@@ -106,20 +108,41 @@ function safe(base,trial,option,landBases){
   const a=base.scores,b=trial.scores;
   return !(b.airRankingTier<a.airRankingTier||b.airGoalTier<a.airGoalTier||b.airGoalShortfall>a.airGoalShortfall||
     a.routeAirEstimate?.margins?.supremacy?.min>=0&&!(b.routeAirEstimate?.margins?.supremacy?.min>=0)||
-    b.openingAswCount<a.openingAswCount||b.specialAttack?.bonus<a.specialAttack?.bonus||
+    b.openingTorpedoCount<a.openingTorpedoCount||b.openingAswCount<a.openingAswCount||b.specialAttack?.bonus<a.specialAttack?.bonus||
     a.specialAttack?.bonus>0&&(a.specialAttack.label!==b.specialAttack?.label||
       JSON.stringify(a.specialAttack.participants)!==JSON.stringify(b.specialAttack?.participants)))&&
     preservesRouting(base,trial,option,landBases);
 }
 
-// Use the *chosen* dispatch and the Boss final's exact seed prefix, never a
-// conditional Boss-only reading or an independently refitted base squadron.
-function compareSmoke({store,base,option,goal,inventory,heldSlots=[],landBases,makeTrial}){
-  if(!goal||!option||base.scheme.ships.length<4||base.scheme.ships.some(e=>
-    e.slots.concat(e.ex).some(id=>smoke.isSmoke(master(store,id)))))return base;
+function defenseBasis(row,option,destination){
+  const basis=routeBasis(row,option,destination);
+  if(!basis||basis.paths.length===1||basis.probabilities)return basis;
+  const probabilities=branchProbabilities(row.route,option,basis);
+  return probabilities?{...basis,probabilities}:null;
+}
+function* smokeFits(store,base,heldSlots,devices,inventory,validate){
+  const candidates=[],layouts=new Set();
+  for(const {scheme,layout} of variants(store,base,heldSlots,devices,inventory)){
+    const row=validate(scheme);
+    if(!row)continue;
+    candidates.push({row,first:!layouts.has(layout)});
+    layouts.add(layout);if(candidates.length===8)break;
+  }
+  candidates.sort((a,b)=>Number(b.first)-Number(a.first));
+  for(const {row} of candidates.slice(0,4))yield row;
+}
+
+// Each round challenges the previous winner on the same dispatch, complete
+// path distribution and Boss-final seed prefix. Never compare pilot rates to
+// a final, or count a smoke benefit already provided by a better ASW outfit.
+function compareRouteDefense({store,base,option,goal,inventory,heldSlots=[],landBases,makeTrial}){
+  if(!goal||!option||base.scheme.ships.length<4)return base;
+  const asw=base.profile?.counts?.asw?.maximum>0&&!multiAswArrival(base.profile)&&
+    base.profile.counts.surface?.maximum>0&&inventory.some(item=>isAswWeapon(item.master));
+  const hasSmoke=row=>row.scheme.ships.some(e=>e.slots.concat(e.ex).some(id=>smoke.isSmoke(master(store,id))));
   const devices=inventory.filter(item=>smoke.isSmoke(item.master)&&Number.isInteger(store.info.equips[item.id]?.api_level));
-  if(!devices.length)return base;
-  const basis=routeBasis(base,option,goal.destination);
+  if(hasSmoke(base)||!asw&&!devices.length)return base;
+  const basis=defenseBasis(base,option,goal.destination);
   if(!basis)return base;
   const previous=base.questPlan,paths=basis.paths.length;
   const batches=previous?previous.samples/(64*paths):16;
@@ -127,55 +150,80 @@ function compareSmoke({store,base,option,goal,inventory,heldSlots=[],landBases,m
   landBases=previous?.proposal?.bases||landBases;
   const input=row=>({store,option,landBases,samples:64,timeBudgetMs:1200,
     report:{valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}}});
-  const pilot=assessment.assessComparison(input(base));
-  if(!planning.hotspots(pilot,base.route.area).length||!sampleOutcome(pilot.diagnostics,basis,goal))return base;
-  const stars=item=>Number(store.info.equips[item.id].api_level);
-  devices.sort((a,b)=>Number(b.master.api_name.includes('改'))-Number(a.master.api_name.includes('改'))||stars(b)-stars(a)||a.id-b.id);
-  const candidates=[],layouts=new Set();
-  for(const {scheme,layout} of variants(store,base,heldSlots,devices,inventory)){
-    const trial=makeTrial(scheme);
-    if(!trial||!safe(base,trial,option,landBases)||JSON.stringify(routeBasis(trial,option,goal.destination))!==JSON.stringify(basis))continue;
-    const result={row:trial,first:!layouts.has(layout)};
-    layouts.add(layout);candidates.push(result);
-    if(candidates.length===8)break;
-  }
-  // Keep distinct layouts even when several cruisers can carry both units.
-  candidates.sort((a,b)=>Number(b.first)-Number(a.first));
-  const ranked=[];
-  for(const {row} of candidates.slice(0,4)){
-    const result=assessment.assessComparison(input(row));
-    if(!planning.hasPlan(result))continue;
-    const value=sampleOutcome(result.diagnostics,basis,goal);
-    if(value)ranked.push({row,...value});
-  }
-  if(!ranked.length)return base;
   const seeds=victorySeeds(batches);
-  function review(row){
+  let winner=base,baseline=previous;
+  function validate(scheme){
+    const trial=makeTrial(scheme);
+    return trial&&safe(winner,trial,option,landBases)&&
+      JSON.stringify(defenseBasis(trial,option,goal.destination))===JSON.stringify(basis)?trial:null;
+  }
+  function review(row,requireSmoke){
     const results=assessment.assessVictorySeeds(input(row),seeds,{comparison:true});
     if(results.length!==batches)return null;
     let wins=0,arrivals=0;
     for(const result of results){
-      if(result?.status!=='estimated'||result.refinementTimedOut||row!==base&&!planning.hasPlan(result))return null;
+      if(result?.status!=='estimated'||result.refinementTimedOut||requireSmoke&&!planning.hasPlan(result))return null;
       const value=sampleOutcome(result.diagnostics,basis,goal);if(!value)return null;
       wins+=value.wins;arrivals+=value.arrivals;
     }
     return {winRate:wins/(64*batches),arrivalRate:arrivals/(64*batches),
       ...(paths===1&&basis.probability===1?{wins,arrivals}:{})};
   }
-  const baseline=previous||review(base);
-  if(!baseline)return base;
-  let best=baseline,winner=base;
-  // A two-point absolute gain per departure is required; more arrivals
-  // alone are not enough for a Boss win goal, and vice versa.
-  ranked.sort((a,b)=>b.wins-a.wins||b.arrivals-a.arrivals);
-  for(const {row} of ranked.slice(0,batches*paths>64?1:2)){
-    const value=review(row);
-    if(!value||value.winRate-baseline.winRate<.02||value.arrivalRate<baseline.arrivalRate||
-      value.winRate<best.winRate||value.winRate===best.winRate&&value.arrivalRate<=best.arrivalRate)continue;
-    best=value;winner=row;
+  const rank=(a,b)=>b.wins-a.wins||b.arrivals-a.arrivals;
+  function compete(name,rows,samples,minimum){
+    const requireSmoke=name==='smoke',ranked=[];
+    for(const row of rows){
+      if(!row)continue;
+      const result=screen(row,samples);
+      if(!result||requireSmoke&&!planning.hasPlan(result))continue;
+      ranked.push({row,result,...result.value});
+    }
+    if(!requireSmoke){
+      // One more cheap screen on the best opener. Reallocate from the new
+      // inventory state rather than merging two potentially conflicting fits.
+      ranked.sort(rank);
+      const lead=ranked[0]?.row||base;
+      const extra=reinforceOpener(store,lead.scheme,inventory,{heldSlots,
+        protectedIds:base.scores.specialAttack?.participants?.map(p=>p.id)});
+      const escort=extra||ranked.length&&planning.aswHotspots(ranked[0].result).length&&
+        aswChallengers(store,lead.scheme,inventory,{profile:lead.profile,heldSlots})[0];
+      const row=escort&&validate(escort),result=row&&screen(row,samples);
+      if(result)ranked.push({row,result,...result.value});
+    }
+    if(!ranked.length)return;
+    baseline??=review(winner,false);
+    if(!baseline)return;
+    let best=baseline,selected=winner;
+    ranked.sort(rank);
+    for(const {row} of ranked.slice(0,batches*paths>64?1:2)){
+      const value=review(row,requireSmoke);
+      if(!value||value.winRate-baseline.winRate<minimum||value.arrivalRate<baseline.arrivalRate||
+        value.winRate<best.winRate||value.winRate===best.winRate&&value.arrivalRate<=best.arrivalRate)continue;
+      best=value;selected=row;
+    }
+    if(selected===winner)return;
+    if(previous){
+      const {comparisons=[],proposal,...old}=winner.questPlan,summary={...old,...best,name};
+      selected={...selected,questPlan:{...summary,proposal,comparisons:[...comparisons,{...summary,ships:selected.scheme.ships}]}};
+    }
+    winner=selected;baseline=best;
   }
-  if(!previous||winner===base)return winner;
-  const {comparisons=[],proposal,...old}=previous,summary={...old,...best,name:'smoke'};
-  return {...winner,questPlan:{...summary,proposal,comparisons:[...comparisons,{...summary,ships:winner.scheme.ships}]}};
+  function screen(row,samples=64){
+    const result=assessment.assessComparison({...input(row),samples});
+    if(result?.status!=='estimated'||result.refinementTimedOut)return null;
+    const value=sampleOutcome(result.diagnostics,basis,goal,samples);
+    return value?{...result,value}:null;
+  }
+  const pilot=screen(base,asw?256:64);
+  if(!pilot)return base;
+  if(asw&&planning.aswHotspots(pilot).length){
+    const rows=aswChallengers(store,base.scheme,inventory,{profile:base.profile,heldSlots}).map(validate);
+    compete('asw-escort',rows,256,.01);
+  }
+  if(!devices.length||!planning.hotspots(winner===base?pilot:screen(winner),winner.route.area).length)return winner;
+  const stars=item=>Number(store.info.equips[item.id].api_level);
+  devices.sort((a,b)=>Number(b.master.api_name.includes('改'))-Number(a.master.api_name.includes('改'))||stars(b)-stars(a)||a.id-b.id);
+  compete('smoke',smokeFits(store,winner,heldSlots,devices,inventory,validate),64,.02);
+  return winner;
 }
-module.exports={compareSmoke};
+module.exports={compareRouteDefense};

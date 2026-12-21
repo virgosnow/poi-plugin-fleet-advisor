@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const assessment=require('../../src/application/combat_assessment');
-const {compareSmoke}=require('../../src/recommendation/loadout/smoke_refit');
+const {compareRouteDefense}=require('../../src/recommendation/loadout/smoke_refit');
 const {availableEquipment}=require('../../src/recommendation/loadout/loadout_policy');
 const {recommendNormalEquipment,recommendNormalFleetParallel}=require('../../src/recommendation/normal');
 const {victorySeeds}=require('../../src/recommendation/boss_victory');
@@ -60,7 +60,7 @@ test('5-5: compare a two-device ASW escort and a split fit against the exact win
   base.questPlan={...args.goal,proposal:{bases},name:'search',samples:2048,wins:640,arrivals:1280,winRate:20/64,arrivalRate:40/64,
     hulls:base.scheme.ships.map(e=>e.id),comparisons:[{name:'search'}]};
   const before=structuredClone(base),{screens,reviews}=mock(t,{fit:scheme=>devices(scheme.ships[5]).length===2});
-  const winner=compareSmoke(args),escort=winner.scheme.ships[5];
+  const winner=compareRouteDefense(args),escort=winner.scheme.ships[5];
   assert.deepEqual(devices(escort).sort(),[527,528]);assert(reading(args.store,escort).opening);assert(reading(args.store,escort).synergy>1);
   assert.deepEqual(winner.scheme.ships.slice(0,5),base.scheme.ships.slice(0,5));assert.deepEqual(base,before);
   assert(screens.some(({report})=>report.scheme.ships.filter(e=>devices(e).length).length===2));
@@ -75,7 +75,7 @@ test('a three-device fit has its own pilot, then only the leading A-rank contend
   store.info.equips[529]={api_id:529,api_slotitem_id:527,api_level:10};
   args.inventory=availableEquipment(store);
   const {screens,reviews}=mock(t,{fit:scheme=>scheme.ships.flatMap(devices).length===3,s:19,a:35});
-  const winner=compareSmoke(args);
+  const winner=compareRouteDefense(args);
   assert.deepEqual(winner.scheme.ships.flatMap(devices).sort(),[527,528,529]);
   assert.equal(winner.questPlan.winRate,35/64);assert.equal(winner.questPlan.comparisons.length,1);
   assert.deepEqual(screens.map(r=>r.report.scheme.ships.flatMap(devices).length).sort(),[0,1,2,2,3]);
@@ -86,25 +86,25 @@ test('a single-sonar escort can add a synergistic second ASW weapon without cons
   const escort=base.scheme.ships[5];escort.slots=[111,113,115,-1];
   const settings={fit:scheme=>devices(scheme.ships[5]).length===2&&scheme.ships[5].slots.includes(112)};
   mock(t,settings);
-  const equipped=compareSmoke(args).scheme.ships[5];
+  const equipped=compareRouteDefense(args).scheme.ships[5];
   assert(reading(store,equipped).opening);assert(reading(store,equipped).synergy>1);
-  args.heldSlots.push({id:6,keep:{1:true}});assert.equal(compareSmoke(args),base);
+  args.heldSlots.push({id:6,keep:{1:true}});assert.equal(compareRouteDefense(args),base);
 });
 test('held ASW and empty slots, missing evidence, weak gains and less-safe voyages retain the winner',t=>{
   const args=setup(),{base}=args,settings={safe:true};const {reviews,screens}=mock(t,settings);
-  assert.equal(compareSmoke(args),base);assert.equal(screens.length,1);
-  Object.assign(settings,{safe:false,plan:false});assert.equal(compareSmoke(args),base);assert.equal(reviews.length,0);
-  Object.assign(settings,{plan:true,partial:true});assert.equal(compareSmoke(args),base);
-  Object.assign(settings,{partial:false,s:21});assert.equal(compareSmoke(args),base);
-  Object.assign(settings,{s:27,completed:39});assert.equal(compareSmoke(args),base);
+  assert.equal(compareRouteDefense(args),base);assert.equal(screens.length,1);
+  Object.assign(settings,{safe:false,plan:false});assert.equal(compareRouteDefense(args),base);assert.equal(reviews.length,0);
+  Object.assign(settings,{plan:true,partial:true});assert.equal(compareRouteDefense(args),base);
+  Object.assign(settings,{partial:false,s:21});assert.equal(compareRouteDefense(args),base);
+  Object.assign(settings,{s:27,completed:39});assert.equal(compareRouteDefense(args),base);
   settings.completed=50;
   for(const scores of [{airRankingTier:2},{specialAttack:{bonus:0}},{openingAswCount:0}])
-    assert.equal(compareSmoke({...args,makeTrial:scheme=>({...base,scheme,scores:{...base.scores,...scores}})}),base);
+    assert.equal(compareRouteDefense({...args,makeTrial:scheme=>({...base,scheme,scores:{...base.scores,...scores}})}),base);
   args.heldSlots.push({id:5,keep:{1:true,2:true,3:true}},{id:6,keep:{0:true,1:true,2:true}});
   settings.fit=scheme=>scheme.ships.filter(e=>devices(e).length).length===2;
-  const chosen=compareSmoke(args);assert.notEqual(chosen,base);
+  const chosen=compareRouteDefense(args);assert.notEqual(chosen,base);
   assert.deepEqual(chosen.scheme.ships[5].slots.slice(0,3),[111,112,113]);assert.deepEqual(chosen.scheme.ships[4].slots.slice(1),[-1,-1,-1]);
-  const count=screens.length;assert.equal(compareSmoke({...args,base:chosen}),chosen);assert.equal(screens.length,count);
+  const count=screens.length;assert.equal(compareRouteDefense({...args,base:chosen}),chosen);assert.equal(screens.length,count);
 });
 test('fixed hull and one-click arrival recommendations respect held items and borrowing even with no Boss target',async t=>{
   const store=fixture(),{reviews}=mock(t),area='1-6',target='N',routeKey='A>E>G>F>B>N';
@@ -124,4 +124,87 @@ test('fixed hull and one-click arrival recommendations respect held items and bo
   }
   assert.deepEqual(first.donorShipIds,[8]);assert.deepEqual(store,before);
   assert(reviews.length>=4);for(const {seeds} of reviews)assert.deepEqual(seeds,victorySeeds(16));
+});
+
+function escortSetup(){
+  const store=fixture(),area='6-3',option=plans.routeOptions(area).find(o=>o.key==='guide:6-3-03');
+  [3,3,16,2,2,3].forEach((t,i)=>Object.assign(store.const.$ships[i+1],{api_stype:t,api_name:i?'测试舰'+i:'阿武隈改二'}));
+  store.info.equips[116]={api_id:116,api_slotitem_id:115,api_level:0};
+  const scheme={fleet:1,ships:[1,2,3,4,5,6].map(id=>({id,slots:id===1?[113,115,116,-1]:[-1,-1,-1,-1],ex:-1}))};
+  const heldSlots=scheme.ships.map(e=>({...e,pin:true,keep:e.id===1?{0:true,3:true}:{0:true,1:true,2:true,3:true}}));
+  const route=evaluateSearchRoute(store,{area,scheme}),profile=profileForRoute(area,route,[option.nodes]);
+  const goal={rank:'A',destination:'J'},scores={openingTorpedoCount:1,openingAswCount:0};
+  const base={scheme,route,profile,scores,questPlan:{...goal,winRate:30/64,arrivalRate:40/64,samples:1024,comparisons:[]}};
+  return {store,base,goal,option,heldSlots,inventory:availableEquipment(store),makeTrial:scheme=>({...base,scheme})};
+}
+function escortMock(t,settings){
+  const reviews=[];
+  function result({report:{scheme},samples}){
+    const escort=scheme.ships[0].slots.includes(111),smoked=scheme.ships.some(e=>devices(e).length);
+    const unit=samples/64,completed=(escort?settings.completed??46:40)*unit;
+    return {status:'estimated',refinementTimedOut:settings.timeout&&escort&&samples===64,diagnostics:{journeys:{samples,completed},
+      nodes:[{kind:settings.kind||'asw',id:'C',visits:samples,severe:(settings.severe??12)*unit},
+        {kind:'battle',id:'F',visits:50*unit,severe:9*unit,...smoked?{smoke:{rate:1}}:{}}],
+      target:{id:'J',visits:completed,sVictories:(escort?19:20)*unit,aOrBetter:(smoked?settings.smokeWins??35:escort?34:30)*unit}}};
+  }
+  t.mock.method(assessment,'assessComparison',result);
+  t.mock.method(assessment,'assessVictorySeeds',(input,seeds)=>{
+    reviews.push(input.report.scheme);assert.deepEqual(seeds,victorySeeds(16));return seeds.map(()=>result(input));
+  });
+  return reviews;
+}
+test('6-3 high-loss C compares a real opener even without smoke inventory; the A goal and route must survive',t=>{
+  const args=escortSetup(),settings={},reviews=escortMock(t,settings);
+  args.inventory=args.inventory.filter(e=>![527,528].includes(e.id));
+  const before=structuredClone(args.base),winner=compareRouteDefense(args);
+  assert.deepEqual(winner.scheme.ships[0].slots,[113,111,112,-1]);assert.deepEqual(args.base,before);
+  assert.equal(winner.questPlan.winRate,34/64);assert.equal(winner.questPlan.name,'asw-escort');
+  assert.equal(reviews.length,1);
+  for(const change of [{severe:6},{kind:'battle'},{completed:39},{timeout:true}]){
+    Object.assign(settings,change);assert.equal(compareRouteDefense(args),args.base);delete settings[Object.keys(change)[0]];
+  }
+  assert.equal(compareRouteDefense({...args,makeTrial:scheme=>({...args.base,scheme,scores:{openingTorpedoCount:0}})}),args.base);
+  args.heldSlots[0].keep[1]=true;assert.equal(compareRouteDefense(args),args.base);
+});
+test('smoke must beat the refitted escort by two points, not the original baseline',t=>{
+  const args=escortSetup(),settings={},reviews=escortMock(t,settings);
+  args.heldSlots[1].keep={1:true,2:true,3:true};
+  const weak=compareRouteDefense(args);assert.equal(weak.questPlan.name,'asw-escort');
+  assert.equal(reviews.length,2);assert(reviews.every(s=>s.ships[0].slots.includes(111)));
+  settings.smokeWins=36;
+  const best=compareRouteDefense(args);assert.equal(best.questPlan.name,'smoke');
+  assert.deepEqual(best.questPlan.comparisons.map(c=>c.name),['asw-escort','smoke']);
+  assert.equal(best.questPlan.winRate,36/64);assert(best.scheme.ships[0].slots.includes(113));
+});
+
+test('6-3 final check accepts a proven third opener outside the seed escort budget, never a non-opener',()=>{
+  const {guideReady,guidePolicy}=require('../../src/recommendation/strategies');
+  const {store,base}=escortSetup(),{scheme,profile,route}=base;
+  for(const [i,mid] of [[117,111],[118,111],[119,115],[120,115]])store.info.equips[i]={api_id:i,api_slotitem_id:mid,api_level:0};
+  store.info.ships[1].api_taisen=[98,120];store.info.ships[5].api_taisen=[96,120];
+  store.info.ships[4].api_taisen=[77,120];
+  scheme.ships[0].slots=[113,115,116,117];scheme.ships[3].slots=[111,112,-1,-1];scheme.ships[4].slots=[119,120,118,-1];
+  const rows=scheme.ships.map(e=>({id:e.id,stype:store.const.$ships[e.id].api_stype}));
+  const check=verifyOpeners=>guideReady(guidePolicy('6-3'),'6-3',undefined,store,scheme,rows,route,profile,{verifyOpeners});
+  assert(!check(false));assert(check(true));
+  scheme.ships[3].slots=[111,-1,-1,-1];assert(!check(true));
+});
+
+test('6-3 one-click and fixed refit both compare a third opener for Bq2+Bq4, not an S-only downgrade',async t=>{
+  const {store,base,option,heldSlots}=escortSetup();
+  for(const id of [2,6]){
+    store.info.ships[id].api_taisen=[100,125];store.const.$ships[id].api_name=id===2?'五十鈴改二':'龍田改二';
+    const k=id+120;store.info.equips[k]={api_id:k,api_slotitem_id:111,api_level:0};heldSlots[id-1].slots[0]=k;
+  }
+  store.const.$equips[115].api_houg=14;delete store.info.equips[527];delete store.info.equips[528];
+  const reviews=escortMock(t,{}),args={area:'6-3',routeKey:option.key,heldSlots},codes=['Bq2','Bq4'];
+  const fixed=recommendNormalEquipment(store,{...args,scheme:base.scheme,refitQuestCodes:codes});
+  const plain=recommendNormalEquipment(store,{...args,scheme:base.scheme});
+  const result=await recommendNormalFleetParallel(store,{...args,questCodes:codes},(_,fallback)=>fallback());
+  assert.deepEqual(plain.scheme.ships[0].slots,[113,115,116,-1]);
+  for(const row of [fixed,result.recommendations[0]]){
+    assert.deepEqual(row.scheme.ships[0].slots,[113,111,112,-1]);
+    assert.equal(row.scheme.ships[1].slots[0],122);assert.equal(row.scheme.ships[5].slots[0],126);
+  }
+  assert.equal(reviews.length,6);
 });

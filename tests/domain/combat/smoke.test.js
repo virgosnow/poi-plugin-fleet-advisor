@@ -53,3 +53,44 @@ test('one draw covers failure and all sizes; absent and impossible screens take 
     assert.equal(draws,1000);assert.deepEqual(counts,expected);
   }
 });
+test('6-3 C review uses paired scenario streams across branches and retries after a timeout',t=>{
+  const {store}=setup(),area='6-3',ships=[];
+  const {previewForMap}=require('../../../src/domain/routes/sortie_profile');
+  const {evaluateRouteSeeds}=require('../../../src/domain/combat/route_estimate');
+  const {withEquipmentIndexCache}=require('../../../src/domain/fleet/equipment_planner');
+  const paths=[[...'ACEGHJ'],[...'ACEFHJ']];
+  const p={...previewForMap(area,{paths}),selectedPathsVerified:true,referenceOnly:false,incomplete:false,truncated:false};
+  for(const id of [1,2,3,4]){
+    Object.assign(store.info.ships[id],{api_maxhp:35,api_nowhp:35,api_kyouka:[0,0,0,0],api_kaihi:[60,60]});
+    Object.assign(store.const.$ships[id],{api_ctype:1,api_aftershipid:'0',api_houg:[20,40],api_raig:[20,40],api_leng:2});
+    ships.push({id,slots:id===4?[501,500]:[-1,-1],ex:-1});
+  }
+  t.mock.method(require('../../../src/domain/combat/combat_air_asw'),'deriveEnemyAir',()=>({status:'known',attacks:[],reasons:[]}));
+  t.mock.method(require('../../../src/domain/routes/route_plans'),'planningPath',(_,nodes)=>({chance:{probability:nodes.includes('F')?.3:.7}}));
+  let count=0,timeout=true,costly=false;
+  const dry=[],wet=[];
+  t.mock.method(require('../../../src/domain/combat/combat_battle'),'runScenario',(prep,rng,options)=>{
+    const c=prep.nodeId==='C',smoked=!!options.smokeLevel,draw=rng();
+    if(c){count++;(smoked?wet:dry).push(draw);}
+    const severe=c&&draw<(smoked?(costly?.24:0):.28);
+    return {status:'estimated',ownHp:options.initialHp,enemyHp:prep.foes.map(()=>c&&(!costly||smoked)?1:0),
+      enemyLost:1,severe,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  const run=(seeds=[1])=>evaluateRouteSeeds(store,{fleet:1,ships},p,
+    {route:{area},samples:64,now:()=>timeout&&count>4*128?1000:0},seeds,{includeThreats:false});
+  withEquipmentIndexCache(store,()=>{
+    const [fallback]=run();assert.equal(fallback.refinementTimedOut,true);assert(!fallback.diagnostics.nodes[0].smoke);
+    timeout=false;count=dry.length=wet.length=0;
+    const results=run([1,2]);
+    for(const result of results){
+      assert.equal(result.status,'estimated');assert.equal(result.refinementTimedOut,undefined);
+      assert(result.diagnostics.branches.every(row=>row.formations[0].smoke?.rate===1));
+      assert(!('zeroSunk' in result.diagnostics.nodes[0]));
+    }
+    assert.equal(dry.length,2*(128+256));assert.deepEqual(wet.slice(0,dry.length),dry);
+    assert.deepEqual(run()[0],results[0]);assert.equal(count,2*(2*(128+256)+3*64));
+  });
+  costly=true;count=0;
+  const [veto]=run();assert.equal(veto.status,'estimated');assert(!veto.diagnostics.nodes[0].smoke);
+  assert.equal(veto.refinementTimedOut,undefined);assert.equal(count,2*(2*(128+256)+64));
+});

@@ -192,6 +192,103 @@ function coastalHybrid(store,scheme,inventory,heldSlots,profile){
   return best;
 }
 
+function aswPools(store,inventory){
+  const pools=new Map();
+  for(const item of inventory.filter(item=>isAswWeapon(item.master))){
+    const r=roles(item),role=r.small||r.large?'sonar':r.depth?'depth':r.mortar?'mortar':'projector';
+    if(!pools.has(role))pools.set(role,[]);pools.get(role).push(item);
+  }
+  for(const pool of pools.values())pool.sort((a,b)=>Number(b.master.api_tais||0)*1.5+Math.sqrt(Number(store.info.equips[b.id]?.api_level||0))-
+    Number(a.master.api_tais||0)*1.5-Math.sqrt(Number(store.info.equips[a.id]?.api_level||0))||a.id-b.id);
+  return pools;
+}
+
+function escortItems(store,entry,slot,pool){
+  return aswCandidates(store,entry,slot,pool,item=>{
+    try{return canEquip(store,entry.id,item.id,slot)&&(!item.sourceShipId||item.sourceShipId===entry.id||
+      acceptsOtherSlot(store,entry.id,item.id,slot));}catch(_){return false;}
+  });
+}
+
+// The caller selects the dangerous encounter and compares whole journeys.
+// Change one escort only; unlike the terminal refit, never borrow air cover,
+// propulsion, routing gear or a special attack participant's weapons.
+function aswChallengers(store,scheme,inventory,{profile,heldSlots=[]}={}){
+  if(multiAswArrival(profile))return [];
+  const reserved=new Set(scheme.ships.flatMap(e=>e.slots.concat(e.ex)));
+  const pools=aswPools(store,inventory.filter(i=>!reserved.has(i.id)));
+  if(!pools.size)return [];
+  const held=new Map(heldSlots.filter(Boolean).map(e=>[e.id,e.keep||{}]));
+  const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
+  const targets=scheme.ships.map(({id})=>({id,master:store.const.$ships[store.info.ships[id].api_ship_id]}));
+  const special=require('../../domain/combat/special_attacks').fleetSpecialAttacks(targets,scheme.ships).get(scheme.ships[0]?.id);
+  const participants=new Set(special?.state==='conditional'?special.participants.map(p=>p.id):[]);
+  const costs=new Map([[54,1],[21,2],[27,2],[39,2],[4,3],[5,4],[1,5],[2,5]]);
+  const escorts=[];
+  for(const [index,original] of scheme.ships.entries()){
+    if(![1,2,3,4,21,22].includes(Number(targets[index].master.api_stype))||participants.has(original.id)||
+      reading(store,original).opening!==false)continue;
+    const keep=held.get(original.id)||{},positions=[];
+    for(const [slot,id] of original.slots.entries()){
+      const cost=id<=0?0:costs.get(kind(master(id)));
+      if(!keep[slot]&&cost!=null)positions.push({slot,cost});
+    }
+    const existing=original.slots.concat(original.ex).map(master).filter(isAswWeapon);
+    if(!positions.length||existing.length>=2)continue;
+    const best=new Map();
+    const consider=(entry,cost,size)=>{
+      if(entry.slots.some((id,k)=>id>0&&k&&entry.slots[k-1]<=0))return;
+      const attack=reading(store,entry);
+      if(attack.status!=='known'||!attack.opening||size===2&&!(attack.synergy>1))return;
+      const score=attack.power+attack.penetration,prior=best.get(size);
+      if(!prior||score>prior.score||score===prior.score&&cost<prior.cost)best.set(size,{entry,score,cost});
+    };
+    const fit=(entry,{slot},role)=>escortItems(store,entry,slot,pools.get(role)||[]).map(item=>{
+      const next={...entry,slots:entry.slots.slice()};next.slots[slot]=item.id;return next;
+    });
+    const companions=['projector','depth','mortar'];
+    const addCompanion=(entry,first)=>{
+      for(const pos of positions)if(pos!==first)for(const role of companions)
+        for(const pair of fit(entry,pos,role))consider(pair,(first?.cost||0)+pos.cost,2);
+    };
+    if(existing.some(m=>[14,40].includes(kind(m))))addCompanion(original);
+    else for(const pos of positions)for(const sonar of fit(original,pos,'sonar')){
+      consider(sonar,pos.cost,existing.length+1);
+      if(!existing.length)addCompanion(sonar,pos);
+    }
+    if(best.size)escorts.push([best.get(2),best.get(1)].filter(Boolean));
+  }
+  // Take a first choice from every eligible hull before its cheaper fallback.
+  const round=i=>escorts.map(rows=>rows[i]).filter(Boolean).sort((a,b)=>b.score-a.score||a.cost-b.cost);
+  return [...round(0),...round(1)].slice(0,6).map(({entry})=>({...scheme,
+    ships:scheme.ships.map(e=>e.id===entry.id?entry:e)}));
+}
+
+// An unconditional opener without a sonar can be much weaker than its
+// eligibility flag suggests. Only offer a utility slot; routing and task
+// checks in the final comparison must still accept any displaced radar.
+function reinforceOpener(store,scheme,inventory,{heldSlots=[],protectedIds=[]}={}){
+  const used=new Set(scheme.ships.flatMap(e=>e.slots.concat(e.ex)));
+  const sonars=aswPools(store,inventory.filter(item=>!used.has(item.id))).get('sonar');
+  if(!sonars?.length)return null;
+  let best=null,gain=0;
+  for(const entry of scheme.ships){
+    const before=reading(store,entry);
+    if(!before.opening||before.equipmentAsw!==0||protectedIds.includes(entry.id))continue;
+    const keep=heldSlots.find(e=>e?.id===entry.id)?.keep;
+    for(const [slot,id] of entry.slots.entries()){
+      const master=store.const.$equips[store.info.equips[id]?.api_slotitem_id];
+      if(keep?.[slot]||id>0&&![12,13,21,27,39].includes(kind(master)))continue;
+      for(const item of escortItems(store,entry,slot,sonars)){
+        const candidate={...entry,slots:entry.slots.slice()};candidate.slots[slot]=item.id;
+        const next=reading(store,candidate);
+        if(next.opening&&next.power-before.power>gain){best=candidate;gain=next.power-before.power;}
+      }
+    }
+  }
+  return best&&{...scheme,ships:scheme.ships.map(e=>e.id===best.id?best:e)};
+}
+
 // Count on a single journey, not the union of different single-ASW paths.
 function multiAswArrival(profile){
   return profile?.area==='1-6'&&profile.targetNodes?.includes('N')&&profile.counts?.asw?.maximum>=2;
@@ -215,13 +312,7 @@ function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[]
   // repairs and rechecks the real route LoS afterward. Keep fighters, attack
   // aircraft, speed, opening torpedoes and ground/routing equipment intact.
   const protectedTypes=new Set([6,7,8,9,11,17,18,19,22,24,25,26,30,33,34,37,41,42,45,46,54,57,58,87,93,94]);
-  const pools=new Map();
-  for(const item of inventory.filter(item=>isAswWeapon(item.master))){
-    const r=roles(item),role=r.small||r.large?'sonar':r.depth?'depth':r.mortar?'mortar':'projector';
-    if(!pools.has(role))pools.set(role,[]);pools.get(role).push(item);
-  }
-  for(const pool of pools.values())pool.sort((a,b)=>Number(b.master.api_tais||0)*1.5+Math.sqrt(Number(store.info.equips[b.id]?.api_level||0))-
-    Number(a.master.api_tais||0)*1.5-Math.sqrt(Number(store.info.equips[a.id]?.api_level||0))||a.id-b.id);
+  const pools=aswPools(store,inventory);
   const patterns=[[],['sonar'],['projector'],['depth'],['projector','depth'],['sonar','projector'],['sonar','depth'],['sonar','mortar'],
     ['sonar','projector','depth'],['sonar','sonar','projector'],['sonar','projector','projector']];
   const results=[];
@@ -308,4 +399,4 @@ function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[]
   }
   return results;
 }
-module.exports={fitAswLoadouts,aswCandidates,coastalHybrid,aviationOpeningVariants,multiAswArrival};
+module.exports={fitAswLoadouts,aswCandidates,aswChallengers,reinforceOpener,coastalHybrid,aviationOpeningVariants,multiAswArrival};

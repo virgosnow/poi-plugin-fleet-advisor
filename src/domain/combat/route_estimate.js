@@ -191,7 +191,8 @@ function combineBranches(readings){
   const uncertain=weighted.some(row=>row.result.uncertain);
   const summary=weighted.map(({weight,probability,result})=>({path:result.path,weight,probability,
     balance:result.balance,journeys:result.diagnostics.journeys,target:result.diagnostics.target,
-    nodes:(result.diagnostics.nodes||[]).map(({id,kind,visits,severe})=>({id,kind,visits,severe})),
+    nodes:(result.diagnostics.nodes||[]).map(({id,kind,visits,severe,sVictories,zeroSunk})=>({id,kind,visits,severe,
+      ...(zeroSunk!=null?{sVictories,zeroSunk}:{})})),
     formations:(result.diagnostics.nodes||[]).filter(node=>node.ownFormation)
       .map(({id,ownFormation,smoke})=>({id,ownFormation,...(smoke?{smoke}:{})}))}));
   return {...conservative,balance,uncertain,...(weighted.some(row=>row.result.refinementTimedOut)?{refinementTimedOut:true}:{}),
@@ -217,9 +218,18 @@ function evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats=t
   const series={runs:new Map(),includeThreats,prefix};
   return seeds.map(seed=>evaluateRoute(store,scheme,profile,{...options,seed,checkpoints:undefined},series));
 }
+function branchChances(profile,route){
+  if(!route||!(profile.routePaths?.length>1)||profile.routePaths.length>LIMITS.paths)return null;
+  const plans=require('../routes/route_plans');
+  return profile.routePaths.map(path=>plans.planningPath(route,path.nodes,{allowTentative:false,includeLosRequirements:false}).chance?.probability);
+}
 function evaluateRoute(store,scheme,profile,options={},series){
-  if(series?.planned!==undefined)return series.planned?.status==='unknown'?series.planned:
-    evaluateScenarios(store,scheme,profile,options,series,series.planned);
+  const forecast=plan=>{
+    if(plan?.status==='unknown')return plan;
+    const result=evaluateScenarios(store,scheme,profile,options,series,plan);
+    return plan?.refinementTimedOut?{...result,refinementTimedOut:true}:result;
+  };
+  if(series?.planned!==undefined)return forecast(series.planned);
   if(series)series.planned=null;
   const equipped=id=>id>0&&smoke.isSmoke(store.const?.$equips?.[store.info?.equips?.[id]?.api_slotitem_id]);
   if(!profile?.selectedPathsVerified||profile.referenceOnly||!(scheme?.ships?.length>=4)||scheme.ships.length>6||
@@ -232,27 +242,28 @@ function evaluateRoute(store,scheme,profile,options={},series){
   if(!reading?.rate)return evaluateScenarios(store,scheme,profile,options,series);
   // Choose once over the complete set of feasible paths, not separately for
   // each still-unknown exit. Allow only one designated node per departure.
-  const key=JSON.stringify([profile.area,profile.phase,profile.encounterStage,profile.targetNodes,profile.routePaths,scheme,airPower,landBases]);
+  const chances=branchChances(profile,route);
+  const key=JSON.stringify([profile.area,profile.phase,route?.phase,profile.encounterStage,profile.targetNodes,profile.routePaths,chances,scheme,airPower,landBases]);
   const pilots=snapshotMemo(store,'smokePilot',key,()=>({}));
-  const plan=pilots.decision||smokePlanning.choose(profile.area,(node,samples,seed)=>
-    evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now,timeBudgetMs,samples,seed},
-      {runs:new Map(),includeThreats:false},{node,reading}));
-  if(plan.status==='unknown'){
-    if(series)series.planned=plan;
-    return plan;
-  }
-  pilots.decision=plan;
-  const planned={node:plan.node,reading};
+  // Keep preparations local to one arm. The independent review can reuse its
+  // own pilot's setup, never the observations, checkpoints or worker prefix.
+  const arms=new Map();
+  const plan=pilots.decision||smokePlanning.choose(profile.area,(node,samples,seed)=>{
+    if(!arms.has(node))arms.set(node,{runs:new Map(),includeThreats:false});
+    return evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now,timeBudgetMs,samples,seed},
+      arms.get(node),{node,reading,chances,pilot:true});
+  });
+  if(plan.status!=='unknown'&&!plan.refinementTimedOut)pilots.decision=plan;
+  const planned=plan.status==='unknown'?plan:{...plan,reading,chances};
   if(series)series.planned=planned;
-  return evaluateScenarios(store,scheme,profile,options,series,planned);
+  return forecast(planned);
 }
 function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,timeBudgetMs,_singleBranch=false}={},series,planned){
   if(!scheme?.ships?.length||scheme.ships.length>6)return unknown('舰队资料不足');
   if(!profile||profile.referenceOnly||!profile.selectedPathsVerified)return unknown('所选路线尚未核对');
   if(!Number.isInteger(samples)||samples<LIMITS.samples||samples>EXTENDED||samples%2)return unknown('参考场景数量无效');
   if(!_singleBranch&&route&&profile.routePaths?.length>1&&profile.routePaths.length<=LIMITS.paths){
-    const plans=require('../routes/route_plans');
-    const chances=profile.routePaths.map(path=>plans.planningPath(route,path.nodes,{allowTentative:false,includeLosRequirements:false}).chance?.probability);
+    const chances=planned?.chances??branchChances(profile,route);
     if(chances.every(value=>Number.isFinite(value)&&value>0)&&chances.reduce((a,b)=>a+b,0)<=1+1e-8){
       const rows=[];
       for(let i=0;i<profile.routePaths.length;i++){
@@ -265,7 +276,11 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     }
   }
   const branch=_singleBranch?profile.routePaths[0]:profile;
-  if(series?.runs.has(branch))return simulatePrepared(series.runs.get(branch),seed,now());
+  if(series?.runs.has(branch)){
+    const context=series.runs.get(branch);
+    return simulatePrepared(planned?.pilot?{...context,samples,reviewAsw:true,
+      timeMs:context.timeMs*samples/context.samples}:context,seed,now());
+  }
   const encounterStage=profile.encounterStage&&profile.encounterStage!=='unknown'?profile.encounterStage:
     require('./encounter_stage').encounterStage(store,profile.area,route?.phase);
   const start=now(),evidence=routeEncounters({...profile,encounterStage});
@@ -570,9 +585,10 @@ function shareOpeningSteps(prefix,path,fleet,steps){
   }
 }
 function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineNodeThreats,supplyEstimates,threats,warnings:initialWarnings,
-  samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,now,timeMs},seed,start){
+  samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,reviewAsw,now,timeMs},seed,start){
   const warnings=new Set(initialWarnings);
   const prepared=steps.map(step=>({...step,observed:{visits:0,sVictories:0,severe:0,loss:0,enemyLoss:0,damage:step.enemies.map(()=>0)}}));
+  if(reviewAsw)for(const step of prepared)if(step.prep.kind==='asw'&&!step.target)step.observed.zeroSunk=0;
   for(const step of prepared)if(step.shared){
     if(!step.shared.has(seed))step.shared.set(seed,[]);
     step.outcomes=step.shared.get(seed);
@@ -629,13 +645,14 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
       hp=result.ownHp;specialUsed=result.specialUsed;
       if(result.specialAmmoCost)specialAmmoCost=result.specialAmmoCost;
       // A pre-battle stop never counts as a visit to the target battle.
-      const countVictory=!result.stopped&&(step===targetBattle||recordNodeVictories&&step.prep.kind!=='aerialRaid');
+      const countVictory=!result.stopped&&(step===targetBattle||step.observed.zeroSunk!=null||recordNodeVictories&&step.prep.kind!=='aerialRaid');
       let targetCleared=false;
       if(countVictory){
         if(!Array.isArray(result.enemyHp)||result.enemyHp.length!==activePrep.foes.length||
           result.enemyHp.some(value=>!Number.isFinite(value)||value<0))return unknown(`${step.id} 点最终战果资料不足`,threats);
         targetCleared=result.enemyHp.every(value=>value===0)&&hp.every(value=>value>0);
         step.observed.sVictories+=Number(targetCleared);
+        if(step.observed.zeroSunk!=null&&!result.enemyHp.includes(0))step.observed.zeroSunk++;
       }
       if(step===targetBattle&&!result.stopped){
         reachedTarget=true;
@@ -751,7 +768,8 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
     supplyEstimates,nodes:prepared.map(step=>({id:step.id,kind:step.prep.kind,...formationReading(step),
     ...(step.prep.formationCompared?{formation:step.prep.ownFormation}:{}),supplyBefore:step.supplyBefore,
     visits:step.observed.visits,severe:step.observed.severe,
-    ...(recordNodeVictories&&step.prep.kind!=='aerialRaid'?{sVictories:step.observed.sVictories}:{}),
+    ...(step.observed.zeroSunk!=null?{sVictories:step.observed.sVictories,zeroSunk:step.observed.zeroSunk}:
+      recordNodeVictories&&step.prep.kind!=='aerialRaid'?{sVictories:step.observed.sVictories}:{}),
     ownHpLoss:step.observed.visits?step.observed.loss/step.observed.visits:null,
     enemyHpLoss:step.prep.kind==='aerialRaid'||!step.observed.visits?null:
       step.observed.enemyLoss/step.observed.visits}))};

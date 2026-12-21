@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {hotspots,choose,hasPlan}=require('../../../src/domain/combat/smoke_planning');
+const {hotspots,aswHotspots,choose,hasPlan}=require('../../../src/domain/combat/smoke_planning');
 const {combineBranches}=require('../../../src/domain/combat/route_estimate');
 const {fromRatio}=require('../../../src/domain/combat/combat_balance');
 function reading(id,stops,{kind='battle',wins=25,kills=40,bossSevere=0}={}){
@@ -40,4 +40,60 @@ test('5-5 weighs one planned smoke against not deploying, including the cost at 
   assert.equal(choose('5-5',()=>base).node,null);
   assert.equal(choose('5-5',id=>id?reading('P',20,{wins:34}):base).node,'P');
   assert.equal(choose('5-5',id=>id?{status:'unknown'}:base).status,'unknown');
+});
+test('ASW screen aggregates all failed departures, not just two, excluding the target and rare visits',()=>{
+  const base=reading('G',30),d=base.diagnostics;
+  d.nodes[1].kind='asw';d.nodes[1].severe=55;
+  for(const [id,severe] of [['D',10],['F',19],['H',11],['I',9]])d.nodes.push({kind:'asw',id,severe,visits:40});
+  assert.deepEqual(hotspots(base),['G','F']);assert.deepEqual(aswHotspots(base),['F','H','D']);
+  const branch=(id,severe,visits=256)=>{
+    const result=reading(id,0,{kind:'asw'});
+    result.diagnostics.journeys.samples=256;Object.assign(result.diagnostics.nodes[0],{severe,visits});return result;
+  };
+  const mix=(a,b)=>combineBranches([{probability:.8,result:a},{probability:.2,result:b}]);
+  assert.deepEqual(aswHotspots(branch('C',26)),['C']);
+  assert.deepEqual(aswHotspots(mix(branch('C',25),branch('C',28))),['C']);
+  assert.deepEqual(aswHotspots(mix(branch('C',25),branch('D',100))),[]);
+  const rare=branch('C',7,7);rare.diagnostics.journeys.samples=32;
+  assert.deepEqual(aswHotspots(rare),[]);
+  d.branchUncertain=true;assert.deepEqual(aswHotspots(base),[]);
+});
+function aswRoute(n,boost=0,clears=0,empty=0){
+  const result=reading('C',0,{kind:'asw'}),d=result.diagnostics,completed=n/2+boost;
+  Object.assign(d.journeys,{samples:n,completed});
+  Object.assign(d.nodes[0],{visits:n,severe:n-completed,sVictories:clears,zeroSunk:empty});
+  Object.assign(d.target,{visits:completed,sVictories:completed,flagshipSunk:completed});
+  return result;
+}
+test('6-3 ASW smoke rechecks pilot gains independently, rejecting lost clears, zero kills or worse route results',()=>{
+  for(const [boost,clears,empty,expected] of [[10,10,0,null],[10,100,60,null],[10,100,0,'C'],[0,100,0,null],[32,0,220,'C']]){
+    const calls=[];
+    const plan=choose('6-3',(id,n,seed)=>{
+      calls.push([id,n,seed]);
+      if(n===128)return aswRoute(n,id?12:0);
+      return id?aswRoute(n,boost,clears,empty):aswRoute(n,0,boost===32?0:100);
+    });
+    assert.deepEqual(plan,{node:expected});
+    assert.deepEqual(calls.map(([id,n])=>[id,n]),[[null,128],['C',128],[null,256],['C',256]]);
+    assert.equal(calls[2][2],calls[3][2]);assert.notEqual(calls[0][2],calls[2][2]);
+  }
+  assert.deepEqual(choose('6-3',(id,n)=>{assert.equal(n,128);return aswRoute(n,id?2:0);}),{node:null});
+});
+test('ASW review weights each branch rather than using the representative path or averaging node rates',()=>{
+  const plan=weight=>choose('6-3',(id,n)=>{
+    const costly=aswRoute(n,id?n/16:0,id?0:n/2),quiet=aswRoute(n,id?n/16:0);
+    return combineBranches([{probability:weight,result:costly},{probability:1-weight,result:quiet}]);
+  });
+  assert.deepEqual(plan(.1),{node:'C'});assert.deepEqual(plan(.8),{node:null});
+});
+test('an incomplete ASW review falls back to the screened surface alternative without caching the choice',()=>{
+  for(const failed of [{status:'unknown'},aswRoute(128,40),{...aswRoute(256,40),refinementTimedOut:true}]){
+    const plan=choose('6-3',(id,n)=>{
+      if(n===256)return id?failed:aswRoute(n);
+      const result=aswRoute(n,id==='C'?16:id==='E'?8:0);
+      result.diagnostics.nodes.push({id:'E',kind:'battle',visits:64,severe:15});
+      return result;
+    });
+    assert.deepEqual(plan,{node:'E',refinementTimedOut:true});
+  }
 });

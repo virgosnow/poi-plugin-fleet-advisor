@@ -152,7 +152,7 @@ function routeBasis(row,option,destination){
   return {paths,probability};
 }
 
-function sampleOutcome(d,basis,goal){
+function sampleOutcome(d,basis,goal,samples=64){
   if(!d||d.branchUncertain)return null;
   const rows=d.branches||[{path:basis.paths[0],weight:1,journeys:d.journeys,target:d.target}];
   if(!Array.isArray(rows)||rows.length!==basis.paths.length)return null;
@@ -163,10 +163,10 @@ function sampleOutcome(d,basis,goal){
     const target=row.target,arrivalOnly=goal.rank==='arrival';
     const visits=arrivalOnly?row.journeys?.completed:target?.visits;
     const count=arrivalOnly?visits:goal.rank==='A'?target?.aOrBetter:target?.sVictories;
-    if(!expected.delete(row.path.join('>'))||row.journeys?.samples!==64||
+    if(!expected.delete(row.path.join('>'))||row.journeys?.samples!==samples||
       (arrivalOnly?row.path.at(-1):target?.id)!==goal.destination||
       !Number.isInteger(count)||!Number.isInteger(visits)||count<0||count>visits||
-      visits>64||!Number.isFinite(row.weight)||row.weight<=0)return null;
+      visits>samples||!Number.isFinite(row.weight)||row.weight<=0)return null;
     const probabilities=basis.probabilities||basis.economyProbabilities;
     if(probabilities){
       const probability=probabilities[row.path.join('>')];

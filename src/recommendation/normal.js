@@ -30,7 +30,7 @@ const {encounterStage}=require('../domain/combat/encounter_stage');
 const aswCombat=require('../domain/combat/asw_combat');
 const {fitAswLoadouts}=require('./loadout/asw_fitting');
 const arrivalEscort=require('./loadout/arrival_escort');
-const {compareSmoke}=require('./loadout/smoke_refit');
+const {compareRouteDefense}=require('./loadout/smoke_refit');
 const selectionFilters=require('../config/recommendation_filters');
 const {routeAirReference}=require('../domain/routes/route_air');
 const {aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,oaswCapableNow,schemeOf,shipFamilyKey,stableHash,usableSlots}=require('./context');
@@ -1921,11 +1921,12 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       bossVictory.objective(quests,area,option.phase||phase,destination):quests.length?
       arrivalObjective(quests,area,option.phase||phase,target,destination):{rank:'arrival',destination:target});
     const hulls=base.scheme.ships.map(ship=>ctx.byId.get(ship.id));
-    return compareSmoke({store,base,goal,option,inventory:equipmentForFleet(inventory,hulls,args.automaticFilters),
+    return compareRouteDefense({store,base,goal,option,inventory:equipmentForFleet(inventory,hulls,args.automaticFilters),
       heldSlots:args.heldSlots,landBases:args.landBases,makeTrial:scheme=>{
         const trial=evaluateCandidate(hulls,scheme,'asEquipped');
-        if(!validFor(trial,option)||!executable(trial)||!trial.guideSuitable&&policy&&
-          guideReady(policy,area,phase,store,base.scheme,hulls,base.route,base.profile))return null;
+        if(!validFor(trial,option)||!executable(trial))return null;
+        if(!trial.guideSuitable&&policy&&guideReady(policy,area,phase,store,base.scheme,hulls,base.route,base.profile)&&
+          !guideReady(policy,area,phase,store,trial.scheme,hulls,trial.route,trial.profile,{verifyOpeners:true}))return null;
         return {...base,scheme:trial.scheme,route:{...trial.route,fixedArrivalCondition:routes.fixedArrivalCondition(trial.route)},
           profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
           donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending};
@@ -1983,16 +1984,16 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       '在本轮有界搜索中未找到到达率可确认的可用编成；不等于不存在解') })};
 }
 
-function recommendNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=[],routeKey,automaticFilters,landBases,combatBaseline,includeSaury}){
+function recommendNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=[],routeKey,automaticFilters,landBases,combatBaseline,includeSaury,refitQuestCodes=[]}){
   phase||=routePlans.targetPhase(area,target);
   if(routeKey&&(!phase||includeSaury===false)){
     const selected=routePlans.routeOptions(area,target,phase).find(row=>row.key===routeKey);
     if(selected?.saury&&includeSaury===false)throw error('INVALID_QUERY','秋刀鱼活动已关闭');
     phase=phase||selected?.phase;
   }
-  return withEquipmentIndexCache(store,()=>searchNormalEquipment(store,{scheme,area,target,phase,heldSlots,routeKey,automaticFilters,landBases,combatBaseline}));
+  return withEquipmentIndexCache(store,()=>searchNormalEquipment(store,{scheme,area,target,phase,heldSlots,routeKey,automaticFilters,landBases,combatBaseline,refitQuestCodes}));
 }
-function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=[],routeKey,automaticFilters,landBases,combatBaseline}){
+function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=[],routeKey,automaticFilters,landBases,combatBaseline,refitQuestCodes}){
   if(area==='5-2'&&target==='C'){
     if(routeKey&&!routePlans.routeOptions(area,target,phase).some(option=>option.key===routeKey))
       throw error('INVALID_QUERY','所选路线不存在，请重新选择路线；当前编成已保留');
@@ -2360,8 +2361,13 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
   }
   if(ordinaryCombatRoute(selectedRoute)){
     const option=selectedRoute||{nodes:checked.evidence?.selectedPath},destination=(checked.planning?.nodes||option.nodes)?.at(-1);
-    const goal=target==='boss'?bossVictory.objective([],area,phase,destination):{rank:'arrival',destination:target};
-    checked=compareSmoke({store,base:checked,option,goal,inventory,heldSlots,landBases,makeTrial:scheme=>{
+    // Editing hulls may temporarily break a selected task. Only use its rank
+    // for a matching fleet; never change the user's hulls to satisfy it.
+    const quests=questRequirements(refitQuestCodes),matches=createQuestChecker(store,quests);
+    const active=matches(checked.scheme)?quests:[];
+    const goal=target==='boss'?bossVictory.objective(active,area,phase,destination):{rank:'arrival',destination:target};
+    checked=compareRouteDefense({store,base:checked,option,goal,inventory,heldSlots,landBases,makeTrial:scheme=>{
+      if(active.length&&!matches(scheme))return null;
       const trial=evaluate(scheme,true);if(!trial||!preservesCombat(trial))return null;
       if(selectedRoute)return routePlans.fleetRequirementAssessment(trial.route,option).eligible&&
         routePlans.strategyAssessment(trial.route,option)?.eligible!==false?trial:null;
