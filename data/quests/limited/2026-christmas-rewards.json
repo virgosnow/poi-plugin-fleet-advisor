@@ -1,0 +1,34 @@
+{
+  "source": "https://wikiwiki.jp/kancolle/任務/新着任務",
+  "reviewedAt": "2026-12-21",
+  "quests": {
+    "2612B1": {
+      "id":962,"resources":[0,0,1224,0],
+      "choices":[
+        [{"kind":13,"id":94,"name":"新型兵装资材","count":1},{"kind":13,"id":60,"name":"礼物箱","count":1},{"kind":13,"id":104,"name":"工厂资源","count":1}],
+        [{"kind":13,"id":3,"name":"开发资材","count":15},{"kind":13,"id":4,"name":"改修资材","count":4},{"kind":13,"id":52,"name":"特制家具职人","count":1}]
+      ]
+    },
+    "2612B2": {
+      "id":963,"resources":[1224,0,0,0],
+      "choices":[
+        [{"kind":13,"id":75,"name":"新型火炮兵装资材","count":3},{"kind":13,"id":57,"name":"勋章","count":3},{"kind":13,"id":1,"name":"高速修复材","count":30}],
+        [{"kind":13,"id":94,"name":"新型兵装资材","count":3},{"kind":13,"id":100,"name":"海外舰最新技术","count":3},{"kind":13,"id":78,"name":"战斗详报","count":1}]
+      ]
+    },
+    "2612B3": {
+      "id":964,"resources":[0,1224,0,1224],
+      "choices":[
+        [{"kind":12,"id":47,"name":"三式水中探信儀","level":9,"count":2},{"kind":13,"id":58,"name":"改装设计图","count":1},{"kind":13,"id":2,"name":"高速建造材","count":40}],
+        [{"kind":13,"id":104,"name":"工厂资源","count":3},{"kind":13,"id":64,"name":"补强增设","count":2},{"kind":13,"id":2,"name":"高速建造材","count":48}]
+      ]
+    },
+    "2612B4": {
+      "id":965,"resources":[0,0,2026,1225],
+      "choices":[
+        [{"kind":13,"id":100,"name":"海外舰最新技术","count":2},{"kind":13,"id":104,"name":"工厂资源","count":2},{"kind":13,"id":3,"name":"开发资材","count":30}],
+        [{"kind":13,"id":2,"name":"高速建造材","count":55},{"kind":13,"id":105,"name":"格納庫増設","count":4},{"kind":13,"id":78,"name":"战斗详报","count":2}]
+      ]
+    }
+  }
+}

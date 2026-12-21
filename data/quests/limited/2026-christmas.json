@@ -1,0 +1,136 @@
+{
+  "schemaVersion":1,
+  "event":"2026 Xmas",
+  "startDate":"2026-12-18",
+  "endDate":null,
+  "timeZone":"Asia/Tokyo",
+  "quests":[
+    {
+      "code":"2612B1","category":"B","period":"限时单次","ids":[962],"requireTitleMatch":true,
+      "title":"【Xmas限定】Xmas健康偵察隊、抜錨です！",
+      "fleet":{
+        "uniqueShipFamilies":true,
+        "allOf":[
+          {"kind":"count","min":4,"scope":"fleetTotal","selector":{"anyOf":[
+            {"kind":"ship","name":"萩風"}, {"kind":"ship","name":"陽炎"},
+            {"kind":"ship","name":"親潮"}, {"kind":"ship","name":"初風"},
+            {"kind":"ship","name":"潮"}, {"kind":"ship","name":"曙"},
+            {"kind":"ship","name":"夕雲"}, {"kind":"ship","name":"早波"},
+            {"kind":"ship","name":"浜波"}, {"kind":"ship","name":"瑞穂"},
+            {"kind":"ship","name":"平安丸"}, {"kind":"ship","name":"日枝丸"},
+            {"kind":"ship","name":"迅鯨"}, {"kind":"ship","name":"長鯨"},
+            {"kind":"ship","name":"霰"}, {"kind":"ship","name":"狭霧"}
+          ]}}
+        ]
+      },
+      "goals":[
+        {"kind":"bossWin","map":"1-2","rankMin":"A","count":4},
+        {"kind":"bossWin","map":"1-3","rankMin":"A","count":4}
+      ],
+      "source":{
+        "url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2612B1",
+        "idSource":"https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json"
+      }
+    },
+    {
+      "code":"2612B2","category":"B","period":"限时单次","ids":[963],"requireTitleMatch":true,
+      "title":"【Xmas限定】聖夜の巡洋戦隊、南西諸島へ！",
+      "prerequisites":{"allOf":["2612B1","Bd3"],"complete":false},
+      "fleet":{
+        "uniqueShipFamilies":true,
+        "allOf":[
+          {"kind":"count","min":1,"positions":[1],"selector":{"anyOf":[
+            {"kind":"ship","name":"鈴谷","masterIds":[124,508]}, {"kind":"ship","name":"熊野","masterIds":[125,509]},
+            {"kind":"ship","name":"衣笠"}, {"kind":"ship","name":"那珂"},
+            {"kind":"ship","name":"球磨"}, {"kind":"ship","name":"酒匂"},
+            {"kind":"ship","name":"矢矧改二"}, {"kind":"ship","name":"利根改二"},
+            {"kind":"ship","name":"筑摩改二"}, {"kind":"ship","name":"Sheffield"},
+            {"kind":"ship","name":"Atlanta"}, {"kind":"ship","name":"Gotland","masterIds":[574,630]}
+          ]}},
+          {"kind":"count","min":2,"scope":"fleetTotal","selector":{"anyOf":[
+            {"kind":"ship","name":"鈴谷","masterIds":[124,508]}, {"kind":"ship","name":"熊野","masterIds":[125,509]},
+            {"kind":"ship","name":"衣笠"}, {"kind":"ship","name":"那珂"},
+            {"kind":"ship","name":"球磨"}, {"kind":"ship","name":"酒匂"},
+            {"kind":"ship","name":"矢矧改二"}, {"kind":"ship","name":"利根改二"},
+            {"kind":"ship","name":"筑摩改二"}, {"kind":"ship","name":"Sheffield"},
+            {"kind":"ship","name":"Atlanta"}, {"kind":"ship","name":"Gotland","masterIds":[574,630]}
+          ]}}
+        ]
+      },
+      "goals":[
+        {"kind":"bossWin","map":"2-2","rankMin":"S","count":2},
+        {"kind":"bossWin","map":"2-3","rankMin":"S","count":2},
+        {"kind":"bossWin","map":"2-4","rankMin":"S","count":2}
+      ],
+      "source":{
+        "url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2612B2",
+        "idSource":"https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json"
+      }
+    },
+    {
+      "code":"2612B3","category":"B","period":"限时单次","ids":[964],"requireTitleMatch":true,
+      "title":"【拡張作戦】Xmas哨戒隊、警戒を厳に！",
+      "prerequisites":{"allOf":["2612B2","Bd7"],"complete":false},
+      "fleet":{
+        "uniqueShipFamilies":true,
+        "allOf":[
+          {"kind":"count","min":1,"positions":[1],"selector":{"anyOf":[
+            {"kind":"ship","name":"Norge"}, {"kind":"ship","name":"Eidsvold"},
+            {"kind":"ship","name":"Vautour"}, {"kind":"ship","name":"平戸"},
+            {"kind":"ship","name":"福江"}, {"kind":"ship","name":"佐渡"},
+            {"kind":"ship","name":"択捉"}, {"kind":"ship","name":"朝雲"},
+            {"kind":"ship","name":"山雲"}, {"kind":"ship","name":"野埼"},
+            {"kind":"shipClass","name":"丁型海防艦","ctypeIds":[104]}
+          ]}},
+          {"kind":"count","min":2,"scope":"fleetTotal","selector":{"anyOf":[
+            {"kind":"ship","name":"Norge"}, {"kind":"ship","name":"Eidsvold"},
+            {"kind":"ship","name":"Vautour"}, {"kind":"ship","name":"平戸"},
+            {"kind":"ship","name":"福江"}, {"kind":"ship","name":"佐渡"},
+            {"kind":"ship","name":"択捉"}, {"kind":"ship","name":"朝雲"},
+            {"kind":"ship","name":"山雲"}, {"kind":"ship","name":"野埼"},
+            {"kind":"shipClass","name":"丁型海防艦","ctypeIds":[104]}
+          ]}}
+        ]
+      },
+      "goals":[
+        {"kind":"bossWin","map":"1-5","rankMin":"S","count":3},
+        {"kind":"bossWin","map":"2-1","rankMin":"S","count":3}
+      ],
+      "source":{
+        "url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2612B3",
+        "idSource":"https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json"
+      }
+    },
+    {
+      "code":"2612B4","category":"B","period":"限时单次","ids":[965],"requireTitleMatch":true,
+      "title":"【拡張作戦】Xmas機動部隊、縦横無尽！",
+      "prerequisites":{"allOf":["2612B3","P314"],"complete":false},
+      "fleet":{
+        "uniqueShipFamilies":true,
+        "allOf":[
+          {"kind":"count","min":1,"positions":[1],"selector":{"anyOf":[
+            {"kind":"ship","name":"Béarn","masterIds":[1055,1061]}, {"kind":"ship","name":"Ranger"},
+            {"kind":"ship","name":"Langley"}, {"kind":"ship","name":"翔鶴"},
+            {"kind":"ship","name":"瑞鶴"}, {"kind":"ship","name":"Commandant Teste"},
+            {"kind":"ship","name":"Johnston"}
+          ]}},
+          {"kind":"count","min":3,"scope":"fleetTotal","selector":{"anyOf":[
+            {"kind":"ship","name":"Béarn","masterIds":[1055,1061]}, {"kind":"ship","name":"Ranger"},
+            {"kind":"ship","name":"Langley"}, {"kind":"ship","name":"翔鶴"},
+            {"kind":"ship","name":"瑞鶴"}, {"kind":"ship","name":"Commandant Teste"},
+            {"kind":"ship","name":"Johnston"}
+          ]}}
+        ]
+      },
+      "goals":[
+        {"kind":"bossWin","map":"2-5","rankMin":"S","count":2},
+        {"kind":"bossWin","map":"3-5","rankMin":"S","count":2},
+        {"kind":"bossWin","map":"4-5","rankMin":"S","count":2}
+      ],
+      "source":{
+        "url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2612B4",
+        "idSource":"https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json"
+      }
+    }
+  ]
+}

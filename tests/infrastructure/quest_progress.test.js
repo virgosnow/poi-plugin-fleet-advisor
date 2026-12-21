@@ -4,14 +4,13 @@ const fs=require('fs'),os=require('os'),path=require('path');
 const {QuestProgress,cycle}=require('../../src/infrastructure/persistence/quest_progress');
 const {QuestProgressObserver}=require('../../src/infrastructure/quests/quest_progress_observer');
 const {listOverviewQuests}=require('../../src/domain/quests/quest_overview');
-const catalog=[...require('../../data/quests/requirements.json').quests,...require('../../data/quests/limited/2026-halloween.json').quests,
-  ...require('../../data/quests/limited/2026-saury-preparation.json').quests];
-function fixture(t,codes=['B2','Bd7','Dw2','D1']){
+const catalog=[...require('../../data/quests/requirements.json').quests,...require('../../data/quests/limited').flatMap(event=>event.quests)];
+function fixture(t,codes=['B2','Bd7','Dw2','D1'],date='2026-11-01T00:00:00Z'){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'paa-quest-progress-'));
   t.after(()=>{assert(path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(dir,{recursive:true,force:true});});
   const tasks=codes.map(code=>{const q=catalog.find(item=>item.code===code);return {api_no:q.ids[0],api_title:q.title,api_state:2};});
   const store={info:{basic:{api_member_id:1},fleets:[{api_ship:[1,-1,-1,-1,-1,-1]},{api_ship:[1,-1,-1,-1,-1,-1]}],ships:{1:{api_ship_id:1,api_lv:80,api_slot:[]}}},const:{$ships:{1:{api_id:1,api_name:'测试舰',api_stype:2}}},questState:{known:true,tasks}};
-  const now=()=>Date.parse('2026-11-01T00:00:00Z'),progress=new QuestProgress(dir,{now});
+  const now=()=>Date.parse(date),progress=new QuestProgress(dir,{now});
   const task=code=>listOverviewQuests({state:store,now:now()}).tasks.find(row=>row.code===code);
   return {dir,store,now,progress,task};
 }
@@ -74,6 +73,30 @@ test('B106 records only an observed 6-5 boss S win with the correct flagship',as
   for(const args of [[550,'S'],[545,'A'],[545,'S',4],[545,'S',5,2]])battle(...args);
   await f.progress.pending;assert.equal(f.progress.get(f.store,task,goal),0);
   battle(545,'S');await f.progress.pending;assert.equal(f.progress.get(f.store,task,goal),1);
+});
+test('Christmas boss progress accepts A for reconnaissance only and keeps per-map counts',async t=>{
+  const f=fixture(t,['2612B1','2612B2'],'2026-12-19T00:00:00Z');
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now});
+  for(const [id,name] of [[1,'那珂改二'],[2,'球磨改二'],[3,'潮改二'],[4,'曙改二'],[5,'夕雲改二'],[6,'早波改']]){
+    f.store.info.ships[id]={api_id:id,api_ship_id:id,api_slot:[]};
+    f.store.const.$ships[id]={api_id:id,api_name:name,api_stype:id<3?3:2};
+  }
+  const boss=(area,map,rank)=>{
+    observer.observe({path:'/kcsapi/api_req_map/start',postBody:{api_deck_id:1,api_maparea_id:area,api_mapinfo_no:map},
+      body:{api_no:3,api_bosscell_no:3}},f.store);
+    observer.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:rank}},f.store);
+  };
+  f.store.info.fleets[0].api_ship=[1,3,4,5,6,-1];
+  boss(1,2,'B');boss(1,2,'A');boss(1,2,'S');boss(1,3,'A');
+  f.store.info.fleets[0].api_ship=[3,1,2,4,5,6];
+  boss(2,2,'S');
+  f.store.info.fleets[0].api_ship=[1,2,3,4,5,6];
+  boss(2,2,'A');boss(2,3,'S');
+  await f.progress.pending;
+  for(const [code,counts] of [['2612B1',[2,1]],['2612B2',[0,1,0]]]){
+    const task=f.task(code);
+    assert.deepEqual(task.goals.map(goal=>f.progress.get(f.store,task,goal)),counts);
+  }
 });
 test('By17 credits only observed S victories with the required fleet',async t=>{
   const f=fixture(t,['By17']),observer=new QuestProgressObserver({progress:f.progress,now:f.now}),task=f.task('By17');

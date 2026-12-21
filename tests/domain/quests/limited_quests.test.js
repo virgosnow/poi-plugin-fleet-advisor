@@ -73,3 +73,73 @@ test('flagship and companion counts, named remodels and coastal escort class are
   f.state.const.$ships[1].api_name='迅鯨改';
   assert.equal(evaluateFleetRequirements(byCode.get('2610B7').fleet,f.state,f.slots,1).status,'met');
 });
+
+const christmas=require('../../../data/quests/limited/2026-christmas.json');
+const dec18=Date.parse('2026-12-18T00:00:00+09:00');
+const christmasTasks=christmas.quests.map(q=>({api_no:q.ids[0],api_title:q.title,api_category:10,api_state:2}));
+
+test('Christmas sorties require matching live titles and link all ten boss objectives from the event start in Japan',()=>{
+  const {listOverviewQuests}=require('../../../src/domain/quests/quest_overview');
+  const {links}=require('../../../src/ui/components/quest_wiki_links');
+  const expected=[
+    [962,'2612B1',['1-2','1-3'],4,'A'],
+    [963,'2612B2',['2-2','2-3','2-4'],2,'S'],
+    [964,'2612B3',['1-5','2-1'],3,'S'],
+    [965,'2612B4',['2-5','3-5','4-5'],2,'S']
+  ];
+  const overview=listOverviewQuests({state:{},questState:{known:true,tasks:christmasTasks},now:dec18}).tasks;
+  for(const [id,code,maps,count,rank] of expected){
+    const live=christmasTasks.find(item=>item.api_no===id);
+    const row=overview.find(task=>task.code===code);
+    assert.equal(row.id,id);assert.equal(row.period,'限时单次');
+    assert.deepEqual(row.goals.map(g=>[g.kind,g.map,g.count,g.rankMin,g.destinations[0].area,g.destinations[0].target]),
+      maps.map(map=>['bossWin',map,count,rank,map,'boss']));
+    for(const map of maps){
+      const tasks=query(christmasTasks,map,{now:dec18}).tasks;
+      assert.deepEqual(tasks.map(task=>task.code),[code]);
+      assert.deepEqual(tasks[0].goals.filter(g=>g.relatedToCurrent).map(g=>g.map),[map]);
+    }
+    assert.deepEqual(query([live],maps[0],{now:dec18-1}).tasks,[]);
+    assert.deepEqual(query([{...live,api_title:'别的限时任务'}],maps[0],{now:dec18}).tasks,[]);
+    assert.equal(new URL(links(row).japanese).hash,'#id-'+code);
+    assert.equal(new URL(links(row).chinese).hash,'#'+code);
+    assert.deepEqual(row.rewards.choices.map(group=>group.length),[3,3]);
+  }
+  assert.deepEqual(overview.find(q=>q.id===964).rewards.choices[0][0],
+    {kind:12,id:47,name:'三式水中探信儀',count:2,level:9});
+  const last=overview.find(q=>q.id===965);
+  assert.deepEqual(last.rewards.resources.map(item=>item.amount),[2026,1225]);
+  assert.equal(last.rewards.choices[1][1].id,105);
+  assert.equal(last.rewards.choices[1][1].count,4);
+});
+
+test('the final Christmas sortie references the existing daily eight-win winter exercise',()=>{
+  const {listPracticeQuests}=require('../../../src/domain/quests/practice_quests');
+  const questState={known:true,tasks:[{api_no:314,api_title:'冬季大演習',api_state:2,api_category:3}]};
+  const [winter]=listPracticeQuests({state:{},questState,now:dec18}).tasks;
+  assert.equal(winter.code,'P314');assert.equal(new URL(winter.source.url).hash,'#id-Cs2');
+  assert.equal(winter.goals[0].count,8);assert.equal(winter.goals[0].withinDay,true);
+  assert.deepEqual(christmas.quests.find(q=>q.code==='2612B4').prerequisites.allOf,['2612B3',winter.code]);
+});
+
+test('Christmas fleet totals include the flagship and distinguish required forms, conversions and escort classes',()=>{
+  const check=(code,ships)=>{
+    const {state,slots}=fixture(ships);
+    const quest=christmas.quests.find(q=>q.code===code);
+    return evaluateFleetRequirements(quest.fleet,state,slots,1).status;
+  };
+  const scouts=[[1,'自由舰'],[2,'狭霧改'],[3,'浜波改'],[4,'陽炎改二'],[5,'日枝丸改']];
+  assert.equal(check('2612B1',scouts),'met');
+  assert.equal(check('2612B1',scouts.slice(0,-1)),'unmet');
+  assert.equal(check('2612B2',[[508,'鈴谷航改二',7],[509,'熊野航改二',7]]),'met');
+  assert.equal(check('2612B2',[[630,'Gotland andra',3],[668,'矢矧改二乙',3]]),'met');
+  assert.equal(check('2612B2',[[1,'利根改二'],[2,'筑摩改二']]),'met');
+  assert.equal(check('2612B2',[[1,'那珂改二'],[2,'矢矧改'],[3,'利根改'],[4,'筑摩改'],[5,'熊野丸']]),'unmet');
+  assert.equal(check('2612B2',[[1,'自由舰'],[2,'那珂'],[3,'球磨']]),'unmet');
+  assert.equal(check('2612B3',[[637,'第四号海防艦',1,104],[2,'福江改',1]]),'met');
+  assert.equal(check('2612B3',[[1,'鵜来改',1,117],[2,'朝雲改'],[3,'山雲改']]),'unmet');
+  const carriers=[[1061,'Béarn amélioration',11],[2,'翔鶴改二甲',18],[3,'Commandant Teste改',16]];
+  assert.equal(check('2612B4',carriers),'met');
+  assert.equal(check('2612B4',carriers.slice(0,2)),'unmet');
+  assert.equal(check('2612B4',[[4,'自由舰'],...carriers]),'unmet');
+});
