@@ -1,14 +1,53 @@
 'use strict';
 const data=require('../../../data/sortie/encounter_distributions.json');
-const {enemyRecord}=require('./combat_encounters');
+const southern=require('../../../data/sortie/encounter_distributions_5-5.json');
+const {enemyRecord,formationRecords}=require('./combat_encounters');
+const {filterFormations}=require('./encounter_stage');
+const {getEncounter}=require('../../shared/route_data');
 const names={1:'単縦',2:'複縦',3:'輪形',4:'梯形',5:'単横'};
 const cache=new Map();
+
+// 5-5 has a complete reference list. Require an exact one-to-one match of
+// (ordered fleet, formation) with the active pool, not just known enemy IDs.
+function southernDistribution(node,stage,level){
+  if(node.kind!=='battle'||!Number.isInteger(level)||!['before','final','after'].includes(stage))return null;
+  const sampleStage=node.id==='P'&&stage!=='after'?'beforeClear':stage;
+  const group=southern.nodes[node.id]?.[sampleStage];
+  const column=southern.strata.findIndex(s=>level>=s.minHqLevel&&level<=s.maxHqLevel);
+  if(column<0||!group?.rows?.length)return null;
+  const {minHqLevel,maxHqLevel}=southern.strata[column];
+  const reference=node.formations?node:formationRecords(getEncounter('5-5').nodes[node.id]);
+  if(reference.status!=='known')return null;
+  const expected=new Map();
+  for(const form of filterFormations('5-5',node.id,reference.formations,stage)){
+    if(form.escort?.length!==0||form.hqLevelRange||!form.formation?.length||
+      form.ships?.length!==6||form.ships.some(ship=>ship?.status!=='known'))return null;
+    for(const name of form.formation){
+      const key=`${form.ships.map(s=>s.apiId)}:${name}`;
+      if(expected.has(key))return null;
+      expected.set(key,form);
+    }
+  }
+  let total=0;const rows=[];
+  for(const row of group.rows){
+    const count=row.counts?.[column],name=names[row.formation];
+    if(!Array.isArray(row.ids)||!row.ids.every(Number.isInteger)||!name||!Number.isSafeInteger(count)||count<=0)return null;
+    const key=`${row.ids}:${name}`,form=expected.get(key);
+    if(!expected.delete(key))return null;
+    total+=count;
+    rows.push({count,formation:{...form,key:`observed:${rows.length}`,formation:[name],source:'kcnav'}});
+  }
+  if(expected.size||total<100||total!==group.totals?.[column])return null;
+  const source=southern.source.replace('{node}',node.id)+`?${group.query}&minHqLevel=${minHqLevel}&maxHqLevel=${maxHqLevel}&start=${southern.start}&end=${southern.end}`;
+  return {rows,total,range:`${minHqLevel}-${maxHqLevel}`,source,stage,sampleStage};
+}
 
 // Only use a complete, explicitly scoped empirical distribution. Rows include
 // the entire ordered fleet and its observed formation, not guessed pattern IDs.
 // Missing/stale identities must fall back to the conservative reference.
 function distribution(store,area,node,stage,from){
   const map=data.maps?.[area],level=store?.info?.basic?.api_level,nodeData=map?.nodes?.[node.id];
+  if(area==='5-5')return southernDistribution(node,stage,level);
   const incoming=nodeData?.incoming?.[from]||nodeData;
   const specific=(incoming?.strata||[]).filter(s=>Number.isInteger(level)&&level>=s.minHqLevel&&level<=s.maxHqLevel&&
     Array.isArray(s.rows)&&s.rows.reduce((sum,row)=>sum+row.count,0)>=100)

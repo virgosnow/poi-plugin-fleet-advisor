@@ -102,4 +102,25 @@ function propose(store,scheme,inventory,profile,heldSlots,limit){
     .concat(best,candidates).filter((c,i,a)=>a.findIndex(p=>JSON.stringify(p.scheme)===JSON.stringify(c.scheme))===i).slice(0,limit);
   perf.count('loadout.auxiliary.proposed',result.length);return result;
 }
-module.exports={auxiliaryVariants};
+// Against the P-node opening torpedo, a carrier can trade its ordinary AA
+// gun for a large bulge. Compare one complete alternative, not a score bonus.
+function carrierBulges(store,scheme,inventory,heldSlots=[]){
+  const used=new Set(scheme.ships.flatMap(e=>e.slots.concat(e.ex)));
+  const stock=inventory.filter(i=>i.master.api_type[2]===28&&!used.has(i.id))
+    .sort((a,b)=>b.master.api_souk-a.master.api_souk||a.id-b.id);
+  if(!stock.length)return null;
+  let changed=false;
+  const ships=scheme.ships.map(entry=>{
+    const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id];
+    if(![11,18].includes(master.api_stype)||ship.api_slot_ex===0||heldSlots.some(h=>h?.id===entry.id&&h.keep?.ex))return entry;
+    const old=store.const.$equips[store.info.equips[entry.ex]?.api_slotitem_id];
+    if(entry.ex>0&&(old?.api_type?.[2]!==21||!old.api_name||old.api_name.includes('噴進砲改二')))return entry;
+    const item=stock.find(i=>{
+      try{return !used.has(i.id)&&canEquip(store,entry.id,i.id,'ex');}catch(_){return false;}
+    });
+    if(!item)return entry;
+    changed=true;used.add(item.id);return {...entry,ex:item.id};
+  });
+  return changed?{...scheme,ships}:null;
+}
+module.exports={auxiliaryVariants,carrierBulges};

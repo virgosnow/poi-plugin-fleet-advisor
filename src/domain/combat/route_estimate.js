@@ -47,10 +47,10 @@ function nodeScenarioSeed(seed,sample,node){
 // Mixed encounters trade submarine suppression and evasion against surface
 // damage. Compare a small, independently seeded set instead of assuming one
 // formation for every fleet. Counts are an internal decision aid, not odds.
-function chooseMixedFormation(prep,{fuel=1,ammo=1,nodeId='',target=false,withFormation}={}){
+function chooseMixedFormation(prep,{fuel=1,ammo=1,nodeId='',target=false,withFormation,reservedFormation}={}){
   if(prep.kind!=='battle'||prep.combined||prep.allies.length<4||prep.special||
     !prep.foes.some(e=>e.submarine)||!prep.foes.some(e=>!e.submarine))return prep;
-  const candidates=['doubleLine','lineAbreast','lineAhead'].map(formation=>{
+  const candidates=['doubleLine','lineAbreast','lineAhead'].filter(f=>f!==reservedFormation).map(formation=>{
     const candidate=withFormation?withFormation(formation):{...prep,ownFormation:formation};
     const plan=battle.scenarioPlan(candidate);
     let score=0;
@@ -310,6 +310,9 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   const map=routeData.getEncounter(profile.area);
   const special=battle.deriveFleetSpecial(store,scheme.ships);
   const specialReady=special.status!=='unknown'&&special.available===true;
+  // On the 5-5 Boss journey the first surface battle is not the objective.
+  // Keep the once-per-sortie salvo for S, including on the two-night route.
+  const reserveSalvo=profile.area==='5-5'&&chosen.path.nodes.at(-1)==='S'&&profile.targetNodes?.includes('S');
   const nightContact=require('./practice_night_contact').friendly(store,scheme);
   const projected=scheme.ships.map(entry=>require('../fleet/fleet_metrics').projectShip(store,entry.id,{slots:entry.slots,ex:entry.ex}));
   const observation=require('./carrier_cutin').createContext(store,projected,profile,{airReference:reference,airEstimate});
@@ -373,7 +376,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     const prep=battle.prepareBattle(fleet,formation.ships,{kind:node.kind,area:profile.area,nodeId:node.id,projected,
       escort:formation.escort,enemyFormation:enemyFormation(formation,fleet,node.kind),ownAir,ownAirSecond,enemyAir,ownNight,ownSpotting,hitModel:'route',includeNight,ground,
       ...(['aerialRaid','aerialCombat'].includes(node.kind)?{ownFormation:airFormation(fleet.length)}:
-        specialReady&&!ground&&['battle','nightBattle'].includes(node.kind)&&allEnemies.some(e=>e.kind==='surface')?
+        specialReady&&(!reserveSalvo||node.id==='S')&&!ground&&['battle','nightBattle'].includes(node.kind)&&allEnemies.some(e=>e.kind==='surface')?
           {special,ownFormation:special.formation}:{})});
     // Resolve per-formation aircraft only where enemy day specials can occur.
     // Unknown identities/slots leave the special unmodelled, not guaranteed
@@ -468,6 +471,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       if(!prep.special){
         const original=prep;
         prep=chooseMixedFormation(original,{fuel:supply.fuel??1,ammo:Math.min(1,remainingAmmo*2),nodeId:node.id,target:node.target,
+          reservedFormation:reserveSalvo&&specialReady&&!node.target?special.formation:undefined,
           withFormation:ownFormation=>{
             const candidate={...original,ownFormation,formationCompared:true,
               reasons:original.reasons.filter(r=>!r.startsWith('己方阵形尚未选择')),
@@ -504,7 +508,8 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
           alternatives.push({count:row.count,formation:row.formation,prep:alternative,enemies:value.allEnemies});
           for(const reason of alternative.reasons)warnings.add(`${id} 点：${reason}`);
         }
-        warnings.add(`${id} 点敌编成和阵形按 KCNav 击破后司令部 ${distribution.range} 级的 ${distribution.total} 条上报记录抽样；不代表官方概率`);
+        const period={before:'削减期',beforeClear:'击破前',final:'斩杀期',after:'击破后'}[distribution.sampleStage??'after'];
+        warnings.add(`${id} 点敌编成和阵形按 KCNav ${period}司令部 ${distribution.range} 级的 ${distribution.total} 条上报记录抽样；不代表官方概率`);
       }
       const enemies=distribution?[...new Map(allEnemies.concat(alternatives.flatMap(row=>row.enemies)).map(enemy=>[enemy.apiId,enemy])).values()]:allEnemies;
       for(const variant of alternatives){

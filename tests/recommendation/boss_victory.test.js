@@ -33,6 +33,37 @@ test('the Boss rank follows the selected map, node and gauge, with S as the defa
 const candidate=(name,ids,slots,probability=1)=>({name,row:{
   scheme:{fleet:1,ships:ids.map((id,i)=>({id,slots:[slots[i]],ex:-1}))},route:{probability}}});
 
+test('5-5 retains one executable salvo outfit behind a higher ranked fleet',()=>{
+  const rows=[1,2,3,4].map(id=>candidate('search',[id],[11]).row);
+  rows[0].route.area='5-5';
+  for(const [i,r] of rows.entries())r.scores={specialAttack:{bonus:i*300}};
+  const select=()=>reserveFits(rows,rows[0],r=>r!==rows[3]).map(f=>f.scheme.ships[0].id);
+  assert.deepEqual(select(),[2,3]);
+  rows[0].route.area='5-4';assert.deepEqual(select(),[2]);
+});
+
+test('P-node carrier armor replaces only unlocked ordinary guns using distinct allowed bulges',()=>{
+  const {carrierBulges}=require('../../src/recommendation/loadout/auxiliary_refinement');
+  const store=require('../helpers/workbench_fixture')();store.const.$exslotEquips=[28];
+  const scheme={fleet:1,ships:[1,2,3,4,5,6].map(id=>({id,slots:[-1,-1],ex:100+id}))};
+  for(const {id,ex} of scheme.ships){
+    store.info.ships[id].api_slot_ex=id===3?0:-1;
+    store.const.$ships[id].api_stype=id===6?9:id===5?11:18;
+    store.const.$equipShip[id]={api_equip_type:{28:null}};
+    store.info.equips[ex]={api_id:ex,api_slotitem_id:ex};
+    store.const.$equips[ex]={api_name:id===4?'12cm30連装噴進砲改二':'機銃',api_type:[0,0,21]};
+  }
+  const stock=[201,202,203].map(id=>{
+    store.info.equips[id]={api_id:id,api_slotitem_id:id};
+    const master=store.const.$equips[id]={api_type:[0,0,28],api_souk:9};
+    return {id,master};
+  });
+  const held=[null,{id:2,keep:{ex:true}}];
+  assert.deepEqual(carrierBulges(store,scheme,stock,held).ships.map(e=>e.ex),[201,102,103,104,202,106]);
+  assert.equal(carrierBulges(store,scheme,[],held),null);
+  assert.deepEqual(scheme.ships.map(e=>e.ex),[101,102,103,104,105,106]);
+});
+
 test('all routes finish each Boss stage together and receive only their own matches in the original order',()=>{
   const {finishRoutes,runVictoryBatch}=require('../../src/recommendation/boss_victory');
   function* route(id,stages){

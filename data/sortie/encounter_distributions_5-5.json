@@ -1,0 +1,83 @@
+{
+  "area": "5-5",
+  "retrieved": "2026-12-21",
+  "source": "https://tsunkit.net/api/routing/maps/5-5/nodes/{node}/enemycomps",
+  "reference": "https://tsunkit.net/nav/5-5",
+  "start": "2026-05-30",
+  "end": "2026-12-20",
+  "description": "KCNav player reports after the 2026-05-29 change; ordered main fleet IDs, formation and battle counts, no escorts. Observed frequencies only; submission and selection bias apply. Each count column is a separate HQ bracket, not a per-level probability.",
+  "stageNote": "P uses all uncleared reports for both before and final: the 110-119 final subset alone has only 98 reports. S separates 2-5 remaining kills from 1. Cleared reports are separate at both nodes.",
+  "strata": [
+    {"minHqLevel":110,"maxHqLevel":119},
+    {"minHqLevel":120,"maxHqLevel":120}
+  ],
+  "nodes": {
+    "P": {
+      "beforeClear": {
+        "query": "cleared=0",
+        "totals": [775,2800],
+        "rows": [
+          {"ids":[1561,1591,1577,1577,1577,1577],"formation":1,"counts":[51,171]},
+          {"ids":[1561,1529,1591,1577,1577,1577],"formation":1,"counts":[65,249]},
+          {"ids":[1561,1529,1591,1577,1577,1577],"formation":2,"counts":[45,166]},
+          {"ids":[1561,1529,1529,1591,1577,1577],"formation":1,"counts":[112,464]},
+          {"ids":[1561,1529,1529,1591,1577,1577],"formation":2,"counts":[78,295]},
+          {"ids":[1562,1529,1529,1554,1577,1577],"formation":1,"counts":[135,461]},
+          {"ids":[1562,1529,1529,1591,1577,1577],"formation":2,"counts":[84,284]},
+          {"ids":[1562,1595,1595,1591,1577,1577],"formation":1,"counts":[126,423]},
+          {"ids":[1562,1595,1595,1591,1577,1577],"formation":2,"counts":[79,287]}
+        ]
+      },
+      "after": {
+        "query": "cleared=1",
+        "totals": [136,173],
+        "rows": [
+          {"ids":[1561,1591,1577,1577,1577,1577],"formation":1,"counts":[10,9]},
+          {"ids":[1561,1529,1591,1577,1577,1577],"formation":1,"counts":[14,22]},
+          {"ids":[1561,1529,1591,1577,1577,1577],"formation":2,"counts":[10,7]},
+          {"ids":[1561,1529,1529,1591,1577,1577],"formation":1,"counts":[22,32]},
+          {"ids":[1561,1529,1529,1591,1577,1577],"formation":2,"counts":[16,11]},
+          {"ids":[1562,1529,1529,1554,1577,1577],"formation":1,"counts":[17,22]},
+          {"ids":[1562,1529,1529,1591,1577,1577],"formation":2,"counts":[12,17]},
+          {"ids":[1562,1595,1595,1591,1577,1577],"formation":1,"counts":[23,32]},
+          {"ids":[1562,1595,1595,1591,1577,1577],"formation":2,"counts":[12,21]}
+        ]
+      }
+    },
+    "S": {
+      "before": {
+        "query": "cleared=0&minGaugeLevel=2&maxGaugeLevel=5",
+        "totals": [1233,7607],
+        "rows": [
+          {"ids":[1548,1579,1591,1577,1577,1577],"formation":2,"counts":[105,770]},
+          {"ids":[1548,1579,1591,1577,1577,1577],"formation":3,"counts":[191,1157]},
+          {"ids":[1565,1548,1595,1577,1577,1531],"formation":3,"counts":[192,1166]},
+          {"ids":[1565,1565,1548,1577,1577,1531],"formation":3,"counts":[319,1948]},
+          {"ids":[1548,1562,1562,1591,1577,1577],"formation":2,"counts":[117,765]},
+          {"ids":[1548,1562,1562,1577,1577,1531],"formation":1,"counts":[309,1801]}
+        ]
+      },
+      "final": {
+        "query": "cleared=0&minGaugeLevel=1&maxGaugeLevel=1",
+        "totals": [238,1825],
+        "rows": [
+          {"ids":[1548,1579,1591,1577,1577,1577],"formation":2,"counts":[25,213]},
+          {"ids":[1548,1579,1591,1577,1577,1577],"formation":3,"counts":[41,247]},
+          {"ids":[1565,1548,1595,1577,1577,1531],"formation":3,"counts":[50,277]},
+          {"ids":[1565,1565,1548,1577,1577,1531],"formation":3,"counts":[54,454]},
+          {"ids":[1548,1562,1562,1591,1577,1577],"formation":2,"counts":[22,194]},
+          {"ids":[1548,1562,1562,1577,1577,1531],"formation":1,"counts":[46,440]}
+        ]
+      },
+      "after": {
+        "query": "cleared=1",
+        "totals": [368,1643],
+        "rows": [
+          {"ids":[1579,1562,1577,1577,1577,1577],"formation":3,"counts":[113,459]},
+          {"ids":[1565,1528,1562,1577,1577,1533],"formation":3,"counts":[125,552]},
+          {"ids":[1562,1543,1579,1577,1577,1533],"formation":2,"counts":[130,632]}
+        ]
+      }
+    }
+  }
+}

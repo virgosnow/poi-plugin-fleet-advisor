@@ -12,7 +12,7 @@ const {aviationBattleshipLoadouts}=require('./loadout/aviation_fitting');
 const {reconSurvivalLoadout}=require('./loadout/aircraft_survival');
 const {routeGroundTargets}=require('../domain/combat/installation_attack');
 const {nightLoadout}=require('./loadout/night_equipment');
-const {auxiliaryVariants}=require('./loadout/auxiliary_refinement');
+const {auxiliaryVariants,carrierBulges}=require('./loadout/auxiliary_refinement');
 const {hasRedundantCargo}=require('./loadout/boss_fitting');
 const {gearShortlist,reserveForRoutes,hullShortlist,adaptiveShortlist,strongestHullFit}=require('./gear_shortlist');
 const {jetLoadouts}=require('./loadout/jet_fitting');
@@ -1811,6 +1811,12 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       }
       for(const fit of fits){
         const candidate=finalist(fit);if(candidate)finalists.push(candidate);
+      }
+      if(area==='5-5'&&row.selectedPath.includes('P')){
+        const stock=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
+        const scheme=carrierBulges(store,row.scheme,stock,args.heldSlots);
+        const armored=scheme&&finalist({name:'carrier-bulges',scheme});
+        if(armored)finalists.push(armored);
       }
       // On routes with known installations, compare restrained one-ship
       // surface refits with the installation-focused candidates on the same

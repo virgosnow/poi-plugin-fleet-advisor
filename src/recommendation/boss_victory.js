@@ -48,6 +48,14 @@ function reserveFits(viable,ordinary,executable){
     if(candidate&&!Array.from(fits.values()).some(fit=>fitKey(fit.scheme)===fitKey(candidate.scheme)))
       fits.set(name,{name,scheme:candidate.scheme});
   }
+  // Air-first search can leave a 5-5 salvo fleet behind several near-identical
+  // carrier or floatplane fits. Give it an actual trial before ruling it out.
+  if(ordinary.route?.area==='5-5'){
+    const salvo=viable.filter(r=>r.scores?.specialAttack?.bonus>0)
+      .sort((a,b)=>b.scores.specialAttack.bonus-a.scores.specialAttack.bonus).find(executable);
+    if(salvo&&fitKey(salvo.scheme)!==original&&![...fits.values()].some(f=>fitKey(f.scheme)===fitKey(salvo.scheme)))
+      fits.set('search-salvo',{name:'search-salvo',scheme:salvo.scheme});
+  }
   return [...fits.values()];
 }
 

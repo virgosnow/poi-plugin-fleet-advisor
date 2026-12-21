@@ -59,6 +59,7 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 | `data/sortie/encounter_distributions.json` | [KCNav](https://tsunkit.net/nav/6-4?cleared=1&minHqLevel=110&maxHqLevel=120&start=2020-03-01) 的 6-4 击破后玩家上报战斗数，按舰船 ID、敌阵形、入口和等级区间汇总；取得日期、过滤条件和计数保留于数据文件。频率是观察样本而非官方概率，可能存在投稿和时期偏差 |
 | `src/domain/routes/saury.js` | [2026 秋刀鱼渔场与编成](https://zekamashi.net/kancolle-kouryaku/sannma2026-drop-hensei/)的已记录节点；装备与舰种参考[日文 Wiki 秋刀鱼祭](https://wikiwiki.jp/kancolle/アイテム/期間限定収集イベント/鎮守府秋刀魚祭り2026)，不将资料中的未确认掉率作为已知数值 |
 | `data/saury_cell_routes.json` | 十四个渔场海域的 API 路段到节点映射取自 [poi-plugin-yulaiyulai 1.4.1](https://www.npmjs.com/package/poi-plugin-yulaiyulai/v/1.4.1) 的地图数据；MIT License，Copyright (c) 2026 poi-plugin-yulaiyulai contributors，全文见 [SAURY_CELL_LICENSE](data/SAURY_CELL_LICENSE) |
+| `data/sortie/encounter_distributions_5-5.json` | [KCNav 5-5](https://tsunkit.net/nav/5-5) P、S 点敌方舰序与阵形的匿名汇总计数；按司令部等级、血条阶段分层。日期和查询参数保留在文件内，不含个人出击记录，不代表官方概率。 |
 | `data/sortie/encounters/*.json` | [日文 Wiki](https://wikiwiki.jp/kancolle/)敌编成及血条，保留中文 Wiki 交叉核对 |
 | `data/sortie/enemy_catalog.json` | 敌舰身份、装备与属性资料；部分搭载按 [KCNav](https://tsunkit.net/nav) 公开上报的首轮敌机数、[游戏装备主数据](https://api.kcwiki.moe/start2)和[制空権シミュレータ](https://noro6.github.io/kc-web/)的[搭载](https://noro6.net/kc-web-data/master.json)及[编成](https://noro6.net/kc-web-data/cells.json)核对。仅保留必要事实、匿名计数及推算依据，不含原始战报或第三方数据库；见[制空证据与复算](data/sortie/README.md#制空证据与复算) |
 | `data/sortie/enemy_equipment.json` | [日文 Wiki 敌方装备表](https://wikiwiki.jp/kancolle/敵艦船#enemy_weapon)的装备分类、属性与射程，保留来源和原文哈希 |
