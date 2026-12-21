@@ -1697,9 +1697,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const stockFull=showFishing&&sauryRegistry.inventory(store)>=99;
     const sauryPoints=showFishing?new Map(fishingReferences(area,fishingData?.field,fishingData?.error)
       .map(point=>[point.node,sauryPointTooltip(point,stockFull)])):null;
-    const ownFormations=kind==='normal'&&selectedRoute&&arrival.usable&&!applyDisabled&&!preselecting&&
+    const mapOrders=kind==='normal'&&selectedRoute&&arrival.usable&&!applyDisabled&&!preselecting&&
       !conditionsChanged&&expiredReport.current!==report&&finalReading(combat)?
-      mapLocalization.ownFormations(combat,verifiedPaths):null;
+      mapLocalization.nodeOrders(combat,verifiedPaths):null;
     const combatTier=renderCombatBalance.renderTier(h,combat);
     const showCombatDetails=combatDetailsOpen&&!!combatTier;
     const previewCombatDetails=!!combatTier&&!showCombatDetails&&!!combat?.diagnostics;
@@ -1752,7 +1752,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           kind==='expedition'?stableResult('expedition',expeditionView.overview({mission,master:store.const.$missions?.[missionId],missionMasters:store.const.$missions,missionProgress:store.expeditionProgress,fleets:store.info.fleets,useItems:store.const.$useitems,expedition,rate,income,goal,forecast:expedition?data?.supportForecast:null,hasShips:rows.length>0,incomeUnit,onIncomeUnitChange:setIncomeUnit,onMissionChange:value=>changeMission(value,{preserveDraft:true}),disabled,canAutoSupply})):
           h(React.Fragment,null,h('section',{className:'paa-wb-map-section','aria-label':t('海域地图与攻略进度')},
             h('button',{type:'button',className:'paa-map-focus-summary',disabled,onClick:()=>setMapExpanded(true)},t('{area} 海域地图',{area})),
-            routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases,FlightLayer,airstrikePreview:mapExpanded?null:strike,sauryPoints,threatNodes,ownFormations}),
+            routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases,FlightLayer,airstrikePreview:mapExpanded?null:strike,sauryPoints,threatNodes,...mapOrders}),
             baseStrips||progress||fishingHistory?h('div',{className:'paa-wb-progress-reveal'},
               h('div',{className:'paa-wb-progress-list','aria-label':t('海域攻略进度'),'data-has-current':progress?.some(gauge=>gauge.isCurrent)},
                 ...(baseStrips?[baseStrips]:[]),...(progress||[]).map(gauge=>{const display=gaugeDisplay(gauge);return h('div',{key:gauge.node,className:'paa-wb-progress','data-state':gauge.state,'aria-current':gauge.isCurrent?'step':undefined},
@@ -1863,7 +1863,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onNode:selectMapNode,onBackground:()=>selectMapNode(null),disabled,
           onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,
           idSuffix:'-expanded',compact:true,fixedNodes:true,showDetails:!!nodeId,nodePopup:true,showPaths:false,enemyEquipmentIndex,
-          airbases:mapAirbases,FlightLayer,airstrikePreview:strike,sauryPoints,threatNodes,ownFormations,equipmentIcon:EquipmentIcon,formationIndex:mapFormationIndex,onFormationIndex:setMapFormationIndex,
+          airbases:mapAirbases,FlightLayer,airstrikePreview:strike,sauryPoints,threatNodes,...mapOrders,equipmentIcon:EquipmentIcon,formationIndex:mapFormationIndex,onFormationIndex:setMapFormationIndex,
           enemyPortrait:enemy=>portrait({name:enemy.name,portrait:V.portraitUrl(store,enemy.apiId)})}),
         baseStrips&&fishingHistory?h('div',{className:'paa-map-dialog-gauges'},baseStrips,fishingHistory):baseStrips||fishingHistory):null,
       noPlan?h('dialog',{ref:noPlanDialog,className:'paa-wb-no-plan-dialog','aria-labelledby':'paa-wb-no-plan-title','aria-describedby':'paa-wb-no-plan-message',

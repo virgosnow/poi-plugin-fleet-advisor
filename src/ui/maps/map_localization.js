@@ -39,27 +39,41 @@ function airState(value){
   return t('map.predictedAir',{state:t(match[1])+(match[2]?'～'+t(match[2]):'')});
 }
 // The top-level rows describe only the representative path, not every branch.
-function ownFormations(combat,paths){
+function nodeOrders(combat,paths){
   const {nodes,branches,representativePath}=combat.diagnostics||{};
   const readings=branches?.length?branches:[{path:representativePath||combat.path||(paths.length===1?paths[0]:null),formations:nodes}];
-  const byNode=new Map(),labels=new Map();
+  const byNode=new Map(),ownFormations=new Map(),smokeHints=new Map();
   for(const {path,formations} of readings){
     if(!Array.isArray(path)||!Array.isArray(formations))continue;
     const source=path.join('→');
     if(!paths.some(p=>p.join('→')===source))continue;
-    for(const {id,ownFormation} of formations){
+    for(const {id,ownFormation,kind,smoke} of formations){
       const key=`map.formation.${ownFormation}`;
       if(!path.includes(id)||!Object.hasOwn(catalog.zhCN,key))continue;
       if(!byNode.has(id))byNode.set(id,new Map());
-      byNode.get(id).set(source,t(key));
+      // A prepared raid-only forecast can still give formation advice, never smoke.
+      byNode.get(id).set(source,{formation:t(key),smoke:combat.status==='estimated'&&kind!=='unknown'?smokeHint(smoke):null});
     }
   }
   for(const [id,choices] of byNode){
-    const shared=choices.size===paths.filter(path=>path.includes(id)).length&&new Set(choices.values()).size===1;
-    const formation=shared?choices.values().next().value:[...choices].map(([path,name])=>`${name}（${path}）`).join('／');
-    labels.set(id,t('map.ownFormation',{formation}));
+    const count=paths.filter(path=>path.includes(id)).length;
+    const shared=rows=>rows.length===count&&new Set(rows).size===1;
+    const names=[...choices.values()].map(row=>row.formation);
+    const formation=shared(names)?names[0]:[...choices].map(([path,row])=>`${row.formation}（${path}）`).join('／');
+    ownFormations.set(id,t('map.ownFormation',{formation}));
+    const smoke=[...choices].filter(([,row])=>row.smoke);
+    if(smoke.length)smokeHints.set(id,shared(smoke.map(([,row])=>row.smoke))?smoke[0][1].smoke:
+      smoke.map(([path,row])=>`${path}：${row.smoke}`).join('\n'));
   }
-  return labels;
+  return {ownFormations,smokeHints};
+}
+function ownFormations(combat,paths){return nodeOrders(combat,paths).ownFormations;}
+function smokeHint(smoke){
+  const {rate,layers}=smoke||{};
+  if(!(rate>0)||!Array.isArray(layers)||layers.length!==3||![rate,...layers].every(p=>Number.isFinite(p)&&p>=0&&p<=1)||
+    Math.abs(layers[0]+layers[1]+layers[2]-rate)>1e-8)return null;
+  const [total,one,two,three]=[rate,...layers].map(p=>`${Math.round(p*1000)/10}%`);
+  return t('map.smoke',{rate:total,one,two,three});
 }
 function enemyName(enemy){
   const original=enemy?.name||'',id=Number(enemy?.apiId),entry=enemiesById.get(id);
@@ -72,4 +86,4 @@ function enemyName(enemy){
     getLocale()==='zh-TW'?(enemyNamesTW[String(id)]||original):original;
 }
 function airbaseName(base){return base?.nameIsFallback?t('map.airbaseName',{number:base.id}):base?.name||'';}
-module.exports={routeName,arrivalMessage,phaseLabel,airState,ownFormations,enemyName,airbaseName};
+module.exports={routeName,arrivalMessage,phaseLabel,airState,ownFormations,nodeOrders,enemyName,airbaseName};

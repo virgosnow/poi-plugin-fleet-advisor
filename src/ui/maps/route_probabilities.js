@@ -195,10 +195,10 @@ function probabilityLeader(connector,rect,nodes,others,width,height,routes=[],ow
 
 // Screen-space placement keeps type legible at both map sizes. Candidate
 // offsets stay beside the same line and avoid node circles and earlier labels.
-function placeProbabilityLabels({labels,nodes,routes=[],width,height,scale=1,real=false,compact=false,fixedNodes=false}){
+function placeProbabilityLabels({labels,nodes,badges=[],routes=[],width,height,scale=1,real=false,compact=false,fixedNodes=false}){
   if(!(scale>0))return [];
   const circles=nodes.map(node=>({x:node.x*scale,y:node.y*scale,
-    radius:nodeRadius(node,real,compact,fixedNodes,scale)}));
+    radius:nodeRadius(node,real,compact,fixedNodes,scale)})).concat(badges);
   const screenRoutes=routes.map(route=>({...route,key:routeKey(route.key),points:route.points.map(p=>p.map(n=>n*scale))}));
   const placed=[],choices=[];
   for(const label of labels){
@@ -292,6 +292,13 @@ function placeProbabilityLabels({labels,nodes,routes=[],width,height,scale=1,rea
 function layoutProbabilityLabels(svg,layout,compact=false,fixedNodes=false){
   const elements=Array.from(svg.querySelectorAll('.paa-map-probability'));if(!elements.length)return;
   const matrix=svg.getScreenCTM(),scale=matrix&&Math.hypot(matrix.a,matrix.b);if(!(scale>0))return;
+  // Badge transforms already include the fixed-size node and minimum readable
+  // badge scales. Remove the viewport offset, not these screen-space scales.
+  const badges=[];
+  for(const badge of svg.querySelectorAll('[data-badge-radius]')){
+    const m=badge.getScreenCTM?.();if(!m)continue;
+    badges.push({x:m.e-matrix.e,y:m.f-matrix.f,radius:Number(badge.dataset.badgeRadius)*Math.hypot(m.a,m.b)});
+  }
   const rendered=Array.from(svg.querySelectorAll('.paa-map-node'));
   const nodes=layout.nodes.map((node,i)=>({...node,active:rendered[i]?
     rendered[i].classList.contains('active'):true}));
@@ -305,11 +312,11 @@ function layoutProbabilityLabels(svg,layout,compact=false,fixedNodes=false){
   });
   const routes=routeObstacles(layout);
   const key=JSON.stringify([layout.width,layout.height,scale,layout.real,compact,fixedNodes,labels,
-    nodes.map(({id,x,y,boss,active})=>({id,x,y,boss,active})),routes]);
+    nodes.map(({id,x,y,boss,active})=>({id,x,y,boss,active})),badges,routes]);
   let placed=placementCache.get(key);
   if(placed){placementCache.delete(key);placementCache.set(key,placed);}
   else{
-    placed=placeProbabilityLabels({labels,nodes,routes,width:layout.width,height:layout.height,
+    placed=placeProbabilityLabels({labels,nodes,badges,routes,width:layout.width,height:layout.height,
       scale,real:layout.real,compact,fixedNodes});
     placementCache.set(key,placed);
     if(placementCache.size>PLACEMENT_CACHE_LIMIT)placementCache.delete(placementCache.keys().next().value);

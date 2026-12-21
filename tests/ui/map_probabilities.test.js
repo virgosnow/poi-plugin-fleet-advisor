@@ -116,6 +116,23 @@ test('shared SVG resize callback preserves screen scale across small and expande
   scale=0;assert.doesNotThrow(()=>layoutProbabilityLabels(svg,layout,true,true));
 });
 
+test('rendered badge transforms displace cached probabilities on both maps and clear on removal',()=>{
+  const scale=.75,offset={e:53,f:97},dataset={edge:'A>B',probabilityX:'200',probabilityY:'120',probabilityWidth:'30',
+    probabilityHeight:'20',probabilityDx:'1',probabilityDy:'0',probabilityGeometry:'true'};
+  const attrs={},element={dataset,setAttribute:(name,value)=>{attrs[name]=value;},querySelector:()=>null};
+  const center=()=>{const [x,y]=attrs.transform.match(/-?\d+(?:\.\d+)?/g).map(Number);return {x:x*scale,y:y*scale,width:30,height:20};};
+  let marks=[];
+  const svg={getScreenCTM:()=>({a:scale,b:0,...offset}),querySelectorAll:selector=>
+    selector==='.paa-map-probability'?[element]:selector==='[data-badge-radius]'?marks:[]};
+  for(const fixed of [true,false]){
+    const draw=()=>layoutProbabilityLabels(svg,{width:400,height:240,nodes:[],edges:[]},true,fixed);
+    draw();const initial=center();
+    marks=[{dataset:{badgeRadius:'1.4'},getScreenCTM:()=>({a:7,b:0,e:initial.x+offset.e,f:initial.y+offset.f})}];
+    draw();assert(!circleOverlap(center(),initial,1.4*7));assert.equal(attrs['data-mode'],'callout');
+    marks=[];draw();assert.deepEqual(center(),initial);
+  }
+});
+
 test('both map and result transitions reproject existing labels and lay out once after settling',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   const {mapGeometryRef}=require('../../src/ui/maps/route_preview');

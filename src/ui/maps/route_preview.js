@@ -62,20 +62,30 @@ const compactMarker=(h,{x,y,radius,kind,letter=false})=>{
   ];
 };
 const compactRadius=(onRoute,real,largeSymbol=false)=>onRoute?(real?44:16):largeSymbol?(real?30.5:11):(real?14:6);
-function nodeBadges(h,{node,radius,onRoute,strikes,sauryTip,selected}){
-  if(!strikes.length&&!sauryTip)return null;
+// A billowing plume with a curled tail and low drifting wisps, drawn in badge units.
+const smokeGlyph=(h,tip)=>h('g',{className:'paa-map-smoke-marker',role:'img','aria-label':tip,'data-tooltip':tip,
+  transform:'scale(.1)'},
+  h('rect',{x:-12,y:-11,width:24,height:22,rx:9,fill:'#263849',stroke:'#c0d9ed',strokeWidth:1.4}),
+  h('path',{fill:'#f6fbff',d:'M-6 6 C-8 1 1 2 -3 -1 C-9 0 -10 -6 -5 -6 C-4 -10 2 -10 3 -7 C10 -9 11 -1 6 -1 C5 4 -4 2 -6 6 Z'}),
+  h('path',{fill:'none',stroke:'#b9d5ea',strokeWidth:2,strokeLinecap:'round',d:'M-2 5 Q1 3 4 4 T9 3 M-7 8 Q-4 6 0 7 T5 7'}));
+function nodeBadges(h,{node,radius,onRoute,strikes,sauryTip,smoke,selected}){
+  if(!strikes.length&&!sauryTip&&!smoke)return null;
   const marks=strikes.map(({base})=>({key:base.id,icon:airstrike.badge(h,{id:base.id,selected:base.id===selected})}));
   if(sauryTip)marks.splice(1,0,{key:'fish',icon:h('g',{className:'paa-map-saury-marker',role:'img','aria-label':sauryTip,'data-tooltip':sauryTip},
     h('circle',{className:'paa-saury-badge',r:1}),...sauryGlyph(h),
     h('circle',{className:'paa-saury-hit',r:1.2,style:{fill:'transparent',stroke:'none',pointerEvents:'all'}}))});
-  // Coordinates are badge radii. Leave clearance for the wider numbered plane.
+  if(smoke)marks.push({key:'smoke',icon:smokeGlyph(h,smoke)});
+  // Coordinates are badge radii. A fifth badge gets its own space above the
+  // letter, with the upper two (including the wide plane) spread to the sides.
   const unit=radius*(onRoute?.48:.85),corner=.90*radius/unit;
   const x=strikes.length?Math.max(corner,1.52):corner,y=strikes.length?Math.max(corner,1.2):corner;
-  const anchors=marks.length===1?[[x,-y]]:[[-x,-y],[x,-y],
-    ...(marks.length===3?[[0,radius/unit+.65]]:[[-x,y],[x,y]])];
+  const anchors=marks.length===5?[[-2.8,-y],[2.8,-y],[-x,y],[x,y],[0,-radius/unit-.85]]:
+    marks.length===1?[[x,-y]]:[[-x,-y],[x,-y],
+    ...(marks.length===3?[[0,radius/unit+.85]]:[[-x,y],[x,y]])];
   return h('g',{className:'paa-map-node-badges',transform:`translate(${node.x} ${node.y}) scale(${unit})`},
-    h('g',{'data-strike-size':strikes.length?true:undefined},...marks.map(({key,icon},i)=>
-      h('g',{key,transform:`translate(${anchors[i][0]} ${anchors[i][1]})`},icon))));
+    h('g',{'data-strike-size':strikes.length||smoke?true:undefined},...marks.map(({key,icon},i)=>
+      h('g',{key,'data-badge-radius':key==='fish'?1.2:key==='smoke'?1.4:1.5,
+        transform:`translate(${anchors[i][0]} ${anchors[i][1]})`},icon))));
 }
 function nodeLayers(nodes,active,tracks,renderNode){
   if(!tracks)return nodes.map(renderNode);
@@ -188,7 +198,7 @@ const nodePopoverRef=focus=>{
 
 module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,disabled,
   mapMode='actual',zoomed=false,onMode,onZoom,onExpand,onPreviousRoute,onNextRoute,idSuffix='',onAssetError,assetError,mapAsset,compact=false,fixedNodes=false,showDetails=true,nodePopup=false,enemyPortrait,showPaths=true,onBackground,textOnly=false,
-  airbases=[],airstrikePreview,FlightLayer,sauryPoints,threatNodes,ownFormations,equipmentIcon,enemyEquipmentIndex,formationIndex=0,onFormationIndex}){
+  airbases=[],airstrikePreview,FlightLayer,sauryPoints,threatNodes,ownFormations,smokeHints,equipmentIcon,enemyEquipmentIndex,formationIndex=0,onFormationIndex}){
   const compactColors={battle:'#ff767b',nightBattle:'#b180ed',asw:'#ff767b',aerialCombat:'#ff767b',aerialRaid:'#ff767b',airRecon:'#b8d16b',resources:'#9bd65c',whirlpool:'#d2baff',noBattle:'#53c9ee',activeBranch:'#53c9ee',start:'#53c9ee',unknown:'#d9e1ea'};
   const compactBackgrounds={battle:'#482d38',asw:'#482d38',nightBattle:'#3e2d5c',whirlpool:'#443c5b',aerialCombat:'#253646',aerialRaid:'#3f2d38',resources:'#30472e',airRecon:'#354329',noBattle:'#203e50',activeBranch:'#203e50',start:'#203e50'};
   const nodeColor=(kind,type)=>compact?(compactColors[canonicalKind(kind)]||type.color):type.color;
@@ -214,7 +224,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
   // has a selected node. Keep that selection confined to the enlarged map.
   const focus=textOnly?null:positions.get(nodeId)||(showDetails?(positions.get(threat?.node)||positions.get(path.at(-1))):null);
   const ownFormation=node=>ownFormations&&active.has(node.id)&&['battle','nightBattle','asw','aerialCombat','aerialRaid'].includes(node.kind)?ownFormations.get(node.id):null;
-  const focusFormation=focus&&ownFormation(focus);
+  const focusFormation=focus&&ownFormation(focus),focusSmoke=focusFormation&&smokeHints?.get(focus.id);
   const focusEnemies=focus?.enemyFamilies||focus?.enemies||[];
   const tint=`paa-route-tint-${profile.area||'schematic'}${idSuffix}`;
   const mutedTint=`${tint}-muted`;
@@ -258,6 +268,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
       h('strong',null,focus.id.startsWith('start')?t('出发'):`${t('map.node',{node:focus.id})} · ${focus.boss?t('map.bossBattle'):''}${t(V.nodeKind[focus.kind]||'资料不足')}${focus.target&&!focus.boss?t('map.targetSuffix'):''}`),
       hasLandBase&&!focus.id.startsWith('start')?h('span',{className:'paa-map-node-radius'},t('map.radius',{radius:focusRadius===null?t('待确认'):focusRadius})):null),
     focusFormation?h('strong',{key:'own-formation',className:'paa-map-own-formation'},focusFormation):null,
+    focusSmoke?h('div',{key:'smoke',className:'paa-map-smoke-details'},focusSmoke):null,
     !textOnly&&focusOffRoute?h('span',{key:'off-route',className:'paa-result-warning'},t('此点不在当前路线，基地攻击不会生效')):null,
     !textOnly&&focusedAirbases.length?h('div',{key:'airbases',className:'paa-map-airstrike-details','aria-label':t('攻击此点的基地航空队')},
       h('strong',null,t('基地航空队')),...focusedAirbases.map(({base,waves})=>h('div',{key:base.id,className:'paa-map-airstrike-unit'},
@@ -311,7 +322,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
     h('div',{className:`paa-map-scroll${layout.real?' paa-map-real-scroll':''}${layout.real&&zoomed?' paa-map-pannable':''}`,
       ...mapPan(layout.real&&zoomed)},h('svg',{viewBox:`0 0 ${layout.width} ${layout.height}`,
       width:layout.width,height:layout.height,className:layout.real?`paa-map-real${zoomed?' zoomed':''}`:undefined,
-      ref:compact&&fixedNodes||airTargets.size||profile.edgeProbabilities?.length?mapGeometryRef(layout,compact,fixedNodes):undefined,
+      ref:compact&&fixedNodes||airTargets.size||smokeHints?.size||profile.edgeProbabilities?.length?mapGeometryRef(layout,compact,fixedNodes):undefined,
       role:'group','aria-label':t(layout.real?'实际地图上的推荐路线':'编成路线示意图'),onClick:()=>!disabled&&onBackground?.()},
       layout.real?h('defs',null,h('filter',{id:mutedTint,x:'-10%',y:'-10%',width:'120%',height:'120%',colorInterpolationFilters:'sRGB'},
         h('feColorMatrix',{type:'matrix',values:'0 0 0 0 0.20 0 0 0 0 0.27 0 0 0 0 0.36 0 0 0 1 0'})),
@@ -357,7 +368,8 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
         radiusHint=hasLandBase&&!start?` · ${t('map.radius',{radius:baseRadius===null?t('待确认'):baseRadius})}`:'',
         strikes=airTargets.get(node.id)||[],strikeHint=strikes.length?` · ${strikes.map(({base,waves})=>t('map.baseWave',{base:localized.airbaseName(base),waves:waves.join('、')})).join('、')}${profile.highlightPaths?.length&&!onRoute?t('（不在当前路线）'):''}`:'',
         sauryTip=sauryPoints?.get(node.id),threat=threatNodes?.has(node.id),threatHint=threat?' · '+t('最大威胁'):'',
-        formation=ownFormation(node),formationHint=formation?`\n${formation}`:'';
+        formation=ownFormation(node),smoke=formation&&smokeHints?.get(node.id),
+        formationHint=formation?`\n${formation}${smoke?'\n'+smoke:''}`:'';
         return h('g',{key:node.id,role:textOnly?'img':'button',tabIndex:disabled?-1:0,
         ...markerSize(node),
         'data-kind':node.kind||'unknown','data-boss':boss||undefined,
@@ -385,10 +397,11 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
           h('circle',{r:layout.real?11:8}),
           (boss?bossIcon(h,{x:layout.real?-8:-6,y:layout.real?-8:-6,width:layout.real?16:12,height:layout.real?16:12}):
             icon(h,type,{x:layout.real?-8:-6,y:layout.real?-8:-6,width:layout.real?16:12,height:layout.real?16:12}))):null,
-        nodeBadges(h,{node,radius,onRoute,strikes,sauryTip,selected:airstrikePreview?.id}),
+        compact&&focus===node&&smoke?selectionMarker(h,node,radius,layout.real):null,
+        nodeBadges(h,{node,radius,onRoute,strikes,sauryTip,smoke,selected:airstrikePreview?.id}),
         onRoute&&!compact?h('text',{x:node.x,y:node.y+(layout.real?42:30),textAnchor:'middle',className:'paa-map-kind'},
           node.target?`${boss?'Boss':t('目标')} · ${t(type.label)}`:t(type.label)):null);}),
-      compact&&focus?h('g',{...markerSize(focus)},selectionMarker(h,focus,nodeRadius(focus),layout.real)):null)),
+      compact&&focus&&!focusSmoke?h('g',{...markerSize(focus)},selectionMarker(h,focus,nodeRadius(focus),layout.real)):null)),
       layout.real&&mapAsset&&mapAsset.status!=='ready'?h('div',{className:'paa-map-loading',role:'status'},
         h('span',null,mapAsset.status==='error'?t(mapAsset.message):t('海图加载中…')),
         mapAsset.status==='error'?h('button',{type:'button',disabled,onClick:mapAsset.retry},t('重试')):null):null,

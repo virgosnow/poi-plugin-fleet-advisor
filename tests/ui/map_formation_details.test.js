@@ -236,6 +236,38 @@ test('both map sizes append own formation to hover and keyboard labels without r
   assert(all(details,n=>n.props.role==='tab').length);assert(all(details,n=>n.props.className==='paa-map-airstrike-unit').length);
 });
 
+test('smoke remains identifiable beside fishing and three numbered bases on both maps',()=>{
+  const profile={...previewForMap('6-5'),highlightPaths:[['B','F','I','J','M']]};
+  const tip='建议施放烟幕 · 发动率 80%\n一层 50% · 二层 20% · 三层 10%',hint='我方推荐阵形：单纵阵';
+  profile.highlightPaths[0].push('K');
+  const orders=value=>new Map(['I','C','K'].map(id=>[id,value]));
+  const options={profile,compact:true,nodePopup:true,ownFormations:orders(hint),smokeHints:orders(tip),
+    sauryPoints:new Map([['I','秋刀鱼打捞点']]),threatNodes:new Set(['I']),enemyPortrait:()=>null};
+  const airbases=[1,2,3].map(id=>({id,name:`基地${id}`,targets:['I','I'],slots:[],air:{label:'出击制空',value:'123'}}));
+  const byClass=(tree,cls)=>all(tree,n=>n.props.className===cls);
+  for(const fixedNodes of [false,true])for(let count=0;count<=3;count++){
+    const tree=preview(h,{...options,airbases:airbases.slice(0,count),fixedNodes,textOnly:!fixedNodes,showDetails:false});
+    const node=all(tree,n=>n.props.key==='I'&&n.props.className?.startsWith('paa-map-node '))[0];
+    assert(node.props['aria-label'].includes(tip));assert(node.props['data-tooltip'].includes(hint+'\n'+tip));
+    assert.match(node.props['data-tooltip'],/秋刀鱼打捞点.*最大威胁/);
+    const icons=byClass(tree,'paa-map-smoke-marker');assert.equal(icons.length,1,'only on-route combat nodes');
+    const icon=icons[0];assert.equal(icon.props['data-tooltip'],tip);assert.equal(icon.props['aria-label'],tip);
+    assert(all(icon,n=>n.type==='path').length>=2);assert.equal(byClass(node,'paa-map-airstrike-marker').length,count);
+    const marks=byClass(node,'paa-map-node-badges')[0].children[0].children;
+    assert.equal(marks.length,count+2);
+    const points=marks.map(mark=>mark.props.transform.slice(10,-1).split(' ').map(Number));
+    for(const [i,[x,y]] of points.entries()){
+      assert(Math.hypot(x,y)>2.5,'leave the node letter clear');
+      for(const [a,b] of points.slice(0,i))assert(Math.abs(x-a)>=2.7||Math.abs(y-b)>=2.3);
+    }
+  }
+  const selected=preview(h,{...options,nodeId:'I',airbases,fixedNodes:true,showDetails:true});
+  assert.equal(label(selected,'paa-map-smoke-details'),tip);assert.equal(label(selected,'paa-map-own-formation'),hint);
+  assert.equal(byClass(selected,'paa-map-selection').length,1);
+  assert.equal(byClass(selected,'paa-map-airstrike-unit').length,3);
+  assert.equal(byClass(selected,'paa-map-saury-marker')[0].props['data-tooltip'],'秋刀鱼打捞点');
+});
+
 test('formation tabs switch the entire visible fleet and expose verified HP',()=>{
   const profile=previewForMap('6-4'),rows=nodeFormations('6-4','C');let selected=0;
   const render=()=>preview(h,{profile,nodeId:'C',onNode(){},onBackground(){},compact:true,nodePopup:true,showDetails:true,

@@ -117,6 +117,36 @@ test('own formations translate all five choices and qualify conflicting or incom
   }finally{i18n.setLocale('zh-CN');}
 });
 
+test('smoke uses absolute layer rates, qualifies branch-only orders and never borrows representative smoke',()=>{
+  const paths=[['A','B','D','E'],['A','C','D','E']],smoke={rate:.805,layers:[.4,.305,.1]};
+  const row=(id,reading)=>({id,kind:'battle',ownFormation:'lineAhead',smoke:reading});
+  const branches=paths.map((path,i)=>({path,formations:[row('A',smoke),row('D',i?undefined:smoke),
+    row('E',i?{rate:.805,layers:[0,.805,0]}:smoke)]}));
+  const combat={status:'estimated',diagnostics:{nodes:[row('B',smoke)],representativePath:paths[0],branches}};
+  try{
+    for(const [locale,hint] of [
+      ['zh-CN','建议施放烟幕 · 发动率 80.5%\n一层 40% · 二层 30.5% · 三层 10%'],
+      ['zh-TW','建議施放煙幕 · 發動率 80.5%\n一層 40% · 二層 30.5% · 三層 10%'],
+      ['ja-JP','煙幕展開を推奨 · 発動率 80.5%\n一重 40% · 二重 30.5% · 三重 10%']]){
+      i18n.setLocale(locale);
+      const {ownFormations,smokeHints}=localized.nodeOrders(combat,paths);
+      assert.equal(smokeHints.get('A'),hint);assert(!smokeHints.has('B'));
+      assert.equal(smokeHints.get('D'),'A→B→D→E：'+hint);
+      assert(smokeHints.get('E').startsWith('A→B→D→E：'+hint+'\nA→C→D→E：'));
+      assert.match(smokeHints.get('E'),/0% · .+ 80.5% · .+ 0%$/);
+      assert.doesNotMatch(ownFormations.get('D'),/→/,'smoke differences do not split identical formations');
+      assert(!localized.nodeOrders(combat,[paths[1]]).smokeHints.has('D'));
+    }
+  }finally{i18n.setLocale('zh-CN');}
+  const single=(entry,status='estimated')=>localized.nodeOrders({status,path:paths[0],diagnostics:{nodes:[entry]}},paths).smokeHints;
+  assert.match(single(row('A',smoke)).get('A'),/^A→B→D→E：/);
+  assert.match(single(row('B',{rate:1,layers:[.1,.2,.7]})).get('B'),/发动率 100%/);
+  for(const entry of [row('C',smoke),{...row('B',smoke),ownFormation:'unknown'},{...row('B',smoke),kind:'unknown'},
+    ...[undefined,null,{rate:0,layers:[0,0,0]},{rate:.7,layers:[.3,.2]}, {rate:.7,layers:[.4,.4,.4]}, {rate:.7,layers:[.7,-.1,.1]},
+      {rate:.7,layers:[.7,NaN,0]},{rate:70,layers:[10,20,40]}].map(value=>row('B',value))])assert.equal(single(entry).size,0);
+  assert.equal(single(row('B',smoke),'unknown').size,0);
+});
+
 test('map translation retains combat values, source paths, and game enemy identities',()=>{
   const profile=previewForMap('1-4'),before=JSON.stringify(profile),source=formations.nodeFormations('1-4','H');
   const air=formations.landBaseAirState({power:{min:100,max:100}},{landBaseAirPower:60});

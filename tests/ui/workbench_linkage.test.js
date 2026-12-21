@@ -1121,20 +1121,24 @@ test('only current final forecasts supply map formations, including prepared rai
     h.set('report',W.inspect(h.service,h.store,slots,settings));assert(h.get('report').valid);
   };
   const marker=(tree,role)=>h.find(tree,n=>n.props.role===role&&n.props['aria-label']?.startsWith('C 点')).props;
-  const forecast={status:'estimated',path:['A','C'],samples:1024,diagnostics:{nodes:[{id:'C',ownFormation:'lineAhead'}]}};
+  const smoke={rate:.8,layers:[.5,.2,.1]};
+  const forecast={status:'estimated',path:['A','C'],samples:1024,diagnostics:{nodes:[{id:'C',kind:'battle',ownFormation:'lineAhead',smoke}]}};
   let result=forecast;h.service.getCachedWorkbenchCombat=()=>result;
   select('1-1','boss');h.set('mapExpanded',true);
   const hint=()=>marker(h.render(),'img')['data-tooltip'];
   assert(!h.get('combatDetailsOpen'));assert.match(hint(),/我方推荐阵形：单纵阵/);
-  assert.match(marker(h.render(),'button')['data-tooltip'],/我方推荐阵形：单纵阵/);
+  for(const role of ['img','button'])assert.match(marker(h.render(),role)['data-tooltip'],/我方推荐阵形：单纵阵\n建议施放烟幕 · 发动率 80%/);
   h.set('nodeId','C');const label=()=>h.find(h.render(),n=>n.props.className==='paa-map-own-formation')?.children[0];
-  assert.equal(label(),'我方推荐阵形：单纵阵');
+  const hasSmoke=()=>!!h.find(h.render(),n=>n.props.className==='paa-map-smoke-marker'||n.props.className==='paa-map-smoke-details');
+  assert.equal(label(),'我方推荐阵形：单纵阵');assert(hasSmoke());
+  assert.match(h.find(h.render(),n=>n.props.className==='paa-map-smoke-details').children[0],/一层 50% · 二层 20% · 三层 10%/);
   for(const change of [{samples:256},{status:'unknown'},{status:'pending'},{status:'awaitingCompletion'},{path:['B','C']}]){
     result={...forecast,...change};h.set('combatRevision',h.get('combatRevision')+1);
-    assert.doesNotMatch(hint(),/推荐阵形/);assert.equal(label(),undefined);
+    assert.doesNotMatch(hint(),/推荐阵形|烟幕/);assert.equal(label(),undefined);assert(!hasSmoke());
   }
-  result={status:'unknown',reasonCode:'airRaidOnly',path:['B','C'],samples:1024,diagnostics:{nodes:[{id:'C',kind:'aerialRaid',ownFormation:'diamond'}]}};
+  result={status:'unknown',reasonCode:'airRaidOnly',path:['B','C'],samples:1024,diagnostics:{nodes:[{id:'C',kind:'aerialRaid',ownFormation:'diamond',smoke}]}};
   select('5-2','C');assert.match(hint(),/我方推荐阵形：轮形阵/);assert.equal(label(),'我方推荐阵形：轮形阵');
+  assert(!hasSmoke());assert.doesNotMatch(hint(),/烟幕/);
   assert(!h.find(h.render(),n=>n.props.className==='paa-balance-tier'));
   h.set('draftContext','old');assert.doesNotMatch(hint(),/推荐阵形/);h.set('draftContext',null);
   assert.equal(label(),'我方推荐阵形：轮形阵');

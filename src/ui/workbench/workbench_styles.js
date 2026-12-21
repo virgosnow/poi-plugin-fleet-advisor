@@ -567,6 +567,7 @@ ${require('../components/ship_card_styles').subgrid}
 :is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-saury-field .paa-saury-icon>.paa-saury-shape{fill:#83d8e3}
 .paa-wb-map-dialog .paa-map-node-popover{width:300px;max-height:min(480px,90%);gap:8px;container:paa-map-node/inline-size}.paa-wb-map-dialog .paa-map-node-popover[data-combined=true]{width:500px}
 .paa-map-node-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;padding-right:20px}.paa-map-node-radius{color:var(--paa-muted);font-size:11px;white-space:nowrap}
+.paa-map-smoke-marker{cursor:help}.paa-map-smoke-details{white-space:pre-line;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .paa-map-formations,.paa-map-airstrike-details{min-width:0;display:flex;flex-direction:column;gap:6px}
 .paa-map-formation-meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px}.paa-map-formation-air{white-space:nowrap;font-variant-numeric:tabular-nums}
 .paa-airbase-slot .paa-equipment-icon>span,.paa-map-airstrike-slot .paa-equipment-icon>span{display:none}
