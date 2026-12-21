@@ -46,6 +46,11 @@ function hasRedundantCargo(store,{scheme,route,profile},option,holds,questMatche
   return false;
 }
 
+function nightDoubles(store,row){
+  return row.scheme.ships.filter(ship=>
+    surfaceModes(projectShip(store,ship.id,ship)).some(mode=>mode.id==='doubleAttack')).length;
+}
+
 // Compare against the incumbent's best dispatch only after exact ranking.
 // A tolerance inside the sort comparator would make the order non-transitive.
 function selectCombatFit(store,ranked,incumbent){
@@ -57,12 +62,10 @@ function selectCombatFit(store,ranked,incumbent){
   if(best.batches!==base.batches||best.wins-base.wins>margin||best.wins>0&&!base.wins||
     Math.abs(best.arrivals-base.arrivals)>margin)return best;
   const old=base.row.scores,next=best.row.scores;
-  const doubles=row=>row.scheme.ships.filter(ship=>
-    surfaceModes(projectShip(store,ship.id,ship)).some(mode=>mode.id==='doubleAttack')).length;
   if(next.openingTorpedoCount<old.openingTorpedoCount||
     old.neededAswShips>0&&next.openingAswCount<old.openingAswCount||
-    doubles(best.row)<doubles(base.row)||next.strengthProxy<old.strengthProxy)return base;
+    nightDoubles(store,best.row)<nightDoubles(store,base.row)||next.strengthProxy<old.strengthProxy)return base;
   return best;
 }
 
-module.exports={hasRedundantCargo,selectCombatFit};
+module.exports={hasRedundantCargo,selectCombatFit,nightDoubles};

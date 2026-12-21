@@ -50,4 +50,28 @@ function economicalReplacements(rows,roster,{lockedIds,score,difficulty}){
   }
   return choices.sort((a,b)=>b.gain-a.gain||a.index-b.index);
 }
-module.exports={routeDifficulty,usefulPower,economicalReplacements};
+// Unlike the easy-map score adjustment, these are only invitations to a
+// matched Boss comparison. Keep the class and the rest of the fleet intact.
+// Capacity is a cheap screen; actual route consumption is checked after fitting.
+function cheaperBattleships(rows,roster,{lockedIds,score}){
+  const {hasDuplicateShipFamily,shipCost}=require('./context');
+  const known=r=>r.fuel>0&&r.ammo>0;
+  if(!rows.every(known))return [];
+  const minimum=rows.reduce((sum,r)=>sum+shipCost(r),0)*.15;
+  const choices=[];
+  for(const [index,old] of rows.entries()){
+    if(![8,9,10].includes(old.stype)||lockedIds.has(old.id)||shipCost(old)<=minimum)continue;
+    for(const row of roster){
+      if(row.stype!==old.stype||!known(row)||shipCost(old)-shipCost(row)<minimum||
+        rows.some(r=>r.id===row.id))continue;
+      const fleet=rows.slice();fleet[index]=row;
+      if(hasDuplicateShipFamily(fleet))continue;
+      choices.push({fleet,index,row,saving:shipCost(old)-shipCost(row)});
+    }
+  }
+  // On an aviation battleship the fifth slot can preserve both spotting
+  // and fighter cover. Do not choose by raw firepower alone.
+  return choices.sort((a,b)=>Number(b.row.master.api_slot_num||0)-Number(a.row.master.api_slot_num||0)||
+    score(b.row)-score(a.row)||b.saving-a.saving||a.row.id-b.row.id).slice(0,2);
+}
+module.exports={routeDifficulty,usefulPower,economicalReplacements,cheaperBattleships};

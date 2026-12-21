@@ -37,7 +37,7 @@ const {aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,oas
 const {airLoadout,antiGroundShips,fitGuideStrategy,gearVariant,oneOneOpeningLoadout,routeEscortLoadout,routingLoadout,speedHolds,strategyFailure,surfaceLoadout}=require('./fitting');
 const {combatHullRanker,plannedCombatStat,plannedTorpedoStat,scoreRoute}=require('./scoring');
 const {positionUpgrades,combineUpgrades,reinforceSpecialists,finalHullUpgrades}=require('./refinement');
-const {routeDifficulty}=require('./route_economy');
+const {routeDifficulty,cheaperBattleships}=require('./route_economy');
 const {fleetOrderChoices}=require('./fleet_order');
 const {questRequirements,createQuestChecker,createQuestPrecheck,questSeeds}=require('./quest_constraints');
 const {adaptiveHullGroups,flagshipRouteSeeds,confirmedRouteEvidence,bestPathDiagnostics}=require('./normal_route_search');
@@ -1862,9 +1862,31 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           .map(group=>({...group,candidates:group.candidates.map(finalist).filter(Boolean)}))
           .filter(group=>group.candidates.length);
       }
+      const economy=!quests.length&&ordinaryCombatRoute(option)&&!option.fallback&&option.arrivalMode==='boss';
+      function economyFits({row:best}){
+        const rows=best.scheme.ships.map(e=>ctx.byId.get(e.id));
+        const choices=cheaperBattleships(rows,ctx.roster,{lockedIds,score:combatHullRanker(store,best.profile)});
+        const results=[];
+        for(const {fleet,index,row:replacement} of choices){
+          // Fit the replacement against the winner's actual escort equipment.
+          // Its predecessor's equipment may no longer be in the allowed pool.
+          const ships=best.scheme.ships.slice();
+          ships[index]=emptyLoadout(store,schemeOf(ctx.fleet,[replacement])).ships[0];
+          const stock=equipmentForFleet(inventory,fleet,args.automaticFilters);
+          const initial=evaluateCandidate(fleet,{fleet:ctx.fleet,ships});
+          if(!initial)continue;
+          const scores=pathScores(initial,option);
+          const cover=airGoal!=='ignore'&&fitAirForPriority(store,initial.scheme,stock,scores.airGoalRequired,
+            scores.routeAirReference,airGoal,args.heldSlots,scores);
+          const fitted=finalist({name:'economy',scheme:orderEquipment(store,cover||initial.scheme,args.heldSlots)});
+          if(fitted)results.push(fitted);
+        }
+        return results;
+      }
       return yield* bossVictory.choosePlanSteps(store,option,finalists,args.landBases,goal,
         // Cover finalists already assessed support in the coordinator.
-        {batchSupport:options.length>1&&!item.finished,batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,slotGroups:yamato?undefined:slotGroups,aircraftGroups});
+        {batchSupport:options.length>1&&!item.finished,batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,
+          slotGroups:yamato?undefined:slotGroups,aircraftGroups,economy,economyFits});
     }
     {
       if(!ordinaryCombatRoute(option)||option.adaptivePlan)return row;

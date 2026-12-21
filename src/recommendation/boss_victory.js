@@ -9,6 +9,7 @@ const draftFleet=require('../application/draft_fleet');
 const {equipmentForFleet}=require('./loadout/equipment_borrowing');
 const {scoutAlternatives}=require('./loadout/boss_scout');
 const {selectCombatFit}=require('./loadout/boss_fitting');
+const bossEconomy=require('./boss_economy');
 const {chooseAdaptiveSteps,selectedBasis}=require('./adaptive_quest');
 
 function objective(quests,area,phase,destination){
@@ -156,7 +157,7 @@ function sampleOutcome(d,basis,goal){
   const rows=d.branches||[{path:basis.paths[0],weight:1,journeys:d.journeys,target:d.target}];
   if(!Array.isArray(rows)||rows.length!==basis.paths.length)return null;
   const expected=new Set(basis.paths.map(p=>p.join('>')));
-  let wins=0,arrivals=0,weight=0;
+  let wins=0,arrivals=0,weight=0,unmatched=false;
   for(const row of rows){
     if(!Array.isArray(row?.path))return null;
     const target=row.target,arrivalOnly=goal.rank==='arrival';
@@ -166,15 +167,19 @@ function sampleOutcome(d,basis,goal){
       (arrivalOnly?row.path.at(-1):target?.id)!==goal.destination||
       !Number.isInteger(count)||!Number.isInteger(visits)||count<0||count>visits||
       visits>64||!Number.isFinite(row.weight)||row.weight<=0)return null;
-    if(basis.probabilities){
-      const probability=basis.probabilities[row.path.join('>')];
+    const probabilities=basis.probabilities||basis.economyProbabilities;
+    if(probabilities){
+      const probability=probabilities[row.path.join('>')];
       if(!Number.isFinite(probability)||Math.abs(row.weight-probability/basis.probability)>1e-8||
-        row.probability!==undefined&&(!Number.isFinite(row.probability)||Math.abs(row.probability-probability)>1e-8))return null;
+        row.probability!==undefined&&(!Number.isFinite(row.probability)||Math.abs(row.probability-probability)>1e-8)){
+        if(basis.probabilities)return null;
+        unmatched=true; // Preserve the ordinary combat result, not an economic comparison.
+      }
     }
     wins+=row.weight*count;arrivals+=row.weight*visits;weight+=row.weight;
   }
   if(Math.abs(weight-1)>1e-8)return null;
-  return {wins:wins*basis.probability,arrivals:arrivals*basis.probability};
+  return {wins:wins*basis.probability,arrivals:arrivals*basis.probability,...(unmatched?{unmatched:true}:{})};
 }
 
 // Each preset keeps a squadron on the objective. The other squadron may
@@ -221,9 +226,10 @@ function victorySeeds(count){
   let seed=4026727;
   return Array.from({length:count},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
 }
-function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,dispatchReviewBatches=64}={}){
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,dispatchReviewBatches=64,economy=false,economyFits}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
+  const compareEconomy=economy&&bossEconomy.ordinaryBoss(option,goal,ordinary.route);
   // Multiple random journeys multiply the cost of every outfit and dispatch.
   // Bound the number of whole trials, not the official samples per trial.
   const adaptive=option.fallback&&option.adaptivePlan;
@@ -290,6 +296,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     if(row!==ordinary&&(!basis||JSON.stringify(basis.paths)!==JSON.stringify(baseline.paths)||
       !preservesRouting(ordinary,row,option,proposal?.bases)||
       proposal&&!land.validatePlan(store,{area:row.route.area,scheme:row.scheme,bases:proposal.bases}).valid))return null;
+    if(compareEconomy&&basis.paths.length>1)basis.economyProbabilities=bossEconomy.branchProbabilities(row.route,option,basis);
     const fittedReport=report(row);
     const variants=dispatches.filter(dispatch=>dispatch===proposal||row===ordinary||
       land.validatePlan(store,{area:row.route.area,scheme:row.scheme,bases:dispatch.bases}).valid);
@@ -330,25 +337,26 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const failed=new Set();
     for(const [i,[index]] of items.entries()){
       const plan=plans[index],reading=readings[i];
-      if(!reading){failed.add(plan);continue;}
+      if(!reading){failed.add(plan);plan.unmatched=true;continue;}
+      if(reading.unmatched)plan.unmatched=true;
       plan.batches++;plan.wins+=reading.wins;plan.arrivals+=reading.arrivals;
     }
     const complete=plans.filter(p=>!failed.has(p));
     if(cache)for(const index of new Set(items.map(item=>item[0]))){
       const plan=plans[index];
-      if(!failed.has(plan)&&plan.batches===until)
+      if(!failed.has(plan)&&!plan.unmatched&&plan.batches===until)
         cache.table.put(plan.cacheKey+':'+until,{wins:plan.wins,arrivals:plan.arrivals});
     }
     return complete;
   }
   const ranked=(a,b)=>b.wins-a.wins||b.arrivals-a.arrivals;
   const original=plansByFit.get(fitKey(ordinary.scheme))[0];
-  let finalists=[...plansByFit.values()].flat();
+  let finalists=[...plansByFit.values()].flat(),pilot=[];
   // Keep the original and the strongest challenger of each kind. A second
   // independent set of seeds resolves close outfits without repeating every
   // pilot simulation on every possible ship and every map.
   if(pilotBatches>0&&pilotBatches<batches&&plansByFit.size>4){
-    const pilot=(yield* measure(finalists,pilotBatches,'boss-pilot')).sort(ranked);
+    pilot=(yield* measure(finalists,pilotBatches,'boss-pilot')).sort(ranked);
     if(!pilot.includes(original))return ordinary;
     // Rank each outfit by its best dispatch, then give every surviving
     // dispatch for each shortlisted outfit the full set of identical seeds.
@@ -435,6 +443,14 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
         best=close.slice().sort(ranked)[0];
       }
     }
+  }
+  if(compareEconomy){
+    const registerExtra=candidate=>{
+      const known=plansByFit.has(fitKey(candidate.row.scheme)),plans=register(candidate);
+      if(!known&&plans)comparisonCandidates.push(candidate);
+      return plans?.find(p=>p.dispatch===best.dispatch);
+    };
+    best=yield* bossEconomy.compare(store,option,best,{economyFits,register:registerExtra,completed,pilot,measure});
   }
   const summarize=(p,name)=>({name,winRate:p.wins/(64*p.batches),arrivalRate:p.arrivals/(64*p.batches),
     samples:64*p.batches*p.basis.paths.length,...(p.basis.paths.length===1&&p.basis.probability===1?{wins:p.wins,arrivals:p.arrivals}:{}),
