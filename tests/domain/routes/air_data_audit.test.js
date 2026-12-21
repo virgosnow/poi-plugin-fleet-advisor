@@ -9,8 +9,8 @@ test('shipped enemy aircraft agree with all normal route stages and observed fle
   assert.deepEqual(report.errors,[]);
   assert.equal(report.maps,37);assert(report.nodes>=300&&report.formations>=1258);
   assert(report.ships>=131&&report.baseFormations>=159&&report.observations>=139);
-  // 398 other paths plus the seven verified 4-4 Boss paths. H is a dead end.
-  assert(report.paths>=405);assert.equal(report.pathChecks,4*report.paths);
+  // 5-1 now has four paths: ADEGJ replaces ADFJ and ADFGJ.
+  assert.equal(report.paths,404);assert.equal(report.pathChecks,4*report.paths);
   for(const id of [1971,1974,2061])assert(report.estimated.includes(id));
 });
 

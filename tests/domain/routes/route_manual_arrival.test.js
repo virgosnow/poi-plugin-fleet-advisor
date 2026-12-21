@@ -83,7 +83,16 @@ test('all catalog manual-choice routes retain their proven path odds and fixed a
     assert(chance.min>=w.probability-1e-8,`${w.id}: selected ${w.probability}, total ${chance.min}`);
     if(w.probability===1)assert.equal(chance.probability,1,w.id);
   }
-  for(const area of ['4-5','5-3','5-5','5-6','6-3','7-4','7-5'])assert(checked.has(area),area);
+  for(const area of ['4-5','5-3','5-5','5-6','6-3','7-5'])assert(checked.has(area),area);
+});
+
+test('7-4 still follows F to J on the physical lower path without a dedicated preset',()=>{
+  const option=P.routeOptions('7-4').find(o=>o.key==='C>D>F>J>K>M>P');
+  const route={area:'7-4',targetNodes:['P'],ships:[8,7,3,2,2,2].map((stype,i)=>({instanceId:i+1,stype})),
+    speed:{status:'observed',fleetSpeed:'fast'},lineOfSight:{status:'computed',rawScoresByCoefficient:{4:57},thresholdMargin:0}};
+  assert.equal(option.recommend,false);
+  const chance=P.bossArrivalChance(route,option);
+  assert.deepEqual(chance.playerChoices,[{from:'F',to:'J'}]);assert.equal(chance.probability,1);
 });
 
 test('random Boss-bound detours stay included and maps without manual choices keep their graph odds',()=>{

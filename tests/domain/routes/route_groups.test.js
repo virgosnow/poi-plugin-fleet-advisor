@@ -10,7 +10,7 @@ const ids=groups=>groups.map(group=>group.map(option=>option.id));
 const guides=(area,phase)=>P.recommendedOptions(area,'boss',phase).filter(o=>!o.fallback&&!o.saury);
 
 test('reviewed groups preserve every original guide, complete journey set, strategy and individual hull constraint',()=>{
-  const scopes=new Set();let main=0,sets=0;
+  const scopes=new Set(),speedPair=['guide:5-1-heavy-ca','guide:5-1-heavy-ca-fast'];let main=0,sets=0;
   for(const [scope,entry] of Object.entries(maps)){
     const area=scope.split(':')[0],args=[area,entry.target,entry.phase||undefined];
     const options=P.routeOptions(...args),recommended=P.recommendedOptions(...args);
@@ -35,15 +35,23 @@ test('reviewed groups preserve every original guide, complete journey set, strat
         assert.equal(o.basis,'guide');assert(!o.saury&&!o.fallback);
         assert.equal(o.phase,entry.phase||undefined,o.key);
         assert.deepEqual(journeys(o),journeys(first),o.key);
-        assert.deepEqual(strategy(o),strategy(first),o.key);
-        // A sibling is an alternative, never permission to mix its slots into this template.
+        if(o.key===speedPair[1]){
+          const ordinary=group.find(row=>row.key===speedPair[0]);
+          assert.equal(ordinary.strategy,undefined);
+          assert.deepEqual(o.strategy,{minimumSpeed:'fastPlus',requireFixedArrival:true});
+          assert.deepEqual(o.templates,ordinary.templates);
+          assert.deepEqual(o.fleetRequirement,ordinary.fleetRequirement);
+        }else if(o.id==='5-5-03')assert.deepEqual(strategy(o),['fastPlus',0,true]);
+        else assert.deepEqual(strategy(o),strategy(first),o.key);
+        // Only the 5-1 cruiser speed pair shares a hull witness.
         const sample=witnesses.find(w=>w.catalog===scope&&w.id===o.id);
-        const ships=sample.types.map((stype,i)=>({stype,name:sample.names[i]}));
-        assert.deepEqual(group.filter(row=>P.fleetRequirementAssessment({ships},row).eligible).map(row=>row.key),[o.key]);
+        const ships=sample.types.map((stype,i)=>({stype,name:sample.names[i],drumEquipped:i<sample.drums}));
+        const matches=group.filter(row=>P.fleetRequirementAssessment({ships},row).eligible).map(row=>row.key);
+        assert.deepEqual(matches,speedPair.includes(o.key)?speedPair:[o.key],o.key);
       }
     }
   }
-  assert.deepEqual([main,sets],[181,98]);
+  assert.deepEqual([main,sets],[185,95]);
 });
 
 test('first appearance orders groups and their original members, even with non-adjacent or filtered keys',()=>{
@@ -62,11 +70,18 @@ test('first appearance orders groups and their original members, even with non-a
 
 test('only reviewed play styles share a group, not a path label, a special ship or an overlapping branch',()=>{
   const grouped=(area,phase)=>ids(P.groupOptions(guides(area,phase)).filter(group=>group.length>1));
+  assert.deepEqual(grouped('4-1'),[['4-1-01','4-1-02'],['4-1-04','4-1-07']]);
+  assert.deepEqual(ids(P.groupOptions(guides('5-1'))),[
+    ['5-1-02','5-1-01','5-1-04','5-1-upper-ca','5-1-upper-clt'],
+    ['5-1-heavy-dd','5-1-heavy-ca','5-1-heavy-ca-fast','5-1-heavy-cvl']
+  ]);
+  assert.deepEqual(grouped('6-3'),[['6-3-01','6-3-training'],['6-3-03','6-3-04','6-3-cruisers']]);
   assert.deepEqual(grouped('4-4'),[['4-4-01','4-4-04'],['4-4-05','4-4-light-carriers']]);
   assert.deepEqual(grouped('3-2'),[['3-2-01','3-2-04']]);
   assert.deepEqual(grouped('5-2'),[['5-2-02','5-2-01'],['5-2-03','5-2-06']]);
   assert.deepEqual(grouped('6-1'),[['6-1-06','6-1-05']]);
-  for(const area of ['1-1','2-2','4-5','5-5','6-4','7-3'])assert.deepEqual(grouped(area),[],area);
+  assert.deepEqual(grouped('5-5'),[['5-5-surface-center','5-5-supply-center','5-5-03'],['5-5-lower-destroyers','5-5-05']]);
+  for(const area of ['1-1','2-2','4-5','6-4','7-3'])assert.deepEqual(grouped(area),[],area);
   assert.deepEqual(grouped('5-6'),[['5-6-01','5-6-02'],['5-6-air-cruiser','5-6-08','5-6-09'],['5-6-14','5-6-15']]);
   assert.deepEqual(grouped('7-5','gauge1'),[['7-5-02','7-5-01']]);
   assert.deepEqual(grouped('7-5','gauge2'),[['7-5-ground-cruiser','7-5-11'],['7-5-12','7-5-13']]);

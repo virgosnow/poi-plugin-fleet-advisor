@@ -22,6 +22,8 @@ test('2-3 route formulas condense the full catalogue without changing its paths'
 test('simple alternatives and proven optional detours stay exact; correlated branches use ellipsis',()=>{
   const label=paths=>routeFormula({pathLabel:P.pathLabel(paths)});
   assert.equal(label([[...'ADGKN'],[...'BDGKN']]),'A/B→D→G→K→N');
+  assert.equal(label([[...'BEGJ'],[...'ADEGJ']]),'(B / A→D)→E→G→J');
+  assert.equal(routeFormula({pathLabel:'B→E→G→J；A→D→E→G→J',displayPathLabel:'B→E→G→J'}),'B→E→G→J');
   assert.equal(label(['CFGKN','CDFGKN','CFGIKN','CDFGIKN'].map(s=>[...s])),'C→(D)→F→G→(I)→K→N');
   assert.equal(label([[...'ABDF'],[...'ACEF']]),'A→…→D/E→F');
   assert.equal(label([[...'ABDF'],[...'ACDEF']]),'A→…→D/E→F',

@@ -23,6 +23,30 @@ test('route condition translations preserve nested operators, boundaries and ori
   assert.equal(JSON.stringify(tree),before);
  }finally{setLocale('zh-CN');}
 });
+test('5-5 localized guide conditions distinguish cruisers, supply ships and drum carriers',()=>{
+ const {recommendedOptions,fleetRequirementAssessment}=require('../../src/domain/routes/route_plans');
+ const {formatBlockedRoute}=require('../../src/ui/models/route_warnings');
+ const {routeName}=require('../../src/ui/maps/map_localization');
+ const options=recommendedOptions('5-5'),pick=id=>options.find(o=>o.id==='5-5-'+id);
+ const describe=id=>{
+   const o=pick(id);
+   return formatBlockedRoute({code:'fleetRequirement',expression:o.fleetRequirement,text:fleetRequirementAssessment({ships:[]},o).description});
+ };
+ try{
+   for(const [locale,cruisers,center,supply,drums] of [
+     ['zh-CN',/轻巡\/雷巡\/重巡\/航巡 2 艘/,/航战.*轻巡 1 艘 或 航巡 2 艘/,/补给舰/,/载运输桶舰至少 4 艘/],
+     ['zh-TW',/輕巡\/雷巡\/重巡\/航巡 2 艘/,/航戰.*輕巡 1 艘 或 航巡 2 艘/,/補給艦/,/載運輸桶艦至少 4 艘/],
+     ['ja-JP',/軽巡\/雷巡\/重巡\/航巡 2隻/,/航戦.*軽巡 1隻 または 航巡 2隻/,/補給艦/,/ドラム缶搭載艦が4隻以上/]
+   ]){
+     setLocale(locale);
+     assert.match(describe('upper-cruisers'),cruisers);assert.match(describe('surface-center'),center);
+     assert.match(describe('supply-center'),supply);assert.equal(routeName(pick('supply-center')),routeName(pick('surface-center')));
+     assert.match(describe('05'),drums);assert.doesNotMatch(describe('lower-destroyers'),drums);
+     assert.equal(routeName(pick('03')),routeName(pick('surface-center')));
+     assert.equal(pick('03').strategy.minimumSpeed,'fastPlus');assert.equal(pick('surface-center').strategy,undefined);
+   }
+ }finally{setLocale('zh-CN');}
+});
 test('unknown conditions and legacy trees remain unknown rather than being invented',()=>{
  try{
   setLocale('ja-JP');assert.equal(describeCondition(leaf({unknown:'尚未确认的条件'})),'未確認の条件');

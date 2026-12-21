@@ -48,7 +48,8 @@ test('each main stage keeps one distinct picker name per group when its winner o
             assert.equal(localized.routeName(member),title,member.key);
             for(const name of Object.values(member.fixedPathNames||{}))
               assert.equal(localized.routeName({...member,name}),title,member.key);
-            if(member.strategy?.minimumSpeed==='fastPlus')assert.match(title,/高速＋/,member.key);
+            if(member.id==='5-1-heavy-ca-fast'||member.id==='5-5-03')assert.equal(title,localized.routeName(group[0]));
+            else if(member.strategy?.minimumSpeed==='fastPlus')assert.match(title,/高速＋/,member.key);
             if(member.strategy?.minimumSpeed==='fastest')assert.match(title,/最速/,member.key);
           }
         }
@@ -78,8 +79,10 @@ test('all route variants have distinct localized names in their stage and keep e
         assert.equal(new Set(labels).size,labels.length,`${locale}: ${scope}`);
         if(entry.target==='boss'||scope==='1-6')count+=picker.routeGroups(entry.routes)[0].options.length;
       }
-      assert.equal(count,145);
+      assert.equal(count,137);
       const label=key=>localized.routeName(guides.find(o=>o.key==='guide:'+key));
+      assert.doesNotMatch(label('5-1-heavy-ca'),/高速＋/);
+      assert.match(label('5-1-heavy-ca-fast'),/重巡[级級].*高速＋/);
       assert.match(label('7-5-13'),/重巡.*航巡/);
       assert.match(label('2-4-resource-both'),/或|または/);
       assert.match(label('2-4-resource-nails'),/G/);

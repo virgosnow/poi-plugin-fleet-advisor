@@ -601,6 +601,26 @@ test('5-1 short BCFJ fleet and the 高速+水上打撃 fix both reach J',()=>{
   assert.equal(fast.probability,0.85);
 });
 
+test('5-1 three battleships, one light cruiser and two destroyers reach J via BEGJ (75%) or ADEGJ (25%)',()=>{
+  const plans=require('../../../src/domain/routes/route_plans');
+  const route=reviewRoute('5-1',[9,9,9,3,2,2]);
+  assert.equal(route.verdict,'guaranteed');
+  assertWeights(at(route,'start'),{A:.25,B:.75});
+  assert.equal(plans.pathChance(route,[...'BEGJ']).probability,.75);
+  assert.equal(plans.pathChance(route,[...'ADEGJ']).probability,.25);
+  const fallback=plans.recommendedOptions('5-1').find(o=>o.fallback);
+  assert.deepEqual(fallback.paths.map(nodes=>nodes.join('')).sort(),['ADEGJ','BCFGJ','BCFJ','BEGJ']);
+  const result=plans.adaptiveArrival(route,fallback);
+  assert.equal(result.arrival.probability,1);
+  assert.equal(result.closed,true);
+  assert.deepEqual(Object.fromEntries(result.branches.map(b=>[b.nodes.join(''),b.chance.probability])),
+    {BEGJ:.75,ADEGJ:.25});
+  for(const invalid of [[...'ADFJ'],[...'ADFGJ']]){
+    assert.equal(plans.pathChance(route,invalid).max,0);
+    assert.equal(plans.hullPath(route,invalid).max,0);
+  }
+});
+
 test('5-2 carrier+heavy fleet pins C→D but low LoS sends F→H',()=>{
   const store=fixture();
   store.const.$ships[5].api_stype=11;store.const.$ships[6].api_stype=5;store.const.$ships[7].api_stype=5;

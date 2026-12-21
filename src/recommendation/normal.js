@@ -48,7 +48,7 @@ const sauryFarming=require('./saury_farming');
 const dualTarget=require('./dual_target_farming');
 const bossVictory=require('./boss_victory');
 const {arrivalObjective}=require('./adaptive_quest');
-const {searchGroups,representatives,chooseMembers,betterResult}=require('./route_groups');
+const {searchGroups,representatives,chooseMembers,betterResult,matchesMember}=require('./route_groups');
 const {guideHull,guidePolicy,guideReady,guideSeeds,guideSource,oneOneSeeds,specialFleetSeeds,specialPositionLocks,trainingFormationSeeds}=require('./strategies');
 const previewForSnapshot=(store,area,options={})=>previewForMap(area,{...options,encounterStage:encounterStage(store,area,options.phase)});
 
@@ -1027,7 +1027,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   // Guide requirements are mandatory, not merely a small rank bonus. In 3-2
   // speed fitting must run even when ordinary speed can randomly visit E.
   const speedFitting=new Map();
-  for(const option of requestedRoutes.filter(o=>o.strategy)){
+  const speedRoutes=groups.flatMap(({mixed,members,search})=>mixed?members.filter(o=>o.strategy):search.strategy?[search]:[]);
+  for(const option of speedRoutes){
     const allowed=option.strategy.allowedStypes;
     const canFit=row=>{
       if(allowed&&!allowed.includes(row.stype))return false;
@@ -1094,9 +1095,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   for(const result of combatResults)if(result.candidates[0])preparedPaths.set(result.candidates[0],new Map(result.paths));
   const combatSeeds=combatResults.flatMap(result=>result.candidates).filter(Boolean);
   const lockedIds=new Set([...ctx.fixed,...(args.heldSlots||[]).filter(s=>s&&(s.pin||Object.keys(s.keep||{}).length)).map(s=>s.id)]);
-  const validFor=(row,option)=>row&&reachable(row,option)&&
-    routePlans.fleetRequirementAssessment(row.route,option).eligible&&
-    (!option.strategy||routePlans.strategyAssessment(row.route,option).eligible);
+  const byGroup=new Map(groups.filter(g=>g.speedPeers?.size).map(g=>[g.search.groupKey,g]));
+  const validFor=(row,option)=>row&&reachable(row,option)&&matchesMember(row.route,option,byGroup.get(option.groupKey));
   const refinementBases=(fallbackOnly?[]:requestedRoutes).map(option=>({option,used:new Set(),tried:0,gains:[],base:candidates.filter(row=>validFor(row,option))
     .sort((a,b)=>pathRank(b,option)-pathRank(a,option)).find(executable)}));
   // Eight trials per route, as before for the default five-route search.
@@ -1515,8 +1515,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     const finalists=yield* chooseMembers(store,group,ranked.viable,executable,args,goal);
     if(preferred&&!finalists.includes(preferred))selected.push({option:preferred,...rankedFor(preferred)});
     for(const option of finalists){
-      const matches=row=>routePlans.fleetRequirementAssessment(row.route,option).eligible;
-      selected.push({option,possible:ranked.possible.filter(matches),viable:ranked.viable.filter(matches)});
+      selected.push({option,possible:ranked.possible.filter(row=>routePlans.fleetRequirementAssessment(row.route,option).eligible),
+        viable:ranked.viable.filter(row=>matchesMember(row.route,option,group))});
       if(taskRanks.has(search))taskRanks.set(option,taskRanks.get(search));
     }
   }

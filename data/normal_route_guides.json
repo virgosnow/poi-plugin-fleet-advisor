@@ -6572,7 +6572,8 @@
       "minLevel": 55,
       "arrivalMode": "boss",
       "pickerNames": {
-        "guide:4-1-01": "上下汇合流"
+        "guide:4-1-01": "上下汇合流",
+        "guide:4-1-04": "下路轻母流"
       },
       "routes": [
         {
@@ -6829,6 +6830,7 @@
           },
           "summary": "轻母改善航空和开幕，却失去省 D 的机会，Boss 弹药补正参考 0.8。",
           "priority": "备用",
+          "groupKey": "guide:4-1-04",
           "key": "guide:4-1-04"
         },
         {
@@ -6931,6 +6933,7 @@
           },
           "summary": "轻母＋重巡＋航巡＋轻巡＋两驱逐靠精确结构走 H；巡洋换雷巡可能改路。",
           "priority": "备用",
+          "groupKey": "guide:4-1-04",
           "key": "guide:4-1-07"
         }
       ]
@@ -7390,93 +7393,6 @@
           "summary": "双轻母轻巡三驱逐省掉正空队的 C 潜水战；空优参考 155，并需真正的对地输出。",
           "priority": "优先",
           "key": "guide:4-3-02"
-        },
-        {
-          "id": "4-3-01",
-          "name": "下转中洗地流",
-          "nodes": [
-            "C",
-            "D",
-            "H",
-            "N"
-          ],
-          "paths": [
-            [
-              "C",
-              "D",
-              "H",
-              "N"
-            ]
-          ],
-          "pathLabel": "C→D→H→N",
-          "templates": [
-            [
-              [
-                11,
-                18
-              ],
-              [
-                7
-              ],
-              [
-                3
-              ],
-              [
-                2
-              ],
-              [
-                2
-              ],
-              [
-                2
-              ]
-            ]
-          ],
-          "fleetRequirement": {
-            "all": [
-              {
-                "shipCount": {
-                  "exact": 6
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    11,
-                    18
-                  ],
-                  "exact": 1
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    7
-                  ],
-                  "exact": 1
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    3
-                  ],
-                  "exact": 1
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    2
-                  ],
-                  "exact": 3
-                }
-              }
-            ]
-          },
-          "summary": "正空提高航空平台能力，但多一次通常耗弹的潜水战，Boss 弹药补正参考 0.8。",
-          "priority": "备用",
-          "key": "guide:4-3-01"
         },
         {
           "id": "4-3-04",
@@ -8588,6 +8504,10 @@
       "phase": null,
       "minLevel": 65,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:5-1-02": "上路最短流",
+        "guide:5-1-heavy-dd": "下路重量流"
+      },
       "routes": [
         {
           "id": "5-1-02",
@@ -8680,6 +8600,7 @@
           },
           "summary": "航战轻母与航巡分航空、炮击，轻巡两驱逐收尾；必须保有效攻击机。",
           "priority": "优先",
+          "groupKey": "guide:5-1-02",
           "key": "guide:5-1-02"
         },
         {
@@ -8775,6 +8696,7 @@
           },
           "summary": "用普通战舰替轻母提高炮击，前提是剩余航空平台能承担实际制空。",
           "priority": "优先",
+          "groupKey": "guide:5-1-02",
           "key": "guide:5-1-01"
         },
         {
@@ -8868,37 +8790,37 @@
           },
           "summary": "轻母双巡洋保水面输出；单轻母达 252 后若没有攻击能力，就不算合格替代。",
           "priority": "备用",
+          "groupKey": "guide:5-1-02",
           "key": "guide:5-1-04"
         },
         {
-          "id": "5-1-05",
-          "name": "下路提速流",
+          "id": "5-1-upper-ca",
+          "name": "上路三重巡流",
           "nodes": [
             "B",
-            "E",
-            "G",
+            "C",
+            "F",
             "J"
           ],
           "paths": [
             [
               "B",
-              "E",
-              "G",
+              "C",
+              "F",
               "J"
             ]
           ],
-          "pathLabel": "B→E→G→J",
+          "pathLabel": "B→C→F→J",
           "templates": [
             [
               [
-                11,
-                18
+                5
               ],
               [
-                6
+                5
               ],
               [
-                6
+                5
               ],
               [
                 3
@@ -8921,18 +8843,9 @@
               {
                 "count": {
                   "stypes": [
-                    11,
-                    18
+                    5
                   ],
-                  "exact": 1
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    6
-                  ],
-                  "exact": 2
+                  "exact": 3
                 }
               },
               {
@@ -8953,13 +8866,482 @@
               }
             ]
           },
-          "summary": "正空双航巡靠提速规则提前保证 G→J，多一次 E 潜水战；普通高速不能照抄。",
+          "summary": "三艘重巡配一轻巡、两驱逐，固定走上路最短路线。",
           "priority": "备用",
+          "groupKey": "guide:5-1-02",
+          "key": "guide:5-1-upper-ca"
+        },
+        {
+          "id": "5-1-upper-clt",
+          "name": "上路雷巡流",
+          "nodes": [
+            "B",
+            "C",
+            "F",
+            "J"
+          ],
+          "paths": [
+            [
+              "B",
+              "C",
+              "F",
+              "J"
+            ]
+          ],
+          "pathLabel": "B→C→F→J",
+          "templates": [
+            [
+              [
+                4
+              ],
+              [
+                4,
+                6
+              ],
+              [
+                3
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "shipCount": {
+                  "exact": 6
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    4,
+                    6
+                  ],
+                  "exact": 2
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    4
+                  ],
+                  "min": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    3
+                  ],
+                  "exact": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    2
+                  ],
+                  "exact": 3
+                }
+              }
+            ]
+          },
+          "summary": "双雷巡或雷巡加航巡，配一轻巡、三驱逐走上路最短路线。",
+          "priority": "备用",
+          "groupKey": "guide:5-1-02",
+          "key": "guide:5-1-upper-clt"
+        },
+        {
+          "id": "5-1-heavy-dd",
+          "name": "下路三战舰双驱流",
+          "nodes": [
+            "B",
+            "E",
+            "G",
+            "J"
+          ],
+          "paths": [
+            [
+              "B",
+              "E",
+              "G",
+              "J"
+            ],
+            [
+              "A",
+              "D",
+              "E",
+              "G",
+              "J"
+            ]
+          ],
+          "pathLabel": "B→E→G→J；A→D→E→G→J",
+          "templates": [
+            [
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                3
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "shipCount": {
+                  "exact": 6
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    8,
+                    9,
+                    10
+                  ],
+                  "exact": 3
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    3
+                  ],
+                  "exact": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    2
+                  ],
+                  "exact": 2
+                }
+              }
+            ]
+          },
+          "summary": "三战舰配一轻巡、两驱逐，起点约七成五经 B、两成五经 A、D，两路均经 E、G 进王。",
+          "priority": "优先",
+          "groupKey": "guide:5-1-heavy-dd",
+          "key": "guide:5-1-heavy-dd"
+        },
+        {
+          "id": "5-1-heavy-ca",
+          "name": "下路三战舰双重巡流",
+          "nodes": [
+            "B",
+            "E",
+            "G",
+            "J"
+          ],
+          "paths": [
+            [
+              "B",
+              "E",
+              "G",
+              "J"
+            ],
+            [
+              "A",
+              "D",
+              "E",
+              "G",
+              "J"
+            ]
+          ],
+          "pathLabel": "B→E→G→J；A→D→E→G→J",
+          "templates": [
+            [
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                3
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                5,
+                6
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "shipCount": {
+                  "exact": 6
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    8,
+                    9,
+                    10
+                  ],
+                  "exact": 3
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    3
+                  ],
+                  "exact": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    5,
+                    6
+                  ],
+                  "exact": 2
+                }
+              }
+            ]
+          },
+          "summary": "三战舰配一轻巡、两重巡级，固定经 B、E 到 G，未提速至高速＋时约八成五进王。",
+          "priority": "备用",
+          "groupKey": "guide:5-1-heavy-dd",
+          "key": "guide:5-1-heavy-ca"
+        },
+        {
+          "id": "5-1-heavy-ca-fast",
+          "name": "下路三战舰双重巡提速流",
+          "nodes": [
+            "B",
+            "E",
+            "G",
+            "J"
+          ],
+          "paths": [
+            [
+              "B",
+              "E",
+              "G",
+              "J"
+            ],
+            [
+              "A",
+              "D",
+              "E",
+              "G",
+              "J"
+            ]
+          ],
+          "pathLabel": "B→E→G→J；A→D→E→G→J",
+          "templates": [
+            [
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                3
+              ],
+              [
+                5,
+                6
+              ],
+              [
+                5,
+                6
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "shipCount": {
+                  "exact": 6
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    8,
+                    9,
+                    10
+                  ],
+                  "exact": 3
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    3
+                  ],
+                  "exact": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    5,
+                    6
+                  ],
+                  "exact": 2
+                }
+              }
+            ]
+          },
           "strategy": {
             "minimumSpeed": "fastPlus",
             "requireFixedArrival": true
           },
-          "key": "guide:5-1-05"
+          "summary": "三战舰配一轻巡、两重巡级，全队高速＋以上固定经 B、E、G 进王。",
+          "priority": "备用",
+          "groupKey": "guide:5-1-heavy-dd",
+          "key": "guide:5-1-heavy-ca-fast"
+        },
+        {
+          "id": "5-1-heavy-cvl",
+          "name": "下路双轻母流",
+          "nodes": [
+            "B",
+            "E",
+            "G",
+            "J"
+          ],
+          "paths": [
+            [
+              "B",
+              "E",
+              "G",
+              "J"
+            ],
+            [
+              "A",
+              "D",
+              "E",
+              "G",
+              "J"
+            ]
+          ],
+          "pathLabel": "B→E→G→J；A→D→E→G→J",
+          "templates": [
+            [
+              [
+                7
+              ],
+              [
+                7
+              ],
+              [
+                3
+              ],
+              [
+                4,
+                6
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "shipCount": {
+                  "exact": 6
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    7
+                  ],
+                  "exact": 2
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    3
+                  ],
+                  "exact": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    4,
+                    6
+                  ],
+                  "exact": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    2
+                  ],
+                  "exact": 2
+                }
+              }
+            ]
+          },
+          "summary": "双轻母配一轻巡、两驱逐和一艘航巡或雷巡，固定经 B、E、G 进王。",
+          "priority": "备用",
+          "groupKey": "guide:5-1-heavy-dd",
+          "key": "guide:5-1-heavy-cvl"
         }
       ]
     },
@@ -10787,9 +11169,16 @@
       "phase": null,
       "minLevel": 85,
       "arrivalMode": "boss",
+      "pickerNames": {
+        "guide:5-5-upper-cruisers": "上路重量流",
+        "guide:5-5-01": "上路双驱流",
+        "guide:5-5-surface-center": "中路避雷流",
+        "guide:5-5-lower-destroyers": "下路夜战流"
+      },
       "routes": [
         {
           "id": "5-5-surface-center",
+          "groupKey": "guide:5-5-surface-center",
           "name": "中路大船流",
           "nodes": [
             "B",
@@ -10816,17 +11205,44 @@
             [
               [
                 8,
-                9
+                9,
+                10
               ],
               [
                 8,
-                9
+                9,
+                10
               ],
               [
-                5
+                5,
+                6
               ],
               [
                 3
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ]
+            ],
+            [
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                6
+              ],
+              [
+                6
               ],
               [
                 2
@@ -10847,25 +11263,10 @@
                 "count": {
                   "stypes": [
                     8,
-                    9
+                    9,
+                    10
                   ],
                   "exact": 2
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    5
-                  ],
-                  "exact": 1
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    3
-                  ],
-                  "exact": 1
                 }
               },
               {
@@ -10875,12 +11276,208 @@
                   ],
                   "exact": 2
                 }
+              },
+              {
+                "any": [
+                  {
+                    "all": [
+                      {
+                        "count": {
+                          "stypes": [
+                            5,
+                            6
+                          ],
+                          "exact": 1
+                        }
+                      },
+                      {
+                        "count": {
+                          "stypes": [
+                            3
+                          ],
+                          "exact": 1
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "count": {
+                      "stypes": [
+                        6
+                      ],
+                      "exact": 2
+                    }
+                  }
+                ]
               }
             ]
           },
-          "summary": "避开北路雷爷门神，保留双战舰特殊攻击与驱逐收尾。",
+          "summary": "双战舰级可含大和改二重，搭配重巡或航巡加轻巡，也可用双航巡。F 选 D，经漩涡避开 P 与 M。",
           "priority": "优先",
           "key": "guide:5-5-surface-center"
+        },
+        {
+          "id": "5-5-upper-cruisers",
+          "name": "上路四大船双巡流",
+          "nodes": [
+            "B",
+            "K",
+            "P",
+            "S"
+          ],
+          "paths": [
+            [
+              "B",
+              "K",
+              "P",
+              "S"
+            ]
+          ],
+          "pathLabel": "B→K→P→S",
+          "templates": [
+            [
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                3,
+                4,
+                5,
+                6
+              ],
+              [
+                3,
+                4,
+                5,
+                6
+              ]
+            ],
+            [
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                3,
+                4,
+                5,
+                6
+              ],
+              [
+                3,
+                4,
+                5,
+                6
+              ]
+            ],
+            [
+              [
+                8,
+                9,
+                10,
+                11,
+                18
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                3,
+                4,
+                5,
+                6
+              ],
+              [
+                3,
+                4,
+                5,
+                6
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "shipCount": {
+                  "exact": 6
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    8,
+                    9,
+                    10,
+                    11,
+                    18
+                  ],
+                  "exact": 4
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    11,
+                    18
+                  ],
+                  "min": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    3,
+                    4,
+                    5,
+                    6
+                  ],
+                  "exact": 2
+                }
+              }
+            ]
+          },
+          "summary": "四艘战舰级与正装空搭配两巡，B 直达 K；普通航速下 P 点需满足系数二索敌 80，仍会遭遇雷级。",
+          "priority": "优先",
+          "key": "guide:5-5-upper-cruisers"
         },
         {
           "id": "5-5-01",
@@ -10906,11 +11503,13 @@
             [
               [
                 8,
-                9
+                9,
+                10
               ],
               [
                 8,
-                9
+                9,
+                10
               ],
               [
                 11,
@@ -10939,7 +11538,8 @@
                 "count": {
                   "stypes": [
                     8,
-                    9
+                    9,
+                    10
                   ],
                   "exact": 2
                 }
@@ -10963,12 +11563,149 @@
               }
             ]
           },
-          "summary": "双战舰双正空两驱逐保强炮击/航空；普通速度即可固定到达，仍要面对 P 的 RE。",
+          "summary": "双战舰级、双正装空、两驱逐，F 选 J；普通航速下仍需满足 P 点索敌，并面对雷级。",
           "priority": "优先",
           "key": "guide:5-5-01"
         },
         {
+          "id": "5-5-supply-center",
+          "groupKey": "guide:5-5-surface-center",
+          "name": "中路补给舰流",
+          "nodes": [
+            "B",
+            "F",
+            "D",
+            "H",
+            "N",
+            "O",
+            "S"
+          ],
+          "paths": [
+            [
+              "B",
+              "F",
+              "D",
+              "H",
+              "N",
+              "O",
+              "S"
+            ]
+          ],
+          "pathLabel": "B→F→D→H→N→O→S",
+          "templates": [
+            [
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                22
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ]
+            ],
+            [
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                22
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "shipCount": {
+                  "exact": 6
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    8,
+                    9,
+                    10,
+                    11,
+                    18
+                  ],
+                  "exact": 3
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    8,
+                    9,
+                    10
+                  ],
+                  "min": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    11,
+                    18
+                  ],
+                  "min": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    22
+                  ],
+                  "exact": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    2
+                  ],
+                  "exact": 2
+                }
+              }
+            ]
+          },
+          "summary": "两战一航或一战两航配补给舰与双驱逐，F 选 D，靠补给舰从 N 直达 O，普通航速仍需索敌。",
+          "priority": "备用",
+          "key": "guide:5-5-supply-center"
+        },
+        {
           "id": "5-5-03",
+          "groupKey": "guide:5-5-surface-center",
           "name": "中路提速大船流",
           "nodes": [
             "B",
@@ -10995,17 +11732,47 @@
             [
               [
                 8,
-                9
+                9,
+                10
               ],
               [
                 8,
-                9
+                9,
+                10
               ],
               [
                 11,
                 18
               ],
               [
+                3,
+                5,
+                6
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ]
+            ],
+            [
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                3,
+                5,
                 6
               ],
               [
@@ -11027,9 +11794,22 @@
                 "count": {
                   "stypes": [
                     8,
-                    9
+                    9,
+                    10,
+                    11,
+                    18
                   ],
-                  "exact": 2
+                  "exact": 3
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    8,
+                    9,
+                    10
+                  ],
+                  "min": 1
                 }
               },
               {
@@ -11038,12 +11818,14 @@
                     11,
                     18
                   ],
-                  "exact": 1
+                  "min": 1
                 }
               },
               {
                 "count": {
                   "stypes": [
+                    3,
+                    5,
                     6
                   ],
                   "exact": 1
@@ -11068,47 +11850,49 @@
           "key": "guide:5-5-03"
         },
         {
-          "id": "5-5-02",
-          "name": "中转下大船流",
+          "id": "5-5-lower-destroyers",
+          "groupKey": "guide:5-5-lower-destroyers",
+          "name": "下路双战四驱流",
           "nodes": [
-            "B",
-            "F",
-            "D",
-            "H",
-            "N",
+            "A",
+            "C",
+            "E",
+            "G",
+            "I",
             "M",
             "O",
             "S"
           ],
           "paths": [
             [
-              "B",
-              "F",
-              "D",
-              "H",
-              "N",
+              "A",
+              "C",
+              "E",
+              "G",
+              "I",
               "M",
               "O",
               "S"
             ]
           ],
-          "pathLabel": "B→F→D→H→N→M→O→S",
+          "pathLabel": "A→C→E→G→I→M→O→S",
           "templates": [
             [
               [
                 8,
-                9
+                9,
+                10
               ],
               [
                 8,
-                9
+                9,
+                10
               ],
               [
-                11,
-                18
+                2
               ],
               [
-                6
+                2
               ],
               [
                 2
@@ -11129,26 +11913,10 @@
                 "count": {
                   "stypes": [
                     8,
-                    9
+                    9,
+                    10
                   ],
                   "exact": 2
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    11,
-                    18
-                  ],
-                  "exact": 1
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    6
-                  ],
-                  "exact": 1
                 }
               },
               {
@@ -11156,17 +11924,18 @@
                   "stypes": [
                     2
                   ],
-                  "exact": 2
+                  "exact": 4
                 }
               }
             ]
           },
-          "summary": "保完整炮击装，换 D 漩涡与 M 夜战；不保证一定比 RE 路更安全。",
+          "summary": "双战舰级与四驱逐从 A 出发，无需运输桶。普通航速经 G、M 两场夜战，O 点需满足索敌。",
           "priority": "备用",
-          "key": "guide:5-5-02"
+          "key": "guide:5-5-lower-destroyers"
         },
         {
           "id": "5-5-05",
+          "groupKey": "guide:5-5-lower-destroyers",
           "name": "下路夜战流",
           "nodes": [
             "A",
@@ -12086,102 +12855,6 @@
             "requireFixedArrival": true
           },
           "key": "guide:5-6-10"
-        },
-        {
-          "id": "5-6-12",
-          "name": "绕路洗地流",
-          "nodes": [
-            "I",
-            "J",
-            "K",
-            "K2",
-            "L",
-            "N"
-          ],
-          "paths": [
-            [
-              "I",
-              "J",
-              "K",
-              "K2",
-              "L",
-              "N"
-            ]
-          ],
-          "pathLabel": "I→J→K→K2→L→N",
-          "templates": [
-            [
-              [
-                11,
-                18
-              ],
-              [
-                11,
-                18
-              ],
-              [
-                5
-              ],
-              [
-                6
-              ],
-              [
-                2
-              ],
-              [
-                2
-              ]
-            ]
-          ],
-          "fleetRequirement": {
-            "all": [
-              {
-                "shipCount": {
-                  "exact": 6
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    11,
-                    18
-                  ],
-                  "exact": 2
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    5
-                  ],
-                  "exact": 1
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    6
-                  ],
-                  "exact": 1
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    2
-                  ],
-                  "exact": 2
-                }
-              }
-            ]
-          },
-          "summary": "双正空双巡洋无轻巡，多 K2 空袭（空优参考 588）；只作受限备选。",
-          "priority": "备用",
-          "strategy": {
-            "minimumSpeed": "fast",
-            "requireFixedArrival": true
-          },
-          "key": "guide:5-6-12"
         }
       ]
     },
@@ -13638,7 +14311,7 @@
       "arrivalMode": "boss",
       "pickerNames": {
         "guide:6-3-01": "最短护航流",
-        "guide:6-3-03": "绕路三轻巡流"
+        "guide:6-3-03": "绕路强攻流"
       },
       "routes": [
         {
@@ -13973,6 +14646,7 @@
           },
           "summary": "加强水爆/侦察，减少有效夜战位；不为无敌机环境堆战斗机。",
           "priority": "备用",
+          "groupKey": "guide:6-3-03",
           "key": "guide:6-3-04"
         },
         {
@@ -16809,99 +17483,6 @@
           "summary": "五舰省 L，但三海防对高甲水面 Boss 输出有限，只在实例与支援效果够用时采用。",
           "priority": "备用",
           "key": "guide:7-4-04"
-        },
-        {
-          "id": "7-4-05",
-          "name": "下路绕行流",
-          "nodes": [
-            "C",
-            "D",
-            "F",
-            "J",
-            "K",
-            "M",
-            "P"
-          ],
-          "paths": [
-            [
-              "C",
-              "D",
-              "F",
-              "J",
-              "K",
-              "M",
-              "P"
-            ]
-          ],
-          "pathLabel": "C→D→F→J→K→M→P",
-          "templates": [
-            [
-              [
-                8,
-                9
-              ],
-              [
-                7
-              ],
-              [
-                3
-              ],
-              [
-                2
-              ],
-              [
-                2
-              ],
-              [
-                2
-              ]
-            ]
-          ],
-          "fleetRequirement": {
-            "all": [
-              {
-                "shipCount": {
-                  "exact": 6
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    8,
-                    9
-                  ],
-                  "exact": 1
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    7
-                  ],
-                  "exact": 1
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    3
-                  ],
-                  "exact": 1
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    2
-                  ],
-                  "exact": 3
-                }
-              }
-            ]
-          },
-          "summary": "高速战舰不等于航战，改走更长路线，D/M 强空袭参考 519/554；不因火力高排首选。",
-          "priority": "备用",
-          "key": "guide:7-4-05"
         }
       ]
     },

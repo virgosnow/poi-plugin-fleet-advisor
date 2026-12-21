@@ -798,12 +798,19 @@
   "fixedEdges": {
     "A": "D",
     "C": "F",
-    "D": "F",
+    "D": "E",
     "E": "G"
   },
   "deadEnds": [
     "H",
     "I"
+  ],
+  "reviewNotes": [
+    "5-1 地图连线核对：D 固定前往 E，原图有 D>E 连线，无 D→F。进入 F 的唯一连线是 C→F。仅修正固定边，分岐条件沿用 NGA。",
+    "https://wikiwiki.jp/kancolle/南方海域/5-1",
+    "https://zh.kcwiki.cn/wiki/南方海域/5-1",
+    "https://en.kancollewiki.net/World_5/5-1",
+    "https://github.com/KagamiChan/kcs2-mapdata/blob/796a7564eac5de79d32ae0e086a673052ee65ad0/maps/005/01_info.json"
   ],
   "airControl": {
     "source": "user-provided-quick-reference-2026-09-24",

@@ -24,6 +24,10 @@ function objective(quests,area,phase,destination){
 const fitKey=scheme=>JSON.stringify(scheme.ships.map(s=>[s.id,s.slots,s.ex]));
 const hullKey=scheme=>scheme.ships.map(s=>s.id).sort((a,b)=>a-b).join(',');
 
+function strongestSalvo(viable,executable){
+  return viable.filter(r=>r.scores?.specialAttack?.bonus>0)
+    .sort((a,b)=>b.scores.specialAttack.bonus-a.scores.specialAttack.bonus).find(executable);
+}
 // Reserve a second outfit on the same hulls as well as a different fleet.
 // The existing search order still determines which of each kind is tried.
 function reserveFits(viable,ordinary,executable){
@@ -51,8 +55,7 @@ function reserveFits(viable,ordinary,executable){
   // Air-first search can leave a 5-5 salvo fleet behind several near-identical
   // carrier or floatplane fits. Give it an actual trial before ruling it out.
   if(ordinary.route?.area==='5-5'){
-    const salvo=viable.filter(r=>r.scores?.specialAttack?.bonus>0)
-      .sort((a,b)=>b.scores.specialAttack.bonus-a.scores.specialAttack.bonus).find(executable);
+    const salvo=strongestSalvo(viable,executable);
     if(salvo&&fitKey(salvo.scheme)!==original&&![...fits.values()].some(f=>fitKey(f.scheme)===fitKey(salvo.scheme)))
       fits.set('search-salvo',{name:'search-salvo',scheme:salvo.scheme});
   }
@@ -506,4 +509,4 @@ function choosePlan(store,option,candidates,bases,goal,settings={}){
   return step.value;
 }
 
-module.exports={objective,fitKey,reserveFits,fleetFits,prepareSupport,routeBasis,sampleOutcome,victorySeeds,chooseAdaptiveSteps,choosePlan,choosePlanSteps,runVictoryBatch,finishRoutes,stages};
+module.exports={objective,fitKey,strongestSalvo,reserveFits,fleetFits,prepareSupport,routeBasis,sampleOutcome,victorySeeds,chooseAdaptiveSteps,choosePlan,choosePlanSteps,runVictoryBatch,finishRoutes,stages};

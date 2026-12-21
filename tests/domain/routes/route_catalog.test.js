@@ -40,6 +40,97 @@ test('each catalog objective exposes a broadly compatible option built from actu
     assert(actual.length,key);assert.deepEqual(P.optionPaths(fallback[0]).map(nodes=>nodes.join('>')),actual,key);
   }
 });
+test('retired detours remain physical and adaptive options, not dedicated Boss guides',()=>{
+  for(const [area,phase,path,count] of [
+    ['4-3',undefined,'C>D>H>N',3],['5-1',undefined,'B>E>G>J',2],
+    ['5-6','gauge2','I>J>K>K2>L>N',2],['7-4',undefined,'C>D>F>J>K>M>P',2]
+  ]){
+    const all=P.routeOptions(area,'boss',phase),choices=P.recommendedOptions(area,'boss',phase);
+    assert.equal(all.find(o=>o.key===path)?.recommend,false,area);
+    assert(choices.find(o=>o.fallback).paths.some(nodes=>nodes.join('>')===path),area);
+    const guides=choices.filter(o=>!o.fallback&&!o.saury);
+    assert.equal(P.groupOptions(guides).length,count,area);
+    assert(!guides.some(o=>P.optionPaths(o).length===1&&o.nodes.join('>')===path),area);
+    if(area==='4-3')assert(guides.some(o=>P.optionPaths(o).some(nodes=>nodes.join('>')===path)),
+      'the same journey remains valid as part of a random branch');
+  }
+});
+test('5-1 shortest and heavy presets keep exact hull alternatives and complete ordered journeys',()=>{
+  const {guideHull}=require('../../../src/recommendation/strategies');
+  const options=P.recommendedOptions('5-1').filter(o=>!o.fallback&&!o.saury);
+  const upper=[[...'BCFJ']],lower=[[...'BEGJ'],[...'ADEGJ']];
+  assert(!options.some(o=>o.key==='guide:5-1-05'));
+  for(const option of options){
+    const paths=option.groupKey==='guide:5-1-02'?upper:lower;
+    assert.deepEqual(P.optionPaths(option),paths,option.key);
+    assert.deepEqual(option.nodes,paths[0]);assert.equal(option.pathLabel,P.pathLabel(paths));
+    assert(!option.templates.flat(2).some(t=>t===11||t===18),option.key);
+  }
+  const verify=(suffix,types,odds,speed='slow')=>{
+    const option=options.find(o=>o.id==='5-1-'+suffix);
+    const route={area:'5-1',targetNodes:['J'],ships:types.map((stype,i)=>({instanceId:i+1,stype})),
+      speed:{status:'observed',fleetSpeed:speed}};
+    assert.equal(guideHull(option,route.ships),!!odds,suffix);
+    assert.equal(P.fleetRequirementAssessment(route,option).eligible,!!odds,suffix);
+    if(!odds)return;
+    const planned=P.optionPlanning(route,option);
+    assert.deepEqual(planned.branches.map(b=>b.chance.probability),odds,suffix);
+    assert.equal(planned.chance.probability,odds.reduce((a,b)=>a+b),suffix);
+    if(option.strategy)assert(P.strategyAssessment(route,option).eligible,suffix);
+  };
+  verify('upper-ca',[5,5,5,3,2,2],[1]);verify('upper-ca',[5,5,6,3,2,2]);
+  for(const type of [4,6]){
+    verify('upper-clt',[4,type,3,2,2,2],[1]);
+    verify('heavy-cvl',[7,7,3,type,2,2],[1,0]);
+  }
+  verify('upper-clt',[6,6,3,2,2,2]);verify('upper-clt',[4,5,3,2,2,2]);
+  verify('heavy-cvl',[7,7,3,5,2,2]);verify('heavy-cvl',[7,11,3,6,2,2]);
+  for(const battleships of [[9,9,10],[8,9,10],[10,10,10]]){
+    verify('heavy-dd',[...battleships,3,2,2],[.75,.25]);
+    for(const pair of [[5,5],[5,6],[6,6]]){
+      const types=[...battleships,3,...pair];
+      verify('heavy-ca',types,[.85,0]);verify('heavy-ca-fast',types,[1,0],'fastPlus');
+    }
+  }
+  verify('heavy-dd',[9,9,7,3,2,2]);verify('heavy-ca',[9,9,10,3,4,6]);
+  verify('heavy-ca-fast',[9,9,11,3,5,6],null,'fastPlus');
+});
+test('5-5 guide templates and hull predicates agree on the reviewed branches, speed and LoS gates',()=>{
+  const {guideHull}=require('../../../src/recommendation/strategies');
+  const routes=P.recommendedOptions('5-5').filter(o=>!o.fallback&&!o.saury);
+  const option=id=>routes.find(o=>o.id==='5-5-'+id);
+  const facts=(types,los=80,speed='slow',drums=0)=>({area:'5-5',targetNodes:['S'],
+    ships:types.map((stype,i)=>({instanceId:i+1,stype,drumEquipped:i>=6-drums,landingCraftEquipped:false})),
+    speed:{status:'observed',fleetSpeed:speed},lineOfSight:{status:'computed',rawScoresByCoefficient:{2:los},thresholdMargin:0}});
+  const verify=(id,route,eligible=true)=>{
+    const o=option(id);
+    assert.equal(guideHull(o,route.ships),eligible,id);
+    assert.equal(P.fleetRequirementAssessment(route,o).eligible,eligible,id);
+    if(eligible)assert.equal(P.optionPlanning(route,o).chance.probability,1,id);
+  };
+  for(const types of [[10,9,11,18,6,3],[10,9,8,18,6,6],[9,11,11,18,4,4],[11,18,18,18,3,4]])verify('upper-cruisers',facts(types));
+  for(const types of [[10,9,11,18,2,2],[10,9,8,11,18,6],[10,9,11,18,6,13]])verify('upper-cruisers',facts(types),false);
+  assert.equal(P.optionPlanning(facts([10,9,11,18,6,3],79),option('upper-cruisers')).chance.probability,.5);
+  verify('01',facts([10,9,11,18,2,2]));
+  for(const pair of [[5,3],[6,3],[6,6]])verify('surface-center',facts([10,9,...pair,2,2],66));
+  const detour=P.routeOptions('5-5').find(o=>o.key==='B>F>D>H>N>M>O>S');
+  assert.equal(detour.recommend,false);
+  assert(!routes.some(o=>P.optionPaths(o).some(path=>path.join('')==='BFDHNMOS')));
+  assert(P.recommendedOptions('5-5').find(o=>o.fallback).paths.some(path=>path.join('')==='BFDHNMOS'));
+  for(const capitals of [[10,9,18],[8,11,18]]){
+    verify('supply-center',facts([...capitals,22,2,2],66));
+    verify('supply-center',facts([...capitals,6,2,2]),false);
+    assert.equal(P.optionPlanning(facts([...capitals,6,2,2],66),detour).chance.probability,1);
+    const fast=facts([...capitals,6,2,2],0,'fastPlus');
+    verify('03',fast);assert(P.strategyAssessment(fast,option('03')).eligible);
+    assert(!P.strategyAssessment(facts([...capitals,6,2,2]),option('03')).eligible);
+    assert.equal(P.optionPlanning(fast,detour).chance.max,0);
+  }
+  verify('lower-destroyers',facts([10,9,2,2,2,2],66));
+  assert.equal(P.optionPlanning(facts([10,9,2,2,2,2],66,'fastPlus'),option('lower-destroyers')).chance.max,0);
+  verify('05',facts([10,10,6,6,2,2],66,'fast',4));
+  assert(!P.fleetRequirementAssessment(facts([10,10,6,6,2,2],66,'fast',3),option('05')).eligible);
+});
 test('6-5 lower heavy route accepts aviation battleships in either battleship slot',()=>{
   const option=P.routeOptions('6-5').find(row=>row.id==='6-5-01');
   const routeFor=types=>({area:'6-5',targetNodes:['M'],ships:types.map(stype=>({stype})),
@@ -93,11 +184,14 @@ for(const w of witnesses)test(`catalog ${w.id} follows actual branch order, pres
   assert(planning.chance.max>0);
   const live=P.fleetPathOption(route,option);
   assert.deepEqual(P.optionPaths(option),w.paths);
-  for(const nodes of live.displayPaths||P.optionPaths(live))assert(P.planningPath(route,nodes).chance.max>0);
+  const displayed=w.displayPaths||w.paths;
+  assert.deepEqual(live.displayPaths||P.optionPaths(live),displayed);
+  for(const nodes of displayed)assert(P.planningPath(route,nodes).chance.max>0);
   const overview=W.mapOverview(area,m.target,m.phase||undefined,{maxRoutes:20});
   if(!overview.options.some(o=>o.key===option.key))overview.options.push(option);
   const profile=W.selectedMapProfile(overview,option.key,null,route);
-  assert.deepEqual(profile.highlightPaths,w.paths);
+  assert.deepEqual(profile.highlightPaths,displayed);
+  if(w.displayPaths)assert.deepEqual(W.selectedMapProfile(overview,option.key).highlightPaths,w.paths);
   if(option.strategy)assert(P.strategyAssessment(route,option).eligible);
 });
 test('all stages expose every curated option without mixing optional unlock targets',()=>{

@@ -22,6 +22,13 @@ function routeFormula(option){
   let prefix=0,suffix=0;const shortest=Math.min(...paths.map(p=>p.length));
   while(prefix<shortest&&paths.every(p=>p[prefix]===paths[0][prefix]))prefix++;
   while(suffix<shortest-prefix&&paths.every(p=>p[p.length-1-suffix]===paths[0][paths[0].length-1-suffix]))suffix++;
+  // Show short, unequal approaches to a shared suffix as complete arms.
+  // In particular, 5-1 reaches E directly from B, but via D from A.
+  if(!prefix&&suffix>=2&&paths.length===2&&paths.every(p=>p.length>suffix&&p.length<=suffix+2)){
+    const arms=paths.map(p=>p.slice(0,-suffix).join('→'));
+    const label=`(${arms.join(' / ')})→${paths[0].slice(-suffix).join('→')}`;
+    if(label.length<=36)return label;
+  }
   const alternatives=nodes=>[...new Set(nodes.flatMap(n=>n.split('/')))].sort().join('/');
   const first=prefix?paths[0].slice(0,prefix):[alternatives(paths.map(p=>p[0]))];
   const last=suffix?paths[0].slice(-suffix):[alternatives(paths.map(p=>p.at(-1)))];

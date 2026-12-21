@@ -1161,8 +1161,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         const service=getController(),{snapshotId}=service.createSnapshot();
         const onProgress=value=>{if(progressActive&&alive.current&&token===operation.current)publishCalculation(progress.update(value),progress);};
         const isCurrent=()=>alive.current&&token===operation.current;
+        const refitKey=kind==='normal'&&['4-1','5-1','5-5','6-3'].includes(area)?
+          W.refitRoute(initialStore,next,routeOptions,selectedRoute)?.key||mapRoute:mapRoute;
         const result=await (kind==='expedition'?service.recommendExpeditionEquipment({snapshotId,scheme:W.scheme(next,fleet),missionId,goal,heldSlots:next.filter(Boolean)},onProgress,isCurrent):
-          service.recommendNormalEquipment({snapshotId,scheme:W.scheme(next,fleet),area,target,phase:effectivePhase||undefined,heldSlots:next.filter(Boolean),routeKey:mapRoute,
+          service.recommendNormalEquipment({snapshotId,scheme:W.scheme(next,fleet),area,target,phase:effectivePhase||undefined,heldSlots:next.filter(Boolean),routeKey:refitKey,
             ...(landBaseItems.length?{landBaseEquipmentIds:landBaseItems}:{})},onProgress,isCurrent));
         if(!alive.current||token!==operation.current||latest.current!==key)return;
         publishCalculation(progress.update({stage:'verify'}),progress);
@@ -1173,8 +1175,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         }else service.preview('fleet',W.scheme(updated,fleet));
         const unchanged=report.valid&&report.settingsKey===JSON.stringify(settings)&&JSON.stringify(report.scheme)===JSON.stringify(W.scheme(updated,fleet));
         const inspection=kind==='normal'?(unchanged?report:W.inspect(service,initialStore,updated,settings)):null;
-        const option=kind==='normal'?W.mapOverview(area,target,phase,selectionSettings,initialStore).options.find(o=>o.key===mapRoute):null;
+        const option=kind==='normal'?W.mapOverview(area,target,phase,selectionSettings,initialStore).options.find(o=>o.key===refitKey):null;
         const issue=kind==='normal'?W.draftRouteIssue(inspection,option,inspection?.valid):null;
+        if(refitKey!==mapRoute)displayRoute(refitKey,mapRoute===autoRouteKey);
         commit(updated,inspection);setDraftContext(key);if(kind==='expedition')setChoices([]);routeCache.current=null;
         completed=true;
         if(!issue&&result.warnings?.length)setError(result.warnings.join('；'));

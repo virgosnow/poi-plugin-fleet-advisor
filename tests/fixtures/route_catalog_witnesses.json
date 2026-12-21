@@ -1974,32 +1974,6 @@
   },
   {
     "catalog": "4-3",
-    "id": "4-3-01",
-    "types": [
-      11,
-      7,
-      3,
-      2,
-      2,
-      2
-    ],
-    "names": {},
-    "speed": "fast",
-    "los": 80,
-    "radars": 0,
-    "drums": 0,
-    "probability": 0.9099999999999999,
-    "paths": [
-      [
-        "C",
-        "D",
-        "H",
-        "N"
-      ]
-    ]
-  },
-  {
-    "catalog": "4-3",
     "id": "4-3-04",
     "types": [
       11,
@@ -2400,14 +2374,149 @@
   },
   {
     "catalog": "5-1",
-    "id": "5-1-05",
+    "id": "5-1-upper-ca",
     "types": [
-      11,
-      6,
-      6,
+      5,
+      5,
+      5,
       3,
       2,
       2
+    ],
+    "names": {
+      "0": "鳥海",
+      "1": "青葉",
+      "2": "衣笠",
+      "3": "天龍"
+    },
+    "speed": "fast",
+    "los": 100,
+    "radars": 0,
+    "drums": 0,
+    "probability": 1,
+    "paths": [
+      [
+        "B",
+        "C",
+        "F",
+        "J"
+      ]
+    ]
+  },
+  {
+    "catalog": "5-1",
+    "id": "5-1-upper-clt",
+    "types": [
+      4,
+      6,
+      3,
+      2,
+      2,
+      2
+    ],
+    "names": {},
+    "speed": "fast",
+    "los": 100,
+    "radars": 0,
+    "drums": 0,
+    "probability": 1,
+    "paths": [
+      [
+        "B",
+        "C",
+        "F",
+        "J"
+      ]
+    ]
+  },
+  {
+    "catalog": "5-1",
+    "id": "5-1-heavy-dd",
+    "types": [
+      9,
+      9,
+      10,
+      3,
+      2,
+      2
+    ],
+    "names": {
+      "0": "長門",
+      "1": "陸奥",
+      "2": "伊勢"
+    },
+    "speed": "slow",
+    "los": 100,
+    "radars": 0,
+    "drums": 0,
+    "probability": 1,
+    "paths": [
+      [
+        "B",
+        "E",
+        "G",
+        "J"
+      ],
+      [
+        "A",
+        "D",
+        "E",
+        "G",
+        "J"
+      ]
+    ]
+  },
+  {
+    "catalog": "5-1",
+    "id": "5-1-heavy-ca",
+    "types": [
+      9,
+      9,
+      10,
+      3,
+      5,
+      6
+    ],
+    "names": {},
+    "speed": "slow",
+    "los": 100,
+    "radars": 0,
+    "drums": 0,
+    "probability": 0.85,
+    "paths": [
+      [
+        "B",
+        "E",
+        "G",
+        "J"
+      ],
+      [
+        "A",
+        "D",
+        "E",
+        "G",
+        "J"
+      ]
+    ],
+    "displayPaths": [
+      [
+        "B",
+        "E",
+        "G",
+        "J"
+      ]
+    ]
+  },
+  {
+    "catalog": "5-1",
+    "id": "5-1-heavy-ca-fast",
+    "types": [
+      9,
+      9,
+      10,
+      3,
+      5,
+      6
     ],
     "names": {},
     "speed": "fastPlus",
@@ -2416,6 +2525,62 @@
     "drums": 0,
     "probability": 1,
     "paths": [
+      [
+        "B",
+        "E",
+        "G",
+        "J"
+      ],
+      [
+        "A",
+        "D",
+        "E",
+        "G",
+        "J"
+      ]
+    ],
+    "displayPaths": [
+      [
+        "B",
+        "E",
+        "G",
+        "J"
+      ]
+    ]
+  },
+  {
+    "catalog": "5-1",
+    "id": "5-1-heavy-cvl",
+    "types": [
+      7,
+      7,
+      3,
+      4,
+      2,
+      2
+    ],
+    "names": {},
+    "speed": "fast",
+    "los": 100,
+    "radars": 0,
+    "drums": 0,
+    "probability": 1,
+    "paths": [
+      [
+        "B",
+        "E",
+        "G",
+        "J"
+      ],
+      [
+        "A",
+        "D",
+        "E",
+        "G",
+        "J"
+      ]
+    ],
+    "displayPaths": [
       [
         "B",
         "E",
@@ -2772,6 +2937,32 @@
   },
   {
     "catalog": "5-5",
+    "id": "5-5-upper-cruisers",
+    "types": [
+      10,
+      9,
+      11,
+      18,
+      6,
+      3
+    ],
+    "names": {},
+    "speed": "slow",
+    "los": 80,
+    "radars": 0,
+    "drums": 0,
+    "probability": 1,
+    "paths": [
+      [
+        "B",
+        "K",
+        "P",
+        "S"
+      ]
+    ]
+  },
+  {
+    "catalog": "5-5",
     "id": "5-5-01",
     "types": [
       9,
@@ -2793,6 +2984,35 @@
         "F",
         "J",
         "P",
+        "S"
+      ]
+    ]
+  },
+  {
+    "catalog": "5-5",
+    "id": "5-5-supply-center",
+    "types": [
+      10,
+      9,
+      18,
+      22,
+      2,
+      2
+    ],
+    "names": {},
+    "speed": "slow",
+    "los": 66,
+    "radars": 0,
+    "drums": 0,
+    "probability": 1,
+    "paths": [
+      [
+        "B",
+        "F",
+        "D",
+        "H",
+        "N",
+        "O",
         "S"
       ]
     ]
@@ -2828,28 +3048,28 @@
   },
   {
     "catalog": "5-5",
-    "id": "5-5-02",
+    "id": "5-5-lower-destroyers",
     "types": [
+      10,
       9,
-      9,
-      11,
-      6,
+      2,
+      2,
       2,
       2
     ],
     "names": {},
     "speed": "slow",
-    "los": 72,
+    "los": 66,
     "radars": 0,
     "drums": 0,
     "probability": 1,
     "paths": [
       [
-        "B",
-        "F",
-        "D",
-        "H",
-        "N",
+        "A",
+        "C",
+        "E",
+        "G",
+        "I",
         "M",
         "O",
         "S"
@@ -2860,12 +3080,12 @@
     "catalog": "5-5",
     "id": "5-5-05",
     "types": [
-      10,
-      10,
       6,
       6,
       2,
-      2
+      2,
+      10,
+      10
     ],
     "names": {},
     "speed": "slow",
@@ -3096,34 +3316,6 @@
         "I",
         "J",
         "K",
-        "L",
-        "N"
-      ]
-    ]
-  },
-  {
-    "catalog": "5-6:gauge2",
-    "id": "5-6-12",
-    "types": [
-      11,
-      11,
-      5,
-      6,
-      2,
-      2
-    ],
-    "names": {},
-    "speed": "fast",
-    "los": 80,
-    "radars": 0,
-    "drums": 0,
-    "probability": 1,
-    "paths": [
-      [
-        "I",
-        "J",
-        "K",
-        "K2",
         "L",
         "N"
       ]
@@ -4317,35 +4509,6 @@
         "B",
         "E",
         "J",
-        "P"
-      ]
-    ]
-  },
-  {
-    "catalog": "7-4",
-    "id": "7-4-05",
-    "types": [
-      8,
-      7,
-      3,
-      2,
-      2,
-      2
-    ],
-    "names": {},
-    "speed": "fast",
-    "los": 57,
-    "radars": 0,
-    "drums": 0,
-    "probability": 1,
-    "paths": [
-      [
-        "C",
-        "D",
-        "F",
-        "J",
-        "K",
-        "M",
         "P"
       ]
     ]

@@ -194,10 +194,10 @@ test('all stages retain every curated route regardless of progress or old route 
   assert.deepEqual(counts('7-3',store),{gauge1:3,gauge2:4});
   assert.deepEqual(counts('7-3',store,3),{gauge1:3,gauge2:4});
   assert.deepEqual(counts('7-3',store,1),{gauge1:3,gauge2:4});
-  assert.deepEqual(counts('5-6',store),{gauge1:3,gauge2:5,gauge3:6});
-  assert.deepEqual(counts('5-6',store,1),{gauge1:3,gauge2:5,gauge3:6});
+  assert.deepEqual(counts('5-6',store),{gauge1:3,gauge2:4,gauge3:6});
+  assert.deepEqual(counts('5-6',store,1),{gauge1:3,gauge2:4,gauge3:6});
   store.info.maps[56].api_gauge_num=2;
-  assert.deepEqual(counts('5-6',store),{gauge1:3,gauge2:5,gauge3:6});
+  assert.deepEqual(counts('5-6',store),{gauge1:3,gauge2:4,gauge3:6});
   store.info.maps[75]={api_gauge_num:2};
   assert.deepEqual(counts('7-5',store),{gauge1:5,gauge2:5,gauge3:5});
   assert.deepEqual(counts('7-3',store,3,'gauge2'),{gauge2:4},'explicit phase still selects only that stage');

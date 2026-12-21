@@ -208,6 +208,90 @@ function backupFixture(types,names={}){
   for(const [id,name] of Object.entries(names))store.const.$ships[id].api_name=name;
   return store;
 }
+test('5-1 fixed Bq7 and Bm4 fleets reach the correct guide and retain every live Boss branch',()=>{
+  const {questRequirements,satisfiesQuests}=require('../../../src/recommendation/quest_constraints');
+  const P=require('../../../src/domain/routes/route_plans'),W=require('../../../src/ui/workbench/workbench_model');
+  const fixedShipIds=[1,2,3,4,5,6];
+  for(const [code,id,odds] of [['Bq7','5-1-upper-ca',[1]],['Bm4','5-1-heavy-dd',[.75,.25]]]){
+    const w=witnesses.find(w=>w.id===id);
+    const store=backupFixture(w.types,Object.fromEntries(Object.entries(w.names).map(([i,name])=>[Number(i)+1,name])));
+    if(code==='Bm4')for(const [i,ctype] of [19,19,2].entries()){
+      Object.assign(store.const.$ships[i+1],{api_ctype:ctype,api_soku:5});
+      store.info.ships[i+1].api_soku=5;
+    }
+    const result=recommendNormalFleet(store,{area:'5-1',fleet:1,fixedShipIds,questCodes:[code],airGoal:'ignore'});
+    const guide=result.routeResults.find(o=>o.id===id);
+    assert.equal(guide?.status,'available',guide?.message||code);
+    const row=result.recommendations[guide.recommendationIndex];
+    assert.equal(row.routeKey,'guide:'+id);assert(satisfiesQuests(store,row.scheme,questRequirements([code])));
+    assert.deepEqual(new Set(row.scheme.ships.map(s=>s.id)),new Set(fixedShipIds));
+    assert.deepEqual(row.selectedPath,w.paths[0]);assert.equal(row.pathChance.probability,1);
+    assert.deepEqual(P.optionPlanning(row.route,guide).branches.map(b=>b.chance.probability),odds);
+    const profile=W.selectedMapProfile(W.mapOverview('5-1'),guide.key,row.profile,row.route);
+    assert.deepEqual(profile.highlightPaths,w.paths);assert.deepEqual(profile.examples,w.paths);
+    if(code==='Bm4')assert.deepEqual(profile.edgeProbabilities,[
+      {from:'start',to:'B',probability:.75},{from:'start',to:'A',probability:.25}
+    ]);
+  }
+});
+
+test('5-5 B183 recommends Yamato Heavy and Musashi with Mogami and Yahagi on the selected upper and center guides',()=>{
+  const {questRequirements,satisfiesQuests}=require('../../../src/recommendation/quest_constraints');
+  const quests=questRequirements(['B183']);
+  for(const [key,types,path] of [
+    ['upper-cruisers',[10,9,6,3,11,18],'BKPS'],['surface-center',[10,9,6,3,2,2],'BFDHNOS']
+  ]){
+    const store=backupFixture(types,{1:'大和改二重',2:'武蔵改二',3:'最上改二特',4:'矢矧改二乙'});
+    store.const.$ships[916]={...store.const.$ships[1],api_id:916,api_soku:5};
+    Object.assign(store.info.ships[1],{api_ship_id:916,api_soku:5});
+    const routeKey='guide:5-5-'+key;
+    const result=recommendNormalFleet(store,{area:'5-5',fleet:1,routeKey,questCodes:['B183'],airGoal:'ignore'});
+    const row=result.recommendations.find(r=>r.routeKey===routeKey);
+    assert(row,result.reason);assert(satisfiesQuests(store,row.scheme,quests));
+    assert.deepEqual(row.scheme.ships.slice(0,2).map(s=>s.id),[1,2]);
+    assert.deepEqual(row.selectedPath,[...path]);assert.equal(row.pathChance.probability,1);
+  }
+});
+
+test('5-5 actual guide search fits the supply, destroyer, fast-plus and four-drum variants',()=>{
+  for(const [key,types,path] of [
+    ['upper-cruisers',[9,11,18,18,4,4],'BKPS'],['supply-center',[10,9,11,22,2,2],'BFDHNOS'],
+    ['03',[8,11,18,6,2,2],'BFDHNOS'],
+    ['lower-destroyers',[10,9,2,2,2,2],'ACEGIMOS'],['05',[10,10,6,6,2,2],'ACEGIMOS']
+  ]){
+    const store=backupFixture(types),routeKey='guide:5-5-'+key;
+    if(key==='05'){
+      store.const.$equips[75]={api_id:75,api_name:'ドラム缶(輸送用)',api_type:[0,0,30,25]};
+      for(const type of [2,6])store.const.$shipTypes[type].api_equip_type[30]=1;
+      for(let id=500;id<504;id++)store.info.equips[id]={api_id:id,api_slotitem_id:75,api_level:0};
+    }
+    const result=recommendNormalFleet(store,{area:'5-5',fleet:1,routeKey,airGoal:'ignore'});
+    const row=result.recommendations.find(r=>r.routeKey===routeKey);
+    assert(row,routeKey);assert.deepEqual(row.selectedPath,[...path]);assert.equal(row.pathChance.probability,1);
+    if(key==='05')assert.equal(row.route.ships.filter(ship=>ship.drumEquipped).length,4);
+  }
+});
+
+test('5-5 full search retains each eligible center and lower variant even with the six hulls fixed',()=>{
+  for(const [key,types] of [['surface-center',[10,9,6,3,2,2]],['supply-center',[10,9,11,22,2,2]],
+    ['03',[8,11,18,6,2,2]],['lower-destroyers',[10,9,2,2,2,2]],['05',[10,10,6,6,2,2]]]){
+    const store=backupFixture(types);
+    if(key==='05'){
+      store.const.$equips[75]={api_id:75,api_name:'ドラム缶(輸送用)',api_type:[0,0,30,25]};
+      for(const type of [2,6])store.const.$shipTypes[type].api_equip_type[30]=1;
+      for(let id=500;id<504;id++)store.info.equips[id]={api_id:id,api_slotitem_id:75,api_level:0};
+    }
+    const result=recommendNormalFleet(store,{area:'5-5',fleet:1,airGoal:'ignore',fixedShipIds:[1,2,3,4,5,6]});
+    const choices=result.routeResults.filter(o=>!o.fallback);
+    assert.equal(choices.length,4,key);assert.equal(new Set(choices.map(o=>o.nodes.join(''))).size,4,key);
+    const selected=choices.find(o=>o.id==='5-5-'+key);
+    assert(selected?.chance,key+' '+selected?.message);
+    const row=result.recommendations[selected.recommendationIndex];
+    assert.equal(row.routeKey,selected.key);assert.equal(row.pathChance.probability,1);
+    if(key==='03')assert.equal(row.route.speed.fleetSpeed,'fastPlus');
+    if(key==='05')assert.equal(row.route.ships.filter(ship=>ship.drumEquipped).length,4);
+  }
+});
 test('3-4 replacing slow Yubari with Yahagi frees the extra boiler and refills the combat slots',()=>{
   const {recommendationBatch}=require('../../../src/recommendation/normal');
   const store=speedFleetFixture([11,11,7,2,2,3]);
@@ -293,7 +377,7 @@ test('backup guides reject old examples contradicted by the current NGA rules',(
 
 test('independent speed guides retain real paths, strict thresholds and generic arrival labels',()=>{
   const P=require('../../../src/domain/routes/route_plans'),W=require('../../../src/ui/workbench/workbench_model');
-  const cases=['3-2-02','3-4-05','4-5-01','5-1-05','5-5-03','5-6-heavy-fast','7-3-09'].map(id=>{
+  const cases=['3-2-02','3-4-05','4-5-01','5-1-heavy-ca-fast','5-5-03','5-6-heavy-fast','7-3-09'].map(id=>{
  const w=witnesses.find(w=>w.id===id),[area,phase]=w.catalog.split(':');return [area,phase,w.speed,w.types,id,w.names];});
   for(const [area,phase,wanted,types,id,names] of cases){
     const options=routeOptions(area,'boss',phase),option=options.find(o=>o.id===id);assert(option,area);

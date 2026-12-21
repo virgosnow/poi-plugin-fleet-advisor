@@ -1,10 +1,18 @@
 'use strict';
+const {isDeepStrictEqual}=require('node:util');
 const plans=require('../domain/routes/route_plans');
 const victory=require('./boss_victory');
 const land=require('./land_base');
 
-// A group shares the same journeys and speed strategy, never the probability
-// of a particular ship composition. The synthetic key stays inside the search.
+// Share the journey search, never the probability of a particular fleet.
+// A mixed group fits its speed-specific members separately, then admits each
+// outfit only through the complete constraints of one concrete member.
+function matchesMember(route,option,group){
+  if(!plans.fleetRequirementAssessment(route,option).eligible)return false;
+  if(option.strategy)return plans.strategyAssessment(route,option).eligible;
+  const peer=group?.speedPeers?.get(option.key);
+  return !peer||!plans.strategyAssessment(route,peer).eligible;
+}
 function searchGroups(options,preferredKey){
   return plans.groupOptions(options).map(members=>{
     if(members.length===1)return {search:members[0],members};
@@ -12,7 +20,17 @@ function searchGroups(options,preferredKey){
     const search={...first,key:`group:${first.groupKey}`,
       fleetRequirement:{any:members.map(o=>o.fleetRequirement||true)},
       templates:members.flatMap(o=>o.templates||[])};
-    return {search,members,preferred};
+    const mixed=members.some(o=>!isDeepStrictEqual(o.strategy,first.strategy));
+    if(mixed)delete search.strategy;
+    // When the same hulls have a separate speed fit (5-1), a fast+ outfit
+    // must not consume the ordinary-speed pilot as well as its own.
+    const speedPeers=new Map();
+    if(mixed)for(const member of members){
+      if(member.strategy)continue;
+      const peer=members.find(o=>o.strategy&&isDeepStrictEqual(o.fleetRequirement,member.fleetRequirement));
+      if(peer)speedPeers.set(member.key,peer);
+    }
+    return {search,members,preferred,mixed,speedPeers};
   });
 }
 
@@ -34,7 +52,7 @@ function* chooseMembers(store,group,viable,executable,args,goal){
   const {members,preferred}=group;
   const entries=[];
   for(const option of members){
-    const row=viable.find(row=>plans.fleetRequirementAssessment(row.route,option).eligible&&executable(row));
+    const row=viable.find(row=>matchesMember(row.route,option,group)&&executable(row));
     if(!row)continue;
     if(option===preferred)return [option];
     entries.push({option,row});
@@ -43,8 +61,15 @@ function* chooseMembers(store,group,viable,executable,args,goal){
   entries.sort((a,b)=>viable.indexOf(a.row)-viable.indexOf(b.row));
   const first=entries[0].option;
   if(!goal||entries.length===1||args.airGoal==='supremacy')return [first];
+  // Mirror the 5-5 finalist reserve. An air-first representative alone can
+  // eliminate a whole tactic before its Boss salvo ever receives a trial.
+  const pilots=entries.slice();
+  if(args.area==='5-5')for(const {option} of entries){
+    const row=victory.strongestSalvo(viable.filter(r=>matchesMember(r.route,option)),executable);
+    if(row)pilots.push({row,option});
+  }
   const inputs=[],seen=new Set();
-  for(const {row,option} of entries){
+  for(const {row,option} of pilots){
     const key=victory.fitKey(row.scheme);if(seen.has(key))continue;seen.add(key);
     const basis=victory.routeBasis(row,option,goal.destination);if(!basis)return [first];
     const report={valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}};
@@ -60,12 +85,20 @@ function* chooseMembers(store,group,viable,executable,args,goal){
   const scores=inputs.map(({option})=>({option,wins:0,arrivals:0}));
   results.forEach((result,i)=>{const score=scores[items[i][0]];score.wins+=result.wins;score.arrivals+=result.arrivals;});
   scores.sort((a,b)=>b.wins-a.wins||b.arrivals-a.arrivals);
-  const [best,next]=scores;
+  const best=scores[0],next=scores.find(s=>s.option!==best.option);
+  if(!next)return [best.option];
   // Preserve the original path-ranked candidate when the probe is weak.
-  // Never expand every variant or count a different dispatch as a branch.
-  if(best.wins<4||goal.code&&best.wins-next.wins<=4)
-    return [best.option,first===best.option?next.option:first];
-  return [best.option];
+  const selected=new Set([best.option]);
+  if(best.wins<4||goal.code&&best.wins-next.wins<=4)selected.add(first===best.option?next.option:first);
+  // A propulsion trade can reverse after task fitting: the 5-1 cruiser pair
+  // trades a 15% diversion for slots. Recheck both against the actual goal.
+  if(goal.code&&group.speedPeers?.size)for(const [key,peer] of group.speedPeers){
+    const ordinary=entries.find(e=>e.option.key===key)?.option;
+    if(ordinary&&entries.some(e=>e.option===peer)&&(selected.has(ordinary)||selected.has(peer))){
+      selected.add(ordinary);selected.add(peer);
+    }
+  }
+  return [...selected];
 }
 
 function betterResult(candidate,incumbent){
@@ -73,4 +106,4 @@ function betterResult(candidate,incumbent){
   if(!a||!b||a.objectiveKey!==b.objectiveKey||!Number.isFinite(a.winRate)||!Number.isFinite(b.winRate))return false;
   return a.winRate>b.winRate||a.winRate===b.winRate&&a.arrivalRate>b.arrivalRate;
 }
-module.exports={searchGroups,representatives,chooseMembers,betterResult};
+module.exports={searchGroups,representatives,chooseMembers,betterResult,matchesMember};

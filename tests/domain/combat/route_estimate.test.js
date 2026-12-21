@@ -242,6 +242,26 @@ test('a smoked node uses an independent stream and survives comparison, resumpti
   assert.deepEqual(run(f.scheme,prefix),run(f.scheme));
   assert.deepEqual(run(dry,prefix),before);
 });
+test('5-5 chooses the salvo formation for S, not for K or P, across observed enemy variants',t=>{
+  const f=transportFleet(),battle=require('../../../src/domain/combat/combat_battle');
+  const p={...profile('5-5','上路四大船双巡流'),encounterStage:'before'};
+  f.store.info.basic.api_level=112;
+  t.mock.method(require('../../../src/domain/combat/combat_air_asw'),'deriveEnemyAir',()=>({status:'known',attacks:[],reasons:[]}));
+  t.mock.method(battle,'deriveFleetSpecial',()=>({status:'known',available:true,formation:'echelon',rate:1,
+    hpLimits:[[0,.5]],phase:'day-night',attacks:[{index:0,hits:1,power:120,nightPower:120}]}));
+  const enemies=new Set();
+  t.mock.method(battle,'runScenario',(prep,rng,opts)=>{
+    if(opts?.initialHp){
+      assert.equal(!!prep.special,prep.nodeId==='S');
+      if(prep.nodeId==='P')enemies.add(prep.foes[0].id);
+    }
+    return {status:'estimated',ownHp:prep.allies.map(s=>s.initialHp),enemyHp:prep.foes.map(()=>0),enemyLost:1,severe:false,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  const result=assess(f,p);assert.equal(result.status,'estimated',result.reasons?.join('；'));
+  assert.deepEqual(result.diagnostics.nodes.map(n=>n.ownFormation),['lineAbreast','lineAhead','lineAhead','echelon']);
+  assert.deepEqual([...enemies].sort(),[1561,1562]);
+  assert(result.reasons.some(r=>r.includes('P 点敌编成和阵形按 KCNav 击破前')));
+});
 test('5-5 upper path identifies RE-class threat without putting it on the middle path',()=>{
   const f=fixture({count:6,fire:55,torpedo:50,armor:30,hp:45});
   const upper=assess(f,profile('5-5','上路大船流'));

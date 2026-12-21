@@ -2228,6 +2228,37 @@ test('replacing or removing a preselected ship recalculates when a route is sele
   }
 });
 
+test('5-1 cruiser replacements default to the ordinary fit without losing a selected fast+ fit',()=>{
+  const store=fixture(),options=W.mapOverview('5-1').options;
+  const slots=[9,9,10,3,5,6].map((type,i)=>{store.const.$ships[i+1].api_stype=type;return W.entry(store,i+1);});
+  const refit=id=>W.refitRoute(store,slots,options,options.find(o=>o.id==='5-1-heavy-'+id)).id;
+  assert.equal(refit('dd'),'5-1-heavy-ca');
+  assert.equal(refit('ca-fast'),'5-1-heavy-ca-fast');
+  store.const.$ships[5].api_stype=store.const.$ships[6].api_stype=2;
+  assert.equal(refit('ca-fast'),'5-1-heavy-dd');
+});
+
+test('5-1 swapping a light carrier for a battleship changes the fit without leaving the upper route',async()=>{
+  const h=harness();h.set('area','5-1');h.set('mapRoute','guide:5-1-02');
+  [10,7,6,3,2,2,9].forEach((type,i)=>{h.store.const.$ships[i+1].api_stype=type;});
+  h.set('slots',[1,2,3,4,5,6].map(id=>W.entry(h.store,id)));
+  let query;h.service.recommendNormalEquipment=args=>{query=args;return {scheme:args.scheme};};
+  h.set('popup',{index:1});const list=h.find(h.render(),n=>n.props.className==='paa-wb-popup-list');
+  await list.children.find(n=>n?.type==='button'&&n.props.key===7).props.onClick();
+  assert.equal(query.routeKey,'guide:5-1-01');assert.equal(h.get('mapRoute'),query.routeKey);
+  assert.deepEqual(query.scheme.ships.map(s=>s.id),[1,7,3,4,5,6]);assert.equal(h.calls.fleet,0);
+});
+test('5-5 replacing a supply ship by a cruiser keeps the center path but requests the fast-plus fit',async()=>{
+  const h=harness();h.set('area','5-5');h.set('mapRoute','guide:5-5-supply-center');
+  [10,9,11,22,2,2,6].forEach((type,i)=>{h.store.const.$ships[i+1].api_stype=type;});
+  h.set('slots',[1,2,3,4,5,6].map(id=>W.entry(h.store,id)));
+  let query;h.service.recommendNormalEquipment=args=>{query=args;return {scheme:args.scheme};};
+  h.set('popup',{index:3});const list=h.find(h.render(),n=>n.props.className==='paa-wb-popup-list');
+  await list.children.find(n=>n?.type==='button'&&n.props.key===7).props.onClick();
+  assert.equal(query.routeKey,'guide:5-5-03');assert.equal(h.get('mapRoute'),query.routeKey);
+  assert.deepEqual(query.scheme.ships.map(s=>s.id),[1,2,3,7,5,6]);assert.equal(h.calls.fleet,0);
+});
+
 test('a restored unfinished replacement without a marker does not activate fitting',async()=>{
   const h=harness();h.set('slots',[{...W.entry(h.store,2),pin:true,preselectionComplete:false},null,null,null,null,null]);
   h.render();h.set('popup',{index:1});const list=h.find(h.render(),n=>n.props.className==='paa-wb-popup-list');

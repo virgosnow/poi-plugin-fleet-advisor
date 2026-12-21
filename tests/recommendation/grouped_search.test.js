@@ -81,6 +81,41 @@ test('few pilot wins retain a challenger; only like-for-like complete results ca
   assert(!betterResult(result(.8,.9),{}));
 });
 
+test('5-1 compares both ordinary and fast+ cruiser fits even when the faster one sorts first',()=>{
+  const members=plans.recommendedOptions('5-1').filter(o=>o.groupKey==='guide:5-1-heavy-dd');
+  const group=searchGroups(members)[0];
+  const rows=['fastPlus','slow'].map((speed,index)=>({
+    scheme:{fleet:1,ships:[9,9,10,3,5,6].map((_,i)=>({id:i+1,slots:[index+1],ex:-1}))},
+    route:{area:'5-1',targetNodes:['J'],probability:index?.85:1,ships:[9,9,10,3,5,6].map((stype,i)=>({instanceId:i+1,stype})),
+      speed:{status:'observed',fleetSpeed:speed}}}));
+  const probe=chooseMembers({},group,rows,()=>true,{area:'5-1'},{rank:'S',destination:'J'});
+  const {inputs,items}=probe.next().value;
+  assert.deepEqual(inputs.map(r=>[r.option.id,r.basis.probability,r.basis.paths.map(p=>p.join(''))]),
+    [['5-1-heavy-ca-fast',1,['BEGJ']],['5-1-heavy-ca',.85,['BEGJ']]]);
+  const result=probe.next(items.map(([i])=>({wins:i?31:18,arrivals:45}))).value;
+  assert.deepEqual(result.map(o=>o.id),['5-1-heavy-ca']);
+  const task=chooseMembers({},group,rows,()=>true,{area:'5-1'},{rank:'S',code:'Bm4',destination:'J'});
+  const batch=task.next().value;
+  assert.deepEqual(task.next(batch.items.map(([i])=>({wins:i?31:18,arrivals:45}))).value.map(o=>o.id),
+    ['5-1-heavy-ca','5-1-heavy-ca-fast'],'compare the cost of propulsion after full task fitting');
+});
+
+test('5-5 center pilots keep salvo coverage and never lend a speed exception to a slow carrier fleet',()=>{
+  const members=plans.recommendedOptions('5-5').filter(o=>o.groupKey==='guide:5-5-surface-center');
+  const group=searchGroups(members)[0];assert.equal(group.search.strategy,undefined);
+  const row=(id,types,speed='slow',bonus=0)=>({
+    scheme:{fleet:1,ships:types.map((_,i)=>({id:id+i,slots:[],ex:-1}))},scores:{specialAttack:{bonus}},
+    route:{area:'5-5',targetNodes:['S'],probability:1,ships:types.map((stype,i)=>({instanceId:id+i,stype,drumEquipped:false,landingCraftEquipped:false})),
+      speed:{status:'observed',fleetSpeed:speed},lineOfSight:{status:'computed',rawScoresByCoefficient:{2:80},thresholdMargin:0}}});
+  const rows=[row(1,[9,11,18,6,2,2]),row(11,[9,10,11,22,2,2]),row(21,[9,10,6,3,2,2]),
+    row(31,[9,11,18,6,2,2],'fastPlus'),row(41,[10,9,6,3,2,2],'slow',900)];
+  const probe=chooseMembers({},group,rows,()=>true,{area:'5-5'},{rank:'S',destination:'S'});
+  const {inputs,items}=probe.next().value;
+  assert.deepEqual(inputs.map(r=>r.report.scheme.ships[0].id),[11,21,31,41]);
+  const results=items.map(([i])=>({wins:[7,1,2,18][i],arrivals:40}));
+  assert.deepEqual(probe.next(results).value.map(o=>o.id),['5-5-surface-center']);
+});
+
 test('one adaptive result ties the stricter of two quests to its final fleet, map and three actual journeys',()=>{
   const {store}=fixture(),area='1-3',questCodes=['B125','B107'];
   const args={area,fleet:1,airGoal:'ignore',questCodes,fixedShipIds:[1,2,3,4,5,6],heldSlots:[{id:4,pin:true,keep:{}}]};

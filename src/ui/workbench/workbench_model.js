@@ -149,6 +149,22 @@ function inspect(service,store,slots,settings){
   }
   return out;
 }
+// A manual replacement can change the required outfit without changing the
+// selected journey. Drums are still undecided here; the fitter verifies them.
+function refitRoute(store,slots,options,selected){
+  if(!selected?.groupKey)return selected;
+  const ships=slots.filter(Boolean).map(entry=>({
+    stype:store.const.$ships[store.info.ships[entry.id]?.api_ship_id]?.api_stype,drumEquipped:null
+  }));
+  const fits=option=>normalRoutes.predicate(option.fleetRequirement,ships,{})!==false;
+  if(fits(selected))return selected;
+  const alternatives=options.filter(o=>o.groupKey===selected.groupKey&&o.phase===selected.phase&&fits(o));
+  if(alternatives.length===1)return alternatives[0];
+  // The 5-1 cruiser pair has both an ordinary and a fast+ fit. A manual
+  // swap does not by itself authorize forcing engines into every ship.
+  const ordinary=alternatives.filter(o=>!o.strategy);
+  return ordinary.length===1?ordinary[0]:selected;
+}
 function routeChoices(result,{catalog,area,phase,quests,routeOnly=false,context}={}){
   const choices=result?.routeResults?result.routeResults.map(r=>({...r,row:r.recommendationIndex===null?null:result.recommendations[r.recommendationIndex]})):
     (result?.recommendations||[]).filter(row=>row.routeKey).map(row=>({key:row.routeKey,label:row.routeKey,row}));
@@ -182,4 +198,4 @@ function badges(report){
 const {mapOverview,routeEdgeProbabilities,selectedMapProfile,finalStageNotice,mapProgress,displayThreat,displayBossFlagship,draftRouteIssue,routeArrival,applicationWarning,routeSpeedSummary,fleetSummary}=require('../../application/models/normal_map');
 const income=require('../../domain/expeditions/expedition_income').missionIncome;
 
-module.exports={TYPES,entry,importFleet,scheme,resolved,roster,prepareReplacementCandidates,replacementCandidates,landBasesForApplication,changeSummary,equipmentOptions,prepareEquipmentOptions,searchEquipmentOptions,recommendationHolds,merge,withEquipment,projected,inspect,routeChoices,badges,income,mapOverview,selectedMapProfile,finalStageNotice,routeEdgeProbabilities,mapProgress,displayThreat,displayBossFlagship,fleetSummary,routeArrival,draftRouteIssue,routeSpeedSummary,applicationWarning};
+module.exports={TYPES,entry,importFleet,scheme,resolved,roster,prepareReplacementCandidates,replacementCandidates,landBasesForApplication,changeSummary,equipmentOptions,prepareEquipmentOptions,searchEquipmentOptions,recommendationHolds,merge,withEquipment,projected,inspect,refitRoute,routeChoices,badges,income,mapOverview,selectedMapProfile,finalStageNotice,routeEdgeProbabilities,mapProgress,displayThreat,displayBossFlagship,fleetSummary,routeArrival,draftRouteIssue,routeSpeedSummary,applicationWarning};

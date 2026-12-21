@@ -70,6 +70,54 @@ test('3-4 keeps the same four picker titles for all lower fleets and the fixed u
     }
   }finally{setLocale('zh-CN');}
 });
+test('5-1 keeps two localized choices and shows only the live starts of each heavy winner',()=>{
+  const overview=W.mapOverview('5-1'),paths=[[...'BEGJ'],[...'ADEGJ']];
+  const heavy=overview.options.filter(o=>o.groupKey==='guide:5-1-heavy-dd');
+  assert.equal(heavy.length,4);
+  for(const member of heavy){
+    const w=require('../fixtures/route_catalog_witnesses.json').find(w=>w.id===member.id);
+    const route={area:'5-1',targetNodes:['J'],ships:w.types.map((stype,i)=>({instanceId:i+1,stype})),
+      speed:{status:'observed',fleetSpeed:w.speed},probability:w.probability};
+    const live=plans.fleetPathOption(route,member),both=member.id==='5-1-heavy-dd';
+    assert.deepEqual(live.paths,paths);assert.deepEqual(live.displayPaths,both?paths:[paths[0]]);
+    assert.equal(live.displayPathLabel,both?'B→E→G→J；A→D→E→G→J':'B→E→G→J');
+    const card=W.routeArrival({route},live,true);
+    assert.equal(card.value,member.id==='5-1-heavy-ca'?'到达概率 85%':'固定到达');
+    if(both)assert.deepEqual(card.note.split('\n').slice(-2),['B→E→G→J 75%','A→D→E→G→J 25%']);
+    else assert.doesNotMatch(card.note,/A→D/);
+    const options=overview.options.map(o=>o.key===member.key?{...live,groupWinner:true,status:'available'}:o);
+    try{
+      for(const [locale,top,bottom] of [['zh-CN','上路最短流','下路重量流'],['zh-TW','上路最短流','下路重量流'],['ja-JP','上・最短ルート','下・重量編成']]){
+        setLocale(locale);
+        const ui=hooks(picker,{area:'5-1',options,value:member.key});
+        ui.byClass('paa-area-trigger paa-route-trigger').props.onClick();
+        const buttons=all(ui.render(),n=>n.props.role==='option');
+        assert.equal(buttons.length,2);assert.equal(text(ui.byClass('paa-wb-route-name')),bottom);
+        const path=text(ui.byClass('paa-wb-route-path'));
+        if(both){assert.match(path,/A/);assert.match(path,/B/);assert.match(path,/E→G→J/);}
+        else assert.equal(path,'B→E→G→J');
+        assert.equal(text(buttons.find(b=>b.props.key===member.key)),bottom+path);
+        assert.equal(text(buttons.find(b=>b.props.key!==member.key)),top+'B→C→F→J');
+      }
+    }finally{setLocale('zh-CN');}
+  }
+});
+test('5-5 exposes four paths, using the actual fast or drum winner behind a stable title',()=>{
+  const options=W.mapOverview('5-5').options.map(o=>['5-5-03','5-5-05'].includes(o.id)?
+    {...o,status:'available',groupWinner:true}:o);
+  const choices=picker.routeGroups(options.filter(o=>!o.fallback))[0].options;
+  assert.equal(choices.length,4);
+  assert.deepEqual(choices.map(o=>o.nodes.join('')).sort(),['ACEGIMOS','BFDHNOS','BFJPS','BKPS']);
+  assert.deepEqual(choices.filter(o=>o.groupKey).map(o=>o.id),['5-5-03','5-5-05']);
+  const calls=[],ui=hooks(picker,{area:'5-5',options,value:'guide:5-5-03',onChange:key=>calls.push(key)});
+  ui.byClass('paa-area-trigger paa-route-trigger').props.onClick();
+  assert.equal(text(ui.byClass('paa-wb-route-name')),'中路避雷流');
+  const buttons=all(ui.render(),n=>n.props.role==='option');
+  assert.deepEqual(buttons.map(b=>text(all(b,n=>n.props.className==='paa-route-option-head')[0].children[0])).sort(),
+    ['上路重量流','上路双驱流','中路避雷流','下路夜战流'].sort());
+  buttons.find(b=>b.props.key==='guide:5-5-05').props.onClick();
+  assert.deepEqual(calls,['guide:5-5-05']);
+});
 test('an adaptive route localizes its pending caption and path without becoming a manual option',()=>{
   const fallback=plans.recommendedOptions('4-5').find(o=>o.fallback);
   const props={area:'4-5',value:fallback.key,options:[fallback]},ui=hooks(picker,props);

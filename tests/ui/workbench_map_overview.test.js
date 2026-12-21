@@ -16,6 +16,18 @@ test('4-4 draws D to E and both arrivals at H, with no outgoing line from H',()=
   assert(layout.edges.every(e=>e.sprite));
 });
 
+test('5-1 draws the original D to E line and only C leads to F',()=>{
+  const map=require('../../data/sortie/maps/index.json').maps['5-1'];
+  const preview=W.selectedMapProfile(W.mapOverview('5-1'),'').mapPreview;
+  const layout=actualMapLayout('5-1',preview,[...'ADEGJ']);
+  const edges=layout.edges.map(e=>e.from+'>'+e.to);
+  assert.deepEqual(edges.filter(e=>e.startsWith('D>')),['D>E']);
+  assert.deepEqual(edges.filter(e=>e.endsWith('>F')),['C>F']);
+  assert.deepEqual(layout.edges.find(e=>e.from==='D').sprite,map.lines['D>E']);
+  assert(layout.edges.every(e=>e.sprite));
+  assert.deepEqual(map.missingLineSprites,[]);
+});
+
 test('speed hints name the selected strategy gates without promoting optional fastest shortcuts',()=>{
   const P=require('../../src/domain/routes/route_plans');
   const options=P.routeOptions('3-2');
