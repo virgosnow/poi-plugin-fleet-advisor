@@ -10,6 +10,27 @@ const fixture=require('../helpers/workbench_fixture');
 const all=(tree,predicate)=>!tree||typeof tree!=='object'?[]:[...(predicate(tree)?[tree]:[]),...tree.children.flatMap(child=>all(child,predicate))];
 const text=tree=>typeof tree==='string'?tree:(tree?.children||[]).map(text).join('');
 const combat=ratio=>({status:'estimated',balance:fromRatio(ratio)});
+const oldQuestNoteFragments=[
+  '优先考虑每次出击取得任务所需胜利等级的概率','缺少可比较的任务胜率数据','已按每次出击取得任务所需胜利等级的概率比较编成和路线',
+  '已比较每次出击安全抵达任务目标点的概率','比较数据不足，优先选择较容易抵达目标的路线','已采用手选路线。',
+  '優先考量每次出擊取得任務所需勝利等級的機率','缺少可比較的任務勝率資料','已依每次出擊取得任務所需勝利等級的機率',
+  '已比較每次出擊安全抵達任務目標點的機率','比較資料不足，優先選擇較容易抵達目標的路線','已採用手動選擇的路線。',
+  '1回の出撃で任務に必要な勝利ランクを取れる確率を優先しました','任務に必要な勝利を得られる確率は比較できません',
+  '1回の出撃で任務に必要な勝利ランクを取れる確率で、編成とルートを比較しました',
+  '1回の出撃で任務の目的地に無事に到達できる確率を比較しました','比較に必要なデータが不足しているため、目的地への到達を優先しました',
+  '手動で選択したルートです。'
+];
+function assertNoRouteQuestNote(ui){
+  try{
+    for(const locale of ['zh-CN','zh-TW','ja-JP']){
+      setLocale(locale);
+      const tree=ui.render();
+      assert.deepEqual(all(tree,n=>n.props.className?.split(/\s+/).includes('paa-route-quest-note')),[],locale);
+      const rendered=text(tree);
+      for(const fragment of oldQuestNoteFragments)assert(!rendered.includes(fragment),`${locale}: unexpected old route quest note: ${fragment}`);
+    }
+  }finally{setLocale('zh-CN');}
+}
 function hooks(create,props){
   const states=[];let i;
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect(){},
@@ -159,26 +180,10 @@ test('matching objective rates outrank missing data and combat tiers, but unrela
   const row=(key,objectiveKey,winRate,ratio)=>({key,questObjectiveKey:'A',row:{questPlan:{objectiveKey,winRate}},combat:ratio?combat(ratio):null});
   const options=[row('wrong','S',1,5),row('missing','A',null,4),row('zero','A',0),row('best','A',.31,.5)];
   assert.deepEqual(picker.routeGroups(options)[0].options.map(o=>o.key),['best','zero','wrong','missing']);
-  assert.match(picker.questNote(options[1]),/缺少可比较/);assert.equal(picker.questNote(options[1]),picker.questNote(options[0]));
-  assert(!picker.questNote(options[1]).includes('%'));
-  assert.match(picker.questNote(options[2]),/0%/);
-  for(const [locale,compared,limited,arrival,perSortie,manual] of [
-    ['zh-CN','比较','优先选择','安全抵达任务目标点','每次出击','手选路线'],
-    ['zh-TW','比較','優先選擇','安全抵達任務目標點','每次出擊','手動選擇的路線'],
-    ['ja-JP','比較','到達を優先','目的地に無事に到達','1回の出撃','手動で選択したルート']
-  ]){
-    setLocale(locale);
-    try{
-      assert(picker.questNote({row:{adaptiveNote:'compared'}}).includes(compared));
-      const transport=picker.questNote({row:{adaptiveNote:'arrival'}});assert(transport.includes(arrival));assert(!/%|胜率|勝率/.test(transport));
-      const note=picker.questNote({row:{adaptiveNote:'limited'}});assert(note.includes(limited));assert(!note.includes('0%'));
-      for(const selected of [true,false]){
-        const message=picker.questNote(options[3],selected);
-        assert(message.includes(perSortie));assert.equal(message.includes(manual),selected);
-        assert.match(message,/31%/);assert(!message.includes('{rate}'));
-      }
-    }finally{setLocale('zh-CN');}
-  }
+  const higher=row('higher','A',.65,.1),lower=row('lower','A',.1,5);
+  assert.deepEqual(picker.routeGroups([...options,higher,lower])[0].options.map(o=>o.key),
+    ['higher','best','lower','zero','wrong','missing']);
+  assert.deepEqual(picker.routeGroups(options)[0].options.map(o=>o.row.questPlan.winRate),[.31,0,1,null]);
 });
 function workbench(area='1-5',code='B48'){
   const store=fixture(),task=require('../../data/quests/requirements.json').quests.find(q=>q.code===code);
@@ -219,16 +224,28 @@ test('a quest change re-ranks the automatic selection and reconfirmation keeps t
   ui.assessed.length=0;
   ui.toggle();await ui.complete();assert.equal(ui.current().value,winner.key);assert.deepEqual(ui.fleet(),[2,3,4,5]);
   assert.deepEqual(ui.queries[1].questCodes,['B48']);assert.equal(ui.queries[1].preferredRouteKey,undefined);
-  assert.match(text(ui.byClass('paa-route-quest-note')),/40%/);
+  assertNoRouteQuestNote(ui);
   assert.equal(ui.assessed.some(o=>o.key===first.key),false,'no forecast for an unsearched sibling');
   await ui.complete();assert.equal(ui.queries.length,2,'an automatic winner is not a preferred-stage cache key');
   const menu=hooks(picker,ui.current());menu.find(n=>n.props['aria-haspopup']==='dialog').props.onClick();
   menu.find(n=>n.props.role==='option'&&n.props.key===winner.key).props.onClick();
   assert.equal(ui.queries.length,2,'confirming the same route must not re-run the search');
+  assert.equal(ui.current().value,winner.key);assert.deepEqual(ui.fleet(),[2,3,4,5]);
+  assertNoRouteQuestNote(ui);
+  await ui.complete();assert.equal(ui.queries.length,2);assert.deepEqual(ui.fleet(),[2,3,4,5]);
+  assertNoRouteQuestNote(ui);
   ui.toggle();await ui.complete();assert.equal(ui.current().value,first.key);
   assert.deepEqual(ui.fleet(),[1,2,3,4]);
   assert.equal(ui.queries.at(-1).preferredRouteKey,undefined);assert.equal(ui.queries.at(-1).routeKey,undefined);
-  assert.equal(ui.byClass('paa-route-quest-note'),undefined);
+  assertNoRouteQuestNote(ui);
+});
+test('choosing a different quest route never renders a quest note',async()=>{
+  const ui=workbench();ui.toggle();
+  ui.service.result=()=>ui.result([other,[1],taskPlan(.4)],[winner,[2,3,4,5],taskPlan(.2)]);
+  await ui.complete();assert.equal(ui.current().value,other.key);assertNoRouteQuestNote(ui);
+  await ui.current().onChange(winner.key);assert.equal(ui.current().value,winner.key);
+  assert.deepEqual(ui.fleet(),[2,3,4,5]);assertNoRouteQuestNote(ui);
+  await ui.complete();assert.equal(ui.current().value,winner.key);assertNoRouteQuestNote(ui);
 });
 test('switching into a group reuses the stage winner and keeps drafts for other routes',async()=>{
   const ui=workbench();
@@ -247,8 +264,23 @@ test('preselecting a grouped key remains idle; a failed explicit member may give
     found.routeResults.unshift({...first,status:'notFound',chance:null,recommendationIndex:null});return found;};
   await ui.complete();assert.equal(ui.queries[0].preferredRouteKey,undefined);
   assert.equal(ui.current().value,winner.key);assert.equal(ui.current().options.find(o=>o.key===first.key).status,'notFound');
-  assert.match(text(ui.byClass('paa-route-quest-note')),/0%/);
+  assert.deepEqual(ui.fleet(),[2,3,4,5]);assertNoRouteQuestNote(ui);
   await ui.current().onChange(first.key);assert.equal(ui.queries.length,1);assert.equal(ui.current().value,winner.key);
+  assert.deepEqual(ui.fleet(),[2,3,4,5]);assertNoRouteQuestNote(ui);
+});
+test('missing quest rates and adaptive arrival or limited results do not render the old note',async()=>{
+  for(const [area,code,extra] of [
+    ['1-5','B48',taskPlan(null)],
+    ['4-5','B182',{adaptiveNote:'arrival'}],
+    ['4-5','B182',{adaptiveNote:'limited'}]
+  ]){
+    const ui=workbench(area,code),selected=area==='1-5'?winner:plans.recommendedOptions(area).find(o=>o.fallback);
+    ui.toggle();ui.service.result=()=>ui.result([selected,[1,2,3,4],extra]);
+    await ui.complete();
+    assert.equal(ui.current().value,selected.key);assert.deepEqual(ui.fleet(),[1,2,3,4]);
+    assertNoRouteQuestNote(ui);
+    await ui.complete();assert.equal(ui.queries.length,1);assertNoRouteQuestNote(ui);
+  }
 });
 test('adaptive policy reaches combat, map highlights, route guidance and cache, then expires on a manual edit',async t=>{
   const ui=workbench('4-5','B182'),guide=plans.recommendedOptions('4-5').find(o=>o.fallback);
@@ -262,9 +294,10 @@ test('adaptive policy reaches combat, map highlights, route guidance and cache, 
   assert.deepEqual(option().paths,guide.paths);assert.deepEqual(option().displayPaths,adaptivePlan.paths);
   assert.deepEqual(profile.mock.calls.at(-1).result.highlightPaths,adaptivePlan.paths);
   assert.match(text(ui.byClass('paa-wb-arrival-note')),/A 点选 B，C 点选 F/);
-  assert.match(text(ui.byClass('paa-route-quest-note')),/比较/);
+  assert.deepEqual(ui.fleet(),[1,2,3,4,5,6]);assertNoRouteQuestNote(ui);
   await ui.complete();assert.equal(ui.queries.length,1);assert.deepEqual(option().adaptivePlan,adaptivePlan);
+  assert.deepEqual(ui.fleet(),[1,2,3,4,5,6]);assertNoRouteQuestNote(ui);
   await ui.byClass('paa-wb-remove').props.onClick();assert.equal(option().adaptivePlan,undefined);
-  assert.equal(ui.byClass('paa-route-quest-note'),undefined);
+  assertNoRouteQuestNote(ui);
   assert.equal(profile.mock.calls.at(-1).arguments[0].options.find(o=>o.key===guide.key).adaptivePlan,undefined);
 });

@@ -428,7 +428,7 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-route-panel{container:paa-routes / inline-size}
 .paa-route-list{gap:8px}.paa-route-group{display:flex;flex-direction:column;gap:4px}
 .paa-route-task-section{display:flex;flex-direction:column;gap:4px;margin-top:4px}
-.paa-training-guidance,.paa-route-quest-note{margin:0;color:var(--paa-muted);font-size:12px;line-height:1.5}
+.paa-training-guidance{margin:0;color:var(--paa-muted);font-size:12px;line-height:1.5}
 .paa .paa-wb-route-picker .paa-area-anchor[data-has-selection=true] .paa-route-trigger{padding-right:66px}
 .paa .paa-wb-route-picker .paa-area-anchor[data-mute-hover=true] .paa-route-trigger:hover:not(:disabled):not([aria-expanded=true]){border-color:var(--paa-line);color:var(--paa-text)}
 .paa .paa-route-clear{position:absolute;right:31px;top:50%;transform:translateY(-50%);z-index:1;display:grid;place-items:center;width:26px;height:26px;min-height:0;padding:0;border:0;border-radius:50%;background:transparent;color:var(--paa-muted)}

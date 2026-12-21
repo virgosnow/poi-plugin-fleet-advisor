@@ -1709,8 +1709,6 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const showCombatDetails=combatDetailsOpen&&!!combatTier;
     const previewCombatDetails=!!combatTier&&!showCombatDetails&&!!combat?.diagnostics;
     const showTaskA=kind==='normal'&&area==='6-4'&&target==='boss'&&selectedQuests.includes('B170');
-    const questNote=kind==='normal'&&selectedQuests.length&&!conditionsChanged&&!dirty&&report.valid&&!presentation?.stale&&
-      routePickerModule.questNote(selectedRoute,mapRoute!==autoRouteKey);
     const ordinaryThreatRows=[{enemy:targetThreat?.enemies?.[0],item:targetThreat},{enemy:threat?.enemies?.[0],item:threat}];
     const resourceRows=[];
     if(selectedRoute?.resource){
@@ -1780,7 +1778,6 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
                 ...(hasRouteDetails?{type:'button',disabled,'aria-expanded':routeRulesOpen,'aria-controls':`${kind}-route-requirements`,onClick:toggleRouteRules}:{role:'status'})},
                 h('span',null,t(arrival.label)),h('strong',null,arrivalIcon(arrival.tone),mapRoute?arrivalValue(arrival):'—'),hasRouteDetails?disclosureCue(h):null),
             !routeIssue&&!routeSearchFailed?arrivalNote(h,arrival):null,
-            questNote?h('p',{className:'paa-route-quest-note'},questNote):null,
             selectedRoute?.training?h('p',{className:'paa-training-guidance'},t(selectedRoute.id==='5-2-training-submarine'?'C点空袭后撤退；潜艇可能经过漩涡。':'C点空袭后撤退；5舰以上可选轮形阵，未装备弹幕的旗舰仍可能受伤。')):null,
             reconView.summary(h,recon),
             selectedRoute?.resource&&!reconResource?resourceRouteSummary(h,{store,scheme:W.scheme(slots,fleet),route:report.route,option:selectedRoute,ready:!dirty&&report.valid}):null,

@@ -200,15 +200,6 @@ module.exports=function createRoutePicker(React){
   };
 };
 module.exports.routeGroups=routeGroups;
-module.exports.questNote=(option,manual)=>{
-  if(!option?.row||routeBlocked(option))return '';
-  if(option.row.adaptiveNote==='arrival')return t('map.questArrival');
-  if(option.row.adaptiveNote==='limited')return t('map.questLimited');
-  if(option.row.adaptiveNote==='compared')return t('map.questCompared');
-  const score=victory(option);
-  if(score?.task)return t(manual?'map.questManual':'map.questRate',{rate:Math.round(score.rate*1000)/10});
-  return option.questObjectiveKey?t('map.questUnmeasured'):'';
-};
 // Only expose authored special targets beside the normal objective. Keep the
 // workbench's calculation options scoped to its actual target.
 module.exports.pickerOptions=(area,target,options,settings,store)=>{
