@@ -229,7 +229,7 @@ function victorySeeds(count){
   let seed=4026727;
   return Array.from({length:count},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
 }
-function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,dispatchReviewBatches=64,economy=false,economyFits}={}){
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,dispatchReviewBatches=64,economy=false,economyFits}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
   const compareEconomy=economy&&bossEconomy.ordinaryBoss(option,goal,ordinary.route);
@@ -389,10 +389,13 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const balanced=pilot.find(p=>balancedRows.has(p.row));
     // A weak pilot on the original hulls must not eliminate every way to
     // clear the Boss submarine. Keep the strongest observed plan too.
-    const mixedRows=new Set(candidates.filter(c=>c.name==='boss-asw'||c.name==='boss-asw-cover')
+    const mixedRows=new Set(candidates.filter(c=>['boss-asw','boss-asw-cover','armored-asw'].includes(c.name))
       .map(c=>plansByFit.get(fitKey(c.row.scheme))?.[0].row));
     const mixed=pilot.find(p=>p.row!==ordinary&&mixedRows.has(p.row));
-    const selected=new Set([original,balanced,escort,mixed,challengers[0],same,other,...challengers].filter(Boolean).map(p=>p.row));
+    const armoredRows=new Set(candidates.filter(c=>c.name==='search-armored'||c.name==='armored-asw')
+      .map(c=>plansByFit.get(fitKey(c.row.scheme))?.[0].row));
+    const armored=pilot.find(p=>armoredRows.has(p.row));
+    const selected=new Set([original,balanced,escort,mixed,challengers[0],armored,same,other,...challengers].filter(Boolean).map(p=>p.row));
     const rows=new Set([...selected].slice(0,4));
     finalists=pilot.filter(p=>rows.has(p.row));
   }
@@ -443,6 +446,29 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       for(const plan of measured)if(!completed.includes(plan))completed.push(plan);
       best=selectCombatFit(store,[best,...measured].sort(ranked),best);
     }
+  }
+  // Challenge the *fitted* winner on its own dispatch. Keep the pilot on
+  // the same seed prefix, then complete one challenger per distinct role.
+  if(continuity&&batches>=16&&batches<=64&&!best.unmatched){
+    const roles=new Map();
+    for(const candidate of continuity(best)){
+      const key=fitKey(candidate.row.scheme),known=plansByFit.has(key),plans=register(candidate);
+      if(!known&&plans)comparisonCandidates.push(candidate);
+      const plan=plans?.find(p=>p.dispatch===best.dispatch);
+      if(!plan||plan===best||plan.unmatched||completed.includes(plan))continue;
+      roles.set(plan,candidate.name);
+    }
+    const trials=[...roles.keys()],screen=pilotBatches||8;
+    yield* measure(trials.filter(p=>p.batches<screen),screen,'boss-pilot');
+    const distinct=new Map();
+    for(const p of trials.filter(p=>p.batches===screen&&!p.unmatched).sort(ranked)){
+      const role=roles.get(p);
+      if(!distinct.has(role))distinct.set(role,p);
+    }
+    const selected=new Set([distinct.get('armored-carrier'),...distinct.values()].filter(Boolean));
+    const reviewed=yield* measure([...selected].slice(0,3),batches,'boss-final');
+    for(const p of reviewed)if(!p.unmatched)completed.push(p);
+    best=selectCombatFit(store,[best,...reviewed.filter(p=>!p.unmatched)].sort(ranked),best);
   }
   // Compare against the complete field once, not after every aircraft swap.
   // Keep the incumbent role guard and never stack an economic concession on

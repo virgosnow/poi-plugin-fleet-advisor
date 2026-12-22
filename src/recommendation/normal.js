@@ -32,6 +32,7 @@ const {fitAswLoadouts}=require('./loadout/asw_fitting');
 const arrivalEscort=require('./loadout/arrival_escort');
 const {compareRouteDefense,safeDefenseFit}=require('./loadout/smoke_refit');
 const {mixedBoss,bossAswFits}=require('./loadout/boss_asw');
+const {demandingBoss,armoredRepresentative,continuityFits,compareFixed}=require('./loadout/boss_continuity');
 const {balancedCoverLoadouts}=require('./loadout/carrier_cover');
 const selectionFilters=require('../config/recommendation_filters');
 const {routeAirReference}=require('../domain/routes/route_air');
@@ -632,9 +633,12 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   const policy=guidePolicy(area,target,phase);
   // Include the selected stage's reachable submarine encounters, including
   // submarine escorts in otherwise surface formations, before sampling hulls.
-  const initialWantsAsw=aswEscortLimit(previewForSnapshot(store,area,{target,phase}),store)>0;
+  const preview=previewForSnapshot(store,area,{target,phase});
+  const initialWantsAsw=aswEscortLimit(preview,store)>0;
   const quests=questRequirements(args.questCodes||[]);
-  ctx.combatScore=combatHullRanker(store,previewForSnapshot(store,area,{target,phase}));
+  const hardTargets=new Set(target==='boss'&&airGoal!=='supremacy'?
+    preview.targetNodes.filter(id=>demandingBoss(preview,id)):[]);
+  ctx.combatScore=combatHullRanker(store,preview);
   const pool=ctx.roster,fixed=ctx.fixed.map(id=>ctx.byId.get(id));
   const allSizes=[1,2,3,4,5,6].filter(n=>n>=fixed.length);
   const viableSizes=routePlans.routeFleetSizes(area,requestedRoutes,phase);
@@ -916,10 +920,14 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   // route-friendly hull set one trial, keeping its best routing/air fit.
   const taskChallenger=(ranked,eligible=()=>true)=>adaptiveTemplates?.length?
     strongestHullFit(ranked,row=>guideHull({templates:adaptiveTemplates},row.route.ships),eligible):null;
-  const groupCoverage=[];
+  const groupCoverage=[],armoredSeeds=new Map();
   const perPathSeeds=requestedRoutes.flatMap(option=>{
     const ranked=seeds.filter(s=>pathRank(s,option,true)>-Infinity)
       .sort((a,b)=>pathRank(b,option,true)-pathRank(a,option,true));
+    if(!option.fallback&&hardTargets.has(option.nodes.at(-1))){
+      const armored=armoredRepresentative(ranked,s=>routePlans.fleetRequirementAssessment(s.route,option).eligible);
+      if(armored){armoredSeeds.set(option,armored);groupCoverage.push(armored);}
+    }
     if(adaptiveTask||adaptiveBoss){
       const diverse=adaptiveShortlist(ranked,row=>planning(row,option).nodes,()=>true,8,taskChallenger(ranked));
       groupCoverage.push(...diverse);
@@ -1020,7 +1028,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     // Freeze this route's shortlist, fit independently, then append in the
     // original order BEFORE choosing the next route's shortlist.
     const repairs=members?representatives(repairable,members,16,gearKey):repairable.slice(0,16);
-    const trials=[...new Map([...finalists,...repairs].map(row=>[bossVictory.fitKey(row.scheme),row])).values()];
+    const armored=armoredSeeds.get(option);
+    const trials=[...new Map([...finalists,...repairs,...(armored?[armored]:[])].map(row=>[bossVictory.fitKey(row.scheme),row])).values()];
     const fitted=yield {kind:'path-fit',args,routes:requestedRoutes,option,items:trials.map(seed=>({
       scheme:seed.scheme,route:seed.route,profile:seed.profile,
       score:airGoal==='ignore'?null:pathScores(seed,option),nodes:planning(seed,option).nodes||option.nodes}))};
@@ -1638,6 +1647,11 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       if(goal){
         victoryGoals.set(option.key,goal);
         const reserve=bossVictory.reserveFits(viable,item,executable);
+        if(!yamatoQuest&&hardTargets.has(destination)){
+          const armored=armoredRepresentative(viable,executable);
+          if(armored&&bossVictory.fitKey(armored.scheme)!==bossVictory.fitKey(item.scheme))
+            reserve.push({name:'search-armored',scheme:armored.scheme});
+        }
         // Keep one opening-torpedo and carrier alternative even if a pure
         // air-power shortlist would discard its hulls before fitting escorts.
         if(!yamatoQuest&&mixedBoss(store,profileForRoute(area,item.route,paths),goal)){
@@ -1921,10 +1935,23 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         }
         return results;
       }
+      function continuity(best){
+        return continuityFits(store,best.row,{option,bases:best.dispatch?.bases,roster:ctx.roster,inventory,
+          automaticFilters:args.automaticFilters,heldSlots:args.heldSlots,lockedIds,lockedPositions:positionLocks,
+          fit:finalist,refit:scheme=>{
+            const hulls=scheme.ships.map(h=>ctx.byId.get(h.id));
+            const trial=evaluateCandidate(hulls,scheme);
+            if(!trial)return null;
+            const stock=equipmentForFleet(inventory,hulls,args.automaticFilters);
+            const nodes=planning(trial,option).nodes;
+            return fitRouteLoS(store,trial.scheme,stock,{route:trial.route,nodes,heldSlots:args.heldSlots||[]})||trial.scheme;
+          }});
+      }
       return yield* bossVictory.choosePlanSteps(store,option,finalists,args.landBases,goal,
         // Cover finalists already assessed support in the coordinator.
         {batchSupport:options.length>1&&!item.finished,batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,
-          slotGroups:yamato?undefined:slotGroups,aircraftGroups,economy,economyFits});
+          slotGroups:yamato?undefined:slotGroups,aircraftGroups,economy,economyFits,
+          continuity:!yamato&&hardTargets.has(goal.destination)?continuity:undefined});
     }
     {
       if(!ordinaryCombatRoute(option)||option.adaptivePlan)return row;
@@ -2409,13 +2436,29 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
     const quests=questRequirements(refitQuestCodes),matches=createQuestChecker(store,quests);
     const active=matches(checked.scheme)?quests:[];
     const goal=target==='boss'?bossVictory.objective(active,area,phase,destination):{rank:'arrival',destination:target};
-    checked=compareRouteDefense({store,base:checked,option,goal,inventory,heldSlots,landBases,makeTrial:scheme=>{
+    const makeTrial=scheme=>{
       if(active.length&&!matches(scheme))return null;
       const trial=evaluate(scheme,true);if(!trial||!preservesCombat(trial))return null;
       if(selectedRoute)return routePlans.fleetRequirementAssessment(trial.route,option).eligible&&
         routePlans.strategyAssessment(trial.route,option)?.eligible!==false?trial:null;
       return trial.evidence?.selectedPath.join('>')===option.nodes.join('>')?trial:null;
-    }});
+    };
+    // A fixed fleet can already have a complete opening-ASW / torpedo fit.
+    // Do not let a higher static air tier erase it before the Boss review.
+    if(target==='boss'&&goal&&demandingBoss(checked.profile,destination)&&scheme.ships.every(h=>h.slots?.some(id=>id>0))){
+      const current=makeTrial(scheme);
+      if(current&&require('../application/joint_fitting_comparison').preservesRouting(checked,current,option,landBases)&&
+        (current.scores.openingTorpedoCount>checked.scores.openingTorpedoCount||current.scores.openingAswCount>checked.scores.openingAswCount)&&
+        current.scores.openingTorpedoCount>=checked.scores.openingTorpedoCount&&current.scores.openingAswCount>=checked.scores.openingAswCount&&
+        current.scores.specialAttack.bonus>=checked.scores.specialAttack.bonus&&
+        (checked.scores.airGoalTier<3||current.scores.airGoalTier===3))
+        checked=compareFixed(store,checked,{option,bases:landBases,challenger:current},goal);
+    }
+    checked=compareRouteDefense({store,base:checked,option,goal,inventory,heldSlots,landBases,makeTrial});
+    if(target==='boss')checked=compareFixed(store,checked,{option,bases:landBases,inventory:allowedInventory,heldSlots,
+      automaticFilters,fit:({scheme,name})=>{
+        const row=makeTrial(scheme);return row?{name,row}:null;
+      }},goal);
   }
   return {scheme:checked.scheme,variants:candidates.length,selectedPath:selectedRoute?(routePlans.optionPaths(selectedRoute).length>1?checked.planning.nodes:selectedRoute.nodes):checked.evidence.selectedPath,
     pathChance:selectedRoute?(routePlans.strategyAssessment(checked.route,selectedRoute)?.chance||routePlans.optionPlanning(checked.route,selectedRoute).chance):checked.evidence.pathChance};

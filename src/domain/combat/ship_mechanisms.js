@@ -92,7 +92,8 @@ function nightAviation(target,store){
   const native=shimane||named(name,'Saratoga Mk.II|赤城改二戊|加賀改二戊|龍鳳改二戊|Independence Flight II');
   const crew=items.some(e=>named(e.master?.api_name,'夜間作戦航空要員|夜間作戦航空要員＋熟練甲板員'));
   if(!native&&!crew)return null;
-  const planes=aircraftSlots(target).filter(({equipment:e})=>['fighter','attacker','bomber'].includes(nightAircraftKind(e)));
+  const slots=aircraftSlots(target).map(slot=>({...slot,kind:nightAircraftKind(slot.equipment)})).filter(slot=>slot.kind);
+  const planes=slots.filter(slot=>['fighter','attacker','bomber'].includes(slot.kind));
   if(!planes.length)return null;
   const capacity=planes.some(p=>p.planes>0),unknown=!capacity&&planes.some(p=>p.planes===null);
   const healthKnown=Number(ship.api_maxhp)>0&&Number.isFinite(Number(ship.api_nowhp))&&ship.api_nowhp!=null;
@@ -100,7 +101,8 @@ function nightAviation(target,store){
   const state=cannotAttack||!capacity&&!unknown?'blocked':unknown||!healthKnown?'unknown':'ready';
   const reason=cannotAttack?'当前损伤无法夜间发舰，修复后可用。':
     unknown?'夜间飞机的槽位容量：待确认。':!capacity?'夜间飞机槽位容量：0 架；需换槽。':!healthKnown?'当前损伤状态待确认。':'';
-  const power=nightCI.aviationPower(target,planes.map(p=>({...p,kind:nightAircraftKind(p.equipment)})),store);
+  // Auxiliary aircraft add power but cannot enable a night launch alone.
+  const power=nightCI.aviationPower(target,slots,store);
   const value=!capacity||unknown||power.basePower==null?null:cap(power.basePower,360);
   const activation=state==='ready'?'满足夜间发舰条件时固定发动':state==='blocked'?'当前无法发动':'发动情况：待确认';
   const notes=[`不要求空优。需夜间飞机${native?'':'＋夜间要员'}。${reason}`,...power.reasons||[]];
@@ -364,4 +366,4 @@ function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDo
   }));
 }
 
-module.exports={fleetMechanisms,fleetSpeed,speedBadge,aircraftCapacity,nightAttack,nightAviation,carrierNightCutIn,nightZuiunAttack,carrierDayBlocked};
+module.exports={fleetMechanisms,fleetSpeed,speedBadge,aircraftCapacity,nightAttack,nightAircraftKind,nightAviation,carrierNightCutIn,nightZuiunAttack,carrierDayBlocked};

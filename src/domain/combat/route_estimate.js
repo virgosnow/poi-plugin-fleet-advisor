@@ -110,8 +110,8 @@ function dayOptions(store,targets,losses,context,departure,warning){
       if(!departure)return Array.isArray(count)?(count[0]+count[1])/2>=1:(count??target.master.api_maxeq?.[slot])>0;
       if(Array.isArray(count))return Math.round((count[0]+count[1])/2)>0;
       if(Number.isInteger(count))return count>0;
-      // Ordinary route reports omit pure fighters and recon. Proportional
-      // loss alone cannot empty a positive fighter slot; no AA roll applies.
+      // A missing fighter or recon trace can still use the departure count.
+      // Proportional loss alone cannot empty a positive fighter slot.
       if(![6,10,56].includes(item.type))return false;
       const planes=departure?.slots?.find(s=>s.shipId===target.id&&s.slot===slot)?.planes;
       if(planes)return planes[1]>0;
@@ -418,8 +418,14 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       const ownAirSecond=secondLosses?.every(loss=>loss.status==='estimated')?scheme.ships.map((entry,i)=>
         air.deriveFriendlyAir(store,entry,{slotRemaining:secondLosses[i].slots,nodeKind:node.kind,jetStageKnown:!!jetStage})):undefined;
       const includeNight=node.kind==='battle'&&Array.isArray(map.bossNodes)&&map.bossNodes.includes(node.id);
-      const ownNight=includeNight||node.kind==='nightBattle'?scheme.ships.map((entry,i)=>battle.deriveOwnNight(store,entry,
-        {flagship:i===0,slotRemaining:losses[i].status==='estimated'?losses[i].slots:undefined})):undefined;
+      // Loss bounds are not a 50/50 draw. Resolve the night recipe from the
+      // same reference aircraft counts as day combat, including empty slots.
+      const ownNight=includeNight||node.kind==='nightBattle'?scheme.ships.map((entry,i)=>{
+        const remaining={};
+        if([7,11,18].includes(fleet[i].stype))for(const [k,range] of Object.entries(losses[i].slots))
+          remaining[k]=Array.isArray(range)?Math.round((range[0]+range[1])/2):range;
+        return battle.deriveOwnNight(store,entry,{flagship:i===0,slotRemaining:remaining});
+      }):undefined;
       if(node.kind==='battle'&&fleet.some((ship,i)=>[7,11,18].includes(ship.stype)&&ship.armedCarrier&&losses[i].status!=='estimated'))
         warn('空母残机或制空资料不足，未计战爆联合');
       const ownDay=node.kind==='battle'&&step?dayOptions(store,projected,losses,observation,departure,warn):null;

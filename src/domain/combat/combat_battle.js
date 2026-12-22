@@ -10,7 +10,7 @@ const {mapBonus:aswMapBonus}=require('./asw_combat');
 const fleetDefense=require('./fleet_air_defense');
 const critModel=require('./critical_reference');
 const {projectShip}=require('../fleet/fleet_metrics');
-const {nightAviation,carrierNightCutIn}=require('./ship_mechanisms');
+const {nightAircraftKind,nightAviation,carrierNightCutIn}=require('./ship_mechanisms');
 const nightCombat=require('./night_cutin');
 const practiceNightContact=require('./practice_night_contact');
 const landBase=require('./land_base');
@@ -106,12 +106,7 @@ function deriveOwnNight(store,entry,{flagship=false,slotRemaining}={}){
   if(!Array.isArray(capacities))return {status:'unknown',available:null,reasons:['夜间航空槽容量缺失']};
   const sizes=entry.slots.map((id,slot)=>{
     const item=target.items.find(row=>row.id===id),capacity=Number(capacities[slot]);
-    const category=Number(item?.master?.api_type?.[2]),icon=Number(item?.master?.api_type?.[3]);
-    const name=String(item?.master?.api_name||'').normalize('NFKC').replace(/\s/g,'');
-    const auxiliary=/^(?:Swordfish|SwordfishMk\.(?:II|III)\(熟練\))$/.test(name)||/^零戦62型\(爆戦[／/]岩井隊\)$/.test(name);
-    const nightPlane=category===6&&icon===45||category===8&&icon===46||category===7&&icon===58||
-      category===7&&name==='彗星一二型(三一号光電管爆弾搭載機)'||[7,8].includes(category)&&auxiliary;
-    if(!nightPlane)return null;
+    if(!item||!nightAircraftKind(item))return null;
     if(!Number.isInteger(capacity)||capacity<0)return false;
     const reading=slotRemaining?.[slot];
     if(reading===undefined)return [0,capacity];
@@ -204,6 +199,10 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
     allies[i].nightAswCapable=[1,2,3,4,21,22].includes(allies[i].stype)&&
       allies[i].asw?.status==='known'&&allies[i].asw.normal&&allies[i].asw.hull>0;
     allies[i].nightAswScratchOnly=kind!=='nightBattle'&&!combined;
+    // Wiki 夜戦#nightcutin1: high-level surface doubles generally activate
+    // at least 95% (provisional). Activation is separate from per-shot hits.
+    if(hitModel==='route'&&!combined&&allies[i].level>=80&&allies[i].nightModes?.[0]?.id==='doubleAttack')
+      allies[i].doubleAttackRate=.95;
     const night=ownNight?.[i];if(!allies[i].carrier||!night)continue;
     if(!['known','partial'].includes(night.status)||![true,false,null].includes(night.available)||night.available!==false&&!FINITE(night.power)){
       block('carrierNightUnknown','己方空母夜战资格或攻击力待确认');continue;
@@ -213,7 +212,8 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
       if(detail)reasons.add(detail);else block('carrierNightUnknown','己方空母夜战资料部分待确认');
     }
     allies[i].nightCarrier=night.available!==false;allies[i].nightBase=night.power;
-    allies[i].nightPowerRange=FINITE(night.powerMin)&&FINITE(night.powerMax)?[night.powerMin,night.powerMax]:null;
+    allies[i].nightRawBase=night.basePowerRaw;allies[i].nightRawRange=[night.basePowerRawMin,night.basePowerRaw];
+    allies[i].nightPowerRange=FINITE(night.powerMin)&&FINITE(night.powerMax)&&night.powerMin!==night.powerMax?[night.powerMin,night.powerMax]:null;
     allies[i].nightCarrierMode=night.mode;
     allies[i].nightOptions=night.modes||[];
   }
@@ -398,18 +398,20 @@ function scenarioPower(actor,hp,phase,formation,rng,adjust=0,nightBonus=0,engage
       if(actor.nightPowerRange&&rng()<.5){
         if(actor.nightPowerRange[0]===0)return 0;
         const raw=actor.nightRawRange?.[0];
-        return {power:nightBonus&&FINITE(raw)?cap((raw+nightBonus)*damageMultiplier,360):Math.floor(actor.nightPowerRange[0]*damageMultiplier),hits:1};
+        return {power:FINITE(raw)?cap((raw+nightBonus)*damageMultiplier,360):Math.floor(actor.nightPowerRange[0]*damageMultiplier),hits:1};
       }
       for(const option of actor.nightOptions||[]){
         if(!FINITE(option.power)||!FINITE(option.rate))return null;
-        if(rng()<option.rate)return {power:nightBonus&&FINITE(option.basePower)&&FINITE(option.multiplier)?cap(((option.basePower+nightBonus)*option.multiplier+(option.fit||0))*damageMultiplier,360):Math.floor(option.power*damageMultiplier),hits:option.hits||1};
+        if(rng()<option.rate)return {power:FINITE(option.basePower)&&FINITE(option.multiplier)?cap(((option.basePower+nightBonus)*option.multiplier+(option.fit||0))*damageMultiplier,360):Math.floor(option.power*damageMultiplier),hits:option.hits||1};
       }
-      return {power:nightBonus&&FINITE(actor.nightRawBase)?cap((actor.nightRawBase+nightBonus)*damageMultiplier,360):Math.floor(base*damageMultiplier),hits:1};
+      return {power:FINITE(actor.nightRawBase)?cap((actor.nightRawBase+nightBonus)*damageMultiplier,360):Math.floor(base*damageMultiplier),hits:1};
     }
     let mode=actor.nightMode;
     if(actor.side==='own'&&actor.nightModes?.length){
       const raw=actor.nightModes[0],fixed=actor.nightFixed?.term;
-      mode={multiplier:raw.multiplier,hits:raw.hits,rate:raw.coefficient&&FINITE(fixed)?clamp((fixed+(actor.index===0?15:0))/raw.coefficient,0,1):raw.coefficient?.4:.7};
+      const rate=raw.coefficient&&FINITE(fixed)?clamp((fixed+(actor.index===0?15:0))/raw.coefficient,0,1):
+        raw.coefficient?.4:actor.doubleAttackRate??.7;
+      mode={multiplier:raw.multiplier,hits:raw.hits,rate};
     }
     const activated=mode&&rng()<mode.rate;
     return {power:cap((base+nightBonus)*damageMultiplier*(activated?mode.multiplier:1),360),hits:activated?(typeof mode.hits==='number'?mode.hits:1+(rng()<.5?1:0)):1};

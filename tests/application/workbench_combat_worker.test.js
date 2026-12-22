@@ -49,11 +49,15 @@ test('6-5 worker continues the cached comparison, reuses the final result and in
     assert.equal(compare.samples,256);assert(!compare.checkpoints);
     assert.equal(service.getCachedWorkbenchCombat(input),null);
     const final=await service.assessWorkbenchCombat(input);
-    assert.equal(final.samples,1024);assert.equal(final.diagnostics.target.id,'M');
+    // The J night fight puts this fixture near a tier boundary. A resumed
+    // adaptive run must agree with the full cold run, not stop at its first batch.
+    assert([1024,4096].includes(final.samples));assert.equal(final.diagnostics.journeys.samples,final.samples);
+    assert.equal(final.diagnostics.target.id,'M');
     assert(final.reasons.some(reason=>reason.includes('基地航空为参考估算')));
     assert.deepEqual(await service.assessWorkbenchCombat(structuredClone(input)),final);
     assert.deepEqual(calls,[[256,undefined],[1024,256]]);
     const fresh=await service.assessWorkbenchCombat({...input,bypassCache:true});
+    assert.equal(fresh.samples,final.samples);
     assert.deepEqual(fresh.diagnostics,final.diagnostics);assert.deepEqual(fresh.balance,final.balance);
     input.landBases[0].targets=['I','I'];
     assert.equal(service.getCachedWorkbenchCombat(input),null);

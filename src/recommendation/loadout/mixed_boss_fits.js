@@ -12,6 +12,7 @@ function mixedBossFits(store,finalists,inventory,args,option,goal,finalist,pilot
   const hulls=row=>row.scheme.ships.map(s=>s.id).sort((a,b)=>a-b).join(',');
   const primary=hulls(base),other=finalists.find(c=>hulls(c.row)!==primary)?.row;
   const opening=finalists.find(c=>c.name==='mixed-opening')?.row;
+  const armored=finalists.find(c=>c.name==='search-armored')?.row;
   function checked(source,scheme,name){
     const key=JSON.stringify(scheme.ships);
     if(seen.has(key))return null;
@@ -24,7 +25,7 @@ function mixedBossFits(store,finalists,inventory,args,option,goal,finalist,pilot
     const fits=bossAswFits(store,row.scheme,stock(row),{profile:row.profile,heldSlots:args.heldSlots,goal});
     let accepted=0;
     for(const scheme of fits){
-      const trial=checked(row,scheme,'boss-asw');
+      const trial=checked(row,scheme,row===armored?'armored-asw':'boss-asw');
       if(!trial)continue;
       extra.push(trial);
       if(++accepted>=limit)break;
@@ -34,8 +35,10 @@ function mixedBossFits(store,finalists,inventory,args,option,goal,finalist,pilot
   const escort=extra[0]?.row;
   const retained=pilot&&checked(pilot,pilot.scheme,'boss-asw');
   if(retained)extra.push(retained);
-  if(other)escorts(other,1);
-  if(opening&&opening!==other&&hulls(opening)!==primary)escorts(opening,1);
+  const covered=new Set([primary]);
+  for(const row of [armored,other,opening])if(row&&!covered.has(hulls(row))){
+    covered.add(hulls(row));escorts(row,1);
+  }
   if((args.airGoal??'superiority')==='superiority'&&base.scores.airGoalShortfall>0){
     // Evaluate legal layouts before picking the cover representative. A
     // stronger fighter can cost the scout that guarantees the Boss branch.

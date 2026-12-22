@@ -290,7 +290,9 @@ function simulateAirPathCore(air,nodes,details=true){
           slot.remaining[0]=Math.max(0,n-Math.floor(n*node.antiAir.proportion)-node.antiAir.fixed);
         }
       }
-      if(details)step.aircraft=slots.filter(s=>[7,8,11].includes(s.aircraftType)).map(s=>({shipId:s.shipId,slot:s.slot,planes:s.remaining.slice()}));
+      // Night fighters contribute remaining planes to the carrier's night
+      // attack even though they never roll ordinary interception losses.
+      if(details)step.aircraft=slots.filter(s=>[6,7,8,11].includes(s.aircraftType)).map(s=>({shipId:s.shipId,slot:s.slot,planes:s.remaining.slice()}));
       if(terminal)continue;
       before={min:power(0),max:power(1)};
       if(details)step.after=before;

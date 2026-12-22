@@ -54,6 +54,35 @@ function simulate(prep,roll=.2,options={}){
   const out=battle.runScenario(prep,rng,{trace,...options});
   return {trace,out,modes:trace.filter(e=>e.side==='own'&&e.dayMode).map(e=>e.dayMode)};
 }
+test('night-capable carriers use residual fighters and make a real CI roll even with exact aircraft counts',t=>{
+  const f=fixture([6,8,35],[18,18,0],18),{store,entry}=f;
+  store.const.$equips[6].api_type[3]=45;store.const.$equips[8].api_type[3]=46;
+  store.const.$equips[35].api_name='夜間作戦航空要員';
+  const {next}=forecast(t,f),actor=next.allies[0];
+  assert.equal(actor.nightCarrierMode,'aviation');assert.equal(actor.nightPowerRange,null);
+  assert.equal(actor.nightOptions[0].multiplier,1.2);
+  const option=actor.nightOptions[0];let rolls=0;
+  const mode=battle.scenarioPower(actor,90,'night','lineAhead',()=>{rolls++;return .01;});
+  assert.equal(rolls,1);assert.equal(mode.power,option.power);
+  const capped={...actor,nightRawBase:400,nightOptions:[{...option,basePower:400,rate:1}]};
+  assert.equal(battle.scenarioPower(capped,45,'night','lineAhead',()=>0).power,336);
+  const states=[11,18].map(stype=>{
+    const p=battle.prepareBattle([{...actor,stype}],[foe()],{kind:'nightBattle',hitModel:'route',
+      ownNight:[battle.deriveOwnNight(store,entry,{slotRemaining:[18,18,0]})]});
+    return simulate(p,.2,{initialHp:[45]}).trace.some(e=>e.side==='own'&&e.phase==='night');
+  });
+  assert.deepEqual(states,[false,true]);
+  store.info.ships[1].api_onslot=[0,0,0];
+  assert.equal(forecast(t,f).next.allies[0].nightCarrier,false);
+});
+test('route double activation is distinct from hit chance and never assigned to a single strike',()=>{
+  const actor={status:'known',hp:60,initialHp:60,stype:4,level:99,armor:20,fire:60,torpedo:100,nightBase:160,
+    nightModes:[{id:'doubleAttack',multiplier:1.2,hits:2,coefficient:null}]};
+  const hits=(h,r)=>battle.scenarioPower(battle.prepareBattle([h],[foe()],{hitModel:'route',kind:'nightBattle'}).allies[0],60,'night','lineAhead',()=>r).hits;
+  assert.equal(hits(actor,.94),2);assert.equal(hits(actor,.95),1);
+  assert.equal(hits({...actor,nightModes:[]},.01),1);
+});
+
 test('computed carrier modes use ordered conditional rolls, one post-cap multiplier and no badge power',t=>{
   const {prep}=forecast(t,fixture([6,7,7,8]));
   const rows=prep.ownDay[0].supremacy;
