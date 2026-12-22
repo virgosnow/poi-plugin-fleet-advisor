@@ -17,7 +17,10 @@ assert.equal(metadata?.name,'poi-plugin-fleet-advisor','Incorrect published pack
 assert.equal(metadata.poiPlugin.id,metadata.name,'poi identity differs from package name');
 assert.equal(metadata.poiPlugin.title,'舰队参谋','Incorrect Chinese title');
 assert.equal(metadata.poiPlugin.i18nDir,'src/ui/i18n','Missing poi plugin translation directory');
-for(const file of ['observation_protocol.json','observation_migration.js','observation_session.js','battle_events.js'])
+for(const file of ['data/battle_cell_routes.json','data/saury_cell_routes.json','src/application/battle_prediction.js','src/domain/combat/battle_validation.js',
+  'src/infrastructure/persistence/battle_archive.js','src/infrastructure/persistence/battle_import.js','src/ui/battles/history.js'])
+  assert(names.includes('package/'+file),'Missing battle history runtime '+file);
+for(const file of ['observation_protocol.json','observation_migration.js','observation_session.js','battle_events.js','battle_history.js','battle_recorder.js','battle_packet.js'])
   assert(names.includes('package/src/infrastructure/sync/'+file),'Missing observation runtime '+file);
 for(const locale of ['zh-CN','zh-TW','ja-JP','en-US'])assert(names.includes(`package/${metadata.poiPlugin.i18nDir}/${locale}.json`),'Missing poi title translation '+locale);
 for(const name of ['data/quests/requirements.json','src/domain/quests/quest_requirements.js','src/domain/quests/fleet_requirements.js','src/infrastructure/quests/quest_observer.js','src/infrastructure/quests/quest_auto_read.js','src/host/quest_reader.js','src/ui/components/quest_section.js','src/ui/components/quest_section_styles.js','src/ui/components/quest_rewards.js','src/ui/components/disclosure_cue.js','src/ui/components/disclosure_cue_styles.js'])

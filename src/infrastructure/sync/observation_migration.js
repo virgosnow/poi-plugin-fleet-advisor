@@ -2,8 +2,8 @@
 const protocol=require('./observation_protocol.json');
 const {SyncDiagnostics}=require('./sync_diagnostics');
 
-// Only the journal layout changed. Keep the existing hub, observer references,
-// in-flight writes and session identity live until the synchronous commit point.
+// Keep the hub, observer references, in-flight writes and session identity
+// live until the synchronous commit point.
 function resumeLegacyJournal(legacy,journal){
   // Activation can synchronously dispatch game events before throwing. Carry
   // those observations forward into the old linear queue, never across a reset.
@@ -21,15 +21,17 @@ function resumeLegacyJournal(legacy,journal){
 }
 function prepareMigration(session,types){
   const from=session.schema;
-  if(protocol.schema!==3||from!==3&&(!protocol.migrateFrom.includes(from)||![1,2].includes(from)))
+  if(protocol.schema!==4||from!==4&&(!protocol.migrateFrom.includes(from)||![1,2,3].includes(from)))
     throw Error('Unsupported observation schema');
   if(!Object.isExtensible(session)||!Object.isExtensible(session.diagnostics)||
+    !types.battleHistory?.prototype||(from<4?('battleHistory' in session||'historyVerified' in session):typeof session.historyVerified!=='boolean')||
     (from===1?('battleEvents' in session||'battleMonitoring' in session):
       !session.battleEvents||typeof session.battleMonitoring!=='boolean'))throw Error('Incompatible observation layout');
-  const observers=Object.entries(types).filter(([name])=>name!=='battleEvents'||from===3);
+  const observers=Object.entries(types).filter(([name])=>
+    (name!=='battleEvents'||from>=3)&&(name!=='battleHistory'||from===4));
   if(observers.some(([name,Type])=>!session[name]||!Type?.prototype||!Object.isExtensible(session[name])))
     throw Error('Incompatible observation state');
-  return (sessionPrototype,readStore,operations)=>{
+  return (sessionPrototype,readStore,operations,historyOptions)=>{
     if(session.schema!==from||!session.owner)throw Error('Observation session changed during staging');
     // A legacy journal may have grown while the replacement panel was mounted.
     const legacy=session.battleEvents;
@@ -53,11 +55,27 @@ function prepareMigration(session,types){
       swap(session,sessionPrototype);
       swap(session.diagnostics,SyncDiagnostics.prototype);
       for(const [name,Type] of observers)swap(session[name],Type.prototype);
-      if(from!==3){
+      if(from<3){
         set(session,'battleEvents',journal);
         set(session,'battleMonitoring',session.owner.mcpEnabled===true);
         if(!session.battleMonitoring)journal.reset();
+      }
+      if(from<4){
+        const history=new types.battleHistory(session.storageDir,historyOptions);
+        // Failed activation may already have dispatched events. Include disposal
+        // in the same drain barrier before the rollback generation can start.
+        undo.push(()=>{
+          void session.writes.track(async()=>{
+            try{await history.dispose();}catch(_){session.markUntrusted('battle_history_dispose');}
+          },'observation_write');
+        });
+        set(session,'battleHistory',history);
+        // The maintenance ticket just rechecked the live identity.
+        set(session,'historyVerified',true);
         set(session,'schema',protocol.schema);
+      }else{
+        const restore=session.battleHistory.adopt?.();
+        if(restore)undo.push(restore);
       }
       set(session,'readStore',readStore);
       return ()=>{

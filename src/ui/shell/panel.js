@@ -2,10 +2,11 @@
 const pluginTitle=require('../../host/plugin_title');
 const recommendationFilterConfig=require('../../config/recommendation_filters');
 const experimentalSettingsConfig=require('../../config/experimental_settings');
-const M=require('./model'),css=require('./styles');
+const M=require('./model'),css=require('./styles')+require('../battles/styles');
 const {windowsFontLocale}=require('./typography');
 const {t,useLocale,setLocale,registerCatalog}=require('../../shared/i18n');
 const shellCatalog=require('../i18n/shell');
+const battleText=require('../battles/catalog');
 require('../i18n/readability');
 registerCatalog('ja',shellCatalog.ja);registerCatalog('zh-TW',shellCatalog.zhTW);
 const createWorkbench=require('../workbench/workbench');
@@ -22,6 +23,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
   const activity=require('../components/page_activity').pageActivity(React);
   const Workbench=createWorkbench(React,{getController,getStore,subscribe,setQuestPageActive});
   const CurrentFleet=require('../fleet/current_fleet')(React,{getStore,setQuestPageActive,getController,subscribe});
+  const BattleHistory=require('../battles/history')(React,{getController,getStore});
   const PracticePage=require('../practice/practice_page')(React,{getStore,setQuestPageActive,getController,subscribe});
   const ExecutionFeedback=require('../components/execution_feedback')(React,{subscribe,getStore});
   const filterSettings=require('../settings/recommendation_settings')(React);
@@ -69,6 +71,13 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     const [experimentalSettings,setExperimentalSettings]=React.useState(()=>getController()?.getExperimentalSettings?.()||experimentalSettingsConfig.normalize());
     const [sauryUiEnabled,setSauryUiEnabled]=React.useState(()=>getController()?.getSauryUiEnabled?.()===true);
     const [narrowPanes,setNarrowPanes]=React.useState({});
+    const [battleWarning,setBattleWarning]=React.useState(null);
+    React.useEffect(()=>{
+      if(updating||busy||externalJob)return;
+      const service=getController();
+      const refresh=()=>setBattleWarning(service?.getBattleWarning?.()||null);
+      refresh();return service?.subscribe?.(event=>{if(event?.type==='battleHistory')refresh();});
+    },[updating,busy,!!externalJob]);
     const copyMcpAddress=work(async text=>{
       if(!await copyText(tooltipRoot.current?.ownerDocument,text))return;
       setMcpCopied(true);setTimeout(()=>setMcpCopied(false),2500);
@@ -95,7 +104,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     React.useEffect(()=>{
       const document=workspace.current?.ownerDocument||tooltipRoot.current?.ownerDocument;if(!document)return;
       if(running){
-        if(mode==='settings'){setMode('manual');return;}
+        if(!stopButton){setMode('manual');return;}
         if(document.activeElement!==document.body&&document.activeElement!==stopButton.current)returnFocus.current=document.activeElement;
         // Inert every sibling along the stop button's ancestor path, so the
         // original apply button remains usable without duplicating/portaling it.
@@ -246,7 +255,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       if(tooltipRoot.current)tooltipRoot.current.scrollTop=0;
     };
     return h('section',{className:'paa',ref:tooltipRoot,'aria-label':t('舰队参谋'),lang:locale,inert:updating?'':undefined,
-      'data-narrow-pane':mode==='settings'?undefined:narrowPane,
+      'data-narrow-pane':stopButton?narrowPane:undefined,
       'data-windows-font':windowsFontLocale(locale,typeof process==='object'?process.platform:undefined)},
       h('style',null,css),
       h('div',{className:'paa-masthead','data-running':running},
@@ -264,6 +273,11 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
           h('button',{key:value,type:'button',className:'paa-mode-tab','aria-pressed':mode===value,disabled:busy||!!externalJob,
             onClick:()=>{setMode(value);if(mode!=='settings'&&!['error','success','stopped'].includes(status.state))reset();}},t(label),
             h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,focusable:false},h('path',{d:icon})))),
+        h('div',{className:'paa-battle-tools'},
+          h('button',{type:'button','aria-label':battleText('title'),'data-tooltip':battleText(battleWarning||'title'),'aria-pressed':mode==='battles',disabled:running,onClick:()=>setMode('battles')},
+            h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
+              h('path',{d:'M3 4v5h5M3 9a9 9 0 1 1 1 8M12 7v5l3 2'})),h('span',null,battleText('tab')),
+            battleWarning?h('b',{role:'alert',className:'paa-error','aria-label':battleText(battleWarning)},'!'):null)),
         h('div',{className:'paa-settings-tools',role:'group','aria-label':t('设置操作'),'data-expanded':mode==='settings'},
         h('button',{type:'button',className:'paa-settings-toggle','aria-label':t('设置'),'data-tooltip':t('设置'),'aria-pressed':mode==='settings',disabled:busy||!!externalJob,onClick:()=>setMode('settings')},
           h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
@@ -275,7 +289,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
           settingFeedback(React,settingsFeedbacks.reset))]:[])))),
       h('div',{className:'paa-workspace','aria-busy':running},
       h('div',{className:'paa-workspace-content',ref:workspace,tabIndex:-1},
-      mode==='settings'?null:h('div',{className:'paa-narrow-panes',role:'group','aria-label':t('显示区域')},
+      !stopButton?null:h('div',{className:'paa-narrow-panes',role:'group','aria-label':t('显示区域')},
         ...[['details',mode==='manual'?'舰队总览':mode==='normal'?'海域':mode==='expedition'?'远征':'演习对手'],['fleet','舰娘与装备']].map(([pane,label])=>
           h('button',{key:pane,type:'button','aria-pressed':narrowPane===pane,disabled:running,onClick:()=>switchNarrowPane(pane)},t(label)))),
       ...['normal','practice','expedition','manual'].map(kind=>{
@@ -289,6 +303,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
         });
         return activity?h(activity.Provider,{key,value:visible&&!running&&!updating},page):page;
       }),
+      h(BattleHistory,{active:mode==='battles'&&!running&&!updating}),
       h('section',{className:'paa-settings-page',hidden:mode!=='settings','aria-label':t('设置面板')},
       h('section',{className:'paa-settings-card'},h('div',{className:'paa-settings-row'},
         h('label',{className:'paa-settings-label',htmlFor:'paa-language'},t('语言')),

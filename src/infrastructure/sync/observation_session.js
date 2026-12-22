@@ -16,6 +16,17 @@ const unknownPractice=Object.freeze({known:false,opponents:Object.freeze([]),rev
 function readOperations(session){
   return {enter:()=>session.gate.enter('background_read'),track:op=>session.gate.track(op,'background_read')};
 }
+function writeOperations(session){
+  const updateGate={enter:()=>session.writes.enter('observation_write'),track:op=>session.writes.track(op,'observation_write'),
+    failed:reason=>session.markUntrusted(reason),
+    get isHeld(){return session.gate.isHeld;},get closed(){return session.writes.closed;}};
+  const getCacheLimit=()=> (session.owner?.computationSettings?.cacheLimitMiB??session.limit)*1024**2;
+  const emit=type=>{if(!session.gate.isHeld&&!session.gate.closed)session.owner?.emit?.({type});};
+  return {getCacheLimit,updateGate,emit};
+}
+function historyOptions({getCacheLimit,updateGate,emit}){
+  return {getCacheLimit,updateGate,onChange:()=>emit('battleHistory')};
+}
 class ObservationSession{
   constructor({target,storageDir,readStore,getRemote,types,gate,log}){
     this.schema=schema;this.storageDir=storageDir;this.readStore=readStore;
@@ -29,11 +40,7 @@ class ObservationSession{
     // have their own admission counter; there must never be a second writer.
     const session=this,readGate={...readOperations(this),
       get isHeld(){return session.gate.isHeld;},get closed(){return session.gate.closed;}};
-    const getStore=()=>this.readStore(),updateGate={enter:()=>this.writes.enter('observation_write'),track:op=>this.writes.track(op,'observation_write'),
-      failed:reason=>this.markUntrusted(reason),
-      get isHeld(){return session.gate.isHeld;},get closed(){return session.writes.closed;}};
-    const getCacheLimit=()=> (this.owner?.computationSettings?.cacheLimitMiB??this.limit)*1024**2;
-    const emit=type=>{if(!this.gate.isHeld&&!this.gate.closed)this.owner?.emit?.({type});};
+    const getStore=()=>this.readStore(),writes=writeOperations(this),{getCacheLimit,updateGate,emit}=writes;
     this.expedition=new types.expedition(storageDir,{getStore,updateGate});
     this.quest=new types.quest({getState:getStore,updateGate});
     this.practice=new types.practice(path.join(storageDir,'practice-history'),{updateGate});
@@ -42,6 +49,7 @@ class ObservationSession{
     this.sauryHistory=new types.sauryHistory(storageDir,{getCacheLimit,updateGate,onChange:()=>emit('sauryHistory')});
     this.sortieReturnObserver=new types.sortieReturnObserver();
     this.battleEvents=new types.battleEvents();this.battleMonitoring=false;
+    this.battleHistory=new types.battleHistory(storageDir,historyOptions(writes));this.historyVerified=false;
     this.quest.setCache(this.questProgress);
     this.raw=new types.raw({window:target,getRemote,getStore,updateGate:readGate,onDiagnostic:code=>this.diagnostics.report(code),
       isBusy:()=>!this.owner||this.gate.isHeld||this.gate.closed||!!(this.owner.controller?.running||this.owner.activeJobId)});
@@ -69,7 +77,7 @@ class ObservationSession{
     session.gate=gate;
     session.commitObservers=()=>{
       if(session.gate!==gate||!gate.isHeld||session.writes.active)throw Error('Observation writes still pending');
-      const revert=migrate(ObservationSession.prototype,readStore,readOperations(session));
+      const revert=migrate(ObservationSession.prototype,readStore,readOperations(session),historyOptions(writeOperations(session)));
       delete session.commitObservers;
       return revert;
     };
@@ -100,12 +108,34 @@ class ObservationSession{
     return this.raw.sessionKey;
   }
   observeSession(context){
+    if((this.historyVerified||this.battleHistory?.key)&&!this.verified(this.readStore()))this.historyProof(false);
     if(!context?.ready||!context.sessionKey)return;
     if(this.observedSession&&this.observedSession!==context.sessionKey)this.reset();
     this.observedSession=context.sessionKey;
   }
+  resetBattleHistory(){
+    try{this.battleHistory?.resetSession();}catch(_){this.diagnostics.report('battle_event_failed');}
+  }
+  historyProof(verified,reset=false){
+    if(!this.battleHistory)return;
+    // A service read can bind the history before the first verified tick.
+    const changed=this.historyVerified!==verified||(!verified&&!!this.battleHistory.key);
+    this.historyVerified=verified;
+    if(!verified&&(changed||reset))this.resetBattleHistory();
+    if(changed&&!this.gate.isHeld&&!this.gate.closed)this.owner?.emit?.({type:'battleHistory'});
+  }
+  observeBattleHistory(method,detail,store,prior){
+    // Only departure needs the synchronized airbase overlay. Identity was
+    // checked against the raw store before any view was constructed.
+    if(!this.battleHistory||!this.historyVerified)return;
+    try{
+      const start=String(detail?.path||'').split('?')[0]==='/kcsapi/api_req_map/start';
+      this.battleHistory[method](detail,start?prior:store);
+    }catch(_){this.resetBattleHistory();this.diagnostics.report('battle_event_failed');}
+  }
   reset(){
     this.generation++;this.observedSession=null;this.diagnostics.resetSession();this.battleEvents.reset();
+    this.historyProof(false,true);
     this.quest.resetSession();this.auto.resetSession();this.practice.resetSession();this.practiceSync.reset();
     this.basic.reset();this.questProgressObserver.resetSession();this.sauryHistory.resetSession();this.sortieReturnObserver.reset();
     this.expedition.sync?.({});
@@ -141,13 +171,22 @@ class ObservationSession{
     if(type==='game.request'){
       this.reader.observeRequest(detail);
       this.basic.observeRequest(detail,store);
-      if(this.verified(store))this.questProgressObserver.observeRequest(detail,this.view(store));
+      const verified=this.verified(store);
+      this.historyProof(verified&&!!this.raw.matchesAccount);
+      if(verified){
+        const prior=this.view(store);
+        this.observeBattleHistory('observeRequest',detail,store,prior);
+        this.questProgressObserver.observeRequest(detail,prior);
+      }
       return;
     }
     this.reader.observeResponse(detail);
     this.expedition.observe(detail,store);
-    if(this.verified(store)){
+    const verified=this.verified(store);
+    this.historyProof(verified&&!!this.raw.matchesAccount);
+    if(verified){
       const prior=this.view(store);
+      this.observeBattleHistory('observe',detail,store,prior);
       if(this.battleMonitoring){
         try{this.battleEvents.observe(detail,store);}
         catch(_){
@@ -192,6 +231,7 @@ class ObservationSession{
       owner.emit?.({type:'sauryHistory'});
     }
     if(!verified())return;
+    this.historyProof(!!this.raw.matchesAccount);
     const store=this.view();
     this.questProgressObserver.remember(store);
     const checkPractice=this.pages.has('practice')||this.practiceSync.listDirty;
@@ -214,8 +254,8 @@ class ObservationSession{
   }
   async dispose(){
     this.hub.dispose();this.setBattleMonitoring(false);this.reader.cancel();
-    const tasks=[this.auto,this.practiceSync,this.basic,this.reader,this.quest,this.practice,this.expedition,this.questProgressObserver,this.sauryHistory];
-    const results=await Promise.allSettled(tasks.map(async item=>item.dispose?.()));
+    const tasks=[this.auto,this.practiceSync,this.basic,this.reader,this.quest,this.practice,this.expedition,this.questProgressObserver,this.sauryHistory,this.battleHistory];
+    const results=await Promise.allSettled(tasks.map(async item=>item?.dispose?.()));
     for(const item of [this.raw,this.questProgress])try{await item.dispose?.();}catch(reason){results.push({status:'rejected',reason});}
     await this.writes.close();
     const errors=results.filter(row=>row.status==='rejected').map(row=>row.reason);

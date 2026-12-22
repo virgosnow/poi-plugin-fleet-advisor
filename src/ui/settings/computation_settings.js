@@ -5,8 +5,8 @@ const i18n=require('../../shared/i18n');
 const defaults=require('../../config/computation_settings');
 const {isUpdatePaused}=require('../update_work');
 const formatBytes=bytes=>bytes===null||bytes===undefined?'—':bytes<1024?`${bytes} B`:bytes<1024*1024?`${(bytes/1024).toFixed(1)} KiB`:`${(bytes/1024/1024).toFixed(1)} MiB`;
-const kinds=['results','calculations','gameData','logs'];
-const refreshEvents=new Set(['computationSettings','recommendationCacheCleared','questProgress','sauryHistory']);
+const kinds=['results','calculations','gameData','battles','logs'];
+const refreshEvents=new Set(['computationSettings','recommendationCacheCleared','questProgress','sauryHistory','battleHistory']);
 const MERGE_MS=250,FALLBACK_MS=30000;
 function sameStatus(a,b){
   if(!a||a.busy!==b.busy)return false;
@@ -84,7 +84,13 @@ module.exports=(React,{getController})=>{
     i18n.useLocale(React);const t=i18n.t;
     const value=status?.settings||defaults.normalize(),locked=disabled||pending||!status;
     const change=(patch,target=Object.keys(patch)[0])=>act(target,()=>getController().setComputationSettings(patch),t('已保存，下次计算生效'));
-    const clear=kind=>act('clear:'+kind,()=>getController().clearRecommendationCache(kind),t('缓存已清理'));
+    const [confirm,setConfirm]=React.useState(null);
+    React.useEffect(()=>{if((!active||disabled)&&confirm)setConfirm(null);},[active,disabled]);
+    const clear=(kind,approved=false)=>{
+      if(!approved&&(kind==='battles'||kind==='all'))return setConfirm(kind);
+      setConfirm(null);
+      return act('clear:'+kind,()=>getController().clearRecommendationCache(kind,{confirmed:approved}),t('缓存已清理'));
+    };
     const total=status?.cache&&kinds.every(k=>Number.isFinite(status.cache[k]?.bytes))?
       kinds.reduce((sum,k)=>sum+status.cache[k].bytes,0):null;
     const hasFiles=kinds.some(k=>status?.cache?.[k]?.files>0);
@@ -110,6 +116,7 @@ module.exports=(React,{getController})=>{
           ['results','完整推荐'],
           ['calculations','底层计算'],
           ['gameData','游戏数据'],
+          ['battles','readability.battles'],
           ['logs','日志']
         ].map(([kind,label])=>{
           const row=status?.cache?.[kind];
@@ -117,7 +124,11 @@ module.exports=(React,{getController})=>{
             h('div',{className:'paa-settings-label'},h('span',{className:'paa-cache-name'},t('{label}缓存',{label:t(label)})),feedback(React,row?.writeError?{kind:'error',text:row.writeError}:undefined)),
             h('span',{className:'paa-cache-usage','data-tooltip':row?.error||undefined},row?.error?t('读取失败'):row?t('{size} · {n} 个文件',{size:formatBytes(row.bytes),n:row.files}):'—'),
             h('div',{className:'paa-settings-value paa-cache-actions'},h('button',{type:'button',disabled:locked||status?.busy||!row?.files&&!row?.writeError,'aria-label':t('清理{label}缓存',{label:t(label)}),onClick:()=>clear(kind)},t('清理')),feedback(React,feedbacks['clear:'+kind])));
-        }))));
+        })),
+        confirm?h('div',{role:'alert',className:'paa-battle-confirm'},
+          h('p',null,t(confirm==='all'?'readability.clearAll':'readability.clearBattles')),
+          h('button',{type:'button',onClick:()=>setConfirm(null)},t('readability.cancel')),
+          h('button',{type:'button',disabled:locked||status?.busy,onClick:()=>clear(confirm,true)},t('readability.delete'))):null));
   }
   return React.memo?React.memo(ComputationSettings):ComputationSettings;
 };

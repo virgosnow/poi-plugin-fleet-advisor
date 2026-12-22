@@ -5,12 +5,14 @@ const GAME_DATA_FILE=/^(?:quest-observations\.json(?:\.bak)?|quest-progress\.jso
 const SAURY_RECORD=/^saury-history-[a-f0-9]{64}\.json(?:\.bak)?$/;
 const COMPUTATION_FILE=/^[a-f0-9]{64}(?:\.bin|\.[a-f0-9-]{36}\.tmp)$/;
 const LOG_FILE=/^(?:(?:performance|run|job)-\d{13}-[a-f0-9-]{36}\.json(?:\.[a-f0-9-]{36}\.tmp)?|sync-\d{13}-[a-f0-9-]{36}\.jsonl)$/;
-const KINDS=['results','calculations','gameData','logs'];
+const BATTLE_FILE=/^[a-f0-9]{64}-(?:0|[1-9]\d{0,15})\.json\.gz(?:\.[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.tmp)?$/;
+const KINDS=['results','calculations','gameData','logs','battles'];
 const TTL=7*24*60*60*1000;
 
 function location(root,kind){
   root=path.resolve(root);
   if(!KINDS.includes(kind))throw Error('无效的缓存类别');
+  if(kind==='battles')return {directory:path.join(root,kind),folders:[root,path.dirname(root),path.join(root,kind)],pattern:BATTLE_FILE};
   const directory=kind==='gameData'?path.dirname(root):['calculations','logs'].includes(kind)?path.join(root,kind):root;
   return {directory,folders:new Set(kind==='gameData'?[directory]:[root,directory]),
     pattern:kind==='gameData'?GAME_DATA_FILE:kind==='logs'?LOG_FILE:COMPUTATION_FILE};
@@ -19,6 +21,8 @@ function checkDirectory(stat){if(!stat.isDirectory()||stat.isSymbolicLink())thro
 function record(file,stat,kind){
   if(!stat.isFile()||stat.isSymbolicLink())throw Error('缓存文件不是普通文件');
   const name=path.basename(file);
+  // Protect staging files too: a synchronous reservation can run during a rename.
+  if(kind==='battles')return {file,size:stat.size,time:stat.mtimeMs,kind,primary:true,changeTime:stat.ctimeMs};
   return {file,size:stat.size,time:stat.mtimeMs,kind,primary:kind==='gameData'&&(['quest-progress.json','quest-observations.json','quest-observations.json.bak'].includes(name)||SAURY_RECORD.test(name))};
 }
 // Exact owned paths only; never recurse, follow links or deserialize payloads.

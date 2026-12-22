@@ -4,9 +4,9 @@ const {parseArgs,uniqueTarget,run}=require('../../tools/dev/poi-hot-reload.cjs')
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const home={version:1,documentId:123,frameId:'frame',valid:true,scene:'home',blocked:false};
 const idleGate={supported:true,idle:true,instanceId:'plugin-instance'};
-const adopt={compatible:true,fromSchema:3,toSchema:3,mode:'adopt',reason:null};
-const migrate={...adopt,fromSchema:2,mode:'migrate'};
-const reject={compatible:false,fromSchema:1,toSchema:3,mode:'reject',reason:'unsupported migration'};
+const adopt={compatible:true,fromSchema:4,toSchema:4,mode:'adopt',reason:null};
+const migrate={...adopt,fromSchema:3,mode:'migrate'};
+const reject={compatible:false,fromSchema:1,toSchema:4,mode:'reject',reason:'unsupported migration'};
 const dry={ok:true,dryRun:true,changedFiles:['src/example.js'],snapshotDigest:'a'.repeat(64),gate:idleGate,compatibility:adopt};
 const completed={ok:true,freshComponent:true,preview:true,draftPreserved:true,gameIdentityUnchanged:true,gameUnchanged:false,debuggerDetached:true,maintenanceProtected:true};
 const game={id:'game',type:'webview',url:'https://play.games.dmm.com/game/kancolle/',webSocketDebuggerUrl:'ws://127.0.0.1:9222/devtools/page/game'};
@@ -159,8 +159,8 @@ test('update accepts only bounded waits and never upgrades a rejected review to 
 test('incompatible or malformed preflight stops both commands before waiting, confirmation or writing',async()=>{
   const invalid=[undefined,null,{},reject,{...reject,compatible:true},{...adopt,compatible:false},
     {...adopt,compatible:'true'},{...adopt,mode:'unknown'},{...adopt,reason:undefined},{...adopt,reason:42},
-    {...adopt,fromSchema:2},{...migrate,fromSchema:3},{...migrate,fromSchema:4},
-    {...adopt,fromSchema:4,toSchema:4},{...migrate,toSchema:4},{...adopt,reason:'mismatch'}];
+    {...adopt,fromSchema:3},{...migrate,fromSchema:4},{...migrate,fromSchema:5},
+    {...adopt,fromSchema:5,toSchema:5},{...migrate,toSchema:5},{...adopt,reason:'mismatch'}];
   for(const value of [undefined,null,0,-1,1.5,'3'])invalid.push({...migrate,fromSchema:value},{...migrate,toSchema:value});
   for(const compatibility of invalid)for(const options of [apply,update,{...update,expectedDigest:undefined}]){
     const f=updateFixture({before:{...dry,compatibility},gates:[busy('cache'),idleGate]});
@@ -186,8 +186,8 @@ test('migration is admitted for both commands; update verifies adoption of the r
     assert.equal(f.output.at(-1).stage,options.mode);assert.equal(f.output.at(-1).ok,true);
     assert.deepEqual(reloads(f).map(([,o])=>o.dryRun),options===apply?[true,false]:[true,false,true]);
   }
-  for(const compatibility of [undefined,reject,migrate,{...adopt,fromSchema:2,toSchema:2},{...adopt,fromSchema:4,toSchema:4},
-    {...adopt,fromSchema:null},{...adopt,toSchema:4},{...adopt,compatible:false}]){
+  for(const compatibility of [undefined,reject,migrate,{...adopt,fromSchema:3,toSchema:3},{...adopt,fromSchema:5,toSchema:5},
+    {...adopt,fromSchema:null},{...adopt,toSchema:5},{...adopt,compatible:false}]){
     const f=updateFixture({before:{...dry,compatibility:migrate},after:{...post,compatibility}});
     await assert.rejects(run(update,f.deps),/compatibility|Post-update verification/);
     assert.deepEqual(reloads(f).map(([,o])=>o.dryRun),[true,false,true]);

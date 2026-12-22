@@ -29,6 +29,8 @@ const {PerformanceLogs}=require('../infrastructure/cache/performance_logs');
 const {DiagnosticLogs}=require('../infrastructure/cache/diagnostic_logs');
 const {atomicWriteSync}=require('../infrastructure/persistence/atomic_write');
 const {inspectCache,maintainCache}=require('../infrastructure/cache/recommendation_cache');
+const {BattleArchive}=require('../infrastructure/persistence/battle_archive');
+const {describe}=require('../domain/combat/battle_validation');
 const {selectionKey}=require('./land_base_combat_choice');
 const {WorkbenchCombatCache,key:workbenchCombatKey,keys:workbenchCombatKeys}=require('./workbench_combat_cache');
 const {COMPARISON,FINAL,finalForecast}=require('../domain/combat/forecast_samples');
@@ -74,6 +76,7 @@ class FleetAdvisorService {
     };
     guard('settings',['setLanguage','setSauryUiEnabled','setExperimentalSettings','setRecommendationFilters','setMcpEnabled','setHttpPort']);
     guard('background_read',['queryQuests']);
+    guard('cache',['getBattleHistory','getBattleRecord','importBattleHistory'],true);
     guard('execution',['stop','cancelJob']);
     guard('observation_write',['observeQuestProgress','observeSauryHistory']);
     guard('cache',['getComputationStatus','maintainDiskCache','setComputationSettings','resetRecommendationSettings','clearRecommendationCache'],true);
@@ -312,10 +315,60 @@ class FleetAdvisorService {
     if(!this.experimentalSettings.automaticOperations)
       throw error('AUTOMATIC_OPERATIONS_DISABLED','自动操作已关闭；请在设置的“实验功能”中开启“自动操作”');
   }
-  isComputationBusy(){return this.recommendations.queued>0;}
+  // During a schema upgrade the history observer appears only at commit.
+  // Never create a second live consumer while the service is being previewed.
+  rememberBattlePrediction(input){
+    const session=this.observations,history=session?.battleHistory;
+    if(!history||this.disposed||!this.activated||this.updateGate?.isHeld||session.failure)return false;
+    try{
+      const store=session.readStore();
+      if(!session.raw.matchesAccount||!session.verified(store)||!accountKey(store)||accountKey(input.store)!==accountKey(store))return false;
+      return !!history.bind(store)&&history.prediction.remember(input);
+    }catch(_){history.prediction.resetSession();return false;}
+  }
+  invalidateBattlePrediction(fleet){
+    if(!this.disposed&&this.activated&&!this.updateGate?.isHeld)this.observations?.battleHistory?.prediction.invalidate(fleet);
+  }
+  battleContext(){
+    const session=this.observations,history=session?.battleHistory,identity=session?.identity?.();
+    if(!history||!identity||!session.raw.matchesAccount)return null;
+    const key=history.bind(session.readStore()),generation=session.generation,revision=history.generation;
+    if(!key)return null;
+    const current=()=>!this.disposed&&session.generation===generation&&history.generation===revision&&
+      session.raw.sessionKey===identity&&session.verified(session.readStore())&&accountKey(session.readStore())===key;
+    return {history,key,current,verified:()=>current()&&session.identity()===identity};
+  }
+  getBattleWarning(){
+    const archive=this.observations?.battleHistory?.archive;
+    if(!archive?.error)return null;
+    return ['LIMIT','ENOSPC'].includes(archive.errorCode)?'full':'failed';
+  }
+  async getBattleHistory(query){
+    const context=this.battleContext();
+    if(!context)return {pending:true};
+    const {history,key}=context,{archive}=history;
+    const page=await archive.page(key,query);
+    if(!context.verified())return {pending:true};
+    return {...page,pending:false,importing:!!history.importing,error:archive.error,
+      full:this.getBattleWarning()==='full'};
+  }
+  async getBattleRecord(id){
+    const context=this.battleContext();if(!context)return null;
+    const row=await context.history.archive.get(context.key,id);
+    return row&&context.verified()?describe(row):null;
+  }
+  async importBattleHistory(options){
+    if(options?.confirmed!==true)throw error('INVALID_QUERY','请先确认战报归属');
+    const context=this.battleContext(),base=globalThis.window?.APPDATA_PATH;
+    if(!context||!base||!path.isAbsolute(base))return {error:true};
+    const result=await context.history.import(path.join(base,'battle-detail'),context.key,context.current);
+    return context.verified()?result:{error:true};
+  }
+  isComputationBusy(){return this.recommendations.queued>0||!!this.observations?.battleHistory?.importing;}
   async getComputationStatus(){
     await this.cacheReady;
     const cache=await inspectCache(this.recommendations.cacheDir);
+    cache.battles=await (this.observations?.battleHistory?.archive??new BattleArchive(this.storageDir)).inspect();
     if(this.performanceLogs.lastError)cache.logs={...cache.logs,writeError:this.performanceLogs.lastError};
     const progress=await this.questProgress.inspectCache();
     const gameData={files:progress.files,bytes:progress.bytes,
@@ -410,15 +463,21 @@ class FleetAdvisorService {
     }catch(e){maintenance={error:e.message};}
     return {filters:this.getRecommendationFilters(),computation:{...await this.getComputationStatus(),maintenance}};
   }
-  async clearRecommendationCache(kind){
-    if(!['results','calculations','gameData','logs','all'].includes(kind))throw error('INVALID_QUERY','无效的缓存类别');
+  async clearRecommendationCache(kind,options){
+    if(!['results','calculations','gameData','battles','logs','all'].includes(kind))throw error('INVALID_QUERY','无效的缓存类别');
+    const clearHistory=kind==='battles'||kind==='all';
+    if(clearHistory&&options?.confirmed!==true)throw error('INVALID_QUERY','请确认永久清除本机所有账号的战斗记录');
     const maintenance=await this.recommendations.maintain(async()=>{
       if(['results','calculations','all'].includes(kind)){
         this.workbenchCombatCache?.clear();
         this.emit({type:'recommendationCacheCleared'});
       }
       const operations=[];
-      if(kind!=='gameData')operations.push(()=>maintainCache(this.recommendations.cacheDir,{clear:kind}));
+      if(clearHistory)operations.push(async()=>{
+        try{return await (this.observations?.battleHistory??new BattleArchive(this.storageDir)).clear();}
+        finally{this.emit({type:'battleHistory'});}
+      });
+      if(kind!=='gameData'&&kind!=='battles')operations.push(()=>maintainCache(this.recommendations.cacheDir,{clear:kind}));
       if(kind==='gameData'||kind==='all')operations.push(()=>this.questProgress.clearCache());
       const result={removed:0,failed:0};
       // Failure in one category must not prevent the other from being cleared.

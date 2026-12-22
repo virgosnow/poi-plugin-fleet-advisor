@@ -35,6 +35,7 @@ function observationTypes(){
     basic:require('./src/infrastructure/persistence/basic_data_sync').BasicDataSync,
     sauryHistory:require('./src/infrastructure/persistence/saury_history').SauryHistory,
     battleEvents:require('./src/infrastructure/sync/battle_events').BattleEvents,
+    battleHistory:require('./src/infrastructure/sync/battle_history').BattleHistory,
     sortieReturnObserver:require('./src/infrastructure/sync/sortie_return').SortieReturnObserver
   };
 }
@@ -92,7 +93,7 @@ function gateApi(state){
   const {service,instanceId}=state;
   // Only the mounted coordinator owns both admission counters and the live
   // event session. An isolated service or a legacy module is not a gate.
-  const supported=service.updateGate===state.gate&&service.questProgress===state.session.questProgress&&
+  const supported=service.updateGate===state.gate&&service.observations===state.session&&service.questProgress===state.session.questProgress&&
     service.questProgressObserver===state.session.questProgressObserver&&service.sortieReturnObserver===state.session.sortieReturnObserver&&
     service.sauryHistory===state.session.sauryHistory&&state.session.hub.active&&typeof service.updateBlocker==='function';
   if(!supported)return null;

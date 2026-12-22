@@ -30,6 +30,7 @@ require('../i18n/execution');
 const statIcon=require('../components/stat_icon');
 const {draftSupply,supplySignature}=require('../../application/models/draft_supply');
 const {assessCombat}=require('../../application/combat_assessment');
+const {departureAircraft}=require('../../application/battle_prediction');
 const {assessRouteChoices}=require('../../application/route_combat_assessments');
 const {FINAL,finalForecast}=require('../../domain/combat/forecast_samples');
 const {runRouteCombatBatch}=require('./route_combat_batch');
@@ -276,7 +277,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const run=applyingDraft.current;
       if(!busy||!run)return;
       if(run.started)applyingDraft.current=null;
-      else run.started=true;
+      else{
+        run.started=true;
+        // The preview must not survive a failed or interrupted application.
+        try{const service=getController();if(!isUpdatePaused(service))service?.invalidateBattlePrediction?.(run.report.scheme.fleet);}catch(_){}
+      }
     },[busy]);
     const returnPresentation=React.useRef(null),expeditionPresentation=React.useRef(null),expeditionObservation=React.useRef(null);
     const seenSortieReturn=React.useRef(null);
@@ -1422,9 +1427,31 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       });
       return()=>{active=false;cancel?.();};
     },[paused,report,data?.requestCombat,data?.combatKey]);
+    // Observe only the committed selection, including cache hits. A worker's
+    // other candidates, hidden renders and maintenance previews never publish.
+    const recommended=!!selectedRoute?.row?.scheme;
     React.useEffect(()=>{
-      if(!paused&&!resumePending.current&&kind==='normal'&&mapRoute&&!routeOptions.some(o=>o.key===mapRoute))displayRoute('');
-    },[paused,kind,area,target,phase,mapRoute,store.info?.maps]);
+      if(paused||resumePending.current||kind!=='normal')return;
+      if(mapRoute&&!routeOptions.some(o=>o.key===mapRoute))displayRoute('');
+      try{
+        const service=getController();
+        if(!service?.rememberBattlePrediction||isUpdatePaused(service))return;
+        const current=getStore();
+        if(inSortie(current))return;
+        if(!selectedRoute||!report.valid||report.planningOnly||dirty||working||!prepared.current||
+          data?.report!==report||data.requestCombat||expiredReport.current===report||combat?.status!=='estimated'||
+          !finalReading(combat)||draftContext!==null&&draftContext!==conditionKey||
+          seenSortieReturn.current!==sortieRevision(current)||
+          data.combatInputKey!==normalForecastKey(current,slots,{area,fleet,phase:effectivePhase,landBases:routeBases})){
+          service.invalidateBattlePrediction?.(fleet);return;
+        }
+        if(!presentation||presentation.predictionRemembered)return;
+        const receipt=appliedForecast.current,applied=receipt?.report===report&&receipt.success===true;
+        presentation.predictionRemembered=service.rememberBattlePrediction({store:current,report,option:selectedRoute,combat,landBases:routeBases,
+          questCodes:selectedQuests,applied,recommended:applied?receipt.recommended:recommended,
+          ...(applied?{appliedScheme:receipt.scheme,aircraft:receipt.aircraft}:{})})===true;
+      }catch(_){/* Read-only observation must not interrupt selection or application. */}
+    },[paused,kind,area,target,phase,mapRoute,store.info?.maps,data,combat,conditionKey,draftContext,fleet,supplyRevision,pickerRevision]);
     const preselecting=kind==='normal'&&!prepared.current&&slots.some(Boolean);
     const calculating=working||(!hidden&&!preselecting&&dirty&&rows.length>0);
     const resultsPending=!busy&&(working&&['complete','route','equipment'].includes(activity)||!preselecting&&dirty&&rows.length>0);
@@ -1703,7 +1730,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           if(kind!=='normal'||!selectedRoute||presentation?.stale||inSortie(current)||seenSortieReturn.current!==sortieRevision(current)||
             data.combatInputKey!==normalForecastKey(current,slots,{area,fleet,phase:effectivePhase,landBases:routeBases}))return onApply(scheme,options);
           const observedBases=airbaseEditor.observedDraft(current,area);
+          let aircraft=null;
+          try{aircraft=departureAircraft(current,report.scheme);}catch(_){/* Unverified forecasts cannot be attributed. */}
           const run={report,token:operation.current,sortie:seenSortieReturn.current,context:conditionKey,combatKey:data.combatKey,routeKey:mapRoute,
+            scheme,recommended,aircraft,
             policy:selectedRoute.adaptivePlan?{adaptivePlan:selectedRoute.adaptivePlan,nodes:selectedRoute.nodes}:null,
             key:normalApplicationKey(current,scheme,report.scheme,routeBases,observedBases,bases),
             bases:routeBases,includesBase:!!options,baseKey:JSON.stringify(observedBases),

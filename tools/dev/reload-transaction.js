@@ -18,10 +18,10 @@ function compatible(mod,schema){
 }
 // Inspect only bytes covered by the file digest. Never require the candidate's
 // entry point (or its cached JSON) while the installed plugin is still active.
-const migrationSources=[1,2];
+const migrationSources=[1,2,3];
 const knownMigrations=list=>Array.isArray(list)&&list.length===migrationSources.length&&migrationSources.every((n,i)=>list[i]===n);
 function supportsTransition(from,to,mode){
-  return to===3&&(mode==='adopt'?from===to:mode==='migrate'&&migrationSources.includes(from));
+  return to===4&&(mode==='adopt'?from===to:mode==='migrate'&&migrationSources.includes(from));
 }
 function preflight(original,snapshot){
   const file=snapshot.files.find(f=>f.name.replace(/\\/g,'/')==='src/infrastructure/sync/observation_protocol.json');

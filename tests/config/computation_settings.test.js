@@ -36,7 +36,8 @@ test('retired MCP scheme cache is neither loaded nor deleted during cache cleanu
     await service.cacheReady;
     assert.equal(service.getComputationSettings().schemeCache,undefined);
     assert.equal(service.schemes,undefined);
-    await service.clearRecommendationCache('all');
+    await assert.rejects(service.clearRecommendationCache('all'),/确认/);
+    await service.clearRecommendationCache('all',{confirmed:true});
     assert.equal(fs.readFileSync(file,'utf8'),original);
   }finally{await service.dispose();}
 });
@@ -143,13 +144,13 @@ test('resource settings reach real workers without changing complete recommendat
   }
 });
 test('resource panel saves independent controls, reports failures and clears the chosen cache',async()=>{
-  let saved=S.normalize(),data={settings:saved,...S.resources(saved,8,16*1024**3),busy:false,cache:{results:{files:2,bytes:100},calculations:{files:3,bytes:200},gameData:{files:1,bytes:400},logs:{files:0,bytes:0}}};
+  let saved=S.normalize(),data={settings:saved,...S.resources(saved,8,16*1024**3),busy:false,cache:{results:{files:2,bytes:100},calculations:{files:3,bytes:200},gameData:{files:1,bytes:400},battles:{files:1,bytes:100},logs:{files:0,bytes:0}}};
   const state=[data],refs=[],effects=[],patches=[],clears=[];let index=0,refIndex=0,first=true;
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
     useState(initial){const i=index++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;return [state[i],v=>{state[i]=typeof v==='function'?v(state[i]):v;}];},
     useRef(v){const i=refIndex++;return refs[i]||(refs[i]={current:v});},useEffect(fn){if(first)effects.push(fn);}};
   const service={setComputationSettings:async patch=>{patches.push(patch);saved={...saved,...patch};return data={...data,settings:saved,...S.resources(saved,8)};},
-    clearRecommendationCache:async kind=>{clears.push(kind);return data={...data,cache:kind==='all'?{results:{files:0,bytes:0},calculations:{files:0,bytes:0},gameData:{files:0,bytes:0},logs:{files:0,bytes:0}}:{...data.cache,[kind]:{count:0,files:0,bytes:0}}};}};
+    clearRecommendationCache:async (kind,options)=>{if(['battles','all'].includes(kind))assert.equal(options.confirmed,true);clears.push(kind);return data={...data,cache:kind==='all'?{results:{files:0,bytes:0},calculations:{files:0,bytes:0},gameData:{files:0,bytes:0},logs:{files:0,bytes:0}}:{...data.cache,[kind]:{count:0,files:0,bytes:0}}};}};
   const Panel=require('../../src/ui/settings/computation_settings')(React,{getController:()=>service});
   const render=disabled=>{index=0;refIndex=0;const tree=Panel({active:false,disabled});if(first){first=false;effects.forEach(fn=>fn());}return tree;};
   const find=(n,p)=>n&&typeof n==='object'&&(p(n)?n:n.children?.map(c=>find(c,p)).find(Boolean));
@@ -162,12 +163,12 @@ test('resource panel saves independent controls, reports failures and clears the
   assert(!find(tree,n=>n.props.className?.includes('paa-resource-control')&&find(n,c=>c.props.className==='paa-settings-help')),'resource controls have no question marks');
   assert(!find(control('计算'),n=>n.props['aria-label']==='启用底层计算缓存'));
   assert(!find(control('缓存文件'),n=>n.props['aria-label']==='启用底层计算缓存'));
-  assert.equal(control('缓存文件').children[1].children.filter(n=>n.props?.className==='paa-cache-row paa-cache-entry').length,4);
+  assert.equal(control('缓存文件').children[1].children.filter(n=>n.props?.className==='paa-cache-row paa-cache-entry').length,5);
   const capacity=find(tree,n=>n.props.className?.includes('paa-cache-capacity')&&find(n,c=>c.props['aria-label']==='磁盘缓存上限'));
   assert(find(capacity,n=>n.props['aria-label']==='清理全部缓存'));
   assert(find(capacity,n=>n.props.className==='paa-cache-usage'&&n.children.some(c=>typeof c==='string'&&c.startsWith('已用 '))));
   assert(!find(find(control('缓存文件'),n=>n.props.className==='paa-settings-section-head'),n=>n.props['aria-label']==='清理全部缓存'),'cache heading has no detached cleanup action');
-  assert(find(capacity,n=>n.children.includes('已用 700 B')));
+  assert(find(capacity,n=>n.children.includes('已用 800 B')));
   assert(find(tree,n=>n.children.includes('400 B · 1 个文件')));
   assert(!control('启用编成方案缓存'));
   assert.equal(control('磁盘缓存上限').props.value,256);
@@ -188,7 +189,12 @@ test('resource panel saves independent controls, reports failures and clears the
   await control('清理底层计算缓存').props.onClick();tree=render(false);assert(!control('清理全部缓存').props.disabled,'game-data cache is still clearable');
   await control('清理游戏数据缓存').props.onClick();tree=render(false);assert(control('清理游戏数据缓存').props.disabled);
   data={...data,cache:{...data.cache,gameData:{files:1,bytes:250}}};state[0]=data;tree=render(false);
-  await control('清理全部缓存').props.onClick();tree=render(false);assert.deepEqual(clears,['results','calculations','gameData','all']);assert(control('清理全部缓存').props.disabled);assert(control('清理底层计算缓存').props.disabled);assert(control('清理游戏数据缓存').props.disabled);
+  const click=label=>find(tree,n=>n.type==='button'&&n.children.includes(label)).props.onClick();
+  await control('清理战斗记录缓存').props.onClick();tree=render(false);assert.equal(clears.length,3);
+  await click('取消');tree=render(false);assert.equal(clears.length,3);
+  await control('清理战斗记录缓存').props.onClick();tree=render(false);await click('确认删除');tree=render(false);
+  await control('清理全部缓存').props.onClick();tree=render(false);assert.equal(clears.length,4);
+  await click('确认删除');tree=render(false);assert.deepEqual(clears,['results','calculations','gameData','battles','all']);assert(control('清理全部缓存').props.disabled);assert(control('清理底层计算缓存').props.disabled);assert(control('清理游戏数据缓存').props.disabled);
   data={...data,cache:{...data.cache,logs:{files:2,bytes:1200}}};state[0]=data;tree=render(false);
   assert(!control('清理日志缓存').props.disabled);assert(!control('清理全部缓存').props.disabled);
   assert(!control('启用日志缓存'),'logging is controlled by the experimental switch');

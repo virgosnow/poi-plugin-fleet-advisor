@@ -13,26 +13,30 @@ function hold(){let finish;const promise=new Promise(resolve=>{finish=resolve;})
 // Model the old layout and its same-version rollback loader. Only the new
 // generation may migrate or undo the migration of this live session.
 class LegacySession extends ObservationSession{
+  static schema=1;
   constructor(options){
-    super(options);this.schema=1;delete this.battleEvents;delete this.battleMonitoring;
+    super(options);this.schema=new.target.schema;delete this.battleHistory;delete this.historyVerified;
+    if(this.schema===1){delete this.battleEvents;delete this.battleMonitoring;}
   }
-  setBattleMonitoring(){} // Legacy attach/dispose had no journal to configure.
+  setBattleMonitoring(enabled){if(this.schema===3)super.setBattleMonitoring(enabled);}
   reset(){assert.fail('A verified handoff must not reset the legacy session');}
   static adopt(session,{gate,types,readStore}){
-    assert.equal(session.schema,1);assert.equal(Object.getPrototypeOf(session),LegacySession.prototype);
+    assert.equal(session.schema,this.schema);assert.equal(Object.getPrototypeOf(session),this.prototype);
     assert.equal(session.owner,null);assert(session.gate.closed&&gate.isHeld);
     session.gate=gate;
     session.commitObservers=()=>{
-      // The restored v1 module installs its own fresh prototypes on these same objects.
-      for(const [name,Type] of Object.entries(types))if(name!=='battleEvents')Object.setPrototypeOf(session[name],Type.prototype);
+      // The restored module installs its own fresh prototypes on these same objects.
+      for(const [name,Type] of Object.entries(types))if(name in session)Object.setPrototypeOf(session[name],Type.prototype);
       session.readStore=readStore;delete session.commitObservers;return ()=>{};
     };
     return session;
   }
 }
 
+class RingSession extends LegacySession{static schema=3;}
+
 // Load separate CommonJS generations. Persistence is real and isolated.
-async function host(t,{legacy=false}={}){
+async function host(t,{legacy=false,historyType}={}){
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'fa-test-swap-')),window=new EventTarget(),timers=new Set();
   const store=fixture();store.info.basic.api_member_id=1;store.info.fleets[0].api_ship=[1,-1,-1,-1,-1,-1];
   store.const.$ships[545]={api_id:545,api_name:'Saratoga Mk.II',api_stype:11,api_aftershipid:550};
@@ -51,10 +55,11 @@ async function host(t,{legacy=false}={}){
     async dispose(){this.closed=true;}
   }
   function load(asLegacy=false){
-    const out={};
+    const out={},Legacy=asLegacy===3?RingSession:LegacySession;
     const local=name=>{
-      if(asLegacy&&name==='./src/infrastructure/sync/observation_session')return {ObservationSession:LegacySession};
-      if(asLegacy&&name==='./'+protocolFile)return {version:1,schema:1,migrateFrom:[]};
+      if(asLegacy&&name==='./src/infrastructure/sync/observation_session')return {ObservationSession:Legacy};
+      if(asLegacy&&name==='./'+protocolFile)return {version:1,schema:Legacy.schema,migrateFrom:asLegacy===3?[1,2]:[]};
+      if(name==='./src/infrastructure/sync/battle_history'&&(asLegacy||historyType))return {BattleHistory:historyType||class {}};
       if(name==='react')return {};
       if(name==='os')return {homedir:()=>root};
       if(name==='@fortawesome/fontawesome-svg-core')return {library:{}};
@@ -69,7 +74,7 @@ async function host(t,{legacy=false}={}){
     };
     vm.runInNewContext(fs.readFileSync(entry,'utf8'),{exports:out,require:local,window,__dirname:path.dirname(entry),
       setInterval:fn=>{timers.add(fn);return fn;},clearInterval:fn=>timers.delete(fn)});
-    if(asLegacy)out.updateProtocol={version:1,schema:1};
+    if(asLegacy===true)out.updateProtocol={version:1,schema:1};
     return out;
   }
   const emit=(type,api,body={},postBody={})=>window.dispatchEvent(Object.assign(new Event(type),{detail:{path:'/kcsapi/'+api,body,postBody}}));
@@ -203,11 +208,11 @@ test('renderer binds files, document and instance; activity between inspection a
 
 for(const [reason,patch,toSchema] of [
   ['missing_declaration',null,null],
-  ['unsupported_protocol',{version:2},3],
+  ['unsupported_protocol',{version:2},4],
   ['invalid_schema',{schema:undefined},null],
-  ['invalid_migration_declaration',{migrateFrom:[1]},3],
-  ['downgrade',{schema:2},2],
-  ['unsupported_schema',{schema:4},4]
+  ['invalid_migration_declaration',{migrateFrom:[1,2]},4],
+  ['downgrade',{schema:3},3],
+  ['unsupported_schema',{schema:5},5]
 ])test(`renderer reports ${reason} in dry-run and rejects the reviewed snapshot without writes`,async t=>{
   const h=await renderer(t),entry=path.join(h.sourceRoot,patch?protocolFile:'package.json');
   const declaration=JSON.parse(fs.readFileSync(entry,'utf8'));
@@ -216,8 +221,8 @@ for(const [reason,patch,toSchema] of [
   fs.writeFileSync(entry,JSON.stringify(declaration));
   const apply=t.mock.method(require('../../tools/dev/live-update-files'),'apply');
   const dry=await h.run({dryRun:true});
-  assert.equal(dry.ok,true);assert.notEqual(dry.snapshotDigest,h.args.expectedDigest);
-  assert.deepEqual(dry.compatibility,{compatible:false,fromSchema:3,toSchema,mode:'reject',reason});
+    assert.equal(dry.ok,true);assert.notEqual(dry.snapshotDigest,h.args.expectedDigest);
+    assert.deepEqual(dry.compatibility,{compatible:false,fromSchema:4,toSchema,mode:'reject',reason});
   await assert.rejects(h.run({...h.args,expectedDigest:dry.snapshotDigest}),/incompatible/);
   assert.equal(apply.mock.callCount(),0);assert.equal(h.args.report.backup,undefined);
   assert.deepEqual(h.log,[]);assert.equal(h.loads,0);assert(h.api.inspect().idle);
@@ -227,7 +232,7 @@ for(const [reason,patch,toSchema] of [
 test('the live session must match the inspected schema before freezing the UI or touching files',async t=>{
   const h=await renderer(t),session=h.f.service.observations;
   session.schema=2;
-  try{await assert.rejects(h.run(h.args),/incompatible with preflight/);}finally{session.schema=3;}
+  try{await assert.rejects(h.run(h.args),/incompatible with preflight/);}finally{session.schema=4;}
   assert.deepEqual(h.log,[]);assert.equal(h.args.report.backup,undefined);assert(h.api.inspect().idle);
 });
 
@@ -287,6 +292,77 @@ test('the active service, reader, observer writes and a retained lease exclude c
   assert(gate.inspect().idle);assert.equal(f.window[TRANSFER],undefined);
 });
 
+test('local history observes verified events once with MCP off and drops pending state across proof gaps',async t=>{
+  const f=await host(t),session=f.service.observations,history=session.battleHistory;
+  const requests=t.mock.method(history,'observeRequest'),responses=t.mock.method(history,'observe'),reset=t.mock.method(history,'resetSession');
+  const start=()=>f.emit('game.request','api_req_map/start',{api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1});
+  assert.equal(session.battleMonitoring,false);
+  const notices=[];f.service.subscribe(e=>{if(e.type==='battleHistory')notices.push(session.historyVerified);});
+  session.basic.view(f.store);session.basic.attempted.add('mapinfo');session.basic.pending.delete('mapinfo');
+  start();f.response('api_req_map/start',{api_no:1});
+  assert.equal(requests.mock.callCount(),1);assert.equal(responses.mock.callCount(),1);
+  for(const spy of [requests,responses])assert.equal(spy.mock.calls[0].arguments[1].airbaseSync.complete,true);
+  assert.equal(session.hub.sequence,2);
+  assert.equal(session.battleEvents.seq,0);
+  session.raw.verifiedSessionKey=null;start();f.response('api_req_sortie/battle');
+  assert(reset.mock.callCount()>0);assert.equal(session.failure,null);assert.deepEqual(notices,[true,false]);
+  session.raw.verifiedSessionKey='verified';f.response('api_port/port',{api_basic:{api_member_id:2}});
+  assert.equal(session.failure,'foreign_port');assert.equal(session.raw.verifiedSessionKey,null);
+  session.raw.verifiedSessionKey='verified';f.store.info.basic.api_member_id=2;start();
+  assert.equal(session.failure,'session_changed');assert.equal(session.raw.verifiedSessionKey,null);
+  assert.equal(requests.mock.callCount(),1);assert.equal(responses.mock.callCount(),1);
+});
+
+test('a verified sortie drains to its own archive on unload without MCP or a second listener',async t=>{
+  const f=await host(t),session=f.service.observations,history=session.battleHistory;
+  const {BattleArchive}=require('../../src/infrastructure/persistence/battle_archive');
+  const post={api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1};
+  f.emit('game.request','api_req_map/start',post);f.response('api_req_map/start',{api_no:1},post);
+  const phase=t.mock.method(history,'observe');
+  f.response('api_req_sortie/battle',{api_deck_id:1});
+  assert.equal(phase.mock.calls[0].arguments[1].airbaseSync,undefined);
+  f.response('api_req_sortie/battleresult',{api_win_rank:'S'});
+  f.response('api_port/port',{api_basic:{api_member_id:1}});
+  const key=history.key;assert(key);assert(session.writes.active);assert.equal(session.hub.sequence,5);
+  await f.running.pluginWillUnload();assert.equal(session.writes.active,0);assert(history.archive.closed);
+  const archive=new BattleArchive(session.storageDir);
+  try{
+    const rows=await archive.list(key);assert.equal(rows.length,1);assert.equal(rows[0].area,'1-1');
+    assert.equal(rows[0].nodes[0].rank,'S');
+  }finally{await archive.dispose();}
+});
+
+test('history faults do not interrupt later observers, leak response data or invalidate the shared session',async t=>{
+  const f=await host(t),session=f.service.observations,logs=[];
+  session.diagnostics.write=message=>logs.push(message);
+  const fail=()=>{throw Error('private payload');};
+  for(const method of ['observeRequest','observe','resetSession'])t.mock.method(session.battleHistory,method,fail);
+  const requests=t.mock.method(session.questProgressObserver,'observeRequest');
+  f.emit('game.request','api_req_map/start');f.response('api_req_map/start',{api_no:1});
+  f.response('api_port/port',{api_basic:{api_member_id:1}});
+  assert.equal(requests.mock.callCount(),1);assert.equal(f.service.getSortieReturn().revision,1);
+  assert.equal(session.identity(),'verified');assert.equal(session.failure,null);
+  assert.equal(logs.filter(message=>message.includes('battle_event_failed')).length,1);assert.doesNotMatch(logs.join(' '),/private payload/);
+});
+
+test('history writes use the passive gate, suppress paused notifications and drain before plugin shutdown',async t=>{
+  const pending=hold(),notifications=[];
+  class History{
+    constructor(dir,options){Object.assign(this,options);}
+    observe(){this.updateGate.track(()=>pending.promise);this.onChange();}
+    dispose(){this.disposed=true;}
+  }
+  const f=await host(t,{historyType:History}),session=f.service.observations,history=session.battleHistory,gate=f.running.getUpdateGate();
+  f.service.subscribe(event=>{if(event.type==='battleHistory')notifications.push(event.type);});
+  assert.equal(history.getCacheLimit(),f.service.computationSettings.cacheLimitMiB*1024**2);
+  const tx=f.begin();f.response('api_req_sortie/battle');tx.release();assert.deepEqual(notifications,[]);
+  assert.equal(gate.inspect().reason,'observation_write');assert.throws(()=>gate.acquireUpdateGate(),{code:'BUSY'});
+  history.onChange();assert.deepEqual(notifications,['battleHistory']);
+  let done=false;const shutdown=f.running.pluginWillUnload().then(()=>{done=true;});
+  await turn();assert(history.disposed);assert(!done);assert(!session.hub.active);
+  pending.finish();await shutdown;assert.equal(session.writes.active,0);assert(session.writes.closed);
+});
+
 test('a local quest edit is bound to the active session, task and cycle and drains before maintenance',async t=>{
   const f=await host(t),service=f.service,session=service.observations,gate=f.running.getUpdateGate();
   const q=require('../../data/quests/requirements.json').quests.find(row=>row.code==='Bd7');
@@ -341,27 +417,27 @@ test('Bq8 saves changed objectives together without overwriting a concurrent obs
 });
 
 for(const [outcome,failure] of [['commits on activation',null],['rolls back a failed preview','preview'],
-  ['reverts the committed layout after startup fails','startup']])test(`schema 1 to 3 ${outcome} without losing passive observations`,async t=>{
+  ['reverts the committed layout after startup fails','startup']])test(`schema 1 to 4 ${outcome} without losing passive observations`,async t=>{
   const f=await host(t,{legacy:true}),{options,ticket,run,release,report,log}=f.begin(),{session}=ticket;
   const {raw,questProgressObserver,sortieReturnObserver,readStore}=session;
   const readerPrototype=Object.getPrototypeOf(raw),observerPrototype=Object.getPrototypeOf(questProgressObserver);
   function legacyLayout(){
     assert.equal(session.schema,1);assert.equal(Object.getPrototypeOf(session),LegacySession.prototype);
-    assert.equal('battleEvents' in session,false);assert.equal('battleMonitoring' in session,false);
+    assert.equal('battleEvents' in session,false);assert.equal('battleMonitoring' in session,false);assert(!('battleHistory' in session));
     assert.equal(Object.getPrototypeOf(raw),readerPrototype);assert.equal(Object.getPrototypeOf(questProgressObserver),observerPrototype);
     assert.equal(session.readStore,readStore);
   }
   function migratedLayout(){
-    assert.equal(session.schema,3);assert.equal(Object.getPrototypeOf(session),ObservationSession.prototype);
+    assert.equal(session.schema,4);assert(session.battleHistory);assert.equal(Object.getPrototypeOf(session),ObservationSession.prototype);
     assert.notEqual(Object.getPrototypeOf(raw),readerPrototype);assert.notEqual(Object.getPrototypeOf(questProgressObserver),observerPrototype);
     assert.equal(session.battleMonitoring,false);assert.deepEqual(session.battleEvents.query().items,[]);
   }
-  options.compatibility={compatible:true,fromSchema:1,toSchema:3,mode:'migrate',reason:null};
+  options.compatibility={compatible:true,fromSchema:1,toSchema:4,mode:'migrate',reason:null};
   options.load=()=>f.load(log.includes('restore'));
   options.validate=async(mod,rollback)=>{
     legacyLayout();assert(mod.getUpdateGate().isStaged(ticket));
     if(rollback){assert.equal(f.service.getSortieReturn().revision,1);return;}
-    assert.deepEqual(JSON.parse(JSON.stringify(mod.updateProtocol)),{schema:3,version:1,migrateFrom:[1,2]});
+    assert.deepEqual(JSON.parse(JSON.stringify(mod.updateProtocol)),{schema:4,version:1,migrateFrom:[1,2,3]});
     f.response('api_req_map/start',{api_no:1},{api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1});
     const port=()=>f.response('api_port/port',{api_basic:{api_member_id:1}});
     if(failure==='startup'){
@@ -382,7 +458,7 @@ for(const [outcome,failure] of [['commits on activation',null],['rolls back a fa
     assert.notEqual(session.readStore,readStore);assert.equal(session.readStore().info,f.store.info);
   }else{
     await run();assert(report.maintenanceProtected);migratedLayout();
-    assert.equal(f.running.updateProtocol.schema,3);
+    assert.equal(f.running.updateProtocol.schema,4);
   }
   release();await f.ready();
   assert.equal(f.service.observations,session);assert.equal(session.raw,raw);assert.equal(session.questProgressObserver,questProgressObserver);
@@ -393,26 +469,57 @@ for(const [outcome,failure] of [['commits on activation',null],['rolls back a fa
 test('schema 2 migration includes events observed during staging and continues the cursor',async t=>{
   const f=await host(t),session=f.service.observations,legacy=session.battleEvents;
   f.service.setMcpEnabled(true);await f.ready();
-  session.schema=f.running.updateProtocol.schema=2;
+  session.schema=f.running.updateProtocol.schema=2;delete session.battleHistory;delete session.historyVerified;
   // Model a full schema 2 FIFO. The old generation is still the writer during preview.
   legacy.rows=Array.from({length:500},(_,i)=>({seq:501+i,type:'node'}));legacy.seq=1000;
   const cursor=`${legacy.stream}:1000`;
   const tx=f.begin();
-  tx.options.compatibility={compatible:true,fromSchema:2,toSchema:3,mode:'migrate',reason:null};
+  tx.options.compatibility={compatible:true,fromSchema:2,toSchema:4,mode:'migrate',reason:null};
   tx.options.validate=async()=>{
     assert.equal(session.battleEvents,legacy);assert.equal(session.schema,2);
     legacy.rows.shift();legacy.rows.push({seq:++legacy.seq,type:'day'});
     f.service.startMcpServer=async()=>{};
   };
   await tx.run();tx.release();await f.ready();
-  assert.equal(session.schema,3);assert.notEqual(session.battleEvents,legacy);
+  assert.equal(session.schema,4);assert(session.battleHistory);assert.notEqual(session.battleEvents,legacy);
   const page=f.service.queryBattleEvents({cursor});assert.equal(page.gap,null);
   assert.deepEqual(page.items,[{seq:1001,type:'day'}]);
   assert.equal(session.battleEvents.rows.length,500);
 });
 
-test('schema 3 to 3 keeps the same battle cursor and sortie across detach, preview and activation',async t=>{
-  const f=await host(t),session=f.service.observations,journal=session.battleEvents;
+for(const rollback of [false,true])test(`schema 3 to 4 ${rollback?'drains history before rollback':'adds history only on activation'} and retains the MCP cursor`,async t=>{
+  const f=await host(t,{legacy:3}),session=f.service.observations,journal=session.battleEvents;
+  f.service.setMcpEnabled(true);await f.ready();
+  f.response('api_req_map/start',{api_no:1},{api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1});
+  const cursor=journal.query().nextCursor,tx=f.begin(),disposing=hold(),pending=hold();
+  tx.options.compatibility={compatible:true,fromSchema:3,toSchema:4,mode:'migrate',reason:null};
+  tx.options.load=()=>f.load(tx.log.includes('restore')?3:false);
+  tx.options.validate=async(mod,restoring)=>{
+    assert.equal(session.schema,3);assert(!('battleHistory' in session));assert.equal(session.battleEvents,journal);
+    f.service.startMcpServer=async()=>{};
+    if(restoring)return;
+    f.response('api_req_sortie/battle',{api_deck_id:1});
+    if(rollback)f.service.activate=()=>{
+      assert.equal(session.schema,4);const history=session.battleHistory,dispose=history.dispose.bind(history);
+      history.dispose=async()=>{disposing.finish();await pending.promise;await dispose();};
+      throw Error('activation failed');
+    };
+  };
+  if(rollback){
+    const result=assert.rejects(tx.run(),/activation failed/);
+    await disposing.promise;await turn();
+    try{assert(session.writes.active);assert(!tx.log.includes('restore'));}finally{pending.finish();}
+    await result;assert(tx.report.rollback,tx.report.rollbackError);assert.equal(session.schema,3);assert(!('battleHistory' in session));
+  }else{
+    await tx.run();assert.equal(session.schema,4);assert(session.battleHistory);
+  }
+  tx.release();await f.ready();assert.equal(session.battleEvents,journal);assert.equal(session.writes.active,0);
+  assert.deepEqual(journal.query({cursor}).items.map(row=>row.type),['day']);assert(f.running.getUpdateGate().inspect().idle);
+});
+
+test('schema 4 to 4 keeps the same battle history, cursor and sortie across detach, preview and activation',async t=>{
+  const f=await host(t),session=f.service.observations,journal=session.battleEvents,history=session.battleHistory;
+  const observed=t.mock.method(history,'observe');
   assert(f.service.setMcpEnabled(true));
   f.response('api_req_map/start',{api_no:1},{api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1});
   const before=f.service.queryBattleEvents({});assert.deepEqual(before.items.map(row=>row.type),['sortie_start','node']);
@@ -424,8 +531,10 @@ test('schema 3 to 3 keeps the same battle cursor and sortie across detach, previ
     f.response('api_req_sortie/battleresult',{api_win_rank:'S'});
   };
   await run();release();await f.ready();
-  assert.equal(f.service.observations,session);assert.equal(session.schema,3);assert.equal(session.battleEvents,journal);
+  assert.equal(f.service.observations,session);assert.equal(session.schema,4);assert.equal(session.battleEvents,journal);
+  assert.equal(session.battleHistory,history);
   f.response('api_port/port',{api_basic:{api_member_id:1}});
+  assert.equal(observed.mock.callCount(),4);
   const after=f.service.queryBattleEvents({cursor:before.nextCursor});
   assert.equal(after.gap,null);assert.deepEqual(after.items.map(row=>row.type),['day','result','return']);
   assert(after.items.every((row,i)=>row.seq===i+3&&row.runId===before.items[0].runId&&!row.partial));
