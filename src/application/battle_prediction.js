@@ -191,4 +191,4 @@ class BattlePrediction{
     }catch(error){return changed(reasonOf(error));}
   }
 }
-module.exports={BattlePrediction,departureAircraft};
+module.exports={BattlePrediction,departureAircraft,probabilities};

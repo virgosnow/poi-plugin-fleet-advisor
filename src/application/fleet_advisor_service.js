@@ -34,6 +34,7 @@ const {describe}=require('../domain/combat/battle_validation');
 const {selectionKey}=require('./land_base_combat_choice');
 const {WorkbenchCombatCache,key:workbenchCombatKey,keys:workbenchCombatKeys}=require('./workbench_combat_cache');
 const {COMPARISON,FINAL,finalForecast}=require('../domain/combat/forecast_samples');
+const sortiePlanning=require('./sortie_planning');
 
 function supportDetails(store,scheme,evaluation,goal){
   if(!evaluation?.support||!scheme)return {};
@@ -92,7 +93,7 @@ class FleetAdvisorService {
     guard('cache',['getComputationStatus','maintainDiskCache','setComputationSettings','resetRecommendationSettings','clearRecommendationCache'],true);
     guard('recommendation',['recommendExpeditionFleet','recommendNormalFleet','recommendPracticeFleet','recommendNormalEquipment','recommendExpeditionEquipment'],true);
     guard('forecast',['compareWorkbenchRoutes','assessWorkbenchCombat','selectWorkbenchLandBaseCombat','assessPracticeCombat',
-      'simulatePracticeCombat','recommendPracticeOpponent'],true);
+      'recommendNormalWithCombat','simulateNormalCombat','recommendLandBases','simulatePracticeCombat','recommendPracticeOpponent'],true);
     guard('worker_exit',['cancelStaleWorkbenchRecommendation'],true);
     guard('execution',['run'],true);
     guard('mcp',['startMcpServer','stopMcpServer'],true);
@@ -581,7 +582,7 @@ class FleetAdvisorService {
       capabilities:{snapshot:true,preview:false,execute:false,structuralEvaluation:true,numericEvaluation:true,
         numericMetrics:['airPower','lineOfSight','speed','openingASW'],route:true,eventRoutes:false,
         normalRouteBranches:true,normalRouteAirControl:true,
-        practiceCombat:true,questFleetEvaluation:true,
+        normalCombat:true,practiceCombat:true,questFleetEvaluation:true,landBaseRecommendation:true,
         normalFleetRecommendation:true,expeditionFleetRecommendation:true,practiceOpponents:true,practiceFleetRecommendation:true,
         currentFleets:true,battleEvents:!!this.observations?.battleEvents,gamePresets:true,shipMechanisms:true,normalMapDetails:true,
         normalEquipmentRecommendation:true,expeditionEquipmentRecommendation:true,manualConstraints:true},
@@ -667,6 +668,11 @@ class FleetAdvisorService {
   async recommendNormalFleet(args,onProgress,isCurrent){
     return this.#recommendWithFilters('recommendNormalFleet','normal',args,onProgress,isCurrent);
   }
+  queryLandBases(args){return sortiePlanning.queryBases(this.snapshots.get(args.snapshotId).store,args);}
+  simulateNormalCombat(args){return sortiePlanning.simulate(this,this.snapshots.get(args.snapshotId).store,args);}
+  recommendLandBases(args){return sortiePlanning.recommendBases(this,this.snapshots.get(args.snapshotId).store,args);}
+  recommendNormalWithCombat(args){return sortiePlanning.recommend(this,this.snapshots.get(args.snapshotId).store,args);}
+  recommendNormalRefit(args){return sortiePlanning.refit(this,this.snapshots.get(args.snapshotId).store,args);}
   cancelStaleWorkbenchRecommendation(request){return this.recommendations.cancelStale(request);}
   // The visible draft forecast is pure and must not block poi's renderer.
   // Work on an immutable business snapshot and discard queued stale requests.

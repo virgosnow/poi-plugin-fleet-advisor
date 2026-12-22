@@ -25,11 +25,14 @@ const METHODS=Object.freeze({
   fleet_advisor_evaluate_expedition:(service,args)=>service.evaluateExpedition(args),
   fleet_advisor_recommend_expedition_fleet:(service,args)=>service.recommendExpeditionFleet({...args,goal:args.goal??'great'}),
   fleet_advisor_recommend_expedition_equipment:(service,args)=>service.recommendExpeditionEquipment({...args,goal:args.goal??'great'}),
+  fleet_advisor_query_land_bases:(service,args)=>service.queryLandBases(args),
+  fleet_advisor_recommend_land_bases:(service,args)=>service.recommendLandBases(args),
+  fleet_advisor_simulate_normal_combat:(service,args)=>service.simulateNormalCombat(args),
   fleet_advisor_query_normal_maps:(service,args)=>service.listNormalMaps(args),
   fleet_advisor_query_normal_map:(service,args)=>service.queryNormalMap(args),
   fleet_advisor_evaluate_normal_route:(service,args)=>service.evaluateNormalRoute(args),
-  fleet_advisor_recommend_normal_fleet:(service,args)=>service.recommendNormalFleet({...args,airGoal:args.airGoal??'superiority'}),
-  fleet_advisor_recommend_normal_equipment:(service,args)=>service.recommendNormalEquipment(args)
+  fleet_advisor_recommend_normal_fleet:(service,args)=>service.recommendNormalWithCombat({...args,airGoal:args.airGoal??'superiority'}),
+  fleet_advisor_recommend_normal_equipment:(service,args)=>service.recommendNormalRefit(args)
 });
 const RETRYABLE=new Set(['PLUGIN_OFFLINE','STORE_NOT_READY','SNAPSHOT_EXPIRED','BUSY']);
 const NEXT_ACTION={PLUGIN_OFFLINE:'启动 poi 并启用舰队参谋',STORE_NOT_READY:'等待游戏数据加载后重新建立快照',

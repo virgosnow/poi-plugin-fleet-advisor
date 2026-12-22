@@ -988,4 +988,4 @@ function prioritizeTargets(store,{area,routeNodes,bases,scheme,diagnostics}={}){
   return {bases:changed?next:bases,changed,warnings,alternatives};
 }
 module.exports={eligiblePlane,planeCapacity,inventory,sourceBases,planSortieModes,nodesFor,improveSurfacePatrols,nodeRadius:land.nodeRadius,
-  inspectSquadron:land.inspectSquadron,validatePlan,recommendLandBases,aircraftAlternatives,prioritizeTargets};
+  inspectSquadron:land.inspectSquadron,validatePlan,recommendLandBases,draftSlot,aircraftAlternatives,prioritizeTargets};

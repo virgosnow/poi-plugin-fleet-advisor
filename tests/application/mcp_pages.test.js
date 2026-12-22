@@ -123,6 +123,66 @@ test('expedition quest selection rejects unrelated targets and support reports i
   assert.equal(shelling.supportForecast.rows.length,4);
   assert(shelling.supportForecast.rows.every(row=>'hitPercent' in row&&Array.isArray(row.powers)));
 });
+test('6-5 base plans round trip to the exact official simulation and a coordinated ship refit without game input',async t=>{
+  const {store:data,report,option}=require('../helpers/air_support_fixture')();
+  const s=service(t,data),rpc=toolClient(s),base={snapshotId:s.createSnapshot().snapshotId,area:'6-5'};
+  const args={...base,scheme:report.scheme,routeKey:option.key},before=structuredClone(data);
+  const observed=await rpc('query_land_bases',base);
+  assert.equal(observed.status,'ready');assert.equal(observed.bases.length,2);
+  assert(observed.bases[0].reading.sortieAirPower.min>0);
+  const plan=await rpc('recommend_land_bases',args);
+  assert(plan.landBases.some(b=>b.targets.length));
+  const reading=await rpc('simulate_normal_combat',{...args,landBases:plan.landBases});
+  assert.equal(reading.combat.status,'estimated');assert.equal(reading.combat.samples,1024);
+  assert.deepEqual(reading.rates,plan.rates);assert.equal(reading.rates.retreat+reading.rates.arrival,reading.rates.routeProbability);
+  assert(reading.rates.sVictory<=reading.rates.arrival);assert(reading.rates.nodes.some(n=>n.formation));
+  const fitted=await rpc('recommend_normal_equipment',{...args,landBases:plan.landBases});
+  assert.deepEqual(fitted.scheme.ships.map(h=>h.id),args.scheme.ships.map(h=>h.id));
+  const reserved=new Set(plan.landBases.flatMap(base=>base.itemIds));
+  assert(!fitted.scheme.ships.some(ship=>ship.slots.some(id=>reserved.has(id))));
+  for(const landBases of [[{rid:3}],[{rid:1,targets:['Z']}],[{rid:1,targets:['M'],mode:2}],
+    [{rid:1,itemIds:[11,111,112,113]}],[{rid:1,itemIds:[110,110,112,113]}],[{rid:1,count:999}]]){
+    await rpc('simulate_normal_combat',{...args,landBases},'INVALID_QUERY');
+  }
+  assert.deepEqual(data,before);
+});
+test('normal fleet routing uses final combat to reorder results without breaking recommendation indices',async t=>{
+  const s=service(t),rpc=toolClient(s);
+  s.setRecommendationFilters({normal:{excludeUnremodeled:false}});
+  const args={snapshotId:s.createSnapshot().snapshotId,area:'1-2'};
+  const original=await s.recommendNormalFleet({...args,airGoal:'superiority'});
+  assert(original.recommendations.length>=2);
+  const best=original.recommendations[1].routeKey;
+  const {fromRatio}=require('../../src/domain/combat/combat_balance');
+  s.compareWorkbenchRoutes=async(_store,inputs)=>inputs.map(({option})=>({
+    status:'estimated',samples:1024,balance:fromRatio(option.key===best?4:0.25)
+  }));
+  const result=await rpc('recommend_normal_fleet',args);
+  assert.equal(result.selectedRouteKey,best);
+  assert.equal(result.recommendations[0].routeKey,best);
+  assert.equal(result.recommendations.length,original.recommendations.length);
+  for(const option of result.routeResults){
+    if(option.recommendationIndex===null)continue;
+    const row=result.recommendations[option.recommendationIndex];
+    assert.equal(row.routeKey,option.key);assert.equal(row.rank,option.recommendationIndex+1);
+  }
+});
+test('6-5 automatic and explicit dispatch both use the same final fleet as their published result',async t=>{
+  const {store:data,report,option}=require('../helpers/air_support_fixture')();
+  const s=service(t,data),rpc=toolClient(s);
+  const base={snapshotId:s.createSnapshot().snapshotId,area:'6-5',routeKey:option.key};
+  const fixedShipIds=report.scheme.ships.map(row=>row.id);
+  for(const landBases of [undefined,[{rid:1,targets:['F','F']}]]){
+    const result=await rpc('recommend_normal_fleet',{...base,fixedShipIds,landBases});
+    assert.equal(result.selectedRouteKey,base.routeKey,result.reason);
+    const row=result.recommendations[0];
+    assert(row.landBases.some(base=>base.targets.length));
+    if(landBases)assert.deepEqual(row.landBases.map(b=>b.targets),[['F','F'],[]]);
+    const simulation=await rpc('simulate_normal_combat',{...base,scheme:row.scheme,landBases:row.landBases});
+    assert.equal(row.combat.status,'estimated');assert(row.rates);
+    assert.deepEqual(row.rates,simulation.rates);
+  }
+});
 test('current fleets/presets expose the same observed mechanisms and preserve immutable snapshot state',t=>{
   const data=store(),s=service(t,data),snapshotId=s.createSnapshot().snapshotId,args={snapshotId};
   const snap=s.snapshots.get(snapshotId).store,before=JSON.stringify(snap);
@@ -238,7 +298,7 @@ test('practice MCP uses immutable observed opponents and never forwards identity
 test('HTTP tool validation and catalog reject old names, unknown arguments and conflicting scheme sources',()=>{
   assert.deepEqual(new Set(TOOL_DEFS.map(t=>t.name)),new Set(Object.keys(METHODS)));
   const sid='11111111-1111-4111-8111-111111111111';let calls=0;
-  const mock={evaluateFleet:()=>{calls++;},recommendNormalFleet:args=>args};
+  const mock={evaluateFleet:()=>{calls++;},recommendNormalWithCombat:args=>args};
   assert.throws(()=>invokeTool(mock,'fleet_advisor_evaluate_fleet',{snapshotId:sid,scheme:{fleet:1,ships:[1]},schemeName:'x'}),e=>e.code==='INVALID_QUERY');
   assert.throws(()=>invokeTool(mock,'fleet_advisor_evaluate_fleet',{snapshotId:sid}),e=>e.code==='INVALID_QUERY');assert.equal(calls,0);
   assert.throws(()=>invokeTool(mock,'fleet_advisor_recommend_normal_fleet',{snapshotId:sid,area:'1-2',heldSlots:[{id:1,pin:true,keep:{x:true}}]}),e=>e.code==='INVALID_QUERY');
@@ -341,7 +401,7 @@ test('all read-only MCP tools have a reproducible complete Markdown parameter re
   const generator=require('../../tools/dev/generate-mcp-reference');
   const doc=fs.readFileSync(path.join(__dirname,'../../docs/MCP_API.md'),'utf8');
   assert.equal(doc.slice(doc.indexOf(generator.marker)),generator.reference());
-  assert.equal(TOOL_DEFS.length,26);assert(TOOL_DEFS.every(tool=>tool.readOnly));
+  assert.equal(TOOL_DEFS.length,29);assert(TOOL_DEFS.every(tool=>tool.readOnly));
   for(const tool of TOOL_DEFS)assert(doc.includes('\n#### `'+tool.name+'`\n'));
 });
 test('two independent HTTP clients query, recommend and refit without write tools',async t=>{
@@ -365,7 +425,7 @@ test('two independent HTTP clients query, recommend and refit without write tool
   const a=client(),b=client();
   for(const c of [a,b])await c.rpc('initialize',{protocolVersion:'2026-07-28',capabilities:{},clientInfo:{name:'offline-test',version:'1'}});
   const {tools}=await a.rpc('tools/list');
-  assert.equal(tools.length,26);
+  assert.equal(tools.length,29);
   const normal=tools.find(tool=>tool.name==='fleet_advisor_recommend_normal_fleet');
   assert.equal(normal.annotations.readOnlyHint,true);
   assert.equal(normal.inputSchema.properties.questCodes.uniqueItems,true);

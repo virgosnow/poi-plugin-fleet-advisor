@@ -115,7 +115,10 @@ All successful tool calls return data in MCP `result.structuredContent`; `conten
 | `query_normal_maps` | maps: area, Boss/terminal nodes, branch catalog, source and static airControl |
 | `query_normal_map` | routes, selectedRoute, progress, profile.mapPreview (nodes/enemies/edges), threat |
 | `evaluate_normal_route` | verdict, probability, pointAssessments, selectedRoute, planning.chance, planning.losRequirements, arrival, fleetSummary.air (route losses), fleetSummary.los (node thresholds/current values) |
-| `recommend_normal_fleet` | routeResults (including notFound), recommendations (scheme, routeKey, selectedPath, pathChance, scores, route, donorShipIds), selectionFilters, airGoalSummary, search |
+| `recommend_normal_fleet` | selectedRouteKey, routeResults (including notFound), recommendations (scheme, routeKey, selectedPath, pathChance, scores, route, donorShipIds, combat, rates, optional landBases), selectionFilters, airGoalSummary, search |
+| `query_land_bases` | status, baseAreaId, maxSortieSquadrons, bases with rid, mode, slots, range, reading.sortieAirPower and reading.defense |
+| `recommend_land_bases` | status, scheme, routeKey, landBases, combat, rates, warnings, incomplete |
+| `simulate_normal_combat` | scheme, routeKey, landBases, combat (status, samples, diagnostics, balance, reasons), rates |
 | `recommend_normal_equipment` | scheme, variants, selectedPath, pathChance, evaluation (same selected-route metrics as evaluate_normal_route) |
 
 Mechanism badges retain their structured numeric fields and multiline detail: combat speed, opening air/torpedo/ASW, anti-air, day/night attacks, night CI, contact, ground and ship-specific special attacks, smoke/illumination, and expedition morale/drums/income where applicable. No tag means its detector did not establish eligibility, not that the ship can never activate it. For candidate status, raw ship attributes/plane counts remain observed values; `metrics` and mechanisms evaluate before/after equipment changes explicitly.
@@ -141,6 +144,23 @@ Use `query_quests` with `category="sortie"` to look up `items[].code` and `goals
 Use `query_quests` to search by code, title or description. The game's `progressFlag` is coarse. Each `goalDetails` entry includes known destinations and, where available for an active quest, a local count and a manual correction flag. Local counts can miss activity outside the plugin. Unknown counts remain null. `rewardDetails` separates resources, fixed rewards and choice groups and identifies catalog references and game-provided choices. The original `rewards` and `selectRewards` fields retain the game values. Some catalog entries provide only reference information and cannot constrain a recommendation.
 
 Pass the same `questCodes` and a complete `scheme` to `recommend_normal_equipment` to keep the hulls and order. Check any draft or observed fleet with `evaluate_quest_fleet` before refitting. This checks composition only. Inspect each task's `checks` for actual and required values. For example, check the observed first fleet with `{"snapshotId":"<snapshotId>","fleet":1,"questCodes":["B135"]}`. Both expedition recommendation tools accept expedition codes such as `["D1"]` for a compatible `missionId`. An unrelated mission or wrong quest category returns `INVALID_QUERY`.
+
+#### Route selection, combat and land bases
+
+The normal recommendation uses the workbench's final route comparison. Use `selectedRouteKey` and the first recommendation. `rank` starts at 1 and `routeResults[].recommendationIndex` starts at 0. An explicit route remains selected. When automatic dispatch is available, the first choice includes its base plan. Other candidates marked `awaitingDispatch` only have a preliminary fleet comparison. Request one of those routes explicitly for a final joint assessment.
+
+Use the same snapshot, scheme, area, phase, target and route key throughout a comparison. `simulate_normal_combat` and `recommend_land_bases` use the observed fleet by default. Supply a scheme to evaluate an exact draft. Omitting the route key selects an adaptive journey where available. A formal forecast normally uses 1,024 samples and may extend to 4,096. Check `combat.status`, `combat.reasons` and `combat.samples`.
+
+- `rates.routeProbability` measures the selected route before battle retreats. `rates.arrival`, `rates.retreat`, `rates.sVictory` and `rates.aOrBetter` are fractions per departure. Diversions account for the remaining probability. `rates.bossS` and `rates.flagship` are conditional on reaching the target.
+- `rates.nodes` describes per-node arrival, severe damage risk among visitors, formation and smoke. Unverified branch weights, insufficient samples or missing data can leave rates null. A combat tier alone cannot establish a win rate.
+- `query_land_bases` reads the observed squadrons for a map. `recommend_land_bases` holds the supplied fleet fixed, proposes aircraft and targets, and compares support options. Check warnings and `incomplete` before using the result.
+- Copy the returned `landBases` into `recommend_normal_equipment` to reserve those planes during fitting or into `simulate_normal_combat` to evaluate the resulting scheme. `recommend_normal_fleet` plans bases automatically by default. In that call, `[]` disables support. Independent combat simulation uses no support unless supplied.
+
+Each fixed group requires its regional `rid` (1–3). Optional `targets` contains up to two node IDs, one per wave. Repeat the node for concentration. Only sortie mode `1` can target nodes. Omit `itemIds` to keep observed planes or specify all four owned instance IDs in slot order. Zero represents an already empty slot. Counts, range and readiness come from the snapshot. Aircraft on ships, at bases in other regions or in transfer cannot be borrowed. Exchanges across squadrons must be reciprocal within the same region. For example, simulate an observed fleet using two waves from its first air group.
+
+```json
+{"snapshotId":"<snapshotId>","area":"6-5","fleet":1,"landBases":[{"rid":1,"targets":["M","M"]}]}
+```
 
 #### Practice and support
 
@@ -481,6 +501,50 @@ Effect: **read-only**.
 | `heldSlots` | array<null or object> | no | Position-indexed draft with null holes. pin or keep retains the hull and, by default, its position. Set holdPosition=false to allow fleet sorting. keep keys retain exact equipment or -1 for empty. Unlocked equipment is refitted from empty. maxItems=6 |
 | `questCodes` | array<string> | no | maxItems=10 |
 
+#### `fleet_advisor_query_land_bases`
+
+Read observed squadrons for this map, action modes, aircraft counts, range and sortie air power. No dispatch targets are inferred.
+
+Effect: **read-only**.
+
+| Parameter | Type / allowed values | Required | Meaning / constraints |
+| --- | --- | --- | --- |
+| `snapshotId` | uuid | yes | Immutable snapshot ID from create_snapshot. Sliding TTL: 15 minutes. |
+| `area` | string | yes | Normal map ID, e.g. 5-2. pattern=^[1-7]-[1-6]$ |
+
+#### `fleet_advisor_recommend_land_bases`
+
+Fit air squadrons and compare dispatch targets for this exact fleet. Pass returned landBases to simulate or refit. No game changes.
+
+Effect: **read-only**.
+
+| Parameter | Type / allowed values | Required | Meaning / constraints |
+| --- | --- | --- | --- |
+| `snapshotId` | uuid | yes | Immutable snapshot ID from create_snapshot. Sliding TTL: 15 minutes. |
+| `area` | string | yes | Normal map ID, e.g. 5-2. pattern=^[1-7]-[1-6]$ |
+| `target` | string | no | Destination node or boss (default). 1-6 requires target=N. pattern=^(boss\|[A-Z][0-9]?)$ |
+| `phase` | `gauge1` / `gauge2` / `gauge3` / `gimmick` | no | Optional gauge phase. Evaluation and fleet recommendations default to the observed stage, or phase 1 planning if unknown. Set phase to plan another stage; fleet recommendations search only that stage. An explicit routeKey can identify its own stage. |
+| `routeKey` | string | no | Exact query_normal_map.routes[].key, including merged branches and speed strategies. |
+| `fleet` | integer | no | Observed/destination fleet number, 1-based. minimum=1; maximum=4 |
+| `scheme` | object | no | — |
+
+#### `fleet_advisor_simulate_normal_combat`
+
+Forecast exact equipment and optional fixed air support with the workbench simulator. Omit routeKey for an adaptive journey. Rates include known diversions and retreat. Unknown rates stay null.
+
+Effect: **read-only**.
+
+| Parameter | Type / allowed values | Required | Meaning / constraints |
+| --- | --- | --- | --- |
+| `snapshotId` | uuid | yes | Immutable snapshot ID from create_snapshot. Sliding TTL: 15 minutes. |
+| `area` | string | yes | Normal map ID, e.g. 5-2. pattern=^[1-7]-[1-6]$ |
+| `target` | string | no | Destination node or boss (default). 1-6 requires target=N. pattern=^(boss\|[A-Z][0-9]?)$ |
+| `phase` | `gauge1` / `gauge2` / `gauge3` / `gimmick` | no | Optional gauge phase. Evaluation and fleet recommendations default to the observed stage, or phase 1 planning if unknown. Set phase to plan another stage; fleet recommendations search only that stage. An explicit routeKey can identify its own stage. |
+| `routeKey` | string | no | Exact query_normal_map.routes[].key, including merged branches and speed strategies. |
+| `fleet` | integer | no | Observed/destination fleet number, 1-based. minimum=1; maximum=4 |
+| `scheme` | object | no | — |
+| `landBases` | array<object> | no | Fixed dispatch. Use recommend_land_bases.landBases. Omitted teams stay idle. An empty array disables air support. maxItems=3 |
+
 #### `fleet_advisor_query_normal_maps`
 
 List supported map IDs, route rules, Boss/terminal nodes and static air thresholds. For routes/progress/nodes/enemies use query_normal_map.
@@ -524,7 +588,7 @@ Effect: **read-only**.
 
 #### `fleet_advisor_recommend_normal_fleet`
 
-Recommend hulls/equipment for the requested map/stage. By default compare all curated non-fishing route groups, returning a concrete variant per group and trying an adaptive route if all groups fail or the best ordinary Boss S rate is below 20% per departure. query_normal_map retains all variants; groupKey groups comparable guides, not probabilities. To search a seasonal fishing route, select its exact routeKey while the event setting is enabled. An explicit routeKey searches only that route; adaptive routes cannot be requested directly. airGoal defaults to superiority. routeResults include notFound diagnostics and probabilities. Honors saved sortie filters/locks and equipment borrowing: when disabled, use only unequipped inventory and equipment owned by ships in each proposed fleet, including expansion slots. Clients cannot override this setting. Bounded search, not global optimization or victory guarantee.
+Recommend hulls/equipment for the requested map/stage. By default compare all curated non-fishing route groups, returning a concrete variant per group and trying an adaptive route if all groups fail or the best ordinary Boss S rate is below 20% per departure. query_normal_map retains all variants; groupKey groups comparable guides, not probabilities. To search a seasonal fishing route, select its exact routeKey while the event setting is enabled. An explicit routeKey searches only that route; adaptive routes cannot be requested directly. airGoal defaults to superiority. routeResults include notFound diagnostics and probabilities. Honors saved sortie filters/locks and equipment borrowing: when disabled, use only unequipped inventory and equipment owned by ships in each proposed fleet, including expansion slots. Clients cannot override this setting. Uses workbench route ranking. selectedRouteKey identifies the first choice. Includes combat, per-departure rates and automatic base planning unless landBases is specified. Bounded search without a victory guarantee.
 
 Effect: **read-only**.
 
@@ -540,6 +604,7 @@ Effect: **read-only**.
 | `excludedShipIds` | array<integer> | no | — |
 | `heldSlots` | array<null or object> | no | Position-indexed draft with null holes. pin or keep retains the hull and, by default, its position. Set holdPosition=false to allow fleet sorting. keep keys retain exact equipment or -1 for empty. Unlocked equipment is refitted from empty. maxItems=6 |
 | `airGoal` | `ignore` / `superiority` / `supremacy` | no | MCP default superiority. Known Boss routes with air raids can use node-specific priorities, including raid parity and friendly/enemy combat needs. A six-submarine 2-3 fleet prioritizes torpedoes. Actual air status is reported separately; explicit supremacy remains prioritized. Estimates are not combat guarantees. |
+| `landBases` | array<object> | no | Fixed dispatch. Use recommend_land_bases.landBases. Omitted teams stay idle. An empty array disables air support. maxItems=3 |
 | `questCodes` | array<string> | no | Distinct sortie codes for this area, e.g. ["B135"]. Use query_quests items[].code. The fleet must meet all selected composition requirements. Omit or pass [] for normal planning. maxItems=10 |
 
 #### `fleet_advisor_recommend_normal_equipment`
@@ -558,5 +623,6 @@ Effect: **read-only**.
 | `routeKey` | string | no | Exact query_normal_map.routes[].key, including merged branches and speed strategies. |
 | `heldSlots` | array<null or object> | no | Position-indexed draft with null holes. pin or keep retains the hull and, by default, its position. Set holdPosition=false to allow fleet sorting. keep keys retain exact equipment or -1 for empty. Unlocked equipment is refitted from empty. maxItems=6 |
 | `questCodes` | array<string> | no | maxItems=10 |
+| `landBases` | array<object> | no | Fixed dispatch. Use recommend_land_bases.landBases. Omitted teams stay idle. An empty array disables air support. maxItems=3 |
 
 <!-- END GENERATED TOOL REFERENCE -->

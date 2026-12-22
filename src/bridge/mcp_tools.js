@@ -27,6 +27,10 @@ const questCodes=description=>({type:'array',items:str(description,{minLength:1,
 const sortieCodes=questCodes('Sortie quest for this map, e.g. B135.');
 const expeditionCodes=questCodes('Expedition quest covering this mission, e.g. D1.');
 const ownFormation=enumOf(['auto','lineAhead','doubleLine','diamond','echelon','lineAbreast'],'Default auto. Below four ships only lineAhead is available.');
+const landBases={type:'array',maxItems:3,description:'Fixed dispatch. Use recommend_land_bases.landBases. Omitted teams stay idle. An empty array disables air support.',
+  items:object({rid:int(1,3,'Squadron number within this map region.'),mode:int(0,4,'Action code. Targets require sortie (1).'),
+    targets:{type:'array',maxItems:2,items:str('One node per wave. Repeat a node for concentration.',{pattern:'^[A-Z][0-9]?$'})},
+    itemIds:{type:'array',minItems:4,maxItems:4,items:int(0),description:'Four equipment instances in slot order. Omit to keep observed aircraft. 0 denotes an already empty slot.'}},['rid'])};
 const practiceSlots={type:'array',maxItems:6,description:'Position-indexed practice draft. Use null holes. Each ship defaults to pinned at that position. Set pin=false for an automatic choice. A kept equipment slot also pins the ship.',
   items:{oneOf:[{type:'null'},object({id:int(1),pin:bool('Retain hull and position, default true.'),
     slots:{type:'array',maxItems:5,items:nullableItem},ex:nullableItem,
@@ -80,21 +84,27 @@ const TOOL_DEFS=Object.freeze([
     {snapshotId,missionId:int(1),goal,...constraints,questCodes:expeditionCodes,fleet:int(2,4,'Default 2.'),fixedFlagshipId:int(1),limit:int(1,5)},['snapshotId','missionId']),
   tool('recommend_expedition_equipment','Missions 33/34 fit for the selected support goal where the supplied hulls allow it; warnings identify mismatches. Refit equipment only; preserve supplied hulls/order. Honors the saved expedition borrowing setting: when disabled, use only unequipped inventory and equipment owned by the supplied hulls. A held item from another ship is a conflict. Returns full scheme, dispatch checks, great-success estimate and net income. Combat expedition net income includes the explicitly labeled repair reference, not an observed or expected loss. Only heldSlots.keep equipment is retained. No game change.',
     {snapshotId,...source,missionId:int(1),goal,heldSlots,questCodes:expeditionCodes},['snapshotId','missionId','scheme']),
+  tool('query_land_bases','Read observed squadrons for this map, action modes, aircraft counts, range and sortie air power. No dispatch targets are inferred.',
+    {snapshotId,area:mapArgs.area},['snapshotId','area']),
+  tool('recommend_land_bases','Fit air squadrons and compare dispatch targets for this exact fleet. Pass returned landBases to simulate or refit. No game changes.',
+    {snapshotId,...mapArgs,fleet,...source},['snapshotId','area']),
+  tool('simulate_normal_combat','Forecast exact equipment and optional fixed air support with the workbench simulator. Omit routeKey for an adaptive journey. Rates include known diversions and retreat. Unknown rates stay null.',
+    {snapshotId,...mapArgs,fleet,...source,landBases},['snapshotId','area']),
   tool('query_normal_maps','List supported map IDs, route rules, Boss/terminal nodes and static air thresholds. For routes/progress/nodes/enemies use query_normal_map.',{snapshotId},['snapshotId']),
   tool('query_normal_map','Read map route keys/names/requirements, nodes/enemies, gauge progress and threat summary before choosing ships. routeKey selects one route; nodeId returns that node threat.',
     {snapshotId,...mapArgs,nodeId:str('profile.mapPreview.nodes[].id.')},['snapshotId','area']),
   tool('evaluate_normal_route','Evaluate fleet (default 1) or an inline scheme on a map. routeKey adds selected/merged route arrival probability, blockers, per-node LoS gates and route-specific aircraft-loss air estimates. Probability excludes battle retreat.',
     {snapshotId,...mapArgs,fleet,...source},['snapshotId','area']),
-  tool('recommend_normal_fleet','Recommend hulls/equipment for the requested map/stage. By default compare all curated non-fishing route groups, returning a concrete variant per group and trying an adaptive route if all groups fail or the best ordinary Boss S rate is below 20% per departure. query_normal_map retains all variants; groupKey groups comparable guides, not probabilities. To search a seasonal fishing route, select its exact routeKey while the event setting is enabled. An explicit routeKey searches only that route; adaptive routes cannot be requested directly. airGoal defaults to superiority. routeResults include notFound diagnostics and probabilities. Honors saved sortie filters/locks and equipment borrowing: when disabled, use only unequipped inventory and equipment owned by ships in each proposed fleet, including expansion slots. Clients cannot override this setting. Bounded search, not global optimization or victory guarantee.',
-    {snapshotId,...mapArgs,...constraints,airGoal,
+  tool('recommend_normal_fleet','Recommend hulls/equipment for the requested map/stage. By default compare all curated non-fishing route groups, returning a concrete variant per group and trying an adaptive route if all groups fail or the best ordinary Boss S rate is below 20% per departure. query_normal_map retains all variants; groupKey groups comparable guides, not probabilities. To search a seasonal fishing route, select its exact routeKey while the event setting is enabled. An explicit routeKey searches only that route; adaptive routes cannot be requested directly. airGoal defaults to superiority. routeResults include notFound diagnostics and probabilities. Honors saved sortie filters/locks and equipment borrowing: when disabled, use only unequipped inventory and equipment owned by ships in each proposed fleet, including expansion slots. Clients cannot override this setting. Uses workbench route ranking. selectedRouteKey identifies the first choice. Includes combat, per-departure rates and automatic base planning unless landBases is specified. Bounded search without a victory guarantee.',
+    {snapshotId,...mapArgs,...constraints,airGoal,landBases,
       questCodes:{...questCodes('Sortie quest code, e.g. B135.'),
         description:'Distinct sortie codes for this area, e.g. ["B135"]. Use query_quests items[].code. The fleet must meet all selected composition requirements. Omit or pass [] for normal planning.'}},
     ['snapshotId','area']),
   tool('recommend_normal_equipment','Refit only equipment for supplied hulls/order and map/route. Starts unlocked slots empty, retains heldSlots.keep. On 2-3 a six-submarine fleet prioritizes torpedo combat over air superiority. Honors the saved sortie equipment-borrowing setting: when disabled, only unequipped inventory and equipment owned by the supplied hulls can be used. A held item from another ship is a conflict; do not silently discard it. Returns full scheme and route assessment; can fail if hulls cannot meet the route. No game change.',
-    {snapshotId,...source,...mapArgs,heldSlots,questCodes:sortieCodes},['snapshotId','area','scheme']),
+    {snapshotId,...source,...mapArgs,heldSlots,questCodes:sortieCodes,landBases},['snapshotId','area','scheme']),
 
 ]);
-const instructions='Fleet Advisor MCP is read-only. Read status/contract. Poll query_battle_events without a snapshot. For fleet queries, evaluations and recommendations, create a snapshot and use inline schemes where requested. IDs are owned instances unless labeled masterId. ships is the COMPLETE fleet, not a patch. Game presets store hulls only. Recommendations do not change the game. Route probability excludes battle retreat. Keep unknown data unknown. Tools use fleet_advisor_ prefix.';
+const instructions='Fleet Advisor MCP is read-only. Read status/contract. Poll query_battle_events without a snapshot. For fleet queries, evaluations and recommendations, create a snapshot and use inline schemes where requested. IDs are owned instances unless labeled masterId. ships is the COMPLETE fleet, not a patch. Game presets store hulls only. Recommendations do not change the game. Route probability excludes battle retreat. Use simulate_normal_combat for departure rates. Keep unknown data unknown. Tools use fleet_advisor_ prefix.';
 const SERVER_INFO={name:'poi-plugin-fleet-advisor',version:require('../../package.json').version};
 const PROTOCOL_VERSION='2026-07-28';
 const SUPPORTED_PROTOCOL_VERSIONS=['2025-03-26','2025-06-18','2025-11-25',PROTOCOL_VERSION];
