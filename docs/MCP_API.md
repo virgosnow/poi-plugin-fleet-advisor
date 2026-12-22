@@ -1,201 +1,15 @@
-# Fleet Advisor 1.1 — MCP Agent Reference
+# Fleet Advisor MCP API
 
-Package: `poi-plugin-fleet-advisor`. Tool namespace: `fleet_advisor_`. Product version, MCP protocol version and contract version are independent identifiers.
+Fleet Advisor exposes read-only tools for the account observed by poi. You can inspect a fleet, plan around quests, compare loadouts and estimate battle results. Calls can populate local caches. No tool accepts quests, changes settings, applies a plan, dispatches a fleet or sends game controls.
 
-Use this reference to query the account, evaluate and recommend fleets using read-only tools. The sections below define the current transport, constraints, result semantics and recovery workflow. The complete tool catalog is generated from runtime definitions. Game names and game-facing output may be localized; tool instructions and parameter definitions are in English.
+[Quick start](#quick-start) · [Tool index](#tool-index) · [Fleet inputs](#fleet-inputs) · [Quests](#quests) · [Normal maps](#normal-maps) · [Land bases](#land-bases) · [Practice](#practice) · [Expeditions](#expeditions) · [History](#battle-events-and-history) · [Errors](#errors-and-recovery) · [Parameters](#complete-tool-catalog)
 
-## Connection
+## Quick start
 
-Connect to the running poi plugin using **Streamable HTTP**. The default URL is `http://127.0.0.1:47615/mcp`. The player must enable MCP in plugin settings and allow poi to observe game data first. If the player changes the port, use the URL displayed in settings; port conflicts fail explicitly rather than selecting another port.
-
-Only the HTTP URL is required. No authentication header, access token, separately installed Node.js runtime or stdio adapter is needed by the client. The service listens only on `127.0.0.1`, validates Host and rejects browser requests carrying Origin. Disabling MCP stops the service. The only service endpoint is `/mcp`; clients must use Streamable HTTP. A container, remote host or cloud agent cannot use its own loopback address to reach the player's computer.
-
-## API reference
-
-### Transport and protocol
-
-Implementation reference: [MCP Streamable HTTP specification](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/basic/transports/streamable-http.mdx). Default protocol: `2026-07-28`; negotiated compatibility: `2025-03-26`, `2025-06-18`, `2025-11-25`.
-
-Use stateless POST requests containing one JSON-RPC 2.0 message each. Responses are JSON; accepted notifications return HTTP 202. GET/DELETE return 405. No protocol sessions, GET/SSE stream or JSON-RPC batches are provided.
-
-The following are protocol headers sent by the client implementation. Players do not need to configure them manually. No Authorization header or access token is required.
-
-```http
-Content-Type: application/json
-Accept: application/json, text/event-stream
-MCP-Protocol-Version: 2026-07-28
-```
-
-Call `initialize`, send `notifications/initialized`, then use `tools/list` and `tools/call`. Allow several minutes for long recommendation requests. All exposed tools are read-only.
-
-### Common input semantics
-
-- `snapshotId`: UUID from `fleet_advisor_create_snapshot`. Immutable capture, sliding 15-minute TTL, at most five retained snapshots. Does not force a game refresh. Capture a new snapshot after account changes. `capturedAt` is capture time, not a claimed last game response timestamp.
-- Ship/equipment IDs are **owned instance IDs**, never catalog/master IDs. Query results label catalog IDs `masterId`.
-- `fleet`: 1-based fleet number. Expedition recommendation/equipment fitting targets fleets 2–4. Only normal fleets of up to six ships are supported.
-- `scheme`: an inline candidate. Required for equipment fitting and fleet evaluation; optional-source evaluations use the observed fleet when absent. Its `fleet` must match any supplied fleet argument.
-- Game presets contain hull membership, not historical equipment. Unsynchronized or missing presets remain unknown.
-- The saved `excludeHeavyDamage` setting retains its existing name for compatibility and excludes both moderate and heavy damage (HP at or below 50%) from automatic selection. Diagnostics distinguish `moderateDamage` and `heavyDamage`.
-- Result, calculation, local quest data and log caches share one disk limit. Recommendations can populate local computation caches.
-- Queries/recommendations/evaluations are read-only. The service has no tool to launch a sortie, dispatch an expedition, fight or buy resources.
-
-#### Complete fleet scheme
-
-```json
-{
-  "fleet": 2,
-  "ships": [
-    {"id": 1234, "slots": [20101, 20102, -1], "ex": 20103},
-    {"id": 5678}
-  ]
-}
-```
-
-`ships` is the complete target fleet, in order. Items may be positive ship instance IDs, ship names, or objects with `id` / `name`. An equipment spec may be a positive instance ID, `-1`, `null`, `"empty"`, an equipment name, or `{"name":"…","star":4,"alv":7}`. Prefer exact IDs for reproducibility. Optional scheme metadata: `name`, `format`, `note`.
-
-Omitting `slots` keeps the observed normal equipment. Providing `slots` defines the entire normal loadout: omitted trailing slots are emptied. Maximum five normal slots; their indices are **0–4**. `ex` is the already-open expansion slot; omit it to keep its item. `-1` / `null` / `"empty"` empties a slot. Recommendations may use equipment currently worn by another ship; no MCP tool applies changes.
-
-#### Manual constraints
-
-`fixedShipIds` requires those hulls to be included; it does not specify positions. `excludedShipIds` prevents inclusion. They cannot overlap. Automatic filters come from the independent sortie, practice and expedition settings; manual hulls override soft filters, while actual availability and legal equipment allocation are still checked. `planningOnly` means the result is not currently executable merely because recommendation succeeded.
-
-`heldSlots` is a position-indexed array of up to six entries. Preserve holes with `null`. A row has `id`, optional `pin`, `slots` (up to five instance IDs / `-1` / `null`), `ex`, and `keep`. `pin:true` retains the hull in this position. `keep` keys are `"0"`–`"4"` or `"ex"`, with value `true`; these also retain the hull/position. A retained value `-1` deliberately leaves that slot empty. Retained equipment must exist, be equippable, and must not be claimed twice. Rows without pin/keep are not manual constraints.
-
-```json
-{
-  "heldSlots": [
-    {"id": 1234, "pin": true, "slots": [20101, null, null], "keep": {"0": true}},
-    null,
-    {"id": 5678, "pin": true}
-  ]
-}
-```
-
-Full recommendation may add other hulls. Equipment-only recommendation keeps exactly the supplied hulls and order. Both refit unlocked equipment from empty, so currently worn transport equipment does not bias sortie fitting. Final results are checked against manual constraints; invalid constraints are errors, never silently ignored.
-
-#### Numeric conditions and paging
-
-`evaluate_fleet.conditions` supports `enemyAirPower` (nonnegative integer), and `los:{coefficient:1..4,minimum?:number,maximum?:number}`. Bounds are nonnegative, minimum must not exceed maximum. For actual map routing, use `evaluate_normal_route`: node coefficients/thresholds come from that map. Current-fleet display coefficient 4 is not a substitute for a route's coefficient.
-
-`query_ships` and `query_equipment`: default `limit=50` (1–100), `sort=instanceId`, `order=asc`. Ties break by instanceId ascending; unknown values sort last. Optional `fields` always retains `instanceId` and `name`; unavailable projected values are null. When using `nextCursor`, keep the same snapshot, filters, sort, order and fields. All sort/field allowlists are in the generated tables below. Equipment inventory lists individual instances; `query_equipment_options` instead groups legal replacements by master ID + improvement + proficiency.
-
-#### Battle event polling
-
-Call `fleet_advisor_query_battle_events` without `snapshotId`. With no `cursor`, `items` contains the latest `limit` events (default 20, maximum 100), oldest first. Pass `nextCursor` as `cursor` to read newer events. Continue while `hasMore` is true, then keep the cursor for the next poll. There is no push stream.
-
-Only a verified game session with MCP enabled records events. The last 5,000 summaries stay in a memory-only ring buffer without raw game data. Disabling MCP, restarting or logging in again clears it. `observationErrors` counts recording failures in the current stream (null when unavailable). An increase means events may be missing even when `gap` is null. Previously recorded summaries remain readable, and the next observation starts with fresh battle context. `gap` is normally `null`. A previous session's cursor returns the latest page of the new session with `session_reset`; a cursor behind retained history resumes at the oldest available event with `history_truncated`.
-
-Each event has `seq`, `observedAt` (ISO observation time, not animation time), `type` (`sortie_start`, `node`, `day`, `night`, `result`, `return`), `mode` (`sortie` or `practice`), `runId`, `fleet`, `area`, numeric `node` and `partial`. Optional fields include `battleType`, `combined`, `rank`, `mvp` (1-based), `escortMvp`, `dropShipId` and `damage` (simulated by poi).
-
-### Output map
-
-All successful tool calls return data in MCP `result.structuredContent`; `content` also supplies JSON text. Large ship/equipment pages use a compact text summary to avoid duplicating a large structured payload; text-only clients should request small `limit` and `fields`.
-
-| Tool suffix | Important result fields |
-| --- | --- |
-| `get_status` | dataReady, mcpEnabled, activeJobId, recommendationFilters, capabilities, mcpHttp |
-| `get_contract` | version=2, schemeSchema, semantics, workflow and limits |
-| `create_snapshot` | snapshotId, capturedAt, expiresAt, shipCount, equipmentCount, fleets, resources |
-| `query_battle_events` | status (`recording`, `not_ready` or `disabled`), items, nextCursor, hasMore, gap, truncated (boolean), observationErrors |
-| `query_battle_history` | status, items with nodes, outcome and forecast, total, offset, nextOffset, matched, eligible, calibration |
-| `query_saury_history` | status, area, total, points, field |
-| `query_quests` | status, complete, items with id, code, category, period, state, progressFlag, goals, goalDetails, fleetRequirements, otherRequirements, rewards, selectRewards and rewardDetails |
-| `evaluate_quest_fleet` | scheme, met, items with code, category, composition status, checks and fleetRequirements |
-| `query_useitems` | snapshotId, synced, total, items (catalog id, game name, count), nextCursor; null count means unknown. Without ids, lists observed entries; explicit ids include zero-count items when inventory is available. Does not include resources stored separately by poi. |
-| `query_fleets` | items: number, exists, ids, state, mission, remaining/returnAt, composition, totals, signals, issues, unknown |
-| `query_fleet_presets` | synced, items: id, name, ids |
-| `query_practice_opponents` | known, listUpdatedAt, opponents with opponentIndex, rank, fleetUpdatedAt, ships (masterId, name, level) |
-| `recommend_practice_fleet` / `simulate_practice_combat` | scheme, opponentIndex, ownFormation, forecast, experience, training (samples, winRate, saRate, flagshipId, flagshipMvpRate, flagshipExpectedXp) |
-| `query_fleet_status` | source, heading, scheme, ships (equipment, aircraft, stats, badges), metrics, speed, expedition, bonusPercent, warnings; candidate statsSource labels observed raw stats |
-| `query_ships` / `query_equipment` | snapshotId, total, items, nextCursor |
-| `query_equipment_options` | shipId, slot, currentItemId, items: instanceId/id, masterId, count, category, stars/improvement, proficiency, current, statsText; use another owned instance when equipping multiple copies |
-| `evaluate_fleet` | valid, supportedChecks, unsupportedChecks, metrics, donorShipIds, reason when invalid |
-| `query_expeditions` | missions: requirements, rewards, minutes, unlocked, completion, status, unlocks, income reference |
-| `evaluate_expedition` | eligible, checks, greatSuccess, fleetBusy, ships, income, optional support and supportForecast |
-| `recommend_expedition_fleet` | recommendations, optional closestRecommendation, goals.success, goals.great, selectionFilters, search; each candidate has scheme, evaluation, income |
-| `recommend_expedition_equipment` | scheme, evaluation, warnings, drumTarget, income |
-| `query_normal_maps` | maps: area, Boss/terminal nodes, branch catalog, source and static airControl |
-| `query_normal_map` | routes, selectedRoute, progress, profile.mapPreview (nodes/enemies/edges), threat |
-| `evaluate_normal_route` | verdict, probability, pointAssessments, selectedRoute, planning.chance, planning.losRequirements, arrival, fleetSummary.air (route losses), fleetSummary.los (node thresholds/current values) |
-| `recommend_normal_fleet` | selectedRouteKey, routeResults (including notFound), recommendations (scheme, routeKey, selectedPath, pathChance, scores, route, donorShipIds, combat, rates, optional landBases), selectionFilters, airGoalSummary, search |
-| `query_land_bases` | status, baseAreaId, maxSortieSquadrons, bases with rid, mode, slots, range, reading.sortieAirPower and reading.defense |
-| `recommend_land_bases` | status, scheme, routeKey, landBases, combat, rates, warnings, incomplete |
-| `simulate_normal_combat` | scheme, routeKey, landBases, combat (status, samples, diagnostics, balance, reasons), rates |
-| `recommend_normal_equipment` | scheme, variants, selectedPath, pathChance, evaluation (same selected-route metrics as evaluate_normal_route) |
-
-Mechanism badges retain their structured numeric fields and multiline detail: combat speed, opening air/torpedo/ASW, anti-air, day/night attacks, night CI, contact, ground and ship-specific special attacks, smoke/illumination, and expedition morale/drums/income where applicable. No tag means its detector did not establish eligibility, not that the ship can never activate it. For candidate status, raw ship attributes/plane counts remain observed values; `metrics` and mechanisms evaluate before/after equipment changes explicitly.
-
-Normal search uses route requirements and a combat score; default `airGoal=superiority`. On known Boss routes containing air raids, the default can trade raid superiority for parity while considering friendly spotting, enemy special-attack capability and combat equipment; the reported full-route air result remains the actual estimate. Explicit supremacy remains prioritized. `routeKey` narrows search to a non-adaptive route. Without it, the current or requested phase's curated routes are searched first; an adaptive search follows if all fail or the best measured ordinary Boss S rate is under 20% per departure without a quest or forced supremacy. Adaptive routes cannot be requested directly, but a returned adaptive result can be evaluated. Without explicit phase, map preview/evaluation uses observed progress (phase 1 planning if unknown); the route catalog can include other phases. A route key itself identifies its phase.
-
-`query_normal_map` retains all individual guide keys. An optional `groupKey` identifies nearby variants of one play style. A default search shares work across those variants and reports one concrete guide per group (or a group failure); `routeResults[].recommendationIndex` points to the actual winning scheme. To request a specific variant, use its exact `key` as `routeKey`. A group is not a merged set of random branches and does not have its own arrival probability.
-
-Arrival excludes retreat/battle outcomes. `arrival` describes selected/merged route or overall Boss arrival according to the strategy; do not add probabilities from different recommended fleets. `fleetSummary.air.reference/estimate` contains selected-route per-node thresholds and aircraft-loss estimates. The map catalog field `airControl` contains static reference information; use route evaluation for loss-adjusted results. LoS gates may have different coefficients: read `planning.losRequirements` / `fleetSummary.los`, not just coefficient 4. Missing data remains unknown. Search is bounded; `notFound` does not prove a solution is impossible.
-
-Expedition `eligible` and `greatSuccess` are separate. Recommendations may include unsupplied ships if all other requirements are met; their actual `evaluation.eligible` remains false and `checks` reports the failed `resupply` condition until the ships are supplied. `income.rows[].net/greatNet` deduct fuel/ammo supply; catalog reference income is not the proposed fleet's income. Recommendation defaults to `goal=great`; supply assumptions and uncertain probabilities remain explicit. The saved expedition borrowing setting applies independently of sortie: when disabled, only warehouse equipment and equipment on the candidate fleet are available. A recommendation may be prepared for an away destination fleet, but excludes ships and equipment currently on expedition; preview and execution still require the real destination fleet to be available.
-
-### Reading saved observations
-
-Call `query_battle_history` and `query_saury_history` without a snapshot. They respect the player's separate battle history and seasonal view settings. A disabled feature returns `disabled`. An unverified session or unavailable archive returns `not_ready`. Neither tool changes the settings, imports data, starts observation or sends game input.
-
-Battle history pages contain the current account's saved summaries, newest first. Use `offset` and `nextOffset`. The optional time interval is `[from,to)` in epoch milliseconds. Filtering by rank affects the displayed results only. Calibration compares matched, eligible predictions with outcomes across all ranks in that time and map selection. Raw records, file paths, fingerprints and private opponent profiles are excluded. The separate `query_battle_events` cursor only covers the current event stream.
-
-For fishing, pass an area such as `{"area":"1-5"}`. Each observed point includes sample counts, confirmed drops and a recent trend. A missing sample gives no evidence of a zero drop rate.
-
-### Workflows
-
-For a sortie quest, pass its catalog code to `recommend_normal_fleet` with a snapshot and a relevant area. For example, plan B135 on 1-2 with this request.
-
-```json
-{"snapshotId":"<snapshotId>","area":"1-2","questCodes":["B135"]}
-```
-
-Use `query_quests` with `category="sortie"` to look up `items[].code` and `goals`. B135 is the code for game ID 235. A known code can be used directly without querying or accepting the quest. Up to 10 distinct codes can be combined. The planner selects ships and fits equipment under all selected fleet requirements, saved filters and manual locks. Unknown codes, non-sortie codes and unrelated maps return `INVALID_QUERY`. If no compatible fleet is found, check `reason` and `routeResults`. A recommendation does not confirm quest availability, completion or victory.
-
-Use `query_quests` to search by code, title or description. The game's `progressFlag` is coarse. Each `goalDetails` entry includes known destinations and, where available for an active quest, a local count and a manual correction flag. Local counts can miss activity outside the plugin. Unknown counts remain null. `rewardDetails` separates resources, fixed rewards and choice groups and identifies catalog references and game-provided choices. The original `rewards` and `selectRewards` fields retain the game values. Some catalog entries provide only reference information and cannot constrain a recommendation.
-
-Pass the same `questCodes` and a complete `scheme` to `recommend_normal_equipment` to keep the hulls and order. Check any draft or observed fleet with `evaluate_quest_fleet` before refitting. This checks composition only. Inspect each task's `checks` for actual and required values. For example, check the observed first fleet with `{"snapshotId":"<snapshotId>","fleet":1,"questCodes":["B135"]}`. Both expedition recommendation tools accept expedition codes such as `["D1"]` for a compatible `missionId`. An unrelated mission or wrong quest category returns `INVALID_QUERY`.
-
-#### Route selection, combat and land bases
-
-The normal recommendation uses the workbench's final route comparison. Use `selectedRouteKey` and the first recommendation. `rank` starts at 1 and `routeResults[].recommendationIndex` starts at 0. An explicit route remains selected. When automatic dispatch is available, the first choice includes its base plan. Other candidates marked `awaitingDispatch` only have a preliminary fleet comparison. Request one of those routes explicitly for a final joint assessment.
-
-Use the same snapshot, scheme, area, phase, target and route key throughout a comparison. `simulate_normal_combat` and `recommend_land_bases` use the observed fleet by default. Supply a scheme to evaluate an exact draft. Omitting the route key selects an adaptive journey where available. A formal forecast normally uses 1,024 samples and may extend to 4,096. Check `combat.status`, `combat.reasons` and `combat.samples`.
-
-- `rates.routeProbability` measures the selected route before battle retreats. `rates.arrival`, `rates.retreat`, `rates.sVictory` and `rates.aOrBetter` are fractions per departure. Diversions account for the remaining probability. `rates.bossS` and `rates.flagship` are conditional on reaching the target.
-- `rates.nodes` describes per-node arrival, severe damage risk among visitors, formation and smoke. Unverified branch weights, insufficient samples or missing data can leave rates null. A combat tier alone cannot establish a win rate.
-- `query_land_bases` reads the observed squadrons for a map. `recommend_land_bases` holds the supplied fleet fixed, proposes aircraft and targets, and compares support options. Check warnings and `incomplete` before using the result.
-- Copy the returned `landBases` into `recommend_normal_equipment` to reserve those planes during fitting or into `simulate_normal_combat` to evaluate the resulting scheme. `recommend_normal_fleet` plans bases automatically by default. In that call, `[]` disables support. Independent combat simulation uses no support unless supplied.
-
-Each fixed group requires its regional `rid` (1–3). Optional `targets` contains up to two node IDs, one per wave. Repeat the node for concentration. Only sortie mode `1` can target nodes. Omit `itemIds` to keep observed planes or specify all four owned instance IDs in slot order. Zero represents an already empty slot. Counts, range and readiness come from the snapshot. Aircraft on ships, at bases in other regions or in transfer cannot be borrowed. Exchanges across squadrons must be reciprocal within the same region. For example, simulate an observed fleet using two waves from its first air group.
-
-```json
-{"snapshotId":"<snapshotId>","area":"6-5","fleet":1,"landBases":[{"rid":1,"targets":["M","M"]}]}
-```
-
-#### Practice and support
-
-For practice, call `query_practice_opponents` with a fresh snapshot. Use an `opponentIndex` from that response and the same `snapshotId` in `recommend_practice_fleet`. Player names, comments and account IDs are omitted. If the list or a fleet is missing, wait for normal synchronization and take a new snapshot. Neither call requests data from the game.
-
-Use `equipmentOnly:true` with a complete scheme or contiguous pinned `heldSlots` to refit a practice fleet in place. Omit `trainingShipIds` in that mode. For an unchanged fleet and loadout, use `simulate_practice_combat`. Both accept `ownFormation` and return XP ranges in `experience.ships` plus `experience.expectedPerShip` in fleet order when estimable. For example, compare the observed first fleet with `{"snapshotId":"<snapshotId>","opponentIndex":1,"ownFormation":"doubleLine"}`.
-
-For support missions 33 and 34, `supportForecast` accompanies the evaluation, each recommended fleet and the refitted scheme. Choose `shelling`, `aviation`, `asw` or `torpedo` as the goal. Power and hit estimates assume support arrives. Aviation estimates include slot attacks where supported. Torpedo support is identified separately and missing hit data remains null.
-
-For example, `{"snapshotId":"<snapshotId>","opponentIndex":1,"heldSlots":[{"id":1234}]}` fixes owned ship 1234 as flagship. Practice entries default to pinned positions. Use `pin:false` for a replaceable ship and `keep` to retain a particular item or empty slot. The recommendation uses the player's practice filters. S/A/B count as wins. Rates are fractions over all simulated battles. The MVP rate counts battles where the flagship survives and receives MVP. Unknown forecasts return null training metrics. Expected XP incorporates the simulated rank and MVP bonuses, with zero XP on a simulated sinking.
-
-Monthly expedition fitting adjusts unlocked equipment against firepower, anti-air, ASW and LoS deficits, including bounded joint exchanges of scarce items. It reserves mandatory drums and manual slots, allocates owned available instances, and checks dispatch attributes again after reward fitting. Evaluation removes original raw/blue bonuses before adding the candidate outfit, uses expedition-specific improvement rules, and uses full aircraft capacity. Unresolved aircraft contributions use a conservative lower bound: a total check with `estimated=true` reports that bound in `left`, explains it in `detail`, and is satisfied only when the bound itself meets `right`. These are dispatch stats, not combat power or formula-33 LoS.
-
-If the initial attribute-fitting shortlist fails, an additional bounded search ranks bare hull stats and compatible equipment-slot potential, without current-panel dominance pruning. Potential is only a ranking heuristic; every returned outfit is allocated and evaluated again. `search.rescue` indicates that this retry ran; `search.fitted` counts distinct hull sets that completed fitting and preview validation. Shortlists deduplicate hull sets, retain at most 64 alternatives per ranking, and try a small beam before widening. Fitting also expands stalled raw-stat equipment shortlists to include known blue-bonus enablers. When extra great-success drums prevent eligibility, it retries with mandatory drums before returning a closest reference. Manual gear, empty slots, filters and availability remain binding.
-
-Expedition attribute checks and attribute-based fitting exclude positive aircraft stats and equipment bonuses. Known negative bonuses remain in the conservative total; unknown bonuses or negative raw aircraft attributes can result in a zero lower bound. Displayed values follow this planning policy and are not the game's exact expedition stats. When expedition `recommendations` is empty, `closestRecommendation` may contain the nearest previewable reference found by the bounded search. It has `status="closest"`, `departureReady=false`, `evaluation.eligible=false`, and `shortfalls` (numeric entries include `actual`, `required`, `missing`). For an uncertain stat below its threshold, the corresponding check and shortfall have `uncertain=true`: `actual` is a conservative lower bound and `missingToGuarantee` replaces `missing`; this is the additional confirmed contribution needed to guarantee the threshold, not a claim about the actual deficit. A lower bound at or above the threshold still passes that check. The same fields may appear under each goal. It respects filters, inventory and manual constraints; it is not an eligible recommendation or a proof that no feasible outfit exists. Adjust and re-evaluate before treating a reference as dispatch-ready. If no usable reference can be assembled, this field is absent. `planningOnly` has the same meaning as on ordinary recommendations.
-
-1. Observe: `get_status` → `create_snapshot` → `query_fleets` / `query_fleet_presets` → `query_fleet_status`. A returned scheme can be copied into a different destination fleet by changing its `fleet`, then evaluated.
-2. Normal map: `query_normal_map` → choose exact `routes[].key` → `recommend_normal_fleet` with routeKey + optional locks → use returned scheme → optionally `query_equipment_options` / edit scheme / `recommend_normal_equipment` → `evaluate_normal_route`.
-3. Expedition: `query_expeditions` → `recommend_expedition_fleet` → select success/great result → optionally `recommend_expedition_equipment` → `evaluate_expedition`.
-
-`get_status.experimentalSettings.performanceDebug` reports the developer-only local performance logging flag (default OFF; hidden from player settings). It does not grant execution permission, bypass caches, alter recommendations, or expose account snapshots in diagnostic logs. Players manage these files in Settings → Cache files → Log cache. MCP cannot change experimental settings.
-
-
-Example read-only tool call:
+1. Enable MCP in Fleet Advisor settings. Connect a local **Streamable HTTP** client to the displayed URL, normally `http://127.0.0.1:47615/mcp`. The URL is the only client setting required.
+2. After [initialization](#transport-and-discovery), call `fleet_advisor_get_status` with `{}`. Wait for `dataReady` before reading fleets. Check `recommendationFilters` for the player's selection preferences.
+3. Call `fleet_advisor_create_snapshot` with `{}`. Copy `result.structuredContent.snapshotId` into the request below.
+4. To plan sortie quest **B135** on **1-2**, send this `tools/call` request. Omit `questCodes` to plan the same map without quest constraints.
 
 ```json
 {
@@ -203,30 +17,359 @@ Example read-only tool call:
   "id": 3,
   "method": "tools/call",
   "params": {
-    "name": "fleet_advisor_evaluate_normal_route",
+    "name": "fleet_advisor_recommend_normal_fleet",
     "arguments": {
-      "snapshotId": "<UUID returned by create_snapshot>",
-      "area": "5-2",
-      "routeKey": "<key returned by query_normal_map>",
-      "fleet": 1
+      "snapshotId": "11111111-1111-4111-8111-111111111111",
+      "area": "1-2",
+      "questCodes": ["B135"]
     }
   }
 }
 ```
 
+Check `result.isError` first. On success, read `result.structuredContent`. Use `selectedRouteKey` and `recommendations[0].scheme` for the first choice. If `recommendations` is empty, inspect `reason` and `routeResults`. A bounded search can miss a feasible fleet.
 
-### Errors, resources and verification
+The remaining JSON examples show only **`params`**. Replace the sample UUID and instance IDs with values from the same account snapshot. Game names and messages may be localized. Use field names and codes for decisions. Preserve unknown values such as `null`.
 
-Tool errors use `result.isError=true`, with `structuredContent.error:{code,message,details,retryable,nextAction}`. Invalid arguments, unknown keys, impossible/duplicate manual locks and contradictory sources fail explicitly. `INVALID_QUERY`, `INVALID_SCHEME`, `SNAPSHOT_EXPIRED`, `BUSY` and `PERMISSION_DENIED` are stable codes. Origin/Host rejection uses HTTP 403, oversized input 413; unknown methods/tools use JSON-RPC errors.
+## Tool index
 
+All tool names start with `fleet_advisor_`. The links below use suffixes and lead to the parameter tables. **Omit `snapshotId` for the first two rows.** Every other tool requires it.
 
-`resources/list` exposes `poi-plugin-fleet-advisor://contract/v2`; `resources/read` returns the same JSON contract as `get_contract`. Tool schemas reject unknown parameters without coercion or silent stripping.
+| Task | Tools |
+| --- | --- |
+| Connect and capture | [`get_status`](#fleet_advisor_get_status) · [`get_contract`](#fleet_advisor_get_contract) · [`create_snapshot`](#fleet_advisor_create_snapshot) |
+| Read current quests and observations | [`query_quests`](#fleet_advisor_query_quests) · [`query_battle_events`](#fleet_advisor_query_battle_events) · [`query_battle_history`](#fleet_advisor_query_battle_history) · [`query_saury_history`](#fleet_advisor_query_saury_history) |
+| Inspect fleets | [`query_fleets`](#fleet_advisor_query_fleets) · [`query_fleet_presets`](#fleet_advisor_query_fleet_presets) · [`query_fleet_status`](#fleet_advisor_query_fleet_status) |
+| Inspect inventory | [`query_ships`](#fleet_advisor_query_ships) · [`query_equipment`](#fleet_advisor_query_equipment) · [`query_equipment_options`](#fleet_advisor_query_equipment_options) · [`query_useitems`](#fleet_advisor_query_useitems) |
+| Check a draft | [`evaluate_fleet`](#fleet_advisor_evaluate_fleet) · [`evaluate_quest_fleet`](#fleet_advisor_evaluate_quest_fleet) |
+| Inspect maps and routes | [`query_normal_maps`](#fleet_advisor_query_normal_maps) · [`query_normal_map`](#fleet_advisor_query_normal_map) · [`evaluate_normal_route`](#fleet_advisor_evaluate_normal_route) |
+| Plan and simulate sorties | [`recommend_normal_fleet`](#fleet_advisor_recommend_normal_fleet) · [`recommend_normal_equipment`](#fleet_advisor_recommend_normal_equipment) · [`simulate_normal_combat`](#fleet_advisor_simulate_normal_combat) |
+| Plan air support | [`query_land_bases`](#fleet_advisor_query_land_bases) · [`recommend_land_bases`](#fleet_advisor_recommend_land_bases) |
+| Plan practice | [`query_practice_opponents`](#fleet_advisor_query_practice_opponents) · [`recommend_practice_fleet`](#fleet_advisor_recommend_practice_fleet) · [`simulate_practice_combat`](#fleet_advisor_simulate_practice_combat) |
+| Plan expeditions | [`query_expeditions`](#fleet_advisor_query_expeditions) · [`recommend_expedition_fleet`](#fleet_advisor_recommend_expedition_fleet) · [`recommend_expedition_equipment`](#fleet_advisor_recommend_expedition_equipment) · [`evaluate_expedition`](#fleet_advisor_evaluate_expedition) |
 
-Offline protocol/page/constraint/loopback-boundary tests are part of root `npm test`; there is no separate MCP dependency installation. Optional **read-only** live check (no compilation, fitting or game changes): set `POI_FLEET_ADVISOR_MCP_URL` if needed, then run `node tools/live/smoke-mcp.mjs`. It reports counts, not account details. Offline tests do not count as actual game-operation acceptance.
+## Fleet inputs
 
-Regenerate the parameter catalog after changing tools: `node tools/dev/generate-mcp-reference.js`. The regression suite checks that documentation matches the tool definitions.
+### Snapshots and inventory
+
+`create_snapshot` captures data already observed by poi without refreshing the game. `capturedAt` is the capture time. The snapshot also reports `expiresAt`, fleet and resource data, and ship and equipment counts. Each access renews its 15-minute lifetime. The service keeps up to five snapshots.
+
+Use one snapshot for a comparison. Take a new one after account, equipment or fleet changes. Resolve instance IDs and opponent indices again when switching snapshots.
+
+| Need | Read |
+| --- | --- |
+| Current composition and availability | `query_fleets.items[]` includes fleet number, ship IDs, mission, return time, totals and issues. |
+| A preset or draft in detail | `query_fleet_status` accepts a fleet, preset or inline scheme. Read `scheme`, `ships`, `metrics`, `speed` and `warnings`. Presets store hull membership only and use the ships' current equipment. Check `query_fleet_presets.synced`. |
+| Specific ships or equipment | Use `query_ships` and `query_equipment`. Select owned copies by `instanceId`. The catalog identifier `masterId` can be shared by many copies. |
+| Legal replacements for one slot | `query_equipment_options` groups by master ID, improvement and proficiency. Each row gives one representative instance and a count. Allocate a different instance for each copy. |
+| Consumables | `query_useitems` uses catalog IDs. Explicit `ids` can include zero counts when synced. A null count is unknown. Resources are reported separately. |
+| General legality and thresholds | `evaluate_fleet` requires a complete scheme. Inspect `valid`, `supportedChecks`, `unsupportedChecks`, `metrics`, `donorShipIds` and any `reason`. |
+
+Ship and equipment pages default to 50 rows, maximum 100. Pass `nextCursor` back as `cursor` with the same snapshot, filters, sort, order and fields. The default order is ascending instance ID. Ties use ascending ID and unknown values sort last. `fields` always retains `instanceId` and `name`. Large pages may have abbreviated text in `content`. Use `structuredContent` or request fewer rows and fields.
+
+For candidate status, `statsSource` identifies observed raw attributes and aircraft counts. Use the computed metrics and mechanism badges to compare equipment. An absent badge means eligibility was not established.
+
+### Complete schemes
+
+A `scheme` contains a destination `fleet` (1–4) and the **complete ordered list** of 1–6 `ships`. Optional metadata includes `name`, `format` and `note`. When a tool accepts both a top-level `fleet` and a `scheme`, their fleet numbers must agree. Evaluations with an optional scheme use the observed fleet when it is absent.
+
+```json
+{
+  "name": "fleet_advisor_evaluate_fleet",
+  "arguments": {
+    "snapshotId": "11111111-1111-4111-8111-111111111111",
+    "scheme": {
+      "fleet": 2,
+      "ships": [
+        {"id": 1234, "slots": [20101, 20102, -1], "ex": 20103},
+        {"id": 5678}
+      ]
+    },
+    "conditions": {"enemyAirPower": 80, "los": {"coefficient": 2, "minimum": 35}}
+  }
+}
+```
+
+- Each ship can be an owned ID, a name, or an object with `id` or `name`. Prefer IDs to avoid ambiguous names.
+- For evaluation, omitted `slots` keep observed equipment. Supplied `slots` replace the entire normal loadout, clearing trailing slots. Omit `ex` to keep the current expansion item. The expansion slot must already be open.
+- A slot takes an owned ID, a name, or a specification such as `{"name":"…","star":4,"alv":7}`. Use `-1`, `null` or `"empty"` to clear it.
+- `conditions.enemyAirPower` takes a nonnegative integer. `los.coefficient` ranges from 1 to 4. Optional `minimum` and `maximum` are nonnegative and ordered. Use map-specific checks for real route thresholds.
+
+### Select ships or refit equipment
+
+| Goal | Input |
+| --- | --- |
+| Choose ships and gear | Use a fleet recommendation. For sorties and expeditions, `fixedShipIds` requires inclusion without specifying positions. `excludedShipIds` must be disjoint. |
+| Keep selected ships or slots | Use `heldSlots` with up to six entries in fleet order. Preserve gaps with `null`. Set `pin:true` for a required ship. For sorties and expeditions, `holdPosition:false` permits reordering. |
+| Keep all ships in order and refit | Pass `scheme` to `recommend_normal_equipment` or `recommend_expedition_equipment`. Put the destination in `scheme.fleet` only. Both rebuild unlocked slots from empty. For practice use `equipmentOnly:true`. |
+| Measure an unchanged loadout | Pass the scheme to an evaluation or simulation tool. |
+
+For example, keep the flagship and its first item, leave position two open and pin the third ship.
+
+```json
+{
+  "name": "fleet_advisor_recommend_normal_fleet",
+  "arguments": {
+    "snapshotId": "11111111-1111-4111-8111-111111111111",
+    "area": "2-2",
+    "heldSlots": [
+      {"id": 1234, "pin": true, "slots": [20101], "keep": {"0": true}},
+      null,
+      {"id": 5678, "pin": true}
+    ]
+  }
+}
+```
+
+`keep` keys are `"0"`–`"4"` and `"ex"`. Each retained key must be `true` and have a corresponding owned item ID or `-1` for an intentionally empty slot. Keeping equipment also retains the ship. A row without a pin or kept slot imposes no constraint on sortie or expedition search. Practice pins ships by default. Duplicate, unavailable or incompatible locks fail validation.
+
+Sorties, practice and expeditions have separate selection and borrowing settings. With borrowing disabled, fitting uses the warehouse and the proposed fleet's own gear. Ships away on expeditions and their gear are unavailable. Manual hulls can override soft filters but must still be available. `excludeHeavyDamage` excludes both moderate and heavy damage (HP at or below 50%) from automatic selection. Treat `planningOnly` as a warning to check actual availability.
+
+## Quests
+
+Use the **catalog code** from `query_quests.items[].code`. For example, `"B135"` corresponds to game quest ID `235`. A known code works directly in a recommendation, even without fetching or accepting the quest.
+
+```json
+{
+  "name": "fleet_advisor_query_quests",
+  "arguments": {"category": "sortie", "search": "B135"}
+}
+```
+
+`query_quests` reads the current quest list independently of snapshots. It may request the full list from the game when safe. If the read is deferred or interrupted, check `status` and `complete` before interpreting an empty page. Partial lists are withheld.
+
+| Question | Fields |
+| --- | --- |
+| What is required? | `goals`, `fleetRequirements` and `otherRequirements`. Some catalog entries provide reference information only. |
+| How far along is the player? | `state` and the game's coarse `progressFlag`. `goalDetails` adds destinations, available local counts and manual correction flags. Local counts can miss activity outside the plugin. |
+| What is awarded? | `rewardDetails` separates resources, fixed rewards and choices. `rewards` and `selectRewards` preserve the game values. |
+
+Pass up to **10 distinct** `questCodes` of the appropriate category. All selected composition requirements must hold together. Sortie codes must cover the requested area and expedition codes must cover the mission. Unknown, mismatched or unrelated codes can produce `INVALID_QUERY`.
+
+To check composition before fitting, use `evaluate_quest_fleet` with an observed `fleet` or a complete `scheme`. Read `met` and each entry's `checks` for required and actual values. This check does not establish quest acceptance, victory or completion.
+
+```json
+{
+  "name": "fleet_advisor_evaluate_quest_fleet",
+  "arguments": {
+    "snapshotId": "11111111-1111-4111-8111-111111111111",
+    "fleet": 1,
+    "questCodes": ["B135"]
+  }
+}
+```
+
+To refit the [quick start](#quick-start) recommendation, copy the returned `scheme` and repeat `area` and `questCodes`. Pass the concrete `routeKey` as well when retaining a specific guide. The five IDs here illustrate a complete fleet.
+
+```json
+{
+  "name": "fleet_advisor_recommend_normal_equipment",
+  "arguments": {
+    "snapshotId": "11111111-1111-4111-8111-111111111111",
+    "area": "1-2",
+    "questCodes": ["B135"],
+    "scheme": {"fleet": 1, "ships": [1, 2, 3, 4, 5]}
+  }
+}
+```
+
+## Normal maps
+
+### Choose a route
+
+1. Use `query_normal_maps` for destinations and static `airControl` references. Use `query_normal_map` for `routes`, `progress`, `profile.mapPreview` and `threat`. The default target is `boss`. **1-6 requires `target:"N"`**.
+2. For automatic comparison, omit `routeKey` from `recommend_normal_fleet`. Search covers curated non-fishing routes in the requested or observed phase. Unknown progress uses first-phase planning without assuming unlocks. The catalog can list other phases.
+3. To restrict search, pass an exact `routes[].key`. A key can identify its own phase. Seasonal fishing routes require their explicit key and the player's enabled setting.
+4. Read `selectedRouteKey` and `recommendations[0]`. To inspect another result, follow `routeResults[].recommendationIndex` only when present and non-null. The index starts at 0 and `rank` starts at 1. Check `notFound` diagnostics for failed searches.
+
+A `groupKey` links competing guide variants. Automatic ranking follows the workbench and returns a concrete winner per group when possible. A merged route represents several physical paths within one strategy. Never add probabilities across alternative fleets.
+
+If every guide fails, automatic search can try an adaptive route. It can also do so when the best measured ordinary Boss S rate is below 20% per departure without quest constraints or forced supremacy. You can evaluate a returned adaptive plan, but cannot force adaptive search with an explicit recommendation key.
+
+`airGoal` defaults to `superiority`. The planner may accept parity at air raids to preserve combat capability. Explicit `supremacy` stays prioritized. A six-submarine fleet on 2-3 prioritizes torpedoes. Check the actual air estimate on the returned route.
+
+### Compare routing and combat
+
+Keep the snapshot, scheme, area, phase, target, route and air support consistent when comparing plans. `recommend_normal_equipment` returns the refitted `scheme`, `variants`, `selectedPath`, `pathChance` and `evaluation`.
+
+- **Routing** — `evaluate_normal_route` reports `verdict`, `probability`, `pointAssessments` and `arrival` before battle retreats. Check whether the result covers a selected path, a merged route or overall Boss arrival. Use `planning.losRequirements` and `fleetSummary.los` for each node's coefficient and threshold. `fleetSummary.air` includes route-specific aircraft losses.
+- **Combat** — `simulate_normal_combat` preserves the observed or supplied equipment. Omitting `routeKey` selects an adaptive journey where available. Check `combat.status`, `combat.reasons` and `combat.samples`. A formal forecast normally uses 1,024 samples and may extend to 4,096. A combat tier alone cannot establish a win rate.
+
+| Forecast field | Denominator and meaning |
+| --- | --- |
+| `rates.routeProbability` | Fraction of departures following the strategy before battle retreats |
+| `rates.arrival`, `rates.retreat` | Fractions of departures reaching the target or retreating along the route. Diversions account for the remainder. |
+| `rates.sVictory`, `rates.aOrBetter` | S and A-or-better victories per departure, including failed journeys in the denominator |
+| `rates.bossS`, `rates.flagship` | S victories and flagship kills among target arrivals |
+| `rates.nodes` | Per-node arrival, severe damage risk among visitors, formation and smoke |
+
+Use `sVictory` to compare the chance of an S victory **per sortie**. Use `bossS` to answer how often the fleet wins S **once it arrives**. Unknown branch weights, missing data or too few samples can leave individual values or the entire `rates` object null.
+
+## Land bases
+
+| Task | How to pass support |
+| --- | --- |
+| Inspect the map's squadrons | `query_land_bases` returns `baseAreaId`, `maxSortieSquadrons` and observed `bases` with modes, slots, range and air power. Dispatch targets are unknown. |
+| Search ships and aircraft together | Omit `landBases` from `recommend_normal_fleet` for automatic planning. Pass `[]` to disable support or supply a fixed plan. |
+| Optimize support for fixed ships and gear | Call `recommend_land_bases` with a `scheme` or observed `fleet`. Check `status`, `warnings` and `incomplete`. |
+| Reserve planes during refitting | Pass the returned compact `landBases` array to `recommend_normal_equipment`. The observed `bases` records have a different shape. |
+| Compare with and without support | Call `simulate_normal_combat` with the same scheme and route. Supply `landBases` for the supported run. Omitting it here means no support. |
+
+When automatic dispatch is available, the first recommendation includes its base plan. A candidate marked `awaitingDispatch` has a preliminary fleet comparison. Request its specific guide for a final joint assessment.
+
+For example, if squadron 1 can reach M on 6-5, simulate sending both waves there.
+
+```json
+{
+  "name": "fleet_advisor_simulate_normal_combat",
+  "arguments": {
+    "snapshotId": "11111111-1111-4111-8111-111111111111",
+    "area": "6-5",
+    "fleet": 1,
+    "landBases": [{"rid": 1, "mode": 1, "targets": ["M", "M"]}]
+  }
+}
+```
+
+- `rid` identifies a squadron from 1 to 3 within this region. Omitted squadrons stay idle. Only sortie mode `1` accepts `targets`, up to two node IDs in wave order.
+- Omit `itemIds` to retain observed aircraft or provide four owned IDs in slot order. Zero denotes an already empty slot. Counts, range and readiness come from the snapshot.
+- Use available stock or reciprocal exchanges between ready squadrons in the same region. Aircraft on ships, in transfer or at other regions' bases are unavailable.
+
+## Practice
+
+Start with `query_practice_opponents`. Check `known`, `listUpdatedAt` and each opponent's `fleetUpdatedAt`. Use the returned `opponentIndex` (1–5) with the **same snapshot**. If `ships` is null, wait for normal synchronization and take a fresh snapshot. The tool omits player identities and never requests a refresh.
+
+To train a particular flagship, pin its owned ship ID. Practice positions default to pinned. Set `pin:false` for a replaceable ship.
+
+```json
+{
+  "name": "fleet_advisor_recommend_practice_fleet",
+  "arguments": {
+    "snapshotId": "11111111-1111-4111-8111-111111111111",
+    "opponentIndex": 1,
+    "heldSlots": [{"id": 1234}],
+    "ownFormation": "doubleLine"
+  }
+}
+```
+
+- For a fixed fleet refit, supply `equipmentOnly:true` and a complete `scheme` or contiguous pinned `heldSlots`. Omit `trainingShipIds`. Only `keep` flags lock equipment.
+- To measure an existing loadout, call `simulate_practice_combat` with the same opponent and `ownFormation`. Supply `fleet` or `scheme`. Fleets below four ships can only use `lineAhead`.
+- Both tools estimate enemy equipment. `training.winRate` includes S/A/B and `saRate` includes S/A. `flagshipMvpRate` counts battles where the flagship survives and receives MVP, divided by all simulated battles.
+- Read `training.flagshipExpectedXp` for the flagship. `experience.ships` and `experience.expectedPerShip` cover individual ships in fleet order. Expected XP incorporates rank and MVP bonuses with zero XP for a simulated sinking. Unavailable estimates remain null.
+
+## Expeditions
+
+Use `query_expeditions` for mission IDs, unlocks, requirements, duration and reference rewards. For fleet search and refitting, use destination fleets **2–4**. The default fleet is 2 and the default goal is `great`.
+
+```json
+{
+  "name": "fleet_advisor_recommend_expedition_fleet",
+  "arguments": {
+    "snapshotId": "11111111-1111-4111-8111-111111111111",
+    "missionId": 1,
+    "fleet": 2,
+    "goal": "great",
+    "questCodes": ["D1"]
+  }
+}
+```
+
+1. Compare `goals.success` and `goals.great`. `success` targets eligibility and net income. `great` prioritizes the estimated great-success probability.
+2. To keep the hulls and order, pass a candidate's `scheme`, `missionId`, `goal` and any `questCodes` to `recommend_expedition_equipment`. Put the fleet number in `scheme.fleet`.
+3. Check `evaluation` on the candidate or call `evaluate_expedition` with the exact scheme. Inspect `eligible`, `checks`, `fleetBusy` and `greatSuccess` separately. An unsupplied candidate can still appear with a failing `resupply` check. The destination fleet may itself be away.
+4. Use the candidate's `income.rows[].net` and `greatNet` after fuel and ammunition costs. Combat expeditions label a repair reference separately from observed losses.
+
+### Ineligible or uncertain results
+
+If `recommendations` is empty, `closestRecommendation` may explain the shortfall. It has `status:"closest"`, `departureReady:false` and `evaluation.eligible:false`. The same fallback can appear under a goal. If no usable draft exists, the field can be absent.
+
+| Check | Interpretation |
+| --- | --- |
+| Known shortfall | Compare `actual` and `required`. `missing` gives the deficit. |
+| Estimated dispatch stat | `left` is a conservative lower bound. The check passes only when that bound reaches `right`. Read `detail` for assumptions. |
+| Uncertain shortfall | With `uncertain:true`, `missingToGuarantee` gives the extra confirmed contribution needed to guarantee the threshold. The actual deficit can be smaller. |
+
+Monthly fitting reserves mandatory drums and manual slots, then checks firepower, anti-air, ASW and LoS again after fitting reward gear. Dispatch totals use expedition-specific improvement rules and conservative treatment of aircraft and equipment bonuses. Positive aircraft stats and bonuses are excluded. Known negative bonuses remain. These values differ from combat power and formula-33 LoS.
+
+`search.rescue` indicates a wider search after initial fitting failed. `search.fitted` counts distinct hull sets that completed fitting and preview validation. The search is bounded and a closest result still needs adjustment and reevaluation.
+
+### Support missions
+
+For missions 33 and 34, select `shelling`, `aviation`, `asw` or `torpedo`. The standard goals default to shelling here. Read `support` on the evaluation for fleet type, target and `arrivalPercent`. `supportForecast` estimates power and hit chance **conditional on support arriving**. Aviation results can include slot attacks. Unknown hit data stays null.
+
+## Battle events and history
+
+These tools are independent of fleet snapshots. Event cursors and history offsets are separate.
+
+| Tool | Scope and pagination |
+| --- | --- |
+| `query_battle_events` | Current verified session with MCP enabled. The latest 5,000 summaries stay in memory. Poll with `cursor`. |
+| `query_battle_history` | Saved summaries for the current account, newest first. Follow `nextOffset` as `offset`. The optional time window is `[from,to)` in epoch milliseconds. |
+| `query_saury_history` | Seasonal observations by area, for example `{"area":"1-5"}`. Inspect samples, confirmed drops and recent trends by point. No samples leave the drop rate unknown. |
+
+### Poll live events
+
+1. Without a cursor, request the latest page (default 20, maximum 100). Read `items` oldest first. Continue with `nextCursor` while `hasMore`, then retain the cursor for the next poll.
+2. Check `status` (`recording`, `not_ready` or `disabled`), `gap` and `observationErrors`. A rising error count can indicate missing events even when `gap` is null.
+3. A `session_reset` gap returns the newest page of the new session. A `history_truncated` gap resumes at the oldest retained event. Disabling MCP, restarting or signing in again clears the buffer.
+
+Group events by `runId` and order by `seq`. `observedAt` records observation time. `type` is `sortie_start`, `node`, `day`, `night`, `result` or `return`. Check `mode`, `fleet`, `area`, numeric `node` and `partial`. Details may include rank, one-based MVP positions, drops and damage simulated by poi.
+
+### Read saved observations
+
+Battle history and the seasonal view have separate opt-in settings. `disabled` means the feature is off. `not_ready` indicates an unverified session or unavailable archive. Queries do not enable recording, import records or expose raw files and private opponent profiles.
+
+Battle history includes nodes, outcomes and forecasts. A rank filter affects displayed rows only. `calibration` compares matched, eligible forecasts with outcomes across all ranks in the selected map and time window.
+
+## Protocol reference
+
+### Transport and discovery
+
+The server listens only on `127.0.0.1`, validates `Host` and rejects browser requests carrying `Origin`. A remote client's own loopback address cannot reach poi. There is no token, stdio adapter or fallback port. Disabling MCP stops the service.
+
+Use one JSON-RPC 2.0 message per POST to `/mcp`. Send `initialize`, then `notifications/initialized`. Discover tools with `tools/list` and invoke them with `tools/call`. The server returns JSON and accepts notifications with HTTP 202. There are no sessions, batches or GET event streams. Allow several minutes for complex recommendations.
+
+| Identifier | Where to read it |
+| --- | --- |
+| Plugin version | `initialize` → `result.serverInfo.version` for `poi-plugin-fleet-advisor` |
+| MCP protocol | `initialize` → `result.protocolVersion`. Default `2026-07-28`. Also supported are `2025-03-26`, `2025-06-18` and `2025-11-25`. |
+| Fleet Advisor contract | `get_contract` returns version `2`, `schemeSchema`, semantics, workflows and limits. `resources/list` and `resources/read` expose the same contract at `poi-plugin-fleet-advisor://contract/v2`. |
+
+A [Streamable HTTP client](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/basic/transports/streamable-http.mdx) handles these headers. Use the negotiated protocol version on subsequent calls.
+
+```http
+Content-Type: application/json
+Accept: application/json, text/event-stream
+MCP-Protocol-Version: 2026-07-28
+```
+
+### Errors and recovery
+
+For a readiness problem, inspect `get_status`. Check `dataReason`, `activeJobId`, `mcpHttp` and `capabilities` before retrying. `experimentalSettings.performanceDebug` reports a local diagnostic logging flag. MCP cannot change it.
+
+For `result.isError:true`, read `result.structuredContent.error`. Use `code`, `message`, `details`, `retryable` and `nextAction`. Unknown parameters are rejected. Keep numbers, booleans and arrays in their declared types.
+
+| Failure | Next step |
+| --- | --- |
+| `STORE_NOT_READY` | Wait for poi to observe the required data and recheck `get_status`. |
+| `SNAPSHOT_EXPIRED` | Capture a new snapshot and restart the comparison with fresh IDs and cursors. |
+| `INVALID_QUERY` | Check the tool's allowed fields, quest category, target and constraints. Correct the request before retrying. |
+| `INVALID_SCHEME` | Check fleet number, ordered hulls, instance ownership, equipment compatibility and duplicate allocations. |
+| `BUSY` | Let the current job finish before retrying. |
+| `PERMISSION_DENIED` | Check MCP availability and the player's settings. |
+| JSON-RPC error | Verify the method and full tool name against discovery. |
+| HTTP 403 | Use a local MCP client and check the loopback host and origin policy. |
+| HTTP 405 | Send a POST request to `/mcp`. |
+| HTTP 413 | Reduce the request size. |
+
+### Verification
+
+Run `npm test` for offline protocol, schema, constraint and local HTTP checks. For an optional read-only connection check, set `POI_FLEET_ADVISOR_MCP_URL` if needed and run `node tools/live/smoke-mcp.mjs`. The check reports counts without fitting or changing fleets.
 
 ### Complete tool catalog
+
+The following tables are generated from runtime definitions. Use `tools/list` for nested schemas and `get_contract` for complete fleet semantics. After changing a tool, run `node tools/dev/generate-mcp-reference.js`. Tests check the generated section for drift.
 
 <!-- BEGIN GENERATED TOOL REFERENCE -->
 
