@@ -126,6 +126,9 @@ function gateApi(state){
         state.releaseStartup();
         start(state);ticket.finish(instanceId);state.ticket=null;
       }catch(error){state.gate.close();revert();throw error;}
+      // Older schema-4 sessions recorded unconditionally. Retire their pending
+      // prediction and unfinished sortie only after activation cannot roll back.
+      if(!service.experimentalSettings?.battleHistory)state.session.resetBattleHistory?.();
     }
   });
 }

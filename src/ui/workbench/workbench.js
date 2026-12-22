@@ -171,7 +171,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         h('span',{className:'paa-wb-rule-number'},`${number}.${i+1}`),
         h('div',null,conditionView(child,active&&child.met===true,`${number}.${i+1}`))))));
   };
-  return function Workbench({kind,busy,automaticFilters,automaticOperations=false,stopping=false,onStop,stopButtonRef,onApply,onActivity,onNavigateQuest,operationFeedback,executionPlan,hidden:pageHidden=false,navigationIntent,sauryUiEnabled=false}){
+  return function Workbench({kind,busy,automaticFilters,automaticOperations=false,stopping=false,onStop,stopButtonRef,onApply,onActivity,onNavigateQuest,operationFeedback,executionPlan,hidden:pageHidden=false,navigationIntent,sauryUiEnabled=false,historyEnabled=false}){
     const updating=isUpdatePaused(getController()),hidden=pageHidden||updating;
     const selectionSettings=automaticFilters||getController()?.getRecommendationFilters?.()?.[kind];
     const defaultGoal=kind==='expedition'?'success':'great';
@@ -280,7 +280,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       else{
         run.started=true;
         // The preview must not survive a failed or interrupted application.
-        try{const service=getController();if(!isUpdatePaused(service))service?.invalidateBattlePrediction?.(run.report.scheme.fleet);}catch(_){}
+        if(historyEnabled)try{const service=getController();if(!isUpdatePaused(service))service?.invalidateBattlePrediction?.(run.report.scheme.fleet);}catch(_){}
       }
     },[busy]);
     const returnPresentation=React.useRef(null),expeditionPresentation=React.useRef(null),expeditionObservation=React.useRef(null);
@@ -1431,8 +1431,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     // other candidates, hidden renders and maintenance previews never publish.
     const recommended=!!selectedRoute?.row?.scheme;
     React.useEffect(()=>{
+      if(kind==='normal'&&!historyEnabled&&presentation?.predictionRemembered)presentation.predictionRemembered=false;
       if(paused||resumePending.current||kind!=='normal')return;
       if(mapRoute&&!routeOptions.some(o=>o.key===mapRoute))displayRoute('');
+      if(!historyEnabled)return;
       try{
         const service=getController();
         if(!service?.rememberBattlePrediction||isUpdatePaused(service))return;
@@ -1451,7 +1453,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           questCodes:selectedQuests,applied,recommended:applied?receipt.recommended:recommended,
           ...(applied?{appliedScheme:receipt.scheme,aircraft:receipt.aircraft}:{})})===true;
       }catch(_){/* Read-only observation must not interrupt selection or application. */}
-    },[paused,kind,area,target,phase,mapRoute,store.info?.maps,data,combat,conditionKey,draftContext,fleet,supplyRevision,pickerRevision]);
+    },[historyEnabled,paused,kind,area,target,phase,mapRoute,store.info?.maps,data,combat,conditionKey,draftContext,fleet,supplyRevision,pickerRevision]);
     const preselecting=kind==='normal'&&!prepared.current&&slots.some(Boolean);
     const calculating=working||(!hidden&&!preselecting&&dirty&&rows.length>0);
     const resultsPending=!busy&&(working&&['complete','route','equipment'].includes(activity)||!preselecting&&dirty&&rows.length>0);
@@ -1731,7 +1733,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             data.combatInputKey!==normalForecastKey(current,slots,{area,fleet,phase:effectivePhase,landBases:routeBases}))return onApply(scheme,options);
           const observedBases=airbaseEditor.observedDraft(current,area);
           let aircraft=null;
-          try{aircraft=departureAircraft(current,report.scheme);}catch(_){/* Unverified forecasts cannot be attributed. */}
+          if(historyEnabled)try{aircraft=departureAircraft(current,report.scheme);}catch(_){/* Unverified forecasts cannot be attributed. */}
           const run={report,token:operation.current,sortie:seenSortieReturn.current,context:conditionKey,combatKey:data.combatKey,routeKey:mapRoute,
             scheme,recommended,aircraft,
             policy:selectedRoute.adaptivePlan?{adaptivePlan:selectedRoute.adaptivePlan,nodes:selectedRoute.nodes}:null,

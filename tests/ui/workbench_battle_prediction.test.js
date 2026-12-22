@@ -32,7 +32,7 @@ function workbench(t,{cached=true}={}){
   const Workbench=require('../../src/ui/workbench/workbench')(React,{getStore:()=>store,getController:()=>service});
   const names=[...String(Workbench).split('React.useRef')[0].matchAll(/\[\s*(\w+)\s*,\s*\w+\s*\]\s*=\s*React\.useState\(/g)].map(m=>m[1]);
   const set=(name,value)=>{assert(names.includes(name));hooks[names.indexOf(name)].value=value;};
-  const props={kind:'normal',busy:false,hidden:false,automaticOperations:true,onApply:scheme=>{submitted=scheme;return new Promise(r=>resolve=r);}};
+  const props={kind:'normal',busy:false,hidden:false,historyEnabled:true,automaticOperations:true,onApply:scheme=>{submitted=scheme;return new Promise(r=>resolve=r);}};
   function render(updates){
     Object.assign(props,updates);
     for(let n=0;n<15;n++){
@@ -57,6 +57,13 @@ function workbench(t,{cached=true}={}){
   };
   return {store,service,calls,invalidations,render,flush,apply,option,set,take:()=>prediction.take(store,{area,fleet})};
 }
+
+test('the opt-in gate suppresses forecast capture without disabling the displayed calculation',async t=>{
+  const h=workbench(t);h.render({historyEnabled:false});await h.flush(80);assert.equal(h.calls.length,0);
+  h.render({historyEnabled:true});assert.equal(h.calls.length,1);
+  h.render({historyEnabled:false,hidden:true});h.render({historyEnabled:true,hidden:true});assert.equal(h.calls.length,1);
+  h.render({hidden:false});assert.equal(h.calls.length,2);
+});
 
 test('the selected cache hit is captured once; a verified application binds the submitted equivalent and ranked provenance',async t=>{
   const h=workbench(t);h.render();await h.flush(80);

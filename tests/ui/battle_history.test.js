@@ -45,8 +45,22 @@ function setup(t,overrides={}){
   const ui=mount(t,history,{getController:()=>service,getStore:()=>({const:masters})});
   return {ui,gate,queries,details,imports,listeners,emit:type=>listeners.forEach(fn=>fn({type}))};
 }
+test('battle navigation and its report icon require opt-in and preserve all four workbenches',t=>{
+  let saved={battleHistory:false};const service={getExperimentalSettings:()=>saved,setExperimentalSettings:patch=>(saved={...saved,...patch})};
+  const panel=mount(t,require('../../src/ui/shell/panel'),{getController:()=>service,getStore:()=>({}),subscribe:()=>()=>{}});
+  panel.render();const keys=()=>panel.all().filter(n=>n.props.kind).map(n=>n.props.key),initial=keys();
+  const toggle=()=>panel.byLabel('战报与预测验证开关');
+  assert.equal(toggle().props['aria-checked'],'false');assert(!panel.byLabel('战斗记录与验证'));
+  assert(!panel.find(n=>n.type?.name==='BattleHistory'));
+  toggle().props.onClick();panel.render();assert.equal(toggle().props['aria-checked'],'true');
+  const entry=panel.byLabel('战斗记录与验证');assert(walk(entry).some(n=>n.type==='path'&&n.props.d.includes('M14 2v6h6')));
+  assert.equal(panel.find(n=>n.props.kind==='normal').props.historyEnabled,true);
+  entry.props.onClick();panel.render();toggle().props.onClick();panel.render();
+  assert(!panel.byLabel('战斗记录与验证'));assert.deepEqual(keys(),initial);
+  assert.equal(panel.find(n=>n.props.kind==='manual').props.hidden,false);
+});
 test('history is independently reachable and retains all four workbench identities and the hot-reload tab selector',t=>{
-  const service={};const panel=mount(t,require('../../src/ui/shell/panel'),{getController:()=>service,getStore:()=>({}),subscribe:()=>()=>{}});
+  const service={getExperimentalSettings:()=>({battleHistory:true})};const panel=mount(t,require('../../src/ui/shell/panel'),{getController:()=>service,getStore:()=>({}),subscribe:()=>()=>{}});
   panel.render();const pages=()=>panel.all().filter(n=>['CurrentFleet','PracticePage','Workbench'].includes(n.type?.name));
   const keys=()=>pages().map(n=>[n.type,n.props.key]);const original=keys();assert.equal(original.length,4);
   const active=()=>panel.find(n=>n.type?.name==='BattleHistory').props.active;assert.equal(active(),false);

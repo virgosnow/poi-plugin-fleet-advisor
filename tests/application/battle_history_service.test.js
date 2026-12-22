@@ -18,9 +18,27 @@ async function fixture(t){
     generation:0,identity(){return this.raw.sessionKey;},readStore:()=>store,verified:()=>true};
   const service=new FleetAdvisorService({storageDir:dir,getStore:()=>store,controller:{dispose(){}},updateGate:gate});
   await service.cacheReady;service.observations=session;
+  session.resetBattleHistory=()=>history.resetSession();service.setExperimentalSettings({battleHistory:true});
   t.after(async()=>{await service.dispose();await history.dispose();fs.rmSync(dir,{recursive:true,force:true});});
   return {dir,source,service,store,history,session,gate,key:accountKey(store)};
 }
+test('turning reports off cancels pending reads and imports without deleting the archive or leaving a forecast',async t=>{
+  const {service,history,store,source}=await fixture(t);
+  history.bind(store);const existing=historicalRecord(report(1000));history.save(store,existing);
+  assert.equal((await service.getBattleHistory()).total,1);
+  fs.writeFileSync(path.join(source,'1700000000000.json.gz'),zlib.gzipSync(JSON.stringify(report(1700000000000))));
+  const old=global.window;global.window={APPDATA_PATH:path.dirname(source)};
+  t.after(()=>{if(old)global.window=old;else delete global.window;});
+  const reading=service.getBattleRecord(existing.id),pending=service.importBattleHistory({confirmed:true});
+  history.prediction.pending={fleet:1};service.setExperimentalSettings({battleHistory:false});
+  assert.equal(history.prediction.pending,null);assert.equal(await reading,null);assert((await pending).error);
+  assert.equal(service.rememberBattlePrediction({store}),false);
+  assert.equal((await service.getBattleHistory()).pending,true);assert.equal(await service.getBattleRecord(existing.id),null);
+  assert((await service.importBattleHistory({confirmed:true})).error);
+  assert.equal((await service.getComputationStatus()).cache.battles.files,1);
+  service.setExperimentalSettings({battleHistory:true});assert.equal((await service.getBattleHistory()).total,1);
+  assert.equal((await service.getBattleRecord(existing.id)).id,existing.id);
+});
 test('one verified observer writes partial then final; service reads are guarded and never leak a previous account',async t=>{
   const {service,store,history,gate,key,session}=await fixture(t);
   const send=(name,body,time)=>history.observe({path:name==='port'?'/kcsapi/api_port/port':api(name),body,time},store);

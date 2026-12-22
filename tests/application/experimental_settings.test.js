@@ -32,8 +32,8 @@ test('visible recommendation tabs share snapshot-free warmup and current-fleet/s
   assert.equal(JSON.stringify(data),before);
 });
 test('experimental normalization defaults off, including older settings and malformed boolean values',()=>{
-  for(const value of [undefined,null,{},[],{automaticOperations:'true'},{automaticOperations:1}])assert.deepEqual(settings.normalize(value),{automaticOperations:false,performanceDebug:false,operationWaitMs:0,recognitionMode:'controls'});
-  assert.deepEqual(settings.normalize({automaticOperations:true}),{automaticOperations:true,performanceDebug:false,operationWaitMs:0,recognitionMode:'controls'});
+  for(const value of [undefined,null,{},[],{automaticOperations:'true'},{automaticOperations:1}])assert.deepEqual(settings.normalize(value),{automaticOperations:false,performanceDebug:false,battleHistory:false,operationWaitMs:0,recognitionMode:'controls'});
+  assert.deepEqual(settings.normalize({automaticOperations:true}),{automaticOperations:true,performanceDebug:false,battleHistory:false,operationWaitMs:0,recognitionMode:'controls'});
   assert.equal(settings.normalize({recognitionMode:'image'}).recognitionMode,'image','retain an explicit image-only choice');
   for(const value of [null,[],{automaticOperations:'true'},{unknown:true}])assert.throws(()=>settings.validate(value));
 });
@@ -182,6 +182,19 @@ test('recognition mode persists independently and panel execution uses the selec
   await s.resetRecommendationSettings();assert.equal(s.getExperimentalSettings().recognitionMode,'controls');
   for(const value of ['unknown',true,1,null])assert.throws(()=>settings.validate({recognitionMode:value}));
   assert.equal(settings.normalize({recognitionMode:'unknown'}).recognitionMode,'controls');
+});
+
+test('battle reports require an explicit persisted opt-in independent of automation and MCP',async t=>{
+  const {service:s}=setup(t,{experimentalSettings:{automaticOperations:true}});
+  assert.equal(s.getExperimentalSettings().battleHistory,false);
+  for(const battleHistory of [1,'true',null]){
+    assert.equal(settings.normalize({battleHistory}).battleHistory,false);
+    assert.throws(()=>s.setExperimentalSettings({battleHistory}),{code:'INVALID_QUERY'});
+  }
+  assert.equal(s.setExperimentalSettings({battleHistory:true}).automaticOperations,true);
+  const saved=JSON.parse(fs.readFileSync(s.stateFile));assert.equal(saved.experimentalSettings.battleHistory,true);
+  const reloaded=setup(t,saved).service;assert.equal(reloaded.getExperimentalSettings().battleHistory,true);
+  assert.equal(reloaded.mcpEnabled,false);assert.equal(reloaded.setExperimentalSettings({battleHistory:false}).battleHistory,false);
 });
 
 test('developer settings stay hidden while automatic operation and extra wait controls remain visible',()=>{

@@ -305,6 +305,11 @@ class FleetAdvisorService {
     const previous=this.experimentalSettings;
     this.experimentalSettings=experimentalSettings.normalize({...previous,...value});
     try{this.persist();}catch(e){this.experimentalSettings=previous;throw error('PERSISTENCE_UNAVAILABLE','实验功能设置保存失败：'+e.message);}
+    if(previous.battleHistory!==this.experimentalSettings.battleHistory){
+      this.observations?.setHistoryRecording?.(this.experimentalSettings.battleHistory);
+      this.observations?.resetBattleHistory?.();
+      this.emit({type:'battleHistory'});
+    }
     this.emit({type:'experimentalSettings'});
     // Disabling revokes queued work too. A request already sent to the game
     // cannot be undone; cancellation stops the subsequent steps.
@@ -319,7 +324,7 @@ class FleetAdvisorService {
   // Never create a second live consumer while the service is being previewed.
   rememberBattlePrediction(input){
     const session=this.observations,history=session?.battleHistory;
-    if(!history||this.disposed||!this.activated||this.updateGate?.isHeld||session.failure)return false;
+    if(!this.experimentalSettings.battleHistory||!history||this.disposed||!this.activated||this.updateGate?.isHeld||session.failure)return false;
     try{
       const store=session.readStore();
       if(!session.raw.matchesAccount||!session.verified(store)||!accountKey(store)||accountKey(input.store)!==accountKey(store))return false;
@@ -327,18 +332,20 @@ class FleetAdvisorService {
     }catch(_){history.prediction.resetSession();return false;}
   }
   invalidateBattlePrediction(fleet){
-    if(!this.disposed&&this.activated&&!this.updateGate?.isHeld)this.observations?.battleHistory?.prediction.invalidate(fleet);
+    if(this.experimentalSettings.battleHistory&&!this.disposed&&this.activated&&!this.updateGate?.isHeld)this.observations?.battleHistory?.prediction.invalidate(fleet);
   }
   battleContext(){
+    if(!this.experimentalSettings.battleHistory)return null;
     const session=this.observations,history=session?.battleHistory,identity=session?.identity?.();
     if(!history||!identity||!session.raw.matchesAccount)return null;
     const key=history.bind(session.readStore()),generation=session.generation,revision=history.generation;
     if(!key)return null;
-    const current=()=>!this.disposed&&session.generation===generation&&history.generation===revision&&
+    const current=()=>!this.disposed&&this.experimentalSettings.battleHistory&&session.generation===generation&&history.generation===revision&&
       session.raw.sessionKey===identity&&session.verified(session.readStore())&&accountKey(session.readStore())===key;
     return {history,key,current,verified:()=>current()&&session.identity()===identity};
   }
   getBattleWarning(){
+    if(!this.experimentalSettings.battleHistory)return null;
     const archive=this.observations?.battleHistory?.archive;
     if(!archive?.error)return null;
     return ['LIMIT','ENOSPC'].includes(archive.errorCode)?'full':'failed';

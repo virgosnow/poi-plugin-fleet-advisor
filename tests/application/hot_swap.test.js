@@ -292,8 +292,52 @@ test('the active service, reader, observer writes and a retained lease exclude c
   assert(gate.inspect().idle);assert.equal(f.window[TRANSFER],undefined);
 });
 
+test('history opt-in stops passive recording, not MCP, and does not change on a failed save',async t=>{
+  const f=await host(t),s=f.service,session=s.observations,history=session.battleHistory;
+  const requests=t.mock.method(history,'observeRequest'),responses=t.mock.method(history,'observe');
+  const post={api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1};
+  const start=()=>{f.emit('game.request','api_req_map/start',post);f.response('api_req_map/start',{api_no:1},post);};
+  s.setMcpEnabled(true);await f.ready();start();assert.equal(requests.mock.callCount(),0);assert.equal(responses.mock.callCount(),0);
+  assert.equal(session.battleEvents.seq,2);assert.equal(history.key,null);
+  s.setExperimentalSettings({battleHistory:true});start();assert(history.recorder.run);
+  const persist=t.mock.method(s,'persist',()=>{throw Error('read-only');});
+  assert.throws(()=>s.setExperimentalSettings({battleHistory:false}),{code:'PERSISTENCE_UNAVAILABLE'});
+  persist.mock.restore();f.response('api_req_sortie/battle',{api_deck_id:1});assert.equal(responses.mock.callCount(),2);
+  s.setExperimentalSettings({battleHistory:false});assert.equal(history.recorder.run,null);assert.equal(history.key,null);
+  f.response('api_req_sortie/battleresult',{api_win_rank:'S'});f.response('api_port/port',{api_basic:{api_member_id:1}});
+  assert.equal(responses.mock.callCount(),2);assert.equal((await history.archive.inspect()).files,0);
+  assert.equal(session.battleMonitoring,true);assert(session.battleEvents.seq>2);
+});
+
+test('an existing schema-4 observer becomes opt-in only after successful handoff',async t=>{
+  const f=await host(t),session=f.service.observations,history=session.battleHistory;
+  session.setHistoryRecording(true); // Model the unconditional recorder before this update.
+  f.response('api_req_map/start',{api_no:1},{api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1});
+  const run=history.recorder.run;assert(run);await f.ready();
+  const tx=f.begin();tx.options.validate=async()=>{assert.equal(history.recorder.run,run);};
+  await tx.run();tx.release();await f.ready();assert.equal(history.recorder.run,null);
+  f.response('api_req_sortie/battle',{api_deck_id:1});assert.equal(history.recorder.run,null);
+  assert.equal(f.service.getExperimentalSettings().battleHistory,false);
+});
+
+test('a failed opt-in handoff keeps the old recording policy and the same unfinished sortie',async t=>{
+  const f=await host(t),session=f.service.observations,history=session.battleHistory;
+  f.service.setExperimentalSettings({battleHistory:true});
+  f.response('api_req_map/start',{api_no:1},{api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1});
+  const run=history.recorder.run;assert(run);await f.ready();
+  const tx=f.begin();tx.options.validate=async(mod,restoring)=>{
+    if(restoring)return;
+    f.service.experimentalSettings.battleHistory=false;
+    f.service.activate=()=>{throw Error('activation failed');};
+  };
+  await assert.rejects(tx.run(),/activation failed/);assert(tx.report.rollback);tx.release();await f.ready();
+  assert.equal(f.service.getExperimentalSettings().battleHistory,true);assert.equal(history.recorder.run,run);
+  f.response('api_req_sortie/battle',{api_deck_id:1});assert.deepEqual(run.nodes[0].phases,['day']);
+});
+
 test('local history observes verified events once with MCP off and drops pending state across proof gaps',async t=>{
   const f=await host(t),session=f.service.observations,history=session.battleHistory;
+  f.service.setExperimentalSettings({battleHistory:true});
   const requests=t.mock.method(history,'observeRequest'),responses=t.mock.method(history,'observe'),reset=t.mock.method(history,'resetSession');
   const start=()=>f.emit('game.request','api_req_map/start',{api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1});
   assert.equal(session.battleMonitoring,false);
@@ -315,6 +359,7 @@ test('local history observes verified events once with MCP off and drops pending
 
 test('a verified sortie drains to its own archive on unload without MCP or a second listener',async t=>{
   const f=await host(t),session=f.service.observations,history=session.battleHistory;
+  f.service.setExperimentalSettings({battleHistory:true});
   const {BattleArchive}=require('../../src/infrastructure/persistence/battle_archive');
   const post={api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1};
   f.emit('game.request','api_req_map/start',post);f.response('api_req_map/start',{api_no:1},post);
@@ -334,6 +379,7 @@ test('a verified sortie drains to its own archive on unload without MCP or a sec
 
 test('history faults do not interrupt later observers, leak response data or invalidate the shared session',async t=>{
   const f=await host(t),session=f.service.observations,logs=[];
+  f.service.setExperimentalSettings({battleHistory:true});
   session.diagnostics.write=message=>logs.push(message);
   const fail=()=>{throw Error('private payload');};
   for(const method of ['observeRequest','observe','resetSession'])t.mock.method(session.battleHistory,method,fail);
@@ -353,6 +399,7 @@ test('history writes use the passive gate, suppress paused notifications and dra
     dispose(){this.disposed=true;}
   }
   const f=await host(t,{historyType:History}),session=f.service.observations,history=session.battleHistory,gate=f.running.getUpdateGate();
+  f.service.setExperimentalSettings({battleHistory:true});
   f.service.subscribe(event=>{if(event.type==='battleHistory')notifications.push(event.type);});
   assert.equal(history.getCacheLimit(),f.service.computationSettings.cacheLimitMiB*1024**2);
   const tx=f.begin();f.response('api_req_sortie/battle');tx.release();assert.deepEqual(notifications,[]);
@@ -519,6 +566,7 @@ for(const rollback of [false,true])test(`schema 3 to 4 ${rollback?'drains histor
 
 test('schema 4 to 4 keeps the same battle history, cursor and sortie across detach, preview and activation',async t=>{
   const f=await host(t),session=f.service.observations,journal=session.battleEvents,history=session.battleHistory;
+  f.service.setExperimentalSettings({battleHistory:true});
   const observed=t.mock.method(history,'observe');
   assert(f.service.setMcpEnabled(true));
   f.response('api_req_map/start',{api_no:1},{api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1});

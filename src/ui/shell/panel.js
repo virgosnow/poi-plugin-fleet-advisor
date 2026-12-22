@@ -71,13 +71,18 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     const [experimentalSettings,setExperimentalSettings]=React.useState(()=>getController()?.getExperimentalSettings?.()||experimentalSettingsConfig.normalize());
     const [sauryUiEnabled,setSauryUiEnabled]=React.useState(()=>getController()?.getSauryUiEnabled?.()===true);
     const [narrowPanes,setNarrowPanes]=React.useState({});
+    const historyEnabled=experimentalSettings.battleHistory===true;
     const [battleWarning,setBattleWarning]=React.useState(null);
     React.useEffect(()=>{
+      if(!historyEnabled){
+        if(mode==='battles')setMode('manual');
+        return;
+      }
       if(updating||busy||externalJob)return;
       const service=getController();
       const refresh=()=>setBattleWarning(service?.getBattleWarning?.()||null);
       refresh();return service?.subscribe?.(event=>{if(event?.type==='battleHistory')refresh();});
-    },[updating,busy,!!externalJob]);
+    },[historyEnabled,mode,updating,busy,!!externalJob]);
     const copyMcpAddress=work(async text=>{
       if(!await copyText(tooltipRoot.current?.ownerDocument,text))return;
       setMcpCopied(true);setTimeout(()=>setMcpCopied(false),2500);
@@ -273,11 +278,11 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
           h('button',{key:value,type:'button',className:'paa-mode-tab','aria-pressed':mode===value,disabled:busy||!!externalJob,
             onClick:()=>{setMode(value);if(mode!=='settings'&&!['error','success','stopped'].includes(status.state))reset();}},t(label),
             h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,focusable:false},h('path',{d:icon})))),
-        h('div',{className:'paa-battle-tools'},
+        ...(historyEnabled?[h('div',{className:'paa-battle-tools'},
           h('button',{type:'button','aria-label':battleText('title'),'data-tooltip':battleText(battleWarning||'title'),'aria-pressed':mode==='battles',disabled:running,onClick:()=>setMode('battles')},
             h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
-              h('path',{d:'M3 4v5h5M3 9a9 9 0 1 1 1 8M12 7v5l3 2'})),h('span',null,battleText('tab')),
-            battleWarning?h('b',{role:'alert',className:'paa-error','aria-label':battleText(battleWarning)},'!'):null)),
+              h('path',{d:'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 17v-3m4 3v-6m4 6v-4'})),h('span',null,battleText('tab')),
+            battleWarning?h('b',{role:'alert',className:'paa-error','aria-label':battleText(battleWarning)},'!'):null))]:[]),
         h('div',{className:'paa-settings-tools',role:'group','aria-label':t('设置操作'),'data-expanded':mode==='settings'},
         h('button',{type:'button',className:'paa-settings-toggle','aria-label':t('设置'),'data-tooltip':t('设置'),'aria-pressed':mode==='settings',disabled:busy||!!externalJob,onClick:()=>setMode('settings')},
           h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
@@ -295,7 +300,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       ...['normal','practice','expedition','manual'].map(kind=>{
         const key=`${kind}:${draftEpoch}`,visible=mode===kind;
         const page=h(kind==='manual'?CurrentFleet:kind==='practice'?PracticePage:Workbench,{
-          key,kind,locale,...(kind==='normal'?{sauryUiEnabled}:{}),automaticFilters:recommendationFilters[kind],automaticOperations:experimentalSettings.automaticOperations,
+          key,kind,locale,...(kind==='normal'?{sauryUiEnabled,historyEnabled}:{}),automaticFilters:recommendationFilters[kind],automaticOperations:experimentalSettings.automaticOperations,
           hidden:!visible,busy:running,stopping,onStop:stop,stopButtonRef:stopButtons[kind],operationFeedback:visible&&!floatingFeedback?feedback:null,
           executionPlan:busy?executionPlan.current:null,onNavigateQuest:navigateQuest,...(kind!=='manual'?{
             onApply:(candidate,options)=>action(true,M.format(candidate),options),navigationIntent:questNavigation?.kind===kind?questNavigation:null
@@ -303,7 +308,7 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
         });
         return activity?h(activity.Provider,{key,value:visible&&!running&&!updating},page):page;
       }),
-      h(BattleHistory,{active:mode==='battles'&&!running&&!updating}),
+      historyEnabled?h(BattleHistory,{active:mode==='battles'&&!running&&!updating}):null,
       h('section',{className:'paa-settings-page',hidden:mode!=='settings','aria-label':t('设置面板')},
       h('section',{className:'paa-settings-card'},h('div',{className:'paa-settings-row'},
         h('label',{className:'paa-settings-label',htmlFor:'paa-language'},t('语言')),
@@ -324,7 +329,8 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
               try{setSauryUiEnabled(getController().setSauryUiEnabled(!sauryUiEnabled));reportSetting('saury','success',t('已保存'));}
               catch(e){reportSetting('saury','error',e.message);}}},
             h('span',{className:'paa-switch-track','aria-hidden':true},h('span',{className:'paa-switch-knob'})),h('span',{className:'paa-switch-label'},t(sauryUiEnabled?'已开启':'已关闭'))),settingFeedback(React,settingsFeedbacks.saury))),
-        statuses:{automaticOperations:settingsFeedbacks['experimental.automaticOperations'],operationWaitMs:settingsFeedbacks['experimental.operationWaitMs']},onChange:value=>{
+        statuses:{automaticOperations:settingsFeedbacks['experimental.automaticOperations'],operationWaitMs:settingsFeedbacks['experimental.operationWaitMs'],
+          battleHistory:settingsFeedbacks['experimental.battleHistory']},onChange:value=>{
         const target='experimental.'+Object.keys(value)[0];
         try{setExperimentalSettings(getController().setExperimentalSettings(value));reportSetting(target,'success',t('已保存'));}
         catch(e){reportSetting(target,'error',e.message);}

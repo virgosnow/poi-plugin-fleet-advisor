@@ -1,5 +1,6 @@
 'use strict';
 require('../shared_catalog');
+require('../battles/catalog');
 const i18n=require('../../shared/i18n');
 const {OPERATION_WAITS,normalize}=require('../../config/experimental_settings');
 module.exports=React=>{
@@ -28,6 +29,6 @@ module.exports=React=>{
               }}),
             h('div',{className:'paa-operation-wait-ticks','aria-hidden':true},...OPERATION_WAITS.map(ms=>h('span',{key:ms,'data-selected':String(ms===waitMs)},t('{seconds} 秒',{seconds:ms/1000}))))),
             feedback(React,statuses.operationWaitMs)))),
-      mcpControls,extraControls);
+      option('battleHistory','battle.experiment','battle.help'),mcpControls,extraControls);
   };
 };

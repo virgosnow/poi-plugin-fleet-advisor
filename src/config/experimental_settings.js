@@ -1,7 +1,7 @@
 'use strict';
 const OPERATION_WAITS=Object.freeze([0,300,800]);
-const DEFAULTS=Object.freeze({automaticOperations:false,performanceDebug:false,operationWaitMs:0,recognitionMode:'controls'});
-const normalize=value=>({...Object.fromEntries(['automaticOperations','performanceDebug'].map(key=>[key,value?.[key]===true])),
+const DEFAULTS=Object.freeze({automaticOperations:false,performanceDebug:false,battleHistory:false,operationWaitMs:0,recognitionMode:'controls'});
+const normalize=value=>({...Object.fromEntries(['automaticOperations','performanceDebug','battleHistory'].map(key=>[key,value?.[key]===true])),
   operationWaitMs:OPERATION_WAITS.includes(value?.operationWaitMs)?value.operationWaitMs:DEFAULTS.operationWaitMs,
   recognitionMode:['controls','image'].includes(value?.recognitionMode)?value.recognitionMode:DEFAULTS.recognitionMode});
 function validate(value){

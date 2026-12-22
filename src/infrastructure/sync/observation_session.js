@@ -12,6 +12,9 @@ const path=require('node:path');
 // and serial write queues stay together; no raw response is persisted here.
 const {schema}=require('./observation_protocol.json');
 const {prepareMigration}=require('./observation_migration');
+// Bound to the active observer implementation, not the replaceable owner.
+// Detaching for a hot update must not interrupt an opted-in sortie.
+const recordingHistory=new WeakSet();
 const unknownPractice=Object.freeze({known:false,opponents:Object.freeze([]),revision:0});
 function readOperations(session){
   return {enter:()=>session.gate.enter('background_read'),track:op=>session.gate.track(op,'background_read')};
@@ -78,14 +81,19 @@ class ObservationSession{
     session.commitObservers=()=>{
       if(session.gate!==gate||!gate.isHeld||session.writes.active)throw Error('Observation writes still pending');
       const revert=migrate(ObservationSession.prototype,readStore,readOperations(session),historyOptions(writeOperations(session)));
+      // A replacement is attached using the previous implementation. Only
+      // switch policy at commit, preserving the prior state on rollback.
+      const previous=recordingHistory.has(session);
+      session.setHistoryRecording(session.owner.experimentalSettings?.battleHistory);
       delete session.commitObservers;
-      return revert;
+      return ()=>{session.setHistoryRecording(previous);revert();};
     };
     return session;
   }
   attach(service){
     if(this.owner)throw Error('Observation session already has an owner');
     this.owner=service;
+    if(!this.commitObservers)this.setHistoryRecording(service.experimentalSettings?.battleHistory);
     this.setBattleMonitoring(service.mcpEnabled);
     this.limit=service.computationSettings?.cacheLimitMiB??this.limit;
   }
@@ -113,11 +121,14 @@ class ObservationSession{
     if(this.observedSession&&this.observedSession!==context.sessionKey)this.reset();
     this.observedSession=context.sessionKey;
   }
+  setHistoryRecording(enabled){
+    if(enabled===true)recordingHistory.add(this);else recordingHistory.delete(this);
+  }
   resetBattleHistory(){
     try{this.battleHistory?.resetSession();}catch(_){this.diagnostics.report('battle_event_failed');}
   }
   historyProof(verified,reset=false){
-    if(!this.battleHistory)return;
+    if(!this.battleHistory||!recordingHistory.has(this))return;
     // A service read can bind the history before the first verified tick.
     const changed=this.historyVerified!==verified||(!verified&&!!this.battleHistory.key);
     this.historyVerified=verified;
@@ -127,7 +138,7 @@ class ObservationSession{
   observeBattleHistory(method,detail,store,prior){
     // Only departure needs the synchronized airbase overlay. Identity was
     // checked against the raw store before any view was constructed.
-    if(!this.battleHistory||!this.historyVerified)return;
+    if(!this.battleHistory||!recordingHistory.has(this)||!this.historyVerified)return;
     try{
       const start=String(detail?.path||'').split('?')[0]==='/kcsapi/api_req_map/start';
       this.battleHistory[method](detail,start?prior:store);
