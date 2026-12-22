@@ -196,7 +196,8 @@ function guideReady(policy,area,phase,store,scheme,rows,route,profile,{verifyOpe
   const escorts=aswEscortIds(store,scheme.ships,aswEscortLimit(profile,store),profile);
   // The seed budget ranks by panel ASW. A newly equipped automatic opener
   // can displace another real opener without invalidating its two-piece kit.
-  const escort=entry=>escorts.has(entry.id)||verifyOpeners&&profile.counts?.asw?.maximum>0&&
+  const escort=entry=>escorts.has(entry.id)||verifyOpeners&&
+    (profile.counts?.asw?.maximum>0||profile.counts?.mixedAsw?.maximum>0)&&
     aswCombat.reading(store,entry).opening===true;
   const armed=minimum=>destroyers.every((entry,i)=>guns[i]>=minimum||escort(entry)&&
     aswCombat.requiresAswPackages(profile)&&entry.slots.filter(id=>aswCombat.isAswWeapon(

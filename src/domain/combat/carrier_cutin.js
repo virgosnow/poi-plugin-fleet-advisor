@@ -6,6 +6,7 @@ const {airPower}=require('../fleet/fleet_metrics');
 const {routeAirReference,estimateRouteAir}=require('../routes/route_air');
 const jets=require('./jet_aviation');
 const coefficients={...Object.fromEntries(Object.entries(jets.CI).map(([k,v])=>[k,v.observationConstant])),FBA:125,BBA:140,BA:155};
+const multipliers={...Object.fromEntries(Object.entries(jets.CI).map(([k,v])=>[k,v.multiplier])),FBA:1.25,BBA:1.2,BA:1.15};
 const value=v=>{const n=Array.isArray(v)?v[0]:v;return n==null||n===''||!Number.isFinite(Number(n))?null:Number(n);};
 const ids=s=>(s.slots||[]).concat(s.ex).filter(id=>id>0);
 const raw=e=>value(e.master?.api_saku??0);
@@ -89,9 +90,20 @@ function read(context,target,flagship,modes,{blocked=false,uncertain=false,const
   }
   return {rates,route,reason,detail:lines.join('\n')};
 }
+// Only the recipe depends on surviving planes. Keep raw equipment LoS and
+// the pre-cap carrier attack from the projected loadout, not the badge power.
+function liveReading(context,target,flagship,alive){
+  const types=[];
+  for(const [slot,id] of target.after.slots.entries()){
+    const item=target.items.find(e=>e.id===id);
+    if(item&&Number(item.master?.api_type?.[0])!==21&&alive(slot,item))types.push(item.type);
+  }
+  const modes=jets.carrierModes(types);
+  if(!modes.length)return null;
+  return {ci:read(context,target,flagship,modes),attacks:modes.map(id=>({id,multiplier:multipliers[id],hits:1}))};
+}
 function attackPowers(target,store,modes){
   const attack=require('./attack_power'),base=attack.fireBase(target,store),blue=combatBonuses(store,target);
-  const multipliers={...Object.fromEntries(Object.entries(jets.CI).map(([k,v])=>[k,v.multiplier])),FBA:1.25,BBA:1.2,BA:1.15};
   const aircraft=target.items.filter(e=>[7,8,57,58].includes(e.type)&&target.after.slots.includes(e.id));
   const torpedo=aircraft.reduce((n,e)=>n+Number(e.master.api_raig||0),0)+blue.torpedo;
   const bomb=aircraft.reduce((n,e)=>n+Number(e.master.api_baku||0),0)+blue.bomber;
@@ -99,4 +111,4 @@ function attackPowers(target,store,modes){
   return {basePower:power,rows:modes.map(label=>({label,hits:1,power:power===null?null:Math.floor(power*multipliers[label])})),
     reasons:[...new Set([...base.reasons,...blue.reasons])]};
 }
-module.exports={createContext,read,attackPowers};
+module.exports={createContext,read,liveReading,attackPowers};

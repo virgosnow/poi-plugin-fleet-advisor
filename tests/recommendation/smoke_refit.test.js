@@ -208,3 +208,67 @@ test('6-3 one-click and fixed refit both compare a third opener for Bq2+Bq4, not
   }
   assert.equal(reviews.length,6);
 });
+
+function mixedMock(t,settings={}){
+  const reviews=[];
+  function result({report:{scheme},samples,option}){
+    const fitted=scheme.ships.some(e=>e.slots.includes(111)&&e.slots.includes(112));
+    const scale=samples/64,visits=(fitted?settings.visits??48:48)*scale;
+    const target={id:option.nodes.at(-1),visits,sVictories:(fitted?settings.wins??26:20)*scale,aOrBetter:32*scale,flagshipSunk:30*scale};
+    if(settings.encounters)target.encounters=[{...target,share:1,enemyIds:[1,2],enemyFormation:'単縦',
+      residualSubmarine:6*scale,threeOrMoreSevere:2*scale}];
+    return {status:'estimated',diagnostics:{journeys:{samples,completed:visits},nodes:[],target}};
+  }
+  t.mock.method(assessment,'assessComparison',result);
+  t.mock.method(assessment,'assessVictorySeeds',(input,seeds)=>{
+    reviews.push({input,seeds});return seeds.map(()=>result(input));
+  });
+  return reviews;
+}
+
+test('late mixed S review works with existing smoke and no hotspot, on the winning dispatch, without stale encounter risk',t=>{
+  const args=setup(),{base}=args,settings={},reviews=mixedMock(t,settings);
+  base.scheme.ships[5].slots=[111,113,527,115];
+  args.heldSlots.push({id:6,keep:{0:true,1:true}});
+  const bases=[{targets:['P','S']}];
+  base.questPlan={...args.goal,samples:2048,winRate:20/64,arrivalRate:48/64,proposal:{bases},
+    encounterRisk:{old:true},targets:[['P','S']],comparisons:[]};
+  const before=structuredClone(base),winner=compareRouteDefense(args);
+  assert.deepEqual(base,before);assert.deepEqual(winner.scheme.ships[5].slots,[111,113,527,112]);
+  assert.equal(winner.questPlan.name,'boss-asw');assert.equal(winner.questPlan.winRate,26/64);
+  assert(!('encounterRisk' in winner.questPlan));assert(!('encounterRisk' in winner.questPlan.comparisons.at(-1)));
+  assert.equal(reviews.length,1);assert.deepEqual(reviews[0].seeds,victorySeeds(32));assert.equal(reviews[0].input.landBases,bases);
+  const prior=winner.questPlan.comparisons.at(-1);base.questPlan.comparisons=[prior];
+  assert.equal(compareRouteDefense(args),base);assert.equal(reviews.length,1);
+  base.questPlan.comparisons=[{...prior,ships:base.scheme.ships,winRate:27/64}];
+  assert.equal(compareRouteDefense(args),base);
+  base.questPlan.comparisons[0].targets=[['S','S']];settings.encounters=true;
+  const fresh=compareRouteDefense(args).questPlan;
+  assert.equal(fresh.encounterRisk.rows[0].weightedVisits,48*32);
+  assert.equal(fresh.encounterRisk.rows[0].residualSubmarineRate,6/48);
+  assert.equal(fresh.comparisons.at(-1).encounterRisk,fresh.encounterRisk);assert.equal(reviews.length,3);
+  settings.visits=47;assert.equal(compareRouteDefense(args),base);
+  settings.visits=48;delete base.questPlan;
+  const fixed=compareRouteDefense(args);assert.deepEqual(fixed.scheme.ships[5].slots,[111,113,527,112]);
+  assert(!fixed.questPlan);assert.deepEqual(reviews.at(-1).seeds,victorySeeds(16));
+  args.goal.rank='A';assert.equal(compareRouteDefense(args),base);
+});
+
+test('fixed 4-4 refit distinguishes S from By4 A-rank even when no pure-ASW hotspot or smoke gear exists',t=>{
+  const store=fixture(),reviews=mixedMock(t),area='4-4',routeKey='A>E>I>K';
+  [5,5,5,3,2,2].forEach((type,i)=>Object.assign(store.const.$ships[i+1],{api_stype:type,api_name:'测试舰'+i}));
+  store.info.equips[116]={api_id:116,api_slotitem_id:115,api_level:0};store.const.$equips[115].api_houg=20;
+  delete store.info.equips[527];delete store.info.equips[528];
+  const scheme={fleet:1,ships:[1,2,3,4,5,6].map(id=>({id,slots:id===4?[113,115,116,-1]:[-1,-1,-1,-1],ex:-1}))};
+  const heldSlots=scheme.ships.map(e=>({...e,pin:true,keep:e.id===4?{0:true,3:true}:{0:true,1:true,2:true,3:true}}));
+  // The two held sonars already meet the ordinary seed escort budget.
+  for(const id of [5,6]){
+    store.info.ships[id].api_taisen=[98,130];
+    store.info.equips[id+120]={api_id:id+120,api_slotitem_id:111,api_level:0};heldSlots[id-1].slots[0]=id+120;
+  }
+  const args={scheme,area,routeKey,heldSlots};
+  const a=recommendNormalEquipment(store,{...args,refitQuestCodes:['By4']});
+  assert.deepEqual(a.scheme.ships[3].slots,[113,115,116,-1]);assert.equal(reviews.length,0);
+  const s=recommendNormalEquipment(store,args);
+  assert.deepEqual(s.scheme.ships[3].slots,[113,111,112,-1]);assert.equal(reviews.length,2);
+});

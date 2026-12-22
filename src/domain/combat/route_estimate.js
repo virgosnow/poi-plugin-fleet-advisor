@@ -14,6 +14,8 @@ const smoke=require('./smoke');
 const smokePlanning=require('./smoke_planning');
 const {snapshotMemo}=require('../fleet/equipment_planner');
 const spotting=require('./day_spotting');
+const carrierCI=require('./carrier_cutin');
+const jets=require('./jet_aviation');
 const landBase=require('./land_base');
 const air=require('./combat_air_asw');
 const {buildGroundAttack}=require('./combat_ground');
@@ -97,21 +99,44 @@ function transportExit(map,path){
   const from=path.at(-2),rules=routeData.getRoute(map.area);
   return rules.terminalNodes.includes('N')&&rules.fixedEdges?.[from]==='N'?from:null;
 }
+// Compute both sets of conditional rolls once. The sampled formation, jet
+// strike and land-base waves decide which set (if any) is used in battle.
+function dayOptions(store,targets,losses,context,departure,warning){
+  return targets.map((target,i)=>{
+    const carrier=[7,11,18].includes(Number(target.master.api_stype));
+    if(carrier&&!departure||!carrier&&!spotting.supportsShipType(target.master.api_stype))return null;
+    const alive=(slot,item)=>{
+      const count=losses[i]?.slots?.[slot];
+      if(!departure)return Array.isArray(count)?(count[0]+count[1])/2>=1:(count??target.master.api_maxeq?.[slot])>0;
+      if(Array.isArray(count))return Math.round((count[0]+count[1])/2)>0;
+      if(Number.isInteger(count))return count>0;
+      // Ordinary route reports omit pure fighters and recon. Proportional
+      // loss alone cannot empty a positive fighter slot; no AA roll applies.
+      if(![6,10,56].includes(item.type))return false;
+      const planes=departure?.slots?.find(s=>s.shipId===target.id&&s.slot===slot)?.planes;
+      if(planes)return planes[1]>0;
+      const observed=target.before.slots[slot]===item.id?target.ship.api_onslot?.[slot]:null;
+      return (observed??target.master.api_maxeq?.[slot])>0;
+    };
+    let reading;
+    if(carrier)reading=carrierCI.liveReading(context,target,i===0,alive);
+    else if(target.items.some(item=>{
+      if(![10,11].includes(item.type))return false;
+      const slot=target.after.slots.indexOf(item.id);return slot>=0&&alive(slot,item);
+    }))reading=spotting.read(target,store,i===0,context);
+    if(!reading?.attacks.length)return null;
+    if(reading.ci.reason){warning?.(`${carrier?'战爆联合':'弹着'}未计入：${reading.ci.reason}`);return null;}
+    const modes=state=>reading.attacks.map((mode,k)=>({...mode,chance:reading.ci.rates[state].rows[k].chance}))
+      .filter(mode=>Number.isFinite(mode.chance));
+    return {superiority:modes('superiority'),supremacy:modes('supremacy')};
+  });
+}
+// Legacy single-state gun spotting for callers without a sampled formation.
 function spottingAtNode(store,targets,losses,step,context){
   const power=step?.before&&Number.isFinite(step.before.min)&&Number.isFinite(step.before.max)?(step.before.min+step.before.max)/2:null;
   const state=power!==null&&step.required?(power>=step.required.supremacy?'supremacy':power>=step.required.superiority?'superiority':null):null;
   if(!state)return null;
-  return targets.map((target,i)=>{
-    if(!spotting.supportsShipType(target.master.api_stype))return null;
-    const planes=target.after.slots.map((id,slot)=>({item:target.items.find(item=>item.id===id),slot})).filter(row=>[10,11].includes(row.item?.type));
-    if(!planes.some(row=>{
-      const count=losses[i]?.slots?.[row.slot];
-      return Array.isArray(count)?(count[0]+count[1])/2>=1:Number.isFinite(count)?count>=1:Number(target.master.api_maxeq?.[row.slot])>0;
-    }))return null;
-    const reading=spotting.read(target,store,i===0,context);
-    const rates=reading.ci?.rates?.[state]?.rows||[];
-    return reading.attacks.map((mode,k)=>({...mode,chance:rates[k]?.chance})).filter(mode=>Number.isFinite(mode.chance));
-  });
+  return dayOptions(store,targets,losses,context).map(row=>row?.[state]??null);
 }
 function friendlyNightContact(contact,step,{openingNight=false}={}){
   if(!contact?.candidates?.length)return null;
@@ -336,7 +361,13 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   },0);
   candidates.sort((a,b)=>pathScore(b)-pathScore(a)||a.index-b.index);
   const chosen=candidates[0],reference=withLandBases(store,routeAirReference(route||{},profile.area,{...profile,encounterStage}),landBases,profile.area);
-  const airEstimate=estimateRouteAir(airPower,reference);
+  const metrics=require('../fleet/fleet_metrics');
+  const projected=scheme.ships.map(entry=>metrics.projectShip(store,entry.id,{slots:entry.slots,ex:entry.ex}));
+  const hasJets=projected.some(target=>target.items.some(item=>jets.isJet(item.type)));
+  // Some direct forecast callers do not supply a fleet report. Derive the
+  // same instance counts rather than inventing a full carrier load.
+  const departure=airPower??(hasJets||fleet.some(ship=>ship.armedCarrier)?metrics.airPower(store,projected):null);
+  const airEstimate=estimateRouteAir(departure,reference);
   const map=routeData.getEncounter(profile.area);
   const special=battle.deriveFleetSpecial(store,scheme.ships);
   const specialReady=special.status!=='unknown'&&special.available===true;
@@ -344,8 +375,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   // Keep the once-per-sortie salvo for S, including on the two-night route.
   const reserveSalvo=profile.area==='5-5'&&chosen.path.nodes.at(-1)==='S'&&profile.targetNodes?.includes('S');
   const nightContact=require('./practice_night_contact').friendly(store,scheme);
-  const projected=scheme.ships.map(entry=>require('../fleet/fleet_metrics').projectShip(store,entry.id,{slots:entry.slots,ex:entry.ex}));
-  const observation=require('./carrier_cutin').createContext(store,projected,profile,{airReference:reference,airEstimate});
+  const observation=carrierCI.createContext(store,projected,profile,{airReference:reference,airEstimate});
   // Rate terms are shared; actual air state is selected independently at each
   // node below. Avoid a second route-wide UI classification inside each read.
   observation.route=()=>null;
@@ -365,25 +395,37 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     const fail=reason=>{const result={reason};byFormation.set(formation,result);return result;};
     const key=`${pathIndex}:${node.id}`;let inputs=nodeInputs.get(key);
     if(!inputs){
+      const pathAir=airEstimate?.paths?.[pathIndex],step=pathAir?.steps?.find(row=>row.node===node.id&&row.round===1);
+      const warn=reason=>preflightAssumptions.add(`${node.id} 点：${reason}`);
       const losses=scheme.ships.map(entry=>air.aircraftAfterNode(reference,airEstimate,
         {pathIndex,nodeId:node.id,shipId:entry.id}));
+      // Missing interception data cannot restore a known empty departure slot.
+      for(const slot of departure?.slots||[])if(slot.planes?.[1]===0){
+        const i=projected.findIndex(t=>t.id===slot.shipId);
+        if(i>=0)losses[i].slots[slot.slot]=0;
+      }
+      const jetStage=step?.jetAssault;
+      const jetLossUnknown=jetStage?.attacks?.length&&reference.nodes.find(row=>row.id===node.id)?.antiAir?.status!=='known';
+      if(hasJets&&(!step||jetLossUnknown)&&jets.applicable(node))warn(`${pathAir?.reason||airEstimate.reason||'喷式强袭资料不足'}，未计喷式强袭伤害`);
+      const ownJet=jetLossUnknown?null:air.routeJetAttacks(projected,jetStage,warn);
       const ownAir=scheme.ships.map((entry,i)=>air.deriveFriendlyAir(store,entry,
-        {slotRemaining:losses[i].status==='estimated'?losses[i].slots:undefined,nodeKind:node.kind,
+        {slotRemaining:losses[i].slots,nodeKind:node.kind,jetStageKnown:!!jetStage,
           aviationAsw:fleet[i].asw?.mode==='air'}));
       const secondLosses=node.kind==='aerialCombat'?scheme.ships.map(entry=>air.aircraftAfterNode(reference,airEstimate,
         {pathIndex,nodeId:node.id,round:2,shipId:entry.id})):null;
       // With missing second-round attrition, reuse the first round explicitly;
       // do not treat a guessed zero-to-full range as a second observation.
       const ownAirSecond=secondLosses?.every(loss=>loss.status==='estimated')?scheme.ships.map((entry,i)=>
-        air.deriveFriendlyAir(store,entry,{slotRemaining:secondLosses[i].slots,nodeKind:node.kind})):undefined;
+        air.deriveFriendlyAir(store,entry,{slotRemaining:secondLosses[i].slots,nodeKind:node.kind,jetStageKnown:!!jetStage})):undefined;
       const includeNight=node.kind==='battle'&&Array.isArray(map.bossNodes)&&map.bossNodes.includes(node.id);
       const ownNight=includeNight||node.kind==='nightBattle'?scheme.ships.map((entry,i)=>battle.deriveOwnNight(store,entry,
         {flagship:i===0,slotRemaining:losses[i].status==='estimated'?losses[i].slots:undefined})):undefined;
-      const step=airEstimate?.paths?.[pathIndex]?.steps?.find(row=>row.node===node.id&&row.round===1);
-      const ownSpotting=spottingAtNode(store,projected,losses,step,observation);
-      inputs={losses,ownAir,ownAirSecond,includeNight,ownNight,ownSpotting,step,groundCache:new Map()};nodeInputs.set(key,inputs);
+      if(node.kind==='battle'&&fleet.some((ship,i)=>[7,11,18].includes(ship.stype)&&ship.armedCarrier&&losses[i].status!=='estimated'))
+        warn('空母残机或制空资料不足，未计战爆联合');
+      const ownDay=node.kind==='battle'&&step?dayOptions(store,projected,losses,observation,departure,warn):null;
+      inputs={losses,ownAir,ownAirSecond,ownJet,includeNight,ownNight,ownDay,step,groundCache:new Map()};nodeInputs.set(key,inputs);
     }
-    const {losses,ownAir,ownAirSecond,includeNight,ownNight,ownSpotting,step,groundCache}=inputs;
+    const {losses,ownAir,ownAirSecond,ownJet,includeNight,ownNight,ownDay,step,groundCache}=inputs;
     if(ownAir.some(reading=>reading.status==='unknown')||ownAirSecond?.some(reading=>reading.status==='unknown'))return fail('己方航空装备资料不足');
     if(ownNight?.some(reading=>reading.status==='unknown'))return fail('夜战攻击资料不足');
     const allEnemies=formation.ships.concat(formation.escort),enemyAir=allEnemies.map(enemy=>enemyAirFor(node,enemy));
@@ -404,22 +446,27 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
         return groundCache.get(cacheKey);
       });
     }):undefined;
+    const combined=formation.escort.length>0;
+    const ownSpotting=combined?spottingAtNode(store,projected,losses,step,observation):null;
     const prep=battle.prepareBattle(fleet,formation.ships,{kind:node.kind,area:profile.area,nodeId:node.id,projected,
       escort:formation.escort,enemyFormation:enemyFormation(formation,fleet,node.kind),ownAir,ownAirSecond,enemyAir,ownNight,ownSpotting,hitModel:'route',includeNight,ground,
       ...(['aerialRaid','aerialCombat'].includes(node.kind)?{ownFormation:airFormation(fleet.length)}:
         specialReady&&(!reserveSalvo||node.id==='S')&&!ground&&['battle','nightBattle'].includes(node.kind)&&allEnemies.some(e=>e.kind==='surface')?
           {special,ownFormation:special.formation}:{})});
-    // Resolve per-formation aircraft only where enemy day specials can occur.
-    // Unknown identities/slots leave the special unmodelled, not guaranteed
-    // absent. Engine comments retain this approximation without extra UI copy.
+    if(!combined&&ownJet&&allEnemies.some(e=>e.kind!=='submarine'))prep.ownJet=ownJet;
+    // Resolve a formation for either side's day attacks. The node's maximum
+    // enemy FP is not the air power of the sampled fleet after base strikes.
+    const friendlyDay=!combined&&ownDay?.some(Boolean)&&allEnemies.some(e=>e.kind==='surface');
     let formationSlots;
     const enemyDay=require('./enemy_air_combat');
-    if(node.kind==='battle'&&allEnemies.some(enemy=>enemyDay.enemyCapability(enemy.apiId)!==false)){
+    if(node.kind==='battle'&&(friendlyDay||allEnemies.some(enemy=>enemyDay.enemyCapability(enemy.apiId)!==false))){
       const model=require('./enemy_land_air');
       if(!landEnemyIndex)landEnemyIndex=model.equipmentIndex(store);
       formationSlots=model.formationSlots({enemyShips:formation.ships,escortFleet:{enemyShips:formation.escort}},landEnemyIndex);
-      if(formationSlots&&Number.isFinite(step?.before?.min)&&Number.isFinite(step?.before?.max))
+      if(formationSlots&&Number.isFinite(step?.before?.min)&&Number.isFinite(step?.before?.max)){
         prep.enemyDay={slots:formationSlots,ownAir:(step.before.min+step.before.max)/2};
+        if(friendlyDay)prep.ownDay=ownDay;
+      }else if(friendlyDay)preflightAssumptions.add(`${node.id} 点：敌我制空资料不足，未计我方弹着及战爆联合`);
     }
     if(prep.status!=='unknown'&&node.kind!=='nightBattle'&&launchingEnemyAir.some(r=>r.attacks?.length)){
       const steps=[1,...(node.kind==='aerialCombat'?[2]:[])].map(round=>
@@ -491,7 +538,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     '敌方普通昼炮命中项以100为基准计阵形与相克；敌方雷击按参考等级、运、装备命中，资料不足按100，未收录的固有雷击修正按0参考',
     '暴击按参考命中和可确认熟练度估算；空母低熟练度暴击率、航空触接及部分修正未完整计入',
     '索敌等仍未完整计入；敌舰固有雷击命中修正来自推测资料，实际命中可能不同',
-    '昼战弹着按节点制空和飞机存活范围中间值参考；装备回避蓝字及部分命中补正未计']);
+    '通常昼战弹着和战爆联合按敌编成及航空阶段后残机参考，我方残机取区间中值；装备回避蓝字及部分命中补正未计']);
   if(!_singleBranch&&candidates.length>1)warnings.add('分支参考概率不完整，暂按较危险分支估计');
   for(const reason of preflightAssumptions)warnings.add(reason);
   for(const node of evidence.nodes)for(const warning of node.sourceWarnings||[])warnings.add(`${node.id} 点：${warning}`);
@@ -631,6 +678,12 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
   // respectively and no friendly sinking for at least an A victory.
   const requiredForA=[null,1,1,2,2,3,4][targetBattle?.prep.foes.length];
   if(requiredForA)targetResults.aOrBetter=0;
+  // Only a sampled pool has an encounter mix. Keep unvisited variants too:
+  // zero visits is not evidence that a difficult formation never appears.
+  if(targetBattle?.distribution)targetResults.encounters=targetBattle.alternatives.map(({prep,count})=>({
+    enemyIds:prep.foes.map(foe=>foe.id),enemyFormation:prep.enemyFormation,share:count/targetBattle.distribution.total,
+    visits:0,sVictories:0,aOrBetter:0,flagshipSunk:0,residualSubmarine:0,threeOrMoreSevere:0
+  }));
   const objectiveIds=Array.isArray(objectiveEnemyIds)&&objectiveEnemyIds.length?new Set(objectiveEnemyIds):null;
   if(targetResults&&objectiveIds)targetResults.objective={seen:0,sunk:0,allSunk:0};
   if(targetResults&&objectiveEnemyGroups)targetResults.objectiveGroups=Object.fromEntries(
@@ -652,7 +705,14 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
     enrouteSevere.splice(0,enrouteSevere.length,...state.enrouteSevere);
   };
   const prior=checkpoints?.[pathKey];
-  if(prior?.ran===COMPARISON&&samples===FINAL)restore(JSON.parse(JSON.stringify(prior)));
+  if(prior?.ran===COMPARISON&&samples===FINAL){
+    // Never extend a pre-encounter checkpoint or assign its sums to a
+    // different draw order. Restore uses a private copy, including counters.
+    const pool=targetResults?.encounters,saved=prior.targetResults?.encounters;
+    if(!pool&&!saved||pool&&pool.length===saved?.length&&pool.every((row,i)=>
+      row.share===saved[i]?.share&&row.enemyFormation===saved[i].enemyFormation&&isDeepStrictEqual(row.enemyIds,saved[i].enemyIds)))
+      restore(JSON.parse(JSON.stringify(prior)));
+  }
   const initial=fleet.map(s=>s.initialHp);
   let limit=samples,backup=null,refinementTimedOut=false;
   for(let sample=ran;sample<limit;sample++){
@@ -699,8 +759,18 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
         targetProgress=hp.every(value=>value>0)?Math.max(0,Math.min(1,.7*flagship+.3*result.enemyLost)):0;
         targetResults.visits++;targetResults.sVictories+=Number(targetCleared);
         const needed=[null,1,1,2,2,3,4][activePrep.foes.length];
-        if(needed&&hp.every(value=>value>0)&&result.enemyHp.filter(value=>value===0).length>=needed)targetResults.aOrBetter++;
+        const aOrBetter=needed&&hp.every(value=>value>0)&&result.enemyHp.filter(value=>value===0).length>=needed;
+        if(aOrBetter)targetResults.aOrBetter++;
         targetResults.flagshipSunk+=Number(result.enemyHp[0]===0);
+        if(variant&&targetResults.encounters){
+          const encounter=targetResults.encounters[step.alternatives.indexOf(variant)];
+          encounter.visits++;encounter.sVictories+=Number(targetCleared);
+          if(aOrBetter)encounter.aOrBetter++;
+          encounter.flagshipSunk+=Number(result.enemyHp[0]===0);
+          // These outcomes can overlap victories; neither is a defeat rank.
+          if(activePrep.foes.some((foe,i)=>foe.submarine&&result.enemyHp[i]>0))encounter.residualSubmarine++;
+          if(result.severe&&hp.reduce((n,value,i)=>n+Number(value<=fleet[i].hp*.25),0)>=3)encounter.threeOrMoreSevere++;
+        }
         targetResults.severe+=Number(result.severe);
         targetResults.flagshipDamage+=flagship;targetResults.fleetDamage+=result.enemyLost;
         if(targetResults.objective){

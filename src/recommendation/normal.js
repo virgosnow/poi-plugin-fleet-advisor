@@ -30,7 +30,9 @@ const {encounterStage}=require('../domain/combat/encounter_stage');
 const aswCombat=require('../domain/combat/asw_combat');
 const {fitAswLoadouts}=require('./loadout/asw_fitting');
 const arrivalEscort=require('./loadout/arrival_escort');
-const {compareRouteDefense}=require('./loadout/smoke_refit');
+const {compareRouteDefense,safeDefenseFit}=require('./loadout/smoke_refit');
+const {mixedBoss,bossAswFits}=require('./loadout/boss_asw');
+const {balancedCoverLoadouts}=require('./loadout/carrier_cover');
 const selectionFilters=require('../config/recommendation_filters');
 const {routeAirReference}=require('../domain/routes/route_air');
 const {aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,oaswCapableNow,schemeOf,shipFamilyKey,stableHash,usableSlots}=require('./context');
@@ -1456,7 +1458,27 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       }
     }
   }
-  const victoryGoals=new Map(),reservedFits=new Map();
+  const victoryGoals=new Map(),reservedFits=new Map(),escortPilots=new Map();
+  function escortPilot(row,option,goal){
+    const profile=profileForRoute(area,row.route,routeProfilePaths(row.route,option));
+    if(!mixedBoss(store,profile,goal))return null;
+    const basis=bossVictory.routeBasis(row,option,goal.destination);
+    if(!basis)return null;
+    const stock=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
+    const hulls=row.scheme.ships.map(s=>ctx.byId.get(s.id));
+    const base={...row,scores:pathScores(row,option)};
+    for(const scheme of bossAswFits(store,row.scheme,stock,{profile,goal,heldSlots:args.heldSlots})){
+      const trial=evaluateCandidate(hulls,scheme,'asEquipped');
+      if(!validFor(trial,option)||!executable(trial)||row.guideSuitable&&!trial.guideSuitable&&
+        !guideReady(policy,area,phase,store,trial.scheme,hulls,trial.route,trial.profile,{verifyOpeners:true}))continue;
+      const fitted={...trial,scores:pathScores(trial,option)};
+      if(!safeDefenseFit(base,fitted,option,args.landBases)||
+        JSON.stringify(bossVictory.routeBasis(trial,option,goal.destination))!==JSON.stringify(basis))continue;
+      escortPilots.set(option.key,fitted);
+      return fitted;
+    }
+    return null;
+  }
   const rankedFor=option=>{
     const pool=option.resourceGoal?.kind==='reconNail'&&currentFleet?candidates.concat(currentFleet,equippedVariants):candidates;
     const paths=new Set(routePlans.optionPaths(option).map(p=>p.join('>')));
@@ -1512,7 +1534,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     }
     if(members.length===1){selected.push({option:search,...ranked});continue;}
     const goal=target==='boss'&&bossVictory.objective(quests,area,phase,search.nodes.at(-1));
-    const finalists=yield* chooseMembers(store,group,ranked.viable,executable,args,goal);
+    const finalists=yield* chooseMembers(store,group,ranked.viable,executable,args,goal,escortPilot);
     if(preferred&&!finalists.includes(preferred))selected.push({option:preferred,...rankedFor(preferred)});
     for(const option of finalists){
       selected.push({option,possible:ranked.possible.filter(row=>routePlans.fleetRequirementAssessment(row.route,option).eligible),
@@ -1615,7 +1637,17 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         bossVictory.objective(quests,area,option.phase||phase,destination);
       if(goal){
         victoryGoals.set(option.key,goal);
-        reservedFits.set(option.key,bossVictory.reserveFits(viable,item,executable));
+        const reserve=bossVictory.reserveFits(viable,item,executable);
+        // Keep one opening-torpedo and carrier alternative even if a pure
+        // air-power shortlist would discard its hulls before fitting escorts.
+        if(!yamatoQuest&&mixedBoss(store,profileForRoute(area,item.route,paths),goal)){
+          const opening=viable.filter(v=>v.scores.openingTorpedoCount>=2&&v.scores.carrierStrikeProxy>0)
+            .sort((a,b)=>b.scores.openingTorpedoProxy-a.scores.openingTorpedoProxy||
+              b.scores.carrierStrikeProxy-a.scores.carrierStrikeProxy).find(executable);
+          if(opening&&bossVictory.fitKey(opening.scheme)!==bossVictory.fitKey(item.scheme))
+            reserve.push({name:'mixed-opening',scheme:opening.scheme});
+        }
+        reservedFits.set(option.key,reserve);
       }
     }
     if(item)return {key:option.key,item:{...item,...(combatWinner?{finished:combatWinner.fitted}:{}),
@@ -1749,6 +1781,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       const yamato=yamatoQuest;
       const finalists=[{name:'search',row}];
       const questMatches=quests.length?createQuestChecker(store,quests):null;
+      const mixed=!yamato&&mixedBoss(store,row.profile,goal);
       const checked=new Map();
       function check(scheme){
         if(checked.has(scheme))return checked.get(scheme);
@@ -1758,7 +1791,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           trial=evaluateCandidate(hulls,scheme,'asEquipped');
           if(!validFor(trial,option)||option.adaptivePlan&&!bossVictory.routeBasis(trial,option,goal.destination)||
             hasRedundantCargo(store,trial,option,args.heldSlots,questMatches)||
-            !executable(trial)||!yamato&&item.guideSuitable&&!trial.guideSuitable||
+            !executable(trial)||!yamato&&item.guideSuitable&&!trial.guideSuitable&&
+              !(mixed&&guideReady(policy,area,phase,store,trial.scheme,hulls,trial.route,trial.profile,{verifyOpeners:true}))||
             !quests.length&&airGoal==='superiority'&&row.scores.airPriority!=='combat'&&pathScores(trial,option).airRankingTier<row.scores.airRankingTier)trial=null;
         }
         checked.set(scheme,trial);return trial;
@@ -1843,6 +1877,10 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       }
       for(const candidate of finalists.slice()){
         const refit=routeEscort(candidate);if(refit)finalists.push(refit);
+      }
+      if(mixed){
+        const {mixedBossFits}=require('./loadout/mixed_boss_fits');
+        finalists.push(...mixedBossFits(store,finalists,inventory,args,option,goal,finalist,escortPilots.get(option.key)));
       }
       function* slotGroups(candidate){
         const scheme=candidate.row.scheme,stock=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
@@ -2330,10 +2368,15 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
       const {preservesRouting}=require('../application/joint_fitting_comparison');
       const combatFloor=require('./loadout/combat_floor').createCombatFloor(store,checked.scheme,checked.profile,
         {allowCarrierAttackTradeoff:true});
+      const refitQuests=questRequirements(refitQuestCodes),matches=createQuestChecker(store,refitQuests);
+      const active=matches(checked.scheme)?refitQuests:[];
+      const goal=bossVictory.objective(active,area,phase,checked.planning.nodes.at(-1));
       const cover=fitted=>{
         const alternatives=[];
-        for(const [layout,scheme] of carrierCoverLoadouts(store,fitted.scheme,inventory,heldSlots).entries()){
-          if(!combatFloor(scheme))continue;
+        const layouts=carrierCoverLoadouts(store,fitted.scheme,inventory,heldSlots);
+        if(mixedBoss(store,fitted.profile,goal))layouts.push(...balancedCoverLoadouts(store,fitted.scheme,inventory,heldSlots));
+        for(const [layout,scheme] of layouts.entries()){
+          if(!combatFloor(scheme)||active.length&&!matches(scheme))continue;
           const trial=evaluate(scheme,true);
           if(trial&&routePlans.fleetRequirementAssessment(trial.route,selectedRoute).eligible&&
             routePlans.strategyAssessment(trial.route,selectedRoute)?.eligible!==false&&preservesRouting(fitted,trial,selectedRoute,landBases))
@@ -2341,7 +2384,7 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
         }
         return alternatives;
       };
-      checked=chooseBossFleet(store,selectedRoute,[checked],row=>row,cover,()=>true,landBases).fitted;
+      checked=chooseBossFleet(store,selectedRoute,[checked],row=>row,cover,()=>true,landBases,{rank:goal?.rank}).fitted;
     }
   }
   if(area==='1-6'&&target==='N'){

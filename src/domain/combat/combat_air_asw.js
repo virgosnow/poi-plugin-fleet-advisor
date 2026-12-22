@@ -184,7 +184,35 @@ function aswCriticalDamage(target,slotRemaining){
   }
   return bonus;
 }
-function deriveFriendlyAir(store,entry,{slotRemaining,nodeKind,aviationAsw=false}={}){
+// The route trace has already applied jet-only stage one and interception.
+// Never run them again or use the later ordinary-air survivors for this hit.
+function routeJetAttacks(targets,stage,warn){
+  if(!stage)return null;
+  if(!stage.active.some(Boolean))return null;
+  // If an inactive endpoint still has steel, its aircraft alone ran out.
+  // Keep the usual [0, max] midpoint. Steel exhaustion is discontinuous:
+  // the same positive aircraft count may or may not get a launch.
+  const inactive=stage.active.indexOf(false);
+  if(inactive>=0&&!(stage.steelRemaining?.[inactive]>0)){
+    warn('钢材范围导致喷式强袭能否发动待确认，未计该次强袭伤害');return null;
+  }
+  const readings=targets.map(()=>({attacks:[]}));
+  for(const {shipId,slot,masterId,planes} of stage.attacks){
+    const i=targets.findIndex(t=>t.id===shipId),target=targets[i];
+    const item=target?.items.find(e=>e.id===target.after.slots[slot]);
+    const range=counts(target?.master.api_maxeq?.[slot],{[slot]:planes},slot);
+    if(!range||!planes||item?.type!==57||item.instance.api_slotitem_id!==masterId||!jets.spec(masterId,57)||!finite(item.master.api_baku)){
+      warn('喷式强袭槽位或威力资料不足，未计该槽强袭伤害');continue;
+    }
+    const referencePlanes=Math.round((range[0]+range[1])/2);
+    if(!referencePlanes)continue;
+    const power=jets.jetPower(item.master.api_baku,referencePlanes);
+    readings[i].attacks.push({slot,itemId:item.id,referencePlanes,powerMin:power,powerMax:power,referencePowers:[power],
+      proficiencyRank:item.instance.api_alv});
+  }
+  return readings.some(row=>row.attacks.length)?readings:null;
+}
+function deriveFriendlyAir(store,entry,{slotRemaining,nodeKind,aviationAsw=false,jetStageKnown=false}={}){
   if(dormant(nodeKind,'friendly'))return {status:'known',attacks:[],reasons:[]};
   const ship=store?.info?.ships?.[entry?.id],master=store?.const?.$ships?.[ship?.api_ship_id];
   if(!ship||!master||!Array.isArray(entry?.slots)||entry.slots.length>MAX_SLOTS)
@@ -215,7 +243,7 @@ function deriveFriendlyAir(store,entry,{slotRemaining,nodeKind,aviationAsw=false
   const calc=slots=>aviationPowers(target,store,slots,slots,opts);
   const low=calc(points(0)),high=calc(points(1)),reference=calc(midpoint);
   const reasons=[...new Set([...low.reasons,...high.reasons,...reference.reasons,...(assumed?['缺少该节点航空损耗，按零至满载保守范围']:[]),
-    ...(slots.some(s=>[57,58].includes(s.equipment.type)&&s.range[1]>0)?['喷式强袭阶段未计入']:[])])];
+    ...(!jetStageKnown&&slots.some(s=>[57,58].includes(s.equipment.type)&&s.range[1]>0)?['喷式强袭阶段未计入']:[])])];
   const bySlot=rows=>new Map(rows.map(row=>[row.slot,row]));
   const l=bySlot(low.rows),h=bySlot(high.rows),mid=bySlot(reference.rows),attacks=[];
   for(const s of slots){
@@ -432,4 +460,4 @@ function aircraftAfterNode(reference,estimate,{pathIndex=0,nodeId,round=1,shipId
   }
   return {status:'estimated',slots,reason:'沿途制空及迎击损耗范围，非概率'};
 }
-module.exports={deriveFriendlyAir,deriveEnemyAir,enemyPlanePower,openingReferences,aircraftAfterNode,enemyOpeningTorpedo,enemyAswPower};
+module.exports={deriveFriendlyAir,routeJetAttacks,deriveEnemyAir,enemyPlanePower,openingReferences,aircraftAfterNode,enemyOpeningTorpedo,enemyAswPower};

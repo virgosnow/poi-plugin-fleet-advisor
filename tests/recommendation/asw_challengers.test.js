@@ -2,6 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {aswChallengers}=require('../../src/recommendation/loadout/asw_fitting');
 const {reading}=require('../../src/domain/combat/asw_combat');
+const {mixedBoss,bossAswFits}=require('../../src/recommendation/loadout/boss_asw');
 const {previewForMap}=require('../../src/domain/routes/sortie_profile');
 const profile=previewForMap('6-5',{paths:[['B','F','I','J','M']]});
 
@@ -97,4 +98,57 @@ test('reinforce a bare automatic opener without reusing the first kit or losing 
   assert.deepEqual(second.ships[2].slots,[1030,1031,1411]);assert.deepEqual(first.ships[2].slots,[1030,1031,1410]);
   assert.equal(reinforceOpener(store,first,inventory,{heldSlots:[{id:3,keep:{2:true}}]}),null);
   assert.equal(reinforceOpener(store,first,inventory,{protectedIds:[3]}),null);
+});
+
+const boss=previewForMap('5-5',{paths:[[...'ACEGIMOS']],encounterStage:'after'}),goal={rank:'S',destination:'S'};
+test('mixed S targets require a surface Boss and submarine in the same selected-stage formation, not a pure ASW node',t=>{
+  const {store}=fixture();assert.equal(boss.counts.asw.maximum,0);
+  assert(mixedBoss(store,boss,goal));
+  assert(mixedBoss(store,previewForMap('4-4',{paths:[[...'BFIK']]}),{rank:'S',destination:'K'}));
+  assert(!mixedBoss(store,boss,{...goal,rank:'A'}));
+  assert(!mixedBoss(store,boss,{...goal,destination:'O'}));
+  assert(!mixedBoss(store,{...boss,routePaths:[{nodes:['A','C']}]},goal));
+  assert(!mixedBoss(store,previewForMap('1-5'),{rank:'S',destination:'J'}));
+  assert(!mixedBoss(store,profile,{rank:'S',destination:'M'}));
+  const stages=require('../../src/domain/combat/encounter_stage'),filter=stages.filterFormations;
+  t.mock.method(stages,'filterFormations',(area,id,forms,stage,phase)=>{
+    assert.equal(stage,'after');
+    const rows=filter(area,id,forms,stage,phase);
+    return rows.flatMap(row=>[true,false].map(sub=>({...row,ships:row.ships.filter(s=>(s.kind==='submarine')===sub)})));
+  });
+  assert(!mixedBoss(store,boss,goal));
+});
+
+test('mixed Boss tries a synergistic pair first and a second escort on disjoint inventory without pulling smoke or midgets',()=>{
+  const {store,scheme,inventory,gear,ship,guns}=fixture();
+  for(let id=3;id<=6;id++)ship(id,'護衛',2,90,guns(id));
+  gear(1311,111,14,'声呐',13);gear(1312,112,15,'投射機',11);
+  const before=structuredClone({scheme,inventory}),options={profile:boss,goal};
+  const rows=bossAswFits(store,scheme,inventory,options);assert.equal(rows.length,6);
+  const changed=row=>row.ships.filter((e,i)=>e.slots.join()!==scheme.ships[i].slots.join());
+  assert.equal(changed(rows[0]).length,1);assert.equal(changed(rows[1]).length,2);
+  for(const row of rows){
+    assert.equal(row.fleet,scheme.fleet);assert.equal(row.ships[0].slots[0],1201);assert.equal(row.ships[1].slots[2],1203);
+    const ids=row.ships.flatMap(e=>e.slots.concat(e.ex)).filter(id=>id>0);assert.equal(new Set(ids).size,ids.length);
+    for(const entry of changed(row))assert(reading(store,entry).opening&&reading(store,entry).synergy>1);
+  }
+  assert.deepEqual({scheme,inventory},before);
+  assert.deepEqual(bossAswFits(store,scheme,inventory,{...options,goal:{...goal,rank:'A'}}),[]);
+});
+
+test('mixed Boss improves bare automatic and held single-sonar openers, honoring restricted stock, expansions and locked empties',()=>{
+  const {store,scheme,inventory,gear,ship,guns}=fixture();
+  ship(3,'五十鈴改二',3,88,guns(3));
+  scheme.ships[1].slots=[1301,-1,-1];
+  gear(1311,111,14,'声呐',13);gear(1312,112,15,'投射機',11);
+  const heldSlots=[{id:2,keep:{0:true,2:true}},{id:1,keep:{1:true,2:true}}];
+  const fits=stock=>bossAswFits(store,scheme,stock,{profile:boss,goal,heldSlots});
+  const rows=fits(inventory);
+  assert(rows.some(row=>row.ships[1].slots[1]>0&&reading(store,row.ships[2]).synergy>1));
+  for(const row of rows){
+    assert.equal(row.ships[1].slots[0],1301);assert.equal(row.ships[1].slots[2],-1);
+    assert.deepEqual(row.ships[0],scheme.ships[0]);
+  }
+  scheme.ships[0].ex=1311;
+  assert.deepEqual(fits(inventory.filter(e=>e.id!==112&&e.id!==1302&&e.id!==1312)),[]);
 });

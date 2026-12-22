@@ -189,6 +189,15 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
   if(kind==='battle'||kind==='asw')for(const foe of foes)if(foe.master?.rangeSourceNote)reasons.add(foe.master.rangeSourceNote);
   for(let i=0;i<allies.length;i++){
     if(projected?.[i]?.items)allies[i].radar=projected[i].items.some(item=>radarType(item.type));
+    // Only a complete post-interception wipeout grounds a carrier. A missing
+    // aircraft reading is not a zero; night capability has its own model.
+    if(hitModel==='route'&&!combined&&allies[i].carrier&&(kind==='battle'||kind==='asw')){
+      const attacks=ownAir?.[i]?.attacks;
+      if(attacks?.length&&attacks.every(row=>row.referencePlanes===0)){
+        allies[i].armedCarrier=false;
+        allies[i].grounded=true;
+      }
+    }
     // Night ASW is based on intrinsic ASW; plane-only BBV/CAV/AV/CVL do not
     // inherit their ordinary daytime ASW targeting. Other unusual exceptions
     // remain disclosed as incomplete.
@@ -307,6 +316,7 @@ function isSevere(actor,hp){return hp<=actor.hp*.25;}
 function medium(actor,hp){return hp<=actor.hp*.5;}
 function canAct(actor,hp,phase){
   if(hp<=0)return false;
+  if(actor.grounded&&(phase==='shelling'||phase==='openingAsw'||phase==='asw'))return false;
   if((phase==='night'||phase==='nightAsw')&&isSevere(actor,hp))return false;
   if(phase==='night'&&actor.side==='own'&&actor.carrier&&actor.nightCarrierMode!=='surface'&&actor.stype!==18&&medium(actor,hp))return false;
   if(phase==='torpedo'&&medium(actor,hp))return false;
@@ -641,7 +651,8 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
       }
       partial=true;
     }
-    const spotting=phase==='shelling'&&!isSevere(own[i],ohp[i])?prepared.ownSpotting?.[i]:null;
+    const spotting=phase==='shelling'&&!isSevere(own[i],ohp[i])?
+      (prepared.ownDay?prepared.ownDay[i]?.[enemyDayState]:prepared.ownSpotting?.[i]):null;
     fire(own[i],ohp[i],enemy,ehp,phase,prepared.ownFormation,undefined,undefined,selection(),spotting);
   };
   const air=({list,hasEnemy})=>{
@@ -649,6 +660,8 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
     // Eligibility uses the pre-volley HP. Accumulate damage directly in
     // the live arrays, so later hits still see damage from earlier hits.
     const ownBefore=ohp.slice(),enemyBefore=ehp.slice();
+    const priorStrikes=prepared.hitModel==='route'&&!prepared.combined&&(prepared.ownJet||prepared.landBase);
+    if(priorStrikes&&hasEnemy)hasEnemy=list.some(launch=>launch.side==='enemy'&&enemyBefore[launch.i]>0);
     const defense=prepared.fleetAirDefense,defenders=[];
     if(defense&&hasEnemy)for(let i=0;i<ownBefore.length;i++)if(ownBefore[i]>0)defenders.push(i);
     const cutin=defenders.length?fleetDefense.selectCutin(defense.cutins,ownBefore,rng):null;
@@ -663,6 +676,7 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
       if(Array.isArray(trace))trace.push({stage,phase:'rocketBarrage',side:'own',attacker:position,active});
     }
     for(const launch of list){
+      if(priorStrikes&&launch.side==='enemy'&&enemyBefore[launch.i]<=0)continue;
       const p=launch.p,lo=p.powerMin,hi=p.powerMax;if(!FINITE(lo)||!FINITE(hi)){partial=true;continue;}
       // Aircraft loss intervals are bounds, not a two-point distribution.
       // Friendly and enemy aircraft both use the midpoint-count reference;
@@ -703,9 +717,13 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
       if(i<enemy.length){const phase=attackPhase(enemy[i],own,ohp,'night');enemyAttack(i,phase);}
     }
   }else{
+    // Fleet jet assault precedes ordinary land-base waves and air control.
+    // A ship sunk here cannot contribute fighters to the subsequent waves.
+    if(prepared.ownJet){stage='jet';air(plan.jet);}
     if(prepared.landBase?.waves?.length){
+      const enemySlots=prepared.ownJet?prepared.landBase.enemySlots?.filter(slot=>ehp[slot.shipIndex]>0):prepared.landBase.enemySlots;
       const result=landBase.simulateWaves(prepared.landBase.waves,prepared.landBase.enemyAirPower,enemy,ehp,rng,
-        {hitDamage,applyDamage,trace,state:landBaseState,enemySlots:prepared.landBase.enemySlots,antiAir:prepared.landBase.antiAir,
+        {hitDamage,applyDamage,trace,state:landBaseState,enemySlots,antiAir:prepared.landBase.antiAir,
           referenceCritical:prepared.hitModel==='route',combined:prepared.combined});
       enemyAircraftRatio=result.remainingRatio;
       for(const slot of result.enemySlots||[])if(Number.isInteger(slot.shipIndex)&&Number.isInteger(slot.slotIndex))
@@ -733,7 +751,6 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
       }
       if(Array.isArray(trace))trace.push({stage:'airControl',phase:'airControl',side:'own',state:enemyDayState,ownAir:ours,enemyAir:theirAir});
     }
-    if(prepared.ownJet){stage='jet';air(plan.jet);}
     stage='air';air(plan.air);if(prepared.kind==='aerialCombat'){stage='air2';air(plan.air2);}
     if(prepared.kind!=='aerialRaid'&&prepared.kind!=='aerialCombat'){
       stage='openingAsw';

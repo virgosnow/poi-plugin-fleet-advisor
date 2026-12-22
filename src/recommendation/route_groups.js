@@ -48,7 +48,7 @@ function representatives(rows,members,limit,key){
 
 // A small matched pilot compares real fleets, not template scores. A few
 // wins on a hard map are too little evidence to discard the runner-up.
-function* chooseMembers(store,group,viable,executable,args,goal){
+function* chooseMembers(store,group,viable,executable,args,goal,escortPilot){
   const {members,preferred}=group;
   const entries=[];
   for(const option of members){
@@ -63,18 +63,26 @@ function* chooseMembers(store,group,viable,executable,args,goal){
   if(!goal||entries.length===1||args.airGoal==='supremacy')return [first];
   // Mirror the 5-5 finalist reserve. An air-first representative alone can
   // eliminate a whole tactic before its Boss salvo ever receives a trial.
-  const pilots=entries.slice();
+  const pilots=entries.slice(),escortBases=new Map();
+  // A mixed Boss can invalidate a strong surface fit. Compare one equipped
+  // escort alternative per member before eliminating its entire hull group.
+  if(goal.rank==='S'&&escortPilot)for(const {row,option} of entries){
+    const trial=escortPilot(row,option,goal);
+    if(trial)pilots.push({row:trial,option,original:row});
+  }
   if(args.area==='5-5')for(const {option} of entries){
     const row=victory.strongestSalvo(viable.filter(r=>matchesMember(r.route,option)),executable);
     if(row)pilots.push({row,option});
   }
   const inputs=[],seen=new Set();
-  for(const {row,option} of pilots){
-    const key=victory.fitKey(row.scheme);if(seen.has(key))continue;seen.add(key);
+  for(const {row,option,original} of pilots){
+    const key=victory.fitKey(row.scheme);if(seen.has(key))continue;
     const basis=victory.routeBasis(row,option,goal.destination);if(!basis)return [first];
     const report={valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}};
-    const landBases=args.landBases?.length?land.recommendLandBases(store,{area:args.area,
+    const landBases=original?escortBases.get(original):args.landBases?.length?land.recommendLandBases(store,{area:args.area,
       routeNodes:plans.orderedPathNodes(basis.paths),scheme:row.scheme,bases:args.landBases}).bases:undefined;
+    if(original&&args.landBases?.length&&(!landBases||!land.validatePlan(store,{area:args.area,scheme:row.scheme,bases:landBases}).valid))continue;
+    seen.add(key);escortBases.set(row,landBases);
     inputs.push({option,goal,report,basis,landBases});
   }
   if(inputs.length<2)return [first];
@@ -89,7 +97,8 @@ function* chooseMembers(store,group,viable,executable,args,goal){
   if(!next)return [best.option];
   // Preserve the original path-ranked candidate when the probe is weak.
   const selected=new Set([best.option]);
-  if(best.wins<4||goal.code&&best.wins-next.wins<=4)selected.add(first===best.option?next.option:first);
+  if(best.wins<4||(goal.code||pilots.some(p=>p.original))&&best.wins-next.wins<=4)
+    selected.add(first===best.option?next.option:first);
   // A propulsion trade can reverse after task fitting: the 5-1 cruiser pair
   // trades a 15% diversion for slots. Recheck both against the actual goal.
   if(goal.code&&group.speedPeers?.size)for(const [key,peer] of group.speedPeers){

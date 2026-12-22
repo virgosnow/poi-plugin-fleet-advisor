@@ -42,6 +42,43 @@ test('airbase comparisons reuse only complete matched seed totals and revalidate
     mutate();assert.equal(run().visits[0][0],'boss-final');
   }
 });
+test('cached encounter prefixes survive interrupted dispatch reviews and reproduce the complete winner',t=>{
+  const create=storage(t),land=require('../../src/recommendation/land_base');
+  const {choosePlanSteps,sampleOutcome}=require('../../src/recommendation/boss_victory');
+  const {store,option,report,landBases}=require('../helpers/air_support_fixture')();
+  t.mock.method(land,'recommendLandBases',(_store,{bases})=>({bases,warnings:[]}));
+  const goal={rank:'S',destination:'M'};
+  function run(fail=false){
+    const stages=[];
+    const plan=withCalculationCache(create(),()=>{
+      const steps=choosePlanSteps(store,option,[{name:'search',row:report}],landBases,goal,{batches:32});
+      let step=steps.next();
+      while(!step.done){
+        const {kind,items,inputs}=step.value;stages.push(kind);
+        step=steps.next(items.map(([index],i)=>{
+          if(fail&&kind==='boss-dispatch'&&i===0)return null;
+          const wins=index===0?[3,17]:[9,11];
+          const encounters=wins.map((n,j)=>({enemyFormation:j?'diamond':'lineAhead',enemyIds:[1579],share:.5,
+            visits:20,sVictories:n,aOrBetter:n,flagshipSunk:n,residualSubmarine:0,threeOrMoreSevere:kind==='boss-dispatch'?2:1}));
+          return sampleOutcome({journeys:{samples:64},target:{id:'M',visits:40,sVictories:20,aOrBetter:20,flagshipSunk:20,encounters}},
+            inputs[index].basis,goal);
+        }));
+      }
+      return step.value.questPlan;
+    });
+    return {stages,plan};
+  }
+  const partial=run(true).plan;
+  assert.equal(partial.samples,2048);
+  for(const c of partial.comparisons){
+    assert.equal(c.encounterRisk.rows[0].weightedVisits,640);
+    assert.equal(c.encounterRisk.rows[0].threeOrMoreSevereRate,.05);
+  }
+  const complete=run();assert.deepEqual(complete.stages,['boss-dispatch']);
+  assert.equal(complete.plan.samples,4096);assert.equal(complete.plan.encounterRisk.rows[0].weightedVisits,1280);
+  assert.equal(complete.plan.encounterRisk.rows[0].threeOrMoreSevereRate,.075);
+  assert.deepEqual(run(),{stages:[],plan:complete.plan});
+});
 function storage(t){
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'paa-calculations-'));
   t.after(()=>{assert(path.resolve(directory).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(directory,{recursive:true,force:true});});

@@ -213,7 +213,7 @@ function escortItems(store,entry,slot,pool){
 // The caller selects the dangerous encounter and compares whole journeys.
 // Change one escort only; unlike the terminal refit, never borrow air cover,
 // propulsion, routing gear or a special attack participant's weapons.
-function aswChallengers(store,scheme,inventory,{profile,heldSlots=[]}={}){
+function aswChallengers(store,scheme,inventory,{profile,heldSlots=[],boss=false}={}){
   if(multiAswArrival(profile))return [];
   const reserved=new Set(scheme.ships.flatMap(e=>e.slots.concat(e.ex)));
   const pools=aswPools(store,inventory.filter(i=>!reserved.has(i.id)));
@@ -224,10 +224,15 @@ function aswChallengers(store,scheme,inventory,{profile,heldSlots=[]}={}){
   const special=require('../../domain/combat/special_attacks').fleetSpecialAttacks(targets,scheme.ships).get(scheme.ships[0]?.id);
   const participants=new Set(special?.state==='conditional'?special.participants.map(p=>p.id):[]);
   const costs=new Map([[54,1],[21,2],[27,2],[39,2],[4,3],[5,4],[1,5],[2,5]]);
+  // An existing smoke plan is part of the Boss comparison's baseline.
+  if(boss)costs.delete(54);
   const escorts=[];
   for(const [index,original] of scheme.ships.entries()){
-    if(![1,2,3,4,21,22].includes(Number(targets[index].master.api_stype))||participants.has(original.id)||
-      reading(store,original).opening!==false)continue;
+    if(![1,2,3,4,21,22].includes(Number(targets[index].master.api_stype))||participants.has(original.id))continue;
+    const before=reading(store,original);
+    // A bare automatic opener or a single sonar can still leave the Boss
+    // submarine alive. Compare a stronger package, not just opening flags.
+    if(before.opening!==false&&!(boss&&before.status==='known'&&before.opening))continue;
     const keep=held.get(original.id)||{},positions=[];
     for(const [slot,id] of original.slots.entries()){
       const cost=id<=0?0:costs.get(kind(master(id)));
@@ -240,8 +245,8 @@ function aswChallengers(store,scheme,inventory,{profile,heldSlots=[]}={}){
       if(entry.slots.some((id,k)=>id>0&&k&&entry.slots[k-1]<=0))return;
       const attack=reading(store,entry);
       if(attack.status!=='known'||!attack.opening||size===2&&!(attack.synergy>1))return;
-      const score=attack.power+attack.penetration,prior=best.get(size);
-      if(!prior||score>prior.score||score===prior.score&&cost<prior.cost)best.set(size,{entry,score,cost});
+      const score=attack.power+attack.penetration-(before.opening?before.power+before.penetration:0),prior=best.get(size);
+      if(score>0&&(!prior||score>prior.score||score===prior.score&&cost<prior.cost))best.set(size,{entry,score,cost,size});
     };
     const fit=(entry,{slot},role)=>escortItems(store,entry,slot,pools.get(role)||[]).map(item=>{
       const next={...entry,slots:entry.slots.slice()};next.slots[slot]=item.id;return next;
@@ -259,7 +264,7 @@ function aswChallengers(store,scheme,inventory,{profile,heldSlots=[]}={}){
     if(best.size)escorts.push([best.get(2),best.get(1)].filter(Boolean));
   }
   // Take a first choice from every eligible hull before its cheaper fallback.
-  const round=i=>escorts.map(rows=>rows[i]).filter(Boolean).sort((a,b)=>b.score-a.score||a.cost-b.cost);
+  const round=i=>escorts.map(rows=>rows[i]).filter(Boolean).sort((a,b)=>(boss?b.size-a.size:0)||b.score-a.score||a.cost-b.cost);
   return [...round(0),...round(1)].slice(0,6).map(({entry})=>({...scheme,
     ships:scheme.ships.map(e=>e.id===entry.id?entry:e)}));
 }

@@ -53,6 +53,36 @@ test('observed enemy variants are sampled per sortie and A rank follows the actu
   assert.equal(result.diagnostics.target.aOrBetter,fiveCount);
   assert.equal(result.diagnostics.target.sVictories,0);
 });
+test('sampled Boss identities, residual subs and three taiha resume without relabeling victories',t=>{
+  const distribution=require('../../../src/domain/combat/encounter_distribution');
+  const battle=require('../../../src/domain/combat/combat_battle');
+  const f=fixture({count:3,hp:40}),p={...profile('1-1','雷巡流'),routePaths:[{nodes:['C']}]},checkpoints={};
+  const form=routeEncounters(p).nodes.find(node=>node.id==='C').formations[0];
+  const sub=require('../../../src/domain/combat/combat_encounters').enemyRecord({apiId:1531,apiIdStatus:'verified(kcnav)'});
+  const rows=['単縦','複縦'].map((name,i)=>({count:1,formation:{...form,key:'sample:'+i,formation:[name],ships:[...form.ships,sub]}}));
+  t.mock.method(distribution,'distribution',()=>({total:2,rows}));
+  let calls=0;
+  t.mock.method(battle,'runScenario',(prep,_rng,opts)=>{
+    if(opts?.initialHp)calls++;
+    const clear=prep.enemyFormation==='lineAhead';
+    return {status:'estimated',ownHp:[10,10,clear?10:11],enemyHp:prep.foes.map(foe=>!clear&&foe.submarine?1:0),
+      enemyLost:clear?1:.95,severe:true,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  const first=assess(f,p,{samples:256,checkpoints});
+  assert.equal(first.status,'estimated',first.reasons?.join('；'));
+  const saved=structuredClone(checkpoints),resumed=assess(f,p,{samples:1024,checkpoints});
+  assert.equal(calls,1024);assert.deepEqual(checkpoints,saved);
+  assert.deepEqual(resumed,assess(f,p,{samples:1024}));
+  const [clear,partial]=resumed.diagnostics.target.encounters;
+  assert.deepEqual(clear.enemyIds,partial.enemyIds);assert.equal(clear.enemyIds.at(-1),1531);
+  assert.equal(clear.enemyFormation,'lineAhead');assert.equal(partial.enemyFormation,'doubleLine');
+  assert(clear.visits>0&&partial.visits>0);assert.equal(clear.visits+partial.visits,1024);
+  assert.equal(clear.sVictories,clear.visits);assert.equal(clear.threeOrMoreSevere,clear.visits);assert.equal(clear.residualSubmarine,0);
+  assert.equal(partial.residualSubmarine,partial.visits);assert.equal(partial.threeOrMoreSevere,0);
+  assert.equal(partial.sVictories,0);assert.equal(partial.aOrBetter,partial.visits);assert.equal(partial.flagshipSunk,partial.visits);
+  delete checkpoints.C.targetResults.encounters;
+  assert.deepEqual(assess(f,p,{samples:1024,checkpoints}),resumed);assert.equal(calls,3072);
+});
 test('optional transport objectives count sunk transports across the same battle samples',()=>{
   const f=fixture({count:6,type:2,fire:70,torpedo:50,armor:35,hp:60});
   const option=plans.recommendedOptions('2-2','B').find(row=>row.id==='2-2-transport-carriers');
