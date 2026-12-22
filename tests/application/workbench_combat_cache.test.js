@@ -20,6 +20,12 @@ test('same battle survives recreated snapshots and unrelated ship, equipment or 
   assert.equal(key(b),before,'unchanged encounter stage and unrelated account data do not invalidate combat');
   b.report={...b.report};assert.equal(key(b),before,'a fresh inspection object is not a new battle');
 });
+test('sortie forecasts keep exact starting morale but ignore port supply',()=>{
+  const {forecastShip}=require('../../src/application/forecast_inputs');
+  const ship=input().store.info.ships[1],original=forecastShip(ship);
+  assert.deepEqual(forecastShip({...ship,api_fuel:0,api_bull:0}),original);
+  for(const cond of [28,29,30,32,33,48,49,52,53,54])assert.equal(forecastShip({...ship,api_cond:cond}).api_cond,cond);
+});
 test('combat data, route, stage, equipment and masters invalidate content cache even when mutated in place',()=>{
   const changes=[
     x=>x.store.info.ships[1].api_nowhp--,x=>x.store.info.ships[1].api_cond--,

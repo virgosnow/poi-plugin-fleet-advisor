@@ -1790,13 +1790,13 @@ test('resuming a hidden page keeps unaffected battle results but retires changed
   h.render({hidden:true});
   h.store.info={...h.store.info,ships:{...h.store.info.ships}};
   h.store.info.ships[8].api_lv++;h.store.info.fleets[2].api_mission=[1,1,123];
-  Object.assign(h.store.info.ships[2],{api_cond:46,api_bull:0,api_exp:[100,200]});
+  Object.assign(h.store.info.ships[2],{api_bull:0,api_exp:[100,200]});
   resume();
   for(const [key,choice] of Object.entries(choices))if(choice.row){
     assert.equal(h.get('batchRouteChoices')[key],choice);
     assert.equal(h.get('routeCombatResults')[key],scores[key]);
   }
-  h.render({hidden:true});h.store.info.ships[2].api_cond=29;resume();
+  h.render({hidden:true});h.store.info.ships[2].api_cond=46;resume();
   assert.deepEqual(h.get('routeCombatResults'),{});assert.deepEqual(h.get('batchRouteChoices'),{});
 });
 

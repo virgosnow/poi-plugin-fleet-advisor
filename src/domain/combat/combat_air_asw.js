@@ -9,6 +9,7 @@ const {aviationPowers}=require('./opening_attack_power');
 const {combatBonuses}=require('./equipment_bonuses');
 const {cap}=require('./attack_power');
 const jets=require('./jet_aviation');
+const critical=require('./critical_reference');
 const enemyEquipment=require('./enemy_equipment');
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(e=>[e.apiId,e]));
 const AIR_ATTACKS=new Set([7,8,11,57,58]);
@@ -165,13 +166,32 @@ function counts(capacity,remaining,slot){
     range[0]<=range[1]&&range[1]<=capacity?range:null;
 }
 function dormant(kind,side){return kind==='nightBattle'||kind==='aerialRaid'&&side==='friendly';}
-function deriveFriendlyAir(store,entry,{slotRemaining,nodeKind}={}){
+// Normal aviation ASW only. Use the same post-loss reference count as
+// air strikes, never a full hangar when a recorded slot is empty.
+function aswCriticalDamage(target,slotRemaining){
+  if(target.master.api_name==='速吸改')return 0;
+  let bonus=0;
+  for(const item of target.items){
+    const special=[489,491].includes(item.instance?.api_slotitem_id);
+    if(!special&&![7,8,11,41].includes(item.type))continue;
+    const slot=target.after.slots.indexOf(item.id),rank=item.instance?.api_alv;
+    if(slot<0||!Number.isInteger(rank)||rank<1||rank>7)continue;
+    const range=counts(target.master.api_maxeq?.[slot],slotRemaining,slot);
+    if(!range||Math.round((range[0]+range[1])/2)===0)continue;
+    // Only the MAX bonus is documented for the 20th Squadron exceptions.
+    if(special){if(rank===7)bonus+=slot===0?.16:.08;}
+    else bonus+=critical.plane(rank,slot===0?1:.5).damageBonus;
+  }
+  return bonus;
+}
+function deriveFriendlyAir(store,entry,{slotRemaining,nodeKind,aviationAsw=false}={}){
   if(dormant(nodeKind,'friendly'))return {status:'known',attacks:[],reasons:[]};
   const ship=store?.info?.ships?.[entry?.id],master=store?.const?.$ships?.[ship?.api_ship_id];
   if(!ship||!master||!Array.isArray(entry?.slots)||entry.slots.length>MAX_SLOTS)
     return {status:'unknown',attacks:[],reasons:['舰娘或装备槽资料不足']};
   const target=projectShip(store,entry.id,{slots:entry.slots,ex:entry.ex});
   if(target.items.some(item=>!item.master))return {status:'unknown',attacks:[],reasons:['装备资料缺失']};
+  const bonus=aviationAsw?aswCriticalDamage(target,slotRemaining):0;
   const slots=[];let assumed=false;
   for(let slot=0;slot<entry.slots.length;slot++){
     const item=target.items.find(e=>e.id===entry.slots[slot]);
@@ -183,7 +203,7 @@ function deriveFriendlyAir(store,entry,{slotRemaining,nodeKind}={}){
     if(slotRemaining?.[slot]===undefined&&range[1]>0)assumed=true;
     slots.push({equipment:item,slot,range});
   }
-  if(!slots.length)return {status:'known',attacks:[],reasons:[]};
+  if(!slots.length)return {status:'known',attacks:[],reasons:[],...(bonus?{aswCriticalDamage:bonus}:{})};
   const points=side=>slots.map(s=>({equipment:s.equipment,slot:s.slot,planes:s.range[side]}));
   // Loss bounds are not probabilities: repeatedly treating the extreme
   // lower bound as a 50% roll creates implausibly frequent empty squadrons.
@@ -214,7 +234,7 @@ function deriveFriendlyAir(store,entry,{slotRemaining,nodeKind}={}){
       kind:s.equipment.type===8?'torpedo':'bomb'});
   }
   const status=reasons.length?'partial':'known';
-  return {status,attacks,reasons:[...new Set(reasons)]};
+  return {status,attacks,reasons:[...new Set(reasons)],...(bonus?{aswCriticalDamage:bonus}:{})};
 }
 function enemyPlanePower(type,item,planes){
   if(planes===0)return [0,0];
@@ -307,6 +327,20 @@ function enemyOpeningTorpedo(enemy,{nodeKind}={}){
   }
   return {status:'unknown',eligible:null};
 }
+// Accuracy counts small sonar only. An unrecognised slot is not evidence
+// for zero sonar; the power table is independently verified below.
+function smallSonar(master){
+  let total=0;
+  for(const slot of master.equipment){
+    if(!slot.name)continue;
+    const item=enemyEquipment.resolve(slot);
+    if(!item||!Number.isInteger(item.equipmentTypeId))return null;
+    if(item.equipmentTypeId!==14)continue;
+    if(!finite(item.stats?.antiSubmarine))return null;
+    total+=item.stats.antiSubmarine;
+  }
+  return total;
+}
 // Enemy normal-hit attack power BEFORE formation, engagement, damage state,
 // armor and ammunition. It is not a hit, damage, or retreat probability.
 // A potentially depleted RE aircraft leaves the lower bound at zero.
@@ -353,6 +387,7 @@ function enemyAswPower(enemy,{phase='shelling',slotRemaining,nightStart}={}){
       reasons:[nightStart===false?'昼转夜的对潜伤害需单独处理擦伤':'开幕夜战或昼转夜尚未指定'],
       source:'https://wikiwiki.jp/kancolle/対潜攻撃'};
     return {status:'known',eligible:true,powerMin:power,powerMax:power,reasons:[],
+      ...(phase==='shelling'?{mode:'depth',smallSonar:smallSonar(master)}:{}),
       source:'https://en.kancollewiki.net/Enemy/Common'};
   }
   const slot=rule.airSlot,capacity=master.equipment[slot]?.slotCapacity,range=counts(capacity,slotRemaining,slot);

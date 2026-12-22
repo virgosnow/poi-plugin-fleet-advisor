@@ -38,7 +38,7 @@ function practiceForecastKey(store,slots,opponent){
   // The worker sees a packed scheme; the UI also has empty positions and pins.
   const draft=slots.filter(Boolean).map(({id,slots,ex})=>[id,slots,ex]);
   const view=inputs(store,slots,opponent);
-  for(const id of Object.keys(view.info.ships))view.info.ships[id]=forecastShip(view.info.ships[id]);
+  for(const id of Object.keys(view.info.ships))view.info.ships[id]=forecastShip(view.info.ships[id],{practice:true});
   for(const id of Object.keys(view.info.equips))view.info.equips[id]=forecastItem(view.info.equips[id]);
   return createHash('sha256').update(JSON.stringify([draft,opponent?.id,opponent?.level,opponent?.ships,view])).digest('hex');
 }

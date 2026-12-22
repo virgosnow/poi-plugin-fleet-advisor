@@ -28,6 +28,31 @@ test('per-ship caps apply after radar reduction and fleet display averages remai
   t.advance({kind:'asw'},'5-5');t.advance(node('5-5','D'),'5-5');
   assert(Math.abs(t.snapshot().fuel-((.92-.32)+(.92-80/275))/2)<1e-9);
 });
+test('combat starts full and rounds each fuel debit without changing ammo or resource planning',()=>{
+  const f=fixture([10,15,100]);
+  for(const ship of Object.values(f.store.info.ships))Object.assign(ship,{api_fuel:0,api_bull:0});
+  const tracker=createSupplyTracker(f.store,f.scheme,{combat:true}),cost=createSupplyTracker(f.store,f.scheme);
+  const full=tracker.fuelByShip();
+  for(const t of [tracker,cost])for(const kind of ['asw','asw','noBattle'])t.advance({kind},'5-5');
+  assert.deepEqual(full,[1,1,1]);
+  const fuel=tracker.fuelByShip();
+  assert.deepEqual(fuel.map((n,i)=>Math.round(n*[10,15,100][i])),[8,13,84]);
+  assert.equal(tracker.snapshot().ammo,1);assert(Math.abs(cost.snapshot().fuel-.84)<1e-9);
+  tracker.advance({kind:'aerialCombat',node:'I'},'5-2');
+  assert.deepEqual(tracker.fuelByShip(),[null,null,null]);
+});
+test('7-4 E uses the observed fuel reference only in combat and only without an explicit cost',()=>{
+  const f=fixture([300,45,25,10]);
+  const debit=(row,combat=true)=>{
+    const tracker=createSupplyTracker(f.store,f.scheme,{combat});
+    tracker.advance(row,'7-4');
+    return tracker.fuelByShip().map((v,i)=>Math.round((1-v)*[300,45,25,10][i]));
+  };
+  assert.deepEqual(debit(node('7-4','E')),[18,2,1,1]);
+  assert.deepEqual(debit(node('7-4','E'),false),[24,4,2,1]);
+  assert.deepEqual(debit({...node('7-4','E'),fuelFraction:.04}),[12,1,1,1]);
+  for(const id of ['D','M'])assert.deepEqual(debit(node('7-4',id)),[24,3,2,1]);
+});
 test('strong whirlpools average separately capped outcomes and ammunition losses persist',()=>{
   const f=fixture(),t=createSupplyTracker(f.store,f.scheme);t.advance(node('5-5','L'),'5-5');
   assert(Math.abs(t.snapshot().fuel-.54)<1e-9);assert.equal(t.estimates[0].strongChance,.1);

@@ -29,7 +29,12 @@ function whirlpoolParameters(node){
   return {resource,assumed,strong,branches:[{rate:assumed ? .3 : rates[0],cap:caps[0]??null,weight:strong?1-STRONG_CHANCE:1},
     ...(strong?[{rate:rates[1]??1.5,cap:(caps.length>1?caps[1]:caps[0])??null,weight:STRONG_CHANCE}]:[])]};
 }
-function createSupplyTracker(store,scheme){
+// https://wikiwiki.jp/kancolle/資材 — evasion uses the remaining fuel after
+// each battle's integer debit. Resource comparisons retain fractional costs.
+function combatFuel(rate,capacity){
+  return rate>0&&Number.isFinite(capacity)&&capacity>0?Math.max(1,Math.floor(rate*capacity+1e-9))/capacity:rate;
+}
+function createSupplyTracker(store,scheme,{combat=false}={}){
   const radarShips=radarShipCount(store,scheme.ships),factor=1-RADAR_REDUCTION[Math.min(6,radarShips)],estimates=[];
   const ships=scheme.ships.map(entry=>{
     const master=store.const.$ships?.[store.info.ships[entry.id]?.api_ship_id];
@@ -40,9 +45,19 @@ function createSupplyTracker(store,scheme){
     const first=ships[0][key];
     return [key,ships.every(s=>s[key]===first)?first:ships.reduce((sum,s)=>sum+s[key],0)/ships.length];
   }));
-  return {snapshot,individual:()=>ships.map(ship=>({fuel:ship.fuel,ammo:ship.ammo,capacity:{...ship.capacity}})),estimates,advance(node,area){
-    const rule=whirlpoolParameters(node),before=snapshot();
-    if(!rule){const used=consumption(node,area);for(const ship of ships)Object.assign(ship,advanceSupply(ship,used));return used;}
+  return {snapshot,fuelByShip:()=>ships.map(ship=>ship.fuel),
+    individual:()=>ships.map(ship=>({fuel:ship.fuel,ammo:ship.ammo,capacity:{...ship.capacity}})),estimates,advance(node,area){
+    const rule=whirlpoolParameters(node);
+    if(!rule){
+      const used=consumption(node,area);
+      // 7-4 E → J observed fuel debits fit 6%, not the generic 8%.
+      // No discriminating observations for D or M; explicit data wins.
+      if(combat&&area==='7-4'&&node.node==='E'&&node.kind==='aerialRaid'&&!Number.isFinite(node.fuelFraction))used.fuel=.06;
+      for(const ship of ships)Object.assign(ship,advanceSupply(ship,combat?
+        {fuel:combatFuel(used.fuel,ship.capacity.fuel),ammo:used.ammo}:used));
+      return used;
+    }
+    const before=snapshot();
     for(const ship of ships){
       const key=rule.resource,remaining=ship[key],capacity=ship.capacity[key];
       if(!Number.isFinite(remaining))continue;

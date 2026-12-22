@@ -13,6 +13,18 @@ DATA = Path(__file__).resolve().parents[2] / 'data/sortie'
 WIKI = 'https://raw.githubusercontent.com/kcwiki/kancolle-data/6ad0d810ca256da1e550ab76b0a4cb45ff315097/wiki/enemy.json'
 JERVIS = 'https://storage.googleapis.com/kcfleethub/data/master_data.json?generation=1797599037613648'
 
+# Only the reviewed snapshots may be published under these versioned URLs.
+SOURCES = {
+    'kcwiki': {'url': WIKI, 'sha256': '7464fe2df58de2f81670119aab11f22ac3619f01d64255de1bd769910d0f6865'},
+    'jervisOR': {'url': JERVIS, 'sha256': 'b15b34ab6296698bb78a5fd1780ee129463b72149c8705a1b9749a64c5147996'},
+}
+REVIEW_1576 = {
+    'kcwiki': 48,
+    'jervisOR': 52,
+    'selectedSource': 'jervisOR',
+    'reason': '駆逐ロ級後期型的舰体回避来源冲突，装备回避为 0，无法解释差异。暂取 52，尚未确证，需复核。',
+}
+
 
 def unique(rows, field):
     """Do not let a later duplicate silently replace a variant."""
@@ -79,13 +91,24 @@ def extract(wiki, master, catalog, equipment):
                 and fixed_stat(row.get('_hp'), ship.get('max_hp'))):
             continue
         base = row.get('_evasion')
-        if not fixed_stat(base, ship.get('evasion')):
+        luck_verified = fixed_stat(row.get('_luck'), ship.get('luck'))
+        if api_id == 1576:
+            # Even a new consensus invalidates this review; never fall through to normal import.
+            if not (enemy['name'] == '駆逐ロ級後期型' and row['_hp'] == 37 and row['_type'] == 2
+                    and row['_speed'] == 10 and ship.get('speed') == 10
+                    and luck_verified and row['_luck'] == 36
+                    and type(base) is int and base == REVIEW_1576['kcwiki']
+                    and fixed_stat(REVIEW_1576['jervisOR'], ship.get('evasion'))
+                    and ship.get('stock') == [{'gear_id': 1502}, {'gear_id': 1545}, {'gear_id': 1542}]):
+                continue
+            base = REVIEW_1576['jervisOR']
+        elif not fixed_stat(base, ship.get('evasion')):
             continue
         bonus = equipment_bonus(enemy, ship, items, gears)
-        if bonus is None:
+        if bonus is None or (api_id == 1576 and bonus != 0):
             continue
         entry = {'evasion': base + bonus}
-        if fixed_stat(row.get('_luck'), ship.get('luck')):
+        if luck_verified:
             entry['luck'] = row['_luck']
         result[str(api_id)] = entry
     return dict(sorted(result.items(), key=lambda item: int(item[0])))
@@ -93,9 +116,14 @@ def extract(wiki, master, catalog, equipment):
 
 def main(wiki_file, master_file):
     wiki, master = Path(wiki_file).read_bytes(), Path(master_file).read_bytes()
+    for source, raw in (('kcwiki', wiki), ('jervisOR', master)):
+        if hashlib.sha256(raw).hexdigest() != SOURCES[source]['sha256']:
+            raise ValueError(f'{source} snapshot changed; review 1576 before importing')
     entries = extract(json.loads(wiki), json.loads(master),
                       json.loads((DATA / 'enemy_catalog.json').read_bytes()),
                       json.loads((DATA / 'enemy_equipment.json').read_bytes()))
+    if entries.get('1576') != {'evasion': REVIEW_1576['jervisOR'], 'luck': 36}:
+        raise ValueError('Review 1576: identity, equipment, luck or source conflict changed')
     if (len(entries) < 50 or entries.get('1501') != {'evasion': 14, 'luck': 1}
             or entries.get('1548') != {'evasion': 33, 'luck': 50}
             or entries.get('1595') != {'evasion': 68, 'luck': 70}):
@@ -103,12 +131,10 @@ def main(wiki_file, master_file):
     data = {
         'schemaVersion': 1,
         'sourceGrade': 'community-cross-checked',
-        'sources': {
-            'kcwiki': {'url': WIKI, 'sha256': hashlib.sha256(wiki).hexdigest()},
-            'jervisOR': {'url': JERVIS, 'sha256': hashlib.sha256(master).hexdigest()},
-        },
+        'sources': SOURCES,
         'includesEquipmentEvasion': True,
-        'notes': '社区参考值，非官方实测；两份资料可能同源。仅取 enemy_catalog 已核验的水面敌舰，按精确 API ID、日文名、耐久核对。evasion 为百科 _evasion 与作战室舰体 evasion 一致值，加上逐槽与 enemy_equipment 核对的 stock 装备回避，请勿重复加算。运仅取两表一致值。未知、冲突（如 1576）不补值。',
+        'notes': '社区参考值，非官方实测；两份资料可能同源。仅取 enemy_catalog 已核验的水面敌舰，按精确 API ID、日文名、耐久核对。除 provisionalOverrides 外，舰体回避仅取两表一致值。evasion 已加上逐槽与 enemy_equipment 核对的 stock 装备回避，请勿重复加算。运仅取两表一致值。',
+        'provisionalOverrides': {'1576': REVIEW_1576},
         'enemies': entries,
     }
     (DATA / 'enemy_evasion.json').write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf8')

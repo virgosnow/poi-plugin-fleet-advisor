@@ -12,7 +12,15 @@
     }
   },
   "includesEquipmentEvasion": true,
-  "notes": "社区参考值，非官方实测；两份资料可能同源。仅取 enemy_catalog 已核验的水面敌舰，按精确 API ID、日文名、耐久核对。evasion 为百科 _evasion 与作战室舰体 evasion 一致值，加上逐槽与 enemy_equipment 核对的 stock 装备回避，请勿重复加算。运仅取两表一致值。未知、冲突（如 1576）不补值。",
+  "notes": "社区参考值，非官方实测；两份资料可能同源。仅取 enemy_catalog 已核验的水面敌舰，按精确 API ID、日文名、耐久核对。除 provisionalOverrides 外，舰体回避仅取两表一致值。evasion 已加上逐槽与 enemy_equipment 核对的 stock 装备回避，请勿重复加算。运仅取两表一致值。",
+  "provisionalOverrides": {
+    "1576": {
+      "kcwiki": 48,
+      "jervisOR": 52,
+      "selectedSource": "jervisOR",
+      "reason": "駆逐ロ級後期型的舰体回避来源冲突，装备回避为 0，无法解释差异。暂取 52，尚未确证，需复核。"
+    }
+  },
   "enemies": {
     "1501": {
       "evasion": 14,
@@ -193,6 +201,10 @@
     "1575": {
       "evasion": 48,
       "luck": 30
+    },
+    "1576": {
+      "evasion": 52,
+      "luck": 36
     },
     "1577": {
       "evasion": 56,

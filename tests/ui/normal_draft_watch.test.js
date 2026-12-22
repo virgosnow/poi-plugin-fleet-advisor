@@ -61,18 +61,17 @@ test('a displayed forecast ignores port bookkeeping but watches enemy phase, jet
   }
 });
 
-test('normal forecast keys follow combat morale brackets while port supplies, locks and XP stay live',()=>{
+test('sortie keys preserve exact morale for later battles but ignore port supplies, locks and XP',()=>{
   const store=fixture(),slots=[{id:1,slots:[101,-1],ex:-1}],ship=store.info.ships[1];
   store.info.equips[101]={api_id:101,api_slotitem_id:501};
   const key=()=>normalForecastKey(store,slots,{area:'3-4',fleet:1});
   const before=key();
-  Object.assign(ship,{api_cond:40,api_fuel:1,api_bull:0,api_exp:[1200,30],api_locked:0});
+  Object.assign(ship,{api_fuel:1,api_bull:0,api_exp:[1200,30],api_locked:0});
   store.info.equips[101].api_locked=1;store.info.fleets[0].api_ship=[7,8];
   assert.equal(key(),before);
-  const bands=[[0,19],[20,29],[30,49],[50,52],[53,100]].map(([low,high])=>{
-    ship.api_cond=low;const first=key();ship.api_cond=high;assert.equal(key(),first);return first;
-  });
-  assert.equal(new Set(bands).size,bands.length);
+  const keys=Array.from({length:101},(_,cond)=>{ship.api_cond=cond;return key();});
+  assert.equal(new Set(keys).size,101);
+  assert.equal(keys[49],before);
 });
 
 test('planned land-base equipment remains part of the watched draft',()=>{

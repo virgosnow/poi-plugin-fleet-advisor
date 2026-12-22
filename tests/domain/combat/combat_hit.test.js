@@ -54,7 +54,8 @@ test('enemy torpedo hit uses attack and defense formations, evasion, fatigue and
   const enemy={side:'enemy',torpedoAccuracyBonus:70},ship={side:'own',evasion:60,luck:0,condition:49,torpedoEvasionBonus:0};
   const opts={phase:'openingTorpedo',attackPower:108,attackerFormation:'echelon',defenderFormation:'lineAbreast',fuel:1};
   assert.equal(evadeTerm(60,0,'lineAbreast',1,'torpedo'),63);
-  assert.equal(referenceHit(enemy,ship,opts),.75);
+  assert.equal(referenceHit(enemy,ship,opts),.81);
+  assert.equal(referenceHit(enemy,ship,{...opts,combined:true}),.75);
   assert.equal(referenceHit(enemy,ship,{...opts,attackerFormation:'lineAbreast'}),.11);
   assert(referenceHit(enemy,ship,{...opts,defenderFormation:'lineAhead'})>referenceHit(enemy,ship,opts));
   assert(referenceHit(enemy,{...ship,condition:60},opts)<referenceHit(enemy,ship,opts));
@@ -79,9 +80,9 @@ test('enemy level, luck and equipment accuracy affect the torpedo reference',()=
   const enemy={side:'enemy',torpedoAccuracyBonus:70,torpedoReferenceStats:enemies['1572']};
   const ship={side:'own',evasion:60,luck:0,condition:49,torpedoEvasionBonus:0};
   const options={phase:'openingTorpedo',attackPower:108,attackerFormation:'echelon',defenderFormation:'lineAbreast'};
-  assert.equal(referenceHit(enemy,ship,options),.82);
-  assert(referenceHit({...enemy,torpedoReferenceStats:{...enemy.torpedoReferenceStats,equipmentAccuracy:10}},ship,options)>.82);
-  assert(referenceHit({...enemy,torpedoReferenceStats:{...enemy.torpedoReferenceStats,luck:0}},ship,options)<.82);
+  assert.equal(referenceHit(enemy,ship,options),.88);
+  assert(referenceHit({...enemy,torpedoReferenceStats:{...enemy.torpedoReferenceStats,equipmentAccuracy:10}},ship,options)>.88);
+  assert(referenceHit({...enemy,torpedoReferenceStats:{...enemy.torpedoReferenceStats,luck:0}},ship,options)<.88);
 });
 test('imported enemy references map to known identities and bounded numeric fields',()=>{
   const {enemies}=require('../../../data/sortie/enemy_accuracy.json');

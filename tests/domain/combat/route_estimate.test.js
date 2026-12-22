@@ -95,7 +95,7 @@ test('remaining supply is tracked independently and unknown costs propagate',()=
   assert.deepEqual(advanceSupply({fuel:.1,ammo:.1},{fuel:.2,ammo:.2}),{fuel:0,ammo:0});
 });
 
-test('a whirlpool keeps numeric before-battle supply on subsequent route nodes',()=>{
+test('a whirlpool keeps numeric supply and prefixes distinguish equal means with different per-ship fuel',t=>{
   const map=require('../../../data/sortie/encounters/1-1.json'),old=map.nodes.W;
   map.nodes.W={...require('../../../data/sortie/encounters/3-3.json').nodes.C,node:'W'};
   try{
@@ -109,7 +109,43 @@ test('a whirlpool keeps numeric before-battle supply on subsequent route nodes',
     assert(Math.abs(result.diagnostics.nodes[0].supplyBefore.fuel-.7)<1e-9);
     assert(Math.abs(result.diagnostics.nodes[1].supplyBefore.fuel-.5)<1e-9);
     assert.equal(result.diagnostics.supplyEstimates[0].radarShips,0);
+    const {evaluateRouteSeeds}=require('../../../src/domain/combat/route_estimate');
+    const battle=require('../../../src/domain/combat/combat_battle'),spy=t.mock.method(battle,'runScenario');
+    const pair=fixture({count:2}),prefix=new Map();
+    for(const capacities of [[100,15],[15,100]]){
+      capacities.forEach((n,i)=>pair.store.const.$ships[i+1].api_fuel_max=n);
+      spy.mock.resetCalls();
+      const rows=evaluateRouteSeeds(pair.store,pair.scheme,p,{route:{area:p.area},now:()=>0},[1,2],{prefix,includeThreats:false});
+      const first=spy.mock.calls.filter(c=>c.arguments[0].nodeId==='A');
+      assert.equal(first.length,64);
+      assert.deepEqual(first[0].arguments[2].fuelByShip,capacities.map(n=>1-Math.floor(.3*n)/n));
+      assert.notStrictEqual(rows[0].diagnostics.nodes[0].supplyBefore,rows[1].diagnostics.nodes[0].supplyBefore);
+    }
   }finally{if(old)map.nodes.W=old;else delete map.nodes.W;}
+});
+test('per-sortie morale follows the sampled result, including reused opening battles',t=>{
+  const {evaluateRouteSeeds}=require('../../../src/domain/combat/route_estimate');
+  const battle=require('../../../src/domain/combat/combat_battle'),f=fixture({count:2}),p=profile('1-1','雷巡流');
+  const prefix=new Map(),boss=[],opening=[];
+  for(const ship of Object.values(f.store.info.ships))ship.api_fuel=0;
+  t.mock.method(battle,'runScenario',(prep,rng,opts)=>{
+    const first=prep.nodeId==='A';
+    (first?opening:boss).push(opts);
+    return {status:'estimated',ownHp:opts.initialHp,enemyHp:prep.foes.map(()=>0),enemyLost:1,
+      severe:false,damageByEnemy:prep.foes.map(()=>0),mvpDamage:opening.length%2?[3,5]:[5,3]};
+  });
+  const run=()=>evaluateRouteSeeds(f.store,f.scheme,p,{route:{area:p.area},now:()=>0,samples:32},[7],{prefix,includeThreats:false})[0];
+  const original=run();assert.equal(original.status,'estimated');
+  assert.equal(opening.length,32);assert.equal(boss.length,32);
+  for(const [i,opts] of opening.entries()){
+    assert.deepEqual(opts.conditions,[49,49]);assert.deepEqual(opts.fuelByShip,[1,1]);
+    assert.deepEqual(boss[i].conditions,i%2?[63,50]:[53,60]);
+    assert.deepEqual(boss[i].fuelByShip,[.8,1-2/11]);
+  }
+  assert.deepEqual(run(),original);assert.equal(opening.length,32);
+  assert.deepEqual(boss.slice(32).map(x=>x.conditions),boss.slice(0,32).map(x=>x.conditions));
+  f.store.info.ships[1].api_cond=48;run();assert.equal(opening.length,64);
+  assert.deepEqual(boss[64].conditions,[52,60]);assert.deepEqual(opening[0].conditions,[49,49]);
 });
 function transportFleet(count=6){
   const f=fixture({count,type:2,fire:50,torpedo:50,armor:20,hp:35});

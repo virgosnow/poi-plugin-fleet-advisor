@@ -183,8 +183,8 @@ test('a fleet-only run on a base map survives a map-info refresh without borrowi
 
 test('a changed hull after application cannot recover an old prediction on a display refresh',async t=>{
   const a=await normalApplication(t),pending=a.start();a.apply();await a.resume(pending);
-  a.store.info.ships[1].api_cond=46;a.poll();assert.equal(a.forecast(),a.before);
-  a.store.info.ships[1].api_cond=29;a.poll();assert.doesNotMatch(a.forecast(),/明显优势/);
+  a.store.info.ships[1].api_fuel=1;a.poll();assert.equal(a.forecast(),a.before);
+  a.store.info.ships[1].api_cond=46;a.poll();assert.doesNotMatch(a.forecast(),/明显优势/);
   a.h.set('includeLandBase',false);a.h.render();
   assert.doesNotMatch(a.forecast(),/明显优势/);assert.equal(a.worker(),undefined);
 });

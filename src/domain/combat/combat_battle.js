@@ -20,7 +20,7 @@ const enemyPlanes=require('./enemy_land_air');
 const {fleetSpecialAttacks,specialAmmoCost}=require('./special_attacks');
 const {groundAttackPower}=require('./combat_ground');
 const {sortedRanges,shuffleRanges}=require('./range_order');
-const {referenceHit,enemyTorpedoBonus,friendlyAswHit,friendlySurfaceHit,fallbackHit}=require('./combat_hit');
+const {referenceHit,enemyTorpedoBonus,enemyAswHit,friendlyAswHit,friendlySurfaceHit,fallbackHit}=require('./combat_hit');
 // Any radar, as in day spotting. Surface-only mitigation is unconfirmed.
 const radarType=type=>type===12||type===13||type===93;
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(e=>[e.apiId,e]));
@@ -74,7 +74,7 @@ function enemyActor(record,index,nodeKind,airReading,combined=false){
   return {side:'enemy',index,id:record.apiId,name:record.name||name,hp,armor,fire,torpedo,
     radar:enemyDay.loadout(record.apiId)?.types?.some(radarType)??master?.equipment?.some(e=>/レーダ|電探/.test(e.name)),
     evasion:enemyEvasion[record.apiId]?.evasion??null,luck:enemyEvasion[record.apiId]?.luck??enemyAccuracy[record.apiId]?.luck??null,
-    torpedoAccuracyBonus:enemyTorpedoBonus(name),torpedoReferenceStats:enemyAccuracy[record.apiId]||null,
+    torpedoAccuracyBonus:enemyTorpedoBonus(name,master?.variantLabel),torpedoReferenceStats:enemyAccuracy[record.apiId]||null,
     range:RANGE[master?.stats?.射程]??null,submarine:type.submarine,carrier:type.carrier,
     battleship:type.battleship,installation:record.kind==='installation'||type.installation,aswCapable:possibleAsw,
     armoredCarrier:master?.shipType==='装甲空母',
@@ -259,6 +259,9 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
   if(allies.some(s=>!FINITE(s.fire)||!FINITE(s.torpedo)))reasons.add('部分舰娘火力或雷装待确认');
   if(allies.some(s=>s.hpEstimated))reasons.add('部分舰娘当前耐久未知，暂按满耐久参考');
   if(allies.some(s=>s.condition==null))reasons.add('部分舰娘士气未知，轰沉保护按普通状态参考');
+  if(hitModel==='route'&&kind==='battle'&&allies.some(ship=>ship.submarine)&&foes.some(foe=>foe.aswCapable&&
+    (combined||!FINITE(foe.enemyAsw?.smallSonar)||!foe.torpedoReferenceStats)))
+    reasons.add('敌方特殊反潜或资料不足的对潜攻击按参考命中估算');
   if(!enemyFormation)reasons.add('敌方阵形未知，按单纵阵参考');
   if(kind!=='nightBattle'&&allies.some(s=>s.carrier&&s.armedCarrier&&!FINITE(s.carrierRaw)))reasons.add('舰娘空母炮击威力待确认');
   if(kind==='nightBattle'&&allies.some(s=>!s.carrier&&!FINITE(s.nightBase)))reasons.add('部分舰娘夜战攻击力按面板参考');
@@ -337,10 +340,10 @@ function pickTarget(actor,other,hp,phase,rng){
 }
 // Approximate protection on lethal normal hits, not a simulation of red
 // fatigue, damage-control equipment or a promise against sinking.
-function applyDamage(actor,hp,damage,rng){
+function applyDamage(actor,hp,damage,rng,condition=actor.condition){
   if(damage<=0||hp<=0)return hp;
   if(actor.side==='own'&&damage>=hp){
-    if(actor.index>0&&actor.condition!==null&&actor.condition<=19)return 1;
+    if(actor.index>0&&condition!=null&&condition<=19)return 1;
     const protectedDamage=Math.floor(hp*.5)+Math.floor(rng()*hp*.3);
     return Math.max(1,hp-protectedDamage);
   }
@@ -478,12 +481,14 @@ function scenarioPlan(prepared){
 // between route nodes. Enemies always start at full HP on every new node.
 // ammoByShip overrides the entry damage multiplier, not the remaining ammo
 // fraction. specialAmmoCost reports only this node's new cost as hull fractions.
-function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fuel=1,trace,specialUsed=false,landBaseState,smokeLevel=0}={}){
+function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fuel=1,fuelByShip,conditions,trace,specialUsed=false,landBaseState,smokeLevel=0}={}){
   if(!prepared||prepared.status==='unknown')return {status:'unknown'};
   if(!Number.isInteger(smokeLevel)||smokeLevel<1||smokeLevel>3)smokeLevel=0;
   const own=prepared.allies,enemy=prepared.foes;
   if(initialHp&&(!Array.isArray(initialHp)||initialHp.length!==own.length||initialHp.some((v,i)=>!FINITE(v)||v>own[i].hp)))return {status:'unknown'};
   const ohp=own.map((s,i)=>initialHp?initialHp[i]:s.initialHp),ehp=enemy.map(s=>s.hp),damageByEnemy=enemy.map(()=>0),damageByOwn=own.map(()=>0);
+  // Morale and fuel belong to this journey, never to a shared preparation.
+  const mvpDamage=conditions?own.map(()=>0):null;
   // Normal sortie policy does not progress from an already-severely damaged
   // fleet. Preserve its HP and leave this node unvisited for route callers.
   if(own.some((s,i)=>isSevere(s,ohp[i])))return {status:'estimated',ownHp:ohp,enemyHp:ehp,
@@ -563,15 +568,17 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
     let reference=null;
     if(prepared.hitModel==='route'){
       if(attacker.side==='enemy'){
-        reference=referenceHit(attacker,target.s,{phase,defenderFormation:prepared.ownFormation,attackerFormation:formation,
-          fuel,combined:prepared.combined,attackPower:spec.power,smokeLevel,special:!ordinary});
+        const opts={phase,defenderFormation:prepared.ownFormation,attackerFormation:formation,
+          condition:conditions?.[target.i],fuel:fuelByShip?.[target.i]??fuel,combined:prepared.combined,
+          attackPower:spec.power,smokeLevel,special:!ordinary};
+        reference=isAsw?enemyAswHit(attacker,target.s,opts):referenceHit(attacker,target.s,opts);
         if(torpedo&&reference===null){partial=true;return;}
       }else if(isAsw){
         reference=friendlyAswHit(attacker,target.s,{attackerFormation:formation,defenderFormation:prepared.enemyFormation,
-          smokeLevel:phase==='nightAsw'?0:smokeLevel});
+          condition:conditions?.[attacker.index],smokeLevel:phase==='nightAsw'?0:smokeLevel});
       }else if(!prepared.combined&&(ordinary||torpedo)){
         reference=friendlySurfaceHit(attacker,target.s,{phase,attackerFormation:formation,defenderFormation:prepared.enemyFormation,
-          attackPower:spec.power,smokeLevel});
+          condition:conditions?.[attacker.index],attackPower:spec.power,smokeLevel});
       }
     }
     const hit=reference??(smokeLevel?fallbackHit(attacker,phase,smokeLevel):.75);
@@ -583,14 +590,19 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
       if(prepared.hitModel==='route'&&attacker.side==='own'){
         if(phase==='air'&&spec.proficiency)proficiency=spec.proficiency;
         else if(phase==='shelling'&&attacker.carrier)proficiency=plan.proficiency[attacker.index];
+        else if(phase==='asw'&&!prepared.combined&&attacker.asw?.mode==='air')
+          proficiency.damageBonus=prepared.ownAir?.[attacker.index]?.aswCriticalDamage||0;
       }
       const critical=prepared.hitModel==='route'&&roll<critModel.chance(phase,hit,proficiency.rateBonus,
-        isAsw&&attacker.side==='own'&&!prepared.combined?attacker.asw?.mode:undefined);
+        isAsw&&!prepared.combined?(attacker.side==='own'?attacker.asw?.mode:attacker.enemyAsw?.mode):undefined);
       const modifier=attacker.side==='own'?(ammoByShip?.[attacker.index]??ammo):1;
       const before=defenderHp[target.i],value=hitDamage(critical?Math.floor(spec.power*1.5*(1+proficiency.damageBonus)):spec.power,target.s,rng,modifier,isAsw,isAsw?(attacker.asw?.penetration||0):0,before);
-      defenderHp[target.i]=applyDamage(target.s,before,value,rng);
+      defenderHp[target.i]=applyDamage(target.s,before,value,rng,target.s.side==='own'?conditions?.[target.i]:undefined);
       if(record!==undefined)damageByEnemy[record]+=before-defenderHp[target.i];
-      if(attacker.side==='own')damageByOwn[attacker.index]+=before-defenderHp[target.i];
+      if(attacker.side==='own'){
+        damageByOwn[attacker.index]+=before-defenderHp[target.i];
+        if(mvpDamage)mvpDamage[attacker.index]+=value;
+      }
     }
   };
   const ownAttack=(i,phase,power)=>fire(own[i],ohp[i],enemy,ehp,phase,prepared.ownFormation,power);
@@ -807,6 +819,7 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
   return {status:partial?'partial':'estimated',ownHp:ohp,enemyHp:ehp,
     ...(prepared.combined?{enemyMainHp:ehp.slice(0,prepared.mainCount),enemyEscortHp:ehp.slice(prepared.mainCount),nightTarget}:{}),severe,specialUsed:firedSpecial,
     specialAmmoCost:firedSpecial&&!specialUsed?specialAmmoCost(prepared.special,own.length,prepared.kind,followupNight):null,
+    ...(conditions?{followupNight,mvpDamage}:{}),
     damageByEnemy,damageByOwn,enemyLost:enemy.reduce((n,s,i)=>n+(s.hp-ehp[i])/s.hp,0)/enemy.length,
     ownLost:own.reduce((n,s,i)=>n+(s.hp-ohp[i])/s.hp,0)/own.length};
 }

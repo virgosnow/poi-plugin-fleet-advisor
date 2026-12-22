@@ -2,13 +2,13 @@
 
 // Port bookkeeping is visible in the ship cards, but simulations start with
 // full fuel/ammo. Keep these projections out of search and application checks.
-function forecastShip(ship){
+function forecastShip(ship,{practice=false}={}){
   if(!ship)return ship;
   const {api_fuel,api_bull,api_exp,api_locked,api_locked_equip,api_ndock_time,api_ndock_item,...input}=ship;
-  // combat_hit and combat_battle use fatigue, sinking protection and the
-  // separate sparkle thresholds for combined / ordinary fleet evasion.
+  // Only single-battle practice can bucket morale. Even a one-point change
+  // can cross a threshold after the next battle on a sortie.
   const morale=ship.api_cond;
-  if(Number.isFinite(morale)&&morale>=0)
+  if(practice&&Number.isFinite(morale)&&morale>=0)
     input.api_cond=morale<=19?0:morale<=29?20:morale<50?30:morale<53?50:53;
   return input;
 }

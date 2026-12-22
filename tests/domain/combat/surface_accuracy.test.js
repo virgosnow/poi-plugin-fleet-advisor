@@ -58,7 +58,7 @@ test('actual route fire uses reviewed target evasion, preserving the fallback fo
     return runScenario(prep,()=>.8).enemyHp[0];
   };
   assert.equal(shot(1501),900);assert.equal(shot(1595),1000);
-  assert.equal(shot(1576),1000);assert.equal(shot(1501,{hitModel:undefined}),1000);
+  assert.equal(shot(1598),1000);assert.equal(shot(1501,{hitModel:undefined}),1000);
   assert.equal(shot(1501,{},true),1000);
   assert.equal(shot(1501,{ownSpotting:[[{chance:1,multiplier:1.2,hits:2}]]}),1000);
 });
@@ -70,7 +70,7 @@ test('route opening and closing torpedoes gain accuracy against a known low-evas
   assert.equal(shot('route'),820);assert.equal(shot(undefined),1000);
 });
 
-test('depth attacks use the ASW critical threshold without changing aviation, night or enemy attacks',()=>{
+test('depth attacks use the ASW critical threshold without changing aviation or night attacks',()=>{
   for(const phase of ['openingAsw','asw']){
     assert.equal(chance(phase,.97,0,'depth'),.11);
     assert.equal(chance(phase,.97,0,'air'),.13);
