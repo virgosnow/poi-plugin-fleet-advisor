@@ -34,9 +34,9 @@ test('5-5 localized guide conditions distinguish cruisers, supply ships and drum
  };
  try{
    for(const [locale,cruisers,center,supply,drums] of [
-     ['zh-CN',/轻巡\/雷巡\/重巡\/航巡 2 艘/,/航战.*轻巡 1 艘 或 航巡 2 艘/,/补给舰/,/载运输桶舰至少 4 艘/],
-     ['zh-TW',/輕巡\/雷巡\/重巡\/航巡 2 艘/,/航戰.*輕巡 1 艘 或 航巡 2 艘/,/補給艦/,/載運輸桶艦至少 4 艘/],
-     ['ja-JP',/軽巡\/雷巡\/重巡\/航巡 2隻/,/航戦.*軽巡 1隻 または 航巡 2隻/,/補給艦/,/ドラム缶搭載艦が4隻以上/]
+     ['zh-CN',/轻巡\/雷巡\/重巡\/航巡 2 艘/,/航战.*轻巡 1 艘 或 重巡\/航巡 2 艘/,/补给舰/,/载运输桶舰至少 4 艘/],
+     ['zh-TW',/輕巡\/雷巡\/重巡\/航巡 2 艘/,/航戰.*輕巡 1 艘 或 重巡\/航巡 2 艘/,/補給艦/,/載運輸桶艦至少 4 艘/],
+     ['ja-JP',/軽巡\/雷巡\/重巡\/航巡 2隻/,/航戦.*軽巡 1隻 または 重巡\/航巡 2隻/,/補給艦/,/ドラム缶搭載艦が4隻以上/]
    ]){
      setLocale(locale);
      assert.match(describe('upper-cruisers'),cruisers);assert.match(describe('surface-center'),center);

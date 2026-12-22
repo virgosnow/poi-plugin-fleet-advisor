@@ -859,6 +859,33 @@ test('merged guides retain every branch, remove the redundant 3-2 row and count 
   assert.match(card.note,/A→D→G→I→K→N 32.5%/);
 });
 
+test('4-5 heavy guides allow two CAVs, two CAs or either mixed order without relaxing the escort slot',()=>{
+  const P=require('../../../src/domain/routes/route_plans');
+  for(const [id,escort] of [['4-5-01',3],['4-5-09',2]]){
+    const option=routeOptions('4-5').find(o=>o.id===id);
+    for(const pair of [[5,5],[5,6],[6,5],[6,6]]){
+      const types=[8,11,11,...pair,escort];
+      assert(option.templates.some(template=>types.every((type,i)=>template[i].includes(type))));
+      assert(P.fleetRequirementAssessment({ships:types.map(stype=>({stype}))},option).eligible);
+    }
+    assert(!P.fleetRequirementAssessment({ships:[8,11,11,6,6,6].map(stype=>({stype}))},option).eligible);
+    // A broad [CA,CAV] pool alone can fill both slots with higher-ranked CAs.
+    const {guideSeeds}=require('../../../src/recommendation/strategies');
+    const roster=[8,11,11,5,5,escort,6,6].map((stype,i)=>({id:i+1,stype,power:100-i,ship:{api_ship_id:i+1},master:{api_id:i+1}}));
+    const seeds=guideSeeds({roster,fixed:[]},option,1);
+    for(const type of [5,6])assert(seeds.some(rows=>rows.filter(r=>r.stype===type).length===2));
+    const store=backupFixture([8,11,11,6,6,escort]);
+    const result=recommendNormalFleet(store,{area:'4-5',routeKey:option.key,fixedShipIds:[1,2,3,4,5,6]});
+    const row=result.recommendations[0];assert(row,result.routeResults[0].message);
+    assert.equal(row.routeKey,option.key);assert.equal(row.pathChance.probability,1);
+    assert.equal(row.route.ships.filter(s=>s.stype===6).length,2);
+    const manual=recommendNormalEquipment(store,{area:'4-5',routeKey:option.key,scheme:row.scheme});
+    assert.equal(manual.pathChance.probability,1);
+    if(escort===3)assert.equal(row.route.speed.fleetSpeed,'fastPlus');
+    else assert(P.optionPlanning(row.route,option).losRequirements.some(g=>g.from==='K'));
+  }
+});
+
 test('4-5 merged starts share fleet fitting, LoS gates, air reference and arrival status',()=>{
   const P=require('../../../src/domain/routes/route_plans'),W=require('../../../src/ui/workbench/workbench_model');
   const store=backupFixture([8,11,11,5,5,2]),ids=[1,2,3,4,5,6],before=JSON.stringify(store);

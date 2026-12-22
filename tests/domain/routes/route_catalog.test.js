@@ -78,13 +78,14 @@ test('5-1 shortest and heavy presets keep exact hull alternatives and complete o
     assert.equal(planned.chance.probability,odds.reduce((a,b)=>a+b),suffix);
     if(option.strategy)assert(P.strategyAssessment(route,option).eligible,suffix);
   };
-  verify('upper-ca',[5,5,5,3,2,2],[1]);verify('upper-ca',[5,5,6,3,2,2]);
-  for(const type of [4,6]){
+  for(const trio of [[5,5,5],[5,5,6],[5,6,6],[6,6,6]])verify('upper-ca',[...trio,3,2,2],[1]);
+  verify('upper-ca',[5,6,4,3,2,2]);
+  for(const type of [4,5,6]){
     verify('upper-clt',[4,type,3,2,2,2],[1]);
     verify('heavy-cvl',[7,7,3,type,2,2],[1,0]);
   }
-  verify('upper-clt',[6,6,3,2,2,2]);verify('upper-clt',[4,5,3,2,2,2]);
-  verify('heavy-cvl',[7,7,3,5,2,2]);verify('heavy-cvl',[7,11,3,6,2,2]);
+  verify('upper-clt',[6,6,3,2,2,2]);verify('upper-clt',[5,6,3,2,2,2]);
+  verify('heavy-cvl',[7,7,3,3,2,2]);verify('heavy-cvl',[7,11,3,6,2,2]);
   for(const battleships of [[9,9,10],[8,9,10],[10,10,10]]){
     verify('heavy-dd',[...battleships,3,2,2],[.75,.25]);
     for(const pair of [[5,5],[5,6],[6,6]]){

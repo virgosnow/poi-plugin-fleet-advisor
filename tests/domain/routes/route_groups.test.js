@@ -43,11 +43,12 @@ test('reviewed groups preserve every original guide, complete journey set, strat
           assert.deepEqual(o.fleetRequirement,ordinary.fleetRequirement);
         }else if(o.id==='5-5-03')assert.deepEqual(strategy(o),['fastPlus',0,true]);
         else assert.deepEqual(strategy(o),strategy(first),o.key);
-        // Only the 5-1 cruiser speed pair shares a hull witness.
+        // 7-5's old CA and CAV keys now describe the same grouped preset.
+        const cruiserKeys=['guide:7-5-02','guide:7-5-01'];
         const sample=witnesses.find(w=>w.catalog===scope&&w.id===o.id);
         const ships=sample.types.map((stype,i)=>({stype,name:sample.names[i],drumEquipped:i<sample.drums}));
         const matches=group.filter(row=>P.fleetRequirementAssessment({ships},row).eligible).map(row=>row.key);
-        assert.deepEqual(matches,speedPair.includes(o.key)?speedPair:[o.key],o.key);
+        assert.deepEqual(matches,speedPair.includes(o.key)?speedPair:cruiserKeys.includes(o.key)?cruiserKeys:[o.key],o.key);
       }
     }
   }

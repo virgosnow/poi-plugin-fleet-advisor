@@ -40,8 +40,60 @@ function guideHull(policy,rows){
   return policy.templates.some(slots=>rows.length===slots.length&&
     remainingSlots(rows,slots)?.length===0);
 }
+// Only interchangeable cruiser positions participate. Keep the first ranked
+// fleet's other roles intact; cover marginal counts, not their cross product.
+function* cruiserSeeds(ctx,remaining,base,seeds,compare,accept){
+  for(const types of [[6,5],[6,5,4]]){
+    const positions=[];
+    remaining.forEach((slot,i)=>{
+      if(slot.length===types.length&&types.every(type=>slot.includes(type)))positions.push(ctx.fixed.length+i);
+    });
+    if(!positions.length)continue;
+    // Explicit presets (notably 4-5's two CAVs) already cover their counts.
+    const covered=new Set();
+    const mark=rows=>{
+      for(const type of types)covered.add(`${type}:${positions.filter(i=>rows[i].stype===type).length}`);
+    };
+    for(const rows of seeds.values())if(rows.length===base.length&&remaining.every((slot,i)=>
+      slot.includes(rows[ctx.fixed.length+i].stype)))mark(rows);
+    const other=base.filter((_,i)=>!positions.includes(i));
+    let pool;
+    for(const type of types)for(let count=0;count<=positions.length;count++){
+      if(covered.has(`${type}:${count}`))continue;
+      pool??=ctx.roster.filter(row=>types.includes(row.stype)).sort(compare);
+      const chosen=[];
+      // Take the requested type first so a stronger remodel of another type
+      // cannot occupy its family. All remaining slots use the normal ranking.
+      for(const same of [true,false]){
+        const limit=same?count:positions.length;
+        for(const row of pool){
+          if(chosen.length===limit)break;
+          if((row.stype===type)===same&&accept([...other,...chosen],row))chosen.push(row);
+        }
+        if(chosen.length<limit)break;
+      }
+      if(chosen.length!==positions.length)continue;
+      const rows=base.slice();
+      chosen.sort(compare).forEach((row,i)=>{rows[positions[i]]=row;});
+      mark(rows);yield rows;
+    }
+  }
+}
 function guideSeeds(ctx,policy,sorterLimit=6){
-  if(!policy?.templates)return [];
+  return [...guideSeedRows(ctx,[policy],sorterLimit)];
+}
+// Finish every original template before spending any special-core budget on
+// extra counts. A capped search need not build the extra fleets at all.
+function* guideSeedRows(ctx,policies,sorterLimit){
+  const seeds=new Map(),supplements=[];
+  for(const policy of policies)if(policy?.templates)
+    yield* rankedGuideSeeds(ctx,policy,sorterLimit,seeds,supplements);
+  for(const supplement of supplements)for(const rows of supplement){
+    const key=idsKey(rows);
+    if(!seeds.has(key)){seeds.set(key,rows);yield rows;}
+  }
+}
+function* rankedGuideSeeds(ctx,policy,sorterLimit,seeds,supplements){
   // Opening escorts are an equipment role, not a synonym for light cruisers.
   // Match the pair to distinct available midget submarines; level-10 SS/SSV
   // need none. Final fitted route facts still validate the actual equipment.
@@ -89,23 +141,31 @@ function guideSeeds(ctx,policy,sorterLimit=6){
     (a,b)=>a.stype===10&&b.stype===10?aviation(b)-aviation(a)||b.power-a.power:
       b.power-a.power||a.fuel-b.fuel||a.id-b.id,
     (a,b)=>Number(b.stype===7)-Number(a.stype===7)||b.power-a.power||a.fuel-b.fuel||a.id-b.id);
-  const results=[];
-  for(const slots of policy.templates)for(const compare of sorters.slice(0,sorterLimit)){
-    const rows=ctx.fixed.map(id=>ctx.byId.get(id));
-    const remaining=remainingSlots(rows,slots);
-    if(!remaining||openingEscorts&&!openingPairPossible(rows))continue;
-    const used=new Set(rows.map(row=>row.id));let complete=true;
-    for(const types of remaining){
-      const next=ctx.roster.filter(row=>types.includes(row.stype)&&
-        !used.has(row.id)&&
-        (!openingEscorts||openingPairPossible([...rows,row]))&&
-        !hasDuplicateShipFamily([...rows,row])).sort(compare)[0];
-      if(!next){complete=false;break;}
-      rows.push(next);used.add(next.id);
+  const fixed=ctx.fixed.map(id=>ctx.byId.get(id)),rankings=sorters.slice(0,sorterLimit);
+  if(openingEscorts&&!openingPairPossible(fixed))return;
+  const accept=(rows,row)=>!rows.some(r=>r.id===row.id)&&!hasDuplicateShipFamily([...rows,row])&&
+    (!openingEscorts||openingPairPossible([...rows,row]));
+  for(const slots of policy.templates){
+    const remaining=remainingSlots(fixed,slots);
+    if(!remaining)continue;
+    let expand=remaining.some(slot=>slot.includes(5)&&slot.includes(6)&&
+      (slot.length===2||slot.length===3&&slot.includes(4)));
+    for(const compare of rankings){
+      const rows=fixed.slice();
+      for(const types of remaining){
+        const next=ctx.roster.filter(row=>types.includes(row.stype)&&accept(rows,row)).sort(compare)[0];
+        if(!next)break;
+        rows.push(next);
+      }
+      if(rows.length!==slots.length)continue;
+      const key=idsKey(rows);
+      if(!seeds.has(key)){seeds.set(key,rows);yield rows;}
+      if(expand){
+        supplements.push(cruiserSeeds(ctx,remaining,rows,seeds,compare,accept));
+        expand=false;
+      }
     }
-    if(complete)results.push(rows);
   }
-  return results;
 }
 // Submarines are immune to the C-point raid and can fill the minimum five
 // ships for circular formation after fitting the available barrage escorts.
@@ -246,12 +306,9 @@ function specialFleetSeeds(ctx,policies,heldSlots,night){
     const fixed=[...new Set([...ctx.fixed,...locked.values(),...core.map(r=>r.id)])];
     if(fixed.length>6)continue;
     const variants=[];
-    for(const policy of templates){
-      for(const rows of guideSeeds({...ctx,fixed},policy,2)){
-        const ordered=arrangeSpecialAttack(rows,core,{locked,power});if(!ordered)continue;
-        const key=idsKey(ordered);if(seen.has(key))continue;seen.add(key);variants.push(ordered);
-        if(variants.length>=8)break;
-      }
+    for(const rows of guideSeedRows({...ctx,fixed},templates,2)){
+      const ordered=arrangeSpecialAttack(rows,core,{locked,power});if(!ordered)continue;
+      const key=idsKey(ordered);if(seen.has(key))continue;seen.add(key);variants.push(ordered);
       if(variants.length>=8)break;
     }
     if(variants.length)choices.push(variants);

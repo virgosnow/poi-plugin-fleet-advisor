@@ -121,23 +121,7 @@ def navigation():
                     result['airControl']['profiles'].append({'id':phase+node,'node':node,'label':node+' 点',
                         'phase':phase,'superiority':math.ceil(power*1.5),'supremacy':power*3})
     write(ROOT/'data/normal_routes/5-6.json',result)
-    guides=read(ROOT/'data/normal_route_guides.json')
-    entries=[('gauge1',[('轻型运输流',['A','C2','D','E','G'],[[16,3,2,2,2,2],[6,3,2,2,2,2]]),
-                         ('航战运输流',['A','B','C2','D','E','G'],[[10,10,2,2,2,2]])]),
-             ('gauge2',[('高速空母流',['I','J','K','L','N'],[[11,11,6,3,2,2],[11,7,6,3,2,2]])]),
-             ('gauge3',[('U点推进流',['I','O','Q','U','X','Z'],[[8,11,5,3,2,2],[8,8,11,3,2,2]]),
-                         ('轻巡驱逐流',['I','O','Q','W','X','Z'],[[8,11,3,2,2,2],[11,11,3,2,2,2]])])]
-    for phase,rows in entries:
-        routes=[]
-        for name,nodes,templates in rows:
-            r={'name':name,'nodes':nodes,'templates':[[[t] for t in row] for row in templates]}
-            if name=='航战运输流': r['fleetRequirement']=count([10],exact=2)
-            if name=='高速空母流': r['fleetRequirement']=count(CV,min=1)
-            if name=='轻巡驱逐流': r['fleetRequirement']=allof(count([3],min=1),count([2],min=3))
-            routes.append(r)
-        guides['maps']['5-6:'+phase]={'source':WIKI,'retrievedAt':'2026-10-14','routingSource':post['source'],
-            'nameReview':{'date':'2026-10-14','basis':'中文Wiki推荐配置、NGA带路规则与游戏实际坐标；按血条阶段和舰种/经由点命名。'},'routes':routes}
-    write(ROOT/'data/normal_route_guides.json',guides)
+    # Fleet presets are reviewed separately; rebuilding navigation must not replace them.
 
 def assets():
     references=Path(os.environ.get('FLEET_ADVISOR_MAP_REFERENCES') or ROOT.parent/'map-references/fleet-advisor').expanduser().resolve()
@@ -189,4 +173,4 @@ if __name__=='__main__':
                     '--reference-dir',references,'--areas','5-6'], check=True)
     subprocess.run([sys.executable, str(ROOT/'tools/data/generate-route-label-anchors.py'),
                     '--reference-dir',references,'--areas','5-6'], check=True)
-    print('Built 5-6 route rules, five guide routes and full phased game atlas.')
+    print('Built 5-6 route rules and full phased game atlas.')
