@@ -10,6 +10,7 @@ const {hullStat}=require('./night_cutin');
 const night=require('./night_cutin');
 const {torpedoPower}=require('./opening_attack_power');
 const {combatBonuses}=require('./equipment_bonuses');
+const {loadoutAccuracy}=require('./loadout_accuracy');
 const {projectPanel}=require('./panel_projection');
 const SURFACE_CARRIERS=new Set([7,11,18]);
 const SUBMARINES=new Set([13,14]);
@@ -24,7 +25,8 @@ function referenceDamage(power,armor,ammo=1){
 }
 function projectedHull(store,entry){
   const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
-  if(!ship||!master||!finite(stat(ship.api_maxhp))||stat(ship.api_maxhp)===0||!finite(stat(ship.api_soukou)))return {status:'unknown',reason:'舰娘耐久或装甲资料不足'};
+  if(!ship||!master||!finite(stat(ship.api_maxhp))||stat(ship.api_maxhp)===0||!finite(stat(ship.api_soukou)))
+    return {status:'unknown',reason:'舰娘耐久或装甲资料不足',accuracy:{shelling:null,torpedo:null,fit:null}};
   const target=projectShip(store,entry.id,{slots:entry.slots,ex:entry.ex});
   const beforeTarget=projectShip(store,entry.id,target.before);
   const identity=state=>state.slots.concat(state.ex).filter(id=>id>0).sort((a,b)=>a-b).join(',');
@@ -40,7 +42,7 @@ function projectedHull(store,entry){
   const panel=(value,field,bonus)=>projectPanel({observed:value,worn:beforeTarget.items,fitted:target.items,field,
     newBonus:bonusDelta(bonus)}).value;
   const armor=panel(stat(ship.api_soukou),'api_souk','armor');
-  if(armor===null)return {status:'unknown',reason:'计划配装的装甲资料不足'};
+  if(armor===null)return {status:'unknown',reason:'计划配装的装甲资料不足',accuracy:loadoutAccuracy(store,target)};
   // The observed evasion panel includes currently equipped raw evasion. Undo
   // that contribution before adding the candidate's equipment; a missing
   // panel or equipment value remains unknown, not zero evasion.
@@ -64,12 +66,12 @@ function projectedHull(store,entry){
   const carrierPower=carrier&&armedCarrier?attackPowers(target,store,[]).basePower:null;
   // Preserve pre-cap values so formation and damage penalties are applied
   // before the cap, rather than multiplying an already-capped attack.
-  const bonuses=carrier&&armedCarrier?combatBonuses(store,target):null;
+  const nightBase=night.surfacePower(target,store),nightModes=night.surfaceModes(target);
+  const bonuses=nightBase.blue,accuracy=loadoutAccuracy(store,target,bonuses);
   const bomberItems=items.filter(e=>[7,8,57,58].includes(type(e.master))&&(target.after.slots||[]).includes(e.id));
   const carrierRaw=carrier&&armedCarrier&&finite(fire.value)&&bonuses?.known?
     Math.floor((fire.value+bomberItems.reduce((n,e)=>n+Number(e.master.api_raig||0),0)+bonuses.torpedo+
       Math.floor((bomberItems.reduce((n,e)=>n+Number(e.master.api_baku||0),0)+bonuses.bomber)*1.3))*1.5)+55:null;
-  const nightBase=night.surfacePower(target,store),nightModes=night.surfaceModes(target);
   const torpedoReading=torpedoPower(target,store);
   const torpedoGear=items.filter(e=>[5,21,32].includes(type(e.master)));
   const torpedoStars=torpedoGear.map(e=>stat(e.instance?.api_level));
@@ -81,7 +83,7 @@ function projectedHull(store,entry){
   const level=stat(ship.api_lv),openingTorpedo=midget?true:submarine?(finite(level)?level>=10:null):false;
   const actualHp=stat(ship.api_nowhp),hpEstimated=!finite(actualHp)||actualHp>stat(ship.api_maxhp);
   return {status:'known',id:entry.id,stype,hp:stat(ship.api_maxhp),armor,evasion,torpedoEvasionBonus,luck:stat(ship.api_lucky),level,hpEstimated,
-    fire:fire.value,torpedo:torpedo.value,torpedoPower:torpedoReading.power,torpedoRaw,
+    fire:fire.value,torpedo:torpedo.value,torpedoPower:torpedoReading.power,torpedoRaw,accuracy,
     nightBase:nightBase.basePower,nightModes,nightFixed:night.fixedTerm(target,false),
     range:rangeValues.length?Math.max(...rangeValues):null,
     initialHp:hpEstimated?stat(ship.api_maxhp):actualHp,
@@ -171,4 +173,4 @@ function surfaceBattle(friendly,enemies){
   return balance?{status:'experimental',balance,outgoing,incoming,
     reasons:['按固定目标集合的普通命中参考','未模拟命中、目标变化、损伤变化及特殊攻击']}:{status:'unknown',reasons:['战力输入不足']};
 }
-module.exports={referenceDamage,projectedHull,attackFor,coverage,enemyAttackFor,surfaceBattle};
+module.exports={referenceDamage,projectedHull,loadoutAccuracy,attackFor,coverage,enemyAttackFor,surfaceBattle};

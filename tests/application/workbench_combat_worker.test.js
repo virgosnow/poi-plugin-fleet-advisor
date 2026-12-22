@@ -63,6 +63,20 @@ test('6-5 worker continues the cached comparison, reuses the final result and in
   }finally{await service.recommendations.dispose();}
 });
 
+test('ordinary hit and depth-charge projections reproduce the serial forecast in a cold worker',async()=>{
+  const {store,...input}=require('../helpers/air_support_fixture')();
+  const {assessCombat}=require('../../src/application/combat_assessment');
+  const args={...input,samples:1024,seed:235,bypassCache:true};
+  const serial=assessCombat({...args,store,timeBudgetMs:3000});
+  assert.equal(serial.status,'estimated');
+  const worker=new RecommendationWorker();
+  try{
+    const result=await worker.run('assessWorkbenchCombat',store,args);
+    assert.equal(result.status,'estimated');assert.deepEqual(result.diagnostics,serial.diagnostics);
+    assert.deepEqual(result.balance,serial.balance);
+  }finally{await worker.dispose();}
+});
+
 test('a new request reaps a superseded active forecast before starting',async()=>{
   const {EventEmitter}=require('node:events');let current=true,starts=0,terminations=0;
   const worker=new RecommendationWorker({createWorker:()=>{

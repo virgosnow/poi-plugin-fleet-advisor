@@ -43,6 +43,7 @@
 | 烟幕 | [日文 Wiki 发烟装置](https://wikiwiki.jp/kancolle/発煙装置(煙幕))、[英文 Wiki 命中修正](https://en.kancollewiki.net/Combat/Day_Battle#Smoke_Screen) | 以 Pg 估计发动率，Pm 估计成功后的层数，显示各层占所有尝试的比例。昼战命中项而非最终概率乘补正；未确认的高改修双份三重不计。无电探炮击系数按敌 0.69、我 0.25 估计；我方固定击坠上限参考 2 架，保底不变。航空命中、比例击坠、喷进弹幕和特殊炮击额外修正未确认，不假设必中或免伤。 |
 | 敌方装备属性 | `data/sortie/enemy_equipment.json`，来自[日文 Wiki 敌方装备表](https://wikiwiki.jp/kancolle/敵艦船#enemy_weapon) | 用于离线制空复算、战况预测卡片和装备提示，按 Wiki 锚点区分同名装备；缺失数据不凭名称猜测。图标按装备类别映射，不参与战斗计算 |
 | 敌方昼间航空战斗能力 | `data/sortie/enemy_air_combat.json`，按常规海域已整理敌舰装备、游戏装备主数据类别及日文 Wiki 敌舰表整理 | 按敌舰配装、实际编成制空及剩余载机参考弹着和空母 CI；敌空母还需有该型号可发动 CI 的资料。发动率与载机损失采用模拟假设，并非实测概率；未确认的敌舰能力不作为已确认 CI 模拟 |
+| 普通昼炮与雷击命中 | [日文 Wiki](https://wikiwiki.jp/kancolle/命中と回避について)、[英文 Wiki](https://en.kancollewiki.net/Accuracy)、`data/sortie/enemy_evasion.json` | 水面敌舰按编号、名称、耐久和装备核对 kcwiki 与作战室资料；回避已含装备，资料可能同源。无可靠值时保留参考命中。炮击阵形相克不外推到雷击。昼间非航空反潜暴击系数参考日文 Wiki 的 1.1，航空反潜另计。历史战报仅用于离线评估，不作为运行数据或通用命中常数。 |
 | 敌方雷击命中参考 | `data/sortie/enemy_accuracy.json`、[中文 Wiki 深海栖舰列表](https://zh.kcwiki.cn/wiki/深海栖舰列表)、[日文 Wiki 命中与回避](https://wikiwiki.jp/kancolle/命中と回避について) | 按敌舰编号及日文名称核对等级、运和装备命中；部分等级存在来源差异，固有雷击命中修正部分来自推测。冲突及缺失数据不导入 |
 | 装备、战斗机制与加成 | poi 选择器表、`data/equipment_rules.json`、`data/asw_bonuses.json`、`data/combat_bonuses.json`、`data/installation_effects.json` 和计算代码 | 来源包括 Wiki 与其他开源资料；可能存在未确认条件，计算结果不等同游戏实际战果 |
 | 运输终点与阵形 | [镇守府海域 1-6](https://wikiwiki.jp/kancolle/鎮守府海域/1-6)、[阵形](https://wikiwiki.jp/kancolle/陣形)、`data/normal_routes/1-6.json` | B、D 至 N 的固定出口用于区分末战僚舰大破与撤退。推荐阵形为路线模拟采用的选择，非游戏观察值。 |

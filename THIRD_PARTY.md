@@ -63,6 +63,7 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 | `data/sortie/encounters/*.json` | [日文 Wiki](https://wikiwiki.jp/kancolle/)敌编成及血条，保留中文 Wiki 交叉核对 |
 | `data/sortie/enemy_catalog.json` | 敌舰身份、装备与属性资料；部分搭载按 [KCNav](https://tsunkit.net/nav) 公开上报的首轮敌机数、[游戏装备主数据](https://api.kcwiki.moe/start2)和[制空権シミュレータ](https://noro6.github.io/kc-web/)的[搭载](https://noro6.net/kc-web-data/master.json)及[编成](https://noro6.net/kc-web-data/cells.json)核对。仅保留必要事实、匿名计数及推算依据，不含原始战报或第三方数据库；见[制空证据与复算](data/sortie/README.md#制空证据与复算) |
 | `data/sortie/enemy_equipment.json` | [日文 Wiki 敌方装备表](https://wikiwiki.jp/kancolle/敵艦船#enemy_weapon)的装备分类、属性与射程，保留来源和原文哈希 |
+| `data/sortie/enemy_evasion.json` | [kcwiki 敌舰资料](https://github.com/kcwiki/kancolle-data/blob/6ad0d810ca256da1e550ab76b0a4cb45ff315097/wiki/enemy.json)与[作战室公开主数据](https://storage.googleapis.com/kcfleethub/data/master_data.json?generation=1797599037613648)交叉核对的水面敌舰总回避与运。仅保留核验后的数值和来源摘要，冲突值不导入；离线生成见 `tools/data/import_enemy_evasion.py`。 |
 | `data/sortie/enemy_accuracy.json` | [舰娘百科深海栖舰列表](https://zh.kcwiki.cn/wiki/深海栖舰列表)的等级、运和装备命中参考，按敌舰编号及日文名称与已有资料核对；保留来源差异 |
 | `data/sortie/adjudications.json` | 来源冲突、依据和裁定状态 |
 | `data/expedition_requirements.json` | 日文 Wiki 远征条件与解锁关系 |

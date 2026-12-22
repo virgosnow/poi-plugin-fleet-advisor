@@ -449,6 +449,12 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     if(!['nightBattle','aerialRaid','aerialCombat'].includes(node.kind)&&prep.foes.some(enemy=>
       enemy.openingUncertain&&/潜水|棲姫|棲鬼|レ級/.test(enemy.master?.name||'')))
       return fail('敌舰先制雷击条件待确认');
+    if(!prep.combined&&node.kind==='battle'&&prep.foes.some(e=>!e.submarine&&!e.installation)){
+      const missingTarget=prep.foes.some(e=>!e.submarine&&!e.installation&&(!Number.isFinite(e.evasion)||!Number.isFinite(e.luck)));
+      const missingAttack=fleet.some(s=>!s.carrier&&(!Number.isFinite(s.level)||!Number.isFinite(s.luck)||!Number.isFinite(s.condition)||
+        !s.submarine&&!Number.isFinite(s.accuracy?.shelling)||(s.openingTorpedo||s.intrinsicTorpedo>0)&&!Number.isFinite(s.accuracy?.torpedo)));
+      if(missingTarget||missingAttack)preflightAssumptions.add(`${node.id} 点：部分炮雷命中或敌舰回避资料不足，对应我方攻击按无烟 75% 基准估算`);
+    }
     for(const reason of prep.reasons)if(reason.startsWith('假设'))preflightAssumptions.add(`${node.id} 点：${reason}`);
     const result={prep,allEnemies,includeNight};byFormation.set(formation,result);return result;
   };
@@ -462,7 +468,8 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     '模型使用参考命中条件，不是实际通过率或大破率',
     '我方航空损耗和节点制空范围按中间值参考；敌机按制空与舰队防空逐槽估算，不代表实际事故率',
     '敌方航空、昼炮、雷击和夜战命中按我方回避、士气及燃料参考；雷击计入双方阵形、威力及已知敌舰命中修正',
-    '敌舰等级、运和装备命中优先使用中文 Wiki 的参考资料（部分等级有争议）；未收录时基础命中项按100参考，未收录的固有雷击命中修正按0参考',
+    '通常舰队我方普通昼炮及雷击按等级、运、装备、士气、阵形和敌舰回避参考；弹着、齐射、空母炮击和对地另用参考命中',
+    '敌方普通昼炮命中项以100为基准计阵形与相克；敌方雷击按参考等级、运、装备命中，资料不足按100，未收录的固有雷击修正按0参考',
     '暴击按参考命中和可确认熟练度估算；空母低熟练度暴击率、航空触接及部分修正未完整计入',
     '索敌、交战形态等仍未完整计入；敌舰固有雷击命中修正来自推测资料，实际命中可能不同',
     '昼战弹着按节点制空和飞机存活范围中间值参考；装备回避蓝字及部分命中补正未计']);

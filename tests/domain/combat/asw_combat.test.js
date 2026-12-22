@@ -29,7 +29,7 @@ test('ASW normal-hit power separates hull square root, weapon ASW, improvement a
 
 test('native opening ASW with no weapons has very little effective damage against flagship So',()=>{
   const f=fixture({name:'Jervis改',stype:2});
-  const bare=f.read();assert.equal(bare.opening,true);near(bare.power,33);
+  const bare=f.read();assert.equal(bare.opening,true);assert.equal(bare.mode,'depth');near(bare.power,33);
   const enemy={hp:48,armor:42};assert.equal(aswDamage(bare,enemy).mean,0);
   f.target.after.slots=[f.gear(149,14,12,'四式水中聴音機')];
   assert(aswDamage(f.read(),enemy).mean<2);
@@ -67,7 +67,7 @@ test('large sonar, true depth charges and mortars use distinct synergy and armor
 test('aircraft slot positions and attack capability are checked separately from the panel stat',()=>{
   const f=fixture({name:'大鷹改',stype:7}),plane=f.gear(97,8,6,'天山');
   f.target.master.api_maxeq=[0,18,0];f.target.after.slots=[-1,plane,-1];
-  near(f.read().power,20+9+8);assert(f.read().normal&&f.read().opening);
+  near(f.read().power,20+9+8);assert(f.read().normal&&f.read().opening);assert.equal(f.read().mode,'air');
   f.target.master.api_maxeq=[0,0,0];assert.equal(f.read().power,0);
   f.target.master.api_stype=18;f.target.master.api_name='大鳳改';assert.equal(f.read().power,0);
 });

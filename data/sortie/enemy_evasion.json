@@ -1,0 +1,286 @@
+{
+  "schemaVersion": 1,
+  "sourceGrade": "community-cross-checked",
+  "sources": {
+    "kcwiki": {
+      "url": "https://raw.githubusercontent.com/kcwiki/kancolle-data/6ad0d810ca256da1e550ab76b0a4cb45ff315097/wiki/enemy.json",
+      "sha256": "7464fe2df58de2f81670119aab11f22ac3619f01d64255de1bd769910d0f6865"
+    },
+    "jervisOR": {
+      "url": "https://storage.googleapis.com/kcfleethub/data/master_data.json?generation=1797599037613648",
+      "sha256": "b15b34ab6296698bb78a5fd1780ee129463b72149c8705a1b9749a64c5147996"
+    }
+  },
+  "includesEquipmentEvasion": true,
+  "notes": "社区参考值，非官方实测；两份资料可能同源。仅取 enemy_catalog 已核验的水面敌舰，按精确 API ID、日文名、耐久核对。evasion 为百科 _evasion 与作战室舰体 evasion 一致值，加上逐槽与 enemy_equipment 核对的 stock 装备回避，请勿重复加算。运仅取两表一致值。未知、冲突（如 1576）不补值。",
+  "enemies": {
+    "1501": {
+      "evasion": 14,
+      "luck": 1
+    },
+    "1502": {
+      "evasion": 15,
+      "luck": 1
+    },
+    "1503": {
+      "evasion": 16,
+      "luck": 1
+    },
+    "1504": {
+      "evasion": 18,
+      "luck": 5
+    },
+    "1505": {
+      "evasion": 15,
+      "luck": 1
+    },
+    "1506": {
+      "evasion": 15,
+      "luck": 1
+    },
+    "1508": {
+      "evasion": 18,
+      "luck": 5
+    },
+    "1509": {
+      "evasion": 12,
+      "luck": 1
+    },
+    "1510": {
+      "evasion": 3,
+      "luck": 1
+    },
+    "1511": {
+      "evasion": 3,
+      "luck": 5
+    },
+    "1512": {
+      "evasion": 3,
+      "luck": 1
+    },
+    "1513": {
+      "evasion": 1,
+      "luck": 1
+    },
+    "1516": {
+      "evasion": 35,
+      "luck": 10
+    },
+    "1517": {
+      "evasion": 40,
+      "luck": 10
+    },
+    "1518": {
+      "evasion": 24,
+      "luck": 10
+    },
+    "1519": {
+      "evasion": 26,
+      "luck": 10
+    },
+    "1520": {
+      "evasion": 28,
+      "luck": 10
+    },
+    "1521": {
+      "evasion": 30,
+      "luck": 10
+    },
+    "1522": {
+      "evasion": 20,
+      "luck": 10
+    },
+    "1523": {
+      "evasion": 10,
+      "luck": 10
+    },
+    "1524": {
+      "evasion": 16,
+      "luck": 10
+    },
+    "1525": {
+      "evasion": 12,
+      "luck": 10
+    },
+    "1526": {
+      "evasion": 6,
+      "luck": 10
+    },
+    "1527": {
+      "evasion": 50,
+      "luck": 20
+    },
+    "1528": {
+      "evasion": 45,
+      "luck": 20
+    },
+    "1529": {
+      "evasion": 40,
+      "luck": 20
+    },
+    "1541": {
+      "evasion": 20,
+      "luck": 10
+    },
+    "1542": {
+      "evasion": 40,
+      "luck": 20
+    },
+    "1543": {
+      "evasion": 55,
+      "luck": 30
+    },
+    "1545": {
+      "evasion": 20,
+      "luck": 20
+    },
+    "1548": {
+      "evasion": 33,
+      "luck": 50
+    },
+    "1549": {
+      "evasion": 5,
+      "luck": 1
+    },
+    "1550": {
+      "evasion": 5,
+      "luck": 1
+    },
+    "1551": {
+      "evasion": 5,
+      "luck": 1
+    },
+    "1554": {
+      "evasion": 44,
+      "luck": 20
+    },
+    "1555": {
+      "evasion": 46,
+      "luck": 20
+    },
+    "1558": {
+      "evasion": 10,
+      "luck": 20
+    },
+    "1559": {
+      "evasion": 55,
+      "luck": 30
+    },
+    "1560": {
+      "evasion": 40,
+      "luck": 30
+    },
+    "1561": {
+      "evasion": 45,
+      "luck": 60
+    },
+    "1562": {
+      "evasion": 50,
+      "luck": 70
+    },
+    "1565": {
+      "evasion": 50,
+      "luck": 30
+    },
+    "1566": {
+      "evasion": 57,
+      "luck": 40
+    },
+    "1567": {
+      "evasion": 43,
+      "luck": 50
+    },
+    "1575": {
+      "evasion": 48,
+      "luck": 30
+    },
+    "1577": {
+      "evasion": 56,
+      "luck": 42
+    },
+    "1578": {
+      "evasion": 66,
+      "luck": 48
+    },
+    "1579": {
+      "evasion": 45,
+      "luck": 30
+    },
+    "1585": {
+      "evasion": 48,
+      "luck": 50
+    },
+    "1586": {
+      "evasion": 55,
+      "luck": 70
+    },
+    "1591": {
+      "evasion": 69,
+      "luck": 55
+    },
+    "1592": {
+      "evasion": 74,
+      "luck": 66
+    },
+    "1594": {
+      "evasion": 60,
+      "luck": 60
+    },
+    "1595": {
+      "evasion": 68,
+      "luck": 70
+    },
+    "1597": {
+      "evasion": 55,
+      "luck": 70
+    },
+    "1601": {
+      "evasion": 52,
+      "luck": 70
+    },
+    "1614": {
+      "evasion": 47,
+      "luck": 30
+    },
+    "1615": {
+      "evasion": 47,
+      "luck": 30
+    },
+    "1616": {
+      "evasion": 50,
+      "luck": 30
+    },
+    "1617": {
+      "evasion": 52,
+      "luck": 30
+    },
+    "1618": {
+      "evasion": 52,
+      "luck": 30
+    },
+    "1621": {
+      "evasion": 68,
+      "luck": 50
+    },
+    "1622": {
+      "evasion": 73,
+      "luck": 60
+    },
+    "1623": {
+      "evasion": 78,
+      "luck": 70
+    },
+    "1762": {
+      "evasion": 10,
+      "luck": 10
+    },
+    "1763": {
+      "evasion": 42,
+      "luck": 30
+    },
+    "1764": {
+      "evasion": 44,
+      "luck": 30
+    }
+  }
+}
