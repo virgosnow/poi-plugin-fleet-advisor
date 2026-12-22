@@ -79,6 +79,33 @@ test('cached encounter prefixes survive interrupted dispatch reviews and reprodu
   assert.equal(complete.plan.encounterRisk.rows[0].threeOrMoreSevereRate,.075);
   assert.deepEqual(run(),{stages:[],plan:complete.plan});
 });
+test('order trials reuse the same reviewed dispatch and paired batch differences after cache reopen',t=>{
+  const create=storage(t),land=require('../../src/recommendation/land_base');
+  const {choosePlanSteps}=require('../../src/recommendation/boss_victory');
+  const {store,option,report,landBases}=require('../helpers/air_support_fixture')();
+  t.mock.method(land,'recommendLandBases',(_store,{bases})=>({bases,warnings:[]}));
+  const ships=report.scheme.ships.slice();[ships[1],ships[2]]=[ships[2],ships[1]];
+  const swap={name:'order-swap',priority:1,row:{...report,scheme:{...report.scheme,ships}}};
+  function run(){
+    const stages=[],steps=choosePlanSteps(store,option,[{name:'search',row:report}],landBases,{rank:'S',destination:'M'},
+      {batches:32,orderFits:()=>[swap]});
+    const plan=withCalculationCache(create(),()=>{
+      let step=steps.next();
+      while(!step.done){
+        const {kind,items,inputs}=step.value;stages.push(kind);
+        step=steps.next(items.map(([i],j)=>{
+          const trial=inputs[i].report.scheme===swap.row.scheme;
+          return {wins:32-(trial&&j===0?1:0),arrivals:50};
+        }));
+      }
+      return step.value.questPlan;
+    });
+    return {stages,plan};
+  }
+  const cold=run();assert.equal(cold.plan.name,'order-swap');assert.equal(cold.plan.samples,4096);
+  assert.equal(cold.plan.comparisons.filter(c=>c.name==='order-swap').length,1);
+  assert.deepEqual(run(),{stages:[],plan:cold.plan});
+});
 function storage(t){
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'paa-calculations-'));
   t.after(()=>{assert(path.resolve(directory).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(directory,{recursive:true,force:true});});

@@ -112,4 +112,4 @@ function choose(best,ranked,rank){
   }
   return selected;
 }
-module.exports={read,extend,summarize,choose};
+module.exports={read,extend,summarize,choose,matched};

@@ -41,7 +41,7 @@ const {airLoadout,antiGroundShips,fitGuideStrategy,gearVariant,oneOneOpeningLoad
 const {combatHullRanker,plannedCombatStat,plannedTorpedoStat,scoreRoute}=require('./scoring');
 const {positionUpgrades,combineUpgrades,reinforceSpecialists,finalHullUpgrades}=require('./refinement');
 const {routeDifficulty,cheaperBattleships}=require('./route_economy');
-const {fleetOrderChoices}=require('./fleet_order');
+const {fleetOrderChoices,fleetOrderTrials}=require('./fleet_order');
 const {questRequirements,createQuestChecker,createQuestPrecheck,questSeeds}=require('./quest_constraints');
 const {adaptiveHullGroups,flagshipRouteSeeds,confirmedRouteEvidence,bestPathDiagnostics}=require('./normal_route_search');
 const airRaidTraining=require('./loadout/air_raid_training');
@@ -1837,11 +1837,25 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           };
           if(attempt()===false)for(const ship of trial.scheme.ships)attempt(ship.id);
         }
-        return {name:fit.name,row:{rank:row.rank,routeKey:row.routeKey,
+        return {name:fit.name,row:finalRow(trial)};
+      }
+      function finalRow(trial){
+        return {rank:row.rank,routeKey:row.routeKey,
           selectedPath:planning(trial,option).nodes,pathChance:strictChance(trial,option),scheme:trial.scheme,
           route:{...trial.route,fixedArrivalCondition:routes.fixedArrivalCondition(trial.route)},
           profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
-          donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending,note:row.note}};
+          donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending,note:row.note};
+      }
+      function orderFits({row:best}){
+        const hulls=best.scheme.ships.map(h=>ctx.byId.get(h.id)),fits=[];
+        for(const choice of fleetOrderTrials(store,best.scheme,best.profile,hulls,{locked:positionLocks,air:best.scores})){
+          // Revalidate as equipped; the finalist fillers would change the comparison.
+          const trial=check(choice.scheme);
+          if(!trial||bossVictory.fitKey(trial.scheme)!==bossVictory.fitKey(choice.scheme))continue;
+          const name=choice.reason==='attackOrderSwap'?'order-swap':'order-balanced';
+          fits.push({name,row:finalRow(trial),priority:choice.priority});
+        }
+        return fits;
       }
       finalists[0]=finalist({name:'search',scheme:row.scheme})||finalists[0];
       // A mixed journey can first emerge after the adaptive branch choice.
@@ -1951,6 +1965,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         // Cover finalists already assessed support in the coordinator.
         {batchSupport:options.length>1&&!item.finished,batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,
           slotGroups:yamato?undefined:slotGroups,aircraftGroups,economy,economyFits,
+          orderFits:!yamato&&target==='boss'&&ordinaryCombatRoute(option)?orderFits:undefined,
           continuity:!yamato&&hardTargets.has(goal.destination)?continuity:undefined});
     }
     {

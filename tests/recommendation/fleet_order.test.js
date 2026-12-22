@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {fleetOrderChoices,combatReadings,fragileEscort}=require('../../src/recommendation/fleet_order');
+const {fleetOrderChoices,fleetOrderTrials,combatReadings,fragileEscort}=require('../../src/recommendation/fleet_order');
 const {previewForMap}=require('../../src/domain/routes/sortie_profile');
 function fixture(){
   const store=require('../helpers/workbench_fixture')(),types=[2,2,9,5,3,7];
@@ -153,6 +153,53 @@ test('manual positions, active Nelson participants and ASW-only fleets remain pr
   const touch=fleetOrderChoices(store,ordered,profile,rows);
   for(const c of touch)for(const i of [0,2,4])assert.equal(c.scheme.ships[i].id,ordered.ships[i].id);
   assert.deepEqual(fleetOrderChoices(store,scheme,{...profile,counts:{asw:{maximum:4}}},rows),[]);
+});
+
+function trialFixture(ids){
+  const {store,scheme,rows}=fixture();
+  scheme.ships=ids.map(id=>scheme.ships[id-1]);
+  const profile={counts:{surface:{maximum:2},night:{maximum:1}},examples:[],mapPreview:{nodes:[]}};
+  return {store,scheme,rows,profile};
+}
+test('order trials share one reading pass and return only the full gain and the unique best swap gain',t=>{
+  const {store,scheme,rows,profile}=trialFixture([1,6,5,3,2,4]);
+  const before=JSON.stringify({store,scheme});
+  const context=t.mock.method(require('../../src/domain/combat/carrier_cutin'),'createContext');
+  const trials=fleetOrderTrials(store,scheme,profile,rows);
+  assert.equal(context.mock.callCount(),1);
+  // Escort values (2 day + 1 night) are 0, 508, 802, 564, 616.
+  // Swapping the extremes gains 4*616, more than moving the strongest ship up two places.
+  assert.deepEqual(trials.map(c=>[c.scheme.ships.map(e=>e.id),c.priority]),[
+    [[1,3,4,2,5,6],3000],[[1,4,5,3,2,6],2464]
+  ]);
+  for(const trial of trials){
+    assert.ok(trial.reason);
+    for(const entry of trial.scheme.ships)assert.equal(entry,scheme.ships.find(e=>e.id===entry.id));
+  }
+  assert.equal(JSON.stringify({store,scheme}),before);
+});
+test('both order trials respect position locks and conditional Nelson participants',()=>{
+  const {store,scheme,rows,profile}=trialFixture([1,6,5,3,2,4]);
+  const locked=new Map([[5,4]]);
+  const trials=fleetOrderTrials(store,scheme,profile,rows,{locked});
+  assert.deepEqual(trials.map(c=>c.scheme.ships.map(e=>e.id)),[[1,3,2,5,6,4],[1,2,5,3,6,4]]);
+  assert.deepEqual([...locked],[[5,4]]);
+  assert.deepEqual(fleetOrderTrials(store,scheme,profile,rows,{locked:new Map([[0,3]])}),[]);
+  rows[2].master.api_name='Nelson改';
+  const nelson={...scheme,ships:[3,6,4,2,5,1].map(id=>scheme.ships.find(e=>e.id===id))};
+  const touch=fleetOrderTrials(store,nelson,profile,rows);
+  assert.deepEqual(touch.map(c=>c.scheme.ships.map(e=>e.id)),[[3,2,4,1,5,6],[3,1,4,2,5,6]]);
+});
+test('order trials deduplicate a single swap and skip sorted, tied, locked and pure ASW fleets',()=>{
+  const {store,scheme,rows,profile}=trialFixture([1,4,3,2,5,6]);
+  const trials=fleetOrderTrials(store,scheme,profile,rows);
+  assert.deepEqual(trials.map(c=>c.priority),[186]);
+  assert.deepEqual(fleetOrderTrials(store,trials[0].scheme,profile,rows),[]);
+  assert.deepEqual(fleetOrderTrials(store,scheme,profile,rows,{locked:new Map([[1,4],[2,3],[3,2],[4,5]])}),[]);
+  assert.deepEqual(fleetOrderTrials(store,scheme,{...profile,counts:{asw:{maximum:4}}},rows),[]);
+  const tied=trialFixture([3,2,1,4,5,6]);
+  const night={...profile,counts:{night:{maximum:1}}};
+  assert.deepEqual(fleetOrderTrials(tied.store,tied.scheme,night,tied.rows,{locked:new Map([[3,4]])}),[]);
 });
 
 function damagedCarrierFixture(stype=11,hp=40){

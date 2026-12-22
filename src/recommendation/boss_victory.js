@@ -10,6 +10,7 @@ const {equipmentForFleet}=require('./loadout/equipment_borrowing');
 const {scoutAlternatives}=require('./loadout/boss_scout');
 const {selectCombatFit}=require('./loadout/boss_fitting');
 const bossEconomy=require('./boss_economy');
+const bossOrder=require('./boss_order');
 const encounters=require('./boss_encounters');
 const {chooseAdaptiveSteps,selectedBasis}=require('./adaptive_quest');
 
@@ -229,10 +230,11 @@ function victorySeeds(count){
   let seed=4026727;
   return Array.from({length:count},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
 }
-function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,dispatchReviewBatches=64,economy=false,economyFits}={}){
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,orderFits,dispatchReviewBatches=64,economy=false,economyFits}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
   const compareEconomy=economy&&bossEconomy.ordinaryBoss(option,goal,ordinary.route);
+  const compareOrder=!!orderFits&&batches>=16&&batches<=64&&['A','S'].includes(goal.rank);
   // Multiple random journeys multiply the cost of every outfit and dispatch.
   // Bound the number of whole trials, not the official samples per trial.
   const adaptive=option.fallback&&option.adaptivePlan;
@@ -301,7 +303,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       proposal&&!land.validatePlan(store,{area:row.route.area,scheme:row.scheme,bases:proposal.bases}).valid))return null;
     if(basis.paths.length>1&&!basis.probabilities){
       const probabilities=bossEconomy.branchProbabilities(row.route,option,basis);
-      if(compareEconomy)basis.economyProbabilities=probabilities;
+      if(compareEconomy||compareOrder)basis.economyProbabilities=probabilities;
       else basis.encounterProbabilities=probabilities;
     }
     const fittedReport=report(row);
@@ -318,7 +320,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       // A pilot cannot exhaust the full comparison. Keep the incumbent and
       // the top complete alternatives, even if a cached prefix saves time.
       const pilot=stage==='boss-pilot',reserve=pilot?Math.max(batches-until,Math.floor(remaining/2)):0;
-      if(stage==='boss-final')plans=[original,...plans.filter(p=>p!==original)];
+      if(stage==='boss-final'&&original.batches<batches)plans=[original,...plans.filter(p=>p!==original)];
       plans=plans.filter(plan=>{
         const cost=until-plan.batches;
         if(remaining-cost<reserve)return false;
@@ -329,12 +331,14 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     for(const [index,plan] of plans.entries()){
       inputs.push({report:plan.report,basis:plan.basis,landBases:plan.dispatch?.bases});
       if(cache&&plan.batches<until){
-        plan.cacheKey??=cache.key(plan);
+        plan.cacheKey??=cache.key(plan)+(compareOrder?':paired-v1':'');
         const saved=cache.table.lookup(plan.cacheKey+':'+until);
         if(saved&&saved.wins>=0&&saved.wins<=saved.arrivals&&saved.arrivals<=64*until*plan.basis.probability+1e-8&&
           Number.isFinite(saved.wins)&&Number.isFinite(saved.arrivals)&&
+          (!compareOrder||bossOrder.validSeries(saved,until,plan.basis.probability))&&
           (saved.encounters===null||encounters.summarize({...saved,basis:plan.basis,batches:until},goal.rank))){
           plan.batches=until;plan.wins=saved.wins;plan.arrivals=saved.arrivals;plan.encounters=saved.encounters;
+          if(compareOrder)plan.series=saved.series;
           continue;
         }
       }
@@ -351,13 +355,14 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       if(suffix.length!==count||suffix.some(r=>!Number.isFinite(r?.wins)||!Number.isFinite(r.arrivals)||
         r.wins<0||r.wins>r.arrivals||r.arrivals>64*plan.basis.probability+1e-8))continue;
       plan.encounters=encounters.extend(plan,suffix);
+      if(compareOrder)plan.series=(plan.series||[]).concat(suffix.map(r=>[r.wins,r.arrivals]));
       for(const reading of suffix){
         if(reading.unmatched)plan.unmatched=true;
         plan.wins+=reading.wins;plan.arrivals+=reading.arrivals;
       }
       plan.batches=until;
       if(cache&&!plan.unmatched)cache.table.put(plan.cacheKey+':'+until,
-        {wins:plan.wins,arrivals:plan.arrivals,encounters:plan.encounters});
+        {wins:plan.wins,arrivals:plan.arrivals,encounters:plan.encounters,...(compareOrder?{series:plan.series}:{})});
     }
     return plans.filter(p=>p.batches===until);
   }
@@ -495,13 +500,38 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       }
     }
   }
+  function registerExtra(candidate){
+    const known=plansByFit.has(fitKey(candidate.row.scheme)),plans=register(candidate);
+    if(!known&&plans)comparisonCandidates.push(candidate);
+    return plans?.find(p=>p.dispatch===best.dispatch);
+  }
+  const comparableWinner=plan=>compareOrder&&!plan.unmatched&&plan.wins>0&&
+    (plan.basis.paths.length===1||!!plan.basis.probabilities||!!plan.basis.economyProbabilities);
+  // Do not spend another margin after the role or encounter guard has already
+  // kept a lower-scoring plan. A longer dispatch review has its own sample set.
+  if(!preferred&&comparableWinner(best)){
+    const field=completed.filter(p=>p.batches===best.batches).sort(ranked);
+    if(field[0]===best)best=bossOrder.safer(store,option,best,field,goal.rank);
+    preferred=best!==field[0];
+  }
   if(compareEconomy&&!preferred){
-    const registerExtra=candidate=>{
-      const known=plansByFit.has(fitKey(candidate.row.scheme)),plans=register(candidate);
-      if(!known&&plans)comparisonCandidates.push(candidate);
-      return plans?.find(p=>p.dispatch===best.dispatch);
-    };
+    const anchor=best;
     best=yield* bossEconomy.compare(store,option,best,{economyFits,register:registerExtra,completed,pilot,measure});
+    preferred=best!==anchor;
+  }
+  // Optimize the actual departing outfit, including reserved, equipped and
+  // economic winners. No second hull search or cross-product of dispatches.
+  if(comparableWinner(best)){
+    const priorities=new Map();
+    for(const candidate of orderFits(best).slice(0,2)){
+      if(!(candidate.priority>0)||!bossOrder.sameFit(best.row,candidate.row)||
+        !preservesRouting(best.row,candidate.row,option,best.dispatch?.bases))continue;
+      const plan=registerExtra(candidate);
+      if(plan&&plan!==best&&bossOrder.comparable(best,plan))priorities.set(plan,candidate.priority);
+    }
+    const trials=yield* measure([...priorities.keys()],best.batches,'boss-final');
+    for(const plan of trials)if(!plan.unmatched&&!completed.includes(plan))completed.push(plan);
+    best=bossOrder.choose(best,trials,priorities,goal.rank,preferred);
   }
   function summarize(p,name){
     const encounterRisk=encounters.summarize(p,goal.rank);

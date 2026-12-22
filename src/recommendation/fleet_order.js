@@ -109,13 +109,13 @@ function fragileEscort(rows,profile,{store,scheme}={}){
   if(first.evasion>=60||first.evasion>=median('evasion')*.8||first.armor>=median('armor')*.8)return null;
   return first.durability<middle*.55&&rest[0].durability>=first.durability*1.6?first.id:null;
 }
-function fleetOrderChoices(store,scheme,profile,rows,{locked=new Map(),air,limit=8}={}){
+function orderContext(store,scheme,profile,rows,locked,air){
   const surface=profile.counts?.surface?.maximum||0,nightBattles=profile.counts?.night?.maximum||0;
-  if(scheme.ships.length<2||locked.size>=scheme.ships.length||!surface&&!nightBattles||submarineObjective(profile,store))return [];
+  if(scheme.ships.length<2||locked.size>=scheme.ships.length||!surface&&!nightBattles||submarineObjective(profile,store))return null;
   const positions=new Map(locked),{readings,targets,land}=combatReadings(store,scheme,profile,rows,air);
   const special=fleetSpecialAttacks(targets,scheme.ships).get(scheme.ships[0].id);
   if(special?.state==='conditional')for(const p of special.participants)positions.set(p.position-1,p.id);
-  if([...positions].some(([i,id])=>scheme.ships[i]?.id!==id))return [];
+  if([...positions].some(([i,id])=>scheme.ships[i]?.id!==id))return null;
   const visited=new Set((profile.routePaths?.map(p=>p.nodes)||profile.examples||[]).flat());
   const secondRound=rows.some(r=>[8,9,10].includes(r.stype))||
     (profile.mapPreview?.nodes||[]).some(n=>visited.has(n.id)&&
@@ -127,7 +127,15 @@ function fleetOrderChoices(store,scheme,profile,rows,{locked=new Map(),air,limit
   const value=(id,position)=>{const r=readings.get(id)[position===0?1:0];return r.day*weights.surface+r.landDay*weights.land+
     (land?r.landNight:r.night)*weights.night;};
   const merit=entries=>entries.reduce((sum,e,i)=>sum+value(e.id,i)*(entries.length-i),0);
-  const fragile=fragileEscort(rows,profile,{store,scheme}),original=merit(scheme.ships),choices=[];
+  return {positions,value,merit,original:merit(scheme.ships)};
+}
+function fleetOrderChoices(store,scheme,profile,rows,{locked=new Map(),air,limit=8}={}){
+  const context=orderContext(store,scheme,profile,rows,locked,air);
+  if(!context)return [];
+  return orderChoices(scheme,context,fragileEscort(rows,profile,{store,scheme})).slice(0,limit);
+}
+function orderChoices(scheme,{positions,value,merit,original},fragile){
+  const choices=[];
   const originalProtection=Number(fragile!==null&&scheme.ships[0].id===fragile);
   // For each possible flagship, decreasing position weights make a stable
   // descending sort optimal among the remaining free ships. At most six
@@ -144,6 +152,34 @@ function fleetOrderChoices(store,scheme,profile,rows,{locked=new Map(),air,limit
     choices.push({scheme:{...scheme,ships:order},priority,protection,reason:protection?'flagshipProtection':'attackOrder',
       moves:order.reduce((n,e,i)=>n+Number(e.id!==scheme.ships[i].id),0)});
   }
-  return choices.sort((a,b)=>b.protection-a.protection||b.priority-a.priority||a.moves-b.moves).slice(0,limit);
+  return choices.sort((a,b)=>b.protection-a.protection||b.priority-a.priority||a.moves-b.moves);
 }
-module.exports={fleetOrderChoices,combatReadings,fragileEscort};
+function fleetOrderTrials(store,scheme,profile,rows,{locked=new Map(),air}={}){
+  const {ships}=scheme;
+  if(ships.length<3||[...locked].some(([i,id])=>ships[i]?.id!==id))return [];
+  const fixed=new Map(locked).set(0,ships[0].id);
+  if(ships.length-fixed.size<2)return [];
+  const context=orderContext(store,scheme,profile,rows,fixed,air);
+  if(!context)return [];
+  const [sorted]=orderChoices(scheme,context,null);
+  if(!sorted)return [];
+  const trials=[{scheme:sorted.scheme,priority:sorted.priority-context.original,reason:sorted.reason}];
+  // If the optimum itself is one swap, it is also the best local trial.
+  if(sorted.moves===2)return trials;
+  const {positions,value}=context;
+  // Both ships are escorts, so only their position weights change.
+  let best=null;
+  for(let i=1;i<ships.length;i++)if(!positions.has(i)){
+    for(let j=i+1;j<ships.length;j++)if(!positions.has(j)){
+      const gain=(j-i)*(value(ships[j].id,j)-value(ships[i].id,i));
+      if(gain>(best?.gain??1e-8))best={i,j,gain};
+    }
+  }
+  if(best){
+    const {i,j,gain}=best,order=ships.slice();
+    [order[i],order[j]]=[order[j],order[i]];
+    trials.push({scheme:{...scheme,ships:order},priority:gain,reason:'attackOrderSwap'});
+  }
+  return trials;
+}
+module.exports={fleetOrderChoices,fleetOrderTrials,combatReadings,fragileEscort};

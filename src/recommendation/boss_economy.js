@@ -116,4 +116,4 @@ function* compare(store,option,best,{economyFits,register,completed,pilot,measur
     p.wins>=best.wins-margin&&p.arrivals>=best.arrivals-margin);
   return eligible.sort((a,b)=>prices.get(a)-prices.get(b)||b.wins-a.wins||b.arrivals-a.arrivals)[0]||best;
 }
-module.exports={ordinaryBoss,branchProbabilities,compare};
+module.exports={ordinaryBoss,branchProbabilities,preservesFit,compare};
