@@ -165,27 +165,7 @@ function refitRoute(store,slots,options,selected){
   const ordinary=alternatives.filter(o=>!o.strategy);
   return ordinary.length===1?ordinary[0]:selected;
 }
-function routeChoices(result,{catalog,area,phase,quests,routeOnly=false,context}={}){
-  const choices=result?.routeResults?result.routeResults.map(r=>({...r,row:r.recommendationIndex===null?null:result.recommendations[r.recommendationIndex]})):
-    (result?.recommendations||[]).filter(row=>row.routeKey).map(row=>({key:row.routeKey,label:row.routeKey,row}));
-  if(!catalog)return choices;
-  // Use the immutable guide for the full journey set, but keep the actual
-  // search result (including its adaptive policy) for every downstream user.
-  const guides=new Map(catalog.map(option=>[option.key,option]));
-  return choices.map(choice=>{
-    const guide=guides.get(choice.key);
-    if(!guide)return choice;
-    const option={...guide,...choice,questContext:context};
-    if(guide.paths)option.paths=guide.paths;
-    if(guide.groupKey&&!routeOnly&&choice.row)option.groupWinner=true;
-    if(quests?.length&&choice.row){
-      const destination=option.adaptivePlan?.paths?.[0]?.at(-1)||option.nodes?.at(-1);
-      const goal=require('../../recommendation/boss_victory').objective(quests,area,option.phase||phase,destination);
-      option.questObjectiveKey=goal?.objectiveKey??null;
-    }
-    return option;
-  });
-}
+const {routeChoices}=require('../../application/route_ranking');
 function badges(report){
   const air=report.route?.airControl,assessment=air?.assessment?.superiority;
   let airText='制空待确认';
