@@ -10,6 +10,7 @@ const METHODS=Object.freeze({
   fleet_advisor_query_battle_events:(service,args)=>service.queryBattleEvents(args),
   fleet_advisor_query_useitems:(service,args)=>service.queryUseitems(args),
   fleet_advisor_query_quests:(service,args)=>service.queryQuests(args),
+  fleet_advisor_evaluate_quest_fleet:(service,args)=>service.evaluateQuestFleet(args),
   fleet_advisor_query_fleets:(service,args)=>service.queryFleets(args),
   fleet_advisor_query_fleet_presets:(service,args)=>service.queryFleetPresets(args),
   fleet_advisor_query_fleet_status:(service,args)=>service.queryFleetStatus(args),

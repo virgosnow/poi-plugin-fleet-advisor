@@ -27,6 +27,12 @@ function resolveCandidate(store,scheme){
     return {plan,slots,scheme:draft.scheme(slots,scheme.fleet),store:draft.projected(store,slots,scheme.fleet)};
   }catch(e){throw error(e.code||'INVALID_SCHEME',e.message);}
 }
+function readScheme(store,{scheme,fleet}){
+  if(scheme&&fleet!==undefined&&fleet!==scheme.fleet)throw error('INVALID_QUERY','fleet must match scheme.fleet');
+  const result=scheme?resolveCandidate(store,scheme).scheme:fleetStatus(store,{fleet}).scheme;
+  if(!result.ships.length)throw error('INVALID_QUERY','The selected fleet is empty');
+  return result;
+}
 function fleetStatus(store,{fleet=1,presetId,scheme},now){
   fleetNumber(fleet);
   if(presetId!==undefined&&(!Number.isSafeInteger(presetId)||presetId<1))throw error('INVALID_QUERY','presetId must be a positive integer');
@@ -122,6 +128,14 @@ function equipmentOptions(store,{shipId,slot,scheme,search=''}){
 // Only user-selected positions/equipment become search constraints. Never let
 // malformed or conflicting locks silently disappear inside a heuristic search.
 function recommendationArgs(store,args){
+  if(args.area&&args.questCodes?.length){
+    for(const quest of questRequirements.resolveQuestCodes(args.questCodes)){
+      if(quest.category!=='B')throw error('INVALID_QUERY',`${quest.code} 不是出击任务`);
+      // Match the workbench's related quests, including uncertain enemy encounters.
+      if(!quest.goals.some(goal=>questRequirements.relation(goal,{mapId:args.area})!==false))
+        throw error('INVALID_QUERY',`出击任务 ${quest.code} 与海域 ${args.area} 不匹配`);
+    }
+  }
   if(args.heldSlots===undefined)return args;
   if(!Array.isArray(args.heldSlots)||args.heldSlots.length>6)throw error('INVALID_QUERY','heldSlots must contain at most six positions');
   const fixed=new Set(args.fixedShipIds||[]),heldItems=new Set(),ids=new Set();
@@ -170,4 +184,4 @@ function verifyConstraints(result,args,equipmentOnly=false,store){
   }
   return result;
 }
-module.exports={fleetStatus,fleets,presets,mapDetail,evaluateRoute,missions,equipmentOptions,resolveCandidate,recommendationArgs,verifyConstraints,fleetNumber};
+module.exports={readScheme,fleetStatus,fleets,presets,mapDetail,evaluateRoute,missions,equipmentOptions,resolveCandidate,recommendationArgs,verifyConstraints,fleetNumber};

@@ -5,6 +5,7 @@ const FACTORY=require('../../../data/quests/factory.json');
 const LIMITED_EVENTS=require('../../../data/quests/limited');
 const MISSIONS=require('../../../data/expedition_rewards.json').missions;
 const {normalizeName}=require('../../shared/name_matching');
+const {error}=require('../../shared/errors');
 const {evaluateFleetRequirements,createFleetRequirementEvaluator,describeFleetRequirements}=require('./fleet_requirements');
 const {questAtDay}=require('./quest_versions');
 const crypto=require('node:crypto');
@@ -40,11 +41,11 @@ function findDefinition(task,now){
 }
 function resolveQuestCodes(codes){
   if(!Array.isArray(codes)||codes.some(code=>typeof code!=='string')||new Set(codes).size!==codes.length)
-    throw Error('任务选择无效，请重新选择');
+    throw error('INVALID_QUERY','任务选择无效，请重新选择');
   const definitions=[...DATA.quests,...LIMITED_EVENTS.flatMap(event=>event.quests)];
   return codes.map(code=>{
     const matches=definitions.filter(q=>q.code===code&&['B','D'].includes(q.category));
-    if(matches.length!==1)throw Error('所选任务资料不可用，请重新选择');
+    if(matches.length!==1)throw error('INVALID_QUERY',`所选任务 ${code} 的编成资料不可用，请重新选择`);
     return matches[0];
   });
 }

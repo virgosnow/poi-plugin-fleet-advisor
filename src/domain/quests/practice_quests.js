@@ -2,6 +2,7 @@
 // Practice uses the same reviewed Wiki catalogue and identity matching as
 // sortie and expedition; live quest availability still comes from the game.
 const DATA=require('../../../data/quests/requirements.json');
+const {error}=require('../../shared/errors');
 const crypto=require('node:crypto');
 const events=require('../../../data/quests/limited');
 const {createFleetRequirementEvaluator,describeFleetRequirements}=require('./fleet_requirements');
@@ -14,10 +15,10 @@ function definitions(now=Date.now()){
  return [...DATA.quests.filter(q=>q.category==='C'),...events.filter(e=>day>=e.startDate&&(!e.endDate||day<=e.endDate)).flatMap(e=>e.quests.filter(q=>q.category==='C').map(q=>questAtDay(q,day)))];
 }
 function resolvePracticeCodes(codes,now=Date.now()){
- if(!Array.isArray(codes)||codes.some(x=>typeof x!=='string')||new Set(codes).size!==codes.length)throw Error('任务选择无效，请重新选择');
+ if(!Array.isArray(codes)||codes.some(x=>typeof x!=='string')||new Set(codes).size!==codes.length)throw error('INVALID_QUERY','任务选择无效，请重新选择');
  const all=definitions(now);return codes.map(code=>{
   const matches=all.filter(q=>q.code===code&&q.fleet&&(q.goals||[]).some(isPracticeGoal));
-  if(matches.length!==1)throw Error('所选演习任务的编成资料尚未收录，暂无法按任务补全');return matches[0];
+  if(matches.length!==1)throw error('INVALID_QUERY','所选演习任务的编成资料尚未收录，暂无法按任务补全');return matches[0];
  });
 }
 function listPracticeQuests({state,slots=[],deckId,questState,now=Date.now()}={}){

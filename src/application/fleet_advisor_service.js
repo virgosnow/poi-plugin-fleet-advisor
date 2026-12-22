@@ -385,8 +385,16 @@ class FleetAdvisorService {
   }
   getQuestGoalProgress(task,goal){return this.questProgress.get(this.getStore(),task,goal);}
   async queryQuests(args={}){
+    const session=this.observations,identity=session?.identity?.();
     const read=typeof this.readQuests==='function'?await this.readQuests():{status:'unavailable'};
-    return questQueries.queryQuests(read,args,this.now());
+    if(identity&&session.identity()!==identity)return questQueries.queryQuests({status:'unavailable'});
+    const state=identity&&this.getStore();
+    const verified=identity&&session.verified(state)&&accountKey(state);
+    return questQueries.queryQuests(read,args,this.now(),{state:verified?state:{},progress:verified?this.questProgress:null});
+  }
+  evaluateQuestFleet({snapshotId,questCodes,...args}){
+    const {store}=this.snapshots.get(snapshotId),scheme=pageQueries.readScheme(store,args);
+    return {snapshotId,scheme,...questQueries.evaluateQuestFleet(store,scheme,questCodes)};
   }
   getQuestGoalProgressForTasks(tasks,corrected){return this.questProgress.getMany(this.getStore(),tasks,corrected);}
   // Snapshot just this task. Re-resolve inside the write queue so a stale
@@ -562,6 +570,7 @@ class FleetAdvisorService {
       capabilities:{snapshot:true,preview:false,execute:false,structuralEvaluation:true,numericEvaluation:true,
         numericMetrics:['airPower','lineOfSight','speed','openingASW'],route:true,eventRoutes:false,
         normalRouteBranches:true,normalRouteAirControl:true,
+        questFleetEvaluation:true,
         normalFleetRecommendation:true,expeditionFleetRecommendation:true,practiceOpponents:true,practiceFleetRecommendation:true,
         currentFleets:true,battleEvents:!!this.observations?.battleEvents,gamePresets:true,shipMechanisms:true,normalMapDetails:true,
         normalEquipmentRecommendation:true,expeditionEquipmentRecommendation:true,manualConstraints:true},
@@ -771,6 +780,7 @@ class FleetAdvisorService {
     const snapshot=this.snapshots.get(args.snapshotId);
     const original=args.landBases!==undefined?args.scheme:null;
     args={...this.equipmentRecommendationArgs(snapshot.store,args),automaticFilters:this.getRecommendationFilters().normal,includeSaury:this.getSauryUiEnabled()};
+    if(args.questCodes?.length)args.refitQuestCodes=args.questCodes;
     let ids=args.landBaseEquipmentIds||[];
     if(args.landBases!==undefined){
       const check=landBaseRecommendation.validatePlan(snapshot.store,{area:args.area,bases:args.landBases,scheme:original});
@@ -782,7 +792,7 @@ class FleetAdvisorService {
       ids=[...new Set([...ids,...args.landBases.flatMap(base=>base.slots||[]).map(slot=>slot.itemId).filter(id=>id>0)])];
     }
     const input=reserveLandBaseEquipment(snapshot.store,ids);
-    const result=pageQueries.verifyConstraints(await this.recommendations.run('recommendNormalEquipment',input,args,onProgress,isCurrent),args,true);
+    const result=pageQueries.verifyConstraints(await this.recommendations.run('recommendNormalEquipment',input,args,onProgress,isCurrent),args,true,snapshot.store);
     if(args.landBases!==undefined){
       const check=landBaseRecommendation.validatePlan(snapshot.store,{area:args.area,bases:args.landBases,scheme:result.scheme});
       if(!check.valid)throw error('INVALID_QUERY','基地航空队与舰队配装冲突：'+check.issues.join('；'));

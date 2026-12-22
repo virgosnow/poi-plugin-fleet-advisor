@@ -142,7 +142,7 @@ function rewards(live,state,definition,lookup,otherReference){
   const choices=source.filter(Array.isArray).map(group=>group.map(item=>rewardItem(item,state,lookup)).filter(Boolean)).filter(group=>group.length);
   return {resources,fixed,choices,reference:!!reference,choicesFromGame:!!actual,shipBonus:Number(live.api_bonus_flag)===2};
 }
-function listOverviewQuests({state,questState,now=Date.now()}={}){
+function listOverviewQuests({state,questState,now=Date.now(),includeAvailable=false}={}){
   const snapshot=taskSnapshot(state,questState);
   if(!snapshot.known)return {status:'unknown',tasks:[]};
   const seen=new Set(),tasks=[];let equipmentByName;
@@ -168,7 +168,7 @@ function listOverviewQuests({state,questState,now=Date.now()}={}){
   };
   for(const live of snapshot.tasks){
     const id=Number(live?.api_no),status=Number(live?.api_state);
-    if(!Number.isInteger(id)||id<=0||![2,3].includes(status)||seen.has(id))continue;
+    if(!Number.isInteger(id)||id<=0||!([2,3].includes(status)||includeAvailable&&status===1)||seen.has(id))continue;
     const definition=definitionFor(live);
     const category=definition?.category||({1:'A',2:'B',3:'C',4:'D',5:'E',6:'F',7:'G',8:'B',9:'B',10:'B',11:'F'})[Number(live.api_category)]||'O';
     const otherReference=!definition?findOtherReference(live):null;

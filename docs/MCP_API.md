@@ -97,6 +97,8 @@ All successful tool calls return data in MCP `result.structuredContent`; `conten
 | `get_contract` | version=2, schemeSchema, semantics, workflow and limits |
 | `create_snapshot` | snapshotId, capturedAt, expiresAt, shipCount, equipmentCount, fleets, resources |
 | `query_battle_events` | status (`recording`, `not_ready` or `disabled`), items, nextCursor, hasMore, gap, truncated (boolean), observationErrors |
+| `query_quests` | status, complete, items with id, code, category, period, state, progressFlag, goals, goalDetails, fleetRequirements, otherRequirements, rewards, selectRewards and rewardDetails |
+| `evaluate_quest_fleet` | scheme, met, items with code, category, composition status, checks and fleetRequirements |
 | `query_useitems` | snapshotId, synced, total, items (catalog id, game name, count), nextCursor; null count means unknown. Without ids, lists observed entries; explicit ids include zero-count items when inventory is available. Does not include resources stored separately by poi. |
 | `query_fleets` | items: number, exists, ids, state, mission, remaining/returnAt, composition, totals, signals, issues, unknown |
 | `query_fleet_presets` | synced, items: id, name, ids |
@@ -127,6 +129,18 @@ Arrival excludes retreat/battle outcomes. `arrival` describes selected/merged ro
 Expedition `eligible` and `greatSuccess` are separate. Recommendations may include unsupplied ships if all other requirements are met; their actual `evaluation.eligible` remains false and `checks` reports the failed `resupply` condition until the ships are supplied. `income.rows[].net/greatNet` deduct fuel/ammo supply; catalog reference income is not the proposed fleet's income. Recommendation defaults to `goal=great`; supply assumptions and uncertain probabilities remain explicit. The saved expedition borrowing setting applies independently of sortie: when disabled, only warehouse equipment and equipment on the candidate fleet are available. A recommendation may be prepared for an away destination fleet, but excludes ships and equipment currently on expedition; preview and execution still require the real destination fleet to be available.
 
 ### Workflows
+
+For a sortie quest, pass its catalog code to `recommend_normal_fleet` with a snapshot and a relevant area. For example, plan B135 on 1-2 with this request.
+
+```json
+{"snapshotId":"<snapshotId>","area":"1-2","questCodes":["B135"]}
+```
+
+Use `query_quests` with `category="sortie"` to look up `items[].code` and `goals`. B135 is the code for game ID 235. A known code can be used directly without querying or accepting the quest. Up to 10 distinct codes can be combined. The planner selects ships and fits equipment under all selected fleet requirements, saved filters and manual locks. Unknown codes, non-sortie codes and unrelated maps return `INVALID_QUERY`. If no compatible fleet is found, check `reason` and `routeResults`. A recommendation does not confirm quest availability, completion or victory.
+
+Use `query_quests` to search by code, title or description. The game's `progressFlag` is coarse. Each `goalDetails` entry includes known destinations and, where available for an active quest, a local count and a manual correction flag. Local counts can miss activity outside the plugin. Unknown counts remain null. `rewardDetails` separates resources, fixed rewards and choice groups and identifies catalog references and game-provided choices. The original `rewards` and `selectRewards` fields retain the game values. Some catalog entries provide only reference information and cannot constrain a recommendation.
+
+Pass the same `questCodes` and a complete `scheme` to `recommend_normal_equipment` to keep the hulls and order. Check any draft or observed fleet with `evaluate_quest_fleet` before refitting. This checks composition only. Inspect each task's `checks` for actual and required values. For example, check the observed first fleet with `{"snapshotId":"<snapshotId>","fleet":1,"questCodes":["B135"]}`.
 
 For practice, call `query_practice_opponents` with a fresh snapshot. Use an `opponentIndex` from that response and the same `snapshotId` in `recommend_practice_fleet`. Player names, comments and account IDs are omitted. If the list or a fleet is missing, wait for normal synchronization and take a new snapshot. Neither call requests data from the game.
 
@@ -231,7 +245,7 @@ Effect: **read-only**.
 
 #### `fleet_advisor_query_quests`
 
-Read all currently available quests in the background without opening the game quest screen. Guarded game requests collect the full list; if interrupted or incomplete, status is not ready and no partial list is returned. Period uses catalog or game label; unknown values remain null.
+Read current quests, fleetRequirements, goalDetails with local progress, and rewardDetails. Search includes quest codes. Guarded game requests collect the full list; if interrupted or incomplete, status is not ready and no partial list is returned. Period uses catalog or game label; unknown values remain null.
 
 Effect: **read-only**.
 
@@ -240,9 +254,22 @@ Effect: **read-only**.
 | `category` | `sortie` / `expedition` / `practice` / `other` | no | Game quest category. |
 | `period` | `daily` / `weekly` / `monthly` / `quarterly` / `yearly` / `once` / `limited` | no | Catalog period; unmatched quests are excluded and counted as unknown. |
 | `state` | `available` / `active` / `complete` | no | Game quest state. |
-| `search` | string | no | Title or description substring. |
+| `search` | string | no | Code, title or description substring. |
 | `offset` | integer | no | minimum=0 |
 | `limit` | integer | no | Default 50. minimum=1; maximum=100 |
+
+#### `fleet_advisor_evaluate_quest_fleet`
+
+Check composition requirements for one or more supported sortie, expedition or practice codes. Returns met and individual checks. Does not verify acceptance, battle outcomes or completion.
+
+Effect: **read-only**.
+
+| Parameter | Type / allowed values | Required | Meaning / constraints |
+| --- | --- | --- | --- |
+| `snapshotId` | uuid | yes | Immutable snapshot ID from create_snapshot. Sliding TTL: 15 minutes. |
+| `fleet` | integer | no | Observed/destination fleet number, 1-based. minimum=1; maximum=4 |
+| `scheme` | object | no | — |
+| `questCodes` | array<string> | yes | minItems=1; maxItems=10 |
 
 #### `fleet_advisor_query_fleets`
 
@@ -487,6 +514,7 @@ Effect: **read-only**.
 | `excludedShipIds` | array<integer> | no | — |
 | `heldSlots` | array<null or object> | no | Position-indexed draft with null holes. pin or keep retains the hull and, by default, its position. Set holdPosition=false to allow fleet sorting. keep keys retain exact equipment or -1 for empty. Unlocked equipment is refitted from empty. maxItems=6 |
 | `airGoal` | `ignore` / `superiority` / `supremacy` | no | MCP default superiority. Known Boss routes with air raids can use node-specific priorities, including raid parity and friendly/enemy combat needs. A six-submarine 2-3 fleet prioritizes torpedoes. Actual air status is reported separately; explicit supremacy remains prioritized. Estimates are not combat guarantees. |
+| `questCodes` | array<string> | no | Distinct sortie codes for this area, e.g. ["B135"]. Use query_quests items[].code. The fleet must meet all selected composition requirements. Omit or pass [] for normal planning. maxItems=10 |
 
 #### `fleet_advisor_recommend_normal_equipment`
 
@@ -503,5 +531,6 @@ Effect: **read-only**.
 | `phase` | `gauge1` / `gauge2` / `gauge3` / `gimmick` | no | Optional gauge phase. Evaluation and fleet recommendations default to the observed stage, or phase 1 planning if unknown. Set phase to plan another stage; fleet recommendations search only that stage. An explicit routeKey can identify its own stage. |
 | `routeKey` | string | no | Exact query_normal_map.routes[].key, including merged branches and speed strategies. |
 | `heldSlots` | array<null or object> | no | Position-indexed draft with null holes. pin or keep retains the hull and, by default, its position. Set holdPosition=false to allow fleet sorting. keep keys retain exact equipment or -1 for empty. Unlocked equipment is refitted from empty. maxItems=6 |
+| `questCodes` | array<string> | no | maxItems=10 |
 
 <!-- END GENERATED TOOL REFERENCE -->

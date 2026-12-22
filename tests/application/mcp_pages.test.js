@@ -30,6 +30,59 @@ function service(t,data=store()){
   t.after(async()=>{await s.dispose();assert(path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(dir,{recursive:true,force:true});});
   return s;
 }
+function toolClient(service){
+  const {handleMcpPost}=require('../../src/bridge/mcp_http');
+  return async (suffix,args={},expectedError)=>{
+    const response=await handleMcpPost(service,JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',
+      params:{name:'fleet_advisor_'+suffix,arguments:args}}));
+    const body=JSON.parse(response.body);
+    assert(!body.error,JSON.stringify(body.error));
+    const value=body.result.structuredContent;
+    assert.equal(value.error?.code,expectedError,JSON.stringify(value.error));
+    return value;
+  };
+}
+test('quest lookup, composition checks and fixed refit share requirements without accepting a quest',async t=>{
+  const data=store(),s=service(t,data),rpc=toolClient(s),base={snapshotId:s.createSnapshot().snapshotId};
+  const args={...base,questCodes:['B135']},scheme={fleet:1,ships:[1,2,3,4,5]};
+  const other=require('../../data/quests/other.json').entries.find(q=>q.code==='A1');
+  const tasks=[{api_no:235,api_title:'近海哨戒を実施せよ!',api_category:2,api_state:2,api_progress_flag:1},
+    {api_no:other.id,api_title:other.title,api_category:other.category,api_state:1}];
+  s.readQuests=async()=>({status:'ready',pages:1,tasks});
+  const patrol=(await rpc('query_quests',{search:'b135'})).items[0];
+  assert.equal(patrol.fleetRequirements.length,2);assert.equal(patrol.goalDetails.length,4);
+  assert.equal(patrol.goalDetails[0].localCount,null);assert.equal(patrol.progressFlag,1);
+  assert(patrol.rewardDetails.choices.length);assert.equal((await rpc('query_quests',{search:'A1'})).items[0].code,'A1');
+  assert((await rpc('evaluate_quest_fleet',args)).met);
+  const bad={fleet:1,ships:[2,3,4,5]};
+  const mismatch=await rpc('evaluate_quest_fleet',{...args,scheme:bad});
+  assert.equal(mismatch.met,false);assert(mismatch.items[0].checks.some(c=>c.status!=='met'));
+  const fitted=await rpc('recommend_normal_equipment',{...args,area:'1-2',scheme});
+  assert.deepEqual(fitted.scheme.ships.map(slot=>slot.id),scheme.ships);
+  await rpc('recommend_normal_equipment',{...args,area:'1-2',scheme:bad},'INVALID_QUERY');
+  await rpc('recommend_normal_equipment',{...args,area:'6-5',scheme},'INVALID_QUERY');
+  await rpc('evaluate_quest_fleet',{...args,questCodes:[]},'INVALID_QUERY');
+  await rpc('evaluate_quest_fleet',{...args,questCodes:['unknown']},'INVALID_QUERY');
+  assert.equal(tasks[0].api_state,2);
+});
+test('local per-map counts require the verified account and never overwrite the game flag',async t=>{
+  const data=store(),s=service(t,data),rpc=toolClient(s);
+  data.info.basic.api_member_id=42;
+  const task={api_no:235,api_category:2,api_state:2,api_progress_flag:2};
+  const original=s.observations;
+  let identity='first';
+  s.observations={identity:()=>identity,verified:()=>true};
+  try{
+    s.readQuests=async()=>({status:'ready',tasks:[task]});
+    s.questProgress.getMany=(_state,[q],corrected)=>{
+      const key=q.id+':'+q.goals[0].key;corrected.add(key);return new Map([[key,1]]);
+    };
+    const row=(await rpc('query_quests')).items[0];
+    assert.equal(row.progressFlag,2);assert.equal(row.goalDetails[0].localCount,1);assert(row.goalDetails[0].corrected);
+    s.readQuests=async()=>{identity='second';return {status:'ready',tasks:[task]};};
+    assert.equal((await rpc('query_quests')).status,'unavailable');
+  }finally{s.observations=original;}
+});
 test('current fleets/presets expose the same observed mechanisms and preserve immutable snapshot state',t=>{
   const data=store(),s=service(t,data),snapshotId=s.createSnapshot().snapshotId,args={snapshotId};
   const snap=s.snapshots.get(snapshotId).store,before=JSON.stringify(snap);
@@ -184,6 +237,36 @@ test('MCP selected-route fleet search matches the page algorithm and honors held
   assert.deepEqual(result.recommendations.map(r=>r.scheme),expected.recommendations.map(r=>r.scheme));
   assert(result.recommendations.every(r=>r.routeKey===route.key&&r.scheme.ships[0].id===1));
 });
+test('normal fleet MCP accepts only distinct sortie codes related to the requested area',async t=>{
+  const s=service(t),snapshotId=s.createSnapshot().snapshotId;
+  const recommend=questCodes=>invokeTool(s,'fleet_advisor_recommend_normal_fleet',{snapshotId,area:'1-2',questCodes});
+  s.recommendations.run=async()=>assert.fail('invalid quest selections must not start a search');
+  for(const codes of ['B135',null,[235],[''],['B135','B135'],['B'.repeat(25)],Array.from({length:11},(_,i)=>'B'+i)])
+    assert.throws(()=>recommend(codes),{code:'INVALID_QUERY'});
+  for(const code of ['235','B99999','P314','D1','B182']){
+    await assert.rejects(recommend(['B135',code]),err=>err.code==='INVALID_QUERY'&&err.message.includes(code));
+  }
+});
+test('normal fleet MCP enforces all quest constraints together with held slots and exclusions',async t=>{
+  const data=store();
+  data.const.$ships[8].api_name='磯波改二';
+  const s=service(t,data),snapshotId=s.createSnapshot().snapshotId;
+  s.setRecommendationFilters({normal:{excludeUnremodeled:false}});
+  const before=JSON.stringify(data);
+  const recommend=extra=>invokeTool(s,'fleet_advisor_recommend_normal_fleet',{snapshotId,area:'1-2',...extra});
+  const heldSlots=[{id:2,pin:true,slots:[103],keep:{0:true}}];
+  const selected=await recommend({questCodes:['B135','B180'],heldSlots});
+  assert(selected.recommendations.length,selected.reason);
+  for(const {scheme:{ships}} of selected.recommendations){
+    assert.equal(ships[0].id,2);assert.equal(ships[0].slots[0],103);
+    assert(ships.some(ship=>ship.id===1),'B135 needs a cruiser');
+    assert(ships.some(ship=>ship.id===8),'B180 needs Isonami Kai Ni');
+  }
+  const withoutCruiser={excludedShipIds:[1]};
+  assert((await recommend({...withoutCruiser,questCodes:[]})).recommendations.length);
+  assert.deepEqual((await recommend({...withoutCruiser,questCodes:['B135']})).recommendations,[]);
+  assert.equal(JSON.stringify(data),before);
+});
 test('five normal equipment slots and page-style unpinned draft rows remain supported',async t=>{
   const data=store();data.const.$ships[1].api_slot_num=5;data.const.$ships[1].api_maxeq=[0,0,0,0,0];
   data.info.ships[1].api_slot=[102,103,104,105,101];data.info.ships[1].api_onslot=[0,0,0,0,0];
@@ -218,7 +301,7 @@ test('all read-only MCP tools have a reproducible complete Markdown parameter re
   const generator=require('../../tools/dev/generate-mcp-reference');
   const doc=fs.readFileSync(path.join(__dirname,'../../docs/MCP_API.md'),'utf8');
   assert.equal(doc.slice(doc.indexOf(generator.marker)),generator.reference());
-  assert.equal(TOOL_DEFS.length,24);assert(TOOL_DEFS.every(tool=>tool.readOnly));
+  assert.equal(TOOL_DEFS.length,25);assert(TOOL_DEFS.every(tool=>tool.readOnly));
   for(const tool of TOOL_DEFS)assert(doc.includes('\n#### `'+tool.name+'`\n'));
 });
 test('two independent HTTP clients query, recommend and refit without write tools',async t=>{
@@ -241,7 +324,12 @@ test('two independent HTTP clients query, recommend and refit without write tool
   };
   const a=client(),b=client();
   for(const c of [a,b])await c.rpc('initialize',{protocolVersion:'2026-07-28',capabilities:{},clientInfo:{name:'offline-test',version:'1'}});
-  assert.equal((await a.rpc('tools/list')).tools.length,24);
+  const {tools}=await a.rpc('tools/list');
+  assert.equal(tools.length,25);
+  const normal=tools.find(tool=>tool.name==='fleet_advisor_recommend_normal_fleet');
+  assert.equal(normal.annotations.readOnlyHint,true);
+  assert.equal(normal.inputSchema.properties.questCodes.uniqueItems,true);
+  assert.equal(normal.inputSchema.properties.questCodes.maxItems,10);
   const resource=(await b.rpc('resources/list')).resources[0];
   assert.equal(JSON.parse((await b.rpc('resources/read',{uri:resource.uri})).contents[0].text).version,'2');
   const {snapshotId}=await a.tool('create_snapshot'),args={snapshotId};
@@ -253,6 +341,14 @@ test('two independent HTTP clients query, recommend and refit without write tool
   assert((await a.tool('query_equipment_options',{...args,shipId:1,slot:0})).items.length);
   const map=await b.tool('query_normal_map',{...args,area:'1-2'});
   assert(map.routes.length&&!map.routes.some(row=>row.fallback),'adaptive routes are not offered as manual choices');
+  const patrol=await a.tool('recommend_normal_fleet',{...args,area:'1-2',questCodes:['B135']});
+  assert(patrol.recommendations.length,patrol.reason);
+  for(const {scheme:{ships}} of patrol.recommendations){
+    const types=ships.map(ship=>data.const.$ships[data.info.ships[ship.id].api_ship_id].api_stype);
+    assert(types.some(type=>[3,4,21].includes(type)));
+    assert(types.filter(type=>[1,2].includes(type)).length>=3);
+    assert(ships.some(ship=>ship.slots.some(id=>id>0)));
+  }
   const selected=map.routes[0];
   const recommendation=await a.tool('recommend_normal_fleet',{...args,area:'1-2',routeKey:selected.key,heldSlots:[{id:1,pin:true}]});
   assert(recommendation.recommendations.length);
