@@ -35,6 +35,12 @@ const {selectionKey}=require('./land_base_combat_choice');
 const {WorkbenchCombatCache,key:workbenchCombatKey,keys:workbenchCombatKeys}=require('./workbench_combat_cache');
 const {COMPARISON,FINAL,finalForecast}=require('../domain/combat/forecast_samples');
 
+function supportDetails(store,scheme,evaluation,goal){
+  if(!evaluation?.support||!scheme)return {};
+  const {forecastSupport}=require('../domain/expeditions/support_damage');
+  return {supportForecast:forecastSupport(store,scheme,goal??evaluation.support.type,evaluation.support)};
+}
+
 const JOB_RETENTION_MS=24*60*60*1000;
 const TERMINAL=new Set(['succeeded','failed','cancelled','interrupted']);
 const nowIso=()=>new Date().toISOString();
@@ -630,7 +636,7 @@ class FleetAdvisorService {
     const snapshot=this.snapshots.get(snapshotId);
     return {snapshotId,...pageQueries.missions(snapshot.store,query)};
   }
-  evaluateExpedition({snapshotId,fleet,missionId,scheme}){
+  evaluateExpedition({snapshotId,fleet,missionId,scheme,goal}){
     if(scheme&&fleet!==undefined&&fleet!==scheme.fleet)throw error('INVALID_QUERY','fleet must match scheme.fleet');
     fleet=pageQueries.fleetNumber(scheme?.fleet??fleet??2);
     if(!Number.isInteger(missionId))throw error('INVALID_QUERY','missionId 必须是远征编号');
@@ -638,7 +644,8 @@ class FleetAdvisorService {
     const snapshot=this.snapshots.get(snapshotId);
     const candidate=scheme?pageQueries.resolveCandidate(snapshot.store,scheme):null;
     const resolved=candidate?.scheme||pageQueries.fleetStatus(snapshot.store,{fleet},this.now()).scheme;
-    return {snapshotId,...expeditions.evaluateExpedition(snapshot.store,fleet,missionId,resolved),
+    const evaluation=expeditions.evaluateExpedition(snapshot.store,fleet,missionId,resolved);
+    return {snapshotId,...evaluation,...supportDetails(snapshot.store,resolved,evaluation,goal),
       income:expeditionIncome.missionIncome(snapshot.store,resolved.ships,missionId)};
   }
   async recommendExpeditionFleet(args,onProgress,isCurrent){
@@ -774,6 +781,13 @@ class FleetAdvisorService {
       recommendations:(value.recommendations||[]).map(row=>({...row,planningOnly:input!==snapshot.store})),
       ...(value.closestRecommendation?{closestRecommendation:{...value.closestRecommendation,planningOnly:input!==snapshot.store}}:{}),
       selectionFilters:output.selectionFilters}]));
+    if(kind==='expedition'&&[33,34].includes(args.missionId)){
+      for(const group of [output,...Object.values(output.goals||{})]){
+        for(const row of [...group.recommendations,group.closestRecommendation]){
+          if(row)Object.assign(row,supportDetails(snapshot.store,row.scheme,row.evaluation,group.goal??args.goal));
+        }
+      }
+    }
     return output;
   }
   async recommendNormalEquipment(args,onProgress,isCurrent){
@@ -805,7 +819,8 @@ class FleetAdvisorService {
     const scheme=args.scheme;
     const input=expeditionPlanningStore(snapshot.store,scheme?.fleet);
     args={...this.equipmentRecommendationArgs(input,{...args,scheme}),automaticFilters:this.getRecommendationFilters().expedition};
-    return {snapshotId:args.snapshotId,...pageQueries.verifyConstraints(await this.recommendations.run('recommendExpeditionEquipment',input,args,onProgress,isCurrent),args,true)};
+    const result=pageQueries.verifyConstraints(await this.recommendations.run('recommendExpeditionEquipment',input,args,onProgress,isCurrent),args,true,snapshot.store);
+    return {snapshotId:args.snapshotId,...result,...supportDetails(snapshot.store,result.scheme,result.evaluation,args.goal)};
   }
   equipmentRecommendationArgs(store,args){
     const scheme=args.scheme;validateSchemeShape(scheme);

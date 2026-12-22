@@ -128,8 +128,13 @@ function equipmentOptions(store,{shipId,slot,scheme,search=''}){
 // Only user-selected positions/equipment become search constraints. Never let
 // malformed or conflicting locks silently disappear inside a heuristic search.
 function recommendationArgs(store,args){
-  if(args.area&&args.questCodes?.length){
+  if((args.area||args.missionId)&&args.questCodes?.length){
     for(const quest of questRequirements.resolveQuestCodes(args.questCodes)){
+      if(args.missionId){
+        if(quest.category!=='D'||!quest.goals.some(goal=>questRequirements.relation(goal,{missionId:args.missionId})))
+          throw error('INVALID_QUERY',`远征任务 ${quest.code} 与远征 ${args.missionId} 不匹配`);
+        continue;
+      }
       if(quest.category!=='B')throw error('INVALID_QUERY',`${quest.code} 不是出击任务`);
       // Match the workbench's related quests, including uncertain enemy encounters.
       if(!quest.goals.some(goal=>questRequirements.relation(goal,{mapId:args.area})!==false))

@@ -109,7 +109,7 @@ All successful tool calls return data in MCP `result.structuredContent`; `conten
 | `query_equipment_options` | shipId, slot, currentItemId, items: instanceId/id, masterId, count, category, stars/improvement, proficiency, current, statsText; use another owned instance when equipping multiple copies |
 | `evaluate_fleet` | valid, supportedChecks, unsupportedChecks, metrics, donorShipIds, reason when invalid |
 | `query_expeditions` | missions: requirements, rewards, minutes, unlocked, completion, status, unlocks, income reference |
-| `evaluate_expedition` | eligible, checks, greatSuccess, fleetBusy, ships, income |
+| `evaluate_expedition` | eligible, checks, greatSuccess, fleetBusy, ships, income, optional support and supportForecast |
 | `recommend_expedition_fleet` | recommendations, optional closestRecommendation, goals.success, goals.great, selectionFilters, search; each candidate has scheme, evaluation, income |
 | `recommend_expedition_equipment` | scheme, evaluation, warnings, drumTarget, income |
 | `query_normal_maps` | maps: area, Boss/terminal nodes, branch catalog, source and static airControl |
@@ -140,9 +140,11 @@ Use `query_quests` with `category="sortie"` to look up `items[].code` and `goals
 
 Use `query_quests` to search by code, title or description. The game's `progressFlag` is coarse. Each `goalDetails` entry includes known destinations and, where available for an active quest, a local count and a manual correction flag. Local counts can miss activity outside the plugin. Unknown counts remain null. `rewardDetails` separates resources, fixed rewards and choice groups and identifies catalog references and game-provided choices. The original `rewards` and `selectRewards` fields retain the game values. Some catalog entries provide only reference information and cannot constrain a recommendation.
 
-Pass the same `questCodes` and a complete `scheme` to `recommend_normal_equipment` to keep the hulls and order. Check any draft or observed fleet with `evaluate_quest_fleet` before refitting. This checks composition only. Inspect each task's `checks` for actual and required values. For example, check the observed first fleet with `{"snapshotId":"<snapshotId>","fleet":1,"questCodes":["B135"]}`.
+Pass the same `questCodes` and a complete `scheme` to `recommend_normal_equipment` to keep the hulls and order. Check any draft or observed fleet with `evaluate_quest_fleet` before refitting. This checks composition only. Inspect each task's `checks` for actual and required values. For example, check the observed first fleet with `{"snapshotId":"<snapshotId>","fleet":1,"questCodes":["B135"]}`. Both expedition recommendation tools accept expedition codes such as `["D1"]` for a compatible `missionId`. An unrelated mission or wrong quest category returns `INVALID_QUERY`.
 
 For practice, call `query_practice_opponents` with a fresh snapshot. Use an `opponentIndex` from that response and the same `snapshotId` in `recommend_practice_fleet`. Player names, comments and account IDs are omitted. If the list or a fleet is missing, wait for normal synchronization and take a new snapshot. Neither call requests data from the game.
+
+For support missions 33 and 34, `supportForecast` accompanies the evaluation, each recommended fleet and the refitted scheme. Choose `shelling`, `aviation`, `asw` or `torpedo` as the goal. Power and hit estimates assume support arrives. Aviation estimates include slot attacks where supported. Torpedo support is identified separately and missing hit data remains null.
 
 For example, `{"snapshotId":"<snapshotId>","opponentIndex":1,"heldSlots":[{"id":1234}]}` fixes owned ship 1234 as flagship. Practice entries default to pinned positions. Use `pin:false` for a replaceable ship and `keep` to retain a particular item or empty slot. The recommendation uses the player's practice filters. S/A/B count as wins. Rates are fractions over all simulated battles. The MVP rate counts battles where the flagship survives and receives MVP. Unknown forecasts return null training metrics. Expected XP incorporates the simulated rank and MVP bonuses, with zero XP on a simulated sinking.
 
@@ -412,7 +414,7 @@ Effect: **read-only**.
 
 #### `fleet_advisor_evaluate_expedition`
 
-Evaluate observed fleet (default 2) or an inline scheme: dispatch checks, estimated great-success probability and success/great net rewards after resupply. For combat expeditions income.repair describes a reference damage scenario, not an expected loss; net rows subtract its fuel/steel cost when known. repair.time estimates additional summed dock occupancy, not elapsed time or actual damage. For Southern Area (5-x) support missions 33 (route) and 34 (boss), support reports type and estimated base arrivalPercent; greatSuccess and income are null. Does not dispatch.
+Evaluate observed fleet (default 2) or an inline scheme: dispatch checks, estimated great-success probability and success/great net rewards after resupply. For combat expeditions income.repair describes a reference damage scenario, not an expected loss; net rows subtract its fuel/steel cost when known. repair.time estimates additional summed dock occupancy, not elapsed time or actual damage. For Southern Area (5-x) support missions 33 (route) and 34 (boss), support reports type and estimated base arrivalPercent; greatSuccess and income are null. supportForecast gives conditional powers and hit estimates where modeled. Does not dispatch.
 
 Effect: **read-only**.
 
@@ -422,10 +424,11 @@ Effect: **read-only**.
 | `fleet` | integer | no | Observed/destination fleet number, 1-based. minimum=1; maximum=4 |
 | `missionId` | integer | yes | minimum=1 |
 | `scheme` | object | no | — |
+| `goal` | `success` / `great` / `shelling` / `aviation` / `asw` / `torpedo` | no | success: meet dispatch requirements, prefer unsparkled automatic hulls while considering resource cost, and optimize net income; spare slots may hold drums that improve great-success probability. great: prioritize estimated great-success probability. Missions 33/34 also accept shelling, aviation, asw, or torpedo. Manual hulls/equipment remain fixed. |
 
 #### `fleet_advisor_recommend_expedition_fleet`
 
-Recommend expedition ships/equipment with independent filters. Unsupplied ships may be recommended; evaluation.eligible remains false and checks identify resupply until they are supplied. Honors the saved expedition borrowing setting: when disabled, use only unequipped inventory and equipment owned by ships in each proposed fleet. Returns success/great goals, checks, probability and net income. For missions 33/34, select a support goal for 5-x (success/great default to shelling). evaluation.support gives the fleet type, target, base arrivalPercent and, for aviation, strikeSlots and aswReady. Combat expedition net income includes the explicitly labeled repair reference, not an observed or expected loss. Additional dock occupancy is a heuristic preference after dispatch and probability goals, not a resource deduction. If no otherwise eligible result exists, closestRecommendation is an explicitly ineligible reference with shortfalls; never treat it as dispatch-ready. Honors manual locks; read-only.
+Recommend expedition ships/equipment with independent filters. Unsupplied ships may be recommended; evaluation.eligible remains false and checks identify resupply until they are supplied. Honors the saved expedition borrowing setting: when disabled, use only unequipped inventory and equipment owned by ships in each proposed fleet. Returns success/great goals, checks, probability and net income. Support candidates include supportForecast. For missions 33/34, select a support goal for 5-x (success/great default to shelling). evaluation.support gives the fleet type, target, base arrivalPercent and, for aviation, strikeSlots and aswReady. Combat expedition net income includes the explicitly labeled repair reference, not an observed or expected loss. Additional dock occupancy is a heuristic preference after dispatch and probability goals, not a resource deduction. If no otherwise eligible result exists, closestRecommendation is an explicitly ineligible reference with shortfalls; never treat it as dispatch-ready. Honors manual locks; read-only.
 
 Effect: **read-only**.
 
@@ -438,6 +441,7 @@ Effect: **read-only**.
 | `fixedShipIds` | array<integer> | no | Owned ship INSTANCE IDs, not catalog IDs. maxItems=6 |
 | `excludedShipIds` | array<integer> | no | — |
 | `heldSlots` | array<null or object> | no | Position-indexed draft with null holes. pin or keep retains the hull and, by default, its position. Set holdPosition=false to allow fleet sorting. keep keys retain exact equipment or -1 for empty. Unlocked equipment is refitted from empty. maxItems=6 |
+| `questCodes` | array<string> | no | maxItems=10 |
 | `fixedFlagshipId` | integer | no | minimum=1 |
 | `limit` | integer | no | minimum=1; maximum=5 |
 
@@ -454,6 +458,7 @@ Effect: **read-only**.
 | `missionId` | integer | yes | minimum=1 |
 | `goal` | `success` / `great` / `shelling` / `aviation` / `asw` / `torpedo` | no | success: meet dispatch requirements, prefer unsparkled automatic hulls while considering resource cost, and optimize net income; spare slots may hold drums that improve great-success probability. great: prioritize estimated great-success probability. Missions 33/34 also accept shelling, aviation, asw, or torpedo. Manual hulls/equipment remain fixed. |
 | `heldSlots` | array<null or object> | no | Position-indexed draft with null holes. pin or keep retains the hull and, by default, its position. Set holdPosition=false to allow fleet sorting. keep keys retain exact equipment or -1 for empty. Unlocked equipment is refitted from empty. maxItems=6 |
+| `questCodes` | array<string> | no | maxItems=10 |
 
 #### `fleet_advisor_query_normal_maps`
 

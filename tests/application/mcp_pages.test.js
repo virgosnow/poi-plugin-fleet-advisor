@@ -83,6 +83,24 @@ test('local per-map counts require the verified account and never overwrite the 
     assert.equal((await rpc('query_quests')).status,'unavailable');
   }finally{s.observations=original;}
 });
+test('expedition quest selection rejects unrelated targets and support reports include the workbench damage forecast',async t=>{
+  const data=store(),s=service(t,data),rpc=toolClient(s);
+  s.setRecommendationFilters({expedition:{excludeFleetShips:false}});
+  const args={snapshotId:s.createSnapshot().snapshotId,missionId:1,questCodes:['D1']};
+  const {recommendations}=await rpc('recommend_expedition_fleet',args);
+  assert(recommendations.length);
+  const {scheme}=recommendations[0];
+  const fitted=await rpc('recommend_expedition_equipment',{...args,scheme});
+  assert.deepEqual(fitted.scheme.ships.map(h=>h.id),scheme.ships.map(h=>h.id));
+  for(const questCodes of [['B135'],['Dy1']])await rpc('recommend_expedition_fleet',{...args,questCodes},'INVALID_QUERY');
+  const support=await rpc('evaluate_expedition',{snapshotId:args.snapshotId,missionId:33,scheme:{fleet:2,ships:[2,3,4,5]}});
+  assert.equal(support.support.type,'torpedo');assert(support.supportForecast.torpedo);
+  data.const.$ships[2].api_stype=9;data.const.$ships[3].api_stype=9;
+  const shelling=await rpc('evaluate_expedition',{snapshotId:s.createSnapshot().snapshotId,missionId:34,scheme:{fleet:2,ships:[2,3,4,5]}});
+  assert.equal(shelling.support.type,'shelling');
+  assert.equal(shelling.supportForecast.rows.length,4);
+  assert(shelling.supportForecast.rows.every(row=>'hitPercent' in row&&Array.isArray(row.powers)));
+});
 test('current fleets/presets expose the same observed mechanisms and preserve immutable snapshot state',t=>{
   const data=store(),s=service(t,data),snapshotId=s.createSnapshot().snapshotId,args={snapshotId};
   const snap=s.snapshots.get(snapshotId).store,before=JSON.stringify(snap);
