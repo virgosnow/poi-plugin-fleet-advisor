@@ -45,6 +45,19 @@ function nodeScenarioSeed(seed,sample,node){
   for(const char of String(node))hash=Math.imul(hash^char.charCodeAt(0),16777619)>>>0;
   return hash;
 }
+// Separate from attack, smoke and enemy draws. All fleets see the same roll;
+// a live Saiun changes only T-disadvantage, not the favorable interval.
+function engagementSampler(prepared,nodeId){
+  if(prepared.hitModel!=='route'||prepared.combined||!['battle','asw'].includes(prepared.kind))return null;
+  const stream=nodeId+':engagement',saiun=prepared.allies.some(ship=>ship.saiun);
+  return (seed,sample)=>{
+    const roll=battle.random(nodeScenarioSeed(seed,sample,stream))();
+    if(roll<.45)return 1;
+    if(roll<.75)return .8;
+    if(roll<.9)return 1.2;
+    return saiun?.8:.6;
+  };
+}
 // Mixed encounters trade submarine suppression and evasion against surface
 // damage. Compare a small, independently seeded set instead of assuming one
 // formation for every fleet. Counts are an internal decision aid, not odds.
@@ -53,13 +66,14 @@ function chooseMixedFormation(prep,{fuel=1,fuelByShip,ammo=1,nodeId='',target=fa
     !prep.foes.some(e=>e.submarine)||!prep.foes.some(e=>!e.submarine))return prep;
   const candidates=['doubleLine','lineAbreast','lineAhead'].filter(f=>f!==reservedFormation).map(formation=>{
     const candidate=withFormation?withFormation(formation):{...prep,ownFormation:formation};
-    const plan=battle.scenarioPlan(candidate);
+    const plan=battle.scenarioPlan(candidate),engagement=engagementSampler(candidate,nodeId);
     let score=0;
     for(let i=0;i<32;i++){
       // Keep formation selection stable across assessment seeds and reserve
       // those seeds for the subsequent, independent route scenarios.
-      const result=battle.runScenario(candidate,battle.random(nodeScenarioSeed(0x72a5,i,nodeId)),
-        {plan,ammo,fuel,fuelByShip,conditions:candidate.allies.map(ship=>ship.condition),landBaseState:{counts:{}}});
+      const seed=0x72a5;
+      const result=battle.runScenario(candidate,battle.random(nodeScenarioSeed(seed,i,nodeId)),
+        {plan,ammo,fuel,fuelByShip,engagement:engagement?.(seed,i),conditions:candidate.allies.map(ship=>ship.condition),landBaseState:{counts:{}}});
       if(result.status!=='estimated')return {candidate,score:Infinity};
       score+=target?(result.enemyHp[0]>0?1:0)+.5*(1-result.enemyLost)+.15*(result.severe?1:0):
         (result.severe?1:0)+.3*result.ownLost+.05*(1-result.enemyLost);
@@ -476,7 +490,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     '通常舰队我方普通昼炮及雷击按等级、运、装备、士气、阵形和敌舰回避参考；弹着、齐射、空母炮击和对地另用参考命中',
     '敌方普通昼炮命中项以100为基准计阵形与相克；敌方雷击按参考等级、运、装备命中，资料不足按100，未收录的固有雷击修正按0参考',
     '暴击按参考命中和可确认熟练度估算；空母低熟练度暴击率、航空触接及部分修正未完整计入',
-    '索敌、交战形态等仍未完整计入；敌舰固有雷击命中修正来自推测资料，实际命中可能不同',
+    '索敌等仍未完整计入；敌舰固有雷击命中修正来自推测资料，实际命中可能不同',
     '昼战弹着按节点制空和飞机存活范围中间值参考；装备回避蓝字及部分命中补正未计']);
   if(!_singleBranch&&candidates.length>1)warnings.add('分支参考概率不完整，暂按较危险分支估计');
   for(const reason of preflightAssumptions)warnings.add(reason);
@@ -543,8 +557,12 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       for(const variant of alternatives){
         variant.damageIndices=variant.enemies.map(foe=>enemies.findIndex(enemy=>enemy.apiId===foe.apiId));
         variant.plan=battle.scenarioPlan(variant.prep);
+        variant.engagement=engagementSampler(variant.prep,id);
       }
-      prepared.push({id,prep,plan:battle.scenarioPlan(prep),ammo:remainingAmmo,supplyBefore:supply,fuelByShip,target:node.target,enemies,distribution,alternatives});
+      const engagement=engagementSampler(prep,id);
+      if(distribution?alternatives.some(row=>row.engagement):engagement)
+        warnings.add('通常舰队昼战交战形态按同航 45%、反航 30%、T 字有利 15%、T 字不利 10% 参考抽样；有可用彩云时将 T 字不利改为反航');
+      prepared.push({id,prep,plan:battle.scenarioPlan(prep),engagement,ammo:remainingAmmo,supplyBefore:supply,fuelByShip,target:node.target,enemies,distribution,alternatives});
     }
     const used=supplyTracker.advance(map.nodes[id],profile.area);
     supply=supplyTracker.snapshot();
@@ -644,13 +662,13 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
       const before=hp;
       const selected=step.distribution?observedFormations.choose(step.distribution,battle.random(nodeScenarioSeed(seed,sample,step.id+':enemy'))):null;
       const variant=selected?step.alternatives.find(row=>row.formation===selected):null;
-      const activePrep=variant?.prep||step.prep;
+      const active=variant||step,activePrep=active.prep;
       let result=step.outcomes?.[sample];
       if(!result){
         const rng=battle.random(nodeScenarioSeed(seed,sample,step.id));
         const ammoByShip=specialAmmoCost?.map(cost=>Math.min(1,Math.max(0,step.ammo-cost)*2));
         const smokeLevel=step.smoke?smoke.roll(step.smoke,battle.random(nodeScenarioSeed(seed,sample,step.id+':smoke'))):0;
-        result=battle.runScenario(activePrep,rng,{plan:variant?.plan||step.plan,initialHp:hp,ammo:Math.min(1,step.ammo*2),ammoByShip,
+        result=battle.runScenario(activePrep,rng,{plan:active.plan,engagement:active.engagement?.(seed,sample),initialHp:hp,ammo:Math.min(1,step.ammo*2),ammoByShip,
           fuel:step.supplyBefore.fuel,fuelByShip:step.fuelByShip,conditions,specialUsed,landBaseState,smokeLevel});
         if(step.outcomes)step.outcomes[sample]=result;
       }

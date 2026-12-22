@@ -17,7 +17,7 @@ const landBase=require('./land_base');
 const enemyDay=require('./enemy_air_combat');
 const enemyNight=require('./enemy_night_combat');
 const enemyPlanes=require('./enemy_land_air');
-const {fleetSpecialAttacks,specialAmmoCost}=require('./special_attacks');
+const {fleetSpecialAttacks,specialAmmoCost,salvoPower}=require('./special_attacks');
 const {groundAttackPower}=require('./combat_ground');
 const {sortedRanges,shuffleRanges}=require('./range_order');
 const {referenceHit,enemyTorpedoBonus,enemyAswHit,friendlyAswHit,friendlySurfaceHit,fallbackHit}=require('./combat_hit');
@@ -32,7 +32,7 @@ const upper=value=>typeof value==='number'?value:FINITE(value?.max)?value.max:nu
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const FORMATION={lineAhead:1,doubleLine:.8,diamond:.7,echelon:.75,lineAbreast:.6,
   combinedFirst:.8,combinedSecond:1,combinedThird:.7,combinedFourth:1.1};
-const TORPEDO_FORMATION={...FORMATION,combinedFirst:.7,combinedSecond:.9,combinedThird:.6,combinedFourth:1};
+const TORPEDO_FORMATION={...FORMATION,echelon:.6,combinedFirst:.7,combinedSecond:.9,combinedThird:.6,combinedFourth:1};
 const ASW_FORMATION={lineAhead:.6,doubleLine:.8,diamond:1.2,echelon:1.1,lineAbreast:1.3,
   combinedFirst:1.3,combinedSecond:1.1,combinedThird:1,combinedFourth:.7};
 const RANGE={'超長+':5,'超長':4,'長':3,'中':2,'短':1,'超短':0,'なし':0};
@@ -158,7 +158,8 @@ function deriveFleetSpecial(store,entries){
     return {status:'unknown',available:null,reasons:['该特殊攻击的条件或类型尚未接入']};
   const formation={'复纵阵':'doubleLine','梯形阵':'echelon'}[badge.formation];
   const rate=badge.activation?.percent;
-  const attacks=(badge.attacks||[]).map(row=>({index:row.position-1,power:row.day,nightPower:row.night,hits:row.hits}));
+  const attacks=(badge.attacks||[]).map(row=>({index:row.position-1,power:row.day,nightPower:row.night,hits:row.hits,
+    dayBase:row.dayBase,dayFit:row.dayFit,multiplier:row.multiplier}));
   if(!formation||!FINITE(rate)||rate>100||!attacks.length||attacks.some(row=>!Number.isInteger(row.index)||row.index<0||row.index>=entries.length||!Number.isInteger(row.hits)||row.hits<1||!FINITE(row.power)))
     return {status:'unknown',available:null,reasons:['特殊炮击阵形、发动率或攻击力待确认']};
   const hpLimits=badge.attackKind==='nelsonTouch'?[[0,.5]]:
@@ -338,32 +339,34 @@ function pickTarget(actor,other,hp,phase,rng){
   const i=pick(indices,rng);
   return {s:other[i],i};
 }
-// Approximate protection on lethal normal hits, not a simulation of red
-// fatigue, damage-control equipment or a promise against sinking.
+// Roll a discrete current-HP index before flooring the combined damage.
+// Not a simulation of damage control or a promise against sinking.
 function applyDamage(actor,hp,damage,rng,condition=actor.condition){
   if(damage<=0||hp<=0)return hp;
   if(actor.side==='own'&&damage>=hp){
     if(actor.index>0&&condition!=null&&condition<=19)return 1;
-    const protectedDamage=Math.floor(hp*.5)+Math.floor(rng()*hp*.3);
+    const protectedDamage=Math.floor((5*hp+3*Math.floor(rng()*hp))/10);
     return Math.max(1,hp-protectedDamage);
   }
   return Math.max(0,hp-damage);
 }
-function scenarioPower(actor,hp,phase,formation,rng,adjust=0,nightBonus=0){
+function scenarioPower(actor,hp,phase,formation,rng,adjust=0,nightBonus=0,engagement=1){
   if(phase==='openingAsw'||phase==='asw'||phase==='nightAsw'){
+    const night=phase==='nightAsw';
+    const damageMultiplier=!night&&isSevere(actor,hp)?.4:medium(actor,hp)?.7:1;
+    const modifier=(ASW_FORMATION[formation]||.6)*damageMultiplier*(night?1:engagement);
     if(actor.side==='enemy'){
       const reading=phase==='nightAsw'?actor.nightAsw:actor.enemyAsw;
       if(reading?.status==='unknown'||!FINITE(reading?.powerMin)||!FINITE(reading?.powerMax))return null;
       if(reading.eligible===false)return 0;
       const base=FINITE(reading.referencePower)?reading.referencePower:rng()<.5?reading.powerMin:reading.powerMax;
       if(phase==='nightAsw'&&base===0)return {power:0,hits:1}; // day-to-night: scratch damage
-      return cap(base*(ASW_FORMATION[formation]||.6)*(medium(actor,hp)?.7:1),170);
+      return cap(base*modifier,170);
     }
     if(actor.asw?.status!=='known')return null;
     if(phase==='openingAsw'?!actor.asw.opening:!actor.asw.normal)return 0;
     if(phase==='nightAsw'&&actor.nightAswScratchOnly)return {power:0,hits:1};
-    const damageMultiplier=medium(actor,hp)?.7:1;
-    return cap(actor.asw.power*(ASW_FORMATION[formation]||.6)*damageMultiplier,170);
+    return cap(actor.asw.power*modifier,170);
   }
   if(phase==='openingTorpedo'&&!actor.openingTorpedo)return 0;
   if(phase==='torpedo'||phase==='openingTorpedo'){
@@ -374,7 +377,7 @@ function scenarioPower(actor,hp,phase,formation,rng,adjust=0,nightBonus=0){
     // torpedo power is zero and a hit can only inflict percentage scratch.
     if(phase==='openingTorpedo'&&isSevere(actor,hp))return {power:0,hits:1};
     const base=FINITE(actor.torpedoRaw)?actor.torpedoRaw:actor.torpedo+5;
-    return cap(Math.max(0,base+adjust)*(TORPEDO_FORMATION[formation]||1)*(medium(actor,hp)?.8:1),180);
+    return cap(Math.max(0,base+adjust)*(TORPEDO_FORMATION[formation]||1)*(medium(actor,hp)?.8:1)*engagement,180);
   }
   if(phase==='night'){
     if(actor.carrier&&!actor.nightCarrier)return 0;
@@ -413,7 +416,8 @@ function scenarioPower(actor,hp,phase,formation,rng,adjust=0,nightBonus=0){
     // The imported enemy/base number is already floored, so a +5 friendly
     // correction can differ by one from a fully reconstructed expression.
     const adjusted=actor.carrier?Math.floor(base+adjust*1.5):base+adjust;
-    return cap(Math.max(0,adjusted)*(FORMATION[formation]||1)*damageMultiplier,220);
+    const fit=actor.carrier?0:actor.dayFit||0;
+    return cap(Math.max(0,adjusted)*(FORMATION[formation]||1)*damageMultiplier*engagement+fit,220);
   }
   return 0;
 }
@@ -481,8 +485,9 @@ function scenarioPlan(prepared){
 // between route nodes. Enemies always start at full HP on every new node.
 // ammoByShip overrides the entry damage multiplier, not the remaining ammo
 // fraction. specialAmmoCost reports only this node's new cost as hull fractions.
-function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fuel=1,fuelByShip,conditions,trace,specialUsed=false,landBaseState,smokeLevel=0}={}){
+function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fuel=1,fuelByShip,conditions,trace,specialUsed=false,landBaseState,smokeLevel=0,engagement=1}={}){
   if(!prepared||prepared.status==='unknown')return {status:'unknown'};
+  if(prepared.hitModel!=='route'||prepared.combined||!['battle','asw'].includes(prepared.kind))engagement=1;
   if(!Number.isInteger(smokeLevel)||smokeLevel<1||smokeLevel>3)smokeLevel=0;
   const own=prepared.allies,enemy=prepared.foes;
   if(initialHp&&(!Array.isArray(initialHp)||initialHp.length!==own.length||initialHp.some((v,i)=>!FINITE(v)||v>own[i].hp)))return {status:'unknown'};
@@ -530,7 +535,7 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
         special=rng()<rate;
       }
       const damage=isSevere(attacker,attackerHp)?.4:medium(attacker,attackerHp)?.7:1;
-      const result=groundAttackPower(reading,{night,formation:night?1:FORMATION[formation],damage,special,
+      const result=groundAttackPower(reading,{night,formation:night?1:FORMATION[formation]*engagement,damage,special,
         nightContact:night?nightBonuses[attacker.side]||0:0});
       if(result.status==='blocked')return;
       if(result.status!=='known'){partial=true;return;}
@@ -538,12 +543,12 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
     }else{
       if(phase==='shelling'&&!target.s.submarine&&spotting?.length){
         for(const mode of spotting)if(FINITE(mode.chance)&&rng()<mode.chance){
-          const base=scenarioPower(attacker,attackerHp,phase,formation,rng,adjust);
+          const base=scenarioPower(attacker,attackerHp,phase,formation,rng,adjust,0,engagement);
           if(FINITE(base)){power={power:Math.floor(base*mode.multiplier),hits:mode.hits};dayMode=mode.id;}
           break;
         }
       }
-      p=power??scenarioPower(attacker,attackerHp,phase,formation,rng,adjust,phase==='night'?nightBonuses[attacker.side]||0:0);
+      p=power??scenarioPower(attacker,attackerHp,phase,formation,rng,adjust,phase==='night'?nightBonuses[attacker.side]||0:0,engagement);
     }
     // Combined-fleet aviation has different power terms against main/escort.
     // The per-slot input is already capped, so the correction is approximate.
@@ -628,7 +633,8 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
       if(eligible){
         firedSpecial=true;
         for(const attack of spec.attacks)for(let hit=0;hit<attack.hits;hit++){
-          const power=night?attack.nightPower:attack.power;
+          const power=night?attack.nightPower:engagement!==1&&FINITE(attack.dayBase)?
+            salvoPower(attack.dayBase,attack.dayFit,attack.multiplier,engagement):attack.power;
           fire(own[attack.index],ohp[attack.index],enemy,ehp,phase,prepared.ownFormation,power,undefined,selection());
         }
         return;
@@ -843,4 +849,4 @@ function evaluateBattle(friendly,enemies,{samples=16,seed=1,...options}={}){
   return {status:reasons.length?'partial':'estimated',ownImpact,enemyImpact,severeRisk,balance,ownHp:hp,
     threatByEnemy,samples,reasons:[...new Set(reasons)],assumptions:prepared.assumptions};
 }
-module.exports={random,prepareBattle,scenarioPlan,runScenario,evaluateBattle,scenarioPower,hitDamage,combinedNightTarget,deriveOwnNight,deriveFleetSpecial};
+module.exports={random,prepareBattle,scenarioPlan,runScenario,evaluateBattle,scenarioPower,hitDamage,applyDamage,combinedNightTarget,deriveOwnNight,deriveFleetSpecial};

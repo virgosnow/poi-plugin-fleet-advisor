@@ -14,6 +14,7 @@ const {loadoutAccuracy}=require('./loadout_accuracy');
 const {projectPanel}=require('./panel_projection');
 const SURFACE_CARRIERS=new Set([7,11,18]);
 const SUBMARINES=new Set([13,14]);
+const SAIUN=new Set(['彩雲','彩雲(東カロリン空)','彩雲(偵四)']);
 const finite=value=>Number.isFinite(value)&&value>=0;
 const stat=value=>{const v=Array.isArray(value)?value[0]:value;return v===null||v===undefined||v===''?NaN:Number(v);};
 const type=master=>Number(master?.api_type?.[2]);
@@ -56,6 +57,17 @@ function projectedHull(store,entry){
   const torpedoEvasionBonus=stars.every(finite)?stars.reduce((sum,star)=>sum+1.5*Math.sqrt(star),0):null;
   const fire=attack.fireBase(target,store),torpedo=attack.torpedoPanel(target,store),stype=Number(master.api_stype);
   const asw=aswAttack(store,target),items=target.items||[];
+  // Only light cruisers share the night power fit by day, separate from accuracy.
+  const dayFit=[3,4,21].includes(stype)?fire.fit:0;
+  const saiun=items.some(e=>{
+    if(e.type!==9||!SAIUN.has(String(e.master?.api_name||'').normalize('NFKC').replace(/\s/g,'')))return false;
+    const slot=target.after.slots.indexOf(e.id);
+    if(slot<0||slot>=target.before.slots.length)return false;
+    // A retained plane uses its actual count. A refit uses the owned hull's
+    // hangar capacity from projectShip, never the previous plane's count.
+    const count=target.before.slots[slot]===e.id?ship.api_onslot?.[slot]:target.master.api_maxeq?.[slot];
+    return Number.isSafeInteger(count)&&count>0;
+  });
   // All aircraft are reported separately even when they cannot attack. A
   // surface-only comparison must not silently drop their air-phase effects.
   const hasAircraft=items.some(e=>[6,7,8,9,10,11,25,26,41,45,56,57,58,59].includes(type(e.master))&&
@@ -83,12 +95,12 @@ function projectedHull(store,entry){
   const level=stat(ship.api_lv),openingTorpedo=midget?true:submarine?(finite(level)?level>=10:null):false;
   const actualHp=stat(ship.api_nowhp),hpEstimated=!finite(actualHp)||actualHp>stat(ship.api_maxhp);
   return {status:'known',id:entry.id,stype,hp:stat(ship.api_maxhp),armor,evasion,torpedoEvasionBonus,luck:stat(ship.api_lucky),level,hpEstimated,
-    fire:fire.value,torpedo:torpedo.value,torpedoPower:torpedoReading.power,torpedoRaw,accuracy,
+    fire:fire.value,dayFit,torpedo:torpedo.value,torpedoPower:torpedoReading.power,torpedoRaw,accuracy,
     nightBase:nightBase.basePower,nightModes,nightFixed:night.fixedTerm(target,false),
     range:rangeValues.length?Math.max(...rangeValues):null,
     initialHp:hpEstimated?stat(ship.api_maxhp):actualHp,
     condition:finite(stat(ship.api_cond))?stat(ship.api_cond):null,
-    carrierPower,carrierRaw,armedCarrier,hasAircraft,submarine,asw,
+    carrierPower,carrierRaw,armedCarrier,hasAircraft,saiun,submarine,asw,
     intrinsicTorpedo,openingTorpedo,
     unknownReasons:[...(fire.reasons||[]),...(torpedo.reasons||[])]};
 }

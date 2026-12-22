@@ -107,14 +107,20 @@ function specialMultipliers(kind,slots){
   return {positions,hits,formation,references,multipliers:positions.map((p,i)=>bases[i]===null?null:bases[i]*gear(slots[p],{
     range:kind.startsWith('yamato')&&(kind!=='yamatoTriple'||p<2),sg:kind==='colorado'}))};
 }
+// The badge shows parallel-course power. A battle must apply its engagement
+// before the cap, retaining the participating ship's post-cap multiplier.
+function salvoPower(base,fit,multiplier,engagement=1){
+  return Math.floor(attack.cap(base*engagement+fit,220)*multiplier);
+}
 function specialAttackPower(kind,slots,store){
   const spec=specialMultipliers(kind,slots);if(!spec)return [];
   return spec.positions.flatMap((p,i)=>{
     const target=slots[p];if(!target)return [];
     const multiplier=spec.multipliers[i],day=attack.fireBase(target,store);
     const night=target.ship?nightPower.surfacePower(target,store):{basePower:null,fit:0};
+    const dayBase=kind==='kongouNight'||multiplier===null||day.value===null?null:(day.value+5)*spec.formation;
     return [{id:target.id,position:p+1,name:target.master.api_name,hits:spec.hits[i],multiplier,
-      day:kind==='kongouNight'||multiplier===null?null:day.value===null?null:Math.floor(attack.cap((day.value+5)*spec.formation+day.fit,220)*multiplier),
+      dayBase,dayFit:day.fit,day:dayBase===null?null:salvoPower(dayBase,day.fit,multiplier),
       night:night.basePower===null||multiplier===null?null:attack.cap(night.basePower*multiplier+night.fit,360),
       ...spec.references?.[i]?{reference:true}:{}}];
   });
@@ -415,4 +421,4 @@ function arrangeSpecialAttack(rows,core,{locked=new Map(),power=row=>row.power||
   return attack?.state==='conditional'?slots:null;
 }
 
-module.exports={fleetSpecialAttacks,specialAttackCores,arrangeSpecialAttack,specialAmmoCost};
+module.exports={fleetSpecialAttacks,specialAttackCores,arrangeSpecialAttack,specialAmmoCost,salvoPower};

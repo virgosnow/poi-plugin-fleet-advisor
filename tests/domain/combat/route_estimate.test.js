@@ -557,22 +557,91 @@ test('safe journeys reward flagship kills and final S victories without treating
     assert.equal(flagship.diagnostics.target.flagshipSunk,32);
   }finally{battle.runScenario=original;}
 });
-test('candidate comparisons keep target random draws paired when earlier battles consume different draws',()=>{
-  const battle=require('../../../src/domain/combat/combat_battle'),original=battle.runScenario;
-  const f=fixture({hp:40}),p=profile('1-1','雷巡流');let precedingDraws=1,draws=[];
-  battle.runScenario=(prepared,rng,{initialHp,specialUsed}={})=>{
-    if(!initialHp)return original(prepared,rng);
-    if(prepared.includeNight)draws.push(rng());
-    else for(let i=0;i<precedingDraws;i++)rng();
-    return {status:'estimated',ownHp:initialHp.slice(),enemyHp:prepared.foes.map(()=>0),enemyLost:1,
-      severe:false,specialUsed:!!specialUsed,damageByEnemy:prepared.foes.map(()=>0)};
+test('route engagement boundaries and opt-in use the selected enemy variant',t=>{
+  const battle=require('../../../src/domain/combat/combat_battle'),prepare=battle.prepareBattle;
+  const distribution=require('../../../src/domain/combat/encounter_distribution');
+  const {evaluateRouteSeeds}=require('../../../src/domain/combat/route_estimate');
+  const f=fixture(),base=profile('1-1','雷巡流'),p={...base,routePaths:[{nodes:['C']}]};
+  const form=routeEncounters(p).nodes.find(node=>node.id==='C').formations[0];
+  const variant={...form,ships:[...form.ships,form.ships[0]],key:'variant'};
+  t.mock.method(distribution,'distribution',()=>({total:1,rows:[{count:1,formation:variant}]}));
+  let roll,overrides,seen;
+  t.mock.method(battle,'random',()=>{
+    let draws=0;
+    return ()=>{assert.equal(draws++,0,'engagement must not consume a battle or enemy draw');return roll;};
+  });
+  t.mock.method(battle,'prepareBattle',(fleet,enemies,options)=>{
+    const prep=prepare(fleet,enemies,options);
+    return enemies===variant.ships?{...prep,...overrides}:prep;
+  });
+  t.mock.method(battle,'runScenario',(prep,rng,opts)=>{
+    assert.equal(prep.foes.length,variant.ships.length);
+    rng(); // First combat draw should still be available.
+    seen.add(opts.engagement);
+    return {status:'estimated',ownHp:opts.initialHp,enemyHp:prep.foes.map(()=>0),enemyLost:1,severe:false,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  const check=(draw,expected,changes={})=>{
+    roll=draw;overrides=changes;seen=new Set();
+    const [result]=evaluateRouteSeeds(f.store,f.scheme,p,{now:()=>0},[7],{includeThreats:false});
+    assert.equal(result.status,'estimated',result.reasons?.join('；'));
+    assert.deepEqual([...seen],[expected]);
   };
-  try{
-    assert.equal(assess(f,p).status,'estimated');const first=draws.slice();
-    draws=[];precedingDraws=20;
-    assert.equal(assess(f,p).status,'estimated');
-    assert.equal(first.length,32);assert.deepEqual(draws,first);
-  }finally{battle.runScenario=original;}
+  for(const [draw,value] of [[0,1],[.449999,1],[.45,.8],[.749999,.8],[.75,1.2],[.899999,1.2],[.9,.6],[.999999,.6]])check(draw,value);
+  check(.9,.6,{kind:'asw'});
+  for(const changes of [{combined:true},{hitModel:'practice'},{hitModel:undefined},{kind:'nightBattle'},{kind:'aerialRaid'},{kind:'aerialCombat'}])
+    check(.9,undefined,changes);
+});
+test('mixed formation pilots pair engagement rolls across formations and skip non-route models',t=>{
+  const battle=require('../../../src/domain/combat/combat_battle');
+  const {chooseMixedFormation}=require('../../../src/domain/combat/route_estimate');
+  const prep={kind:'battle',allies:[{},{},{},{}],foes:[{submarine:true},{submarine:false}]};
+  t.mock.method(battle,'scenarioPlan',()=>({}));
+  const rolls=[];
+  t.mock.method(battle,'runScenario',(_prep,_rng,opts)=>{
+    rolls.push(opts.engagement);
+    return {status:'estimated',severe:false,ownLost:0,enemyLost:1};
+  });
+  chooseMixedFormation({...prep,hitModel:'route'},{nodeId:'J'});
+  assert.equal(rolls.length,96);
+  assert.deepEqual(new Set(rolls),new Set([1,.8,1.2,.6]));
+  assert.deepEqual(rolls.slice(0,32),rolls.slice(32,64));
+  assert.deepEqual(rolls.slice(0,32),rolls.slice(64));
+  rolls.length=0;
+  chooseMixedFormation({...prep,hitModel:'practice'},{nodeId:'J'});
+  assert.deepEqual(rolls,Array(96).fill(undefined));
+});
+test('paired routes preserve attack draws and only remap T-disadvantage with a live Saiun',t=>{
+  const battle=require('../../../src/domain/combat/combat_battle');
+  const {evaluateRouteSeeds}=require('../../../src/domain/combat/route_estimate');
+  const f=fixture({count:2}),p=profile('1-1','雷巡流'),prefix=new Map();
+  Object.assign(f.store.const.$ships[2],{api_stype:7,api_maxeq:[4,0],api_ctype:0,api_aftershipid:'0'});
+  f.store.const.$equips[54]={api_id:54,api_name:'彩雲',api_type:[0,0,9,9],api_saku:9};
+  f.store.info.equips[101]={api_id:101,api_slotitem_id:54,api_level:0};
+  const fitted=structuredClone(f.scheme);fitted.ships[1].slots[0]=101;
+  let precedingDraws=1,seen;
+  t.mock.method(battle,'runScenario',(prep,rng,opts)=>{
+    seen[prep.nodeId].push([rng(),opts.engagement]);
+    if(prep.nodeId==='A')for(let i=0;i<precedingDraws;i++)rng();
+    return {status:'estimated',ownHp:opts.initialHp.slice(),enemyHp:prep.foes.map(()=>0),enemyLost:1,
+      severe:false,specialUsed:false,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  const run=scheme=>{
+    seen={A:[],C:[]};
+    const results=evaluateRouteSeeds(f.store,scheme,p,{now:()=>0},[7,0],{prefix,includeThreats:false});
+    for(const result of results)assert.equal(result.status,'estimated',result.reasons?.join('；'));
+    return seen;
+  };
+  const first=run(f.scheme);
+  precedingDraws=20;
+  const second=run(fitted);
+  for(const id of ['A','C']){
+    assert.equal(first[id].length,64);
+    assert.deepEqual(new Set(first[id].map(row=>row[1])),new Set([1,.8,1.2,.6]));
+    assert.deepEqual(second[id],first[id].map(([draw,multiplier])=>[draw,multiplier===.6?.8:multiplier]));
+  }
+  assert.notDeepEqual(first.A.map(row=>row[1]),first.C.map(row=>row[1]));
+  assert.notDeepEqual(first.C.slice(0,32).map(row=>row[1]),first.C.slice(32).map(row=>row[1]));
+  assert.deepEqual(run(f.scheme),{A:[],C:first.C},'identical opening is shared without shifting target draws');
 });
 test('an explicitly refined evaluation runs more paired reference scenarios',()=>{
   const f=fixture({count:2}),p=profile('1-1','雷巡流');

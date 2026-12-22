@@ -24,6 +24,58 @@ test('scenario smoke uses individual projected and enemy radars, and critical sh
   plain.special={rate:1,hpLimits:[],attacks:[{index:0,power:200,hits:1}]};
   assert.equal(run(plain,.4).specialUsed,true);assert.equal(run(plain,.4).enemyHp[0],1000,'no guaranteed special hit');
 });
+test('one route engagement applies to both sides before the cap, including spotting but not night',()=>{
+  const gun={...ship,hp:1000,initialHp:1000,armor:0,fire:95,torpedo:0,intrinsicTorpedo:0};
+  const foe={...enemy(1501),hp:1000,armor:0,fire:95,torpedo:0};
+  const prep=options=>prepareBattle([gun],[foe],{hitModel:'route',...options});
+  const run=(prepared,engagement)=>runScenario(prepared,()=>.3,{engagement});
+  const day=prep(),night=prep({includeNight:true});
+  for(const engagement of [.6,.8,1,1.2]){
+    const result=run(day,engagement),follow=run(night,engagement);
+    assert.equal(result.enemyHp[0],1000-100*engagement);
+    assert.deepEqual(result.ownHp,result.enemyHp);
+    assert.equal(result.enemyHp[0]-follow.enemyHp[0],95);
+  }
+  const spot=prep({ownSpotting:[[{id:'double',chance:1,multiplier:1.2,hits:2}]]});
+  assert.equal(run(spot,.8).enemyHp[0],1000-96*2);
+  const legacy=prep({hitModel:undefined});
+  assert.deepEqual(run(legacy,.6),run(legacy,1));
+});
+test('formation, damage and engagement precede the day cap; light fit is additive only once',()=>{
+  const power=(actor,phase,engagement,hp=100,formation='lineAhead')=>
+    scenarioPower(actor,hp,phase,formation,()=>.5,0,0,engagement);
+  const gun={...ship,side:'own',hp:100,fire:265,dayFit:2*Math.sqrt(2),accuracy:{fit:-7},nightBase:100};
+  assert.equal(power(gun,'shelling',.8),218);
+  assert.equal(power(gun,'shelling',1.2),230);
+  assert.equal(power({...gun,fire:95},'shelling',.8,50,'echelon'),44);
+  assert.equal(power(gun,'night',.6).power,100);
+  for(const side of ['own','enemy']){
+    const torp={...gun,side,torpedo:95,openingTorpedo:true};
+    for(const phase of ['openingTorpedo','torpedo']){
+      assert.equal(power(torp,phase,1,100,'echelon'),60);
+      assert.equal(power(torp,phase,1.2,100,'echelon'),72);
+      assert.equal(power({...torp,torpedo:195},phase,.8),160);
+    }
+    const asw={...gun,side,asw:{...ship.asw,power:100},enemyAsw:{powerMin:100,powerMax:100}};
+    for(const phase of ['openingAsw','asw']){
+      for(const [hp,expected] of [[51,48],[50,33],[26,33],[25,19],[1,19]])
+        assert.equal(power(asw,phase,.8,hp),expected);
+    }
+  }
+});
+test('lethal protection rolls current HP before flooring, except for red-fatigue escorts',()=>{
+  const {applyDamage}=require('../../../src/domain/combat/combat_battle');
+  const flagship={side:'own',index:0,hp:40,condition:19},escort={...flagship,index:1};
+  assert.equal(applyDamage(flagship,13,13,()=>.999),3);
+  assert.equal(applyDamage(flagship,3,80,()=>.999),1);
+  assert.equal(applyDamage(escort,13,99,()=>.999,20),3);
+  assert.equal(applyDamage(escort,13,99,assert.fail),1);
+  assert.equal(applyDamage(escort,13,10,assert.fail),3);
+  assert.equal(applyDamage({...escort,side:'enemy'},13,13,assert.fail),0);
+  const severeRolls=hp=>Array.from({length:hp},(_,i)=>applyDamage(flagship,hp,100,()=>(i+.5)/hp))
+    .filter(left=>left<=hp/4).length;
+  assert.deepEqual([13,14,16,31,36].map(severeRolls),[1,0,2,2,6]);
+});
 test('smoke leaves night and the default RNG stream unchanged and never mutates a shared plan',()=>{
   const {scenarioPlan}=require('../../../src/domain/combat/combat_battle');
   for(const kind of ['battle','asw','nightBattle']){
@@ -160,6 +212,9 @@ test('day spotting remains available against surface ships in a mixed installati
   assert(surfaceSpot.enemyHp[0]<surfaceNormal.enemyHp[0],'surface target receives the spotting attack');
   const [landNormal,landSpot]=compare([land,surface],[reading,null]);
   assert.equal(landSpot.enemyHp[0],landNormal.enemyHp[0],'land damage retains its existing ground calculation');
+  const route=prepareBattle([gun],[land,surface],{ground:[[reading,null]],hitModel:'route',ownSpotting:spotting});
+  const landHit=engagement=>runScenario(route,()=>.3,{engagement}).damageByOwn[0];
+  assert(landHit(.6)<landHit(1)&&landHit(1)<landHit(1.2));
 });
 test('seeded battle reference is reproducible and limited to at most 32 scenarios',()=>{
   const a=evaluateBattle([ship,ship],[enemy(1501)],{samples:16,seed:42});
@@ -569,6 +624,19 @@ function specialFleet(names){
   const {projectedHull}=require('../../../src/domain/combat/combat_projection');
   return {fleet:entries.map(entry=>projectedHull(store,entry)),special:deriveFleetSpecial(store,entries)};
 }
+test('salvos keep their gear multiplier after the day cap and never rescale the night badge',()=>{
+  const {salvoPower}=require('../../../src/domain/combat/special_attacks');
+  assert.equal(salvoPower(270,2,1.5,.8),327);
+  assert.equal(salvoPower(270,2,1.5,1.2),345);
+  const {fleet,special}=specialFleet(['大和改二','武蔵改二','長門改二']);
+  const foe={...enemy(1501),hp:10000,armor:0,fire:0,torpedo:0};
+  const prep=kind=>prepareBattle(fleet,[foe],{special:{...special,rate:1},kind,hitModel:'route',ownFormation:special.formation});
+  const fire=(p,engagement)=>runScenario(p,()=>.3,{engagement});
+  const day=prep('battle'),night=prep('nightBattle');
+  assert(fire(day,.6).specialUsed);
+  assert(fire(day,.6).damageByOwn[0]<fire(day,1).damageByOwn[0]);
+  assert.deepEqual(fire(night,.6),fire(night,1.2));
+});
 test('Yamato triple charges only the participants, once, and only after a real activation',()=>{
   const {fleet,special}=specialFleet(['大和改二','武蔵改二','長門改二']);
   assert.equal(special.attackKind,'yamatoTriple');
