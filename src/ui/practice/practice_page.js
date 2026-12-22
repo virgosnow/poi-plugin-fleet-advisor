@@ -133,7 +133,18 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const [trainingShipIds,setTrainingShipIds]=React.useState([]),[trainingOpen,setTrainingOpen]=React.useState(false),[trainingSearch,setTrainingSearch]=React.useState('');
     const [trainingType,setTrainingType]=React.useState('all'),[trainingSort,setTrainingSort]=React.useState('level-asc');
     const [selectedQuests,setSelectedQuests]=React.useState([]);
+    const [trainingLock,setTrainingLock]=React.useState(true);
+    const [messageCopied,setMessageCopied]=React.useState('');
+    const [completedQuests,setCompletedQuests]=React.useState([]);
+    const [errorRevision,setErrorRevision]=React.useState(0);
+    const [errorActionStatus,setErrorActionStatus]=React.useState(null);
     const selectedQuestsRef=React.useRef(selectedQuests),claimBaselines=React.useRef(new Map());
+    // Hot reload can restore state through React's dispatch, bypassing selectQuests.
+    // Start restored selections at the current watermark, never at historical claims.
+    if(selectedQuestsRef.current!==selectedQuests){
+      claimBaselines.current=updateClaimBaselines(claimBaselines.current,selectedQuests,getStore().questState?.claimEvents);
+      selectedQuestsRef.current=selectedQuests;
+    }
     const selectQuests=(codes,state=getStore().questState)=>{
       claimBaselines.current=updateClaimBaselines(claimBaselines.current,codes,state?.claimEvents);
       selectedQuestsRef.current=codes;setSelectedQuests(codes);
@@ -144,11 +155,6 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       if(next!==current)selectQuests(next,state);
       return next;
     };
-    const [trainingLock,setTrainingLock]=React.useState(true);
-    const [messageCopied,setMessageCopied]=React.useState('');
-    const [completedQuests,setCompletedQuests]=React.useState([]);
-    const [errorRevision,setErrorRevision]=React.useState(0);
-    const [errorActionStatus,setErrorActionStatus]=React.useState(null);
     const setMessage=value=>{setMessageValue(value);if(value?.error)setErrorRevision(current=>current+1);};
     useLocale(React);
     const updating=isUpdatePaused(getController()),hidden=pageHidden||updating;

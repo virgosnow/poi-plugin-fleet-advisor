@@ -2577,6 +2577,23 @@ test('switching a completed regular route to a task route recalculates for its t
   assert.equal(queries.length,1);assert.equal(queries[0].target,'B');assert.equal(queries[0].routeKey,task.key);
   assert.equal(h.calls.fleet+h.calls.equipment,0,'recommendation does not operate the game');
 });
+test('2-2 transport routes omit conditional recovery guidance for a populated fleet',()=>{
+  const h=harness('normal'),plans=require('../../src/domain/routes/route_plans');
+  const area='2-2',target='B',slots=[1,2,3,4,5,6].map(id=>W.entry(h.store,id));
+  h.set('area',area);h.set('target',target);h.set('phase','');h.set('slots',slots);
+  for(const id of ['2-2-transport-carriers','2-2-transport-aviation-battleships']){
+    const option=plans.recommendedOptions(area,target).find(row=>row.id===id);assert(option);
+    h.set('mapRoute',option.key);
+    const report=W.inspect(h.service,h.store,slots,{kind:'normal',fleet:1,area,target,phase:'',missionId:1,revision:0});
+    assert(report.valid,report.error);h.set('report',report);
+    const card=h.find(h.render(),node=>node.props.className==='paa-wb-route-status');assert(card);
+    assert(!h.find(card,node=>node.props.className==='paa-resource-guidance'),id);
+    assert(h.find(card,node=>node.props.className==='paa-wb-arrival'),id);
+    assert(h.find(card,node=>node.props.className==='paa-wb-route-rule'),id);
+    assert.equal(h.get('mapRoute'),option.key);
+  }
+  assert.equal(h.calls.fleet+h.calls.equipment,0);
+});
 test('resource selection changes to the multi-endpoint objective without executing or losing the draft',()=>{
   const h=harness(),plans=require('../../src/domain/routes/route_plans');
   h.set('area','2-4');h.set('target','boss');h.set('phase','');
@@ -2585,7 +2602,8 @@ test('resource selection changes to the multi-endpoint objective without executi
   h.find(h.render(),node=>node.type?.name==='RoutePicker').props.onChange(item.key);
   h.render();h.effects.filter(effect=>String(effect.fn).includes('pendingRouteTarget.current')).at(-1).fn();const tree=h.render();
   assert.equal(h.get('target'),'R1');assert.equal(h.get('mapRoute'),item.key);assert.deepEqual(h.get('slots'),initial);
-  const note=h.find(tree,node=>node.props.className==='paa-resource-guidance');assert(note);
+  const card=h.find(tree,node=>node.props.className==='paa-wb-route-status');assert(card);
+  assert(!h.find(card,node=>node.props.className==='paa-resource-guidance'));
   assert.equal(h.calls.fleet+h.calls.equipment,0);
 });
 test('6-3 route card shows node outcomes and expands into the matching score bands',()=>{
@@ -2604,7 +2622,7 @@ test('6-3 route card shows node outcomes and expands into the matching score ban
   const card=()=>h.find(h.render(),n=>n.props.className==='paa-wb-route-status');
   let tree=card();
   assert.match(text(h.find(tree,n=>n.props.className==='paa-recon-summary')),/12\.52G 点 成功H 点 失败/);
-  assert(!tree.children.some(n=>n?.props?.className==='paa-resource-guidance'));
+  assert(!h.find(tree,n=>n.props.className==='paa-resource-guidance'));
   h.find(tree,n=>n.props.className==='paa-wb-arrival').props.onClick();
   tree=card();
   const details=h.find(tree,n=>n.props.className==='paa-wb-route-requirements');
@@ -2616,7 +2634,7 @@ test('6-3 route card shows node outcomes and expands into the matching score ban
   const scroll=h.find(details,n=>n.props.className==='paa-wb-route-rules-scroll');
   const recon=h.find(scroll,n=>n.props.className==='paa-recon-details');
   assert(h.find(recon,n=>n===table));
-  assert.match(text(h.find(recon,n=>n.props.className==='paa-resource-guidance')),/J 点 B 胜以上/);
+  assert(!h.find(recon,n=>n.props.className==='paa-resource-guidance'),'recon details do not contain resource guidance');
   assert(!h.find(recon,n=>n.props.className==='paa-wb-rule-legend'));
   const title=scroll.children[scroll.children.indexOf(recon)+1];
   assert.equal(title.type,'h4');assert.equal(text(title),'详细带路规则');
@@ -2624,12 +2642,18 @@ test('6-3 route card shows node outcomes and expands into the matching score ban
   h.set('slots',[]);tree=card();
   assert(!text(h.find(tree,n=>n.props.className==='paa-recon-summary')).includes('12.52'));
 });
-test('5-2 training route explicitly describes the retreat and flagship risks',()=>{
+test('5-2 training routes retain route details without training guidance',()=>{
   const h=harness(),plans=require('../../src/domain/routes/route_plans');
   h.set('area','5-2');h.set('target','C');h.set('phase','');
-  const option=plans.recommendedOptions('5-2','C').find(row=>row.id==='5-2-training-barrage');
-  h.set('mapRoute',option.key);const note=h.find(h.render(),node=>node.props.className==='paa-training-guidance');
-  assert(note);assert.match(note.children.join(''),/C点空袭后撤退/);assert.match(note.children.join(''),/旗舰仍可能受伤/);
+  for(const id of ['5-2-training-barrage','5-2-training-submarine']){
+    const option=plans.recommendedOptions('5-2','C').find(row=>row.id===id);assert(option);
+    h.set('mapRoute',option.key);
+    const tree=h.render(),card=h.find(tree,node=>node.props.className==='paa-wb-route-status');
+    assert(card);assert(!h.find(card,node=>node.props.className==='paa-training-guidance'),id);
+    assert(h.find(card,node=>node.props.className==='paa-wb-arrival'),id);
+    assert(h.find(card,node=>node.props.className==='paa-wb-route-rule'),id);
+    assert.equal(h.get('mapRoute'),option.key);
+  }
   assert.equal(h.calls.fleet+h.calls.equipment,0);
 });
 test('5-2 one-click training keeps a manually selected flagship in position',async()=>{

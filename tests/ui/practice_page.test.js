@@ -5,12 +5,12 @@ const {assessPracticeCombat,practiceForecastKey}=require('../../src/application/
 // Run effects after render, with persistent references and cleanup on dependency
 // changes. A no-op useEffect cannot exercise either dispatch or cancellation.
 function forecastPage(t,store,overrides={}){
- const states=[],refs=[],effects=[],calls=[];let si,ri,ei,queued,props={};
+ const states=[],refs=[],effects=[],calls=[],dispatches=[];let si,ri,ei,queued,props={};
  t.mock.timers.enable({apis:['setTimeout','setInterval']});
  const React={Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
   useRef(initial){const i=ri++;return refs[i]||(refs[i]={current:initial});},
   useState(initial){const i=si++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;
-   return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},
+   dispatches[i] ||= value=>{states[i]=typeof value==='function'?value(states[i]):value;};return [states[i],dispatches[i]];},
   useEffect(fn,deps){const i=ei++,old=effects[i];if(!old||deps.some((v,j)=>!Object.is(v,old.deps[j])))
    queued.push(()=>{old?.cleanup?.();effects[i]={deps,cleanup:fn()};});}};
  React.useLayoutEffect=React.useEffect;
@@ -23,7 +23,7 @@ function forecastPage(t,store,overrides={}){
  const render=next=>{props={...props,...next};si=ri=ei=0;queued=[];const tree=Page(props);for(const effect of queued)effect();return tree;};
  const flush=async()=>{t.mock.timers.tick(300);await new Promise(resolve=>setImmediate(resolve));return render();};
  const unmount=()=>{for(const e of effects.splice(0))e.cleanup?.();};t.after(unmount);
- return {states,render,walk,flush,calls,unmount};
+ return {states,dispatches,render,walk,flush,calls,unmount};
 }
 test('practice supply action follows observed draft state, controls and execution state',t=>{
  const store=fixture(),states=[],refs=[],effects=[],intervals=[];let si,ri,ei,pending,props={},tree,stopped=0,applied;
@@ -1074,6 +1074,31 @@ test('training picker waits for label focus before dismissing on blur',t=>{
  assert(walk(tree).some(n=>n.props.className==='paa-practice-training-panel'),'label click keeps panel open');
  anchor.props.onBlur({currentTarget:element,relatedTarget:null});doc.activeElement=outside;t.mock.timers.tick(0);tree=render();
  assert(!walk(tree).some(n=>n.props.className==='paa-practice-training-panel'),'focus leaving closes panel');
+});
+
+test('practice hot reload recognizes every draft state before the first ref',()=>{
+ const React={createElement:()=>{},useEffect:()=>{},useRef:()=>{},useState:()=>{}};
+ const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>({}),getController:()=>({})});
+ const source=String(Page),leading=source.split('React.useRef')[0];
+ const names=text=>[...text.matchAll(/\[\s*(\w+)\s*,\s*\w+\s*\]\s*=\s*React\.useState\(/g)].map(match=>match[1]);
+ assert.deepEqual(names(leading),names(source),'all state hooks must precede the first ref');
+ for(const name of ['slots','fleet','selectedQuests','completedQuests','opponentId','questsOpen','practiceFormation','trainingShipIds','openOpponents'])
+  assert(names(leading).includes(name),`${name} must be available to hot reload`);
+});
+
+test('practice restores quest selections through dispatch without replaying historical claims',t=>{
+ const store=fixture(),task=id=>({api_no:id,api_category:3,api_state:2,api_title:id===368?'「十六駆」演習！':'春です！「春雨」、演習しますっ！'});
+ const evidence=(seq,events)=>({accountKey:'account',sessionId:'session',seq,events});
+ store.questState={known:true,complete:true,tasks:[task(371)],claimEvents:evidence(1,[{seq:1,taskId:368}])};
+ const page=forecastPage(t,store),section=()=>page.walk(page.render()).find(n=>n.type?.name==='QuestSection');
+ section();
+ // Same dispatch used by hot reload, without invoking the page's selection handler.
+ page.dispatches[23](['P368']);
+ assert.deepEqual(section().props.selectedQuests,['P368']);
+ section().props.onToggleQuest('P371');
+ assert.deepEqual(section().props.selectedQuests,['P368','P371'],'a later selection preserves the restored one');
+ store.questState={...store.questState,claimEvents:evidence(2,[{seq:1,taskId:368},{seq:2,taskId:368}])};
+ section();assert.deepEqual(section().props.selectedQuests,['P371'],'a subsequent fresh claim clears the restored task');
 });
 
 test('practice claim events remove only selections made before the claim',t=>{

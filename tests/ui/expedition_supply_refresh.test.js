@@ -2,9 +2,10 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture'),W=require('../../src/ui/workbench/workbench_model');
 const {Controller}=require('../../src/application/controller');
+const {evaluateExpedition}=require('../../src/domain/expeditions/expeditions');
 
 // Exercise effects and timers as React does, without interacting with poi or the game.
-function harness(t,{unsupplied=false}={}){
+function harness(t,{unsupplied=false,sparkled=false}={}){
   const hooks=[],timeouts=[],intervals=[];let index=0,changed=false,pending=[],props={},tree;
   t.mock.method(global,'setTimeout',(fn,ms)=>{const timer={fn,ms,active:true};timeouts.push(timer);return timer;});
   t.mock.method(global,'clearTimeout',timer=>{if(timer)timer.active=false;});
@@ -15,6 +16,7 @@ function harness(t,{unsupplied=false}={}){
     useRef(initial){const i=index++;return hooks[i]||(hooks[i]={current:initial});},
     useEffect(fn,deps){const i=index++,previous=hooks[i];if(!previous||deps.some((value,j)=>!Object.is(value,previous.deps[j]))){pending.push(()=>{previous?.cleanup?.();hooks[i]={deps,cleanup:fn()};});}}};
   const store=fixture();if(unsupplied){store.info.ships[1].api_fuel=0;store.info.ships[2].api_bull=0;}
+  if(sparkled)for(const id of [1,2,3,4])store.info.ships[id].api_cond=60;
   const controller=new Controller({getStore:()=>store});
   const service={getRecommendationFilters:()=>({}),createSnapshot:()=>({snapshotId:'readonly'}),listExpeditions:()=>({missions:[]}),preview:(...args)=>controller.preview(...args)};
   const Component=require('../../src/ui/workbench/workbench')(React,{getStore:()=>store,getController:()=>service});
@@ -31,23 +33,59 @@ function harness(t,{unsupplied=false}={}){
 }
 const supply=h=>h.get('report').expedition.checks.find(check=>check.type==='resupply');
 const find=(node,predicate)=>node&&typeof node==='object'&&(predicate(node)?node:(node.children||[]).map(child=>find(child,predicate)).find(Boolean));
+const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join('');
+const probabilities=h=>{
+  const heading=find(h.tree,n=>n.props.className==='paa-exp-income-row paa-exp-income-heading');
+  assert(heading,'reward probability heading');
+  return heading.children.filter(Boolean).slice(1).map(cell=>text(cell));
+};
+const assertObservedChecks=h=>{
+  const report=h.get('report'),actual=evaluateExpedition(h.store,2,1,report.scheme);
+  assert.equal(report.expedition.eligible,actual.eligible);
+  assert.deepEqual(report.expedition.checks,actual.checks,'display estimate must not alter real dispatch checks');
+};
 
 for(const outcome of ['success','failure','partial'])test(`expedition ${outcome} refresh uses only observed supply after execution`,t=>{
-  const h=harness(t,{unsupplied:true}),ship=h.store.info.ships[1],other=h.store.info.ships[2];
-  assert.equal(supply(h).sat,false);
+  const h=harness(t,{unsupplied:true,sparkled:true}),ship=h.store.info.ships[1],other=h.store.info.ships[2];
+  assert.equal(supply(h).sat,false);assert.equal(h.get('report').expedition.eligible,false);
+  assert.deepEqual(h.get('report').expedition.checks.filter(c=>!c.sat).map(c=>c.type),['resupply']);
+  assertObservedChecks(h);
+  const beforeProbability=probabilities(h);
+  assert.deepEqual(beforeProbability,['成功 20%','大成功 80%']);
   const before=h.get('report');h.render({busy:true});
   if(outcome!=='failure')ship.api_fuel=h.store.const.$ships[1].api_fuel_max;
   if(outcome==='success')other.api_bull=h.store.const.$ships[2].api_bull_max;
   h.render({busy:true,operationFeedback:outcome});assert.equal(h.get('report'),before,'running execution freezes evaluation');
   h.render({busy:false});assert.equal(h.get('report'),before,'old evaluation remains until validation');
   assert.equal(h.flush(),1);assert.equal(supply(h).sat,outcome==='success');
-  assert.equal(find(h.tree,n=>n.props['data-type']==='resupply')?.props['data-satisfied'],outcome==='success');
+  assert.equal(h.get('report').expedition.eligible,outcome==='success');
+  assertObservedChecks(h);
+  assert.deepEqual(probabilities(h),beforeProbability,'estimate remains the same after observed supply outcome');
+  const requirements=find(h.tree,n=>n.type==='details'&&n.props.className==='paa-exp-requirements');
+  assert.equal(find(requirements,n=>n.props['data-type']==='resupply')?.props['data-satisfied'],outcome==='success');
+  if(outcome==='partial'){
+    assert.match(supply(h).detail,/测试舰2/);
+    assert.doesNotMatch(supply(h).detail,/测试舰1/,'the completed portion is reflected without assuming full supply');
+  }
   assert.equal(h.flush(),0);
   if(outcome==='failure'){
     ship.api_fuel=h.store.const.$ships[1].api_fuel_max;
     other.api_bull=h.store.const.$ships[2].api_bull_max;
     h.poll();assert.equal(h.flush(),1);assert.equal(supply(h).sat,true,'a later observed update is not lost after a failure');
+    assertObservedChecks(h);assert.deepEqual(probabilities(h),beforeProbability);
   }
+});
+
+test('other unmet expedition requirements suppress probabilities despite a supply shortfall',t=>{
+  const h=harness(t,{unsupplied:true,sparkled:true}),slots=h.get('slots').slice();
+  slots[1]=slots[2]=slots[3]=null;h.set('slots',slots);h.render();assert.equal(h.flush(),1);
+  assert.equal(h.get('report').expedition.eligible,false);assertObservedChecks(h);
+  const failed=h.get('report').expedition.checks.filter(c=>!c.sat).map(c=>c.type);
+  assert(failed.includes('resupply'));assert(failed.some(type=>type!=='resupply'));
+  assert.deepEqual(probabilities(h),['成功 —']);
+  h.store.info.ships[1].api_fuel=h.store.const.$ships[1].api_fuel_max;h.poll();assert.equal(h.flush(),1);
+  assert.equal(supply(h).sat,true);assert.equal(h.get('report').expedition.eligible,false);assertObservedChecks(h);
+  assert.deepEqual(probabilities(h),['成功 —'],'other failures remain failures after real supply');
 });
 
 test('apply button offers supply only with available controls and a supply-only shortfall',t=>{

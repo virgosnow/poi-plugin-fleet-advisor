@@ -16,7 +16,7 @@ function range(limits,index){
   if(index===limits.length)return 'x ≥ '+limits[index-1];
   return limits[index-1]+' ≤ x < '+limits[index];
 }
-function details(h,reading,resourceSummary){
+function details(h,reading){
   if(!reading)return null;
   return h('div',{className:'paa-recon-details',role:'group','aria-label':t('航空侦察分歧')},
     h('h4',{className:'paa-wb-route-group-title'},t('航空侦察分歧')),
@@ -28,7 +28,6 @@ function details(h,reading,resourceSummary){
           return h('td',{key:row.node,'data-current':active||undefined,'aria-current':active?'true':undefined},
             active?h('span',{'aria-label':t('按配装估算命中')},'≈ '):null,range(row.limits,i));
         }))))),
-    h('small',{className:'paa-muted'},t('x 为到点时的侦察分，当前按出击前搭载估算。')),
-    resourceSummary);
+    h('small',{className:'paa-muted'},t('x 为到点时的侦察分，当前按出击前搭载估算。')));
 }
 module.exports={summary,details};

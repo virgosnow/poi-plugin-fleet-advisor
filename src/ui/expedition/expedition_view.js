@@ -140,9 +140,12 @@ module.exports=React=>{
             h('span',{role:'rowheader'},name),h('strong',{role:'cell'},attacks?.length===0?t('0 次'):value,count),h('strong',{className:'paa-exp-support-hit',role:'cell'},hit));
         })):h('p',{className:'paa-muted'},t(note)));
   }
-  function overview({mission,master,missionMasters={},missionProgress={},fleets=[],useItems={},expedition,rate,income,hasShips,goal,forecast,incomeUnit='trip',onIncomeUnitChange,onMissionChange,disabled=false,canAutoSupply=false}){
+  function overview({mission,master,missionMasters={},missionProgress={},fleets=[],useItems={},expedition,rate,income,hasShips,goal,forecast,incomeUnit='trip',onIncomeUnitChange,onMissionChange,disabled=false}){
     const conditions=E.requirements(expedition,mission,goal),missing=conditions.filter(c=>c.sat===false),supplyOnly=E.supplyOnly(expedition);
-    const ready=!expedition?t('待核对'):expedition.eligible?t('全部满足'):supplyOnly?t('等待补给'):t('{n} 项待调整',{n:missing.length});
+    const visibleMissing=missing.filter(c=>c.type!=='resupply');
+    const displayReady=supplyOnly?true:expedition?.eligible;
+    const ready=!expedition?t('待核对'):expedition.eligible?t('全部满足'):supplyOnly?t('补给后 · 全部满足'):
+      visibleMissing.length?t('{n} 项待调整',{n:visibleMissing.length}):t('待核对');
     const minutes=master?.api_time,hours=Math.floor(minutes/60),rest=minutes%60;
     const duration=Number.isFinite(minutes)&&minutes>0?`${hours?t('{n}小时',{n:hours}):''}${rest?t('{n}分',{n:rest}):''}`:null;
     const summary=mission?E.missionSummary(mission,master,useItems,missionProgress,fleets):null;
@@ -186,10 +189,9 @@ module.exports=React=>{
       h('section',{className:'paa-exp-outcome','aria-label':t('出航条件'),'data-ready':expedition?.eligible,tabIndex:0,
         onClick:event=>toggleOutcomeSpace(event,disabled)},
         h('details',{key:mission?.missionId,name:'paa-expedition-detail',className:'paa-exp-requirements','aria-label':t('出航条件')},
-          h('summary',null,t('出航条件'),expedition?.draftOnly?' · '+t('草稿估算'):null,h('span',{className:'paa-exp-ready','data-ready':expedition?.eligible},readyIcon(expedition?.eligible),h('span',null,ready)),disclosureCue(h)),
+          h('summary',null,t('出航条件'),expedition?.draftOnly?' · '+t('草稿估算'):null,h('span',{className:'paa-exp-ready','data-ready':displayReady},readyIcon(displayReady),h('span',null,ready)),disclosureCue(h)),
           h('div',{className:'paa-exp-requirements-content'},conditionList(conditions,expedition?.checks,mission))),
-        missing.length?h('div',{className:'paa-exp-shortfalls','aria-label':t('未满足的出航条件')},h('div',{className:'paa-exp-condition-caption'},t(supplyOnly?'尚未满足出航条件 · 等待补给':'参考编成 · 尚未满足出航条件')),conditionList(missing,expedition?.checks,mission),
-          supplyOnly?h('p',{className:'paa-exp-condition-detail'},t(canAutoSupply?'点击应用将尝试自动补给；完成后请核对出航条件':'补给尚未完成，请核对出航条件')):null):null),
+        visibleMissing.length?h('div',{className:'paa-exp-shortfalls','aria-label':t('未满足的出航条件')},h('div',{className:'paa-exp-condition-caption'},t('参考编成 · 尚未满足出航条件')),conditionList(visibleMissing,expedition?.checks,mission)):null),
       mission?.support?supportCard(mission.support.target,goal,expedition?.support,hasShips,forecast):h('section',{className:'paa-exp-income','data-rate':rateState,'aria-label':(incomeUnit==='hour'?t('每小时'):t('expedition.incomePerTrip'))+incomeLabel},
         h('div',{className:'paa-exp-section-head'},h('div',{className:'paa-exp-income-title'},h('h4',null,incomeLabel),basePreview||!income?h('span',null,t(basePreview?'未扣补给 · 未计加成':'待核算补给')):
           income.repair?h('span',{tabIndex:0,'data-tooltip':repairTooltip(income.repair)},t(income.repair.status==='reference'?'含修理参考':'修理待确认')):null),

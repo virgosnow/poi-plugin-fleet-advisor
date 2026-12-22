@@ -201,14 +201,12 @@ ${require('../components/ship_card_styles').layout}.paa-wb-left .paa-wb-section-
 @container(max-width:780px){.paa-workbench .paa-wb-left .paa-map-scroll>svg{max-height:290px}}
 /* Shared left-panel type hierarchy: section 13px, body 12px, annotation 11px. */
 .paa-wb-left{font-size:12px}.paa-wb-left :is(h3,h4,summary),.paa-wb-left .paa-wb-arrival>span,.paa-wb-left .paa-wb-progress>span:first-child{font-size:13px;font-weight:600;line-height:20px}.paa-wb-left :is(small,.paa-muted),.paa-wb-left .paa-wb-rule-heading>span,.paa-wb-left .paa-wb-route-rules-scroll>a{font-size:11px}.paa-wb-left .paa-wb-route-picker h3{font-size:14px;font-weight:400}.paa-wb-left .paa-wb-enemies{font-size:12px}
-.paa-resource-guidance{margin-top:8px;color:var(--paa-muted);font-size:11px;line-height:1.55}.paa-resource-guidance p{margin:3px 0}
 .paa-wb-route-status>.paa-recon-summary{display:flex;flex-wrap:wrap;gap:3px 12px;align-items:baseline;font-size:12px;line-height:1.5;color:var(--paa-muted)}
 .paa-recon-summary span{white-space:nowrap}.paa-recon-summary b,.paa-recon-details td{font-variant-numeric:tabular-nums}
 .paa-recon-summary [data-result=success] b,.paa-recon-summary [data-result=great] b,.paa-recon-summary [data-result=mixed] b{color:var(--paa-good)}
 .paa-recon-summary [data-result=failure] b,.paa-recon-summary [data-result=noPlanes] b{color:var(--paa-bad)}
 .paa-wb-route-rules-scroll .paa-wb-route-group-title{margin:0 0 5px;color:var(--paa-text);font-size:12px;font-weight:600;line-height:1.5}
 .paa-wb-route-rules-scroll>.paa-recon-details+.paa-wb-route-group-title{margin-top:12px;padding-top:10px;border-top:1px solid var(--paa-line)}
-.paa-recon-details>.paa-resource-guidance{margin-top:5px}
 .paa-recon-details table{width:100%;border-collapse:collapse;line-height:1.55}.paa-recon-details th,.paa-recon-details td{padding:3px 4px;text-align:center;border-bottom:1px solid var(--paa-line);color:var(--paa-muted);font-weight:400}
 .paa-recon-details th:first-child{text-align:left}.paa-recon-details [data-current=true]{color:var(--paa-text);background:var(--paa-soft);font-weight:600}.paa-recon-details [aria-current] span{color:var(--paa-accent)}
 .paa-wb-route-status{padding:11px 12px;border:1px solid var(--paa-line);border-radius:8px;background:var(--paa-soft);gap:10px}.paa-wb-route-status>div{display:block}.paa-wb-route-status>.paa-wb-arrival{display:flex;padding:0;border:0;border-radius:0;background:transparent}.paa-wb-route-status>.paa-wb-route-requirements{margin:0;padding-top:10px}.paa-wb-route-status>.paa-wb-route-requirements>summary{color:var(--paa-text)}
@@ -428,7 +426,6 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-route-panel{container:paa-routes / inline-size}
 .paa-route-list{gap:8px}.paa-route-group{display:flex;flex-direction:column;gap:4px}
 .paa-route-task-section{display:flex;flex-direction:column;gap:4px;margin-top:4px}
-.paa-training-guidance{margin:0;color:var(--paa-muted);font-size:12px;line-height:1.5}
 .paa .paa-wb-route-picker .paa-area-anchor[data-has-selection=true] .paa-route-trigger{padding-right:66px}
 .paa .paa-wb-route-picker .paa-area-anchor[data-mute-hover=true] .paa-route-trigger:hover:not(:disabled):not([aria-expanded=true]){border-color:var(--paa-line);color:var(--paa-text)}
 .paa .paa-route-clear{position:absolute;right:31px;top:50%;transform:translateY(-50%);z-index:1;display:grid;place-items:center;width:26px;height:26px;min-height:0;padding:0;border:0;border-radius:50%;background:transparent;color:var(--paa-muted)}

@@ -635,8 +635,8 @@ test('compact unmet conditions retain exact deficits without merging alternative
   const tree=view.overview(props),outcome=all(tree,n=>n.props.className==='paa-exp-outcome')[0];
   const shortfalls=all(outcome,n=>n.props.className==='paa-exp-shortfalls')[0];
   assert.equal(outcome.children[1],shortfalls,'collapsed shortfalls follow the disclosure so open state can hide them');
-  assert.equal(all(shortfalls,n=>n.props.className==='paa-exp-condition').length,checks.filter(c=>c.sat===false).length);
-  assert(all(shortfalls,n=>n.props.className==='paa-exp-condition').every(n=>n.props['data-satisfied']===false));
+  assert.equal(all(shortfalls,n=>n.props.className==='paa-exp-condition').length,checks.filter(c=>c.sat===false&&c.type!=='resupply').length);
+  assert(all(shortfalls,n=>n.props.className==='paa-exp-condition').every(n=>n.props['data-satisfied']===false&&n.props['data-type']!=='resupply'));
   const conditions=all(tree,n=>n.props.className==='paa-exp-requirements')[0];
   assert.equal(conditions.type,'details');assert.equal(conditions.props.open,undefined);
   assert.equal(all(conditions,n=>n.props.className==='paa-exp-condition').length,checks.length);

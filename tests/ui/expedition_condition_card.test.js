@@ -3,22 +3,49 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const create=require('../../src/ui/expedition/expedition_view');
 const React={Fragment:Symbol('Fragment'),createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()})};
 const find=(node,predicate)=>node&&typeof node==='object'&&(predicate(node)?node:node.children.map(child=>find(child,predicate)).find(Boolean));
-test('supply-only conditions remain unmet and identify ships in all locales',()=>{
+test('supply-only status is conditional while real failures and details remain in all locales',()=>{
   const i18n=require('../../src/shared/i18n'),view=create(React);
+  const {withSupportGoal}=require('../../src/domain/expeditions/support');
   const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join('');
-  const cases=[['zh-CN','等待补给','需补给舰娘：雪風, 時雨','点击应用将尝试自动补给','补给尚未完成，请核对出航条件'],
-    ['ja-JP','補給待ち','補給が必要な艦娘：雪風, 時雨','適用すると自動補給を試みます','補給は未完了です。出航条件を確認'],
-    ['zh-TW','等待補給','需補給艦娘：雪風, 時雨','點擊應用將嘗試自動補給','補給尚未完成，請核對出航條件']];
-  const expedition={eligible:false,checks:[{type:'shipCount',sat:true,left:2,right:2},{type:'resupply',sat:false,detail:'雪風, 時雨'}]};
-  try{for(const [locale,ready,names,attempt,manual] of cases){
+  const cases=[['zh-CN','补给后 · 全部满足','全部满足','待核对','1 项待调整','需补给舰娘：雪風, 時雨','点击应用将尝试自动补给','补给尚未完成，请核对出航条件'],
+    ['ja-JP','補給後 · すべて達成','すべて達成','要確認','1件の調整が必要','補給が必要な艦娘：雪風, 時雨','適用すると自動補給を試みます','補給は未完了です。出航条件を確認'],
+    ['zh-TW','補給後 · 全部滿足','全部滿足','待核對','1 項待調整','需補給艦娘：雪風, 時雨','點擊應用將嘗試自動補給','補給尚未完成，請核對出航條件']];
+  const checks=[{type:'shipCount',sat:true,left:2,right:2},{type:'resupply',sat:false,detail:'雪風, 時雨'}];
+  const expedition={eligible:false,checks};
+  const support={type:'shelling',hullTypes:[2,2,8,5,5],patrolCrew:[]};
+  const status=tree=>find(tree,n=>n.props.className==='paa-exp-ready');
+  const mark=node=>find(node,n=>n.type==='path'&&n.props.d==='m5 8 2 2 4-4');
+  try{for(const [locale,conditional,allReady,unknown,oneFailure,names,attempt,manual] of cases){
     i18n.setLocale(locale);
-    const render=canAutoSupply=>view.overview({expedition,hasShips:true,canAutoSupply});
-    const tree=render(true),card=find(tree,n=>n.props.className==='paa-exp-outcome');
-    assert.equal(card.props['data-ready'],false);assert.match(text(card),new RegExp(ready));
-    assert(text(card).includes(names));assert(text(card).includes(attempt));assert(!text(card).includes('全部满足'));
-    assert(text(render(false)).includes(manual));assert(!text(render(false)).includes(attempt));
-    const mixed=()=>view.overview({hasShips:true,canAutoSupply:true,expedition:{...expedition,checks:[...expedition.checks,{type:'shipCount',sat:false,left:1,right:2}]}});
-    assert(!text(mixed()).includes(attempt));assert(text(mixed()).includes(names));
+    for(const isSupport of [false,true]){
+      const mission=isSupport?{missionId:33,support:{target:'route'}}:undefined;
+      const current=isSupport?withSupportGoal({...expedition,support},'shelling'):expedition;
+      const before=JSON.stringify(current);
+      const render=(value,canAutoSupply=true)=>view.overview({mission,goal:'shelling',expedition:value,hasShips:true,canAutoSupply});
+      for(const canAutoSupply of [true,false]){
+        const tree=render(current,canAutoSupply),card=find(tree,n=>n.props.className==='paa-exp-outcome'),ready=status(tree);
+        assert.equal(card.props['data-ready'],false);assert.equal(ready.props['data-ready'],true);
+        assert.equal(text(ready),conditional);assert(mark(ready));
+        assert.equal(find(card,n=>n.props.className==='paa-exp-shortfalls'),undefined);
+        assert(!text(card).includes(attempt));assert(!text(card).includes(manual));
+        const details=find(card,n=>n.props.className==='paa-exp-requirements-content');
+        assert(text(details).includes(names));
+        assert(find(details,n=>n.props['data-type']==='resupply'&&n.props['data-satisfied']===false));
+      }
+      assert.equal(JSON.stringify(current),before);assert.equal(current.eligible,false);
+      for(const sat of [false,undefined,null]){
+        const mixed={...current,checks:[...current.checks,{type:'shipCount',sat,left:1,right:2}]};
+        const tree=render(mixed),ready=status(tree);
+        assert.equal(ready.props['data-ready'],false);assert(!mark(ready));
+        assert.equal(text(ready),sat===false?oneFailure:unknown);assert(!text(tree).includes(attempt));assert(text(tree).includes(names));
+        const shortfalls=find(tree,n=>n.props.className==='paa-exp-shortfalls');
+        assert.equal(Boolean(shortfalls),sat===false);
+        if(shortfalls){assert(find(shortfalls,n=>n.props['data-type']==='shipCount'));assert(!find(shortfalls,n=>n.props['data-type']==='resupply'));}
+      }
+      const noFailure={...current,eligible:true,checks:current.checks.map(c=>c.type==='resupply'?{...c,sat:true}:c)};
+      const ready=status(render(noFailure));assert.equal(ready.props['data-ready'],true);assert.equal(text(ready),allReady);assert(mark(ready));
+      const pending=status(render(undefined));assert.equal(pending.props['data-ready'],undefined);assert.equal(text(pending),unknown);assert(!mark(pending));
+    }
   }}finally{i18n.setLocale('zh-CN');}
 });
 test('expedition prerequisites stay inside an animatable clipping wrapper',()=>{
