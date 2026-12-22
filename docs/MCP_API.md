@@ -97,6 +97,8 @@ All successful tool calls return data in MCP `result.structuredContent`; `conten
 | `get_contract` | version=2, schemeSchema, semantics, workflow and limits |
 | `create_snapshot` | snapshotId, capturedAt, expiresAt, shipCount, equipmentCount, fleets, resources |
 | `query_battle_events` | status (`recording`, `not_ready` or `disabled`), items, nextCursor, hasMore, gap, truncated (boolean), observationErrors |
+| `query_battle_history` | status, items with nodes, outcome and forecast, total, offset, nextOffset, matched, eligible, calibration |
+| `query_saury_history` | status, area, total, points, field |
 | `query_quests` | status, complete, items with id, code, category, period, state, progressFlag, goals, goalDetails, fleetRequirements, otherRequirements, rewards, selectRewards and rewardDetails |
 | `evaluate_quest_fleet` | scheme, met, items with code, category, composition status, checks and fleetRequirements |
 | `query_useitems` | snapshotId, synced, total, items (catalog id, game name, count), nextCursor; null count means unknown. Without ids, lists observed entries; explicit ids include zero-count items when inventory is available. Does not include resources stored separately by poi. |
@@ -130,6 +132,14 @@ Normal search uses route requirements and a combat score; default `airGoal=super
 Arrival excludes retreat/battle outcomes. `arrival` describes selected/merged route or overall Boss arrival according to the strategy; do not add probabilities from different recommended fleets. `fleetSummary.air.reference/estimate` contains selected-route per-node thresholds and aircraft-loss estimates. The map catalog field `airControl` contains static reference information; use route evaluation for loss-adjusted results. LoS gates may have different coefficients: read `planning.losRequirements` / `fleetSummary.los`, not just coefficient 4. Missing data remains unknown. Search is bounded; `notFound` does not prove a solution is impossible.
 
 Expedition `eligible` and `greatSuccess` are separate. Recommendations may include unsupplied ships if all other requirements are met; their actual `evaluation.eligible` remains false and `checks` reports the failed `resupply` condition until the ships are supplied. `income.rows[].net/greatNet` deduct fuel/ammo supply; catalog reference income is not the proposed fleet's income. Recommendation defaults to `goal=great`; supply assumptions and uncertain probabilities remain explicit. The saved expedition borrowing setting applies independently of sortie: when disabled, only warehouse equipment and equipment on the candidate fleet are available. A recommendation may be prepared for an away destination fleet, but excludes ships and equipment currently on expedition; preview and execution still require the real destination fleet to be available.
+
+### Reading saved observations
+
+Call `query_battle_history` and `query_saury_history` without a snapshot. They respect the player's separate battle history and seasonal view settings. A disabled feature returns `disabled`. An unverified session or unavailable archive returns `not_ready`. Neither tool changes the settings, imports data, starts observation or sends game input.
+
+Battle history pages contain the current account's saved summaries, newest first. Use `offset` and `nextOffset`. The optional time interval is `[from,to)` in epoch milliseconds. Filtering by rank affects the displayed results only. Calibration compares matched, eligible predictions with outcomes across all ranks in that time and map selection. Raw records, file paths, fingerprints and private opponent profiles are excluded. The separate `query_battle_events` cursor only covers the current event stream.
+
+For fishing, pass an area such as `{"area":"1-5"}`. Each observed point includes sample counts, confirmed drops and a recent trend. A missing sample gives no evidence of a zero drop rate.
 
 ### Workflows
 
@@ -243,6 +253,33 @@ Capture account data already observed by poi. Does not refresh the game. Tools a
 Effect: **read-only**.
 
 Parameters: `{}`.
+
+#### `fleet_advisor_query_battle_history`
+
+Page saved local battle summaries and forecast calibration. Requires enabled battle history and verified current account. No raw archive, account identifiers, imports or game requests.
+
+Effect: **read-only**.
+
+| Parameter | Type / allowed values | Required | Meaning / constraints |
+| --- | --- | --- | --- |
+| `area` | string | no | Map ID. pattern=^[0-9]+-[0-9]+$ |
+| `mode` | `sortie` / `practice` | no | — |
+| `match` | `none` / `manual` / `applied` / `changed` | no | — |
+| `rank` | `SS` / `S` / `A` / `B` / `C` / `D` / `E` | no | S includes SS. Rank filters reports only, never calibration. |
+| `from` | integer | no | Inclusive UTC epoch milliseconds. minimum=0 |
+| `to` | integer | no | Exclusive UTC epoch milliseconds. minimum=0 |
+| `offset` | integer | no | minimum=0 |
+| `limit` | integer | no | Default 20. minimum=1; maximum=100 |
+
+#### `fleet_advisor_query_saury_history`
+
+Read personal catch and recent fishing trends by node. Requires the seasonal view and a verified session.
+
+Effect: **read-only**.
+
+| Parameter | Type / allowed values | Required | Meaning / constraints |
+| --- | --- | --- | --- |
+| `area` | string | yes | Normal map ID, e.g. 5-2. pattern=^[1-7]-[1-6]$ |
 
 #### `fleet_advisor_query_battle_events`
 

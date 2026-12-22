@@ -183,6 +183,26 @@ test('6-5 automatic and explicit dispatch both use the same final fleet as their
     assert.deepEqual(row.rates,simulation.rates);
   }
 });
+test('saved history has separate opt-ins, redacts private archive data and never offers an import or edit',async t=>{
+  const s=service(t),rpc=toolClient(s);
+  assert.equal((await rpc('query_battle_history')).status,'disabled');
+  assert.equal((await rpc('query_saury_history',{area:'1-5'})).status,'disabled');
+  s.setExperimentalSettings({battleHistory:true});s.setSauryUiEnabled(true);
+  assert.equal((await rpc('query_battle_history')).status,'not_ready');
+  s.isSaurySessionVerified=()=>false;
+  assert.equal((await rpc('query_saury_history',{area:'1-5'})).status,'not_ready');
+  s.getSauryHistory=()=>({points:[{node:'I',fish:2}],total:2});
+  assert.equal((await rpc('query_saury_history',{area:'1-5'})).points[0].fish,2);
+  s.getBattleHistory=async args=>{
+    assert.equal(args.mode,'sortie');return {total:3,eligible:0,matched:0,calibration:[],items:[{
+      id:'private-id',at:42,rank:'A',area:'1-5',account:'private-account',nodes:[{node:'J',rank:'A',fingerprint:'private-fp'}]}]};
+  };
+  const page=await rpc('query_battle_history',{mode:'sortie',limit:1,offset:1});
+  assert.equal(page.nextOffset,2);assert.equal(page.items[0].nodes[0].rank,'A');assert(!JSON.stringify(page).includes('private'));
+  await rpc('query_battle_history',{from:100,to:90},'INVALID_QUERY');
+  await rpc('query_battle_history',{account:'other'},'INVALID_QUERY');
+  assert(!TOOL_DEFS.some(tool=>/import|execute|save_|apply_|edit_|delete_|correct_|set_/.test(tool.name)));
+});
 test('current fleets/presets expose the same observed mechanisms and preserve immutable snapshot state',t=>{
   const data=store(),s=service(t,data),snapshotId=s.createSnapshot().snapshotId,args={snapshotId};
   const snap=s.snapshots.get(snapshotId).store,before=JSON.stringify(snap);
@@ -401,7 +421,7 @@ test('all read-only MCP tools have a reproducible complete Markdown parameter re
   const generator=require('../../tools/dev/generate-mcp-reference');
   const doc=fs.readFileSync(path.join(__dirname,'../../docs/MCP_API.md'),'utf8');
   assert.equal(doc.slice(doc.indexOf(generator.marker)),generator.reference());
-  assert.equal(TOOL_DEFS.length,29);assert(TOOL_DEFS.every(tool=>tool.readOnly));
+  assert.equal(TOOL_DEFS.length,31);assert(TOOL_DEFS.every(tool=>tool.readOnly));
   for(const tool of TOOL_DEFS)assert(doc.includes('\n#### `'+tool.name+'`\n'));
 });
 test('two independent HTTP clients query, recommend and refit without write tools',async t=>{
@@ -425,7 +445,7 @@ test('two independent HTTP clients query, recommend and refit without write tool
   const a=client(),b=client();
   for(const c of [a,b])await c.rpc('initialize',{protocolVersion:'2026-07-28',capabilities:{},clientInfo:{name:'offline-test',version:'1'}});
   const {tools}=await a.rpc('tools/list');
-  assert.equal(tools.length,29);
+  assert.equal(tools.length,31);
   const normal=tools.find(tool=>tool.name==='fleet_advisor_recommend_normal_fleet');
   assert.equal(normal.annotations.readOnlyHint,true);
   assert.equal(normal.inputSchema.properties.questCodes.uniqueItems,true);

@@ -35,6 +35,7 @@ const {selectionKey}=require('./land_base_combat_choice');
 const {WorkbenchCombatCache,key:workbenchCombatKey,keys:workbenchCombatKeys}=require('./workbench_combat_cache');
 const {COMPARISON,FINAL,finalForecast}=require('../domain/combat/forecast_samples');
 const sortiePlanning=require('./sortie_planning');
+const historyQueries=require('./history_queries');
 
 function supportDetails(store,scheme,evaluation,goal){
   if(!evaluation?.support||!scheme)return {};
@@ -294,6 +295,13 @@ class FleetAdvisorService {
     this.emit({type:'sauryUiEnabled',value});return value;
   }
   getSauryHistory(area){return this.isSaurySessionVerified()?this.sauryHistory.view(this.getStore(),area):{points:[],total:0,pending:true};}
+  querySauryHistory({area}){
+    if(!this.getSauryUiEnabled())return {area,status:'disabled'};
+    if(!require('../domain/routes/saury').nodes[area])throw error('INVALID_QUERY','所选海域没有已收录的秋刀鱼渔点');
+    const {points,total,field,pending,error:failed}=this.getSauryHistory(area);
+    if(pending||failed)return {area,status:'not_ready'};
+    return {area,status:'ready',points,total,field};
+  }
   observeSauryHistory(detail){this.sauryHistory.observe(detail,this.getStore());}
   getLanguage(){return this.language;}
   setLanguage(value){
@@ -370,6 +378,12 @@ class FleetAdvisorService {
     if(!context.verified())return {pending:true};
     return {...page,pending:false,importing:!!history.importing,error:archive.error,
       full:this.getBattleWarning()==='full'};
+  }
+  async queryBattleHistory(args){
+    if(!this.experimentalSettings.battleHistory)return {status:'disabled'};
+    if(args.from>=args.to)throw error('INVALID_QUERY','from must precede to');
+    const page=await this.getBattleHistory(args);
+    return historyQueries.battlePage(page,args);
   }
   async getBattleRecord(id){
     const context=this.battleContext();if(!context)return null;
@@ -583,6 +597,7 @@ class FleetAdvisorService {
         numericMetrics:['airPower','lineOfSight','speed','openingASW'],route:true,eventRoutes:false,
         normalRouteBranches:true,normalRouteAirControl:true,
         normalCombat:true,practiceCombat:true,questFleetEvaluation:true,landBaseRecommendation:true,
+        battleHistory:!!this.experimentalSettings.battleHistory,sauryHistory:this.getSauryUiEnabled(),
         normalFleetRecommendation:true,expeditionFleetRecommendation:true,practiceOpponents:true,practiceFleetRecommendation:true,
         currentFleets:true,battleEvents:!!this.observations?.battleEvents,gamePresets:true,shipMechanisms:true,normalMapDetails:true,
         normalEquipmentRecommendation:true,expeditionEquipmentRecommendation:true,manualConstraints:true},

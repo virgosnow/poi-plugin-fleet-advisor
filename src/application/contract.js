@@ -29,6 +29,7 @@ function contract(){return {
     execution:'MCP exposes no game execution, local scheme storage, or cancellation tools.'},
   workflow:{observe:['fleet_advisor_get_status','fleet_advisor_create_snapshot','fleet_advisor_query_fleets','fleet_advisor_query_fleet_status'],
     quests:['fleet_advisor_query_quests','fleet_advisor_evaluate_quest_fleet'],
+    history:['fleet_advisor_query_battle_history','fleet_advisor_query_saury_history'],
     practice:['fleet_advisor_query_practice_opponents','fleet_advisor_recommend_practice_fleet','fleet_advisor_simulate_practice_combat'],
     normal:['fleet_advisor_query_normal_map','fleet_advisor_recommend_normal_fleet','fleet_advisor_recommend_normal_equipment','fleet_advisor_evaluate_normal_route','fleet_advisor_simulate_normal_combat'],
     bases:['fleet_advisor_query_land_bases','fleet_advisor_recommend_land_bases'],
