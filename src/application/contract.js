@@ -29,7 +29,7 @@ function contract(){return {
     execution:'MCP exposes no game execution, local scheme storage, or cancellation tools.'},
   workflow:{observe:['fleet_advisor_get_status','fleet_advisor_create_snapshot','fleet_advisor_query_fleets','fleet_advisor_query_fleet_status'],
     quests:['fleet_advisor_query_quests','fleet_advisor_evaluate_quest_fleet'],
-    practice:['fleet_advisor_query_practice_opponents','fleet_advisor_recommend_practice_fleet'],
+    practice:['fleet_advisor_query_practice_opponents','fleet_advisor_recommend_practice_fleet','fleet_advisor_simulate_practice_combat'],
     normal:['fleet_advisor_query_normal_map','fleet_advisor_recommend_normal_fleet','fleet_advisor_recommend_normal_equipment','fleet_advisor_evaluate_normal_route'],
     expedition:['fleet_advisor_query_expeditions','fleet_advisor_recommend_expedition_fleet','fleet_advisor_recommend_expedition_equipment','fleet_advisor_evaluate_expedition']},
   snapshot:{ttlMinutes:Math.round(TTL_MS/60000),renewal:'Sliding on access; maximum 5 retained snapshots. Does not actively refresh the game.',
@@ -60,7 +60,8 @@ function contract(){return {
     air:'Route aircraft losses and proficiency uncertainty are conservative estimates, not combat guarantees. Aircraft supply assumptions accompany returned metrics.',
     expedition:'Dispatch eligibility and estimated great-success probability are separate. income deducts fuel/ammo resupply. Reference catalog income is not candidate income.',
     mechanisms:'query_fleet_status includes speed, combat, special attack, ground attack and expedition badges with structured numeric details when known; unknown conditions stay unknown.',
-    limits:['Normal six-ship fleets only; no combined/guerrilla fleets.','No battle damage/supply simulation or victory guarantee.','Incomplete mechanism data remains uncertain.']},
+    forecast:'simulate_practice_combat returns forecast and experience for the supplied fleet. No game operation.',
+    limits:['Normal six-ship fleets only; no combined/guerrilla fleets.','Simulation is an estimate with no victory guarantee.','Incomplete mechanism data remains uncertain.']},
   errorShape:{code:'Stable machine-readable code.',message:'Diagnostic text; do not parse it as a code.',details:'Optional structured detail.',
     retryable:'May retry a read-only query or create a new snapshot.',nextAction:'Suggested recovery action or null.'}
 };}

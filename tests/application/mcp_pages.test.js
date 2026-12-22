@@ -83,6 +83,28 @@ test('local per-map counts require the verified account and never overwrite the 
     assert.equal((await rpc('query_quests')).status,'unavailable');
   }finally{s.observations=original;}
 });
+test('practice refits hold every hull, respect formation, and independently simulate XP on an unchanged scheme',async t=>{
+  const data=store();
+  for(const ship of Object.values(data.info.ships))Object.assign(ship,{api_kyouka:[0,0,0,0,0],api_karyoku:[70,70],api_soukou:[45,45]});
+  for(const master of Object.values(data.const.$ships))Object.assign(master,{api_ctype:1,api_aftershipid:'0',api_taik:[30,40],
+    api_houg:[10,20],api_raig:[10,40],api_souk:[10,25],api_leng:1});
+  data.const.$equips[3]={...data.const.$equips[1],api_id:3};
+  data.practiceState={known:true,opponents:[{index:1,name:'private-opponent',ships:[2,3].map(masterId=>({masterId,level:50}))}]};
+  const s=service(t,data),rpc=toolClient(s),args={snapshotId:s.createSnapshot().snapshotId,opponentIndex:1,ownFormation:'doubleLine'};
+  const scheme={fleet:1,ships:[1,2,3,4,5]},before=structuredClone(data);
+  const fit=await rpc('recommend_practice_fleet',{...args,scheme,equipmentOnly:true,heldSlots:[{id:1,slots:[101],keep:{0:true}}]});
+  assert.deepEqual(fit.scheme.ships.map(ship=>ship.id),scheme.ships);assert.equal(fit.scheme.ships[0].slots[0],101);
+  const reading=await rpc('simulate_practice_combat',{...args,scheme:fit.scheme});
+  assert.equal(reading.ownFormation,args.ownFormation);assert.equal(reading.forecast.samples,1024,reading.forecast.reason);
+  assert.deepEqual(reading.training,fit.training);assert.deepEqual(reading.experience,fit.experience);
+  assert.equal(reading.experience.expectedPerShip.length,5);
+  assert.equal(reading.experience.expectedPerShip[0],reading.training.flagshipExpectedXp);
+  assert(!/private-opponent|fingerprint|api_member_id/.test(JSON.stringify(reading)));
+  for(const questCodes of [['B135'],['P999999']])await rpc('recommend_practice_fleet',{...args,questCodes},'INVALID_QUERY');
+  await rpc('recommend_practice_fleet',{...args,equipmentOnly:true},'INVALID_QUERY');
+  await rpc('simulate_practice_combat',{...args,ownFormation:'invalid'},'INVALID_QUERY');
+  assert.deepEqual(data,before);
+});
 test('expedition quest selection rejects unrelated targets and support reports include the workbench damage forecast',async t=>{
   const data=store(),s=service(t,data),rpc=toolClient(s);
   s.setRecommendationFilters({expedition:{excludeFleetShips:false}});
@@ -319,7 +341,7 @@ test('all read-only MCP tools have a reproducible complete Markdown parameter re
   const generator=require('../../tools/dev/generate-mcp-reference');
   const doc=fs.readFileSync(path.join(__dirname,'../../docs/MCP_API.md'),'utf8');
   assert.equal(doc.slice(doc.indexOf(generator.marker)),generator.reference());
-  assert.equal(TOOL_DEFS.length,25);assert(TOOL_DEFS.every(tool=>tool.readOnly));
+  assert.equal(TOOL_DEFS.length,26);assert(TOOL_DEFS.every(tool=>tool.readOnly));
   for(const tool of TOOL_DEFS)assert(doc.includes('\n#### `'+tool.name+'`\n'));
 });
 test('two independent HTTP clients query, recommend and refit without write tools',async t=>{
@@ -343,7 +365,7 @@ test('two independent HTTP clients query, recommend and refit without write tool
   const a=client(),b=client();
   for(const c of [a,b])await c.rpc('initialize',{protocolVersion:'2026-07-28',capabilities:{},clientInfo:{name:'offline-test',version:'1'}});
   const {tools}=await a.rpc('tools/list');
-  assert.equal(tools.length,25);
+  assert.equal(tools.length,26);
   const normal=tools.find(tool=>tool.name==='fleet_advisor_recommend_normal_fleet');
   assert.equal(normal.annotations.readOnlyHint,true);
   assert.equal(normal.inputSchema.properties.questCodes.uniqueItems,true);

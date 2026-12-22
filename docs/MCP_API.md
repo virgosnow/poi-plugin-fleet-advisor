@@ -103,7 +103,7 @@ All successful tool calls return data in MCP `result.structuredContent`; `conten
 | `query_fleets` | items: number, exists, ids, state, mission, remaining/returnAt, composition, totals, signals, issues, unknown |
 | `query_fleet_presets` | synced, items: id, name, ids |
 | `query_practice_opponents` | known, listUpdatedAt, opponents with opponentIndex, rank, fleetUpdatedAt, ships (masterId, name, level) |
-| `recommend_practice_fleet` | scheme, planningOnly, ownFormation, forecast, training (samples, winRate, saRate, flagshipId, flagshipMvpRate, flagshipExpectedXp) |
+| `recommend_practice_fleet` / `simulate_practice_combat` | scheme, opponentIndex, ownFormation, forecast, experience, training (samples, winRate, saRate, flagshipId, flagshipMvpRate, flagshipExpectedXp) |
 | `query_fleet_status` | source, heading, scheme, ships (equipment, aircraft, stats, badges), metrics, speed, expedition, bonusPercent, warnings; candidate statsSource labels observed raw stats |
 | `query_ships` / `query_equipment` | snapshotId, total, items, nextCursor |
 | `query_equipment_options` | shipId, slot, currentItemId, items: instanceId/id, masterId, count, category, stars/improvement, proficiency, current, statsText; use another owned instance when equipping multiple copies |
@@ -142,7 +142,11 @@ Use `query_quests` to search by code, title or description. The game's `progress
 
 Pass the same `questCodes` and a complete `scheme` to `recommend_normal_equipment` to keep the hulls and order. Check any draft or observed fleet with `evaluate_quest_fleet` before refitting. This checks composition only. Inspect each task's `checks` for actual and required values. For example, check the observed first fleet with `{"snapshotId":"<snapshotId>","fleet":1,"questCodes":["B135"]}`. Both expedition recommendation tools accept expedition codes such as `["D1"]` for a compatible `missionId`. An unrelated mission or wrong quest category returns `INVALID_QUERY`.
 
+#### Practice and support
+
 For practice, call `query_practice_opponents` with a fresh snapshot. Use an `opponentIndex` from that response and the same `snapshotId` in `recommend_practice_fleet`. Player names, comments and account IDs are omitted. If the list or a fleet is missing, wait for normal synchronization and take a new snapshot. Neither call requests data from the game.
+
+Use `equipmentOnly:true` with a complete scheme or contiguous pinned `heldSlots` to refit a practice fleet in place. Omit `trainingShipIds` in that mode. For an unchanged fleet and loadout, use `simulate_practice_combat`. Both accept `ownFormation` and return XP ranges in `experience.ships` plus `experience.expectedPerShip` in fleet order when estimable. For example, compare the observed first fleet with `{"snapshotId":"<snapshotId>","opponentIndex":1,"ownFormation":"doubleLine"}`.
 
 For support missions 33 and 34, `supportForecast` accompanies the evaluation, each recommended fleet and the refitted scheme. Choose `shelling`, `aviation`, `asw` or `torpedo` as the goal. Power and hit estimates assume support arrives. Aviation estimates include slot attacks where supported. Torpedo support is identified separately and missing hit data remains null.
 
@@ -383,9 +387,23 @@ Effect: **read-only**.
 | --- | --- | --- | --- |
 | `snapshotId` | uuid | yes | Immutable snapshot ID from create_snapshot. Sliding TTL: 15 minutes. |
 
+#### `fleet_advisor_simulate_practice_combat`
+
+Simulate the exact observed fleet or supplied scheme against a snapshot opponent. Returns forecast, training and per-ship experience. No refit.
+
+Effect: **read-only**.
+
+| Parameter | Type / allowed values | Required | Meaning / constraints |
+| --- | --- | --- | --- |
+| `snapshotId` | uuid | yes | Immutable snapshot ID from create_snapshot. Sliding TTL: 15 minutes. |
+| `opponentIndex` | integer | yes | minimum=1; maximum=5 |
+| `fleet` | integer | no | Observed/destination fleet number, 1-based. minimum=1; maximum=4 |
+| `scheme` | object | no | — |
+| `ownFormation` | `auto` / `lineAhead` / `doubleLine` / `diamond` / `echelon` / `lineAbreast` | no | Default auto. Below four ships only lineAhead is available. |
+
 #### `fleet_advisor_recommend_practice_fleet`
 
-Recommend a practice fleet against a synced opponent from the same snapshot. Uses saved practice settings. Returns scheme, forecast, and training with winRate (S/A/B), saRate, flagshipMvpRate and flagshipExpectedXp. Rates are fractions estimated with assumed enemy equipment. No game action.
+Recommend a practice fleet against a synced opponent from the same snapshot. Uses saved practice settings. Returns scheme, forecast, experience, and training with winRate (S/A/B), saRate, flagshipMvpRate and flagshipExpectedXp. Rates are fractions estimated with assumed enemy equipment. No game action.
 
 Effect: **read-only**.
 
@@ -398,6 +416,9 @@ Effect: **read-only**.
 | `heldSlots` | array<null or object> | no | Position-indexed practice draft. Use null holes. Each ship defaults to pinned at that position. Set pin=false for an automatic choice. A kept equipment slot also pins the ship. maxItems=6 |
 | `trainingShipIds` | array<integer> | no | Preferred owned ship IDs. More than six restricts selection to this pool. |
 | `questCodes` | array<string> | no | maxItems=10 |
+| `ownFormation` | `auto` / `lineAhead` / `doubleLine` / `diamond` / `echelon` / `lineAbreast` | no | Default auto. Below four ships only lineAhead is available. |
+| `scheme` | object | no | — |
+| `equipmentOnly` | boolean | no | Refit a complete scheme or pinned heldSlots in order. Do not specify trainingShipIds. Only keep flags lock equipment. |
 
 #### `fleet_advisor_query_expeditions`
 

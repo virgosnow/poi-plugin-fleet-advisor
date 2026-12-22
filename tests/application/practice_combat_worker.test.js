@@ -39,7 +39,8 @@ test('practice worker captures a narrow immutable snapshot, preserving 1024 resu
   const {xpScenarios,...expected}=forecast.estimate(store,scheme,opponentProfile(store,opponent),{ownFormation});
   assert.equal(expected.status,'estimated',expected.reason);assert.equal(xpScenarios.length,1024);
   const expectedXp=experience.estimateForecast(store,scheme,opponent,expected),fingerprint=practiceForecastKey(store,scheme.ships,opponent);
-  const flagshipExpectedXp=experience.estimateFromScenarios(store,scheme,opponent,xpScenarios).expectedPerShip[0];
+  expectedXp.expectedPerShip=experience.estimateFromScenarios(store,scheme,opponent,xpScenarios).expectedPerShip;
+  const flagshipExpectedXp=expectedXp.expectedPerShip[0];
   let release;const blocked=runner.enqueue(()=>new Promise(resolve=>{release=resolve;}));
   await new Promise(resolve=>setImmediate(resolve));
   const job=service.assessPracticeCombat(input,()=>true);

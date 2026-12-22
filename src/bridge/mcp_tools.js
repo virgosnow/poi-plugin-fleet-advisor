@@ -26,6 +26,7 @@ const constraints={fleet,fixedShipIds:ids,excludedShipIds:{type:'array',uniqueIt
 const questCodes=description=>({type:'array',items:str(description,{minLength:1,maxLength:24}),uniqueItems:true,maxItems:10});
 const sortieCodes=questCodes('Sortie quest for this map, e.g. B135.');
 const expeditionCodes=questCodes('Expedition quest covering this mission, e.g. D1.');
+const ownFormation=enumOf(['auto','lineAhead','doubleLine','diamond','echelon','lineAbreast'],'Default auto. Below four ships only lineAhead is available.');
 const practiceSlots={type:'array',maxItems:6,description:'Position-indexed practice draft. Use null holes. Each ship defaults to pinned at that position. Set pin=false for an automatic choice. A kept equipment slot also pins the ship.',
   items:{oneOf:[{type:'null'},object({id:int(1),pin:bool('Retain hull and position, default true.'),
     slots:{type:'array',maxItems:5,items:nullableItem},ex:nullableItem,
@@ -63,10 +64,13 @@ const TOOL_DEFS=Object.freeze([
   tool('evaluate_fleet','Validate candidate structure, instance availability, equipment, air-power range, LoS, speed and opening ASW. For routing and route-loss air estimates use evaluate_normal_route.',
     {snapshotId,...source,conditions:object({enemyAirPower:int(0),los:object({coefficient:int(1,4),minimum:{type:'number',minimum:0},maximum:{type:'number',minimum:0}},['coefficient'])})},['snapshotId','scheme']),
   tool('query_practice_opponents','List already observed practice opponents by snapshot-local opponentIndex (1 to 5). Includes public hulls, levels, last observed rank and timestamps in milliseconds. Null ships means details are unavailable. Never refreshes the game.',{snapshotId},['snapshotId']),
-  tool('recommend_practice_fleet','Recommend a practice fleet against a synced opponent from the same snapshot. Uses saved practice settings. Returns scheme, forecast, and training with winRate (S/A/B), saRate, flagshipMvpRate and flagshipExpectedXp. Rates are fractions estimated with assumed enemy equipment. No game action.',
+  tool('simulate_practice_combat','Simulate the exact observed fleet or supplied scheme against a snapshot opponent. Returns forecast, training and per-ship experience. No refit.',
+    {snapshotId,opponentIndex:int(1,5),fleet,...source,ownFormation},['snapshotId','opponentIndex']),
+  tool('recommend_practice_fleet','Recommend a practice fleet against a synced opponent from the same snapshot. Uses saved practice settings. Returns scheme, forecast, experience, and training with winRate (S/A/B), saRate, flagshipMvpRate and flagshipExpectedXp. Rates are fractions estimated with assumed enemy equipment. No game action.',
     {snapshotId,opponentIndex:int(1,5,'From query_practice_opponents on this snapshot.'),fleet,capacity:int(1,6,'Fleet size, default 6.'),heldSlots:practiceSlots,
       trainingShipIds:{type:'array',items:int(1),uniqueItems:true,description:'Preferred owned ship IDs. More than six restricts selection to this pool.'},
-      questCodes:{type:'array',items:str('Practice quest code.',{minLength:1,maxLength:24}),uniqueItems:true,maxItems:10}},
+      questCodes:questCodes('Practice quest code.'),ownFormation,...source,
+      equipmentOnly:bool('Refit a complete scheme or pinned heldSlots in order. Do not specify trainingShipIds. Only keep flags lock equipment.')},
     ['snapshotId','opponentIndex']),
   tool('query_expeditions','Read requirements, rewards, duration, unlock/completion/running state and reference net hourly income. evaluate_expedition calculates candidate income and identifies reference repair costs.',
     {snapshotId,missionId:int(1),search:str('Number/name/duration/resource search.'),sort:enumOf(['number','short','long','fuel','ammo','steel','bauxite'],'Default number; resources sort by reference net hourly income.')},['snapshotId']),
