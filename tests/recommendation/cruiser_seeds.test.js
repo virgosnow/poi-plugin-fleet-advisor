@@ -58,10 +58,47 @@ test('CLT/CA/CAV coverage is marginal, not a product, even when CLTs outrank bot
   assert.deepEqual(check(context([4,5]),[[[4,5,6]]]).map(idsKey),['1','2']);
 });
 
-test('unrelated and overlapping role sets stay put; distinct cruiser groups expand independently',()=>{
+test('CL cruiser groups cover every allowed subset and group reordered slots without a product',()=>{
+  const options=[4,5,6,21];
+  for(let mask=1;mask<16;mask++){
+    const types=[3,...options.filter((_,i)=>mask&(1<<i))];
+    const slots=[[9],types,[...types].reverse()];
+    for(const ranking of [types,[...types].reverse()]){
+      const seeds=check(context([9,...ranking.flatMap(type=>[type,type])]),[slots]);
+      assert.equal(idsKey(seeds[0]),'1,2,3');
+      assert(seeds.every(rows=>rows[0].id===1));
+      for(const type of types)assert.deepEqual([...new Set(counts(seeds,type))],[0,1,2]);
+      assert(seeds.length<=1+2*(types.length-1));
+    }
+  }
+});
+
+test('wide supplements follow all ranked seeds and skip counts covered by explicit templates',()=>{
+  const ctx=context([5,3,6,4,21]);
+  ctx.byId.get(4).ship.api_karyoku=[150];
+  const seeds=check(ctx,[[[3,4,5,6,21]],[[21]]]);
+  assert.deepEqual(seeds.map(idsKey),['1','4','5','3','2']);
+});
+
+test('fixed CL consumes a wide slot and excludes its other remodels',()=>{
+  const ctx=context([3,4,5,6,21,3,2],[7,1]);
+  ctx.byId.get(1).master.api_yomi=ctx.byId.get(2).master.api_yomi='same';
+  const slots=[[3,4,5,6,21],[2],[3,4,5,6,21]];
+  const seeds=check(ctx,[slots]);
+  assert.deepEqual(seeds.map(rows=>rows[2].id).sort(),[3,4,5,6]);
+});
+
+test('unrelated free slots and other cruiser sets do not expand',()=>{
+  for(const slot of [[2,3,4,5,6],[3,5,6,7],[3,16,21],[4,5],[4,6],[5,6,21],[4,5,6,21]])
+    assert.deepEqual(check(context(slot),[[slot]]).map(idsKey),['1']);
+});
+
+test('overlapping cruiser groups expand independently without moving other roles',()=>{
   const ctx=context([4,5,5,5,6,6,6,3,2]);
   const strict=[[5],[6],[3,5,6],[3,4,5,6],[2,3,4,5,6]];
-  assert.deepEqual(check(ctx,[strict],1).map(idsKey),['2,5,3,1,4']);
+  const wide=check(ctx,[strict],1).map(idsKey);
+  assert.equal(wide[0],'2,5,3,1,4');
+  assert.deepEqual(wide.slice(1).sort(),['2,5,3,6,4','2,5,3,8,4','2,5,6,1,4','2,5,8,1,4']);
   const mixed=[[5,6],[2],[4,5,6],[5,6]];
   const seeds=check(ctx,[mixed]);
   assert.equal(seeds.length,5);

@@ -859,7 +859,7 @@ test('merged guides retain every branch, remove the redundant 3-2 row and count 
   assert.match(card.note,/A→D→G→I→K→N 32.5%/);
 });
 
-test('4-5 heavy guides allow two CAVs, two CAs or either mixed order without relaxing the escort slot',()=>{
+test('4-5 heavy guides retain two heavy cruisers and only the fast+ guide has a free cruiser slot',()=>{
   const P=require('../../../src/domain/routes/route_plans');
   for(const [id,escort] of [['4-5-01',3],['4-5-09',2]]){
     const option=routeOptions('4-5').find(o=>o.id===id);
@@ -868,7 +868,8 @@ test('4-5 heavy guides allow two CAVs, two CAs or either mixed order without rel
       assert(option.templates.some(template=>types.every((type,i)=>template[i].includes(type))));
       assert(P.fleetRequirementAssessment({ships:types.map(stype=>({stype}))},option).eligible);
     }
-    assert(!P.fleetRequirementAssessment({ships:[8,11,11,6,6,6].map(stype=>({stype}))},option).eligible);
+    for(const type of [3,4,5,6,21])assert.equal(P.fleetRequirementAssessment({ships:[8,11,11,6,6,type].map(stype=>({stype}))},option).eligible,escort===3);
+    assert(!P.fleetRequirementAssessment({ships:[8,11,11,6,4,3].map(stype=>({stype}))},option).eligible);
     // A broad [CA,CAV] pool alone can fill both slots with higher-ranked CAs.
     const {guideSeeds}=require('../../../src/recommendation/strategies');
     const roster=[8,11,11,5,5,escort,6,6].map((stype,i)=>({id:i+1,stype,power:100-i,ship:{api_ship_id:i+1},master:{api_id:i+1}}));

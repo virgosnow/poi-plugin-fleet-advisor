@@ -40,15 +40,28 @@ function guideHull(policy,rows){
   return policy.templates.some(slots=>rows.length===slots.length&&
     remainingSlots(rows,slots)?.length===0);
 }
-// Only interchangeable cruiser positions participate. Keep the first ranked
-// fleet's other roles intact; cover marginal counts, not their cross product.
-function* cruiserSeeds(ctx,remaining,base,seeds,compare,accept){
-  for(const types of [[6,5],[6,5,4]]){
-    const positions=[];
-    remaining.forEach((slot,i)=>{
-      if(slot.length===types.length&&types.every(type=>slot.includes(type)))positions.push(ctx.fixed.length+i);
-    });
-    if(!positions.length)continue;
+// Group exact option sets, not overlapping roles. Keep the two original
+// heavy-cruiser groups first, regardless of their order in the template.
+function cruiserGroups(remaining,offset){
+  const groups=[[6,5],[6,5,4]].map(types=>({types,positions:[]}));
+  remaining.forEach((slot,i)=>{
+    if(slot.length<2)return;
+    let group=groups.find(({types})=>types.length===slot.length&&types.every(type=>slot.includes(type)));
+    if(!group){
+      if(!slot.includes(3))return;
+      const types=[6,5,4,3,21].filter(type=>slot.includes(type));
+      if(types.length!==slot.length)return;
+      group={types,positions:[]};
+      groups.push(group);
+    }
+    group.positions.push(offset+i);
+  });
+  return groups.filter(group=>group.positions.length);
+}
+// Keep the first ranked fleet's other roles intact; cover marginal counts,
+// not their cross product.
+function* cruiserSeeds(ctx,remaining,groups,base,seeds,compare,accept){
+  for(const {types,positions} of groups){
     // Explicit presets (notably 4-5's two CAVs) already cover their counts.
     const covered=new Set();
     const mark=rows=>{
@@ -148,8 +161,7 @@ function* rankedGuideSeeds(ctx,policy,sorterLimit,seeds,supplements){
   for(const slots of policy.templates){
     const remaining=remainingSlots(fixed,slots);
     if(!remaining)continue;
-    let expand=remaining.some(slot=>slot.includes(5)&&slot.includes(6)&&
-      (slot.length===2||slot.length===3&&slot.includes(4)));
+    let groups=cruiserGroups(remaining,fixed.length);
     for(const compare of rankings){
       const rows=fixed.slice();
       for(const types of remaining){
@@ -160,9 +172,9 @@ function* rankedGuideSeeds(ctx,policy,sorterLimit,seeds,supplements){
       if(rows.length!==slots.length)continue;
       const key=idsKey(rows);
       if(!seeds.has(key)){seeds.set(key,rows);yield rows;}
-      if(expand){
-        supplements.push(cruiserSeeds(ctx,remaining,rows,seeds,compare,accept));
-        expand=false;
+      if(groups.length){
+        supplements.push(cruiserSeeds(ctx,remaining,groups,rows,seeds,compare,accept));
+        groups=[];
       }
     }
   }
