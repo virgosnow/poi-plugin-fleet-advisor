@@ -88,6 +88,116 @@ test('claim event watermarks survive later updates and distinguish every success
   assert.notEqual(other.accountKey,next.accountKey);assert.notEqual(other.sessionId,next.sessionId);assert.equal(other.seq,0);
   delete store.info.basic.api_member_id;assert.equal(observer.view().claimEvents,null);
 });
+test('claim events attach By15 only for the completed matching current row',()=>{
+  const {observer}=fixture(),title='「第三戦隊」第二小隊、鉄底海峡へ！';
+  const claim=(id=1018,body={})=>observer.observe({path:QUEST+'clearitemget',postBody:{api_quest_id:id},body});
+  const list=task=>observer.acceptList({api_list:[task]});
+  list({api_no:1018,api_state:3,api_category:2,api_title:title});
+  claim(1018,{api_result:0,api_data:{}});
+  assert.equal(observer.view().claimEvents.seq,0);assert.equal(observer.view().tasks.length,1);
+  claim();
+  const evidence=observer.view().claimEvents;
+  assert.deepEqual(evidence.events,[{seq:1,taskId:1018,questCode:'By15'}]);
+  assert(Object.isFrozen(evidence.events[0]));assert.deepEqual(observer.view().tasks,[]);
+  claim();assert.deepEqual(observer.view().claimEvents.events[1],{seq:2,taskId:1018});
+});
+
+test('claim identity requires a complete row, exact ID and title, and a recognized matching category',()=>{
+  const title='「第三戦隊」第二小隊、鉄底海峡へ!',other='「第三戦隊」第二小隊、鉄底海峡へ! old';
+  const cases=[
+    null,
+    {api_no:1018,api_state:3,api_category:2,api_title:other},
+    {api_no:1018,api_state:3,api_category:4,api_title:title},
+    {api_no:1018,api_state:3,api_title:title},
+    {api_no:1018,api_state:3,api_category:99,api_title:title},
+    {api_no:1018,api_state:3,api_category:2,api_title:''},
+    {api_no:1018,api_state:3,api_category:2},
+    {api_no:1019,api_state:3,api_category:2,api_title:title}
+  ];
+  for(const task of cases){
+    const {observer}=fixture();
+    if(task)observer.acceptList({api_list:[task,-1,null]});
+    observer.observe({path:QUEST+'clearitemget',postBody:{api_quest_id:1018},body:{api_result:1,api_data:{}}});
+    assert.deepEqual(observer.view().claimEvents.events,[{seq:1,taskId:1018}],JSON.stringify(task));
+  }
+});
+
+test('claim identity checks titles even when a definition does not require title matching',()=>{
+  const {observer}=fixture();
+  const quest=require('../../data/quests/requirements.json').quests.find(q=>q.category==='B'&&!q.requireTitleMatch&&q.ids.length===1);
+  const task={api_no:quest.ids[0],api_state:3,api_category:2,api_title:quest.title+' stale'};
+  observer.acceptList({api_list:[task]});
+  observer.observe({path:QUEST+'clearitemget',postBody:{api_quest_id:task.api_no},body:{}});
+  assert.deepEqual(observer.view().claimEvents.events,[{seq:1,taskId:task.api_no}]);
+});
+
+test('a successful claim can identify a current active or available row without a completed list refresh',()=>{
+  for(const state of [1,2,3]){
+    const {observer}=fixture(),task={api_no:1018,api_state:state,api_category:2,api_title:'「第三戦隊」第二小隊、鉄底海峡へ!'};
+    observer.acceptList({api_list:[task]});assert.deepEqual(observer.view().claimEvents.events,[]);
+    observer.observe({path:QUEST+'clearitemget',postBody:{api_quest_id:1018},body:{}});
+    assert.deepEqual(observer.view().claimEvents.events,[{seq:1,taskId:1018,questCode:'By15'}]);
+  }
+});
+
+test('ambiguous duplicate IDs in partial and rejected complete pages do not prove a claim identity',()=>{
+  const b35={api_no:267,api_state:2,api_category:2,api_title:'「第十一駆逐隊」出撃せよ!'};
+  const bm7={api_no:267,api_state:2,api_category:2,api_title:'「水上反撃部隊」突入せよ!'};
+  for(const rows of [[b35,bm7],[bm7,b35],[bm7,bm7]])for(const complete of [false,true]){
+    const {observer}=fixture();observer.observe({path:LIST,postBody:{api_tab_id:0},body:{
+      ...(complete?{api_count:rows.length}:{}),api_list:rows}});
+    observer.observe({path:QUEST+'clearitemget',postBody:{api_quest_id:267},body:{}});
+    assert.deepEqual(observer.view().claimEvents.events,[{seq:1,taskId:267}]);
+  }
+});
+
+test('start and stop preserve a previously observed identity without inventing one',()=>{
+  const task={api_no:1018,api_state:1,api_category:2,api_title:'「第三戦隊」第二小隊、鉄底海峡へ!'};
+  for(const paths of [['start'],['stop','start']]){
+    const {observer}=fixture();observer.acceptList({api_list:[task]});
+    for(const path of paths)observer.observe({path:QUEST+path,postBody:{api_quest_id:1018},body:{}});
+    observer.observe({path:QUEST+'clearitemget',postBody:{api_quest_id:1018},body:{}});
+    assert.deepEqual(observer.view().claimEvents.events,[{seq:1,taskId:1018,questCode:'By15'}]);
+  }
+  const {observer}=fixture();
+  observer.observe({path:QUEST+'start',postBody:{api_quest_id:1018},body:{}});
+  observer.observe({path:QUEST+'clearitemget',postBody:{api_quest_id:1018},body:{}});
+  assert.deepEqual(observer.view().claimEvents.events,[{seq:1,taskId:1018}]);
+});
+
+test('old rows from a previous day, cache, handoff or account do not prove claim identity',()=>{
+  const task={api_no:1018,api_state:3,api_category:2,api_title:'「第三戦隊」第二小隊、鉄底海峡へ!'};
+  const claim=observer=>observer.observe({path:QUEST+'clearitemget',postBody:{api_quest_id:1018},body:{}});
+  const expectRaw=observer=>assert.deepEqual(observer.view().claimEvents.events,[{seq:1,taskId:1018}]);
+  {
+    const f=fixture();f.observer.acceptList({api_list:[task]});f.setTime('2026-10-24T05:00:00+09:00');claim(f.observer);expectRaw(f.observer);
+  }
+  {
+    const f=fixture();f.observer.acceptComplete([task]);const snapshot=f.observer.snapshot();
+    const restored=new QuestObserver({getState:()=>f.store,now:()=>f.now});assert(restored.restore(snapshot));claim(restored);expectRaw(restored);
+  }
+  {
+    const f=fixture();f.observer.setCache({getQuestSnapshot:()=>({version:1,capturedAt:f.now,complete:true,tasks:[task],claimedTaskIds:[]})});
+    assert.equal(f.observer.view().tasks.length,1);claim(f.observer);expectRaw(f.observer);
+  }
+  {
+    const f=fixture();f.observer.acceptList({api_list:[task]});f.store.info.basic.api_member_id='other';claim(f.observer);expectRaw(f.observer);
+  }
+  {
+    const f=fixture();f.observer.acceptList({api_list:[task]});delete f.observer.claimRows;
+    claim(f.observer);expectRaw(f.observer);
+  }
+});
+
+test('claim identity uses the injected time for limited task definitions',()=>{
+  const f=fixture(),quest=require('../../data/quests/limited/2026-saury.json').quests[0];
+  const task={api_no:quest.ids[0],api_state:3,api_category:2,api_title:quest.title};
+  const claim=()=>{f.observer.acceptList({api_list:[task]});f.observer.observe({path:QUEST+'clearitemget',postBody:{api_quest_id:task.api_no},body:{}});};
+  f.setTime('2026-01-01T12:00:00+09:00');claim();
+  f.setTime('2026-11-24T12:00:00+09:00');claim();
+  assert.deepEqual(f.observer.view().claimEvents.events,[{seq:1,taskId:task.api_no},{seq:2,taskId:task.api_no,questCode:quest.code}]);
+});
+
 test('session view forwards claim evidence independently of cached task status',()=>{
   const {observer,store}=fixture();
   const session=Object.assign(Object.create(ObservationSession.prototype),{

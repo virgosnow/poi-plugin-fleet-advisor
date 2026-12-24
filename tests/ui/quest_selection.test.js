@@ -56,6 +56,8 @@ test('unknown baseline, changed account and rolled-back sequence fail closed',()
   for(const evidence of [stream(4,[claim(4,862)],'other'),stream(2,[claim(2,862)]),null])
     assert.equal(withoutFreshClaims(selected,state(evidence),baseline),selected);
   assert.deepEqual(withoutFreshClaims(selected,state(stream(1,[claim(1,862)],'account','new-session')),baseline),[]);
+  assert.deepEqual(withoutFreshClaims(selected,state(stream(1,[{seq:1,taskId:862,questCode:'Bq4'}],'account','new-session')),baseline),[]);
+  assert.equal(withoutFreshClaims(selected,state(stream(1,[{seq:1,taskId:862,questCode:'other'}],'account','new-session')),baseline),selected);
   assert.equal(withoutFreshClaims(selected,{known:false,tasks:[],claimEvents:fresh.claimEvents},baseline),selected);
   assert.equal(withoutFreshClaims(selected,{known:true,claimEvents:fresh.claimEvents},baseline),selected);
 });
@@ -68,6 +70,28 @@ test('live same-ID rows and ambiguous or unknown identities always take preceden
   assert.deepEqual(withoutFreshClaims(selected,state(evidence),baseline),['B35','Bm7','P-unknown-991','not-a-code']);
   // Bm7 also has an unshared ID, but its title is required to identify it.
   assert.deepEqual(withoutFreshClaims(['Bm7'],state(stream(1,[claim(1,266)])),updateClaimBaselines(null,['Bm7'],stream(0))),['Bm7']);
+});
+
+test('a title-verified fresh claim clears only that selection within the same account and session',()=>{
+  const selected=['By15','Bq4'],baseline=updateClaimBaselines(null,selected,stream(2));
+  const verified={seq:3,taskId:1018,questCode:'By15'};
+  const current=state(stream(3,[verified]));
+  assert.deepEqual(withoutFreshClaims(selected,current,baseline),['Bq4']);
+  for(const event of [{seq:3,taskId:1018},{...verified,questCode:'B205'},{...verified,taskId:999}])
+    assert.equal(withoutFreshClaims(selected,state(stream(3,[event])),baseline),selected);
+  assert.equal(withoutFreshClaims(selected,state(stream(3,[verified],'other')),baseline),selected);
+  assert.equal(withoutFreshClaims(selected,state(stream(3,[verified],'account','new-session')),baseline),selected);
+  assert.equal(withoutFreshClaims(selected,state(stream(3,[verified]),[{api_no:1018,api_state:1}]),baseline),selected);
+  const reselected=updateClaimBaselines(updateClaimBaselines(baseline,['Bq4'],current.claimEvents),selected,current.claimEvents);
+  assert.equal(withoutFreshClaims(selected,current,reselected),selected);
+  // Bm7 and B35 share 267: a verified title can disambiguate them, while
+  // an identity-less claim or the other title must never clear Bm7.
+  const monthly=['Bm7'],mark=updateClaimBaselines(null,monthly,stream(0));
+  assert.deepEqual(withoutFreshClaims(monthly,state(stream(1,[{seq:1,taskId:267,questCode:'Bm7'}])),mark),[]);
+  assert.equal(withoutFreshClaims(monthly,state(stream(1,[{seq:1,taskId:267,questCode:'B35'}])),mark),monthly);
+  assert.equal(withoutFreshClaims(monthly,state(stream(1,[{seq:1,taskId:267}])),mark),monthly);
+  // A historical event on a reused ID must not override the known live row.
+  assert.equal(withoutFreshClaims(monthly,state(stream(1,[{seq:1,taskId:267,questCode:'Bm7'}]),[{api_no:267,api_state:1}]),mark),monthly);
 });
 
 test('invalid event evidence is ignored rather than partially trusted',()=>{

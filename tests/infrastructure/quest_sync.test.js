@@ -55,6 +55,32 @@ test('newer natural changes, interrupted reads and session changes cannot be ove
     assert(!f.observer.view().tasks.some(x=>x.api_no===1));
   }
 });
+test('claim during an in-flight sync prevents the old result from resurrecting the task',async()=>{
+  const f=fixture(),quest=require('../../data/quests/requirements.json').quests.find(q=>q.code==='By15');
+  const task={api_no:quest.ids[0],api_state:2,api_category:2,api_title:quest.title};
+  f.observer.observe({path:LIST,postBody:{api_tab_id:0},body:{api_result:1,api_data:{api_count:1,api_list:[task]}}});
+  assert.equal(f.observer.hasComplete(),true);
+  let release,started;
+  const reading=new Promise(resolve=>{started=resolve;});
+  f.reader.readAll=()=>new Promise(resolve=>{release=resolve;started();});
+  let reconciliations=0;
+  const pending=syncQuests({observer:f.observer,reader:f.reader,sessionKey:'session',
+    service:{reconcileQuestProgress:()=>{reconciliations++;}}});
+  await reading;
+  f.observer.observe({path:'/kcsapi/api_req_quest/clearitemget',postBody:'api_quest_id=1018',
+    body:{api_result:1,api_data:{}}});
+  const afterClaim=f.observer.view();
+  assert.deepEqual(afterClaim.tasks,[]);assert.deepEqual(afterClaim.claimedTaskIds,[1018]);
+  assert.deepEqual(afterClaim.claimEvents.events,[{seq:1,taskId:1018,questCode:'By15'}]);
+  assert.equal(f.observer.hasComplete(),false);
+  release({status:'ready',tasks:[task,row(2)]});
+  assert.deepEqual(await pending,{status:'deferred'});
+  assert.equal(reconciliations,0,'stale data is not reconciled');
+  assert.equal(f.observer.view(),afterClaim,'the stale complete list cannot overwrite the claim');
+  assert.equal(f.observer.hasComplete(),false);
+  await f.observer.dispose();
+});
+
 test('an incomplete read preserves prior tasks and is not called successful',async()=>{
   const f=fixture();f.observer.acceptList({api_list:[row(8,2)]});
   f.reader.readAll=async()=>({status:'incomplete'});f.auto.setActive('login',true);

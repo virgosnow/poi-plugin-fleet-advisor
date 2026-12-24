@@ -6,7 +6,7 @@ const catalog=require('../../data/quests/requirements.json').quests;
 
 // Persistent hooks and post-render effects exercise the actual workbench lifecycle,
 // including its polling subscription, instead of calling a selection helper directly.
-function workbench(t,kind,quest){
+function workbench(t,kind,quest,{observed=false}={}){
  t.mock.timers.enable({apis:['setTimeout','setInterval']});
  const store=fixture(),states=[],dispatches=[],refs=[],effects=[];let si=0,ri=0,ei=0,queued=[],props={};
  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
@@ -27,16 +27,145 @@ function workbench(t,kind,quest){
  const settle=()=>{render();render();return section();};
  const refresh=()=>{t.mock.timers.tick(1000);return settle();};
  t.after(()=>effects.forEach(effect=>effect?.cleanup?.()));
- store.questState={known:true,complete:true,tasks:[{api_no:quest.ids[0],api_category:kind==='normal'?2:4,api_state:2,api_title:quest.title}],
+ const row=(q,state=2,title=q.title)=>({api_no:q.ids[0],api_category:kind==='normal'?2:4,api_state:state,api_title:title});
+ let observer;
+ if(observed){
+  store.info.basic.api_member_id='fixture-account';
+  observer=new (require('../../src/infrastructure/quests/quest_observer').QuestObserver)({getState:()=>store});
+  observer.acceptComplete([row(quest)]);store.questState=observer.view();
+  t.after(()=>observer.dispose());
+ }else store.questState={known:true,complete:true,tasks:[row(quest)],
   claimEvents:{accountKey:'account',sessionId:'session',seq:0,events:[]}};
  const restoreSelectedQuests=codes=>{
   const selected=section().props.selectedQuests,indices=states.flatMap((value,index)=>value===selected?[index]:[]);
   assert.equal(indices.length,1,'selectedQuests has one corresponding React state hook');
   dispatches[indices[0]](codes);
  };
- settle();return {store,service,render,section,settle,refresh,restoreSelectedQuests,find:predicate=>walk(render()).find(predicate)};
+ settle();return {store,service,observer,row,render,section,settle,refresh,restoreSelectedQuests,
+  setDraft:slots=>{states[0]=slots;},find:predicate=>walk(render()).find(predicate)};
 }
 const evidence=(seq,events=[])=>({accountKey:'account',sessionId:'session',seq,events});
+
+// Drive the real observer with synthetic game responses, then expose its view to
+// the same polling path used by the workbench. No real account or host is used.
+function observedWorkbench(t,{byState=2}={}){
+ const by=catalog.find(q=>q.code==='By15'),bq=catalog.find(q=>q.code==='Bq13');
+ assert.deepEqual(by.ids,[1018]);assert.deepEqual(bq.ids,[903]);
+ const h=workbench(t,'normal',by,{observed:true});
+ const list=rows=>{
+  h.observer.observe({path:'/kcsapi/api_get_member/questlist',postBody:{api_tab_id:0},
+   body:{api_result:1,api_data:{api_count:rows.length,api_list:rows}}});
+  h.store.questState=h.observer.view();return h.refresh();
+ };
+ const claim=(id,body={api_result:1,api_data:{}})=>{
+  h.observer.observe({path:'/kcsapi/api_req_quest/clearitemget',postBody:`api_quest_id=${id}`,body});
+  h.store.questState=h.observer.view();
+ };
+ list([h.row(by,byState),h.row(bq)]);
+ const draft=[{...require('../../src/ui/workbench/workbench_model').entry(h.store,1),pin:true,keep:{0:true}},null,null,null,null,null];
+ h.setDraft(draft);h.settle();
+ h.section().props.onToggleQuest('By15');h.section().props.onToggleQuest('Bq13');
+ assert.deepEqual(h.settle().props.selectedQuests,['Bq13','By15']);
+ assert.deepEqual(h.section().props.slots,draft);
+ return {...h,by,bq,list,claim,draft};
+}
+
+test('observed available By15 survives start without a list and its claim clears only By15',t=>{
+ const h=observedWorkbench(t,{byState:1});
+ assert.equal(h.store.questState.tasks.find(row=>row.api_no===1018).api_state,1);
+ h.observer.observe({path:'/kcsapi/api_req_quest/start',postBody:'api_quest_id=1018',
+  body:{api_result:1,api_data:{}}});
+ h.store.questState=h.observer.view();
+ const started=h.store.questState.tasks.find(row=>row.api_no===1018);
+ assert.equal(started.api_state,2);assert.equal(started.api_title,h.by.title);
+ assert.equal(started.api_category,2);assert.equal(h.store.questState.claimEvents.seq,0);
+ assert.deepEqual(h.refresh().props.selectedQuests,['Bq13','By15']);
+ // No list between the start and the claim: the observer must retain identity.
+ h.claim(1018);
+ assert.deepEqual(h.store.questState.claimEvents.events,[{seq:1,taskId:1018,questCode:'By15'}]);
+ const after=h.refresh();
+ assert.deepEqual(after.props.selectedQuests,['Bq13']);assert.deepEqual(after.props.slots,h.draft);
+});
+
+for(const sameTitle of [false,true])test(`duplicate observed By15 IDs (${sameTitle?'same':'different'} titles) cannot clear the selection`,t=>{
+  const h=observedWorkbench(t);
+  const duplicate=h.row(h.by,1,sameTitle?h.by.title:'another quest with the same ID');
+  h.list([duplicate,h.row(h.by,1),h.row(h.bq)]);
+  h.observer.observe({path:'/kcsapi/api_req_quest/start',postBody:{api_quest_id:1018},
+   body:{api_result:1,api_data:{}}});
+  h.store.questState=h.observer.view();
+  assert.deepEqual(h.refresh().props.selectedQuests,['Bq13','By15']);
+  h.claim(1018);
+  assert.deepEqual(h.store.questState.claimEvents.events,[{seq:1,taskId:1018}]);
+  const after=h.refresh();
+  assert.deepEqual(after.props.selectedQuests,['Bq13','By15']);assert.deepEqual(after.props.slots,h.draft);
+});
+
+test('observed By15 claim removes only By15 and keeps Bq13 and the draft',t=>{
+ const h=observedWorkbench(t);
+ h.list([h.row(h.by,3),h.row(h.bq)]);
+ assert.deepEqual(h.section().props.selectedQuests,['Bq13','By15'],'completion without claim keeps both');
+ h.claim(1018);
+ const after=h.refresh();
+ assert.equal(h.store.questState.claimEvents.seq,1);
+ assert.equal(h.store.questState.claimEvents.events[0].questCode,'By15','observer proves the claimed identity');
+ assert.deepEqual(after.props.selectedQuests,['Bq13']);
+ assert.deepEqual(after.props.slots,h.draft);
+});
+
+test('a successful By15 claim clears the selection even if the last observed row was still active',t=>{
+ const h=observedWorkbench(t);
+ h.claim(1018);
+ assert.equal(h.store.questState.claimEvents.events[0].questCode,'By15');
+ const after=h.refresh();
+ assert.deepEqual(after.props.selectedQuests,['Bq13']);assert.deepEqual(after.props.slots,h.draft);
+});
+
+test('failed claim and successful claim of a wrong-title 1018 do not clear By15',t=>{
+ const h=observedWorkbench(t);
+ h.claim(1018,{api_result:0,api_data:{}});
+ assert.equal(h.store.questState.claimEvents.seq,0);
+ assert.deepEqual(h.refresh().props.selectedQuests,['Bq13','By15']);
+ h.list([h.row(h.by,3,'not the By15 title'),h.row(h.bq)]);
+ h.claim(1018);
+ assert.equal(h.store.questState.claimEvents.seq,1,'the wrong-title response still reaches the observer');
+ assert.notEqual(h.store.questState.claimEvents.events[0].questCode,'By15');
+ const after=h.refresh();
+ assert.deepEqual(after.props.selectedQuests,['Bq13','By15']);
+ assert.deepEqual(after.props.slots,h.draft);
+});
+
+test('observed By15 claim while hidden is consumed on resume but not replayed on reselection',t=>{
+ const h=observedWorkbench(t);
+ h.list([h.row(h.by,3),h.row(h.bq)]);
+ h.render({hidden:true});h.claim(1018);t.mock.timers.tick(1000);
+ h.render({hidden:false});
+ assert.deepEqual(h.refresh().props.selectedQuests,['Bq13']);
+ assert.deepEqual(h.section().props.slots,h.draft);
+ h.list([h.row(h.by),h.row(h.bq)]);
+ h.section().props.onToggleQuest('By15');
+ assert.deepEqual(h.settle().props.selectedQuests,['Bq13','By15']);
+ assert.deepEqual(h.refresh().props.selectedQuests,['Bq13','By15'],'old claim cannot clear a new selection');
+ h.list([h.row(h.by,3),h.row(h.bq)]);
+ h.claim(1018);
+ assert.deepEqual(h.refresh().props.selectedQuests,['Bq13'],'a later claim clears the new selection');
+ assert.deepEqual(h.section().props.slots,h.draft);
+});
+
+test('expedition consumes a real observer claim without clearing another selection or draft',t=>{
+ const quest=catalog.find(q=>q.code==='Dw2'),other=catalog.find(q=>q.code==='Dw3');
+ const h=workbench(t,'expedition',quest,{observed:true});
+ const list=rows=>{assert(h.observer.acceptComplete(rows));h.store.questState=h.observer.view();return h.refresh();};
+ list([h.row(quest),h.row(other)]);
+ const draft=[{...require('../../src/ui/workbench/workbench_model').entry(h.store,1),pin:true},null,null,null,null,null];
+ h.setDraft(draft);h.settle();
+ h.section().props.onToggleQuest(quest.code);h.section().props.onToggleQuest(other.code);h.settle();
+ list([h.row(quest,3),h.row(other)]);
+ assert.deepEqual(h.section().props.selectedQuests,[quest.code,other.code].sort());
+ h.observer.observe({path:'/kcsapi/api_req_quest/clearitemget',postBody:{api_quest_id:quest.ids[0]},body:{api_result:1,api_data:{}}});
+ h.store.questState=h.observer.view();const after=h.refresh();
+ assert.deepEqual(after.props.selectedQuests,[other.code]);assert.deepEqual(after.props.slots,draft);
+});
 
 test('expedition discards an in-flight recommendation after its selected quest is claimed',async t=>{
  const quest=catalog.find(q=>q.code==='D1'),h=workbench(t,'expedition',quest);

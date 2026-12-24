@@ -80,8 +80,14 @@ function withoutFreshClaims(selected,questState,baselines){
     if(definitions.length!==1||!ids.length||ids.some(id=>questState.tasks.some(row=>Number(row?.api_no)===id)))return true;
     return !evidence.events.some(event=>{
       const matches=definitionsById.get(event.taskId)||[];
-      return event.seq>since&&ids.includes(event.taskId)&&matches.length===1&&
-        matches[0]===definitions[0]&&!matches[0].requireTitleMatch;
+      if(event.seq<=since||!ids.includes(event.taskId)||!matches.includes(definitions[0]))return false;
+      // The observer resolves ambiguous IDs against the pre-claim title and
+      // category. A bare ID still only identifies one non-title-sensitive task.
+      if(event.questCode===code&&baseline.sessionId===mark.sessionId)return true;
+      // Preserve the established bare-ID behavior across observer sessions,
+      // but never ignore an explicitly different identity.
+      return matches.length===1&&!definitions[0].requireTitleMatch&&
+        (event.questCode===undefined||event.questCode===code);
     });
   });
   return kept.length===selected.length?selected:kept;

@@ -1,6 +1,8 @@
 'use strict';
 const crypto=require('node:crypto');
 const {trackPending,drainPending}=require('../sync/read_scheduler');
+const {findDefinition}=require('../../domain/quests/quest_requirements');
+const {normalizeName}=require('../../shared/name_matching');
 
 const DAY=24*60*60*1000;
 // A task day starts at 05:00 JST. Expire all observed statuses conservatively;
@@ -31,6 +33,17 @@ function postId(postBody){
   if(typeof postBody==='string')return taskId(new URLSearchParams(postBody).get('api_quest_id'));
   return taskId(postBody?.api_quest_id);
 }
+const questCategories={2:'B',3:'C',4:'D',6:'F',8:'B',9:'B',10:'B',11:'F'};
+const titleKey=value=>normalizeName(value).replace(/\s/g,'');
+function claimQuestCode(task,now){
+  if(!task||![1,2,3].includes(task.api_state)||typeof task.api_title!=='string'||!task.api_title.trim())return null;
+  const category=questCategories[Number(task.api_category)];
+  if(!category)return null;
+  const definition=findDefinition(task,now);
+  if(!definition||definition.category!==category||typeof definition.code!=='string'||!definition.code||
+    typeof definition.title!=='string'||!titleKey(task.api_title)||titleKey(task.api_title)!==titleKey(definition.title))return null;
+  return definition.code;
+}
 
 // The last complete server snapshot is persisted per account. A restored
 // snapshot can be used immediately but still triggers a fresh login read.
@@ -38,7 +51,7 @@ class QuestObserver {
   constructor({getState=()=>({}),now=()=>Date.now(),updateGate}={}){
     this.updateGate=updateGate;this.pendingWrites=new Set();
     this.readStore=getState;this.now=now;this.key=null;this.day=null;
-    this.records=new Map();this.claimed=new Set();this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.cache=null;this.revision=0;this.closed=false;
+    this.records=new Map();this.claimed=new Set();this.claimRows=new Set();this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.cache=null;this.revision=0;this.closed=false;
     this.claimEvents=null;
     this.state=Object.freeze({known:false,tasks:Object.freeze([]),claimEvents:null});
   }
@@ -63,14 +76,16 @@ class QuestObserver {
     void trackPending(this.pendingWrites,()=>this.cache.saveQuestSnapshot(this.key,snapshot),release).catch(()=>{});
   }
   sync(store){
+    // A hot-adopted observer may predate this in-memory evidence set.
+    if(!this.claimRows)this.claimRows=new Set();
     const key=memberKey(store),day=questDay(this.now());
     if(key===this.key){
-      if(day!==this.day){this.day=day;this.revision++;}
+      if(day!==this.day){this.day=day;this.claimRows.clear();this.revision++;}
       // Older live observers may be adopted across a compatible hot swap.
       if(key&&!this.claimEvents){this.newClaimSession(key);this.publish();}
       return;
     }
-    this.key=key;this.day=day;this.records.clear();this.claimed.clear();this.known=false;this.complete=false;this.fresh=false;this.baseline=false;
+    this.key=key;this.day=day;this.records.clear();this.claimed.clear();this.claimRows.clear();this.known=false;this.complete=false;this.fresh=false;this.baseline=false;
     this.newClaimSession(key);
     if(key)this.loadCached();this.publish();
   }
@@ -82,7 +97,9 @@ class QuestObserver {
   }
   recordClaim(id){
     const previous=this.claimEvents,seq=previous.seq+1;
-    this.claimEvents=Object.freeze({...previous,seq,events:Object.freeze([...previous.events,Object.freeze({seq,taskId:id})])});
+    let questCode=null;
+    try{if(this.claimRows.has(id))questCode=claimQuestCode(this.records.get(id),this.now());}catch(_){/* Keep the raw event when identity is uncertain. */}
+    this.claimEvents=Object.freeze({...previous,seq,events:Object.freeze([...previous.events,Object.freeze({seq,taskId:id,...questCode?{questCode}:{}})])});
   }
   publish(){
     const tasks=[...this.records.values()].filter(task=>[1,2,3].includes(task.api_state))
@@ -104,7 +121,7 @@ class QuestObserver {
   query(store){return this.view(store);}
   resetSession(){
     if(this.closed)return;
-    this.key=null;this.day=null;this.records.clear();this.claimed.clear();this.claimEvents=null;this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.publish();
+    this.key=null;this.day=null;this.records.clear();this.claimed.clear();this.claimRows?.clear();this.claimEvents=null;this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.publish();
   }
   hasComplete(store){this.view(store);return this.complete;}
   hasFreshComplete(store){this.view(store);return this.complete&&this.fresh;}
@@ -116,6 +133,7 @@ class QuestObserver {
     const tasks=rows.map(taskCopy);
     if(tasks.some(task=>!task)||new Set(tasks.map(task=>task.api_no)).size!==tasks.length)return false;
     this.records=new Map(tasks.map(task=>[task.api_no,task]));
+    this.claimRows=new Set(tasks.map(task=>task.api_no));
     for(const task of tasks)if([2,3].includes(task.api_state))this.claimed.delete(task.api_no);
     this.known=true;this.complete=true;this.fresh=true;this.baseline=true;this.publish();this.persist();return true;
   }
@@ -126,11 +144,17 @@ class QuestObserver {
     this.sync(store===undefined?this.readStore():store);
     body=responseBody(body);
     if(!this.key||!Array.isArray(body?.api_list))return false;
+    const seen=new Set(),duplicates=new Set();
     for(const value of body.api_list){
       const task=taskCopy(value);if(!task)continue;
+      if(seen.has(task.api_no))duplicates.add(task.api_no);
+      seen.add(task.api_no);
       if([2,3].includes(task.api_state))this.claimed.delete(task.api_no);
-      this.records.set(task.api_no,task);
+      this.records.set(task.api_no,task);this.claimRows.add(task.api_no);
     }
+    // A malformed page containing repeated IDs cannot prove which identity
+    // was claimed. Preserve the list for display but discard its evidence.
+    for(const id of duplicates)this.claimRows.delete(id);
     this.known=true;this.publish();this.persist();return true;
   }
   // Short-lived in-process hot-reload handoff only. This is an actual observed
@@ -156,7 +180,7 @@ class QuestObserver {
         new Set(tasks.map(task=>task.api_no)).size!==tasks.length||!snapshot.known&&tasks.length)return false;
       const claimed=snapshot.claimedTaskIds??[];
       if(!Array.isArray(claimed)||claimed.some(id=>!taskId(id)))return false;
-      this.records=new Map(tasks.map(task=>[task.api_no,task]));this.claimed=new Set(claimed.map(Number));this.known=snapshot.known;
+      this.records=new Map(tasks.map(task=>[task.api_no,task]));this.claimRows.clear();this.claimed=new Set(claimed.map(Number));this.known=snapshot.known;
       this.complete=snapshot.known&&snapshot.complete===true;this.fresh=false;this.publish();
       return true;
     }catch(error){return false;}
@@ -178,12 +202,15 @@ class QuestObserver {
         const id=postId(detail.postBody);if(!id)return;
         if(api.endsWith('/clearitemget')){
           this.recordClaim(id);
-          this.records.delete(id);
+          this.claimRows.delete(id);this.records.delete(id);
           this.claimed.add(id);
           // Claiming can unlock tasks absent from the old complete list.
           this.complete=false;this.fresh=false;
         }
         else {if(api.endsWith('/start'))this.claimed.delete(id);
+          // Start/stop changes only the state of this already observed row;
+          // it does not change its title or identity. Missing rows never gain
+          // evidence merely from the request ID.
           this.records.set(id,{...this.records.get(id),api_no:id,api_state:api.endsWith('/start')?2:1});}
         this.known=true;
       }else return;
@@ -191,7 +218,7 @@ class QuestObserver {
     }catch(error){this.updateGate?.failed?.('quest_observation');}
   }
   dispose(){
-    this.closed=true;this.records.clear();this.claimed.clear();this.claimEvents=null;this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.key=null;this.publish();
+    this.closed=true;this.records.clear();this.claimed.clear();this.claimRows?.clear();this.claimEvents=null;this.known=false;this.complete=false;this.fresh=false;this.baseline=false;this.key=null;this.publish();
     return drainPending(this.pendingWrites);
   }
 }
