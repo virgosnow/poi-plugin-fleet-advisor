@@ -81,6 +81,7 @@ test('all route variants have distinct localized names in their stage and keep e
       }
       assert.equal(count,137);
       const label=key=>localized.routeName(guides.find(o=>o.key==='guide:'+key));
+      assert.equal(label('5-1-upper-bb-cl'),{'zh-CN':'上路双战双轻巡流','zh-TW':'上路雙戰雙輕巡流','ja-JP':'上・戦艦2隻＋軽巡2隻'}[locale]);
       assert.doesNotMatch(label('5-1-heavy-ca'),/高速＋/);
       assert.match(label('5-1-heavy-ca-fast'),/重巡[级級].*高速＋/);
       for(const key of ['5-1-upper-ca','7-5-02','7-5-07','7-5-12','7-5-13'])assert.match(label(key),/重巡[级級]/,key);

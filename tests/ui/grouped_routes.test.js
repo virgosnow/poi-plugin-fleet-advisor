@@ -123,6 +123,23 @@ test('5-1 keeps two localized choices and shows only the live starts of each hea
     }finally{setLocale('zh-CN');}
   }
 });
+test('5-1 double battleship and light cruiser winner retains the upper group in every locale',()=>{
+  const overview=W.mapOverview('5-1'),member=overview.options.find(o=>o.id==='5-1-upper-bb-cl');
+  assert(member);assert.equal(member.groupKey,'guide:5-1-02');
+  const options=overview.options.map(o=>o.key===member.key?{...o,groupWinner:true,status:'available'}:o);
+  try{
+    for(const [locale,upper,lower] of [['zh-CN','上路最短流','下路重量流'],['zh-TW','上路最短流','下路重量流'],['ja-JP','上・最短ルート','下・重量編成']]){
+      setLocale(locale);
+      const ui=hooks(picker,{area:'5-1',options,value:member.key});
+      ui.byClass('paa-area-trigger paa-route-trigger').props.onClick();
+      const buttons=all(ui.render(),n=>n.props.role==='option');
+      assert.equal(buttons.length,2);assert.equal(text(ui.byClass('paa-wb-route-name')),upper);
+      assert.equal(text(ui.byClass('paa-wb-route-path')),'B→C→F→J');
+      assert.equal(text(buttons.find(b=>b.props.key===member.key)),upper+'B→C→F→J');
+      assert(text(buttons.find(b=>b.props.key!==member.key)).startsWith(lower));
+    }
+  }finally{setLocale('zh-CN');}
+});
 test('5-5 exposes four paths, using the actual fast or drum winner behind a stable title',()=>{
   const options=W.mapOverview('5-5').options.map(o=>['5-5-03','5-5-05'].includes(o.id)?
     {...o,status:'available',groupWinner:true}:o);

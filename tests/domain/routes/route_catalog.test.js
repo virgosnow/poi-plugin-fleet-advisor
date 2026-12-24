@@ -78,6 +78,13 @@ test('5-1 shortest and heavy presets keep exact hull alternatives and complete o
     assert.equal(planned.chance.probability,odds.reduce((a,b)=>a+b),suffix);
     if(option.strategy)assert(P.strategyAssessment(route,option).eligible,suffix);
   };
+  const bbCl=options.find(o=>o.id==='5-1-upper-bb-cl');
+  assert.equal(bbCl.key,'guide:5-1-upper-bb-cl');assert.equal(bbCl.groupKey,'guide:5-1-02');
+  assert.deepEqual(bbCl.templates,[[[8,9,10],[8,9,10],[3],[3],[2],[2]]]);
+  for(const first of [8,9,10])for(const second of [8,9,10])verify('upper-bb-cl',[first,second,3,3,2,2],[1]);
+  verify('upper-bb-cl',[3,2,10,3,8,2],[1]);
+  for(const types of [[8,9,3,4,2,2],[8,9,3,3,2,3],[8,11,3,3,2,2],
+    [8,9,10,3,2,2],[8,9,3,3,2],[8,9,3,3,2,2,2]])verify('upper-bb-cl',types);
   for(const trio of [[5,5,5],[5,5,6],[5,6,6],[6,6,6]])verify('upper-ca',[...trio,3,2,2],[1]);
   verify('upper-ca',[5,6,4,3,2,2]);
   for(const type of [4,5,6]){

@@ -2348,6 +2348,18 @@
   },
   {
     "catalog": "5-1",
+    "id": "5-1-upper-bb-cl",
+    "types": [8, 10, 3, 3, 2, 2],
+    "names": {},
+    "speed": "fast",
+    "los": 100,
+    "radars": 0,
+    "drums": 0,
+    "probability": 1,
+    "paths": [["B", "C", "F", "J"]]
+  },
+  {
+    "catalog": "5-1",
     "id": "5-1-04",
     "types": [
       7,

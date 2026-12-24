@@ -52,7 +52,7 @@ test('reviewed groups preserve every original guide, complete journey set, strat
       }
     }
   }
-  assert.deepEqual([main,sets],[185,95]);
+  assert.deepEqual([main,sets],[186,95]);
 });
 
 test('first appearance orders groups and their original members, even with non-adjacent or filtered keys',()=>{
@@ -73,7 +73,7 @@ test('only reviewed play styles share a group, not a path label, a special ship 
   const grouped=(area,phase)=>ids(P.groupOptions(guides(area,phase)).filter(group=>group.length>1));
   assert.deepEqual(grouped('4-1'),[['4-1-01','4-1-02'],['4-1-04','4-1-07']]);
   assert.deepEqual(ids(P.groupOptions(guides('5-1'))),[
-    ['5-1-02','5-1-01','5-1-04','5-1-upper-ca','5-1-upper-clt'],
+    ['5-1-02','5-1-01','5-1-upper-bb-cl','5-1-04','5-1-upper-ca','5-1-upper-clt'],
     ['5-1-heavy-dd','5-1-heavy-ca','5-1-heavy-ca-fast','5-1-heavy-cvl']
   ]);
   assert.deepEqual(grouped('6-3'),[['6-3-01','6-3-training'],['6-3-03','6-3-04','6-3-cruisers']]);

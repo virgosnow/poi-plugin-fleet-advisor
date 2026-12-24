@@ -8961,6 +8961,26 @@
           "key": "guide:5-1-01"
         },
         {
+          "id": "5-1-upper-bb-cl",
+          "name": "上路双战双轻巡流",
+          "nodes": ["B", "C", "F", "J"],
+          "paths": [["B", "C", "F", "J"]],
+          "pathLabel": "B→C→F→J",
+          "templates": [[[8, 9, 10], [8, 9, 10], [3], [3], [2], [2]]],
+          "fleetRequirement": {
+            "all": [
+              {"shipCount": {"exact": 6}},
+              {"count": {"stypes": [8, 9, 10], "exact": 2}},
+              {"count": {"stypes": [3], "exact": 2}},
+              {"count": {"stypes": [2], "exact": 2}}
+            ]
+          },
+          "summary": "双战舰、双轻巡与双驱逐走上路；实际制空取决于装备和道中损耗。",
+          "priority": "优先",
+          "groupKey": "guide:5-1-02",
+          "key": "guide:5-1-upper-bb-cl"
+        },
+        {
           "id": "5-1-04",
           "name": "上路轻母流",
           "nodes": [
