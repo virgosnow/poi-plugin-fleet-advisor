@@ -141,6 +141,24 @@ function equipmentGroups(store,items){
     return [...groups.entries()];
   });
 }
+// The inventory already reflects borrowing settings. Only within that exact
+// pool and snapshot can different outfits reuse a ship's legal copies per slot.
+function legalGroups(store,shipId,items,slot){
+  const cache=snapshotMemo(store,'combatValue.legalGroups',items,()=>new Map());
+  const key=JSON.stringify([shipId,slot]);
+  if(cache.has(key))return cache.get(key);
+  const legal=[];
+  for(const [group,members] of equipmentGroups(store,items)){
+    const item=members[0];
+    let eligible=false,borrow=false;
+    try{eligible=canEquip(store,shipId,item.id,slot);borrow=eligible&&acceptsOtherSlot(store,shipId,item.id,slot);}catch(_){/* Missing legality data is never accepted. */}
+    if(!eligible)continue;
+    const copies=borrow?members:members.filter(i=>!i.sourceShipId||i.sourceShipId===shipId);
+    if(copies.length)legal.push({group,item,copies});
+  }
+  if(cache.size>=2048)cache.delete(cache.keys().next().value);
+  cache.set(key,legal);return legal;
+}
 function prepareLoadoutScores(store){
   return calculationContext('loadoutScores',store,()=>
     calculationTable('loadoutScores',[store.const.$ships,store.const.$equips],4096));
@@ -173,30 +191,23 @@ function rankEquipment(store,entry,items,slot,options){
   const key=JSON.stringify([entry.id,slot,options,roles,contextualSlots,contextualEx]);
   if(cache.has(key)){perf.count('loadout.rank.hit');return cache.get(key);}
   perf.count('loadout.rank.build');
-  const scores=new Map(),legal=[];
+  const ranked=[];
   const table=prepareLoadoutScores(store);
   const context=scoreKey(store,entry,contextualSlots,contextualEx,slot,options,roles);
   const values=table?table.lookup(context)||{}:snapshotMemo(store,'combatValue.scores',context,()=>({}));
   let changed=false;
-  for(const [group,members] of equipmentGroups(store,items)){
-    const item=members[0];
+  for(const {group,item,copies} of legalGroups(store,entry.id,items,slot)){
     if(options.oneOne&&rawAttack(item.master)<=0)continue;
-    let eligible=false,borrow=false;
-    try{eligible=canEquip(store,entry.id,item.id,slot);borrow=eligible&&acceptsOtherSlot(store,entry.id,item.id,slot);}catch(_){/* Missing legality data is never accepted. */}
-    if(!eligible)continue;
     let score=values[group];
     if(score===undefined){
       score=equipmentValue(store,entry,item,slot,options,roles);
       if(Number.isFinite(score)){values[group]=score;changed=true;}
     }
-    for(const member of members){
-      if(member.sourceShipId&&member.sourceShipId!==entry.id&&!borrow)continue;
-      legal.push(member);scores.set(member.id,score);
-    }
+    if(options.auxiliary&&!(score>0))continue;
+    for(const copy of copies)ranked.push({copy,score});
   }
   if(table&&changed)table.put(context,values);
-  const result=legal.filter(i=>!options.auxiliary||scores.get(i.id)>0)
-    .sort((a,b)=>scores.get(b.id)-scores.get(a.id)||a.id-b.id);
+  const result=ranked.sort((a,b)=>b.score-a.score||a.copy.id-b.copy.id).map(row=>row.copy);
   if(cache.size>=2048)cache.delete(cache.keys().next().value);cache.set(key,result);return result;
   }finally{perf.end(timing);}
 }
@@ -208,4 +219,4 @@ function gunFit(store,entry){
 // chance has a cap, while a large negative fit penalty must remain visible.
 // This is a ranking proxy, not a prediction of the actual hit rate.
 const accuracyScore=(accuracy,fit=0)=>Math.max(-30,Math.min(12,accuracy+fit))*1.5;
-module.exports={targetFor,blueStats,plannedStats,airExposure,losNeeded,antiAirScore,equipmentValue,rankGuns,rankEquipment,prepareLoadoutScores,gunFit,accuracyScore};
+module.exports={targetFor,blueStats,plannedStats,airExposure,losNeeded,antiAirScore,equipmentValue,legalGroups,rankGuns,rankEquipment,prepareLoadoutScores,gunFit,accuracyScore};

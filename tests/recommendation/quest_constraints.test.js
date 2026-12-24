@@ -338,6 +338,20 @@ test('6-5 B182 finds the lower route with Yamato Heavy even when two carriers ar
   assert(satisfiesQuests(store,row.scheme,questRequirements(['B182'])));
 });
 
+// Both screening and the matched eight-seed review need the same synthetic
+// outcomes. Leave the separate final Boss simulation on its real evaluator.
+function mockFleetReview(t,assess){
+  const combat=require('../../src/application/combat_assessment'),series=combat.assessVictorySeeds;
+  t.mock.method(combat,'assessCombat',assess);
+  const review=t.mock.method(combat,'assessVictorySeeds',(input,seeds,options)=>{
+    if(!options?.comparison)return series(input,seeds,options);
+    assert.equal(input.samples,64);assert.equal(input.timeBudgetMs,1200);
+    assert.deepEqual(seeds,Array.from({length:8},(_,i)=>Math.imul(i+1,0x9e3779b1)>>>0));
+    return seeds.map(seed=>assess({...input,seed}));
+  });
+  t.after(()=>assert(review.mock.calls.some(call=>call.arguments[2]?.comparison)));
+}
+
 test('6-5 B143 compares the fitted Musashi/Suzuya and light cruiser fleets by S wins per departure',t=>{
   const store=adaptiveYamatoStore();
   for(const [id,name,stype] of [[7,'鈴谷改二',6],[8,'矢矧改二乙',3]]){
@@ -347,7 +361,7 @@ test('6-5 B143 compares the fitted Musashi/Suzuya and light cruiser fleets by S 
   const args={area:'6-5',fleet:1,questCodes:['B143'],airGoal:'superiority',
     automaticFilters:{minLevel:0,excludeUnremodeled:false,excludeFatigued:false}};
   const seen=new Map();
-  t.mock.method(require('../../src/application/combat_assessment'),'assessCombat',({report,option,samples})=>{
+  mockFleetReview(t,({report,option,samples})=>{
     assert.equal(option.key,'guide:6-5-06');
     assert(satisfiesQuests(store,report.scheme,questRequirements(args.questCodes)));
     const ids=report.scheme.ships.map(ship=>ship.id);
@@ -381,7 +395,7 @@ test('4-4 S-rank task compares free escorts while preserving the carrier flagshi
     store.info.ships[id]={...store.info.ships[3],api_id:id,api_ship_id:id};
   }
   const escorts=new Set();
-  t.mock.method(require('../../src/application/combat_assessment'),'assessCombat',({report,option,samples})=>{
+  mockFleetReview(t,({report,option,samples})=>{
     assert.equal(report.scheme.ships[0].id,4);assert.equal(option.nodes.at(-1),'K');
     const escort=report.scheme.ships.find(s=>s.id===7||s.id===8).id;escorts.add(escort);
     return {status:'estimated',path:option.nodes,diagnostics:{journeys:{samples,completed:48},

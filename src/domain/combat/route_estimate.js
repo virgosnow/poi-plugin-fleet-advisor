@@ -22,7 +22,12 @@ const {buildGroundAttack}=require('./combat_ground');
 const {flags:groundFlags}=require('./installation_attack');
 const {fromRatio}=require('./combat_balance');
 const {SCREEN,COMPARISON,FINAL,EXTENDED}=require('./forecast_samples');
-const {routeAirReference,withLandBases,estimateRouteAir}=require('../routes/route_air');
+const routeAir=require('../routes/route_air');
+const {routeAirReference,withLandBases,estimateRouteAir}=routeAir;
+const fleetDefense=require('./fleet_air_defense');
+const enemyDay=require('./enemy_air_combat');
+const enemyPlanes=require('./enemy_land_air');
+const modifiers=require('./land_base_target_modifiers');
 const {advanceSupply,createSupplyTracker}=require('./route_supply');
 const {advanceMorale}=require('./route_morale');
 const LIMITS=Object.freeze({paths:8,battlesPerPath:16,samples:SCREEN,timeMs:50});
@@ -171,6 +176,9 @@ function groundReferenceSlots(store,entry,loss){
     const type=Number(equip?.api_type?.[2]);
     if(![6,7,8,9,10,11,25,26,41,45,56,57,58,59].includes(type)||
       ![7,8,11,45,57,58].includes(type)&&!groundFlags(equip).length)continue;
+    // prepareFor retains confirmed empty departure slots even when the
+    // node's interception estimate is unavailable. No other count is trusted.
+    if(loss?.slots?.[slot]===0){slots[slot]=0;continue;}
     const capacity=master?.api_maxeq?.[slot],value=slots[slot];
     if(!Number.isInteger(capacity)||capacity<0)continue;
     if(value===undefined&&capacity>0){slots[slot]=Math.round(capacity/2);assumed=true;}
@@ -187,7 +195,8 @@ function preflightAlternatives(nodes,prepare,checkTime=()=>false){
   for(const node of nodes)for(const formation of node.formations){
     if(checkTime())return {status:'unknown',reasonCode:'timeBudgetExceeded',reason:'战力计算超过时间预算'};
     const result=prepare(node,formation);
-    if(result.reason)return {status:'unknown',reason:`${node.id} 点：${result.reason}`};
+    if(result.reason)return {status:'unknown',reason:`${node.id} 点：${result.reason}`,
+      ...(result.reasonCode?{reasonCode:result.reasonCode}:{})};
   }
   return {status:'known'};
 }
@@ -381,6 +390,18 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   observation.route=()=>null;
   const enemyAirCache=new Map(),nodeInputs=new Map(),preparations=new Map(),preflightAssumptions=new Set();
   let landEnemyIndex=null;
+  // Enemy alternatives at the same node use the same friendly aircraft
+  // estimates. Formation comparisons must still get their own AA defense.
+  const defenses=new Map();
+  function defenseFor(node,pathIndex,formation){
+    const key=`${pathIndex}:${node.id}:${formation}`;
+    if(!defenses.has(key)){
+      const steps=[1,...(node.kind==='aerialCombat'?[2]:[])].map(round=>
+        airEstimate?.paths?.[pathIndex]?.steps?.find(row=>row.node===node.id&&row.round===round));
+      defenses.set(key,fleetDefense.prepare(store,projected,formation,steps));
+    }
+    return defenses.get(key);
+  }
   // The same enemy aircraft data occurs in many formations and branches.
   // Reuse its pure reading while retaining per-path friendly plane losses.
   const enemyAirFor=(node,enemy)=>{
@@ -392,7 +413,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     let byFormation=preparations.get(`${pathIndex}:${node.id}`);
     if(!byFormation){byFormation=new Map();preparations.set(`${pathIndex}:${node.id}`,byFormation);}
     if(byFormation.has(formation))return byFormation.get(formation);
-    const fail=reason=>{const result={reason};byFormation.set(formation,result);return result;};
+    const fail=(reason,reasonCode)=>{const result={reason,reasonCode};byFormation.set(formation,result);return result;};
     const key=`${pathIndex}:${node.id}`;let inputs=nodeInputs.get(key);
     if(!inputs){
       const pathAir=airEstimate?.paths?.[pathIndex],step=pathAir?.steps?.find(row=>row.node===node.id&&row.round===1);
@@ -464,20 +485,16 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     // enemy FP is not the air power of the sampled fleet after base strikes.
     const friendlyDay=!combined&&ownDay?.some(Boolean)&&allEnemies.some(e=>e.kind==='surface');
     let formationSlots;
-    const enemyDay=require('./enemy_air_combat');
     if(node.kind==='battle'&&(friendlyDay||allEnemies.some(enemy=>enemyDay.enemyCapability(enemy.apiId)!==false))){
-      const model=require('./enemy_land_air');
-      if(!landEnemyIndex)landEnemyIndex=model.equipmentIndex(store);
-      formationSlots=model.formationSlots({enemyShips:formation.ships,escortFleet:{enemyShips:formation.escort}},landEnemyIndex);
+      if(!landEnemyIndex)landEnemyIndex=enemyPlanes.equipmentIndex(store);
+      formationSlots=enemyPlanes.formationSlots({enemyShips:formation.ships,escortFleet:{enemyShips:formation.escort}},landEnemyIndex);
       if(formationSlots&&Number.isFinite(step?.before?.min)&&Number.isFinite(step?.before?.max)){
         prep.enemyDay={slots:formationSlots,ownAir:(step.before.min+step.before.max)/2};
         if(friendlyDay)prep.ownDay=ownDay;
       }else if(friendlyDay)preflightAssumptions.add(`${node.id} 点：敌我制空资料不足，未计我方弹着及战爆联合`);
     }
     if(prep.status!=='unknown'&&node.kind!=='nightBattle'&&launchingEnemyAir.some(r=>r.attacks?.length)){
-      const steps=[1,...(node.kind==='aerialCombat'?[2]:[])].map(round=>
-        airEstimate?.paths?.[pathIndex]?.steps?.find(row=>row.node===node.id&&row.round===round));
-      prep.fleetAirDefense=require('./fleet_air_defense').prepare(store,projected,prep.ownFormation,steps);
+      prep.fleetAirDefense=defenseFor(node,pathIndex,prep.ownFormation);
       for(const reason of prep.fleetAirDefense.reasons)preflightAssumptions.add(`${node.id} 点：${reason}`);
     }
     if(includeNight||node.kind==='nightBattle'){
@@ -488,19 +505,20 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
         preflightAssumptions.add(`${node.id} 点：夜间接触条件或制空状态待确认，未计入`);
     }
     if(prep.status==='unknown')return fail('战斗资料不足');
-    const enemyReference=reference.nodes.find(row=>row.id===node.id);
-    const base=landBase.prepare(store,landBases,{area:profile.area,nodeId:node.id,nodeKind:node.kind,
-      enemyAirPower:enemyReference?.enemyAirPower??enemyReference?.upperBound});
+    if(!inputs.base){
+      const enemyReference=reference.nodes.find(row=>row.id===node.id);
+      inputs.base=landBase.prepare(store,landBases,{area:profile.area,nodeId:node.id,nodeKind:node.kind,
+        enemyAirPower:enemyReference?.enemyAirPower??enemyReference?.upperBound});
+    }
+    const base=inputs.base;
     if(base.status==='unknown')return fail(base.reasons.join('；')||'基地航空队资料不足');
     if(base.waves.length){
-      const enemy=require('./enemy_land_air');
-      if(!landEnemyIndex)landEnemyIndex=enemy.equipmentIndex(store);
-      const enemySlots=formationSlots??enemy.formationSlots({enemyShips:formation.ships,escortFleet:{enemyShips:formation.escort}},landEnemyIndex);
+      if(!landEnemyIndex)landEnemyIndex=enemyPlanes.equipmentIndex(store);
+      const enemySlots=formationSlots??enemyPlanes.formationSlots({enemyShips:formation.ships,escortFleet:{enemyShips:formation.escort}},landEnemyIndex);
       if(!enemySlots)return fail('基地航空战敌机逐槽资料待确认');
-      const antiAir=require('../routes/route_air').antiAirEnvelope([{enemyShips:formation.ships,
+      const antiAir=routeAir.antiAirEnvelope([{enemyShips:formation.ships,
         escortFleet:{enemyShips:formation.escort},formation:formation.formation}]);
       prep.landBase={...base,enemySlots,antiAir};
-      const modifiers=require('./land_base_target_modifiers');
       const special=allEnemies.map(enemy=>modifiers.forTarget(enemy.apiId,enemy.kind==='installation')).filter(Boolean);
       if(special.length&&base.waves.some(wave=>wave.slots.some(slot=>landBase.surfaceAttack.has(slot.type)))){
         preflightAssumptions.add(`${node.id} 点：基地航空敌舰特效按英文 Wiki 两档倍率抽样；未确认的概率按等概率参考`);
@@ -511,7 +529,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     }
     for(const reason of base.reasons)preflightAssumptions.add(`${node.id} 点：${reason}`);
     if(prep.blockingReasonCodes?.length)
-      return fail(prep.reasons.join('；'));
+      return fail(prep.reasons.join('；'),prep.blockingReasonCodes[0]);
     // Unknown opening torpedoes on unusual enemies must not be hidden by an
     // alternative with a higher static score. Ordinary ship assumptions remain
     // unchanged; these three families have recorded special opening attacks.
@@ -571,11 +589,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
             const candidate={...original,ownFormation,formationCompared:true,
               reasons:original.reasons.filter(r=>!r.startsWith('己方阵形尚未选择')),
               assumptions:original.assumptions.filter(r=>!r.startsWith('己方阵形尚未选择'))};
-            if(original.fleetAirDefense){
-              const steps=[1,...(node.kind==='aerialCombat'?[2]:[])].map(round=>
-                airEstimate?.paths?.[chosen.index]?.steps?.find(row=>row.node===node.id&&row.round===round));
-              candidate.fleetAirDefense=require('./fleet_air_defense').prepare(store,projected,ownFormation,steps);
-            }
+            if(original.fleetAirDefense)candidate.fleetAirDefense=defenseFor(node,chosen.index,ownFormation);
             return candidate;
           }});
       }
@@ -594,11 +608,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
           if(prep.formationCompared||alternative.ownFormation!==prep.ownFormation){
             alternative={...alternative,ownFormation:prep.ownFormation,formationCompared:prep.formationCompared,
               special:alternative.special?.formation===prep.ownFormation?alternative.special:null};
-            if(alternative.fleetAirDefense){
-              const steps=[1,...(node.kind==='aerialCombat'?[2]:[])].map(round=>
-                airEstimate?.paths?.[chosen.index]?.steps?.find(row=>row.node===node.id&&row.round===round));
-              alternative.fleetAirDefense=require('./fleet_air_defense').prepare(store,projected,prep.ownFormation,steps);
-            }
+            if(alternative.fleetAirDefense)alternative.fleetAirDefense=defenseFor(node,chosen.index,prep.ownFormation);
           }
           alternatives.push({count:row.count,formation:row.formation,prep:alternative,enemies:value.allEnemies});
           for(const reason of alternative.reasons)warnings.add(`${id} 点：${reason}`);
@@ -656,13 +666,14 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
 // identical HP and special-use histories. Never share a step that can mutate
 // air-base counts. Keep observations and diagnostics private to each plan.
 function shareOpeningSteps(prefix,path,fleet,steps){
-  const key=path.join('>'),initial=fleet.map(s=>[s.initialHp,s.condition]);
+  const key=path.join('>'),initial=fleet.map(s=>[s.id,s.hp,s.initialHp,s.condition]);
   if(!prefix.has(key))prefix.set(key,{initial,nodes:[]});
   const chain=prefix.get(key);
   if(!isDeepStrictEqual(initial,chain.initial))return;
   for(const [i,step] of steps.entries()){
     if(step.target||step.prep.landBase?.waves?.length||step.alternatives.some(v=>v.prep.landBase?.waves?.length))break;
-    const inputs=[step.id,step.smoke,step.ammo,step.fuelByShip,step.distribution,step.prep,step.alternatives.map(v=>v.prep)];
+    const inputs=[step.id,step.smoke,step.ammo,step.supplyBefore,step.fuelByShip,step.distribution,step.prep,
+      step.alternatives.map(v=>[v.formation,v.prep])];
     const entry=chain.nodes[i]??={inputs,results:new Map()};
     if(entry.inputs!==inputs&&!isDeepStrictEqual(entry.inputs,inputs))break;
     step.shared=entry.results;

@@ -11,6 +11,62 @@ const {availableEquipment}=require('../../src/recommendation/loadout/loadout_pol
 const {evaluateSearchRoute}=require('../../src/domain/routes/normal_routes');
 const {recommendNormalFleet,recommendNormalEquipment}=require('../../src/recommendation/normal');
 
+test('mixed S-rank searches keep a carrier and light cruiser lane without narrowing the actual guide',()=>{
+  const {carrierEscort,escortLane}=require('../../src/recommendation/loadout/boss_asw');
+  const option=searchGroups(plans.recommendedOptions('7-4').filter(o=>!o.fallback))[0].search;
+  const profile=previewForMap('7-4',{paths:[option.nodes],encounterStage:'before'});
+  const goal=objective([],'7-4',null,'P'),before=structuredClone(option);
+  const lane=escortLane({},profile,option,goal);
+  assert(lane);assert.notEqual(lane.key,option.key);
+  const fleet=type=>[10,7,type,1,2,2].map(stype=>({stype}));
+  for(const type of [3,4,5,6,21]){
+    const ships=fleet(type);
+    assert(plans.fleetRequirementAssessment({ships},option).eligible);
+    assert.equal(plans.fleetRequirementAssessment({ships},lane).eligible,type===3);
+    assert.equal(carrierEscort(ships),type===3);
+  }
+  assert(!plans.fleetRequirementAssessment({ships:fleet(3).slice(1)},lane).eligible);
+  assert(!carrierEscort([{stype:3},{stype:11}]));
+  assert.equal(escortLane({},profile,option,{...goal,rank:'A'}),null);
+  assert.equal(escortLane({},profile,option,{...goal,destination:'J'}),null);
+  assert.equal(escortLane({},profile,{...option,templates:[[[7],[3]]]},goal),null);
+  assert.deepEqual(option,before);
+});
+
+test('7-4 refines the light cruiser twice alongside a stronger CAV, respecting held equipment',async()=>{
+  const store=require('../helpers/workbench_fixture')();
+  const types=[10,7,3,6,2,2,1,7,2,7];
+  for(const [i,type] of types.entries()){
+    const id=i+1,power=[85,30,50,95,42,40,20,32,90,33][i],slots=type===7?[20,15,10]:[0,0,0];
+    store.const.$ships[id]={...(store.const.$ships[id]||store.const.$ships[1]),api_id:id,api_name:'Test'+id,
+      api_stype:type,api_slot_num:3,api_maxeq:slots};
+    store.info.ships[id]={...(store.info.ships[id]||store.info.ships[1]),api_id:id,api_ship_id:id,api_onslot:slots,
+      api_slot:[-1,-1,-1],api_karyoku:[power,100],api_taisen:[type===6?0:90,100],api_sakuteki:[100,100],api_lv:id===2?99:id>=8?1:80};
+    store.const.$shipTypes[type]={api_equip_type:type===7?{6:1,7:1,8:1}:{1:1,12:1,14:1,15:1}};
+  }
+  for(const [id,type,stats] of [[500,1,{api_houg:5}],[580,14,{api_tais:12}],[581,15,{api_tais:15}],
+    [582,12,{api_houg:1,api_saku:5}],[583,6,{api_tyku:14}],[584,8,{api_raig:12,api_tais:6}]]){
+    store.const.$equips[id]={api_id:id,api_name:'gear'+id,api_type:[0,0,type,type],...stats};
+    for(let n=0;n<14;n++){
+      const instance=id*100+n;store.info.equips[instance]={api_id:instance,api_slotitem_id:id,api_level:0,api_alv:7};
+    }
+  }
+  const args={area:'7-4',routeKey:'guide:7-4-01',fixedShipIds:[1,7],heldSlots:[{id:1,pin:true,slots:[50000,-1,-1],keep:{0:true}}]};
+  const rounds=[],{recommendNormalFleetParallel}=require('../../src/recommendation/normal');
+  const result=await recommendNormalFleetParallel(store,args,(batch,local)=>{
+    if(batch.kind==='refinement')rounds.push(batch.items);
+    return local();
+  });
+  const includes=(trial,id)=>trial.base.scheme.ships.some(s=>s.id===id);
+  assert(rounds[0].some(t=>includes(t,3)&&t.ids.includes(2)&&!includes(t,2)));
+  assert(rounds[1].some(t=>includes(t,3)&&includes(t,2)));
+  assert(rounds[1].some(t=>includes(t,4)));
+  const [winner]=result.recommendations;
+  assert.equal(winner.routeKey,args.routeKey);
+  assert.equal(winner.scheme.ships[0].id,1);assert.equal(winner.scheme.ships[0].slots[0],50000);
+  assert(winner.scheme.ships.some(s=>s.id===7));
+});
+
 function setup(){
   const {store}=require('../helpers/air_support_fixture')();
   store.info.maps={55:{api_id:55,api_gauge_type:1,api_required_defeat_count:5,api_defeat_count:2}};

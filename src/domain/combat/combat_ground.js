@@ -5,6 +5,7 @@
 const {projectShip}=require('../fleet/fleet_metrics');
 const {equipmentEffects,carrierGroundState,groundBomber,routeGroundTargets,flags}=require('./installation_attack');
 const attack=require('./attack_power');
+const {surfaceModes}=require('./night_cutin');
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(e=>[e.apiId,e]));
 const CARRIERS=new Set([7,11,18]),SUBMARINES=new Set([13,14]);
 // Only aircraft that can change ground-attack eligibility or its multipliers
@@ -77,15 +78,28 @@ function buildGroundAttack(store,entry,enemy,{slotRemaining,nightCarrier}={}){
   const nightEligible=carrier&&!hybrid?(unableAtNight?false:null):true;
   if(nightEligible===null)reasons.push('空母夜间对地攻击条件待确认');
   if(carrierState==='unknown')uncertainAircraft('对地航空装备或载机数量待确认');
-  const mode=attack.groundNightMode(target);
-  // DD-specific night CI combinations may still use a main gun plus torpedo
-  // against land (with torpedo stat zero). The shared generic ground mode does
-  // not encode all those special modes or their activation precedence.
-  const specialKnown=!(stype===2&&target.items.some(e=>[1,2,3,38].includes(Number(e.type)))&&
-    target.items.some(e=>[5,32].includes(Number(e.type))));
+  let mode=attack.groundNightMode(target),specialKnown=true,singleOnly=false;
+  // Wiki 対地攻撃#AGBehavior: ignore torpedoes for generic CIs. A DD's
+  // gun/torpedo/surface-radar CI is an exception; failure leaves one gun,
+  // never a second generic gun/torpedo roll. Other combinations stay unknown.
+  if(stype===2){
+    const main=target.items.filter(e=>[1,2,3,38].includes(e.type)).length;
+    const torpedoes=target.items.filter(e=>[5,32].includes(e.type)).length;
+    if(main&&torpedoes){
+      specialKnown=false;
+      const unknownRadar=target.items.some(e=>[12,13,93].includes(e.type)&&!valid(e.master.api_saku));
+      if(main===1&&torpedoes===1&&!unknownRadar&&!target.items.some(e=>e.type===4)){
+        const modes=surfaceModes(target);
+        if(modes.length===1&&modes[0].id==='mainTorpedo')singleOnly=true;
+        if(modes.length===2&&modes[0].id==='mainTorpedoRadar'&&modes[1].id==='mainTorpedo'&&!modes[0].hitsUncertain){
+          mode=modes[0];specialKnown=true;
+        }
+      }
+    }
+  }
   return {status:reasons.length?'partial':'known',category,enemyId:enemy.apiId,shipId:entry.id,
     day:{eligible:dayEligible,effect:dayEffect,base:baseDay},
-    night:{eligible:nightEligible,effect:nightEffect,base:baseNight,mode,bare,torpedo,specialKnown},
+    night:{eligible:nightEligible,effect:nightEffect,base:baseNight,mode,bare,torpedo,specialKnown,singleOnly},
     target,aircraftUncertain,reasons:[...new Set(reasons)],
     assumptions:['普通命中参考，不包含敌装甲、命中率或战损','夜战特殊攻击的发动率需要另外判断',
       ...(depletedGroundBomb?['假设已全灭的对地舰爆爆装仍计入，实际效果尚未确认']:[])]};
@@ -115,6 +129,8 @@ function groundAttackPower(reading,{night=false,formation=1,damage=1,special=fal
   const base=night&&Number.isFinite(part.base?.value)?{...part.base,value:part.base.value+nightContact}:part.base;
   const power=attack.groundAttack(reading.target,part.effect,base,
     {night,multiplier:mode.multiplier,formation:formation*damage,groundBomber});
-  return !valid(power)?{status:'unknown',power:null,hits:null}:{status:'known',power,hits:mode.hits};
+  if(!valid(power))return {status:'unknown',power:null,hits:null};
+  if(mode.id==='mainTorpedoRadar'&&mode.hits==='1–2')return {status:'known',power,hits:1,variableHits:true};
+  return {status:'known',power,hits:mode.hits};
 }
 module.exports={targetClass,buildGroundAttack,groundAttackPower};

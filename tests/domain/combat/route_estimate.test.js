@@ -261,6 +261,24 @@ test('the same real 1-1 route distinguishes strong and weak synthetic fleets',()
   assert(strong.balance.ratio>weak.balance.ratio);
   assert(weak.reasons.some(reason=>reason.includes('不是实际通过率')));
 });
+test('enemy alternatives reuse friendly air defense and dispatch checks only within a node and evaluation',t=>{
+  const defense=require('../../../src/domain/combat/fleet_air_defense'),land=require('../../../src/domain/combat/land_base');
+  const aa=t.mock.method(defense,'prepare'),bases=t.mock.method(land,'prepare');
+  const f=transportFleet(),p=transportProfile('CHKMLIDN');
+  const {evaluateRouteSeeds}=require('../../../src/domain/combat/route_estimate');
+  const run=()=>evaluateRouteSeeds(f.store,f.scheme,p,{now:()=>0,samples:32},[7,13],{includeThreats:false});
+  const first=run();assert(first.every(r=>r.status==='estimated'));
+  const nodes=first[0].diagnostics.nodes;
+  assert.deepEqual(nodes.filter(n=>n.kind==='aerialCombat').map(n=>n.id),['L','D']);
+  assert.equal(bases.mock.callCount(),nodes.length);
+  // With no friendly planes both nodes have the same missing air-state
+  // inputs. They still need distinct records, each shared across six variants.
+  assert.equal(aa.mock.callCount(),2);
+  assert.notStrictEqual(aa.mock.calls[0].result,aa.mock.calls[1].result);
+  for(const call of aa.mock.calls)assert.equal(call.arguments[3].length,2);
+  assert.deepEqual(run(),first);
+  assert.equal(aa.mock.callCount(),4);assert.equal(bases.mock.callCount(),nodes.length*2);
+});
 test('land-base waves affect only their assigned reachable node, and other maps are unchanged',()=>{
   const f=fixture({fire:15,torpedo:10,armor:5,hp:20});
   f.store.const.$equips[901]={api_id:901,api_name:'一式陸攻',api_type:[0,0,47],api_tyku:3,api_raig:10,api_baku:8,api_tais:0,api_distance:8};
@@ -834,6 +852,12 @@ test('ground aircraft reference preserves confirmed depletion and flags assumed 
     {slots:{0:5,1:0,2:0},assumed:true});
   assert.deepEqual(groundReferenceSlots(f.store,entry,{status:'estimated',slots:{0:[1,10],1:0,2:0}}),
     {slots:{0:[1,10],1:0,2:0},assumed:false});
+  // Unknown interception cannot replenish an empty departure slot. Only the
+  // other slot needs the midpoint fallback, not an unverified positive count.
+  assert.deepEqual(groundReferenceSlots(f.store,entry,{status:'unknown',slots:{0:0,1:4}}),
+    {slots:{0:0,1:2},assumed:true});
+  assert.deepEqual(groundReferenceSlots(f.store,entry,{status:'unknown',slots:{0:0,1:0}}),
+    {slots:{0:0,1:0},assumed:false});
 });
 test('time budget exhaustion and an unverified path cannot generate a grade',()=>{
   const f=fixture(),p=profile('1-1','雷巡流');let clock=0;
