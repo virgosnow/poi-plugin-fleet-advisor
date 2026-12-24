@@ -287,16 +287,24 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
   // Allocate scarce auxiliary permissions first (e.g. Yubari's fifth slot),
   // across the whole fleet. A flexible earlier slot must not consume the only
   // radar another slot accepts while a large radar remains unused.
-  const auxiliary=pool.auxiliary.filter(i=>area==='1-1'?attackValue(i.master)>0:
-    attackValue(i.master)+Number(i.master.api_souk||0)+Number(i.master.api_houk||0)+Number(i.master.api_saku||0)>0);
   const legal=(entry,k,item)=>{try{return canEquip(store,entry.id,item.id,k)&&
     (!item.sourceShipId||item.sourceShipId===entry.id||acceptsOtherSlot(store,entry.id,item.id,k));}catch(_){return false;}};
   const pending=entries.flatMap(entry=>entry.slots.map((id,k)=>({entry,id,k})).concat(
     store.info.ships[entry.id].api_slot_ex!==0?[{entry,id:entry.ex,k:'ex'}]:[]))
-    .filter(p=>p.id<=0&&!locks.get(p.entry.id)?.[p.k])
-    .map(p=>({...p,options:auxiliary.filter(i=>!used.has(i.id)&&legal(p.entry,p.k,i))}));
+    .filter(p=>p.id<=0&&!locks.get(p.entry.id)?.[p.k]);
+  // Count scarce options independently of the outfit score. Keep each stable
+  // sort: when counts converge, the previous round's order breaks the tie.
+  for(const p of pending){
+    p.options=new Set();
+    for(const {item,copies} of combatValue.legalGroups(store,p.entry.id,pool.auxiliary,p.k)){
+      const m=item.master,attack=attackValue(m);
+      const merit=area==='1-1'?attack:attack+Number(m.api_souk||0)+Number(m.api_houk||0)+Number(m.api_saku||0);
+      if(!(merit>0))continue;
+      for(const copy of copies)if(!used.has(copy.id))p.options.add(copy.id);
+    }
+  }
   while(pending.length){
-    pending.sort((a,b)=>a.options.filter(i=>!used.has(i.id)).length-b.options.filter(i=>!used.has(i.id)).length);
+    pending.sort((a,b)=>a.options.size-b.options.size);
     const p=pending.shift(),ranked=combatValue.rankEquipment(store,p.entry,pool.auxiliary,p.k,
       {air:airDemand,los:losDemand,asw:asw&&escorts.has(p.entry.id),auxiliary:true,oneOne:area==='1-1'});
     const preferRadar=area==='practice'&&!pureAsw&&!daySpotting&&hasSpottingGuns(store,p.entry)&&
@@ -305,6 +313,7 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
     const chosen=radar||ranked.find(i=>!used.has(i.id));
     if(!chosen)continue;
     if(p.k==='ex')p.entry.ex=chosen.id;else p.entry.slots[p.k]=chosen.id;used.add(chosen.id);
+    for(const other of pending)other.options.delete(chosen.id);
   }
   // Compare additional dive bombers against auto-filled radars using the
   // existing route loss envelope. Do not replace a pre-existing/held item or

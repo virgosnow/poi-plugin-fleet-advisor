@@ -240,7 +240,7 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
         for(const assumption of reading?.assumptions||[])if(assumption.startsWith('假设'))reasons.add(assumption);
         const phases=kind==='nightBattle'?[true]:includeNight?[false,true]:[false];
         if(!reading||phases.some(night=>groundAttackPower(reading,{night}).status==='unknown'||
-          night&&allies[i].nightModes?.length&&groundAttackPower(reading,{night:true,special:true}).status==='unknown'))incomplete=true;
+          night&&!reading.night?.singleOnly&&allies[i].nightModes?.length&&groundAttackPower(reading,{night:true,special:true}).status==='unknown'))incomplete=true;
       }
     }
     if(incomplete)block('groundAttackUnknown','陆上目标的装备特效或攻击资格待确认');
@@ -254,7 +254,8 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
     reasons.add(includeNight?'敌联合舰队夜战去向为参考规则':'敌联合舰队夜战未启用');
     if(allies.some(s=>s.hasAircraft))reasons.add('敌联合舰队航空修正按参考值估算');
   }
-  if(allies.some(s=>s.submarine)){
+  // Neither air-only kind reaches the shelling or night ASW turns.
+  if(kind!=='aerialRaid'&&kind!=='aerialCombat'&&allies.some(s=>s.submarine)){
     const readings=foes.flatMap(s=>[
       ...(kind!=='nightBattle'&&s.aswCapable?[s.enemyAsw]:[]),
       ...((kind==='nightBattle'||includeNight)&&s.nightAswCapable?[s.nightAsw]:[])]);
@@ -306,7 +307,7 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
     enemyMain:foes.slice(0,mainCount),enemyEscort:foes.slice(mainCount),ownFormation:own,enemyFormation:enemy,special:specialEnabled?special:null,area,nodeId,
     ownAir,ownAirSecond,enemyAir,ownSpotting,hitModel,reasons:[...reasons],blockingReasonCodes:[...blockingReasons],assumptions:['按出击前补给及当前耐久',
       ...(!ownFormation?[`己方阵形尚未选择，按${own==='lineAbreast'?'单横':'单纵'}阵参考`]:[]),
-      `未计支援、基地航空队与弹着观测${specialEnabled?'':'、特殊炮击'}`,
+      `未计支援、基地航空队${specialEnabled?'':'、特殊炮击'}；弹着观测仅在提供对应昼战条件时判定`,
       '固定参考命中与交战条件；仅作相对比较，不是实际胜率或撤退率','航空损耗区间取中间架数参考，不代表实际损耗概率',
       '同射程攻击顺序按等概率随机参考，实际可能存在偏差',
       '敌舰夜战发动与未确认机制为参考假设']};
@@ -541,7 +542,7 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
     if(target.s.installation&&attacker.side==='own'&&(phase==='shelling'||phase==='night')){
       const reading=attacker.ground?.[target.i],night=phase==='night';
       let special=false;
-      if(night&&attacker.nightModes?.length){
+      if(night&&!reading?.night?.singleOnly&&attacker.nightModes?.length){
         const mode=attacker.nightModes[0],fixed=attacker.nightFixed?.term;
         const rate=mode.coefficient&&FINITE(fixed)?clamp((fixed+(attacker.index===0?15:0))/mode.coefficient,0,1):mode.coefficient?.4:.7;
         special=rng()<rate;
@@ -551,7 +552,8 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
         nightContact:night?nightBonuses[attacker.side]||0:0});
       if(result.status==='blocked')return;
       if(result.status!=='known'){partial=true;return;}
-      p={power:result.power,hits:result.hits};
+      // Wiki 夜戦: Lv80+ DD-specific CI single/double ratio is estimated at 1:2.
+      p={power:result.power,hits:result.variableHits?1+Number(rng()<2/3):result.hits};
     }else{
       if(phase==='shelling'&&!target.s.submarine&&spotting?.length){
         for(const mode of spotting)if(FINITE(mode.chance)&&rng()<mode.chance){

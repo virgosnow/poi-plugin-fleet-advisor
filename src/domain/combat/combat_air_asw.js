@@ -66,8 +66,13 @@ const ENEMY_ASW=new Map([
   [1598,{base:98,gear:['5inch連装砲','5inch連装砲','高速深海魚雷']}],
   [1601,{base:98,gear:['6inch連装速射砲','6inch連装速射砲','水上レーダ― Mark.II','深海棲艦偵察機']}],
   [1602,{base:98,gear:['6inch連装速射砲','6inch連装速射砲','水上レーダ― Mark.II','深海棲艦偵察機']}],
+  [1622,{base:90,gear:['5inch連装砲','5inch連装砲','深海FCS+CIC'],equipment:20,
+    source:'https://en.kancollewiki.net/Destroyer_Ro-Class_Late_Model_Elite'}],
   [1653,{base:0,gear:['深海解放陸爆','深海解放陸爆','深海解放陸爆','深海解放陸爆'],airSlots:[[0,5],[1,5],[2,5],[3,5]]}],
   [1656,{base:0,gear:['深海解放陸爆Ace','深海解放陸爆','深海解放陸爆','深海解放陸爆'],airSlots:[[0,7],[1,5],[2,5],[3,5]]}],
+  // Unlike 1523, this Nu elite has aircraft capable of daytime ASW.
+  [1762,{base:0,gear:['深海猫艦戦','深海地獄艦爆','深海復讐艦攻'],airSlots:[[1,4],[2,5]],
+    source:'https://en.kancollewiki.net/Light_Carrier_Nu-Class_Elite'}],
   // https://en.kancollewiki.net/Supply_Depot_Princess_B
   [1922,{base:0,gear:['深海解放陸爆Ace','深海解放陸爆','深海解放陸爆','深海解放陸爆'],airSlots:[[0,7],[1,5],[2,5],[3,5]]}],
   [1925,{base:0,gear:['深海解放陸爆Ace','深海解放陸爆Ace','深海解放陸爆','深海解放陸爆'],airSlots:[[0,7],[1,7],[2,5],[3,5]]}],
@@ -391,7 +396,7 @@ function enemyAswPower(enemy,{phase='shelling',slotRemaining,nightStart}={}){
   if(phase==='openingAsw'||rule.unavailable)
     return {status:'known',eligible:false,powerMin:0,powerMax:0,reasons:[]};
   if(rule.airSlots){
-    // Ordinary Nu flagship cannot conduct night ASW. Daytime aircraft ASW
+    // These aircraft-only variants cannot conduct night ASW. Daytime ASW
     // requires at least one bomber alive, and slot losses change its gear
     // ASW contribution; preserve a range instead of assuming full aircraft.
     if(phase==='night')return {status:'known',eligible:false,powerMin:0,powerMax:0,reasons:[]};
@@ -405,7 +410,7 @@ function enemyAswPower(enemy,{phase='shelling',slotRemaining,nightStart}={}){
       powerMin:minimum>0?2*Math.sqrt(rule.base)+1.5*minimum+8:0,
       powerMax:2*Math.sqrt(rule.base)+1.5*maximum+8,
       referencePower:reference>0?2*Math.sqrt(rule.base)+1.5*reference+8:0,
-      reasons:uncertain?['敌机对潜按损耗范围中间架数参考']:[],source:'https://en.kancollewiki.net/Light_Carrier_Nu-Class'};
+      reasons:uncertain?['敌机对潜按损耗范围中间架数参考']:[],source:rule.source??'https://en.kancollewiki.net/Light_Carrier_Nu-Class'};
   }
   const base=2*Math.sqrt(rule.base)+1.5*(rule.equipment||0),synergy=rule.synergy||1;
   if(rule.airSlot===undefined){
@@ -416,7 +421,7 @@ function enemyAswPower(enemy,{phase='shelling',slotRemaining,nightStart}={}){
       source:'https://wikiwiki.jp/kancolle/対潜攻撃'};
     return {status:'known',eligible:true,powerMin:power,powerMax:power,reasons:[],
       ...(phase==='shelling'?{mode:'depth',smallSonar:smallSonar(master)}:{}),
-      source:'https://en.kancollewiki.net/Enemy/Common'};
+      source:rule.source??'https://en.kancollewiki.net/Enemy/Common'};
   }
   const slot=rule.airSlot,capacity=master.equipment[slot]?.slotCapacity,range=counts(capacity,slotRemaining,slot);
   // Enemy RE has intrinsic ASW and prioritizes submarines at night even after

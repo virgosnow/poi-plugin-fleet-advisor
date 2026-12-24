@@ -159,7 +159,7 @@ function sampleOutcome(d,basis,goal,samples=64){
   const rows=d.branches||[{path:basis.paths[0],weight:1,journeys:d.journeys,target:d.target}];
   if(!Array.isArray(rows)||rows.length!==basis.paths.length)return null;
   const expected=new Set(basis.paths.map(p=>p.join('>')));
-  let wins=0,arrivals=0,weight=0,unmatched=false;
+  let wins=0,arrivals=0,weight=0,unmatched=false,incomplete=false;
   for(const row of rows){
     if(!Array.isArray(row?.path))return null;
     const target=row.target,arrivalOnly=goal.rank==='arrival';
@@ -169,21 +169,23 @@ function sampleOutcome(d,basis,goal,samples=64){
       (arrivalOnly?row.path.at(-1):target?.id)!==goal.destination||
       !Number.isInteger(count)||!Number.isInteger(visits)||count<0||count>visits||
       visits>samples||!Number.isFinite(row.weight)||row.weight<=0)return null;
-    const probabilities=basis.probabilities||basis.economyProbabilities;
-    if(probabilities){
-      const probability=probabilities[row.path.join('>')];
+    const probabilities=basis.probabilities||basis.economyProbabilities||basis.encounterProbabilities;
+    if(probabilities||rows.length>1){
+      const probability=probabilities?.[row.path.join('>')];
       if(!Number.isFinite(probability)||Math.abs(row.weight-probability/basis.probability)>1e-8||
         row.probability!==undefined&&(!Number.isFinite(row.probability)||Math.abs(row.probability-probability)>1e-8)){
         if(basis.probabilities)return null;
-        unmatched=true; // Preserve the ordinary combat result, not an economic comparison.
+        if(basis.economyProbabilities)unmatched=true; // Keep ordinary scoring, not the economic comparison.
+        else incomplete=true; // No verified weights for a reusable prefix.
       }
     }
     wins+=row.weight*count;arrivals+=row.weight*visits;weight+=row.weight;
   }
   if(Math.abs(weight-1)>1e-8)return null;
   const pool=!unmatched&&goal.rank!=='arrival'&&encounters.read(rows,basis,samples);
+  if(!pool&&goal.rank!=='arrival'&&rows.some(row=>row.target?.encounters))incomplete=true;
   return {wins:wins*basis.probability,arrivals:arrivals*basis.probability,...(unmatched?{unmatched:true}:{}),
-    ...(pool?{encounters:pool}:{})};
+    ...(incomplete?{incomplete:true}:{}),...(pool?{encounters:pool}:{})};
 }
 
 // Each preset keeps a squadron on the objective. The other squadron may
@@ -213,13 +215,16 @@ function presetDispatches(option,paths,bases,risks,forward,samples){
   return options;
 }
 
-// Only numeric sums for an exact prefix of the deterministic seed series
-// survive a search. Allocation, route checks and plan validation still run.
-function victoryCache(store,option,goal){
-  const context=simulationCache(store,'landBaseVictory',4096);
+const victorySettings=Object.freeze({samples:64,timeBudgetMs:2500});
+// Only complete numerical prefixes survive a search. Allocation, route checks
+// and dispatch validation still run. The backing table versions code, enemy
+// data and masters; include the selected profile and actual ordered seeds too.
+function victoryCache(store,option,goal,proposal,seeds,settings){
+  const context=simulationCache(store,proposal?'landBaseVictory':'bossVictory',4096);
   if(!context)return null;
-  return {table:context.table,key:plan=>context.key(plan.report.scheme,plan.dispatch.bases,
-    ['encounters-v1',option,goal.rank,goal.destination,plan.report.route,plan.report.metrics,plan.basis])};
+  return {table:context.table,key:(plan,until)=>context.key(plan.report.scheme,plan.dispatch?.bases,
+    ['victory-v2',option,goal,plan.report.route,plan.report.metrics,plan.row.profile,plan.row.settingsKey,
+      plan.basis,victorySettings,settings,seeds.slice(0,until)])};
 }
 
 function prepareSupport(store,{report,option,routeNodes,bases}){
@@ -292,7 +297,6 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       seen.add(key);dispatches.push({...proposal,bases:variant});
     }
   }
-  const cache=proposal&&assess===assessCombat?victoryCache(store,option,goal):null;
   const plansByFit=new Map();
   function register({name,row}){
     const key=fitKey(row.scheme);
@@ -314,6 +318,8 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   }
   for(const candidate of candidates)register(candidate);
   const seeds=victorySeeds(Math.max(batches,dispatchReviewBatches));
+  const cache=assess===assessCombat?victoryCache(store,option,goal,proposal,seeds,
+    {batches,pilotBatches,dispatchReviewBatches,compareOrder,compareEconomy}):null;
   function* measure(plans,until,stage){
     plans=[...new Set(plans)];
     if(Number.isFinite(remaining)){
@@ -330,10 +336,10 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const inputs=[],items=[];
     for(const [index,plan] of plans.entries()){
       inputs.push({report:plan.report,basis:plan.basis,landBases:plan.dispatch?.bases});
-      if(cache&&plan.batches<until){
-        plan.cacheKey??=cache.key(plan)+(compareOrder?':paired-v1':'');
-        const saved=cache.table.lookup(plan.cacheKey+':'+until);
-        if(saved&&saved.wins>=0&&saved.wins<=saved.arrivals&&saved.arrivals<=64*until*plan.basis.probability+1e-8&&
+      if(cache&&plan.batches<until&&!plan.unmatched&&!plan.incomplete){
+        plan.cacheKey=cache.key(plan,until);
+        const saved=cache.table.lookup(plan.cacheKey);
+        if(saved&&saved.batches===until&&saved.wins>=0&&saved.wins<=saved.arrivals&&saved.arrivals<=64*until*plan.basis.probability+1e-8&&
           Number.isFinite(saved.wins)&&Number.isFinite(saved.arrivals)&&
           (!compareOrder||bossOrder.validSeries(saved,until,plan.basis.probability))&&
           (saved.encounters===null||encounters.summarize({...saved,basis:plan.basis,batches:until},goal.rank))){
@@ -354,15 +360,21 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       const suffix=Array.from({length:count},(_,i)=>readings?.[start+i]);start+=count;
       if(suffix.length!==count||suffix.some(r=>!Number.isFinite(r?.wins)||!Number.isFinite(r.arrivals)||
         r.wins<0||r.wins>r.arrivals||r.arrivals>64*plan.basis.probability+1e-8))continue;
-      plan.encounters=encounters.extend(plan,suffix);
+      const pool=encounters.extend(plan,suffix);
+      // Optional encounter evidence can be absent for a whole route. If it
+      // disappears mid-series, keep the ordinary score but don't persist it.
+      if(readings.length!==items.length||!pool&&(plan.encounters||suffix.some(r=>r.encounters)))plan.incomplete=true;
+      plan.encounters=pool;
       if(compareOrder)plan.series=(plan.series||[]).concat(suffix.map(r=>[r.wins,r.arrivals]));
       for(const reading of suffix){
         if(reading.unmatched)plan.unmatched=true;
+        if(reading.incomplete)plan.incomplete=true;
         plan.wins+=reading.wins;plan.arrivals+=reading.arrivals;
       }
       plan.batches=until;
-      if(cache&&!plan.unmatched)cache.table.put(plan.cacheKey+':'+until,
-        {wins:plan.wins,arrivals:plan.arrivals,encounters:plan.encounters,...(compareOrder?{series:plan.series}:{})});
+      if(cache&&!plan.unmatched&&!plan.incomplete&&(!pool||encounters.summarize(plan,goal.rank)))
+        cache.table.put(plan.cacheKey,{batches:until,wins:plan.wins,arrivals:plan.arrivals,encounters:pool,
+          ...(compareOrder?{series:plan.series}:{})});
     }
     return plans.filter(p=>p.batches===until);
   }
@@ -593,10 +605,14 @@ function runVictoryBatch(store,{kind,items,inputs,goal,option},assess,onProgress
       prefix=items.length<=64&&inputs[items[start]?.[0]]?.report===input.report?new Map():undefined;
       previous=input.report;
     }
-    const request={store,report:input.report,option:input.option??option,landBases:input.landBases,samples:64,timeBudgetMs:2500};
+    const request={store,report:input.report,option:input.option??option,landBases:input.landBases,...victorySettings};
     const readings=assess?seeds.map(seed=>assess({...request,seed})):assessVictorySeeds(request,seeds,{prefix});
     for(const reading of readings){
-      results.push(sampleOutcome(reading?.diagnostics,input.basis,input.goal??goal));
+      const outcome=sampleOutcome(reading?.diagnostics,input.basis,input.goal??goal);
+      // A timed-out refinement may still have usable fallback diagnostics.
+      // Carry this distinction through the worker boundary, not into the cache.
+      if(outcome&&(reading.refinementTimedOut||reading.status&&reading.status!=='estimated'))outcome.incomplete=true;
+      results.push(outcome);
       if(onProgress&&(results.length%interval===0||results.length===items.length))
         onProgress({stage:kind,completed:results.length,total:items.length});
     }

@@ -4,13 +4,13 @@ const perf=require('../../shared/performance_trace');
 const {parallelism}=require('../../config/computation_settings');
 const {Worker,isMainThread,parentPort,workerData}=require('worker_threads');
 const {withEquipmentIndexCache}=require('../../domain/fleet/equipment_planner');
-const {BatchReceiver}=require('./batch_transport');
+const {BatchReceiver,groupBossInputs}=require('./batch_transport');
 const v8=require('v8');
 
 // Leave CPU capacity for poi/game rendering. The coordinator only dispatches
 // while these workers run; dependent search stages still use one thread.
 
-if(!isMainThread&&workerData?.kind==='recommendation-batch'){
+function startBatchWorker(workerData,dispatch){
   const trace=workerData.diagnostics?new perf.PerformanceTrace(workerData.diagnostics):null;
   const {cacheDirectory,version,cacheMaxBytes}=workerData,indexes=new Map(),planningIndexes=new Map();
   const store=v8.deserialize(Buffer.from(workerData.snapshot));
@@ -25,7 +25,9 @@ if(!isMainThread&&workerData?.kind==='recommendation-batch'){
   const calculate=require('../../recommendation/index').recommendationBatch;
   const startupMs=trace?performance.now()-workerStarted:0;
   const receiver=new BatchReceiver();
-  parentPort.on('message',message=>{
+  const scope=fn=>run(()=>require('../../domain/routes/route_plans').withPlanningCache(()=>
+    withEquipmentIndexCache(store,fn,indexes),planningIndexes));
+  parentPort.on('message',async message=>{
     const {id}=message;
     try{
       const batch=receiver.read(message);
@@ -33,11 +35,13 @@ if(!isMainThread&&workerData?.kind==='recommendation-batch'){
       const compute=()=>{
         const token=perf.begin('batch.'+batch.kind);
         try{return batch.kind==='cache'?{equipment:cache?.equipmentEntries()||[],hulls:cache?.hullEntries()||[]}:
-          run(()=>require('../../domain/routes/route_plans').withPlanningCache(()=>
-            withEquipmentIndexCache(store,()=>calculate(store,batch),indexes),planningIndexes));}
+          scope(()=>calculate(store,batch));}
         finally{perf.end(token);}
       };
-      const result=trace?trace.run(compute):compute();
+      // Only an explicitly constructed worker can supply a dispatcher.
+      // Never keep a synchronous cache scope active across an await.
+      const normal=()=>trace?trace.run(compute):compute();
+      const result=dispatch?await dispatch(store,batch,normal,scope):normal();
       parentPort.postMessage({id,result,...trace?{computeMs:performance.now()-started,
         ...(batch.kind==='cache'?{profile:{...trace.snapshot(),startupMs,calculationStats:cache?.stats||{}}}:{})}:{}});
     }catch(e){parentPort.postMessage({id,error:{message:e.message,code:e.code,stack:e.stack}});}
@@ -83,7 +87,7 @@ class RecommendationPool {
     });
     this.workers.push(slot);return slot;
   }
-  execute(slot,batch,items=batch.items){
+  execute(slot,batch,items=batch.items,inputGroup){
     if(slot.failure)return Promise.reject(slot.failure);
     return new Promise((resolve,reject)=>{
       const id=++this.nextId;slot.pending={id,resolve,reject,...this.trace?
@@ -93,9 +97,10 @@ class RecommendationPool {
         if(slot.batch!==batch){
           slot.batch=batch;slot.batchId=++this.nextBatchId;
           const {items:unused,...common}=batch;header=common;
+          if(inputGroup)header.inputs=[];
           if(this.trace)perf.count('workers.header.sent');
         }else if(this.trace)perf.count('workers.header.reused');
-        slot.worker.postMessage({id,batchId:slot.batchId,...header?{header}:{},items});
+        slot.worker.postMessage({id,batchId:slot.batchId,...header?{header}:{},...inputGroup?{inputGroup}:{},items});
       }catch(e){slot.pending=null;reject(e);}
     });
   }
@@ -127,14 +132,20 @@ class RecommendationPool {
       fitting||batch.kind==='gear'?2:batch.kind==='seeds'?24:6,results=new Array(batch.items.length);
     let next=0,completed=0,lastReport=0;
     try{
+      const groups=victory&&batch.inputs?.length>1?groupBossInputs(batch,fleetKey):null;
       while(this.workers.length<count)this.spawn();
       await Promise.all(this.workers.slice(0,count).map(async slot=>{
+        const sent=groups?new Set():null;
         while(next<batch.items.length){
           const start=next,end=Math.min(start+chunkSize,batch.items.length);
           // Keep complete paired dispatches on one worker when they fit.
           // Long reviews still split into bounded units across workers.
+          let inputGroup;
           if(victory){
             const report=fleetKey(batch.items[start][0]);
+            if(sent&&!sent.has(report)){
+              inputGroup=groups.get(report);sent.add(report);
+            }
             next++;
             while(next<end&&fleetKey(batch.items[next][0])===report){
               const index=batch.items[next][0];
@@ -143,7 +154,7 @@ class RecommendationPool {
             }
           }else next=end;
           const items=batch.items.slice(start,next);
-          const rows=await this.execute(slot,batch,items);
+          const rows=await this.execute(slot,batch,items,inputGroup);
           for(let i=0;i<rows.length;i++)results[start+i]=rows[i];
           if(onProgress){
             completed+=items.length;
@@ -168,4 +179,5 @@ class RecommendationPool {
     for(const records of results){this.mergeEquipmentEntries?.(records.equipment);this.mergeHullEntries?.(records.hulls);}
   }
 }
-module.exports={RecommendationPool,parallelism};
+if(!isMainThread&&workerData?.kind==='recommendation-batch')startBatchWorker(workerData);
+module.exports={RecommendationPool,parallelism,startBatchWorker};

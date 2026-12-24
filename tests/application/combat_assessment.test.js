@@ -49,6 +49,18 @@ test('6-5 seed series shares battle preparation while preserving independent air
   assert.deepEqual(invalid.map(r=>r.status),seeds.map(()=>'unknown'));
 });
 
+test('without land bases the eight fleet-review seeds retain independent combat diagnostics',()=>{
+  const input={...require('../helpers/air_support_fixture')(),landBases:undefined,samples:64,timeBudgetMs:1200};
+  const seeds=Array.from({length:8},(_,i)=>Math.imul(i+1,0x9e3779b1)>>>0);
+  const reviews=assessVictorySeeds(input,seeds,{comparison:true});
+  assert.equal(reviews.length,seeds.length);
+  for(const [i,seed] of seeds.entries()){
+    const single=assessCombat({...input,seed,bypassCache:true});
+    assert.equal(reviews[i].status,'estimated');
+    assert.deepEqual(reviews[i].diagnostics,single.diagnostics);
+  }
+});
+
 test('an invalid inspected fleet is not reported as still calculating',()=>{
   const assess=createCombatAssessment({plans:{optionPaths:()=>[]},profileForRoute:()=>{},evaluate:()=>{}});
   const reading=assess({store:{},option:{key:'route'},report:{valid:false,scheme:{ships:[{id:1}]},error:'装备资料尚未同步'}});

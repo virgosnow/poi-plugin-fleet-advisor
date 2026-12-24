@@ -139,5 +139,21 @@ test('destroyer gun plus torpedo ground CI is not mistaken for the generic gun m
   const f=setup({stype:2,equipment:[{name:'测试主炮',type:1},{name:'测试鱼雷',type:5}]});
   const r=buildGroundAttack(f.store,f.entry,enemy(1587));
   assert.equal(groundAttackPower(r,{night:true}).status,'known');
+  assert.equal(r.night.singleOnly,true);
   assert.equal(groundAttackPower(r,{night:true,special:true}).status,'unknown');
+});
+test('a single DD main gun with a torpedo tests only the radar CI on land, without the torpedo stat',()=>{
+  const f=setup({stype:2,equipment:[{name:'测试主炮',type:1},{name:'测试鱼雷',type:5,torpedo:20},{name:'测试电探',type:12}]});
+  const ship=f.store.info.ships[1],radar=f.store.const.$equips[502];
+  const read=()=>buildGroundAttack(f.store,f.entry,enemy(1587));
+  ship.api_lv=79;radar.api_saku=4;
+  assert.equal(read().night.singleOnly,true);
+  radar.api_saku=5;
+  const ci=read();assert.equal(ci.night.mode.id,'mainTorpedoRadar');
+  assert.deepEqual(groundAttackPower(ci,{night:true}),{status:'known',power:25,hits:1});
+  assert.deepEqual(groundAttackPower(ci,{night:true,special:true}),{status:'known',power:32,hits:1});
+  ship.api_lv=80;ship.api_raisou=[999,999];
+  assert.deepEqual(groundAttackPower(read(),{night:true,special:true}),{status:'known',power:32,hits:1,variableHits:true});
+  delete ship.api_lv;
+  assert.equal(groundAttackPower(read(),{night:true,special:true}).status,'unknown');
 });

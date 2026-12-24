@@ -5,7 +5,9 @@ function collect(directory){
   for(const entry of fs.readdirSync(directory,{withFileTypes:true})){
     const file=path.join(directory,entry.name);
     if(entry.isDirectory()&&entry.name!=='fixtures')collect(file);
-    else if(entry.isFile()&&entry.name.endsWith('.test.js'))files.push(file);
+    // The child runs at root. Repeating the absolute prefix for every suite
+    // can exceed the Windows CreateProcess command-line limit.
+    else if(entry.isFile()&&entry.name.endsWith('.test.js'))files.push(path.relative(root,file));
   }
 }
 collect(path.join(root,'tests'));files.sort();

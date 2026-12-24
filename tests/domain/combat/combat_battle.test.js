@@ -130,6 +130,8 @@ test('day spotting adds its documented two-hit attack without changing other bat
   const spot=prepareBattle([gun],[target],{ownSpotting:[[{chance:1,multiplier:1.2,hits:2}]]});
   const a=runScenario(base,()=>.1),b=runScenario(spot,()=>.1);
   assert(b.enemyHp[0]<a.enemyHp[0],'confirmed observation increases actual battle damage');
+  const report=evaluateBattle([gun],[target],{ownSpotting:spot.ownSpotting,samples:1});
+  assert(!report.assumptions.some(text=>/未计[^；]*弹着观测/.test(text)));
   const night=prepareBattle([gun],[target],{kind:'nightBattle',ownSpotting:[[{chance:1,multiplier:1.2,hits:2}]]});
   const noNight=prepareBattle([gun],[target],{kind:'nightBattle'});
   assert.equal(runScenario(night,()=>.1).enemyHp[0],runScenario(noNight,()=>.1).enemyHp[0]);
@@ -390,6 +392,18 @@ test('land installation with bombers is not treated as harmless to submarines',(
   assert(prepared.foes[0].enemyAsw.powerMax>0);
   assert(!prepared.reasons.some(r=>r.includes('敌方对潜攻击力资料不完整')));
 });
+test('Supply Depot daytime ASW needs a surviving bomber in the supplied slot readings',()=>{
+  const sub={...ship,stype:13,submarine:true,torpedo:0,intrinsicTorpedo:0};
+  const store={const:{$equips:{1:{api_name:'深海解放陸爆',api_type:[0,0,7],api_baku:11}}}};
+  const target=enemy(1653);
+  for(const count of [0,1]){
+    const air=deriveEnemyAir(store,target,{slotRemaining:{0:0,1:0,2:0,3:count}});
+    assert.equal(air.attacks.length,4);
+    const prep=prepareBattle([sub],[target],{hitModel:'route',enemyAir:[air]}),trace=[];
+    runScenario(prep,()=>.1,{trace});
+    assert.equal(trace.some(row=>row.side==='enemy'&&row.phase==='asw'),count>0);
+  }
+});
 test('enemy flagship carriers can attack at night using native fire and torpedo, not daytime carrier power',()=>{
   const p=prepareBattle([ship],[enemy(1528)],{kind:'nightBattle'});
   assert.equal(p.foes[0].nightCarrier,true);assert.equal(p.foes[0].nightBase,31);
@@ -492,6 +506,24 @@ test('enemy combined 6-5 uses real separate main and escort formations',()=>{
   assert.notEqual(p.status,'unknown');assert.equal(p.enemyMain.length,6);assert.equal(p.enemyEscort.length,6);
   const r=runScenario(p,random(42));assert.equal(r.enemyMainHp.length,6);assert.equal(r.enemyEscortHp.length,6);
   assert(p.reasons.some(reason=>reason.includes('夜战')));
+});
+test('a carrier sunk by the first base wave cannot launch or contribute fleet air control in combined battle',()=>{
+  const carrier=enemy(1512),escort=enemy(1501);
+  const store={const:{$equips:{1:{api_name:'深海棲艦戦',api_type:[0,0,6]},
+    2:{api_name:'深海棲艦爆',api_type:[0,0,7],api_baku:3},3:{api_name:'深海棲艦攻',api_type:[0,0,8],api_raig:4}}}};
+  const air=deriveEnemyAir(store,carrier);
+  assert.equal(air.attacks.length,2);
+  const prep=prepareBattle([ship],[carrier],{escort:[escort],hitModel:'route',enemyAir:[air]});
+  const slots=require('../../../src/domain/combat/enemy_land_air').formationSlots({enemyShips:[carrier]});
+  const wave={rid:1,reconMultiplier:1,slots:[{slotId:1,itemId:1,type:47,count:18,aa:0,proficiency:[0,0],torpedo:10}]};
+  prep.landBase={waves:[wave,wave],enemyAirPower:10,enemySlots:slots};
+  prep.enemyDay={slots,ownAir:10};
+  prep.fleetAirDefense={weights:[0],defense:0,cutins:[],states:['loss']};
+  const trace=[],out=runScenario(prep,()=>0,{trace});
+  assert.deepEqual(trace.filter(row=>row.stage==='landBase').map(row=>row.target),[0,1]);
+  assert.equal(trace.find(row=>row.phase==='airControl').enemyAir,0);
+  assert(!trace.some(row=>row.phase==='air'&&row.side==='enemy'));
+  assert.equal(out.damageByEnemy[0],0);
 });
 test('combined aircraft strike with destroyed escort skips its shelling round',()=>{
   const main={...enemy(1501),kind:'installation',hp:{min:1000,max:1000},armor:{min:1000,max:1000}};
