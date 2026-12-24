@@ -20,8 +20,8 @@ function selection({selectedRouteKey,recommendations}){
   const rows=fn=>recommendations.map(fn);
   return {selected:selectedRouteKey,routes:rows(r=>[r.routeKey,r.selectedPath]),
     ships:rows(r=>r.scheme.ships.map(s=>s.id)),equipment:rows(r=>r.scheme.ships.map(s=>[s.slots,s.ex])),
-    bases:rows(r=>r.landBases),outcome:rows(({questPlan:p,combat:c})=>[p?.rank,p?.winRate,p?.arrivalRate,p?.samples,
-      c?.status,c?.reasonCode,c?.refinementTimedOut,c?.diagnostics?.journeys?.samples??c?.samples,c?.rates])};
+    bases:rows(r=>[r.landBases,r.awaitingDispatch]),outcome:rows(({questPlan:p,combat:c,rates})=>[p?.rank,p?.winRate,p?.arrivalRate,p?.samples,
+      c?.status,c?.reasonCode,c?.refinementTimedOut,c?.diagnostics?.journeys?.samples??c?.samples,rates])};
 }
 
 async function measure(tree,input,q,threads,warm){
@@ -65,6 +65,14 @@ async function measure(tree,input,q,threads,warm){
   }
 }
 
+function summary(rows){
+  const times=rows.map(r=>r.ms).sort((a,b)=>a-b),n=times.length;
+  const total=key=>round(rows.reduce((acc,row)=>acc+row[key],0));
+  return {runs:n,ms:total('ms'),medianMs:round((times[Math.floor((n-1)/2)]+times[Math.floor(n/2)])/2),
+    p90Ms:times[Math.ceil(n*.9)-1],maxMs:times[n-1],count:total('count'),invalid:total('invalid'),timeouts:total('timeouts'),
+    tableHits:total('tableHits'),tableMisses:total('tableMisses')};
+}
+
 async function main(){
   const text={type:'string'},flag={type:'boolean'};
   const {values:v}=parseArgs({options:{baseline:text,source:text,synthetic:flag,output:text,only:text,repeat:text,threads:text,warm:flag}});
@@ -76,7 +84,7 @@ async function main(){
   const input=v.source?await require(v.source).capture():{
     store:require('./benchmark-normal-synthetic.cjs').inventory(name=>require(path.join(root,name))),
     settings:require('../../src/config/computation_settings').normalize(),filters:require('../../src/config/recommendation_filters').normalize(),saury:false};
-  const unchanged=structuredClone(input.store),fd=fs.openSync(v.output,'wx',0o600);
+  const unchanged=structuredClone(input.store),fd=fs.openSync(v.output,'wx',0o600),report=[];
   try{
     for(let i=0;i<repeat;i++)for(const [j,q] of cases.entries()){
       const order=(i+j)%2?['current','old']:['old','current'];
@@ -89,10 +97,13 @@ async function main(){
       }
       line.differences=Object.keys(results.old).filter(k=>!equal(results.old[k],results.current[k]));
       if(line.differences.length)process.exitCode=1;
-      fs.writeFileSync(fd,JSON.stringify(line)+'\n');
+      report.push(line);fs.writeFileSync(fd,JSON.stringify(line)+'\n');
       console.error(q.key,i+1,line.old.cold.ms,line.current.cold.ms,'ms',line.differences.join(',')||'equal');
     }
   }finally{fs.closeSync(fd);}
+  for(const mode of Object.keys(report[0].old))console.log(mode,JSON.stringify({
+    old:summary(report.map(r=>r.old[mode])),current:summary(report.map(r=>r.current[mode])),
+    faster:report.filter(r=>r.current[mode].ms<r.old[mode].ms).length,differing:report.filter(r=>r.differences.length).length}));
 }
 if(require.main===module)main().catch(error=>{
   // Service exceptions may contain private inputs. Only print source locations.
