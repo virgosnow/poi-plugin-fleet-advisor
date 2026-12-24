@@ -1,6 +1,9 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../../helpers/workbench_fixture');
+const {prepareBattle,runScenario}=require('../../../src/domain/combat/combat_battle');
+const {enemyRecord}=require('../../../src/domain/combat/combat_encounters');
+const {projectedHull}=require('../../../src/domain/combat/combat_projection');
 const {targetClass,buildGroundAttack,groundAttackPower}=require('../../../src/domain/combat/combat_ground');
 const enemy=apiId=>({status:'known',kind:'installation',apiId});
 function setup({stype=5,equipment=[]}={}){
@@ -84,8 +87,6 @@ test('depleted ground dive bomber with live torpedo bomber has a disclosed bombi
   const empty=buildGroundAttack(f.store,f.entry,enemy(1587),{slotRemaining:{0:0,1:18},nightCarrier:{status:'known',available:false}});
   assert.equal(groundAttackPower(empty).status,'known');
   assert(empty.assumptions.some(text=>text.includes('全灭的对地舰爆爆装')));
-  const {prepareBattle}=require('../../../src/domain/combat/combat_battle');
-  const {enemyRecord}=require('../../../src/domain/combat/combat_encounters');
   const carrier={status:'known',stype:11,hp:40,initialHp:40,armor:20,fire:40,torpedo:0,
     intrinsicTorpedo:0,range:1,condition:49,submarine:false,hasAircraft:true,
     asw:{status:'known',normal:false,opening:false,power:0}};
@@ -135,15 +136,20 @@ test('daytime submarine torpedoes cannot attack ground; unknown bonus or equipme
   delete f.store.info.equips[101];
   assert.equal(buildGroundAttack(f.store,f.entry,enemy(1587)).status,'unknown');
 });
+function gunTorpedoDD(radar){
+  const equipment=[{name:'测试主炮',type:1},{name:'测试鱼雷',type:5,torpedo:20}];
+  if(radar)equipment.push({name:'测试电探',type:12});
+  return setup({stype:2,equipment});
+}
 test('destroyer gun plus torpedo ground CI is not mistaken for the generic gun mode',()=>{
-  const f=setup({stype:2,equipment:[{name:'测试主炮',type:1},{name:'测试鱼雷',type:5}]});
+  const f=gunTorpedoDD(false);
   const r=buildGroundAttack(f.store,f.entry,enemy(1587));
   assert.equal(groundAttackPower(r,{night:true}).status,'known');
   assert.equal(r.night.singleOnly,true);
   assert.equal(groundAttackPower(r,{night:true,special:true}).status,'unknown');
 });
 test('a single DD main gun with a torpedo tests only the radar CI on land, without the torpedo stat',()=>{
-  const f=setup({stype:2,equipment:[{name:'测试主炮',type:1},{name:'测试鱼雷',type:5,torpedo:20},{name:'测试电探',type:12}]});
+  const f=gunTorpedoDD(true);
   const ship=f.store.info.ships[1],radar=f.store.const.$equips[502];
   const read=()=>buildGroundAttack(f.store,f.entry,enemy(1587));
   ship.api_lv=79;radar.api_saku=4;
@@ -156,4 +162,33 @@ test('a single DD main gun with a torpedo tests only the radar CI on land, witho
   assert.deepEqual(groundAttackPower(read(),{night:true,special:true}),{status:'known',power:32,hits:1,variableHits:true});
   delete ship.api_lv;
   assert.equal(groundAttackPower(read(),{night:true,special:true}).status,'unknown');
+});
+test('night attacks on land roll only the radar CI, then a separate hit count from level 80',()=>{
+  const target={...enemyRecord({apiId:1587,apiIdStatus:'verified'}),hp:1000,armor:0};
+  function prepare(radar,level=80){
+    const {store,entry}=gunTorpedoDD(radar);
+    Object.assign(store.info.ships[1],{api_lv:level,api_lucky:[21,50],api_maxhp:30,api_nowhp:30});
+    if(radar)store.const.$equips[502].api_saku=5;
+    const ground=[[buildGroundAttack(store,entry,target)]];
+    const p=prepareBattle([projectedHull(store,entry)],[target],{kind:'nightBattle',hitModel:'route',ground});
+    assert.deepEqual(p.blockingReasonCodes,[]);
+    assert.equal(p.allies[0].nightModes[0].id,radar?'mainTorpedoRadar':'mainTorpedo');
+    return p;
+  }
+  function run(p,...checks){
+    // Target selection precedes the CI checks; .5 gives non-critical hits against zero armor.
+    const rolls=[.5,...checks];let draws=0;
+    const result=runScenario(p,()=>rolls[draws++]??.5);
+    assert.equal(result.status,'estimated');
+    return [draws,target.hp-result.enemyHp[0]];
+  }
+  const plain=prepare(false),radar=prepare(true),young=prepare(true,79);
+  const normal=run(plain),[draws]=normal;
+  plain.allies[0].nightModes=[];
+  assert.deepEqual(normal,run(plain));
+  const rate=57/115; // 15 base + 21 luck + 6 level + 15 flagship
+  assert.deepEqual(run(radar,rate),[draws+1,25]);
+  assert.deepEqual(run(young,0),[draws+1,32]);
+  assert.deepEqual(run(radar,rate-1e-9,2/3),[draws+2,32]);
+  assert.deepEqual(run(radar,0,2/3-1e-9),[draws+4,64]); // extra hit and armor rolls
 });

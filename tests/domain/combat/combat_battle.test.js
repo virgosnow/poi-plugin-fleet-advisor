@@ -470,6 +470,25 @@ test('armor-blocked hits use remaining-HP scratch damage, ignore ammo and cannot
   assert.equal(hitDamage(1,heavy,()=>.999,0,false,0,50),6);
   assert.equal(hitDamage(1,heavy,()=>.999,0,false,0,1),0);
 });
+test('one blocked shell preserves large enemy HP and binary64 scratch rounding in MVP damage',()=>{
+  const gun={...ship,torpedo:0,intrinsicTorpedo:0};
+  // HP, seed, scratch index, damage. At 10016 HP the sum falls just below 740;
+  // in the last case HP * roll rounds up to a whole index before flooring.
+  const cases=[
+    [60,13,5,3],[88,3,9,5],[9999,1,1735,738],[10000,1,1735,738],
+    [10001,1,1735,738],[10016,1,1738,739],[65538,384,534,3974],
+    [67108610,54,2063355,4191584],[67108861,1859980468,60467880,8863962]
+  ];
+  for(const [hp,seed,index,loss] of cases){
+    const p=prepareBattle([gun],[{...enemy(1501),hp,armor:512,torpedo:0}]);
+    const rng=random(seed),rolls=[];
+    const result=runScenario(p,()=>{const roll=rng();rolls.push(roll);return roll;},{conditions:[49]});
+    assert.equal(result.status,'estimated');
+    assert.equal(Math.floor(hp*rolls[5]),index,`scratch index at ${hp} HP`);
+    assert.deepEqual(result.enemyHp,[hp-loss],`remaining HP at ${hp} HP`);
+    assert.deepEqual(result.mvpDamage,[loss],`MVP damage at ${hp} HP`);
+  }
+});
 test('route battle includes friendly critical damage without changing legacy battle callers',()=>{
   const foe={...enemy(1501),hp:{min:1000,max:1000},armor:{min:0,max:0}};
   const own={...ship,hp:1000,initialHp:1000,armor:1000,fire:100,torpedo:0,intrinsicTorpedo:0,
