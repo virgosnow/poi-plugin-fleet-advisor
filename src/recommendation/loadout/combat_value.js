@@ -7,6 +7,7 @@ const {calculationContext,calculationTable}=require('../../shared/calculation_ca
 const {combatBonuses}=require('../../domain/combat/equipment_bonuses');
 const {projectPanel}=require('../../domain/combat/panel_projection');
 const {fitChange,fitForLoadout}=require('../../domain/combat/gun_fit');
+const {createScoreTable,bindScoreTable}=require('../../domain/combat/loadout_score_table');
 const {fleetAntiAir,antiAirCutins}=require('../../domain/combat/anti_air_cutin');
 const {snapshotMemo}=require('../../domain/fleet/equipment_planner');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
@@ -84,6 +85,32 @@ function antiAirScore(store,scheme,profile,reference){
   }finally{perf.end(timing);}
 }
 const rawAttack=m=>Number(m.api_houg||0)*3+Number(m.api_houm||0)*2+Number(m.api_raig||0);
+const scopes=new WeakMap(),bindings=new WeakMap();
+function withScoreTable(store,descriptor,fn){
+  const previous=scopes.get(store);
+  let bound=null;
+  if(descriptor){
+    try{
+      const cached=bindings.get(descriptor);
+      if(cached?.store===store)bound=cached.bound;
+      else{
+        bound=bindScoreTable(store,descriptor);
+        if(bound)bindings.set(descriptor,{store,bound});
+      }
+    }catch(_){/* Unsupported or incomplete snapshot: use normal scoring. */}
+  }
+  if(bound)scopes.set(store,bound);else if(previous)scopes.delete(store);
+  try{return fn();}finally{
+    if(previous)scopes.set(store,previous);else if(bound)scopes.delete(store);
+  }
+}
+function scoreContext(store,entry,slot,options){
+  const bind=scopes.get(store);
+  return bind?bind(entry,slot,!options.auxiliary&&options.dayFit!==false):undefined;
+}
+function affinityScore(fire,torpedo,aa,avoid,accuracy,armor,air){
+  return 3*fire+torpedo+.2*air*aa+.3*avoid+2*accuracy+armor;
+}
 function equipmentAffinity(store,entry,item,slot,air,asw){
   const ship=store.info.ships[entry.id];
   const slots=entry.slots.slice(),ex=slot==='ex'?-1:entry.ex;
@@ -93,8 +120,8 @@ function equipmentAffinity(store,entry,item,slot,air,asw){
     const before={...entry,slots,ex};
     const after={...before,slots:slots.slice()};if(slot==='ex')after.ex=item.id;else after.slots[slot]=item.id;
     const oldTarget=targetFor(store,before),newTarget=targetFor(store,after),old=blueStats(store,oldTarget),next=blueStats(store,newTarget);
-    let score=old.known&&next.known?3*(next.firePower-old.firePower)+(next.torpedo-old.torpedo)+
-      .2*air*(next.antiAir-old.antiAir)+.3*(next.avoid-old.avoid)+2*(next.accuracy-old.accuracy)+(next.armor-old.armor):0;
+    let score=old.known&&next.known?affinityScore(next.firePower-old.firePower,next.torpedo-old.torpedo,
+      next.antiAir-old.antiAir,next.avoid-old.avoid,next.accuracy-old.accuracy,next.armor-old.armor,air):0;
     if(asw){
       const bonus=require('../../domain/combat/opening_asw').bonus;
       const items=t=>t.items.map(e=>({id:Number(e.instance?.api_slotitem_id),level:e.instance?.api_level??0,type:e.type,master:e.master,raw:Number(e.master?.api_tais||0)}));
@@ -110,13 +137,34 @@ function utilityRoles(store,entry){
   return {radars:items.filter(m=>[12,13,93].includes(type(m))).length,
     aaCore:items.some(m=>Number(m?.api_type?.[3])===16||[21,36].includes(type(m)))};
 }
-function equipmentValue(store,entry,item,slot,{air=0,los=false,asw=false,auxiliary=false,dayFit=true}={},roles){
-    const m=item.master,t=type(m),blueValue=equipmentAffinity(store,entry,item,slot,air,asw);
+function equipmentValue(store,entry,item,slot,options={},roles){
+  return scoreEquipment(store,entry,item,slot,options,roles,scoreContext(store,entry,slot,options));
+}
+function scoreEquipment(store,entry,item,slot,options,roles,context){
+    const {air=0,los=false,asw=false,auxiliary=false,dayFit=true}=options;
+    const m=item.master,t=type(m),delta=context?.bonuses(item.id);
+    let blueValue;
+    if(delta){
+      perf.count('loadout.table.hit');
+      blueValue=affinityScore(delta[0],delta[1],delta[2],delta[3],delta[4],delta[5],air);
+      if(asw)blueValue+=delta[6];
+    }else{
+      if(context!==undefined)perf.count('loadout.table.miss');
+      blueValue=equipmentAffinity(store,entry,item,slot,air,asw);
+    }
     if(!auxiliary){
-      const fit=dayFit&&[1,2,3].includes(type(m))?fitChange(store,entry.id,entry,slot,item.id):null;
+      let fit=0;
+      if(dayFit&&[1,2,3].includes(t)){
+        const fast=delta?context.fit?.(item.id):null;
+        if(fast!=null)fit=fast;
+        else{
+          const change=fitChange(store,entry.id,entry,slot,item.id);
+          if(change.known)fit=change.delta;
+        }
+      }
       // Main-gun selection must weigh both visible accuracy and fit together.
       // This is a preference, not a conversion to an actual hit probability.
-      return rawAttack(m)+blueValue+.2*air*Number(m.api_tyku||0)+.3*Number(m.api_houk||0)+(asw?Number(m.api_tais||0):0)+(fit?.known?fit.delta*4:0);
+      return rawAttack(m)+blueValue+.2*air*Number(m.api_tyku||0)+.3*Number(m.api_houk||0)+(asw?Number(m.api_tais||0):0)+fit*4;
     }
     const radar=[12,13,93].includes(t),{radars,aaCore}=roles||utilityRoles(store,entry);
     // Prefer a complementary role once a ship already has a radar. This is a
@@ -195,12 +243,13 @@ function rankEquipment(store,entry,items,slot,options){
   const table=prepareLoadoutScores(store);
   const context=scoreKey(store,entry,contextualSlots,contextualEx,slot,options,roles);
   const values=table?table.lookup(context)||{}:snapshotMemo(store,'combatValue.scores',context,()=>({}));
-  let changed=false;
+  let changed=false,scoring;
   for(const {group,item,copies} of legalGroups(store,entry.id,items,slot)){
     if(options.oneOne&&rawAttack(item.master)<=0)continue;
     let score=values[group];
     if(score===undefined){
-      score=equipmentValue(store,entry,item,slot,options,roles);
+      if(!changed)scoring=scoreContext(store,entry,slot,options);
+      score=scoreEquipment(store,entry,item,slot,options,roles,scoring);
       if(Number.isFinite(score)){values[group]=score;changed=true;}
     }
     if(options.auxiliary&&!(score>0))continue;
@@ -219,4 +268,5 @@ function gunFit(store,entry){
 // chance has a cap, while a large negative fit penalty must remain visible.
 // This is a ranking proxy, not a prediction of the actual hit rate.
 const accuracyScore=(accuracy,fit=0)=>Math.max(-30,Math.min(12,accuracy+fit))*1.5;
-module.exports={targetFor,blueStats,plannedStats,airExposure,losNeeded,antiAirScore,equipmentValue,legalGroups,rankGuns,rankEquipment,prepareLoadoutScores,gunFit,accuracyScore};
+module.exports={targetFor,blueStats,plannedStats,airExposure,losNeeded,antiAirScore,equipmentValue,legalGroups,rankGuns,rankEquipment,
+  prepareLoadoutScores,createScoreTable,withScoreTable,gunFit,accuracyScore};

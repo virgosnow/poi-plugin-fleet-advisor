@@ -2,6 +2,9 @@
 // Shared by candidate scoring, current-roster seeding and workbench badges.
 const data=require('../../../data/asw_bonuses.json');
 const {activeAircraft}=require('./asw_capability');
+const {shipAncestors,matchesShip,matchesClass,matchesBase}=require('./equipment_bonuses');
+// ASW uses the radar icon, not the combat bonus equipment categories.
+const aswRadar=({master})=>master?.api_type?.[3]===11&&Number(master.api_saku)>=5;
 const compact=s=>String(s||'').replace(/[\s　]/g,'');
 const numeric=v=>{const n=Array.isArray(v)?v[0]:v;return n===undefined||n===null?null:Number(n);};
 const valid=v=>Number.isFinite(v)&&v>=0;
@@ -12,15 +15,6 @@ for(const r of data.rules)for(const [index,values]of [[byId,r.ids],[byType,r.typ
 }
 // Per immutable snapshot. Pure results depend on hull ID/class and gear IDs/stars.
 const caches=new WeakMap();
-function context(store){
-  const key=store.const.$ships;
-  if(caches.has(key))return caches.get(key);
-  const parents=new Map();
-  for(const [id,m]of Object.entries(key)){const next=Number(m.api_aftershipid);if(next>0){
-    if(!parents.has(next))parents.set(next,[]);parents.get(next).push(Number(id));
-  }}
-  const c={parents,bonuses:new Map()};caches.set(key,c);return c;
-}
 function itemsFor(store,state){return (state.slots||[]).map((instanceId,slot)=>({instanceId,slot}))
   .concat({instanceId:state.ex,slot:'ex'}).filter(e=>e.instanceId>0).map(({instanceId,slot})=>{
   const instance=store.info.equips[instanceId],id=Number(instance?.api_slotitem_id),master=store.const.$equips[id];
@@ -29,24 +23,24 @@ function itemsFor(store,state){return (state.slots||[]).map((instanceId,slot)=>(
 });}
 function signature(items){return items.map(e=>`${e.id}:${e.level}`).sort().join(',');}
 function bonus(store,target,items){
-  const c=context(store),m=target.master,id=Number(target.ship.api_ship_id),ctype=Number(m.api_ctype),type=Number(m.api_stype);
-  const key=JSON.stringify([id,ctype,type,signature(items)]);
-  if(c.bonuses.has(key))return c.bonuses.get(key);
+  const ships=store.const.$ships,m=target.master,id=Number(target.ship.api_ship_id),ctype=Number(m.api_ctype),type=Number(m.api_stype);
+  if(!caches.has(ships))caches.set(ships,new Map());
+  const bonuses=caches.get(ships),key=JSON.stringify([id,ctype,type,signature(items)]);
+  if(bonuses.has(key))return bonuses.get(key);
   const unknown=new Set();let value=0;
   if(items.some(e=>!e.master||!valid(e.raw)||!Number.isFinite(e.type)||!valid(Number(e.level))))unknown.add('装备属性或改修数据缺失');
   if(items.some(e=>e.id>data.maxEquipmentId))unknown.add('包含尚未收录蓝字加成的新装备');
   if(items.length&&id>data.maxShipId)unknown.add('该舰改造形态超出已收录蓝字资料');
-  const ancestors=new Set([id]),visit=[id];
-  while(visit.length)for(const p of c.parents.get(visit.pop())||[])if(!ancestors.has(p)){ancestors.add(p);visit.push(p);}
+  const ancestors=shipAncestors(ships,id);
   const candidates=new Set(items.flatMap(e=>[...(byId.get(e.id)||[]),...(byType.get(e.type)||[])]));
   for(const r of candidates){
     let missing=false;
-    if(r.shipId&&!r.shipId.includes(id)||r.shipType&&!r.shipType.includes(type))continue;
+    if(!matchesShip(r,id,type))continue;
     if(r.shipClass||r.shipCountry){
       if(!Number.isFinite(ctype))missing=true;
-      else if(r.shipClass&&!r.shipClass.includes(ctype)||r.shipCountry&&!r.shipCountry.includes(ctype))continue;
+      else if(!matchesClass(r,ctype))continue;
     }
-    if(r.shipBase&&!r.shipBase.some(base=>ancestors.has(base))){
+    if(!matchesBase(r,ancestors)){
       // A complete master remodel chain supplies the base forms. Missing chain
       // metadata must not silently turn a possible fit bonus into zero.
       if(m.api_aftershipid===undefined)missing=true;else continue;
@@ -55,12 +49,12 @@ function bonus(store,target,items){
     if(!fitted.length||r.num&&fitted.length<r.num)continue;
     if(r.requiresId&&!items.some(e=>r.requiresId.includes(e.id)))continue;
     if(r.requiresType&&!items.some(e=>r.requiresType.includes(e.type)))continue;
-    if(r.requiresSR&&!items.some(e=>e.master?.api_type?.[3]===11&&Number(e.master.api_saku)>=5))continue;
+    if(r.requiresSR&&!items.some(aswRadar))continue;
     if(missing){unknown.add('舰型或改造链数据不足，无法核对蓝字加成');continue;}
     value+=r.asw*(r.num?1:fitted.length);
   }
   const result={value,known:!unknown.size,reasons:[...unknown]};
-  if(c.bonuses.size>=4096)c.bonuses.clear();c.bonuses.set(key,result);return result;
+  if(bonuses.size>=4096)bonuses.clear();bonuses.set(key,result);return result;
 }
 function aswStats(store,target){
   const before=itemsFor(store,target.before),after=itemsFor(store,target.after),current=numeric(target.ship.api_taisen);
@@ -111,4 +105,4 @@ function openingASW(store,target){
     statSource:stats.source||'unknown',threshold,sonarDepthPair:sonar&&has(e=>e.type===15),
     status:eligible===null?'unknown':'computed',reason};
 }
-module.exports={openingASW,aswStats,bonus};
+module.exports={openingASW,aswStats,bonus,aswRadar};

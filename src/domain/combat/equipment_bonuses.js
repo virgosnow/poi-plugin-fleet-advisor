@@ -13,10 +13,20 @@ function parentIndex(ships={}){
   if(parentIndexes.has(ships))return parentIndexes.get(ships);
   const parents=new Map();
   for(const [key,master]of Object.entries(ships)){
-    const next=Number(master.api_aftershipid);if(next>0){if(!parents.has(next))parents.set(next,[]);parents.get(next).push(Number(key));}
+    const next=Number(master?.api_aftershipid);if(next>0){if(!parents.has(next))parents.set(next,[]);parents.get(next).push(Number(key));}
   }
   parentIndexes.set(ships,parents);return parents;
 }
+function shipAncestors(ships,id){
+  const parents=parentIndex(ships),ancestors=new Set([id]);
+  for(const form of ancestors)for(const previous of parents.get(form)||[])ancestors.add(previous);
+  return ancestors;
+}
+const matchesShip=(rule,id,type)=>(!rule.shipId||rule.shipId.includes(id))&&(!rule.shipType||rule.shipType.includes(type));
+const matchesClass=(rule,ctype)=>(!rule.shipClass||rule.shipClass.includes(ctype))&&(!rule.shipCountry||rule.shipCountry.includes(ctype));
+const matchesBase=(rule,ancestors)=>!rule.shipBase||rule.shipBase.some(base=>ancestors.has(base));
+const radar=(key,min)=>({type,master})=>[12,13,93].includes(type)&&Number(master?.[key]||0)>=min;
+const combatRadars={requiresSR:radar('api_saku',5),requiresAR:radar('api_tyku',2),requiresAccR:radar('api_houm',8)};
 const {snapshotMemo,hasEquipmentIndexCache}=require('../fleet/equipment_planner');
 function combatBonuses(store,target,options={}){
   if(!hasEquipmentIndexCache(store))return readCombatBonuses(store,target,options);
@@ -31,22 +41,21 @@ function readCombatBonuses(store,target,{stat}={}){
   if(items.some(e=>!e.master||e.masterId===null||e.star===null))reasons.add('装备属性或改修资料缺失');
   if(items.some(e=>e.masterId>data.maxEquipmentId))reasons.add('包含尚未收录蓝字的新装备');
   if(id>data.maxShipId)reasons.add('舰娘改造形态超出蓝字资料范围');
-  const ancestors=new Set([id]),todo=[id],parents=parentIndex(store?.const?.$ships);
-  while(todo.length)for(const previous of parents.get(todo.pop())||[])if(!ancestors.has(previous)){ancestors.add(previous);todo.push(previous);}
+  const ancestors=shipAncestors(store?.const?.$ships,id);
   const candidates=new Set(items.flatMap(e=>[...(byId.get(e.masterId)||[]),...(byType.get(e.type)||[])])
     .filter(rule=>!stat||rule[stat]));
-  const radar=(key,min)=>items.some(e=>[12,13,93].includes(e.type)&&Number(e.master?.[key]||0)>=min);
   for(const rule of candidates){
-    if(rule.shipId&&!rule.shipId.includes(id)||rule.shipType&&!rule.shipType.includes(type))continue;
+    if(!matchesShip(rule,id,type))continue;
     if(rule.shipClass||rule.shipCountry){
       if(ctype===null){reasons.add('缺少舰型，无法核对蓝字');continue;}
-      if(rule.shipClass&&!rule.shipClass.includes(ctype)||rule.shipCountry&&!rule.shipCountry.includes(ctype))continue;
+      if(!matchesClass(rule,ctype))continue;
     }
-    if(rule.shipBase&&!rule.shipBase.some(base=>ancestors.has(base))){
+    if(!matchesBase(rule,ancestors)){
       if(m.api_aftershipid===undefined)reasons.add('缺少改造链，无法核对蓝字');
       continue;
     }
-    if(rule.requiresSR&&!radar('api_saku',5)||rule.requiresAR&&!radar('api_tyku',2)||rule.requiresAccR&&!radar('api_houm',8))continue;
+    if(rule.requiresSR&&!items.some(combatRadars.requiresSR)||rule.requiresAR&&!items.some(combatRadars.requiresAR)||
+      rule.requiresAccR&&!items.some(combatRadars.requiresAccR))continue;
     if(rule.requiresType&&!items.some(e=>rule.requiresType.includes(e.type)))continue;
     let permitted=true;
     for(const [ids,count,level]of [[rule.requiresId,rule.requiresIdNum,rule.requiresIdLevel],[rule.requiresId2,1,rule.requiresIdLevel2]])if(ids){
@@ -80,4 +89,4 @@ function nightFit(target){
   if([5,6].includes(type)&&/^(Zara|Pola)/.test(target.master.api_name||''))return Math.sqrt(names.filter(n=>n==='203mm/53連装砲').length);
   return 0;
 }
-module.exports={combatBonuses,nightFit};
+module.exports={combatBonuses,nightFit,shipAncestors,matchesShip,matchesClass,matchesBase,combatRadars};

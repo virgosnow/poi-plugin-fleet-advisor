@@ -75,6 +75,7 @@ function mediumFit(master,ship,items){
   else if(guns.length===1&&group[0]==='F'&&!agano&&!ooyodo)value=married?-1.8:-3;
   return value===null?{known:false,value:null,applicable:true,reason:'该轻巡主炮组合的适重尚未确认'}:{known:true,value,applicable:true};
 }
+const stockMk30=gun=>normalize(gun.api_name)==='5inch単装砲Mk.30';
 function destroyerFit(master,items){
   const who=normalize(master.api_name),ctype=Number(master.api_ctype),guns=items.filter(item=>Number(item.api_type?.[2])===1);
   if(!guns.length)return {known:true,value:0,applicable:false};
@@ -84,7 +85,7 @@ function destroyerFit(master,items){
   else if(/^(睦月|如月|弥生|卯月|皐月|文月|長月|菊月|三日月|望月|水無月|夕月)/.test(who)){targets=['12cm単装砲改二'];coefficient=5;}
   else if(ctype===91||/^(Fletcher|Johnston|HeywoodL\.Edwards|SamuelB\.Roberts)/i.test(who)){
     targets=['5inch単装砲 Mk.30','5inch単装砲 Mk.30改','5inch単装砲 Mk.30改+GFCS Mk.37'];coefficient=4;
-    const base=guns.filter(g=>normalize(g.api_name)===normalize('5inch単装砲 Mk.30')).length;
+    const base=guns.filter(stockMk30).length;
     if(base>1||base&&/^SamuelB\.Roberts/i.test(who))return {known:false,value:null,applicable:true,reason:'该美制主炮组合的适重仍有异常报告'};
   }
   if(!targets.length)return {known:false,value:null,applicable:false,reason:'该驱逐舰主炮适重资料尚未接入'};
@@ -203,7 +204,7 @@ function estimateDestroyer(master,guns){
   // Known gun-specific bonuses remain useful even when other guns are mixed in.
   let matched=0,reference=0;
   for(const gun of guns){const one=destroyerFit(master,[gun]);if(one.known&&one.value>0){matched++;reference=Math.max(reference,one.value);}}
-  const base=guns.filter(g=>normalize(g.api_name)===normalize('5inch単装砲 Mk.30')).length;
+  const base=guns.filter(stockMk30).length;
   if(Number(master.api_ctype)===91&&base>1)return 5*base+reference*Math.sqrt(Math.max(0,matched-base));
   return reference*Math.sqrt(matched);
 }
@@ -265,4 +266,40 @@ function fitChange(store,shipId,entry,slot,equipmentId){
   return {known:true,applicable:withItem.applicable,delta:withItem.value-before.value,total:withItem.value,
     estimated:!!(before.estimated||withItem.estimated),reason:withItem.reason||before.reason};
 }
-module.exports={fitForLoadout,fitChange};
+// Within a search, classify each small gun once using the measured rule. Both
+// measured and mixed fits scale by the number of matching guns, except for
+// multiple stock Mk.30s, which must go through the full estimate above.
+function destroyerFitTable(store){
+  const classes=new WeakMap();
+  return (entry,slot)=>{
+    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    if(![1,2].includes(master?.api_stype))return null;
+    if(!classes.has(master))classes.set(master,new WeakMap());
+    const index=classes.get(master);
+    function classify(gun){
+      if(!index.has(gun))index.set(gun,{base:stockMk30(gun),coefficient:destroyerFit(master,[gun]).value??0});
+      return index.get(gun);
+    }
+    let n=0,bases=0;
+    for(let i=0;i<=entry.slots.length;i++){
+      const ex=i===entry.slots.length;
+      if((ex?'ex':i)===slot)continue;
+      const id=ex?entry.ex??ship.api_slot_ex:entry.slots[i];
+      if(!(id>0))continue;
+      const gun=store.const.$equips[store.info.equips[id]?.api_slotitem_id];
+      if(!gun)return null;
+      if(Number(gun.api_type?.[2])!==1)continue;
+      const row=classify(gun);
+      if(row.base)bases++;
+      if(row.coefficient)n++;
+    }
+    return id=>{
+      const gun=store.const.$equips[store.info.equips[id]?.api_slotitem_id];
+      if(Number(gun?.api_type?.[2])!==1)return null;
+      const {base,coefficient}=classify(gun);
+      if(bases+Number(base)>1)return null;
+      return coefficient*Math.sqrt(n+1)-coefficient*Math.sqrt(n);
+    };
+  };
+}
+module.exports={fitForLoadout,fitChange,destroyerFitTable};
