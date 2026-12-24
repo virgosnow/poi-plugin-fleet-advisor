@@ -10,7 +10,7 @@ const v8=require('v8');
 // Leave CPU capacity for poi/game rendering. The coordinator only dispatches
 // while these workers run; dependent search stages still use one thread.
 
-function startBatchWorker(workerData,dispatch){
+function startBatchWorker(workerData){
   const trace=workerData.diagnostics?new perf.PerformanceTrace(workerData.diagnostics):null;
   const {cacheDirectory,version,cacheMaxBytes}=workerData,indexes=new Map(),planningIndexes=new Map();
   const store=v8.deserialize(Buffer.from(workerData.snapshot));
@@ -27,7 +27,8 @@ function startBatchWorker(workerData,dispatch){
   const receiver=new BatchReceiver();
   const scope=fn=>run(()=>require('../../domain/routes/route_plans').withPlanningCache(()=>
     withEquipmentIndexCache(store,fn,indexes),planningIndexes));
-  parentPort.on('message',async message=>{
+  const {withScoreTable}=require('../../recommendation/loadout/combat_value');
+  parentPort.on('message',message=>{
     const {id}=message;
     try{
       const batch=receiver.read(message);
@@ -35,13 +36,10 @@ function startBatchWorker(workerData,dispatch){
       const compute=()=>{
         const token=perf.begin('batch.'+batch.kind);
         try{return batch.kind==='cache'?{equipment:cache?.equipmentEntries()||[],hulls:cache?.hullEntries()||[]}:
-          scope(()=>calculate(store,batch));}
+          scope(()=>batch.scoreTable?withScoreTable(store,batch.scoreTable,()=>calculate(store,batch)):calculate(store,batch));}
         finally{perf.end(token);}
       };
-      // Only an explicitly constructed worker can supply a dispatcher.
-      // Never keep a synchronous cache scope active across an await.
-      const normal=()=>trace?trace.run(compute):compute();
-      const result=dispatch?await dispatch(store,batch,normal,scope):normal();
+      const result=trace?trace.run(compute):compute();
       parentPort.postMessage({id,result,...trace?{computeMs:performance.now()-started,
         ...(batch.kind==='cache'?{profile:{...trace.snapshot(),startupMs,calculationStats:cache?.stats||{}}}:{})}:{}});
     }catch(e){parentPort.postMessage({id,error:{message:e.message,code:e.code,stack:e.stack}});}
@@ -109,17 +107,30 @@ class RecommendationPool {
     // Tiny inputs cost less to calculate locally than to clone/start workers.
     const hulls=batch.kind==='hulls',fitting=['path-fit','los-fit','combat','refinement','speed-fit','speed-refit'].includes(batch.kind);
     const victory=batch.kind?.startsWith('boss-'),support=batch.kind==='base-plans';
+    // Reuse warm workers only. Each chunk repeats the smoke pilot and route preparation.
+    const assessment=batch.kind==='assessment';
+    if(assessment&&(this.workers.length<2||batch.items.length<64))return fallback();
     const fleetKey=index=>batch.inputs?.[index]?.report??index;
     // Finalists are few but expensive. Reuse already warm workers for small
     // fitting batches; a tiny map should not start a pool just for this stage.
     // Grouped routes often fall below 24 fits. An individual gear trial can
     // still be expensive; reuse the hull workers instead of serializing them.
     const minimum=support&&this.workers.length?2:(fitting||batch.kind==='gear')&&this.workers.length?4:24;
-    if(this.size===1||batch.finalAsw&&!this.workers.length||(hulls?batch.estimatedWork<2000:batch.items.length<minimum))return fallback();
+    // One builder per immutable search. A rescue pass only adds new hulls;
+    // previously published rows are never modified while workers can read them.
+    if(batch.kind==='seeds'&&batch.items.length>=minimum&&this.store.info?.ships){
+      this.scores??=require('../../recommendation/loadout/combat_value').createScoreTable(this.store);
+      this.scoreTable=perf.measure('loadout.table.prepare',()=>this.scores.prepare(batch.items));
+    }
+    const scores=this.scoreTable&&['seeds','gear','combat','refinement'].includes(batch.kind);
+    if(this.size===1||batch.finalAsw&&!this.workers.length||(hulls?batch.estimatedWork<2000:batch.items.length<minimum)){
+      return scores?require('../../recommendation/loadout/combat_value').withScoreTable(this.store,this.scoreTable,fallback):fallback();
+    }
     // Registration is per invocation, even if a caller reuses a batch object
     // with a new phase/held-slot query after the previous invocation completed.
-    batch={...batch};
-    const count=hulls?this.size:Math.min(batch.finalAsw?this.workers.length:this.size,Math.max(
+    batch=scores?{...batch,scoreTable:this.scoreTable}:{...batch};
+    const count=assessment?Math.min(this.workers.length,Math.floor(batch.items.length/16)):
+      hulls?this.size:Math.min(batch.finalAsw?this.workers.length:this.size,Math.max(
       Math.ceil(batch.items.length/(support?1:fitting?2:victory?8:24)),
       batch.kind==='gear'?Math.min(this.workers.length,Math.ceil(batch.items.length/2)):0));
     // Fleet sizes are uneven workloads. Give every worker an interleaved part
@@ -127,7 +138,7 @@ class RecommendationPool {
     if(hulls)batch={...batch,items:Array.from({length:count},(_,index)=>({index,count}))};
     // Larger combat batches get multiple waves, without rebuilding evaluation
     // context for every two fleets; each task takes at least two fleets.
-    const chunkSize=hulls||support?1:victory?Math.min(64,Math.ceil(batch.items.length/(count*2))):
+    const chunkSize=assessment?Math.ceil(batch.items.length/count):hulls||support?1:victory?Math.min(64,Math.ceil(batch.items.length/(count*2))):
       batch.kind==='combat'?Math.max(2,Math.min(12,Math.ceil(batch.items.length/(count*2)))):
       fitting||batch.kind==='gear'?2:batch.kind==='seeds'?24:6,results=new Array(batch.items.length);
     let next=0,completed=0,lastReport=0;
@@ -155,6 +166,7 @@ class RecommendationPool {
           }else next=end;
           const items=batch.items.slice(start,next);
           const rows=await this.execute(slot,batch,items,inputGroup);
+          if(!Array.isArray(rows)||rows.length!==items.length)throw Error('候选批次结果数量不符');
           for(let i=0;i<rows.length;i++)results[start+i]=rows[i];
           if(onProgress){
             completed+=items.length;
@@ -171,7 +183,7 @@ class RecommendationPool {
     const stopped=await Promise.allSettled(this.workers.map(async slot=>slot.worker.terminate()));
     this.workers=this.workers.filter((_,index)=>stopped[index].status==='rejected');
     const failed=stopped.find(row=>row.status==='rejected');if(failed)throw failed.reason;
-    this.snapshot=null;
+    this.snapshot=null;this.scores=null;this.scoreTable=null;
   }
   async flush(){
     if((!this.mergeEquipmentEntries&&!this.mergeHullEntries&&!this.trace)||this.closed)return;
@@ -180,4 +192,4 @@ class RecommendationPool {
   }
 }
 if(!isMainThread&&workerData?.kind==='recommendation-batch')startBatchWorker(workerData);
-module.exports={RecommendationPool,parallelism,startBatchWorker};
+module.exports={RecommendationPool,parallelism};

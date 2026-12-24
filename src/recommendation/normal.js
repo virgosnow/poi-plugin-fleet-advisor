@@ -30,7 +30,7 @@ const {encounterStage}=require('../domain/combat/encounter_stage');
 const aswCombat=require('../domain/combat/asw_combat');
 const {fitAswLoadouts}=require('./loadout/asw_fitting');
 const arrivalEscort=require('./loadout/arrival_escort');
-const {compareRouteDefense,safeDefenseFit}=require('./loadout/smoke_refit');
+const {compareRouteDefense,compareRouteDefenseSteps,runAssessmentBatch,safeDefenseFit}=require('./loadout/smoke_refit');
 const {mixedBoss,bossAswFits,carrierEscort,escortLane}=require('./loadout/boss_asw');
 const {demandingBoss,armoredRepresentative,continuityFits,compareFixed}=require('./loadout/boss_continuity');
 const {balancedCoverLoadouts}=require('./loadout/carrier_cover');
@@ -196,6 +196,7 @@ function recommendationBatch(store,batch,onProgress){
     routePlans.withPlanningCache(()=>calculateBatch(store,batch,onProgress)));
 }
 function calculateBatch(store,batch,onProgress){
+  if(batch.kind==='assessment')return runAssessmentBatch(store,batch);
   if(bossVictory.stages.includes(batch.kind))return bossVictory.runVictoryBatch(store,batch,undefined,onProgress);
   const {args,items,kind}=batch,{area,phase,airGoal='superiority'}=args;
   let lastReport=0;
@@ -2055,14 +2056,15 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     const group=finalRoutes.get(row.routeKey).groupKey||row.routeKey,previous=winners.get(group);
     if(!previous||betterResult(row,previous))winners.set(group,row);
   }
-  const ordered=[...winners.values()].map(base=>{
+  const ordered=[];
+  for(const base of winners.values()){
     const option=finalRoutes.get(base.routeKey);
-    if(!ordinaryCombatRoute(option))return base;
+    if(!ordinaryCombatRoute(option)){ordered.push(base);continue;}
     const destination=base.selectedPath?.at(-1),goal=base.questPlan||(target==='boss'?
       bossVictory.objective(quests,area,option.phase||phase,destination):quests.length?
       arrivalObjective(quests,area,option.phase||phase,target,destination):{rank:'arrival',destination:target});
     const hulls=base.scheme.ships.map(ship=>ctx.byId.get(ship.id));
-    return compareRouteDefense({store,base,goal,option,inventory:equipmentForFleet(inventory,hulls,args.automaticFilters),
+    const defense={store,base,goal,option,inventory:equipmentForFleet(inventory,hulls,args.automaticFilters),
       heldSlots:args.heldSlots,landBases:args.landBases,makeTrial:scheme=>{
         const trial=evaluateCandidate(hulls,scheme,'asEquipped');
         if(!validFor(trial,option)||!executable(trial))return null;
@@ -2071,8 +2073,9 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         return {...base,scheme:trial.scheme,route:{...trial.route,fixedArrivalCondition:routes.fixedArrivalCondition(trial.route)},
           profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
           donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending};
-      }});
-  });
+      }};
+    ordered.push(yield* compareRouteDefenseSteps(defense));
+  }
   // Within a common goal prefer completed simulations per departure. Leave
   // unrelated objectives in catalogue order and break ties by safe arrival.
   const goalKey=ordered.find(r=>r.questPlan?.objectiveKey)?.questPlan.objectiveKey;

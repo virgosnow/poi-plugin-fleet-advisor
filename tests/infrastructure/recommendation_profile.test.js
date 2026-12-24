@@ -28,6 +28,26 @@ test('profiling remains outside result caches and cache hits skip search without
   }finally{await plain.dispose();await traced.dispose();}
 });
 
+test('the shared loadout table serves multiple real workers without changing ordered seed results',async()=>{
+  const {inventory}=require('../../tools/bench/benchmark-normal-synthetic.cjs');
+  const store=inventory(name=>require(path.resolve(__dirname,'../..',name)));
+  const {RecommendationPool}=require('../../src/infrastructure/workers/recommendation_pool');
+  const {recommendationBatch}=require('../../src/recommendation/index');
+  const args={fleet:1,area:'3-1',automaticFilters:{excludeUnremodeled:false}};
+  const batch={kind:'seeds',args,items:Array.from({length:48},(_,i)=>[17,5+i%6,11+i%6,25,26,37])};
+  const expected=recommendationBatch(store,batch),trace=new PerformanceTrace({level:'stages'});
+  assert(expected.every(row=>row?.scheme));
+  await trace.run(async()=>{
+    const pool=new RecommendationPool(store,{size:2});
+    try{
+      assert.deepEqual(await pool.run(batch,()=>assert.fail()),expected);
+      await pool.flush();
+      assert.equal(trace.children.length,2);
+      for(const child of trace.children)assert(child.counters['loadout.table.hit']>0);
+    }finally{await pool.dispose();}
+  });
+});
+
 test('parallel batch tracing retains the same candidates and collects each child once',async()=>{
   const {RecommendationPool}=require('../../src/infrastructure/workers/recommendation_pool');
   const {recommendationBatch}=require('../../src/recommendation/index');

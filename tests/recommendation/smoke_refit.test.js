@@ -177,6 +177,42 @@ test('smoke must beat the refitted escort by two points, not the original baseli
   assert.equal(best.questPlan.winRate,36/64);assert(best.scheme.ships[0].slots.includes(113));
 });
 
+test('assessment keeps the ASW winner before the smoke review and excludes the store',t=>{
+  const {compareRouteDefenseSteps}=require('../../src/recommendation/loadout/smoke_refit');
+  const {recommendationBatch}=require('../../src/recommendation/normal');
+  const args=escortSetup();escortMock(t,{smokeWins:36});
+  args.heldSlots[1].keep={1:true,2:true,3:true};
+  const expected=compareRouteDefense(args),steps=compareRouteDefenseSteps(args);
+  let step=steps.next(),count=0;
+  while(!step.done){
+    const batch=structuredClone(step.value);
+    assert.equal(batch.kind,'assessment');assert(!('store' in batch.input));
+    assert.deepEqual(batch.items,victorySeeds(16));
+    assert(batch.input.report.scheme.ships[0].slots.includes(111));
+    assert.equal(batch.input.report.scheme.ships.some(e=>devices(e).length>0),count++===1);
+    step=steps.next(recommendationBatch(args.store,batch));
+  }
+  assert.equal(count,2);assert.deepEqual(step.value,expected);
+});
+
+test('assessment splits long reviews on existing JS workers only, preserving all readings',async()=>{
+  const {RecommendationPool}=require('../../src/infrastructure/workers/recommendation_pool');
+  const {recommendationBatch}=require('../../src/recommendation/normal');
+  const {store,report,option,landBases}=require('../helpers/air_support_fixture')();
+  const pool=new RecommendationPool(store,{size:4});
+  const input={report,option,landBases,samples:64,timeBudgetMs:1200};
+  const batch={kind:'assessment',args:{area:'6-5'},input,items:victorySeeds(65)};
+  try{
+    assert.equal(await pool.run(batch,()=>42),42);assert.equal(pool.workers.length,0);
+    pool.spawn();pool.spawn();
+    assert.equal(await pool.run({...batch,items:victorySeeds(32)},()=>42),42);
+    const expected=recommendationBatch(store,batch);
+    assert(expected.every(r=>r.status==='estimated'&&r.diagnostics));
+    assert.deepEqual(await pool.run(batch,()=>assert.fail()),expected);
+    assert.equal(pool.workers.length,2);assert.equal(pool.nextId,2);
+  }finally{await pool.dispose();}
+});
+
 test('6-3 final check accepts a proven third opener outside the seed escort budget, never a non-opener',()=>{
   const {guideReady,guidePolicy}=require('../../src/recommendation/strategies');
   const {store,base}=escortSetup(),{scheme,profile,route}=base;
@@ -200,7 +236,12 @@ test('6-3 one-click and fixed refit both compare a third opener for Bq2+Bq4, not
   const reviews=escortMock(t,{}),args={area:'6-3',routeKey:option.key,heldSlots},codes=['Bq2','Bq4'];
   const fixed=recommendNormalEquipment(store,{...args,scheme:base.scheme,refitQuestCodes:codes});
   const plain=recommendNormalEquipment(store,{...args,scheme:base.scheme});
-  const result=await recommendNormalFleetParallel(store,{...args,questCodes:codes},(_,fallback)=>fallback());
+  let batches=0;
+  const result=await recommendNormalFleetParallel(store,{...args,questCodes:codes},(batch,fallback)=>{
+    if(batch.kind==='assessment')batches++;
+    return fallback();
+  });
+  assert(batches>0);
   assert.deepEqual(plain.scheme.ships[0].slots,[113,115,116,-1]);
   for(const row of [fixed,result.recommendations[0]]){
     assert.deepEqual(row.scheme.ships[0].slots,[113,111,112,-1]);

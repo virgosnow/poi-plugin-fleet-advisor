@@ -119,6 +119,19 @@ test('independent route support calculations use the warm pool and preserve the 
   }finally{await pool.dispose();}
 });
 
+test('an incomplete or oversized reply fails the batch before any results can be reused',async()=>{
+  for(const delta of [-1,1]){
+    const pool=new RecommendationPool({}, {size:2,createWorker:()=>{
+      const worker=new EventEmitter();
+      worker.postMessage=({id,items})=>setImmediate(()=>worker.emit('message',{id,result:Array(items.length+delta).fill(1)}));
+      worker.terminate=async()=>worker.emit('exit',0);
+      return worker;
+    }});
+    await assert.rejects(pool.run({kind:'gear',items:Array(30).fill(1)},()=>assert.fail()),/结果数量不符/);
+    assert.equal(pool.workers.length,0);
+  }
+});
+
 test('a crashed child fails the batch and terminates siblings without leaving pending work',async()=>{
   const workers=[];
   const pool=new RecommendationPool({}, {size:2,createWorker:()=>{
