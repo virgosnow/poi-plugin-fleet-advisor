@@ -14,7 +14,7 @@ test('late sortie progress displays actual work and advances only when the worke
 test('sortie progress distinguishes the final fleet search from follow-up comparisons',()=>{
  const progress=createCalculationProgress({sortie:true});
  let previous=0;
- for(const [stage,label] of [['boss-pilot','初选模拟批次'],['boss-final','终选模拟批次'],['boss-aircraft','复核舰载机配装'],['boss-dispatch','复核陆航方案']]){
+ for(const [stage,label] of [['boss-pilot','初选模拟批次'],['boss-final','终选模拟批次'],['boss-aircraft','复核舰载机配装'],['boss-dispatch','复核陆航方案'],['assessment','复核反潜与烟幕']]){
    for(const completed of [0,24,64]){
      assert(progress.update({stage,completed,total:64}).startsWith(label+' '+completed+'/64'));
      const {percent}=progress.snapshot();assert(percent>=previous);previous=percent;

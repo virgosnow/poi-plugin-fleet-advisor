@@ -5,11 +5,11 @@ const progressLabels={prepare:'准备舰队资料与计算环境',hulls:'筛选�
   practice:'筛选演习编成与配装',combat:'评估战力',refinement:'优化编成',expedition:'准备远征计算','expedition-candidates':'筛选远征编成',
   'expedition-fit':'规划远征装备与收益','expedition-rescue':'补充搜索远征编成','expedition-wait':'核对另一种远征目标',
   'base-plans':'复核陆航方案','boss-screen':'粗筛候选编成','boss-fleets':'比较候选编成','boss-review':'复核入围编成','boss-pilot':'初选模拟批次','boss-final':'终选模拟批次',
-  'boss-aircraft':'复核舰载机配装','boss-dispatch':'复核陆航方案',
+  'boss-aircraft':'复核舰载机配装','boss-dispatch':'复核陆航方案',assessment:'复核反潜与烟幕',
   routes:'比较路线战况',landBase:'配置基地航空队并修正战况',
   prepareEquipment:'准备装备资料',equipment:'计算装备',finalize:'核对结果',verify:'核对结果',complete:'计算完成'};
 registerCatalog('ja',{
-  '复核舰载机配装':'艦載機の装備を再評価中','复核陆航方案':'基地航空隊の派遣先を再評価中',
+  '复核舰载机配装':'艦載機の装備を再評価中','复核陆航方案':'基地航空隊の派遣先を再評価中','复核反潜与烟幕':'対潜装備と煙幕を再評価中',
   '粗筛候选编成':'候補編成を一次選考中',
   '比较候选编成':'候補編成を比較中','复核入围编成':'候補編成を再評価中','初选模拟批次':'予選シミュレーション','终选模拟批次':'最終シミュレーション',
   '准备舰队资料与计算环境':'艦隊データと計算環境を準備中','筛选舰娘':'艦娘を選定中','评估候选编成':'編成候補を評価中','规划装备':'装備を検討中',
@@ -20,7 +20,7 @@ registerCatalog('ja',{
   '准备装备资料':'装備データを準備中','计算装备':'装備を計算中','核对结果':'結果を確認中','计算完成':'計算完了','正在计算':'計算中'
 });
 registerCatalog('zh-TW',{
-  '复核舰载机配装':'複核艦載機配裝','复核陆航方案':'複核陸航方案',
+  '复核舰载机配装':'複核艦載機配裝','复核陆航方案':'複核陸航方案','复核反潜与烟幕':'複核反潛與煙幕',
   '粗筛候选编成':'粗篩候選編成',
   '比较候选编成':'比較候選編成','复核入围编成':'複核入圍編成','初选模拟批次':'初選模擬批次','终选模拟批次':'終選模擬批次',
   '准备舰队资料与计算环境':'準備艦隊資料與計算環境','筛选舰娘':'篩選艦娘','评估候选编成':'評估候選編成','规划装备':'規劃裝備',
@@ -44,7 +44,7 @@ function createCalculationProgress({sortie=false}={}){
   if(sortie){
     for(const [stage,range] of Object.entries(ranges))ranges[stage]=range.map(value=>Math.max(1,Math.round(value*0.76)));
     Object.assign(ranges,{'boss-screen':[72,73],'boss-fleets':[73,77],'boss-review':[77,80],'base-plans':[78,80],'boss-pilot':[80,82],'boss-final':[82,85],
-      'boss-aircraft':[85,86],'boss-dispatch':[86,88],
+      'boss-aircraft':[85,86],'boss-dispatch':[86,88],assessment:[86,88],
       finalize:[88,88],routes:[89,94],landBase:[95,98],verify:[99,99]});
   }
   return {
@@ -56,7 +56,7 @@ function createCalculationProgress({sortie=false}={}){
       const range=stage==='expedition-candidates'?(pass?[55,55]:[8,8]):
         stage==='expedition-fit'?(pass?[78,78]:[42,42]):stage==='expedition-rescue'?(pass?[86,86]:[52,52]):ranges[stage]||[percent,percent];
       const done=Number(value?.completed),total=Number(value?.total);
-      counts=sortie&&stage.startsWith('boss-')&&Number.isInteger(done)&&done>=0&&Number.isInteger(total)&&total>0&&done<=total?
+      counts=sortie&&(stage.startsWith('boss-')||stage==='assessment')&&Number.isInteger(done)&&done>=0&&Number.isInteger(total)&&total>0&&done<=total?
         {completed:done,total}:null;
       const fraction=total>0&&Number.isFinite(done)?Math.max(0,Math.min(1,done/total)):0;
       percent=Math.max(percent,Math.min(99,Math.floor(range[0]+(range[1]-range[0])*fraction)));
