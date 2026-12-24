@@ -1,6 +1,7 @@
 'use strict';
 const routeData=require('../../shared/route_data');
 const encounterStageRules=require('../../domain/combat/encounter_stage');
+const {distribution}=require('../../domain/combat/encounter_distribution');
 const {formationAir,builtinEquipmentIndex,stateFor}=require('../../domain/combat/enemy_land_air');
 // Preserve each documented formation and ship order; never merge alternatives.
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(e=>[e.apiId,e]));
@@ -33,4 +34,27 @@ function nodeFormations(area,id,encounterStage='unknown',phase,index=builtinEqui
       availability:source.availability,ships:(source.enemyShips||[]).map(ship),escort:(source.escortFleet?.enemyShips||[]).map(ship)};
   });
 }
-module.exports={nodeFormations,landBaseAirState};
+// A tab represents one ordered fleet, sometimes with several possible formations.
+// Keep the denominator of the entire node sample, not just the selected tab.
+function formationSample(profile,node,formations,selected,hqLevel){
+  if(!selected||!Number.isInteger(hqLevel)||!selected.formation.length)return null;
+  const incoming=new Set();
+  for(const path of profile.highlightPaths||[]){
+    const i=path.indexOf(node.id);if(i>0)incoming.add(path[i-1]);
+  }
+  const from=incoming.size===1?[...incoming][0]:undefined;
+  const sample=distribution({info:{basic:{api_level:hqLevel}}},profile.area,{id:node.id,kind:node.kind},profile.encounterStage,from);
+  if(!sample)return null;
+  // KCNav rows need not follow wiki order (or even have a pattern number).
+  const same=(a,b)=>a.length===b.length&&a.every((s,i)=>s.apiId&&s.apiId===b[i].apiId);
+  const matches=row=>same(selected.ships,row.ships)&&same(selected.escort,row.escort);
+  const counts=[];
+  for(const name of selected.formation){
+    if(formations.some(row=>row!==selected&&matches(row)&&row.formation.includes(name)))return null;
+    const observed=sample.rows.filter(({formation:f})=>matches(f)&&f.formation[0]===name);
+    if(observed.length!==1)return null;
+    counts.push(observed[0].count);
+  }
+  return {counts,count:counts.reduce((a,b)=>a+b,0),total:sample.total,range:sample.range,stage:sample.sampleStage||profile.encounterStage};
+}
+module.exports={nodeFormations,landBaseAirState,formationSample};

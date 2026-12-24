@@ -102,6 +102,9 @@ async function frameOperation(key,action,args={}){
         !Array.isArray(bases)||bases.length>100||bases.some(row=>!Array.isArray(row?.api_plane_info)||row.api_plane_info.length>10||
           row.api_plane_info.some(p=>!Number.isSafeInteger(p?.api_slotid))))throw new Error('Read unavailable');
       const maps=rows.map(row=>({...fields(row,['api_id','api_cleared','api_defeat_count','api_required_defeat_count','api_gauge_num','api_gauge_type','api_gauge_type_e','api_s_no','api_air_base_decks']),
+        // Missing EO counters can mean cleared. Never turn a malformed pair into an absent one.
+        ...(['api_defeat_count','api_required_defeat_count'].some(k=>Object.hasOwn(row,k)&&!Number.isFinite(row[k]))?
+          {api_defeat_count:null,api_required_defeat_count:null}:{}),
         ...(Array.isArray(row.api_sally_flag)&&row.api_sally_flag.every(Number.isFinite)?{api_sally_flag:row.api_sally_flag.slice()}:{}),
         ...(row.api_eventmap&&typeof row.api_eventmap==='object'?{api_eventmap:fields(row.api_eventmap,['api_limit_flag','api_max_maphp','api_now_maphp','api_selected_rank','api_state'])}:{})}));
       const airbase=bases?.map(row=>({...fields(row,['api_action_kind','api_area_id','api_rid']),

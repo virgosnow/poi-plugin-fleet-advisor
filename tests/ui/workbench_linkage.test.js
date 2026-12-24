@@ -2964,6 +2964,32 @@ test('task observations refresh on resume without running route inspection or ch
   }finally{global.setInterval=oldInterval;global.clearInterval=oldClear;}
 });
 
+test('5-5 expanded S panel follows a cleared mapinfo replacement and monthly reset without replacing the draft',async()=>{
+  const h=harness(),oldInterval=global.setInterval,oldClear=global.clearInterval,callbacks=[];
+  global.setInterval=fn=>{callbacks.push(fn);return 1;};global.clearInterval=()=>{};
+  let cleanup;
+  try{
+    const clear={api_id:55,api_cleared:1,api_gauge_type:1,api_gauge_num:1};
+    h.store.airbaseSync={complete:true};h.store.info.basic.api_level=120;
+    h.store.info.maps={11:{api_id:11},55:{...clear,api_required_defeat_count:5,api_defeat_count:4}};
+    h.set('area','5-5');h.set('mapRoute','guide:5-5-01');h.set('nodeId','S');h.set('mapExpanded',true);
+    const slots=[W.entry(h.store,2)];h.set('slots',slots);h.set('mapFormationIndex',4);
+    const panel=()=>h.find(h.render(),n=>n.props.className==='paa-map-formations');
+    const labels=()=>h.find(panel(),n=>n.props.role==='tablist').children.map(n=>n.children[0]);
+    assert.deepEqual(labels(),['1','2','3','4','5']);
+    cleanup=h.effects.filter(e=>String(e.fn).includes('const next=getStore()')).at(-1).fn();
+    h.store.info.maps[55]=clear;callbacks.at(-1)();
+    assert.equal(h.get('mapFormationIndex'),0);assert.equal(h.get('nodeId'),'S');
+    assert.deepEqual(labels(),['6','7','8']);
+    assert.match(h.find(panel(),n=>n.props.className==='paa-map-formation-sample').children[0],/459\/1643/);
+    assert.equal((await h.inspectDraft()).route.encounterStage,'after');
+    Object.assign(clear,{api_required_defeat_count:5,api_defeat_count:0});callbacks.at(-1)();
+    assert.deepEqual(labels(),['1','2','3','4','5']);
+    assert.equal((await h.inspectDraft()).route.encounterStage,'before');
+    assert.equal(h.get('slots'),slots);assert.equal(h.calls.fleet,0);assert.equal(h.calls.equipment,0);
+  }finally{cleanup?.();global.setInterval=oldInterval;global.clearInterval=oldClear;}
+});
+
 test('gauge progress is reflected in the route and boss only after explicit inspection',async()=>{
   const h=harness(),oldInterval=global.setInterval,oldClear=global.clearInterval,callbacks=[];
   global.setInterval=fn=>{callbacks.push(fn);return 1;};global.clearInterval=()=>{};

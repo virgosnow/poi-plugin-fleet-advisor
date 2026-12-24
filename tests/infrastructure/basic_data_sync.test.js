@@ -57,6 +57,21 @@ test('natural responses win and subsequent events refresh only the affected data
   f.sync.observe({path:'/kcsapi/api_req_air_corps/set_plane',body:{}},f.store);assert.equal((await f.sync.tick()).kind,'mapinfo');
   assert.deepEqual(f.calls,['presets','missions','missions','mapinfo']);
 });
+test('5-5 counterless clearance expires at the JST month boundary and waits for current mapinfo',async()=>{
+  const f=setup(),{encounterStage}=require('../../src/domain/combat/encounter_stage');
+  f.advance(Date.UTC(2026,11,31,14,59,59)-10000);
+  const row={api_id:55,api_cleared:1,api_gauge_num:1,api_gauge_type:1};
+  f.reader.read=async()=>({mapinfo:{maps:[{api_id:11},row],airbase:[]}});
+  const stage=()=>encounterStage(f.sync.view(f.store),'5-5');
+  assert.equal((await f.sync.tick()).kind,'mapinfo');assert.equal(stage(),'after');
+  const snapshot=f.sync.snapshot();f.advance(1000);assert.equal(stage(),'unknown');
+  f.sync.restore(snapshot,f.store);assert.equal(stage(),'unknown');
+  assert(f.sync.pending.has('mapinfo'));
+  f.store.info.maps[55]={...row,api_required_defeat_count:5,api_defeat_count:0};
+  f.sync.observe({path:'/kcsapi/api_get_member/mapinfo',body:{api_map_info:Object.values(f.store.info.maps),api_air_base:[]}},f.store);
+  assert.equal(stage(),'before');
+});
+
 test('airbase availability is only known after a complete mapinfo response and resets on account change',async()=>{
   const f=setup();
   assert.equal(f.sync.view(f.store).airbaseSync.complete,false);

@@ -105,18 +105,19 @@ function mapProgress(store,area){
   const hasTotal=Number.isFinite(observedTotal)&&observedTotal>0;
   const hasDefeated=Number.isFinite(defeated)&&defeated>=0;
   // Cleared is historical across monthly resets. Active counters take precedence.
-  const allCleared=row?.api_cleared===1&&!hasTotal&&!hasDefeated&&
+  const stage=area==='5-5'?encounterStageRules.encounterStage(store,area):null;
+  const allCleared=stage?stage==='after':row?.api_cleared===1&&!hasTotal&&!hasDefeated&&
     (current===null||current===gauges.length-1);
   return gauges.map((gauge,index)=>{
     const transport=gauge.mechanism==='transport',unit=transport?'TP':gauge.mechanism==='arrival'?'次抵达':'次击破';
     const reference=transport?gauge.transportPoints:gauge.killsToClear;
     let total=Number.isFinite(reference)&&reference>0?reference:null,remaining=null,state='unknown';
     const active=!!row&&current===index;
-    if(active&&!transport&&hasTotal)total=observedTotal;
+    if(active&&!transport&&hasTotal&&stage!=='unknown')total=observedTotal;
     if(locked){remaining=total;state='locked';}
     else if(allCleared||row&&current!==null&&index<current){remaining=0;state='complete';}
     else if(row&&current!==null&&index>current){remaining=total;state='pending';}
-    else if(active&&!transport&&hasTotal&&hasDefeated){remaining=Math.max(0,total-defeated);state=remaining===0?'complete':'current';}
+    else if(active&&!transport&&hasTotal&&hasDefeated&&stage!=='unknown'){remaining=Math.max(0,total-defeated);state=remaining===0?'complete':'current';}
     // Do not interpret normal-map kill counters as transport points or guess
     // current progress from catalog maxima unless the map is confirmed locked.
     const label=`${gauge.bossNode} 点`;

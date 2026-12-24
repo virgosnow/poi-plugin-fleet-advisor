@@ -235,7 +235,7 @@ function victorySeeds(count){
   let seed=4026727;
   return Array.from({length:count},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
 }
-function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,orderFits,dispatchReviewBatches=64,economy=false,economyFits}={}){
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,clearedFits,orderFits,dispatchReviewBatches=64,economy=false,economyFits}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
   const compareEconomy=economy&&bossEconomy.ordinaryBoss(option,goal,ordinary.route);
@@ -486,6 +486,17 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const reviewed=yield* measure([...selected].slice(0,3),batches,'boss-final');
     for(const p of reviewed)if(!p.unmatched)completed.push(p);
     best=selectCombatFit(store,[best,...reviewed.filter(p=>!p.unmatched)].sort(ranked),best);
+  }
+  // A lighter post-clear deck must prove its value against the same enemy
+  // draws. No concession for a numerical threshold or an incomplete series.
+  if(clearedFits&&best.basis.paths.length===1&&!best.incomplete&&!best.unmatched){
+    const trials=clearedFits(best.row).map(registerExtra).filter(p=>p&&p!==best&&bossOrder.comparable(best,p));
+    if(trials.length){
+      const measured=yield* measure(trials,batches,'boss-aircraft');
+      const valid=measured.filter(p=>!p.incomplete&&!p.unmatched&&p.arrivals>=best.arrivals);
+      for(const plan of valid)if(!completed.includes(plan))completed.push(plan);
+      best=selectCombatFit(store,[best,...valid].sort(ranked),best);
+    }
   }
   // Compare against the complete field once, not after every aircraft swap.
   // Keep the incumbent role guard and never stack an economic concession on

@@ -61,10 +61,13 @@ function airProfileMatchesPhase(profile,phase){
   return !phase||!profile.phase||profile.phase===phase||
     profile.phase==='gauge2Or3'&&['gauge2','gauge3'].includes(phase);
 }
-function assessAirControl(map,airPower,phase){
+function assessAirControl(map,airPower,phase,encounterStage){
   const data=map.airControl;
   if(!data)return {status:'unknown',reason:'该海域没有制空资料'};
-  const profiles=data.profiles.filter(profile=>airProfileMatchesPhase(profile,phase));
+  // Only 5-5 uses this split for the whole map; 7-2's labels belong to its second gauge.
+  const bossState=map.area==='5-5'&&({before:'beforeClear',final:'beforeClear',after:'cleared'})[encounterStage];
+  const profiles=data.profiles.filter(profile=>airProfileMatchesPhase(profile,phase)&&
+    (!bossState||!profile.bossState||profile.bossState===bossState));
   if(!profiles.length)return {status:'unknown',fleetAirPower:airPower,source:data.source,
     profiles:[],reason:'所选阶段没有速查制空资料',routeSustainability:'notSimulated'};
   const evaluated=profiles.map(profile=>({...profile,
@@ -452,7 +455,8 @@ function evaluateNormalRouteCore(store,{area,target='boss',fleet=1,scheme,phase}
   phase??=targets.targetPhase(area,target);
   const {ships,metrics}=resolveFleet(store,fleet,scheme,search);
   const assess=createRouteAssessor(ships,metrics);
-  const airControl=assessAirControl(map,metrics.airPower,phase);
+  const encounterStage=require('../combat/encounter_stage').encounterStage(store,area,phase);
+  const airControl=assessAirControl(map,metrics.airPower,phase,encounterStage);
   const unmappedLandingCraft=ships.filter(ship=>ship.landingCraftEquipped===null)
     .map(ship=>ship.name);
   const bossNodes=phase?map.bossPhases?.[phase]||[]:map.bossNodes;
@@ -486,7 +490,7 @@ function evaluateNormalRouteCore(store,{area,target='boss',fleet=1,scheme,phase}
     probability=minimum===maximum&&verdict!=='likelyGuaranteed'?minimum:null;
   }
   const hops=map.graphComplete?reachableHops(map,'start',targetNodes,ships,metrics,new Set(),phase||null,assess):[];
-  return {area,target,targetNodes,phase:phase||null,encounterStage:require('../combat/encounter_stage').encounterStage(store,area,phase),fleet,ships,
+  return {area,target,targetNodes,phase:phase||null,encounterStage,fleet,ships,
     lineOfSight:metrics.lineOfSight,speed:metrics.speed,openingASW:metrics.openingASW,
     airControl,bossNodes:map.bossNodes,
     terminalNodes:map.terminalNodes,verdict,probability,chanceRange,

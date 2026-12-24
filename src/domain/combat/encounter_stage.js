@@ -31,6 +31,16 @@ function encounterStage(store,area,phase){
     }
   }
   const required=row.api_required_defeat_count,defeated=row.api_defeat_count;
+  // poi replaces the whole mapinfo row on clear: both counters disappear.
+  // A bare historical flag, a pending sync or a partial pair proves nothing.
+  if(area==='5-5'){
+    if(row.api_id!==undefined&&row.api_id!==55||row.api_gauge_num!==undefined&&row.api_gauge_num!==1)return 'unknown';
+    if(!Object.hasOwn(row,'api_required_defeat_count')&&!Object.hasOwn(row,'api_defeat_count')){
+      return row.api_id===55&&row.api_cleared===1&&row.api_gauge_type===1&&row.api_gauge_num===1&&
+        store.info.maps[11]?.api_id===11&&store.airbaseSync?.complete===true?'after':'unknown';
+    }
+    if(required!==5)return 'unknown';
+  }
   if(Number.isInteger(required)&&required>0&&Number.isInteger(defeated)&&defeated>=0){
     // Transport points and arrival counters do not imply a last-dance kill.
     if(Number(row.api_gauge_type)!==1)return 'unknown';

@@ -83,6 +83,24 @@ test('7-5 J applies its third-gauge final rule to air, battle and map display on
     mapPreview:{nodes:[{id:'J'}]}};
   assert.deepEqual(routeEncounters(profile).nodes[0].formations.map(row=>row.pattern),[3,4]);
 });
+test('5-5 accepts only a complete synchronized cleared row or consistent current gauge counters',()=>{
+  const {mapProgress}=require('../../../src/application/models/normal_map');
+  const clear={api_id:55,api_gauge_type:1,api_gauge_num:1,api_cleared:1};
+  const check=(row,stage,remaining,complete=true,full=true)=>{
+    const s=store(55,row);if(full)s.info.maps[11]={api_id:11};s.airbaseSync={complete};
+    assert.equal(encounterStage(s,'5-5'),stage);
+    const [progress]=mapProgress(s,'5-5');assert.equal(progress.remaining,remaining);
+    assert.equal(progress.state,remaining===0?'complete':remaining===null?'unknown':'current');
+  };
+  check(clear,'after',0);check(clear,'unknown',null,false);check(clear,'unknown',null,true,false);
+  check({api_cleared:1},'unknown',null);
+  for(const patch of [{api_defeat_count:0},{api_required_defeat_count:5},{api_gauge_type:2},{api_gauge_num:2},
+    {api_defeat_count:null,api_required_defeat_count:null},{api_defeat_count:6,api_required_defeat_count:5},
+    {api_defeat_count:4,api_required_defeat_count:4},{api_cleared:0}])check({...clear,...patch},'unknown',null);
+  for(const [count,stage] of [[0,'before'],[4,'final'],[5,'after']])
+    check({...clear,api_defeat_count:count,api_required_defeat_count:5},stage,5-count);
+});
+
 test('5-5 before and final preserve pre-clear patterns and after uses distinct post-clear set',()=>{
   const rows=phases('5-5','S');
   for(const stage of ['before','final'])assert.deepEqual(filterFormations('5-5','S',rows,stage).map(r=>r.pattern),[1,2,3,4,5]);

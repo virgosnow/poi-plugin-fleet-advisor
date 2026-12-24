@@ -38,6 +38,23 @@ function airState(value){
   if(!match)return value;
   return t('map.predictedAir',{state:t(match[1])+(match[2]?'～'+t(match[2]):'')});
 }
+const formations={単縦:'lineAhead',複縦:'doubleLine',輪形:'diamond',梯形:'echelon',単横:'lineAbreast',警戒:'vanguard'};
+const share=(count,total)=>`${(100*count/total).toFixed(1)}%`;
+function enemyFormation(row,sample){
+  return row.formation.map((name,i)=>{
+    const label=formations[name]?t(`map.formation.${formations[name]}`):name;
+    return sample?.counts.length>1?`${label} ${share(sample.counts[i],sample.total)}`:label;
+  }).join(' / ');
+}
+function observedShare({count,total,range,stage}){
+  const [low,high]=range.split('-');
+  return t('map.observedShare',{stage:t(`map.stage.${stage}`),range:low===high?low:`${low}–${high}`,share:share(count,total),count,total});
+}
+function patternLabel(row,rows){
+  const duplicates=rows.filter(other=>other.pattern===row.pattern);
+  const suffix=duplicates.length>1?`-${duplicates.indexOf(row)+1}`:'';
+  return `${row.pattern}${suffix}${row.finalForm===true?t(' 斩杀'):''}`;
+}
 // The top-level rows describe only the representative path, not every branch.
 function nodeOrders(combat,paths){
   const {nodes,branches,representativePath}=combat.diagnostics||{};
@@ -86,4 +103,5 @@ function enemyName(enemy){
     getLocale()==='zh-TW'?(enemyNamesTW[String(id)]||original):original;
 }
 function airbaseName(base){return base?.nameIsFallback?t('map.airbaseName',{number:base.id}):base?.name||'';}
-module.exports={routeName,arrivalMessage,phaseLabel,airState,ownFormations,nodeOrders,enemyName,airbaseName};
+module.exports={routeName,arrivalMessage,phaseLabel,airState,ownFormations,nodeOrders,enemyName,airbaseName,
+  enemyFormation,observedShare,patternLabel};

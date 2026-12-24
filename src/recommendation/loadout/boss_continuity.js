@@ -97,12 +97,16 @@ function compareFixed(store,base,options,goal){
   if(!goal)return base;
   const {coverCandidates,preferCover}=require('./surface_cover');
   const cover=options.surfaceCover&&!options.challenger?coverCandidates(store,base,options,goal.destination):[];
-  if(!cover.length&&!demandingBoss(base.profile,goal.destination))return base;
+  const cleared=!options.challenger&&base.route.area==='5-5'&&base.route.encounterStage==='after'&&goal.destination==='S';
+  const decks=cleared?require('./cleared_cover').clearedCover(store,base,options):[];
+  const demanding=demandingBoss(base.profile,goal.destination);
+  if(!cover.length&&!decks.length&&!demanding)return base;
   const basis=routeBasis(base,option,goal.destination);
   if(!basis||basis.paths.length>4)return base;
-  const fits=cover.length?cover:options.challenger?[{row:options.challenger}]:continuityFits(store,base,options);
+  const fits=cover.length?cover:options.challenger?[{row:options.challenger}]:
+    decks.concat(demanding?continuityFits(store,base,options):[]);
   if(!fits.length)return base;
-  const seeds=victorySeeds(cover.length?(goal.code?64:32):16);
+  const seeds=victorySeeds(cover.length||decks.length?(goal.code?64:32):16);
   function measure(row){
     const trial=routeBasis(row,option,goal.destination);
     if(JSON.stringify(trial)!==JSON.stringify(basis))return null;
@@ -113,7 +117,7 @@ function compareFixed(store,base,options,goal){
     for(const result of results){
       if(result.status!=='estimated'||result.refinementTimedOut)return null;
       const reading=sampleOutcome(result.diagnostics,basis,goal);
-      if(!reading||reading.unmatched||cover.length&&reading.incomplete)return null;
+      if(!reading||reading.unmatched||(cover.length||decks.length)&&reading.incomplete)return null;
       encounters||=!!reading.encounters;
       wins+=reading.wins;arrivals+=reading.arrivals;
     }

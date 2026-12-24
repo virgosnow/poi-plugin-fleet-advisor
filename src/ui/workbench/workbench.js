@@ -63,7 +63,8 @@ const {normalSnapshotKeys,normalAirbaseSyncKey,normalDraftWatchKey,normalForecas
 const inSortie=state=>Array.isArray(state?.sortie?.sortieStatus)&&state.sortie.sortieStatus.some(Boolean);
 function mapProgressKey(store,area){
   const id=Number(String(area).replace('-','')),maps=store?.info?.maps,row=maps?.[id];
-  return JSON.stringify([area,!!row,row?.api_id,row?.api_cleared,row?.api_gauge_num,
+  return JSON.stringify([area,!!row,row?.api_id,row?.api_cleared,row?.api_gauge_num,row?.api_gauge_type,
+    area==='5-5'&&store?.airbaseSync?.complete,
     row?.api_defeat_count,row?.api_required_defeat_count,maps?.[11]?.api_id,store?.const?.$maps?.[id]?.api_id]);
 }
 function expeditionDraftKey(store,slots){
@@ -558,8 +559,19 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         }
         expeditionFleetStates.current=missions;
       };
+      let shownStage=view.current?.value?.mapProfile?.area===area?view.current.value.mapProfile.encounterStage:null;
       const refreshProgress=state=>{
         if(kind!=='normal')return;
+        // A mapinfo replacement can remove both EO counters without touching
+        // the displayed hulls. Refresh the inspection, not the fleet search.
+        if(area==='5-5'&&!inSortie(state)&&!working){
+          const stage=encounterStage.encounterStage(state,area,effectivePhase);
+          if(shownStage&&stage!==shownStage){
+            observed.current=state;routeCache.current=null;setMapFormationIndex(0);
+            expireRouteResults(state,true);setRevision(value=>value+1);
+          }
+          shownStage=stage;
+        }
         const next=mapProgressKey(state,area);
         if(next!==progressKey.current){progressKey.current=next;setProgressRevision(value=>value+1);}
       };
@@ -667,7 +679,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         else if(nextPicker!==previousPicker){observed.current=next;setPickerRevision(x=>x+1);}
         previous=next;previousPicker=nextPicker;deferred=ongoing;
       },1000);return()=>clearInterval(timer);
-    },[paused,kind,area,effectivePhase,slots,fleet,missionId,popup,landBaseEntry]);
+    },[paused,kind,area,effectivePhase,slots,fleet,missionId,popup,landBaseEntry,area==='5-5'&&working]);
     const {expeditionResultKey:estimateKey,expeditionInput:expeditionWatchKey}=kind==='expedition'?expeditionInputs(store,slots,fleet,missionId):{};
     React.useEffect(()=>{
       if(paused)return;
@@ -1920,6 +1932,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onNode:selectMapNode,onBackground:()=>selectMapNode(null),disabled,
           onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,
           idSuffix:'-expanded',compact:true,fixedNodes:true,showDetails:!!nodeId,nodePopup:true,showPaths:false,enemyEquipmentIndex,
+          hqLevel:store.info?.basic?.api_level,
           airbases:mapAirbases,FlightLayer,airstrikePreview:strike,sauryPoints,threatNodes,...mapOrders,equipmentIcon:EquipmentIcon,formationIndex:mapFormationIndex,onFormationIndex:setMapFormationIndex,
           enemyPortrait:enemy=>portrait({name:enemy.name,portrait:V.portraitUrl(store,enemy.apiId)})}),
         baseStrips&&fishingHistory?h('div',{className:'paa-map-dialog-gauges'},baseStrips,fishingHistory):baseStrips||fishingHistory):null,

@@ -342,7 +342,7 @@ test('local history observes verified events once with MCP off and drops pending
   const start=()=>f.emit('game.request','api_req_map/start',{api_deck_id:1,api_maparea_id:1,api_mapinfo_no:1});
   assert.equal(session.battleMonitoring,false);
   const notices=[];f.service.subscribe(e=>{if(e.type==='battleHistory')notices.push(session.historyVerified);});
-  session.basic.view(f.store);session.basic.attempted.add('mapinfo');session.basic.pending.delete('mapinfo');
+  session.basic.observe({path:'/kcsapi/api_get_member/mapinfo',body:{api_map_info:[{api_id:11}],api_air_base:[]}},f.store);
   start();f.response('api_req_map/start',{api_no:1});
   assert.equal(requests.mock.callCount(),1);assert.equal(responses.mock.callCount(),1);
   for(const spy of [requests,responses])assert.equal(spy.mock.calls[0].arguments[1].airbaseSync.complete,true);

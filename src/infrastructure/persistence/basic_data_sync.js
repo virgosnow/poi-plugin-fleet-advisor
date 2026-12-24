@@ -4,6 +4,8 @@ const retry=require('../sync/retry_policy');
 const {runRead,drainPending}=require('../sync/read_scheduler');
 const {expeditionPeriod}=require('./expedition_progress');
 const endpoints={mapinfo:'/kcsapi/api_get_member/mapinfo',presets:'/kcsapi/api_get_member/preset_deck',missions:'/kcsapi/api_get_member/mission'};
+// EO gauges reset at the calendar boundary in Japan, not on the expedition cycle.
+const mapMonth=time=>new Date(time+9*3600000).toISOString().slice(0,7);
 const account=store=>store?.info?.basic?.api_member_id==null?null:crypto.createHash('sha256').update(String(store.info.basic.api_member_id)).digest('hex');
 function portRelocations(data,previous){
   if(!data||typeof data!=='object'||Array.isArray(data))return null;
@@ -72,6 +74,7 @@ class BasicDataSync{
     }else if(api==='/kcsapi/api_req_air_corps/set_plane'){this.pendingPlane=null;this.planeRequestPending=false;this.relocationsComplete=false;this.revision++;}
     if(api===endpoints.mapinfo&&Array.isArray(data?.api_map_info)&&data.api_map_info.some(row=>row?.api_id===11)&&
       Array.isArray(data.api_air_base)&&data.api_air_base.every(row=>Array.isArray(row?.api_plane_info)&&row.api_plane_info.every(p=>Number.isSafeInteger(p?.api_slotid)))){
+      this.mapMonth=mapMonth(this.now());
       this.pending.delete('mapinfo');this.attempted.add('mapinfo');this.retries.delete('mapinfo');this.maps=null;this.airbase=null;this.revision++;
     }else if(api===endpoints.presets&&data&&typeof data.api_deck==='object'){
       this.pending.delete('presets');this.attempted.add('presets');this.retries.delete('presets');this.presets=null;this.revision++;
@@ -86,7 +89,8 @@ class BasicDataSync{
   }
   view(store){
     this.syncAccount(store);
-    const airbaseSync={complete:!!this.key&&this.attempted.has('mapinfo')&&!this.pending.has('mapinfo'),relocationsComplete:this.relocationsComplete};
+    const airbaseSync={complete:!!this.key&&this.attempted.has('mapinfo')&&!this.pending.has('mapinfo')&&
+      this.mapMonth===mapMonth(this.now()),relocationsComplete:this.relocationsComplete};
     if(!this.maps&&!this.airbase&&!this.presets&&!this.relocations){this.overlayCache=null;return {...store,airbaseSync};}
     const fields=Object.entries(store.info||{}),old=this.overlayCache;
     if(!old||old.source!==store.info||old.maps!==this.maps||old.airbase!==this.airbase||old.presets!==this.presets||old.relocations!==this.relocations||
@@ -97,7 +101,7 @@ class BasicDataSync{
     }
     return {...store,info:this.overlayCache.info,airbaseSync};
   }
-  snapshot(){return this.key?{version:1,key:this.key,session:this.session,time:this.now(),pending:[...this.pending],attempted:[...this.attempted],maps:this.maps,airbase:this.airbase,presets:this.presets,relocations:this.relocations,relocationsComplete:this.relocationsComplete&&!this.planeRequestPending,missionPeriod:this.missionPeriod}:null;}
+  snapshot(){return this.key?{version:1,key:this.key,session:this.session,time:this.now(),pending:[...this.pending],attempted:[...this.attempted],mapMonth:this.mapMonth,maps:this.maps,airbase:this.airbase,presets:this.presets,relocations:this.relocations,relocationsComplete:this.relocationsComplete&&!this.planeRequestPending,missionPeriod:this.missionPeriod}:null;}
   restoreRelocations(value,store,session,receivedAt=this.now()){
     this.syncAccount(store);
     if(this.closed||this.planeRequestPending||this.relocationsComplete||!this.key||value?.version!==1||value.key!==this.key||
@@ -113,13 +117,14 @@ class BasicDataSync{
     this.maps=value.maps||null;this.airbase=value.airbase||null;this.presets=value.presets||null;this.relocations=Array.isArray(value.relocations)?value.relocations:null;this.relocationsComplete=value.relocationsComplete===true&&Array.isArray(value.relocations);this.missionPeriod=value.missionPeriod||null;
     // Do not restore success markers without their actual data. Mission data
     // lives in another owner and is independently refreshed after a reload.
-    if(!this.maps||!this.airbase){this.pending.add('mapinfo');this.attempted.delete('mapinfo');}
+    this.mapMonth=value.mapMonth;
+    if(!this.maps||!this.airbase||this.mapMonth!==mapMonth(this.now())){this.pending.add('mapinfo');this.attempted.delete('mapinfo');}
     if(!this.presets){this.pending.add('presets');this.attempted.delete('presets');}
     this.pending.add('missions');this.attempted.delete('missions');this.retries.clear();this.revision++;}
   dispose(){this.closed=true;this.abort?.abort();return drainPending(this.pendingReads);}
   isCached(sessionKey,store){
     return !this.closed&&!this.running&&!!sessionKey&&this.session===sessionKey&&!!this.key&&this.key===account(store)&&
-      !this.pending.size&&this.missionPeriod===expeditionPeriod(this.now());
+      !this.pending.size&&this.mapMonth===mapMonth(this.now())&&this.missionPeriod===expeditionPeriod(this.now());
   }
   tick(){
     if(this.closed||this.running)return Promise.resolve({status:'deferred'});
@@ -129,7 +134,8 @@ class BasicDataSync{
     this.running=true;
     let kind=null,revision=null,key=null,sessionKey=null;
     try{
-      this.syncAccount(this.getStore());const period=expeditionPeriod(this.now());
+      this.syncAccount(this.getStore());const period=expeditionPeriod(this.now()),month=mapMonth(this.now());
+      if(this.attempted.has('mapinfo')&&this.mapMonth!==month)this.request('mapinfo');
       if(this.missionPeriod&&this.missionPeriod!==period)this.request('missions');this.missionPeriod=period;
       const cached=await this.reader.context({cached:true});
       if(this.closed||!this.key||!cached.ready||!cached.sessionKey)return {status:'deferred'};
@@ -150,7 +156,10 @@ class BasicDataSync{
           else if(result?.deferred)this.retries.set(kind,{count:this.retries.get(kind)?.count||0,at:Number.isFinite(result.retryAt)?result.retryAt:this.now()+2000});
         }
         return {status:'deferred'};}
-      if(kind==='mapinfo'&&result?.mapinfo){this.maps=Object.fromEntries(result.mapinfo.maps.map(row=>[row.api_id,row]));this.airbase=result.mapinfo.airbase;}
+      if(kind==='mapinfo'&&result?.mapinfo){
+        if(month!==mapMonth(this.now()))return {status:'deferred'};
+        this.maps=Object.fromEntries(result.mapinfo.maps.map(row=>[row.api_id,row]));this.airbase=result.mapinfo.airbase;this.mapMonth=month;
+      }
       else if(kind==='presets'&&result?.presets)this.presets=result.presets;
       else if(kind==='missions'&&result?.missions&&this.expedition.acceptMissions(result.missions,this.getStore())){}
       else {this.failure(kind);return {status:'failed',kind};}

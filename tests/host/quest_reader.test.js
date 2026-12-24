@@ -384,6 +384,17 @@ test('guarded startup reads sanitize map, airbase, preset and mission data',asyn
   assert(!JSON.stringify([map,preset,mission]).includes('omit'));assert(!JSON.stringify([map,preset,mission]).includes('private-test-token'));
   assert.deepEqual(f.requests.map(x=>new URL(x.url).pathname),['/kcsapi/api_get_member/mapinfo','/kcsapi/api_get_member/preset_deck','/kcsapi/api_get_member/mission']);
 });
+test('mapinfo sanitation distinguishes missing 5-5 counters from malformed ones',async t=>{
+  const f=fixture();t.after(()=>f.reader.dispose());await f.port();
+  const row={api_id:55,api_gauge_num:1,api_gauge_type:1,api_cleared:1};
+  f.fetch=async()=>({ok:true,text:async()=> 'svdata='+JSON.stringify({api_result:1,api_data:{api_map_info:[{api_id:11},row],api_air_base:[]}})});
+  const sessionKey=(await f.reader.context()).sessionKey;
+  const read=async()=>plain((await f.reader.read({sessionKey,kind:'mapinfo'})).mapinfo.maps[1]);
+  assert.deepEqual(await read(),row);
+  row.api_defeat_count='invalid';
+  assert.deepEqual(await read(),{...row,api_defeat_count:null,api_required_defeat_count:null});
+});
+
 test('incomplete airbase data is never treated as an empty equipment inventory',async t=>{
   const f=fixture();t.after(()=>f.reader.dispose());await f.port();
   f.fetch=async()=>({ok:true,text:async()=> 'svdata='+JSON.stringify({api_result:1,api_data:{api_map_info:[{api_id:11}],api_air_base:[{api_area_id:6,api_rid:1}]}})});

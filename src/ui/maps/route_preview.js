@@ -199,7 +199,7 @@ const nodePopoverRef=focus=>{
 
 module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,disabled,
   mapMode='actual',zoomed=false,onMode,onZoom,onExpand,onPreviousRoute,onNextRoute,idSuffix='',onAssetError,assetError,mapAsset,compact=false,fixedNodes=false,showDetails=true,nodePopup=false,enemyPortrait,showPaths=true,onBackground,textOnly=false,
-  airbases=[],airstrikePreview,FlightLayer,sauryPoints,threatNodes,ownFormations,smokeHints,equipmentIcon,enemyEquipmentIndex,formationIndex=0,onFormationIndex}){
+  airbases=[],airstrikePreview,FlightLayer,sauryPoints,threatNodes,ownFormations,smokeHints,equipmentIcon,enemyEquipmentIndex,hqLevel,formationIndex=0,onFormationIndex}){
   const compactColors={battle:'#ff767b',nightBattle:'#b180ed',asw:'#ff767b',aerialCombat:'#ff767b',aerialRaid:'#ff767b',airRecon:'#b8d16b',resources:'#9bd65c',whirlpool:'#d2baff',noBattle:'#53c9ee',activeBranch:'#53c9ee',start:'#53c9ee',unknown:'#d9e1ea'};
   const compactBackgrounds={battle:'#482d38',asw:'#482d38',nightBattle:'#3e2d5c',whirlpool:'#443c5b',aerialCombat:'#253646',aerialRaid:'#3f2d38',resources:'#30472e',airRecon:'#354329',noBattle:'#203e50',activeBranch:'#203e50',start:'#203e50'};
   const nodeColor=(kind,type)=>compact?(compactColors[canonicalKind(kind)]||type.color):type.color;
@@ -254,8 +254,12 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
       filter:highlight?`url(#${highlight==='muted'?mutedTint:tint})`:undefined,onError:onAssetError})));
   };
   const approximate=layout.real&&layout.edges.some(e=>activeEdges.has(`${e.from}>${e.to}`)&&!e.sprite);
-  const formations=showDetails&&nodePopup&&!textOnly&&nodeId?nodeFormations.nodeFormations(profile.area,nodeId,profile.encounterStage,profile.phase,enemyEquipmentIndex):[];
-  const selectedFormation=formations[Math.min(Math.max(0,formationIndex),formations.length-1)];
+  const formations=showDetails&&nodePopup&&!textOnly&&focus&&nodeId?nodeFormations.nodeFormations(profile.area,focus.id,profile.encounterStage,profile.phase,enemyEquipmentIndex):[];
+  const selectedFormation=formations[formationIndex]||formations[0];
+  const sample=nodeFormations.formationSample(profile,focus,formations,selectedFormation,hqLevel);
+  const availability=selectedFormation?.availability;
+  const mixedStages=(!profile.encounterStage||profile.encounterStage==='unknown')&&
+    formations.some(row=>row.availability||row.finalForm===true);
   const showBaseAir=hasLandBase&&selectedFormation&&!selectedFormation.noAirBattle;
   const focusedAirbases=focus?airTargets.get(focus.id)||[]:[];
   const focusOffRoute=focusedAirbases.length&&profile.highlightPaths?.length&&!active.has(focus.id);
@@ -263,7 +267,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
   const enemyGrid=(ships,label)=>h('div',{className:'paa-map-enemy-group',key:label},
     label?h('small',{className:'paa-map-enemy-group-label'},t(label)):null,
     h('div',{className:'paa-map-enemy-grid'},...ships.map((enemy,k)=>
-      h('div',{key:k,className:'paa-map-enemy-card'},enemyPortrait(enemy),
+      h('div',{key:k,className:'paa-map-enemy-card'},enemyPortrait?.(enemy),
         h('div',{className:'paa-map-enemy-info'},
           h('span',{'data-tooltip':localized.enemyName(enemy),'data-tooltip-overflow':true,tabIndex:0},localized.enemyName(enemy)),
           h('small',null,`HP ${enemy.hp??t('待确认')}`))))));
@@ -285,7 +289,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
           slot.item&&equipmentIcon?h(equipmentIcon,{item:slot.item}):h('span',{className:'paa-map-airstrike-empty'},'—'),
           h('span',{className:'paa-map-airstrike-slot-name','data-tooltip':slot.name,'data-tooltip-overflow':true,tabIndex:0},slot.name),
           slot.count?h('span',{className:'paa-map-airstrike-count'},slot.count):null)))))):null,
-    textOnly?null:formations.length&&enemyPortrait?h('div',{key:'formations',className:'paa-map-formations','aria-label':t('敌方编成例')},
+    textOnly?null:selectedFormation?h('div',{key:'formations',className:'paa-map-formations','aria-label':t('敌方编成例')},
       h('div',{className:'paa-map-formation-heading'},h('strong',null,t('敌方编成')),
         h('div',{className:'paa-map-formation-tabs',role:'tablist','aria-label':t('敌方编成例')},
           ...formations.map((formation,i)=>h('button',{type:'button',role:'tab',key:`${formation.phase}-${formation.pattern}-${i}`,
@@ -296,12 +300,15 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
               else if(event.key==='Home')next=0;else if(event.key==='End')next=formations.length-1;
               if(next===undefined)return;event.preventDefault();onFormationIndex?.(next);
               event.currentTarget.parentElement?.querySelectorAll('[role=tab]')[next]?.focus();
-            }},`${i+1}${formation.finalForm===true?t(' 斩杀'):''}`)))),
+            }},localized.patternLabel(formation,formations))))),
       h('div',{className:'paa-map-formation-meta'},
-        h('span',null,selectedFormation.formation.join(' / ')),
+        h('span',{className:'paa-map-enemy-formation'},localized.enemyFormation(selectedFormation,sample)),
         h('span',{className:'paa-map-formation-air'},t('map.air',{value:selectedFormation.enemyAirPower??t('待确认')})),
         showBaseAir?h('span',{className:'paa-map-formation-base-air'},t('map.baseAir',{value:selectedFormation.landBaseAirPower??t('待确认')})):null,
-        [selectedFormation.availability,selectedFormation.hqLevelRange?.raw].filter(Boolean).join(' · '),
+        availability&&!sample?h('span',null,t(`map.stage.${availability}`)):null,
+        selectedFormation.hqLevelRange?.raw,
+        mixedStages?h('span',{className:'paa-map-stage-unknown'},t('map.stage.unknown')):null,
+        sample?h('span',{className:'paa-map-formation-sample','data-tooltip':t('map.observedShareNote'),tabIndex:0},localized.observedShare(sample)):null,
         selectedFormation.slotCapacityEstimated?h('span',{className:'paa-result-warning'},t('map.estimatedSlots')):null,
         selectedFormation.stageUncertain?h('span',{className:'paa-result-warning'},t('map.stageUncertain')):null),
       h('div',{className:'paa-map-enemy-fleets','data-combined':selectedFormation.escort.length>0},

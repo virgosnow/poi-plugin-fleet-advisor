@@ -1860,8 +1860,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       const questMatches=quests.length?createQuestChecker(store,quests):null;
       const mixed=!yamato&&mixedBoss(store,row.profile,goal);
       const checked=new Map();
-      function check(scheme){
-        if(checked.has(scheme))return checked.get(scheme);
+      function check(scheme,compareCover=false){
+        if(!compareCover&&checked.has(scheme))return checked.get(scheme);
         const hulls=scheme.ships.map(s=>ctx.byId.get(s.id));
         let trial=null;
         if(allowedSizes.has(hulls.length)&&hulls.every(h=>h?.available)&&fixed.every(h=>hulls.includes(h))&&!hasDuplicateShipFamily(hulls)){
@@ -1870,9 +1870,10 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
             hasRedundantCargo(store,trial,option,args.heldSlots,questMatches)||
             !executable(trial)||!yamato&&item.guideSuitable&&!trial.guideSuitable&&
               !(mixed&&guideReady(policy,area,phase,store,trial.scheme,hulls,trial.route,trial.profile,{verifyOpeners:true}))||
-            !quests.length&&airGoal==='superiority'&&row.scores.airPriority!=='combat'&&pathScores(trial,option).airRankingTier<row.scores.airRankingTier)trial=null;
+            !compareCover&&!quests.length&&airGoal==='superiority'&&row.scores.airPriority!=='combat'&&pathScores(trial,option).airRankingTier<row.scores.airRankingTier)trial=null;
         }
-        checked.set(scheme,trial);return trial;
+        if(!compareCover)checked.set(scheme,trial);
+        return trial;
       }
       const fits=yamato?require('./loadout/yamato_quest').referenceFits(store,ctx,inventory,args):
         bossVictory.fleetFits(store,ctx,inventory,args,row,reservedFits.get(option.key),check);
@@ -2028,6 +2029,12 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         // Cover finalists already assessed support in the coordinator.
         {batchSupport:options.length>1&&!item.finished,batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,
           slotGroups:yamato?undefined:slotGroups,aircraftGroups,economy,economyFits,
+          clearedFits:area==='5-5'&&row.route.encounterStage==='after'&&airGoal==='superiority'?
+            best=>require('./loadout/cleared_cover').clearedCover(store,best,{option,inventory,heldSlots:args.heldSlots,
+              automaticFilters:args.automaticFilters,fit:({name,scheme})=>{
+                const trial=check(scheme,true);
+                return trial?{name,row:finalRow(trial)}:null;
+              }}):undefined,
           surfaceCover:airGoal==='superiority'&&!yamato&&!mixed&&!args.landBases?.length?
             {inventory,heldSlots:args.heldSlots,automaticFilters:args.automaticFilters,fit:finalist}:undefined,
           orderFits:!yamato&&target==='boss'&&ordinaryCombatRoute(option)?orderFits:undefined,

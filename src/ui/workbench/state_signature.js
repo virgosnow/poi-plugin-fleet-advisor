@@ -46,7 +46,8 @@ function normalSnapshotKeys(store,area){
   const mapId=Number(area.replace('-',''));
   const planes=landBaseAreas.has(area)?airbase:airbase.flatMap(base=>(base.api_plane_info||[])
     .filter(slot=>slot.api_slotid>0).map(slot=>[base.api_area_id,base.api_rid,slot.api_squadron_id,slot.api_slotid,slot.api_state]));
-  const inputs=digest([shared,basic?.api_member_id,basic?.api_level,maps[mapId],planes,normalAirbaseSyncKey(store,area)]);
+  const inputs=digest([shared,basic?.api_member_id,basic?.api_level,maps[mapId],planes,normalAirbaseSyncKey(store,area),
+    area==='5-5'?encounterStage(store,area):null]);
   return {full,inputs};
 }
 // A draft depends on its own hulls and equipment, fleet assignments and the
