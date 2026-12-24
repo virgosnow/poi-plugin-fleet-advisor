@@ -13,7 +13,9 @@ test('snapshot hull reuse keeps battle objects private and respects slot changes
   withEquipmentIndexCache(store,()=>{
     const first=projectedHull(store,entry),calls=spy.mock.callCount();
     assert(calls>0);
-    first.initialHp=first.accuracy.fit=first.asw.power=first.asw.accuracy.smallSonar=-1;
+    assert.throws(()=>{first.accuracy.fit=-1;},TypeError);
+    assert.equal(first.accuracy,projectedHull(store,entry).accuracy);
+    first.initialHp=first.asw.power=first.asw.accuracy.smallSonar=-1;
     first.nightModes[0].hits=first.nightFixed.bonuses[0].value=first.nightFixed.term=-1;
     first.unknownReasons.push('local');
     assert.deepEqual(projectedHull(store,structuredClone(entry)),expected);

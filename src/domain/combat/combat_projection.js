@@ -33,8 +33,13 @@ function projectedHull(store,entry){
   if(!hasEquipmentIndexCache(store))return readHull(store,entry,ship,master,target);
   // projectShip already keys the immutable snapshot by hull and ordered loadout.
   // Keep mutable battle readings (including nested ASW accuracy) private.
-  const hull=snapshotMemo(store,'combatHull',target,()=>readHull(store,entry,ship,master,target));
-  const copy={...hull,accuracy:{...hull.accuracy}};
+  const hull=snapshotMemo(store,'combatHull',target,()=>{
+    const value=readHull(store,entry,ship,master,target);
+    // Preserve the shared loadoutAccuracy reading, not a second mutable copy.
+    Object.freeze(value.accuracy);
+    return value;
+  });
+  const copy={...hull};
   if(hull.status!=='known')return copy;
   copy.asw={...hull.asw};
   if(hull.asw.accuracy)copy.asw.accuracy={...hull.asw.accuracy};
