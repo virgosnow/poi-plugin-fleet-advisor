@@ -142,17 +142,19 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
   const useMapLoading=require('../maps/map_loading')(React,{getStore,getController});
   const CalculationProgress=createProgressComponent(React);
   const summaryMetric=(reading,kind,{unselected=false}={})=>{
-    const good=kind==='air'?['supremacy','superiority'].includes(reading.stateCode):['meets','notRequired'].includes(reading.stateCode);
+    const good=kind==='air'?['supremacy','superiority','bossSupremacy','bossSuperiority'].includes(reading.stateCode):['meets','notRequired'].includes(reading.stateCode);
     const warning=reading.bad||reading.uncertain||reading.stateCode==='estimatedMeets';
-    const tone=warning?'warning':good?reading.stateCode==='supremacy'?'green':kind==='air'?'blue':'green':'neutral';
+    const caution=kind==='air'&&(reading.stateCode==='bossPartial'||reading.state?.endsWith('空优临界'));
+    const tone=caution?'gold':warning?'warning':good?['supremacy','bossSupremacy'].includes(reading.stateCode)?'green':kind==='air'?'blue':'green':'neutral';
     const icon=h('svg',{viewBox:'0 0 16 16','aria-hidden':true},warning?
       h('path',{d:'M8 2 15 14H1ZM8 6v4m0 2v.1'}):
       [h('circle',{key:'circle',cx:8,cy:8,r:6}),h('path',{key:'mark',d:good?'m5 8 2 2 4-4':'M5 8h6'})]);
-    const state=unselected?t(kind==='air'?'制空':'索敌'):t(reading.state);
+    const label=kind==='air'?metricDisplay.airState(reading.state):t(reading.state);
+    const state=unselected?t(kind==='air'?'制空':'索敌'):label;
     return h('div',{className:'paa-wb-metric '+kind+(reading.bad?' insufficient':''),'data-tone':tone,
       'data-tooltip':[reading.hint,reading.detail].filter(Boolean).join('\n'),
       'data-tooltip-content':reading.tooltipContent,tabIndex:0,
-      'aria-label':t(kind==='air'?'制空 {value}，{state}':'33式索敌 {value}，{state}',{value:reading.value,state:unselected?t(reading.state):state})},
+      'aria-label':t(kind==='air'?'制空 {value}，{state}':'33式索敌 {value}，{state}',{value:reading.value,state:label})},
       h('span',{className:'paa-wb-metric-state'},icon,state),
       h('strong',{'data-label':t(kind==='air'?'我方':'33 式')},reading.value),
       unselected?null:h('small',null,metricDisplay.compactHint(reading.compactHint||reading.hint)));

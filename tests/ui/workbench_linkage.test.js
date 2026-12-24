@@ -4148,6 +4148,21 @@ test('fleet air thresholds follow the selected map path while fleet power keeps 
   assert(h.find(cleared,n=>n.type==='strong').children[0].includes('500'),'clearing the route keeps current fleet air power');
 });
 
+test('the 5-5 air header shows possible Boss cover without a percentage or hiding the strongest threshold',()=>{
+  const h=harness(),slots=[W.entry(h.store,2)];
+  h.store.info.maps={55:{api_gauge_type:1,api_required_defeat_count:5,api_defeat_count:5}};
+  h.set('slots',slots);h.set('area','5-5');h.set('mapRoute','guide:5-5-upper-cruisers');
+  h.set('report',{valid:true,scheme:W.scheme(slots,1),
+    settingsKey:JSON.stringify({kind:'normal',fleet:1,area:'5-5',target:'boss',phase:'',missionId:1,revision:0}),
+    route:{verdict:'guaranteed',encounterStage:'after'},metrics:{airPower:{status:'range',min:315,max:315,
+      slots:[{aircraftType:45,planes:[1,1],effectiveAntiAir:[315,315],proficiencyBonus:[0,0]}]}}});
+  const metric=h.find(h.render(),n=>n.props.className==='paa-wb-metric air');
+  assert.equal(metric.props['data-tone'],'gold');
+  assert(h.find(metric,n=>n.props.className==='paa-wb-metric-state').children.includes('Boss 可能空优'));
+  assert.equal(metric.props['aria-label'],'制空 315，Boss 可能空优');
+  assert.match(h.find(metric,n=>n.type==='small').children[0],/空优 356/);
+});
+
 test('estimated air superiority and supremacy use the corresponding result colors',t=>{
   const original=W.fleetSummary;let state='预计全程空优',stateCode='superiority';
   t.mock.method(W,'fleetSummary',(...args)=>{const summary=original(...args);return {...summary,air:{...summary.air,state,stateCode,bad:false}};});

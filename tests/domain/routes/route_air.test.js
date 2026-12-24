@@ -354,7 +354,7 @@ test('compact metric labels threshold nodes and keeps friendly boss arrival powe
   report.metrics.airPower=aircraft(25,56);
   assert.equal(W.fleetSummary(report,profile).air.state,'全程空确');
   report.metrics.airPower=aircraft(25,27);
-  assert.equal(W.fleetSummary(report,profile).air.state,'P 点制空不足');
+  assert.equal(W.fleetSummary(report,profile).air.state,'Boss 制空不足');
   assert.equal(W.fleetSummary(report,profile,[]).air.state,'待确认');
 });
 

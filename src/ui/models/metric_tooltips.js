@@ -45,13 +45,17 @@ function air(store,reading,summary,{current=false}={}){
   else if(summary?.reference?.nodes?.some(n=>!n.noAirBattle))sections.push(section('所选路线 · 损耗待估算',['节点','战前制空','敌方制空','预计结果'],summary.reference.nodes.filter(n=>!n.noAirBattle).map(n=>{
     const enemy=enemyAt(n.id);return [n.id,'待估算',enemy?number(enemy.value)+(enemy.upperBound?'（上限）':''):'待确认','待确认'];
   }),[1,2],['node','friendlyAir','enemyAir','outcome']));
+  const extra=[];
+  if(summary?.stateCode?.startsWith('boss'))extra.push({kind:'message',value:summary.stateCode==='bossPartial'?
+    '能否取得空优取决于敌编成或飞机损耗。':'按抵达 Boss 时的制空下限估算，沿途不一定空优。'});
   return {displayKind:'fleet-air',titleData:{value:reading?.status==='range'?range(reading.min,reading.max):'—',state:summary?.state||null},title:`综合制空：${reading?.status==='range'?range(reading.min,reading.max):'—'}`+(summary?.state?`（${summary.state}）`:''),sections,
-    notes:[current?'按当前实际搭载计算。':'按出击前满载计算。',
+    notes:[...extra.map(note=>note.value),
+      current?'按当前实际搭载计算。':'按出击前满载计算。',
       reading?.min!==reading?.max?'熟练度等未确定部分保留区间。':'',
       nodes.size?'沿途损耗为估算，多分支显示可能范围。':summary?.estimate?.reason,
       summary?.reference?.landBase?'基地削敌为 5%–95% 样本参考区间，非极限或保证。':'',
       reading?.reason].filter(Boolean),
-    noteData:[{kind:'message',value:current?'readability.airLoad':'readability.airFull'},
+    noteData:[...extra,{kind:'message',value:current?'readability.airLoad':'readability.airFull'},
       ...(reading?.min!==reading?.max?[{kind:'message',value:'readability.airRange'}]:[]),
       ...(nodes.size?[{kind:'message',value:'readability.airLoss'}]:summary?.estimate?.reason?[{kind:'source',value:summary.estimate.reason}]:[]),
       ...(summary?.reference?.landBase?[{kind:'message',value:'基地削敌为 5%–95% 样本参考区间，非极限或保证。'}]:[]),

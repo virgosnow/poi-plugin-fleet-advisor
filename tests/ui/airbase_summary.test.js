@@ -16,13 +16,15 @@ test('7-4 final air card shows the post-wave P range for split and concentrated 
    const tip=T.air(store,reading,summary),rows=tip.sections[0].rows;
    assert.deepEqual(rows.map(row=>row[0]),[...'BEJLP']);
    assert(!JSON.stringify(rows).includes('待'));
+   assert.equal(summary.state,'Boss 空优');assert.equal(summary.stateCode,'bossSuperiority');
+   assert(summary.estimate.margins.superiority.min<0);
    if(targets[0]==='E'){
      const raid=summary.reference.nodes.find(node=>node.id==='E').enemyAirPowerRange;
      assert(raid.min<raid.max&&raid.max<239);
      assert.equal(rows[1][2],`${raid.min}–${raid.max}`);
-     assert.equal(summary.state,'道中空优临界');
+     assert(summary.estimate.margins.superiority.max>=0);
    }else{
-     assert.equal(summary.state,'道中制空不足');
+     assert(summary.estimate.margins.superiority.max<0);
      assert.equal(summary.compactHint,'E 点 · 空优 359 · 空确 717（参考）');
      assert.deepEqual(rows[1].slice(2),['239','空均']);
    }

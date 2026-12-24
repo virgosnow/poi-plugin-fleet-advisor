@@ -5,6 +5,12 @@ const {t,registerCatalog,getLocale}=require('../../shared/i18n');
 const mechanismDisplay=require('./mechanism_display');
 require('./workbench_catalog');
 registerCatalog('ja',{
+  'Boss 空优':'ボス航空優勢以上','Boss 空确':'ボス制空権確保','Boss 可能空优':'ボス優勢の可能性あり','Boss 制空不足':'ボス制空値不足',
+  '道中制空不足':'道中制空値不足','道中空优临界':'道中航空優勢の境界','Boss 空优临界':'ボス航空優勢の境界',
+  '{node} 点制空不足':'{node}マス制空値不足','{node} 点空优临界':'{node}マス航空優勢の境界',
+  '预计全程空优':'全マス優勢見込','预计全程空确':'全マス確保見込','无需制空':'制空不要','未配制空':'制空機なし','损耗待确认':'損耗要確認',
+  '按抵达 Boss 时的制空下限估算，沿途不一定空优。':'ボス到達時の制空値下限で判定。道中の優勢は保証されません。',
+  '能否取得空优取决于敌编成或飞机损耗。':'航空優勢を取れるかどうかは敵編成や機体の損耗によります。',
   'tooltip.equipmentSlot':'{n} スロット','tooltip.proficiency':'熟練度 {n}',
   '{node}（第 {round} 轮）':'{node}（第{round}回）',
   '无属性加成':'能力補正なし','装备属性资料待同步':'装備の能力情報は同期待ち',
@@ -33,6 +39,12 @@ registerCatalog('ja',{
   '路线制空资料不足':'ルートの制空情報が不足'
 });
 registerCatalog('zh-TW',{
+  'Boss 空优':'Boss 空優','Boss 空确':'Boss 空確','Boss 可能空优':'Boss 可能空優','Boss 制空不足':'Boss 制空不足',
+  '道中制空不足':'道中制空不足','道中空优临界':'道中空優臨界','Boss 空优临界':'Boss 空優臨界',
+  '{node} 点制空不足':'{node} 點制空不足','{node} 点空优临界':'{node} 點空優臨界',
+  '预计全程空优':'預計全程空優','预计全程空确':'預計全程空確','无需制空':'無需制空','未配制空':'未配制空','损耗待确认':'損耗待確認',
+  '按抵达 Boss 时的制空下限估算，沿途不一定空优。':'按抵達 Boss 時的制空下限估算，沿途不一定空優。',
+  '能否取得空优取决于敌编成或飞机损耗。':'能否取得空優取決於敵編成或飛機損耗。',
   'tooltip.equipmentSlot':'第 {n} 格','tooltip.proficiency':'熟練度 {n}',
   '{node}（第 {round} 轮）':'{node}（第 {round} 輪）',
   '无属性加成':'無屬性加成','装备属性资料待同步':'裝備屬性資料待同步',
@@ -59,6 +71,11 @@ registerCatalog('zh-TW',{
   '喷式舰攻的制空与损耗规则未确认':'噴式艦攻的制空與損耗規則未確認',
   '路线制空资料不足':'路線制空資料不足'
 });
+function airState(value){
+  const match=/^([A-Z]\d?) 点(制空不足|空优临界)$/.exec(value);
+  if(!match)return t(value);
+  return t(match[2]==='制空不足'?'{node} 点制空不足':'{node} 点空优临界',{node:match[1]});
+}
 function title(content){
   const data=content.titleData||{};
   if(content.kind==='equipment'&&content.equipmentTitle){
@@ -68,7 +85,7 @@ function title(content){
     return (position?position+' · ':'')+item.name+(item.improvement>0?` ★${item.improvement}`:'')+level;
   }
   if(content.displayKind==='fleet-speed')return t('舰队速力：{value}',{value:t(data.value||'—')});
-  if(content.displayKind==='fleet-air')return t('综合制空：{value}',{value:data.value||'—'})+(data.state?`（${t(data.state)}）`:'');
+  if(content.displayKind==='fleet-air')return t('综合制空：{value}',{value:data.value||'—'})+(data.state?`（${airState(data.state)}）`:'');
   if(content.displayKind==='fleet-los')return t(data.value||'舰队索敌');
   return content.title;
 }
@@ -125,4 +142,4 @@ function compactHint(value){
 function equipmentAirPower(value){
   return t(String(value).replace(/(^|[–～])(?=\d)/g,'$1+'));
 }
-module.exports={title,cell,notes,compactHint,equipmentAirPower};
+module.exports={title,cell,notes,compactHint,equipmentAirPower,airState};

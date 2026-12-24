@@ -412,7 +412,12 @@ function fleetSummary(report,profile,routeNodes,{store,landBases}={}){
     reference=check.valid?withLandBases(store,reference,landBases,profile?.area):
       {...reference,status:'unknown',superiority:null,supremacy:null,reason:check.issues.join('；')};
   }
-  const estimate=estimateRouteAir(air,reference),arrival=estimate.boss||estimate.terminal;
+  const estimate=estimateRouteAir(air,reference);
+  // Resource and training routes may pass a boss or share its endpoint.
+  const target=profile?.target??report.route?.target;
+  const bossRoute=(!target||target==='boss')&&reference.paths?.length>0&&reference.paths.every(path=>
+    reference.nodes.some(node=>node.id===path.at(-1)&&node.boss));
+  const arrival=bossRoute&&estimate.boss||estimate.terminal;
   const airValue=air?.status==='range'?air.min===air.max?String(air.min):`${air.min}–${air.max}`:'—';
   const base=reference.superiority,secure=reference.supremacy;
   const range=value=>value.min===value.max?String(value.min):`${value.min}–${value.max}`;
@@ -447,16 +452,18 @@ function fleetSummary(report,profile,routeNodes,{store,landBases}={}){
     estimate.margins.supremacy.min>=0?'全程空确':
     estimate.margins.superiority.min>=0?'全程空优':arrival?.before.max<(arrival?.requiredLow?.superiority??arrival?.required.superiority)?`${endpoint}制空不足`:
     arrival?.before.min<arrival?.required.superiority?`${endpoint}空优临界`:estimate.margins.superiority.max<0?'道中制空不足':'道中空优临界';
-  const airStateCode=air?.status==='range'&&base!==null&&!noAirBattle&&estimate.status==='estimated'&&!(base===0&&air.max===0)?
+  const boss=bossRoute&&air?.status==='range'&&base>0&&require('./boss_air').bossAir(profile,reference,estimate);
+  const airStateCode=boss?boss.code:air?.status==='range'&&base!==null&&!noAirBattle&&estimate.status==='estimated'&&!(base===0&&air.max===0)?
     estimate.margins.supremacy.min>=0?'supremacy':estimate.margins.superiority.min>=0?'superiority':'below':'unknown';
-  const airState=reference.landBase&&['supremacy','superiority'].includes(airStateCode)?`预计${airStateRaw}`:airStateRaw;
-  const lossDetail=estimate.status==='estimated'?(arrival?`${estimate.boss?'抵达 Boss':'抵达终点'}时我方预计制空：${range(arrival.before)}\n`:'')+`${estimate.basis}\n`+estimate.paths.flatMap(p=>p.steps.map(s=>
+  const airState=boss?boss.state:reference.landBase&&['supremacy','superiority'].includes(airStateCode)?`预计${airStateRaw}`:airStateRaw;
+  const lossDetail=estimate.status==='estimated'?(arrival?`${bossRoute&&estimate.boss?'抵达 Boss':'抵达终点'}时我方预计制空：${range(arrival.before)}\n`:'')+`${estimate.basis}\n`+estimate.paths.flatMap(p=>p.steps.map(s=>
     `${s.node} 点${s.round>1?`第 ${s.round} 轮`:''}：战前 ${range(s.before)} / 空优 ${s.required.superiority}`+(s.after?` → 战后 ${range(s.after)}`:''))).join('\n'):
     estimate.reason;
   const compactHint=reference.landBase?(adjusted?
     `${adjusted.limitingNodes.join('/')} 点 · 空优 ${range(adjusted.superiority)} · 空确 ${range(adjusted.supremacy)}（参考）`:airHint):
     base===null||base===0?airHint:`${reference.limitingNodes.join('/')} 点 · 空优 ${base} · 空确 ${secure}`;
   return {air:{value:airValue,state:airState,stateCode:airStateCode,hint:airHint,compactHint,
+    ...(boss?{uncertain:boss.code==='bossPartial'}:{}),
     detail:['按所选路线估算，已计道中飞机损耗；全程空优／空确不是实战保证。',lossDetail||reference.reason||reference.basis].filter(Boolean).join('\n'),reference,estimate,
     bad:airStateCode==='below'||air?.status==='range'&&base===0&&air.max===0&&!noAirBattle&&estimate.status==='estimated'},
     los:losSummary(report,profile,routeNodes)};
