@@ -85,7 +85,7 @@ function simulationCache(store,namespace,limit){
 }
 // One validation and route profile for the whole seed series. The ordinary
 // preview cache is keyed by a single seed and must never store a series.
-function assessVictorySeeds(input,seeds,{comparison=false,prefix}={}){
+function assessVictorySeeds(input,seeds,{comparison=false,prefix,shared}={}){
   const assess=createCombatAssessment({...sources,evaluate:(store,scheme,profile,options)=>{
     // Only the internal fitting/dispatch comparisons consume these numbers.
     // The callback runs AFTER checking the current route and base allocation.
@@ -99,7 +99,15 @@ function assessVictorySeeds(input,seeds,{comparison=false,prefix}={}){
       const saved=cache.table.lookup(key);
       if(saved)return saved;
     }
-    const results=evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats:false,prefix});
+    // Batch-local only. Revalidate every dispatch above, even with the same
+    // immutable inspection; a different route option can select another path.
+    let inputs;
+    if(shared&&!input.conditionalTarget&&profile.routePaths.length===1){
+      if(shared.store!==store||shared.report!==input.report||shared.option!==input.option)
+        Object.assign(shared,{store,report:input.report,option:input.option,inputs:{}});
+      inputs=shared.inputs;
+    }
+    const results=evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats:false,prefix,inputs});
     if(comparison&&results.every(r=>r.status==='estimated'&&!r.refinementTimedOut)){
       const readings=results.map(({status,path,samples,balance,diagnostics})=>({status,path,samples,balance,diagnostics}));
       return cache?cache.table.put(key,readings):readings;

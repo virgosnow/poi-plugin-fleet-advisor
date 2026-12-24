@@ -4,6 +4,7 @@
 // search-ranking weights. They are reference values, not hit probabilities.
 const attack=require('./attack_power');
 const {projectShip}=require('../fleet/fleet_metrics');
+const {snapshotMemo,hasEquipmentIndexCache}=require('../fleet/equipment_planner');
 const {aswAttack,aswDamage}=require('./asw_combat');
 const {attackPowers}=require('./carrier_cutin');
 const {hullStat}=require('./night_cutin');
@@ -29,6 +30,20 @@ function projectedHull(store,entry){
   if(!ship||!master||!finite(stat(ship.api_maxhp))||stat(ship.api_maxhp)===0||!finite(stat(ship.api_soukou)))
     return {status:'unknown',reason:'舰娘耐久或装甲资料不足',accuracy:{shelling:null,torpedo:null,fit:null}};
   const target=projectShip(store,entry.id,{slots:entry.slots,ex:entry.ex});
+  if(!hasEquipmentIndexCache(store))return readHull(store,entry,ship,master,target);
+  // projectShip already keys the immutable snapshot by hull and ordered loadout.
+  // Keep mutable battle readings (including nested ASW accuracy) private.
+  const hull=snapshotMemo(store,'combatHull',target,()=>readHull(store,entry,ship,master,target));
+  const copy={...hull,accuracy:{...hull.accuracy}};
+  if(hull.status!=='known')return copy;
+  copy.asw={...hull.asw};
+  if(hull.asw.accuracy)copy.asw.accuracy={...hull.asw.accuracy};
+  copy.nightModes=hull.nightModes.map(mode=>({...mode}));
+  copy.nightFixed={...hull.nightFixed,bonuses:hull.nightFixed.bonuses.map(bonus=>({...bonus}))};
+  copy.unknownReasons=hull.unknownReasons.slice();
+  return copy;
+}
+function readHull(store,entry,ship,master,target){
   const beforeTarget=projectShip(store,entry.id,target.before);
   const identity=state=>state.slots.concat(state.ex).filter(id=>id>0).sort((a,b)=>a-b).join(',');
   const sameEquipment=identity(target.before)===identity(target.after);

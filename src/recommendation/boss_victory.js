@@ -594,7 +594,7 @@ function* finishRoutes(steps){
 function runVictoryBatch(store,{kind,items,inputs,goal,option},assess,onProgress){
   const interval=Math.max(1,Math.ceil(items.length/100));
   const results=[];
-  let prefix,previous;
+  let prefix,previous,shared;
   for(let start=0;start<items.length;){
     const index=items[start][0],input=inputs[index],seeds=[];
     // Keep work bounded even for a serial 512-batch dispatch review.
@@ -602,11 +602,12 @@ function runVictoryBatch(store,{kind,items,inputs,goal,option},assess,onProgress
     // A worker chunk may compare several allocations for the same inspected
     // fleet. Never carry per-sample data across jobs or long serial reviews.
     if(input.report!==previous){
-      prefix=items.length<=64&&inputs[items[start]?.[0]]?.report===input.report?new Map():undefined;
+      shared=inputs[items[start]?.[0]]?.report===input.report?{}:undefined;
+      prefix=items.length<=64&&shared?new Map():undefined;
       previous=input.report;
     }
     const request={store,report:input.report,option:input.option??option,landBases:input.landBases,...victorySettings};
-    const readings=assess?seeds.map(seed=>assess({...request,seed})):assessVictorySeeds(request,seeds,{prefix});
+    const readings=assess?seeds.map(seed=>assess({...request,seed})):assessVictorySeeds(request,seeds,{prefix,shared});
     for(const reading of readings){
       const outcome=sampleOutcome(reading?.diagnostics,input.basis,input.goal??goal);
       // A timed-out refinement may still have usable fallback diagnostics.

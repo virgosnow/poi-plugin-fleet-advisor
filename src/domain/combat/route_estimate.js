@@ -263,9 +263,18 @@ function needsMoreSamples(batches,sum,squares,count,target){
 }
 // A seed series belongs to one immutable fleet, route and dispatch. Share only
 // preparations, never observations or the state of an individual departure.
-function evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats=true,prefix}={}){
-  const series={runs:new Map(),includeThreats,prefix};
-  return seeds.map(seed=>evaluateRoute(store,scheme,profile,{...options,seed,checkpoints:undefined},series));
+function evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats=true,prefix,inputs}={}){
+  const series={runs:new Map(),includeThreats,prefix,shared:includeThreats?undefined:inputs};
+  const results=seeds.map(seed=>evaluateRoute(store,scheme,profile,{...options,seed,checkpoints:undefined},series));
+  // Keep report-owned paths and threat cards out of mutable dispatch results.
+  if(series.shared?.evidence){
+    const threats=structuredClone(series.shared.threats);
+    for(const result of results){
+      if(result.threats===series.shared.threats)result.threats=threats;
+      if(result.path)result.path=result.path.slice();
+    }
+  }
+  return results;
 }
 function branchChances(profile,route){
   if(!route||!(profile.routePaths?.length>1)||profile.routePaths.length>LIMITS.paths)return null;
@@ -332,7 +341,10 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   }
   const encounterStage=profile.encounterStage&&profile.encounterStage!=='unknown'?profile.encounterStage:
     require('./encounter_stage').encounterStage(store,profile.area,route?.phase);
-  const start=now(),evidence=routeEncounters({...profile,encounterStage});
+  // The batch token belongs to one immutable report/option. Skip split paths;
+  // neither outgoing waves nor per-dispatch aircraft losses are shared.
+  const shared=!_singleBranch&&profile.routePaths?.length===1?series?.shared:null;
+  const start=now(),evidence=shared?.evidence??routeEncounters({...profile,encounterStage});
   if(evidence.status==='unknown')return unknown(evidence.reasons?.join('；')||'路线敌情待确认');
   const hasMixed=evidence.nodes.some(node=>node.formations.some(formation=>{
     const enemies=formation.ships.concat(formation.escort);
@@ -343,10 +355,10 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   const defaultBudget=hasMixed||landBases?.some(base=>base.targets?.some(Boolean))?200:LIMITS.timeMs;
   const budget=Math.max(defaultBudget,Number.isFinite(timeBudgetMs)?timeBudgetMs:0);
   const timeMs=budget*Math.min(samples/LIMITS.samples,8);
-  const fleet=scheme.ships.map(entry=>projectedHull(store,entry));
+  const fleet=shared?.fleet??scheme.ships.map(entry=>projectedHull(store,entry));
   if(fleet.some(ship=>ship.status!=='known'))return unknown('舰娘战斗资料不足');
-  const ranked=new Map();
-  let threats=rankThreats(fleet,evidence,{equipmentMasters:store.const.$equips,rankedNodes:ranked});
+  const ranked=shared?.ranked??new Map();
+  let threats=shared?.threats??rankThreats(fleet,evidence,{equipmentMasters:store.const.$equips,rankedNodes:ranked});
   if(evidence.status!=='known')return unknown(evidence.reasons?.join('；')||'敌编成资料待确认',threats);
   if(evidence.paths.length>LIMITS.paths)return unknown('可达分支超过计算预算',threats);
   // Victory comparisons use the same ranked formations and preflight checks,
@@ -388,7 +400,8 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   // Rate terms are shared; actual air state is selected independently at each
   // node below. Avoid a second route-wide UI classification inside each read.
   observation.route=()=>null;
-  const enemyAirCache=new Map(),nodeInputs=new Map(),preparations=new Map(),preflightAssumptions=new Set();
+  const enemyAirCache=shared?.enemyAirCache??new Map(),nodeInputs=new Map(),preparations=new Map(),preflightAssumptions=new Set();
+  if(shared&&!shared.evidence)Object.assign(shared,{evidence,fleet,ranked,threats,enemyAirCache});
   let landEnemyIndex=null;
   // Enemy alternatives at the same node use the same friendly aircraft
   // estimates. Formation comparisons must still get their own AA defense.
