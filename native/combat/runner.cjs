@@ -99,9 +99,9 @@ class Runner {
     return this.exchange(data,[{...row,seeds}],null,{signal,timeoutMs});
   }
   async runRoutes({data,output},{signal,timeoutMs}={}){
-    const {TAG,MAX_OUTPUT,MAX_EXPANDED}=require('./route_batch.cjs');
+    const {TAG,WAVE_TAG,MAX_OUTPUT,MAX_EXPANDED}=require('./route_batch.cjs');
     const blocks=data?.[0]===require('./route_blocks.cjs').TAG;
-    if(!(data instanceof Uint32Array)||!blocks&&data[0]!==TAG||data[1]!==1||data[2]!==data.length||data.length>MAX_WORDS||
+    if(!(data instanceof Uint32Array)||!blocks&&data[0]!==TAG&&data[0]!==WAVE_TAG||data[1]!==1||data[2]!==data.length||data.length>MAX_WORDS||
       !data[3]||data[3]>16384||!data[4]||(blocks?data[4]>MAX_EXPANDED:data[4]>64||data[3]*data[4]>524288)||
       !Number.isInteger(output)||output<1||output>MAX_OUTPUT)throw Error('Invalid route batch frame');
     return this.exchange(data,[{length:output,route:true,compact:true}],null,{signal,timeoutMs});

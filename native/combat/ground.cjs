@@ -1,5 +1,6 @@
 'use strict';
-const {groundAttackPower}=require('../../src/domain/combat/combat_ground');
+const ground=require('../../src/domain/combat/combat_ground');
+const {groundBuilder}=require('./ground_builder.cjs');
 const {fallbackHit}=require('../../src/domain/combat/combat_hit');
 const {chance}=require('../../src/domain/combat/critical_reference');
 const {contactBonuses}=require('./night.cjs');
@@ -41,6 +42,7 @@ function compileGround(t,p,o,plan,damage){
   const formation=day?formationPower[p.ownFormation]*(o.engagement??1):1;
   if(!finite(formation))return null;
   const bonuses=contactBonuses(p.practiceNightContact?.own?.candidates??[]);
+  const recipes=p.area==='6-4'&&damage.recipes?.ground?damage.recipes:null;
   const stride=v5?14:5,rows=new Array(36*(stride+4*(bonuses.length-1))).fill(0);
   for(const [id,actor] of p.allies.entries()){
     const ammo=o.ammoByShip?.[id]??o.ammo??1;
@@ -68,9 +70,27 @@ function compileGround(t,p,o,plan,damage){
           const limit=cutoff(rate);
           rows[pos+4]=limit===2**32?2:1;rows[pos+5]=limit>>>0;
         }
+        const block=recipes&&groundBuilder(t,recipes,reading,dark,test,bonuses,dark?1:formation,
+          target.armor,ammo,bonus?.damageBonus??0,MAX_DATA-t.length-rows.length);
+        if(block){
+          // Consecutive healthy/medium(/severe) rows, ordinary then special,
+          // in scout priority order. FAC1 itself only stores their pointers.
+          let ptr=block.offset;
+          for(let v=0;v<(dark?bonuses.length:1);v++){
+            const start=v?36*stride+4*((v-1)*36+pair):pos+2;
+            rows[start]=ptr;rows[start+1]=ptr+block.step;ptr+=2*block.step;
+            if(!dark)rows[start+2]=ptr;
+            if(test){
+              const extra=v?start+2:pos+7;
+              rows[pos+6]=block.hits;
+              rows[extra]=ptr;rows[extra+1]=ptr+block.step;ptr+=2*block.step;
+            }
+          }
+          continue;
+        }
         for(const [tier,factor] of (dark?[1,.7]:[1,.7,.4]).entries()){
           for(const special of test?[false,true]:[false])for(const [variant,nightContact] of (dark?bonuses:[0]).entries()){
-            const shot=groundAttackPower(reading,{night:dark,special,nightContact,formation:dark?1:formation,damage:factor});
+            const shot=ground.groundAttackPower(reading,{night:dark,special,nightContact,formation:dark?1:formation,damage:factor});
             if(shot.status!=='known'||!Number.isInteger(shot.hits)||shot.hits<1||shot.hits>(special?2:1)||
               !Number.isInteger(shot.power)||shot.power<0||shot.power>65535)return null;
             const ptr=damage(target,shot.power,ammo,false,0,bonus?.damageBonus??0);

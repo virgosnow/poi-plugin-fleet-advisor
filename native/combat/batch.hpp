@@ -43,7 +43,7 @@ inline bool validHeader(const std::uint32_t* h, unsigned wireTag = 0) {
     if (!count || count > maxCount || total > maxWords) return false;
     if (h[0] == blocks) return h[1] == version && total >= 7 && count <= 16384;
     if (h[0] == arrival::tag) return h[1] == version && total >= arrival::header && count <= 16384;
-    if (h[0] == route::batchTag) return h[1] == version && total >= headerWords && count <= 16384;
+    if (h[0] == route::batchTag || h[0] == route::waveTag) return h[1] == version && total >= headerWords && count <= 16384;
     if (h[0] == route::tag) return route::validVersion(h[1],wireTag) && total >= route::header && count <= 16384;
     if (route::isReplay(h[0])) return (h[1] == version || h[1] == 2) && total >= route::replayHeader && count <= 16384;
     if (h[0] == reseed) return h[1] == version && total == headerWords + count;

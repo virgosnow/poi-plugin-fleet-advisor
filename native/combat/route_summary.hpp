@@ -1,5 +1,5 @@
 #pragma once
-#include "batch.hpp"
+#include "route_batch.hpp"
 #include <cstring>
 
 // Host only, after battle.cl. Keep the same binary64 operations and ordering
@@ -101,7 +101,7 @@ inline void finish(const Group& g, unsigned steps, uint* dst) {
 }
 
 inline bool addSample(Input data, Input choices, const Row* rows, Input maxima, bool preStop,
-                      unsigned sample, Input p, Group& g, uint* dst) {
+                      unsigned owner, unsigned sample, Input p, Group& g, uint* dst) {
     const unsigned steps = data[4], own = data[5];
     const bool wide = data[1] >= 2;
     const unsigned stride = wide ? wideCompact : compactWords;
@@ -131,7 +131,7 @@ inline bool addSample(Input data, Input choices, const Row* rows, Input maxima, 
         Input t = row.table;
         const bool combined = t[1] == 6, raid = row.kind == 2;
         const unsigned flags = p[12] & 255u, foes = t[5];
-        if (p[13] != choice[0] || p[15] != (frame::detail ^ (k+1)) ||
+        if (p[13] != choice[0] || p[15] != (frame::detail ^ (k+1) ^ (owner<<8)) ||
             (preStop ? flags != 1 : (flags & ~6u) != 0) ||
             ((flags & 4u) && (state.special || !row.salvo)) || ((flags & 2u) && !row.pursuit)) return false;
         if (wide) {
@@ -220,36 +220,20 @@ inline bool addSample(Input data, Input choices, const Row* rows, Input maxima, 
 }
 } // namespace summary_detail
 
-// A direct, normalized FAP1 frame. The first group remains full detail for
-// independent JS qualification. Each later group is a separate 64-trial seed.
-inline bool summarizeJourneys(const std::vector<uint32_t>& input, const std::vector<uint32_t>& compact,
-                              unsigned encounters, const std::vector<uint32_t>& variants,
-                              std::vector<uint32_t>& out) {
+// Both direct FAH1 and expanded FAK2 have passed validatePacket and validVariants.
+// Reduce in place, only replacing a group once its final sample has been read.
+// Its 64-trial detail prefix stays intact for independent JS qualification.
+inline unsigned summarizeJourneys(Input input, uint* compact, unsigned length,
+                                   const batch::Reduction& plan, unsigned owner) {
     using namespace summary_detail;
-    if (input.size() < header || input[0] != tag || !validVersion(input[1],compactFull) ||
-        input[2] != input.size() || encounters > 16) return false;
     const unsigned n = input[3], steps = input[4], own = input[5], count = input[6];
-    if (n < 128 || n > 16384 || n%samplesPerGroup || !steps || steps > 12 || !own || own > 6 ||
-        !count || count > 512 || variants.size() != count) return false;
     const bool wide = input[1] >= 2;
     const unsigned prefix = detailPrefix*steps*(wide ? wideWords : resultWords);
     const unsigned stride = steps*(wide ? wideCompact : compactWords);
-    if (compact.size() != prefix+(n-detailPrefix)*stride ||
-        input.size() <= choiceStart(count)+choiceLength(n,steps)+(input[1] == continuation ? n*continuationWords : 0)) return false;
-
-    std::vector<unsigned> owners;
-    if (!validChoices(input,&owners)) return false;
+    if (length != prefix+(n-detailPrefix)*stride) return 0;
     std::vector<Row> rows(count);
-    for (unsigned i = 0; i < count; ++i) {
-        if (owners[i] >= steps || variants[i] > encounters ||
-            (variants[i] != 0) != (encounters && owners[i]+1 == steps)) return false;
-        rows[i] = readRow(input.data(),i,variants[i]);
-    }
-    Input choices = input.data()+choiceStart(count);
-    for (unsigned i = steps-1; i < n*steps; i += steps) {
-        Input choice = choices+i*choiceWords;
-        if (variants[choice[1]] != variants[choice[2]] || variants[choice[1]] != variants[choice[3]]) return false;
-    }
+    for (unsigned i = 0; i < count; ++i) rows[i] = readRow(input,i,plan.variants[i]);
+    Input choices = input+choiceStart(count);
     Input first = rows[0].table;
     uint maxima[6]{};
     bool preStop = false;
@@ -257,20 +241,44 @@ inline bool summarizeJourneys(const std::vector<uint32_t>& input, const std::vec
         maxima[i] = first[1] == 6 ? first[28+i] : first[ship(i)];
         if (input[7+i]*4 <= maxima[i]) preStop = true;
     }
-    const unsigned width = fixedWords+nodeWords*steps+encounterWords*encounters;
-    out.resize(prefix+(n/samplesPerGroup-1)*width);
-    std::copy_n(compact.data(),prefix,out.data());
-    std::fill(out.begin()+prefix,out.end(),0);
-    uint* dst = out.data()+prefix;
-    Input p = compact.data()+prefix;
-    for (unsigned start = detailPrefix; start < n; start += samplesPerGroup, dst += width) {
+    const unsigned width = fixedWords+nodeWords*steps+encounterWords*plan.encounters;
+    constexpr unsigned maxWidth = fixedWords+nodeWords*12+encounterWords*16;
+    static_assert(maxWidth < samplesPerGroup*compactWords);
+    unsigned written = prefix;
+    Input p = compact+prefix;
+    for (unsigned start = detailPrefix; start < n; start += samplesPerGroup) {
         Group g{};
+        uint dst[maxWidth]{};
         dst[0] = start;
         dst[1] = samplesPerGroup;
+        dst[13] = owner;
         for (unsigned i = start; i < start+samplesPerGroup; ++i, p += stride)
-            if (!addSample(input.data(),choices,rows.data(),maxima,preStop,i,p,g,dst)) return false;
+            if (!addSample(input,choices,rows.data(),maxima,preStop,owner,i,p,g,dst)) return 0;
         finish(g,steps,dst);
+        std::copy_n(dst,width,compact+written);
+        written += width;
     }
+    return written;
+}
+
+// Each entry's device output starts at the original compact offset. Earlier
+// reductions can only move the final pipe offsets toward the start of results.
+inline bool summarizeWave(const batch::Words& device, batch::Words& results,
+                          const std::vector<batch::Reduction>& plans) {
+    unsigned written = 0;
+    for (unsigned i = 0; i < device[4]; ++i) {
+        Input entry = device.data()+batch::headerWords+i*batch::routeEntryWords;
+        const unsigned end = i+1 == device[4] ? device[6] : entry[batch::routeEntryWords+1];
+        uint* src = results.data()+entry[1];
+        unsigned length = end-entry[1];
+        if (!plans[i].variants.empty()) {
+            length = summarizeJourneys(device.data()+entry[0],src,length,plans[i],entry[2]);
+            if (!length) return false;
+        }
+        if (written != entry[1]) std::memmove(results.data()+written,src,length*sizeof(uint));
+        written += length;
+    }
+    results.resize(written);
     return true;
 }
 } // namespace route

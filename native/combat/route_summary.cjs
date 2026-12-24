@@ -9,7 +9,7 @@ const TAG=0x46414831,GROUP=64,ENVELOPE=7;
 function summaryPlan(request,size){
   const {data,context,steps,target,samples,rows,owner}=request;
   if(size!==GROUP||samples<2*GROUP||samples>16384||samples%GROUP||owner||
-    data[0]!==ROUTE||data[2]!==data.length||data[3]!==samples||data[4]!==steps.length||data[6]!==rows.length||
+    data[0]!==ROUTE||(request.blocks?data.length!==data[31]:data[2]!==data.length)||data[3]!==samples||data[4]!==steps.length||data[6]!==rows.length||
     data.length+ENVELOPE+rows.length>MAX_WORDS||context.terminalExit||context.objectiveEnemyIds?.length||
     context.objectiveEnemyGroups||context.reviewAsw||target!==steps.length-1||steps.slice(0,-1).some(s=>s.target))return null;
   const boss=steps[target],encounters=boss.distribution?boss.alternatives.length:0;
@@ -26,6 +26,13 @@ function summaryPlan(request,size){
   return {encounters,variants,prefix,stride,output:prefix+(samples/GROUP-1)*stride};
 }
 
+function validSummaryPlan(data,plan){
+  const samples=data[3],steps=data[4],prefix=compactWords(GROUP,steps,data[1]>=2);
+  const {encounters,variants}=plan,stride=26+7*steps+6*encounters;
+  return samples>=2*GROUP&&samples%GROUP===0&&Number.isInteger(encounters)&&encounters>=0&&encounters<=16&&
+    variants instanceof Uint32Array&&variants.length===data[6]&&plan.output===prefix+(samples/GROUP-1)*stride;
+}
+
 // Header and row -> encounter labels remain request-local even when the
 // underlying numeric tables were sent by an earlier, unrelated candidate.
 function summaryFrame(request,plan,pool){
@@ -33,9 +40,7 @@ function summaryFrame(request,plan,pool){
   if(!(data instanceof Uint32Array)||data[0]!==ROUTE||![1,2,3].includes(data[1])||data[2]!==data.length||
     data[3]!==samples||!samples||samples>16384||data[4]!==steps.length||!data[4]||data[4]>12||
     request.owner||data.length+offset>MAX_WORDS)return null;
-  if(plan&&(samples%GROUP||samples<2*GROUP||!Number.isInteger(plan.encounters)||plan.encounters<0||plan.encounters>16||
-    !(plan.variants instanceof Uint32Array)||plan.variants.length!==data[6]||
-    plan.output!==compactWords(GROUP,steps.length,data[1]>=2)+(samples/GROUP-1)*(26+7*steps.length+6*plan.encounters)))return null;
+  if(plan&&!validSummaryPlan(data,plan))return null;
   const packed=pool?.pack(request,offset);
   const usePool=packed&&packed.payload.length+offset<=MAX_WORDS;
   if(!usePool){pool?.clear();if(!plan)return null;}
@@ -74,7 +79,8 @@ function summarizeNative(request,words,plan){
     if('aOrBetter' in target){check(a>=target.sVictories&&a<=visits);target.aOrBetter=a;}else check(!a);
     target.flagshipSunk=words[at++];target.severe=words[at++];
     check(target.severe<=visits&&target.flagshipSunk<=visits&&target.sVictories<=target.flagshipSunk);
-    let checksum=0;
+    // Bind each reduced group to its wave member, including identical draws.
+    let checksum=request.owner??0;
     for(let i=base*steps.length;i<(base+GROUP)*steps.length;i++)checksum=(checksum+Math.imul(data[start+4*i],2*i+1))>>>0;
     check(words[at++]===checksum);
     const flag=number(visits?1:0),loss=number(visits?1:0);
@@ -113,4 +119,4 @@ function summarizeNative(request,words,plan){
   check(at===words.length);
   return {probe,metrics};
 }
-module.exports={TAG,summaryPlan,summaryFrame,summarizeNative};
+module.exports={TAG,summaryPlan,summaryFrame,summarizeNative,validSummaryPlan};

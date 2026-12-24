@@ -24,6 +24,9 @@
 #include "route_batch.hpp"
 #include "route_pool.hpp"
 #include "route_summary.hpp"
+#include "score.hpp"
+#include "compiler.hpp"
+#include "node_stream.hpp"
 
 namespace {
 using batch::Words;
@@ -96,9 +99,12 @@ void readWords(uint32_t* dest, unsigned count) {
 // and pool lifetime belong to the wire, not to the GPU kernel or FAV replay.
 struct JourneyChannel {
     route::RowPool pool;
-    Words variants, wire, summary;
-    unsigned encounters = 0;
-    bool reduce = false;
+    Words wire;
+    batch::Reduction plan;
+    std::vector<batch::Reduction> wave;
+    std::optional<compiler::Session> session;
+    std::optional<node_stream::Session> nodes;
+    compiler::Counts counts;
 
     void read(batch::Request& request, const uint32_t* h) {
         if (h[1] != 1 || h[2] < 8 || h[2] > batch::maxWords || !h[3] || h[3] > 16384)
@@ -106,7 +112,8 @@ struct JourneyChannel {
         unsigned meta[3];
         readWords(meta,3);
         const unsigned flags = meta[0], rows = meta[2];
-        reduce = (flags & 1) != 0;
+        const bool reduce = (flags & 1) != 0;
+        auto& [encounters,variants] = plan;
         encounters = meta[1];
         if (!flags || flags > 3 || encounters > 16 || rows > 512 || h[2] <= 7+rows ||
             (reduce ? !rows || h[3] < 128 || h[3]%64 : rows || encounters))
@@ -130,12 +137,8 @@ struct JourneyChannel {
         request.resultWords = route::validatePacket(input,&request.rowSteps,true,request.tag);
         if (!request.resultWords || request.resultWords > batch::maxResultWords)
             throw std::runtime_error("Invalid journey packet");
-        for (unsigned i=0; i<rows; ++i) {
-            const bool target = request.rowSteps[i]+1 == input[4];
-            if (request.rowSteps[i] >= input[4] || variants[i] > encounters ||
-                (variants[i] != 0) != (target && encounters != 0))
-                throw std::runtime_error("Invalid journey encounter");
-        }
+        if (reduce && !route::validVariants(input,request.rowSteps,encounters,variants))
+            throw std::runtime_error("Invalid journey encounter");
     }
 };
 
@@ -154,10 +157,12 @@ bool readFrame(batch::Request& request, std::optional<RouteProfile>& profile, Jo
         return true;
     }
     if (request.tag == route::aggregate) channel.pool.clear();
-    channel.reduce = false;
     if (wireTag == timedRoute) profile.emplace();
     if (profile || route::isFull(wireTag)) header[0] = route::tag;
-    if (!batch::validHeader(header,wireTag)) throw std::runtime_error("Invalid frame header");
+    if (wireTag == resident::tag || wireTag == node_stream::tag) {
+        if (header[1] != 1 || header[2] < 7 || header[2] > batch::maxWords || !header[3] || header[3] > 16384)
+            throw std::runtime_error("Invalid compiler header");
+    } else if (!batch::validHeader(header,wireTag)) throw std::runtime_error("Invalid frame header");
 
     auto& input = request.input;
     unsigned start = 4;
@@ -193,12 +198,18 @@ bool readFrame(batch::Request& request, std::optional<RouteProfile>& profile, Jo
     input.resize(header[2]);
     std::copy_n(header, start, input.data());
     readWords(input.data() + start, header[2] - start);
-    if (request.tag == batch::blocks) {
+    if (request.tag == node_stream::tag) {
+        if (!channel.nodes) channel.nodes.emplace();
+        request.resultWords = channel.nodes->expand(input,channel.wave,channel.counts);
+    } else if (request.tag == resident::tag) {
+        if (!channel.session) channel.session.emplace();
+        request.resultWords = channel.session->expand(input,channel.wave,channel.counts);
+    } else if (request.tag == batch::blocks) {
         request.resultWords = batch::expandBlocks(input);
     } else if (request.tag == arrival::tag) {
         request.resultWords = arrival::check(input);
-    } else if (request.routeBatch()) {
-        request.resultWords = batch::expandRoutes(input);
+    } else if (wireTag == route::waveTag || request.routeBatch()) {
+        request.resultWords = batch::expandRoutes(input,wireTag == route::waveTag ? &channel.wave : nullptr);
     } else if (request.journey()) {
         const auto startValidation = profile ? Clock::now() : Clock::time_point{};
         request.resultWords = route::validatePacket(input, route::isFull(wireTag) ? &request.rowSteps : nullptr,
@@ -246,7 +257,8 @@ void serve(unsigned threads, OpenCL* gpu) {
     JourneyChannel channel;
     while (readFrame(request, profile, channel)) {
         const unsigned size = request.resultWords, replyTag = request.tag;
-        if (request.tag == batch::blocks) request.tag = route::batchTag;
+        const bool nodes = replyTag == node_stream::tag, compiled = nodes || replyTag == resident::tag;
+        if (replyTag == batch::blocks || replyTag == route::waveTag || compiled) request.tag = route::batchTag;
         if (gpu) {
             results.resize(size);
             gpu->run(request, results, profile ? &*profile : nullptr);
@@ -258,14 +270,28 @@ void serve(unsigned threads, OpenCL* gpu) {
         }
         if (results.size() != size) throw std::runtime_error("Unexpected result length");
 
-        if (channel.reduce && !route::summarizeJourneys(request.input,results,channel.encounters,
-                                                       channel.variants,channel.summary))
-            throw std::runtime_error("Invalid journey result");
-        const auto& reply = channel.reduce ? channel.summary : results;
+        if (replyTag == route::waveTag || compiled) {
+            if (!route::summarizeWave(request.input,results,channel.wave))
+                throw std::runtime_error("Invalid wave result");
+        } else if (replyTag == route::aggregate && !channel.plan.variants.empty()) {
+            const unsigned length = route::summarizeJourneys(request.input.data(),results.data(),size,channel.plan,0);
+            if (!length) throw std::runtime_error("Invalid journey result");
+            results.resize(length);
+        }
+        const auto& reply = results;
         const uint32_t header[] = {replyTag, replyTag == route::aggregate ? 1u : request.input[1],
-                                   4u + static_cast<unsigned>(reply.size()) + (profile ? 8u : 0u), request.input[3]};
+                                   4u + static_cast<unsigned>(reply.size()) + (profile || nodes ? 8u : compiled ? 4u : 0u), request.input[3]};
         writeBytes(header, sizeof(header));
         writeBytes(reply.data(), reply.size() * sizeof(uint32_t));
+        if (compiled) {
+            const auto& c = channel.counts;
+            const uint32_t counters[] = {c.damage,c.damageHits,c.attacks,c.attackHits};
+            writeBytes(counters,sizeof(counters));
+            if (nodes) {
+                const uint32_t curves[] = {c.aviation,c.aviationHits,c.ground,c.groundHits};
+                writeBytes(curves,sizeof(curves));
+            }
+        }
         if (profile) {
             const double times[] = {profile->computeMs, profile->uploadMs, profile->downloadMs, profile->validateMs};
             static_assert(sizeof(times) == 8 * sizeof(uint32_t));
@@ -284,10 +310,11 @@ int main(int argc, char** argv) {
             listDevices();
             return 0;
         }
-        if (argc != 3 || (std::string_view(argv[1]) != "--cpu" && std::string_view(argv[1]) != "--gpu"))
-            throw std::runtime_error("Usage: combat.exe --list | --cpu N | --gpu INDEX");
         if (_setmode(_fileno(stdin), _O_BINARY) == -1)
             throw std::runtime_error("Cannot set binary stdin");
+        if (argc == 2 && std::string_view(argv[1]) == "--score") return score::serve();
+        if (argc != 3 || (std::string_view(argv[1]) != "--cpu" && std::string_view(argv[1]) != "--gpu"))
+            throw std::runtime_error("Usage: combat.exe --list | --cpu N | --gpu INDEX | --score");
         const unsigned value = parseNumber(argv[2]);
         if (std::string_view(argv[1]) == "--cpu") {
             if (!value || value > 64) throw std::runtime_error("CPU thread count must be 1..64");

@@ -272,6 +272,56 @@ function branchChances(profile,route){
   const plans=require('../routes/route_plans');
   return profile.routePaths.map(path=>plans.planningPath(route,path.nodes,{allowTentative:false,includeLosRequirements:false}).chance?.probability);
 }
+// Native comparisons can supply a private token for one immutable report in
+// one batch. Compare the actual encounter inputs (including preview omissions
+// and cross-check flags), not just the destination or a joined path string.
+// The optional node cache is narrower still: it never owns a departure,
+// smoke choice, prefix, observation or scenario outcome.
+const reportInputs=Symbol('routeReportInputs');
+function sharedInputs(token,store,scheme,profile,route,airPower){
+  const key=[profile.area,profile.phase,route?.phase,profile.encounterStage,profile.status,
+    profile.incomplete,profile.truncated,profile.targetNodes?.slice(),
+    profile.routePaths?.map(path=>[path.nodes?.slice(),path.uncertain]),
+    profile.mapPreview?.nodes?.map(node=>[node.id,node.compositionUncertain])];
+  // The native batch owns an immutable snapshot. Also guard against a reused
+  // draft or edited departure (including HP, morale and observed plane counts).
+  const incremental=token.incremental===true;
+  if(incremental){
+    const equipment=new Set();
+    const hulls=scheme?.ships?.map(entry=>{
+      const ship=store.info.ships[entry?.id];
+      for(const id of [...(ship?.api_slot||[]),ship?.api_slot_ex,...(entry?.slots||[]),entry?.ex])if(id>0)equipment.add(id);
+      return [ship,store.const.$ships?.[ship?.api_ship_id]];
+    });
+    key.push(scheme,hulls,Array.from(equipment,id=>{
+      const item=store.info.equips?.[id];return [item,store.const.$equips?.[item?.api_slotitem_id]];
+    }),store.info.basic?.api_level,store.info.maps?.[Number(profile.area?.replace('-',''))],jets.steelAvailable(store),airPower);
+  }
+  const prior=token[reportInputs];
+  if(prior&&prior.store===store&&prior.scheme===scheme&&prior.route===route&&isDeepStrictEqual(prior.key,key))return prior;
+  return token[reportInputs]={store,scheme,route,key:incremental?structuredClone(key):key,
+    branches:new Map(),enemyAir:new Map(),formations:new WeakMap(),nodeCache:incremental?new WeakMap():null};
+}
+// A node object belongs to one checked branch (including predecessor, target,
+// encounter pool and rank). Formation selection also uses the exact remaining
+// supply, including fuel by ship, not merely an average across the fleet.
+// Compare the actual local readings, not a target list, wave count, or scalar
+// air power. Upstream waves can change either round, including jet attrition.
+function stageNode(cache,node,reference,airEstimate,base,supply){
+  const path=airEstimate.paths?.[0];
+  const key=[base,supply,reference.status,reference.nodes.find(row=>row.id===node.id),
+    airEstimate.status,airEstimate.reason,path?.status,path?.reason,path?.steps?.filter(row=>row.node===node.id)];
+  const entries=cache.get(node)??[];
+  const hit=entries.find(entry=>isDeepStrictEqual(entry.key,key));
+  if(hit)return {entry:hit,base};
+  return {entry:{key,assumptions:new Set(),warnings:new Set()},base};
+}
+// Never expose the cached wave payload. Every variant in this dispatch uses
+// the same newly resolved base, just as in prepareFor; plans contain no waves.
+function bindNode(step,base){
+  const bind=row=>({...row,prep:{...row.prep,landBase:{...row.prep.landBase,...base}}});
+  return {...bind(step),alternatives:step.alternatives.map(bind)};
+}
 function evaluateRoute(store,scheme,profile,options={},series){
   const forecast=plan=>{
     if(plan?.status==='unknown')return plan;
@@ -280,14 +330,18 @@ function evaluateRoute(store,scheme,profile,options={},series){
   };
   if(series?.planned!==undefined)return forecast(series.planned);
   if(series)series.planned=null;
+  if(series?.shared&&series.includeThreats===false&&profile?.selectedPathsVerified&&!profile.referenceOnly)
+    series[reportInputs]=sharedInputs(series.shared,store,scheme,profile,options.route,options.airPower);
   const equipped=id=>id>0&&smoke.isSmoke(store.const?.$equips?.[store.info?.equips?.[id]?.api_slotitem_id]);
   if(!profile?.selectedPathsVerified||profile.referenceOnly||!(scheme?.ships?.length>=4)||scheme.ships.length>6||
     !scheme.ships.some(entry=>entry?.slots?.some(equipped)||equipped(entry?.ex))||
     scheme.ships.some(entry=>!store.info.ships[entry?.id]||!Array.isArray(entry.slots)))
     return evaluateScenarios(store,scheme,profile,options,series);
   const {route,airPower,landBases,now,timeBudgetMs}=options;
-  const projected=scheme.ships.map(e=>require('../fleet/fleet_metrics').projectShip(store,e.id,{slots:e.slots,ex:e.ex}));
-  const reading=smoke.profile(store,projected);
+  const shared=series?.[reportInputs];
+  const projected=shared?.projected??scheme.ships.map(e=>require('../fleet/fleet_metrics').projectShip(store,e.id,{slots:e.slots,ex:e.ex}));
+  const reading=shared?.smoke??smoke.profile(store,projected);
+  if(shared){shared.projected=projected;shared.smoke=reading;}
   if(!reading?.rate)return evaluateScenarios(store,scheme,profile,options,series);
   // Choose once over the complete set of feasible paths, not separately for
   // each still-unknown exit. Allow only one designated node per departure.
@@ -298,7 +352,7 @@ function evaluateRoute(store,scheme,profile,options={},series){
   // own pilot's setup, never the observations, checkpoints or worker prefix.
   const arms=new Map();
   const plan=pilots.decision||smokePlanning.choose(profile.area,(node,samples,seed)=>{
-    if(!arms.has(node))arms.set(node,{runs:new Map(),includeThreats:false});
+    if(!arms.has(node))arms.set(node,{runs:new Map(),includeThreats:false,[reportInputs]:shared});
     return evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now,timeBudgetMs,samples,seed},
       arms.get(node),{node,reading,chances,pilot:true});
   });
@@ -307,7 +361,7 @@ function evaluateRoute(store,scheme,profile,options={},series){
   if(series)series.planned=planned;
   return forecast(planned);
 }
-function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,timeBudgetMs,_singleBranch=false}={},series,planned){
+function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,timeBudgetMs,_singleBranch=false}={},series,planned,branchIndex=-1){
   if(!scheme?.ships?.length||scheme.ships.length>6)return unknown('舰队资料不足');
   if(!profile||profile.referenceOnly||!profile.selectedPathsVerified)return unknown('所选路线尚未核对');
   if(!Number.isInteger(samples)||samples<LIMITS.samples||samples>EXTENDED||samples%2)return unknown('参考场景数量无效');
@@ -317,7 +371,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       const rows=[];
       for(let i=0;i<profile.routePaths.length;i++){
         const result=evaluateScenarios(store,scheme,{...profile,routePaths:[profile.routePaths[i]]},
-          {route,airPower,landBases,now,seed,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,timeBudgetMs,_singleBranch:true},series,planned);
+          {route,airPower,landBases,now,seed,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,timeBudgetMs,_singleBranch:true},series,planned,i);
         if(result.status!=='estimated')return result;
         rows.push({probability:chances[i],result});
       }
@@ -332,9 +386,12 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   }
   const encounterStage=profile.encounterStage&&profile.encounterStage!=='unknown'?profile.encounterStage:
     require('./encounter_stage').encounterStage(store,profile.area,route?.phase);
-  const start=now(),evidence=routeEncounters({...profile,encounterStage});
+  // The complete ordered path set was checked before recursion. Keep each
+  // weighted branch separate from the whole-profile conservative reading.
+  const start=now(),shared=series?.[reportInputs],prior=shared?.branches.get(branchIndex);
+  const evidence=prior?.evidence??routeEncounters({...profile,encounterStage});
   if(evidence.status==='unknown')return unknown(evidence.reasons?.join('；')||'路线敌情待确认');
-  const hasMixed=evidence.nodes.some(node=>node.formations.some(formation=>{
+  const hasMixed=prior?.hasMixed??evidence.nodes.some(node=>node.formations.some(formation=>{
     const enemies=formation.ships.concat(formation.escort);
     return enemies.some(enemy=>enemy.kind==='submarine')&&enemies.some(enemy=>enemy.kind!=='submarine');
   }));
@@ -343,16 +400,16 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   const defaultBudget=hasMixed||landBases?.some(base=>base.targets?.some(Boolean))?200:LIMITS.timeMs;
   const budget=Math.max(defaultBudget,Number.isFinite(timeBudgetMs)?timeBudgetMs:0);
   const timeMs=budget*Math.min(samples/LIMITS.samples,8);
-  const fleet=scheme.ships.map(entry=>projectedHull(store,entry));
+  const fleet=shared?.fleet??scheme.ships.map(entry=>projectedHull(store,entry));
   if(fleet.some(ship=>ship.status!=='known'))return unknown('舰娘战斗资料不足');
-  const ranked=new Map();
-  let threats=rankThreats(fleet,evidence,{equipmentMasters:store.const.$equips,rankedNodes:ranked});
+  const ranked=prior?.ranked??new Map();
+  let threats=prior?.threats??rankThreats(fleet,evidence,{equipmentMasters:store.const.$equips,rankedNodes:ranked});
   if(evidence.status!=='known')return unknown(evidence.reasons?.join('；')||'敌编成资料待确认',threats);
   if(evidence.paths.length>LIMITS.paths)return unknown('可达分支超过计算预算',threats);
   // Victory comparisons use the same ranked formations and preflight checks,
   // but don't need the extra short battles for the threat cards.
   if(series?.includeThreats!==false)threats=refineThreats(fleet,evidence,store,scheme,threats,{now,start});
-  const nodes=new Map(evidence.nodes.map(node=>[node.id,node]));
+  const nodes=prior?.nodes??new Map(evidence.nodes.map(node=>[node.id,node]));
   if(ranked.size<evidence.nodes.length){
     const lookup=equipmentLookup(store.const.$equips),cache=new Map();
     for(const node of evidence.nodes)if(!ranked.has(node.id))ranked.set(node.id,nodeThreat(node,fleet,lookup,cache));
@@ -371,25 +428,43 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   candidates.sort((a,b)=>pathScore(b)-pathScore(a)||a.index-b.index);
   const chosen=candidates[0],reference=withLandBases(store,routeAirReference(route||{},profile.area,{...profile,encounterStage}),landBases,profile.area);
   const metrics=require('../fleet/fleet_metrics');
-  const projected=scheme.ships.map(entry=>metrics.projectShip(store,entry.id,{slots:entry.slots,ex:entry.ex}));
-  const hasJets=projected.some(target=>target.items.some(item=>jets.isJet(item.type)));
+  const projected=shared?.projected??scheme.ships.map(entry=>metrics.projectShip(store,entry.id,{slots:entry.slots,ex:entry.ex}));
+  const hasJets=shared?.hasJets??projected.some(target=>target.items.some(item=>jets.isJet(item.type)));
   // Some direct forecast callers do not supply a fleet report. Derive the
   // same instance counts rather than inventing a full carrier load.
-  const departure=airPower??(hasJets||fleet.some(ship=>ship.armedCarrier)?metrics.airPower(store,projected):null);
+  const departure=airPower??shared?.derivedAir??(hasJets||fleet.some(ship=>ship.armedCarrier)?metrics.airPower(store,projected):null);
+  if(shared&&airPower==null)shared.derivedAir=departure;
   const airEstimate=estimateRouteAir(departure,reference);
   const map=routeData.getEncounter(profile.area);
-  const special=battle.deriveFleetSpecial(store,scheme.ships);
+  const special=shared?.special??battle.deriveFleetSpecial(store,scheme.ships);
   const specialReady=special.status!=='unknown'&&special.available===true;
   // On the 5-5 Boss journey the first surface battle is not the objective.
   // Keep the once-per-sortie salvo for S, including on the two-night route.
   const reserveSalvo=profile.area==='5-5'&&chosen.path.nodes.at(-1)==='S'&&profile.targetNodes?.includes('S');
-  const nightContact=require('./practice_night_contact').friendly(store,scheme);
-  const observation=carrierCI.createContext(store,projected,profile,{airReference:reference,airEstimate});
-  // Rate terms are shared; actual air state is selected independently at each
-  // node below. Avoid a second route-wide UI classification inside each read.
-  observation.route=()=>null;
-  const enemyAirCache=new Map(),nodeInputs=new Map(),preparations=new Map(),preflightAssumptions=new Set();
-  let landEnemyIndex=null;
+  const nightContact=shared?.nightContact??require('./practice_night_contact').friendly(store,scheme);
+  let observation=shared?.observation;
+  if(!observation){
+    observation=carrierCI.createContext(store,projected,profile,{airReference:reference,airEstimate});
+    // Keep only fleet terms. The closure over this plan's aircraft state
+    // must not survive: each node below supplies its own air reading.
+    observation.route=()=>null;
+  }
+  if(shared){
+    if(!prior)shared.branches.set(branchIndex,{evidence,hasMixed,ranked,threats,nodes});
+    if(!shared.fleet)Object.assign(shared,{fleet,projected,hasJets,special,nightContact,observation});
+  }
+  const enemyAirCache=shared?.enemyAir??new Map(),nodeInputs=new Map(),preparations=new Map(),assumptions=new Set();
+  // Weighted branches have already been split. Ambiguous paths or repeated
+  // visits cannot be keyed by node identity, so retain ordinary preparation.
+  const cache=series?.shared?.incremental===true&&candidates.length===1&&
+    new Set(chosen.nodes).size===chosen.nodes.length?shared?.nodeCache:null;
+  const staged=cache?new Map():null;
+  function baseFor(node){
+    const enemyReference=reference.nodes.find(row=>row.id===node.id);
+    return landBase.prepare(store,landBases,{area:profile.area,nodeId:node.id,nodeKind:node.kind,
+      enemyAirPower:enemyReference?.enemyAirPower??enemyReference?.upperBound});
+  }
+  let landEnemyIndex=shared?.landEnemyIndex;
   // Enemy alternatives at the same node use the same friendly aircraft
   // estimates. Formation comparisons must still get their own AA defense.
   const defenses=new Map();
@@ -409,7 +484,20 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     if(!enemyAirCache.has(key))enemyAirCache.set(key,air.deriveEnemyAir(store,enemy,{nodeKind:node.kind}));
     return enemyAirCache.get(key);
   };
-  const prepareFor=(node,formation,pathIndex)=>{
+  // Key pristine enemy aircraft by the exact main/escort formation, not
+  // by node or pattern number. Wave losses are computed on private copies.
+  function initialSlots(formation){
+    const cached=shared?.formations.get(formation);
+    if(cached)return cached.slots;
+    if(!landEnemyIndex){
+      landEnemyIndex=enemyPlanes.equipmentIndex(store);
+      if(shared)shared.landEnemyIndex=landEnemyIndex;
+    }
+    const slots=enemyPlanes.formationSlots({enemyShips:formation.ships,escortFleet:{enemyShips:formation.escort}},landEnemyIndex);
+    shared?.formations.set(formation,{slots});
+    return slots;
+  }
+  const prepareFor=(node,formation,pathIndex,preflightAssumptions=assumptions)=>{
     let byFormation=preparations.get(`${pathIndex}:${node.id}`);
     if(!byFormation){byFormation=new Map();preparations.set(`${pathIndex}:${node.id}`,byFormation);}
     if(byFormation.has(formation))return byFormation.get(formation);
@@ -486,8 +574,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     const friendlyDay=!combined&&ownDay?.some(Boolean)&&allEnemies.some(e=>e.kind==='surface');
     let formationSlots;
     if(node.kind==='battle'&&(friendlyDay||allEnemies.some(enemy=>enemyDay.enemyCapability(enemy.apiId)!==false))){
-      if(!landEnemyIndex)landEnemyIndex=enemyPlanes.equipmentIndex(store);
-      formationSlots=enemyPlanes.formationSlots({enemyShips:formation.ships,escortFleet:{enemyShips:formation.escort}},landEnemyIndex);
+      formationSlots=initialSlots(formation);
       if(formationSlots&&Number.isFinite(step?.before?.min)&&Number.isFinite(step?.before?.max)){
         prep.enemyDay={slots:formationSlots,ownAir:(step.before.min+step.before.max)/2};
         if(friendlyDay)prep.ownDay=ownDay;
@@ -505,19 +592,16 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
         preflightAssumptions.add(`${node.id} 点：夜间接触条件或制空状态待确认，未计入`);
     }
     if(prep.status==='unknown')return fail('战斗资料不足');
-    if(!inputs.base){
-      const enemyReference=reference.nodes.find(row=>row.id===node.id);
-      inputs.base=landBase.prepare(store,landBases,{area:profile.area,nodeId:node.id,nodeKind:node.kind,
-        enemyAirPower:enemyReference?.enemyAirPower??enemyReference?.upperBound});
-    }
+    inputs.base??=staged?.get(node)?.base??baseFor(node);
     const base=inputs.base;
     if(base.status==='unknown')return fail(base.reasons.join('；')||'基地航空队资料不足');
     if(base.waves.length){
-      if(!landEnemyIndex)landEnemyIndex=enemyPlanes.equipmentIndex(store);
-      const enemySlots=formationSlots??enemyPlanes.formationSlots({enemyShips:formation.ships,escortFleet:{enemyShips:formation.escort}},landEnemyIndex);
+      const enemySlots=formationSlots??initialSlots(formation);
       if(!enemySlots)return fail('基地航空战敌机逐槽资料待确认');
-      const antiAir=routeAir.antiAirEnvelope([{enemyShips:formation.ships,
+      const cached=shared?.formations.get(formation);
+      const antiAir=cached?.antiAir??routeAir.antiAirEnvelope([{enemyShips:formation.ships,
         escortFleet:{enemyShips:formation.escort},formation:formation.formation}]);
+      if(cached)cached.antiAir=antiAir;
       prep.landBase={...base,enemySlots,antiAir};
       const special=allEnemies.map(enemy=>modifiers.forTarget(enemy.apiId,enemy.kind==='installation')).filter(Boolean);
       if(special.length&&base.waves.some(wave=>wave.slots.some(slot=>landBase.surfaceAttack.has(slot.type)))){
@@ -548,13 +632,34 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     for(const reason of prep.reasons)if(reason.startsWith('假设'))preflightAssumptions.add(`${node.id} 点：${reason}`);
     const result={prep,allEnemies,includeNight};byFormation.set(formation,result);return result;
   };
+  // Supply is deterministic (no sample's special attacks). Only incremental
+  // preflight needs it early; otherwise advance in the original path loop.
+  const supplyTracker=createSupplyTracker(store,scheme,{combat:true});
+  let remainingAmmo=1,supply=supplyTracker.snapshot();
+  function advance(id){
+    const before=nodes.has(id)?{ammo:remainingAmmo,supplyBefore:supply,fuelByShip:supplyTracker.fuelByShip()}:null;
+    const used=supplyTracker.advance(map.nodes[id],profile.area);
+    supply=supplyTracker.snapshot();
+    if(used.ammo!==null)remainingAmmo=Number.isFinite(supply.ammo)?supply.ammo:Math.max(0,remainingAmmo-used.ammo);
+    return {before,unknownAmmo:used.ammo===null};
+  }
+  const supplies=staged?chosen.path.nodes.map(advance):null;
   for(const candidate of candidates){
-    const checked=preflightAlternatives(candidate.nodes,(node,formation)=>prepareFor(node,formation,candidate.index),
-      ()=>now()-start>timeMs);
+    const checked=preflightAlternatives(candidate.nodes,(node,formation)=>{
+      if(!staged)return prepareFor(node,formation,candidate.index);
+      let draft=staged.get(node);
+      if(!draft){
+        const before=supplies[chosen.path.nodes.indexOf(node.id)].before;
+        draft=stageNode(cache,node,reference,airEstimate,baseFor(node),[before.ammo,before.supplyBefore.fuel,...before.fuelByShip]);
+        staged.set(node,draft);
+      }
+      // A completed step certifies every documented formation. Keep the
+      // original per-formation clock checks even on a cache hit.
+      return draft.entry.step??prepareFor(node,formation,candidate.index,draft.entry.assumptions);
+    },()=>now()-start>timeMs);
     if(checked.status!=='known')return unknown(checked.reason,threats,checked.reasonCode);
   }
-  const supplyTracker=createSupplyTracker(store,scheme,{combat:true});
-  let remainingAmmo=1,supply=supplyTracker.snapshot();const prepared=[],warnings=new Set(['按当前舰队及可达分支的较高威胁编成估计',
+  const prepared=[],warnings=new Set(['按当前舰队及可达分支的较高威胁编成估计',
     '模型使用参考命中条件，不是实际通过率或大破率',
     '我方航空损耗和节点制空范围按中间值参考；敌机按制空与舰队防空逐槽估算，不代表实际事故率',
     '敌方航空、昼炮、雷击和夜战命中按我方回避、士气及燃料参考；雷击计入双方阵形、威力及已知敌舰命中修正',
@@ -564,14 +669,14 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     '索敌等仍未完整计入；敌舰固有雷击命中修正来自推测资料，实际命中可能不同',
     '通常昼战弹着和战爆联合按敌编成及航空阶段后残机参考，我方残机取区间中值；装备回避蓝字及部分命中补正未计']);
   if(!_singleBranch&&candidates.length>1)warnings.add('分支参考概率不完整，暂按较危险分支估计');
-  for(const reason of preflightAssumptions)warnings.add(reason);
+  if(staged)for(const {entry} of staged.values())for(const reason of entry.assumptions)warnings.add(reason);
+  for(const reason of assumptions)warnings.add(reason);
   for(const node of evidence.nodes)for(const warning of node.sourceWarnings||[])warnings.add(`${node.id} 点：${warning}`);
   if(special.status==='unknown')warnings.add('特殊攻击资格或发动率待确认');
   if(candidates.length>1&&candidates.some(path=>path.nodes.some(node=>ranked.get(node.id)?.scoreRange?.max>ranked.get(node.id)?.scoreRange?.min)))
     warnings.add('航空损耗可能改变较高威胁分支');
-  for(const [pathStep,id] of chosen.path.nodes.entries()){
-    const node=nodes.get(id);
-    if(node){
+  function buildNode(node,pathStep,{fuelByShip,supplyBefore,ammo},warnings){
+      const id=node.id;
       const rank=ranked.get(id),formation=node.formations.find(row=>rank?.enemy?.formationKey!=null&&row.key===rank.enemy.formationKey)||
         node.formations.find(row=>rank?.enemy?.formationKey==null&&row.pattern===rank?.enemy?.pattern&&row.phase===rank?.enemy?.phase)||
         node.formations.slice().sort((a,b)=>b.ships.reduce((n,s)=>n+(s.fire?.max||0)+(s.torpedo?.max||0),0)-
@@ -580,10 +685,9 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       if(!rank?.enemy)warnings.add(`${id} 点按敌舰面板选取参考编成，刮伤威胁待确认`);
       if(rank?.warnings?.some(reason=>reason.includes('主要敌舰可能改变')))warnings.add(`${id} 点敌机损耗可能改变主要威胁`);
       let {prep,allEnemies,includeNight}=prepareFor(node,formation,chosen.index);
-      const fuelByShip=supplyTracker.fuelByShip();
       if(!prep.special){
         const original=prep;
-        prep=chooseMixedFormation(original,{fuel:supply.fuel??1,fuelByShip,ammo:Math.min(1,remainingAmmo*2),nodeId:node.id,target:node.target,
+        prep=chooseMixedFormation(original,{fuel:supplyBefore.fuel??1,fuelByShip,ammo:Math.min(1,ammo*2),nodeId:node.id,target:node.target,
           reservedFormation:reserveSalvo&&specialReady&&!node.target?special.formation:undefined,
           withFormation:ownFormation=>{
             const candidate={...original,ownFormation,formationCompared:true,
@@ -625,12 +729,36 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       const engagement=engagementSampler(prep,id);
       if(distribution?alternatives.some(row=>row.engagement):engagement)
         warnings.add('通常舰队昼战交战形态按同航 45%、反航 30%、T 字有利 15%、T 字不利 10% 参考抽样；有可用彩云时将 T 字不利改为反航');
-      prepared.push({id,prep,plan:battle.scenarioPlan(prep),engagement,ammo:remainingAmmo,supplyBefore:supply,fuelByShip,target:node.target,enemies,distribution,alternatives});
+      return {id,prep,plan:battle.scenarioPlan(prep),engagement,target:node.target,enemies,distribution,alternatives};
+  }
+  for(const [pathStep,id] of chosen.path.nodes.entries()){
+    const node=nodes.get(id),{before,unknownAmmo}=supplies?.[pathStep]??advance(id);
+    if(node){
+      const draft=staged?.get(node),entry=draft?.entry,hit=!!entry?.step;
+      let step=entry?.step??buildNode(node,pathStep,before,entry?.warnings??warnings);
+      if(step.status==='unknown')return step;
+      if(entry){
+        if(!hit){
+          entry.step=step;
+          // Keep a bounded history for interleaved dispatches of one report.
+          const entries=cache.get(node)??[];
+          if(entries.length===8)entries.shift();
+          entries.push(entry);cache.set(node,entries);
+        }
+        const stats=series.shared.stats,field=hit?'nodeHits':'nodeBuilds';
+        if(stats)stats[field]=(stats[field]??0)+1;
+        for(const reason of entry.warnings)warnings.add(reason);
+        // The first build's base is also the comparison key; keep even its
+        // first consumer from writing into a cached wave or its slots.
+        if(draft.base.waves.length)step=bindNode(step,hit?draft.base:structuredClone(draft.base));
+      }
+      const preparedStep={...step,...before};
+      // A capability private to this report. Record it only after every
+      // formation, air reading and supply dependency has been checked.
+      if(entry&&series.shared.nodeTokens)series.shared.nodeTokens.set(preparedStep,entry);
+      prepared.push(preparedStep);
     }
-    const used=supplyTracker.advance(map.nodes[id],profile.area);
-    supply=supplyTracker.snapshot();
-    if(used.ammo===null){if(laterBattleExists(chosen.path.nodes,pathStep,nodes))warnings.add(`${id} 点弹药消耗待确认`);}
-    else remainingAmmo=Number.isFinite(supply.ammo)?supply.ammo:Math.max(0,remainingAmmo-used.ammo);
+    if(unknownAmmo&&laterBattleExists(chosen.path.nodes,pathStep,nodes))warnings.add(`${id} 点弹药消耗待确认`);
     if(now()-start>timeMs)return unknown('战力计算超过时间预算',threats,'timeBudgetExceeded');
   }
   if(!prepared.length)return unknown('所选路线没有可比较的战斗',threats);

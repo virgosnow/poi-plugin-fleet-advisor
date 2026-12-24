@@ -4,6 +4,7 @@ const {surfacePower,reconAttackMultiplier,airCombat,surfaceAttack,aswAttack}=req
 const {resolveWave,proportionalLoss,fixedLoss,power}=require('../../src/domain/combat/enemy_land_air');
 const {forTarget}=require('../../src/domain/combat/land_base_target_modifiers');
 const {chance,plane}=require('../../src/domain/combat/critical_reference');
+const {baseBuilder}=require('./aviation_builder.cjs');
 const MAX_DATA=4194304-524288;
 const integer=(v,min,max)=>Number.isInteger(v)&&v>=min&&v<=max;
 const stat=v=>Number.isFinite(v)&&v>=0&&v<=65535;
@@ -40,6 +41,7 @@ function compileBase(t,p,o,plan,damage){
   // from supremacy. Both concentrated waves start with the same complement.
   const z=resolveWave(wave,new Map(),[],0);
   const data=[waves.length,wave.rid,slots.length,aa.profiles.length,z,0,0,0,0,0];
+  const builder=damage.recipes?.aviation&&baseBuilder(t,damage,foes,[{wave}]);
   for(const [i,s] of slots.entries()){
     const n=s.count;
     data[5+i]=n;
@@ -47,6 +49,7 @@ function compileBase(t,p,o,plan,damage){
     // With z <= 1 and n <= 18 the first stage can only remove 0 or 1.
     for(const profile of aa.profiles)data.push(Math.min(n,proportionalLoss(n,profile)),
       Math.min(n-1,proportionalLoss(n-1,profile)),Math.min(n,fixedLoss(profile)));
+    if(builder){builder.append(data,s);continue;}
     // [survivors-1][target][normal/critical]. surfacePower floors AFTER
     // the critical multiplier; the generic damage table would floor twice.
     for(let count=1;count<=n;count++){
@@ -61,7 +64,9 @@ function compileBase(t,p,o,plan,damage){
   }
   const offset=t.length;
   if(!offset||offset+data.length>MAX_DATA)return null;
-  data[9]=data.length;t.push(...data);
+  data[9]=data.length;
+  if(builder)return builder.finish(data);
+  t.push(...data);
   return offset;
 }
 // V5 stores counts in first-seen order, independent of slot numbers. Enemy
@@ -186,6 +191,7 @@ function compileWaves(t,p,o,plan,damage,dynamic=false){
     ...baseCounts.map(n=>route?n|UNFLOWN:n),...Array(12-baseCounts.length).fill(0),...enemyCounts,...Array(36-enemy.length).fill(0),
     maximum,...rules.map(r=>r?cutoff(r.lowChance):0)];
   const templates=damage?.baseTemplates;
+  const builder=!p.combined&&damage.recipes?.aviation&&baseBuilder(t,damage,foes,groups,rules);
   for(const s of enemy){
     data.push(s.shipIndex,s.slotIndex,Number(s.recon));
     appendCurve(data,templates,['enemy',s.aa,s.count],row=>{
@@ -214,6 +220,7 @@ function compileWaves(t,p,o,plan,damage,dynamic=false){
       const flags=Number(airCombat.has(s.type))|(attack?2:0)|(asw?4:0);
       data.push(s.slotId,flags,cutoff(chance('air',.75,plane(s.rank,.8).rateBonus)));
       if(!attack&&!asw)continue;
+      if(builder){builder.append(data,s);continue;}
       const curves=templates&&foes.map((target,i)=>{
         if(target.submarine?!asw:!attack)return null;
         const rule=rules[i];
@@ -241,7 +248,9 @@ function compileWaves(t,p,o,plan,damage,dynamic=false){
   }
   const offset=t.length;
   if(!offset||offset+data.length>MAX_DATA)return null;
-  data[5]=data.length;t.push(...data);
+  data[5]=data.length;
+  if(builder)return builder.finish(data);
+  t.push(...data);
   return offset;
 }
 module.exports={compileBase,compileWaves,createBaseTemplates,initialBaseCounts,waveGroups,UNFLOWN,scouts};

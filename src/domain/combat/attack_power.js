@@ -83,4 +83,4 @@ function groundAttack(target,effect,base,{night:atNight=false,multiplier=1,forma
   const post=atNight?limited:Math.floor(limited*multiplier*apMultiplier(target));
   return Math.floor(post*effect.postMultiplier);
 }
-module.exports={cap,firePanel,torpedoPanel,fireBase,dayImprovement,groundNightMode,groundAttack,groundAviation,groundBombingValue};
+module.exports={cap,firePanel,torpedoPanel,fireBase,dayImprovement,groundNightMode,groundAttack,groundAviation,groundBombingValue,apMultiplier};

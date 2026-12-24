@@ -6,6 +6,8 @@ const {advanceMorale}=require('../../src/domain/combat/route_morale');
 const {selectStep}=require('./route_reference.cjs');
 const {routeBase}=require('./route_base.cjs');
 const {materialize}=require('./morale_tables.cjs');
+const {journeyBase}=require('./journey_base.cjs');
+const {routeMetrics}=require('./route_metrics.cjs');
 const {MAX_WORDS}=require('./batch.cjs');
 const ROUTE=0x46415031,HEADER=31,STEP=48,WIDE_STEP=109;
 const integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
@@ -35,6 +37,32 @@ function moralePatches(tables){
   words.set(index);words.set(diff,index.length);return words;
 }
 
+// Cache draws, not outcomes. An admission token covers the ordered enemy
+// pool and friendly engagement model, but not smoke or the seed sequence.
+function drawsFor(step,streams,seed,samples){
+  const shared=streams?.shared,token=shared?.nodeTokens?.get(step);
+  const cached=token&&shared.draws.get(token);
+  if(cached&&cached.smoke===step.smoke&&cached.size===streams.size&&cached.seeds.length===streams.seeds.length&&
+     cached.seeds.every((s,i)=>s===streams.seeds[i]))return cached;
+  const lookup=new Map(),starts=new Uint32Array(samples);
+  for(let i=0;i<samples;i++){
+    const choice=streams?selectStep(step,streams.seeds[Math.floor(i/streams.size)],i%streams.size):selectStep(step,seed,i);
+    starts[i]=choice.seed;
+    const key=[choice.variant,choice.engagement,choice.smokeLevel].join(':');
+    let row=lookup.get(key);
+    if(!row){row={choice,indices:[]};lookup.set(key,row);}
+    row.indices.push(i);
+  }
+  const ordered=[...lookup.values()].sort(({choice:a},{choice:b})=>
+    a.variant-b.variant||a.engagement-b.engagement||a.smokeLevel-b.smokeLevel);
+  const result={starts,ordered};
+  if(token){
+    result.size=streams.size;result.seeds=streams.seeds.slice();result.smoke=step.smoke;
+    shared.draws.set(token,result);
+  }
+  return result;
+}
+
 // A fixed path may still draw different enemy formations, smoke levels and
 // engagements. A work item selects its table without consulting other trials.
 function routePacket(context,seed,samples,reuse,streams,opening){
@@ -61,27 +89,13 @@ function routePacket(context,seed,samples,reuse,streams,opening){
   let ranges=opening?.ranges??fleet.map(ship=>[ship.condition,ship.condition]);
   const boundaries=[];
   for(const [k,step] of steps.entries()){
-    const lookup=new Map(),before=ranges;
+    const before=ranges;
     ranges=ranges.map((range,i)=>nextRange(range,step,i));
     let nextExtra=extra,canFire=usedPossible;
-    for(let sample=0;sample<samples;sample++){
-      // The recommender compares paired 64-sample seeds. Pack the draws
-      // together but restart each independent stream at its original index.
-      const choice=streams?selectStep(step,streams.seeds[Math.floor(sample/streams.size)],sample%streams.size):
-        selectStep(step,seed,sample);
-      const index=4*(sample*steps.length+k);
-      choices[index]=choice.seed;
-      const key=[choice.variant,choice.engagement,choice.smokeLevel].join(':');
-      if(!lookup.has(key))lookup.set(key,{choice,indices:[]});
-      lookup.get(key).indices.push(index+1);
-    }
-    // Row and global base slot IDs must not depend on which sample drew a
-    // variant first. A different set of sampled variants still forces a reload.
-    const ordered=[...lookup.values()].sort(({choice:a},{choice:b})=>
-      a.variant-b.variant||a.engagement-b.engagement||a.smokeLevel-b.smokeLevel);
+    const {ordered,starts}=drawsFor(step,streams,seed,samples);
     // Engagement and smoke change the shots, not the prepared enemy or its
     // airbase mapping. Preserve the private node identity across those draws.
-    const variants=new Map();
+    const variants=new Map(),appendices=new Map();
     for(const {choice,indices:positions} of ordered){
       const active=choice.variant?step.alternatives[choice.variant-1]:step,original=active.prep;
       const extended=original.combined||advanced(original);
@@ -102,8 +116,8 @@ function routePacket(context,seed,samples,reuse,streams,opening){
         nextExtra=costs;
       }
       const base=p.landBase?.waves?.length;
-      let appendix=new Uint32Array(0);
-      if(base){
+      let appendix=appendices.get(p)??new Uint32Array(0);
+      if(base&&!appendix.length){
         const indices=[];
         for(const wave of p.landBase.waves)for(const s of wave.slots){
           const id=[wave.rid,s.slotId,s.itemId].join(':');
@@ -112,8 +126,9 @@ function routePacket(context,seed,samples,reuse,streams,opening){
           if(slot.count!==s.count||slot.index>=12)return null;
           if(!indices.includes(slot.index))indices.push(slot.index);
         }
-        appendix=extended?require('./journey_base.cjs').journeyBase(p,indices):routeBase(p,indices);
+        appendix=extended?journeyBase(p,indices):routeBase(p,indices);
         if(!appendix)return null;
+        appendices.set(p,appendix);
       }
       const selection=[];
       for(let state=0;state<3;state++){
@@ -123,11 +138,23 @@ function routePacket(context,seed,samples,reuse,streams,opening){
           fuelByShip:step.fuelByShip,engagement:choice.engagement,smokeLevel:choice.smokeLevel};
         // Only the hit and critical words vary by condition. All power,
         // damage and layout offsets come from the first validated table.
-        let tables,overlays;
+        let tables,overlays,recipe;
         if(compiler.compileMorale){
-          const result=compiler.compileMorale(p,options,conditions);
+          const token=reuse.incremental?streams?.shared?.nodeTokens?.get(step):undefined;
+          const result=compiler.compileMorale(p,options,conditions,token,choice.variant);
           if(!result)return null;
-          overlays=result.overlays;
+          if(reuse.incremental){
+            // FAI2 carries only the live prefix here. Never materialize four
+            // copies or concatenate the cached FAC1 rows on the JS side.
+            const {block}=result;
+            if(!block||!!extended!==(block.version>=ADVANCED))return null;
+            total+=5+(wide?block.width+block.overlays.length:4*block.width)+appendix.length;
+            if(total>4*MAX_WORDS||rows.length>=512)return null;
+            selection.push(rows.length);
+            rows.push({k,p,kind,triple,choice,ammoByShip,block,appendix,repeats:result.repeats});
+            continue;
+          }
+          overlays=result.overlays;recipe=result.recipe;
           tables=wide?[result.first]:materialize(result.first,overlays);
         }else{
           // Independent full builds remain the reference for the one-pass compiler.
@@ -147,20 +174,36 @@ function routePacket(context,seed,samples,reuse,streams,opening){
         if(total>(streams?.paged?4*MAX_WORDS:MAX_WORDS)||rows.length>=512)return null;
         for(const t of tables){t[2]=t.length+1;t[3]=1;}
         selection.push(rows.length);
-        rows.push({k,p,kind,triple,choice,ammoByShip,tables,appendix,overlays});
+        rows.push({k,p,kind,triple,choice,ammoByShip,tables,appendix,overlays,recipe});
       }
-      for(const pos of positions)choices.set(selection,pos);
+      for(const i of positions){
+        const pos=4*(i*steps.length+k);
+        choices[pos]=starts[i];choices[pos+1]=selection[0];choices[pos+2]=selection[1];choices[pos+3]=selection[2];
+      }
     }
     usedPossible=canFire;extra=nextExtra;
     if(streams?.capture)boundaries.push({ranges,extra});
   }
-  const data=new Uint32Array(total);
+  const start=HEADER+rows.length*5;
+  const data=new Uint32Array(reuse?.incremental?start+choices.length+(arrival?.length??0):total);
   data.set([ROUTE,opening?3:wide?2:1,total,samples,steps.length,fleet.length,rows.length]);
   data.set(initialHp,7);data.set(fleet.map(s=>s.condition),13);
   for(const slot of slots.values())data[19+slot.index]=slot.count;
-  const start=HEADER+rows.length*5;
   data.set(choices,start);let at=start+choices.length;
   if(arrival){data.set(arrival,at);at+=arrival.length;}
+  if(reuse?.incremental){
+    const blocks=[];let literal=data.length+rows.length+12;
+    for(const [i,row] of rows.entries()){
+      const {block,appendix}=row,{width,first,overlays,recipe}=block;
+      data.set([at,width,appendix.length,row.kind,Number(row.triple)],HEADER+i*5);
+      at+=(wide?width+overlays.length:4*width)+appendix.length;
+      literal+=8+first.length+overlays.length+recipe.length+appendix.length;
+      blocks.push({block,appendix,repeats:row.repeats});
+      delete row.block;delete row.appendix;delete row.repeats;
+    }
+    if(at!==total)throw Error('Invalid incremental layout');
+    return {data,blocks,literal,context,rows,start,target,seed,samples,steps,opening,boundaries};
+  }
   for(const [i,row] of rows.entries()){
     data.set([at,row.tables[0].length,row.appendix.length,row.kind,Number(row.triple)],HEADER+i*5);
     const parts=wide?[row.tables[0],row.overlays]:row.tables;
@@ -173,7 +216,8 @@ function routePacket(context,seed,samples,reuse,streams,opening){
   const identity={path,allies:fleet.map(ship=>ship.id),bases:[...slots.keys()],
     supply:steps.map(s=>[s.id,s.ammo,s.supplyBefore,s.fuelByShip]),
     variants:rows.map(({k,p,choice:c})=>[k,c.variant,c.engagement,c.smokeLevel,p.foes.map(s=>s.id)])};
-  return {data,context,rows,start,target,seed,samples,identity,steps,opening,boundaries};
+  const recipes=reuse?.nativeTables?require('./recipes.cjs').instructions(rows):undefined;
+  return {data,context,rows,start,target,seed,samples,identity,steps,opening,boundaries,recipes};
 }
 
 // For statistics the consumer reads one journey at a time and never retains
@@ -304,7 +348,7 @@ function summarizeSeries(request,words,size,capture){
   if(!integer(size,1,request.samples)||request.samples%size)throw RangeError('Invalid series width');
   const read=routeReader(request,words,true,capture),probe=[],metrics=[],{opening}=request;
   for(let start=0;start<request.samples;start+=size){
-    metrics.push(require('./route_metrics.cjs').routeMetrics(request.context,{
+    metrics.push(routeMetrics(request.context,{
       length:size,
       *entries(){
         for(let i=0;i<size;i++){
@@ -321,7 +365,7 @@ function summarizeSeries(request,words,size,capture){
 function summarizeRoute(request,words,prefix=0,compact=false){
   if(compact&&!integer(prefix,0,DETAIL_SAMPLES))throw RangeError('Invalid compact journey prefix');
   const read=routeReader(request,words,compact),probe=[];
-  const metrics=require('./route_metrics.cjs').routeMetrics(request.context,{
+  const metrics=routeMetrics(request.context,{
     length:request.samples,
     *entries(){
       for(let i=0;i<request.samples;i++){
@@ -333,4 +377,4 @@ function summarizeRoute(request,words,prefix=0,compact=false){
   });
   return {metrics,probe};
 }
-module.exports={ROUTE,STEP,WIDE_STEP,HEADER,routePacket,unpackRoute,summarizeRoute,summarizeSeries,compactWords};
+module.exports={ROUTE,STEP,WIDE_STEP,HEADER,DETAIL_SAMPLES,routePacket,unpackRoute,summarizeRoute,summarizeSeries,compactWords};

@@ -2,6 +2,7 @@
 const {enemyPlanePower}=require('../../src/domain/combat/combat_air_asw');
 const {referenceHit}=require('../../src/domain/combat/combat_hit');
 const {writeRates}=require('./morale_tables.cjs');
+const {airBuilder}=require('./aviation_builder.cjs');
 
 // fleet_air_defense.intercept draws twice from [0, 11 - stateConstant].
 const dice={supremacy:11,superiority:9,parity:7,disadvantage:5,loss:2};
@@ -79,9 +80,11 @@ function compileAir(t,prepared,options,plan,damage,state,dynamic=false){
     if(!row||!integer(row.position,n-1)||!bounded(row.rate,1))return null;
     roll(row.position,row.rate);
   }
+  const builder=damage.recipes?.aviation&&airBuilder(t,damage,allies,list);
   for(const {i,p} of list){
-    const item={bomb:p.aircraftStat,torpedo:p.aircraftStat};
     data.push(i,p.slot,p.planesMax);
+    if(builder){builder.append(data);continue;}
+    const item={bomb:p.aircraftStat,torpedo:p.aircraftStat};
     for(let count=1;count<=p.planesMax;count++){
       const powers=enemyPlanePower(p.aircraftType,item,count);
       if(powers?.length!==2)return null;
@@ -95,6 +98,7 @@ function compileAir(t,prepared,options,plan,damage,state,dynamic=false){
       }
     }
   }
+  if(builder)return builder.finish(data);
   const offset=t.length;
   if(data.length>262144||offset+data.length>MAX_DATA)return null;
   damage.morale?.place(data,offset);

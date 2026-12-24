@@ -6,6 +6,7 @@ const {specialAmmoCost}=require('../../src/domain/combat/special_attacks');
 const battle=require('../../src/domain/combat/combat_battle');
 const hit=require('../../src/domain/combat/combat_hit');
 const {writeRates}=require('./morale_tables.cjs');
+const {surfaceBuilder}=require('./surface_builder.cjs');
 const {forTarget}=require('../../src/domain/combat/land_base_target_modifiers');
 const {mapBonus}=require('../../src/domain/combat/asw_combat');
 const {supportsSubmarines}=require('./submarine.cjs');
@@ -65,7 +66,7 @@ function boundary(armor,k){
   while(u<UNIT&&Math.floor(armor*(u/UNIT))<k)u++;
   return u;
 }
-function damageTables(t,maxHp,cache){
+function damageTables(t,maxHp,cache,recipes){
   t[7]=t.length;
   // SCR1 replaces the triangular scratch rows (whose first word was 0).
   // Preserve the per-max-HP template identity for reuse accounting.
@@ -87,11 +88,24 @@ function damageTables(t,maxHp,cache){
       t.push(0x41520000|armor,power,critical);
       known.set(key,offset);return offset;
     }
+    const bounded=Number.isFinite(armor)&&armor>=0&&armor<=512&&fraction(ammo)&&
+      Number.isFinite(power)&&power>=0&&power<=65535&&integer(critical,0,196605);
+    const packed=bounded&&armor>0&&Number.isInteger(armor)&&Number.isInteger(power);
+    if(recipes?.damage&&bounded){
+      const words=packed?1+4*Math.ceil(armor/32):1+3*rolls;
+      // A damage recipe costs nine words. Reserve the original range so
+      // all pointers and later patches still use the same packet offsets.
+      if(words>9){
+        recipes.damage(offset,armor,power,ammo,critical,words);
+        for(let i=0;i<words;i++)t.push(0);
+        known.set(key,offset);return offset;
+      }
+    }
     const build=()=>{
       // With integral armor each successive roll adds 0.6 defense. After
       // the ammo penalty, damage can only stay level or fall by one. Keep
       // binary64 rounding in hitDamage, including at integral boundaries.
-      if(integer(armor,1,512)&&fraction(ammo)&&integer(power,0,65535)&&integer(critical,0,196605)){
+      if(packed){
         const row=[0x414d0000|armor];
         let last,priorCrit;
         for(let i=0;i<armor;i++){
@@ -154,7 +168,8 @@ function nightControl(t,id,s){
 }
 function compile(prepared,options={},cache,context){
   function tables(t,hp){
-    const damage=damageTables(t,hp,cache);
+    const damage=damageTables(t,hp,cache,context?.recipes);
+    damage.recipes=context?.recipes;
     damage.conditions=options.conditions;
     damage.morale=context?.morale;
     damage.baseTemplates=context?.baseTemplates;
@@ -210,6 +225,8 @@ function compile(prepared,options={},cache,context){
       };
       for(let stage=nightOnly?4:0;stage<(night?6:4);stage++){
         const nightTurn=stage>=4;
+        const surface=stage>0&&!nightTurn&&context?.recipes?.surface&&
+          surfaceBuilder(t,prepared,options,context,s,stage);
         for(const [j,target] of targets.entries()){
           const asw=!!target.submarine;
           if(target.installation||nightTable&&nightTurn&&!asw)continue;
@@ -218,6 +235,8 @@ function compile(prepared,options={},cache,context){
           const phase=nightTurn?(asw?'nightAsw':'night'):asw&&stage===2?'asw':stages[stage];
           const penetration=asw?s.asw?.penetration??0:0;
           if(!Number.isFinite(penetration)||penetration<0)return null;
+          const first=ACTIONS+(stage*12+id)*3*24+j*4;
+          if(surface&&!asw&&surface(target,first))continue;
           for(const [tier,hp] of [s.hp,s.hp*.5,s.hp*.25].entries()){
             if(stage===3&&tier!==0||nightTurn&&tier===2)continue;
             const value=powerFor(phase,stage,tier,hp,asw);
@@ -225,7 +244,7 @@ function compile(prepared,options={},cache,context){
             if(!Number.isFinite(power))return null;
             if(own&&asw&&typeof value==='number')power=Math.floor(power*mapBonus(prepared.area,prepared.nodeId,s.stype));
             if(!integer(power,0,65535))return null;
-            const slot=ACTIONS+((stage*12+id)*3+tier)*24+j*4;
+            const slot=first+tier*24;
             // A scratch-only night hit is an object with power 0, not a skipped attack.
             if(typeof value==='number'&&!power){t[slot]=1;continue;}
             const bonus=own&&phase==='shelling'?plan.proficiency[i]:

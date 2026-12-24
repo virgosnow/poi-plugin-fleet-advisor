@@ -265,4 +265,48 @@ function fitChange(store,shipId,entry,slot,equipmentId){
   return {known:true,applicable:withItem.applicable,delta:withItem.value-before.value,total:withItem.value,
     estimated:!!(before.estimated||withItem.estimated),reason:withItem.reason||before.reason};
 }
-module.exports={fitForLoadout,fitChange};
+// Only the scalar increment is used by offline initial ranking. The public
+// reading still distinguishes measured, mixed and estimated combinations.
+function destroyerFitTable(store,words){
+  if(!(words instanceof Int32Array)||words.length!==112)return null;
+  const values=new Float64Array(words.slice().buffer),coefficients=[0,3,4,5];
+  for(const [index,c] of coefficients.entries())for(let n=0;n<=6;n++){
+    const start=index*14+n*2,total=c*Math.sqrt(n);
+    if(values[start]!==total||values[start+1]!==total-c*Math.sqrt(Math.max(0,n-1)))return null;
+  }
+  const classes=new WeakMap();
+  const item=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
+  return (entry,slot)=>{
+    const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
+    if(![1,2].includes(Number(master?.api_stype))||!Array.isArray(entry.slots)||entry.slots.length>5)return null;
+    if(!classes.has(master))classes.set(master,new WeakMap());
+    const index=classes.get(master);
+    function classify(gun){
+      if(!index.has(gun)){
+        const result=destroyerFit(master,[gun]);
+        const base=normalize(gun.api_name)===normalize('5inch単装砲 Mk.30');
+        index.set(gun,{base,coefficient:result.known?result.value:0});
+      }
+      return index.get(gun);
+    }
+    let n=0,bases=0,coefficient=0;
+    const ids=entry.slots.slice();ids.push(entry.ex??ship.api_slot_ex);
+    ids[slot==='ex'?entry.slots.length:slot]=-1;
+    for(const id of ids)if(id>0){
+      const gun=item(id);if(!gun)return null;
+      if(Number(gun.api_type?.[2])!==1)continue;
+      const row=classify(gun);
+      if(row.base)bases++;
+      if(row.coefficient){n++;coefficient=row.coefficient;}
+    }
+    return id=>{
+      const gun=item(id);if(!gun||Number(gun.api_type?.[2])!==1||n>=6)return null;
+      const row=classify(gun);
+      // Two US base guns have a separate estimate, including on mixed fits.
+      if(bases+Number(row.base)>1||n&&row.coefficient&&row.coefficient!==coefficient)return null;
+      const group=coefficients.indexOf(row.coefficient);
+      return group<0?null:values[group*14+(n+1)*2+1];
+    };
+  };
+}
+module.exports={fitForLoadout,fitChange,destroyerFitTable};

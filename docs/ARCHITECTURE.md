@@ -294,7 +294,7 @@ FAK1 将原生路线子帧按每张表的起点重新分页。每页 256 个字�
 
 离线决选对同一份已核对报告的不同陆航派遣尝试道中续算。`route_estimate.js` 的前缀匹配逐点核对同一路径、舰位、耐久、士气、补给、烟幕、敌编成分布及全部备选准备，遇到首个有基地波次的节点、目标或不同输入立即停止。`route_opening.cjs` 仅在同一分发块和有序种子组中保存每场状态，不跨报告、设备失败或搜索复用。只在原生响应通过独立 JS 重放、分支合并和候选结果检查后提交；首 64 场仍从出发点用 JS 独立重放。逐种子保留已完成节点的原统计和逐舰撤退计数，不以均值反算损伤。
 
-FAP1 版本 3 只接受 FACR 直接紧凑请求或经 FAH1 封装的单路紧凑请求，按版本 2 宽格式执行后段。选择区之后每个原样本有 13 字：特攻状态、六舰 HP 和六舰士气。状态 3 为已撤退，其余字及整段输出必须全零；活动样本保持原编号，按实际特攻与追夜选择额外弹耗。续算不进入重播、批量字典或设备驻留，超限退回整路路径。`--mode opening` 在同次库存中分别测 JS、关闭续算的原生、开启续算的原生，后两者均使用同一套静态编表。`continued` 为续算帧数，`skippedSteps` 为这些帧省略的道中节点数之和，不是样本或节省的实际参战场数。
+FAP1 版本 3 接受 FACR 直接紧凑请求、经 FAH1 封装的单路紧凑请求或经 FAK2 核验的批量成员，按版本 2 宽格式执行后段。选择区之后每个原样本有 13 字：特攻状态、六舰 HP 和六舰士气。状态 3 为已撤退，其余字及整段输出必须全零；活动样本保持原编号，按实际特攻与追夜选择额外弹耗。续算不进入重播、旧 FAK1 字典或设备驻留，超限退回整路路径。`--mode opening` 在同次库存中分别测 JS、关闭续算的原生、开启续算的原生，后两者均使用同一套静态编表。`continued` 为续算帧数，`skippedSteps` 为这些帧省略的道中节点数之和，不是样本或节省的实际参战场数。
 
 FAH1 仅封装一条直接路线。对每个种子 64 场、至少两组、目标为唯一末战且最多 16 种目标敌阵的决选，首组保持完整明细，由 JS 解码并独立重放。后续每组由原生 C++ 主机按原样本顺序核对身份、士气、耐久、特攻、撤退清零和机槽，按 binary64 汇总各点损伤、逐舰大破、抵达、S/A、旗舰、敌编成、进度、平方和及奇偶分组。每组回传 26 字加每节点 7 字、每敌阵 6 字。JS 核对组号、种子校验、计数关系和数值边界，补回已验证的道中统计，再按原分支概率合并。需要采集新到点状态、有额外指定击沉目标、护卫抵达例外、反潜复查或其他不适用的输入仍用原紧凑明细，不减少种子。OpenCL 沿用同一战斗内核，汇总在设备读回后进行；节省的是进程间回传，不是 GPU 读回。
 
@@ -320,6 +320,36 @@ node tools/bench/benchmark-route-batches.cjs --dir <dir>
 ```
 
 设置 `FA_COMBAT_DIR` 为该绝对路径后，`node --test tests/infrastructure/native_combat.test.js tests/infrastructure/combat_summary.test.js tests/infrastructure/combat_phases.test.js tests/infrastructure/combat_day.test.js tests/infrastructure/combat_joint.test.js tests/infrastructure/combat_batch.test.js tests/infrastructure/combat_reuse.test.js tests/infrastructure/combat_route.test.js tests/infrastructure/combat_route_api.test.js tests/infrastructure/combat_route_session.test.js tests/infrastructure/combat_route_many.test.js tests/infrastructure/combat_route_batch.test.js tests/infrastructure/combat_route_advanced.test.js tests/infrastructure/combat_salvo_mixed.test.js tests/infrastructure/combat_victory.test.js tests/infrastructure/combat_dynamic.test.js tests/infrastructure/combat_ground_air.test.js tests/infrastructure/combat_submarine.test.js tests/infrastructure/combat_union_day.test.js tests/infrastructure/combat_high_hp.test.js tests/infrastructure/combat_route_hp.test.js tests/infrastructure/combat_journey_base.test.js tests/infrastructure/combat_journey.test.js` 额外运行真实 CPU 和可见 GPU 测试；未设置时仅跑不依赖编译器的测试。单节点基准对比六线程 JS 和原生 CPU、各 GPU，报告新进程首批、准备表、打包及含传输读回的热批次，不计整图搜索。混潜、夜战、空袭样例使用项目内敌编成与合成友舰；校验逐场结果、选靶和迎击事件摘要、下一随机数以及分组统计。
+
+#### 跨候选合批及扩展计算（离线可选）
+
+`benchmark-native-maps.cjs --parallel --waves` 让 `victory_pool.cjs` 一次给每条准备线程分发多份候选报告。按原序保留成员、路径、种子及结果下标；同一报告的首个派遣先生成道中检查点，核验通过后再准备其余派遣。`route_estimate.js` 只在同一不可变报告、编成、路线与敌情输入匹配时复用投影、敌编成、威胁排名、初始敌机槽等静态事实。实际陆航波次、到点状态、制空损耗、混潜阵形比较和战果不因报告相同而跳过核对。
+
+`wave_dispatch.cjs` 将同一轮已就绪的路径按总样本数分组。FAK2 使用 FAK1 的分页字典和预算，每个成员另带独立的汇总资格和敌阵标签。每帧最多 64 个成员，C++ 端验证并还原设备目录，按成员原始输出长度分配，整帧只调用一次 CPU 调度或 `journeyCompact`。设备计算后按成员身份校验，分别保留紧凑明细或原地生成 FAH1 同口径的汇总，再按实际回传偏移拆分。超出预算在成员之间拆分，孤立成员可直接发送。共享 GPU 队列允许多个准备端口合帧，端口分别核验原始前缀，全部确认才可接受；失败先停用旧进程再重算，不把取消当成重试。统计中的 `frames` 是物理请求，`members`、`widths` 和 `workloads` 是进入合批调度的逻辑路径数、每帧成员数分布和每帧实际样本数分布；`summaryFrames` 在多成员模式按汇总成员数计。超长路线的单独传输不计入合批分布。
+
+`--assessments` 在独立推荐 worker 启用 `assessment_batch.js`。舰队初筛及复核、陆航派遣与替换、反潜及烟幕比较按依赖分轮，保留匹配种子、条件旗舰评估、超时和原序选择。新增 `assessment` 结果是比较所需的完整数值诊断，不把按出击加权的胜数当成抵达比例。32、64、256 样本按原预算分别处理；每成员独立重放前 64 场或全部不足 64 场的样本，短种子仍各自从 0 开始。需要威胁卡片的 `combat` 等未支持请求回 JS。新增工作量在 `stats.assessment` 单列，`bossMs` 仍仅含原四类决选。
+
+`--scores` 在初配前合并同一搜索的舰型和装备型号、改修分组，后续只新增未见舰型。`combat.exe --score` 按 FASG 成批生成单件蓝字、对潜数值和组合条件特征，以及驱逐舰与海防舰适重的计数增量表。JS 独立核对后用共享只读数值表向各线程提供数据；在实际槽位上下文计算组合差量，复杂适重及不支持的输入保留原 JS。仍由 JS 校验装备合法性、借用、锁槽及实例占用。`stats.scores` 区分编表行数和实际查表次数，命中一次不代表整个评分均由原生完成。实验表不写入正式缓存。
+
+使用 `--parallel --mode compare --repeat 3 --assessments --scores` 对同一次快照轮换 JS、旧原生和合批原生执行顺序；`--only 3-1,5-5,6-4,6-5,7-4` 可限制范围。`--parallel --mode devices --waves --assessments --scores` 比较 JS、CPU 和两个可见 OpenCL 设备。两种模式都需指定原生目录、输入及新的输出文件。`summarize-native-maps.cjs` 检查结果和计数，重复测试按地图列中位数。实验参数只属于离线工具，正式插件仍使用 JS。
+
+#### 原生编表与会话增量（离线实验）
+
+`--parallel --tables` 包含 `--waves`，启用 FAI1。`--mode compare --tables --scores --assessments --repeat 3` 轮换 JS、相同评分及比较配置的 FAK2 基线、FAI1，单独衡量编表和常驻的成本。只开 `--waves` 仍由 JS 生成数值表。正式插件不依赖原生程序。
+
+- `packet.cjs` 和 `recipes.cjs` 为普通满弹整数甲水面昼炮、先制雷击及闭幕雷击写入紧凑参数，三种受损状态可共享一组输入。`surface_builder.hpp` 在 CPU 端按原顺序计算威力、命中、暴击与士气档，`damage_builder.hpp` 生成超过九字的弹药惩罚位图或小数装甲边界表。无攻击与零威力擦伤分开；稀疏士气补丁和普通密集表分别回填。特殊攻击、夜战、对地资格、舰载机、基地波次等尚未覆盖的准备仍使用 JS。原生主机按原有校验器核对填充后的 FAP1，再送入相同 CPU 或 OpenCL 内核，不要求显卡支持双精度。
+- `resident.cjs/.hpp` 每个原生子进程各自保存最近 8192 个静态页，每页最多 512 字，双方各自的页内容上限 16 MiB。按代次校验，页只引用此前已知的静态表或同类配方；精确字节相等才复用，稀疏差异仅发变化字。路线头、选择区和续算入场记录每次发送。`compiler.hpp` 另按完整数值输入复用攻击及伤害计算，不将输出偏移、船名或装备实例号当作等价判据。缓存不会跨子进程恢复；GPU 模式在共享调度端统一维护，不等于显存常驻。
+- 仍保持 16 MiB 管道、64 MiB 展开和 256 MiB 未汇总设备结果上限。超过编表预算的候选重建完整 JS 表，不把带占位符的参数交给旧协议。设备故障废弃旧进程，先前的输入页和未接受战果不沿用；取消不重试。每个候选仍通过独立参考重放和分支核验。
+- 在 FAI1 模式，`residentFrames` 计驻留物理请求；`attackRows/attackHits` 按攻击组、`damageRows/damageHits` 按伤害表计。`reusedWords` 为静态页精确命中和差分省略的字数，`literalWords` 包含动态输入，二者之和为原始展开量，不是实际管道流量。JS 仍生成候选结构与配方；命中率不代表端到端提速。
+
+#### 节点级增量（离线实验）
+
+`--parallel --incremental --scores --assessments` 选择 FAI2。`--mode compare --repeat 3` 以相同评分和评估开关的上版 FAI1 为原生对照，并轮换 JS；`--mode devices` 验证 CPU 与两块 OpenCL 设备。均为显式实验，不从在线请求选择后端。
+
+1. 在同一推荐的初配批次中，FASG v3 按舰型和装备组计算单件加成、面板增量及改修数值。`score_projection.cjs` 对照 JS 后按槽位原序合并，在各准备线程按实际舰船、装备组、原装/换装、保留槽和出发状态复用单舰投影。编队级效果、库存分配及合法性仍重新核对。`projectionHits/Builds/Misses` 分别计重用、重新投影和不支持的 JS 后备；这不是原生计算整支舰队的比例。
+2. `route_estimate.js` 在同一份已核对报告和分支内，按节点的实际陆航、各轮航空、上游损耗和补给输入复用战斗准备及阵形比较。每次单独绑定陆航状态和本次警告；重复节点或不明确的分支不共享。抽样选择仅在相同入选节点、烟幕、样本宽度及有序种子下复用，绝不复用出击结果。`nodeHits/nodeBuilds` 按战斗节点计，不按敌阵或模拟场数计。
+3. `route_templates.cjs` 把相同战斗准备、编译参数和士气向量对应到不可变的编表定义。FAI2 只构造出击头、选择区、续算状态及定义引用，不在 JS 端拼接完整路线表。新表按每 32 字一组省略零占位；`node_stream.hpp` 在主机首次编表后按 FIFO 保存至多 512 张表、表体合计最多 16 MiB，严格验证会话代次。只有完全核对过的单中队允许在副本中重绑两处波次数；每次传输当前机槽映射。共享 GPU 每条 `node_port.cjs` 通道分别维护引用表，跨端口的编号无效。主机仍还原完整设备输入，不是显存常驻。
+4. `aviation_builder.hpp` 按机种、剩余机数、侦察倍率、目标装甲等生成已支持的敌机和基地航空威力曲线及引用表。`ground_builder.hpp` 按攻守对生成 6-4 已确认的昼夜对地伤害行，保留夜触、损伤、穿甲与弹药的原始取整顺序；资格、未知组合和不支持的参数仍由 JS 判定。`tableRefs/tableLoads` 为原生端引用和新装载的表数，`aviationRows/groundRows` 只计新装载中的曲线请求，`aviationHits/groundHits` 为其中纯数值复用次数。比较流量用 `sentBytes`，不要将不同协议的省略字数直接比较。
 
 ### 计算进程与缓存
 

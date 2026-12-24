@@ -24,14 +24,27 @@ function referenceDamage(power,armor,ammo=1){
   if(![power,armor,ammo].every(finite))return null;
   return Math.max(0,Math.floor((power-armor)*Math.min(1,ammo)));
 }
+// An offline lane may supply qualified single-ship numeric terms for this
+// synchronous search only. Fleet/flagship and encounter effects stay downstream.
+const projectionScopes=new WeakMap();
+function withProjectionProvider(store,provider,compute){
+  const previous=projectionScopes.get(store);
+  projectionScopes.set(store,provider);
+  try{return compute();}finally{
+    if(previous)projectionScopes.set(store,previous);else projectionScopes.delete(store);
+  }
+}
 function projectedHull(store,entry){
+  return projectionScopes.get(store)?.(entry,buildHull)??buildHull(store,entry);
+}
+function buildHull(store,entry,terms){
   const ship=store.info.ships[entry.id],master=store.const.$ships[ship?.api_ship_id];
   if(!ship||!master||!finite(stat(ship.api_maxhp))||stat(ship.api_maxhp)===0||!finite(stat(ship.api_soukou)))
     return {status:'unknown',reason:'舰娘耐久或装甲资料不足',accuracy:{shelling:null,torpedo:null,fit:null}};
-  const target=projectShip(store,entry.id,{slots:entry.slots,ex:entry.ex});
-  const beforeTarget=projectShip(store,entry.id,target.before);
+  const target=terms?.target??projectShip(store,entry.id,{slots:entry.slots,ex:entry.ex});
+  const beforeTarget=terms?null:projectShip(store,entry.id,target.before);
   const identity=state=>state.slots.concat(state.ex).filter(id=>id>0).sort((a,b)=>a-b).join(',');
-  const sameEquipment=identity(target.before)===identity(target.after);
+  const sameEquipment=!terms&&identity(target.before)===identity(target.after);
   const bonusDelta=statName=>{
     if(sameEquipment)return 0;
     const before=combatBonuses(store,beforeTarget,{stat:statName});
@@ -42,20 +55,21 @@ function projectedHull(store,entry){
   };
   const panel=(value,field,bonus)=>projectPanel({observed:value,worn:beforeTarget.items,fitted:target.items,field,
     newBonus:bonusDelta(bonus)}).value;
-  const armor=panel(stat(ship.api_soukou),'api_souk','armor');
+  const armor=terms?.armor??panel(stat(ship.api_soukou),'api_souk','armor');
   if(armor===null)return {status:'unknown',reason:'计划配装的装甲资料不足',accuracy:loadoutAccuracy(store,target)};
   // The observed evasion panel includes currently equipped raw evasion. Undo
   // that contribution before adding the candidate's equipment; a missing
   // panel or equipment value remains unknown, not zero evasion.
   const panelEvasion=stat(ship.api_kaihi);
-  const evasion=finite(panelEvasion)?panel(panelEvasion,'api_houk','avoid'):null;
+  const evasion=finite(panelEvasion)?terms?.evasion??panel(panelEvasion,'api_houk','avoid'):null;
   // Improved sonar and boilers add post-cap torpedo evasion. Count the
   // candidate's actual equipment, including its expansion slot.
-  const evasionGear=(target.items||[]).filter(e=>[14,40].includes(type(e.master))||
+  const evasionGear=terms?[]:(target.items||[]).filter(e=>[14,40].includes(type(e.master))||
     type(e.master)===17&&/缶/.test(e.master?.api_name||''));
   const stars=evasionGear.map(e=>stat(e.instance?.api_level));
-  const torpedoEvasionBonus=stars.every(finite)?stars.reduce((sum,star)=>sum+1.5*Math.sqrt(star),0):null;
-  const fire=attack.fireBase(target,store),torpedo=attack.torpedoPanel(target,store),stype=Number(master.api_stype);
+  const torpedoEvasionBonus=terms?.torpedoEvasionBonus??(stars.every(finite)?stars.reduce((sum,star)=>sum+1.5*Math.sqrt(star),0):null);
+  const fire=terms?.fire??attack.fireBase(target,store),torpedo=terms?.torpedo??attack.torpedoPanel(target,store),
+    stype=Number(master.api_stype);
   const asw=aswAttack(store,target),items=target.items||[];
   // Only light cruisers share the night power fit by day, separate from accuracy.
   const dayFit=[3,4,21].includes(stype)?fire.fit:0;
@@ -75,27 +89,39 @@ function projectedHull(store,entry){
   const armedCarrier=items.some(e=>[7,8,57,58].includes(type(e.master))&&
     (target.after.slots||[]).indexOf(e.id)>=0&&Number(target.master.api_maxeq?.[(target.after.slots||[]).indexOf(e.id)])>0);
   const carrier=SURFACE_CARRIERS.has(stype),submarine=SUBMARINES.has(stype);
-  const carrierPower=carrier&&armedCarrier?attackPowers(target,store,[]).basePower:null;
   // Preserve pre-cap values so formation and damage penalties are applied
   // before the cap, rather than multiplying an already-capped attack.
-  const nightBase=night.surfacePower(target,store),nightModes=night.surfaceModes(target);
+  const nightBase=terms?.nightBase??night.surfacePower(target,store),nightModes=night.surfaceModes(target);
   const bonuses=nightBase.blue,accuracy=loadoutAccuracy(store,target,bonuses);
   const bomberItems=items.filter(e=>[7,8,57,58].includes(type(e.master))&&(target.after.slots||[]).includes(e.id));
   const carrierRaw=carrier&&armedCarrier&&finite(fire.value)&&bonuses?.known?
     Math.floor((fire.value+bomberItems.reduce((n,e)=>n+Number(e.master.api_raig||0),0)+bonuses.torpedo+
       Math.floor((bomberItems.reduce((n,e)=>n+Number(e.master.api_baku||0),0)+bonuses.bomber)*1.3))*1.5)+55:null;
-  const torpedoReading=torpedoPower(target,store);
-  const torpedoGear=items.filter(e=>[5,21,32].includes(type(e.master)));
+  let carrierPower=null;
+  if(carrier&&armedCarrier){
+    if(!terms)carrierPower=attackPowers(target,store,[]).basePower;
+    else{
+      // attackPowers groups the integer torpedo bonus with the aircraft,
+      // not the fractional fire value. Preserve that grouping before flooring.
+      const tp=bomberItems.reduce((n,e)=>n+Number(e.master.api_raig||0),0)+bonuses.torpedo;
+      const bomb=bomberItems.reduce((n,e)=>n+Number(e.master.api_baku||0),0)+bonuses.bomber;
+      carrierPower=attack.cap(Math.floor((fire.value+tp+Math.floor(bomb*1.3))*1.5)+55,220);
+    }
+  }
+  // Keep the original order of additions: the pre-cap reference adds five
+  // before the improvement, but the capped reading adds it afterwards.
+  const torpedoCapped=terms?attack.cap(torpedo.value+terms.torpedoImprovement+5,180):torpedoPower(target,store).power;
+  const torpedoGear=terms?[]:items.filter(e=>[5,21,32].includes(type(e.master)));
   const torpedoStars=torpedoGear.map(e=>stat(e.instance?.api_level));
   const torpedoRaw=finite(torpedo.value)&&torpedoStars.every(finite)?torpedo.value+5+
-    torpedoGear.reduce((n,e,i)=>n+(type(e.master)===32?.2*torpedoStars[i]:1.2*Math.sqrt(torpedoStars[i])),0):null;
+    (terms?.torpedoImprovement??torpedoGear.reduce((n,e,i)=>n+(type(e.master)===32?.2*torpedoStars[i]:1.2*Math.sqrt(torpedoStars[i])),0)):null;
   const rangeValues=[master.api_leng,...items.map(e=>e.master?.api_leng)].map(stat).filter(finite);
   const intrinsicTorpedo=hullStat(target,'api_raig',1);
   const midget=items.some(e=>type(e.master)===22&&/甲標的/.test(e.master?.api_name||''));
   const level=stat(ship.api_lv),openingTorpedo=midget?true:submarine?(finite(level)?level>=10:null):false;
   const actualHp=stat(ship.api_nowhp),hpEstimated=!finite(actualHp)||actualHp>stat(ship.api_maxhp);
   return {status:'known',id:entry.id,stype,hp:stat(ship.api_maxhp),armor,evasion,torpedoEvasionBonus,luck:stat(ship.api_lucky),level,hpEstimated,
-    fire:fire.value,dayFit,torpedo:torpedo.value,torpedoPower:torpedoReading.power,torpedoRaw,accuracy,
+    fire:fire.value,dayFit,torpedo:torpedo.value,torpedoPower:torpedoCapped,torpedoRaw,accuracy,
     nightBase:nightBase.basePower,nightModes,nightFixed:night.fixedTerm(target,false),
     range:rangeValues.length?Math.max(...rangeValues):null,
     initialHp:hpEstimated?stat(ship.api_maxhp):actualHp,
@@ -185,4 +211,4 @@ function surfaceBattle(friendly,enemies){
   return balance?{status:'experimental',balance,outgoing,incoming,
     reasons:['按固定目标集合的普通命中参考','未模拟命中、目标变化、损伤变化及特殊攻击']}:{status:'unknown',reasons:['战力输入不足']};
 }
-module.exports={referenceDamage,projectedHull,loadoutAccuracy,attackFor,coverage,enemyAttackFor,surfaceBattle};
+module.exports={withProjectionProvider,referenceDamage,projectedHull,loadoutAccuracy,attackFor,coverage,enemyAttackFor,surfaceBattle};

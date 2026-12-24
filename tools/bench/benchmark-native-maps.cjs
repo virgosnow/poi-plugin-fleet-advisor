@@ -2,7 +2,10 @@
 'use strict';
 // Offline only. Capture once in the parent; never send the source module to a worker.
 // node tools/bench/benchmark-native-maps.cjs (--source <absolute module> | --synthetic)
-//   --output <new absolute file> [--mode both|js|native|opening|summary|devices] [--dir <build dir>] [--gpu 0|1] [--parallel] [--only 1-1,5-6:gauge2]
+//   --output <new absolute file> [--mode both|js|native|opening|summary|devices|compare] [--dir <build dir>] [--gpu 0|1] [--parallel] [--only 1-1,5-6:gauge2]
+//   --parallel --mode compare [--repeat 3] [--assessments] [--scores] compares JS, legacy and waves.
+//   --parallel --mode devices --waves [--assessments] [--scores] checks all backends.
+//   --parallel --mode compare --incremental --scores --assessments compares JS, FAI1 and FAI2.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {parseArgs,isDeepStrictEqual}=require('node:util');
 const {Worker,isMainThread,parentPort,workerData}=require('node:worker_threads');
@@ -14,6 +17,18 @@ function numericStats(stats){
     if(Number.isFinite(stats[name]))result[name]=round(stats[name]);
   for(const [code,count] of Object.entries(stats.reasons||{}))
     if(/^[a-z][a-z0-9_-]{0,47}$/i.test(code)&&Number.isSafeInteger(count))result.reasons[code]=count;
+  for(const name of ['members','packMs','residentFrames','reusedWords','literalWords','damageRows','damageHits','attackRows','attackHits',
+    'nodeHits','nodeBuilds','templateHits','templateBuilds','tableRefs','tableLoads','aviationRows','aviationHits','groundRows','groundHits'])
+    if(Number.isFinite(stats[name]))result[name]=round(stats[name]);
+  for(const name of ['widths','workloads'])if(stats[name])result[name]=Object.fromEntries(
+    Object.entries(stats[name]).filter(([width,count])=>/^\d+$/.test(width)&&Number.isSafeInteger(count)));
+  if(stats.assessment)result.assessment=numericStats(stats.assessment);
+  if(stats.scores){
+    result.scores={};
+    for(const name of ['batches','candidates','hulls','uniqueHulls','groups','rows','hits','contextualHits','misses','errors','sentBytes','receivedBytes','prepareMs','exchangeMs','checkMs',
+      'binds','bindHits','projectionBuilds','projectionHits','projectionMisses','slotBuilds','slotHits','nativeSlots'])
+      if(Number.isFinite(stats.scores[name]))result.scores[name]=round(stats.scores[name]);
+  }
   return result;
 }
 
@@ -24,6 +39,7 @@ async function searchWorker({filename,request,native}){
   const progress=request.emitProgress?progress=>parentPort.postMessage({progress}):undefined;
   let driver,stats,message;
   try{
+    if(native?.assessments)request.args={...request.args,batchAssessments:true};
     if(native?.parallel){
       // This coordinator exits after one search. No change to the installed
       // worker, the serial baseline, or the host's module registry.
@@ -68,17 +84,24 @@ function scenarios(only){
 
 function options(){
   const text={type:'string'};
-  const {values:{source,synthetic,dir,output,only,gpu,mode,parallel}}=parseArgs({options:{
-    source:text,synthetic:{type:'boolean'},parallel:{type:'boolean'},dir:text,output:text,only:text,gpu:text,mode:{...text,default:'both'}
+  const flag={type:'boolean'};
+  const {values:{source,synthetic,dir,output,only,gpu,mode,parallel,waves,assessments,scores,repeat,tables,incremental}}=parseArgs({options:{
+    source:text,synthetic:flag,parallel:flag,waves:flag,assessments:flag,scores:flag,tables:flag,incremental:flag,repeat:{...text,default:'1'},
+    dir:text,output:text,only:text,gpu:text,mode:{...text,default:'both'}
   }});
   if(!!synthetic===(source!==undefined)||source!==undefined&&!path.isAbsolute(source)||
-    !output||!path.isAbsolute(output)||!['both','js','native','opening','summary','devices'].includes(mode)||
+    !output||!path.isAbsolute(output)||!['both','js','native','opening','summary','devices','compare'].includes(mode)||
+    !/^[1-9]$/.test(repeat)||repeat!=='1'&&mode!=='compare'||
+    (incremental||tables||waves||assessments||scores||mode==='compare')&&(!parallel||['opening','summary'].includes(mode))||
     mode!=='js'&&!dir||gpu!==undefined&&!['0','1'].includes(gpu)||parallel&&(mode==='js'||gpu!==undefined&&mode==='summary')||
     mode==='devices'&&(!parallel||gpu!==undefined))throw Error('Invalid options');
-  const modes=mode==='devices'?['js','native','gpu0','gpu1']:mode==='summary'?['js','compact','summary','native']:
+  const modes=mode==='compare'?['js','legacy','native']:mode==='devices'?['js','native','gpu0','gpu1']:mode==='summary'?['js','compact','summary','native']:
     mode==='opening'?['js','full','native']:mode==='both'?['js','native']:[mode];
-  return {source,output,cases:scenarios(only),modes,
-    native:{dir:dir&&path.resolve(dir),gpu:gpu===undefined?null:Number(gpu),threads,parallel}};
+  const selected=scenarios(only);
+  return {source,output,cases:Array.from({length:Number(repeat)},(_,round)=>selected.map(q=>({...q,round}))).flat(),modes,
+    native:{dir:dir&&path.resolve(dir),gpu:gpu===undefined?null:Number(gpu),threads,parallel,
+      waves:!!waves||!!tables||!!incremental||mode==='compare',nativeTables:!!tables||!!incremental,
+      incremental:!!incremental,assessments:!!assessments,scores:!!scores}};
 }
 
 function syntheticInput(){
@@ -154,7 +177,9 @@ async function measure({store,settings,filters,saury},{area,phase,target},native
     for(const {scheme,landBases,questPlan} of recommendations)identities.push({ships:scheme.ships.map(s=>s.id),
       equipment:scheme.ships.map(s=>[s.slots,s.ex]),bases:landBases??[],
       outcome:[questPlan?.winRate,questPlan?.arrivalRate,questPlan?.samples]});
-  }catch{
+  }catch(error){
+    if(process.env.FA_MAP_TRACE==='1')console.error('Benchmark failure:',stage,error.name,
+      error.stack?.split('\n').filter(s=>s.trim().startsWith('at ')).slice(0,3));
     row.err=stage;
     if(start!==undefined)row.ms=round(now()-start);
   }finally{
@@ -187,28 +212,34 @@ async function main(){
     for(const [index,q] of cases.entries()){
       const line={...q,current:!q.phase||q.phase===currentPhase(q.area,input.store),threads,gpu:native.gpu,
         ...(native.parallel?{parallel:true,stageTimes:'summed-worker-ms'}:{})};
-      let js;
-      // Rotate the three native backends rather than always timing one GPU last.
-      const shift=devices?index%3:0;
-      const order=shift?['js',...modes.slice(1+shift),...modes.slice(1,1+shift)]:modes;
-      if(devices)line.order=order;
+      const runs=new Map(),compareMode=modes.includes('legacy');
+      // Rotate all three methods between repeated measurements on one snapshot.
+      const shift=devices?index%3:0,offset=q.round%3;
+      const order=compareMode?[...modes.slice(offset),...modes.slice(0,offset)]:
+        shift?['js',...modes.slice(1+shift),...modes.slice(1,1+shift)]:modes;
+      if(devices||compareMode)line.order=order;
+      if(native.waves||native.assessments||native.scores)line.features={waves:native.waves,assessments:native.assessments,scores:native.scores,
+        ...(native.nativeTables?{nativeTables:true,baseline:native.incremental?'FAI1':'waves'}:{}),
+        ...(native.incremental?{incremental:true}:{})};
       for(const mode of order){
         const gpu=mode.startsWith('gpu')?Number(mode.slice(3)):native.gpu;
         const result=await measure(input,q,mode==='js'?null:{...native,gpu,reuseOpening:mode!=='full',
+          ...(mode==='legacy'?(native.incremental?{incremental:false}:native.nativeTables?{nativeTables:false}:
+            {waves:false,scores:false,assessments:false}):{}),
           aggregate:mode!=='compact',pool:modes.includes('summary')&&mode==='native'});
         if(!isDeepStrictEqual(input.store,unchanged))throw Error('Snapshot changed');
-        line[mode]=result.row;
-        if(mode==='js')js=result;
-        else if(js){
-          const checks=compare(js,result);
-          const field=mode==='native'?'compare':'compare'+mode[0].toUpperCase()+mode.slice(1);
-          line[field]=checks;
-          if(!checks||!Object.values(checks).every(Boolean)||js.row.selected!==result.row.selected||
-            !isDeepStrictEqual(js.row.routes,result.row.routes))process.exitCode=1;
-        }
+        line[mode]=result.row;runs.set(mode,result);
         const {err,ms,count,invalid}=result.row;
         if(err||invalid)process.exitCode=1;
         console.error(q.key,mode,err||'ok',ms??'-','ms',count??'-','plans');
+      }
+      const js=runs.get('js');
+      for(const [mode,result] of runs)if(js&&mode!=='js'){
+        const checks=compare(js,result);
+        const field=mode==='native'?'compare':'compare'+mode[0].toUpperCase()+mode.slice(1);
+        line[field]=checks;
+        if(!checks||!Object.values(checks).every(Boolean)||js.row.selected!==result.row.selected||
+          !isDeepStrictEqual(js.row.routes,result.row.routes))process.exitCode=1;
       }
       fs.writeFileSync(fd,JSON.stringify(line)+'\n');
     }
@@ -218,6 +249,6 @@ async function main(){
 if(!isMainThread)searchWorker(workerData).catch(()=>parentPort.postMessage({ok:false,error:{message:'Offline worker failed'}}));
 else if(require.main===module)main().catch(()=>{
   // Exceptions can contain account information, raw inputs, or local paths.
-  console.error('Check --source <absolute module> or --synthetic, --output <new absolute file>, --dir <native build>, --mode both|js|native|opening|summary|devices, --gpu 0|1, --parallel, --only <map[,map:phase]>, and six available CPUs.');
+  console.error('Check --source <absolute module> or --synthetic, --output <new absolute file>, --dir <native build>, --mode both|js|native|opening|summary|devices|compare, --gpu 0|1, --parallel, --waves, --tables, --incremental, --assessments, --scores, --repeat 1..9, --only <map[,map:phase]>, and six available CPUs.');
   process.exitCode=1;
 });

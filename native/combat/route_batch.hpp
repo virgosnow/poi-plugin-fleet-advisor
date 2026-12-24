@@ -8,8 +8,13 @@ namespace batch {
 constexpr unsigned pageWords = 256, maxExpandedWords = 16777216;
 constexpr unsigned routeEntryWords = 3;
 
-inline bool validRouteDimensions(const Words& data) {
-    if (data.size() < headerWords || data[0] != route::batchTag || data[1] != version ||
+struct Reduction {
+    unsigned encounters = 0;
+    Words variants; // Empty for an ordinary compact member.
+};
+
+inline bool validRouteDimensions(const Words& data, unsigned tag = route::batchTag) {
+    if (data.size() < headerWords || data[0] != tag || data[1] != version ||
         data[2] != data.size() || !data[3] || data[3] > 16384 || !data[4] || data[4] > maxTeams)
         return false;
     return data[3] <= maxCount / data[4] && data[5] && data[5] <= maxExpandedWords;
@@ -57,24 +62,38 @@ inline unsigned expandBlocks(Words& wire) {
 
 // Validate the entire wire directory before allocating the expanded buffer.
 // Even the final partial page of each member participates in deduplication.
-inline unsigned expandRoutes(Words& wire) {
-    if (!validRouteDimensions(wire) || !validHeader(wire.data())) return 0;
+inline unsigned expandRoutes(Words& wire, std::vector<Reduction>* reductions = nullptr) {
+    const unsigned tag = reductions ? route::waveTag : route::batchTag;
+    if (!validRouteDimensions(wire,tag) || !validHeader(wire.data())) return 0;
     const unsigned n = wire[4], expanded = wire[5], pages = wire[6];
-    const unsigned refs = headerWords + 3*n;
+    const unsigned entryWords = reductions ? 5 : 3;
+    unsigned refs = headerWords + entryWords*n;
     if (refs > wire.size() || !pages || pages > (wire.size()-refs)/pageWords) return 0;
-    unsigned total = 0, pageStart = refs, lastOwner = 0;
+    if (reductions) reductions->resize(n);
+    unsigned total = 0, refCount = 0, lastOwner = 0;
     for (unsigned i = 0; i < n; ++i) {
-        const auto* member = wire.data()+headerWords+3*i;
+        const auto* member = wire.data()+headerWords+entryWords*i;
         const unsigned length = member[0], owner = member[1], count = member[2];
         // A single dictionary-compressed journey may use the full expansion
         // budget. The wire cap and each embedded FAC1 table cap stay unchanged.
         if (length < route::header || length > expanded-total ||
             owner <= lastOwner || owner > maxTeams || count < (length+pageWords-1)/pageWords ||
             count > (length+pageWords-1)/pageWords+512*6) return 0;
+        if (reductions) {
+            // FAK2 extends each triple with (encounters, labels). The labels
+            // follow the entire directory, before the common page references.
+            const unsigned encounters = member[3], labels = member[4];
+            if (encounters > 16 || labels > 512 || labels > wire.size()-refs || (!labels && encounters)) return 0;
+            auto& plan = (*reductions)[i];
+            plan.encounters = encounters;
+            plan.variants.assign(wire.begin()+refs,wire.begin()+refs+labels);
+            refs += labels;
+        }
         lastOwner = owner;
         total += length;
-        pageStart += count;
+        refCount += count;
     }
+    const unsigned pageStart = refs+refCount;
     if (total != expanded || pageStart + pages*pageWords != wire.size()) return 0;
 
     unsigned next = 0;
@@ -95,11 +114,12 @@ inline unsigned expandRoutes(Words& wire) {
     device.reserve(start+expanded);
     device.resize(start);
     std::copy_n(wire.data(), 6, device.data());
+    device[0] = route::batchTag;
     device[2] = start+expanded;
     std::vector<unsigned> rowSteps;
     unsigned ref = refs, output = 0;
     for (unsigned i = 0; i < n; ++i) {
-        const auto* member = wire.data()+headerWords+3*i;
+        const auto* member = wire.data()+headerWords+entryWords*i;
         const unsigned length = member[0];
         packet.resize(length);
         unsigned at = 0;
@@ -112,8 +132,12 @@ inline unsigned expandRoutes(Words& wire) {
             at += take;
         }
         if (at != length || packet[3] != wire[3]) return 0;
-        const unsigned words = route::validatePacket(packet, &rowSteps, true);
+        const unsigned words = route::validatePacket(packet, &rowSteps, true, tag);
         if (!words || words > maxResultWords-output) return 0;
+        if (reductions) {
+            const auto& plan = (*reductions)[i];
+            if (!plan.variants.empty() && !route::validVariants(packet,rowSteps,plan.encounters,plan.variants)) return 0;
+        }
         auto* entry = device.data()+headerWords+routeEntryWords*i;
         entry[0] = static_cast<unsigned>(device.size());
         entry[1] = output;

@@ -40,10 +40,17 @@ function checkRoute(request,words,expected,detail=false,compact=false){
 
 function routeResult(context,checked){
   const {journeys,nodes,target,enrouteSevere,balance,uncertain}=checked.metrics;
-  const reasons=[...context.warnings];
-  if(uncertain)reasons.push('不同参考场景的档位接近边界，结果可能变化');
-  const result={status:'estimated',samples:journeys.samples,path:context.path,balance,uncertain,reasons,threats:context.threats,
-    diagnostics:{journeys,nodes,target,enrouteSevere,supplyEstimates:context.supplyEstimates}};
+  const warnings=new Set(context.warnings);
+  if(uncertain)warnings.add('不同参考场景的档位接近边界，结果可能变化');
+  // Keep node victories internally for summary validation and opening reuse.
+  // JS comparisons expose only target victories (and explicit ASW reviews).
+  const diagnostics={journeys,enrouteSevere,target,supplyEstimates:context.supplyEstimates.map(row=>({...row})),
+    nodes:context.recordNodeVictories===false?nodes.map(node=>{
+      if(node.zeroSunk!=null)return node;
+      const {sVictories,...reading}=node;return reading;
+    }):nodes};
+  const result={status:'estimated',balance,threats:context.threats,reasons:[...warnings],samples:journeys.samples,
+    uncertain,diagnostics,path:context.path};
   return {result,...checked};
 }
 function availableDevices(gpu,threads,session,failures){

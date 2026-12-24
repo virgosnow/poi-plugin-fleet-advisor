@@ -1,6 +1,7 @@
 'use strict';
 const combatAssessment=require('./combat_assessment');
-const {finalForecast}=require('../domain/combat/forecast_samples');
+const {SCREEN,finalForecast}=require('../domain/combat/forecast_samples');
+const {assess:batchAssessment,assessmentWaves}=require('../recommendation/assessment_batch');
 const landBaseRecommendation=require('../recommendation/land_base');
 const routePlans=require('../domain/routes/route_plans');
 const snapshots=require('./snapshots');
@@ -82,37 +83,44 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
   aircraft=(store,args)=>landBaseRecommendation.aircraftAlternatives(store,{...args,screen:true}),
   paths=routePlans,now=()=>performance.now(),budgetMs=5000}={}){
   const cache=new Map();
-  return function select({store,report,option,proposal}){
+  // Only the recommendation coordinator requests steps. Synchronous callers
+  // (including base-plan workers and injected previews) keep their evaluator.
+  function select(input){return selectSteps(input,false).next().value;}
+  select.steps=input=>selectSteps(input,true);
+  return select;
+  function* selectSteps({store,report,option,proposal},parallel){
     let interrupted=false;
-    const assess=input=>{
-      const result=simulate(input);
+    function* assess(input){
+      const result=parallel&&!input.adaptive?yield* batchAssessment({mode:'comparison',report,option,samples:SCREEN,timeBudgetMs:1200,...input}):
+        simulate({store,report,option,...input});
       if(result?.reasonCode==='timeBudgetExceeded')interrupted=true;
       return result;
-    };
+    }
     let bases=sortBases(store,Array.isArray(proposal)?proposal:proposal?.bases);
     const warnings=Array.isArray(proposal?.warnings)?proposal.warnings:[];
     if(!Array.isArray(bases)||!bases.some(base=>base.targets?.some(Boolean))){
-      return {assessment:assess({store,report,option,dirty:false,landBases:bases,...(finalize?finalForecast:{})}),proposal:{bases,warnings}};
+      return {assessment:yield* assess({dirty:false,landBases:bases,...(finalize?finalForecast:{})}),proposal:{bases,warnings}};
     }
     const routeNodes=paths.orderedPathNodes(paths.fleetPaths(report.route,option));
     bases=landBaseRecommendation.improveSurfacePatrols(store,{area:report.route?.area,routeNodes,bases,scheme:report.scheme});
     const key=selectionKey({store,report,option,proposal}),cacheVersion=key;
     if(key&&cache.has(key))return cache.get(key);
-    const started=now(),original=assess({store,report,option,dirty:false,landBases:bases,cacheVersion,bypassCache:!key});
+    const assessBases=landBases=>assess({dirty:false,landBases,cacheVersion,bypassCache:!key});
+    const started=now(),original=yield* assessBases(bases);
     let best={assessment:original,proposal:{bases,warnings}},incomplete=false;
     if(valid(original)&&now()-started<budgetMs){
       const nodes=paths.orderedPathNodes(paths.fleetPaths(report.route,option));
       const target=original.diagnostics.target.id;
       const finalBoss=report.route?.encounterStage==='final'&&option.arrivalMode==='boss'&&report.route.targetNodes?.includes(target);
       const bossFirst=finalBoss||report.route?.area==='7-4'&&target==='P';
-      const conditionalFlagship=candidate=>{
-        const reference=assess({store,report,option,dirty:false,landBases:candidate,cacheVersion,bypassCache:!key,conditionalTarget:true});
+      function* conditionalFlagship(candidate){
+        const reference=yield* assess({dirty:false,landBases:candidate,cacheVersion,bypassCache:!key,conditionalTarget:true});
         const value=outcomes(reference),damage=reference?.diagnostics?.target?.flagshipDamage;
         return value&&value.targetVisits>0&&Number.isFinite(value.flagshipSunk)?{sunk:value.flagshipSunk,
           damage:Number.isFinite(damage)&&damage>=0&&damage<=1?damage:null}:null;
       };
       if(bossFirst&&insufficientFlagshipEvidence(original)){
-        best.conditionalFlagship=conditionalFlagship(bases);
+        best.conditionalFlagship=yield* conditionalFlagship(bases);
         if(best.conditionalFlagship)best.proposal.warnings=[...new Set([...warnings,conditionalNote])];
       }
       const emergency=!bossFirst&&original.balance?.rank===0&&!hasForwardSupport(bases,target);
@@ -148,28 +156,39 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
       });
       const seen=new Set([JSON.stringify(bases)]),all=[];let fallback=null;
       let exhausted=now()-started>=budgetMs;
-      for(const {candidate:rawCandidate,warnings:candidateWarnings} of alternatives){
+      // Each fit first needs a matched route reading. Only survivors lacking
+      // flagship evidence enter a second, target-only wave. Rank in proposal
+      // order, not the order in which these two kinds of fit finish.
+      function* evaluate({candidate:rawCandidate,warnings:candidateWarnings},baseline,second){
+        if(exhausted&&(second||!emergency||fallback))return null;
         const candidate=landBaseRecommendation.improveSurfacePatrols(store,{...options,bases:rawCandidate});
-        if(exhausted&&(!emergency||fallback))break;
-        if(emergency&&!hasForwardSupport(candidate,original.diagnostics.target.id))continue;
-        const candidateKey=JSON.stringify(candidate);if(seen.has(candidateKey))continue;seen.add(candidateKey);
-        const reading=assess({store,report,option,dirty:false,landBases:candidate,cacheVersion,bypassCache:!key});
+        if(second&&now()-started>=budgetMs){exhausted=true;return null;}
+        if(emergency&&!hasForwardSupport(candidate,target))return null;
+        const candidateKey=JSON.stringify(candidate);if(seen.has(candidateKey))return null;seen.add(candidateKey);
+        const reading=yield* assessBases(candidate);
+        if(exhausted&&(second||!emergency||fallback))return null;
         if(now()-started>=budgetMs)exhausted=true;
-        if(emergency&&!fallback)fallback={assessment:reading,proposal:{bases:candidate,warnings:[...new Set([...warnings,...candidateWarnings,
+        if(!second&&emergency&&!fallback)fallback={assessment:reading,proposal:{bases:candidate,warnings:[...new Set([...warnings,...candidateWarnings,
           '战况压倒性劣势，优先尝试基地航空队支援道中；战况仅为有限场景参考'])]}};
-        if(exhausted&&!emergency)break;
-        if(!valid(reading))continue;
-        const a=original.diagnostics,b=reading.diagnostics;
-        if(a.journeys.samples!==b.journeys.samples||a.target.id!==b.target.id)continue;
-        const before=outcomes(original),after=outcomes(reading);
-        if(!before||!after||before.key!==after.key)continue;
+        if(exhausted&&(second||!emergency)||!valid(reading))return null;
+        const a=baseline.diagnostics,b=reading.diagnostics;
+        if(a.journeys.samples!==b.journeys.samples||a.target.id!==b.target.id)return null;
+        const before=outcomes(baseline),after=outcomes(reading);
+        if(!before||!after||before.key!==after.key)return null;
+        const plan={assessment:reading,proposal:{bases:candidate}};
+        if(bossFirst&&insufficientFlagshipEvidence(reading)&&insufficientFlagshipEvidence(baseline))
+          plan.conditionalFlagship=yield* conditionalFlagship(candidate);
+        return {plan,before,after,candidateWarnings};
+      }
+      const first=yield* assessmentWaves(alternatives.map(entry=>evaluate(entry,original,false)),parallel);
+      for(const result of first){
+        if(!result)continue;
+        const {plan:candidatePlan,before,after,candidateWarnings}=result;
+        const {assessment:reading,proposal:{bases:candidate}}=candidatePlan;
         // These are matched sampled scenarios, not real win probabilities.
         const worstBefore=worstEnroute(original),worstAfter=worstEnroute(reading);
         const sameOutcome=Math.abs(after.arrivals-before.arrivals)<1e-9&&Math.abs(after.sVictory-before.sVictory)<1e-9;
         const improvesWorst=sameOutcome&&worstBefore!==null&&worstAfter!==null&&worstAfter<worstBefore;
-        const candidatePlan={assessment:reading,proposal:{bases:candidate}};
-        if(bossFirst&&insufficientFlagshipEvidence(reading)&&insufficientFlagshipEvidence(original))
-          candidatePlan.conditionalFlagship=conditionalFlagship(candidate);
         const improves=comparePlans(candidatePlan,best,bossFirst,target,option.arrivalMode==='boss')<0;
         if(!emergency&&!improves)continue;
         all.push({...candidatePlan,proposal:{bases:candidate,warnings:[...new Set([...warnings,...candidateWarnings,
@@ -185,20 +204,12 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
       // teams can improve. Rebuild inventory each time; the second fit must
       // not borrow a plane already selected by the first one.
       if(!exhausted&&best.proposal.bases!==bases&&valid(best.assessment)){
-        const baseline=best,reference=outcomes(baseline.assessment),improved=[];
+        const baseline=best,improved=[];
         const second=aircraft(store,{...options,bases:baseline.proposal.bases});
-        for(const rawCandidate of second.slice(0,16)){
-          const candidate=landBaseRecommendation.improveSurfacePatrols(store,{...options,bases:rawCandidate});
-          if(now()-started>=budgetMs){exhausted=true;break;}
-          if(emergency&&!hasForwardSupport(candidate,original.diagnostics.target.id))continue;
-          const candidateKey=JSON.stringify(candidate);if(seen.has(candidateKey))continue;seen.add(candidateKey);
-          const reading=assess({store,report,option,dirty:false,landBases:candidate,cacheVersion,bypassCache:!key});
-          if(now()-started>=budgetMs){exhausted=true;break;}
-          if(!valid(reading)||reading.diagnostics.journeys.samples!==baseline.assessment.diagnostics.journeys.samples||
-            reading.diagnostics.target.id!==baseline.assessment.diagnostics.target.id)continue;
-          const after=outcomes(reading);if(!reference||!after||reference.key!==after.key)continue;
-          const candidatePlan={assessment:reading,proposal:{bases:candidate}};
-          if(bossFirst&&insufficientFlagshipEvidence(reading)&&insufficientFlagshipEvidence(baseline.assessment))candidatePlan.conditionalFlagship=conditionalFlagship(candidate);
+        const refits=yield* assessmentWaves(second.slice(0,16).map(candidate=>evaluate({candidate},baseline.assessment,true)),parallel);
+        for(const result of refits){
+          if(!result)continue;
+          const {plan:candidatePlan}=result,candidate=candidatePlan.proposal.bases;
           if(comparePlans(candidatePlan,baseline,bossFirst,target,option.arrivalMode==='boss')<0)
             improved.push({...candidatePlan,proposal:{bases:candidate,warnings:[...new Set([...baseline.proposal.warnings,
               '基地飞机组合按有限战况场景比较'])]}});
@@ -212,7 +223,7 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
     // Only the winner pays for the display population. Use the same worker
     // and snapshot, even if the aircraft search ran out of comparison time.
     if(finalize&&best.assessment?.status==='estimated'){
-      const reading=assess({store,report,option,landBases:best.proposal.bases,...finalForecast});
+      const reading=yield* assess({landBases:best.proposal.bases,...finalForecast});
       if(reading.status==='estimated')best.assessment=reading;
       else incomplete=true;
       if(reading.refinementTimedOut)incomplete=true;

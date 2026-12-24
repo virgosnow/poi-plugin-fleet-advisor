@@ -5,13 +5,13 @@ namespace route {
 constexpr unsigned tag = 0x46415031, header = 31, rowWords = 5, choiceWords = 4, resultWords = 48;
 constexpr unsigned full = 0x46414431, compactFull = 0x46414352; // FAD1, FACR
 constexpr unsigned replay = 0x46415631, compactReplay = 0x46415632, replayHeader = 8; // FAV1, FAV2
-constexpr unsigned batchTag = 0x46414b31; // FAK1
+constexpr unsigned batchTag = 0x46414b31, waveTag = 0x46414b32; // FAK1 device directory, FAK2 wire only
 constexpr unsigned detailPrefix = 64, compactWords = 16, wideWords = 109, wideCompact = 32;
 constexpr unsigned continuation = 3, continuationWords = 13;
 constexpr unsigned aggregate = 0x46414831; // FAH1: host summary and optional row references
-// Normalization erases the wire tag. Embedded packets get no direct-request privilege.
+// Only the new wave envelope permits continuation packets inside a batch.
 inline bool validVersion(unsigned v, unsigned wireTag) {
-    return v == 1 || v == 2 || (v == continuation && (wireTag == compactFull || wireTag == aggregate));
+    return v == 1 || v == 2 || (v == continuation && (wireTag == compactFull || wireTag == aggregate || wireTag == waveTag));
 }
 inline bool isFull(unsigned t) { return t == full || t == compactFull; }
 inline bool isReplay(unsigned t) { return t == replay || t == compactReplay; }
@@ -37,6 +37,24 @@ inline bool validChoices(const std::vector<std::uint32_t>& data, std::vector<uns
                 if (owner != k) return false;
             }
         }
+    }
+    return true;
+}
+
+// After validatePacket has bounded every choice and bound its row to a node,
+// require all possible special-attack states to agree on the final encounter.
+inline bool validVariants(const std::vector<uint32_t>& data, const std::vector<unsigned>& rowSteps,
+                          unsigned encounters, const std::vector<uint32_t>& variants) {
+    const unsigned steps = data[4], rows = data[6];
+    if (data[3] < 128 || data[3]%64 || encounters > 16 || variants.size() != rows || rowSteps.size() != rows) return false;
+    for (unsigned i = 0; i < rows; ++i) {
+        if (rowSteps[i] >= steps || variants[i] > encounters ||
+            (variants[i] != 0) != (encounters && rowSteps[i]+1 == steps)) return false;
+    }
+    const auto* choices = data.data()+choiceStart(rows);
+    for (unsigned i = steps-1; i < data[3]*steps; i += steps) {
+        const auto* choice = choices+i*choiceWords;
+        if (variants[choice[1]] != variants[choice[2]] || variants[choice[1]] != variants[choice[3]]) return false;
     }
     return true;
 }
