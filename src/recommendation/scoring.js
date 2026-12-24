@@ -13,7 +13,7 @@ const {routeAirReference,estimateRouteAir}=require('../domain/routes/route_air')
 const {aswPotential,num,shipCost,sortieDamagePenalty,usableSlots}=require('./context');
 const {healthySupremacy,supportedAirGoal,smallCarrierSlot}=require('./loadout/carrier_policy');
 const jets=require('../domain/combat/jet_aviation');
-const {supportsShipType:canSpot}=require('../domain/combat/day_spotting');
+const {hasSpottingGuns}=require('../domain/combat/day_spotting');
 const carrierCI=require('../domain/combat/carrier_cutin'),metrics=require('../domain/fleet/fleet_metrics');
 const {snapshotMemo,hasEquipmentIndexCache}=require('../domain/fleet/equipment_planner');
 const {routeDifficulty,usefulPower}=require('./route_economy');
@@ -48,12 +48,11 @@ function superiorityBeneficiaries(store,scheme){
   return (scheme?.ships||[]).reduce((total,entry)=>{
     const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     if(!master)return total;
-    const types=(entry.slots||[]).map((id,slot)=>({type:Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]),
-      capacity:Number(master.api_maxeq?.[slot]??0)}));
-    const active=types.filter(row=>row.capacity>0).map(row=>row.type),stype=Number(master.api_stype);
-    const guns=types.filter(row=>[1,2,3,38].includes(row.type)).length;
-    const spotting=canSpot(stype)&&(guns>=2||guns>=1&&types.some(row=>row.type===4))&&
-      active.some(type=>[10,11].includes(type));
+    const slots=entry.slots||usableSlots(store,entry.id),stype=Number(master.api_stype);
+    const active=slots.filter((_,k)=>master.api_maxeq?.[k]>0)
+      .map(id=>Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]));
+    const spotting=active.some(type=>[10,11].includes(type))&&
+      hasSpottingGuns(store,{id:entry.id,slots,ex:entry.ex??ship.api_slot_ex});
     const carrier=[7,11,18].includes(stype)&&jets.carrierModes(active).length>0;
     return total+Number(spotting||carrier);
   },0);

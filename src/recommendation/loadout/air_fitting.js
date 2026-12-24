@@ -8,6 +8,7 @@ const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 const {orderCarrierUtility}=require('../../domain/fleet/equipment_order');
 const {snapshotMemo}=require('../../domain/fleet/equipment_planner');
 const jets=require('../../domain/combat/jet_aviation');
+const {hasSpottingGuns}=require('../../domain/combat/day_spotting');
 const {airPower}=require('../../domain/fleet/fleet_metrics');
 const {estimateRouteAirMinimum,routeAirMeets,airContributionKey}=require('../../domain/routes/route_air');
 const {usableSlots}=require('../context');
@@ -67,8 +68,11 @@ function airLoadoutCore(store,scheme,inventory,required,reference,goal='superior
     return result;
   });
   const {fighters,attackers,equivalentKeys,utility,waterFighters,utilityNonFighters,attackersByType}=pools;
-  const occupiedEx=new Set(scheme.ships.map(entry=>entry.ex??store.info.ships[entry.id].api_slot_ex)
-    .filter(id=>id>0));
+  const expansion=new Map(scheme.ships.map(entry=>[entry.id,entry.ex??store.info.ships[entry.id].api_slot_ex]));
+  const occupiedEx=new Set([...expansion.values()].filter(id=>id>0));
+  const otherScout=p=>slots.get(p.shipId).some((id,k)=>k!==p.slot&&[10,11].includes(typeOf(id))&&
+    Number(p.master.api_maxeq?.[k]??p.ship.api_onslot?.[k]??0)>0);
+  const spottingGuns=(p,outfit=slots.get(p.shipId))=>hasSpottingGuns(store,{id:p.shipId,slots:outfit,ex:expansion.get(p.shipId)});
   const used=new Set([...slots.values()].flat().filter(id=>id>0).concat([...occupiedEx]));
   const contribution=(position,id)=>{
     if(id<=0)return {status:'range',min:0,max:0,slots:[]};
@@ -265,17 +269,17 @@ function airLoadoutCore(store,scheme,inventory,required,reference,goal='superior
     for(const position of positions.filter(where)){
       const old=slots.get(position.shipId)[position.slot],oldType=typeOf(old);
       if([7,8,11,57].includes(oldType)&&(!allowAttackLoss||attackCount(position.shipId)<=1))continue;
-      // Base-aware fitting is a bounded refinement of an already viable
-      // fleet. Prefer retaining its surface armament and its sole spotting
-      // aircraft to turning combat ships into extra fighter carriers.
-      if(reference?.landBase&&!carrier(position)){
-        const outfit=slots.get(position.shipId),guns=outfit.filter(id=>[1,2,3].includes(typeOf(id))).length;
-        if([1,2,3].includes(oldType))continue;
-        if([10,11].includes(oldType)&&guns>=2&&outfit.filter(id=>[10,11].includes(typeOf(id))).length<=1)continue;
+      // Base-aware refinements and uncontested fallback keep main guns,
+      // the last usable scout and any secondary needed for spotting.
+      if((reference?.landBase||uncontested)&&!carrier(position)){
+        if([1,2,3,38].includes(oldType))continue;
+        if([10,11].includes(oldType)&&!otherScout(position)&&spottingGuns(position))continue;
+        if(oldType===4&&otherScout(position)&&spottingGuns(position)&&
+          !spottingGuns(position,slots.get(position.shipId).filter((_,k)=>k!==position.slot)))continue;
       }
       if(position.stype===10){
         if(old>0&&![6,7,9,10,11,12,13,21,24,27,35,39,45].includes(oldType))continue;
-        if([10,11].includes(oldType)&&!slots.get(position.shipId).some((id,k)=>k!==position.slot&&[10,11].includes(typeOf(id))))continue;
+        if([10,11].includes(oldType)&&!otherScout(position))continue;
       }
       if(protectedAttackSlots.has(position.shipId+':'+position.slot))continue;
       const prior=contribution(position,old);
@@ -329,10 +333,8 @@ function airLoadoutCore(store,scheme,inventory,required,reference,goal='superior
       let best=null;
       for(const position of positions){
         const old=slots.get(position.shipId)[position.slot],oldType=typeOf(old);
-        const reconCount=slots.get(position.shipId).filter(id=>[10,11].includes(typeOf(id))).length;
-        const gunCount=slots.get(position.shipId).filter(id=>[1,2,3].includes(typeOf(id))).length;
         const cost=old<=0?0:[12,13,21,24,27,30,39,42,54].includes(oldType)?1:
-          oldType===11&&(reconCount>1||gunCount<2)?2:oldType===10&&reconCount>1?3:Infinity;
+          oldType===11&&(otherScout(position)||!spottingGuns(position))?2:oldType===10&&otherScout(position)?3:Infinity;
         if(!Number.isFinite(cost))continue;
         for(const item of alternatives(position,waterFighters)){
           if(!trialPass([[position,item.id]]))continue;

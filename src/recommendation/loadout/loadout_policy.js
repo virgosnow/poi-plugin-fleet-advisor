@@ -9,6 +9,7 @@ const {hasSpottingGuns}=require('../../domain/combat/day_spotting');
 const {smallCarrierSlot,carrierUtility}=require('./carrier_policy');
 const {unverifiedRelocation}=require('../../domain/fleet/airbase_relocation');
 const combatValue=require('./combat_value');
+const {gun,gunCount,doubleAttack}=require('./night_equipment');
 const type=m=>Number(m?.api_type?.[2]);
 const master=(store,id)=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
 const oneOneIrrelevant=new Set([14,15,17,18,19,24,30,37,40,42,43,44,46,54,93]);
@@ -155,7 +156,7 @@ function combatPools(inventory){
 // Route-specific air/LoS/engine/ground variants may replace these utility slots.
 function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=false,profile,heldSlots=[],daySpotting=true,escortOpening=true}={}){
   const pool=combatPools(inventory),locks=new Map(heldSlots.filter(Boolean).map(s=>[s.id,s.keep||{}]));
-  const entries=scheme.ships.map(s=>({...s,slots:s.slots.slice()}));
+  const entries=scheme.ships.map(s=>({...s,slots:s.slots.slice(),ex:s.ex??store.info.ships[s.id].api_slot_ex}));
   const initiallyEmpty=new Map(entries.map(e=>[e.id,e.slots.map(id=>id<=0)]));
   const airDemand=combatValue.airExposure(store,profile),losDemand=combatValue.losNeeded(store,profile,area);
   const dayFit=(daySpotting||area==='practice')&&(!profile?.counts?.surface||Math.max(0,(profile.counts.surface.maximum||0)-(profile.counts.night?.maximum||0))>0);
@@ -253,7 +254,9 @@ function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=fa
         !entries.some(e=>e.slots.some(id=>type(master(store,id))===9))),[k]);
     }else if(!pure){
       const target=asw&&(submarineObjective(profile,store)||escortSeed)&&([1,2,21,22].includes(stype)||area==='practice'&&[3,4].includes(stype))?1:2;
-      while(count([1,2,3])<target){
+      // Existing secondary and expansion guns count toward the pair, but
+      // only the usual main guns are candidates for automatic assignment.
+      while(gunCount(store,entry)<target){
         const slot=positions.find(k=>!keep[k]&&entry.slots[k]<=0);
         if(slot===undefined||!assign(combatValue.rankGuns(store,entry,pool.guns,slot,airDemand,dayFit,asw&&escorts.has(entry.id))))break;
       }
@@ -405,7 +408,7 @@ function explainLoadout(store,entry,{kind='normal',area,fleetEntries=[entry]}={}
   const ship=store.info.ships[entry.id],sm=ownedShipMaster(store,ship),oneOne=kind==='normal'&&area==='1-1';
   const normal=entry.slots.map(id=>master(store,id)),opening=normal.some(m=>type(m)===22&&/甲標的/.test(m.api_name));
   const inherentOpening=[13,14].includes(Number(sm.api_stype))&&Number(ship.api_lv)>=10;
-  const guns=normal.filter(m=>[1,2,3].includes(type(m))).length;
+  const nightDouble=doubleAttack(store,entry);
   const role=inherentOpening&&kind==='normal'?'潜艇已达到 10 级，自带先制雷击；优先双鱼雷，额外槽位再考虑潜艇电探。':
     oneOne?(opening?'以甲标开幕雷击削减敌舰，炮击负责补刀；本图不需要运输、对地或对潜装备。':'以水上攻击为主；本图不需要运输、对地或对潜装备。'):
     kind==='expedition'?'按远征成功条件与净收益核对整套装备。':kind==='manual'?'以下说明当前 JSON 配装的用途；不代表系统已为这套组合做过优化。':
@@ -432,7 +435,7 @@ function explainLoadout(store,entry,{kind='normal',area,fleetEntries=[entry]}={}
     }else if(t===22&&/甲標的/.test(m.api_name))reason=inherentOpening?
       '此潜艇已自带先制雷击，不需要甲标开启；甲标仅贡献装备属性，也不计入夜战双鱼雷组合。':
       '启用开幕雷击，在炮击前争取消灭敌舰。';
-    else if([1,2,3].includes(t))reason='增加炮击火力'+(guns===2&&!normal.some(m=>[4,5].includes(type(m)))?'；当前双主炮组合可用于夜战连击。':'。');
+    else if(gun(t))reason='增加炮击火力'+(nightDouble?'；当前组合可用于夜战连击。':'。');
     else if([5,32].includes(t))reason='鱼雷提高雷装，增强雷击；夜战攻击形式取决于整套组合。';
     else if(t===51)reason='潜艇电探提供命中、回避与索敌等属性；与后期型潜艇鱼雷搭配可构成专用夜战 CI，不替代双鱼雷的优先配装。';
     else if([6,45,48,56].includes(t))reason='提供制空能力，帮助舰队达到制空目标。';
@@ -456,7 +459,7 @@ function explainLoadout(store,entry,{kind='normal',area,fleetEntries=[entry]}={}
     if(fixed&&id>0)reason='手动保留。'+reason;
     rows.push({slot:k,label:k==='ex'?'增设':`第 ${k+1} 槽`,name:m?.api_name||'空槽',reason,warning});
   };
-  entry.slots.forEach(describe);if(ship.api_slot_ex!==0)describe(entry.ex,'ex');
+  entry.slots.forEach(describe);if(ship.api_slot_ex!==0)describe(entry.ex??ship.api_slot_ex,'ex');
   return {role,rows};
 }
 module.exports={availableEquipment,emptyLoadout,completeCombatLoadout,explainLoadout,aswEscortLimit,aswEscortIds,aswEscortAlternatives,coastalAswPriority,submarineObjective,aswEncounterWeight};

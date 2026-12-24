@@ -32,7 +32,7 @@ const {fitAswLoadouts}=require('./loadout/asw_fitting');
 const arrivalEscort=require('./loadout/arrival_escort');
 const {compareRouteDefense,compareRouteDefenseSteps,runAssessmentBatch,safeDefenseFit}=require('./loadout/smoke_refit');
 const {mixedBoss,bossAswFits,carrierEscort,escortLane}=require('./loadout/boss_asw');
-const {demandingBoss,armoredRepresentative,continuityFits,compareFixed}=require('./loadout/boss_continuity');
+const {demandingBoss,armoredRepresentative,continuityFits,expansionFits,compareFixed}=require('./loadout/boss_continuity');
 const {balancedCoverLoadouts}=require('./loadout/carrier_cover');
 const selectionFilters=require('../config/recommendation_filters');
 const {routeAirReference}=require('../domain/routes/route_air');
@@ -2029,6 +2029,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         // Cover finalists already assessed support in the coordinator.
         {batchSupport:options.length>1&&!item.finished,batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,
           slotGroups:yamato?undefined:slotGroups,aircraftGroups,economy,economyFits,
+          gunFits:!yamato&&ordinaryCombatRoute(option)?best=>expansionFits(store,best.row,
+            {option,bases:best.dispatch?.bases,inventory,automaticFilters:args.automaticFilters,heldSlots:args.heldSlots,fit:finalist}):undefined,
           clearedFits:area==='5-5'&&row.route.encounterStage==='after'&&airGoal==='superiority'?
             best=>require('./loadout/cleared_cover').clearedCover(store,best,{option,inventory,heldSlots:args.heldSlots,
               automaticFilters:args.automaticFilters,fit:({name,scheme})=>{

@@ -1,17 +1,22 @@
 'use strict';
 const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
+const {surfaceModes}=require('../../domain/combat/night_cutin');
+const {targetFor}=require('./combat_value');
+const mainGun=type=>[1,2,3,38].includes(type);
+const gun=type=>mainGun(type)||type===4;
 const slotsOf=(store,entry)=>entry.slots||(store.info.ships[entry.id].api_slot||[])
   .slice(0,store.const.$ships[store.info.ships[entry.id].api_ship_id].api_slot_num);
 const masterOf=(store,id)=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
 const typeOf=(store,id)=>Number(masterOf(store,id)?.api_type?.[2]);
 const nightRecon=master=>Number(master?.api_type?.[2])===10&&Number(master.api_type[3])===50;
 const nightZuiun=master=>Number(master?.api_type?.[2])===11&&/夜間瑞雲/.test(master.api_name||'');
+function gunCount(store,entry){
+  const ex=entry.ex??store.info.ships[entry.id].api_slot_ex;
+  return slotsOf(store,entry).filter(id=>gun(typeOf(store,id))).length+Number(gun(typeOf(store,ex)));
+}
 function doubleAttack(store,entry){
-  const ids=[...slotsOf(store,entry),entry.ex??store.info.ships[entry.id].api_slot_ex];
-  const types=ids.map(id=>typeOf(store,id));
-  return types.filter(t=>[1,2,3].includes(t)).length===2&&
-    !types.some(t=>t===4||t===5);
+  return surfaceModes(targetFor(store,entry)).some(mode=>mode.id==='doubleAttack');
 }
 function nightReadiness(store,scheme){
   let recon=0,unfilledRecon=0,flares=0,flareCarriers=0,lookouts=0,zuiun=0,zuiunEquipped=0,searchlights=0;
@@ -26,7 +31,7 @@ function nightReadiness(store,scheme){
       if(nightZuiun(master)){
         zuiunEquipped++;
         const mainGuns=[...slotsOf(store,entry),entry.ex??ship.api_slot_ex]
-          .filter(id=>[1,2,3,38].includes(typeOf(store,id))).length;
+          .filter(id=>mainGun(typeOf(store,id))).length;
         if(count>0&&[3,4,6,10,16].includes(Number(sm.api_stype))&&mainGuns>=2)zuiun++;
       }
     }
@@ -50,7 +55,7 @@ function nightReadiness(store,scheme){
     supportTier:Number(recon>0)+Number(flares>0||zuiun>0),warnings};
 }
 // Plan only owned, available equipment. Preserve fighters, ASW/installation
-// gear and two main guns; final routing/air checks decide whether utility-slot
+// gear and valid night doubles; final routing/air checks decide whether utility-slot
 // replacements remain viable. Searchlights are deliberately never auto-fitted.
 function nightLoadout(store,scheme,inventory,{normalizeGuns=false,nightBattles=1,heldSlots=[]}={}){
   const held=new Map(heldSlots.filter(Boolean).map(s=>[s.id,s.keep||{}]));
@@ -61,9 +66,11 @@ function nightLoadout(store,scheme,inventory,{normalizeGuns=false,nightBattles=1
   let changed=false;
   const replace=(entry,slot,id)=>{
     if(held.get(entry.id)?.[slot])return;
-    if(entry.slots[slot]===id)return;
-    if(entry.slots[slot]>0)used.delete(entry.slots[slot]);
-    entry.slots[slot]=id;if(id>0)used.add(id);changed=true;
+    const old=slot==='ex'?entry.ex??store.info.ships[entry.id].api_slot_ex:entry.slots[slot];
+    if(old===id)return;
+    if(old>0)used.delete(old);
+    if(slot==='ex')entry.ex=id;else entry.slots[slot]=id;
+    if(id>0)used.add(id);changed=true;
   };
   const allowed=(entry,item,slot)=>{
     if(used.has(item.id))return false;
@@ -80,21 +87,27 @@ function nightLoadout(store,scheme,inventory,{normalizeGuns=false,nightBattles=1
   if(normalizeGuns)for(const entry of entries){
     const ship=store.info.ships[entry.id],stype=Number(store.const.$ships[ship.api_ship_id].api_stype);
     if(![2,3,4,5,6,8,9,10].includes(stype))continue;
-    let kept=0;
-    for(let slot=0;slot<entry.slots.length;slot++){
-      const type=typeOf(store,entry.slots[slot]);
-      if([1,2,3].includes(type)){if(++kept>2)replace(entry,slot,-1);}
-      else if([4,5,29,42].includes(type))replace(entry,slot,-1);
+    const slots=[...entry.slots,entry.ex??ship.api_slot_ex].map((id,k)=>({
+      slot:k===entry.slots.length?'ex':k,type:typeOf(store,id)}));
+    for(const {slot,type} of slots)if([29,42].includes(type))replace(entry,slot,-1);
+    if(doubleAttack(store,entry))continue;
+    const torpedoes=slots.filter(p=>[5,32].includes(p.type));
+    // A held torpedo prevents a main-gun double. Don't dismantle its CI or
+    // spend utility slots trying to complete an impossible pair.
+    if(torpedoes.some(p=>held.get(entry.id)?.[p.slot]))continue;
+    for(const {slot} of torpedoes)replace(entry,slot,-1);
+    // Resolve excess guns only when they cause a cut-in. Prefer the original
+    // two normal mains, but a held secondary takes precedence over either.
+    const removable=slots.filter(p=>gun(p.type)&&!held.get(entry.id)?.[p.slot]).reverse()
+      .sort((a,b)=>Number(mainGun(a.type))-Number(mainGun(b.type)));
+    for(const {slot} of removable){
+      if(gunCount(store,entry)<=2||doubleAttack(store,entry))break;
+      replace(entry,slot,-1);
     }
-    // A third gun in expansion also changes a double attack to a cut-in.
-    // Fixed selections pin the hull, not its loadout; use a lookout instead.
-    const extra=entry.ex??ship.api_slot_ex;
-    if(!held.get(entry.id)?.ex&&[4,5,29,42].includes(typeOf(store,extra))){
-      entry.ex=-1;used.delete(extra);changed=true;
-    }
+    if(gunCount(store,entry)>=2)continue;
     const weapons=inventory.filter(item=>[1,2,3].includes(Number(item.master.api_type[2])))
       .sort((a,b)=>Number(b.master.api_houg||0)-Number(a.master.api_houg||0)||a.id-b.id);
-    while(entry.slots.filter(id=>[1,2,3].includes(typeOf(store,id))).length<2){
+    while(gunCount(store,entry)<2){
       let fitted=false;
       const positions=entry.slots.map((id,slot)=>({id,slot}))
         .filter(p=>expendable(entry,p.slot)).sort((a,b)=>Number(a.id>0)-Number(b.id>0));
@@ -143,8 +156,8 @@ function nightLoadout(store,scheme,inventory,{normalizeGuns=false,nightBattles=1
     const choices=inventory.filter(item=>Number(item.master.api_type[2])===39)
       .sort((a,b)=>Number(b.master.api_houm||0)-Number(a.master.api_houm||0)||a.id-b.id);
     const item=choices.find(item=>allowed(entry,item,'ex'));
-    if(item){entry.ex=item.id;used.add(item.id);changed=true;}
+    if(item)replace(entry,'ex',item.id);
   }
   return changed?fittedScheme():null;
 }
-module.exports={nightLoadout,nightReadiness,doubleAttack};
+module.exports={nightLoadout,nightReadiness,doubleAttack,gunCount,gun};

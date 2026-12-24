@@ -65,6 +65,8 @@ for(const heavy of [false,true])test(`surface cover restores spotting and double
   assert.equal(light.ex,1031);assert.equal(aviation.slots[0],1012);assert.equal(aviation.slots[1],1003);
   assert([1062,1063,1064,1065].includes(aviation.slots[3]));assert([1041,1042].includes(aviation.ex));
   assert.equal(airPower(store,[projectShip(store,aviation.id,aviation)]).min,75);
+  assert(fits.some(f=>count(f,45)===3&&count(f,22)===2&&doubles(f)===2&&
+    f.ships[2].slots.some(id=>[1051,1052].includes(id))&&[1041,1042].includes(f.ships[2].ex)),'a scout and a fighter alongside the gun pair');
   assert(fits.some(f=>count(f,45)===5&&count(f,22)===1&&doubles(f)===2));
   assert(fits.some(f=>count(f,45)===5&&count(f,22)===2&&doubles(f)===1));
 });

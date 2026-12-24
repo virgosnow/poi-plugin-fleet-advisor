@@ -4,7 +4,8 @@ const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 // are recommendation safeguards, not restrictions on manual equipment.
 const {projectShip}=require('../../domain/fleet/fleet_metrics');
 const {openingASW}=require('../../domain/combat/opening_asw');
-const guns=new Set([1,2,3]),fighters=new Set([6,45,56]),spotters=new Set([10,11]);
+const {hasSpottingGuns}=require('../../domain/combat/day_spotting');
+const guns=new Set([1,2,3,38]),fighters=new Set([6,45,56]),spotters=new Set([10,11]);
 const carriers=new Set([7,11,18]);
 
 function createCombatFloor(store,baseline,profile,{allowAswReassignment=false,allowCarrierAttackTradeoff=false,allowScoutTradeoff=false}={}){
@@ -12,29 +13,34 @@ function createCombatFloor(store,baseline,profile,{allowAswReassignment=false,al
   const day=!Number.isFinite(surface)||surface>Number(profile?.counts?.night?.maximum||0);
   const asw=Number(profile?.counts?.asw?.maximum||0)>0||Number(profile?.counts?.mixedAsw?.maximum||0)>0;
   const type=id=>Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]);
-  const facts=new Map();
-  for(const entry of baseline.ships){
-    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship),types=entry.slots.map((id,k)=>{
+  const outfit=(entry,ship,master)=>{
+    const ex=entry.ex??ship.api_slot_ex;
+    const types=entry.slots.map((id,k)=>{
       const value=type(id),capacity=Number(master.api_maxeq?.[k]??ship.api_onslot?.[k]??0);
       return (fighters.has(value)||spotters.has(value)||[7,8,57].includes(value))&&!(capacity>0)?null:value;
     });
-    const count=set=>types.filter(value=>set.has(value)).length;
+    // A secondary can enable a spotting CI, but cannot replace a main for a double attack.
+    const mains=types.filter(t=>guns.has(t)).length+Number(guns.has(type(ex)));
+    return {types,mains,fighters:types.filter(t=>fighters.has(t)).length,scout:types.some(t=>spotters.has(t)),
+      spottingGuns:hasSpottingGuns(store,{id:entry.id,slots:entry.slots,ex})};
+  };
+  const facts=new Map();
+  for(const entry of baseline.ships){
+    const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship),gear=outfit(entry,ship,master),{types}=gear;
     let opening=false;
     if(asw)try{opening=openingASW(store,projectShip(store,entry.id,entry)).eligible===true;}catch(_){/* no asserted capability */}
-    facts.set(entry.id,{ship,master,carrier:carriers.has(Number(master.api_stype)),guns:count(guns),fighters:count(fighters),
-      spotters:count(spotters),torpedo:types.includes(8),bomber:types.includes(7),strike:types.some(t=>[7,8,57].includes(t)),opening});
+    facts.set(entry.id,{ship,master,carrier:carriers.has(Number(master.api_stype)),...gear,
+      torpedo:types.includes(8),bomber:types.includes(7),strike:types.some(t=>[7,8,57].includes(t)),opening});
   }
   return candidate=>{
     let lostOpening=false;
     const preserved=candidate.ships.every(entry=>{
     const old=facts.get(entry.id);if(!old)return false;
-    const types=entry.slots.map((id,k)=>{const value=type(id),capacity=Number(old.master.api_maxeq?.[k]??old.ship.api_onslot?.[k]??0);
-      return (fighters.has(value)||spotters.has(value)||[7,8,57].includes(value))&&!(capacity>0)?null:value;});
-    const count=set=>types.filter(value=>set.has(value)).length;
-    const moreFighters=count(fighters)>old.fighters;
+    const next=outfit(entry,old.ship,old.master),{types}=next;
+    const moreFighters=next.fighters>old.fighters;
     if(day&&moreFighters&&!old.carrier){
-      if(count(guns)<Math.min(2,old.guns))return false;
-      if(!allowScoutTradeoff&&old.guns>=2&&old.spotters>0&&count(spotters)===0)return false;
+      if(next.mains<Math.min(2,old.mains))return false;
+      if(old.spottingGuns&&old.scout&&(!next.spottingGuns||!allowScoutTradeoff&&!next.scout))return false;
     }
     if(day&&moreFighters&&old.carrier){
       if(old.strike&&!types.some(t=>[7,8,57].includes(t)))return false;

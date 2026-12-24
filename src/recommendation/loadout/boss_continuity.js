@@ -38,6 +38,33 @@ function preservesCore(base,next,option,bases){
   return preservesRouting(base,next,option,bases);
 }
 
+// Compare the complete incumbent, after air fitting has claimed its slots.
+// Keep one challenger per hull and gun role. Small air gains on a scoutless
+// cruiser must not crowd out a real main/secondary observation combination.
+function expansionFits(store,base,{option,bases,inventory,automaticFilters,heldSlots,fit}){
+  if(!inventory||!fit||!base.profile?.counts?.surface?.maximum||!base.scheme.ships.some(e=>{
+    const ex=store.info.ships[e.id]?.api_slot_ex;return ex===-1||ex>0;
+  }))return [];
+  const stock=equipmentForFleet(inventory,base.scheme.ships,automaticFilters);
+  const {expansionGunFits}=require('./expansion_guns');
+  const best=new Map();
+  for(const scheme of expansionGunFits(store,base.scheme,stock,heldSlots)){
+    const changed=scheme.ships.find((h,i)=>h.ex!==base.scheme.ships[i].ex);
+    if(!changed)continue;
+    const gun=store.const.$equips[store.info.equips[changed.ex]?.api_slotitem_id];
+    const name=gun?.api_type[2]===4?'expansion-secondary':'expansion-main';
+    const candidate=fit({name,scheme});
+    if(!candidate||!preservesCore(base,candidate.row,option,bases))continue;
+    const key=changed.id+':'+name,old=best.get(key),scores=candidate.row.scores;
+    const target=require('../../domain/fleet/fleet_metrics').projectShip(store,changed.id,changed);
+    const scout=target.items.some(item=>[10,11].includes(item.type)&&target.master.api_maxeq?.[changed.slots.indexOf(item.id)]>0);
+    const priority=[scores.airRankingTier,scores.openingTorpedoCount,Number(scout),scores.strengthProxy];
+    const diff=priority.findIndex((v,i)=>v!==old?.priority[i]);
+    if(!old||diff>=0&&priority[diff]>old.priority[diff])best.set(key,{candidate,priority});
+  }
+  return [...best.values()].slice(0,3).map(item=>item.candidate);
+}
+
 // Compare the winner itself, not just the initial search seed. Only the
 // automatic path supplies a roster and may change hulls or fleet order.
 function continuityFits(store,base,{option,bases,roster,inventory,automaticFilters,heldSlots=[],lockedIds,lockedPositions,fit,refit}){
@@ -99,12 +126,13 @@ function compareFixed(store,base,options,goal){
   const cover=options.surfaceCover&&!options.challenger?coverCandidates(store,base,options,goal.destination):[];
   const cleared=!options.challenger&&base.route.area==='5-5'&&base.route.encounterStage==='after'&&goal.destination==='S';
   const decks=cleared?require('./cleared_cover').clearedCover(store,base,options):[];
+  const guns=options.challenger?[]:expansionFits(store,base,options);
   const demanding=demandingBoss(base.profile,goal.destination);
-  if(!cover.length&&!decks.length&&!demanding)return base;
+  if(!cover.length&&!decks.length&&!guns.length&&!demanding)return base;
   const basis=routeBasis(base,option,goal.destination);
   if(!basis||basis.paths.length>4)return base;
-  const fits=cover.length?cover:options.challenger?[{row:options.challenger}]:
-    decks.concat(demanding?continuityFits(store,base,options):[]);
+  const fits=cover.length?cover.concat(guns):options.challenger?[{row:options.challenger}]:
+    decks.concat(guns,demanding?continuityFits(store,base,options):[]);
   if(!fits.length)return base;
   const seeds=victorySeeds(cover.length||decks.length?(goal.code?64:32):16);
   function measure(row){
@@ -124,7 +152,7 @@ function compareFixed(store,base,options,goal){
     return {row,wins,arrivals,batches:seeds.length,encounters};
   }
   const initial=measure(base);if(!initial)return base;
-  if(cover.length)return preferCover(initial,cover.map(({row})=>measure(row)).filter(Boolean),goal.destination).row;
+  if(cover.length)return preferCover(initial,fits.map(({row})=>measure(row)).filter(Boolean),goal.destination).row;
   let winner=base,score=initial;
   for(const {row} of fits){
     const next=measure(row);
@@ -133,4 +161,4 @@ function compareFixed(store,base,options,goal){
   }
   return winner;
 }
-module.exports={demandingBoss,armoredRepresentative,continuityFits,compareFixed};
+module.exports={demandingBoss,armoredRepresentative,continuityFits,expansionFits,compareFixed};

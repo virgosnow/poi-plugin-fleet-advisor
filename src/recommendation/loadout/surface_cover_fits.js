@@ -44,6 +44,7 @@ function surfaceCoverFits(store,scheme,inventory,heldSlots=[],risk){
   const pool=(...types)=>inventory.filter(item=>types.includes(Number(item.master.api_type[2])));
   const water=pool(45);if(!water.length)return [];
   const guns=pool(1,2,3,38),secondary=pool(4),recon=pool(10).filter(item=>scout(item.id)),torps=pool(22);
+  const highGuns=guns.filter(item=>Number(item.master.api_type[3])===16);
   const power=m=>3*(m.api_houg||0)+2*(m.api_houm||0)+(m.api_raig||0);
   const extra=entry=>entry.ex??store.info.ships[entry.id].api_slot_ex;
   const count=(ids,t)=>ids.filter(id=>type(id)===t).length;
@@ -81,13 +82,20 @@ function surfaceCoverFits(store,scheme,inventory,heldSlots=[],risk){
     }
     if(!open.length)continue;
     const ex=extra(entry),unlocked=ship.api_slot_ex===-1||ship.api_slot_ex>0;
-    const aux=!keep.ex&&unlocked&&(ex===-1||type(ex)===39)?rank(secondary,'ex'):[];
+    const aux=!keep.ex&&unlocked&&(ex===-1||type(ex)===39)?rank(highGuns,'ex').concat(rank(secondary,'ex')):[];
     const air=open.filter(p=>p.fighters.length).sort((a,b)=>b.size-a.size||Number(main(type(a.id)))-Number(main(type(b.id)))||b.k-a.k);
     const plans=[],fixed=entry.slots.filter((_,k)=>!open.some(p=>p.k===k)).concat(ex);
     for(let n=0;n<=Math.min(limit,air.length);n++){
       const positions=air.slice(0,n),free=open.filter(p=>!positions.includes(p));
       const canOpen=!count(fixed,22)&&free.some(p=>p.torps.length);
-      for(const opening of canOpen?[true,false]:[false])plans.push({entry,open,free,fixed,positions,opening,aux});
+      for(const opening of canOpen?[true,false]:[false]){
+        const plan={entry,open,free,fixed,positions,opening,aux};
+        plans.push(plan);
+        // A main and an expansion gun leave the last aircraft slot for
+        // observation, even with both a water fighter and a midget sub.
+        if(aux.length&&n&&free.length===2+Number(opening)&&free.some(p=>p.recon.length))
+          plans.push({...plan,observe:true});
+      }
     }
     const original=open.reduce((sum,p)=>sum+(p.fighters.find(f=>f.id===p.id)?.power||0),0);
     hulls.push({entry,open,plans,original});
@@ -103,7 +111,7 @@ function surfaceCoverFits(store,scheme,inventory,heldSlots=[],risk){
     for(const id of match.ids)used.add(id);
     const replacements=new Map();
     let openings=0,doubles=0,spotters=0,unsafe=0,changes=0;
-    for(const {entry,open,free,fixed,positions:dest,opening,aux} of plans){
+    for(const {entry,open,free,fixed,positions:dest,opening,aux,observe} of plans){
       const slots=entry.slots.slice(),row={...entry,slots,ex:extra(entry)};
       for(const p of open){if(type(p.id)!==45)used.delete(p.id);slots[p.k]=-1;}
       for(const p of dest)slots[p.k]=match.ids[positions.indexOf(p)];
@@ -116,8 +124,9 @@ function surfaceCoverFits(store,scheme,inventory,heldSlots=[],risk){
       }
       if(opening&&!assign('torps'))return;
       let mains=fixed.filter(id=>main(type(id))).length;
-      while(mains<(count(fixed,4)?1:2)&&assign('guns'))mains++;
+      while(mains<(observe||count(fixed,4)?1:2)&&assign('guns'))mains++;
       if(mains===1&&aux.length)row.ex=aux.find(id=>!used.has(id))??row.ex;
+      if(observe&&(!aux.includes(row.ex)||!assign('recon')))return;
       if(row.ex>0)used.add(row.ex);
       for(const p of free)if(slots[p.k]<0){
         const id=bomber(p.id)&&!p.fragile?p.id:p.recon.find(id=>!used.has(id));
@@ -133,7 +142,8 @@ function surfaceCoverFits(store,scheme,inventory,heldSlots=[],risk){
       const mains=ids.filter(id=>main(type(id))).length;
       openings+=Number(ids.some(id=>type(id)===22));
       doubles+=Number(standardSurfaceMode(mains,count(ids,4),count(ids,5)+count(ids,32))?.id==='doubleAttack');
-      spotters+=Number(mains===2&&ids.some(id=>[10,11].includes(type(id))));
+      if(row.slots.some((id,k)=>[10,11].includes(type(id))&&store.info.ships[row.id].api_onslot?.[k]>0))
+        spotters+=mains>=2?2:mains===1&&count(ids,4)?1:0;
       unsafe+=open.filter(p=>p.fragile&&row.slots[p.k]===p.id).length;
       changes+=row.slots.filter((id,k)=>id!==entry.slots[k]).length+Number(extra(row)!==extra(entry));
     }

@@ -235,7 +235,7 @@ function victorySeeds(count){
   let seed=4026727;
   return Array.from({length:count},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
 }
-function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,clearedFits,orderFits,dispatchReviewBatches=64,economy=false,economyFits}={}){
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,clearedFits,gunFits,orderFits,dispatchReviewBatches=64,economy=false,economyFits}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
   const compareEconomy=economy&&bossEconomy.ordinaryBoss(option,goal,ordinary.route);
@@ -487,17 +487,18 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     for(const p of reviewed)if(!p.unmatched)completed.push(p);
     best=selectCombatFit(store,[best,...reviewed.filter(p=>!p.unmatched)].sort(ranked),best);
   }
-  // A lighter post-clear deck must prove its value against the same enemy
-  // draws. No concession for a numerical threshold or an incomplete series.
-  if(clearedFits&&best.basis.paths.length===1&&!best.incomplete&&!best.unmatched){
-    const trials=clearedFits(best.row).map(registerExtra).filter(p=>p&&p!==best&&bossOrder.comparable(best,p));
-    if(trials.length){
-      const measured=yield* measure(trials,batches,'boss-aircraft');
-      const valid=measured.filter(p=>!p.incomplete&&!p.unmatched&&p.arrivals>=best.arrivals);
-      for(const plan of valid)if(!completed.includes(plan))completed.push(plan);
-      best=selectCombatFit(store,[best,...valid].sort(ranked),best);
-    }
+  // A deck or gun refit must prove its value on the same seed prefix and
+  // dispatch. Never credit an incomplete series or a worse arrival count.
+  function* challenge(fits,stage){
+    const trials=fits.map(registerExtra).filter(p=>p&&p!==best&&bossOrder.comparable(best,p));
+    if(!trials.length)return;
+    const measured=yield* measure(trials,best.batches,stage);
+    const valid=measured.filter(p=>!p.incomplete&&!p.unmatched&&p.arrivals>=best.arrivals);
+    for(const plan of valid)if(!completed.includes(plan))completed.push(plan);
+    best=selectCombatFit(store,[best,...valid].sort(ranked),best);
   }
+  if(clearedFits&&best.basis.paths.length===1&&!best.incomplete&&!best.unmatched)
+    yield* challenge(clearedFits(best.row),'boss-aircraft');
   // Compare against the complete field once, not after every aircraft swap.
   // Keep the incumbent role guard and never stack an economic concession on
   // top of an encounter-based one.
@@ -552,6 +553,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       preferred=best.wins<Math.max(...completed.filter(p=>p.batches===best.batches).map(p=>p.wins));
     }
   }
+  if(gunFits&&comparableWinner(best)&&!best.incomplete)yield* challenge(gunFits(best),'boss-final');
   if(compareOrder&&!preferred&&comparableWinner(best)){
     const field=completed.filter(p=>p.batches===best.batches).sort(ranked);
     if(field[0]===best)best=bossOrder.safer(store,option,best,field,goal.rank);
