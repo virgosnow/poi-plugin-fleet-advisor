@@ -94,28 +94,33 @@ function continuityFits(store,base,{option,bases,roster,inventory,automaticFilte
 // proposed outfits on the same paths without changing the user's order.
 function compareFixed(store,base,options,goal){
   const {option,bases}=options;
-  if(!goal||!demandingBoss(base.profile,goal.destination))return base;
+  if(!goal)return base;
+  const {coverCandidates,preferCover}=require('./surface_cover');
+  const cover=options.surfaceCover&&!options.challenger?coverCandidates(store,base,options,goal.destination):[];
+  if(!cover.length&&!demandingBoss(base.profile,goal.destination))return base;
   const basis=routeBasis(base,option,goal.destination);
   if(!basis||basis.paths.length>4)return base;
-  const fits=options.challenger?[{row:options.challenger}]:continuityFits(store,base,options);
+  const fits=cover.length?cover:options.challenger?[{row:options.challenger}]:continuityFits(store,base,options);
   if(!fits.length)return base;
-  const seeds=victorySeeds(16);
+  const seeds=victorySeeds(cover.length?(goal.code?64:32):16);
   function measure(row){
     const trial=routeBasis(row,option,goal.destination);
     if(JSON.stringify(trial)!==JSON.stringify(basis))return null;
     const report={valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}};
     const results=assessVictorySeeds({store,report,option,landBases:bases,samples:64,timeBudgetMs:1200},seeds,{comparison:true});
     if(results.length!==seeds.length)return null;
-    let wins=0,arrivals=0;
+    let wins=0,arrivals=0,encounters=false;
     for(const result of results){
       if(result.status!=='estimated'||result.refinementTimedOut)return null;
       const reading=sampleOutcome(result.diagnostics,basis,goal);
-      if(!reading||reading.unmatched)return null;
+      if(!reading||reading.unmatched||cover.length&&reading.incomplete)return null;
+      encounters||=!!reading.encounters;
       wins+=reading.wins;arrivals+=reading.arrivals;
     }
-    return {wins,arrivals};
+    return {row,wins,arrivals,batches:seeds.length,encounters};
   }
   const initial=measure(base);if(!initial)return base;
+  if(cover.length)return preferCover(initial,cover.map(({row})=>measure(row)).filter(Boolean),goal.destination).row;
   let winner=base,score=initial;
   for(const {row} of fits){
     const next=measure(row);

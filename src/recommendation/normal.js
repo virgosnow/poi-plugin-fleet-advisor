@@ -186,7 +186,7 @@ function candidatePathFacts(store,candidate,options,args,ctx){
     const hullPossible=paths.some(nodes=>routePlans.hullPath(candidate.route,nodes).max>0);
     const planning=routePlans.optionPlanning(candidate.route,option);
     const chance=routePlans.strategyAssessment(candidate.route,option)?.chance||planning.chance;
-    const scores=hullPossible?candidatePathScores(store,candidate,option,args.airGoal||'ignore',args.area,
+    const scores=hullPossible?candidatePathScores(store,candidate,option,args.airGoal??'superiority',args.area,
       candidate.scheme.ships.map(s=>ctx.byId.get(s.id))):null;
     return [option.key,{eligible,hullPossible,planning,chance,scores}];
   });
@@ -1029,7 +1029,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     for(const result of ordered)for(const row of result.combined)collectCandidate(row);
   };
   const gearItems=rows=>rows.map(({scheme,profile,scores})=>
-    ({scheme,profile,scores:{airGoalRequired:scores.airGoalRequired,routeAirReference:scores.routeAirReference,airPriority:scores.airPriority}}));
+    ({scheme,profile,scores:{airGoalRequired:scores.airGoalRequired,routeAirReference:scores.routeAirReference,
+      airPriority:scores.airPriority,aircraftRisk:scores.aircraftRisk}}));
   const gearResults=yield {kind:'gear',args,routes:requestedRoutes,gearKinds,items:gearItems(shortlist.primary)};
   gearResults.forEach((result,i)=>{variantAttempts+=result.attempts;gearByKey.set(gearKey(shortlist.primary[i]),result);});
   collectGear();
@@ -2027,6 +2028,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         // Cover finalists already assessed support in the coordinator.
         {batchSupport:options.length>1&&!item.finished,batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,
           slotGroups:yamato?undefined:slotGroups,aircraftGroups,economy,economyFits,
+          surfaceCover:airGoal==='superiority'&&!yamato&&!mixed&&!args.landBases?.length?
+            {inventory,heldSlots:args.heldSlots,automaticFilters:args.automaticFilters,fit:finalist}:undefined,
           orderFits:!yamato&&target==='boss'&&ordinaryCombatRoute(option)?orderFits:undefined,
           continuity:!yamato&&hardTargets.has(goal.destination)?continuity:undefined});
     }
@@ -2535,7 +2538,7 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
     }
     checked=compareRouteDefense({store,base:checked,option,goal,inventory,heldSlots,landBases,makeTrial});
     if(target==='boss')checked=compareFixed(store,checked,{option,bases:landBases,inventory:allowedInventory,heldSlots,
-      automaticFilters,fit:({scheme,name})=>{
+      surfaceCover:!!goal&&!mixedBoss(store,checked.profile,goal),automaticFilters,fit:({scheme,name})=>{
         const row=makeTrial(scheme);return row?{name,row}:null;
       }},goal);
   }

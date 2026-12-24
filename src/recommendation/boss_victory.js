@@ -235,7 +235,7 @@ function victorySeeds(count){
   let seed=4026727;
   return Array.from({length:count},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
 }
-function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,orderFits,dispatchReviewBatches=64,economy=false,economyFits}={}){
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,orderFits,dispatchReviewBatches=64,economy=false,economyFits}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
   const compareEconomy=economy&&bossEconomy.ordinaryBoss(option,goal,ordinary.route);
@@ -517,11 +517,31 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     if(!known&&plans)comparisonCandidates.push(candidate);
     return plans?.find(p=>p.dispatch===best.dispatch);
   }
-  const comparableWinner=plan=>compareOrder&&!plan.unmatched&&plan.wins>0&&
+  const comparableWinner=plan=>!plan.unmatched&&plan.wins>0&&
     (plan.basis.paths.length===1||!!plan.basis.probabilities||!!plan.basis.economyProbabilities);
   // Do not spend another margin after the role or encounter guard has already
   // kept a lower-scoring plan. A longer dispatch review has its own sample set.
-  if(!preferred&&comparableWinner(best)){
+  if(surfaceCover&&!preferred&&comparableWinner(best)&&!best.incomplete&&
+    !completed.some(p=>p.batches===best.batches&&p.wins>best.wins)){
+    const {coverCandidates,preferCover}=require('./loadout/surface_cover');
+    const settings={...surfaceCover,option,bases:best.dispatch?.bases};
+    const fits=coverCandidates(store,best.row,settings,goal.destination);
+    // The air-first search may have overloaded its cruisers with fighters.
+    // Give that fleet one balanced challenger before discarding its escorts.
+    if(original!==best&&original.row.scores?.airGoalTier===3&&hullKey(original.row.scheme)!==hullKey(best.row.scheme)&&
+      bossOrder.comparable(best,original)&&original.row.route.airControl?.fleetAirPower?.slots?.some(s=>s.aircraftType===45)){
+      const balanced=coverCandidates(store,original.row,settings,goal.destination).find(c=>c.row.scores.airGoalTier<3);
+      if(balanced)fits.push(balanced);
+    }
+    const trials=fits.map(registerExtra).filter(p=>p&&p!==best&&bossOrder.comparable(best,p));
+    if(trials.length){
+      const measured=yield* measure(trials,best.batches,'boss-aircraft');
+      for(const plan of measured)if(!completed.includes(plan))completed.push(plan);
+      best=preferCover(best,measured,goal.destination);
+      preferred=best.wins<Math.max(...completed.filter(p=>p.batches===best.batches).map(p=>p.wins));
+    }
+  }
+  if(compareOrder&&!preferred&&comparableWinner(best)){
     const field=completed.filter(p=>p.batches===best.batches).sort(ranked);
     if(field[0]===best)best=bossOrder.safer(store,option,best,field,goal.rank);
     preferred=best!==field[0];
@@ -533,7 +553,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   }
   // Optimize the actual departing outfit, including reserved, equipped and
   // economic winners. No second hull search or cross-product of dispatches.
-  if(comparableWinner(best)){
+  if(compareOrder&&comparableWinner(best)){
     const priorities=new Map();
     for(const candidate of orderFits(best).slice(0,2)){
       if(!(candidate.priority>0)||!bossOrder.sameFit(best.row,candidate.row)||
