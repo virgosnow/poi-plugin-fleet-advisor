@@ -254,6 +254,8 @@ Boss 终选在比较现装、单槽换装和其他候选前，排除无用途的
 
 线程与缓存实现见 [`src/infrastructure/workers/`](../src/infrastructure/workers/) 和 [`src/infrastructure/cache/`](../src/infrastructure/cache/)。性能日志与打点用于定位耗时，不参与游戏规则判定，入口为 [`src/shared/performance_trace.js`](../src/shared/performance_trace.js)。
 
+用 `node tools/bench/compare-normal-js.cjs --baseline <旧版目录> --synthetic --output <新文件>` 比较两个 JS 版本。`--only 3-1,6-4,7-4 --repeat 3` 交替运行重点海域，省略 `--only` 则覆盖所有海域阶段。`--warm` 在独立冷算后依次验证完整缓存命中和仅复用底层计算的重搜。计时包含建快照、推荐、战况和预览；不把并行线程耗时相加。也可用 `--source <可信本地只读模块的绝对路径>` 替代合成输入，仅在内存中比较实例与战况，输出只含阶段统计及差异类别。
+
 ### 界面、本地化与 MCP
 
 常规海域、远征和演习共享舰娘、装备、任务和悬停组件，但草稿与业务状态分别管理。展开面板、悬停等纯展示变化不应触发整队搜索；舰队、装备、任务或对手等实际输入变化则需要更新相关结果。
