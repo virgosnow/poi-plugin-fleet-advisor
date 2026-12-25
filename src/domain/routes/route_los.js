@@ -3,6 +3,24 @@ const {canEquip,acceptsOtherSlot}=require('../fleet/equipment_rules');
 const {lineOfSight}=require('../fleet/fleet_metrics');
 const {losWindows,planningPath,createLoSWindowReader}=require('./route_plans');
 const {evaluateSearchRoute}=require('./normal_routes');
+// Only a tie breaker for equally effective LoS repairs. A lower-LoS plane
+// can keep the same attack role, whereas another fighter can break FBA.
+function repairCost(store,entry,k,id){
+  const value=id=>{
+    const raw=store.info.equips[id],m=store.const.$equips[raw?.api_slotitem_id],type=m?.api_type?.[2];
+    if(!m)return {type,score:0};
+    const strike=type===7||type===8;
+    const score=(m.api_houg||0)+(m.api_houm||0)+(m.api_tyku||0)*(type===6?3:.5)+
+      (strike?3*((m.api_raig||0)+(m.api_baku||0)):0)+(raw.api_alv||0)+Math.sqrt(raw.api_level||0);
+    return {type,score};
+  };
+  const old=value(entry.slots[k]),next=value(id);
+  const loss=old.score-next.score;
+  if(!id||id<0)return 1000;
+  if(old.type===next.type)return loss;
+  if([6,7,8,57].includes(old.type))return 200+loss;
+  return 30+Math.max(0,loss);
+}
 // Give repairable strong fleets a chance before comparing their final routing.
 // Half the existing budget follows combat quality, half follows the ordinary
 // ranking. Already-in-window outfits need no fitting and consume no place.
@@ -61,7 +79,7 @@ function fitRouteLoS(store,scheme,inventory,{route,nodes,heldSlots=[]}){
   if(!Number.isFinite(gap)||gap===0)return null;
   const unique=new Map();
   for(const item of inventory.filter(i=>types.has(type(i.id))||[1,2,3,4,5].includes(type(i.id)))){
-    const raw=store.info.equips[item.id],key=raw.api_slotitem_id+':'+(raw.api_level||0);
+    const raw=store.info.equips[item.id],key=[raw.api_slotitem_id,raw.api_level||0,raw.api_alv||0].join(':');
     if(!unique.has(key))unique.set(key,[]);unique.get(key).push(item);
   }
   for(let step=0;step<12&&gap>0;step++){
@@ -91,9 +109,10 @@ function fitRouteLoS(store,scheme,inventory,{route,nodes,heldSlots=[]}){
             [coefficient,score+after[coefficient]-before[coefficient]]))};
         const nextGap=distance(next);
         if(nextGap>=gap-1e-7)continue;
-        // With equal progress, preserve the equipped utility and fewer changes.
-        if(!best||nextGap<best.gap-1e-7||Math.abs(nextGap-best.gap)<1e-7&&id>0&&best.id<0)
-          best={p,id,gap:nextGap,reading:next};
+        if(best&&nextGap>best.gap+1e-7)continue;
+        const cost=repairCost(store,entry,p.k,id);
+        if(!best||nextGap<best.gap-1e-7||cost<best.cost)
+          best={p,id,cost,gap:nextGap,reading:next};
       }
     }
     if(!best)return null;

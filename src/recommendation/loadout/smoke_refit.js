@@ -8,6 +8,7 @@ const {preservesRouting}=require('../../application/joint_fitting_comparison');
 const assessment=require('../../application/combat_assessment');
 const {routeBasis,sampleOutcome,victorySeeds,fitKey}=require('../boss_victory');
 const {bossAswFits}=require('./boss_asw');
+const {strikeFits}=require('./strike_aircraft');
 const encounters=require('../boss_encounters');
 const {branchProbabilities}=require('../boss_economy');
 const {aswChallengers,reinforceOpener,multiAswArrival}=require('./asw_fitting');
@@ -138,14 +139,18 @@ function* smokeFits(store,base,heldSlots,devices,inventory,validate){
 // path distribution and Boss-final seed prefix. Never compare pilot rates to
 // a final, or count a smoke benefit already provided by a better ASW outfit.
 function* compareRouteDefenseSteps({store,base,option,goal,inventory,heldSlots=[],landBases,makeTrial}){
-  if(!goal||!option||base.scheme.ships.length<4)return base;
+  if(!goal||!option)return base;
+  const strike=base.scheme.ships.some(e=>e.slots.some(id=>[7,8].includes(type(master(store,id)))));
+  const escorts=base.scheme.ships.length>=4;
+  if(!escorts&&!strike)return base;
   const hasSmoke=base.scheme.ships.some(e=>e.slots.concat(e.ex).some(id=>smoke.isSmoke(master(store,id))));
-  const stock=inventory.some(item=>isAswWeapon(item.master));
+  const stock=escorts&&inventory.some(item=>isAswWeapon(item.master));
   const asw=!hasSmoke&&stock&&base.profile?.counts?.asw?.maximum>0&&!multiAswArrival(base.profile)&&
     base.profile.counts.surface?.maximum>0;
-  const devices=hasSmoke?[]:inventory.filter(item=>smoke.isSmoke(item.master)&&Number.isInteger(store.info.equips[item.id]?.api_level));
+  const devices=hasSmoke||!escorts?[]:inventory.filter(item=>smoke.isSmoke(item.master)&&Number.isInteger(store.info.equips[item.id]?.api_level));
   const bossFits=stock?bossAswFits(store,base.scheme,inventory,{profile:base.profile,heldSlots,goal}):[];
-  if(!asw&&!devices.length&&!bossFits.length)return base;
+  const defense=asw||devices.length||bossFits.length;
+  if(!defense&&!strike)return base;
   const basis=defenseBasis(base,option,goal.destination);
   if(!basis)return base;
   const previous=base.questPlan,paths=basis.paths.length;
@@ -216,7 +221,10 @@ function* compareRouteDefenseSteps({store,base,option,goal,inventory,heldSlots=[
     for(const {row} of ranked.slice(0,batches*paths>64?1:2)){
       const value=yield* review(row,requireSmoke);
       if(!value||value.winRate-baseline.winRate<minimum||value.arrivalRate<baseline.arrivalRate||
-        value.winRate<best.winRate||value.winRate===best.winRate&&value.arrivalRate<=best.arrivalRate)continue;
+        value.winRate<best.winRate||value.winRate===best.winRate&&value.arrivalRate<best.arrivalRate)continue;
+      if(value.winRate===best.winRate&&value.arrivalRate===best.arrivalRate&&
+        !(name==='strike-aircraft'&&row.scores.carrierStrikeProxy>selected.scores.carrierStrikeProxy&&
+          row.route.airControl?.fleetAirPower?.min>=selected.route.airControl?.fleetAirPower?.min))continue;
       if(name==='boss-asw'&&sameDispatch.some(other=>other.winRate>value.winRate||
         other.winRate===value.winRate&&other.arrivalRate>=value.arrivalRate))continue;
       best=value;selected=row;
@@ -234,20 +242,30 @@ function* compareRouteDefenseSteps({store,base,option,goal,inventory,heldSlots=[
     const value=sampleOutcome(result.diagnostics,basis,goal,samples);
     return value?{...result,value}:null;
   }
-  const pilot=screen(base,asw||bossFits.length?256:64);
-  if(!pilot)return base;
+  const pilot=defense&&screen(base,asw||bossFits.length?256:64);
   // The submarine can cost S without causing a single retreat. Merge the
   // two shortlists before screening, keeping one matched ASW review budget.
-  const roadAsw=asw&&planning.aswHotspots(pilot).length>0;
-  if(roadAsw||bossFits.length){
+  const roadAsw=pilot&&asw&&planning.aswHotspots(pilot).length>0;
+  if(pilot&&(roadAsw||bossFits.length)){
     const roadFits=roadAsw?aswChallengers(store,base.scheme,inventory,{profile:base.profile,heldSlots}):[];
     const rows=bossFits.concat(roadFits).map(validateAsw);
     yield* compete(bossFits.length?'boss-asw':'asw-escort',rows,256,.01,roadAsw);
   }
-  if(!devices.length||!planning.hotspots(winner===base?pilot:screen(winner),winner.route.area).length)return winner;
-  const stars=item=>Number(store.info.equips[item.id].api_level);
-  devices.sort((a,b)=>Number(b.master.api_name.includes('改'))-Number(a.master.api_name.includes('改'))||stars(b)-stars(a)||a.id-b.id);
-  yield* compete('smoke',smokeFits(store,winner,heldSlots,devices,inventory,validate),64,.02);
+  if(pilot&&devices.length&&planning.hotspots(winner===base?pilot:screen(winner),winner.route.area).length){
+    const stars=item=>Number(store.info.equips[item.id].api_level);
+    devices.sort((a,b)=>Number(b.master.api_name.includes('改'))-Number(a.master.api_name.includes('改'))||stars(b)-stars(a)||a.id-b.id);
+    yield* compete('smoke',smokeFits(store,winner,heldSlots,devices,inventory,validate),64,.02);
+  }
+  if(strike){
+    const fits=strikeFits(store,winner,inventory,heldSlots,basis.paths,scheme=>{
+      const row=validate(scheme);
+      if(!row)return null;
+      const readiness=winner.scores.aswCombat?.readiness;
+      if(Number.isFinite(readiness)&&!(row.scores.aswCombat?.readiness>=readiness))return null;
+      return row;
+    });
+    yield* compete('strike-aircraft',fits,256,0);
+  }
   return winner;
 }
 function runAssessmentBatch(store,{input,items}){
