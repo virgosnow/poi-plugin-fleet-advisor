@@ -16,7 +16,8 @@ const {error}=require('../shared/errors');
 
 const invalid=message=>{throw error('INVALID_QUERY',message);};
 const itemIds=bases=>bases.flatMap(b=>b.slots.map(s=>s.itemId)).filter(id=>id>0);
-const compact=bases=>bases.map(({rid,mode,slots,targets})=>({rid,mode,targets:targets.filter(Boolean),itemIds:slots.map(s=>s.itemId)}));
+const compact=bases=>bases.map(({rid,mode,slots,targets})=>({rid,mode,targets:targets.filter(Boolean),itemIds:slots.map(s=>s.itemId),
+  ...(slots.some(s=>s.assumeResupply)?{assumeResupply:true}:{})}));
 const describe=(store,bases)=>bases.map(base=>{
   const {range,airPower,reasons,status}=land.inspectSquadron(store,base);
   return {...base,reading:{range,sortieAirPower:airPower,defense:defenseAirPower(store,base),reasons,status}};
@@ -54,7 +55,8 @@ function resolveBases(store,{area,landBases},scheme={ships:[]}){
     if(edit?.itemIds&&base.slots.length!==4)invalid('基地航空队槽位未完整同步');
     const slots=base.slots.map((slot,i)=>{
       const id=edit?.itemIds?.[i]??slot.itemId;
-      if(id===slot.itemId)return {...slot,locked:true};
+      if(id===slot.itemId)return {...slot,locked:true,...(edit?.assumeResupply&&id>0&&Number(slot.state)===1&&
+        Number.isInteger(slot.count)&&Number.isInteger(slot.maxCount)&&slot.count<slot.maxCount?{assumeResupply:true}:{})};
       const row=available.get(id);
       if(!row||slot.itemId===null||slot.itemId>0&&slot.state!==1)invalid('所选飞机不可用或正在转场');
       return {...land.draftSlot(row,slot,i),locked:true};

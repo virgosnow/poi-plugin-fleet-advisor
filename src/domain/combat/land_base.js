@@ -50,11 +50,11 @@ function inspectSquadron(store,base){
     Number(row?.api_rid)===Number(base?.rid??base?.api_rid));
   const reasons=[],slots=[];let rangeUnknown=false,airUnknown=false;
   for(let i=0;i<input.length;i++){
-    const s=input[i],id=slotId(s),count=Number(s?.count??s?.api_count),max=s?.maxCount??s?.api_max_count;
+    const s=input[i],id=slotId(s),observedCount=Number(s?.count??s?.api_count),max=s?.maxCount??s?.api_max_count;
     if(!Number.isSafeInteger(id)||id<0){reasons.push('基地飞机实例资料不足');rangeUnknown=airUnknown=true;continue;}
     if(!id)continue;
-    if(!Number.isInteger(count)||count<0||max!=null&&(!Number.isInteger(Number(max))||count>Number(max))){reasons.push('基地飞机搭载数待确认');rangeUnknown=airUnknown=true;continue;}
-    if(!count)continue;
+    if(!Number.isInteger(observedCount)||observedCount<0||max!=null&&(!Number.isInteger(Number(max))||observedCount>Number(max))){reasons.push('基地飞机搭载数待确认');rangeUnknown=airUnknown=true;continue;}
+    if(!observedCount&&!s.assumeResupply)continue;
     const item=store?.info?.equips?.[id],master=store?.const?.$equips?.[item?.api_slotitem_id];
     if(!item||!master){reasons.push('基地飞机装备资料不足');rangeUnknown=airUnknown=true;continue;}
     const type=Number(master.api_type?.[2]),rank=Number(item.api_alv??0),stars=Number(item.api_level??0),distance=Number(master.api_distance);
@@ -62,6 +62,18 @@ function inspectSquadron(store,base){
     const observed=actual?.api_plane_info?.find(p=>Number(p.api_squadron_id)===position&&Number(p.api_slotid)===id);
     const state=s?.state??s?.api_state??observed?.api_state;
     if(!s.planned&&Number(state)!==1){reasons.push('基地飞机尚未就绪或状态待确认');rangeUnknown=airUnknown=true;continue;}
+    let count=observedCount;
+    if(s.assumeResupply){
+      const origins=s.planned&&s.withinBase?(store?.info?.airbase||[]).filter(row=>Number(row.api_area_id)===Number(base?.areaId??base?.api_area_id))
+        .flatMap(row=>(row.api_plane_info||[]).filter(plane=>Number(plane.api_slotid)===id)):observed?[observed]:[];
+      const origin=origins.length===1?origins[0]:null;
+      if(s.planned&&!s.withinBase||!origin||Number(origin.api_state)!==1||Number(origin.api_count)!==observedCount||
+        !Number.isInteger(Number(max))||Number(max)<=0||Number(origin.api_max_count)!==Number(max)){
+        reasons.push('基地飞机补满参考无法核对');rangeUnknown=airUnknown=true;continue;
+      }
+      count=Number(max);reasons.push('基地飞机战况按补满后参考；当前搭载数未改变');
+    }
+    if(!count)continue;
     if(s.planned&&!s.withinBase)reasons.push('计划中的飞机需完成转场并补给后才能出击');
     if(!Number.isFinite(distance)||distance<=0)rangeUnknown=true;
     if(!Number.isInteger(rank)||rank<0||rank>7||!finite(stars)){airUnknown=true;reasons.push('基地飞机熟练度或改修资料不足');continue;}

@@ -2,6 +2,7 @@
 const combatAssessment=require('./combat_assessment');
 const {finalForecast}=require('../domain/combat/forecast_samples');
 const landBaseRecommendation=require('../recommendation/land_base');
+const baseEconomy=require('../recommendation/land_base_economy');
 const routePlans=require('../domain/routes/route_plans');
 const snapshots=require('./snapshots');
 const crypto=require('node:crypto');
@@ -68,6 +69,23 @@ function comparePlans(a,b,bossFirst,target,compareBossDamage=false){
   return conditional||conditionalDamage||flagship||primary||secondary||damageTie||(bossFirst?bossWaves(b)-bossWaves(a):0)||
     (worstA!==null&&worstB!==null?worstA-worstB:0);
 }
+function preferCheaper(store,area,reference,plans,bossFirst){
+  const original=outcomes(reference.assessment);if(!original||original.sVictory<=0)return reference;
+  let best=reference;
+  for(const candidate of plans){
+    const next=outcomes(candidate.assessment);if(!next||next.key!==original.key||
+      candidate.assessment.diagnostics.journeys.samples!==reference.assessment.diagnostics.journeys.samples||
+      !baseEconomy.closeRates(original.sVictory,next.sVictory)||!baseEconomy.closeRates(original.arrivals,next.arrivals))continue;
+    if(bossFirst&&Number.isFinite(original.flagshipSunk)&&
+      (!Number.isFinite(next.flagshipSunk)||!baseEconomy.closeRates(original.flagshipSunk,next.flagshipSunk)))continue;
+    if(reference.conditionalFlagship&&(!candidate.conditionalFlagship||
+      !baseEconomy.closeRates(reference.conditionalFlagship.sunk,candidate.conditionalFlagship.sunk)||
+      Number.isFinite(reference.conditionalFlagship.damage)&&(!Number.isFinite(candidate.conditionalFlagship.damage)||
+        candidate.conditionalFlagship.damage+0.02<reference.conditionalFlagship.damage)))continue;
+    if(baseEconomy.cheaper(store,area,candidate.proposal.bases,best.proposal.bases))best=candidate;
+  }
+  return best;
+}
 // Choosing aircraft can depend on stock outside the selected fleet. Include
 // the whole business snapshot and every route and proposal input in this key.
 function selectionKey({store,report,option,proposal}){
@@ -119,6 +137,9 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
       const tuned=prioritize(store,{area:report.route?.area,routeNodes:nodes,bases,scheme:report.scheme,diagnostics:original.diagnostics});
       const targetPlans=tuned?.changed?[tuned.bases,...(tuned.alternatives||[])].map(candidate=>sortBases(store,candidate)):[];
       const options={area:report.route?.area,routeNodes:nodes,scheme:report.scheme};
+      const existing=baseEconomy.existingDispatches(store,options.area,bases)
+        .filter(candidate=>landBaseRecommendation.validatePlan(store,{...options,bases:candidate}).valid);
+      const concentrated=[bases,...existing].flatMap(candidate=>landBaseRecommendation.existingAircraftCandidates(store,{...options,bases:candidate}));
       const active=bases.filter(base=>base.targets?.some(Boolean));
       if(bossFirst&&active.length===1&&!active[0].targetsLocked&&active[0].targets.includes(target)&&
         active[0].targets.slice(0,2).some(id=>id!==target)){
@@ -134,7 +155,9 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
       }
       const tunedAircraft=tuned?.changed?aircraft(store,{...options,bases:tuned.bases}):[];
       const originalAircraft=aircraft(store,{...options,bases});
-      let alternatives=[...targetPlans.slice(0,3).map(candidate=>({candidate,warnings:tuned?.warnings||[]})),
+      let alternatives=[...existing.map(candidate=>({candidate,preserveExisting:true,warnings:baseEconomy.warningsFor(candidate,warnings)})),
+        ...concentrated.map(candidate=>({candidate,preserveExisting:true,warnings:baseEconomy.warningsFor(candidate,warnings)})),
+        ...targetPlans.slice(0,3).map(candidate=>({candidate,warnings:tuned?.warnings||[]})),
         ...tunedAircraft.slice(0,16).map(candidate=>({candidate,warnings:[...tuned.warnings||[],
           '基地飞机组合按有限战况场景比较']})),
         ...originalAircraft.slice(0,16).map(candidate=>({candidate,warnings:['基地飞机组合按有限战况场景比较']}))];
@@ -148,8 +171,8 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
       });
       const seen=new Set([JSON.stringify(bases)]),all=[];let fallback=null;
       let exhausted=now()-started>=budgetMs;
-      for(const {candidate:rawCandidate,warnings:candidateWarnings} of alternatives){
-        const candidate=landBaseRecommendation.improveSurfacePatrols(store,{...options,bases:rawCandidate});
+      for(const {candidate:rawCandidate,warnings:candidateWarnings,preserveExisting} of alternatives){
+        const candidate=preserveExisting?rawCandidate:landBaseRecommendation.improveSurfacePatrols(store,{...options,bases:rawCandidate});
         if(exhausted&&(!emergency||fallback))break;
         if(emergency&&!hasForwardSupport(candidate,original.diagnostics.target.id))continue;
         const candidateKey=JSON.stringify(candidate);if(seen.has(candidateKey))continue;seen.add(candidateKey);
@@ -171,14 +194,18 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
         if(bossFirst&&insufficientFlagshipEvidence(reading)&&insufficientFlagshipEvidence(original))
           candidatePlan.conditionalFlagship=conditionalFlagship(candidate);
         const improves=comparePlans(candidatePlan,best,bossFirst,target,option.arrivalMode==='boss')<0;
-        if(!emergency&&!improves)continue;
-        all.push({...candidatePlan,proposal:{bases:candidate,warnings:[...new Set([...warnings,...candidateWarnings,
+        const economical=!emergency&&preferCheaper(store,options.area,best,[candidatePlan],bossFirst)===candidatePlan;
+        if(!emergency&&!improves&&!economical)continue;
+        all.push({...candidatePlan,proposal:{bases:candidate,warnings:[...new Set([...(preserveExisting?candidateWarnings:[...warnings,...candidateWarnings]),
           ...(candidatePlan.conditionalFlagship?[conditionalNote]:[]),
           ...(emergency?['战况压倒性劣势，优先尝试基地航空队支援道中；战况仅为有限场景参考']:
             improvesWorst?['两种方案的通关参考接近，按道中风险场景择优；样本有限，不保证实战改善']:[])])]}});
       }
       // An incomplete comparison cannot identify the best candidate fairly.
-      if((!exhausted||emergency)&&all.length){all.sort((a,b)=>comparePlans(a,b,bossFirst,target,option.arrivalMode==='boss'));best=all[0];}
+      if((!exhausted||emergency)&&all.length){
+        all.push(best);all.sort((a,b)=>comparePlans(a,b,bossFirst,target,option.arrivalMode==='boss'));
+        best=emergency?all[0]:preferCheaper(store,options.area,all[0],all.slice(1),bossFirst);
+      }
       else if(emergency&&fallback)best=fallback;
       else if(emergency)best.proposal.warnings=[...new Set([...warnings,'战况压倒性劣势，但未找到可确认的道中支援方案，请检查飞机航程和手动锁定'])];
       // Refit once more against the chosen plan so both the forward and Boss
@@ -203,7 +230,10 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
             improved.push({...candidatePlan,proposal:{bases:candidate,warnings:[...new Set([...baseline.proposal.warnings,
               '基地飞机组合按有限战况场景比较'])]}});
         }
-        if(!exhausted&&improved.length){improved.sort((a,b)=>comparePlans(a,b,bossFirst,target,option.arrivalMode==='boss'));best=improved[0];}
+        if(!exhausted&&improved.length){
+          improved.sort((a,b)=>comparePlans(a,b,bossFirst,target,option.arrivalMode==='boss'));
+          best=preferCheaper(store,options.area,improved[0],[baseline,...improved.slice(1)],bossFirst);
+        }
       }
       if(exhausted){incomplete=true;best.proposal.warnings=[...new Set([...best.proposal.warnings,'基地飞机组合比较超时，已保留此前方案，请重试'])];}
     }else if(valid(original)){

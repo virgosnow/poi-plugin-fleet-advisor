@@ -146,6 +146,18 @@ test('6-5 base plans round trip to the exact official simulation and a coordinat
   }
   assert.deepEqual(data,before);
 });
+test('explicit resupply reference round trips through MCP without changing observed aircraft',async t=>{
+  const {store:data,report,option}=require('../helpers/air_support_fixture')();
+  data.info.airbase[0].api_plane_info[0].api_count=11;
+  const before=structuredClone(data),s=service(t,data),rpc=toolClient(s);
+  const args={snapshotId:s.createSnapshot().snapshotId,area:'6-5',scheme:report.scheme,routeKey:option.key};
+  const input=[{rid:1,mode:1,targets:['M','M'],assumeResupply:true},{rid:2,mode:0,targets:[]}];
+  const result=await rpc('simulate_normal_combat',{...args,landBases:input});
+  assert.equal(result.combat.status,'estimated');
+  assert.equal(result.landBases[0].assumeResupply,true);
+  assert(result.combat.reasons.some(reason=>reason.includes('补满后参考')));
+  assert.deepEqual(data,before);
+});
 test('normal fleet routing uses final combat to reorder results without breaking recommendation indices',async t=>{
   const s=service(t),rpc=toolClient(s);
   s.setRecommendationFilters({normal:{excludeUnremodeled:false}});

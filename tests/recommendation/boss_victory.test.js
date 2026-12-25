@@ -324,6 +324,78 @@ test('boss comparison scores each outfit with both dispatches on matching depart
   canReach=false;assert.deepEqual(run(bases).proposal.bases[1].targets,['C','D']);
 });
 
+test('Boss finalist keeps the refilled existing squadron when the complete matched outcome is close',t=>{
+  const land=require('../../src/recommendation/land_base'),setup=require('../helpers/land_base_economy_fixture');
+  t.mock.method(land,'existingAircraftCandidates',()=>[]);
+  const {store,bases}=setup(),fit=candidate('search',[1],[101]);fit.row.route.area='6-4';
+  t.mock.method(plans,'fleetPaths',()=>[['B','N']]);t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
+  t.mock.method(land,'recommendLandBases',()=>({bases,warnings:['第 2 航空队换装后需完成转场和补给']}));
+  t.mock.method(land,'validatePlan',()=>({valid:true}));
+  t.mock.method(land,'improveSurfacePatrols',(_store,{bases})=>bases);
+  t.mock.method(land,'prioritizeTargets',()=>({changed:false}));
+  const seen=new Map(),assess=({landBases,seed,samples})=>{
+    const team=landBases.find(b=>b.targets?.length),rid=team.rid;
+    if(seed!==undefined){if(!seen.has(rid))seen.set(rid,[]);seen.get(rid).push(seed);}
+    return {status:'estimated',diagnostics:{journeys:{samples},nodes:[],
+      target:{id:'N',visits:55,sVictories:rid===1?35:36}}};
+  };
+  const result=choosePlan(store,{key:'test'},[fit],bases,{rank:'S',destination:'N'},
+    {assess,batches:32,dispatchReviewBatches:32}).questPlan;
+  assert.equal(result.proposal.bases.find(b=>b.targets.length).rid,1);
+  assert(result.proposal.bases[0].slots.every(slot=>slot.assumeResupply));
+  assert(result.proposal.warnings.some(s=>s.includes('补满后比较')));
+  assert.deepEqual(seen.get(1),seen.get(2));
+  assert.deepEqual(store.info.airbase[0].api_plane_info.map(s=>s.api_count),[11,11,10,12]);
+});
+test('a split-wave initial proposal also compares the refilled original team at the concentrated Boss',t=>{
+  const land=require('../../src/recommendation/land_base'),setup=require('../helpers/land_base_economy_fixture');
+  t.mock.method(land,'existingAircraftCandidates',()=>[]);
+  const {store,bases}=setup(),fit=candidate('search',[1],[101]);fit.row.route.area='6-4';
+  bases[1].targets=['C','N'];
+  t.mock.method(plans,'fleetPaths',()=>[['B','C','N']]);t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
+  t.mock.method(land,'recommendLandBases',()=>({bases,warnings:[]}));
+  t.mock.method(land,'validatePlan',()=>({valid:true}));
+  t.mock.method(land,'improveSurfacePatrols',(_store,{bases})=>bases);
+  t.mock.method(land,'prioritizeTargets',()=>({changed:false}));
+  const seen=new Map(),assess=({landBases,seed,samples})=>{
+    const team=landBases.find(b=>b.targets?.length),key=team.rid+':'+team.targets.join('');
+    if(seed!==undefined){if(!seen.has(key))seen.set(key,[]);seen.get(key).push(seed);}
+    return {status:'estimated',diagnostics:{journeys:{samples},nodes:[],target:{id:'N',visits:55,
+      sVictories:team.targets.join('')==='NN'?(team.rid===1?35:36):3}}};
+  };
+  const result=choosePlan(store,{key:'test'},[fit],bases,{rank:'S',destination:'N'},
+    {assess,batches:32,dispatchReviewBatches:32}).questPlan;
+  assert.equal(result.proposal.bases.find(b=>b.targets.length).rid,1);
+  assert.deepEqual(result.proposal.bases[0].targets,['N','N']);
+  assert.deepEqual(seen.get('1:NN'),seen.get('2:NN'));assert.equal(seen.get('1:NN').length,32);
+});
+
+test('Boss comparison includes the refilled existing team after multiple cross-team exchanges',t=>{
+  const land=require('../../src/recommendation/land_base'),setup=require('../helpers/land_base_economy_fixture');
+  const {store,bases}=setup(),fit=candidate('search',[1],[101]);fit.row.route.area='6-4';
+  for(const id of [1,2,3,4,5,6,7,8]){
+    const master=1000+id;store.info.equips[id].api_slotitem_id=master;
+    store.const.$equips[master]={api_id:master,api_name:'陆攻',api_type:[0,0,47,47],api_distance:8,
+      api_tyku:3,api_houk:0,api_raig:id<=4?1:20,api_baku:id<=4?1:20,api_tais:0};
+  }
+  t.mock.method(plans,'fleetPaths',()=>[['B','C','N']]);t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
+  t.mock.method(land,'recommendLandBases',()=>({bases,warnings:[]}));
+  t.mock.method(land,'improveSurfacePatrols',(_store,{bases})=>bases);
+  t.mock.method(land,'prioritizeTargets',()=>({changed:false}));
+  const seen=new Map(),assess=({landBases,seed,samples})=>{
+    const team=landBases.find(b=>b.targets?.length),moved=team.rid===1?team.slots.filter(s=>s.itemId>=5).length:0;
+    const key=team.rid+':'+team.slots.map(s=>s.itemId).join(',');
+    if(seed!==undefined){if(!seen.has(key))seen.set(key,[]);seen.get(key).push(seed);}
+    return {status:'estimated',diagnostics:{journeys:{samples},nodes:[],target:{id:'N',visits:55,
+      sVictories:team.rid===1&&moved>=2?40:team.rid===2?36:30}}};
+  };
+  const result=choosePlan(store,{key:'test'},[fit],bases,{rank:'S',destination:'N'},
+    {assess,batches:32,dispatchReviewBatches:32}).questPlan;
+  assert(result.proposal.bases[0].slots.filter(slot=>slot.itemId>=5).length>=2);
+  const chosen='1:'+result.proposal.bases[0].slots.map(s=>s.itemId).join(',');
+  assert.deepEqual(seen.get(chosen),seen.get('2:11,12,13,14'));assert.equal(seen.get(chosen).length,32);
+});
+
 test('a single unlocked squadron compares concentrating on route threats against the boss on matched scenarios',t=>{
   const land=require('../../src/recommendation/land_base');
   t.mock.method(plans,'fleetPaths',()=>[['C','D','M']]);

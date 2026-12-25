@@ -233,6 +233,7 @@ For example, if squadron 1 can reach M on 6-5, simulate sending both waves there
 
 - `rid` identifies a squadron from 1 to 3 within this region. Omitted squadrons stay idle. Only sortie mode `1` accepts `targets`, up to two node IDs in wave order.
 - Omit `itemIds` to retain observed aircraft or provide four owned IDs in slot order. Zero denotes an already empty slot. Counts, range and readiness come from the snapshot.
+- A returned squadron may include `assumeResupply: true`: its unchanged, ready aircraft are forecast at full capacity, while observed counts remain unchanged. Pass this flag back when reproducing the forecast. It does not perform resupply; incompatible or stale observed slots remain unknown.
 - Use available stock or reciprocal exchanges between ready squadrons in the same region. Aircraft on ships, in transfer or at other regions' bases are unavailable.
 
 ## Practice

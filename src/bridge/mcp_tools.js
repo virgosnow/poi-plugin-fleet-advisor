@@ -29,6 +29,7 @@ const expeditionCodes=questCodes('Expedition quest covering this mission, e.g. D
 const ownFormation=enumOf(['auto','lineAhead','doubleLine','diamond','echelon','lineAbreast'],'Default auto. Below four ships only lineAhead is available.');
 const landBases={type:'array',maxItems:3,description:'Fixed dispatch. Use recommend_land_bases.landBases. Omitted teams stay idle. An empty array disables air support.',
   items:object({rid:int(1,3,'Squadron number within this map region.'),mode:int(0,4,'Action code. Targets require sortie (1).'),
+    assumeResupply:bool('Forecast ready, unchanged aircraft at full capacity; does not change observed aircraft or perform resupply.'),
     targets:{type:'array',maxItems:2,items:str('One node per wave. Repeat a node for concentration.',{pattern:'^[A-Z][0-9]?$'})},
     itemIds:{type:'array',minItems:4,maxItems:4,items:int(0),description:'Four equipment instances in slot order. Omit to keep observed aircraft. 0 denotes an already empty slot.'}},['rid'])};
 const practiceSlots={type:'array',maxItems:6,description:'Position-indexed practice draft. Use null holes. Each ship defaults to pinned at that position. Set pin=false for an automatic choice. A kept equipment slot also pins the ship.',

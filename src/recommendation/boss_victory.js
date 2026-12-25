@@ -2,6 +2,7 @@
 const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const plans=require('../domain/routes/route_plans');
 const land=require('./land_base');
+const baseEconomy=require('./land_base_economy');
 const {createLandBaseCombatSelector}=require('../application/land_base_combat_choice');
 const {assessCombat,assessVictorySeeds,assessComparison,simulationCache}=require('../application/combat_assessment');
 const {preservesRouting}=require('../application/joint_fitting_comparison');
@@ -296,6 +297,23 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       if(seen.has(key)||!land.validatePlan(store,{area:ordinary.route.area,scheme:ordinary.scheme,bases:variant}).valid)continue;
       seen.add(key);dispatches.push({...proposal,bases:variant});
     }
+    // Compare the existing squadron on the actual initial targets AND on a
+    // concentrated Boss plan if one was generated. Otherwise a split-wave
+    // seed could never fairly challenge the winning double-Boss dispatch.
+    const concentrated=dispatches.find(dispatch=>dispatch!==proposal&&dispatch.bases.some(base=>
+      base.targets?.length===2&&base.targets.every(id=>id===goal.destination)));
+    const existingSeen=new Set();
+    for(const seed of [proposal,concentrated].filter(Boolean))
+      for(const variant of [seed.bases,...baseEconomy.existingDispatches(store,ordinary.route.area,seed.bases)]){
+        const key=JSON.stringify(variant);if(existingSeen.has(key))continue;existingSeen.add(key);
+        if(!land.validatePlan(store,{area:ordinary.route.area,scheme:ordinary.scheme,bases:variant}).valid)continue;
+        if(variant!==seed.bases)dispatches.push({...seed,bases:variant,warnings:baseEconomy.warningsFor(variant,seed.warnings)});
+        for(const fit of land.existingAircraftCandidates(store,{area:ordinary.route.area,
+          routeNodes:plans.orderedPathNodes(baseline.paths),scheme:ordinary.scheme,bases:variant})){
+          const fitKey=JSON.stringify(fit);if(existingSeen.has(fitKey))continue;existingSeen.add(fitKey);
+          dispatches.push({...seed,bases:fit,warnings:baseEconomy.warningsFor(fit,seed.warnings)});
+        }
+      }
   }
   const plansByFit=new Map();
   function register({name,row}){
@@ -581,6 +599,18 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const trials=yield* measure([...priorities.keys()],best.batches,'boss-final');
     for(const plan of trials)if(!plan.unmatched&&!completed.includes(plan))completed.push(plan);
     best=bossOrder.choose(best,trials,priorities,goal.rank,preferred);
+  }
+  // Spend no more than the same small combat margin once. Compare only the
+  // same fleet, route and completed matched samples; preserve all prior
+  // safety/role decisions and prefer lower known setup cost, then operations.
+  if(!preferred&&best.dispatch&&!best.incomplete&&!best.unmatched&&best.batches>0&&best.wins>0){
+    const reference=best,rate=plan=>plan.wins/(64*plan.batches),arrival=plan=>plan.arrivals/(64*plan.batches);
+    for(const plan of completed){
+      if(plan===reference||plan.row!==reference.row||!plan.dispatch||plan.incomplete||plan.unmatched||
+        plan.batches!==reference.batches||!baseEconomy.closeRates(rate(reference),rate(plan))||
+        !baseEconomy.closeRates(arrival(reference),arrival(plan)))continue;
+      if(baseEconomy.cheaper(store,ordinary.route.area,plan.dispatch.bases,best.dispatch.bases))best=plan;
+    }
   }
   function summarize(p,name){
     const encounterRisk=encounters.summarize(p,goal.rank);
