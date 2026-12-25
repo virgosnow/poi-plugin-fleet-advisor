@@ -204,7 +204,8 @@ function structuredGoal(goal,period){
     goal.rankMin&&goal.rankMin!=='any'?t('quest.rank',{rank:goal.rankMin}):'';
   const {missionNumber}=questRequirements;
   let place=goal.map==='any'?t('quest.anyMap'):goal.map||'';
-  if(goal.node)place=t('quest.node',{map:place,node:goal.node});
+  const node=questRequirements.displayGoalNode(goal);
+  if(node)place=t('quest.node',{map:place,node});
   else if(goal.phase)place=t('quest.phase',{map:place,phase:goal.phase});
   let result;
   switch(goal.kind){

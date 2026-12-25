@@ -31,6 +31,14 @@ test('related quest count matches full results without reading fleet or equipmen
 });
 const codeList=answer=>answer.tasks.map(task=>task.code);
 
+test('B212 related quest shows the second 7-2 Boss while retaining its progress identity',()=>{
+  const {state}=fixture(),original=byCode.get('B212').goals.find(goal=>goal.map==='7-2');
+  const goal=query(state,[],['B212'],{mapId:'7-2'}).tasks[0].goals.find(row=>row.map==='7-2');
+  assert.equal(goal.label,'7-2 M点 Boss S胜 1次');
+  assert.equal(goal.key,require('node:crypto').createHash('sha256').update(JSON.stringify(original)).digest('hex'));
+  assert.equal(original.node,undefined);
+});
+
 test('2212B1 is offered only for a live matching task and checks the seaplane tender and two escorts',()=>{
   const {state,add}=fixture(),q=require('../../../data/quests/limited/2022-seaplanes.json').quests[0];
   const av=add(1,1,'水母',16),dd=add(2,2,'駆逐',2),de=add(3,3,'海防',1);

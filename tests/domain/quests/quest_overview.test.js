@@ -7,6 +7,20 @@ const byCode=code=>[...catalog,...event.quests].find(quest=>quest.code===code);
 const live=(code,state=2)=>{const q=byCode(code);return {api_no:q.ids[0],api_title:q.title,api_state:state};};
 const query=tasks=>listOverviewQuests({state:{},questState:{known:true,tasks},now:Date.parse('2026-11-01T00:00:00Z')});
 
+test('B212 displays the second 7-2 Boss node without changing its stored goal key',()=>{
+  const definition=byCode('B212'),original=definition.goals.find(goal=>goal.map==='7-2');
+  assert.equal(original.node,undefined);
+  const task=query([live('B212')]).tasks[0],goal=task.goals.find(item=>item.map==='7-2');
+  assert.equal(goal.label,'7-2 M点 Boss S胜 1次');
+  assert.equal(goal.key,require('node:crypto').createHash('sha256').update(JSON.stringify(original)).digest('hex'));
+  assert.deepEqual(goal.destinations[0],{kind:'normal',area:'7-2',target:'boss',phase:'gauge2',label:'7-2'});
+  const display=require('../../../src/ui/i18n/quest_display'),locale=require('../../../src/shared/i18n');
+  try{
+    locale.setLocale('ja-JP');assert.match(display.structuredGoal(goal),/7-2 M.*S勝利/);
+    locale.setLocale('zh-TW');assert.match(display.structuredGoal(goal),/7-2 M.*S勝/);
+  }finally{locale.setLocale('zh-CN');}
+});
+
 test('By17 provides sortie goals and reviewed rewards; unknown category 10 remains a sortie',()=>{
   const rows=query([{...live('By17'),api_category:10},{api_no:1099,api_title:'未收录任务',api_category:10,api_state:2}]).tasks;
   const task=rows.find(row=>row.code==='By17');

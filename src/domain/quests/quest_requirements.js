@@ -69,9 +69,19 @@ function relation(goal,{mapId,missionId}){
   if(goal.anyTargets)return goal.anyTargets.some(target=>target.map===String(mapId));
   return goal.map==='any'||goal.map===String(mapId)||!goal.map&&goal.kind==='departSortie';
 }
+// Display the uniquely identified second 7-2 Boss without changing the
+// underlying objective: persisted progress keys hash its original fields.
+function displayGoalNode(goal){
+  if(goal.node)return goal.node;
+  if(goal.kind!=='bossWin'||goal.map!=='7-2'||Number(goal.phase)!==2)return null;
+  try{
+    const nodes=require('../../shared/route_data').getRoute('7-2')?.bossPhases?.gauge2;
+    return Array.isArray(nodes)&&nodes.length===1?nodes[0]:null;
+  }catch(_){return null;}
+}
 function goalLabel(goal,{mapId,missionId,period}={}){
   const count=Number(goal.count||1),map=goal.map==='any'?'任意海域':goal.map||String(mapId||'');
-  const place=goal.node?`${map} ${goal.node}点`:goal.phase?`${map} 第${goal.phase}阶段`:map;
+  const node=displayGoalNode(goal),place=node?`${map} ${node}点`:goal.phase?`${map} 第${goal.phase}阶段`:map;
   const rank=goal.rankMin==='win'?'胜利':goal.rankMin==='B'?'B胜以上':goal.rankMin==='A'?'A胜以上':goal.rankMin==='S'?'S胜':goal.rankMin?`${goal.rankMin}胜以上`:'';
   switch(goal.kind){
     case 'sauryInventory':return `持有秋刀鱼 ${goal.quantity} 条（领取不消耗）`;
@@ -163,4 +173,4 @@ function listRelatedQuests({state,mapId,missionId,slots=[],deckId,questState,now
   return {status:'ready',tasks};
 }
 
-module.exports={listRelatedQuests,countRelatedQuests,evaluateFleetRequirements,resolveQuestCodes,taskSnapshot,findDefinition,goalLabel,missionNumber,relation};
+module.exports={listRelatedQuests,countRelatedQuests,evaluateFleetRequirements,resolveQuestCodes,taskSnapshot,findDefinition,goalLabel,displayGoalNode,missionNumber,relation};
