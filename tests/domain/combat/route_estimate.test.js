@@ -24,6 +24,27 @@ function profile(area,name){
   return {...map,referenceOnly:false,selectedPathsVerified:true,incomplete:false,truncated:false};
 }
 const assess=(f,p,options={})=>evaluateRoute(f.store,f.scheme,p,{route:{area:p.area},now:()=>0,...options});
+test('B-or-better reference uses the current battle HP and includes flagship, A and damage-gauge wins',()=>{
+  const {bVictoryReference}=require('../../../src/domain/combat/route_estimate');
+  const foes=[{hp:100},{hp:50},{hp:50},{hp:50},{hp:50},{hp:50}];
+  const before=[20,40],healthy=[20,40];
+  assert.equal(bVictoryReference(before,healthy,foes,[0,50,50,50,50,50]),true,'flagship sunk');
+  assert.equal(bVictoryReference(before,healthy,foes,[100,0,0,0,0,50]),true,'A without flagship');
+  assert.equal(bVictoryReference(before,[17,40],foes,[50,50,50,50,50,50]),true,'gauge victory');
+  assert.equal(bVictoryReference(before,[10,40],foes,[50,50,50,50,50,50]),false,'insufficient gauge');
+  assert.equal(bVictoryReference(before,healthy,foes,foes.map(foe=>foe.hp)),false,'zero damage is not B');
+  assert.equal(bVictoryReference(before,[0,40],foes,[0,50,50,50,50,50]),null,'friendly sinking is not guessed');
+});
+test('B-or-better recording is optional and counts each completed target battle',t=>{
+  const battle=require('../../../src/domain/combat/combat_battle');
+  const f=fixture({hp:40}),p={...profile('1-1','雷巡流'),routePaths:[{nodes:['C']}]};
+  t.mock.method(battle,'runScenario',(prep,_rng,opts)=>({status:'estimated',ownHp:opts.initialHp,
+    enemyHp:prep.foes.map((foe,i)=>i===0?0:foe.hp),enemyLost:.5,severe:false,damageByEnemy:prep.foes.map(()=>0)}));
+  const ordinary=assess(f,p,{samples:32}),recorded=assess(f,p,{samples:32,recordBVictory:true});
+  assert.equal(ordinary.diagnostics.target.bOrBetter,undefined);
+  assert.equal(recorded.diagnostics.target.bOrBetter,32);
+  assert.equal(recorded.diagnostics.journeys.samples,32);
+});
 test('multiple recorded enemy formations retain a conservative phase-aware reference',()=>{
   const formations={formation:['単縦','単横']};
   assert.equal(enemyFormation(formations,[{submarine:false}],'battle'),'単縦');

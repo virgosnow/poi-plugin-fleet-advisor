@@ -120,6 +120,17 @@ function reconnaissanceVariants(store,scheme,inventory,heldSlots){
   }
   return output;
 }
+// Reference nail expectation at G and H before aircraft losses. Each node's
+// great-success threshold uses one of seven equally weighted 1.6..2.2 rolls.
+// https://wikiwiki.jp/kancolle/中部海域/6-3
+function reconNailExpectation(score){
+  if(!Number.isFinite(score)||score<0)return null;
+  return [12,16].reduce((sum,base)=>{
+    if(score<base)return sum;
+    const great=[16,17,18,19,20,21,22].filter(roll=>score>=base*roll/10).length/7;
+    return sum+.35+.65*great;
+  },0);
+}
 // This guide has one verified path and a combat target after the two recon
 // nodes. Compare complete sorties, including retreats, on the panel's scenarios.
 function chooseReconFleet(store,eligible,baseline,option,landBases,preferS=false){
@@ -154,24 +165,25 @@ function chooseReconFleet(store,eligible,baseline,option,landBases,preferS=false
   const assess=require('../application/combat_assessment').assessCombat;
   const readings=finalists.map(row=>{
     const report={valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}};
-    const input={store,report,option,landBases,timeBudgetMs:800};
+    const input={store,report,option,landBases,timeBudgetMs:800,recordBVictory:true};
     const display=assess({...input,samples:32});
     const full=assess({...input,samples:64});
     if(full.status!=='estimated'||full.diagnostics?.journeys?.samples!==64||!full.diagnostics.target)return null;
     const {journeys,target}=full.diagnostics;
+    if(!Number.isInteger(target.bOrBetter)||target.bOrBetter<0||target.bOrBetter>target.visits||
+      !Number.isInteger(journeys.completed)||target.visits!==journeys.completed)return null;
     const grade=display.status==='estimated'&&!display.uncertain?display.balance.rank:full.balance.rank;
-    return {row,grade,completed:journeys.completed,wins:target.sVictories,
-      recon:Math.min(35.2,reconnaissanceScore(store,row.scheme))};
+    const recon=reconnaissanceScore(store,row.scheme),expected=reconNailExpectation(recon);
+    return {row,grade,completed:journeys.completed,wins:target.sVictories,bWins:target.bOrBetter,
+      recon,expected,yield:expected*target.bOrBetter/journeys.samples};
   }).filter(Boolean);
-  const current=readings.find(reading=>reading.row===baseline);
-  if(hasBaseline&&!current&&reconnaissanceScore(store,baseline.scheme)>0)return baseline;
-  // Same routing and task constraints. Keep the fitted fleet unless a change
-  // preserves its displayed grade, recon contribution and journey survival.
-  const safe=current?readings.filter(r=>r.grade>=current.grade&&r.recon>=current.recon&&r.completed>=current.completed&&
-    (!preferS||r.wins>=current.wins)):readings;
-  safe.sort((a,b)=>(preferS?b.wins-a.wins:0)||b.grade-a.grade||b.recon*b.completed-a.recon*a.completed||b.wins-a.wins||
-    b.completed-a.completed||Number(b.row===baseline)-Number(a.row===baseline));
-  return safe[0]?.row||routed[0];
+  // Incomplete samples cannot safely displace a valid baseline. Expected
+  // reward already includes retreat and the sampled B-or-better result.
+  if(readings.length!==finalists.length)return hasBaseline?baseline:routed[0];
+  readings.sort((a,b)=>(preferS?b.wins-a.wins:0)||b.yield-a.yield||b.bWins-a.bWins||
+    b.grade-a.grade||b.completed-a.completed||b.recon-a.recon||
+    (b.row.scores?.strengthProxy??0)-(a.row.scores?.strengthProxy??0)||Number(b.row===baseline)-Number(a.row===baseline));
+  return readings[0]?.row||routed[0];
 }
 function retreatReference(store,scheme,route,profile,landBases){
   try{
@@ -187,4 +199,4 @@ function retreatReference(store,scheme,route,profile,landBases){
     return journeys?.samples&&Number.isFinite(journeys.stoppedBeforeTarget)?journeys.stoppedBeforeTarget/journeys.samples:null;
   }catch(_){return null;}
 }
-module.exports={resourceItem,transportCount,oilBauxite,reconnaissanceScore,pathCost,estimate,variants,chooseReconFleet,retreatReference};
+module.exports={resourceItem,transportCount,oilBauxite,reconnaissanceScore,reconNailExpectation,pathCost,estimate,variants,chooseReconFleet,retreatReference};

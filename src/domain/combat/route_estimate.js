@@ -316,7 +316,7 @@ function evaluateRoute(store,scheme,profile,options={},series){
   if(series)series.planned=planned;
   return forecast(planned);
 }
-function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,timeBudgetMs,_singleBranch=false}={},series,planned){
+function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,recordBVictory=false,timeBudgetMs,_singleBranch=false}={},series,planned){
   if(!scheme?.ships?.length||scheme.ships.length>6)return unknown('舰队资料不足');
   if(!profile||profile.referenceOnly||!profile.selectedPathsVerified)return unknown('所选路线尚未核对');
   if(!Number.isInteger(samples)||samples<LIMITS.samples||samples>EXTENDED||samples%2)return unknown('参考场景数量无效');
@@ -326,7 +326,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       const rows=[];
       for(let i=0;i<profile.routePaths.length;i++){
         const result=evaluateScenarios(store,scheme,{...profile,routePaths:[profile.routePaths[i]]},
-          {route,airPower,landBases,now,seed,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,timeBudgetMs,_singleBranch:true},series,planned);
+          {route,airPower,landBases,now,seed,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,timeBudgetMs,_singleBranch:true},series,planned);
         if(result.status!=='estimated')return result;
         rows.push({probability:chances[i],result});
       }
@@ -670,7 +670,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   if(series?.prefix)shareOpeningSteps(series.prefix,chosen.path.nodes,fleet,prepared);
   const context={fleet,steps:prepared,path:chosen.path.nodes,terminalExit:transportExit(map,chosen.path.nodes),branchUncertain:!_singleBranch&&candidates.length>1,
     refineNodeThreats:evidence.paths.length===1&&series?.includeThreats!==false,supplyEstimates:supplyTracker.estimates,threats,warnings,
-    samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,now,timeMs};
+    samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,now,timeMs};
   series?.runs.set(branch,context);
   return simulatePrepared(context,seed,start);
 }
@@ -692,8 +692,20 @@ function shareOpeningSteps(prefix,path,fleet,steps){
     step.shared=entry.results;
   }
 }
+// Standard fleet battle reference only. Damage gauges use HP at this battle's
+// start, not the sortie's initial HP. The B/C gauge boundary is empirical.
+function bVictoryReference(before,ownHp,foes,enemyHp){
+  if(!before?.length||before.length!==ownHp?.length||!foes?.length||foes.length!==enemyHp?.length||
+    !before.every((v,i)=>Number.isFinite(v)&&v>0&&Number.isFinite(ownHp[i])&&ownHp[i]>0&&ownHp[i]<=v)||
+    !foes.every((foe,i)=>Number.isFinite(foe.hp)&&foe.hp>0&&Number.isFinite(enemyHp[i])&&enemyHp[i]>=0&&enemyHp[i]<=foe.hp))return null;
+  const sunk=enemyHp.filter(hp=>hp===0).length;
+  if(sunk===foes.length||foes.length>1&&sunk>=Math.floor(foes.length*2/3)||enemyHp[0]===0)return true;
+  const dealt=foes.reduce((sum,foe,i)=>sum+foe.hp-enemyHp[i],0)/foes.reduce((sum,foe)=>sum+foe.hp,0);
+  const taken=before.reduce((sum,hp,i)=>sum+hp-ownHp[i],0)/before.reduce((sum,hp)=>sum+hp,0);
+  return dealt>0&&dealt>taken*2.5;
+}
 function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineNodeThreats,supplyEstimates,threats,warnings:initialWarnings,
-  samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,reviewAsw,now,timeMs},seed,start){
+  samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,reviewAsw,now,timeMs},seed,start){
   const warnings=new Set(initialWarnings);
   const prepared=steps.map(step=>({...step,observed:{visits:0,sVictories:0,severe:0,loss:0,enemyLoss:0,damage:step.enemies.map(()=>0)}}));
   if(reviewAsw)for(const step of prepared)if(step.prep.kind==='asw'&&!step.target)step.observed.zeroSunk=0;
@@ -708,6 +720,7 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
   // respectively and no friendly sinking for at least an A victory.
   const requiredForA=[null,1,1,2,2,3,4][targetBattle?.prep.foes.length];
   if(requiredForA)targetResults.aOrBetter=0;
+  if(recordBVictory&&targetResults)targetResults.bOrBetter=0;
   // Only a sampled pool has an encounter mix. Keep unvisited variants too:
   // zero visits is not evidence that a difficult formation never appears.
   if(targetBattle?.distribution)targetResults.encounters=targetBattle.alternatives.map(({prep,count})=>({
@@ -735,7 +748,7 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
     enrouteSevere.splice(0,enrouteSevere.length,...state.enrouteSevere);
   };
   const prior=checkpoints?.[pathKey];
-  if(prior?.ran===COMPARISON&&samples===FINAL){
+  if(prior?.ran===COMPARISON&&samples===FINAL&&(!targetResults||('bOrBetter' in targetResults)===('bOrBetter' in (prior.targetResults||{})))){
     // Never extend a pre-encounter checkpoint or assign its sums to a
     // different draw order. Restore uses a private copy, including counters.
     const pool=targetResults?.encounters,saved=prior.targetResults?.encounters;
@@ -791,6 +804,11 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
         const needed=[null,1,1,2,2,3,4][activePrep.foes.length];
         const aOrBetter=needed&&hp.every(value=>value>0)&&result.enemyHp.filter(value=>value===0).length>=needed;
         if(aOrBetter)targetResults.aOrBetter++;
+        if(recordBVictory){
+          const won=bVictoryReference(before,hp,activePrep.foes,result.enemyHp);
+          if(won===null)return unknown(`${step.id} 点 B 胜参考资料不足`,threats);
+          targetResults.bOrBetter+=Number(won);
+        }
         targetResults.flagshipSunk+=Number(result.enemyHp[0]===0);
         if(variant&&targetResults.encounters){
           const encounter=targetResults.encounters[step.alternatives.indexOf(variant)];
@@ -909,4 +927,4 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
   return {status:'estimated',balance,threats,reasons:[...warnings],samples:ran,uncertain,diagnostics,...(refinementTimedOut?{refinementTimedOut}:{}),
     path,elapsedMs:now()-start};
 }
-module.exports={LIMITS,enemyFormation,chooseMixedFormation,groundReferenceSlots,laterBattleExists,preflightAlternatives,advanceSupply,spottingAtNode,friendlyNightContact,combineBranches,evaluateRoute,evaluateRouteSeeds};
+module.exports={LIMITS,enemyFormation,chooseMixedFormation,groundReferenceSlots,laterBattleExists,preflightAlternatives,advanceSupply,spottingAtNode,friendlyNightContact,combineBranches,evaluateRoute,evaluateRouteSeeds,bVictoryReference};

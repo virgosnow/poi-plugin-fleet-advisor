@@ -1623,7 +1623,53 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     let reconWinner=null;
     if(reconnaissance){
       const preferS=quests.some(quest=>quest.goals?.some(goal=>goal.kind==='bossWin'&&goal.map===area&&goal.rankMin==='S'));
-      reconWinner=resourceRoutes.chooseReconFleet(store,viable.filter(executable),currentFleet,option,args.landBases,preferS);
+      const eligible=viable.filter(executable),upgrades=[];
+      // Preserve an equal-loadout comparison for stronger owned copies of the
+      // same remodel. Bounded search can otherwise retain only the low-level
+      // copy. Fixed hulls, holds, equipment sources and route checks still win.
+      const scout=eligible.slice().sort((a,b)=>resourceRoutes.reconnaissanceScore(store,b.scheme)-
+        resourceRoutes.reconnaissanceScore(store,a.scheme))[0];
+      for(const base of [...new Set([...eligible.slice(0,3),scout].filter(Boolean))]){
+        for(const [index,entry] of base.scheme.ships.entries()){
+          if(lockedIds.has(entry.id))continue;
+          const old=ctx.byId.get(entry.id);
+          const better=ctx.roster.filter(row=>row.ship.api_ship_id===old.ship.api_ship_id&&row.level>old.level)
+            .sort((a,b)=>b.level-a.level||a.id-b.id)[0];
+          if(!better)continue;
+          const ships=base.scheme.ships.map((ship,i)=>i===index?{...ship,id:better.id}:ship);
+          const rows=ships.map(ship=>ctx.byId.get(ship.id));
+          if(hasDuplicateShipFamily(rows))continue;
+          const trial=evaluateCandidate(rows,{...base.scheme,ships},'asEquipped');
+          if(trial&&validFor(trial,option)&&planning(trial,option).losShortfall===0&&executable(trial))upgrades.push(trial);
+          if(upgrades.length>=4)break;
+        }
+        if(upgrades.length>=4)break;
+      }
+      // Also compare an upgraded destroyer screen, retaining its actual fit.
+      // A higher level alone does not select it: only a stronger hull proxy is
+      // proposed, and the same route and B-win simulation decide the winner.
+      const screens=[];
+      for(const base of [...new Set([...upgrades.slice(0,2),...eligible.slice(0,2),scout].filter(Boolean))]){
+        let current=base,changed=0;
+        for(const [index,entry] of base.scheme.ships.entries()){
+          const old=ctx.byId.get(entry.id);
+          if(old?.stype!==2||lockedIds.has(entry.id))continue;
+          const choices=ctx.roster.filter(row=>row.stype===2&&row.level>old.level&&ctx.combatScore(row)>ctx.combatScore(old))
+            .sort((a,b)=>ctx.combatScore(b)-ctx.combatScore(a)||b.level-a.level||a.id-b.id).slice(0,8);
+          for(const choice of choices){
+            const ships=current.scheme.ships.map((ship,i)=>i===index?{...ship,id:choice.id}:ship);
+            const rows=ships.map(ship=>ctx.byId.get(ship.id));
+            if(hasDuplicateShipFamily(rows))continue;
+            const trial=evaluateCandidate(rows,{...current.scheme,ships},'asEquipped');
+            if(!trial||!validFor(trial,option)||planning(trial,option).losShortfall>0||!executable(trial))continue;
+            current=trial;changed++;screens.push(trial);break;
+          }
+          if(changed>=2)break;
+        }
+        if(changed>1)screens.unshift(current);
+        if(screens.length>=6)break;
+      }
+      reconWinner=resourceRoutes.chooseReconFleet(store,[...screens,...upgrades,...eligible],currentFleet,option,args.landBases,preferS);
     }else if(option.resourceGoal){
       const finalists=viable.filter(executable).slice(0,6),samples=finalists.map(row=>({row,risk:resourceRoutes.retreatReference(store,row.scheme,row.route,
         profileForRoute(area,row.route,routeProfilePaths(row.route,option)),args.landBases)}));

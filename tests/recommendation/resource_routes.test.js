@@ -38,6 +38,79 @@ test('6-3 recon score uses aircraft and slot size rather than general LoS or imp
   store.info.ships[1].api_slot=[101,102];store.info.ships[1].api_onslot=[0,1];
   assert.equal(resource.reconnaissanceScore(store,scheme),16);
 });
+test('6-3 nail expectation distinguishes failure, success and both great-success thresholds',()=>{
+  assert.equal(resource.reconNailExpectation(0),0);
+  assert.equal(resource.reconNailExpectation(12),.35);
+  assert.equal(resource.reconNailExpectation(16),.7);
+  assert.equal(resource.reconNailExpectation(35.2),2);
+  assert.equal(resource.reconNailExpectation(50),2);
+  assert.equal(resource.reconNailExpectation(NaN),null);
+  assert(resource.reconNailExpectation(30)>resource.reconNailExpectation(20));
+  assert(resource.reconNailExpectation(30)<2);
+});
+test('6-3 resource finalists compare B wins per departure and preserve explicit S quests',t=>{
+  const store=storeFor([16,3,2,2,2,2,2]);store.info.basic.api_level=1;
+  for(const ship of Object.values(store.info.ships))ship.api_sakuteki=[100,100];
+  store.const.$ships[1].api_maxeq=[4,4];store.info.ships[1].api_onslot=[4,4];
+  add(store,101,701,'水上偵察機',10,{api_saku:9});add(store,102,702,'水上偵察機改',10,{api_saku:11});
+  const build=last=>({fleet:1,ships:[1,2,3,4,5,last].map(id=>({id,slots:id===1?[101,102]:store.info.ships[id].api_slot.slice(),ex:-1}))});
+  const option=plans.recommendedOptions('6-3','R1').find(row=>row.key==='guide:6-3-resource-recon');
+  const row=last=>{const scheme=build(last);return {scheme,route:evaluateNormalRoute(store,{area:'6-3',target:'R1',scheme})};};
+  const baseline=row(6),strong=row(7);
+  let unavailable=false;
+  t.mock.method(require('../../src/application/combat_assessment'),'assessCombat',({report,samples})=>{
+    const good=report.scheme.ships.at(-1).id===7,completed=Math.floor(samples*(good?.75:.875));
+    if(unavailable&&good)return {status:'unknown'};
+    return {status:'estimated',balance:{rank:2},diagnostics:{journeys:{samples,completed},
+      target:{visits:completed,bOrBetter:Math.floor(samples*(good?.7:.4)),sVictories:good?2:10}}};
+  });
+  assert.equal(resource.chooseReconFleet(store,[baseline,strong],baseline,option).scheme.ships.at(-1).id,7,
+    'a higher B-win yield beats a higher arrival count');
+  assert.equal(resource.chooseReconFleet(store,[baseline,strong],baseline,option,undefined,true).scheme.ships.at(-1).id,6,
+    'a selected S-rank quest retains priority');
+  unavailable=true;
+  assert.equal(resource.chooseReconFleet(store,[baseline,strong],baseline,option).scheme.ships.at(-1).id,6,
+    'an incomplete comparison retains the baseline');
+});
+test('6-3 selects the stronger same-remodel copy without overriding a fixed or excluded hull',t=>{
+  const store=storeFor([16,3,2,2,2,2,3]);store.info.basic.api_level=1;
+  for(const ship of Object.values(store.info.ships))ship.api_sakuteki=[100,100];
+  store.info.ships[7].api_ship_id=store.info.ships[2].api_ship_id;
+  store.info.ships[2].api_lv=35;store.info.ships[7].api_lv=94;
+  store.const.$ships[1].api_maxeq=[12,12,12,12];store.const.$ships[1].api_slot_num=4;
+  store.info.ships[1].api_slot=[-1,-1,-1,-1];store.info.ships[1].api_onslot=[12,12,12,12];
+  for(let id=101;id<=104;id++)add(store,id,600+id,'水上偵察機',10,{api_saku:9});
+  for(let id=110;id<=125;id++)add(store,id,600+id,'主砲',1,{api_houg:5});
+  t.mock.method(require('../../src/application/combat_assessment'),'assessCombat',({report,samples})=>{
+    const strong=report.scheme.ships.some(ship=>ship.id===7),completed=Math.floor(samples*.75);
+    return {status:'estimated',balance:{rank:2},diagnostics:{journeys:{samples,completed},
+      target:{visits:completed,sVictories:4,bOrBetter:Math.floor(samples*(strong?.7:.35))}}};
+  });
+  const args={area:'6-3',target:'R1',routeKey:'guide:6-3-resource-recon',airGoal:'ignore',fixedShipIds:[1,3,4,5,6]};
+  const ids=options=>recommendNormalFleet(store,options).recommendations[0].scheme.ships.map(ship=>ship.id);
+  assert(ids(args).includes(7));
+  assert(ids({...args,excludedShipIds:[7]}).includes(2));
+  assert(ids({...args,fixedShipIds:[...args.fixedShipIds,2]}).includes(2));
+});
+test('6-3 compares stronger destroyers without displacing pinned ships',t=>{
+  const store=storeFor([16,3,2,2,2,2,2]);store.info.basic.api_level=1;
+  for(const ship of Object.values(store.info.ships))ship.api_sakuteki=[100,100];
+  store.info.ships[3].api_lv=35;store.info.ships[7].api_lv=95;
+  Object.assign(store.info.ships[7],{api_karyoku:[75,75],api_raisou:[95,95],api_soukou:[50,50]});
+  store.const.$ships[1].api_maxeq=[12,12,12,12];store.const.$ships[1].api_slot_num=4;
+  store.info.ships[1].api_slot=[-1,-1,-1,-1];store.info.ships[1].api_onslot=[12,12,12,12];
+  for(let id=101;id<=104;id++)add(store,id,600+id,'水上偵察機',10,{api_saku:9});
+  for(let id=110;id<=125;id++)add(store,id,600+id,'主砲',1,{api_houg:5});
+  t.mock.method(require('../../src/application/combat_assessment'),'assessCombat',({report,samples})=>{
+    const strong=report.scheme.ships.some(ship=>ship.id===7),completed=Math.floor(samples*.75);
+    return {status:'estimated',balance:{rank:2},diagnostics:{journeys:{samples,completed},
+      target:{visits:completed,sVictories:4,bOrBetter:Math.floor(samples*(strong?.7:.35))}}};
+  });
+  const args={area:'6-3',target:'R1',routeKey:'guide:6-3-resource-recon',airGoal:'ignore',fixedShipIds:[1,2,4,5,6]};
+  const ids=options=>recommendNormalFleet(store,options).recommendations[0].scheme.ships.map(ship=>ship.id);
+  assert(ids(args).includes(7));
+  assert(ids({...args,fixedShipIds:[...args.fixedShipIds,3]}).includes(3));
+});
 test('6-3 resource one-click selects the double-recon route and considers owned scouts',()=>{
   const store=storeFor([16,3,2,2,2,2]);store.info.basic.api_level=1;
   for(const ship of Object.values(store.info.ships))ship.api_sakuteki=[100,100];
@@ -71,7 +144,7 @@ test('6-3 autofill compares the unlocked equipped fleet and respects excluded hu
   t.mock.method(require('../../src/application/combat_assessment'),'assessCombat',({report,samples})=>{
     simulated.push(report.scheme);
     const completed=same(report.scheme)?Math.floor(samples*.75):strongerAlternative?samples:samples/2;
-    return {status:'estimated',balance:{rank:2},diagnostics:{journeys:{completed,samples},target:{sVictories:4}}};
+    return {status:'estimated',balance:{rank:2},diagnostics:{journeys:{completed,samples},target:{visits:completed,sVictories:4,bOrBetter:completed}}};
   });
   const args={area:'6-3',target:'R1',fleet:1,airGoal:'ignore'};
   assert.deepEqual(recommendNormalFleet(store,args).recommendations[0].scheme,equipped);

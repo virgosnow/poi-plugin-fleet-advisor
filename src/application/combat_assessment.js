@@ -6,7 +6,7 @@ const {calculationContext,calculationTable}=require('../shared/calculation_cache
 // immutable inspection and the same store references, never across snapshots.
 function createCombatAssessment({plans,profileForRoute,evaluate}){
   const inspections=new WeakMap();
-  return function assess({store,report,option,dirty=false,landBases,cacheVersion,bypassCache=false,samples,adaptive=false,checkpoints,timeBudgetMs,conditionalTarget=false,seed=0}){
+  return function assess({store,report,option,dirty=false,landBases,cacheVersion,bypassCache=false,samples,adaptive=false,checkpoints,timeBudgetMs,conditionalTarget=false,recordBVictory=false,seed=0}){
     if(!option)return {status:'unselected',reasons:['请选择路线']};
     if(!report?.scheme?.ships?.length)return {status:'empty',reasons:['请选择舰娘']};
     if(dirty)return {status:'pending',reasons:['正在核对当前编成与路线']};
@@ -16,7 +16,7 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
       return {status:'pending',reasons:['正在核对当前编成与路线']};
     let cache=inspections.get(report);
     if(!cache){cache=new Map();inspections.set(report,cache);}
-    const key=bypassCache?null:JSON.stringify([option.key||null,option.phase||null,plans.optionPaths(option),option.adaptivePlan?.playerChoices,landBases||null,cacheVersion||null,samples||null,adaptive,conditionalTarget,seed]);
+    const key=bypassCache?null:JSON.stringify([option.key||null,option.phase||null,plans.optionPaths(option),option.adaptivePlan?.playerChoices,landBases||null,cacheVersion||null,samples||null,adaptive,conditionalTarget,recordBVictory,seed]);
     const prior=bypassCache||checkpoints?null:cache.get(key);
     if(prior&&prior.info===store.info&&prior.master===store.const)return prior.value;
     let value;
@@ -45,7 +45,7 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
           const baseCheck=landBases?.some(base=>base.targets?.some(Boolean))?
             landBaseRecommendation.validatePlan(store,{area:report.route.area,bases:landBases,scheme:report.scheme}):null;
           value=baseCheck&&!baseCheck.valid?{status:'unknown',reasons:baseCheck.issues}:
-            evaluate(store,report.scheme,selected,{route:report.route,airPower:report.metrics?.airPower,landBases,seed,samples,adaptive,checkpoints,timeBudgetMs});
+            evaluate(store,report.scheme,selected,{route:report.route,airPower:report.metrics?.airPower,landBases,seed,samples,adaptive,checkpoints,timeBudgetMs,recordBVictory});
         }
       }
     }catch(error){value={status:'unknown',reasons:['战力资料暂无法计算']};}
