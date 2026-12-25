@@ -104,11 +104,17 @@ function evaluateRoute(store,args,settings){
     fleetSummary:mapModel.fleetSummary(report,profile,selected?plans.optionPaths(selected):undefined)};
 }
 function missions(store,{search='',sort='number',missionId}={}){
-  if(typeof search!=='string'||!['number','short','long','fuel','ammo','steel','bauxite'].includes(sort))throw error('INVALID_QUERY','Invalid expedition search or sort');
+  if(typeof search!=='string'||!picker.MISSION_SORTS.includes(sort))throw error('INVALID_QUERY','Invalid expedition search or sort');
   const all=expeditionRules.listExpeditions(store);
   if(missionId!==undefined&&!all.some(m=>m.missionId===missionId))throw error('INVALID_QUERY','Unknown missionId');
-  const summaries=new Map(all.map(m=>[m.missionId,{...E.missionSummary(m,store.const.$missions[m.missionId],store.const.$useitems,
-    store.expeditionProgress||{},store.info.fleets),income:E.referenceIncome(m.missionId)}]));
+  const itemId=E.ITEM_ORDERS[sort];
+  const summaries=new Map(all.map(m=>{
+    const master=store.const.$missions[m.missionId];
+    const row=E.missionSummary(m,master,store.const.$useitems,store.expeditionProgress||{},store.info.fleets);
+    row.income=E.referenceIncome(m.missionId);
+    if(itemId)row.itemHourly=E.itemExpectation(master,itemId,m.missionId);
+    return [m.missionId,row];
+  }));
   const summary=m=>summaries.get(m.missionId);
   const filtered=picker.filterMissions(all,summary,{query:search}).filter(m=>missionId===undefined||m.missionId===missionId);
   return {missions:picker.sortMissions(filtered,summary,sort).map(m=>({...m,...summary(m),

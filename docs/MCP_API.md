@@ -233,8 +233,20 @@ For example, if squadron 1 can reach M on 6-5, simulate sending both waves there
 
 - `rid` identifies a squadron from 1 to 3 within this region. Omitted squadrons stay idle. Only sortie mode `1` accepts `targets`, up to two node IDs in wave order.
 - Omit `itemIds` to retain observed aircraft or provide four owned IDs in slot order. Zero denotes an already empty slot. Counts, range and readiness come from the snapshot.
-- A returned squadron may include `assumeResupply: true`: its unchanged, ready aircraft are forecast at full capacity, while observed counts remain unchanged. Pass this flag back when reproducing the forecast. It does not perform resupply; incompatible or stale observed slots remain unknown.
 - Use available stock or reciprocal exchanges between ready squadrons in the same region. Aircraft on ships, in transfer or at other regions' bases are unavailable.
+
+### Reproduce a resupply forecast
+
+Copy each returned `landBases` entry intact when repeating a simulation or refitting against the same snapshot. The following options affect forecast counts only. MCP never replenishes aircraft or changes observed counts.
+
+| Squadron option | Forecast for ready aircraft already at a base |
+| --- | --- |
+| Omitted or `"assumeResupply": false` | Aircraft staying in their slots keep observed counts. Aircraft moved to another slot are assumed full. |
+| `"assumeResupply": true` | All ready aircraft in the squadron are assumed full. |
+| `"resupplySlots": [2]` | Only the aircraft in destination slot 2 is assumed full. Other base aircraft keep their observed counts, including after swaps. |
+| `"resupplySlots": []` | All base aircraft keep their observed counts, including after swaps. |
+
+`resupplySlots` uses unique **one-based** destination `slotId` values from 1 to 4, in the same order as `itemIds`. Each selected slot must contain a ready aircraft below capacity. An invalid slot or combining `resupplySlots` and `assumeResupply` in one squadron returns `INVALID_QUERY`. Normal readiness and range checks still apply.
 
 ## Practice
 
@@ -261,7 +273,29 @@ To train a particular flagship, pin its owned ship ID. Practice positions defaul
 
 ## Expeditions
 
-Use `query_expeditions` for mission IDs, unlocks, requirements, duration and reference rewards. For fleet search and refitting, use destination fleets **2–4**. The default fleet is 2 and the default goal is `great`.
+Use `query_expeditions` for mission IDs, unlocks, requirements, duration and reference rewards. To find missions with the highest expected number of instant repairs per hour, use the following request.
+
+```json
+{
+  "name": "fleet_advisor_query_expeditions",
+  "arguments": {
+    "snapshotId": "11111111-1111-4111-8111-111111111111",
+    "sort": "repair"
+  }
+}
+```
+
+| `sort` | Expected item per hour in `missions[].itemHourly` |
+| --- | --- |
+| `development` | Development material (开发资材) |
+| `construction` | Instant construction (高速建造材) |
+| `repair` | Instant repair (高速修复材) |
+
+These three sorts use the expedition picker's reference model for successful departures with zero sparkling ships, the minimum flagship level and the bonus drum requirement met. Only great-success-only drops are weighted by the estimated great-success probability. Results sort highest first, with ties broken by ascending mission ID. A known zero precedes `null`, which means no matching reward or insufficient data. Other sorts omit `itemHourly`. Resource estimates remain available in `income.hourly` where known.
+
+### Plan a fleet
+
+For fleet search and refitting, use destination fleets **2–4**. The default fleet is 2 and the default goal is `great`.
 
 ```json
 {
@@ -632,7 +666,7 @@ Effect: **read-only**.
 | `snapshotId` | uuid | yes | Immutable snapshot ID from create_snapshot. Sliding TTL: 15 minutes. |
 | `missionId` | integer | no | minimum=1 |
 | `search` | string | no | Number/name/duration/resource search. |
-| `sort` | `number` / `short` / `long` / `fuel` / `ammo` / `steel` / `bauxite` | no | Default number; resources sort by reference net hourly income. |
+| `sort` | `number` / `short` / `long` / `fuel` / `ammo` / `steel` / `bauxite` / `development` / `construction` / `repair` | no | Default number. Resources sort by reference net hourly income. development, construction and repair sort by expected items per hour (itemHourly), highest first, unknown last. |
 
 #### `fleet_advisor_evaluate_expedition`
 
@@ -724,7 +758,7 @@ Effect: **read-only**.
 | `routeKey` | string | no | Exact query_normal_map.routes[].key, including merged branches and speed strategies. |
 | `fleet` | integer | no | Observed/destination fleet number, 1-based. minimum=1; maximum=4 |
 | `scheme` | object | no | — |
-| `landBases` | array<object> | no | Fixed dispatch. Use recommend_land_bases.landBases. Omitted teams stay idle. An empty array disables air support. maxItems=3 |
+| `landBases` | array<object> | no | Fixed dispatch. Reuse returned landBases including assumeResupply or resupplySlots. Omitted teams stay idle. An empty array disables air support. maxItems=3 |
 
 #### `fleet_advisor_query_normal_maps`
 
@@ -785,7 +819,7 @@ Effect: **read-only**.
 | `excludedShipIds` | array<integer> | no | — |
 | `heldSlots` | array<null or object> | no | Position-indexed draft with null holes. pin or keep retains the hull and, by default, its position. Set holdPosition=false to allow fleet sorting. keep keys retain exact equipment or -1 for empty. Unlocked equipment is refitted from empty. maxItems=6 |
 | `airGoal` | `ignore` / `superiority` / `supremacy` | no | MCP default superiority. Known Boss routes with air raids can use node-specific priorities, including raid parity and friendly/enemy combat needs. A six-submarine 2-3 fleet prioritizes torpedoes. Actual air status is reported separately; explicit supremacy remains prioritized. Estimates are not combat guarantees. |
-| `landBases` | array<object> | no | Fixed dispatch. Use recommend_land_bases.landBases. Omitted teams stay idle. An empty array disables air support. maxItems=3 |
+| `landBases` | array<object> | no | Fixed dispatch. Reuse returned landBases including assumeResupply or resupplySlots. Omitted teams stay idle. An empty array disables air support. maxItems=3 |
 | `questCodes` | array<string> | no | Distinct sortie codes for this area, e.g. ["B135"]. Use query_quests items[].code. The fleet must meet all selected composition requirements. Omit or pass [] for normal planning. maxItems=10 |
 
 #### `fleet_advisor_recommend_normal_equipment`
@@ -804,6 +838,6 @@ Effect: **read-only**.
 | `routeKey` | string | no | Exact query_normal_map.routes[].key, including merged branches and speed strategies. |
 | `heldSlots` | array<null or object> | no | Position-indexed draft with null holes. pin or keep retains the hull and, by default, its position. Set holdPosition=false to allow fleet sorting. keep keys retain exact equipment or -1 for empty. Unlocked equipment is refitted from empty. maxItems=6 |
 | `questCodes` | array<string> | no | maxItems=10 |
-| `landBases` | array<object> | no | Fixed dispatch. Use recommend_land_bases.landBases. Omitted teams stay idle. An empty array disables air support. maxItems=3 |
+| `landBases` | array<object> | no | Fixed dispatch. Reuse returned landBases including assumeResupply or resupplySlots. Omitted teams stay idle. An empty array disables air support. maxItems=3 |
 
 <!-- END GENERATED TOOL REFERENCE -->

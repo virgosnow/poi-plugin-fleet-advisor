@@ -105,6 +105,38 @@ test('practice refits hold every hull, respect formation, and independently simu
   await rpc('simulate_practice_combat',{...args,ownFormation:'invalid'},'INVALID_QUERY');
   assert.deepEqual(data,before);
 });
+test('MCP expedition item sorts use the picker hourly expectations and keep zero ahead of unknown',async t=>{
+  const data=store();
+  data.const.$missions={
+    1:{api_time:120,api_win_item1:[3,2],api_win_item2:[1,1]},
+    2:{api_time:30,api_win_item1:[1,1]},
+    3:{api_time:45,api_win_item1:[2,1],api_win_item2:[3,1]},
+    4:{api_time:0,api_win_item1:[2,2]},
+    37:{api_time:120,api_win_item1:[3,2],api_win_item2:[1,3]}
+  };
+  const before=structuredClone(data),s=service(t,data),rpc=toolClient(s);
+  const snapshotId=s.createSnapshot().snapshotId;
+  const query=(sort,extra={})=>rpc('query_expeditions',{snapshotId,sort,...extra});
+  for(const [sort,expected] of [
+    ['development',[[1,.5],[37,.5],[3,0]]],
+    ['construction',[[3,2/3]]],
+    ['repair',[[2,1],[37,.4],[1,0]]]
+  ]){
+    const {missions}=await query(sort);
+    for(const [i,[id,rate]] of expected.entries()){
+      assert.equal(missions[i].missionId,id);
+      assert(Number.isFinite(missions[i].itemHourly)&&Math.abs(missions[i].itemHourly-rate)<1e-12);
+    }
+    assert(missions.slice(expected.length).every(m=>m.itemHourly===null));
+    assert(missions[0].income.hourly);
+  }
+  assert.deepEqual((await query('repair',{search:'桶'})).missions.map(m=>m.missionId),[2,37,1]);
+  assert.equal((await query('repair',{missionId:37})).missions[0].itemHourly,.4);
+  assert(!('itemHourly' in (await query('fuel')).missions[0]));
+  await rpc('query_expeditions',{snapshotId,sort:'invalid'},'INVALID_QUERY');
+  assert.throws(()=>s.listExpeditions({snapshotId,sort:'invalid'}),{code:'INVALID_QUERY'});
+  assert.deepEqual(data,before);
+});
 test('expedition quest selection rejects unrelated targets and support reports include the workbench damage forecast',async t=>{
   const data=store(),s=service(t,data),rpc=toolClient(s);
   s.setRecommendationFilters({expedition:{excludeFleetShips:false}});
@@ -158,6 +190,56 @@ test('explicit resupply reference round trips through MCP without changing obser
   assert(result.combat.reasons.some(reason=>reason.includes('补满后参考')));
   assert.deepEqual(data,before);
 });
+test('MCP mixed resupply round trip preserves a depleted aircraft after a swap without filling its neighbors',async t=>{
+  const {store:data,report,option}=require('../helpers/air_support_fixture')();
+  const planes=data.info.airbase[0].api_plane_info;
+  planes[0].api_count=9;
+  planes[2].api_count=1;
+  const before=structuredClone(data),s=service(t,data),rpc=toolClient(s);
+  const args={snapshotId:s.createSnapshot().snapshotId,area:'6-5',scheme:report.scheme,routeKey:option.key};
+  const squadron={rid:1,mode:1,targets:['M','M'],itemIds:[111,110,112,113]};
+  const simulate=landBases=>rpc('simulate_normal_combat',{...args,landBases});
+  const first=await simulate([{...squadron,assumeResupply:false}]);
+  const again=await simulate(first.landBases);
+  assert.equal(first.combat.status,'estimated');
+  assert.equal(again.rates.sVictory,first.rates.sVictory);
+  assert.deepEqual(again.rates,first.rates);
+  assert.deepEqual(again.combat.diagnostics,first.combat.diagnostics);
+  assert.deepEqual(first.landBases[0],{...squadron,resupplySlots:[2]});
+  assert.deepEqual(again.landBases,first.landBases);
+  const refit=await rpc('recommend_normal_equipment',{...args,landBases:first.landBases});
+  assert.deepEqual(refit.landBases,first.landBases);
+  const all=await simulate([{...squadron,assumeResupply:true}]);
+  assert.equal(all.landBases[0].assumeResupply,true);
+  assert(!('resupplySlots' in all.landBases[0]));
+  assert.deepEqual(data,before);
+});
+test('MCP slot-specific resupply applies only to eligible destination slots and rejects ambiguous requests',async t=>{
+  const {store:data,report,option}=require('../helpers/air_support_fixture')();
+  const planes=data.info.airbase[0].api_plane_info;
+  planes[0].api_count=8;
+  planes[2].api_count=2;
+  const s=service(t,data),rpc=toolClient(s);
+  const args={snapshotId:s.createSnapshot().snapshotId,area:'6-5',scheme:report.scheme,routeKey:option.key};
+  const simulate=(options,error)=>rpc('simulate_normal_combat',{...args,landBases:[{rid:1,targets:['M','M'],...options}]},error);
+  const flags=[];
+  s.assessWorkbenchCombat=async({landBases})=>{
+    flags.push(landBases[0].slots.map(slot=>!!slot.assumeResupply));
+    return {status:'unknown'};
+  };
+  const swap={itemIds:[111,110,112,113]};
+  await simulate({resupplySlots:[3]});
+  const partial=await simulate({...swap,resupplySlots:[3]});
+  assert.deepEqual(partial.landBases[0].resupplySlots,[3]);
+  const none=await simulate({...swap,resupplySlots:[]});
+  await simulate(none.landBases[0]);
+  await simulate({...swap,assumeResupply:true});
+  assert.deepEqual(flags,[[false,false,true,false],[false,false,true,false],[false,false,false,false],
+    [false,false,false,false],[false,true,true,false]]);
+  for(const resupplySlots of [[0],[5],[1,1],['1'],[2],true])await simulate({resupplySlots},'INVALID_QUERY');
+  for(const assumeResupply of [true,false])await simulate({assumeResupply,resupplySlots:[1]},'INVALID_QUERY');
+  assert.equal(flags.length,5);
+});
 test('normal fleet routing uses final combat to reorder results without breaking recommendation indices',async t=>{
   const s=service(t),rpc=toolClient(s);
   s.setRecommendationFilters({normal:{excludeUnremodeled:false}});
@@ -181,15 +263,20 @@ test('normal fleet routing uses final combat to reorder results without breaking
 });
 test('6-5 automatic and explicit dispatch both use the same final fleet as their published result',async t=>{
   const {store:data,report,option}=require('../helpers/air_support_fixture')();
+  data.info.airbase[0].api_plane_info[1].api_count=6;
+  data.info.airbase[1].api_plane_info[0].api_count=9;
   const s=service(t,data),rpc=toolClient(s);
   const base={snapshotId:s.createSnapshot().snapshotId,area:'6-5',routeKey:option.key};
   const fixedShipIds=report.scheme.ships.map(row=>row.id);
-  for(const landBases of [undefined,[{rid:1,targets:['F','F']}]]){
+  const exchange=[{rid:1,targets:['F','F'],itemIds:[120,111,112,113],resupplySlots:[1]},
+    {rid:2,itemIds:[110,121,122,123]}];
+  for(const landBases of [undefined,[{rid:1,targets:['F','F']}],exchange]){
     const result=await rpc('recommend_normal_fleet',{...base,fixedShipIds,landBases});
     assert.equal(result.selectedRouteKey,base.routeKey,result.reason);
     const row=result.recommendations[0];
     assert(row.landBases.some(base=>base.targets.length));
     if(landBases)assert.deepEqual(row.landBases.map(b=>b.targets),[['F','F'],[]]);
+    if(landBases===exchange)assert.deepEqual(row.landBases[0].resupplySlots,[1]);
     const simulation=await rpc('simulate_normal_combat',{...base,scheme:row.scheme,landBases:row.landBases});
     assert.equal(row.combat.status,'estimated');assert(row.rates);
     assert.deepEqual(row.rates,simulation.rates);

@@ -14,12 +14,12 @@ function observedBases(store,area){
     }))
   }));
 }
+function canAssumeResupply(slot){
+  return !!byId(slot)&&(!slot.planned||slot.withinBase)&&ready(slot)&&
+    Number.isInteger(slot.count)&&Number.isInteger(slot.maxCount)&&slot.count>=0&&slot.count<slot.maxCount;
+}
 function resupplyReference(base){
-  return {...base,slots:base.slots.map(slot=>{
-    if(!byId(slot)||slot.planned&&!slot.withinBase||!ready(slot)||!Number.isInteger(slot.count)||!Number.isInteger(slot.maxCount)||
-      slot.count<0||slot.maxCount<=0||slot.count>=slot.maxCount)return {...slot};
-    return {...slot,assumeResupply:true};
-  })};
+  return {...base,slots:base.slots.map(slot=>canAssumeResupply(slot)?{...slot,assumeResupply:true}:{...slot})};
 }
 // Keep observed counts on the plan. Only the combat reading uses the explicit
 // resupply assumption, after verifying the matching observed slot.
@@ -137,4 +137,4 @@ function warningsFor(bases,warnings=[]){
     output.push('已考虑同海域航空队间调机；出击前需完成调配与补给');
   return [...new Set(output)];
 }
-module.exports={observedBases,resupplyReference,existingDispatches,estimate,cheaper,closeRates,warningsFor};
+module.exports={observedBases,canAssumeResupply,resupplyReference,existingDispatches,estimate,cheaper,closeRates,warningsFor};

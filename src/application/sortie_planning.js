@@ -5,6 +5,7 @@ const pages=require('./page_queries');
 const plans=require('../domain/routes/route_plans');
 const routes=require('../domain/routes/normal_routes');
 const land=require('../recommendation/land_base');
+const {canAssumeResupply}=require('../recommendation/land_base_economy');
 const {defenseAirPower}=require('../domain/combat/land_base_defense');
 const {maps}=require('../../data/sortie/land_base/maps.json');
 const {evaluateCandidate}=require('../domain/fleet/fleet_metrics');
@@ -16,8 +17,17 @@ const {error}=require('../shared/errors');
 
 const invalid=message=>{throw error('INVALID_QUERY',message);};
 const itemIds=bases=>bases.flatMap(b=>b.slots.map(s=>s.itemId)).filter(id=>id>0);
-const compact=bases=>bases.map(({rid,mode,slots,targets})=>({rid,mode,targets:targets.filter(Boolean),itemIds:slots.map(s=>s.itemId),
-  ...(slots.some(s=>s.assumeResupply)?{assumeResupply:true}:{})}));
+// A moved plane defaults to full capacity, while an unchanged one retains
+// its observed count. A single group flag cannot represent a partial refill.
+function compactResupply(slots){
+  const eligible=slots.filter(canAssumeResupply);
+  const selected=eligible.filter(slot=>slot.assumeResupply);
+  if(selected.length&&selected.length===eligible.length)return {assumeResupply:true};
+  if(!selected.length&&!eligible.some(slot=>slot.planned))return {};
+  return {resupplySlots:selected.map(slot=>slot.slotId)};
+}
+const compact=bases=>bases.map(({rid,mode,slots,targets})=>({rid,mode,targets:targets.filter(Boolean),
+  itemIds:slots.map(s=>s.itemId),...compactResupply(slots)}));
 const describe=(store,bases)=>bases.map(base=>{
   const {range,airPower,reasons,status}=land.inspectSquadron(store,base);
   return {...base,reading:{range,sortieAirPower:airPower,defense:defenseAirPower(store,base),reasons,status}};
@@ -53,13 +63,24 @@ function resolveBases(store,{area,landBases},scheme={ships:[]}){
     const edit=selected.get(base.rid),targets=edit?.targets||[],mode=edit?.mode??(targets.length?1:base.mode);
     if(targets.length&&mode!==1)invalid('只有出击中的基地航空队可以指定目标');
     if(edit?.itemIds&&base.slots.length!==4)invalid('基地航空队槽位未完整同步');
+    const requested=edit?.resupplySlots;
+    if(requested&&edit.assumeResupply!==undefined)invalid('基地航空队不能同时指定整队和分槽补给');
     const slots=base.slots.map((slot,i)=>{
       const id=edit?.itemIds?.[i]??slot.itemId;
-      if(id===slot.itemId)return {...slot,locked:true,...(edit?.assumeResupply&&id>0&&Number(slot.state)===1&&
-        Number.isInteger(slot.count)&&Number.isInteger(slot.maxCount)&&slot.count<slot.maxCount?{assumeResupply:true}:{})};
-      const row=available.get(id);
-      if(!row||slot.itemId===null||slot.itemId>0&&slot.state!==1)invalid('所选飞机不可用或正在转场');
-      return {...land.draftSlot(row,slot,i),locked:true};
+      let next={...slot,locked:true};
+      if(id!==slot.itemId){
+        const row=available.get(id);
+        if(!row||slot.itemId===null||slot.itemId>0&&slot.state!==1)invalid('所选飞机不可用或正在转场');
+        next=land.draftSlot(row,next,i);
+      }
+      // Resolve the destination first. Only snapshot counts can qualify it.
+      if(requested){
+        if(requested.includes(next.slotId)){
+          if(!canAssumeResupply(next))invalid('指定补给的槽位须有已就绪且未满载的飞机');
+          next.assumeResupply=true;
+        }else delete next.assumeResupply;
+      }else if(edit?.assumeResupply&&canAssumeResupply(next))next.assumeResupply=true;
+      return next;
     });
     return {...base,mode,modeLocked:true,targets,targetsLocked:true,slots,range:slots.some(s=>s.planned)?null:base.range};
   });

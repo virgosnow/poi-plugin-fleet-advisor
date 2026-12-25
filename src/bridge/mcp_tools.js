@@ -2,6 +2,7 @@
 // Single schema source for HTTP and the generated API reference.
 const {SHIP_SORTS,EQUIPMENT_SORTS,SHIP_FIELDS,EQUIPMENT_FIELDS}=require('../application/snapshots');
 const {schemeSchema}=require('../application/contract');
+const {MISSION_SORTS}=require('../application/mission_catalog');
 const str=(description,extra={})=>({type:'string',description,...extra});
 const int=(minimum,maximum,description)=>({type:'integer',minimum,...(maximum===undefined?{}:{maximum}),...(description?{description}:{})});
 const bool=description=>({type:'boolean',description});
@@ -27,9 +28,11 @@ const questCodes=description=>({type:'array',items:str(description,{minLength:1,
 const sortieCodes=questCodes('Sortie quest for this map, e.g. B135.');
 const expeditionCodes=questCodes('Expedition quest covering this mission, e.g. D1.');
 const ownFormation=enumOf(['auto','lineAhead','doubleLine','diamond','echelon','lineAbreast'],'Default auto. Below four ships only lineAhead is available.');
-const landBases={type:'array',maxItems:3,description:'Fixed dispatch. Use recommend_land_bases.landBases. Omitted teams stay idle. An empty array disables air support.',
+const landBases={type:'array',maxItems:3,description:'Fixed dispatch. Reuse returned landBases including assumeResupply or resupplySlots. Omitted teams stay idle. An empty array disables air support.',
   items:object({rid:int(1,3,'Squadron number within this map region.'),mode:int(0,4,'Action code. Targets require sortie (1).'),
-    assumeResupply:bool('Forecast ready, unchanged aircraft at full capacity; does not change observed aircraft or perform resupply.'),
+    assumeResupply:bool('Forecast unchanged ready aircraft at full capacity. Moved base aircraft default to full. Mutually exclusive with resupplySlots.'),
+    resupplySlots:{type:'array',items:int(1,4),maxItems:4,uniqueItems:true,
+      description:'Only these destination slot IDs (1–4) use full capacity. Requires ready, depleted base aircraft. [] keeps observed counts even after swaps. Omit assumeResupply.'},
     targets:{type:'array',maxItems:2,items:str('One node per wave. Repeat a node for concentration.',{pattern:'^[A-Z][0-9]?$'})},
     itemIds:{type:'array',minItems:4,maxItems:4,items:int(0),description:'Four equipment instances in slot order. Omit to keep observed aircraft. 0 denotes an already empty slot.'}},['rid'])};
 const practiceSlots={type:'array',maxItems:6,description:'Position-indexed practice draft. Use null holes. Each ship defaults to pinned at that position. Set pin=false for an automatic choice. A kept equipment slot also pins the ship.',
@@ -83,7 +86,7 @@ const TOOL_DEFS=Object.freeze([
       equipmentOnly:bool('Refit a complete scheme or pinned heldSlots in order. Do not specify trainingShipIds. Only keep flags lock equipment.')},
     ['snapshotId','opponentIndex']),
   tool('query_expeditions','Read requirements, rewards, duration, unlock/completion/running state and reference net hourly income. evaluate_expedition calculates candidate income and identifies reference repair costs.',
-    {snapshotId,missionId:int(1),search:str('Number/name/duration/resource search.'),sort:enumOf(['number','short','long','fuel','ammo','steel','bauxite'],'Default number; resources sort by reference net hourly income.')},['snapshotId']),
+    {snapshotId,missionId:int(1),search:str('Number/name/duration/resource search.'),sort:enumOf(MISSION_SORTS,'Default number. Resources sort by reference net hourly income. development, construction and repair sort by expected items per hour (itemHourly), highest first, unknown last.')},['snapshotId']),
   tool('evaluate_expedition','Evaluate observed fleet (default 2) or an inline scheme: dispatch checks, estimated great-success probability and success/great net rewards after resupply. For combat expeditions income.repair describes a reference damage scenario, not an expected loss; net rows subtract its fuel/steel cost when known. repair.time estimates additional summed dock occupancy, not elapsed time or actual damage. For Southern Area (5-x) support missions 33 (route) and 34 (boss), support reports type and estimated base arrivalPercent; greatSuccess and income are null. supportForecast gives conditional powers and hit estimates where modeled. Does not dispatch.',
     {snapshotId,fleet,missionId:int(1),...source,goal},['snapshotId','missionId']),
   tool('recommend_expedition_fleet','Recommend expedition ships/equipment with independent filters. Unsupplied ships may be recommended; evaluation.eligible remains false and checks identify resupply until they are supplied. Honors the saved expedition borrowing setting: when disabled, use only unequipped inventory and equipment owned by ships in each proposed fleet. Returns success/great goals, checks, probability and net income. Support candidates include supportForecast. For missions 33/34, select a support goal for 5-x (success/great default to shelling). evaluation.support gives the fleet type, target, base arrivalPercent and, for aviation, strikeSlots and aswReady. Combat expedition net income includes the explicitly labeled repair reference, not an observed or expected loss. Additional dock occupancy is a heuristic preference after dispatch and probability goals, not a resource deduction. If no otherwise eligible result exists, closestRecommendation is an explicitly ineligible reference with shortfalls; never treat it as dispatch-ready. Honors manual locks; read-only.',

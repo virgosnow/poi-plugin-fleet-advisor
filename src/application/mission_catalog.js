@@ -3,6 +3,7 @@
 const {normalizeName}=require('../shared/name_matching');
 const {ITEM_ORDERS}=require('./models/expedition_model');
 const INCOME_ORDERS={fuel:'燃料',ammo:'弹药',steel:'钢材',bauxite:'铝土'};
+const MISSION_SORTS=Object.freeze(['number','short','long',...Object.keys(INCOME_ORDERS),...Object.keys(ITEM_ORDERS)]);
 const MISSION_REGIONS={1:'镇守府',2:'南西诸岛',3:'北方',4:'西方',5:'南方',6:'中部',7:'南西'};
 function missionRegion(m,masters={}){
   const world=Number(m.world??masters[m.missionId]?.api_maparea_id);
@@ -47,4 +48,4 @@ function sortMissions(missions,summary,order='number'){
     return difference||a.missionId-b.missionId;
   });
 }
-module.exports={INCOME_ORDERS,MISSION_REGIONS,missionRegion,missionRegions,filterMissions,sortMissions};
+module.exports={INCOME_ORDERS,MISSION_SORTS,MISSION_REGIONS,missionRegion,missionRegions,filterMissions,sortMissions};
