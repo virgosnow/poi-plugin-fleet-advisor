@@ -15,13 +15,13 @@ function carrierFixture(capacities=[20,20,44,10,3]){
   Object.assign(ship,{api_slot:capacities.map(()=>-1),api_onslot:capacities.slice()});
   store.const.$shipTypes[11]={api_equip_type:{6:1,7:1,8:1,9:1,2:1,35:1}};
   for(const [id,type,name,stats] of [[9001,8,'流星改',{api_raig:13,api_tyku:1}],
-    [9002,7,'艦爆',{api_baku:13,api_tyku:1}],[9003,6,'艦戦',{api_tyku:12}],
+    [9002,7,'艦爆',{api_baku:13,api_tyku:1}],[159,6,'艦戦',{api_tyku:12}],
     [9004,9,'彩雲',{api_saku:9}],[9005,35,'熟練艦載機整備員',{api_houg:10}],
     [9006,2,'中口径主砲',{api_houg:8}]]){
     store.const.$equips[id]={api_id:id,api_name:name,api_type:[0,0,type,type],...stats};
   }
   for(const [id,master] of [[101,9001],[102,9001],[103,9001],[104,9001],[105,9001],
-    [201,9002],[202,9002],[301,9003],[302,9003],[303,9003],[401,9004],[501,9005],[601,9006]])
+    [201,9002],[202,9002],[301,159],[302,159],[303,159],[401,9004],[501,9005],[601,9006]])
     store.info.equips[id]={api_id:id,api_slotitem_id:master,api_level:0,api_alv:7};
   return store;
 }
@@ -266,7 +266,7 @@ test('jet scoring separates attack stages and charges whole-sortie steel; no jet
   const store=jetCarrierFixture(),profile={area:'1-1',routeKey:'A>C',examples:[['A','C']],counts:{surface:{maximum:2},air:{maximum:0},asw:{maximum:0},night:{maximum:0}}};
   // Keep this numeric scoring fixture inside the recorded blue-bonus range.
   store.const.$ships[1]={...store.const.$ships[6001],api_id:1,api_ctype:0,api_aftershipid:0};store.info.ships[1].api_ship_id=1;
-  for(const [old,id] of [[9001,8],[9002,7],[9003,6],[9004,9],[9005,35],[9006,2]]){
+  for(const [old,id] of [[9001,8],[9002,7],[159,6],[9004,9],[9005,35],[9006,2]]){
     store.const.$equips[id]={...store.const.$equips[old],api_id:id};
     for(const e of Object.values(store.info.equips))if(e.api_slotitem_id===old)e.api_slotitem_id=id;
   }
@@ -377,7 +377,7 @@ function twoCarrierFixture(){
   const store=carrierFixture();
   store.const.$ships[6002]={...store.const.$ships[6001],api_id:6002,api_name:'Intrepid改'};
   store.info.ships[2]={...store.info.ships[1],api_id:2,api_ship_id:6002,api_slot:[-1,-1,-1,-1,-1],api_onslot:[20,20,44,10,3]};
-  for(const id of [304,305,306])store.info.equips[id]={api_id:id,api_slotitem_id:9003,api_level:0,api_alv:7};
+  for(const id of [304,305,306])store.info.equips[id]={api_id:id,api_slotitem_id:159,api_level:0,api_alv:7};
   const initial={fleet:1,ships:[...scheme(store).ships,{id:2,slots:[-1,-1,-1,-1,-1],ex:-1}]};
   const base=completeCombatLoadout(store,initial,availableEquipment(store),{area:'2-1'});
   return {store,base};
@@ -421,12 +421,12 @@ test('losing one very large strike slot also exceeds the optional supremacy cost
 });
 
 test('optional supremacy requires high-performance fighters and keeps manual strike slots',()=>{
-  const {store,base}=twoCarrierFixture();store.const.$equips[9003].api_tyku=9;
+  const {store,base}=twoCarrierFixture();store.const.$equips[159].api_tyku=9;
   const ref={...reference,enemyAirPower:75,nodes:[{id:'Z',boss:true,enemyAirPower:75}]};
   const fitted=airLoadout(store,base,availableEquipment(store),113,ref);
   assert.equal(healthySupremacy(store,fitted,reading(store,fitted,ref).air,reading(store,fitted,ref).estimate),false);
   fitted.ships.forEach((e,i)=>assert.deepEqual(e.slots.slice(0,3),base.ships[i].slots.slice(0,3)));
-  store.const.$equips[9003].api_tyku=12;
+  store.const.$equips[159].api_tyku=12;
   const stronger={...ref,enemyAirPower:100,nodes:[{id:'Z',boss:true,enemyAirPower:100}]};
   const held=base.ships.map(entry=>({id:entry.id,keep:{0:true,1:true,2:true}}));
   const manual=airLoadout(store,base,availableEquipment(store),150,stronger,'superiority',held);
@@ -466,7 +466,7 @@ test('fleet recommendation applies small-slot protection and can retain healthy 
 
 function fighterBomberFixture(){
   const store=carrierFixture([24,18,3]);
-  store.const.$equips[9003].api_tyku=5;
+  store.const.$equips[159].api_tyku=5;
   store.const.$equips[233]={api_id:233,api_name:'F4U-1D',api_type:[0,0,7,7],api_houg:1,api_baku:7,api_tyku:7,api_saku:1};
   store.info.equips[701]={api_id:701,api_slotitem_id:233,api_level:0,api_alv:7};
   store.info.ships[1].api_slot=[101,201,301];
@@ -476,7 +476,7 @@ function fighterBomberFixture(){
 test('F4U-1D can close an air-power gap while retaining the torpedo, bomber and pure fighter combination',()=>{
   const store=fighterBomberFixture();
   store.const.$ships[6001].api_maxeq[2]=12;store.info.ships[1].api_onslot[2]=12;
-  store.const.$equips[9003].api_tyku=12;
+  store.const.$equips[159].api_tyku=12;
   store.const.$equips[9001].api_tyku=0;store.const.$equips[9002].api_tyku=0;
   const before=JSON.stringify(store);
   const ref={...reference,enemyAirPower:54,nodes:[{id:'Z',boss:true,enemyAirPower:54}]};
@@ -509,7 +509,7 @@ test('fighter-bomber air support is rejected when it only just meets the target 
 });
 
 test('fighter-bombers are not preferred over stronger bombers when their air power is unnecessary',()=>{
-  const store=fighterBomberFixture();store.const.$equips[9003].api_tyku=12;
+  const store=fighterBomberFixture();store.const.$equips[159].api_tyku=12;
   const fitted=airLoadout(store,scheme(store),availableEquipment(store),15,reference);
   assert.equal(fitted.ships[0].slots[1],201);
 });
@@ -729,6 +729,165 @@ test('a lone carrier never sacrifices an attack slot for optional supremacy or c
   const uncertain=airLoadout(store,initial,availableEquipment(store),63,unknown);
   assert.equal(reading(store,uncertain,unknown).estimate.status,'unknown');
   assert.equal(types(store,uncertain.ships[0]).filter(t=>[7,8].includes(t)).length,3);
+});
+
+test('unmet air goal ranks fighters by actual slot contribution, not displayed anti-air',()=>{
+  const store=carrierFixture([24,18,3]);
+  store.const.$equips[22]={api_id:22,api_name:'测试舰战',api_type:[0,0,6,6],api_tyku:10};
+  store.info.equips[301].api_alv=0;
+  store.info.equips[302].api_slotitem_id=22;
+  delete store.info.equips[303];
+  store.info.ships[1].api_slot=[101,201,102];
+  const base=scheme(store),before=JSON.stringify([store,base]);
+  const candidate=id=>({fleet:1,ships:[{id:1,slots:[101,201,id],ex:-1}]});
+  assert(reading(store,candidate(302),reference).air.min>reading(store,candidate(301),reference).air.min,
+    'proficiency reverses the raw anti-air ranking');
+  const held=[{id:1,keep:{0:true,1:true}}];
+  const fitted=airLoadout(store,base,availableEquipment(store),1000,null,'superiority',held);
+  assert.equal(fitted.ships[0].slots[2],302);
+  assert.deepEqual(fitted.ships[0].slots.slice(0,2),[101,201]);
+  assert(reading(store,fitted,reference).air.min<1000,'the impossible goal remains unmet');
+  assert.equal(JSON.stringify([store,base]),before);
+});
+
+test('met air goal upgrades weak fighter without exchanging attack roles or held slots',()=>{
+  const store=carrierFixture([24,18,3]);
+  store.const.$equips[22]={api_id:22,api_name:'测试弱舰战',api_type:[0,0,6,6],api_tyku:4};
+  store.info.equips[301].api_slotitem_id=22;
+  store.info.ships[1].api_slot=[101,201,301];
+  const base=scheme(store),before=JSON.stringify([store,base]);
+  const fit=held=>airLoadout(store,base,availableEquipment(store),1,null,'superiority',held);
+  const improved=fit([]);
+  assert.deepEqual(improved.ships[0].slots.slice(0,2),[101,201]);
+  assert.equal(improved.ships[0].slots[2],302);
+  assert(reading(store,improved,reference).air.min>reading(store,base,reference).air.min);
+  const held=fit([{id:1,keep:{2:true}}]);
+  assert.deepEqual(held.ships[0].slots,[101,201,301]);
+  assert.equal(JSON.stringify([store,base]),before);
+});
+
+test('fighter upgrades respect borrowing scope and do not reuse an occupied instance',()=>{
+  const {equipmentForFleet}=require('../../src/recommendation/loadout/equipment_borrowing');
+  const store=carrierFixture([24,18,3]);
+  store.const.$equips[22]={api_id:22,api_name:'测试弱舰战',api_type:[0,0,6,6],api_tyku:4};
+  store.info.equips[301].api_slotitem_id=22;
+  delete store.info.equips[303];
+  store.info.ships[1].api_slot=[101,201,301];
+  store.info.ships[2].api_slot=[302,-1,-1];
+  const base=scheme(store),before=JSON.stringify([store,base]);
+  const inventory=availableEquipment(store);
+  assert(inventory.some(item=>item.id===302&&item.sourceShipId===2));
+  const scoped=equipmentForFleet(inventory,base.ships,{borrowIdleShips:false,borrowFleetShips:false});
+  const fit=stock=>airLoadout(store,base,stock,1,null,'superiority',[]);
+  assert.equal(fit(scoped).ships[0].slots[2],301);
+  const borrowed=fit(inventory);
+  assert.equal(borrowed.ships[0].slots[2],302);
+  assert.deepEqual(borrowed.ships[0].slots.slice(0,2),[101,201]);
+  const ids=borrowed.ships.flatMap(e=>e.slots.concat(e.ex)).filter(id=>id>0);
+  assert.equal(new Set(ids).size,ids.length);
+  assert.equal(JSON.stringify([store,base]),before);
+});
+
+test('higher fighter air power cannot silently discard valuable reconnaissance',()=>{
+  const store=carrierFixture([24,18,3]);
+  store.const.$equips[22]={api_id:22,api_name:'测试索敌舰战',api_type:[0,0,6,6],api_tyku:4,api_saku:9};
+  store.info.equips[301].api_slotitem_id=22;
+  store.info.ships[1].api_slot=[101,201,301];
+  const base=scheme(store),before=JSON.stringify([store,base]);
+  const stronger={fleet:1,ships:[{id:1,slots:[101,201,302],ex:-1}]};
+  assert(reading(store,stronger,reference).air.min>reading(store,base,reference).air.min);
+  const fitted=airLoadout(store,base,availableEquipment(store),1,null,'superiority',[]);
+  assert.deepEqual(fitted.ships[0].slots,[101,201,301], 'extra air alone does not compensate for lost LoS');
+  assert.equal(JSON.stringify([store,base]),before);
+});
+
+test('equipment recommendation retains a strictly dominating fighter upgrade',()=>{
+  const store=carrierFixture([24,18,3]);
+  store.const.$equips[22]={api_id:22,api_name:'测试弱舰战',api_type:[0,0,6,6],api_tyku:4};
+  store.info.equips[301].api_slotitem_id=22;
+  store.info.ships[1].api_slot=[101,201,301];
+  const base=scheme(store),before=JSON.stringify([store,base]);
+  const held=[{id:1,slots:[101,201,301],keep:{0:true,1:true}}];
+  const result=recommendNormalEquipment(store,{scheme:base,area:'2-1',heldSlots:held});
+  assert.deepEqual(result.scheme.ships[0].slots.slice(0,2),[101,201]);
+  assert([302,303].includes(result.scheme.ships[0].slots[2]),'final recommendation keeps the strictly better fighter');
+  assert.equal(JSON.stringify([store,base]),before);
+});
+
+test('an already allocated fighter cannot also upgrade another slot',()=>{
+  const store=carrierFixture([24,18,3,3]);
+  store.const.$equips[22]={api_id:22,api_name:'测试弱舰战',api_type:[0,0,6,6],api_tyku:4};
+  store.info.equips[301].api_slotitem_id=22;
+  delete store.info.equips[303];
+  store.info.ships[1].api_slot=[101,201,302,301];
+  const base=scheme(store),before=JSON.stringify([store,base]);
+  const fitted=airLoadout(store,base,availableEquipment(store),1,null,'superiority',
+    [{id:1,keep:{0:true,1:true,2:true}}]);
+  assert.deepEqual(fitted.ships[0].slots,[101,201,302,301]);
+  const ids=fitted.ships[0].slots.filter(id=>id>0);
+  assert.equal(new Set(ids).size,ids.length);
+  assert.equal(JSON.stringify([store,base]),before);
+});
+
+// Base stats and IDs: https://wikiwiki.jp/kancolle/試製烈風%20後期型 and
+// https://wikiwiki.jp/kancolle/Fw190T改. Both have AA 10; only Fw has
+// firepower 2 and evasion 2. No modeled blue-bonus rule references either ID.
+function realEqualAAFighters(){
+  const store=carrierFixture([24,18,3]);
+  for(const [id,name,fire,evasion] of [[22,'試製烈風 後期型',0,0],[159,'Fw190T改',2,2]])
+    store.const.$equips[id]={api_id:id,api_name:name,api_type:[3,5,6,6,id===22?13:37],api_tyku:10,api_houg:fire,api_houk:evasion};
+  store.info.equips[301].api_slotitem_id=22;
+  store.info.equips[302].api_slotitem_id=159;
+  delete store.info.equips[303];
+  store.info.ships[1].api_slot=[101,201,301];
+  return store;
+}
+
+test('equal-air real fighters prefer Fw190T改 without sacrificing attackers, locks or borrowing scope',()=>{
+  const {equipmentForFleet}=require('../../src/recommendation/loadout/equipment_borrowing');
+  const store=realEqualAAFighters(),base=scheme(store),before=JSON.stringify([store,base]);
+  const candidate={fleet:1,ships:[{...base.ships[0],slots:[101,201,302]}]};
+  const oldAir=reading(store,base,reference).air,newAir=reading(store,candidate,reference).air;
+  assert.deepEqual([oldAir.min,oldAir.max],[newAir.min,newAir.max]);
+  for(const name of ['combat_bonuses','asw_bonuses']){
+    const rules=require('../../data/'+name+'.json').rules;
+    assert(!rules.some(rule=>Object.entries(rule).some(([key,value])=>
+      /^(ids|requiresId\d*)$/.test(key)&&Array.isArray(value)&&value.some(id=>[22,159].includes(id)))),name);
+  }
+  const fit=(stock,held=[])=>airLoadout(store,base,stock,1,null,'superiority',held);
+  const inventory=availableEquipment(store),fitted=fit(inventory);
+  assert.deepEqual(fitted.ships[0].slots,[101,201,302]);
+  assert.deepEqual(fit(inventory,[{id:1,keep:{2:true}}]).ships[0].slots,[101,201,301]);
+  assert.equal(JSON.stringify([store,base]),before);
+  store.info.ships[2].api_slot=[302,-1,-1];
+  const borrowed=availableEquipment(store);
+  const restricted=equipmentForFleet(borrowed,base.ships,{borrowIdleShips:false,borrowFleetShips:false});
+  assert.deepEqual(fit(restricted).ships[0].slots,[101,201,301]);
+  assert.deepEqual(fit(borrowed).ships[0].slots,[101,201,302]);
+});
+
+test('fighter dominance does not discard actual blue bonuses or unknown models',()=>{
+  const {fighterDominates}=require('../../src/recommendation/loadout/air_fitting');
+  // 零式艦戦52型 (21) and 烈風 一一型 (52) both have AA 6/10;
+  // ID 52 has +1 firepower on ship 156 despite its base firepower 0.
+  const zero={master:{api_id:21,api_type:[0,0,6,6],api_tyku:6,api_houg:0}};
+  const reppu={master:{api_id:52,api_type:[0,0,6,6],api_tyku:10,api_houg:0}};
+  const rule=require('../../data/combat_bonuses.json').rules.find(r=>r.ids?.includes(52)&&r.shipId?.includes(156));
+  assert.equal(rule.firePower,1);
+  // Reverse the raw-stat comparison: a stronger synthetic candidate cannot
+  // dominate a real bonus-bearing aircraft even when air contribution ties.
+  const stronger={master:{...reppu.master,api_id:159,api_houg:2}};
+  assert.equal(fighterDominates(stronger,reppu),false);
+  assert.equal(fighterDominates(reppu,zero),false);
+  assert.equal(fighterDominates({...stronger,master:{...stronger.master,api_id:9999}},zero),false);
+});
+
+test('Fw190T改 extra stats do not justify losing fighter proficiency and air power',()=>{
+  const store=realEqualAAFighters();store.info.equips[302].api_alv=0;
+  const base=scheme(store),candidate={fleet:1,ships:[{...base.ships[0],slots:[101,201,302]}]};
+  assert(reading(store,base,reference).air.min>reading(store,candidate,reference).air.min);
+  const fitted=airLoadout(store,base,availableEquipment(store),1,null,'superiority',[]);
+  assert.deepEqual(fitted.ships[0].slots,[101,201,301]);
 });
 
 test('LoS repair fits at most one automatic Saiun across the fleet even when a second would raise LoS',()=>{

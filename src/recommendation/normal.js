@@ -34,6 +34,7 @@ const {compareRouteDefense,compareRouteDefenseSteps,runAssessmentBatch,safeDefen
 const {mixedBoss,bossAswFits,carrierEscort,escortLane}=require('./loadout/boss_asw');
 const {demandingBoss,armoredRepresentative,continuityFits,expansionFits,compareFixed}=require('./loadout/boss_continuity');
 const {balancedCoverLoadouts}=require('./loadout/carrier_cover');
+const {upgradeAircraft}=require('./loadout/aircraft_upgrades');
 const selectionFilters=require('../config/recommendation_filters');
 const {routeAirReference}=require('../domain/routes/route_air');
 const {aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,oaswCapableNow,schemeOf,shipFamilyKey,stableHash,usableSlots}=require('./context');
@@ -609,6 +610,22 @@ async function recommendNormalFleetParallel(store,args,runBatch,scope=run=>run()
 function ordinaryCombatRoute(option){
   return !option?.resource&&!option?.resourceGoal&&!option?.training&&!sauryFarming.applies(option)&&
     !transportFarming.applies(option)&&!dualTarget.applies(option);
+}
+// Re-evaluate the exact upgraded outfit before comparison. In particular, a
+// higher scout stat can change a branch, even when the air margin improves.
+function refineAircraft(store,base,inventory,heldSlots,option,bases,check,scoreFor=row=>row.scores){
+  const proposal=upgradeAircraft(store,base.scheme,inventory,heldSlots);
+  if(!proposal)return base;
+  const trial=check(proposal);
+  if(!trial||!require('../application/joint_fitting_comparison').preservesRouting(base,trial,option,bases))return base;
+  const before=scoreFor(base),after=scoreFor(trial);
+  if(after.airRankingTier<before.airRankingTier||after.airGoalTier<before.airGoalTier||
+    after.openingAswCount<before.openingAswCount||after.specialAttack.bonus<before.specialAttack.bonus)return base;
+  for(const goal of ['superiority','supremacy']){
+    const previous=before.routeAirEstimate?.margins?.[goal],next=after.routeAirEstimate?.margins?.[goal];
+    if(previous&&(!next||next.min<previous.min||next.max<previous.max))return base;
+  }
+  return trial;
 }
 function fixedSortieConflict(ctx,area,heldSlots=[]){
   const ids=new Set(ctx.fixed);
@@ -1889,6 +1906,18 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           profile=profileForRoute(area,route,routeProfilePaths(route,option));scores=pathScores(recovered,option);
           donorShipIds=recovered.donorShipIds;routeAfterEquipPending=recovered.routeAfterEquipPending;}
       }
+      if(ordinaryCombatRoute(option)&&!option.adaptivePlan&&airGoal!=='ignore'){
+        const before={...item,scheme,route,profile,scores};
+        const stock=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
+        const refined=refineAircraft(store,before,stock,args.heldSlots,option,args.landBases,proposal=>{
+          const trial=evaluateCandidate(proposal.ships.map(s=>ctx.byId.get(s.id)),proposal,'asEquipped');
+          return validFor(trial,option)&&executable(trial)&&(!item.guideSuitable||trial.guideSuitable)?trial:null;
+        },trial=>pathScores(trial,option));
+        if(refined!==before){
+          scheme=refined.scheme;route=refined.route;profile=profileForRoute(area,route,routeProfilePaths(route,option));
+          scores=pathScores(refined,option);donorShipIds=refined.donorShipIds;routeAfterEquipPending=refined.routeAfterEquipPending;
+        }
+      }
       return {rank:i+1,routeKey:item.routeKey,selectedPath:item.selectedPath,pathChance:item.pathChance,
       scheme,route:{...route,fixedArrivalCondition:routes.fixedArrivalCondition(route)},profile,
       ...(item.fishingComparison?{fishingComparison:item.fishingComparison}:{}),
@@ -1916,8 +1945,15 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           if(!validFor(trial,option)||option.adaptivePlan&&!bossVictory.routeBasis(trial,option,goal.destination)||
             hasRedundantCargo(store,trial,option,args.heldSlots,questMatches)||
             !executable(trial)||!yamato&&item.guideSuitable&&!trial.guideSuitable&&
-              !(mixed&&guideReady(policy,area,phase,store,trial.scheme,hulls,trial.route,trial.profile,{verifyOpeners:true}))||
-            !compareCover&&!quests.length&&airGoal==='superiority'&&row.scores.airPriority!=='combat'&&pathScores(trial,option).airRankingTier<row.scores.airRankingTier)trial=null;
+              !(mixed&&guideReady(policy,area,phase,store,trial.scheme,hulls,trial.route,trial.profile,{verifyOpeners:true})))trial=null;
+          if(trial&&!compareCover&&!quests.length&&airGoal==='superiority'&&row.scores.airPriority!=='combat'&&
+            pathScores(trial,option).airRankingTier<row.scores.airRankingTier){
+            // A released fighter can restore the tier before the shortlist
+            // filter. The inner check only validates; it cannot recurse.
+            trial=refineAircraft(store,trial,equipmentForFleet(inventory,hulls,args.automaticFilters),
+              args.heldSlots,option,args.landBases,proposal=>check(proposal,true),value=>pathScores(value,option));
+            if(pathScores(trial,option).airRankingTier<row.scores.airRankingTier)trial=null;
+          }
         }
         if(!compareCover)checked.set(scheme,trial);
         return trial;
@@ -1948,6 +1984,10 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           };
           if(attempt()===false)for(const ship of trial.scheme.ships)attempt(ship.id);
         }
+        // A single-slot swap can free the strongest fighter on another deck.
+        // Resolve that allocation before measuring the finalist on shared seeds.
+        if(ordinaryCombatRoute(option)&&airGoal!=='ignore')
+          trial=refineAircraft(store,trial,stock,args.heldSlots,option,args.landBases,check,row=>pathScores(row,option));
         return {name:fit.name,row:finalRow(trial)};
       }
       function finalRow(trial){
@@ -2585,13 +2625,19 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
     const quests=questRequirements(refitQuestCodes),matches=createQuestChecker(store,quests);
     const active=matches(checked.scheme)?quests:[];
     const goal=target==='boss'?bossVictory.objective(active,area,phase,destination):{rank:'arrival',destination:target};
-    const makeTrial=scheme=>{
+    const checkOutfit=scheme=>{
       if(active.length&&!matches(scheme))return null;
       const trial=evaluate(scheme,true);if(!trial||!preservesCombat(trial))return null;
       if(selectedRoute)return routePlans.fleetRequirementAssessment(trial.route,option).eligible&&
         routePlans.strategyAssessment(trial.route,option)?.eligible!==false?trial:null;
       return trial.evidence?.selectedPath.join('>')===option.nodes.join('>')?trial:null;
     };
+    const refine=row=>refineAircraft(store,row,inventory,heldSlots,selectedRoute,landBases,checkOutfit);
+    const makeTrial=scheme=>{
+      const trial=checkOutfit(scheme);
+      return trial&&refine(trial);
+    };
+    checked=refine(checked);
     // A fixed fleet can already have a complete opening-ASW / torpedo fit.
     // Do not let a higher static air tier erase it before the Boss review.
     if(target==='boss'&&goal&&demandingBoss(checked.profile,destination)&&scheme.ships.every(h=>h.slots?.some(id=>id>0))){
@@ -2613,10 +2659,8 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
         {profile:checked.profile,heldSlots,limit:4});
       for(const proposal of variants){
         if(active.length&&!matches(proposal))continue;
-        const trial=evaluate(proposal,true);
-        if(!trial||selectedRoute&&(!routePlans.fleetRequirementAssessment(trial.route,option).eligible||
-          routePlans.strategyAssessment(trial.route,option)?.eligible===false)||
-          trial.scores.airRankingTier<checked.scores.airRankingTier||
+        const trial=makeTrial(proposal);
+        if(!trial||trial.scores.airRankingTier<checked.scores.airRankingTier||
           !require('../application/joint_fitting_comparison').preservesRouting(checked,trial,option,landBases))continue;
         checked=compareFixed(store,checked,{option,bases:landBases,challenger:trial},goal);
       }

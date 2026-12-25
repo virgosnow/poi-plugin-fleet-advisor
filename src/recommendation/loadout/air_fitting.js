@@ -13,6 +13,7 @@ const {airPower}=require('../../domain/fleet/fleet_metrics');
 const {estimateRouteAirMinimum,routeAirMeets,airContributionKey}=require('../../domain/routes/route_air');
 const {usableSlots}=require('../context');
 const {smallCarrierSlot,carrierUtility,healthySupremacy,affordableSupremacy,supportedAirGoal,jetCutInAllowed,waterFighterSupport}=require('./carrier_policy');
+const {fighterDominates,upgradeAircraft}=require('./aircraft_upgrades');
 function airLoadout(store,scheme,inventory,required,reference,goal,heldSlots,options){
   return perf.withDetails({airGoal:goal||'superiority',airStep:'other'},()=>
     measuredAirLoadout(store,scheme,inventory,required,reference,goal,heldSlots,options));
@@ -242,7 +243,13 @@ function airLoadoutCore(store,scheme,inventory,required,reference,goal='superior
       const old=slots.get(position.shipId)[position.slot];
       if(old>0&&![7,8,57].includes(typeOf(old))||[7,8,57].includes(typeOf(old))&&attackCount(position.shipId)<=1)continue;
       const minimum=Math.min(required,total().min);
-      const item=alternatives(position,utility).find(item=>
+      const item=alternatives(position,utility).sort((a,b)=>{
+        const af=[6,56].includes(Number(a.master.api_type[2])),bf=[6,56].includes(Number(b.master.api_type[2]));
+        if(af!==bf)return af?-1:1;
+        if(!af)return 0;
+        const aa=contribution(position,a.id),bb=contribution(position,b.id);
+        return bb.min-aa.min||bb.max-aa.max||(fighterDominates(b,a)?1:fighterDominates(a,b)?-1:0);
+      }).find(item=>
         (Number(item.master.api_type[2])!==9||!slots.get(position.shipId).some(id=>typeOf(id)===9))&&
         trialPass([[position,item.id]],minimum));
       if(item)replace(position,item.id);
@@ -303,8 +310,11 @@ function airLoadoutCore(store,scheme,inventory,required,reference,goal='superior
         // smaller strike slot first, preserving the largest offensive slots.
         if(!best||candidate.attackLoss<best.attackLoss||candidate.attackLoss===best.attackLoss&&
           (candidate.coverUpgrade<best.coverUpgrade||candidate.coverUpgrade===best.coverUpgrade&&
-          (candidate.attackCapacity<best.attackCapacity||candidate.attackCapacity===best.attackCapacity&&
-            (minGain>best.minGain||minGain===best.minGain&&maxGain>best.maxGain))))best=candidate;
+          (candidate.attackLoss&&candidate.attackCapacity!==best.attackCapacity?candidate.attackCapacity<best.attackCapacity:
+          minGain>best.minGain||minGain===best.minGain&&
+          (maxGain>best.maxGain||maxGain===best.maxGain&&
+          (fighterDominates(candidate.item,best.item)||!fighterDominates(best.item,candidate.item)&&
+            candidate.attackCapacity<best.attackCapacity)))))best=candidate;
       }
     }
     return best;
@@ -483,6 +493,19 @@ function airLoadoutCore(store,scheme,inventory,required,reference,goal='superior
       replace(best.carrier,best.attack.id);
     }
   });
+  // Apply the same allocation used by Boss finalists. Check the entire chain
+  // at once so a released plane is never counted on two ships during a trial.
+  if(total().min>=required)perf.measureDetail('loadout.air.upgrade',{airStep:'upgrade'},()=>{
+    const current={...scheme,ships:scheme.ships.map(e=>({...e,slots:slots.get(e.id),ex:expansion.get(e.id)}))};
+    const improved=upgradeAircraft(store,current,inventory,placementHolds);
+    if(!improved)return;
+    const changes=[];
+    for(const entry of improved.ships)for(const [slot,id] of entry.slots.entries()){
+      if(id!==slots.get(entry.id)[slot])changes.push([positions.find(p=>p.shipId===entry.id&&p.slot===slot),id]);
+    }
+    if(!trialPass(changes)||reference?.status==='known'&&supportedAirGoal(totalAir(),reference,goal)&&!trialSupported(changes))return;
+    for(const [p,id] of changes)replace(p,id);
+  });
   const entries=scheme.ships.map(entry=>{
     const current=entry.slots||usableSlots(store,entry.id),next=slots.get(entry.id);
     return next.some((id,i)=>id!==current[i])?{...entry,slots:next}:{...entry};
@@ -564,4 +587,4 @@ function selectAirPair(pairs,accept){
   }
   return best;
 }
-module.exports={airLoadout,selectAirPair};
+module.exports={airLoadout,selectAirPair,fighterDominates};
