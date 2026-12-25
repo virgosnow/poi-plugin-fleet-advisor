@@ -5,10 +5,9 @@ const balloon=require('../../domain/combat/balloon');
 // Keep the full mechanics data available to other consumers; this policy only
 // selects the badges that make sense in each player-facing context.
 const PRACTICE_EXCLUDED=new Set(['ground','smoke','special-shelling','special-night','special-submarine']);
-const MORALE_VISIBLE=new Set(['morale','morale-tired','morale-red']);
 function selectBadges(kind,badges){
   const visible=(badges||[]).filter(badge=>{
-    if(badge.key==='expedition-morale')return MORALE_VISIBLE.has(badge.category);
+    if(badge.key==='expedition-morale')return true;
     if(kind==='expedition')return badge.key==='speed'||badge.key==='balloon'||badge.key.startsWith('expedition-');
     if(kind==='normal'||kind==='practice'){
       if(badge.key.startsWith('expedition-'))return false;

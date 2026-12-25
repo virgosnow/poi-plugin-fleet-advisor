@@ -3351,9 +3351,9 @@ test('expedition badge icons retain a single sparkle and cover morale, transport
   assert.match(income.props['data-tooltip'],/\n\n装备加成：\+5%/);assert.equal(income.props['data-category'],'income');assert.equal(findIcon(income).props['data-equipment-icon'],20);
   const row=h.find(tree,n=>n.props.className==='paa-wb-mechanisms');assert(row.children.includes(income));assert(row.children.some(n=>n.props?.['data-mechanism']==='expedition-drums'));
   store.info.ships[1].api_cond=49;tree=h.render();morale=h.find(tree,n=>n.props['data-mechanism']==='expedition-morale');
-  assert.equal(morale,undefined,'normal morale is omitted');
+  assert(morale.children.includes('士气 49'));assert.equal(morale.props['data-state'],'ready');
   store.info.ships[1].api_cond=null;tree=h.render();morale=h.find(tree,n=>n.props['data-mechanism']==='expedition-morale');
-  assert.equal(morale,undefined,'unknown morale is omitted');assert.equal(h.calls.fleet+h.calls.equipment,0);
+  assert(morale.children.includes('士气'));assert.equal(morale.props['data-state'],'unknown');assert.equal(h.calls.fleet+h.calls.equipment,0);
 });
 
 test('sortie and expedition drafts show one shared morale badge including preselected ships',()=>{
@@ -3363,6 +3363,11 @@ test('sortie and expedition drafts show one shared morale badge including presel
     const badges=[];const visit=node=>{if(!node||typeof node!=='object')return;if(node.props?.['data-mechanism']==='expedition-morale')badges.push(node);(node.children||[]).forEach(visit);};
     visit(h.render());assert.equal(badges.length,2,kind);assert(badges[0].children.includes('红脸 19'));assert(badges[1].children.includes('疲劳 35'));
     for(const badge of badges){assert.equal(badge.props['data-tooltip-fast'],true);assert.match(badge.props['data-tooltip'],/士气：/);}
+    h.store.info.ships[1].api_cond=49;delete h.store.info.ships[2].api_cond;
+    h.set('slots',[...h.get('slots')]);
+    badges.length=0;visit(h.render());assert.equal(badges.length,2,kind);
+    assert(badges[0].children.includes('士气 49'));assert(badges[1].children.includes('士气'));
+    assert.equal(badges[1].props['data-state'],'unknown');
   }
 });
 

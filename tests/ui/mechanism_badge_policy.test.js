@@ -14,8 +14,10 @@ test('each page selects relevant mechanics and keeps speed when no other badge a
   assert.deepEqual(keys('practice'),['speed','asw','balloon','jet-assault','night']);
   for(const kind of ['current','normal','expedition','practice']){
     assert.deepEqual(selectBadges(kind,[]).map(b=>b.key),['speed']);
-    for(const value of [0,19,20,39,50,100])assert(selectBadges(kind,[E.moraleBadge(value)]).some(b=>b.key==='expedition-morale'),`${kind}: ${value}`);
-    for(const value of [40,49,null,undefined])assert(!selectBadges(kind,[E.moraleBadge(value)]).some(b=>b.key==='expedition-morale'),`${kind}: ${value}`);
+    for(const value of [0,19,20,39,40,49,50,100,null,undefined]){
+      const morale=E.moraleBadge(value),selected=selectBadges(kind,[morale]).filter(b=>b.key==='expedition-morale');
+      assert.deepEqual(selected,[morale],`${kind}: ${value}`);
+    }
   }
 });
 

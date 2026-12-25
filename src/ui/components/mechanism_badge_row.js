@@ -1,17 +1,26 @@
 'use strict';
 const {t}=require('../../shared/i18n');
 
-// Preserve badge order. Reserve room for the overflow control before deciding
-// how many compact badges can remain visible.
+// Match flex-wrap in source order, including the gap only within a line.
+// Measure both formats once; never toggle the live badges to count rows.
 function fit(width,full,compact,gap,more){
-  const size=items=>items.reduce((a,b)=>a+b,0)+Math.max(0,items.length-1)*gap;
-  if(size(full)<=width+0.5)return {compact:false,visible:full.length};
-  if(size(compact)<=width+0.5)return {compact:true,visible:compact.length};
-  let used=0,visible=0;
-  for(let i=0;i<compact.length;i++){
-    const next=used+(visible?gap:0)+compact[i];
-    if(next+gap+more>width+0.5)break;
-    used=next;visible++;
+  function fits(items,count,extra=0){
+    let used=0,lines=1;
+    for(let i=0;i<count+Number(extra>0);i++){
+      const size=i<count?items[i]:extra;
+      if(size>width)return false;
+      if(used&&used+gap+size>width){
+        if(++lines>2)return false;
+        used=0;
+      }
+      used+=(used?gap:0)+size;
+    }
+    return true;
+  }
+  if(fits(full,full.length))return {compact:false,visible:full.length};
+  let visible=compact.length;
+  if(!fits(compact,visible)){
+    do{visible--;}while(visible>0&&!fits(compact,visible,more));
   }
   return {compact:true,visible};
 }
@@ -36,13 +45,14 @@ module.exports=React=>{
       if(!row||!one||!two||!control)return;
       const win=row.ownerDocument.defaultView;
       const update=()=>{
-        const width=row.clientWidth;if(!width)return;
+        const width=row.getBoundingClientRect().width;if(!width)return;
         const widths=node=>[...node.children].map(child=>child.getBoundingClientRect().width);
-        const gap=parseFloat(win.getComputedStyle(row).columnGap)||0;
+        const gap=parseFloat(win.getComputedStyle(one).columnGap)||0;
         const next=fit(width,widths(one),widths(two),gap,control.getBoundingClientRect().width);
         setLayout(old=>old.compact===next.compact&&old.visible===next.visible?old:next);
       };
-      update();const observer=win.ResizeObserver?new win.ResizeObserver(update):null;observer?.observe(row);
+      update();const observer=win.ResizeObserver?new win.ResizeObserver(update):null;
+      for(const node of [row,one,two,control])observer?.observe(node);
       win.addEventListener('resize',update);return()=>{observer?.disconnect();win.removeEventListener('resize',update);};
     },[signature]);
     effect(()=>{

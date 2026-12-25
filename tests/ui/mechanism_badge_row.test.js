@@ -5,9 +5,19 @@ test('badge fitting preserves order and reserves space for the actual overflow c
   const full=[80,80,80,80],compact=[24,24,24,24];
   assert.deepEqual(fit(332,full,compact,4,30),{compact:false,visible:4});
   assert.deepEqual(fit(140,full,compact,4,30),{compact:true,visible:4});
-  assert.deepEqual(fit(90,full,compact,4,30),{compact:true,visible:2});
-  assert.deepEqual(fit(30,full,compact,4,30),{compact:true,visible:0});
+  assert.deepEqual(fit(164,full,compact,4,30),{compact:false,visible:4});
+  assert.deepEqual(fit(163.75,full,compact,4,30),{compact:true,visible:4});
+  assert.deepEqual(fit(90,full,compact,4,30),{compact:true,visible:4});
+  assert.deepEqual(fit(50,full,compact,4,30),{compact:true,visible:1});
+  assert.deepEqual(fit(30,full,compact,4,30),{compact:true,visible:1});
   assert.deepEqual(fit(500,[],[],4,30),{compact:false,visible:0});
+});
+test('two rows use full labels, then all icons, then a count in the last track',()=>{
+  assert.deepEqual(fit(358,[55,60,72,70,71,69,50],Array(7).fill(26),4,30),{compact:false,visible:7});
+  assert.deepEqual(fit(238,Array(10).fill(60),Array(10).fill(26),4,30),{compact:true,visible:10});
+  assert.deepEqual(fit(193,Array(22).fill(55),Array(22).fill(26),4,30),{compact:true,visible:11});
+  assert.deepEqual(fit(100,[60,60,60],Array(3).fill(24),4,30),{compact:true,visible:3});
+  assert.deepEqual(fit(190,[191],[28],4,30),{compact:true,visible:1});
 });
 test('mechanism badges request the fast equipment-style tooltip timing',()=>{
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()})};

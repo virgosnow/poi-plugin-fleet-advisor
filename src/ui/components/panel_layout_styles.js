@@ -402,9 +402,9 @@ module.exports=`
 /* All six positions share one height, based on the available fleet area.
    Equipment lists scroll only when their bounded card cannot fit them. */
 .paa .paa-workbench[data-kind] .paa-wb-ships {
-  /* Compact heading, badges, margins and border, then room for three rows. */
-  --paa-slot-min:18px;
-  --paa-ship-card-min:calc(58px + 2 * var(--paa-ship-card-inset,10px) + var(--paa-min-slot-rows,3) * var(--paa-slot-min));
+  /* 30px heading + 43px badges + 7px gaps, then up to six 13px slots. */
+  --paa-slot-min:13px;
+  --paa-ship-card-min:calc(94px + max(3,var(--paa-fleet-gear-rows,2)) * var(--paa-slot-min));
   --paa-ship-card-max:300px;
   /* The nearest query container is the card area, not the whole workbench.
      Keep this outside width queries so narrow right columns still fill it. */
@@ -431,11 +431,9 @@ module.exports=`
 .paa-wb-ships:has(>.paa-wb-ship>.paa-wb-gears>:nth-child(4)) { --paa-fleet-gear-rows:4 }
 .paa-wb-ships:has(>.paa-wb-ship>.paa-wb-gears>:nth-child(5)) { --paa-fleet-gear-rows:5 }
 .paa-wb-ships:has(>.paa-wb-ship>.paa-wb-gears>:nth-child(6)) { --paa-fleet-gear-rows:6 }
-/* Two narrow columns would leave no room for names beside aircraft counts.
-   Reserve one compact row per slot and let the fleet scroll as a whole. */
-@container paa-cards (max-width:500px) {
-  .paa-wb-ships { --paa-min-slot-rows:max(3,var(--paa-fleet-gear-rows,2)) }
-}
+/* The six-slot minimum is 172px. Keep equipment in one column even when
+   this grid is short; the fleet, not the individual equipment list, scrolls. */
+.paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship { --paa-ship-card-inset:6px }
 .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship:where(:not(:has(.paa-fleet-portrait-toggle[aria-expanded=true])))>.paa-wb-gears {
   flex:1 1 0;max-height:none;align-content:start;container:paa-gear-list / size;
   /* Tighten the shared pitch first, then fill down into a second column. */
@@ -618,7 +616,7 @@ module.exports=`
 /* Keep the heading, mechanisms, and equipment equally separated in every card. */
 .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship>.paa-wb-mechanisms,
 .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship>.paa-wb-gears { margin-top:6px }
-/* Leave room for six 18px slots even when restoring the taller heading and badges. */
+/* Reserve the second badge line before restoring a taller heading. */
 @container paa-ship-card (max-height:188px) {
   .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-ship-head { grid-template-rows:30px;min-height:30px }
   .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-ship-head>.paa-wb-portrait { height:30px }
@@ -634,21 +632,21 @@ module.exports=`
     .paa[data-narrow-pane=fleet] .paa-workbench[data-kind] .paa-wb-right { padding-block:4px }
   }
 }
-.paa .paa-wb-ships .paa-wb-mechanisms { position:relative;min-width:0;flex-wrap:nowrap }
-.paa .paa-mechanism-visible,.paa .paa-mechanism-measure-row { display:flex;align-items:flex-start;gap:4px;min-width:0;white-space:nowrap }
-.paa .paa-mechanism-visible { overflow:hidden }
-.paa .paa-mechanism-visible>.paa-wb-mechanism,.paa .paa-mechanism-measure-row>.paa-wb-mechanism { flex:none;white-space:nowrap }
+.paa .paa-wb-ships .paa-wb-mechanisms { position:relative;min-width:0;align-self:stretch;flex-wrap:nowrap }
+.paa .paa-mechanism-visible,.paa .paa-mechanism-measure-row { display:flex;align-items:flex-start;gap:3px 4px;min-width:0;white-space:nowrap }
+.paa .paa-mechanism-visible { width:100%;flex-wrap:wrap;align-content:flex-start;max-height:43px;overflow:hidden }
+.paa .paa-mechanism-visible>.paa-wb-mechanism,.paa .paa-mechanism-measure-row>.paa-wb-mechanism { flex:none;white-space:nowrap;box-sizing:border-box;height:20px;line-height:14px }
 .paa .paa-mechanism-measure { position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;width:max-content }
-.paa .paa-mechanism-short { display:none }
-.paa .paa-mechanism-compact .paa-mechanism-label { display:none }
+.paa .paa-mechanism-measure-row { width:max-content }
+.paa .paa-mechanism-short,.paa .paa-mechanism-compact .paa-mechanism-label { display:none }
 .paa .paa-mechanism-compact .paa-mechanism-short { display:inline }
-.paa .paa-mechanism-more { flex:none;min-width:0;min-height:20px;padding:2px 2px;border:1px solid var(--paa-line);border-radius:4px;background:var(--paa-soft);color:var(--paa-text);font-size:9px;line-height:1.35;cursor:pointer }
+.paa .paa-mechanism-more { display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;min-width:24px;height:20px;min-height:0;padding:0 4px;border:1px solid var(--paa-line);border-radius:4px;background:var(--paa-soft);color:var(--paa-text);font-size:10px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1;cursor:pointer }
 .paa .paa-mechanism-popover { position:fixed;inset:auto;margin:0;display:flex;flex-wrap:wrap;align-content:start;gap:5px;max-width:min(380px,calc(100vw - 16px));max-height:min(300px,calc(100vh - 16px));overflow:auto;padding:8px;border:1px solid var(--paa-line);border-radius:6px;background:var(--paa-card);color:var(--paa-text);box-shadow:0 4px 16px #0006;z-index:10000 }
 /* Keep each control inside its track, including locked expansion slots. */
 @container paa-gear-list (min-height:0px) {
   .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-gears>.paa-wb-gear {
     min-width:0;min-height:0;padding-block:0;line-height:1.15;
-    --paa-slot-icon:clamp(16px,100cqh / var(--paa-fleet-gear-rows,2) - 2px,var(--paa-ship-gear-icon,20px));
+    --paa-slot-icon:clamp(12px,100cqh / var(--paa-fleet-gear-rows,2) - 1px,var(--paa-ship-gear-icon,20px));
   }
   .paa .paa-workbench .paa-wb-ships .paa-wb-gear :is(.paa-equipment-icon,.paa-wb-gear-empty) {
     width:var(--paa-slot-icon);height:var(--paa-slot-icon);flex-basis:var(--paa-slot-icon);
@@ -658,6 +656,16 @@ module.exports=`
 @container paa-gear-list (max-width:280px) {
   .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-gear { gap:2px;padding-inline:1px;font-size:11px }
   .paa .paa-workbench .paa-wb-ships .paa-wb-slot-label { width:10px }
+}
+
+@container paa-gear-list (max-height:108px) {
+  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-gears>.paa-wb-gear {
+    gap:4px;padding-inline:1px;border-block-width:0;font-size:10px;line-height:12px;
+  }
+  .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-gears>.paa-wb-gear:nth-child(even):not(:hover):not(.kept):not(.changed) {
+    background:color-mix(in srgb,var(--paa-muted) 7%,transparent);
+  }
+  .paa .paa-wb-ships .paa-wb-gear :is(.paa-wb-aircraft-count,.paa-wb-slot-label,.paa-wb-kept) { font-size:9px;line-height:12px }
 }
 
 /* Keep the original triggers in view when a neighboring result expands. */

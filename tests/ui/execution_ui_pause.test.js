@@ -401,9 +401,12 @@ test('normal draft updates morale in port while keeping its draft and defers cha
   const h=harness(t,require('../../src/ui/workbench/workbench'),{getStore:()=>store,getController:()=>service});
   h.render({kind:'normal',busy:false,hidden:false});h.set('slots',[W.entry(store,1),null,null,null,null,null]);h.render();h.flushChecks();
   const draft=h.get('slots'),poll=()=>{const timer=h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));assert(timer);timer.fn();h.render();};
-  assert(!find(h.tree,n=>n.props['data-mechanism']==='expedition-morale'));store.info.ships[1].api_cond=39;poll();assert(text(h.tree).includes('疲劳 39'));
+  assert(text(h.tree).includes('士气 49'));store.info.ships[1].api_cond=39;poll();assert(text(h.tree).includes('疲劳 39'));
   store.sortie={sortieStatus:[1]};store.info.ships[1].api_cond=19;poll();assert(text(h.tree).includes('疲劳 39'));
   store.sortie.sortieStatus=[];poll();assert(text(h.tree).includes('红脸 19'));assert.equal(h.get('slots'),draft);assert.equal(h.flushChecks(),0);
+  delete store.info.ships[1].api_cond;poll();
+  assert.equal(find(h.tree,n=>n.props['data-mechanism']==='expedition-morale').props['data-state'],'unknown');
+  assert.equal(h.get('slots'),draft);assert.equal(h.flushChecks(),0);
 });
 
 test('resuming a retained normal draft refreshes visible changes without repeating the search or route inspection',t=>{
