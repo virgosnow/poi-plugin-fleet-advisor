@@ -24,6 +24,12 @@ test('current fleet observes real equipment and combines combat and expedition b
   const next=F.inspect(s,1);assert.equal(next.ships[0].health,'完好');assert.equal(next.expedition.sparkled,0);assert.equal(next.expedition.drums,0);assert.equal(next.bonusPercent,0);
   assert(!next.ships[0].badges.some(b=>b.key==='expedition-income'));assert.equal(next.ships[0].equipment.length,2);
 });
+test('current fleet identifies the balloon on observed equipment and drops the badge after removal',()=>{
+  const s=store();s.const.$equips[513]={api_id:513,api_name:'阻塞気球',api_type:[0,0,54,55]};
+  s.info.equips[104]={api_id:104,api_slotitem_id:513};s.info.ships[1].api_slot_ex=104;
+  assert.equal(F.inspect(s,1).ships[0].badges.filter(b=>b.key==='balloon').length,1);
+  s.info.ships[1].api_slot_ex=-1;assert(!F.inspect(s,1).ships[0].badges.some(b=>b.key==='balloon'));
+});
 test('status keeps missing fields unknown and empty fleets empty; expedition countdown never invents completion',()=>{
   const s=store();delete s.info.ships[1].api_fuel;delete s.info.ships[1].api_lucky;
   const r=F.inspect(s,1);assert.equal(r.ships[0].fuel.current,null);assert.equal(r.ships[0].stats.find(x=>x.label==='运').value,null);

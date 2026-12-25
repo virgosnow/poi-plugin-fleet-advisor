@@ -14,6 +14,7 @@ const {nightAircraftKind,nightAviation,carrierNightCutIn}=require('./ship_mechan
 const nightCombat=require('./night_cutin');
 const practiceNightContact=require('./practice_night_contact');
 const landBase=require('./land_base');
+const balloons=require('./balloon');
 const enemyDay=require('./enemy_air_combat');
 const enemyNight=require('./enemy_night_combat');
 const enemyPlanes=require('./enemy_land_air');
@@ -177,6 +178,13 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
   if(escort.length&&kind!=='battle')return {status:'unknown',reasons:['此敌联合战斗类型尚未建模']};
   const combined=escort.length>0,mainCount=enemies.length;
   const allies=friendly.map(friendlyActor),foes=[...enemies,...escort].map((e,i)=>enemyActor(e,i,kind,enemyAir?.[i],combined)),reasons=new Set(),blockingReasons=new Set();
+  const balloon=balloons.reading(area,nodeId,kind,projected);
+  if(balloon.ships&&balloon.status==='active'){
+    reasons.add(`阻塞气球：${Math.min(3,balloon.ships)} 艘装备舰，昼炮及航空战上限后 ×${balloon.multiplier.toFixed(2)}`);
+    reasons.add('阻塞气球对敌方航空命中的影响及喷式强袭效果未确认，未计入');
+  }else if(balloon.ships&&balloon.status==='unknown')reasons.add('阻塞气球在本节点是否生效待确认，未计入倍率');
+  if(foes.some(foe=>foe?.master?.equipment?.some(item=>/阻塞気球/.test(item.name||''))))
+    reasons.add('敌方阻塞气球倍率与航空命中影响未量化，未计入');
   const block=(code,message)=>{blockingReasons.add(code);reasons.add(message);};
   if(allies.some(s=>!s)||foes.some(s=>!s))return {status:'unknown',reasons:['舰娘或敌舰耐久、装甲、攻击资料不足']};
   // Range affects the first shelling round, not air-only or opening-night
@@ -304,7 +312,7 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
       reasons.add('特殊炮击夜战攻击力待确认');
   }
   return {status:reasons.size?'partial':'estimated',kind,allies,foes,combined,mainCount,includeNight:!!includeNight,
-    enemyMain:foes.slice(0,mainCount),enemyEscort:foes.slice(mainCount),ownFormation:own,enemyFormation:enemy,special:specialEnabled?special:null,area,nodeId,
+    enemyMain:foes.slice(0,mainCount),enemyEscort:foes.slice(mainCount),ownFormation:own,enemyFormation:enemy,special:specialEnabled?special:null,area,nodeId,balloon,
     ownAir,ownAirSecond,enemyAir,ownSpotting,hitModel,reasons:[...reasons],blockingReasonCodes:[...blockingReasons],assumptions:['按出击前补给及当前耐久',
       ...(!ownFormation?[`己方阵形尚未选择，按${own==='lineAbreast'?'单横':'单纵'}阵参考`]:[]),
       `未计支援、基地航空队${specialEnabled?'':'、特殊炮击'}；弹着观测仅在提供对应昼战条件时判定`,
@@ -615,7 +623,9 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
       const critical=prepared.hitModel==='route'&&roll<critModel.chance(phase,hit,proficiency.rateBonus,
         isAsw&&!prepared.combined?(attacker.side==='own'?attacker.asw?.mode:attacker.enemyAsw?.mode):undefined);
       const modifier=attacker.side==='own'?(ammoByShip?.[attacker.index]??ammo):1;
-      const before=defenderHp[target.i],value=hitDamage(critical?Math.floor(spec.power*1.5*(1+proficiency.damageBonus)):spec.power,target.s,rng,modifier,isAsw,isAsw?(attacker.asw?.penetration||0):0,before);
+      const balloonPower=attacker.side==='own'&&prepared.balloon?.status==='active'&&
+        (phase==='shelling'||phase==='air'&&stage==='air')?balloons.postCap(spec.power,prepared.balloon.multiplier):spec.power;
+      const before=defenderHp[target.i],value=hitDamage(critical?Math.floor(balloonPower*1.5*(1+proficiency.damageBonus)):balloonPower,target.s,rng,modifier,isAsw,isAsw?(attacker.asw?.penetration||0):0,before);
       defenderHp[target.i]=applyDamage(target.s,before,value,rng,target.s.side==='own'?conditions?.[target.i]:undefined);
       if(record!==undefined)damageByEnemy[record]+=before-defenderHp[target.i];
       if(attacker.side==='own'){
@@ -728,7 +738,8 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
       const enemySlots=prepared.ownJet?prepared.landBase.enemySlots?.filter(slot=>ehp[slot.shipIndex]>0):prepared.landBase.enemySlots;
       const result=landBase.simulateWaves(prepared.landBase.waves,prepared.landBase.enemyAirPower,enemy,ehp,rng,
         {hitDamage,applyDamage,trace,state:landBaseState,enemySlots,antiAir:prepared.landBase.antiAir,
-          referenceCritical:prepared.hitModel==='route',combined:prepared.combined});
+          referenceCritical:prepared.hitModel==='route',combined:prepared.combined,
+          balloonMultiplier:prepared.balloon?.status==='active'?prepared.balloon.multiplier:1});
       enemyAircraftRatio=result.remainingRatio;
       for(const slot of result.enemySlots||[])if(Number.isInteger(slot.shipIndex)&&Number.isInteger(slot.slotIndex))
         enemyPlaneSlots.set(`${slot.shipIndex}:${slot.slotIndex}`,slot.count);

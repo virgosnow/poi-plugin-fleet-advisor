@@ -115,6 +115,17 @@ test('critical multiplier is applied after target and other post-cap modifiers',
   assert.equal(land.surfacePower(slot,18,1,false,{combined:true,bossMultiplier:1.7,criticalHit:true}),
     Math.floor(65*1.8*1.1*1.7*1.5*(1+proficiency)));
 });
+test('balloon multiplier affects post-cap land-base surface attacks, not ASW',()=>{
+  const slot={itemId:1,slotId:1,count:18,type:47,aa:0,proficiency:[0,0],torpedo:10,fire:10,asw:9,stars:0,rank:0};
+  const read=(foe,multiplier)=>{const powers=[];
+    land.simulateWaves([{rid:1,slots:[slot],reconMultiplier:1}],0,[foe],[10000],()=>0,
+      {balloonMultiplier:multiplier,hitDamage:power=>(powers.push(power),power),applyDamage:(_t,hp,damage)=>hp-damage});
+    return powers[0];};
+  const surface={id:1501,installation:false,submarine:false,armor:0};
+  const sub={id:1501,installation:false,submarine:true,armor:0};
+  assert(read(surface,1.06)>read(surface,1));
+  assert.equal(read(sub,1.06),read(sub,1));
+});
 test('waves use the specific scout attack bonus even when air bonuses match',()=>{
   const bomber={itemId:101,slotId:1,count:18,type:47,aa:0,proficiency:[0,0],torpedo:10,fire:0,asw:0,stars:0};
   const recon={itemId:102,slotId:2,count:4,type:49,masterId:480,aa:0,proficiency:[0,0],stars:0};

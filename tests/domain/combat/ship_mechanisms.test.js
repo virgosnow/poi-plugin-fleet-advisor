@@ -17,6 +17,19 @@ function setup(name='测试舰',type=2){
   return {store,draft,equip,read,worn};
 }
 
+test('balloon badge follows the drafted normal and expansion slots and appears once per ship',()=>{
+  const f=setup(),first=f.equip('阻塞気球',54),second=f.equip('阻塞気球',54);
+  f.store.const.$equips[513]={api_id:513,api_name:'阻塞気球',api_type:[0,0,54,55]};
+  for(const id of [first,second])f.store.info.equips[id].api_slotitem_id=513;
+  assert.equal(f.read('balloon'),undefined);
+  f.draft.slots[0]=first;f.worn();
+  let badge=f.read('balloon');assert.equal(badge.label,'气球');assert.match(badge.detail,/特定节点/);
+  f.draft.ex=second;assert.equal(fleetMechanisms(f.store,[f.draft]).get(1).filter(b=>b.key==='balloon').length,1);
+  f.draft.slots[0]=-1;assert(f.read('balloon'),'expansion slot is included');
+  f.draft.ex=-1;assert.equal(f.read('balloon'),undefined,'draft removal overrides observed equipment');
+  f.draft.slots[0]=first;assert(fleetMechanisms(f.store,[f.draft],null,null,{practice:true}).get(1).some(b=>b.key==='balloon'));
+});
+
 test('fishing support follows the current hull form, verified equipment and large light improvement',()=>{
   const {fishingBadge}=require('../../../src/domain/routes/saury_support');
   const read=(name,type,gear=[])=>fishingBadge({master:{api_name:name,api_stype:type},items:gear.map(([id,stars])=>({

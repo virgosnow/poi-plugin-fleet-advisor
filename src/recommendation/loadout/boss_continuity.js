@@ -128,7 +128,7 @@ function compareFixed(store,base,options,goal){
   const decks=cleared?require('./cleared_cover').clearedCover(store,base,options):[];
   const guns=options.challenger?[]:expansionFits(store,base,options);
   const demanding=demandingBoss(base.profile,goal.destination);
-  if(!cover.length&&!decks.length&&!guns.length&&!demanding)return base;
+  if(!cover.length&&!decks.length&&!guns.length&&!demanding&&!options.challenger)return base;
   const basis=routeBasis(base,option,goal.destination);
   if(!basis||basis.paths.length>4)return base;
   const fits=cover.length?cover.concat(guns):options.challenger?[{row:options.challenger}]:

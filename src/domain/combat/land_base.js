@@ -25,7 +25,7 @@ function reconAttackMultiplier(slots){
   }
   return multiplier;
 }
-function surfacePower(slot,count,recon=1,installation=false,{combined=false,bossMultiplier=1,criticalHit=false}={}){
+function surfacePower(slot,count,recon=1,installation=false,{combined=false,bossMultiplier=1,criticalHit=false,balloonMultiplier=1}={}){
   const type=slot.type,land=type===47,heavy=type===53;
   const stat=installation?(type===8?0:slot.fire):[8,47,53].includes(type)?slot.torpedo:slot.fire;
   if(!finite(stat)||!finite(count)||!count)return 0;
@@ -34,7 +34,7 @@ function surfacePower(slot,count,recon=1,installation=false,{combined=false,boss
   const capped=raw>220?220+Math.sqrt(raw-220):raw;
   const proficiency=critical.plane(slot.rank).damageBonus;
   const base=Math.floor(capped)*(land?1.8:1)*(combined?1.1:1)*bossMultiplier;
-  return Math.floor(base*(criticalHit?1.5*(1+proficiency):1));
+  return Math.floor(base*balloonMultiplier*(criticalHit?1.5*(1+proficiency):1));
 }
 const slotId=s=>s?.itemId==null&&s?.api_slotid==null?NaN:Number(s.itemId??s.api_slotid);
 const unique=list=>[...new Set(list)];
@@ -139,7 +139,7 @@ function prepare(store,bases,{area,nodeId,nodeKind,enemyAirPower}={}){
   return {status:waves.length?'partial':'unknown',waves,reasons:unique(reasons),enemyAirPower};
 }
 const {stateFor,resolveWave}=enemyModel;
-function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace,state,enemySlots,antiAir,referenceCritical=false,combined=foes.length>6}={}){
+function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace,state,enemySlots,antiAir,referenceCritical=false,combined=foes.length>6,balloonMultiplier=1}={}){
   if(!waves?.length||!finite(enemyPower))return {enemyPower,remainingRatio:1};
   const counts=state?.counts||(state?(state.counts={}):{}),initial=new Map(),losses=new Map();
   const baseKey=(wave,slot)=>`${wave.rid}:${slot.slotId}:${slot.itemId}`;
@@ -205,7 +205,7 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
       }else{
         const bossMultiplier=targetModifiers.sample(target.foe.id,target.foe.installation,rng);
         power=surfacePower(slot,aircraft,wave.reconAttackMultiplier??reconAttackMultiplier(wave.slots),target.foe.installation,
-          {combined,bossMultiplier,criticalHit});
+          {combined,bossMultiplier,criticalHit,balloonMultiplier});
       }
       if(Array.isArray(trace))trace.push({stage:'landBase',phase:isAsw?'asw':'air',side:'own',base:wave.rid,slot:slot.slotId,target:target.i});
       if(hitRoll>=.75||!finite(power))continue;

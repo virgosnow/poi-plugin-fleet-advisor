@@ -6,17 +6,26 @@ const fixture=require('../helpers/workbench_fixture');
 const W=require('../../src/ui/workbench/workbench_model');
 
 test('each page selects relevant mechanics and keeps speed when no other badge applies',()=>{
-  const badges=['speed','asw','ground','smoke','special-shelling','special-night','special-submarine','jet-assault','night','expedition-drums','expedition-income'].map(key=>({key}));
+  const badges=['speed','asw','ground','smoke','balloon','special-shelling','special-night','special-submarine','jet-assault','night','expedition-drums','expedition-income'].map(key=>({key}));
   const keys=kind=>selectBadges(kind,badges).map(b=>b.key);
   assert.deepEqual(keys('current'),badges.map(b=>b.key));
-  assert.deepEqual(keys('normal'),['speed','asw','ground','smoke','special-shelling','special-night','special-submarine','jet-assault','night']);
-  assert.deepEqual(keys('expedition'),['speed','expedition-drums','expedition-income']);
-  assert.deepEqual(keys('practice'),['speed','asw','jet-assault','night']);
+  assert.deepEqual(keys('normal'),['speed','asw','ground','smoke','balloon','special-shelling','special-night','special-submarine','jet-assault','night']);
+  assert.deepEqual(keys('expedition'),['speed','balloon','expedition-drums','expedition-income']);
+  assert.deepEqual(keys('practice'),['speed','asw','balloon','jet-assault','night']);
   for(const kind of ['current','normal','expedition','practice']){
     assert.deepEqual(selectBadges(kind,[]).map(b=>b.key),['speed']);
     for(const value of [0,19,20,39,50,100])assert(selectBadges(kind,[E.moraleBadge(value)]).some(b=>b.key==='expedition-morale'),`${kind}: ${value}`);
     for(const value of [40,49,null,undefined])assert(!selectBadges(kind,[E.moraleBadge(value)]).some(b=>b.key==='expedition-morale'),`${kind}: ${value}`);
   }
+});
+
+test('expedition draft exposes one equipment badge, including its expansion slot',()=>{
+  const store=fixture(),slots=[W.entry(store,1)];
+  store.info.equips[401]={api_id:401,api_slotitem_id:513};
+  slots[0].ex=401;
+  const badges=()=>withSpeedBadges(store,slots,E.shipBadges(E.fleetStatus(store,slots))).get(1);
+  assert(badges().some(b=>b.key==='balloon'));
+  slots[0].ex=-1;assert(!badges().some(b=>b.key==='balloon'));
 });
 
 test('expedition speed badges use the draft speed and retain the original expedition badges',()=>{

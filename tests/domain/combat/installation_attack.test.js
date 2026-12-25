@@ -356,6 +356,19 @@ test('conditional ground references never override the selected route air state'
   assert.match(badge.detail,/昼战连击按路线制空估算/);
   context.combatPlanes=false;assert.equal(read().attacks[0].dayHits,1);
 });
+test('ground tooltip includes confirmed node balloon power but never changes night power',()=>{
+  const {store,target}=referenceTarget(),p=profile(),states=new Map();
+  const plain=groundBadge(target,store,{profile:p,context:{states,combatPlanes:false}});
+  const boosted=groundBadge(target,store,{profile:p,context:{states,combatPlanes:false,
+    balloon:()=>({status:'active',ships:2,multiplier:1.04})}});
+  assert.equal(boosted.attacks[0].day,Math.floor(plain.attacks[0].day*1.04));
+  assert.equal(boosted.attacks[0].night,plain.attacks[0].night);
+  assert.match(boosted.detail,/阻塞气球上限后倍率已计入/);
+  const unknown=groundBadge(target,store,{profile:p,context:{states,combatPlanes:false,
+    balloon:()=>({status:'unknown',ships:1,multiplier:null})}});
+  assert.equal(unknown.attacks[0].day,plain.attacks[0].day);
+  assert.match(unknown.detail,/是否生效待确认/);
+});
 
 test('ground ranking and tooltip follow selected enemy identities and omit off-route target categories',()=>{
   const f=combatFixture(),entry={id:1,slots:[...f.guns,620,f.ids.shell],ex:-1};

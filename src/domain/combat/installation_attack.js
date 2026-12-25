@@ -4,6 +4,7 @@ const {snapshotMemo}=require('../fleet/equipment_planner');
 // Shared equipment effects; badges use reference power, ranking keeps its bounded proxy.
 const rules=require('../../../data/installation_effects.json');
 const attack=require('./attack_power');
+const balloons=require('./balloon');
 const spotting=require('./day_spotting');
 const nightCI=require('./night_cutin');
 const {airPower}=require('../fleet/fleet_metrics');
@@ -170,11 +171,15 @@ function groundBadge(target,store,{profile,context,conditionalDayDouble=false}={
   const doubleCapable=!carrier&&spotting.supportsShipType(target.master.api_stype)&&!taiha&&scout&&
     target.items.filter(e=>[1,2,3,38].includes(e.type)).length>=2;
   const double=r=>doubleCapable&&(conditional||context?.combatPlanes&&['superiority','supremacy'].includes(context.states.get(r.node)));
-  const attacks=rows.map(r=>({target:r.target,label:r.label,node:r.node,
-    day:!canDay||carrier&&carrierState!=='ready'?null:attack.groundAttack(target,r,dayBase,{groundBomber,multiplier:double(r)?1.2:1}),dayHits:double(r)?2:1,
-    night:surfaceNight?attack.groundAttack(target,r.night,nightBase,{night:true,multiplier:nightMode.multiplier}):null,nightHits:nightMode.hits,
-    ...(conditional&&double(r)?{dayConditional:true}:{}),
-    ...(hybrid?{nightReference:true}:{})}));
+  const balloonReadings=rows.map(r=>context?.balloon?.(r.node));
+  const attacks=rows.map((r,i)=>{
+    let day=!canDay||carrier&&carrierState!=='ready'?null:attack.groundAttack(target,r,dayBase,{groundBomber,multiplier:double(r)?1.2:1});
+    if(day!==null&&balloonReadings[i]?.status==='active')day=balloons.postCap(day,balloonReadings[i].multiplier);
+    return {target:r.target,label:r.label,node:r.node,day,dayHits:double(r)?2:1,
+      night:surfaceNight?attack.groundAttack(target,r.night,nightBase,{night:true,multiplier:nightMode.multiplier}):null,nightHits:nightMode.hits,
+      ...(conditional&&double(r)?{dayConditional:true}:{}),
+      ...(hybrid?{nightReference:true}:{})};
+  });
   const line=r=>`${r.label}\n昼战${r.dayHits===2?'连击':''}攻击力：${canDay?`${r.day??'待确认'} × ${r.dayHits}击`:'不可用'}`+
     (surfaceNight?`\n夜战${hybrid?'参考':''}攻击力：${r.night??'待确认'} × ${r.nightHits}击`:'');
   const unknown=[...new Set([...rows.flatMap(r=>r.unknown),...dayBase.reasons,...(nightBase?.reasons||[])])];
@@ -188,6 +193,8 @@ function groundBadge(target,store,{profile,context,conditionalDayDouble=false}={
       (missingEnemies?'所选路线敌情资料不足，对地攻击力待确认。':'选择路线后显示对应陆上目标的攻击力。'))+
     (configuration.unverifiedMix?'混装演出待确认。':'')+
     (carrier?(hybrid?'速吸改昼间按航空炮击计算，夜战参考普通炮击。':'仅昼间对地炮击。')+(carrierState==='blocked'?'当前昼战配装不可用：需可用对地舰爆，或只带舰攻。':carrierState==='unknown'?'航空槽容量待确认。':''):'')+
+    (balloonReadings.some(r=>r?.status==='active')?'\n阻塞气球上限后倍率已计入对应节点的昼战攻击力。':'')+
+    (balloonReadings.some(r=>r?.ships&&r.status==='unknown')?'\n阻塞气球在部分节点是否生效待确认，未计入。':'')+
     (unknown.length?'\n待确认：'+unknown.join('、'):'')].filter(Boolean);
   return {key:'ground',label:configuration.label,categories:configuration.categories,state:carrierState==='blocked'?'blocked':unknown.length||carrierState==='unknown'||encountered&&!attacks.length?'unknown':'ready',effects:rows,attacks,
     tooltipData:{kind:'ground',activation,notes,canDay,surfaceNight},detail:require('../../shared/mechanism_text')(activation,attacks.length?attacks.map(line):'对地攻击力：待确认',notes)};
@@ -368,6 +375,8 @@ function groundCombatContext(store,scheme,profile,{airReference,airEstimate,scor
     const result={score:total/Math.max(1,encounters.length)+utility,attacks};
     if(cache.size>=8192)cache.delete(cache.keys().next().value);cache.set(key,result);return result;
   };
-  return {targets,score,states,combatPlanes};
+  const balloon=node=>balloons.reading(profile.area,node,
+    profile.mapPreview?.nodes?.find(row=>row.id===node)?.kind,projected);
+  return {targets,score,states,combatPlanes,balloon};
 }
 module.exports={equipmentEffects,groundBadge,groundConfiguration,routeGroundTargets,routeGroundEncounters,groundPower,fleetGroundScore,groundCombatContext,itemsForEntry,dedicated,flags,carrierGroundState,groundBomber};

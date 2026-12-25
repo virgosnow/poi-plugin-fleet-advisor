@@ -14,6 +14,7 @@ const carrierCI=require('./carrier_cutin');
 const tooltip=require('../../shared/mechanism_text'),spotting=require('./day_spotting');
 const openingPower=require('./opening_attack_power');
 const smoke=require('./smoke');
+const balloon=require('./balloon');
 const jets=require('./jet_aviation');
 const {assaultBadge}=require('./jet_assault_badge');
 const {fishingBadge}=require('../routes/saury_support');
@@ -323,6 +324,7 @@ function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDo
         variant:categories.length===1?categories[0].id:'combined',state:categories.length===1?categories[0].state||ground.state:ground.state});
     }
     const barrage=rocketBarrage(target,store);if(barrage)badges.push(barrage);
+    const balloonBadge=balloon.badge(items);if(balloonBadge)badges.push(balloonBadge);
     const torpedo=items.some(e=>e.type===22)||[13,14].includes(Number(target.master.api_stype))&&Number(ship.api_lv)>=10;
     if(torpedo){
       const power=openingPower.torpedoPower(target,store);

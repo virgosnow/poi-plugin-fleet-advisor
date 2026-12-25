@@ -404,6 +404,9 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const balancedRows=new Set(candidates.filter(c=>c.name==='ground-surface-balance')
       .map(c=>plansByFit.get(fitKey(c.row.scheme))?.[0].row));
     const balanced=pilot.find(p=>balancedRows.has(p.row));
+    const balloonRows=new Set(candidates.filter(c=>c.name==='balloon')
+      .map(c=>plansByFit.get(fitKey(c.row.scheme))?.[0].row));
+    const balloon=pilot.find(p=>balloonRows.has(p.row));
     // A weak pilot on the original hulls must not eliminate every way to
     // clear the Boss submarine. Keep the strongest observed plan too.
     const mixedRows=new Set(candidates.filter(c=>['boss-asw','boss-asw-cover','armored-asw'].includes(c.name))
@@ -414,6 +417,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const armored=pilot.find(p=>armoredRows.has(p.row));
     const selected=new Set([original,balanced,escort,mixed,challengers[0],armored,same,other,...challengers].filter(Boolean).map(p=>p.row));
     const rows=new Set([...selected].slice(0,4));
+    if(balloon)rows.add(balloon.row);
     finalists=pilot.filter(p=>rows.has(p.row));
   }
   // Expand just one shortlisted outfit. Each sibling uses the same snapshot,

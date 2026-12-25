@@ -10,7 +10,7 @@ const frames={
   2:[5,7,36,30,45],3:[10,12,37,29,54],5:[11,16,32,22,54],
   12:[11,12,33,31,54],17:[9,10,36,34,54],
   18:[12,12,32,32,54],20:[9,19,35,16,54],25:[18,15,19,27,54],27:[10,12,30,32,54],
-  31:[11,12,34,35,54],52:[10,18,34,17,54],54:[19,11,18,33,54]
+  31:[11,12,34,35,54],52:[10,18,34,17,54],54:[19,11,18,33,54],55:[10,12,35,30,54]
 };
 // Alpha contour of data/icons/t3/高角砲-16.png, extracted with the same
 // threshold and simplification as barrage below; keep the original gun profile.
@@ -22,7 +22,7 @@ const barragePath='M10 11 11 11 11 12 15 11 18 15 20 15 21 17 26 18 26 19 28 19 
 // 0.65px simplification), shared by night contact and night Zuiun.
 const seaplanePath='M4 24 12 23 12 22 9 22 9 21 8 21 8 19 10 19 10 17 9 17 8 15 12 15 12 16 15 16 15 17 17 17 17 16 23 16 23 15 24 15 24 16 30 16 30 14 33 13 33 17 35 17 35 18 37 18 37 19 30 18 30 19 27 19 27 20 25 20 25 21 26 21 26 22 29 22 29 23 31 23 31 24 33 24 33 25 38 26 40 29 35 29 35 28 32 28 32 27 29 27 29 26 28 26 27 28 22 29 22 30 19 30 19 31 9 31 9 29 11 29 11 28 16 28 16 27 18 27 18 26 25 26 25 25 20 24 20 25 16 25 16 26 8 26 8 27 7 27 7 26 4 26Z';
 const types={asw:18,'asw-synergy':17,torpedo:5,spotting:2,
-  'special-shelling':3,'special-night':3,'special-submarine':5,smoke:54,illumination:27,'expedition-drums':25,'expedition-income':20};
+  'special-shelling':3,'special-night':3,'special-submarine':5,smoke:54,balloon:55,illumination:27,'expedition-drums':25,'expedition-income':20};
 // AI redraw from the game aircraft, then alpha-traced from the generated silhouette.
 // Evidence: ../exports/aircraft-ai-20261016/provenance.json (outside the runtime package).
 const aircraftPath='M476 345 503 363 537 354 584 300 607 286 640 275 670 270 701 270 729 275 754 285 874 257 894 248 906 240 846 186 840 176 843 161 862 154 885 155 988 187 996 186 1011 176 1055 69 1080 23 1103 3 1119 0 1131 4 1143 18 1149 41 1156 208 1166 224 1165 235 1158 244 1278 291 1296 304 1300 312 1298 321 1279 332 1235 333 1062 300 827 454 810 469 807 479 1066 615 1195 692 1238 724 1259 745 1271 769 1267 788 1241 807 1194 816 1149 814 1094 803 997 770 511 579 352 620 316 623 290 618 313 644 341 686 352 713 350 723 342 723 329 716 297 686 267 647 234 588 231 584 225 586 220 636 209 676 189 711 183 715 176 714 172 703 176 655 190 614 204 587 181 580 170 567 169 554 174 542 192 526 150 473 125 430 110 387 108 352 112 348 122 351 153 390 179 442 205 514 207 490 216 470 231 454 260 436 129 313 28 211 2 175 0 159 3 152 27 139 63 138 105 146 165 167 315 243Z';
@@ -66,7 +66,7 @@ const groups={ground:'ground',aaci:'air',barrage:'air',asw:'asw','asw-synergy':'
 // Shared by editable drafts and current fleets. Keep identity and all special
 // attacks first, followed by opening, daytime and nighttime abilities.
 const order={speed:0,'expedition-morale':1,'special-shelling':2,'special-submarine':2,'special-night':2,
-  'jet-assault':9,torpedo:10,'opening-air':11,asw:12,'asw-synergy':13,saury:14,aaci:15,barrage:16,smoke:17,
+  'jet-assault':9,torpedo:10,'opening-air':11,asw:12,'asw-synergy':13,saury:14,aaci:15,barrage:16,smoke:17,balloon:18,
   ground:20,spotting:21,'carrier-ci':22,illumination:30,'night-contact':31,
   'night-air':33,'night-carrier-ci':33,'night-zuiun':34,night:35};
 module.exports=React=>{

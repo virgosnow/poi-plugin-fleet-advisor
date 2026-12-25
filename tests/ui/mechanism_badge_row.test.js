@@ -15,6 +15,18 @@ test('mechanism badges request the fast equipment-style tooltip timing',()=>{
   assert.equal(badge.props['data-tooltip-fast'],true);
   assert.equal(badge.props['data-tooltip'],'详细说明');
 });
+test('balloon badge displays the equipment silhouette and localized label and description',()=>{
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()})};
+  const i18n=require('../../src/shared/i18n'),badge=require('../../src/domain/combat/balloon').badge([513]);
+  const render=require('../../src/ui/components/mechanism_badges')(React);
+  try{
+    const cn=render([badge])[0];assert(cn.children.some(n=>n?.props?.['data-equipment-icon']===55));
+    i18n.setLocale('ja-JP');let node=render([badge])[0];
+    assert(node.children.includes('気球'));assert.match(node.props['aria-label'],/特定のマス/);
+    i18n.setLocale('zh-TW');node=render([badge])[0];assert(node.children.includes('氣球'));
+    assert.match(node.props['aria-label'],/特定節點/);
+  }finally{i18n.setLocale('zh-CN');}
+});
 test('overflow control is localized in supported display languages',()=>{
   const i18n=require('../../src/shared/i18n');require('../../src/ui/shared_catalog');
   try{

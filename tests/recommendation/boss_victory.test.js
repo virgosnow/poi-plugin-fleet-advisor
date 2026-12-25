@@ -165,6 +165,18 @@ test('a ground and surface refit survives a losing pilot and gets the same full 
   const result=choosePlan({}, {},fits,null,{rank:'S',destination:'M'},{assess,batches:64,pilotBatches:8}).questPlan;
   assert.equal(result.name,'ground-surface-balance');assert.equal(result.samples,4096);assert.deepEqual(seeds.get(6),seeds.get(1));
 });
+test('a balloon fit gets a full paired comparison even after a weak pilot',t=>{
+  t.mock.method(plans,'fleetPaths',()=>[['M']]);t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
+  const fits=Array.from({length:6},(_,i)=>candidate(i===5?'balloon':'fit'+i,[i+1],[i+1]));
+  const seeds=new Map();
+  const assess=({report,seed,samples})=>{
+    const id=report.scheme.ships[0].id;
+    if(!seeds.has(id))seeds.set(id,[]);const calls=seeds.get(id);calls.push(seed);
+    return {diagnostics:{journeys:{samples},target:{id:'M',visits:55,sVictories:id===6?(calls.length<=8?1:45):30-id}}};
+  };
+  const result=choosePlan({}, {},fits,null,{rank:'S',destination:'M'},{assess,batches:64,pilotBatches:8}).questPlan;
+  assert.equal(result.name,'balloon');assert.equal(result.samples,4096);assert.deepEqual(seeds.get(6),seeds.get(1));
+});
 test('alternatives with the same hulls and a different fleet both survive the reserve',()=>{
   const search=candidate('search',[1,2],[11,12]),duplicate=candidate('duplicate',[1,2],[11,12]);
   const bad=candidate('unavailable',[1,3],[11,13]),next=candidate('alternate',[1,3],[11,14]);

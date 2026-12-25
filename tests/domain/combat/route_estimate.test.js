@@ -51,6 +51,25 @@ test('multiple recorded enemy formations retain a conservative phase-aware refer
   assert.equal(enemyFormation(formations,[{submarine:true}],'battle'),'単横');
   assert.equal(enemyFormation({formation:[]},[],'battle'),undefined);
 });
+test('route preparation passes the selected node and the actual equipped balloon',t=>{
+  const battle=require('../../../src/domain/combat/combat_battle'),original=battle.prepareBattle;
+  const air=require('../../../src/domain/combat/combat_air_asw');
+  const f=fixture(),base=profile('3-5','上路洗地流');
+  f.store.const.$equips[513]={api_id:513,api_name:'阻塞気球',api_type:[0,0,64,0],api_houk:1};
+  f.store.info.equips[50001]={api_id:50001,api_slotitem_id:513,api_level:0};
+  f.scheme.ships[0].slots[0]=50001;
+  const states=[];
+  // Isolate route-to-battle plumbing from incomplete enemy aircraft records.
+  t.mock.method(air,'deriveEnemyAir',()=>({status:'estimated',attacks:[]}));
+  t.mock.method(battle,'prepareBattle',(...args)=>{
+    const result=original(...args);
+    if(args[2]?.nodeId==='H')states.push(result.balloon);
+    return result;
+  });
+  const result=assess(f,{...base,routePaths:[{nodes:['H']}],targetNodes:['H']},{samples:32});
+  assert(states.length>0,JSON.stringify(result));
+  assert(states.every(row=>row?.status==='active'&&row.ships===1&&row.multiplier===1.02));
+});
 test('observed enemy variants are sampled per sortie and A rank follows the actual enemy fleet size',t=>{
   const distribution=require('../../../src/domain/combat/encounter_distribution');
   const battle=require('../../../src/domain/combat/combat_battle'),original=battle.runScenario;
