@@ -1,5 +1,6 @@
 'use strict';
 const routeData=require('../../shared/route_data');
+const {observedGaugeNumber}=require('../../domain/routes/map_gauge');
 const crypto=require('node:crypto');
 const {ids:discardIds,countDiscard}=require('../../domain/quests/other_discard');
 const {findDefinition,taskSnapshot}=require('../../domain/quests/quest_requirements');
@@ -422,7 +423,7 @@ class QuestProgressObserver {
         }
       }else if(api==='/kcsapi/api_req_map/start'){
         const deck=Number(post(detail.postBody,'api_deck_id')),area=Number(post(detail.postBody,'api_maparea_id')),map=Number(post(detail.postBody,'api_mapinfo_no'));
-        const progress=store?.info?.maps?.[area*10+map],phase=Number(progress?.api_gauge_num);
+        const progress=store?.info?.maps?.[area*10+map],phase=observedGaugeNumber(store,`${area}-${map}`);
         const gauge=progress?{type:progress.api_gauge_type,total:progress.api_required_defeat_count,defeated:progress.api_defeat_count}:null;
         this.sortie=deck>0&&area>0&&map>0?{deck,map:`${area}-${map}`,phase:Number.isInteger(phase)&&phase>0?phase:null,gauge,prepared:this.eligible(store,deck),node:null,boss:null,eventId:null,consumed:false}:null;
         if(this.sortie){this.node(body,store);this.record(store,this.sortie.prepared,'departSortie',goal=>!goal.map||goal.map==='any'||goal.map===this.sortie.map);}

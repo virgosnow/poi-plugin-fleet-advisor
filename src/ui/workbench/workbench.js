@@ -1,5 +1,6 @@
 'use strict';
 const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
+const {clearedGaugeCount}=require('../../domain/routes/map_gauge');
 const W=require('./workbench_model'),V=require('../models/presentation_model');
 const E=require('../expedition/expedition_model');
 const {supportLabels,supportTarget,withSupportGoal}=require('../../domain/expeditions/support');
@@ -64,7 +65,7 @@ const inSortie=state=>Array.isArray(state?.sortie?.sortieStatus)&&state.sortie.s
 function mapProgressKey(store,area){
   const id=Number(String(area).replace('-','')),maps=store?.info?.maps,row=maps?.[id];
   return JSON.stringify([area,!!row,row?.api_id,row?.api_cleared,row?.api_gauge_num,row?.api_gauge_type,
-    area==='5-5'&&store?.airbaseSync?.complete,
+    clearedGaugeCount(store,area),
     row?.api_defeat_count,row?.api_required_defeat_count,maps?.[11]?.api_id,store?.const?.$maps?.[id]?.api_id]);
 }
 function expeditionDraftKey(store,slots){
@@ -566,7 +567,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         if(kind!=='normal')return;
         // A mapinfo replacement can remove both EO counters without touching
         // the displayed hulls. Refresh the inspection, not the fleet search.
-        if(area==='5-5'&&!inSortie(state)&&!working){
+        if(!inSortie(state)&&!working&&(area==='5-5'||shownStage==='after'||clearedGaugeCount(state,area))){
           const stage=encounterStage.encounterStage(state,area,effectivePhase);
           if(shownStage&&stage!==shownStage){
             observed.current=state;routeCache.current=null;setMapFormationIndex(0);

@@ -2990,6 +2990,29 @@ test('5-5 expanded S panel follows a cleared mapinfo replacement and monthly res
   }finally{cleanup?.();global.setInterval=oldInterval;global.clearInterval=oldClear;}
 });
 
+test('7-2 recognizes a synchronized counterless replacement and its reset without touching the selected route or draft',async()=>{
+  const h=harness(),oldInterval=global.setInterval,oldClear=global.clearInterval,callbacks=[];
+  global.setInterval=fn=>{callbacks.push(fn);return 1;};global.clearInterval=()=>{};
+  let cleanup;
+  try{
+    const clear={api_id:72,api_cleared:1,api_gauge_type:1,api_gauge_num:1};
+    h.store.airbaseSync={complete:true};
+    h.store.info.maps={11:{api_id:11},72:{...clear,api_gauge_num:2,api_required_defeat_count:4,api_defeat_count:3}};
+    h.set('area','7-2');h.set('mapRoute','guide:7-2-06');
+    const slots=[W.entry(h.store,2)];h.set('slots',slots);h.render();
+    cleanup=h.effects.filter(e=>String(e.fn).includes('const next=getStore()')).at(-1).fn();
+    h.store.info.maps[72]=clear;h.store.airbaseSync.complete=false;callbacks.at(-1)();
+    const pending=h.get('progressRevision');
+    h.store.airbaseSync.complete=true;callbacks.at(-1)();
+    assert(h.get('progressRevision')>pending);
+    assert.equal((await h.inspectDraft()).route.encounterStage,'after');
+    Object.assign(clear,{api_required_defeat_count:3,api_defeat_count:0});callbacks.at(-1)();
+    assert.equal((await h.inspectDraft()).route.encounterStage,'notCleared');
+    assert.equal(h.get('mapRoute'),'guide:7-2-06');assert.equal(h.get('slots'),slots);
+    assert.equal(h.calls.fleet+h.calls.equipment,0);
+  }finally{cleanup?.();global.setInterval=oldInterval;global.clearInterval=oldClear;}
+});
+
 test('gauge progress is reflected in the route and boss only after explicit inspection',async()=>{
   const h=harness(),oldInterval=global.setInterval,oldClear=global.clearInterval,callbacks=[];
   global.setInterval=fn=>{callbacks.push(fn);return 1;};global.clearInterval=()=>{};

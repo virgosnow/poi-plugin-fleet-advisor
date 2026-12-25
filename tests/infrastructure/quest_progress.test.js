@@ -528,6 +528,19 @@ test('B175 does not infer P from an unverified route, wrong stage, E boss, or A 
     await f.progress.pending;assert.equal(f.progress.get(f.store,task,goal),0,JSON.stringify({phase,route,node,rank}));
   }
 });
+test('7-2 M remains eligible when the synchronized cleared map reports gauge one',async t=>{
+  const f=fixture(t,['Bq8']),task=f.task('Bq8');
+  f.store.info.maps={11:{api_id:11},72:{api_id:72,api_cleared:1,api_gauge_type:1,api_gauge_num:1}};
+  f.store.airbaseSync={complete:true};
+  f.store.fcd={map:{'7-2':{route:{15:['L','M']}}}};
+  const observer=new QuestProgressObserver({progress:f.progress,now:f.now});
+  observer.observe({path:'/kcsapi/api_req_map/start',postBody:{api_deck_id:1,api_maparea_id:7,api_mapinfo_no:2},
+    body:{api_no:15,api_bosscell_no:15,api_event_id:5}},f.store);
+  observer.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:'S'}},f.store);
+  await f.progress.pending;
+  for(const goal of task.goals.filter(g=>g.map==='7-2'))
+    assert.equal(f.progress.get(f.store,task,goal),goal.phase===2?1:0);
+});
 test('7-2 first boss remains countable after the second gauge is unlocked',async t=>{
   const f=fixture(t,['Bq8']);f.store.info.maps={72:{api_gauge_num:2}};
   f.store.fcd={map:{'7-2':{route:{7:['F','G'],15:['L','M']}}}};

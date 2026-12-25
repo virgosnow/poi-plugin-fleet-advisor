@@ -4,6 +4,7 @@ const {previewForMap}=require('./sortie_profile');
 const {evaluatePoint,predicate,preparePredicate,preparePoint,bossArrivalChance:bossChance}=require('./normal_routes');
 const {effectiveRule,isPlayerChoice,isTerminal,historyExit}=require('./route_policy');
 const {targetPhase}=require('./target_nodes');
+const {observedGaugeNumber}=require('./map_gauge');
 const {calculationTable}=require('../../shared/calculation_cache');
 // Rules originate in JSON data; never expose mutable references to those rules
 // from presentation trees returned to callers.
@@ -225,7 +226,7 @@ function groupOptions(options){
 // Full routeOptions and the graph remain available for route diagnostics and Boss odds.
 function currentPhase(area,store){
   const phases=Object.keys(mapFor(area).bossPhases||{});
-  const number=Number(store?.info?.maps?.[Number(area.replace('-',''))]?.api_gauge_num);
+  const number=observedGaugeNumber(store,area);
   return phases[Number.isInteger(number)&&number>0&&number<=phases.length?number-1:0];
 }
 function recommendedOptions(area,target='boss',phase,settings,store){

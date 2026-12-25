@@ -2,6 +2,7 @@
 const routePlans=require('../../domain/routes/route_plans');
 const {supplyOnly}=require('./expedition_model');
 const encounterStageRules=require('../../domain/combat/encounter_stage');
+const {countersAbsent}=require('../../domain/routes/map_gauge');
 const sortieProfile=require('../../domain/routes/sortie_profile');
 const routeThreats=require('../../domain/routes/route_threats');
 const normalRoutes=require('../../domain/routes/normal_routes');
@@ -102,12 +103,11 @@ function mapProgress(store,area){
   const number=Number(row?.api_gauge_num);
   const current=gauges.length===1?0:Number.isInteger(number)&&number>0&&number<=gauges.length?number-1:null;
   const observedTotal=row?.api_required_defeat_count,defeated=row?.api_defeat_count;
-  const hasTotal=Number.isFinite(observedTotal)&&observedTotal>0;
-  const hasDefeated=Number.isFinite(defeated)&&defeated>=0;
+  const hasTotal=Number.isSafeInteger(observedTotal)&&observedTotal>0;
+  const hasDefeated=Number.isSafeInteger(defeated)&&defeated>=0&&defeated<=observedTotal;
   // Cleared is historical across monthly resets. Active counters take precedence.
-  const stage=area==='5-5'?encounterStageRules.encounterStage(store,area):null;
-  const allCleared=stage?stage==='after':row?.api_cleared===1&&!hasTotal&&!hasDefeated&&
-    (current===null||current===gauges.length-1);
+  const stage=(area==='5-5'||row&&countersAbsent(row))?encounterStageRules.encounterStage(store,area):null;
+  const allCleared=stage==='after';
   return gauges.map((gauge,index)=>{
     const transport=gauge.mechanism==='transport',unit=transport?'TP':gauge.mechanism==='arrival'?'次抵达':'次击破';
     const reference=transport?gauge.transportPoints:gauge.killsToClear;

@@ -1,10 +1,8 @@
 'use strict';
 const routeData=require('../../shared/route_data');
 
-// These gauges reset monthly; api_cleared is a historical unlock marker.
-const MONTHLY=new Set(['1-5','1-6','2-5','3-5','4-5','5-5','5-6','6-5','7-2','7-3','7-4','7-5']);
-// Map info retains a historical api_cleared across monthly resets. Only the
-// active gauge's own validated counters establish current pre/final/clear.
+const {resetsMonthly,countersAbsent,clearedGaugeCount}=require('../routes/map_gauge');
+// Recognize a synchronized map-wide clear before interpreting a gauge number.
 // For a multi-gauge map, another gauge must not inherit the active counter.
 function encounterStage(store,area,phase){
   if(!/^\d-\d$/.test(area||''))return 'unknown';
@@ -13,6 +11,8 @@ function encounterStage(store,area,phase){
   let phases=[],active=-1;
   try{phases=Object.keys(routeData.getRoute(area).bossPhases||{});}
   catch(_){return 'unknown';}
+  if(clearedGaugeCount(store,area))
+    return phases.length&&phase&&!phases.includes(phase)?'unknown':'after';
   if(phases.length){
     const selected=phases.indexOf(phase);active=Number(row.api_gauge_num)-1;
     if(selected<0||!Number.isInteger(active)||active<0||active>=phases.length)return 'unknown';
@@ -31,14 +31,9 @@ function encounterStage(store,area,phase){
     }
   }
   const required=row.api_required_defeat_count,defeated=row.api_defeat_count;
-  // poi replaces the whole mapinfo row on clear: both counters disappear.
-  // A bare historical flag, a pending sync or a partial pair proves nothing.
+  // 5-5 also has a known, fixed total for its active gauge.
   if(area==='5-5'){
     if(row.api_id!==undefined&&row.api_id!==55||row.api_gauge_num!==undefined&&row.api_gauge_num!==1)return 'unknown';
-    if(!Object.hasOwn(row,'api_required_defeat_count')&&!Object.hasOwn(row,'api_defeat_count')){
-      return row.api_id===55&&row.api_cleared===1&&row.api_gauge_type===1&&row.api_gauge_num===1&&
-        store.info.maps[11]?.api_id===11&&store.airbaseSync?.complete===true?'after':'unknown';
-    }
     if(required!==5)return 'unknown';
   }
   if(Number.isInteger(required)&&required>0&&Number.isInteger(defeated)&&defeated>=0){
@@ -49,9 +44,9 @@ function encounterStage(store,area,phase){
     return required-defeated===1?'final':'before';
   }
   // Missing one of a pair of counters is not evidence that a gauge is clear.
-  if(required!=null||defeated!=null)return 'unknown';
+  if(!countersAbsent(row))return 'unknown';
   if(phases.length&&active!==phases.length-1)return 'unknown';
-  return row.api_cleared===1&&!MONTHLY.has(area)?'after':'unknown';
+  return row.api_cleared===1&&!resetsMonthly(area)?'after':'unknown';
 }
 
 // Pattern numbers are local to a phase and can repeat. An alias must have a

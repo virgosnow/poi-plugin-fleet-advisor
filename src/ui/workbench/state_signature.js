@@ -4,6 +4,7 @@ const {forecastShip,forecastItem}=require('../../application/forecast_inputs');
 const crypto=require('node:crypto');
 const jets=require('../../domain/combat/jet_aviation');
 const {encounterStage}=require('../../domain/combat/encounter_stage');
+const {clearedGaugeCount}=require('../../domain/routes/map_gauge');
 
 function jetSteel(store,items){
   for(const id of items){
@@ -47,7 +48,7 @@ function normalSnapshotKeys(store,area){
   const planes=landBaseAreas.has(area)?airbase:airbase.flatMap(base=>(base.api_plane_info||[])
     .filter(slot=>slot.api_slotid>0).map(slot=>[base.api_area_id,base.api_rid,slot.api_squadron_id,slot.api_slotid,slot.api_state]));
   const inputs=digest([shared,basic?.api_member_id,basic?.api_level,maps[mapId],planes,normalAirbaseSyncKey(store,area),
-    area==='5-5'?encounterStage(store,area):null]);
+    clearedGaugeCount(store,area)]);
   return {full,inputs};
 }
 // A draft depends on its own hulls and equipment, fleet assignments and the

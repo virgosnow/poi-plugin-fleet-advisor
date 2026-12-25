@@ -387,7 +387,8 @@ test('multi-boss progress retains stage order, cleared stages and future bars ac
       store.info.maps[id].api_gauge_num=value;
       assert(W.mapProgress(store,area).every(g=>g.remaining===null&&g.state==='unknown'&&!g.isCurrent));
     }
-    store.info.maps[id]={api_cleared:1,api_gauge_num:bosses.length};
+    store.info.maps[id]={api_id:id,api_cleared:1,api_gauge_type:1,api_gauge_num:bosses.length};
+    store.info.maps[11]={api_id:11};store.airbaseSync={complete:true};
     assert(W.mapProgress(store,area).every(g=>g.remaining===0&&g.state==='complete'&&!g.isCurrent));
   }
 });
