@@ -3,6 +3,7 @@ const nodeFormations=require('./node_formations');
 const V=require('../models/presentation_model');
 const {t}=require('../../shared/i18n');
 const localized=require('./map_localization');
+const {rewardLines}=require('./node_rewards');
 const {actualMapLayout,bossSymbol,startSymbol,bossDisplaySymbol}=require('./map_assets');
 const {stagePreview}=require('./phase_visibility');
 const {airbasePosition,airbaseSymbol}=require('./airbase_markers');
@@ -230,6 +231,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
   const ownFormation=node=>ownFormations&&active.has(node.id)&&['battle','nightBattle','asw','aerialCombat','aerialRaid'].includes(node.kind)?ownFormations.get(node.id):null;
   const focusFormation=focus&&ownFormation(focus),focusSmoke=focusFormation&&smokeHints?.get(focus.id);
   const focusEnemies=focus?.enemyFamilies||focus?.enemies||[];
+  const rewards=rewardLines(profile.area,focus);
   const tint=`paa-route-tint-${profile.area||'schematic'}${idSuffix}`;
   const mutedTint=`${tint}-muted`;
   const nodeMask=`${tint}-node-mask`;
@@ -277,6 +279,8 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
       hasLandBase&&!focus.id.startsWith('start')?h('span',{className:'paa-map-node-radius'},t('map.radius',{radius:focusRadius===null?t('待确认'):focusRadius})):null),
     focusFormation?h('strong',{key:'own-formation',className:'paa-map-own-formation'},focusFormation):null,
     focusSmoke?h('div',{key:'smoke',className:'paa-map-smoke-details'},focusSmoke):null,
+    rewards.length?h('div',{key:'rewards',className:'paa-map-node-rewards'},
+      ...rewards.map((line,i)=>h('div',{key:i,className:i===rewards.length-1&&i?'paa-muted':undefined},line))):null,
     !textOnly&&focusOffRoute?h('span',{key:'off-route',className:'paa-result-warning'},t('此点不在当前路线，基地攻击不会生效')):null,
     !textOnly&&focusedAirbases.length?h('div',{key:'airbases',className:'paa-map-airstrike-details','aria-label':t('攻击此点的基地航空队')},
       h('strong',null,t('基地航空队')),...focusedAirbases.map(({base,waves})=>h('div',{key:base.id,className:'paa-map-airstrike-unit'},
@@ -289,7 +293,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
           slot.item&&equipmentIcon?h(equipmentIcon,{item:slot.item}):h('span',{className:'paa-map-airstrike-empty'},'—'),
           h('span',{className:'paa-map-airstrike-slot-name','data-tooltip':slot.name,'data-tooltip-overflow':true,tabIndex:0},slot.name),
           slot.count?h('span',{className:'paa-map-airstrike-count'},slot.count):null)))))):null,
-    textOnly?null:selectedFormation?h('div',{key:'formations',className:'paa-map-formations','aria-label':t('敌方编成例')},
+    textOnly||rewards.length?null:selectedFormation?h('div',{key:'formations',className:'paa-map-formations','aria-label':t('敌方编成例')},
       h('div',{className:'paa-map-formation-heading'},h('strong',null,t('敌方编成')),
         h('div',{className:'paa-map-formation-tabs',role:'tablist','aria-label':t('敌方编成例')},
           ...formations.map((formation,i)=>h('button',{type:'button',role:'tab',key:`${formation.phase}-${formation.pattern}-${i}`,
@@ -378,6 +382,7 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
         baseRadius=hasLandBase&&!start?landBaseNodeRadius(profile.area,node.id):null,
         radiusHint=hasLandBase&&!start?` · ${t('map.radius',{radius:baseRadius===null?t('待确认'):baseRadius})}`:'',
         strikes=airTargets.get(node.id)||[],strikeHint=strikes.length?` · ${strikes.map(({base,waves})=>t('map.baseWave',{base:localized.airbaseName(base),waves:waves.join('、')})).join('、')}${profile.highlightPaths?.length&&!onRoute?t('（不在当前路线）'):''}`:'',
+        rewardHint=rewardLines(profile.area,node).map(line=>'\n'+line).join(''),
         sauryTip=sauryPoints?.get(node.id),threat=threatNodes?.has(node.id),threatHint=threat?' · '+t('最大威胁'):'',
         formation=ownFormation(node),smoke=formation&&smokeHints?.get(node.id),
         formationHint=formation?`\n${formation}${smoke?'\n'+smoke:''}`:'';
@@ -386,10 +391,10 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
         'data-kind':node.kind||'unknown','data-boss':boss||undefined,
         style:{cursor:textOnly?'pointer':undefined,'--paa-node-color':compact?nodeColor(node.kind,type):!onRoute?'#8593a5':boss?'#ff7f90':type.color,
           '--paa-node-background':compact?(compactBackgrounds[canonicalKind(node.kind)]||'#303b4b'):!onRoute?'#253345':boss?'#293a4b':type.background},
-        'aria-label':`${node.id.startsWith('start')?t('出发'):t('map.node',{node:node.id})} · ${t(V.nodeKind[node.kind]||'资料不足')}${boss?' · Boss':''}${node.target?t('map.targetSuffix'):''}${strikeHint}${sauryTip?' · '+t('秋刀鱼打捞点'):''}${threatHint}${formationHint}`,
+        'aria-label':`${node.id.startsWith('start')?t('出发'):t('map.node',{node:node.id})} · ${t(V.nodeKind[node.kind]||'资料不足')}${boss?' · Boss':''}${node.target?t('map.targetSuffix'):''}${strikeHint}${sauryTip?' · '+t('秋刀鱼打捞点'):''}${threatHint}${formationHint}${rewardHint}`,
         'aria-pressed':textOnly?undefined:focus?.id===node.id,
         'data-tooltip':nodePopup&&showDetails&&!textOnly&&nodeId===node.id?sauryTip:
-          `${node.id.startsWith('start')?t('出发点'):t('map.node',{node:node.id})} · ${boss?t('map.bossBattle'):''}${t(V.nodeKind[node.kind]||'资料不足')}${radiusHint}${strikeHint}${sauryTip?'\n'+sauryTip:''}${threatHint}${formationHint}`,
+          `${node.id.startsWith('start')?t('出发点'):t('map.node',{node:node.id})} · ${boss?t('map.bossBattle'):''}${t(V.nodeKind[node.kind]||'资料不足')}${radiusHint}${strikeHint}${rewardHint}${sauryTip?'\n'+sauryTip:''}${threatHint}${formationHint}`,
         className:`paa-map-node${onRoute?' active':' inactive'}${node.target?' target':''}${focus?.id===node.id?' focused':''}`,
         onClick:e=>{e.stopPropagation();if(!disabled&&!textOnly)onNode(node.id);},onKeyDown:e=>{if(!disabled&&!textOnly&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onNode(node.id);}}},
         node.target&&!compact?h('circle',{cx:node.x,cy:node.y,r:radius+3,className:'paa-map-target-ring'}):null,
