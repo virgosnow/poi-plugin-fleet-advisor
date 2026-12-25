@@ -3,7 +3,7 @@ require('../shared_catalog');
 const i18n=require('../../shared/i18n');
 const REGIONS=['','镇守府海域','南西诸岛海域','北方海域','西方海域','南方海域','中部海域','南西海域'];
 const REGION_ORDER=new Map([1,2,3,7,4,5,6].map((world,index)=>[world,index]));
-const {missionSummary,referenceIncome}=require('../expedition/expedition_model');
+const {missionSummary,referenceIncome,ITEM_ORDERS,ITEMS,itemExpectation}=require('../expedition/expedition_model');
 const statusText=require('../expedition/status_text');
 const {engagement}=require('../expedition/engagement_display');
 const usePickerToggle=require('./picker_hover');
@@ -28,7 +28,7 @@ module.exports=function createAreaPicker(React){
     const [open,setOpen]=React.useState(false),trigger=React.useRef(null),dialog=React.useRef(null),anchor=React.useRef(null),pointerInside=React.useRef(false);
     const [query,setQuery]=React.useState(''),[order,setOrder]=React.useState('number'),[region,setRegion]=React.useState('all');
     const editingSearch=React.useRef(false);
-    const netResource=INCOME_ORDERS[order];
+    const itemId=ITEM_ORDERS[order],hourlyName=ITEMS[itemId]||INCOME_ORDERS[order];
     const picker=usePickerToggle(React,{enabled:!disabled&&!hidden,open,anchor,onOpen:()=>setOpen(true),
       onClose:()=>{editingSearch.current=false;setOpen(false);},
       shouldHoldOpen:()=>editingSearch.current&&anchor.current?.ownerDocument?.activeElement===dialog.current?.querySelector('input[type=search]')});
@@ -77,7 +77,8 @@ module.exports=function createAreaPicker(React){
     const brief=entry=>{
       if(!summaries.has(entry.missionId)){
         const summary=missionSummary(entry,missionMasters[entry.missionId],useItems,missionProgress,fleets);
-        summary.income=referenceIncome(entry.missionId);
+        if(itemId)summary.itemHourly=itemExpectation(missionMasters[entry.missionId],itemId,entry.missionId);
+        else summary.income=referenceIncome(entry.missionId);
         summaries.set(entry.missionId,summary);
       }
       return summaries.get(entry.missionId);
@@ -99,6 +100,8 @@ module.exports=function createAreaPicker(React){
     const option=entry=>{
       const summary=expedition?brief(entry):null;
       const combat=summary?engagement(entry.missionId):null;
+      const hourly=itemId?summary?.itemHourly:summary?.income?.hourly?.[hourlyName];
+      const precision=itemId?100:10;
       return h('button',{key:id(entry),type:'button',
         'aria-current':id(entry)===value?'true':undefined,'aria-label':`${id(entry)}${entry.name?' '+entry.name:''}${combat?.short?'，'+combat.label:''}${summary?.status==='running'?'，'+statusText(summary):''}`,
         'data-monthly':summary?.monthly||undefined,'data-completion':summary?.completion,
@@ -106,9 +109,9 @@ module.exports=function createAreaPicker(React){
         ...(summary?[h('strong',{className:'paa-mission-option-number'},summary.number),
           h('span',{className:'paa-mission-name-group'},h('span',{className:'paa-mission-option-name'},summary.name),
             combat?.short?h('span',{className:'paa-mission-engagement','data-type':combat.type,'aria-hidden':true},combat.short):null),
-          netResource?h('span',{className:'paa-mission-hourly','data-negative':summary.income?.hourly?.[netResource]<0||undefined},
-            rewardIcon(netResource,true),h('span',null,Number.isFinite(summary.income?.hourly?.[netResource])?
-              t('{n}/时',{n:Math.round(summary.income.hourly[netResource]*10)/10}):'—')):rewardIcons(summary),
+          hourlyName?h('span',{className:'paa-mission-hourly','data-negative':hourly<0||undefined},
+            rewardIcon(hourlyName,true),h('span',null,Number.isFinite(hourly)?
+              t('{n}/时',{n:Math.round(hourly*precision)/precision}):'—')):rewardIcons(summary),
           h('span',{className:'paa-mission-duration'},duration(summary)),
           h('span',{className:'paa-mission-option-state'},monthBadge(summary),statusIcon(summary,true),
             summary.completion==='locked'?h('small',{className:'paa-mission-locked-label'},t('未解锁')):null)]:
@@ -130,7 +133,8 @@ module.exports=function createAreaPicker(React){
             query?h('button',{type:'button',className:'paa-mission-search-reset','aria-label':t('清空搜索'),onClick:()=>setQuery('')},'×'):null),
             h('select',{'aria-label':t('远征排序'),value:order,onChange:e=>setOrder(e.target.value)},
               ...[['number','编号顺序'],['short','时长：短到长'],['long','时长：长到短'],
-                ...Object.entries(INCOME_ORDERS).map(([id,name])=>[id,t('{name}净收益/时',{name:t(name)})])].map(([id,name])=>h('option',{key:id,value:id},t(name))))):null,
+                ...Object.entries(INCOME_ORDERS).map(([id,name])=>[id,t('{name}净收益/时',{name:t(name)})]),
+                ...Object.entries(ITEM_ORDERS).map(([key,id])=>[key,t('{name}数量/时',{name:t(ITEMS[id])})])].map(([id,name])=>h('option',{key:id,value:id},t(name))))):null,
           expedition?h('div',{className:'paa-mission-area-tabs',role:'group','aria-label':t('筛选远征海域')},
             ...[{key:'all',name:'全海域'},...missionRegions(catalog,missionMasters)].map(item=>h('button',{
               type:'button',key:item.key,'aria-pressed':region===item.key,'aria-label':item.key==='all'?t('全海域'):t('{region}海域{startNote}',{region:t(item.name),startNote:item.start?t('，远征从 {n} 号开始',{n:item.start}):''}),
@@ -141,9 +145,7 @@ module.exports=function createAreaPicker(React){
               'aria-label':REGIONS[group.world]?t(group.name):t('第 {n} 海域',{n:group.world}),onClick:()=>setRegion(String(group.world))},
               MISSION_REGIONS[group.world]?t(MISSION_REGIONS[group.world]):String(group.world),
               h('span',{className:'paa-mission-area-number','aria-hidden':true},`（${group.world}-X）`)))):null,
-          expedition&&(netResource||!Object.keys(missionProgress?.records||{}).length)?h('div',{className:'paa-mission-filter-meta','aria-live':'polite'},
-            !Object.keys(missionProgress?.records||{}).length?h('span',null,t('待同步')):null,
-            netResource?h('span',{className:'paa-mission-count'},t('参考净时薪（预设补给）')):null):null,
+          expedition&&!Object.keys(missionProgress?.records||{}).length?h('div',{className:'paa-mission-filter-meta','aria-live':'polite'},t('待同步')):null,
           h('div',{className:'paa-area-regions'},expedition?h('div',{className:'paa-area-maps paa-mission-list'},...visible.map(option)):groups(visible).map(group=>h('section',{key:group.world,className:'paa-area-region','aria-label':REGIONS[group.world]?t(group.name):t('第 {n} 海域',{n:group.world})},
             region==='all'?h('h4',null,h('span',null,group.world),REGIONS[group.world]?t(group.name):t('第 {n} 海域',{n:group.world})):null,
             h('div',{className:'paa-area-maps'},...group.maps.map(option)))),

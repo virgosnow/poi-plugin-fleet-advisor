@@ -1,6 +1,7 @@
 'use strict';
 // Shared mission filtering and ordering for both UI and application queries.
 const {normalizeName}=require('../shared/name_matching');
+const {ITEM_ORDERS}=require('./models/expedition_model');
 const INCOME_ORDERS={fuel:'燃料',ammo:'弹药',steel:'钢材',bauxite:'铝土'};
 const MISSION_REGIONS={1:'镇守府',2:'南西诸岛',3:'北方',4:'西方',5:'南方',6:'中部',7:'南西'};
 function missionRegion(m,masters={}){
@@ -33,8 +34,9 @@ function filterMissions(missions,summary,{query='',region='all',masters={}}={}){
 function sortMissions(missions,summary,order='number'){
   return missions.slice().sort((a,b)=>{
     const left=summary(a),right=summary(b);let difference=0;
-    if(INCOME_ORDERS[order]){
-      const av=left.income?.hourly?.[INCOME_ORDERS[order]],bv=right.income?.hourly?.[INCOME_ORDERS[order]];
+    if(INCOME_ORDERS[order]||ITEM_ORDERS[order]){
+      const av=ITEM_ORDERS[order]?left.itemHourly:left.income?.hourly?.[INCOME_ORDERS[order]];
+      const bv=ITEM_ORDERS[order]?right.itemHourly:right.income?.hourly?.[INCOME_ORDERS[order]];
       difference=Number(Number.isFinite(bv))-Number(Number.isFinite(av));
       if(!difference&&Number.isFinite(av))difference=bv-av;
     }else if(order==='short'||order==='long'){

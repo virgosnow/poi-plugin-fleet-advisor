@@ -689,7 +689,7 @@
     }
   },
   "incomeReference": {
-    "basis": "Ordinary success, fixed reference supply costs; no great-success, landing-craft or marriage bonuses. Independent of player roster and selected goal. Reference formations describe costs only, not executable recommendations.",
+    "basis": "Expected reward on successful departures with zero sparkle, bonus drum requirements met and minimum flagship level, less fixed reference supply costs; no landing-craft or marriage bonuses. Independent of player roster and selected goal. Reference formations describe costs only, not executable recommendations.",
     "checked": "2026-10-16",
     "ratesSource": "KanColle api_mst_mission: api_time, api_use_fuel, api_use_bull",
     "formationSource": "First listed expedition type structure plus ordinary destroyers to the minimum count; fixed type-cost presets, not player-owned ships.",

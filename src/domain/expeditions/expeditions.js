@@ -103,6 +103,22 @@ function checkNorm(spec,fleetView,compiled){
   checks.push({type:'resupply',sat:unsupplied.length===0,detail:unsupplied.map(s=>s.name).join(', ')||null});
   return checks;
 }
+function flagshipBonus(level){
+  const model=GREAT_SUCCESS_MODEL.flagship;
+  return model.sqrtLevelFactor*Math.sqrt(level)+model.linearLevelFactor*level;
+}
+// Reference only: successful departure, no sparkling, enough drums for the
+// higher tier, minimum qualifying flagship. Never borrow another fleet's rate.
+function unsparkledPercent(missionId){
+  const spec=DATA.missions[missionId];
+  if(!spec?.gs||supportTarget(missionId))return null;
+  switch(spec.gs.kind){
+    case 'sparkled':return 0;
+    case 'drum':return GREAT_SUCCESS_MODEL.drum.full[0];
+    case 'flagship':return Math.min(100,GREAT_SUCCESS_MODEL.flagship.basePercent+flagshipBonus(spec.flagshipLevel));
+    default:return null;
+  }
+}
 // Wiki theoretical table for drum expeditions and the documented flagship
 // formula. Other all-sparkled fleets use an explicitly approximate reference.
 function greatSuccessEstimate(spec,fleetView){
@@ -121,7 +137,7 @@ function greatSuccessEstimate(spec,fleetView){
       }
       case 'flagship':
         basePercent=model.flagship.basePercent;
-        bonusPercent=model.flagship.sqrtLevelFactor*Math.sqrt(flagshipLevel)+model.flagship.linearLevelFactor*flagshipLevel;
+        bonusPercent=flagshipBonus(flagshipLevel);
         rawPercent=basePercent+counts.sparkled*model.flagship.perSparkledPercent+bonusPercent;
         break;
       default:
@@ -209,4 +225,4 @@ function requirementGaps(evaluation){
     ...(c.uncertain?{uncertain:true}:{}),
     ...(c.detail?{detail:c.detail}:{})}));
 }
-module.exports={evaluateExpedition,createEvaluator,greatSuccessCeiling,listExpeditions,expeditionFleet,isESType,STYPE,DATA,requirementGaps};
+module.exports={evaluateExpedition,createEvaluator,greatSuccessCeiling,unsparkledPercent,listExpeditions,expeditionFleet,isESType,STYPE,DATA,requirementGaps};

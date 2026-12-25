@@ -31,9 +31,13 @@ module.exports=React=>{
   const incomeValue=(value,unit,minutes)=>{
     return [E.incomeText(value,unit,minutes)];
   };
-  const itemResult=(item,available,guaranteed=false,great=false)=>{
-    const value=!available?'—':!item.count?t('待确认'):guaranteed&&item.count===1?'1':`${guaranteed?1:0} ~ ${item.count}`;
-    return h('span',{role:'cell',className:'paa-exp-item-condition','data-guaranteed':guaranteed,'data-great':great,'data-available':available&&item.count>0},h('strong',null,value,...(available&&item.count>0?[unitBadge('trip')]:[])));
+  const itemResult=(item,unit,minutes,great)=>{
+    const available=great||!item.greatOnly,guaranteed=great&&item.greatOnly;
+    const range=E.itemRange(item,unit,minutes),amount=n=>String(Math.round(n*100)/100);
+    const value=!available?'—':!range?t('待确认'):range.min===range.max?amount(range.max):
+      `${amount(range.min)} ~ ${amount(range.max)}`;
+    return h('span',{role:'cell',className:'paa-exp-item-condition','data-guaranteed':guaranteed,'data-great':great,'data-available':available&&!!range},
+      h('strong',null,value,...(available&&range?[unitBadge(unit)]:[])));
   };
   const incomeTooltip=(row,missionId,outcome,unit,minutes,basePreview,repairReference)=>{
     const parts=basePreview?{
@@ -205,7 +209,7 @@ module.exports=React=>{
             return h('div',{className:'paa-exp-income-row',role:'row',key:r.name},h('span',{role:'rowheader'},resource(r.name)),showSuccess?cell('success'):null,showGreat?cell('great'):null);}),
           ...items.map((item,index)=>h('div',{className:'paa-exp-income-row paa-exp-item-row',role:'row',key:`item-${index}`,'data-great-only':item.greatOnly},
             h('span',{role:'rowheader'},resource(item.name,item.id)),
-            showSuccess?itemResult(item,!item.greatOnly):null,showGreat?itemResult(item,true,item.greatOnly,true):null))),
+            showSuccess?itemResult(item,incomeUnit,minutes,false):null,showGreat?itemResult(item,incomeUnit,minutes,true):null))),
         income||basePreview&&baseRows?null:h('span',{className:'paa-exp-income-empty paa-muted'},t(hasShips?'收益或补给资料不足':'基础奖励资料不足'))));
   }
   function metrics({status,mission,income}){

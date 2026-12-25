@@ -180,7 +180,7 @@ test('expedition search and supported sorting preserve selection and keep every 
   const calls=[],ui=harness({kind:'expedition',missions,missionMasters,missionProgress,value:101,onChange:id=>calls.push(id)});ui.open();
   const change=(label,value)=>{ui.find(n=>n.props['aria-label']===label).props.onChange({target:{value}});ui.render();};
   const options=()=>ui.all(n=>n.type==='button'&&n.props['data-completion']);
-  assert.deepEqual(ui.all(n=>n.type==='option').map(n=>n.props.value),['number','short','long','fuel','ammo','steel','bauxite']);
+  assert.deepEqual(ui.all(n=>n.type==='option').map(n=>n.props.value),['number','short','long','fuel','ammo','steel','bauxite','development','construction','repair']);
   assert(!ui.find(n=>n.props['aria-label']==='远征类型'));assert(!ui.find(n=>n.props['aria-label']==='远征完成状态'));
   change('远征排序','short');assert.deepEqual(options().map(n=>n.props['aria-label'].split(' ')[0]),['101','103','43']);
   change('远征排序','long');assert.deepEqual(options().map(n=>n.props['aria-label'].split(' ')[0]),['43','103','101']);
@@ -378,7 +378,14 @@ test('fixed hourly net income presets cover the catalog and deduct fuel and ammu
   const row=referenceIncome(1);assert.equal(row.cost.fuelCost,8);assert.equal(row.cost.ammoCost,0);
   assert.equal(row.hourly['燃料'],-32);assert.equal(row.hourly['弹药'],120);assert.equal(row.hourly['钢材'],0);assert.equal(row.hourly['铝土'],0);
   const trip=referenceIncome(37),base=data.missions[37].resources;
-  assert.equal(trip.hourly['燃料'],(base[0]-80)*60/165);assert.equal(trip.hourly['弹药'],(base[1]-108)*60/165);
+  assert.equal(trip.hourly['燃料'],(base[0]-80)*60/165);
+  assert.equal(trip.hourly['弹药'],(380+190*.4-108)*60/165);
+  assert.equal(trip.hourly['钢材'],(270+135*.4)*60/165);
+  const flagship=referenceIncome(41),chance=(16+Math.sqrt(30)+3)/100;
+  assert.equal(flagship.hourly['燃料'],100+50*chance-21);
+  assert.equal(flagship.hourly['铝土'],20+10*chance);
+  assert.equal(flagship.hourly['弹药'],-30);
+  assert.equal(referenceIncome(33).hourly['燃料'],-56);
   assert.equal(referenceIncome(999),null);
 });
 
@@ -402,7 +409,8 @@ test('all four resource sorts show instant reference net rates without fleet cal
   for(const order of ['fuel','ammo','steel','bauxite']){
     assert(select().children.some(n=>n.props.value===order));select().props.onChange({target:{value:order}});ui.render();
     assert.equal(ui.all(n=>n.props.className==='paa-mission-hourly').length,2);
-    assert(ui.find(n=>n.props.className==='paa-mission-count').children.some(text=>text.includes('预设补给')));
+    assert(!ui.find(n=>n.props.className==='paa-mission-count'));
+    assert.deepEqual(ui.find(n=>n.props.className==='paa-mission-filter-meta').children,['待同步']);
     assert.equal(ui.all(n=>(n.props['data-tooltip']||n.props.title)&&n.props.className!=='paa-mission-reward-icon').length,0);
     assert(!ui.find(n=>n.children.includes('计算中…')));
   }
@@ -429,6 +437,39 @@ test('reopening the plugin or remounting from home resets expedition search and 
   assert.equal(storageAccess,0);assert.deepEqual(calls,[]);
 });
 
+test('material sorts compare unsparkled expectations per hour without changing the draft',()=>{
+  const missions=[1,2,3,4].map(missionId=>({missionId,name:`任务${missionId}`}));
+  const missionMasters={1:{api_time:120,api_win_item1:[3,2],api_win_item2:[1,1]},
+    2:{api_time:30,api_win_item1:[1,1]},3:{api_time:45,api_win_item1:[2,1],api_win_item2:[3,1]},
+    4:{api_time:0,api_win_item1:[2,2]}};
+  const ui=harness({kind:'expedition',missions,missionMasters,value:1,onChange:()=>assert.fail()});ui.open();
+  const select=()=>ui.find(n=>n.type==='select');
+  for(const [key,name,values] of [['development','开发资材',['0.5/时','0/时','—','—']],
+    ['construction','高速建造材',['0.67/时','—','—','—']],['repair','高速修复材',['1/时','0/时','—','—']]]){
+    assert(select().children.some(n=>n.props.value===key&&n.children.includes(name+'数量/时')));
+    select().props.onChange({target:{value:key}});ui.render();
+    assert.deepEqual(ui.all(n=>n.props.className==='paa-mission-hourly').map(n=>n.children[1].children[0]),values);
+    assert(!ui.find(n=>n.props.className==='paa-mission-count'));
+    assert.deepEqual(ui.find(n=>n.props.className==='paa-mission-filter-meta').children,['待同步']);
+  }
+  const i18n=require('../../src/shared/i18n');
+  try{for(const [locale,label] of [['ja-JP','開発資材の個数/時'],['zh-TW','開發資材數量／時']]){
+    i18n.setLocale(locale);ui.render();assert(select().children.some(n=>n.children.includes(label)));
+  }}finally{i18n.setLocale('zh-CN');}
+});
+
+test('only great-only item means are weighted by the zero-sparkle mission model',()=>{
+  const {itemExpectation}=require('../../src/ui/expedition/expedition_model');
+  const master={api_time:120,api_win_item1:[3,2],api_win_item2:[1,3]};
+  assert.equal(itemExpectation(master,1,1),0);
+  assert.equal(itemExpectation(master,1,37),.4);
+  assert.equal(itemExpectation(master,1,41),(16+Math.sqrt(30)+3)/100);
+  for(const id of [1,37,41,999])assert.equal(itemExpectation(master,3,id),.5);
+  assert.equal(itemExpectation(master,1,999),null);
+  assert.equal(itemExpectation({...master,api_win_item1:[0,0]},1,1),.75);
+  assert.equal(itemExpectation({...master,api_win_item1:[1,2]},1,37),.9);
+});
+
 test('item rewards distinguish random single or first rewards from great-success-only second rewards',()=>{
   const {rewardItems}=require('../../src/ui/expedition/expedition_model');
   assert.deepEqual(rewardItems(),[]);
@@ -453,16 +494,22 @@ test('selected expedition displays monthly prerequisites first and item rewards 
     assert.equal(all(tree.children[0],n=>n.props['aria-label']==='远征链').length,1);
     assert.match(text(tree.children[0]),/待解锁/);assert.match(all(tree,n=>n.props['data-mission-id']===42)[0].props['aria-label'],/42 ミ船団護衛\(一号船団\)（本期未完成）/);
     const items=all(income,n=>n.props.className==='paa-exp-income-row paa-exp-item-row');
-    assert.equal(items.length,2);assert.match(text(items[0]),/开发资材.*0 ~ 2/);
+    assert.equal(items.length,2);assert.match(text(items[0]),/开发资材/);
     assert.match(text(items[1]),/高速修复材.*—/);
     assert.equal(text(items[0].children[0]).trim(),'开发资材');
     assert.equal(text(items[1].children[0]).trim(),'高速修复材');
-    assert.deepEqual(items[0].children.filter(n=>n?.props?.role==='cell').map(text),['0 ~ 2 /次']);
+    assert.deepEqual(items[0].children.filter(n=>n?.props?.role==='cell').map(text),[incomeUnit==='hour'?'0 ~ 0.17 /小时':'0 ~ 2 /次']);
     assert.deepEqual(items[1].children.filter(n=>n?.props?.role==='cell').map(text),['—']);
     assert(all(income,n=>n.props.className==='paa-exp-income-value'&&n.props['data-tooltip']).length>0);
     assert.equal(all(income,n=>n.props.className==='paa-exp-income-row paa-exp-income-heading')[0].children.filter(Boolean).length,2,'zero chance shows only ordinary success, including item rewards');
     for(const row of all(income,n=>n.props.role==='row'))assert.equal(row.children.filter(Boolean).length,2);
   }
+  const hourly=extra=>all(view.overview({...props,rate:80,incomeUnit:'hour',master:{...master,...extra}}),n=>n.props.className==='paa-exp-item-condition').map(text);
+  assert.deepEqual(hourly({api_time:120,api_win_item1:[2,1],api_win_item2:[1,3]}),['0 ~ 0.5 /小时','0 ~ 0.5 /小时','—','0.5 ~ 1.5 /小时']);
+  assert.deepEqual(hourly({api_time:0,api_win_item1:[4,1]}),['待确认','待确认','—','待确认']);
+  assert.deepEqual(hourly({api_time:120,api_win_item1:[10,5],api_win_item2:[4,1]}),['0 ~ 2.5 /小时','0 ~ 2.5 /小时','—','0.5 /小时']);
+  const boxes=view.overview({...props,master:{api_time:120,api_win_item1:[10,5]}});
+  assert.deepEqual(all(boxes,n=>n.props.className==='paa-exp-item-condition').map(text),['0 ~ 5 /次']);
   const variable=view.overview({...props,master:{...master,api_win_item1:[3,1],api_win_item2:[1,3]}});
   assert.deepEqual(all(variable,n=>n.props.className==='paa-exp-item-condition').map(text),['0 ~ 1 /次','—']);
   const unknown=view.overview({...props,master:{...master,api_win_item1:[3,0],api_win_item2:[0,0]}});
