@@ -636,12 +636,11 @@ module.exports=`
 .paa .paa-mechanism-visible,.paa .paa-mechanism-measure-row { display:flex;align-items:flex-start;gap:3px 4px;min-width:0;white-space:nowrap }
 .paa .paa-mechanism-visible { width:100%;flex-wrap:wrap;align-content:flex-start;max-height:43px;overflow:hidden }
 .paa .paa-mechanism-visible>.paa-wb-mechanism,.paa .paa-mechanism-measure-row>.paa-wb-mechanism { flex:none;white-space:nowrap;box-sizing:border-box;height:20px;line-height:14px }
-.paa .paa-mechanism-measure { position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;width:max-content }
+.paa .paa-mechanism-measure { position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;width:0;height:0;overflow:clip }
 .paa .paa-mechanism-measure-row { width:max-content }
 .paa .paa-mechanism-short,.paa .paa-mechanism-compact .paa-mechanism-label { display:none }
 .paa .paa-mechanism-compact .paa-mechanism-short { display:inline }
-.paa .paa-mechanism-more { display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;min-width:24px;height:20px;min-height:0;padding:0 4px;border:1px solid var(--paa-line);border-radius:4px;background:var(--paa-soft);color:var(--paa-text);font-size:10px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1;cursor:pointer }
-.paa .paa-mechanism-popover { position:fixed;inset:auto;margin:0;display:flex;flex-wrap:wrap;align-content:start;gap:5px;max-width:min(380px,calc(100vw - 16px));max-height:min(300px,calc(100vh - 16px));overflow:auto;padding:8px;border:1px solid var(--paa-line);border-radius:6px;background:var(--paa-card);color:var(--paa-text);box-shadow:0 4px 16px #0006;z-index:10000 }
+.paa .paa-mechanism-more { display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;min-width:24px;height:20px;min-height:0;padding:0 4px;border:1px solid var(--paa-line);border-radius:4px;background:var(--paa-soft);color:var(--paa-text);font-size:10px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1;cursor:default }
 /* Keep each control inside its track, including locked expansion slots. */
 @container paa-gear-list (min-height:0px) {
   .paa .paa-workbench[data-kind] .paa-wb-ships .paa-wb-gears>.paa-wb-gear {

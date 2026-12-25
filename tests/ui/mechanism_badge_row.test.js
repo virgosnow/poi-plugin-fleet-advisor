@@ -19,6 +19,18 @@ test('two rows use full labels, then all icons, then a count in the last track',
   assert.deepEqual(fit(100,[60,60,60],Array(3).fill(24),4,30),{compact:true,visible:3});
   assert.deepEqual(fit(190,[191],[28],4,30),{compact:true,visible:1});
 });
+test('overflow is a count only, without an expandable panel',()=>{
+  const React={createElement:(type,props,...children)=>({type,props:{...props,children:children.flat()},children:children.flat()}),
+    Children:{toArray:value=>Array.isArray(value)?value:value==null?[]:[value]},
+    cloneElement:(node,props,...children)=>React.createElement(node.type,{...node.props,...props},...children),
+    useRef:initial=>({current:initial}),useState:()=>[{compact:true,visible:1},()=>{}],useLayoutEffect:()=>{}};
+  const Row=require('../../src/ui/components/mechanism_badge_row')(React);
+  const badges=['a','b','c'].map(label=>React.createElement('span',{key:label,'aria-label':label},label));
+  const tree=Row({label:'机制',children:badges}),visible=tree.children[1],indicator=visible.children[1];
+  assert.equal(indicator.type,'span');assert.equal(indicator.props.role,'status');
+  assert.equal(indicator.props['aria-label'],'另有 2 个机制未显示');assert.deepEqual(indicator.children,['+2']);
+  assert.equal(indicator.props.onClick,undefined);assert.equal(tree.children.length,2);
+});
 test('mechanism badges request the fast equipment-style tooltip timing',()=>{
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()})};
   const badge=require('../../src/ui/components/mechanism_badges')(React)([{key:'asw',label:'先制对潜',detail:'详细说明'}])[0];
@@ -40,7 +52,7 @@ test('balloon badge displays the equipment silhouette and localized label and de
 test('overflow control is localized in supported display languages',()=>{
   const i18n=require('../../src/shared/i18n');require('../../src/ui/shared_catalog');
   try{
-    i18n.setLocale('ja-JP');assert.equal(i18n.t('查看全部标签'),'すべての状態を表示');
-    i18n.setLocale('zh-TW');assert.equal(i18n.t('查看全部标签'),'查看全部標籤');
+    i18n.setLocale('ja-JP');assert.equal(i18n.t('另有 {count} 个机制未显示',{count:3}),'ほか 3 件の状態は非表示');
+    i18n.setLocale('zh-TW');assert.equal(i18n.t('另有 {count} 个机制未显示',{count:3}),'另有 3 個機制未顯示');
   }finally{i18n.setLocale('zh-CN');}
 });

@@ -2,6 +2,7 @@
 // Player-facing strings only; names, IDs and logic keys stay unchanged.
 const {registerCatalog}=require('../shared/i18n');
 registerCatalog("ja",{
+  "另有 {count} 个机制未显示": "ほか {count} 件の状態は非表示",
   "查看全部标签": "すべての状態を表示",
   "全部标签": "すべての状態",
   "航空": "航空",
@@ -519,6 +520,7 @@ registerCatalog("ja",{
   "暂无进行中的{category}任务": "進行中の{category}任務はありません"
 });
 registerCatalog("zh-TW",{
+  "另有 {count} 个机制未显示": "另有 {count} 個機制未顯示",
   "查看全部标签": "查看全部標籤",
   "全部标签": "全部標籤",
   "航空": "航空",
