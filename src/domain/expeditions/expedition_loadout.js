@@ -106,7 +106,7 @@ function fitIncomeEquipment(store,entries,inventory,held,spec,missionId){
   const owners=new Map(inventory.map(i=>[i.id,i.sourceShipId]));
   const quality=()=>{const details=bonusDetails(store,entries);return {...details,targetRate:Math.min(.2,details.totalRate),...cargoUse(store,entries,owners)};};
   const compare=(a,b)=>Math.abs(a.targetRate-b.targetRate)>1e-10?a.targetRate-b.targetRate:
-    b.count-a.count||b.combat-a.combat||b.borrowed-a.borrowed||b.special-a.special||
+    b.combat-a.combat||b.special-a.special||b.count-a.count||b.borrowed-a.borrowed||
     (Math.abs(a.totalRate-b.totalRate)>1e-10?a.totalRate-b.totalRate:0);
   let current=quality();
   // Use normal Daihatsu first; special craft only fill a remaining shortfall.

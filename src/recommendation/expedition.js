@@ -286,6 +286,22 @@ function searchExpeditionFleet(store,args,shared={}){
   // compositions and aggregate stat requirements without factorial search.
   const flagshipEligible=row=>row.level>=spec.flagshipLevel&&
     (!spec.flagshipType||members.get(spec.flagshipType).has(row.id));
+  // Promote within the chosen fleet, including success-only searches and
+  // capped odds. Do not recruit a veteran just to reorder a low-level fleet.
+  const fixedPositions=new Set((args.heldSlots||[]).filter(s=>s&&s.holdPosition!==false&&
+    (s.pin||Object.keys(s.keep||{}).length)).map(s=>s.id));
+  const preferFlagship=(ships,accept)=>{
+    if(spec.gs.kind!=='flagship'||args.fixedFlagshipId!==undefined||fixedPositions.has(ships[0].id))return ships;
+    const level=s=>ctx.byId.get(s.id).level;
+    let best=ships;
+    for(let i=1;i<ships.length;i++){
+      const ship=ships[i];
+      if(level(ship)<=level(best[0])||fixedPositions.has(ship.id)||!flagshipEligible(ctx.byId.get(ship.id)))continue;
+      const next=ships.slice();next[0]=ship;next[i]=ships[0];
+      if(!accept||accept(next))best=next;
+    }
+    return best;
+  };
   const eligibleFlags=pool.filter(row=>flagshipEligible(row)&&(args.fixedFlagshipId===undefined||row.id===args.fixedFlagshipId))
     .sort((a,b)=>cost(a)-cost(b)||a.id-b.id);
   if(args.fixedFlagshipId!==undefined&&!eligibleFlags.length)throw error('INVALID_QUERY','固定旗舰不满足远征旗舰等级或舰种要求');
@@ -329,7 +345,8 @@ function searchExpeditionFleet(store,args,shared={}){
       const rows=expeditionCandidate(prepared,parts,selectedFlagship,count,goal,variant,sparkleTarget,incomeMode,false,coverageFactor);
       if(!rows)continue;
       {
-        const ordered=[selectedFlagship,...rows.filter(row=>row.id!==selectedFlagship.id)];
+        const seeded=[selectedFlagship,...rows.filter(row=>row.id!==selectedFlagship.id)];
+        const ordered=quests.length||fixedPositions.size?seeded:preferFlagship(seeded);
         const key=idsKey(ordered);if(passSeen.has(key))continue;passSeen.add(key);seen.add(key);
         const basicScheme=schemeOf(ctx.fleet,ordered);
         if(quests.length){
@@ -425,7 +442,10 @@ function searchExpeditionFleet(store,args,shared={}){
   // Reuse them while fitting the bounded shortlist, never for live actions.
   const fit=raw=>{
     try{
-      const scheme=args.heldSlots?.some(Boolean)?holdDraftEquipment(store,raw,args.heldSlots):raw;
+      const held=args.heldSlots?.some(Boolean)?holdDraftEquipment(store,raw,args.heldSlots):raw;
+      if(args.fixedFlagshipId!==undefined&&held.ships[0].id!==args.fixedFlagshipId)return;
+      const ships=preferFlagship(held.ships,quests.length?ships=>questMatches({...held,ships}):null);
+      const scheme=ships===held.ships?held:{...held,ships};
       const tier=Math.max(spec.drums||0,spec.drumCarriers||0,goal==='great'&&spec.gs.kind==='drum'?spec.gs.max||0:0);
       const fitKey=JSON.stringify([scheme,tier,goal]);
       let fitted=fits.get(fitKey);
@@ -479,8 +499,8 @@ function searchExpeditionFleet(store,args,shared={}){
   };
   const compare=(a,b)=>Number(planningEligible(b.evaluation))-Number(planningEligible(a.evaluation))||
     (!planningEligible(a.evaluation)&&!planningEligible(b.evaluation)?gapOrder(a,b):0)||probabilityOrder(a,b)||sparkleOrder(a,b)||(net(a)!==undefined&&net(b)!==undefined?net(b)-net(a):0)||
-    cargo(a).count-cargo(b).count||cargo(a).combat-cargo(b).combat||
-    cargo(a).borrowed-cargo(b).borrowed||cargo(a).special-cargo(b).special||oldOrder(a,b)||levelOrder(a,b);
+    cargo(a).combat-cargo(b).combat||cargo(a).special-cargo(b).special||
+    cargo(a).count-cargo(b).count||cargo(a).borrowed-cargo(b).borrowed||oldOrder(a,b)||levelOrder(a,b);
   distinct.sort(compare);
   const available=distinct.filter(r=>planningEligible(r.evaluation)),closest=!available.length&&distinct[0];
   // Search the full eligible roster after fitting. Low-level ships excluded by
@@ -491,7 +511,7 @@ function searchExpeditionFleet(store,args,shared={}){
   // Only reject a trial that cannot beat the incumbent even with perfect
   // equipment. Keep ties for the cargo, ship cost and level tie-breakers.
   const canImprove=(next,current)=>{
-    const chance=goal==='great'?expeditions.greatSuccessCeiling(spec,next):0;
+    const chance=goal==='great'?expeditions.greatSuccessCeiling(spec,preferFlagship(next)):0;
     const required=goal==='great'?current.evaluation.greatSuccess.estimatedPercent:0;
     if(chance<required)return false;
     if(!spec.totals)return true;
@@ -575,30 +595,38 @@ function recommendExpeditionEquipment(store,args){
 const createFleetPlannerFor=store=>require('../domain/fleet/fleet_plan').createFleetPlanner(()=>store);
 function refineExpeditionEquipment(store,result,{missionId,heldSlots=[],inventory,preview,questMatches=()=>true}){
   if(!planningEligible(result.evaluation))return result;
-  let candidates=require('./loadout/equipment_economy').variants(store,result.scheme,inventory,heldSlots);
-  if(!candidates.length)return result;
-  let originalSteps;try{originalSteps=preview.preview('fleet',result.scheme).equipment.steps.length;}catch(_){return result;}
   const originalBonus=expeditionLoadout.bonus(store,result.scheme.ships);
-  let current=result,budget=6;
-  while(candidates.length&&budget>0){let improved=false;
-  for(const candidate of candidates){if(budget--<=0)break;
+  const validate=(scheme,maxSteps=Infinity)=>{
     try{
-      const plan=preview.preview('fleet',candidate.scheme);
-      if(plan.equipment.steps.length>originalSteps+1)continue;
-      if(!questMatches(candidate.scheme))continue;
-      const evaluation=expeditions.evaluateExpedition(store,candidate.scheme.fleet,missionId,candidate.scheme);
+      if(preview.preview('fleet',scheme).equipment.steps.length>maxSteps||!questMatches(scheme))return;
+      const evaluation=expeditions.evaluateExpedition(store,scheme.fleet,missionId,scheme);
       if(!planningEligible(evaluation)||evaluation.greatSuccess.estimatedPercent<result.evaluation.greatSuccess.estimatedPercent||
-        expeditionLoadout.bonus(store,candidate.scheme.ships)+1e-10<originalBonus)continue;
-      const income=expeditionIncome.missionIncome(store,candidate.scheme.ships,missionId,evaluation);
-      if(result.income&&!income)continue;
+        expeditionLoadout.bonus(store,scheme.ships)+1e-10<originalBonus)return;
+      const income=expeditionIncome.missionIncome(store,scheme.ships,missionId,evaluation);
+      if(result.income&&!income)return;
       if(result.income&&result.income.rows.some(row=>{const next=income.rows.find(item=>item.name===row.name);
-        return !next||next.net<row.net||next.greatNet<row.greatNet;}))continue;
-      if(!result.income&&expeditionRepair.typeOf(missionId))continue;
-      current={...result,scheme:candidate.scheme,evaluation,income,...(result.repair?{repair:income?.repair||result.repair}:{})};improved=true;break;
-    }catch(error){require('./candidate_diagnostics').candidateFailure('expedition',error);/* retain the valid outfit */}
-  }
-  if(!improved)break;
-  candidates=require('./loadout/equipment_economy').variants(store,current.scheme,inventory,heldSlots,budget);
+        return !next||next.net<row.net||next.greatNet<row.greatNet;}))return;
+      if(!result.income&&expeditionRepair.typeOf(missionId))return;
+      return {...result,scheme,evaluation,income,...(result.repair?{repair:income?.repair||result.repair}:{})};
+    }catch(error){require('./candidate_diagnostics').candidateFailure('expedition',error);}
+  };
+  const draft=require('./loadout/expedition_stats').economicalStatFit(store,result.scheme,inventory,heldSlots,expeditions.DATA.missions[missionId]);
+  let current=(draft&&validate(orderEquipment(store,draft,heldSlots)))||result;
+  const {variants}=require('./loadout/equipment_economy');
+  let budget=6,maxSteps;
+  while(budget>0){
+    const candidates=variants(store,current.scheme,inventory,heldSlots,budget,true);
+    if(!candidates.length)break;
+    try{maxSteps??=preview.preview('fleet',current.scheme).equipment.steps.length+1;}
+    catch(_){return current;}
+    let improved;
+    for(const candidate of candidates){
+      budget--;
+      improved=validate(candidate.scheme,maxSteps);
+      if(improved)break;
+    }
+    if(!improved)break;
+    current=improved;
   }
   return current;
 }

@@ -6,7 +6,7 @@ const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 // Compare variants only after the normal fitter has found a usable loadout.
 const TYPES=new Set([1,2,3,4,12,13,14,15,40,93]);
 const STATS=['api_houg','api_raig','api_tyku','api_tais','api_saku','api_houm'];
-function variants(store,scheme,inventory,heldSlots=[],limit=6){
+function variants(store,scheme,inventory,heldSlots=[],limit=6,reserveRares=false){
   const held=new Map(heldSlots.filter(Boolean).map(row=>[row.id,row.keep||{}]));
   const used=new Set(scheme.ships.flatMap(ship=>[...ship.slots,ship.ex]).filter(id=>id>0));
   const selected=new Set(scheme.ships.map(ship=>ship.id)),counts=new Map(),byId=new Map();
@@ -31,7 +31,8 @@ function variants(store,scheme,inventory,heldSlots=[],limit=6){
   for(const [index,ship] of scheme.ships.entries())for(const k of [...ship.slots.keys(),'ex']){
     const id=k==='ex'?ship.ex:ship.slots[k],old=byId.get(id),oldCost=old&&cost(old);
     if(!old||!TYPES.has(type(old))||held.get(ship.id)?.[k])continue;
-    const choices=inventory.filter(item=>!used.has(item.id)&&type(item)===type(old)&&cost(item)<oldCost&&fits(item,ship,k))
+    const choices=inventory.filter(item=>!used.has(item.id)&&type(item)===type(old)&&
+      (!reserveRares||Number(item.master.api_rare||0)<=Number(old.master.api_rare||0))&&cost(item)<oldCost&&fits(item,ship,k))
       .sort((a,b)=>cost(a)-cost(b)||strength(b)-strength(a)||Number(!!a.sourceShipId&&!selected.has(a.sourceShipId))-Number(!!b.sourceShipId&&!selected.has(b.sourceShipId))||a.id-b.id);
     // Limit duplicate effects and preserve stock for the second slot.
     const groups=new Map();for(const item of choices){const instance=store.info.equips[item.id],key=[instance.api_slotitem_id,instance.api_level||0,instance.api_alv||0].join(':');

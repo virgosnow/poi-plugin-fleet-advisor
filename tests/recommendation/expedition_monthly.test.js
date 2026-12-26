@@ -76,6 +76,60 @@ test('flagship great-success bonus still outweighs lower levels',()=>{
   assert.equal(pair.great.recommendations[0].evaluation.ships[0].level,95);
 });
 
+test('A2 promotes the highest eligible member in both goals and keeps pinned positions',()=>{
+  const store=empty(),ids=[1,2,3,4];
+  store.const.$shipTypes[2]={api_equip_type:{}};
+  for(const id of ids){
+    hull(store,id,2,{firepower:20,antiAir:20,asw:50});
+    Object.assign(store.info.ships[id],{api_lv:[20,40,95,65][id-1],api_cond:49});
+  }
+  const args={fleet:2,missionId:101,fixedShipIds:ids,limit:1};
+  const pick=extra=>recommendExpeditionFleet(store,{...args,...extra}).recommendations[0];
+  for(const goal of ['success','great']){
+    const row=pick({goal});
+    assert.equal(row.scheme.ships[0].id,3);
+    assert.deepEqual(row.evaluation.greatSuccess,evaluateExpedition(store,2,101,row.scheme).greatSuccess);
+    assert.equal(row.evaluation.greatSuccess.estimatedPercent,16+Math.sqrt(95)+9.5);
+    assert.equal(pick({goal,fixedFlagshipId:1}).scheme.ships[0].id,1);
+    assert.equal(pick({goal,heldSlots:[{id:2,pin:true}]}).scheme.ships[0].id,2);
+    const held=pick({goal,heldSlots:[null,{id:3,pin:true}]});
+    assert.deepEqual(held.scheme.ships.slice(0,2).map(s=>s.id),[4,3]);
+  }
+  const manual=recommendExpeditionEquipment(store,{missionId:101,scheme:{fleet:2,ships:ids.map(id=>({id}))}});
+  assert.deepEqual(manual.scheme.ships.map(s=>s.id),ids);
+});
+test('level bonus respects flagship type even when a higher level escort is present',()=>{
+  const store=empty();
+  for(const type of [21,2])store.const.$shipTypes[type]={api_equip_type:{}};
+  [15,65,95,45].forEach((api_lv,i)=>{hull(store,i+1,i<2?21:2);store.info.ships[i+1].api_lv=api_lv;});
+  const row=recommendExpeditionFleet(store,{missionId:32,fleet:2,fixedShipIds:[1,2,3,4]}).recommendations[0];
+  assert.equal(row.scheme.ships[0].id,2);
+});
+test('A2 preserves cargo and falls back to rare gear only when ordinary slots run out',()=>{
+  const store=empty(),ids=[1,2,3,4];
+  store.const.$shipTypes[2]={api_equip_type:{14:1,24:1}};
+  for(const id of ids){
+    hull(store,id,2,{firepower:20,antiAir:20,asw:42},2);
+    item(store,4000+id,68,24,{api_rare:2});
+    item(store,5000+id,500,14,{api_tais:4,api_rare:1});
+  }
+  store.const.$missions[101]={api_use_fuel:.5,api_use_bull:.5};
+  item(store,6000,501,14,{api_tais:12,api_rare:4});
+  const scheme={fleet:2,ships:ids.map(id=>({id}))},before=JSON.stringify(store);
+  for(const limited of [false,true]){
+    const heldSlots=limited?[1,2].map(id=>({id,slots:[-1,-1],keep:{1:true}})):[];
+    const fit=recommendExpeditionEquipment(store,{missionId:101,scheme,heldSlots});
+    const gear=fit.scheme.ships.flatMap(s=>s.slots).filter(id=>id>0);
+    assert(fit.evaluation.eligible);
+    assert.equal(fit.income.bonus,.2);
+    assert.equal(gear.includes(6000),limited);
+    assert.equal(gear.length,limited?5:7);
+    assert.equal(new Set(gear).size,gear.length);
+    if(limited)assert.equal(fit.scheme.ships[0].slots[1],-1);
+  }
+  assert.equal(JSON.stringify(store),before);
+});
+
 function concealedHullFixture(){
   const s=empty();
   for(const type of [2,3,5])s.const.$shipTypes[type]={api_equip_type:{14:1}};

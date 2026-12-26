@@ -1,6 +1,6 @@
 'use strict';
 const {FIELDS,improvement,AIR,createStatReader}=require('../../domain/expeditions/expedition_stats');
-const {fits,automaticSlotLimit}=require('../../domain/expeditions/expedition_loadout');
+const {fits,automaticSlotLimit,isCargo}=require('../../domain/expeditions/expedition_loadout');
 const EPS=1e-9;
 const bonusRules=[...require('../../../data/combat_bonuses.json').rules,...require('../../../data/asw_bonuses.json').rules];
 function blueCandidates(needs){
@@ -248,4 +248,44 @@ function fitStatEquipment(store,entries,inventory,held,spec,readStats=createStat
   }
   return {totals,gap:current.gap};
 }
-module.exports={createStatFitIndex,fitStatEquipment};
+// Only refit finalists. Fill the entire fleet from low rarity upwards, so a
+// single scarce item can be replaced by several items even on other hulls.
+// Keep the proven outfit as a fallback when the bounded search stalls.
+function economicalStatFit(store,scheme,inventory,heldSlots,spec){
+  if(!spec.totals)return;
+  const held=new Map(heldSlots.filter(Boolean).map(s=>[s.id,{...s,keep:{...s.keep}}]));
+  const rarity=id=>Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_rare)||0;
+  const equipment=ships=>ships.flatMap(s=>s.slots.concat(s.ex)).filter(id=>id>0);
+  const entries=scheme.ships.map(ship=>{
+    const lock=held.get(ship.id)||{slots:ship.slots,keep:{}};
+    held.set(ship.id,lock);
+    const clear=(id,k)=>{
+      if(isCargo(store,id)||store.info.equips[id]?.api_slotitem_id===75)lock.keep[k]=true;
+      return lock.keep[k]?id:-1;
+    };
+    return {...ship,slots:ship.slots.map(clear),ex:clear(ship.ex,'ex')};
+  });
+  const original=equipment(scheme.ships),fixed=new Set(equipment(entries));
+  const highest=Math.max(0,...original.filter(id=>!fixed.has(id)).map(rarity));
+  if(!highest)return;
+  const stock=inventory.filter(item=>!fixed.has(item.id)&&!isCargo(store,item.id)&&rarity(item.id)<=highest);
+  if(!stock.some(item=>rarity(item.id)<highest))return;
+  const index=createStatFitIndex(store,stock,spec),readStats=createStatReader(store);
+  const useful=stock.filter(item=>index.effects.has(item.id));
+  const tiers=[...new Set(useful.map(item=>rarity(item.id)))].sort((a,b)=>a-b);
+  for(const tier of tiers){
+    const allowed=useful.filter(item=>rarity(item.id)<=tier);
+    const fit=fitStatEquipment(store,entries,allowed,held,spec,readStats,index);
+    if(fit.gap>EPS)continue;
+    // Minimize the number used at the rarest differing tier first.
+    const profile=ids=>ids.map(rarity).sort((a,b)=>b-a);
+    const before=profile(original),after=profile(equipment(entries));
+    for(let i=0;i<before.length;i++){
+      if(before[i]===after[i])continue;
+      if((after[i]??-1)<before[i])return {...scheme,ships:entries};
+      break;
+    }
+    return;
+  }
+}
+module.exports={createStatFitIndex,fitStatEquipment,economicalStatFit};

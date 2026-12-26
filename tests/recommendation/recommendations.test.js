@@ -917,11 +917,17 @@ test('monthly expedition can trade a rare stat item for two common items while r
   const heldSlots=[{id:2,slots:[5010,-1],ex:-1,keep:{0:true}}];
   const held=expeditionFit(store,[2,3,4,5],101,{heldSlots});assert(held.evaluation.eligible);assert.equal(held.scheme.ships[0].slots[0],5010);
   store.const.$equips[502].api_tais=5;
+  const spread=expeditionFit(store,[2,3,4,5],101);
+  assert(spread.evaluation.eligible);
+  assert.equal(spread.scheme.ships.flatMap(s=>s.slots).filter(id=>id>0).length,3);
+  assert(!spread.scheme.ships.some(s=>s.slots.includes(5010)),'three common items across hulls suffice');
+  store.const.$equips[502].api_tais=2;
   const necessary=expeditionFit(store,[2,3,4,5],101);assert(necessary.evaluation.eligible);
   assert(necessary.scheme.ships.some(s=>s.slots.includes(5010)),'insufficient common gear must not displace the required item');
   store.const.$equips[502].api_tais=7;store.info.ships[2].api_slot=[5010,-1];store.info.ships[2].api_taisen=[54,54];
   const worn=expeditionFit(store,[2,3,4,5],101);assert(worn.evaluation.eligible);
-  assert.equal(worn.scheme.ships[0].slots[0],5010,'two extra changes cannot displace already equipped gear');
+  assert(!worn.scheme.ships.some(s=>s.slots.includes(5010)),'automatic slots may free already worn gear');
+  assert(worn.evaluation.eligible);
 });
 
 test('expedition recommendations clear unnecessary worn equipment, including expansion slots, but keep manual holds',()=>{
@@ -1048,6 +1054,15 @@ test('expedition reserves combat landing craft and other fleets improved gear wh
   assert.equal(fit.income.bonus,.2);
   assert.deepEqual(fit.scheme.ships.flatMap(s=>s.slots).filter(id=>id>0).sort(),[201,202,203,204]);
   assert.equal(JSON.stringify(store),before);
+});
+
+test('four ordinary Daihatsu take precedence even when three upgraded special craft could reach the cap',()=>{
+  const store=incomeEquipmentFixture();
+  for(let id=201;id<=203;id++)addExpeditionItem(store,id,193,10);
+  for(let id=301;id<=304;id++)addExpeditionItem(store,id,68);
+  const fit=expeditionFit(store,[1,2,3,4,5,6]);
+  assert.equal(fit.income.bonus,.2);
+  assert.deepEqual(fit.scheme.ships.flatMap(s=>s.slots).filter(id=>id>0).sort(),[301,302,303,304]);
 });
 
 test('expedition stops once three special Daihatsu reach the target and keeps manual extras',()=>{
