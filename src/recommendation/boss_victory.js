@@ -471,7 +471,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   if(aircraftGroups){
     const visited=new Set();
     for(let n=0;n<6;n++){
-      const group=aircraftGroups(best).find(g=>!visited.has(g.shipId));
+      const group=aircraftGroups(best,visited).find(g=>!visited.has(g.shipId));
       if(!group)break;
       visited.add(group.shipId);
       const trials=[];

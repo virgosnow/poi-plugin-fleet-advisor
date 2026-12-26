@@ -4,13 +4,14 @@ const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 
 // Compare one fragile observation bomber at a time on the same fleet. The
 // caller checks route, inventory, air control and the complete battle result.
-function observationAircraftGroups(store,scheme,inventory,heldSlots=[],tryBomber=false){
+function observationAircraftGroups(store,scheme,inventory,heldSlots=[],tryBomber=false,visited){
   const holds=new Map(heldSlots.filter(Boolean).map(row=>[row.id,row.keep||{}]));
   const used=new Set(scheme.ships.flatMap(ship=>ship.slots.concat(ship.ex)).filter(id=>id>0));
-  const itemById=new Map(inventory.map(item=>[item.id,item]));
+  let itemById;
   const type=id=>Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]);
   const groups=[];
   for(const entry of scheme.ships){
+    if(visited?.has(entry.id))continue;
     const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship);
     if(!ship||![3,4,5,6,8,9,10].includes(Number(master?.api_stype)))continue;
     const keep=holds.get(entry.id)||{},capacity=k=>Number(master.api_maxeq?.[k]??ship.api_onslot?.[k]??0);
@@ -40,6 +41,7 @@ function observationAircraftGroups(store,scheme,inventory,heldSlots=[],tryBomber
     }
     for(const fighter of entry.slots.map((id,k)=>({id,k,size:capacity(k)}))
       .filter(p=>type(p.id)===45&&p.size>bomber.size&&!keep[p.k]).sort((a,b)=>b.size-a.size||a.k-b.k)){
+      itemById??=new Map(inventory.map(item=>[item.id,item]));
       if(!legal(itemById.get(bomber.id),fighter.k)||!legal(itemById.get(fighter.id),bomber.k))continue;
       const slots=entry.slots.slice();slots[bomber.k]=fighter.id;slots[fighter.k]=bomber.id;
       candidates.push(make('observation-bomber-large',slots));

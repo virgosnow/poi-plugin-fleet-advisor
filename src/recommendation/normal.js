@@ -898,6 +898,16 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   // A chosen adaptive policy retains the public fallback key. It must not
   // inherit its earlier single-path scores or the worker's prepared facts.
   const cacheKey=option=>option.adaptivePlan||option.key;
+  // A guide group and its individual members may fly the same ordered
+  // paths. Reuse path-only facts, never eligibility, speed gates or ranking.
+  const sharedPaths=new Map();
+  for(const {search,members} of groups){
+    if(members.length<2||search.fallback)continue;
+    const paths=JSON.stringify(routePlans.optionPaths(search));
+    for(const member of members)if(!member.fallback&&JSON.stringify(routePlans.optionPaths(member))===paths)
+      sharedPaths.set(member,search.key);
+  }
+  const pathKey=option=>sharedPaths.get(option)??cacheKey(option);
   const planningCache=new WeakMap();
   const strictCache=new WeakMap();
   const strictChance=(seed,option)=>{
@@ -914,13 +924,13 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     return option.fallback?chance.min>0:chance.probability>0;
   };
   const planning=(seed,option)=>{
-    const key=cacheKey(option),prepared=preparedPaths.get(seed)?.get(key);if(prepared?.planning)return prepared.planning;
+    const key=pathKey(option),prepared=preparedPaths.get(seed)?.get(key);if(prepared?.planning)return prepared.planning;
     let cached=planningCache.get(seed);if(!cached){cached=new Map();planningCache.set(seed,cached);}
     if(!cached.has(key))cached.set(key,routePlans.optionPlanning(seed.route,option));return cached.get(key);
   };
   const pathScoreCache=new WeakMap();
   const pathScores=(seed,option)=>{
-    const key=cacheKey(option),prepared=preparedPaths.get(seed)?.get(key);if(prepared?.scores)return prepared.scores;
+    const key=pathKey(option),prepared=preparedPaths.get(seed)?.get(key);if(prepared?.scores)return prepared.scores;
     let cached=pathScoreCache.get(seed);if(!cached){cached=new Map();pathScoreCache.set(seed,cached);}
     if(!cached.has(key)){
       // Route selection is a combat recommendation, not the legacy cheap-fleet
@@ -1935,9 +1945,12 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       const finalists=[{name:'search',row}];
       const questMatches=quests.length?createQuestChecker(store,quests):null;
       const mixed=!yamato&&mixedBoss(store,row.profile,goal);
-      const checked=new Map();
+      // Independent aircraft and escort proposals often recreate the same
+      // ordered slots. Keep raw validation separate from cover repair.
+      const checked=new Map(),finalRows=new Map();
       function check(scheme,compareCover=false){
-        if(!compareCover&&checked.has(scheme))return checked.get(scheme);
+        const key=JSON.stringify(scheme);
+        if(!compareCover&&checked.has(key))return checked.get(key);
         const hulls=scheme.ships.map(s=>ctx.byId.get(s.id));
         let trial=null;
         if(allowedSizes.has(hulls.length)&&hulls.every(h=>h?.available)&&fixed.every(h=>hulls.includes(h))&&!hasDuplicateShipFamily(hulls)){
@@ -1955,13 +1968,15 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
             if(pathScores(trial,option).airRankingTier<row.scores.airRankingTier)trial=null;
           }
         }
-        if(!compareCover)checked.set(scheme,trial);
+        if(!compareCover)checked.set(key,trial);
         return trial;
       }
       const fits=yamato?require('./loadout/yamato_quest').referenceFits(store,ctx,inventory,args):
         bossVictory.fleetFits(store,ctx,inventory,args,row,reservedFits.get(option.key),check);
       function finalist(fit){
         let trial=check(fit.scheme);if(!trial)return null;
+        const initial=trial;
+        if(finalRows.has(initial))return {name:fit.name,row:finalRows.get(initial)};
         const stock=equipmentForFleet(inventory,trial.scheme.ships,args.automaticFilters);
         const filled=require('./loadout/carrier_empty_slots').fillCarrierEmptySlots(store,trial.scheme,stock,args.heldSlots);
         if(filled){
@@ -1988,7 +2003,9 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         // Resolve that allocation before measuring the finalist on shared seeds.
         if(ordinaryCombatRoute(option)&&airGoal!=='ignore')
           trial=refineAircraft(store,trial,stock,args.heldSlots,option,args.landBases,check,row=>pathScores(row,option));
-        return {name:fit.name,row:finalRow(trial)};
+        const result=finalRow(trial);
+        finalRows.set(initial,result);
+        return {name:fit.name,row:result};
       }
       function finalRow(trial){
         return {rank:row.rank,routeKey:row.routeKey,
@@ -2083,12 +2100,17 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           yield rows;
         }
       }
-      function aircraftGroups(candidate){
+      function aircraftGroups(candidate,visited){
         const scheme=candidate.row.scheme,stock=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
         const tryBomber=adaptiveBoss&&candidate.row.scores.airGoalShortfall>0;
-        return require('./loadout/observation_aircraft').observationAircraftGroups(store,scheme,stock,args.heldSlots||[],tryBomber)
-          .map(group=>({...group,candidates:group.candidates.map(finalist).filter(Boolean)}))
-          .filter(group=>group.candidates.length);
+        // The winner may change after each ship. Do not fit later ships
+        // against an allocation that will be discarded before their turn.
+        const {observationAircraftGroups}=require('./loadout/observation_aircraft');
+        for(const group of observationAircraftGroups(store,scheme,stock,args.heldSlots||[],tryBomber,visited)){
+          const candidates=group.candidates.map(finalist).filter(Boolean);
+          if(candidates.length)return [{shipId:group.shipId,candidates}];
+        }
+        return [];
       }
       const economy=!quests.length&&ordinaryCombatRoute(option)&&!option.fallback&&option.arrivalMode==='boss';
       function economyFits({row:best}){

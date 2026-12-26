@@ -4,6 +4,7 @@ const {projectShip,lineOfSight}=require('../../domain/fleet/fleet_metrics');
 const {combatBonuses}=require('../../domain/combat/equipment_bonuses');
 const {nightAircraftKind}=require('../../domain/combat/ship_mechanisms');
 const {losWindows}=require('../../domain/routes/route_plans');
+const {snapshotMemo}=require('../../domain/fleet/equipment_planner');
 
 const type=m=>m?.api_type?.[2];
 const night=master=>nightAircraftKind({master,type:type(master)});
@@ -69,12 +70,24 @@ function scoutRepairs(store,scheme,stock,holds){
 function strikeFits(store,base,inventory,heldSlots,paths,validate){
   const {scheme,route}=base,holds=new Map(heldSlots.filter(Boolean).map(s=>[s.id,s.keep]));
   const used=new Set(scheme.ships.flatMap(s=>s.slots.concat(s.ex??store.info.ships[s.id].api_slot_ex)));
-  const stock=inventory.filter(item=>!used.has(item.id));
-  const planes=stock.filter(item=>[7,8].includes(type(item.master)));
-  if(!planes.length)return [];
+  // Index only static plane properties. Recheck ownership, used instances
+  // and slot legality on each fit, including interchangeable spare copies.
+  const byRole=snapshotMemo(store,'strike.planes',inventory,()=>{
+    const result={7:[],8:[]};
+    for(const item of inventory){
+      const role=type(item.master);
+      if(role!==7&&role!==8)continue;
+      const raw=store.info.equips[item.id];
+      if(!Number.isFinite(raw.api_alv)||!Number.isFinite(raw.api_level))continue;
+      result[role].push({item,raw,key:[raw.api_slotitem_id,raw.api_level,raw.api_alv].join(':')});
+    }
+    return result;
+  });
+  if(!byRole[7].length&&!byRole[8].length)return [];
   const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
   const changes=[];
   for(const [i,entry] of scheme.ships.entries()){
+    if(!entry.slots.some((id,k)=>!holds.get(entry.id)?.[k]&&[6,7,8].includes(type(master(id)))))continue;
     const {ship,master:hull}=projectShip(store,entry.id,entry);
     const capacity=k=>Number(hull.api_maxeq?.[k]??ship.api_onslot?.[k]);
     const types=entry.slots.map((id,k)=>capacity(k)>0?type(master(id)):null);
@@ -88,11 +101,9 @@ function strikeFits(store,base,inventory,heldSlots,paths,validate){
       const role=kind===6?missing[0]:kind,slots=capacity(k),choices=[];
       const before=strikeValue(old,store.info.equips[id],slots);
       const seen=new Set();
-      for(const item of planes){
-        const m=item.master,raw=store.info.equips[item.id];
-        if(type(m)!==role||!Number.isFinite(raw.api_alv)||!Number.isFinite(raw.api_level))continue;
-        const key=[raw.api_slotitem_id,raw.api_level,raw.api_alv].join(':');
-        if(seen.has(key)||!legal(store,entry.id,k,item))continue;
+      for(const {item,raw,key} of byRole[role]){
+        if(used.has(item.id)||seen.has(key)||!legal(store,entry.id,k,item))continue;
+        const m=item.master;
         seen.add(key);
         original??=bonus(store,entry);
         const gain=strikeValue(m,raw,slots)-before+bonus(store,{...entry,slots:entry.slots.with(k,item.id)})-original;
@@ -127,11 +138,9 @@ function strikeFits(store,base,inventory,heldSlots,paths,validate){
   for(const c of changes){
     if(full.some(a=>a.i===c.i&&(a.k===c.k||type(master(scheme.ships[c.i].slots[c.k]))===6&&a.role===c.role)))continue;
     const raw=store.info.equips[c.item.id];
-    const item=!taken.has(c.item.id)?c.item:planes.find(p=>{
-      const copy=store.info.equips[p.id];
-      return !taken.has(p.id)&&copy.api_slotitem_id===raw.api_slotitem_id&&copy.api_alv===raw.api_alv&&
-        copy.api_level===raw.api_level&&legal(store,scheme.ships[c.i].id,c.k,p);
-    });
+    const item=!taken.has(c.item.id)?c.item:byRole[c.role].find(({item:p,raw:copy})=>
+      !used.has(p.id)&&!taken.has(p.id)&&copy.api_slotitem_id===raw.api_slotitem_id&&copy.api_alv===raw.api_alv&&
+      copy.api_level===raw.api_level&&legal(store,scheme.ships[c.i].id,c.k,p))?.item;
     if(item){full.push({...c,item});taken.add(item.id);}
   }
   // Alternate joint and individual proposals. An entire family of powerful
@@ -155,7 +164,7 @@ function strikeFits(store,base,inventory,heldSlots,paths,validate){
     seen.add(key);
     let value=replace(scheme,set);
     if(bounds.length&&!fits(value)){
-      repairs??=scoutRepairs(store,scheme,stock,holds);
+      repairs??=scoutRepairs(store,scheme,inventory.filter(item=>!used.has(item.id)),holds);
       const repair=repairs.find(r=>fits(replace(value,r)));
       if(!repair)continue;
       value=replace(value,repair);

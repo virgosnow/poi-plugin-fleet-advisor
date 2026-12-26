@@ -36,3 +36,10 @@ test('locked slots and borrowed or already allocated aircraft cannot be reused',
   const other={id:2,slots:[107,-1],ex:-1};scheme.ships.push(other);
   assert(observationAircraftGroups(store,scheme,restricted)[0].candidates.every(c=>c.scheme.ships[0].slots[4]!==107));
 });
+
+test('previously reviewed carriers of observation planes keep their gear reserved',()=>{
+  const {store,scheme,inventory}=setup();
+  assert.deepEqual(observationAircraftGroups(store,scheme,inventory,[],false,new Set([1])),[]);
+  assert.deepEqual(observationAircraftGroups(store,scheme,inventory,[],false,new Set([2])),
+    observationAircraftGroups(store,scheme,inventory));
+});

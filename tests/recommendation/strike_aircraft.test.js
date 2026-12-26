@@ -133,3 +133,15 @@ test('a winning strike package updates the Boss record on the same dispatch and 
   assert.deepEqual(winner.questPlan.comparisons.at(-1).ships,winner.scheme.ships);
   assert.equal(base.questPlan.name,'equipped');
 });
+
+test('cached strike inventory still honors changed holds on the same snapshot',()=>{
+  const {withEquipmentIndexCache}=require('../../src/domain/fleet/equipment_planner');
+  const args=fixture(),expected=fits(args);
+  assert(expected.length>0);
+  withEquipmentIndexCache(args.store,()=>{
+    assert.deepEqual(fits(args),expected);
+    const locked={id:2,keep:[true,true,true,true]};
+    assert.deepEqual(fits(args,[locked]),[]);
+    assert.deepEqual(fits(args),expected);
+  });
+});
