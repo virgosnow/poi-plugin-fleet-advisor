@@ -10,7 +10,7 @@ const {specialAttackCores}=require('../domain/combat/special_attacks');
 
 // These are diversity hints only. Exact route and equipment checks still run
 // after fitting; a negative or unknown rule must not eliminate any candidate.
-function routeCoverageAnchors(area,routes,phase,namedPrefixes=new Set()){
+function routeCoverageAnchors(area,routes,phase,namedPrefixes=new Set(),escortCounts){
   if(!area||!routes?.length)return [];
   const map=routeData.getRoute(area),seen=new Set(),anchors=[];
   const add=(types=[],prefixes=[],minimum=1,flagship=false)=>{
@@ -20,6 +20,7 @@ function routeCoverageAnchors(area,routes,phase,namedPrefixes=new Set()){
     if(seen.has(key))return;seen.add(key);
     names.forEach(name=>namedPrefixes.add(name));
     const match=row=>sortedTypes.includes(row.stype)||names.some(name=>row.name.startsWith(name));
+    if(!flagship)escortCounts?.push({match,count});
     anchors.push(rows=>{
       if(flagship)return !!rows[0]&&match(rows[0]);
       let need=Math.min(count,rows.length);

@@ -1579,8 +1579,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     }
     return null;
   }
-  const rankedFor=option=>{
-    const pool=option.resourceGoal?.kind==='reconNail'&&currentFleet?candidates.concat(currentFleet,equippedVariants):candidates;
+  const rankedFor=(option,source=candidates)=>{
+    const pool=option.resourceGoal?.kind==='reconNail'&&currentFleet?source.concat(currentFleet,equippedVariants):source;
     const paths=new Set(routePlans.optionPaths(option).map(p=>p.join('>')));
     const possible=pool.filter(row=>row.profile?.routePaths?.some(p=>paths.has(p.nodes.join('>')))&&pathRank(row,option)>-Infinity);
     const viable=possible.filter(row=>reachable(row,option)&&(!option.strategy||routePlans.strategyAssessment(row.route,option).eligible))
@@ -1591,6 +1591,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   // The union predicate is search-only. Restore a real guide before any
   // guide-specific dispatches, final loadout checks or public diagnostics.
   const selected=[];
+  let extensionSearch;
   for(const group of groups){
     const {search,members,preferred}=group;
     const ranked=rankedFor(search);
@@ -1618,11 +1619,41 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       // better routing odds or occupy all of the first journey buckets.
       if(adaptiveBoss)challenger=ranked.viable.slice().sort((a,b)=>b.scores.strengthProxy-a.scores.strengthProxy).find(executable);
       challenger??=taskChallenger(ranked.viable,executable);
-      const contenders=adaptiveShortlist(ranked.viable,row=>planning(row,search).nodes,executable,8,challenger);
+      const journey=row=>planning(row,search).nodes;
+      const contenders=adaptiveShortlist(ranked.viable,journey,executable,8,challenger);
       const destination=contenders.length&&planning(contenders[0],search).nodes.at(-1);
       const goal=target==='boss'?bossVictory.objective(quests,area,phase,destination):
         arrivalObjective(quests,area,phase,target,destination);
       if(goal){
+        // Keep the original leader in the matched pilot. A smaller fleet
+        // can still win, even if the route allows all six ships.
+        const cores=new Map(),maximum=Math.max(...allowedSizes);
+        for(const row of ranked.viable){
+          const size=row.scheme.ships.length;
+          if(size<maximum&&!cores.has(size)&&executable(row))cores.set(size,row);
+        }
+        if(cores.size){
+          const {extensions,extensionChoices}=require('./adaptive_extensions');
+          const trials=[];
+          for(const {base,rows} of extensions(ctx,search,[...cores.values()],allowedSizes)){
+            const draft=emptyLoadout(store,schemeOf(ctx.fleet,rows),args.heldSlots);
+            draft.ships.splice(0,base.scheme.ships.length,...base.scheme.ships);
+            const trial=evaluateCandidate(rows,draft);
+            if(trial)trials.push(trial);
+          }
+          const additions=rankedFor(search,trials);
+          const known=new Set(contenders.map(r=>JSON.stringify(r.scheme.ships)));
+          const extra=extensionChoices(additions.viable,journey,
+            r=>!known.has(JSON.stringify(r.scheme.ships))&&executable(r),
+            r=>routePlans.pathChance(r.route,journey(r)).min===1);
+          extensionSearch={fitted:trials.length,viable:additions.viable.length,
+            shortlisted:extra.map(row=>({size:row.scheme.ships.length,path:journey(row)}))};
+          if(extra.length){
+            ranked.possible.push(...additions.possible);
+            contenders.splice(challenger?2:1,0,...extra);
+            contenders.splice(8);
+          }
+        }
         const choice=yield* bossVictory.chooseAdaptiveSteps(store,search,contenders,args.landBases,goal);
         if(choice.option.adaptivePlan){
           const viable=[choice.row,...contenders.filter(row=>row!==choice.row&&
@@ -2249,6 +2280,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     recommendations,
     search:{kind:'boundedHeuristic',attempted:seen.size,evaluated:seeds.length,
       equipmentVariantsTried:variantAttempts,poolSize:pool.length,gearPruning,combatRefinement:refinement,specialPositioning:positioning,lightening,fleetOrdering,auxiliaryRefinement,balloonRefinement,
+      ...(extensionSearch?{extensions:extensionSearch}:{}),
       ...(pathSeeds?{routeCompositionsTried:pathSeeds.attempted,routeCompositionSearchTruncated:pathSeeds.truncated}:{}),
       globalOptimal:false,reason:'按路线条件、练度与作战能力保留不同候选，配装后复核路线并有界尝试局部战力升级；保留攻略、制空、索敌和手动条件，不保证全局最优'},
     ...(policy?{guide:{source:guideSource(area),minLevel:policy.minLevel,
