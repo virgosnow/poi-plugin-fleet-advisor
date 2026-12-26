@@ -1,4 +1,5 @@
 'use strict';
+require('../fixtures/quests/historical');
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('fs'),os=require('os'),path=require('path');
 const {QuestProgress,cycle}=require('../../src/infrastructure/persistence/quest_progress');
@@ -1016,24 +1017,29 @@ test('Mogami modernization counts only the specified class and materials, even b
   event();await f.progress.pending;assert.equal(count(),1);
 });
 
-test('historical discard tracking checks preparation and aircraft proficiency from the observed operation',()=>{
-  const {countDiscard}=require('../../src/domain/quests/other_discard'),{findOtherReference}=require('../../src/domain/quests/other_catalog'),
-    {otherGoals}=require('../../src/domain/quests/other_goals'),q=require('../../data/quests/other.json').entries.find(row=>row.id===1150);
-  const reference=findOtherReference({api_no:q.id,api_title:q.title,api_category:q.category}),task={id:q.id,otherReference:reference},goal=otherGoals(reference)[3];
+test('discard tracking checks preparation and aircraft proficiency from the observed operation',()=>{
+  const {countDiscard}=require('../../src/domain/quests/other_discard'),{otherGoals}=require('../../src/domain/quests/other_goals');
+  const reference={id:641,requirements:{objectives:[{event:'destory_item',label:'零式水上偵察機',count:{required:1},
+    constraints:{op:'predicate',predicate:{kind:'equipment',selector:{masterIds:[25]}}}}],
+    costs:[{operation:'discard',label:'零式水上偵察機',state:{proficiency:{exact:7}}},
+      {kind:'equipment',operation:'consume',quantity:10,selector:{masterIds:[10]},state:{locked:false}}]}};
+  const task={id:reference.id,otherReference:reference},goal=otherGoals(reference)[0];
   const inventory=Array.from({length:10},(_,i)=>({id:100+i,masterId:10,name:'12.7cm連装高角砲',locked:0}));
   const snapshot={items:[{masterId:25,name:'零式水上偵察機',type:10,proficiency:6}],inventory};
   assert.equal(countDiscard(task,goal,snapshot),0);snapshot.items[0].proficiency=7;assert.equal(countDiscard(task,goal,snapshot),1);
   snapshot.inventory.pop();assert.equal(countDiscard(task,goal,snapshot),0);
 });
 
-test('historical conversion discard requires the right flagship and an otherwise empty equipment layout',()=>{
-  const {countDiscard}=require('../../src/domain/quests/other_discard'),{findOtherReference}=require('../../src/domain/quests/other_catalog'),
-    {otherGoals}=require('../../src/domain/quests/other_goals'),q=require('../../data/quests/other.json').entries.find(row=>row.id===1136);
-  const reference=findOtherReference({api_no:q.id,api_title:q.title,api_category:6}),task={id:q.id,otherReference:reference},goal=otherGoals(reference)[0];
+test('conversion discard requires the right flagship and an otherwise empty equipment layout',()=>{
+  const {countDiscard}=require('../../src/domain/quests/other_discard');
+  const task={id:620,otherReference:{requirements:{conditions:{op:'all',children:[]},
+    objectives:[{constraints:{op:'predicate',predicate:{kind:'equipment',selector:{masterIds:[201]}}}}],
+    costs:[{kind:'equipment',quantity:1,selector:{masterIds:[1]},state:{proficiency:{exact:7}},
+      placement:{role:'secretary',slotIndex:0,only:true,shipSelector:{masterIds:[894]}}}]}}},goal={otherIndex:0};
   const snapshot={items:[{masterId:201,name:'紫電一一型',type:6}],inventory:[],resources:[0,0,0,0,0,0,50,0],
-    useitems:{70:{api_count:1},104:{api_count:2}},fleet:[{name:'鳳翔改二',slots:[{id:1,masterId:1,name:'零式艦戦21型(熟練)',proficiency:7,locked:1},null]}]};
+    useitems:{70:{api_count:1},104:{api_count:2}},fleet:[{masterId:894,slots:[{id:1,masterId:1,name:'零式艦戦21型(熟練)',proficiency:7,locked:1},null]}]};
   assert.equal(countDiscard(task,goal,snapshot),1);snapshot.fleet[0].slots[1]={id:2,name:'別の装備'};
-  assert.equal(countDiscard(task,goal,snapshot),0);snapshot.fleet[0].slots[1]=null;snapshot.fleet[0].name='鳳翔改';
+  assert.equal(countDiscard(task,goal,snapshot),0);snapshot.fleet[0].slots[1]=null;snapshot.fleet[0].masterId=89;
   assert.equal(countDiscard(task,goal,snapshot),0);
 });
 

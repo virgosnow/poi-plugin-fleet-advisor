@@ -1,6 +1,6 @@
 'use strict';
 // Portable build-time artifact check. No shell, game connection, or downloads.
-const fs=require('fs'),zlib=require('zlib'),assert=require('assert');
+const path=require('path'),fs=require('fs'),zlib=require('zlib'),assert=require('assert');
 const file=process.argv[2]||`poi-plugin-fleet-advisor-${require('../../package.json').version}.tgz`;
 const tar=zlib.gunzipSync(fs.readFileSync(file)),names=[];let metadata,mapIndex;
 for(let offset=0;offset+512<=tar.length;) {
@@ -25,7 +25,7 @@ for(const file of ['observation_protocol.json','observation_migration.js','obser
 for(const locale of ['zh-CN','zh-TW','ja-JP','en-US'])assert(names.includes(`package/${metadata.poiPlugin.i18nDir}/${locale}.json`),'Missing poi title translation '+locale);
 for(const name of ['data/quests/requirements.json','src/domain/quests/quest_requirements.js','src/domain/quests/fleet_requirements.js','src/infrastructure/quests/quest_observer.js','src/infrastructure/quests/quest_auto_read.js','src/host/quest_reader.js','src/ui/components/quest_section.js','src/ui/components/quest_section_styles.js','src/ui/components/quest_rewards.js','src/ui/components/disclosure_cue.js','src/ui/components/disclosure_cue_styles.js'])
   assert(names.includes('package/'+name),'Missing related task runtime '+name);
-for(const name of ['data/quests/limited/index.js','data/quests/limited/2026-halloween.json','src/recommendation/quest_constraints.js'])
+for(const name of ['data/quests/limited/index.js',...fs.readdirSync(path.resolve(__dirname,'../../data/quests/limited')).filter(file=>file.endsWith('.json')).map(file=>'data/quests/limited/'+file),'src/recommendation/quest_constraints.js'])
   assert(names.includes('package/'+name),'Missing limited task catalog '+name);
 assert.notEqual(metadata.private,true,'Private packages cannot be published');
 assert(!names.some(n=>/normal_routes_source_nga\.json|\/fixtures\/sources\/|\/logs\/|\/\.cache\/|mcp-state\.json|\/\.npmrc$|\/\.env(?:\.|$)/.test(n)),'Private or captured source material in package');

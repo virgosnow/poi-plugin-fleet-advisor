@@ -1,4 +1,5 @@
 'use strict';
+require('../fixtures/quests/historical');
 const test=require('node:test'),assert=require('node:assert/strict');
 const {completedSelection,applySelectionError,withoutClaimed}=require('../../src/ui/components/quest_selection');
 const {setLocale}=require('../../src/shared/i18n');
@@ -35,7 +36,7 @@ test('multi-ID and reused IDs are resolved by live definition, title and categor
 });
 
 test('limited event identity is accepted only in its active period',()=>{
- const quest=require('../../data/quests/limited/2026-saury-preparation.json').quests[0];
+ const quest=require('../fixtures/quests/2026-saury-preparation.json').quests[0];
  const row=live(quest.ids[0],2,{api_category:3,api_title:quest.title});
  const original=Date.now;
  try{

@@ -2,7 +2,6 @@
 const data=require('../../../data/quests/other.json');
 const manual=require('../../../data/quests/other-manual.json');
 const {normalizeName}=require('../../shared/name_matching');
-const {limitedRequirements}=require('./other_limited');
 const index=new Map();
 for(const row of data.entries){
   if(!index.has(row.id))index.set(row.id,[]);
@@ -34,6 +33,6 @@ function findOtherReference(live){
   const reviewed=manual.entries.filter(match);
   if(reviewed.length)return reviewed.length===1?reviewed[0]:null;
   const matches=(index.get(id)||[]).filter(match);
-  return matches.length===1?corrections(limitedRequirements(matches[0])):null;
+  return matches.length===1?corrections(matches[0]):null;
 }
 module.exports={findOtherReference};

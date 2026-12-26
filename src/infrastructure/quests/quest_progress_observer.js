@@ -245,14 +245,10 @@ class QuestProgressObserver {
         const type=id=>{const ship=store?.info?.ships?.[id];return Number(store?.const?.$ships?.[ship?.api_ship_id]?.api_stype)||0;};
         const targetType=type(target),materialTypes=materials.map(type);if(!targetType||materialTypes.some(n=>!n))return;
         const targetShip=store?.info?.ships?.[target],targetClass=Number(store?.const?.$ships?.[targetShip?.api_ship_id]?.api_ctype)||0;
-        const materialClasses=materials.map(id=>Number(store?.const?.$ships?.[store?.info?.ships?.[id]?.api_ship_id]?.api_ctype)||0);
         const active=new Set(snapshot.tasks.filter(row=>Number(row.api_state)===2).map(row=>Number(row.api_no)));
         const tasks=listOverviewQuests({state:store,now:this.now()}).tasks.filter(task=>task.progressCode&&active.has(task.id));
         const key=`${target}:${materials.slice().sort((a,b)=>a-b).join(',')}`;
-        const mochiIds=Object.entries(store?.const?.$useitems||{}).filter(([,row])=>row?.api_name==='菱餅').map(([id])=>Number(id));
-        const mochi=mochiIds.length===1&&store?.info?.useitems&&typeof store.info.useitems==='object'?
-          Number(store.info.useitems[mochiIds[0]]?.api_count||0):null;
-        this.pendingModernizations.set(key,{at:this.now(),account:this.account,targetType,targetClass,materialTypes,materialClasses,mochi,
+        this.pendingModernizations.set(key,{at:this.now(),account:this.account,targetType,targetClass,materialTypes,
           resources:Array.isArray(store?.info?.resources)?store.info.resources.slice(0,8):null,tasks});
         this.trimRequests(this.pendingModernizations);return;
       }
@@ -363,16 +359,11 @@ class QuestProgressObserver {
     const definitions={705:{target:[11,18],material:[7,11,18],count:5,resources:{2:5500,3:2500}},
       714:{target:[2],material:[2],count:3},715:{target:[2],material:[3],count:3},
       716:{target:[3,4,21],material:[3,4,21],count:3},717:{target:[3,4,21],material:[5,6],count:3},
-      718:{targetClass:9,material:[3,4,21],count:3},719:{targetClass:9,material:[5,6],count:4},
-      706:{target:[1],material:[2],count:5,resources:{2:555,3:555}},707:{target:[2],material:[3],count:3,resources:{2:303,3:303}},708:{target:[1],material:[2],count:5,resources:{2:3030,3:3030}},
-      709:{target:[2],targetClass:12,material:[3],materialClass:[16],count:3,atLeast:true,mochi:6},
-      710:{target:[2],materialClass:[28],count:4},711:{target:[2],targetClass:1,materialClass:[12],count:5},
-      712:{target:[5,6],material:[3],count:4},713:{target:[11],material:[7],count:5},
-      720:{targetClass:38,material:[5,6],count:3,atLeast:true,resources:{6:24}}};
+      718:{targetClass:9,material:[3,4,21],count:3},719:{targetClass:9,material:[5,6],count:4}};
     const updates=snapshot.tasks.flatMap(task=>{
-      const rule=definitions[task.id];if(!rule||rule.target&&!rule.target.includes(snapshot.targetType)||rule.targetClass&&rule.targetClass!==snapshot.targetClass||(rule.atLeast?snapshot.materialTypes.length<rule.count:snapshot.materialTypes.length!==rule.count)||
-        rule.material&&snapshot.materialTypes.some(type=>!rule.material.includes(type))||rule.materialClass&&snapshot.materialClasses.some(type=>!rule.materialClass.includes(type))||
-        rule.mochi!=null&&(!Number.isSafeInteger(snapshot.mochi)||snapshot.mochi<rule.mochi)||Object.entries(rule.resources||{}).some(([i,n])=>
+      const rule=definitions[task.id];if(!rule||rule.target&&!rule.target.includes(snapshot.targetType)||rule.targetClass&&rule.targetClass!==snapshot.targetClass||
+        snapshot.materialTypes.length!==rule.count||snapshot.materialTypes.some(type=>!rule.material.includes(type))||
+        Object.entries(rule.resources||{}).some(([i,n])=>
           !Number.isSafeInteger(snapshot.resources?.[i])||snapshot.resources[i]<n))return [];
       return task.goals.filter(goal=>goal.otherEvent==='remodel_ship').map(goal=>({task,goal,amount:1}));
     });

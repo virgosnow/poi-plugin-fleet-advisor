@@ -1,5 +1,4 @@
 'use strict';
-const {limitedIds}=require('./other_limited');
 
 // Only instructions checked against the complete task text belong here. Other
 // imports can omit conditions or have incorrect quantities; keep their text.
@@ -14,11 +13,7 @@ const actionOnly=new Set([501,502,503,504,601,602,603,604,605,606,607,608,609,61
   624,625,634,635,701,702,703,704,1166,1167]);
 const modernization={705:'用航空母舰 ×5 同时改修正规或装甲空母',714:'用驱逐舰 ×3 同时改修驱逐舰',
   715:'用轻巡 ×3 同时改修驱逐舰',716:'用轻巡级 ×3 同时改修轻巡级',717:'用重巡级 ×3 同时改修轻巡级',
-  718:'用轻巡级 ×3 同时改修最上型',719:'用重巡级 ×4 同时改修最上型',
-  706:'用驱逐舰 ×5 同时改修海防舰',707:'用轻巡 ×3 同时改修驱逐舰',708:'用驱逐舰 ×5 同时改修海防舰',
-  709:'用川内型轻巡 ≥3 艘同时改修吹雪型',710:'用睦月型驱逐舰 ×4 同时改修驱逐舰',
-  711:'用吹雪型驱逐舰 ×5 同时改修绫波型',712:'用轻巡 ×4 同时改修重巡级',
-  713:'用轻空母 ×5 同时改修正规空母',720:'用重巡级 ≥3 艘同时改修夕云型'};
+  718:'用轻巡级 ×3 同时改修最上型',719:'用重巡级 ×4 同时改修最上型'};
 const retained=new Set([621,672,678,1139,1148]);
 
 function structuredOther(task){
@@ -34,7 +29,7 @@ function structuredOther(task){
     {kind:'resource',resource:'bauxite',label:'铝土',quantity:1500,operation:'consume'}]};
   if(actionOnly.has(task.id)&&task.goals?.length===1&&req.costs?.length===0&&!req.unresolved?.length)
     return {costs:[],actionOnly:true};
-  if(!reviewed.has(task.id)&&!modernization[task.id]&&!limitedIds.has(task.id)||!Array.isArray(req.costs)||req.unresolved?.length)return null;
+  if(!reviewed.has(task.id)&&!modernization[task.id]||!Array.isArray(req.costs)||req.unresolved?.length)return null;
   const costs=req.costs.filter(cost=>cost.operation!=='discard'&&cost.kind!=='ship').map(cost=>
     retained.has(task.id)&&cost.placement?.role==='secretary'?{...cost,retained:true,state:{...cost.state,locked:undefined}}:cost);
   if(costs.some(cost=>!['equipment','use-item','resource'].includes(cost.kind)||

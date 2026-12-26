@@ -1,4 +1,5 @@
 'use strict';
+require('../fixtures/quests/historical');
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture'),W=require('../../src/ui/workbench/workbench_model');
 const {assessPracticeCombat,practiceForecastKey}=require('../../src/application/practice_combat');

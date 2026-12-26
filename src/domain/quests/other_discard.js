@@ -1,13 +1,12 @@
 'use strict';
 const {normalizeName}=require('../../shared/name_matching');
 const {rewardItemId}=require('./reward_items');
-const {limitedIds}=require('./other_limited');
 // Explicitly reviewed mappings: operation-count quests count one API call;
 // item-count quests count each discarded instance. Other catalog records can
 // omit secretary/consumption requirements and must not be inferred from them.
 const rules=new Map([
   ...[604,610,611,612,613,617].map(id=>[id,{mode:'operation'}]),
-  ...[624,625,634,635,640].map(id=>[id,{mode:'items'}]),
+  ...[624,625,634,635].map(id=>[id,{mode:'items'}]),
   [636,{selectors:[{masterIds:[37]},{masterIds:[38]}]}],
   [638,{selectors:[{typeIds:[21]}]}],
   // F64 checks the equipped radar at claim time, not during scrapping.
@@ -131,32 +130,11 @@ function matches(item,selector){
   if(selector.names?.length&&!selector.names.some(name=>normalizeName(name)===normalizeName(item.name||'')))return false;
   return !!(selector.masterIds?.length||selector.typeIds?.length||selector.names?.length);
 }
-function limitedFleetMatches(id,snapshot){
-  if(![697,1110,1122,1124,1125,1136,1144,1165].includes(id))return true;
-  const fleet=snapshot.fleet,flag=fleet?.[0];if(!flag)return false;
-  const name=normalizeName(flag.name||''),starts=(ship,wanted)=>normalizeName(ship?.name||'').startsWith(normalizeName(wanted));
-  if(id===697)return name.startsWith(normalizeName('Gotland'));
-  if(id===1110)return starts(flag,'野埼')||starts(flag,'南海')||starts(flag,'長波')&&flag.level>=100;
-  if(id===1122)return true;
-  if(id===1124)return ['龍鳳改二','龍鳳改二戊','鳳翔改','鳳翔改二'].some(n=>name===normalizeName(n));
-  if(id===1125)return ['最上改二','最上改二特'].some(n=>name===normalizeName(n));
-  if(id===1136)return ['鳳翔改二','鳳翔改二戦','飛龍改三'].some(n=>name===normalizeName(n));
-  if(id===1144)return flag.classId===54;
-  if(!starts(flag,'大和')||!starts(fleet?.[1],'矢矧'))return false;
-  const names=['磯風','浜風','雪風','冬月','涼月','霞','初霜','朝霜'];
-  return new Set((fleet||[]).slice(2).map(ship=>names.find(n=>starts(ship,n))).filter(Boolean)).size>=4;
-}
 function countDiscard(task,goal,snapshot){
   if(!snapshot?.items?.length)return 0;
   if(goal.kind==='factoryDiscard'){
     const selector=goal.masterId?{masterIds:[goal.masterId]}:goal.typeId?{typeIds:[goal.typeId]}:{};
     return snapshot.items.filter(item=>matches(item,selector)).length;
-  }
-  if(limitedIds.has(task.id)&&task.id!==640){
-    const req=task.otherReference?.requirements,objective=req?.objectives?.[goal.otherIndex],selector=selectorOf(objective?.constraints);
-    if(!selector||!limitedFleetMatches(task.id,snapshot)||!prepared(req.costs,snapshot,task.id))return 0;
-    return snapshot.items.filter(item=>matches(item,{masterIds:selector.masterIds,typeIds:selector.type2Ids,names:selector.names})&&
-      itemStateMatches(item,objective.constraints?.predicate?.state)).length;
   }
   if(structured.has(task.id)||conditional.has(task.id)){
     const req=task.otherReference?.requirements,objective=req?.objectives?.[goal.otherIndex],selector=selectorOf(objective?.constraints);

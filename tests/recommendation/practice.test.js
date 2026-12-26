@@ -1,4 +1,5 @@
 'use strict';
+require('../fixtures/quests/historical');
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture'),F=require('../../src/config/recommendation_filters');
 const {recommendPractice,opponentProfile}=require('../../src/recommendation/practice');

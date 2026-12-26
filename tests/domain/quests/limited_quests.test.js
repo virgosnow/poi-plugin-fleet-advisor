@@ -1,6 +1,7 @@
 'use strict';
+require('../../fixtures/quests/historical');
 const test=require('node:test'),assert=require('node:assert/strict');
-const event=require('../../../data/quests/limited/2026-halloween.json');
+const event=require('../../fixtures/quests/2026-halloween.json');
 const {listRelatedQuests,evaluateFleetRequirements}=require('../../../src/domain/quests/quest_requirements');
 const byCode=new Map(event.quests.map(q=>[q.code,q]));
 const observed=(code,overrides={})=>{const q=byCode.get(code);return {api_no:q.ids[0],api_title:q.title,api_state:2,...overrides};};

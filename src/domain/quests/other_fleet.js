@@ -43,24 +43,6 @@ const compositionReviewed=new Set([...Array.from({length:35},(_,i)=>101+i),...Ar
 const secretaryReviewed=new Set([614,615,616,620,621,622,623,626,627,628,629,630,631,632,633,637,639,654,656,666,683,684,685,686,687,695,696,698,
   1106,1108,1109,1117,1118,1123,1127,1128,1129,1132,1133,1134,1137,1138,1139,1140,1141,1142,1143,1145,1148,1152,1153,1154,1155,1163]);
 const classNames={2:'伊勢型',19:'長門型',26:'扶桑型',30:'陽炎型',37:'大和型',38:'夕雲型',54:'秋月型',85:'日振型',117:'鵜来型'};
-function limitedFleet(reference,state){
-  const masters=state?.const?.$ships||{};
-  const exact=name=>({kind:'ship',name,exactMasterIds:true,masterIds:Object.entries(masters)
-    .filter(([,master])=>master?.api_name===name).map(([id])=>Number(id)).filter(Number.isSafeInteger)});
-  const family=name=>({kind:'ship',name});
-  const one=selector=>({kind:'count',selector,min:1,positions:[1]});
-  let rules;
-  if(reference.id===697)rules=[one(family('Gotland'))];
-  else if(reference.id===1110)rules=[one({anyOf:[family('野埼'),family('南海'),{allOf:[family('長波'),{kind:'level',min:100}]}]})];
-  else if(reference.id===1124)rules=[one({anyOf:['龍鳳改二','龍鳳改二戊','鳳翔改','鳳翔改二'].map(exact)})];
-  else if(reference.id===1125)rules=[one({anyOf:['最上改二','最上改二特'].map(exact)})];
-  else if(reference.id===1136)rules=[one({anyOf:['鳳翔改二','鳳翔改二戦','飛龍改三'].map(exact)})];
-  else if(reference.id===1144)rules=[one({kind:'shipClass',ctypeIds:[54],name:'秋月型'})];
-  else if(reference.id===1165)rules=[one(family('大和')),{kind:'count',selector:family('矢矧'),min:1,positions:[2]},
-    {kind:'count',selector:{anyOf:['磯風','浜風','雪風','冬月','涼月','霞','初霜','朝霜'].map(family)},min:4,positions:[3,4,5,6]}];
-  else return null;
-  return {fleetIndex:1,distinctCompositionGroups:true,uniqueShipFamilies:true,allOf:rules};
-}
 function importedSelector(input,state,{minimumForm=false}={}){
   if(!input)return null;
   const allowed=['masterIds','familyIds','typeIds','classIds','level','remodel','speed'];
@@ -107,11 +89,6 @@ function importedFleet(reference,state,selectedFleet=1){
     if(reference.id===105)p.groups.push({selector:{speed:{min:10}},min:2,allShipsFast:true});
     if(reference.id===119){p.groups=p.groups.filter(group=>!group.selector?.speed);p.groups.push({selector:{speed:{min:10}},min:6,allShipsFast:true});}
     p.currentDeck=!explicitDeck;
-  }else if(reference.category==='A'&&[159,160].includes(reference.id)){
-    // 2015 summer tasks: SN06 also needs Murata's plane, and SN10 needs a
-    // carrier task-force combined fleet. Leave the latter unknown here.
-    deck=1;p=reference.id===159?{positions:[{role:'flagship',selector:{familyIds:[110]}}],groups:[],size:{},forbidden:[]}:
-      {positions:[],groups:[110,111,116].map(id=>({selector:{familyIds:[id]},min:1})),size:{},forbidden:[],combined:true};
   }else if(reference.category==='F'&&secretaryReviewed.has(reference.id)){
     deck=1;
     if(!p){
@@ -124,8 +101,6 @@ function importedFleet(reference,state,selectedFleet=1){
       if(!selector)return null;
       p={positions:[{role:'flagship',selector}],groups:[],size:{},forbidden:[]};
     }
-  }else if(reference.id===513&&reference.code==='Su09'){
-    deck=1;p={positions:[{role:'flagship',selector:{typeIds:[2]}}],groups:[],size:{},forbidden:[]};
   }else if(reference.id===1170&&req.fleet?.fleetIndex===1){
     deck=1;p={positions:[{role:'flagship',selector:{masterIds:[119,1071]}}],groups:[],size:{},forbidden:[]};
   }else return null;
@@ -146,7 +121,7 @@ function importedFleet(reference,state,selectedFleet=1){
   return {...sizeRules,...p.currentDeck?{displayDeck:deck}:{fleetIndex:deck},distinctCompositionGroups:true,uniqueShipFamilies:true,allOf:rules};
 }
 function otherFleet(reference,state,evaluate,selectedFleet=1){
-  const fleet=fleetFor(reference)||limitedFleet(reference,state)||importedFleet(reference,state,selectedFleet);
+  const fleet=fleetFor(reference)||importedFleet(reference,state,selectedFleet);
   if(!fleet)return reference?.category==='A'?{checks:[],preparation:[],descriptionOnly:true,
     ...reference.id===149?{descriptionKey:'quest.composition.eleventh'}:{},
     ...[114,120,131,132,133,136,150,151,155,172,197,198].includes(reference.id)?{noteKey:'quest.composition.fourOnly'}:{}}:null;
@@ -156,6 +131,6 @@ function otherFleet(reference,state,evaluate,selectedFleet=1){
     rules.map(rule=>({rule,status:'unknown'}));
   const costs=(reference.requirements?.costs||[]).filter(cost=>cost.operation==='consume'&&cost.timing==='quest-completion');
   return {checks,...fleet.displayDeck?{displayDeck:deck}:{},preparation:costs.map(cost=>({name:cost.label,quantity:cost.quantity})),
-    preserveDescription:reference.category==='F'&&!reviewed.has(reference.id)||[159,160].includes(reference.id)};
+    preserveDescription:reference.category==='F'&&!reviewed.has(reference.id)};
 }
 module.exports={otherFleet};

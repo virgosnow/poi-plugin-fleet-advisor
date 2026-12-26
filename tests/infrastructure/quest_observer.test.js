@@ -1,4 +1,5 @@
 'use strict';
+require('../fixtures/quests/historical');
 const test=require('node:test'),assert=require('node:assert/strict');
 const {QuestObserver,questDay}=require('../../src/infrastructure/quests/quest_observer');
 const {ObservationSession}=require('../../src/infrastructure/sync/observation_session');
@@ -190,7 +191,7 @@ test('old rows from a previous day, cache, handoff or account do not prove claim
 });
 
 test('claim identity uses the injected time for limited task definitions',()=>{
-  const f=fixture(),quest=require('../../data/quests/limited/2026-saury.json').quests[0];
+  const f=fixture(),quest=require('../fixtures/quests/2026-saury.json').quests[0];
   const task={api_no:quest.ids[0],api_state:3,api_category:2,api_title:quest.title};
   const claim=()=>{f.observer.acceptList({api_list:[task]});f.observer.observe({path:QUEST+'clearitemget',postBody:{api_quest_id:task.api_no},body:{}});};
   f.setTime('2026-01-01T12:00:00+09:00');claim();

@@ -1,9 +1,16 @@
 'use strict';
+require('../fixtures/quests/historical');
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture');
 const {context}=require('../../src/recommendation/context');
 const {questRequirements,satisfiesQuests,questSeeds,createQuestPrecheck}=require('../../src/recommendation/quest_constraints');
 const {recommendNormalFleet,recommendNormalFleetParallel,recommendExpeditionFleet}=require('../../src/recommendation');
+
+// Each worker loads its own quest indexes, so replay the same test catalog there.
+function historicalWorker(filename,options){
+  const {Worker}=require('node:worker_threads');
+  return new Worker(filename,{...options,execArgv:['--require',require.resolve('../fixtures/quests/historical')]});
+}
 
 function storeWithShips(){
   const store=fixture();
@@ -48,7 +55,7 @@ test('static quest precheck prunes only definite failures, preserving equipment-
 
 test('precheck never rules out a fully satisfied fleet across the quest catalog',()=>{
   const store=storeWithShips(),all=[...require('../../data/quests/requirements.json').quests,
-    ...require('../../data/quests/limited/2026-halloween.json').quests].filter(q=>q.fleet);
+    ...require('../fixtures/quests/2026-halloween.json').quests].filter(q=>q.fleet);
   const candidates=[[1],[2,3],[1,2,3,4,5],[1,2,3,4,5,6],[7,2,3,4,5,6]];
   for(const quest of all){
     const possible=createQuestPrecheck(store,[quest]);
@@ -279,7 +286,7 @@ test('pumpkin escort task finds a compatible real path with unremodeled ships ex
   assert.equal(parallelFallback.status,'available');assert.deepEqual(parallelFallback.chance,fallback.chance);
   assert(satisfiesQuests(store,parallel.recommendations[parallelFallback.recommendationIndex].scheme,questRequirements(args.questCodes)));
   const {RecommendationWorker}=require('../../src/infrastructure/workers/recommendation_worker');
-  const worker=new RecommendationWorker({getDiagnostics:()=>null});
+  const worker=new RecommendationWorker({getDiagnostics:()=>null,createWorker:historicalWorker});
   try{
     const result=await worker.run('recommendNormalFleet',store,args),found=result.routeResults.find(row=>row.fallback);
     assert.equal(found.status,'available');assert.deepEqual(found.chance,fallback.chance);
@@ -499,7 +506,7 @@ test('adaptive route reporting follows the final order when a flagship swap chan
 test('the recommendation worker retains selected quests across worker boundaries',async()=>{
   const store=storeWithShips(),quests=questRequirements(['2610B1','2610B5']);
   const {RecommendationWorker}=require('../../src/infrastructure/workers/recommendation_worker');
-  const worker=new RecommendationWorker({getDiagnostics:()=>null});
+  const worker=new RecommendationWorker({getDiagnostics:()=>null,createWorker:historicalWorker});
   try{
     const progress=[];
     const result=await worker.run('recommendNormalFleet',store,{area:'1-3',fleet:1,questCodes:['2610B1','2610B5']},event=>progress.push(event));

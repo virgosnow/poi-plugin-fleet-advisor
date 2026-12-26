@@ -1,9 +1,6 @@
 'use strict';
-// Register each event separately; unknown end dates must not be guessed.
+// Register each event and its rewards together. Never infer an end date from the year.
 module.exports=[
-  require('./2022-seaplanes.json'),
-  require('./2026-halloween.json'),
-  require('./2026-saury-preparation.json'),
-  require('./2026-saury.json'),
-  require('./2026-christmas.json')
+  {...require('./2022-seaplanes.json'),rewards:require('./2022-seaplanes-rewards.json').quests},
+  {...require('./2026-christmas.json'),rewards:require('./2026-christmas-rewards.json').quests}
 ];

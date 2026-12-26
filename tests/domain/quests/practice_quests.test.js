@@ -1,4 +1,5 @@
 'use strict';
+require('../../fixtures/quests/historical');
 const test=require('node:test'),assert=require('node:assert/strict'),fixture=require('../../helpers/workbench_fixture');
 const {listPracticeQuests,countPracticeQuests,resolvePracticeCodes}=require('../../../src/domain/quests/practice_quests');
 test('practice tasks show observed entries, known conditions, periods and unknown tasks honestly',()=>{
@@ -29,7 +30,7 @@ test('seasonal practice quests match both their recycled IDs and live titles',()
 });
 test('new preparation practices match both game IDs and exact titles within their event',()=>{
  const {findDefinition}=require('../../../src/domain/quests/quest_requirements');
- const event=require('../../../data/quests/limited/2026-saury-preparation.json');
+ const event=require('../../fixtures/quests/2026-saury-preparation.json');
  const now=Date.parse('2026-11-12T12:00:00+09:00');
  for(const quest of event.quests){
   const live={api_no:quest.ids[0],api_category:3,api_state:2,api_title:quest.title};
@@ -44,7 +45,7 @@ test('new preparation practices match both game IDs and exact titles within thei
 test('new preparation practice requirements enforce the named ships and flagship',()=>{
  const now=Date.parse('2026-11-12T12:00:00+09:00'),names=['曙改','天霧改二','村雨改二','熊野丸改','秋月改二','照月改','秋雲改二'];
  const state={const:{$ships:{}},info:{ships:{}}};names.forEach((name,i)=>{const id=i+1;state.const.$ships[id]={api_id:id,api_name:name,api_stype:2,api_ctype:i===4||i===5?54:1};state.info.ships[id]={api_id:id,api_ship_id:id};});
- const event=require('../../../data/quests/limited/2026-saury-preparation.json'),read=(code,ids)=>{
+ const event=require('../../fixtures/quests/2026-saury-preparation.json'),read=(code,ids)=>{
   const q=event.quests.find(q=>q.code===code),questState={known:true,tasks:[{api_no:q.ids[0],api_category:3,api_state:2,api_title:q.title}]};
   return listPracticeQuests({state,slots:ids.map(id=>({id})),questState,now}).tasks[0];};
  assert.equal(read('2611C1',[5,6,7]).status,'met');assert.equal(read('2611C1',[5,6,1]).status,'unmet');

@@ -1,8 +1,9 @@
 'use strict';
+require('../../fixtures/quests/historical');
 const test=require('node:test'),assert=require('node:assert/strict');
 const {listOverviewQuests,destinations,missionId}=require('../../../src/domain/quests/quest_overview');
 const catalog=require('../../../data/quests/requirements.json').quests;
-const event=require('../../../data/quests/limited/2026-halloween.json');
+const event=require('../../fixtures/quests/2026-halloween.json');
 const byCode=code=>[...catalog,...event.quests].find(quest=>quest.code===code);
 const live=(code,state=2)=>{const q=byCode(code);return {api_no:q.ids[0],api_title:q.title,api_state:state};};
 const query=tasks=>listOverviewQuests({state:{},questState:{known:true,tasks},now:Date.parse('2026-11-01T00:00:00Z')});
@@ -226,7 +227,7 @@ test('practice rewards use the community-number mapping while retaining internal
 });
 
 test('new preparation practices and factory task retain requirements and verified rewards',()=>{
-  const event=require('../../../data/quests/limited/2026-saury-preparation.json');
+  const event=require('../../fixtures/quests/2026-saury-preparation.json');
   const factory=require('../../../data/quests/factory.json').quests[0];
   const seen=[...event.quests,factory].map(q=>({api_no:q.ids[0],api_title:q.title,api_category:q.category==='C'?3:6,api_state:2,api_get_material:[0,0,0,0]}));
   const result=listOverviewQuests({state:{},questState:{known:true,tasks:seen},now:Date.parse('2026-11-12T12:00:00+09:00')}).tasks;
@@ -243,7 +244,7 @@ test('new preparation practices and factory task retain requirements and verifie
 });
 
 test('salt-grilled saury practice presents the four A-rank objective and both reward choices',()=>{
-  const quest=require('../../../data/quests/limited/2026-saury.json').quests.find(q=>q.code==='2611C3');
+  const quest=require('../../fixtures/quests/2026-saury.json').quests.find(q=>q.code==='2611C3');
   const live={api_no:369,api_title:quest.title,api_category:3,api_state:2,api_get_material:[680,680,0,680]};
   const task=listOverviewQuests({state:{},questState:{known:true,tasks:[live]},now:Date.parse('2026-11-30T12:00:00+09:00')}).tasks[0];
   assert.equal(task.code,'2611C3');assert.equal(task.goals[0].count,4);assert.equal(task.goals[0].rankMin,'A');
@@ -252,7 +253,7 @@ test('salt-grilled saury practice presents the four A-rank objective and both re
 });
 
 test('saury collection rewards include both choices and prefer live game data',()=>{
-  const quests=require('../../../data/quests/limited/2026-saury.json').quests.filter(q=>/^2611B/.test(q.code));
+  const quests=require('../../fixtures/quests/2026-saury.json').quests.filter(q=>/^2611B/.test(q.code));
   const live=quests.map(q=>({api_no:q.ids[0],api_title:q.title,api_category:2,api_state:2}));
   const read=tasks=>listOverviewQuests({state:{},questState:{known:true,tasks},now:Date.parse('2026-12-01T12:00:00+09:00')}).tasks;
   const tasks=read(live),get=code=>tasks.find(task=>task.code===code);
@@ -272,7 +273,7 @@ test('saury collection rewards include both choices and prefer live game data',(
 });
 
 test('saury factory tasks identify their titles, consumptions and rewards without inventing progress',()=>{
-  const quests=require('../../../data/quests/limited/2026-saury.json').quests.filter(q=>q.category==='F');
+  const quests=require('../../fixtures/quests/2026-saury.json').quests.filter(q=>q.category==='F');
   const live=quests.map(q=>({api_no:q.ids[0],api_title:q.title,api_category:6,api_state:2}));
   const read=(tasks,now='2026-12-01T12:00:00+09:00')=>listOverviewQuests({state:{},questState:{known:true,tasks},now:Date.parse(now)}).tasks;
   const tasks=read(live),first=tasks.find(t=>t.code==='2611F1'),second=tasks.find(t=>t.code==='2611F2');
@@ -302,7 +303,7 @@ test('saury factory tasks identify their titles, consumptions and rewards withou
 
 test('saury factory flagship alternatives enforce marriage and the first fleet',()=>{
   const {createFleetRequirementEvaluator}=require('../../../src/domain/quests/fleet_requirements');
-  const quests=require('../../../data/quests/limited/2026-saury.json').quests;
+  const quests=require('../../fixtures/quests/2026-saury.json').quests;
   const first=quests.find(q=>q.code==='2611F1'),second=quests.find(q=>q.code==='2611F2');
   const state={const:{$ships:{1:{api_id:1,api_name:'長波改二'},2:{api_id:2,api_name:'南海改'},3:{api_id:3,api_name:'飛龍改三'}}},
     info:{ships:{1:{api_id:1,api_ship_id:1,api_lv:99},2:{api_id:2,api_ship_id:2,api_lv:1},3:{api_id:3,api_ship_id:3,api_lv:1}}}};

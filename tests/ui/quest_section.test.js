@@ -1,4 +1,5 @@
 'use strict';
+require('../fixtures/quests/historical');
 const test=require('node:test'),assert=require('node:assert/strict');
 const create=require('../../src/ui/components/quest_section');
 
@@ -200,7 +201,7 @@ test('task reward items have inventory tooltips alongside equipment on all workb
 });
 
 test('saury rewards show item icons, inventory tooltips and ship portraits in every locale',()=>{
-  const {setLocale}=require('../../src/shared/i18n'),catalog=require('../../data/quests/limited/2026-saury-rewards.json').quests;
+  const {setLocale}=require('../../src/shared/i18n'),catalog=require('../fixtures/quests/2026-saury-rewards.json').quests;
   const {rewards}=require('../../src/domain/quests/quest_overview');
   const state={info:{useitems:{64:{api_count:2},104:{api_count:10}}},const:{$equips:{},$useitems:{}}};
   const data=rewards({api_no:866},state,{code:'2611B1'});

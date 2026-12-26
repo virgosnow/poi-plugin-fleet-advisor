@@ -1,4 +1,5 @@
 'use strict';
+require('../fixtures/quests/historical');
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture'),W=require('../../src/ui/workbench/workbench_model');
 const {Controller}=require('../../src/application/controller');
@@ -369,7 +370,7 @@ test('saury switch hides route options and field estimates, and clears only the 
 });
 
 test('a collection task still opens its map and stays selected without enabling a hidden fishing route',()=>{
-  const h=harness('normal'),q=require('../../data/quests/limited/2026-saury.json').quests[0];
+  const h=harness('normal'),q=require('../fixtures/quests/2026-saury.json').quests[0];
   h.store.questState={known:true,tasks:[{api_no:q.ids[0],api_title:q.title,api_category:2,api_state:2}]};
   const intent={kind:'normal',area:'1-4',target:'boss',routeKey:'guide:1-4-light-saury',code:q.code,id:12};
   h.set('area','1-1');h.render({navigationIntent:intent,sauryUiEnabled:false});
@@ -2888,7 +2889,7 @@ test('sortie and expedition guard selected quests after importing a fleet withou
 });
 
 test('a selected task that disappears blocks search and can still be cleared',async()=>{
-  const h=harness(),quest=require('../../data/quests/limited/2026-halloween.json').quests.find(q=>q.code==='2610B1');
+  const h=harness(),quest=require('../fixtures/quests/2026-halloween.json').quests.find(q=>q.code==='2610B1');
   h.set('area','1-3');h.store.questState={known:true,tasks:[{api_no:quest.ids[0],api_title:quest.title,api_state:2}]};
   h.set('questState',h.store.questState);
   const section=()=>h.find(h.render(),n=>n.type?.name==='QuestSection');

@@ -9,8 +9,8 @@ if(process.argv[2]){
   const filename=path.resolve(__dirname,'../../src/domain/quests/quest_overview.js'),moduleCopy=new Module(filename,module);
   moduleCopy.filename=filename;moduleCopy.paths=Module._nodeModulePaths(path.dirname(filename));moduleCopy._compile(source,filename);baseline=moduleCopy.exports;
 }
-const event=require('../../data/quests/limited/2026-halloween.json');
-const now=Date.parse('2026-11-01T00:00:00Z');
+const event=require('../../data/quests/limited/2026-christmas.json');
+const now=Date.parse('2026-12-20T00:00:00Z');
 const masters=Object.fromEntries(Array.from({length:4000},(_,i)=>[i+1,{api_id:i+1,api_name:`设备 ${i+1}`,api_type:[0,0,0,5]}]));
 const tasks=event.quests.filter(q=>q.category==='B').map(q=>({api_no:q.ids[0],api_state:2,api_title:q.title,api_progress_flag:1,api_get_material:[300,200,100,0]}));
 const state={const:{$equips:masters},questState:{known:true,tasks}};

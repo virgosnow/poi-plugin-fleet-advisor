@@ -1,4 +1,5 @@
 'use strict';
+require('../fixtures/quests/historical');
 const test=require('node:test'),assert=require('node:assert/strict');
 const create=require('../../src/ui/fleet/overview_quests');
 const catalog=require('../../data/quests/requirements.json').quests;
@@ -23,7 +24,7 @@ test('current fleet task overview uses the shared accessible status icon',()=>{
 });
 
 test('activity display does not hide sortie, practice or factory tasks or change their categories',()=>{
-  const quests=require('../../data/quests/limited/2026-saury.json').quests;
+  const quests=require('../fixtures/quests/2026-saury.json').quests;
   const rows=[quests.find(q=>q.category==='B'),...['2611C3','2611F1','2611F2'].map(code=>quests.find(q=>q.code===code))];
   const state={questState:{known:true,tasks:rows.map((q,i)=>({api_no:q.ids[0],api_title:q.title,api_detail:'原文<br>条件',api_state:i===3?3:2,api_category:[2,3,11,11][i]}))}};
   for(const sauryUiEnabled of [false,true]){
@@ -52,7 +53,7 @@ test('uncatalogued tasks show game facts and progress flags without placeholder 
 });
 
 test('current fleet task overview shows actual saury inventory independently of observed battle progress',()=>{
-  const q=require('../../data/quests/limited/2026-saury.json').quests[0];
+  const q=require('../fixtures/quests/2026-saury.json').quests[0];
   const state={questState:{known:true,tasks:[{api_no:q.ids[0],api_title:q.title,api_state:2,api_category:2}]},
     info:{useitems:{68:{api_count:5}}},const:{$useitems:{68:{api_name:'秋刀魚'}},$equips:{}}};
   const ui=harness({state}),progress=()=>ui.find(n=>n.props.className==='paa-overview-goal-status');
@@ -307,30 +308,21 @@ test('Fy2 displays a separate flagship slot requirement without repeating the lo
   state.info.equips[8].api_level=9;ui.render();assert.match(strings(ui.find(n=>n.type==='article')),/Swordfish ★10 未上锁（达成时消耗）\s+0 \/ 1/);
 });
 
-test('historical tasks split their explicit requirements and keep slot and recipe conditions',()=>{
-  const entries=require('../../data/quests/other.json').entries,quests=[159,513,1126,1150].map(id=>entries.find(row=>row.id===id));
-  const state={questState:{known:true,tasks:quests.map(q=>({api_no:q.id,api_category:q.category||Math.floor(q.id/100),api_state:2,api_title:q.title}))},
-    const:{$ships:{},$equips:{},$useitems:{}},info:{}};
-  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('其他')).props.onClick();ui.render();
-  let card=ui.all(n=>n.type==='article').find(n=>n.props['data-quest-id']===513);
-  assert.match(strings(card),/旗舰第 1 槽装备 12cm30連装噴進砲/);assert.match(strings(card),/旗舰第 2 槽及以后装备 二式爆雷/);
-  card=ui.all(n=>n.type==='article').find(n=>n.props['data-quest-id']===159);assert.match(strings(card),/旗舰装备 九七式艦攻\(村田隊\)/);
-  ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
-  card=ui.all(n=>n.type==='article').find(n=>n.props['data-quest-id']===1126);
-  assert.match(strings(card),/废弃 中口径主砲/);assert.match(strings(card),/14cm連装砲/);assert.doesNotMatch(strings(card),/条件/);
-  card=ui.all(n=>n.type==='article').find(n=>n.props['data-quest-id']===1150);assert.match(strings(card),/熟练度最大/);
+test('a reused factory ID never revives old event conditions or rewards',()=>{
+  const state={questState:{known:true,tasks:[{api_no:1136,api_category:11,api_state:2,api_title:'新任务',api_detail:'当前游戏说明'}]}};
+  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
+  const card=ui.find(n=>n.type==='article');
+  assert.match(strings(card),/当前游戏说明/);assert.doesNotMatch(strings(card),/鳳翔|其余普通槽位留空/);
+  assert.equal(walk(card,n=>n.props.className==='paa-overview-goal-status').length,0);
 });
 
-test('historical factory conversion shows the first slot and other slots restriction separately',()=>{
-  const q=require('../../data/quests/other.json').entries.find(row=>row.id===1136);
-  const state={questState:{known:true,tasks:[{api_no:q.id,api_category:6,api_state:2,api_title:q.title}]},
-    info:{fleets:[{api_ship:[1]}],ships:{1:{api_ship_id:894,api_slot:[10,11]}},equips:{10:{api_slotitem_id:100,api_alv:7},11:{api_slotitem_id:101}},airbase:[]},
-    const:{$ships:{894:{api_id:894,api_name:'鳳翔改二'}},$equips:{100:{api_name:'零式艦戦21型(熟練)'},101:{api_name:'其他装备'}},$useitems:{}}};
-  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
-  let card=ui.find(n=>n.type==='article'),row=walk(card,n=>n.props.className==='paa-overview-goal').find(n=>strings(n).includes('其余普通槽位留空'));
-  assert(row);assert.match(strings(row),/0 \/ 1/);assert.doesNotMatch(strings(card),/旗艦、同第一スロ/);
-  state.info.ships[1].api_slot[1]=-1;ui.render();card=ui.find(n=>n.type==='article');
-  row=walk(card,n=>n.props.className==='paa-overview-goal').find(n=>strings(n).includes('其余普通槽位留空'));assert.match(strings(row),/1 \/ 1/);
+test('equipment checks respect single-slot placement, proficiency and empty ordinary slots',()=>{
+  const {factoryEquipmentProgress}=require('../../src/ui/models/quest_inventory_progress');
+  const state={info:{fleets:[{api_ship:[1]}],ships:{1:{api_slot:[10,11]}},equips:{10:{api_slotitem_id:100,api_alv:7},11:{api_slotitem_id:101}}}};
+  const cost={quantity:1,selector:{masterIds:[100]},state:{proficiency:{exact:7}},placement:{role:'secretary',slotIndex:0,only:true}};
+  assert.equal(factoryEquipmentProgress(cost,state).count,0);
+  state.info.ships[1].api_slot[1]=-1;assert.equal(factoryEquipmentProgress(cost,state).count,1);
+  state.info.equips[10].api_alv=6;assert.equal(factoryEquipmentProgress(cost,state).count,0);
 });
 
 test('reviewed factory fleet conditions use the first fleet and retain preparation and observed goals',()=>{
@@ -519,15 +511,6 @@ test('marriage preparation checks both ends of the first-fleet flagship level ra
   state.info.ships[1].api_lv=99;assert(result().every(check=>check.status==='met'));
   state.info.ships[1].api_lv=100;assert(result().some(check=>check.status==='unmet'));
   state.info.ships[1].api_lv=89;assert(result().some(check=>check.status==='unmet'));
-});
-
-test('legacy combined-fleet task does not claim the combined fleet requirement is met',()=>{
-  const q=require('../../data/quests/other.json').entries.find(row=>row.id===160),{otherFleet}=require('../../src/domain/quests/other_fleet');
-  const state={const:{$ships:{110:{api_id:110,api_name:'翔鶴'},111:{api_id:111,api_name:'瑞鶴'},116:{api_id:116,api_name:'瑞鳳'}}},
-    info:{ships:{1:{api_ship_id:110},2:{api_ship_id:111},3:{api_ship_id:116}},fleets:[{api_ship:[1,2,3,-1,-1,-1]}]}};
-  const result=otherFleet({...q,category:'A'},state);
-  assert(result.checks.some(check=>check.rule?.kind==='combinedCarrier'&&check.status==='unknown'));
-  assert(result.checks.filter(check=>check.rule?.kind==='count').every(check=>check.status==='met'));
 });
 
 test('A76 accepts the carrier remodels in the required flagship and second positions',()=>{

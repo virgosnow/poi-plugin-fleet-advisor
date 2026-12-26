@@ -1,4 +1,5 @@
 'use strict';
+require('../fixtures/quests/historical');
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture');
 const policy=require('../../src/recommendation/saury_farming');
@@ -147,7 +148,7 @@ test('fishing gear uses active sonar, respects holds and never duplicates owned 
   assert(policy.preference(store,original,{sortieCostProxy:25})>policy.preference(store,original,{sortieCostProxy:55}));
 });
 test('active 2026 collection quest offers a fishing route without fake observed counts',()=>{
-  const event=require('../../data/quests/limited/2026-saury.json'),quest=event.quests[0];
+  const event=require('../fixtures/quests/2026-saury.json'),quest=event.quests[0];
   const live={api_no:quest.ids[0],api_title:quest.title,api_state:2,api_category:8};
   const result=listOverviewQuests({state:{},questState:{known:true,tasks:[live]},now:Date.parse('2026-11-30T00:00:00Z')});
   const goal=result.tasks[0].goals[0];assert.equal(goal.kind,'sauryInventory');
