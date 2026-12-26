@@ -238,6 +238,63 @@ test('2611B3 displays the catapult as a use item with icon and inventory tooltip
   }
 });
 
+test('every catalog use-item reward resolves to a packaged icon or a non-inventory reward',()=>{
+  const {rewards}=require('../../src/domain/quests/quest_overview'),fs=require('node:fs'),{fileURLToPath}=require('node:url');
+  const {resourceSource}=require('../../src/ui/components/resource_icon');
+  const base='../../data/quests/',files=['rewards.json','factory-rewards.json','other.json','other-manual.json',
+    ...fs.readdirSync(require('node:path').join(__dirname,base,'limited')).filter(name=>name.endsWith('-rewards.json')).map(name=>'limited/'+name)];
+  const seen=new Set();
+  for(const file of files){
+    const db=require(base+file);
+    for(const row of Object.values(db.entries||db.quests)){
+      const source=row.rewards||row;
+      for(const raw of [...source.fixed||[],...(source.choices||[]).flat()]){
+        const item=rewards({api_select_rewards:[[raw]]},{}).choices[0][0];
+        if(item.rewardType){assert(['ranking','capacity'].includes(item.rewardType));continue;}
+        if(item.kind!==13||item.equipmentMasterId)continue;
+        if(seen.has(item.id))continue;
+        seen.add(item.id);
+        const icon=resourceSource(item.name,item.id);
+        assert(icon&&fs.existsSync(fileURLToPath(icon)),file+' '+item.id);
+      }
+    }
+  }
+  for(const id of [75,77,94,104,105])assert(seen.has(id));
+});
+
+test('name-only and API armament rewards agree across locales, without confusing gun, air and general materials',()=>{
+  const {setLocale}=require('../../src/shared/i18n'),{rewards}=require('../../src/domain/quests/quest_overview');
+  const state={const:{$equips:{},$useitems:{}},info:{useitems:{94:{api_count:7}}}};
+  const data=rewards({api_select_rewards:[[{api_kind:13,api_mst_id:94,api_count:2},
+    {name:'新型兵装资材',count:3},{name:'新型火炮兵装资材',count:1},{name:'新型航空兵裝資材',count:1}]]},state);
+  try{for(const [locale,label] of [['zh-CN','新型兵装资材'],['zh-TW','新型兵裝資材'],['ja-JP','新型兵装資材']]){
+    setLocale(locale);
+    for(const kind of ['normal','expedition','practice']){
+      const ui=harness({kind,state,defaultOpen:true},{status:'ready',tasks:[task({rewards:data})]});
+      const rows=ui.all(n=>n.props.className==='paa-overview-reward-item');
+      assert.deepEqual(rows.map(n=>JSON.parse(n.props['data-tooltip-content']).rewardItemId),[94,94,75,77]);
+      assert.deepEqual(rows.slice(0,2).map(n=>n.props['data-tooltip']),[label,label]);
+    }
+  }}finally{setLocale('zh-CN');}
+});
+
+test('quest consumables stored as equipment use the correct inventory and icon, even with no equipment masters',()=>{
+  const {rewards}=require('../../src/domain/quests/quest_overview');
+  const {rewardOwnedCount}=require('../../src/ui/models/reward_inventory');
+  const state={const:{$equips:{}},info:{useitems:{},equips:{}}};
+  const pairs=[[50,42],[51,43],[66,145],[67,146],[69,150],[76,241]];
+  const data=rewards({api_select_rewards:[pairs.map(([id])=>({api_kind:13,api_mst_id:id,api_count:1}))]},state);
+  const ui=harness({kind:'normal',state,defaultOpen:true},{status:'ready',tasks:[task({rewards:data})]});
+  const rows=ui.all(n=>n.props.className==='paa-overview-reward-item');
+  for(const [index,[id,master]] of pairs.entries()){
+    const row=rows[index];assert.equal(JSON.parse(row.props['data-tooltip-content']).equipmentMasterId,master);
+    assert(row.children.some(n=>n?.type==='img'&&n.props.src));
+    state.info.useitems[id]={api_count:99};state.info.equips[index]={api_slotitem_id:master};
+    assert.equal(rewardOwnedCount(state,id),1);
+    assert.equal(rewardOwnedCount({info:{useitems:{}}},id),null);
+  }
+});
+
 test('saury goal displays the live inventory rather than quest progress on related task cards',()=>{
   const {setLocale}=require('../../src/shared/i18n'),goal={kind:'sauryInventory',quantity:8,label:'持有秋刀鱼 8 条（领取不消耗）'};
   const state={info:{useitems:{68:{api_count:5}}},const:{$equips:{},$useitems:{68:{api_name:'秋刀魚'}}}};

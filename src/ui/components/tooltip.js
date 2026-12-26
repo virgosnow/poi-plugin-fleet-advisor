@@ -6,7 +6,7 @@ const {t,registerCatalog,subscribe:subscribeLocale}=require('../../shared/i18n')
 const mechanismDisplay=require('../i18n/mechanism_display');
 const metricDisplay=require('../i18n/metric_display');
 const equipmentTypes=require('../i18n/equipment_types');
-const {rewardOwnedCount}=require('../models/reward_inventory');
+const {rewardOwnedCount,equipmentOwnedCount}=require('../models/reward_inventory');
 const {equipmentBlueBonus}=require('../models/equipment_blue_bonus');
 const statIcon=require('./stat_icon');
 registerCatalog('ja',{'位置':'位置','槽位':'スロット','节点':'マス','分岐':'分岐','系数':'係数','速力':'速力','预计结果':'予測結果',
@@ -81,11 +81,6 @@ function alignCell(cell,column,header=false){
   cell.className+=' paa-tooltip-align-'+column.align;
   if(header&&cell.style)cell.style.width=column.width+'%';
   return cell;
-}
-function equipmentOwnedCount(store,masterId){
-  const inventory=store?.info?.equips,id=Number(masterId);
-  if(!Number.isSafeInteger(id)||id<1||!inventory||typeof inventory!=='object'||Array.isArray(inventory))return null;
-  return Object.values(inventory).reduce((count,item)=>count+(Number(item?.api_slotitem_id)===id?1:0),0);
 }
 const BLUE_FIELDS={火力:'api_houg',雷装:'api_raig',爆装:'api_baku',对空:'api_tyku',对潜:'api_tais',索敌:'api_saku',命中:'api_houm',回避:'api_houk',装甲:'api_souk'};
 const legacyEquipmentStatKeys={命中:'accuracy',射程:'range',航程:'flightRange',制空:'airPower',制空值:'airPower'};

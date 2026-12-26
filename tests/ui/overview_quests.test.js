@@ -218,6 +218,24 @@ test('factory tab displays structured factory instructions and rewards in all lo
   }}finally{i18n.setLocale('zh-CN');}
 });
 
+test('F143 name-only materials and resource rewards use live inventories without needing master data',()=>{
+  const row=require('../../data/quests/other-manual.json').entries.find(q=>q.code==='F143');
+  const state={questState:{known:true,tasks:[{api_no:row.id,api_category:11,api_state:2,api_title:row.title}]},
+    info:{resources:[0,0,80,90],useitems:{94:{api_count:7}}},const:{$equips:{},$useitems:{}}};
+  const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
+  const owned=require('../../src/ui/models/reward_inventory').rewardOwnedCount;
+  const id=n=>JSON.parse(n.props['data-tooltip-content']).rewardItemId;
+  const material=ui.find(n=>n.props['data-tooltip']==='新型兵装资材');
+  assert.equal(id(material),94);assert.equal(material.props['data-tooltip-instant'],true);
+  const icon=material.children.find(c=>c?.props?.itemId===94);
+  assert.match(icon.type(icon.props).children[1].props.src,/items\/94\.png$/);
+  assert.equal(owned(state,id(material)),7);
+  state.info.useitems={};assert.equal(owned(state,id(material)),0);
+  delete state.info.useitems;assert.equal(owned(state,id(material)),null);
+  const resources=ui.all(n=>n.props.className==='paa-overview-reward');
+  assert.deepEqual(resources.map(n=>owned(state,id(n))),[80,90]);
+});
+
 test('F142 from the newer factory category appears with its discard goals and choices',()=>{
   const row=require('../../data/quests/other.json').entries.find(q=>q.id===1164);
   const state={questState:{known:true,tasks:[{api_no:row.id,api_category:11,api_state:2,api_title:row.title,

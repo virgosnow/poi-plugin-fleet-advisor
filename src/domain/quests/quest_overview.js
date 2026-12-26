@@ -4,6 +4,7 @@ const {taskSnapshot,findDefinition,goalLabel,relation}=require('./quest_requirem
 const {listPracticeQuests}=require('./practice_quests');
 const {describeFleetRequirements}=require('./fleet_requirements');
 const {findOtherReference}=require('./other_catalog');
+const {rewardItemId,equipmentRewards}=require('./reward_items');
 const {otherGoals}=require('./other_goals');
 const crypto=require('node:crypto');
 const data=require('../../../data/quests/requirements.json');
@@ -17,7 +18,7 @@ const eventRewards={...require('../../../data/quests/limited/2022-seaplanes-rewa
   ...require('../../../data/quests/limited/2026-saury-rewards.json').quests,
   ...require('../../../data/quests/limited/2026-christmas-rewards.json').quests,
   ...require('../../../data/quests/factory-rewards.json').quests};
-const itemNames={1:'高速修复材',2:'高速建造材',3:'开发资材',4:'改修资材',10:'家具箱（小）',11:'家具箱（中）',12:'家具箱（大）',59:'伊良湖'};
+const itemNames={1:'高速修复材',2:'高速建造材',3:'开发资材',4:'改修资材',10:'家具箱（小）',11:'家具箱（中）',12:'家具箱（大）',59:'伊良湖',77:'新型航空兵装资材',94:'新型兵装资材'};
 // Game text is displayed as text, never inserted as HTML. Preserve its line
 // breaks while removing formatting and decoding common HTML entities.
 function gameDescription(value){
@@ -104,20 +105,23 @@ function destinations(goal,category,state,companions=[]){
   return [{kind:'normal',area:null,target:null,label:'任意海域'}];
 }
 function rewardItem(item,state,lookup){
-  const kind=Number(item?.api_kind??item?.kind),id=Number(item?.api_mst_id??item?.id),count=Number(item?.api_count??item?.count),level=Number(item?.api_slotitem_level??item?.level??0);
+  const inferred=item?.api_kind==null&&item?.kind==null?rewardItemId(item):null;
+  const kind=inferred?13:Number(item?.api_kind??item?.kind),id=inferred??Number(item?.api_mst_id??item?.id);
+  const count=Number(item?.api_count??item?.count),level=Number(item?.api_slotitem_level??item?.level??0);
   if(!Number.isSafeInteger(count)||count<=0||!Number.isSafeInteger(level)||level<0||level>10)return null;
   if(item?.rewardType==='capacity'&&item.name==='装备栏位')return {name:item.name,count,rewardType:'capacity'};
   // These quest reward IDs are presentation tokens, not use-item inventory.
   // B170: https://wikiwiki.jp/kancolle/任務/出撃任務 (戦果+800).
-  // Verified capacity cards include B211 (+2), F134/B216 (+4) and B214 (+12).
+  // Equipment capacity cards in the factory and past limited quest catalogs.
+  // https://wikiwiki.jp/kancolle/任務/工廠任務 and /任務/過去の期間限定任務
   if(kind===13&&id===898)return {name:'战果',count:800*count,rewardType:'ranking'};
-  if(kind===13&&[902,904,908,912].includes(id))return {name:'装备栏位',count:(id-900)*count,rewardType:'capacity'};
+  if(kind===13&&[901,902,903,904,905,906,908,910,912,918,948].includes(id))return {name:'装备栏位',count:(id-900)*count,rewardType:'capacity'};
   // Quest reward 5 aliases the material stored in poi under ID 2.
   if(kind===13&&id===5)return {name:'高速建造材',count,kind,id:2};
-  // The repair team is a slot item even when the quest API calls it a use item.
-  if(kind===13&&id===50)return {name:'应急修理人员',count,kind,id,equipmentMasterId:42,iconType:14};
+  if(kind===13&&equipmentRewards[id])return {...equipmentRewards[id],count,kind,id};
   if(item?.name){
     const typed=Number.isSafeInteger(kind)&&Number.isSafeInteger(id)&&id>0;
+    if(kind===14)return {name:item.name,count,kind,...typed?{id}:{}};
     const master=typed&&kind!==12?null:lookup?lookup(item.name):Object.values(state?.const?.$equips||{}).find(row=>row?.api_name===item.name);
     return {name:item.name,count,...typed?{kind,id}:{},...level?{level}:{},...master&&Number.isFinite(Number(master.api_type?.[3]))?{iconType:Number(master.api_type[3])}:{}};
   }
