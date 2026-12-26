@@ -34,35 +34,35 @@ test('every normal map pickup and air recon node has a localized hover range, in
   }
 });
 
-test('distinguish roll ranges from bonuses, fixed items and conditional extra items',()=>{
-  assert.match(tip('1-2','B'),/弹药 \+10～20 · 基础范围\n每个运输桶 \+2 · 每艘适用登陆艇 \+3/);
-  assert.match(tip('2-2','F'),/铝土 \+15～35.*\n.*\+1.5.*向下取整/);
-  assert.match(tip('7-3','O'),/铝土 \+40～60.*\n.*\+2.*\+3/);
-  assert.match(tip('2-4','A'),/高速修复材 \+1～2\n.*4 件.*有机会/);
-  assert.match(tip('2-4','G'),/开发资材 \+1$/);
-  assert.match(tip('3-3','H'),/家具箱（大） \+1$/);
-  assert.match(tip('3-4','K'),/家具箱（大） \+1～2/);
+test('resource tooltips show just the name and range or a single fixed quantity',()=>{
+  assert.equal(tip('5-2','G'),'弹药 +20～50');
+  assert.equal(tip('1-2','B'),'弹药 +10～20');
+  assert.equal(tip('2-2','F'),'铝土 +15～35');
+  assert.equal(tip('7-3','O'),'铝土 +40～60');
+  assert.equal(tip('2-4','A'),'高速修复材 +1～2');
+  assert.equal(tip('2-4','G'),'开发资材 +1');
+  assert.equal(tip('3-3','H'),'家具箱（大） +1');
+  assert.equal(tip('3-4','K'),'家具箱（大） +1～2');
   assert.deepEqual(rewardLines('5-6',{id:'E',kind:'transport'}),[]);
   assert.deepEqual(rewardLines('7-4',{id:'O',kind:'battle'}),[]);
 });
 
-test('finish and reconnaissance separate conditional rewards, and a selected port shows both resources in its card',()=>{
-  const finish=tip('1-6','N');
-  assert.match(finish,/通关前 · 燃料 \+300～1000/);
-  assert.match(finish,/通关当次 · 燃料 \+1000\n通关后 · 燃料 \+50～100/);
-  for(const id of ['G','H'])assert.match(tip('6-3',id),/侦察成功.*开发资材 \+1\n大成功.*开发资材 \+2～4\n.*B 胜以上/);
-  const card=draw('7-4',{nodeId:'O',showDetails:true,fixedNodes:true,textOnly:false})
-    .find(n=>n.props.className==='paa-map-node-popover');
-  assert.match(text(card),/燃料 \+40～200.*铝土 \+20～120.*同时获得/);
+test('multi-resource nodes show one range per resource in tooltips and cards',()=>{
+  assert.equal(tip('1-6','N'),'燃料 +50～1000\n弹药 +50～500\n钢材 +50～300\n铝土 +50～200');
+  for(const id of ['G','H'])assert.equal(tip('6-3',id),'弹药 +50～200\n铝土 +30～150\n开发资材 +1～4');
+  const tree=draw('7-4',{nodeId:'O',showDetails:true,fixedNodes:true,textOnly:false});
+  const card=tree.find(n=>n.props.className==='paa-map-node-popover');
+  const rows=tree.find(n=>n.props.className==='paa-map-node-rewards').children;
+  assert.deepEqual(rows.map(text),['燃料 +40～200','铝土 +20～120']);
   assert.doesNotMatch(text(card),/无敌舰记录/);
-  assert.match(tip('7-4','O'),/基地航程.*\n燃料 \+40～200/);
+  assert.equal(tip('7-4','O'),'燃料 +40～200\n铝土 +20～120');
 });
 
-test('locale changes update resource names and conditions without leaking template keys',t=>{
+test('locale changes update resource names without leaking template keys or bonus text',t=>{
   t.after(()=>setLocale('zh-CN'));
   for(const [language,name] of [['ja-JP','ボーキサイト'],['zh-TW','鋁土']]){
     setLocale(language);
-    assert(tip('2-2','A').includes(name));
+    assert.equal(tip('2-2','A'),name+' +10～20');
     for(const [area,entries] of Object.entries(rewards))for(const id of Object.keys(entries)){
       const lines=rewardLines(area,{id,kind:getEncounter(area).nodes[id].kind});
       assert.doesNotMatch(lines.join('\n'),/map\.reward|\{|undefined|运输桶|登陆艇/);
