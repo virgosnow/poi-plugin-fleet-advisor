@@ -23,6 +23,13 @@ module.exports=function createAreaPicker(React){
   const Dropdown=require('./dropdown')(React);
   const h=React.createElement,placementEffect=React.useLayoutEffect||React.useEffect,ResourceIcon=require('./resource_icon')(React);
   const rewardIcon=(name,isResource=false)=>h('span',{key:name,className:'paa-mission-reward-icon','data-tooltip':isResource?i18n.t(name):name,'aria-label':isResource?i18n.t(name):name},h(ResourceIcon,{name,size:14}));
+  const sortOption=(key,label,resource)=>{
+    const icon=resource?h(ResourceIcon,{name:resource,itemId:ITEM_ORDERS[key],size:16}):
+      h('svg',{'aria-hidden':true,viewBox:'0 0 20 20',width:16,height:16,fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinecap:'round',strokeLinejoin:'round'},
+        key==='number'?h('path',{d:'M8 3 5 17M15 3l-3 14M3 7h15M2 13h15'}):h('circle',{cx:7,cy:10,r:5.7}),
+        key==='number'?null:h('path',{d:'M7 6.5V10l2 1.5 '+(key==='short'?'M16 16V4m-2.5 2.5L16 4l2.5 2.5':'M16 4v12m-2.5-2.5L16 16l2.5-2.5')}));
+    return [key,h('span',{className:'paa-mission-sort-label'},icon,h('span',null,label))];
+  };
   return function AreaPicker({maps=[],missions=[],kind='normal',value,onChange,mapMasters={},missionMasters={},missionProgress={},fleets=[],useItems={},disabled=false,hidden=false}){
     const t=i18n.t;
     const expedition=kind==='expedition',label=expedition?'远征':'海域';
@@ -133,9 +140,9 @@ module.exports=function createAreaPicker(React){
             onBlur:()=>{editingSearch.current=false;},onChange:e=>{editingSearch.current=true;setQuery(e.target.value);}}),
             query?h('button',{type:'button',className:'paa-mission-search-reset','aria-label':t('清空搜索'),onClick:()=>setQuery('')},'×'):null),
             h(Dropdown,{'aria-label':t('远征排序'),value:order,onChange:setOrder,
-              options:[['number','编号顺序'],['short','时长：短到长'],['long','时长：长到短'],
-                ...Object.entries(INCOME_ORDERS).map(([id,name])=>[id,t('{name}净收益/时',{name:t(name)})]),
-                ...Object.entries(ITEM_ORDERS).map(([key,id])=>[key,t('{name}数量/时',{name:t(ITEMS[id])})])].map(([id,name])=>[id,t(name)])})):null,
+              options:[sortOption('number',t('编号顺序')),sortOption('short',t('时长：短到长')),sortOption('long',t('时长：长到短')),
+                ...Object.entries(INCOME_ORDERS).map(([key,name])=>sortOption(key,t('{name}净收益/时',{name:t(name)}),name)),
+                ...Object.entries(ITEM_ORDERS).map(([key,id])=>sortOption(key,t('{name}/时',{name:t(ITEMS[id])}),ITEMS[id]))]})):null,
           expedition?h('div',{className:'paa-mission-area-tabs',role:'group','aria-label':t('筛选远征海域')},
             ...[{key:'all',name:'全海域'},...missionRegions(catalog,missionMasters)].map(item=>h('button',{
               type:'button',key:item.key,'aria-pressed':region===item.key,'aria-label':item.key==='all'?t('全海域'):t('{region}海域{startNote}',{region:t(item.name),startNote:item.start?t('，远征从 {n} 号开始',{n:item.start}):''}),

@@ -400,6 +400,24 @@ test('resource sorting uses unrounded net hourly values including losses, places
   }
 });
 
+test('expedition sort names have distinct number, duration and matching material icons',()=>{
+  const ui=harness({kind:'expedition',missions:[{missionId:1,name:'练习航海'}],value:1,onChange:()=>assert.fail()});ui.open();
+  const labels=Object.fromEntries(ui.find(n=>n.props['aria-label']==='远征排序').props.options);
+  for(const [key,text] of [['number','编号顺序'],['short','时长：短到长'],['long','时长：长到短']]){
+    const [icon,name]=labels[key].children;
+    assert.equal(icon.type,'svg');assert.equal(icon.props['aria-hidden'],true);
+    assert.equal(name.children[0],text);
+  }
+  assert.notDeepEqual(labels.short.children[0],labels.long.children[0]);
+  for(const [key,id] of Object.entries({fuel:1,ammo:2,steel:3,bauxite:4,development:7,construction:5,repair:6})){
+    const [icon,name]=labels[key].children;
+    const rendered=icon.type(icon.props);
+    assert.equal(rendered.props['aria-hidden'],true);
+    assert(rendered.children[1].props.src.endsWith('/material/0'+id+'.png'));
+    assert.equal(name.children[0],icon.props.name+(id<=4?'净收益/时':'/时'));
+  }
+});
+
 test('all four resource sorts show instant reference net rates without fleet calculation or changing the selected mission',()=>{
   const missions=[{missionId:1,name:'练习航海'},{missionId:5,name:'海上护卫任务'}],calls=[];
   const props={kind:'expedition',missions,value:1,onChange:id=>calls.push(id),missionMasters:{1:{api_time:15},5:{api_time:90}},
@@ -446,15 +464,15 @@ test('material sorts compare unsparkled expectations per hour without changing t
   const select=()=>ui.find(n=>n.type?.name==='Dropdown');
   for(const [key,name,values] of [['development','开发资材',['0.5/时','0/时','—','—']],
     ['construction','高速建造材',['0.67/时','—','—','—']],['repair','高速修复材',['1/时','0/时','—','—']]]){
-    assert(select().props.options.some(([id,text])=>id===key&&text===name+'数量/时'));
+    assert.equal(Object.fromEntries(select().props.options)[key].children[1].children[0],name+'/时');
     select().props.onChange(key);ui.render();
     assert.deepEqual(ui.all(n=>n.props.className==='paa-mission-hourly').map(n=>n.children[1].children[0]),values);
     assert(!ui.find(n=>n.props.className==='paa-mission-count'));
     assert.deepEqual(ui.find(n=>n.props.className==='paa-mission-filter-meta').children,['待同步']);
   }
   const i18n=require('../../src/shared/i18n');
-  try{for(const [locale,label] of [['ja-JP','開発資材の個数/時'],['zh-TW','開發資材數量／時']]){
-    i18n.setLocale(locale);ui.render();assert(select().props.options.some(([,text])=>text===label));
+  try{for(const [locale,label] of [['ja-JP','開発資材/時'],['zh-TW','開發資材／時']]){
+    i18n.setLocale(locale);ui.render();assert.equal(Object.fromEntries(select().props.options).development.children[1].children[0],label);
   }}finally{i18n.setLocale('zh-CN');}
 });
 
