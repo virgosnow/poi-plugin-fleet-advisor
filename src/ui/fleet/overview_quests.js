@@ -9,7 +9,7 @@ const {otherFleet}=require('../../domain/quests/other_fleet');
 const {goalLabel,findDefinition}=require('../../domain/quests/quest_requirements');
 const {createFleetRequirementEvaluator}=require('../../domain/quests/fleet_requirements');
 const {questTitle}=require('../components/quest_title_tooltip');
-const {sauryProgress,factoryEquipmentProgress}=require('../models/quest_inventory_progress');
+const {sauryProgress,factoryEquipmentProgress,factoryGoalRows}=require('../models/quest_inventory_progress');
 const {structuredOther}=require('../../domain/quests/other_structured');
 const {rewardOwnedCount,rewardItemId}=require('../models/reward_inventory');
 const useQuestActivity=require('../components/quest_activity');
@@ -43,12 +43,14 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
       const hasCount=Number.isSafeInteger(goal.count)&&goal.count>0,complete=hasCount&&count>=goal.count;
       const progressText=`${count} / ${goal.count}`;
       let label=goal.kind?questDisplay.structuredGoal(goal,task.period):goal.label==='目标条件待确认'?t('目标条件待确认'):questDisplay.goal(goal.label,!!goal.key||goal.known===true);
+      if(goal.kind==='factoryDiscard'||goal.kind==='factoryPrepare')label=label.replace(/ ×\d+/,'');
+      if(goal.kind==='factoryEquip'||goal.kind==='factoryPrepare'&&goal.items[0]?.masterId)label+=' '+t('未上锁');
       if(hasCount)label=label.replace(/\s+\d+(?:次|回)$/,'');
       const manual=task.state===2&&corrected.has(`${task.id}:${goal.key}`);
       const progressDescription=manual?t('quest.progressLocal',{count,total:goal.count}):complete?t('已观察目标进度 {count}/{total}',{count,total:goal.count}):
         count>0?t('已观察目标进度至少 {count}/{total}',{count,total:goal.count}):t('目标进度未确认');
       const status=fish?h('span',{className:'paa-overview-goal-status','data-complete':fish.complete,'data-progress':fish.complete?'complete':fish.count>0?'partial':'none',
-        'data-progress-source':fish.known?(fish.placement?'equipment':'inventory'):'unknown','aria-label':fish.known?t(saury?'秋刀鱼库存：{count} / {total}':fish.placement?'当前装备：{count} / {total}':'当前持有：{count} / {total}',fish):t(saury?'秋刀鱼库存待同步':'库存待同步')},`${fish.known?fish.count:0} / ${fish.total}`):
+        'data-progress-source':fish.known?(fish.placement?'equipment':'inventory'):'unknown','aria-label':fish.known?t(saury?'秋刀鱼库存：{count} / {total}':fish.placement?'当前装备：{count} / {total}':'当前持有：{count} / {total}',fish):t(saury?'秋刀鱼库存待同步':'库存待同步')},`${fish.known?fish.count:task.category==='F'?'—':0} / ${fish.total}`):
         hasCount?h('span',{className:'paa-overview-goal-status','data-complete':complete,'data-progress':complete?'complete':count>0?'partial':'none',
         'data-progress-source':manual?'manual':count>0?'observed':'unknown','aria-label':progressDescription},progressText):null;
       const button=(destination,label,key,showStatus=false)=>{
@@ -97,9 +99,8 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
             if(preparation)preparation.label=goalLabel(preparation);
             const visibleGoals=uncatalogued?[]:task.goals.filter(goal=>!(currentFleet&&task.category==='A'&&goal.otherEvent==='formation')&&
               !((currentFleet?.preserveDescription||structured)&&goal.label==='目标条件待确认')&&
-              !(structured&&goal.otherEvent==='factory_operation')).map(goal=>task.id===1103&&goal.otherEvent==='destory_item'?{...goal,label:'废弃 61cm三連装(酸素)魚雷'}:
-                structured?.modernization&&goal.otherEvent==='remodel_ship'?{...goal,label:t(structured.modernization)}:
-                [604,610,611,612,613,617].includes(task.id)&&goal.otherEvent==='destory_item'?{...goal,label:t('废弃装备（按次数）')}:goal);
+              !(structured&&goal.otherEvent==='factory_operation')).flatMap(goal=>factoryGoalRows(goal,state))
+              .map(goal=>structured?.modernization&&goal.otherEvent==='remodel_ship'?{...goal,label:t(structured.modernization)}:goal);
             const structuredGoals=(structured?.costs||[]).map(cost=>{
               const isEquip=cost.placement?.role==='secretary',qualifiers=[cost.state?.improvement?.exact!=null?`★${cost.state.improvement.exact}`:
                 cost.state?.improvement?.min!=null?t('★{level}以上',{level:cost.state.improvement.min}):'',
@@ -142,7 +143,7 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
               (visibleGoals.length||preparation||structuredGoals.length||currentFleet?.preserveDescription)&&!(gameOnlyDescription&&!currentFleet?.preserveDescription&&!structured&&visibleGoals[0]?.label==='目标条件待确认'&&(referenceDescription||task.description))?
                 h('div',{className:'paa-quest-goals'},h('span',{className:'paa-quest-row-label'},t('目标')),
                   h('div',null,!structured&&currentFleet?.preserveDescription&&(referenceDescription||task.description)?h('div',{className:'paa-overview-game-description'},referenceDescription||task.description):null,
-                  h('ul',{className:'paa-overview-task-goals','aria-label':t('任务行动目标')},...visibleGoals.map((goal,index)=>goalView(task,goal,index)),...structuredGoals.map((goal,index)=>goalView(task,goal,task.goals.length+index)),...preparation&&!currentFleet?.preserveDescription?[goalView(task,preparation,task.goals.length)]:[]))):null,
+                  h('ul',{className:'paa-overview-task-goals','aria-label':t('任务行动目标')},...visibleGoals.map((goal,index)=>goalView(task,goal,index)),...structuredGoals.map((goal,index)=>goalView(task,goal,visibleGoals.length+index)),...preparation&&!currentFleet?.preserveDescription?[goalView(task,preparation,task.goals.length)]:[]))):null,
               uncatalogued&&task.state===2&&[0,1,2].includes(task.progressFlag)?
                 h('small',{className:'paa-overview-game-progress'},t(['进度未满 50%','进度 50% 以上','进度 80% 以上'][task.progressFlag])):null,
               rewardView(task,state,lookup));})))),editor.element,wiki.element);

@@ -178,8 +178,25 @@ function listOverviewQuests({state,questState,now=Date.now(),includeAvailable=fa
     const otherReference=!definition?findOtherReference(live):null;
     seen.add(id);
     const practiceTask=category==='C'?practice.get(id):null;
-    const goals=practiceTask?practiceTask.goals.map(goal=>({...goal,key:goal.key,count:goal.count,label:goal.label,known:!!goal.kind,destinations:practiceTask.supported&&['practice','practiceWin'].includes(goal.kind)?[{kind:'practice',label:'演习'}]:goal.map||goal.anyTargets?destinations(goal,'B',state):[]})):definition?(definition.goals||[]).map(goal=>({...goal,...category==='F'||goal.kind==='sauryInventory'?{known:true}:{key:crypto.createHash('sha256').update(JSON.stringify(goal)).digest('hex'),count:Math.max(1,Number(goal.count)||1)},label:goalLabel(goal,{}),destinations:category==='F'?[]:destinations(goal,category,state,status===2?activeSinks:[])})):
-      otherGoals(otherReference).length?otherGoals(otherReference):[{label:'目标条件待确认',destinations:[]}];
+    let goals;
+    if(practiceTask){
+      goals=practiceTask.goals.map(goal=>({...goal,known:!!goal.kind,
+        destinations:practiceTask.supported&&['practice','practiceWin'].includes(goal.kind)?[{kind:'practice',label:'演习'}]:
+          goal.map||goal.anyTargets?destinations(goal,'B',state):[]}));
+    }else if(definition){
+      goals=(definition.goals||[]).map(goal=>{
+        const display={...goal,label:goalLabel(goal,{}),destinations:category==='F'?[]:destinations(goal,category,state,status===2?activeSinks:[])};
+        if(category==='F'&&goal.kind==='factoryDiscard'){
+          const key=crypto.createHash('sha256').update(JSON.stringify([definition.code,goal])).digest('hex');
+          return {...display,known:true,otherEvent:'destory_item',count:goal.quantity,key};
+        }
+        if(category==='F'||goal.kind==='sauryInventory')return {...display,known:true};
+        return {...display,key:crypto.createHash('sha256').update(JSON.stringify(goal)).digest('hex'),count:Math.max(1,Number(goal.count)||1)};
+      });
+    }else{
+      goals=otherGoals(otherReference);
+      if(!goals.length)goals=[{label:'目标条件待确认',destinations:[]}];
+    }
     const label=Number(live.api_label_type),observedPeriod=label>=101&&label<=112?'yearly':({1:'once',2:'daily',3:'weekly',6:'monthly',7:'quarterly'})[label];
     tasks.push({id,code:practiceTask?.supported?practiceTask.code:definition?.code||null,title:live.api_title||definition?.title||`任务 ${id}`,gameTitle:typeof live.api_title==='string'?live.api_title:'',description:gameDescription(live.api_detail),source:definition?.source||otherReference?.source,
       ...otherReference?{progressCode:otherReference.code}:{},

@@ -1129,36 +1129,40 @@
       },
       "goals": [
         {
-          "kind": "discardEquipmentCategories",
-          "items": [
-            {
-              "name": "小口径主砲",
-              "count": 9
-            },
-            {
-              "name": "中口径主砲",
-              "count": 9
-            },
-            {
-              "name": "水上偵察機",
-              "count": 9
-            }
-          ]
+          "kind": "factoryDiscard",
+          "name": "小口径主砲",
+          "quantity": 9,
+          "typeId": 1
         },
         {
-          "kind": "consumeOnClaim",
+          "kind": "factoryDiscard",
+          "name": "中口径主砲",
+          "quantity": 9,
+          "typeId": 2
+        },
+        {
+          "kind": "factoryDiscard",
+          "name": "水上偵察機",
+          "quantity": 9,
+          "typeId": 10
+        },
+        {
+          "kind": "factoryPrepare",
           "items": [
             {
               "name": "九九式艦爆",
-              "count": 10
+              "quantity": 10,
+              "masterId": 23
             },
             {
               "name": "九七式艦攻",
-              "count": 10
+              "quantity": 10,
+              "masterId": 16
             },
             {
               "name": "家具コイン",
-              "count": 1031
+              "quantity": 1031,
+              "useItemId": 44
             }
           ]
         }
@@ -1182,36 +1186,40 @@
       },
       "goals": [
         {
-          "kind": "discardEquipment",
-          "items": [
-            {
-              "name": "九四式爆雷投射機",
-              "count": 12
-            },
-            {
-              "name": "九五式爆雷",
-              "count": 8
-            },
-            {
-              "name": "九三式水中聴音機",
-              "count": 6
-            }
-          ]
+          "kind": "factoryDiscard",
+          "name": "九四式爆雷投射機",
+          "quantity": 12,
+          "masterId": 44
         },
         {
-          "kind": "consumeOnClaim",
+          "kind": "factoryDiscard",
+          "name": "九五式爆雷",
+          "quantity": 8,
+          "masterId": 226
+        },
+        {
+          "kind": "factoryDiscard",
+          "name": "九三式水中聴音機",
+          "quantity": 6,
+          "masterId": 46
+        },
+        {
+          "kind": "factoryPrepare",
           "items": [
             {
               "name": "南瓜",
-              "count": 2
+              "quantity": 2,
+              "useItemId": 96
             },
             {
               "name": "三式爆雷投射機",
-              "count": 5
+              "quantity": 5,
+              "masterId": 45
             },
             {
               "name": "開発資材",
-              "count": 30
+              "quantity": 30,
+              "useItemId": 3
             }
           ]
         }

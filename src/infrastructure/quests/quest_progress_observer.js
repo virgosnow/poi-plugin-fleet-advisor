@@ -3,6 +3,7 @@ const routeData=require('../../shared/route_data');
 const {observedGaugeNumber}=require('../../domain/routes/map_gauge');
 const crypto=require('node:crypto');
 const {ids:discardIds,countDiscard}=require('../../domain/quests/other_discard');
+const {factoryPlacement}=require('../../domain/quests/factory_equipment');
 const {findDefinition,taskSnapshot}=require('../../domain/quests/quest_requirements');
 const {listOverviewQuests,missionId}=require('../../domain/quests/quest_overview');
 const {evaluateFleetRequirements,familyIndex}=require('../../domain/quests/fleet_requirements');
@@ -257,12 +258,24 @@ class QuestProgressObserver {
       }
       if(path!=='/kcsapi/api_req_kousyou/destroyitem2')return;
       const itemIds=discardIds(post(detail.body,'api_slotitem_ids'));if(!itemIds.length)return;
+      const key=itemIds.slice().sort((a,b)=>a-b).join(','),at=this.now();
+      this.pendingDiscards.delete(key);
       const snapshot=taskSnapshot(store);if(!snapshot.known)return;
+      const active=new Map(snapshot.tasks.filter(row=>Number(row.api_state)===2).map(row=>[Number(row.api_no),row]));
+      const tasks=listOverviewQuests({state:store,now:at}).tasks.filter(task=>{
+        if(!active.has(task.id)||!task.goals.some(goal=>goal.otherEvent==='destory_item'))return false;
+        if(!task.code)return !!task.progressCode;
+        const definition=findDefinition(active.get(task.id),at),slots=store?.info?.fleets?.[0]?.api_ship;
+        if(definition?.code!==task.code||definition.category!=='F')return false;
+        if(definition.fleet?.allOf?.length&&(!Array.isArray(slots)||evaluateFleetRequirements(definition.fleet,store,slots,1).status!=='met'))return false;
+        return task.goals.every(goal=>goal.kind!=='factoryEquip'||factoryPlacement(goal,store)?.complete);
+      });
+      if(!tasks.length)return;
       const items=itemIds.map(id=>{const raw=store?.info?.equips?.[id],master=store?.const?.$equips?.[raw?.api_slotitem_id];
         return raw&&master?{masterId:Number(raw.api_slotitem_id),type:Number(master.api_type?.[2]),name:master.api_name,
           locked:raw.api_locked,improvement:raw.api_level,proficiency:raw.api_alv}:null;});
       // An absent master or stale inventory cannot establish what was discarded.
-      if(items.some(item=>!item||!Number.isSafeInteger(item.masterId)||item.masterId<=0))return;
+      if(items.some(item=>!item||item.locked===1||!Number.isSafeInteger(item.masterId)||item.masterId<=0))return;
       const flagId=Number(store?.info?.fleets?.[0]?.api_ship?.[0]),ship=store?.info?.ships?.[flagId];
       const flagship=store?.const?.$ships?.[ship?.api_ship_id]?.api_name||'';
       const masters=store?.const?.$ships||{},findFamily=familyIndex(masters),familyMembers=new Map();
@@ -279,19 +292,17 @@ class QuestProgressObserver {
               improvement:item.api_level,proficiency:item.api_alv,locked:item.api_locked}:null;
           }):null};
       });
-      const active=new Set(snapshot.tasks.filter(row=>Number(row.api_state)===2).map(row=>Number(row.api_no)));
-      const tasks=listOverviewQuests({state:store,now:this.now()}).tasks.filter(task=>task.progressCode&&active.has(task.id));
-      const key=itemIds.slice().sort((a,b)=>a-b).join(',');
-      const ships=store?.info?.ships,airbases=store?.info?.airbase;
+      const ships=store?.info?.ships,airbases=store?.info?.airbase,relocations=store?.info?.airbaseRelocations??[];
       let inventory=null;
-      if(ships&&typeof ships==='object'&&Object.values(ships).every(ship=>Array.isArray(ship?.api_slot))&&Array.isArray(airbases)){
-        const occupied=new Set([...itemIds,...Object.values(ships).flatMap(ship=>[...ship.api_slot,ship.api_slot_ex]),
+      if(ships&&typeof ships==='object'&&Object.values(ships).every(ship=>Array.isArray(ship?.api_slot))&&
+        Array.isArray(airbases)&&airbases.every(base=>Array.isArray(base?.api_plane_info))&&Array.isArray(relocations)){
+        const occupied=new Set([...itemIds,...relocations.map(row=>row.itemId),...Object.values(ships).flatMap(ship=>[...ship.api_slot,ship.api_slot_ex]),
           ...airbases.flatMap(base=>(base.api_plane_info||[]).map(plane=>plane.api_slotid))].map(Number));
         inventory=Object.entries(store.info.equips||{}).flatMap(([id,item])=>item?.api_locked===0&&!occupied.has(Number(id))&&Number(item.api_slotitem_id)>0?
           [{id:Number(id),masterId:Number(item.api_slotitem_id),name:store?.const?.$equips?.[item.api_slotitem_id]?.api_name,
             locked:item.api_locked,improvement:item.api_level,proficiency:item.api_alv}]:[]);
       }
-      this.pendingDiscards.set(key,{at:this.now(),account:this.account,items,inventory,flagship,fleet,resources:Array.isArray(store?.info?.resources)?store.info.resources.slice(0,8):null,
+      this.pendingDiscards.set(key,{at,account:this.account,items,inventory,flagship,fleet,resources:Array.isArray(store?.info?.resources)?store.info.resources.slice(0,8):null,
         fcoin:store?.info?.basic?.api_fcoin,useitemNames:Object.fromEntries(Object.entries(store?.const?.$useitems||{}).filter(([,row])=>row?.api_name).map(([id,row])=>[row.api_name,Number(id)])),
         useitems:Object.fromEntries(Object.entries(store?.info?.useitems||{}).map(([id,row])=>[id,{api_count:row?.api_count}])),tasks});
       this.trimRequests(this.pendingDiscards);
@@ -336,7 +347,9 @@ class QuestProgressObserver {
     const itemIds=discardIds(post(detail?.postBody,'api_slotitem_ids'));if(!itemIds.length)return;
     const key=itemIds.slice().sort((a,b)=>a-b).join(','),snapshot=this.pendingDiscards.get(key);this.pendingDiscards.delete(key);
     if(!snapshot||snapshot.account!==this.account||this.now()<snapshot.at||this.now()-snapshot.at>30000)return;
-    const updates=snapshot.tasks.flatMap(task=>task.goals.filter(goal=>goal.otherEvent==='destory_item').flatMap(goal=>{
+    const now=this.now();
+    const updates=snapshot.tasks.filter(task=>cycle(task.period,snapshot.at)===cycle(task.period,now))
+      .flatMap(task=>task.goals.filter(goal=>goal.otherEvent==='destory_item').flatMap(goal=>{
       const amount=countDiscard(task,goal,snapshot);return amount>0?[{task,goal,amount}]:[];
     }));
     if(updates.length)this.persist(()=>this.progress.incrementMany(store,updates),true);
@@ -376,7 +389,6 @@ class QuestProgressObserver {
     else if(api==='/kcsapi/api_req_kousyou/createitem'&&Array.isArray(body.api_get_items)&&body.api_get_items.length){event='create_item';amount=body.api_get_items.length;}
     else if(api==='/kcsapi/api_req_kousyou/createship'){event='create_ship';amount=1;}
     else if(api==='/kcsapi/api_req_kousyou/destroyship'&&ids('api_ship_id').length){event='destroy_ship';amount=ids('api_ship_id').length;}
-    else if(api==='/kcsapi/api_req_kousyou/destroyitem2'&&ids('api_slotitem_ids').length===1){event='destory_item';amount=1;}
     else if(api==='/kcsapi/api_req_kousyou/remodel_slot'&&Number(body.api_remodel_flag)>0){event='remodel_item';amount=1;}
     else if(api==='/kcsapi/api_req_kaisou/powerup'&&Number(body.api_powerup_flag)===1){event='remodel_ship';amount=1;}
     if(!event||!Number.isSafeInteger(amount)||amount<=0)return;
@@ -404,7 +416,7 @@ class QuestProgressObserver {
         if(api==='/kcsapi/api_req_kousyou/destroyitem2'){const ids=discardIds(post(detail?.postBody,'api_slotitem_ids'));this.pendingDiscards.delete(ids.slice().sort((a,b)=>a-b).join(','));}
         if(api==='/kcsapi/api_req_kaisou/powerup'){const target=Number(post(detail?.postBody,'api_id')),ids=discardIds(post(detail?.postBody,'api_id_items'));this.pendingModernizations.delete(`${target}:${ids.slice().sort((a,b)=>a-b).join(',')}`);}return;
       }
-      if(api==='/kcsapi/api_req_kousyou/destroyitem2')this.recordDiscard(detail,store);
+      if(api==='/kcsapi/api_req_kousyou/destroyitem2')return this.recordDiscard(detail,store);
       if(api==='/kcsapi/api_req_kaisou/powerup')this.recordModernization(detail,store,body);
       this.recordOther(store,detail,api,body);
       if(api==='/kcsapi/api_get_member/questlist'){

@@ -236,7 +236,8 @@ test('new preparation practices and factory task retain requirements and verifie
   assert.deepEqual(f.rewards.choices[0].map(item=>[item.name,item.count]),[['装备栏位',6],['61cm四連装(酸素)魚雷後期型',1],['高速建造材',28]]);
   assert.equal(f.rewards.choices[0][0].rewardType,'capacity');
   assert.deepEqual(f.goals.map(g=>g.kind),['factoryEquip','factoryEquip','factoryDiscard','factoryPrepare']);
-  assert(f.goals.every(g=>!g.key&&g.count===undefined&&g.destinations.length===0));
+  assert.deepEqual(f.goals.filter(g=>g.key).map(g=>[g.masterId,g.count,g.otherEvent]),[[14,10,'destory_item']]);
+  assert(f.goals.every(g=>g.destinations.length===0));
   const unmatched=listOverviewQuests({state:{},questState:{known:true,tasks:[{...seen[2],api_title:'不同任务'}]}}).tasks[0];
   assert.equal(unmatched.code,null);assert.equal(unmatched.category,'F');assert.equal(unmatched.rewards.reference,false);
 });
@@ -281,7 +282,8 @@ test('saury factory tasks identify their titles, consumptions and rewards withou
   assert(second.goals.some(goal=>goal.label.includes('★8以上')&&goal.label.includes('秋刀鱼 ×20')));
   assert.equal(second.rewards.fixed[0].name,'震電改二(艦戦型改二)');
   assert(second.rewards.choices[0].some(item=>item.name==='铝土'&&item.count===8800));
-  assert(tasks.every(task=>task.goals.every(goal=>goal.known&&!goal.key&&goal.destinations.length===0)));
+  assert(tasks.every(task=>task.goals.every(goal=>goal.known&&!!goal.key===(goal.kind==='factoryDiscard')&&goal.destinations.length===0)));
+  assert.deepEqual(tasks.flatMap(task=>task.goals.filter(g=>g.key).map(g=>[g.masterId,g.count])),[[129,4],[21,4]]);
   assert.equal(read([{...live[0],api_title:'其他任务'}])[0].code,null);
   assert(read(live,'2026-11-23T12:00:00+09:00').every(task=>task.code===null));
   const seasonal=read(live.map(row=>({...row,api_category:11})));

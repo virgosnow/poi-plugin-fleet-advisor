@@ -211,10 +211,14 @@ test('practice tab displays accepted tasks and navigates to the matching practic
 test('factory tab displays structured factory instructions and rewards in all locales',()=>{
   const i18n=require('../../src/shared/i18n'),q=require('../../data/quests/factory.json').quests[0];
   const state={questState:{known:true,tasks:[{api_no:q.ids[0],api_category:6,api_state:2,api_title:q.title,api_get_material:[0,0,0,0]}]}};
+  state.info={fleets:[{api_ship:[1]}],ships:{1:{api_slot:[11,12,13]}},
+    equips:{11:{api_slotitem_id:58,api_locked:0},12:{api_slotitem_id:58,api_locked:1},13:{api_slotitem_id:15,api_level:10,api_locked:0}},
+    resources:[0,0,0,0,0,0,80],useitems:{94:{api_count:3},104:{api_count:1}}};
   try{for(const [locale,label,word] of [['zh-CN','工厂','旗舰第1、2槽'],['ja-JP','工廠','旗艦の第1、2スロット'],['zh-TW','工廠','旗艦第1、2格']]){
     i18n.setLocale(locale);const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith(label)).props.onClick();ui.render();
     const card=ui.find(n=>n.type==='article');assert(card);assert.match(strings(card),new RegExp(word));
-    assert.match(strings(card),/61cm五連装/);assert.match(strings(card),/★10/);assert.equal(ui.all(n=>n.props.className==='paa-overview-goal-status').length,0);
+    assert.match(strings(card),/61cm五連装/);assert.match(strings(card),/★10/);assert.deepEqual(ui.all(n=>n.props.className==='paa-overview-goal-status').map(n=>n.children[0]),
+      ['1 / 2','1 / 1','0 / 10','80 / 60','3 / 2','1 / 2']);
   }}finally{i18n.setLocale('zh-CN');}
 });
 
@@ -243,7 +247,7 @@ test('F142 from the newer factory category appears with its discard goals and ch
   const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
   const card=ui.find(n=>n.type==='article');assert(card);assert.match(strings(card),/三式爆雷投射/);
   const goals=walk(card,n=>n.props.className==='paa-overview-goal-status');
-  assert.deepEqual(goals.map(g=>g.children[0]),['0 / 8','0 / 4','0 / 8','0 / 1','0 / 4']);
+  assert.deepEqual(goals.map(g=>g.children[0]),['0 / 8','0 / 4','0 / 8','— / 1','— / 4']);
   const groups=walk(card,n=>n.props.className==='paa-overview-reward-choice');assert.equal(groups.length,2);
   assert.deepEqual(groups.map(group=>walk(group,n=>n.props.className==='paa-overview-reward-item').length),[3,3]);
   assert.match(strings(groups[0]),/装备栏位\s+\+8/);
@@ -258,12 +262,12 @@ test('reviewed factory requirements split actions and live inventory without inv
   assert.match(strings(card),/废弃 61cm三連装\(酸素\)魚雷/);
   assert.match(strings(card),/九三式水中聴音機 未上锁 ×2/);
   assert.match(strings(card),/13号対空電探改 未上锁 ×2/);
-  assert.deepEqual(walk(card,n=>n.props.className==='paa-overview-goal-status').map(n=>n.children[0]),['0 / 3','42 / 60','0 / 2','0 / 2']);
+  assert.deepEqual(walk(card,n=>n.props.className==='paa-overview-goal-status').map(n=>n.children[0]),['0 / 3','42 / 60','— / 2','— / 2']);
   state.info.resources[6]=61;ui.render();card=ui.find(n=>n.type==='article');
   const inventory=walk(card,n=>n.props['data-progress-source']==='inventory')[0];
   assert.equal(inventory.children[0],'61 / 60');assert.equal(inventory.props['data-complete'],true);
   delete state.info.resources;ui.render();card=ui.find(n=>n.type==='article');
-  assert(walk(card,n=>n.props['data-progress-source']==='unknown').some(n=>n.children[0]==='0 / 60'));
+  assert(walk(card,n=>n.props['data-progress-source']==='unknown').some(n=>n.children[0]==='— / 60'));
   const reference=require('../../src/domain/quests/other_catalog').findOtherReference({api_no:row.id,api_category:6,api_title:row.title});
   assert.deepEqual(reference.requirements.objectives[0].constraints.children[0].predicate.selector.masterIds,[125]);
 });
@@ -341,7 +345,7 @@ test('reviewed factory fleet conditions use the first fleet and retain preparati
   assert(checks.length>=4);assert(checks.every(c=>c.props['data-status']==='met'));
   assert.match(strings(card),/编成/);assert.doesNotMatch(strings(card),/条件/);
   assert.match(strings(card),/新型兵装資材 ×1/);assert.match(strings(card),/15.2cm連装砲 未上锁 ×4/);
-  assert.deepEqual(walk(card,n=>n.props.className==='paa-overview-goal-status').map(n=>n.children[0]),['0 / 8','0 / 4','0 / 8','0 / 1','0 / 4']);
+  assert.deepEqual(walk(card,n=>n.props.className==='paa-overview-goal-status').map(n=>n.children[0]),['0 / 8','0 / 4','0 / 8','— / 1','— / 4']);
   state.info.fleets[0].api_ship=[2,1,-1,-1,-1,-1];ui.render();card=ui.find(n=>n.type==='article');
   checks=walk(card,n=>n.type==='li'&&n.props['data-status']);assert(checks.some(c=>c.props['data-status']==='unmet'));
   assert(walk(card,n=>n.props.className==='paa-quest-check-value'&&strings(n)==='0 / 1').length);
@@ -393,7 +397,7 @@ test('F143 displays first-fleet flagship and retains uncertain resource wording'
   const ui=harness({state});ui.find(n=>n.type==='button'&&strings(n).startsWith('工厂')).props.onClick();ui.render();
   const card=ui.find(n=>n.type==='article');assert.match(strings(card),/北上改二/);assert.match(strings(card),/开发资材 ×36/);
   assert(walk(card,n=>n.type==='li'&&n.props['data-status']==='met').length>=2);
-  assert.deepEqual(walk(card,n=>n.props.className==='paa-overview-goal-status').map(n=>n.children[0]),['0 / 12','0 / 8','0 / 4','0 / 36','0 / 750','0 / 8']);
+  assert.deepEqual(walk(card,n=>n.props.className==='paa-overview-goal-status').map(n=>n.children[0]),['0 / 12','0 / 8','0 / 4','— / 36','— / 750','— / 8']);
 });
 
 test('second-fleet composition uses the second fleet and the verified two destroyers',()=>{
@@ -715,7 +719,8 @@ test('other task shows individual targets, unknown counts, observed progress and
   state.questState.tasks=[{api_no:manual.id,api_category:manual.category,api_state:2,api_title:manual.title}];ui.render();
   card=ui.find(n=>n.type==='article');assert.match(strings(card),/北上改二/);assert.match(strings(card),/开发资材/);
   assert.equal(walk(card,n=>n.props.className==='paa-overview-goal-status').length,6);
-  assert(walk(card,n=>n.props.className==='paa-overview-goal-status').every(n=>String(n.children[0]).startsWith('0 / ')));
+  assert.deepEqual(walk(card,n=>n.props.className==='paa-overview-goal-status').map(n=>n.children[0]),
+    ['0 / 12','0 / 8','0 / 4','— / 36','— / 750','— / 8']);
 });
 
 test('all task categories use the same goal row with progress outside the target control',()=>{

@@ -1,5 +1,6 @@
 'use strict';
 const {normalizeName}=require('../../shared/name_matching');
+const {rewardItemId}=require('./reward_items');
 const {limitedIds}=require('./other_limited');
 // Explicitly reviewed mappings: operation-count quests count one API call;
 // item-count quests count each discarded instance. Other catalog records can
@@ -9,6 +10,8 @@ const rules=new Map([
   ...[624,625,634,635,640].map(id=>[id,{mode:'items'}]),
   [636,{selectors:[{masterIds:[37]},{masterIds:[38]}]}],
   [638,{selectors:[{typeIds:[21]}]}],
+  // F64 checks the equipped radar at claim time, not during scrapping.
+  [672,{selectors:[{typeIds:[12,13]}]}],
   [673,{selectors:[{typeIds:[1]}]}],
   [655,{selectors:[{typeIds:[1]},{typeIds:[2]},{typeIds:[3]},{typeIds:[10]},{typeIds:[8]}],resources:{0:1500,2:1500,3:1500}}],
   [1103,{selectors:[{masterIds:[125]}]}], [1104,{selectors:[{masterIds:[106]}]}],
@@ -21,10 +24,10 @@ const structured=new Set([641,643,645,646,647,648,649,650,651,652,653,658,691,69
 // Reviewed secretary/slot quests. Only mapped quests are enabled: the imported
 // descriptions sometimes contain extra requirements missing from their AST.
 const conditional=new Set([614,615,616,620,621,622,623,626,627,628,629,630,631,632,633,
-  654,659,660,666,669,670,671,672,678,683,684,685,686,687,695,696,698,
+  654,659,660,666,669,670,671,678,683,684,685,686,687,695,696,698,
   1106,1108,1109,1123,1137,1138,1139,1140,1141,1142,1143,1145,1148,
   1152,1153,1154,1155,1158,1159,1160,1161,1164]);
-const extraFlagship={614:{typeIds:[7,11,18]},615:{typeIds:[7,11,18]},616:{typeIds:[7,11,18]},
+const extraFlagship={1138:{classIds:[54]},614:{typeIds:[7,11,18]},615:{typeIds:[7,11,18]},616:{typeIds:[7,11,18]},
   623:{familyIds:[83,110]},627:{typeIds:[7,11,18]},628:{typeIds:[7,11,18]}};
 // These equipped items are retained by the task and may remain locked.
 const retainedEquipment=new Set([621,678,1139,1148]);
@@ -110,7 +113,7 @@ function prepared(costs,snapshot,taskId){
     }
     if(cost.kind==='resource')actual=snapshot.resources?.[resourceIndex[cost.resource]];
     else if(cost.kind==='use-item'){
-      const itemId=cost.useItemId||({'开发资材':3,'高速建造材':2,'家具コイン':44,'家具箱（小）':10,'熟練搭乗員':70,'新型航空兵装資材':77,'南瓜':96,'秋刀魚':68,'工廠資源':104})[cost.label]||snapshot.useitemNames?.[cost.label];
+      const itemId=cost.useItemId||rewardItemId({name:cost.label})||snapshot.useitemNames?.[cost.label];
       actual=Object.hasOwn(materialIndex,itemId)?snapshot.resources?.[materialIndex[itemId]]:itemId===44?snapshot.fcoin:snapshot.useitems?.[itemId]?.api_count;
     }
     else return false;
@@ -145,6 +148,10 @@ function limitedFleetMatches(id,snapshot){
 }
 function countDiscard(task,goal,snapshot){
   if(!snapshot?.items?.length)return 0;
+  if(goal.kind==='factoryDiscard'){
+    const selector=goal.masterId?{masterIds:[goal.masterId]}:goal.typeId?{typeIds:[goal.typeId]}:{};
+    return snapshot.items.filter(item=>matches(item,selector)).length;
+  }
   if(limitedIds.has(task.id)&&task.id!==640){
     const req=task.otherReference?.requirements,objective=req?.objectives?.[goal.otherIndex],selector=selectorOf(objective?.constraints);
     if(!selector||!limitedFleetMatches(task.id,snapshot)||!prepared(req.costs,snapshot,task.id))return 0;
@@ -158,7 +165,8 @@ function countDiscard(task,goal,snapshot){
     const costs=conditional.has(task.id)?req.costs.filter(cost=>cost.placement||cost.timing==='operation'):req.costs;
     if(!selector||!prepared(costs,snapshot,task.id))return 0;
     if(conditional.has(task.id)&&(!fleetCondition(req.conditions,snapshot)||extraFlagship[task.id]&&!shipMatches(snapshot.fleet?.[0],extraFlagship[task.id])))return 0;
-    return snapshot.items.filter(item=>matches(item,{masterIds:selector.masterIds,typeIds:selector.type2Ids})).length;
+    return snapshot.items.filter(item=>matches(item,{masterIds:selector.masterIds,typeIds:selector.type2Ids})&&
+      itemStateMatches(item,goal.discardState)).length;
   }
   const rule=rules.get(task.id);if(!rule)return 0;
   if(rule.flagship&&!rule.flagship.some(name=>normalizeName(name)===normalizeName(snapshot.flagship||'')))return 0;
@@ -168,4 +176,5 @@ function countDiscard(task,goal,snapshot){
   if(rule.names){const name=rule.names[goal.otherIndex];return name?snapshot.items.filter(item=>item.name&&normalizeName(item.name)===normalizeName(name)).length:0;}
   const selector=rule.selectors?.[goal.otherIndex];return selector?snapshot.items.filter(item=>matches(item,selector)).length:0;
 }
-module.exports={ids,countDiscard};
+function discardMode(id){return rules.get(id)?.mode;}
+module.exports={ids,countDiscard,discardMode};

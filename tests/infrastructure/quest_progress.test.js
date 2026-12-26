@@ -887,6 +887,67 @@ test('other task progress counts verified events, preserves unknown history and 
   assert.equal(f.progress.get(f.store,previouslyActive,previouslyActive.goals[0]),2,'inactive task does not advance');
 });
 
+function factoryFixture(t,codes,date){
+  const f=fixture(t,[],date),{store,progress,now}=f;
+  const definitions=[...catalog,...require('../../data/quests/factory.json').quests,...require('../../data/quests/other.json').entries];
+  store.questState.tasks=codes.map(code=>{
+    const q=definitions.find(q=>q.code===code||q.id===code);
+    return {api_no:q.ids?.[0]??q.id,api_title:q.title,api_category:typeof q.category==='number'?q.category:11,api_state:2};
+  });
+  store.info.equips={};store.const.$equips={};
+  const add=(id,master,type=0,level=0)=>{
+    store.info.equips[id]={api_slotitem_id:master,api_locked:0,api_level:level};
+    store.const.$equips[master]={api_type:[0,0,type]};
+  };
+  const observer=new QuestProgressObserver({progress,now}),path='/kcsapi/api_req_kousyou/destroyitem2';
+  const request=ids=>observer.observeRequest({path,body:'api_slotitem_ids='+encodeURIComponent(ids)},store);
+  const response=(ids,api_result=1)=>observer.observe({path,postBody:{api_slotitem_ids:ids},body:{api_result,api_data:{}}},store);
+  const discard=async ids=>{request(ids);response(ids);await progress.pending;};
+  const counts=code=>{
+    const task=listOverviewQuests({state:store,now:now()}).tasks.find(q=>q.id===code||q.code===code);
+    return task.goals.filter(g=>g.otherEvent==='destory_item').map(g=>progress.get(store,task,g));
+  };
+  return {...f,add,request,response,discard,counts};
+}
+test('F144 requires both unlocked five-tube torpedoes and the maxed third slot, then counts only ordinary four-tube items',async t=>{
+  const {store,progress,add,request,response,discard,counts}=factoryFixture(t,['F144',613,638]);
+  const ship=store.info.ships[1];ship.api_slot=[1,2,3];
+  add(1,58);add(2,58);add(3,15,5,9);add(4,14,5);add(5,15,5);add(6,14,5);add(7,37,21);add(8,38,21);
+  await discard('4');assert.deepEqual(counts('F144'),[0]);
+  store.info.equips[3].api_level=10;store.info.equips[2].api_locked=1;
+  await discard('4');assert.deepEqual(counts('F144'),[0]);
+  store.info.equips[2].api_locked=0;ship.api_slot=[1,1,3];
+  await discard('4');assert.deepEqual(counts('F144'),[0]);
+  ship.api_slot=[1,2,3];request('4');response('4',0);response('4');
+  await progress.pending;assert.deepEqual(counts('F144'),[0]);
+  const before=counts(613)[0];request('4,5,6,7,8');
+  store.info.equips={};response('8,7,6,5,4');response('4,5,6,7,8');await progress.pending;
+  assert.deepEqual(counts('F144'),[2]);assert.deepEqual(counts(613),[before+1]);assert.deepEqual(counts(638),[2]);
+});
+test('F64 radar progress precedes equipment placement, Fy11 requires an Akizuki-class flagship and F137 checks ★0',async t=>{
+  const {store,add,discard,counts}=factoryFixture(t,[672,1138,1159]);
+  store.info.resources=[0,0,480,1300,4,0,16,0];
+  add(1,120);add(2,12,12);add(3,13,13);add(4,176,48);add(5,176,48,1);add(6,19,6);
+  await discard('1,2,3,4,5');assert.deepEqual(counts(672),[2]);assert.deepEqual(counts(1138),[0]);
+  assert.deepEqual(counts(1159),[0,0,0,0]);
+  store.const.$ships[1].api_ctype=54;await discard('1');assert.deepEqual(counts(1138),[1]);
+  store.info.ships[1].api_ship_id=894;store.const.$ships[894]={api_id:894,api_name:'鳳翔改二'};
+  await discard('4,5,6');assert.deepEqual(counts(1159),[1,0,0,1]);
+});
+test('seasonal factory objectives use the live title, class or exact item, and action-time flagship',async t=>{
+  const h=factoryFixture(t,['2610F1','2610F2'],'2026-10-28T00:00:00Z');
+  h.add(1,1,1);h.add(2,2,1);h.add(3,44,15);h.add(4,45,15);h.add(5,226,15);h.add(6,46,14);
+  await h.discard('1,2,3,4,5,6');assert.deepEqual(h.counts('2610F1'),[2,0,0]);assert.deepEqual(h.counts('2610F2'),[1,1,1]);
+  const f=factoryFixture(t,['2611F1','2611F2'],'2026-12-01T00:00:00Z');
+  f.add(1,145,0,4);f.add(2,129);f.add(3,21);f.store.info.ships[1].api_slot=[1];
+  const master=f.store.const.$ships[1];master.api_name='長波';
+  await f.discard('2,3');assert.deepEqual(f.counts('2611F1'),[0]);assert.deepEqual(f.counts('2611F2'),[0]);
+  f.store.info.ships[1].api_lv=100;await f.discard('2,3');assert.deepEqual(f.counts('2611F1'),[1]);
+  master.api_name='飛龍改二';await f.discard('2,3');assert.deepEqual(f.counts('2611F2'),[1]);
+  f.store.questState.tasks[1].api_state=1;await f.discard('3');f.store.questState.tasks[1].api_state=2;
+  assert.deepEqual(f.counts('2611F2'),[1]);
+});
+
 test('F143 and reviewed factory goals count matched pre-discard items only after successful responses',async t=>{
   const f=fixture(t,[]),manual=require('../../data/quests/other-manual.json').entries[0],catalog=require('../../data/quests/other.json').entries;
   const live=q=>({api_no:q.id,api_title:q.title,api_category:q.category,api_state:2});
@@ -988,7 +1049,9 @@ test('factory prepared equipment must be unlocked, available, distinct and remai
   const task=()=>listOverviewQuests({state:f.store,now:f.now()}).tasks[0],count=()=>f.progress.get(f.store,task(),task().goals[0]);
   f.store.info.equips[35].api_locked=1;event();await f.progress.pending;assert.equal(count(),0);
   f.store.info.equips[35].api_locked=0;f.store.info.ships[1].api_slot=[35];event();await f.progress.pending;assert.equal(count(),0);
-  f.store.info.ships[1].api_slot=[];event();await f.progress.pending;assert.equal(count(),1);
+  f.store.info.ships[1].api_slot=[];f.store.info.airbaseRelocations=[{itemId:35}];
+  event();await f.progress.pending;assert.equal(count(),0);
+  f.store.info.airbaseRelocations=[];event();await f.progress.pending;assert.equal(count(),1);
 });
 
 test('conditional F88 requires matching secretary equipment while claim-time items can be prepared later',async t=>{

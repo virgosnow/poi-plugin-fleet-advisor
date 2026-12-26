@@ -25,7 +25,9 @@
             1,
             2
           ],
-          "name": "61cm五連装(酸素)魚雷"
+          "name": "61cm五連装(酸素)魚雷",
+          "masterId": 58,
+          "replaceMax": true
         },
         {
           "kind": "factoryEquip",
@@ -33,12 +35,14 @@
             3
           ],
           "name": "61cm四連装(酸素)魚雷",
-          "level": 10
+          "level": 10,
+          "masterId": 15
         },
         {
           "kind": "factoryDiscard",
           "name": "61cm四連装魚雷",
-          "quantity": 10
+          "quantity": 10,
+          "masterId": 14
         },
         {
           "kind": "factoryPrepare",
