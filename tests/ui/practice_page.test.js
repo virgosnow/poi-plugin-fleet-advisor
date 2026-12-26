@@ -854,13 +854,13 @@ test('practice training targets can be searched and selected without altering th
    assert.match(text(option(tree,2)),/无后续改造/);assert.match(text(option(tree,3)),/下一改造 Lv\.40（已达）/);assert.match(text(option(tree,4)),/改造等级待确认/);
    store.info.ships[1].api_exp=[122500,5000,0];
    store.const.$ships[8].api_aftershipid='9';store.const.$ships[8].api_afterlv=55;store.info.ships[8].api_exp=[123000,4500,10];
-   walk(tree).find(n=>n.type==='select'&&n.props['aria-label']==='排序方式').props.onChange({target:{value:'remodel-exp'}});tree=render();
+   walk(tree).find(n=>n.type?.name==='Dropdown'&&n.props['aria-label']==='排序方式').props.onChange('remodel-exp');tree=render();
    assert.deepEqual(walk(tree).filter(n=>n.props.className==='paa-practice-training-option').slice(0,2).map(n=>n.props.key),[8,1]);
    assert.match(text(option(tree,1)),/还需 59,000 经验/);
-   walk(tree).find(n=>n.type==='select'&&n.props['aria-label']==='排序方式').props.onChange({target:{value:'remodel-exp-desc'}});tree=render();
+   walk(tree).find(n=>n.type?.name==='Dropdown'&&n.props['aria-label']==='排序方式').props.onChange('remodel-exp-desc');tree=render();
    assert.deepEqual(walk(tree).filter(n=>n.props.className==='paa-practice-training-option').slice(0,2).map(n=>n.props.key),[1,8]);
    assert.match(text(option(tree,8)),/还需 26,500 经验/);
-   walk(tree).find(n=>n.type==='select'&&n.props['aria-label']==='排序方式').props.onChange({target:{value:'level-asc'}});tree=render();
+   walk(tree).find(n=>n.type?.name==='Dropdown'&&n.props['aria-label']==='排序方式').props.onChange('level-asc');tree=render();
    walk(option(tree,2)).find(n=>n.type==='input').props.onChange();tree=render();
    assert.equal(walk(option(tree,2)).find(n=>n.type==='input').props.checked,true);
    assert.match(text(trigger(tree)),/测试舰2/);assert.equal(states[0][0].id,ship.id);assert.equal(requests.length,0);
@@ -937,7 +937,7 @@ test('training picker supports hover on blank areas and filters and sorts withou
  assert.deepEqual(options().map(n=>n.props.key),[2]);
  types=walk(tree).find(n=>n.props['aria-label']==='舰种筛选');walk(types).find(n=>n.type==='button'&&n.children.includes('海防')).props.onClick();tree=render();
  assert.deepEqual(options().map(n=>n.props.key),[1]);
- walk(tree).find(n=>n.props['aria-label']==='排序方式').props.onChange({target:{value:'level-desc'}});tree=render();
+ walk(tree).find(n=>n.props['aria-label']==='排序方式').props.onChange('level-desc');tree=render();
  types=walk(tree).find(n=>n.props['aria-label']==='舰种筛选');walk(types).find(n=>n.type==='button'&&n.children.includes('全部')).props.onClick();tree=render();
  assert.deepEqual(options().map(n=>n.props.key),[2,1],'manual sorting remains available');
  walk(tree).find(n=>n.props['aria-label']==='搜索舰娘').props.onChange({target:{value:'翔鹤'}});tree=render();
@@ -960,11 +960,11 @@ test('practice replacement picker sorts by experience remaining for remodeling',
  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
  const walk=n=>n&&typeof n==='object'?[n,...(n.children||[]).flatMap(walk)]:[],render=()=>{i=0;return Page({kind:'practice'});};
  let tree=render();walk(tree).find(n=>n.props.className==='paa-wb-empty').props.onClick();tree=render();
- walk(tree).find(n=>n.type==='select'&&n.props['aria-label']==='排序方式').props.onChange({target:{value:'remodel-exp'}});tree=render();
+ walk(tree).find(n=>n.type?.name==='Dropdown'&&n.props['aria-label']==='排序方式').props.onChange('remodel-exp');tree=render();
  const list=walk(tree).find(n=>typeof n.type==='function'&&n.type.name==='ShipPickerList');
  assert.deepEqual(list.props.rows.map(row=>row.id),[2,1,3]);
  assert.equal(list.props.rows[0].remodelExperience.remaining,13700);
- walk(tree).find(n=>n.type==='select'&&n.props['aria-label']==='排序方式').props.onChange({target:{value:'remodel-exp-desc'}});tree=render();
+ walk(tree).find(n=>n.type?.name==='Dropdown'&&n.props['aria-label']==='排序方式').props.onChange('remodel-exp-desc');tree=render();
  const descending=walk(tree).find(n=>typeof n.type==='function'&&n.type.name==='ShipPickerList');
  assert.deepEqual(descending.props.rows.map(row=>row.id),[1,2,3]);
  assert.equal(states[0].filter(Boolean).length,0,'sorting does not change the draft');
@@ -986,7 +986,7 @@ test('training portrait tooltips describe remodel progress and localize it',()=>
   assert.match(portraits[0].props['data-tooltip'],/Lv\.10\n下一改造 Lv\.20\n还需 14,400 经验/);
   assert.match(portraits[1].props['data-tooltip'],/下一改造 Lv\.20（已达）\n还需 0 经验/);
   assert.match(portraits[2].props['data-tooltip'],/无后续改造/);
-  assert.equal(portraits[0].props['data-tooltip-fast'],true);assert.equal(portraits[0].props['data-tooltip-anchor-self'],true);
+  assert(portraits[0].props['data-tooltip']);assert.equal(portraits[0].props['data-tooltip-anchor-self'],true);
   store.info.ships[1].api_exp=[];portraits=render();assert.match(portraits[0].props['data-tooltip'],/经验待确认/);
   locale.setLocale('ja-JP');portraits=render();assert.match(portraits[0].props['data-tooltip'],/次の改装 Lv\.20/);assert.match(portraits[0].props['data-tooltip'],/経験値は要確認/);
   locale.setLocale('zh-TW');portraits=render();assert.match(portraits[0].props['data-tooltip'],/經驗待確認/);
@@ -1004,7 +1004,7 @@ test('training hint and title open on hover and returning to the title keeps the
  const find=(tree,cls)=>walk(tree).find(n=>n.props.className===cls),hint={classList:{contains:()=>false},closest:selector=>selector.includes('.paa-practice-training-empty-hint')?hint:null};
  const control={classList:{contains:()=>false},closest:()=>null},mouse=target=>({pointerType:'mouse',target});let tree=render();
  assert(find(tree,'paa-practice-training-empty-hint'));
- let anchor=find(tree,'paa-practice-training');anchor.props.onPointerMove(mouse(hint));t.mock.timers.tick(300);
+ let anchor=find(tree,'paa-practice-training');anchor.props.onPointerEnter(mouse(hint));t.mock.timers.tick(300);
  anchor.props.onPointerMove(mouse(control));t.mock.timers.tick(500);tree=render();
  assert(!find(tree,'paa-practice-training-panel'),'moving to a control cancels the pending opening');
  anchor=find(tree,'paa-practice-training');anchor.props.onPointerMove(mouse(hint));t.mock.timers.tick(300);anchor.props.onPointerLeave(mouse(hint));t.mock.timers.tick(500);tree=render();

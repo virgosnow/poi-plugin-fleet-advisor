@@ -31,10 +31,10 @@ test('overflow is a count only, without an expandable panel',()=>{
   assert.equal(indicator.props['aria-label'],'另有 2 个机制未显示');assert.deepEqual(indicator.children,['+2']);
   assert.equal(indicator.props.onClick,undefined);assert.equal(tree.children.length,2);
 });
-test('mechanism badges request the fast equipment-style tooltip timing',()=>{
+test('mechanism badges use a custom tooltip with a heading',()=>{
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()})};
   const badge=require('../../src/ui/components/mechanism_badges')(React)([{key:'asw',label:'先制对潜',detail:'详细说明'}])[0];
-  assert.equal(badge.props['data-tooltip-fast'],true);
+  assert.equal(badge.props['data-tooltip-title'],'先制对潜');
   assert.equal(badge.props['data-tooltip'],'详细说明');
 });
 test('balloon badge displays the equipment silhouette and localized label and description',()=>{

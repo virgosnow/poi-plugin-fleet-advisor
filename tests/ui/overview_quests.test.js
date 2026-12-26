@@ -231,7 +231,7 @@ test('F143 name-only materials and resource rewards use live inventories without
   const owned=require('../../src/ui/models/reward_inventory').rewardOwnedCount;
   const id=n=>JSON.parse(n.props['data-tooltip-content']).rewardItemId;
   const material=ui.find(n=>n.props['data-tooltip']==='新型兵装资材');
-  assert.equal(id(material),94);assert.equal(material.props['data-tooltip-instant'],true);
+  assert.equal(id(material),94);assert(material.props['data-tooltip']);
   const icon=material.children.find(c=>c?.props?.itemId===94);
   assert.match(icon.type(icon.props).children[1].props.src,/items\/94\.png$/);
   assert.equal(owned(state,id(material)),7);

@@ -28,7 +28,8 @@ test('practice remodel experience sorting is localized',()=>{
  const row={id:1,name:'日向',type:'驱逐',level:42,remodelExperience:{status:'remaining',remaining:1200}};
  try{for(const [locale,option,descending,detail] of [['zh-CN','距改造经验由少到多','距改造经验由多到少','还需 1,200 经验'],['zh-TW','距改造經驗由少到多','距改造經驗由多到少','還需 1,200 經驗'],['ja-JP','改装までの経験値が少ない順','改装までの経験値が多い順','改装まであと 1,200 EXP']]){
   i18n.setLocale(locale);const tree=render(()=>Picker({index:0,rows:[row],store,kind:'practice',shipSort:'remodel-exp'}));
-  assert(text(tree).includes(option));assert(text(tree).includes(descending));assert(text(tree).some(value=>value.includes(detail)));
+  const labels=walk(tree).find(n=>n.type?.name==='Dropdown').props.options.map(([,label])=>label);
+  assert(labels.includes(option));assert(labels.includes(descending));assert(text(tree).some(value=>value.includes(detail)));
  }}finally{i18n.setLocale('zh-CN');}
 });
 test('destroyer and coastal defense filters have separate localized choices',()=>{

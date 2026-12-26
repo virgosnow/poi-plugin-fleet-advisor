@@ -172,15 +172,15 @@ test('resource panel saves independent controls, reports failures and clears the
   assert(find(tree,n=>n.children.includes('400 B · 1 个文件')));
   assert(!control('启用编成方案缓存'));
   assert.equal(control('磁盘缓存上限').props.value,256);
-  assert.deepEqual(control('磁盘缓存上限').children.map(n=>[n.props.value,n.children[0]]),[[128,'128 MiB'],[256,'256 MiB（默认）'],[384,'384 MiB'],[512,'512 MiB']]);
+  assert.deepEqual(control('磁盘缓存上限').props.options,[[128,'128 MiB'],[256,'256 MiB（默认）'],[384,'384 MiB'],[512,'512 MiB']]);
   assert(!/逻辑处理器|GiB 内存|最多使用/.test(JSON.stringify(tree)));
-  await control('常规图线程').props.onChange({target:{value:'2'}});tree=render(false);assert.equal(control('常规图线程').props.value,2);assert.deepEqual(patches[0],{threads:2});
+  await control('常规图线程').props.onChange(2);tree=render(false);assert.equal(control('常规图线程').props.value,2);assert.deepEqual(patches[0],{threads:2});
   assert.equal(control('远征线程').props.value,2);
-  assert.deepEqual(control('远征线程').children.map(n=>n.props.value),[2,1]);
-  await control('远征线程').props.onChange({target:{value:'1'}});tree=render(false);
+  assert.deepEqual(control('远征线程').props.options.map(([value])=>value),[2,1]);
+  await control('远征线程').props.onChange(1);tree=render(false);
   assert.equal(control('远征线程').props.value,1);assert.equal(control('常规图线程').props.value,2);
   assert.deepEqual(patches[1],{expeditionThreads:1});
-  await control('磁盘缓存上限').props.onChange({target:{value:'512'}});tree=render(false);
+  await control('磁盘缓存上限').props.onChange(512);tree=render(false);
   assert.equal(control('磁盘缓存上限').props.value,512);assert.deepEqual(patches[2],{cacheLimitMiB:512});
   for(const label of ['完整推荐','底层计算','游戏数据','日志'])assert(!control('启用'+label+'缓存'),'cache rows have no switches');
   assert(!find(control('缓存文件'),n=>n.props.type==='checkbox'));
@@ -199,7 +199,7 @@ test('resource panel saves independent controls, reports failures and clears the
   assert(!control('清理日志缓存').props.disabled);assert(!control('清理全部缓存').props.disabled);
   assert(!control('启用日志缓存'),'logging is controlled by the experimental switch');
   await control('清理日志缓存').props.onClick();tree=render(false);assert.equal(clears.at(-1),'logs');assert(control('清理日志缓存').props.disabled);
-  service.setComputationSettings=async()=>{throw Error('磁盘不可写');};await control('常规图线程').props.onChange({target:{value:'8'}});tree=render(false);
+  service.setComputationSettings=async()=>{throw Error('磁盘不可写');};await control('常规图线程').props.onChange(8);tree=render(false);
   assert.equal(control('常规图线程').props.value,2);const field=find(tree,n=>n.props.className==='paa-settings-value'&&find(n,c=>c.props['aria-label']==='常规图线程'));
   assert(find(field,n=>n.props.role==='alert'&&n.props['data-tooltip']==='磁盘不可写'));
   assert(!find(control('缓存文件'),n=>n.props.role==='alert'));
@@ -260,7 +260,7 @@ test('resource busy state updates without a disk scan; save and clear supersede 
   f.data.busy=false;await f.tick(1000);f.render();assert(!clear().disabled);await f.tick(500);assert.equal(f.reads,2);
   const stale=structuredClone(f.data);let resolve;f.service.read=()=>new Promise(ok=>{resolve=ok;});f.emit('questProgress');await f.tick(500);assert.equal(f.reads,3);
   f.service.setComputationSettings=async patch=>{f.emit('computationSettings');Object.assign(f.data.settings,patch);return structuredClone(f.data);};
-  await f.control('常规图线程').onChange({target:{value:'4'}});f.render();await clear().onClick();f.render();
+  await f.control('常规图线程').onChange(4);f.render();await clear().onClick();f.render();
   resolve(stale);await f.tick();await f.tick(2000);f.render();
   assert.equal(f.control('常规图线程').value,4);assert.equal(cleared,1);assert(clear().disabled);
   assert.equal(f.reads,3);assert.deepEqual(f.busy,[true,false,true,false]);

@@ -198,7 +198,7 @@ const nodePopoverRef=focus=>{
   };
 };
 
-module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,disabled,
+module.exports=function routePreview(h,{Dropdown,profile,pathIndex,nodeId,onPath,onNode,disabled,
   mapMode='actual',zoomed=false,onMode,onZoom,onExpand,onPreviousRoute,onNextRoute,idSuffix='',onAssetError,assetError,mapAsset,compact=false,fixedNodes=false,showDetails=true,nodePopup=false,enemyPortrait,showPaths=true,onBackground,textOnly=false,
   airbases=[],airstrikePreview,FlightLayer,sauryPoints,threatNodes,ownFormations,smokeHints,equipmentIcon,enemyEquipmentIndex,hqLevel,formationIndex=0,onFormationIndex}){
   const compactColors={battle:'#ff767b',nightBattle:'#b180ed',asw:'#ff767b',aerialCombat:'#ff767b',aerialRaid:'#ff767b',airRecon:'#b8d16b',resources:'#9bd65c',whirlpool:'#d2baff',noBattle:'#53c9ee',activeBranch:'#53c9ee',start:'#53c9ee',unknown:'#d9e1ea'};
@@ -326,9 +326,8 @@ module.exports=function routePreview(h,{profile,pathIndex,nodeId,onPath,onNode,d
     !textOnly&&focus.dataWarnings?.length?h('span',{key:'warnings',className:'paa-result-warning'},focus.dataWarnings.map(t).join('；')):null]:null;
   return h('div',{className:'paa-route-preview'},
     (showPaths&&paths.length>1||onMode||layout.real&&onZoom)?h('div',{className:'paa-route-toolbar'},
-      showPaths&&paths.length>1?h('select',{'aria-label':t('预览路线'),value:pathIndex,disabled,
-        onChange:e=>onPath(Number(e.target.value))},...paths.map((p,i)=>h('option',{key:i,value:i},
-          t('map.path',{number:i+1,path:p.nodes.join(' → ')})))):null,
+      showPaths&&paths.length>1?h(Dropdown,{'aria-label':t('预览路线'),value:pathIndex,disabled,onChange:onPath,
+        options:paths.map((p,i)=>[i,t('map.path',{number:i+1,path:p.nodes.join(' → ')})])}):null,
       onMode?h('button',{type:'button',disabled,onClick:()=>onMode(mapMode==='actual'?'schematic':'actual')},
         t(mapMode==='actual'?'示意图':'实际地图')):null,
       layout.real&&onZoom?h('button',{type:'button',disabled,'aria-pressed':zoomed,onClick:()=>onZoom(!zoomed)},

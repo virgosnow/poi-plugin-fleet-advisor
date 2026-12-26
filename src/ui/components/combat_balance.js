@@ -83,7 +83,7 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[]}={}){
       journeys?.terminalExit?summaryRow(t('combat.escortArrival',{node:journeys.terminalExit}),rate(journeys.escortArrivals,sampleCount)):null,
       shipRisks.length?h('div',{className:'paa-balance-ship-risks'},
         ...shipRisks.map(entry=>h('div',{className:'paa-balance-ship-row',key:entry.shipId},
-          h('span',{className:'paa-balance-ship-name',title:shipNames.get(entry.shipId)||t('combat.shipPosition',{position:entry.index+1})},shipNames.get(entry.shipId)||t('combat.shipPosition',{position:entry.index+1})),
+          h('span',{className:'paa-balance-ship-name','data-tooltip':shipNames.get(entry.shipId)||t('combat.shipPosition',{position:entry.index+1})},shipNames.get(entry.shipId)||t('combat.shipPosition',{position:entry.index+1})),
           h('strong',null,rate(entry.count,sampleCount))))):null,
       summaryRow(t('combat.taskA'),taskA),
       summaryRow(t('combat.targetS')+(target?.visits>0&&target.includeNight?t('（含夜战）'):''),outcome),

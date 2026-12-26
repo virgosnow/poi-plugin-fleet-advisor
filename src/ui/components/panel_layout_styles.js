@@ -45,7 +45,7 @@ module.exports=`
   .paa[data-narrow-pane=fleet] .paa-workbench[data-kind] .paa-wb-right>.paa-wb-command-area {
     order:0; padding:0; border:0; border-radius:0; background:var(--paa-card);
   }
-  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-command-row :is(button,select) { min-height:36px }
+  .paa[data-narrow-pane=fleet] .paa-workbench .paa-wb-command-row button { min-height:36px }
 }
 @container (max-width:500px) {
   .paa[data-narrow-pane=fleet] .paa-workbench[data-kind=expedition] .paa-wb-apply-controls { gap:6px;flex:1 1 144px;min-width:144px;flex-wrap:nowrap;justify-content:flex-end }

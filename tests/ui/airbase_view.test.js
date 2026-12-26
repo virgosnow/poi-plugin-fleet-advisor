@@ -34,7 +34,7 @@ test('only supported maps show their own area bases with aircraft and observed s
   assert.equal(southwest.bases[0].slots[0].count,'14/18');
   assert.equal(southwest.bases[0].slots[1].name,'空槽');
   assert.equal(southwest.bases[0].slots[2].name,'资料待同步');
-  const tree=view.render(h,()=>null,store,'7-4');
+  const tree=view.render({createElement:h},()=>null,store,'7-4');
   assert.match(text(tree),/基地航空队.*出击上限 1 队.*南西航空队.*防空/);
   assert(find(tree,node=>node.props['aria-label']==='航程 6'));
   const row=find(strips(store,'7-4'),node=>node.props.className==='paa-airbase-strip');
@@ -69,7 +69,7 @@ test('missing base, partial range and unknown aircraft do not become known value
   assert.equal(base.distance,null);assert.equal(base.mode,'状态待确认');
   assert.equal(base.slots[0].name,'飞机资料待同步');assert.equal(base.slots[0].count,'0/?');
   assert.equal(base.slots[0].state,'转场中');assert.equal(base.slots[1].name,'空槽');
-  assert.match(text(view.render(h,()=>null,store,'6-4')),/转场中/);
+  assert.match(text(view.render({createElement:h},()=>null,store,'6-4')),/转场中/);
   assert.equal(base.slots[2].name,'资料待同步');
   const southwest=view.model(store,'7-4');
   assert.deepEqual(southwest.bases,[],'central bases must never be displayed for the southwest');
@@ -119,7 +119,7 @@ test('base squadron air values follow sortie or defense plans and update with ai
   const draft={rid:1,areaId:6,mode:2,modePlanned:true,targets:[],slots:planes.map(row=>({slotId:row.api_squadron_id,
     itemId:row.api_slotid,count:row.api_count,maxCount:row.api_max_count,state:row.api_state}))};
   squad=view.model(store,'6-5',[draft]).bases[0];assert.deepEqual([squad.air.label,squad.air.value],['防空制空','101']);
-  const tree=view.render(h,()=>null,store,'6-5',{bases:[draft],targets:[]});
+  const tree=view.render({createElement:h},()=>null,store,'6-5',{bases:[draft],targets:[]});
   const metric=find(tree,node=>node.props.className==='paa-airbase-air'&&node.props['aria-label']==='防空制空 101');
   assert(metric);assert.equal(text(metric),'制空101');assert.equal(find(metric,node=>node.type==='svg'),undefined);
   const range=find(tree,node=>node.props.className==='paa-airbase-range'&&node.props['aria-label']==='航程 2');
@@ -137,7 +137,7 @@ test('squadron strips preview on hover or keyboard focus and stop on exit',()=>{
   store.info.airbase=[1,2,3].map(id=>({api_area_id:6,api_rid:id,api_action_kind:id===3?2:1,api_distance:8,api_plane_info:planes}));
   const slots=planes.map(row=>({slotId:row.api_squadron_id,itemId:row.api_slotid,count:row.api_count,maxCount:row.api_max_count,state:row.api_state}));
   const bases=[{rid:1,areaId:6,slots,targets:['M','M']},{rid:2,areaId:6,slots,targets:['C','']},{rid:3,areaId:6,slots,targets:[]}];
-  const model=view.model(store,'6-5',bases),tree=view.render(h,()=>null,store,'6-5',{bases,targets:[]});
+  const model=view.model(store,'6-5',bases),tree=view.render({createElement:h},()=>null,store,'6-5',{bases,targets:[]});
   const played=[],options={bases,onPreview:id=>played.push(id),onPreviewEnd:id=>played.push(-id)};
   const strip=strips(store,'6-5',options),[heading,units]=strip.children;
   assert.equal(heading.children[0].type,'svg');assert.equal(heading.children[0].props['aria-hidden'],true);
@@ -178,12 +178,12 @@ test('compact controls keep their labels and omit repeated transfer and resupply
   const draft={rid:1,areaId:6,mode:1,modePlanned:true,targets:['C','N'],slots:planes.map(row=>({slotId:row.api_squadron_id,
     itemId:row.api_slotid,count:row.api_count,maxCount:row.api_max_count,state:row.api_state,planned:!!row.api_slotid}))};
   let changed;const warnings=['第 1 航空队换装后需完成转场和补给','C 点资料待确认'];
-  const tree=view.render(h,()=>null,store,'6-4',{bases:[draft],targets:[{id:'C',label:'C 点'},{id:'N',label:'N 点 · Boss'}],warnings:view.planWarnings(store,[draft],warnings),
+  const tree=view.render({createElement:h},()=>null,store,'6-4',{bases:[draft],targets:[{id:'C',label:'C 点'},{id:'N',label:'N 点 · Boss'}],warnings:view.planWarnings(store,[draft],warnings),
     onTarget:(...args)=>{changed=args;},onEditSlot(){}});
   assert.doesNotMatch(text(tree),/转场|补给后|需在游戏中配置/);
   assert.match(text(tree),/C 点资料待确认/,'real unknowns remain visible');
   assert(find(tree,node=>node.props['aria-label']?.startsWith('出击制空 ')));
-  const wave=find(tree,node=>node.type==='select'&&node.props['aria-label']==='第一航空队第 1 波攻击点');
-  assert(wave);wave.props.onChange({target:{value:'N'}});assert.deepEqual(changed,[1,0,'N']);
+  const wave=find(tree,node=>node.type?.name==='Dropdown'&&node.props['aria-label']==='第一航空队第 1 波攻击点');
+  assert(wave);wave.props.onChange('N');assert.deepEqual(changed,[1,0,'N']);
   assert.deepEqual(warnings,['第 1 航空队换装后需完成转场和补给','C 点资料待确认']);
 });

@@ -62,7 +62,7 @@ module.exports=React=>{
         h('div',{ref:compact,className:'paa-mechanism-measure-row paa-mechanism-compact'},...rendered),
         h('span',{ref:moreRef,className:'paa-mechanism-more'},'+99')),
       h('div',{className:'paa-mechanism-visible'+(layout.compact?' paa-mechanism-compact':'')},...rendered.slice(0,layout.visible),
-        count?h('span',{className:'paa-mechanism-more',role:'status','aria-label':remaining,title:remaining},'+'+count):null));
+        count?h('span',{className:'paa-mechanism-more',role:'status','aria-label':remaining,'data-tooltip':remaining},'+'+count):null));
   };
 };
 module.exports.fit=fit;

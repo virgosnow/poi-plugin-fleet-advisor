@@ -19,6 +19,7 @@ const MIN_FAILURE_PRESENTATION_MS=500;
 module.exports=function createPanel(React,{getController,getStore,subscribe,appendLog,getMcpStatus,setMcpEnabled,setMcpHttpPort,setQuestPageActive}){
   const work=createUiWork(getController);
   const log=entry=>{try{if(appendLog)appendLog(entry);}catch(e){}};
+  const Dropdown=require('../components/dropdown')(React);
   const h=React.createElement,settingFeedback=require('../settings/settings_feedback');
   const activity=require('../components/page_activity').pageActivity(React);
   const Workbench=createWorkbench(React,{getController,getStore,subscribe,setQuestPageActive});
@@ -312,10 +313,10 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
       h('section',{className:'paa-settings-page',hidden:mode!=='settings','aria-label':t('设置面板')},
       h('section',{className:'paa-settings-card'},h('div',{className:'paa-settings-row'},
         h('label',{className:'paa-settings-label',htmlFor:'paa-language'},t('语言')),
-        h('div',{className:'paa-settings-value'},h('select',{id:'paa-language',value:locale,disabled:running,'aria-label':t('语言设置'),onChange:event=>{
-          try{const language=getController()?.setLanguage?.(event.target.value);if(language){setLocale(language);reportSetting('language','success',t('已保存'));}}
+        h('div',{className:'paa-settings-value'},h(Dropdown,{id:'paa-language',value:locale,disabled:running,'aria-label':t('语言设置'),onChange:value=>{
+          try{const language=getController()?.setLanguage?.(value);if(language){setLocale(language);reportSetting('language','success',t('已保存'));}}
           catch(e){reportSetting('language','error',e.message);}
-        }},h('option',{value:'zh-CN'},'简体中文'),h('option',{value:'zh-TW'},'繁體中文'),h('option',{value:'ja-JP'},'日本語')),settingFeedback(React,settingsFeedbacks.language)))),
+        },options:[['zh-CN','简体中文'],['zh-TW','繁體中文'],['ja-JP','日本語']]}),settingFeedback(React,settingsFeedbacks.language)))),
       filterSettings({value:recommendationFilters,disabled:running||resettingSettings,feedbacks:settingsFeedbacks,onChange:(value,target)=>{
         try{setRecommendationFilters(getController().setRecommendationFilters(value));reportSetting(target,'success',t('已保存'));}
         catch(e){reportSetting(target,'error',e.message);}

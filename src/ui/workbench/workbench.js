@@ -132,6 +132,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
   const useExpeditionRewardFit=require('../expedition/reward_fit').createRewardFit(React);
   const useMapFit=require('../components/map_fit')(React);
   const useResultMotion=require('../components/result_motion').createResultMotion(React);
+  const Dropdown=require('../components/dropdown')(React);
   const FlightLayer=require('../maps/airstrike_overlay').createFlightLayer(React);
   const AreaPicker=require('../components/area_picker')(React);
   const RoutePicker=routePickerModule(React);
@@ -1826,7 +1827,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           kind==='expedition'?stableResult('expedition',expeditionView.overview({mission,master:store.const.$missions?.[missionId],missionMasters:store.const.$missions,missionProgress:store.expeditionProgress,fleets:store.info.fleets,useItems:store.const.$useitems,expedition,rate,income,goal,forecast:expedition?data?.supportForecast:null,hasShips:rows.length>0,incomeUnit,onIncomeUnitChange:setIncomeUnit,onMissionChange:value=>changeMission(value,{preserveDraft:true}),disabled})):
           h(React.Fragment,null,h('section',{className:'paa-wb-map-section','aria-label':t('海域地图与攻略进度')},
             h('button',{type:'button',className:'paa-map-focus-summary',disabled,onClick:()=>setMapExpanded(true)},t('{area} 海域地图',{area})),
-            routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases,FlightLayer,airstrikePreview:mapExpanded?null:strike,sauryPoints,threatNodes,...mapOrders}),
+            routePreview(h,{Dropdown,profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases,FlightLayer,airstrikePreview:mapExpanded?null:strike,sauryPoints,threatNodes,...mapOrders}),
             baseStrips||progress||fishingHistory?h('div',{className:'paa-wb-progress-reveal'},
               h('div',{className:'paa-wb-progress-list','aria-label':t('海域攻略进度'),'data-has-current':progress?.some(gauge=>gauge.isCurrent)},
                 ...(baseStrips?[baseStrips]:[]),...(progress||[]).map(gauge=>{const display=gaugeDisplay(gauge);return h('div',{key:gauge.node,className:'paa-wb-progress','data-state':gauge.state,'data-unit':gauge.unitKind,'aria-current':gauge.isCurrent?'step':undefined},
@@ -1932,7 +1933,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)setMapExpanded(false);}},
         h('div',{className:'paa-wb-section-head'},h('h3',null,t('{area} 海域地图',{area})),
           h('button',{type:'button',autoFocus:true,onClick:()=>setMapExpanded(false),'aria-label':t('关闭放大地图')},t('关闭'))),
-        routePreview(h,{profile:mapProfile,mapAsset,pathIndex:0,nodeId,onNode:selectMapNode,onBackground:()=>selectMapNode(null),disabled,
+        routePreview(h,{Dropdown,profile:mapProfile,mapAsset,pathIndex:0,nodeId,onNode:selectMapNode,onBackground:()=>selectMapNode(null),disabled,
           onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,
           idSuffix:'-expanded',compact:true,fixedNodes:true,showDetails:!!nodeId,nodePopup:true,showPaths:false,enemyEquipmentIndex,
           hqLevel:store.info?.basic?.api_level,

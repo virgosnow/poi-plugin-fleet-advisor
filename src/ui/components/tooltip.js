@@ -1,6 +1,4 @@
 'use strict';
-const {CLOSE_DELAY}=require('./hover_timing');
-const EQUIPMENT_CLOSE_DELAY=80;
 const {EVENT:POINTER_GUARD}=require('./tooltip_pointer_guard');
 const {t,registerCatalog,subscribe:subscribeLocale}=require('../../shared/i18n');
 const mechanismDisplay=require('../i18n/mechanism_display');
@@ -48,9 +46,6 @@ function equipmentHoverContains(group,x,y){
     .map(node=>node.getBoundingClientRect()).filter(rect=>rect.width>2&&rect.left>=b.right);
   const left=Math.max(row.left+1,a.left-2),right=Math.min(row.right-2,b.right+6,...extras.map(rect=>rect.left-2));
   return x>=left&&x<=right&&y>=row.top+.5&&y<=row.bottom-.5;
-}
-function equipmentTooltipTarget(node){
-  try{return JSON.parse(node?.dataset?.tooltipContent||'null')?.kind==='equipment';}catch(_){return false;}
 }
 // An SVG group can include a clipped, full-size game texture atlas. Browsers
 // include that image in its client bounds despite the visible clip, so map
@@ -428,37 +423,37 @@ module.exports=function useTooltip(React,root,scope,getStore){
   React.useEffect(()=>{
     const page=root.current;if(!page)return;
     const doc=page.ownerDocument,win=doc.defaultView;
-    let tip=null,target=null,anchor=null,previousDescription=null,timer=null,leaveTimer=null,descriptionAdded=false,shownText=null,shownContent=null,shownTitle=null,pointerGuard=null,pendingPopover=null,lastPointer=null,fastTip=false;
+    let tip=null,target=null,anchor=null,previousDescription=null,descriptionAdded=false,shownText=null,shownContent=null,shownTitle=null,pointerGuard=null,pendingPopover=null,lastPointer=null;
     const popoverTimers=new Set();
     let followQuest=null;
     const hide=()=>{
-      if(timer!==null){win.clearTimeout(timer);timer=null;}
-      if(leaveTimer!==null){win.clearTimeout(leaveTimer);leaveTimer=null;}
-      tip?.remove();tip=null;followQuest=null;shownText=null;shownContent=null;shownTitle=null;fastTip=false;
+      target?.removeEventListener?.('wheel',scrollHint);
+      tip?.remove();tip=null;followQuest=null;shownText=null;shownContent=null;shownTitle=null;
       if(anchor&&descriptionAdded){if(previousDescription===null)anchor.removeAttribute('aria-describedby');else anchor.setAttribute('aria-describedby',previousDescription);}
       target=null;anchor=null;descriptionAdded=false;
+    };
+    // Long tables remain readable without moving into the non-interactive hint.
+    const scrollHint=event=>{
+      if(!tip||event.ctrlKey||event.shiftKey||!event.deltaY)return;
+      const step=event.deltaMode===1?18:event.deltaMode===2?tip.clientHeight:1;
+      const next=Math.max(0,Math.min(tip.scrollHeight-tip.clientHeight,tip.scrollTop+event.deltaY*step));
+      if(next===tip.scrollTop)return;
+      event.preventDefault();tip.scrollTop=next;
     };
     // Tooltips can contain cached source text or DOM labels from the previous
     // locale. Dismiss immediately; the next hover renders the current locale.
     const unsubscribeLocale=subscribeLocale(hide);
-    const cancelLeave=()=>{if(leaveTimer!==null){win.clearTimeout(leaveTimer);leaveTimer=null;}};
-    const instant=node=>node?.dataset.questDescription||node?.dataset.tooltipInstant==='true';
-    const scheduleLeave=()=>{
-      if(!tip||instant(target)){hide();return;}
-      if(leaveTimer===null)leaveTimer=win.setTimeout(hide,fastTip?EQUIPMENT_CLOSE_DELAY:CLOSE_DELAY);
-    };
     const visible=node=>node?.isConnected&&page.contains(node)&&node.getClientRects().length>0&&!node.closest('[hidden],[inert],[aria-hidden="true"]');
     const display=pointerX=>{
-      timer=null;
       if(!visible(target)||!visible(anchor)||!target.dataset.tooltip||!tooltipAllowed(target)){hide();return;}
       tip=doc.createElement('div');tip.className='paa-tooltip';tip.id=`paa-tip-${++nextId}`;tip.setAttribute('role','tooltip');
       if(target.dataset.tooltipSize==='large')tip.setAttribute('data-tooltip-size','large');
       if(page.dataset?.windowsFont)tip.setAttribute('data-windows-font',page.dataset.windowsFont);
-      if(instant(target))tip.style.pointerEvents='none';
+      tip.style.pointerEvents='none';
       if(target.dataset.questDescription)tip.setAttribute('lang','ja');
       else if(page.lang)tip.setAttribute('lang',page.lang);
       shownText=target.dataset.tooltip;shownContent=target.dataset.tooltipContent;shownTitle=target.dataset.tooltipTitle;
-      let store;try{store=getStore?.();}catch(_){/* An unavailable inventory must not block the tooltip. */}
+      let store;try{if(shownContent)store=getStore?.();}catch(_){/* An unavailable inventory must not block the tooltip. */}
       const structured=shownContent&&renderStructured(doc,tip,shownContent,store);
       if(!structured)renderContent(doc,tip,shownText,target.dataset.mechanism);
       if(shownTitle&&!tip.querySelector('.paa-tooltip-heading')){
@@ -469,12 +464,9 @@ module.exports=function useTooltip(React,root,scope,getStore){
       const theme=win.getComputedStyle(page);
       for(const key of ['--paa-bg','--paa-card','--paa-text','--paa-line','--paa-good','--paa-bad','--paa-accent'])tip.style.setProperty(key,theme.getPropertyValue(key));
       const content=structured?JSON.parse(shownContent):null;
-      fastTip=content?.kind==='equipment'||target.dataset.tooltipFast==='true';
       const columns=structured?Math.max(0,...content.sections.map(s=>s.columns.length)):0;
       tip.style.maxWidth=(structured?structuredWidth(content,win.innerWidth):Math.max(40,Math.min(360,win.innerWidth-16)))+'px';tip.style.maxHeight=Math.max(40,Math.min(structured?480:Infinity,win.innerHeight-16))+'px';
       if(columns>=4&&content.kind!=='equipment')tip.style.width=tip.style.maxWidth;
-      tip.addEventListener('pointerenter',()=>{if(fastTip)scheduleLeave();else cancelLeave();});
-      tip.addEventListener('pointerleave',event=>{if(!target?.contains(event.relatedTarget))scheduleLeave();});
       const attack=tip.querySelector('.paa-tooltip-attack-indexed');
       if(attack){
         if(attack.querySelectorAll('thead th').length>=4)tip.style.maxWidth=Math.max(40,Math.min(440,win.innerWidth-16))+'px';
@@ -493,6 +485,7 @@ module.exports=function useTooltip(React,root,scope,getStore){
         if(!Number.isFinite(x)||x===quest.x)return;
         quest.x=x;tip.style.left=position(rect,size,viewport,quest).left+'px';
       };
+      if(tip.scrollHeight>tip.clientHeight)target.addEventListener('wheel',scrollHint,{passive:false});
       previousDescription=anchor.getAttribute('aria-describedby');anchor.setAttribute('aria-describedby',[previousDescription,tip.id].filter(Boolean).join(' '));descriptionAdded=true;
     };
     const show=event=>{
@@ -505,22 +498,20 @@ module.exports=function useTooltip(React,root,scope,getStore){
         if(Number.isFinite(dx)&&Number.isFinite(dy)&&dx*dx+dy*dy>16)pointerGuard=null;
         else {hide();return;}
       }
-      if(event.buttons){hide();return;}
+      if(event.buttons||event.target.closest?.('.paa-dropdown-anchor')){hide();return;}
       const pointer=event.type?.startsWith('pointer'),group=pointer?event.target.closest?.('[data-equipment-tooltip-group]'):null;
       const inGroup=group&&equipmentHoverContains(group,event.clientX,event.clientY);
       let next=event.target.closest?.('[data-tooltip]');
       if(inGroup)next=group;
-      if(pointer&&!inGroup&&next?.hasAttribute?.('data-tooltip-focus-only')){scheduleLeave();return;}
-      if(!next||!page.contains(next)||!next.dataset.tooltip||!tooltipAllowed(next)){scheduleLeave();return;}
-      if(next===target){cancelLeave();if(pointer)followQuest?.(event.clientX);return;}
+      if(pointer&&!inGroup&&next?.hasAttribute?.('data-tooltip-focus-only')){hide();return;}
+      if(!next||!page.contains(next)||!next.dataset.tooltip||!tooltipAllowed(next)){hide();return;}
+      if(next===target){if(pointer)followQuest?.(event.clientX);return;}
       hide();target=next;
-      const control=event.target.closest('button,input,select');
-      anchor=next.dataset.tooltipAnchorSelf==='true'?next:control&&next.contains(control)?control:next.querySelector('button,input,select')||next;
-      // Equipment and explicitly marked value breakdowns follow the pointer immediately.
-      if(instant(next)||pointer&&(equipmentTooltipTarget(next)||next.dataset.tooltipFast==='true'))display(event.clientX);
-      else timer=win.setTimeout(display,350);
+      const control=event.target.closest('button,input');
+      anchor=next.dataset.tooltipAnchorSelf==='true'?next:control&&next.contains(control)?control:next.querySelector('button,input')||next;
+      display(event.clientX);
     };
-    const leave=event=>{if(target?.contains(event.relatedTarget)||(!fastTip&&!instant(target)&&tip?.contains(event.relatedTarget)))return;scheduleLeave();};
+    const leave=event=>{if(!target?.contains(event.relatedTarget))hide();};
     const focusLeave=event=>{if(!event.target||target?.contains(event.target)||anchor?.contains(event.target))hide();};
     const dismiss=event=>{if(!tip?.contains(event.target))hide();};
     const guardPointer=event=>{if(Number.isFinite(event.detail?.x)&&Number.isFinite(event.detail?.y)){pointerGuard=event.detail;hide();}};
@@ -531,7 +522,7 @@ module.exports=function useTooltip(React,root,scope,getStore){
     const trackPopover=event=>{
       trackPointer(event);pendingPopover=null;
       if(!lastPointer)return;
-      const nodes=[...page.querySelectorAll('.paa-area-panel,.paa-fleet-target-menu,.paa-fleet-import-menu,.paa-practice-training-panel,.paa-wb-priority-menu')].filter(visible);
+      const nodes=[...page.querySelectorAll('.paa-dropdown-menu,.paa-area-panel,.paa-fleet-target-menu,.paa-fleet-import-menu,.paa-practice-training-panel,.paa-wb-priority-menu')].filter(visible);
       if(nodes.length)pendingPopover={nodes,position:{...lastPointer}};
     };
     const checkPopover=event=>{

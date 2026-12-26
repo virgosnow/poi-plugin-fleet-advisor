@@ -20,6 +20,7 @@ function groups(maps){
     maps:maps.slice().sort((a,b)=>Number(a.area.split('-')[1])-Number(b.area.split('-')[1]))}));
 }
 module.exports=function createAreaPicker(React){
+  const Dropdown=require('./dropdown')(React);
   const h=React.createElement,placementEffect=React.useLayoutEffect||React.useEffect,ResourceIcon=require('./resource_icon')(React);
   const rewardIcon=(name,isResource=false)=>h('span',{key:name,className:'paa-mission-reward-icon','data-tooltip':isResource?i18n.t(name):name,'aria-label':isResource?i18n.t(name):name},h(ResourceIcon,{name,size:14}));
   return function AreaPicker({maps=[],missions=[],kind='normal',value,onChange,mapMasters={},missionMasters={},missionProgress={},fleets=[],useItems={},disabled=false,hidden=false}){
@@ -126,15 +127,15 @@ module.exports=function createAreaPicker(React){
         selectedBrief?h('span',{className:'paa-mission-option-state paa-mission-selected-state'},monthBadge(selectedBrief),statusIcon(selectedBrief)):null,
         h('span',{className:'paa-area-chevron','aria-hidden':true})),
       open&&!disabled&&!hidden?h('section',{ref:dialog,className:'paa-area-panel',role:'dialog','aria-label':t('选择{label}',{label:t(label)}),onKeyDown:keys,
-          onKeyDownCapture:picker.engageKeyboard,onPointerDownCapture:picker.engageSelect,'data-kind':kind},
+          onKeyDownCapture:picker.engageKeyboard,onPointerDownCapture:picker.engagePointer,'data-kind':kind},
           expedition?h('div',{className:'paa-mission-controls'},h('div',{className:'paa-mission-search'},h('input',{type:'search','aria-label':t('搜索远征'),placeholder:t('编号 / 名称 / 资源'),value:query,
             onPointerDown:()=>{editingSearch.current=true;},onCompositionStart:()=>{editingSearch.current=true;},
             onBlur:()=>{editingSearch.current=false;},onChange:e=>{editingSearch.current=true;setQuery(e.target.value);}}),
             query?h('button',{type:'button',className:'paa-mission-search-reset','aria-label':t('清空搜索'),onClick:()=>setQuery('')},'×'):null),
-            h('select',{'aria-label':t('远征排序'),value:order,onChange:e=>setOrder(e.target.value)},
-              ...[['number','编号顺序'],['short','时长：短到长'],['long','时长：长到短'],
+            h(Dropdown,{'aria-label':t('远征排序'),value:order,onChange:setOrder,
+              options:[['number','编号顺序'],['short','时长：短到长'],['long','时长：长到短'],
                 ...Object.entries(INCOME_ORDERS).map(([id,name])=>[id,t('{name}净收益/时',{name:t(name)})]),
-                ...Object.entries(ITEM_ORDERS).map(([key,id])=>[key,t('{name}数量/时',{name:t(ITEMS[id])})])].map(([id,name])=>h('option',{key:id,value:id},t(name))))):null,
+                ...Object.entries(ITEM_ORDERS).map(([key,id])=>[key,t('{name}数量/时',{name:t(ITEMS[id])})])].map(([id,name])=>[id,t(name)])})):null,
           expedition?h('div',{className:'paa-mission-area-tabs',role:'group','aria-label':t('筛选远征海域')},
             ...[{key:'all',name:'全海域'},...missionRegions(catalog,missionMasters)].map(item=>h('button',{
               type:'button',key:item.key,'aria-pressed':region===item.key,'aria-label':item.key==='all'?t('全海域'):t('{region}海域{startNote}',{region:t(item.name),startNote:item.start?t('，远征从 {n} 号开始',{n:item.start}):''}),

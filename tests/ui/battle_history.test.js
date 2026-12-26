@@ -25,7 +25,7 @@ function mount(t,create,options){
   all:()=>walk(tree),find:predicate=>walk(tree).find(predicate),text:()=>text(tree),
   byLabel:label=>walk(tree).find(n=>n.props['aria-label']===label),
   button:label=>walk(tree).find(n=>n.type==='button'&&text(n)===label),
-  change(label,value){this.byLabel(label).props.onChange({target:{value}});this.render();},
+  change(label,value){const field=this.byLabel(label);field.props.onChange(field.type==='input'?{target:{value}}:value);this.render();},
   submit(){this.find(n=>n.type==='form').props.onSubmit({preventDefault(){}});this.render();}};
 }
 const at=Date.UTC(2026,5,2,12);

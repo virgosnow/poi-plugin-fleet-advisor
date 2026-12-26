@@ -17,6 +17,7 @@ function sameStatus(a,b){
   });
 }
 module.exports=(React,{getController})=>{
+  const Dropdown=require('../components/dropdown')(React);
   const h=React.createElement,feedback=require('./settings_feedback');
   function ComputationSettings({active,disabled,onBusyChange}){
     const [status,setStatus]=React.useState(null),[pending,setPending]=React.useState(false),[feedbacks,setFeedbacks]=React.useState({});
@@ -98,18 +99,18 @@ module.exports=(React,{getController})=>{
       h('section',{className:'paa-settings-card','aria-label':t('计算')},
         h('div',{className:'paa-settings-section-head'},h('div',{className:'paa-settings-label'},h('h3',null,t('计算')),feedback(React,undefined,{label:t('计算'),text:t('readability.computeHelp')}))),
         h('div',{className:'paa-settings-row paa-resource-control'},h('span',{className:'paa-settings-label'},h('label',{htmlFor:'paa-normal-threads'},t('常规图线程'))),
-          h('span',{className:'paa-settings-value'},h('select',{id:'paa-normal-threads','aria-label':t('常规图线程'),value:value.threads,disabled:locked,onChange:e=>change({threads:Number(e.target.value)})},
-            h('option',{value:0},t('自动（推荐）')),...Array.from({length:8},(_,i)=>h('option',{key:i+1,value:i+1},t('{n} 线程',{n:i+1})))),feedback(React,feedbacks.threads))),
+          h('span',{className:'paa-settings-value'},h(Dropdown,{id:'paa-normal-threads','aria-label':t('常规图线程'),value:value.threads,disabled:locked,onChange:threads=>change({threads}),
+            options:[[0,t('自动（推荐）')],...Array.from({length:8},(_,i)=>[i+1,t('{n} 线程',{n:i+1})])]}),feedback(React,feedbacks.threads))),
         h('div',{className:'paa-settings-row paa-resource-control'},h('span',{className:'paa-settings-label'},h('label',{htmlFor:'paa-expedition-threads'},t('远征线程'))),
-          h('span',{className:'paa-settings-value'},h('select',{id:'paa-expedition-threads','aria-label':t('远征线程'),value:value.expeditionThreads,disabled:locked,onChange:e=>change({expeditionThreads:Number(e.target.value)})},
-            h('option',{value:2},t('2 线程（默认）')),h('option',{value:1},t('1 线程'))),feedback(React,feedbacks.expeditionThreads)))),
+          h('span',{className:'paa-settings-value'},h(Dropdown,{id:'paa-expedition-threads','aria-label':t('远征线程'),value:value.expeditionThreads,disabled:locked,onChange:expeditionThreads=>change({expeditionThreads}),
+            options:[[2,t('2 线程（默认）')],[1,t('1 线程')]]}),feedback(React,feedbacks.expeditionThreads)))),
       h('section',{className:'paa-settings-card paa-cache-card','aria-label':t('缓存文件')},
         h('div',{className:'paa-settings-section-head'},h('div',{className:'paa-settings-label'},h('h3',null,t('缓存文件')),feedback(React,undefined,{label:t('缓存文件'),text:t('readability.cacheHelp')}))),
         h('div',{className:'paa-cache-list'},
         h('div',{className:'paa-cache-row paa-cache-capacity'},
           h('div',{className:'paa-settings-row paa-resource-control paa-cache-capacity-controls'},h('span',{className:'paa-settings-label'},h('label',{htmlFor:'paa-cache-limit'},t('磁盘缓存上限'))),
-            h('span',{className:'paa-settings-value'},h('select',{id:'paa-cache-limit','aria-label':t('磁盘缓存上限'),value:value.cacheLimitMiB,disabled:locked,onChange:e=>change({cacheLimitMiB:Number(e.target.value)})},
-              ...defaults.LIMITS.map(n=>h('option',{key:n,value:n},n===defaults.DEFAULTS.cacheLimitMiB?t('{n} MiB（默认）',{n}):`${n} MiB`))),feedback(React,feedbacks.cacheLimitMiB))),
+            h('span',{className:'paa-settings-value'},h(Dropdown,{id:'paa-cache-limit','aria-label':t('磁盘缓存上限'),value:value.cacheLimitMiB,disabled:locked,onChange:cacheLimitMiB=>change({cacheLimitMiB}),
+              options:defaults.LIMITS.map(n=>[n,n===defaults.DEFAULTS.cacheLimitMiB?t('{n} MiB（默认）',{n}):`${n} MiB`])}),feedback(React,feedbacks.cacheLimitMiB))),
           h('div',{className:'paa-cache-usage-cell'},h('span',{className:'paa-cache-usage'},t('已用 {size}',{size:formatBytes(total)})),feedback(React,feedbacks.read)),
           h('div',{className:'paa-settings-value paa-cache-actions'},h('button',{type:'button','aria-label':t('清理全部缓存'),disabled:locked||status?.busy||!hasFiles,onClick:()=>clear('all')},t('清理全部')),feedback(React,feedbacks['clear:all']))),
         ...[

@@ -24,13 +24,13 @@ test('base display changes language without changing game names, source mode or 
       assert.equal(row.children[1].children[0].props['data-tooltip'].split('\n')[0],'中部海域基地 · 出击');
       assert.equal(row.children[1].children[0].props['data-tooltip'].split('\n')[1],targets);
     }
-    i18n.setLocale('ja-JP');let tree=view.render(h,()=>null,store,'6-5');
+    i18n.setLocale('ja-JP');let tree=view.render({createElement:h},()=>null,store,'6-5');
     assert.match(text(tree),/基地航空隊/);assert.match(text(tree),/出撃/);
     assert.equal(find(tree,node=>node.props.className==='paa-airbase-unit-heading').children[0].children[0],'出击','game-provided base name is not translated');
     assert.equal(find(tree,node=>node.props.className==='paa-airbase-slot-name').children[0],'出击','game-provided equipment name is not translated');
     assert.match(text(tree),/第2航空隊/,'locally generated base names are translated');
     const badge=find(tree,node=>node.props.className==='paa-airbase-mode');assert.equal(badge.props['data-mode'],'出击');
-    i18n.setLocale('zh-TW');tree=view.render(h,()=>null,store,'6-5');
+    i18n.setLocale('zh-TW');tree=view.render({createElement:h},()=>null,store,'6-5');
     assert.match(text(tree),/基地航空隊/);assert.match(text(tree),/出擊/);
     assert.equal(JSON.stringify(view.model(store,'6-5')),model);assert.equal(JSON.stringify(store),source);
   }finally{i18n.setLocale('zh-CN');}

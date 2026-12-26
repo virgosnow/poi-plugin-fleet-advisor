@@ -10,10 +10,10 @@ module.exports=`
 .paa-equipment-context{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--paa-muted);font-size:12px}
 .paa-equipment-count{margin-left:auto;flex:none;color:var(--paa-muted);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .paa .paa-equipment-picker-head>button{margin-left:2px;min-width:27px;min-height:27px;padding:0 4px;font-size:17px;line-height:1}
-.paa .paa-equipment-filters :is(input,select){min-height:33px}
+.paa .paa-equipment-filters :is(input,.paa-dropdown){min-height:33px}
 .paa-equipment-table-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 .paa-equipment-group-row{flex:1 1 auto;min-width:0}
-.paa .paa-equipment-table-tools select{min-width:0;min-height:28px;max-width:48%;font-size:12px;text-overflow:ellipsis}
+.paa .paa-equipment-table-tools .paa-dropdown{min-width:0;min-height:28px;max-width:48%;font-size:12px;text-overflow:ellipsis}
 .paa-equipment-table-tools[data-size=wide] .paa-equipment-compact-sort{display:none}
 .paa-wb-popup[data-picker=equipment] .paa-equipment-table-scroll{
   flex:1 1 0;min-height:0;overflow:auto;overflow-x:hidden;overscroll-behavior:contain;overflow-anchor:none;

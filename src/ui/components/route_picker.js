@@ -80,7 +80,7 @@ module.exports=function createRoutePicker(React){
     };
     return h('div',{className:'paa-area-picker paa-wb-route-picker','data-kind':'route'},
       h('div',{className:'paa-area-anchor',ref:anchor,'data-has-selection':!!value,'data-mute-hover':muteHover||undefined,onKeyDown:keys,
-        onClickCapture:e=>{if(!e.target?.closest?.('.paa-route-clear'))picker.guardClick(e);},onPointerEnter:picker.enter,
+        onClickCapture:e=>{if(!e.target?.closest?.('.paa-route-clear'))picker.guardClick(e);},onPointerEnter:e=>{if(!e.target?.closest?.('.paa-route-clear'))picker.enter(e);},
         onPointerLeave:e=>{if(e.pointerType==='mouse')setMuteHover(false);picker.leave(e);}},
         h('button',{type:'button',className:'paa-area-trigger paa-route-trigger',ref:trigger,disabled,
           'aria-label':t('路线'),'aria-haspopup':'dialog','aria-expanded':open&&!disabled&&!hidden,
@@ -96,7 +96,7 @@ module.exports=function createRoutePicker(React){
           h('svg',{viewBox:'0 0 20 20',width:18,height:18,fill:'none',stroke:'currentColor',strokeWidth:1.3,strokeLinecap:'round','aria-hidden':true},
             h('circle',{cx:10,cy:10,r:7}),h('path',{d:'M7.5 7.5l5 5m0-5l-5 5'}))):null,
         open&&!disabled&&!hidden?h('section',{className:'paa-area-panel paa-route-panel',ref:panel,role:'dialog','aria-label':t('选择路线'),
-          onKeyDownCapture:picker.engageKeyboard,onPointerDownCapture:picker.engageSelect},
+          onKeyDownCapture:picker.engageKeyboard,onPointerDownCapture:picker.engagePointer},
           h('div',{className:'paa-area-regions paa-route-list',role:'listbox','aria-label':t('推荐路线')},
             ...groups.map(group=>{
               const expanded=isExpanded(group),id=`paa-routes-${area}-${group.phase}`;

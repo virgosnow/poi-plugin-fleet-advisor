@@ -26,6 +26,7 @@ function currentStatus(ship,row){
 // Shared by normal sorties, expeditions and practice. State, candidate
 // selection and the action applied to a pick stay with the owning page.
 function createShipPicker(React){
+  const Dropdown=require('./dropdown')(React);
   const h=React.createElement;
   // Scrolling must update this child alone: the owning workbench also derives
   // fleet, route, combat and candidate data during its render.
@@ -80,9 +81,10 @@ function createShipPicker(React){
         h('div',{className:'paa-wb-section-head'},h('h3',null,t('第 {n} 位 · 选择舰娘',{n:index+1})),h('span',{className:'paa-ship-picker-count'},t('{n} 艘',{n:rows.length})),h('button',{type:'button',onClick:onClose},t('关闭'))),
         h('div',{className:'paa-wb-popup-filters'},
           h('input',{autoFocus:true,type:'search',value:search,'aria-label':t('搜索候选'),placeholder:t('舰名 / 舰种 / ID'),onChange:e=>setSearch(e.target.value)}),
-          h('select',{'aria-label':t('排序方式'),value:shipSort,onChange:e=>setShipSort(e.target.value)},
-            h('option',{value:'level-desc'},t('等级从高到低')),h('option',{value:'level-asc'},t('等级从低到高')),
-            kind==='practice'?[h('option',{key:'remodel-exp',value:'remodel-exp'},t('距改造经验由少到多')),h('option',{key:'remodel-exp-desc',value:'remodel-exp-desc'},t('距改造经验由多到少'))]:h('option',{value:'morale-desc'},t('士气从高到低')),h('option',{value:'name'},t('舰名排序')))),
+          h(Dropdown,{'aria-label':t('排序方式'),value:shipSort,onChange:setShipSort,
+            options:[['level-desc',t('等级从高到低')],['level-asc',t('等级从低到高')],
+              ...kind==='practice'?[['remodel-exp',t('距改造经验由少到多')],['remodel-exp-desc',t('距改造经验由多到少')]]:[['morale-desc',t('士气从高到低')]],
+              ['name',t('舰名排序')]]})),
         h('div',{className:'paa-wb-ship-filters'},
           h('div',{className:'paa-wb-ship-filter-row',role:'group','aria-label':t('舰种筛选')},h('span',null,t('舰种')),
             h('div',{className:'paa-wb-ship-filter-options'},...[['all','全部'],...(replacementType!=null?[[`type:${replacementType}`,t('同舰种：{type}',{type:displayType(replacementType,replacementTypeLabel)})]]:[]),...SHIP_GROUPS].map(([key,label])=>

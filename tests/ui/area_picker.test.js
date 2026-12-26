@@ -178,9 +178,9 @@ test('expedition search and supported sorting preserve selection and keep every 
   const missionMasters={101:{api_disp_no:'A2',api_time:55},103:{api_disp_no:'A4',api_time:110,api_reset_type:1},43:{api_disp_no:'43',api_time:720,api_reset_type:1,api_win_item2:[4,1]}};
   const missionProgress={period:'2026-10',records:{101:{state:2,period:'2026-09'},103:{state:1,period:'2026-10'},43:{state:2,period:'2026-10'}}};
   const calls=[],ui=harness({kind:'expedition',missions,missionMasters,missionProgress,value:101,onChange:id=>calls.push(id)});ui.open();
-  const change=(label,value)=>{ui.find(n=>n.props['aria-label']===label).props.onChange({target:{value}});ui.render();};
+  const change=(label,value)=>{ui.find(n=>n.props['aria-label']===label).props.onChange(label==='远征排序'?value:{target:{value}});ui.render();};
   const options=()=>ui.all(n=>n.type==='button'&&n.props['data-completion']);
-  assert.deepEqual(ui.all(n=>n.type==='option').map(n=>n.props.value),['number','short','long','fuel','ammo','steel','bauxite','development','construction','repair']);
+  assert.deepEqual(ui.find(n=>n.props['aria-label']==='远征排序').props.options.map(([key])=>key),['number','short','long','fuel','ammo','steel','bauxite','development','construction','repair']);
   assert(!ui.find(n=>n.props['aria-label']==='远征类型'));assert(!ui.find(n=>n.props['aria-label']==='远征完成状态'));
   change('远征排序','short');assert.deepEqual(options().map(n=>n.props['aria-label'].split(' ')[0]),['101','103','43']);
   change('远征排序','long');assert.deepEqual(options().map(n=>n.props['aria-label'].split(' ')[0]),['43','103','101']);
@@ -209,7 +209,7 @@ test('expedition region tabs filter alongside search and sorting without changin
   assert.equal(options().length,2);assert.equal(ui.find(n=>n.props['aria-label']==='镇守府海域').props['aria-pressed'],true);
   ui.find(n=>n.props['aria-label']==='搜索远征').props.onChange({target:{value:'A3'}});ui.render();
   assert.deepEqual(options().map(n=>n.props['aria-label'].split(' ')[0]),['102']);
-  ui.find(n=>n.props['aria-label']==='远征排序').props.onChange({target:{value:'long'}});ui.render();
+  ui.find(n=>n.props['aria-label']==='远征排序').props.onChange('long');ui.render();
   assert.deepEqual(options().map(n=>n.props['aria-label'].split(' ')[0]),['102']);
   ui.find(n=>n.props['aria-label']==='全海域').props.onClick();ui.render();
   assert.deepEqual(options().map(n=>n.props['aria-label'].split(' ')[0]),['102']);
@@ -407,7 +407,7 @@ test('all four resource sorts show instant reference net rates without fleet cal
   const ui=harness(props);ui.open();
   const select=()=>ui.find(n=>n.props['aria-label']==='远征排序');
   for(const order of ['fuel','ammo','steel','bauxite']){
-    assert(select().children.some(n=>n.props.value===order));select().props.onChange({target:{value:order}});ui.render();
+    assert(select().props.options.some(([id])=>id===order));select().props.onChange(order);ui.render();
     assert.equal(ui.all(n=>n.props.className==='paa-mission-hourly').length,2);
     assert(!ui.find(n=>n.props.className==='paa-mission-count'));
     assert.deepEqual(ui.find(n=>n.props.className==='paa-mission-filter-meta').children,['待同步']);
@@ -425,7 +425,7 @@ test('reopening the plugin or remounting from home resets expedition search and 
   const calls=[],props={kind:'expedition',missions:[{missionId:1,name:'练习航海'},{missionId:5,name:'海上护卫任务'}],value:1,onChange:id=>calls.push(id)};
   const first=harness(props);first.open();
   first.find(n=>n.props['aria-label']==='搜索远征').props.onChange({target:{value:'海上'}});
-  first.find(n=>n.props['aria-label']==='远征排序').props.onChange({target:{value:'bauxite'}});first.render();
+  first.find(n=>n.props['aria-label']==='远征排序').props.onChange('bauxite');first.render();
   assert.equal(first.find(n=>n.props['aria-label']==='远征排序').props.value,'bauxite');
   first.open();first.open();
   assert.equal(first.find(n=>n.props['aria-label']==='远征排序').props.value,'bauxite');
@@ -443,18 +443,18 @@ test('material sorts compare unsparkled expectations per hour without changing t
     2:{api_time:30,api_win_item1:[1,1]},3:{api_time:45,api_win_item1:[2,1],api_win_item2:[3,1]},
     4:{api_time:0,api_win_item1:[2,2]}};
   const ui=harness({kind:'expedition',missions,missionMasters,value:1,onChange:()=>assert.fail()});ui.open();
-  const select=()=>ui.find(n=>n.type==='select');
+  const select=()=>ui.find(n=>n.type?.name==='Dropdown');
   for(const [key,name,values] of [['development','开发资材',['0.5/时','0/时','—','—']],
     ['construction','高速建造材',['0.67/时','—','—','—']],['repair','高速修复材',['1/时','0/时','—','—']]]){
-    assert(select().children.some(n=>n.props.value===key&&n.children.includes(name+'数量/时')));
-    select().props.onChange({target:{value:key}});ui.render();
+    assert(select().props.options.some(([id,text])=>id===key&&text===name+'数量/时'));
+    select().props.onChange(key);ui.render();
     assert.deepEqual(ui.all(n=>n.props.className==='paa-mission-hourly').map(n=>n.children[1].children[0]),values);
     assert(!ui.find(n=>n.props.className==='paa-mission-count'));
     assert.deepEqual(ui.find(n=>n.props.className==='paa-mission-filter-meta').children,['待同步']);
   }
   const i18n=require('../../src/shared/i18n');
   try{for(const [locale,label] of [['ja-JP','開発資材の個数/時'],['zh-TW','開發資材數量／時']]){
-    i18n.setLocale(locale);ui.render();assert(select().children.some(n=>n.children.includes(label)));
+    i18n.setLocale(locale);ui.render();assert(select().props.options.some(([,text])=>text===label));
   }}finally{i18n.setLocale('zh-CN');}
 });
 

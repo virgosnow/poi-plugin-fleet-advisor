@@ -34,7 +34,7 @@ module.exports=(React,{resolveShipPortrait=portraitUrl}={})=>{
         item.kind===14?h('path',{d:'M5 12V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7M3 12h18v6H3zM5 18v3m14-3v3'}):
         item.rewardType==='ranking'?h('path',{d:'M12 3l2.5 5.1 5.6.8-4.1 4 .9 5.6-4.9-2.6-4.9 2.6.9-5.6-4.1-4 5.6-.8L12 3z'}):h('path',{d:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM17 14v6m-3-3h6'})):null;
       const shipIcon=ship?h('span',{className:'paa-reward-ship-icon','aria-hidden':true},h('svg',{viewBox:'0 0 24 16',fill:'currentColor'},h('path',{d:'M2 7h20l-3 5H6L2 7zm5-4h7v3H7z'})),portrait?h('img',{src:portrait,alt:'',draggable:false,onError:event=>{event.currentTarget.style.display='none';}}):null):null;
-      return h('span',{className:'paa-overview-reward-item',key,...tooltip,...tooltip['data-tooltip']?{tabIndex:0,'data-tooltip-instant':true}:{}},shipIcon|| (icon?h('img',{src:icon,alt:'',draggable:false,onError:event=>{event.currentTarget.style.display='none';}}):symbol|| (useItemId||resourceIcon.resourceSource(item.name)?h(ResourceIcon,{name:item.name,itemId:useItemId,size:15}):null)),
+      return h('span',{className:'paa-overview-reward-item',key,...tooltip,...tooltip['data-tooltip']?{tabIndex:0}:{}},shipIcon|| (icon?h('img',{src:icon,alt:'',draggable:false,onError:event=>{event.currentTarget.style.display='none';}}):symbol|| (useItemId||resourceIcon.resourceSource(item.name)?h(ResourceIcon,{name:item.name,itemId:useItemId,size:15}):null)),
         h('span',null,questDisplay.reward(item),item.level?` ★${item.level}`:'',item.rewardType?` +${item.count}`:` ×${item.count}`));};
     const hasDetails=fixed.length>0||choices.length>0||shipBonus||!reference;
     return h('div',{className:'paa-overview-rewards','aria-label':t('报酬')},h('span',{className:'paa-quest-row-label'},t('报酬')),h('div',{className:'paa-overview-reward-summary','data-has-details':Boolean(hasDetails)},
@@ -49,7 +49,7 @@ module.exports=(React,{resolveShipPortrait=portraitUrl}={})=>{
         resources.length?[h('span',{key:'label',className:'paa-overview-resources-label'},t('readability.resourceRewards')),h('div',{key:'list',className:'paa-overview-reward-list'},...resources.map(row=>{
           const id=rewardItemId(row,state);
           return h('span',{key:row.name,className:'paa-overview-reward','aria-label':`${t(row.name)} ${row.amount}`,
-            ...(id?{...inventoryTooltip(t(row.name),id),tabIndex:0,'data-tooltip-instant':true}:{})},
+            ...(id?{...inventoryTooltip(t(row.name),id),tabIndex:0}:{})},
             h(ResourceIcon,{name:row.name,itemId:id,size:15}),h('span',null,row.amount.toLocaleString()));
         }))]:
           h('span',{className:'paa-overview-rewards-unknown'},t('无资源报酬')))));

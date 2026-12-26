@@ -59,6 +59,7 @@ function shownStats(keys,sortKey,width){
 }
 
 function createEquipmentPicker(React){
+  const Dropdown=require('./dropdown')(React);
   const h=React.createElement;
   // The icon is decorative; the equipment name labels the row action.
   const chooseIcon=row=>row.icon?h('img',{src:row.icon,alt:'',draggable:false}):null;
@@ -173,18 +174,17 @@ function createEquipmentPicker(React){
               shipEntry&&!blue?.known?h('span',{className:'paa-equipment-unknown','aria-label':t('部分装备加成待确认')},' *'):null)))),
         ...columns.slice(1).map(key=>dataCell(row,key,blue)));
     };
-    const options=[h('option',{key:'default',value:'default'},t('默认顺序')),...keys.flatMap(key=>['desc','asc'].map(dir=>
-      h('option',{key:key+':'+dir,value:key+':'+dir},t(labelFor(key))+(dir==='asc'?' ↑':' ↓'))))];
+    const options=[['default',t('默认顺序')],...keys.flatMap(key=>['desc','asc'].map(dir=>
+      [key+':'+dir,t(labelFor(key))+(dir==='asc'?' ↑':' ↓')]))];
     return h(React.Fragment,null,
       h('div',{className:'paa-wb-popup-filters paa-equipment-filters'},searchControl,
-        h('select',{'aria-label':t('显示属性列'),value:layout,disabled,onChange:event=>{
-          const next=event.target.value;
+        h(Dropdown,{'aria-label':t('显示属性列'),value:layout,disabled,onChange:next=>{
           setLayout(next);
           if(STATS[sortKey]&&!LAYOUTS[next][1].includes(sortKey))setSort?.(LAYOUTS[next][1][0]+':desc');
-        }},...Object.entries(LAYOUTS).map(([key,[label]])=>h('option',{key,value:key},t(label))))),
+        },options:Object.entries(LAYOUTS).map(([key,[label]])=>[key,t(label)])})),
       h('div',{className:'paa-equipment-table-tools','data-size':width>625?'wide':'compact'},groupControl,categoryControl,
-        h('select',{className:'paa-equipment-compact-sort','aria-label':t('排序方式'),value:keys.includes(sortKey)?sort:'default',
-          disabled,onChange:event=>setSort?.(event.target.value)},...options)),
+        h(Dropdown,{className:'paa-equipment-compact-sort','aria-label':t('排序方式'),value:keys.includes(sortKey)?sort:'default',
+          disabled,onChange:setSort,options})),
       h('div',{className:'paa-wb-popup-list paa-equipment-table-scroll',ref:scrollRef,'data-size':sizeClass,
         onScroll:event=>setStart(windowStart(event.currentTarget.scrollTop)),onKeyDown:moveFocus},
         h('table',{className:'paa-equipment-table','aria-label':t('可选装备'),'aria-rowcount':ordered.length+1},
@@ -209,8 +209,8 @@ function createEquipmentPicker(React){
     const context=title||(shipName?shipName+' · '+slotName:t('第 {n} 位 · {slot}',{n:index+1,slot:slotName}));
     const searchControl=h('input',{autoFocus:true,type:'search',value:search,'aria-label':t('搜索候选'),placeholder:t('搜索装备'),
       disabled,onChange:event=>setSearch?.(event.target.value)});
-    const categoryControl=h('select',{'aria-label':t('装备细类'),value:category,disabled,onChange:event=>setCategory?.(event.target.value)},
-      h('option',{value:'all'},t('全部细类')),...[...categories].map(([key,label])=>h('option',{key,value:key},t(label))));
+    const categoryControl=h(Dropdown,{'aria-label':t('装备细类'),value:category,disabled,onChange:setCategory,
+      options:[['all',t('全部细类')],...categories]});
     const groupControl=h('div',{className:'paa-wb-ship-filter-row paa-equipment-group-row',role:'group','aria-label':t('装备大类')},
       h('div',{className:'paa-wb-ship-filter-options'},...[['all','全部'],...GROUPS].map(([key,label])=>
         h('button',{key,type:'button','aria-pressed':group===key,disabled,onClick:()=>{setGroup?.(key);setCategory?.('all');}},t(label)))));

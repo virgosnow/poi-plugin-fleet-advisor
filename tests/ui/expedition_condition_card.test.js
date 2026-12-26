@@ -237,7 +237,7 @@ test('combat expedition income labels repair as a reference and separates it fro
   assert(find(tree,node=>node.props['data-tooltip']===income.repair.note&&text(node)==='含修理参考'));
   const fuel=find(tree,node=>node.props.className==='paa-exp-income-value'&&node.props['data-tooltip']?.startsWith('基础收益：+100'));
   assert.equal(fuel.props['data-tooltip'],'基础收益：+100\n补给消耗：-20\n修理消耗：-12');
-  assert.equal(fuel.props['data-tooltip-fast'],'true');
+  assert(fuel.props['data-tooltip']);
   const great=find(tree,node=>node.props.className==='paa-exp-income-value'&&node.props['data-tooltip']?.includes('大成功加成：+50'));
   assert.equal(great.props['data-tooltip'].split('\n').reduce((sum,line)=>sum+Number(line.split('：')[1]),0),118);
   const steel=find(tree,node=>node.props.className==='paa-exp-income-value'&&node.props['data-tooltip']?.includes('修理消耗：-18'));

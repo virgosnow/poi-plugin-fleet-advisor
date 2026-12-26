@@ -305,7 +305,7 @@ test('sortie shows fishing sources only on fishing maps and follows the seasonal
   let tree=h.render({sauryUiEnabled:true});
   const data=JSON.parse(badge(tree,2).props['data-tooltip-content']);
   assert.equal(badge(tree,2).props['data-category'],'asw');
-  assert.equal(badge(tree,2).props['data-tooltip-fast'],true);
+  assert(badge(tree,2).props['data-tooltip']);
   assert(h.find(badge(tree,2),n=>n.props.className==='paa-saury-shape'));
   assert.equal(h.find(badge(tree,2),n=>n.props.className==='paa-saury-badge'),undefined);
   assert(h.find(badge(tree,2),n=>n.type==='svg'&&n.props.className?.includes('paa-wb-mechanism-icon')&&n.props.width===14));
@@ -2387,7 +2387,7 @@ test('ship picker filters by lock and broad ship groups and sorts without changi
   button('锁定筛选','已锁定').props.onClick();assert.deepEqual(ids(),[4,2]);
   button('锁定筛选','全部').props.onClick();button('舰种筛选','驱逐').props.onClick();
   assert(ids().every(id=>h.store.const.$ships[h.store.info.ships[id].api_ship_id].api_stype===2));
-  h.control(h.render(),'排序方式').props.onChange({target:{value:'level-asc'}});
+  h.control(h.render(),'排序方式').props.onChange('level-asc');
   const levels=ids().map(id=>h.store.info.ships[id].api_lv);assert.deepEqual(levels,levels.slice().sort((a,b)=>a-b));
   h.control(h.render(),'搜索候选').props.onChange({target:{value:'朝潮'}});assert.deepEqual(ids(),[2]);
   const choice=list().children.find(n=>n?.props?.key===2);assert.equal(choice.props.disabled,false);
@@ -3386,7 +3386,7 @@ test('sortie and expedition drafts show one shared morale badge including presel
     h.set('slots',[W.entry(h.store,1),W.entry(h.store,2),null,null,null,null]);
     const badges=[];const visit=node=>{if(!node||typeof node!=='object')return;if(node.props?.['data-mechanism']==='expedition-morale')badges.push(node);(node.children||[]).forEach(visit);};
     visit(h.render());assert.equal(badges.length,2,kind);assert(badges[0].children.includes('红脸 19'));assert(badges[1].children.includes('疲劳 35'));
-    for(const badge of badges){assert.equal(badge.props['data-tooltip-fast'],true);assert.match(badge.props['data-tooltip'],/士气：/);}
+    for(const badge of badges){assert.match(badge.props['data-tooltip'],/士气：/);}
     h.store.info.ships[1].api_cond=49;delete h.store.info.ships[2].api_cond;
     h.set('slots',[...h.get('slots')]);
     badges.length=0;visit(h.render());assert.equal(badges.length,2,kind);
@@ -3961,9 +3961,9 @@ test('equipment popup groups and filters categories without hiding equipment bey
   let tree=h.render();
   assert.equal(h.find(tree,n=>n.type==='table'&&n.props.className==='paa-equipment-table').props['aria-rowcount'],83);
   let categories=h.find(tree,n=>n.props['aria-label']==='装备细类');
-  assert(h.find(categories,n=>n.type==='option'&&n.children[0]==='舰上战斗机'));
-  const radar=h.find(categories,n=>n.type==='option'&&n.children[0]==='电探').props.value;
-  categories.props.onChange({target:{value:radar}});
+  assert(categories.props.options.some(([,label])=>label==='舰上战斗机'));
+  const radar=categories.props.options.find(([,label])=>label==='电探')[0];
+  categories.props.onChange(radar);
   tree=h.render();assert.equal(h.find(tree,n=>n.type==='table').props['aria-rowcount'],2);
   h.find(tree,n=>n.props['data-equipment-index']===0).props.onClick();
   assert.equal(h.get('slots')[0].slots[0],999);assert(h.get('slots')[0].keep[0]);

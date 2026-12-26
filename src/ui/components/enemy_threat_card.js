@@ -38,10 +38,10 @@ function badgeTooltip(label,key,powers,special){
   const notes=special?[t('健在、单纵阵、同航战时的参考值'),note]:[note];
   if(!attacks.length){
     const pending=[t(label),t('攻击力')+'：'+t('待确认'),note].join('\n');
-    return {'data-tooltip':pending,'data-tooltip-fast':true,'aria-label':pending};
+    return {'data-tooltip':pending,'aria-label':pending};
   }
   const detail=[t(label),...attacks.map(row=>`${t(row.label)} · ${t('攻击力')} ${row.power==null?t('待确认'):t('{value} × {hits}击',{value:row.power,hits:row.hits})}`),...notes].join('\n');
-  return {'data-tooltip':detail,'data-tooltip-fast':true,'aria-label':detail,
+  return {'data-tooltip':detail,'aria-label':detail,
     'data-tooltip-content':JSON.stringify({kind:'mechanism',layout:label==='开幕航空'&&attacks.every(row=>Number.isInteger(row.slot))?'aircraft':'modes',
       mechanism:key,attacks,notes,sections:[]})};
 }

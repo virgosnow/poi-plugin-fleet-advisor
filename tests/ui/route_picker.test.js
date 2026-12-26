@@ -211,6 +211,8 @@ test('hovering the clear icon does not open routes, and moving back onto the sel
   const ui=harness({options:[{key:'a',name:'路线',nodes:['A']}],value:'a',onChange(){}});
   const anchor=()=>ui.find(n=>n.props.className==='paa-area-anchor'),clear=()=>ui.find(n=>n.props.className==='paa-route-clear');
   const trigger={};anchor().props.ref.current={contains:node=>node===trigger};
+  anchor().props.onPointerEnter({pointerType:'mouse',target:{closest:selector=>selector==='.paa-route-clear'}});t.mock.timers.tick(500);ui.render();
+  assert(!ui.find(n=>n.props.role==='dialog'));
   anchor().props.onPointerEnter({pointerType:'mouse'});t.mock.timers.tick(300);
   clear().props.onPointerEnter({pointerType:'mouse'});t.mock.timers.tick(700);ui.render();
   assert(!ui.find(n=>n.props.role==='dialog'));

@@ -4,8 +4,8 @@ const usePickerHover=require('../../src/ui/components/picker_hover');
 
 function picker(doc,shouldHoldOpen){
   let open=false,enabled=true,hook,cleanup;const ref={current:null};
-  const React={useRef:()=>ref,useEffect:fn=>{cleanup=fn();}};
-  const anchor={current:{ownerDocument:doc}};
+  const React={useRef:()=>ref,useEffect:fn=>{const end=fn();if(end)cleanup=end;}};
+  const anchor={current:{ownerDocument:doc,contains:node=>node===doc.inside}};
   const render=()=>{hook=usePickerHover(React,{enabled,open,anchor,onOpen:()=>{open=true;},onClose:()=>{open=false;},shouldHoldOpen});};
   render();
   return {get hook(){return hook;},get open(){return open;},render,disable(){enabled=false;render();},unmount(){cleanup?.();}};
@@ -14,6 +14,7 @@ const mouse={pointerType:'mouse'};
 
 test('hover waits; a click during the delay opens immediately and cancels the timer',t=>{
   t.mock.timers.enable({apis:['setTimeout']});const p=picker({});
+  p.hook.enter({pointerType:'touch'});p.hook.enter({...mouse,buttons:1});t.mock.timers.tick(500);assert(!p.open);
   p.hook.enter(mouse);t.mock.timers.tick(200);assert.equal(p.open,false);
   p.hook.click();p.render();assert.equal(p.open,true);
   t.mock.timers.tick(500);assert.equal(p.open,true);
@@ -56,19 +57,23 @@ test('keyboard navigation keeps the focused picker open without changing ordinar
   p.hook.leave(mouse);t.mock.timers.tick(500);assert.equal(p.open,false);
 });
 
-test('an active native select can be used after the pointer leaves the panel',t=>{
+test('a removed nested option cannot strand its parent when the browser skips pointerleave',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
-  const focused={},doc={activeElement:focused},panel={contains:node=>node===focused},p=picker(doc);
-  p.hook.click();p.render();p.hook.engageSelect({target:{tagName:'SELECT'},currentTarget:panel});
-  p.hook.leave(mouse);t.mock.timers.tick(500);assert.equal(p.open,true);
-  p.hook.click();p.render();assert.equal(p.open,false);
+  let over;
+  const doc={inside:{},addEventListener(type,fn){if(type==='pointerover')over=fn;},
+    removeEventListener(type,fn){if(type==='pointerover'&&over===fn)over=null;}};
+  const p=picker(doc);p.hook.enter(mouse);t.mock.timers.tick(500);p.render();
+  over({...mouse,target:doc.inside});assert(p.open);
+  over({...mouse,target:{}});t.mock.timers.tick(499);assert(p.open);
+  over({...mouse,target:{}});t.mock.timers.tick(1);assert(!p.open);
+  p.unmount();assert.equal(over,null);
 });
 
 test('returning to pointer navigation restores automatic dismissal',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   const focused={},doc={activeElement:focused},panel={contains:node=>node===focused},p=picker(doc);
   p.hook.click();p.render();p.hook.engageKeyboard({key:'ArrowDown',currentTarget:panel});
-  p.hook.engageSelect({target:{tagName:'BUTTON'},currentTarget:panel});
+  p.hook.engagePointer();
   p.hook.leave(mouse);t.mock.timers.tick(500);assert.equal(p.open,false);
 });
 

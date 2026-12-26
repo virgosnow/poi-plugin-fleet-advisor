@@ -103,7 +103,8 @@ function planWarnings(store,bases,values){
   if(store.airbaseSync?.relocationsComplete===false)warnings.push('飞机转场状态待同步，请返回母港');
   return [...new Set(warnings)];
 }
-function render(h,EquipmentIcon,store,area,editor,view=model(store,area,editor?.bases)){
+function render(React,EquipmentIcon,store,area,editor,view=model(store,area,editor?.bases)){
+  const h=React.createElement,Dropdown=require('../components/dropdown')(React);
   if(!view)return null;
   const warnings=editor?.warnings||[];
   // All locale-sensitive formatting stays downstream of the original mode,
@@ -140,18 +141,18 @@ function render(h,EquipmentIcon,store,area,editor,view=model(store,area,editor?.
       h('div',{className:'paa-airbase-list'},...view.bases.map(base=>{
         const targets=editor?h('div',{className:'paa-airbase-targets'},...[0,1].map(wave=>
           h('label',{key:wave,'data-tooltip':t('airbase.waveTarget',{wave:wave+1})},h('span',{className:'paa-airbase-wave','aria-hidden':true},wave+1),
-            h('select',{'aria-label':t('airbase.baseWaveTarget',{name:baseName(base),wave:wave+1}),value:base.targets[wave]||'',disabled:editor.disabled,
-            onChange:event=>editor.onTarget(base.id,wave,event.target.value)},h('option',{value:''},t('不出击')),
-            base.targets[wave]&&!(editor.targets||[]).some(target=>target.id===base.targets[wave])?h('option',{value:base.targets[wave],disabled:true},t('airbase.offRoute',{node:base.targets[wave]})):null,
-            ...(editor.targets||[]).map(target=>h('option',{key:target.id,value:target.id},
-              target.label===`${target.id} 点`?t('airbase.node',{node:target.id}):target.label===`${target.id} 点 · Boss`?t('airbase.nodeBoss',{node:target.id}):target.label)))))):null;
+            h(Dropdown,{'aria-label':t('airbase.baseWaveTarget',{name:baseName(base),wave:wave+1}),value:base.targets[wave]||'',disabled:editor.disabled,
+            onChange:value=>editor.onTarget(base.id,wave,value),options:[['',t('不出击')],
+            base.targets[wave]&&!(editor.targets||[]).some(target=>target.id===base.targets[wave])?[base.targets[wave],t('airbase.offRoute',{node:base.targets[wave]}),true]:null,
+            ...(editor.targets||[]).map(target=>[target.id,
+              target.label===`${target.id} 点`?t('airbase.node',{node:target.id}):target.label===`${target.id} 点 · Boss`?t('airbase.nodeBoss',{node:target.id}):target.label])].filter(Boolean)})))):null;
         const slots=h('div',{className:'paa-airbase-slots'},...base.slots.map(slot=>
           h(editor?'button':'div',{type:editor?'button':undefined,className:'paa-airbase-slot',key:slot.number,disabled:editor?(editor.disabled||slot.unknown||slot.relocating):undefined,
             ...(slot.item?{...V.equipmentTooltipProps(slot.item),'data-tooltip-focus-only':true,'data-equipment-tooltip-group':true}:{}),
             onClick:editor?()=>editor.onEditSlot(base.id,slot.number):undefined,'aria-label':editor?t('airbase.slot',{name:baseName(base),slot:slot.number,item:slotName(slot)}):undefined},
             h('span',{className:'paa-airbase-slot-number'},slot.number),
             slot.item?h(EquipmentIcon,{item:slot.item}):h('span',{className:'paa-airbase-slot-empty','aria-hidden':true},'—'),
-            h('span',{className:'paa-airbase-slot-name',...(slot.item?V.equipmentTooltipProps(slot.item):{title:slotName(slot)})},slotName(slot)),
+            h('span',{className:'paa-airbase-slot-name',...(slot.item?V.equipmentTooltipProps(slot.item):{'data-tooltip':slotName(slot)})},slotName(slot)),
             slot.relocating?h('span',{className:'paa-airbase-slot-state',role:'status',
               'data-tooltip':t('转场时间取决于基地整备等级，最终状态以游戏数据为准')},relocationText(slot)):
               slot.count?h('span',{className:'paa-airbase-slot-count','aria-label':t('airbase.loaded',{count:slot.count})},slot.count):null)));
@@ -181,7 +182,7 @@ function strips(h,EquipmentIcon,view,{disabled,selected,onPreview,onPreviewEnd})
       const interactive=playable&&!disabled;
       return h('div',{key:base.id,role:'group',tabIndex:interactive?0:undefined,className:'paa-airbase-strip',
         'data-mode':base.modeLabel,'data-selected':playable&&selected===base.id||undefined,
-        'aria-label':detail,'data-tooltip':tooltip,'data-tooltip-fast':true,
+        'aria-label':detail,'data-tooltip':tooltip,
         onPointerEnter:interactive?()=>onPreview(base.id):undefined,
         onPointerLeave:interactive?()=>onPreviewEnd(base.id):undefined,
         onFocus:interactive?event=>{if(event.currentTarget.matches(':focus-visible'))onPreview(base.id);}:undefined,

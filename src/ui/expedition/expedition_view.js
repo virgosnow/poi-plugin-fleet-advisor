@@ -205,7 +205,7 @@ module.exports=React=>{
           ...rewardRows.map(r=>{const cell=outcome=>{const great=outcome==='great',value=basePreview?(great?r.great:r.success):(great?r.greatNet:r.net);
             const tooltip=(basePreview&&baseRows||income?.rows)?incomeTooltip(r,mission?.missionId,outcome,incomeUnit,master?.api_time,basePreview,income?.repair?.status==='reference'):null;
             return h('strong',{role:'cell',className:great?'paa-exp-resource-great':undefined,'data-negative':value<0,'data-zero':value===0,'data-missing':!Number.isFinite(value)},
-              h('span',{className:'paa-exp-income-value',tabIndex:tooltip?0:undefined,'data-tooltip':tooltip||undefined,'data-tooltip-size':tooltip?'large':undefined,'data-tooltip-fast':tooltip?'true':undefined},...incomeValue(value,incomeUnit,master?.api_time)));};
+              h('span',{className:'paa-exp-income-value',tabIndex:tooltip?0:undefined,'data-tooltip':tooltip||undefined,'data-tooltip-size':tooltip?'large':undefined},...incomeValue(value,incomeUnit,master?.api_time)));};
             return h('div',{className:'paa-exp-income-row',role:'row',key:r.name},h('span',{role:'rowheader'},resource(r.name)),showSuccess?cell('success'):null,showGreat?cell('great'):null);}),
           ...items.map((item,index)=>h('div',{className:'paa-exp-income-row paa-exp-item-row',role:'row',key:`item-${index}`,'data-great-only':item.greatOnly},
             h('span',{role:'rowheader'},resource(item.name,item.id)),

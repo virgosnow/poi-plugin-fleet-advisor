@@ -70,6 +70,7 @@ function trainingPortraitTooltip(master,ship,name){
 const rankText=rank=>`${rank}${t(['SS','S','A','B'].includes(rank)?'胜':'败')}`;
 const {listPracticeQuests:practiceTasks,countPracticeQuests}=require('../../domain/quests/practice_quests');
 module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
+  const Dropdown=require('../components/dropdown')(React);
   const h=React.createElement,EquipmentIcon=require('../components/equipment_icon')(React),ResourceIcon=require('../components/resource_icon')(React),badges=require('../components/mechanism_badges')(React),QuestSection=require('../components/quest_section')(React,{getController,subscribe}),ShipPicker=shipPicker(React),EquipmentPicker=equipmentPicker(React);
   const work=createUiWork(getController);
   const BadgeRow=require('../components/mechanism_badge_row')(React);
@@ -497,7 +498,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
           {key:'opponent',label:t('演习对手'),value:selected?.name||'—'},
           {key:'forecast',label:t('战况预测'),value:forecastSummary||'—'}],()=>changeQuestFocus(false),questsOpen),
         h('div',{className:'paa-wb-context-controls paa-practice-context'},
-        h('div',{className:'paa-practice-training',ref:trainingAnchor,onPointerMove:trainingHoverMove,onPointerLeave:trainingPicker.leave,
+        h('div',{className:'paa-practice-training',ref:trainingAnchor,onPointerEnter:trainingHoverMove,onPointerMove:trainingHoverMove,onPointerLeave:trainingPicker.leave,
           onClickCapture:event=>{if(trainingPicker.isHover()&&!event.target?.closest?.('.paa-practice-training-clear,.paa-practice-training-portrait'))trainingPicker.guardClick(event);},
           onKeyDown:e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeTraining();}},
           onBlur:e=>{const anchor=e.currentTarget;if(anchor.contains(e.relatedTarget))return;
@@ -508,20 +509,20 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             h('span',{className:'paa-practice-training-title'},h('span',{className:'paa-practice-training-title-label'},t('优先培养舰娘')),h('span',{className:'paa-area-chevron','aria-hidden':true})),
             trainingShipIds.length?h('span',{className:'paa-practice-training-portraits',ref:trainingFit.row,'data-compact':trainingFit.compact||undefined,'aria-label':trainingLabel},
               ...trainingShipIds.slice(0,trainingFit.visible).map((id,index)=>{const ship=store.info.ships[id];return shipPortrait(h,{name:selectedNames[index],...V.shipPortrait(store,ship),sparkled:shipPortrait.isSparkled(ship?.api_cond)},
-                {tag:'span',fallbackText:selectedNames[index],props:{className:'paa-practice-training-portrait',key:id,'data-tooltip':trainingPortraitTooltip(store.const.$ships[ship?.api_ship_id],ship,selectedNames[index]),'data-tooltip-fast':true,'data-tooltip-anchor-self':true},extra:[h('button',{type:'button',className:'paa-practice-training-remove',disabled,'aria-label':t('移除{name}',{name:selectedNames[index]}),
+                {tag:'span',fallbackText:selectedNames[index],props:{className:'paa-practice-training-portrait',key:id,'data-tooltip':trainingPortraitTooltip(store.const.$ships[ship?.api_ship_id],ship,selectedNames[index]),'data-tooltip-anchor-self':true},extra:[h('button',{type:'button',className:'paa-practice-training-remove',disabled,'aria-label':t('移除{name}',{name:selectedNames[index]}),
                   onClick:event=>{event.stopPropagation();setTrainingShipIds(previous=>previous.filter(shipId=>shipId!==id));}},'×')]});}),
               trainingShipIds.length>trainingFit.visible?h('span',{className:'paa-practice-training-more',key:'more','aria-hidden':true},`+${trainingShipIds.length-trainingFit.visible}`):null):
               h('span',{className:'paa-practice-training-empty-hint'},trainingLabel)),
           h('button',{type:'button',className:'paa-practice-training-clear',disabled:disabled||!trainingShipIds.length,'aria-label':t('清空优先培养舰娘'),
             onClick:event=>{event.stopPropagation();setTrainingShipIds([]);}},t('一键清空')),
           trainingOpen&&!disabled?h('section',{ref:trainingDialog,className:'paa-practice-training-panel',role:'dialog','aria-label':t('选择要培养的舰娘'),
-            onKeyDownCapture:trainingPicker.engageKeyboard,onPointerDownCapture:event=>{trainingPointerInside.current=true;trainingPicker.engageSelect(event);}},
+            onKeyDownCapture:trainingPicker.engageKeyboard,onPointerDownCapture:event=>{trainingPointerInside.current=true;trainingPicker.engagePointer(event);}},
             h('div',{className:'paa-mission-controls paa-practice-training-controls'},
               h('input',{type:'search',className:'paa-practice-training-search',value:trainingSearch,placeholder:t('舰名 / 舰种 / ID'),'aria-label':t('搜索舰娘'),
                 onPointerDown:()=>{editingTrainingSearch.current=true;},onCompositionStart:()=>{editingTrainingSearch.current=true;},
                 onBlur:()=>{editingTrainingSearch.current=false;},onChange:e=>{editingTrainingSearch.current=true;setTrainingSearch(e.target.value);}}),
-              h('select',{'aria-label':t('排序方式'),value:trainingSort,onChange:e=>setTrainingSort(e.target.value)},
-                ...[['level-asc','等级从低到高'],['level-desc','等级从高到低'],['remodel-exp','距改造经验由少到多'],['remodel-exp-desc','距改造经验由多到少'],['name','舰名排序']].map(([key,label])=>h('option',{key,value:key},t(label)))),
+              h(Dropdown,{'aria-label':t('排序方式'),value:trainingSort,onChange:setTrainingSort,
+                options:[['level-asc','等级从低到高'],['level-desc','等级从高到低'],['remodel-exp','距改造经验由少到多'],['remodel-exp-desc','距改造经验由多到少'],['name','舰名排序']].map(([key,label])=>[key,t(label)])}),
               h('div',{className:'paa-practice-training-checks'},
                 h('label',null,h('input',{type:'checkbox','aria-label':t('已锁定'),checked:trainingLock,onChange:e=>setTrainingLock(e.target.checked)}),t('已锁定')))),
             h('div',{className:'paa-practice-training-tabs',role:'group','aria-label':t('舰种筛选')},
@@ -531,7 +532,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             trainingShipIds.length>6?h('p',{className:'paa-practice-training-pool-note'},t('仅从已选舰娘中补全')):null,
             h(TrainingList,{rows:trainingMatches,selected:trainingSelected,store,graphs:trainingGraphs,listRef:trainingList,onChange:setTrainingShipIds,
               search:trainingSearch,type:trainingType,sort:trainingSort,lock:trainingLock})):null)),
-        h('section',{className:'paa-practice-block paa-practice-opponent-section','data-known':!!practice.known},h('div',{className:'paa-practice-opponent-header'},h('h3',{title:practice.known?t('舰队可能随时变化，显示最近同步的资料。'):undefined},t('演习对手')),
+        h('section',{className:'paa-practice-block paa-practice-opponent-section','data-known':!!practice.known},h('div',{className:'paa-practice-opponent-header'},h('h3',{'data-tooltip':practice.known?t('舰队可能随时变化，显示最近同步的资料。'):undefined},t('演习对手')),
           h('button',{type:'button',className:'paa-practice-opponent-clear',disabled:disabled||!selected,'aria-label':t('取消选择演习对手'),onClick:clearOpponent},t('取消选择'))),
         h('p',{className:'paa-muted paa-practice-cache-note'},t(practice.known?'舰队可能随时变化，显示最近同步的资料。':'等待游戏空闲后同步演习对手。')),
         h('div',{className:'paa-practice-opponent-layout','data-open':practice.known&&!!selected&&!!openOpponents[selected.id],'data-has-opponents':practice.known&&opponents.length>0},
@@ -549,7 +550,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             h('span',{className:'paa-practice-opponent-body'},
               h('span',{className:'paa-practice-opponent-heading'},h('strong',null,o.name||t('对手')),
                 h('small',null,o.admiralRank||t('军衔待同步')),h('small',null,`Lv.${o.level??'—'}`)),
-              h('small',{className:'paa-practice-opponent-comment',title:o.comment??undefined},o.comment==null?t('签名待同步'):o.comment||t('无签名'))),
+              h('small',{className:'paa-practice-opponent-comment','data-tooltip':o.comment??undefined},o.comment==null?t('签名待同步'):o.comment||t('无签名'))),
             h('span',{className:'paa-practice-rank','data-outcome':rank?(win?'win':'loss'):undefined,'aria-hidden':true},
               rank?h('span',null,t(win?'胜利':'败北')):null,rank?h('strong',null,rank):null)),
             visualSelected&&open?null:h('button',{type:'button',className:'paa-practice-opponent-toggle',disabled,'aria-expanded':open,'aria-controls':detailId,

@@ -15,14 +15,14 @@ function queryFor(filters){
   if(match)query.match=match;
   return query;
 }
-function filtersForm(h,filters,setFilters,apply,checking){
+function filtersForm(h,Dropdown,DatePicker,filters,setFilters,apply,checking){
   const invalid=!!(filters.from&&filters.to&&filters.to<filters.from);
   const field=(key,options)=>{
-    const props={'aria-label':t(key),value:filters[key],onChange:event=>setFilters({...filters,[key]:event.target.value})};
-    return h('label',{key},t(key),options?
-      h('select',{...props,disabled:key==='rank'&&checking},h('option',{value:''},t('all')),
-        ...options.map(v=>h('option',{key:v,value:v},key==='rank'?v:t(v)))):
-      h('input',{...props,...key==='area'?{type:'text',maxLength:12,placeholder:'5-5'}:{type:'date'}}));
+    const props={'aria-label':t(key),value:filters[key],onChange:value=>setFilters({...filters,[key]:value})};
+    return h('div',{key,className:'paa-battle-field'},t(key),options?
+      h(Dropdown,{...props,disabled:key==='rank'&&checking,options:[['',t('all')],...options.map(v=>[v,key==='rank'?v:t(v)])]}):
+      key==='area'?h('input',{...props,type:'text',maxLength:12,placeholder:'5-5',onChange:e=>props.onChange(e.target.value)}):
+        h(DatePicker,props));
   };
   return h('form',{className:'paa-battle-filters',onSubmit:e=>{e.preventDefault();if(!invalid)apply(filters);}},
     field('from'),field('to'),field('area'),field('mode',['sortie','practice']),field('rank',['S','A','B','C','D','E']),
@@ -41,6 +41,7 @@ function summary(h,row,expanded,onClick){
     h('b',{'data-rank':row.rank},row.rank||'—'));
 }
 module.exports=function createBattleHistory(React,{getController,getStore}){
+  const Dropdown=require('../components/dropdown')(React),DatePicker=require('./date_picker')(React);
   const h=React.createElement,work=createUiWork(getController);
   return function BattleHistory({active}){
     const [filters,setFilters]=React.useState(empty),[query,setQuery]=React.useState(()=>queryFor(empty));
@@ -116,7 +117,7 @@ module.exports=function createBattleHistory(React,{getController,getStore}){
           button('cancel',()=>requestImport(false)),button('confirm',runImport)):null,
         notice&&!notice.pending?h('p',{className:notice.error||notice.failed?'paa-error':'paa-muted',role:'status'},
           notice.busy?t('busy'):[notice.error&&t('importError'),notice.added!=null&&t('imported',notice)].filter(Boolean).join(' ')):null,
-        filtersForm(h,filters,setFilters,value=>setQuery(queryFor(value)),checking)),
+        filtersForm(h,Dropdown,DatePicker,filters,setFilters,value=>setQuery(queryFor(value)),checking)),
       data?.full||data?.error?h('p',{role:'alert',className:'paa-error'},t(data.full?'full':'failed')):null,
       missing?(data?.full||data?.error?null:h('p',{className:'paa-battle-empty',role:'status'},t(data?.busy?'busy':data?.pending?'pending':'loading'))):
       h('div',{className:'paa-card paa-battle-results'},checking?validation(h,data):
