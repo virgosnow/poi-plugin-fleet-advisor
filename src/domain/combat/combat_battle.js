@@ -340,11 +340,11 @@ function attackPhase(actor,other,hp,phase){
 }
 // Keep defender order and the exact RNG draw, without allocating a ship
 // wrapper for every possible target on every turn.
-function pickTarget(actor,other,hp,phase,rng){
+function pickTarget(actor,other,hp,phase,rng,indices){
   const surface=phase==='shelling'||phase==='night';
   const asw=phase==='openingAsw'||phase==='asw'||phase==='nightAsw'||
     surface&&attackPhase(actor,other,hp,phase)!==phase;
-  const indices=[];
+  let count=0;
   for(let i=0;i<other.length;i++){
     const ship=other[i];
     if(!(hp[i]>0)||!!ship.submarine!==asw)continue;
@@ -352,10 +352,10 @@ function pickTarget(actor,other,hp,phase,rng){
       if(actor.side!=='own'||!surface&&phase!=='air')continue;
       if(surface&&actor.ground?.[i]?.[phase==='night'?'night':'day']?.eligible===false)continue;
     }
-    indices.push(i);
+    indices[count++]=i;
   }
-  if(!indices.length)return null;
-  const i=pick(indices,rng);
+  if(!count)return null;
+  const i=indices[Math.min(count-1,Math.floor(rng()*count))];
   return {s:other[i],i};
 }
 // Roll a discrete current-HP index before flooring the combined damage.
@@ -478,6 +478,9 @@ function scenarioPlan(prepared){
     return {list,hasEnemy:list.length>ownCount};
   }
   return {
+    waves:prepared.landBase?.waves?.length&&prepared.landBase.waves.every(w=>Array.isArray(w.slots))?
+      enemyPlanes.indexedWaves(prepared.landBase.waves):null,
+    noEnemySubs:!foes.some(foe=>foe.submarine),
     air:launches(prepared.ownAir,prepared.enemyAir),
     air2:prepared.kind==='aerialCombat'?launches(prepared.ownAirSecond||prepared.ownAir,prepared.enemyAir):null,
     jet:prepared.ownJet?launches(prepared.ownJet,[]):null,
@@ -533,9 +536,14 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
       enemy:practiceNightContact.activate(surviving(contact.enemy,ehp),state,'enemy',rng)};
   };
   let barrageMask=0;
+  // The selected index is copied before the next attack. Reuse only
+  // scratch storage, not validity or live HP from the previous shot.
+  const targetIndices=[];
   const fire=(attacker,attackerHp,defenders,defenderHp,phase,formation,power,record,selectionHp=defenderHp,spotting)=>{
     if(!canAct(attacker,attackerHp,phase))return;
-    const target=pickTarget(attacker,defenders,selectionHp,phase,rng);
+    // No submarine means no target or RNG draw for opening ASW.
+    if(phase==='openingAsw'&&plan.noEnemySubs&&attacker.side==='own')return;
+    const target=pickTarget(attacker,defenders,selectionHp,phase,rng,targetIndices);
     if(!target)return;
     // Aircraft-to-installation damage is not yet modelled. Count this as a
     // wasted launch rather than retargeting a surface ship or fabricating
@@ -736,7 +744,7 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
     if(prepared.ownJet){stage='jet';air(plan.jet);}
     if(prepared.landBase?.waves?.length){
       const enemySlots=prepared.ownJet?prepared.landBase.enemySlots?.filter(slot=>ehp[slot.shipIndex]>0):prepared.landBase.enemySlots;
-      const result=landBase.simulateWaves(prepared.landBase.waves,prepared.landBase.enemyAirPower,enemy,ehp,rng,
+      const result=landBase.simulateWaves(plan.waves??prepared.landBase.waves,prepared.landBase.enemyAirPower,enemy,ehp,rng,
         {hitDamage,applyDamage,trace,state:landBaseState,enemySlots,antiAir:prepared.landBase.antiAir,
           referenceCritical:prepared.hitModel==='route',combined:prepared.combined,
           balloonMultiplier:prepared.balloon?.status==='active'?prepared.balloon.multiplier:1});
@@ -749,8 +757,12 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
     // Own air power is the same midpoint reference used elsewhere for route
     // attrition; missing per-slot data leaves the state unknown, never zero.
     if(prepared.kind==='battle'&&prepared.enemyDay?.slots&&Number.isFinite(prepared.enemyDay.ownAir)){
-      const slots=prepared.enemyDay.slots.filter(slot=>ehp[slot.shipIndex]>0).map(slot=>({...slot,
-        count:enemyPlaneSlots.get(`${slot.shipIndex}:${slot.slotIndex}`)??slot.count}));
+      const slots=[];
+      for(const slot of prepared.enemyDay.slots){
+        if(!(ehp[slot.shipIndex]>0))continue;
+        const count=enemyPlaneSlots.size?enemyPlaneSlots.get(`${slot.shipIndex}:${slot.slotIndex}`):undefined;
+        slots.push(count==null||count===slot.count?slot:{...slot,count});
+      }
       const theirAir=enemyPlanes.power(slots,false),ours=prepared.enemyDay.ownAir;
       if(theirAir>0)enemyDayState=ours>=theirAir*3?'supremacy':ours>=theirAir*1.5?'superiority':
         ours>theirAir*2/3?'parity':ours>theirAir/3?'disadvantage':'loss';
@@ -769,8 +781,18 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
     stage='air';air(plan.air);if(prepared.kind==='aerialCombat'){stage='air2';air(plan.air2);}
     if(prepared.kind!=='aerialRaid'&&prepared.kind!=='aerialCombat'){
       stage='openingAsw';
-      const escortOnly=hp=>hp.map((v,i)=>i>=prepared.mainCount?v:0);
-      const mainOnly=hp=>hp.map((v,i)=>i<prepared.mainCount?v:0);
+      // Target masks are consumed synchronously by fire(). Refresh the active
+      // half after each hit, including successive special attacks. Simultaneous
+      // torpedoes still take their own snapshots of the unmasked fleet.
+      const mask=prepared.combined?new Array(enemy.length).fill(0):null;
+      const escortOnly=hp=>{
+        for(let i=prepared.mainCount;i<hp.length;i++)mask[i]=hp[i];
+        return mask;
+      };
+      const mainOnly=hp=>{
+        for(let i=0;i<prepared.mainCount;i++)mask[i]=hp[i];
+        return mask;
+      };
       // Opening ASW attacks occur in range order, not fleet slot order.
       const openingOrder=shuffleRanges(plan.own,rng);
       for(const {i} of openingOrder){
@@ -803,6 +825,7 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
         const beforeOwn=ohp.slice(),beforeEnemy=ehp.slice();
         for(let i=0;i<own.length;i++)fire(own[i],beforeOwn[i],enemy,ehp,'torpedo',prepared.ownFormation,undefined,undefined,beforeEnemy);
         for(let i=prepared.mainCount;i<enemy.length;i++)fire(enemy[i],beforeEnemy[i],own,ohp,'torpedo',prepared.enemyFormation,undefined,i,beforeOwn);
+        mask.fill(0);
         shell(mainOrder,mainOnly,'mainShell');
         if(plan.secondRound){
           stage='secondShell';
@@ -815,6 +838,7 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
           followupNight=ehp.some(hp=>hp>0);
           nightTarget=combinedNightTarget(prepared.enemyMain,prepared.enemyEscort,
             ehp.slice(0,prepared.mainCount),ehp.slice(prepared.mainCount));
+          mask.fill(0);
           const select=nightTarget==='main'?mainOnly:escortOnly;
           const start=nightTarget==='main'?0:prepared.mainCount;
           const size=nightTarget==='main'?prepared.mainCount:enemy.length-prepared.mainCount;

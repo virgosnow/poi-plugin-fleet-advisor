@@ -135,9 +135,18 @@ function attackSurvivors(count,state,profiles){
   }
   return [...weights];
 }
+// Compile squadron slot identity once per trial series. Combat keeps string
+// keys across nodes, while path-only estimates can use dense local indices.
+function indexedWaves(waves,index){
+  return waves.map(wave=>({...wave,slots:wave.slots.map(slot=>{
+    const key=`${wave.rid}:${slot.slotId}:${slot.itemId}`;
+    if(index&&!index.has(key))index.set(key,index.size);
+    return {...slot,countKey:index?index.get(key):key};
+  })}));
+}
 function basePower(wave,counts){
   let total=0;
-  for(const slot of wave.slots){const count=counts.get(`${wave.rid}:${slot.slotId}:${slot.itemId}`)??slot.count;
+  for(const slot of wave.slots){const count=(Array.isArray(counts)?counts[slot.countKey]:counts.get(slot.countKey??`${wave.rid}:${slot.slotId}:${slot.itemId}`))??slot.count;
     if(count>0&&(TYPES.has(slot.type)||RECON.has(slot.type)||[47,48,53].includes(slot.type)))
       total+=Math.floor(slot.aa*Math.sqrt(count)+(slot.proficiency[0]+slot.proficiency[1])/2);
   }
@@ -166,19 +175,22 @@ function simulatePath(nodes,wavesByNode,alternativesByNode,{samples=1024}={}){
   // trials when a node has several variants.
   const variants=Math.max(1,...nodes.filter(node=>wavesByNode.get(node.id)?.length)
     .map(node=>alternativesByNode.get(node.id)?.length||0));
+  const index=new Map();
+  const visits=nodes.filter(node=>wavesByNode.get(node.id)?.length).map(node=>({
+    node,waves:indexedWaves(wavesByNode.get(node.id),index),variants:alternativesByNode.get(node.id)
+  }));
+  const start=new Array(index.size),last=new Array(index.size);
   for(let sample=0;sample<samples*variants;sample++){
-    const counts=new Map();
-    for(const node of nodes){
-      const waves=wavesByNode.get(node.id);if(!waves?.length)continue;
-      const variants=alternativesByNode.get(node.id);if(!variants?.length)return null;
+    start.fill(undefined);last.fill(undefined);
+    for(const {node,waves,variants} of visits){
+      if(!variants?.length)return null;
       const enemy=variants[sample%variants.length].map(slot=>({...slot}));
-      const start=new Map(counts),last=new Map();
       for(const wave of waves){
-        if(node.pureSubmarines&&!wave.slots.some(slot=>ASW.has(slot.type)&&slot.asw>=7&&(start.get(`${wave.rid}:${slot.slotId}:${slot.itemId}`)??slot.count)>0))continue;
+        if(node.pureSubmarines&&!wave.slots.some(slot=>ASW.has(slot.type)&&slot.asw>=7&&(start[slot.countKey]??slot.count)>0))continue;
         const z=resolveWave(wave,start,enemy,power(enemy,true),random);
-        for(const slot of wave.slots){const key=`${wave.rid}:${slot.slotId}:${slot.itemId}`;
-          const before=start.get(key)??slot.count;
-          if(RECON.has(slot.type)||slot.type===25||slot.type===26){last.set(key,before);continue;}
+        for(const slot of wave.slots){
+          const key=slot.countKey,before=start[key]??slot.count;
+          if(RECON.has(slot.type)||slot.type===25||slot.type===26){last[key]=before;continue;}
           const down=z?Math.floor(before*z*(3+4*random())/120):0,remaining=Math.max(0,before-down);
           let after=remaining;
           // Base bombers can additionally be intercepted by ordinary fleet AA.
@@ -187,10 +199,12 @@ function simulatePath(nodes,wavesByNode,alternativesByNode,{samples=1024}={}){
             if(random()<.5)after-=proportionalLoss(remaining,profile);
             if(random()<.5)after-=fixedLoss(profile);
           }
-          last.set(key,Math.max(0,after));
+          last[key]=Math.max(0,after);
         }
       }
-      for(const [key,count] of last)counts.set(key,count);
+      // Concentrated waves share departure counts. Only the last loss
+      // carries to later nodes, including zero remaining aircraft.
+      for(let k=0;k<last.length;k++)start[k]=last[k];
       const groups=outputs.get(node.id),key=sample%variants.length;
       if(!groups.has(key))groups.set(key,[]);
       groups.get(key).push(power(enemy,false));
@@ -201,5 +215,5 @@ function simulatePath(nodes,wavesByNode,alternativesByNode,{samples=1024}={}){
   return new Map([...outputs].map(([id,groups])=>{const ranges=[...groups.values()];return [id,
     {min:Math.min(...ranges.map(values=>percentile(values,.05))),max:Math.max(...ranges.map(values=>percentile(values,.95)))}];}));
 }
-module.exports={builtinEquipmentIndex,equipmentIndex,formationSlots,formationAir,alternatives,simulatePath,power,stateFor,resolveWave,
+module.exports={indexedWaves,builtinEquipmentIndex,equipmentIndex,formationSlots,formationAir,alternatives,simulatePath,power,stateFor,resolveWave,
   proportionalLoss,fixedLoss,attackSurvivors};

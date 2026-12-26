@@ -67,3 +67,19 @@ test('live equipment updates and name collisions are not silently replaced with 
   item.api_tyku=null;assert.equal(read(),null);item.api_tyku=0;assert.equal(read(),0);
   item.api_name='unknown';assert.equal(read(),null);assert.equal(formationAir(scout).landBaseAirPower,2);
 });
+
+test('indexed wave counts preserve the reference percentiles across split and concentrated waves',()=>{
+  const {simulatePath}=require('../../../src/domain/combat/enemy_land_air');
+  const waves=[1,2].map(rid=>({rid,reconMultiplier:1,slots:[
+    {slotId:1,itemId:rid,count:18,type:47,aa:4,proficiency:[0,3]},
+    {slotId:2,itemId:rid+10,count:18,type:48,aa:10,proficiency:[5,7]}]}));
+  const antiAir={status:'known',profiles:[{weighted:180,combinedFactor:1,defense:22}]};
+  const nodes=['A','B','C'].map(id=>({id,antiAir}));
+  const formations=new Map(nodes.map(({id})=>[id,[
+    [{type:6,count:28,aa:12},{type:6,count:12,aa:8}],[{type:6,count:32,aa:10}]]]));
+  const targets=new Map([['A',[waves[0]]],['B',[waves[1],waves[1]]],['C',waves]]);
+  const before=structuredClone([targets,formations]);
+  assert.deepEqual([...simulatePath(nodes,targets,formations)],[
+    ['A',{min:38,max:87}],['B',{min:26,max:77}],['C',{min:30,max:83}]]);
+  assert.deepEqual([targets,formations],before);
+});

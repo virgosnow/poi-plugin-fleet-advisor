@@ -153,8 +153,8 @@ function prepare(store,bases,{area,nodeId,nodeKind,enemyAirPower}={}){
 const {stateFor,resolveWave}=enemyModel;
 function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace,state,enemySlots,antiAir,referenceCritical=false,combined=foes.length>6,balloonMultiplier=1}={}){
   if(!waves?.length||!finite(enemyPower))return {enemyPower,remainingRatio:1};
-  const counts=state?.counts||(state?(state.counts={}):{}),initial=new Map(),losses=new Map();
-  const baseKey=(wave,slot)=>`${wave.rid}:${slot.slotId}:${slot.itemId}`;
+  const counts=state?.counts||(state?(state.counts={}):{}),initial=new Map();
+  const baseKey=(wave,slot)=>slot.countKey??`${wave.rid}:${slot.slotId}:${slot.itemId}`;
   for(const wave of waves)for(const slot of wave.slots){
     const key=baseKey(wave,slot);if(!initial.has(key))initial.set(key,Number.isInteger(counts[key])?counts[key]:slot.count);
   }
@@ -196,12 +196,11 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
         if(rng()<.5)down+=enemyModel.fixedLoss(defender);
         aircraft=Math.max(0,aircraft-down);
       }
-      const loss=count-aircraft;
       // Concentrated waves at this node both depart with the aircraft count
       // from before the first wave. Only the last wave's losses persist after
       // the node; first-wave losses are restored between the two attacks.
       // Dispersed waves run at different nodes and carry counts via state.
-      losses.set(key,loss);
+      counts[key]=aircraft;
       if(!aircraft)continue;
       const canAsw=aswAttack.has(slot.type)&&finite(slot.asw)&&slot.asw>=7;
       const targets=canAsw&&submarines.length?submarines:surfaceAttack.has(slot.type)?surface:null;
@@ -225,7 +224,6 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
       hp[target.i]=applyDamage(target.foe,hp[target.i],damage,rng);
     }
   }
-  for(const [key,loss] of losses)counts[key]=Math.max(0,initial.get(key)-loss);
   const afterAttack=enemy?.filter(slot=>[7,8,11].includes(slot.type)).reduce((sum,slot)=>sum+slot.count,0);
   return {enemyPower,enemySlots:enemy,remainingRatio:enemy&&originalAttack>0?afterAttack/originalAttack:
     original>0?Math.max(0,Math.min(1,(enemyPower/original)**2)):1};
