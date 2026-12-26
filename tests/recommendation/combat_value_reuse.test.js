@@ -56,7 +56,7 @@ test('auxiliary orders match per-instance scores for stars, expansion, roles and
       const expected=items.filter(i=>canEquip(store,1,i.id,slot)&&(!i.sourceShipId||acceptsOtherSlot(store,1,i.id,slot))&&
         (!oneOne||i.master.api_houg>0||i.master.api_houm>0))
         .map(i=>({i,score:value.equipmentValue(store,entry,i,slot,options)})).filter(r=>r.score>0)
-        .sort((a,b)=>b.score-a.score||a.i.id-b.i.id).map(r=>r.i);
+        .sort((a,b)=>b.score-a.score||store.info.equips[b.i.id].api_level-store.info.equips[a.i.id].api_level||a.i.id-b.i.id).map(r=>r.i);
       assert.deepEqual(value.rankEquipment(store,entry,items,slot,options),expected);
     }
   });

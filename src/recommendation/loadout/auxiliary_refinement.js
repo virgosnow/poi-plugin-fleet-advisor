@@ -5,10 +5,60 @@ const {fleetAntiAir}=require('../../domain/combat/anti_air_cutin');
 const night=require('../../domain/combat/night_cutin');
 const {fleetSpecialAttacks}=require('../../domain/combat/special_attacks');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
+const {snapshotMemo}=require('../../domain/fleet/equipment_planner');
 const {memoLoadout,referenceKey}=require('./search_memo');
 const perf=require('../../shared/performance_trace');
 const AUX=new Set([12,13,21,27,36,39,93]),RADAR=new Set([12,13,93]);
 const role=t=>RADAR.has(t)?'radar':t;
+// A finalist can free an improved copy on one hull after another hull has
+// already filled its slots. Upgrade only from this fleet's permitted stock,
+// before scoring and simulating the new outfit. Never displace a used copy.
+function upgradeAuxiliaryCopies(store,scheme,inventory,heldSlots=[]){
+  const level=id=>Number(store.info.equips[id]?.api_level||0);
+  const improved=snapshotMemo(store,'auxiliary.improved',inventory,()=>{
+    const groups=new Map();
+    for(const item of inventory){
+      if(!AUX.has(Number(item.master.api_type[2]))||!level(item.id))continue;
+      const key=item.master.api_id;
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(item);
+    }
+    for(const items of groups.values())items.sort((a,b)=>value.preferImproved(store,a,b));
+    return groups;
+  });
+  if(!improved.size)return scheme;
+  const holds=new Map(heldSlots.filter(Boolean).map(s=>[s.id,s.keep||{}]));
+  const used=new Set(),positions=[];
+  for(const entry of scheme.ships){
+    const keep=holds.get(entry.id);
+    for(const [index,id] of entry.slots.concat(entry.ex??store.info.ships[entry.id].api_slot_ex).entries()){
+      if(!(id>0))continue;
+      used.add(id);
+      const slot=index===entry.slots.length?'ex':index;
+      const copies=improved.get(store.info.equips[id]?.api_slotitem_id);
+      if(!keep?.[slot]&&copies&&level(copies[0].id)>level(id))positions.push({entry,slot,id,copies});
+    }
+  }
+  const changes=new Map();
+  for(const {entry,slot,id,copies} of positions.sort((a,b)=>level(a.id)-level(b.id))){
+    const next=copies.find(i=>{
+      if(used.has(i.id)||level(i.id)<=level(id))return false;
+      try{return canEquip(store,entry.id,i.id,slot)&&(!i.sourceShipId||i.sourceShipId===entry.id||acceptsOtherSlot(store,entry.id,i.id,slot));}
+      catch(_){return false;}
+    });
+    if(!next)continue;
+    used.add(next.id);
+    if(!changes.has(entry))changes.set(entry,{...entry,slots:entry.slots.slice()});
+    if(slot==='ex')changes.get(entry).ex=next.id;else changes.get(entry).slots[slot]=next.id;
+  }
+  return changes.size?{...scheme,ships:scheme.ships.map(e=>changes.get(e)||e)}:scheme;
+}
+function refineAuxiliaryCopies(store,row,inventory,heldSlots,option,bases,check){
+  const upgraded=upgradeAuxiliaryCopies(store,row.scheme,inventory,heldSlots);
+  if(upgraded===row.scheme)return row;
+  const next=check(upgraded);
+  return next&&require('../../application/joint_fitting_comparison').preservesRouting(row,next,option,bases)?next:row;
+}
 function auxiliaryVariants(store,scheme,inventory,{profile,heldSlots=[],limit=6}={}){
   return memoLoadout(store,inventory,'auxiliary',[scheme,referenceKey(store,profile),heldSlots,limit],()=>{
     const timing=perf.begin('loadout.auxiliary');
@@ -26,7 +76,17 @@ function propose(store,scheme,inventory,profile,heldSlots,limit){
   const allIds=scheme.ships.flatMap(e=>[...e.slots,e.ex]).filter(id=>id>0),baseAa=value.antiAirScore(store,scheme,profile).value;
   const spareRadar=allIds.filter(id=>RADAR.has(type(id))).length>1;
   const stock=new Map(inventory.map(i=>[i.id,i]));
-  const merit=e=>{const p=value.plannedStats(store,e);return p.firePower*30+p.torpedo*16+p.armor*9+p.antiAir*3*air;};
+  // Panel stats omit improvement power. Only auxiliary positions can change
+  // here, so the other items cancel when comparing a trial with its source.
+  const merit=e=>{
+    const p=value.plannedStats(store,e);
+    let score=p.firePower*30+p.torpedo*16+p.armor*9+p.antiAir*3*air;
+    for(const id of e.slots.concat(e.ex)){
+      const item=stock.get(id);
+      if(item&&AUX.has(type(id)))score+=value.improvementScore(store,item,14,16);
+    }
+    return score;
+  };
   const candidates=[];
   for(const entry of scheme.ships){
     if(store.info.ships[entry.id].api_slot_ex===0)continue;
@@ -72,7 +132,9 @@ function propose(store,scheme,inventory,profile,heldSlots,limit){
     for(const k of positions){
       const roles=new Map(),effects=new Set();
       const choices=value.rankEquipment(store,entry,pool,k,{air,los,auxiliary:true}).filter(i=>{
-        const key=JSON.stringify([i.master.api_id,store.info.equips[i.id]?.api_level]);
+        // Compare gear models, not multiple rolls for weaker spare copies.
+        // Keep an equipped copy separate so it can move between slots.
+        const key=JSON.stringify([i.master.api_id,mutable.has(i.id)]);
         if(effects.has(key))return false;effects.add(key);
         const r=role(Number(i.master.api_type[2])),n=roles.get(r)||0;if(n>=2)return false;roles.set(r,n+1);return true;
       });
@@ -123,4 +185,4 @@ function carrierBulges(store,scheme,inventory,heldSlots=[]){
   });
   return changed?{...scheme,ships}:null;
 }
-module.exports={auxiliaryVariants,carrierBulges};
+module.exports={auxiliaryVariants,carrierBulges,refineAuxiliaryCopies};

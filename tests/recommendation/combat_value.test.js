@@ -291,3 +291,104 @@ test('auxiliary refinement leaves protected combat roles and manual empty slots 
     }
   }
 });
+
+test('2-2 expansion lookouts use the best permitted improvement without duplicating or borrowing stock',()=>{
+  const store=combatFixture('夕立改二',144);
+  const {equipmentForFleet}=require('../../src/recommendation/loadout/equipment_borrowing');
+  store.const.$ships[144].api_ctype=10;
+  store.info.ships[1].api_slot_ex=401;
+  store.info.ships[2].api_slot_ex=403;
+  store.info.equips[402].api_level=9;
+  store.info.equips[403].api_level=10;
+  const input={fleet:1,ships:[outfit(store)]};
+  const lock={...input.ships[0],keep:{0:true,1:true,2:true,3:true}};
+  const fit=(borrowIdleShips,hold=false)=>{
+    const heldSlots=[{...lock,keep:{...lock.keep,ex:hold}}];
+    const inventory=equipmentForFleet(availableEquipment(store),input.ships,{borrowIdleShips,borrowFleetShips:false});
+    return completeCombatLoadout(store,emptyLoadout(store,input,heldSlots),inventory,{area:'2-2',heldSlots}).ships[0];
+  };
+  store.info.fleets.forEach(f=>{f.api_ship=f.api_ship.filter(id=>id!==2);});
+  withEquipmentIndexCache(store,()=>{
+    assert.equal(fit(false).ex,402);
+    assert.equal(fit(true).ex,403);
+    assert.equal(fit(false,true).ex,401);
+    assert.equal(fit(false).ex,402);
+  });
+  assert.equal(store.info.ships[1].api_slot_ex,401);
+  assert.equal(store.info.ships[2].api_slot_ex,403);
+});
+
+test('combat ranking uses day and night improvement power in addition to equipment bonuses',()=>{
+  const store=combatFixture(),entry=outfit(store);
+  const make=id=>({id,master:store.const.$equips[store.info.equips[id].api_slotitem_id]});
+  for(const [base,upgraded,slot,expected] of [[401,402,'ex',9],[301,302,'ex',6],[101,102,0,9]]){
+    store.info.equips[upgraded].api_level=9;
+    const options={auxiliary:slot==='ex',dayFit:false};
+    const score=id=>value.equipmentValue(store,entry,make(id),slot,options);
+    assert(Math.abs(score(upgraded)-score(base)-expected)<1e-8);
+    assert.equal(value.rankEquipment(store,entry,[make(base),make(upgraded)],slot,options)[0].id,upgraded);
+  }
+  const gun=make(111);delete store.info.equips[111].api_level;
+  assert.equal(value.improvementScore(store,gun),0);
+});
+
+test('equal scores prefer improved copies then lower IDs, including cached ranks',()=>{
+  const store=combatFixture(),entry=outfit(store);
+  const items=[116,104,115].map(id=>({id,master:store.const.$equips[240]}));
+  store.info.equips[115].api_level=store.info.equips[116].api_level=4;
+  const rank=()=>value.rankEquipment(store,entry,items,2,{auxiliary:true}).map(item=>item.id);
+  withEquipmentIndexCache(store,()=>{
+    assert.deepEqual(rank(),[115,116,104]);
+    assert.deepEqual(rank(),[115,116,104]);
+  });
+});
+
+test('finalist reuses a released improved copy before simulation, respecting locks and available stock',()=>{
+  const {refineAuxiliaryCopies}=require('../../src/recommendation/loadout/auxiliary_refinement');
+  const store=combatFixture(),inventory=availableEquipment(store);
+  store.info.equips[402].api_level=9;
+  store.info.equips[403].api_level=10;
+  const ships=[{...outfit(store),ex:401},{id:2,slots:[402],ex:403}];
+  const refine=(row,stock=inventory,locks=[],check=scheme=>({scheme}))=>
+    refineAuxiliaryCopies(store,row,stock,locks,null,null,check);
+  withEquipmentIndexCache(store,()=>{
+    const full={scheme:{fleet:1,ships}};
+    assert.equal(refine(full),full);
+    const released={scheme:{fleet:1,ships:[ships[0],{...ships[1],slots:[111]}]}};
+    assert.equal(refine(released,inventory,[{id:1,keep:{ex:true}}]),released);
+    assert.equal(refine(released,inventory.filter(i=>i.id!==402)),released);
+    assert.equal(refine(released,inventory,[],()=>null),released);
+    const improved=refine(released);
+    assert.deepEqual(improved.scheme.ships.map(s=>s.ex),[402,403]);
+    assert.equal(released.scheme.ships[0].ex,401);
+    assert.equal(refine(improved),improved);
+  });
+});
+
+test('expansion radar alternatives retain only the best spare copy of each legal lookout',()=>{
+  const store=combatFixture('夕立改二',144);
+  store.info.equips[402].api_level=9;
+  store.info.equips[403].api_level=10;
+  const ships=[{id:1,slots:[101,102,111,112],ex:105},{id:2,slots:[103],ex:403}];
+  const inventory=availableEquipment(store);
+  const options={profile:airProfile,heldSlots:[{...ships[1],keep:{0:true,ex:true}}]};
+  const variants=auxiliaryVariants(store,{fleet:1,ships},inventory,options);
+  assert.deepEqual(variants.map(v=>v.scheme.ships[0].ex),[402]);
+});
+
+test('2-2 two destroyers share a single improved lookout and refinement can upgrade an existing plain copy',()=>{
+  const store=combatFixture('夕立改二',144);
+  store.const.$ships[195]={...store.const.$ships[144],api_id:195,api_name:'綾波改二'};
+  store.info.ships[2]={...store.info.ships[1],api_id:2,api_ship_id:195,api_slot:[111,112,114,116],api_slot_ex:403};
+  store.info.ships[1].api_slot_ex=401;
+  store.info.equips[402].api_level=9;
+  const ships=[1,2].map(id=>({id,slots:store.info.ships[id].api_slot.slice(),ex:store.info.ships[id].api_slot_ex}));
+  const heldSlots=ships.map(e=>({...e,keep:{0:true,1:true,2:true,3:true}}));
+  const scheme={fleet:1,ships},inventory=availableEquipment(store).filter(item=>[401,402,403,103,104,114,116].includes(item.id));
+  const fitted=completeCombatLoadout(store,emptyLoadout(store,scheme,heldSlots),inventory,{area:'2-2',heldSlots});
+  assert.equal(fitted.ships.filter(s=>s.ex===402).length,1);
+  assert.deepEqual(fitted.ships.map(s=>s.slots),ships.map(s=>s.slots));
+  const proposals=auxiliaryVariants(store,scheme,inventory,{profile:airProfile,heldSlots});
+  assert(proposals.length);
+  for(const {scheme:trial} of proposals)assert.equal(trial.ships.filter(s=>s.ex===402).length,1);
+});

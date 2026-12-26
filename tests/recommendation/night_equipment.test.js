@@ -233,3 +233,12 @@ test('5-3 route recommendations retain night gear and route-specific ammunition'
   const scarce=recommendNormalFleet(store,{area:'5-3',routeKey:'D>G>I>O>K>E>Q',}).recommendations[0];
   assert(scarce);assert(scarce.scores.nightSupport.warnings.length>=2);
 });
+
+test('night-only fitting prefers an improved lookout once and preserves an explicitly empty slot',()=>{
+  const {store,scheme,inventory}=fixture();
+  store.info.equips[508]={api_slotitem_id:503,api_level:9};
+  const next=nightLoadout(store,scheme,inventory(),{heldSlots:[{id:1,keep:{ex:true}}]});
+  assert.equal(next.ships[0].ex??-1,-1);
+  assert.equal(next.ships[1].ex,508);
+  assert.equal(next.ships.filter(e=>e.ex===508).length,1);
+});

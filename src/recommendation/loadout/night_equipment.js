@@ -2,7 +2,7 @@
 const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 const {surfaceModes}=require('../../domain/combat/night_cutin');
-const {targetFor}=require('./combat_value');
+const {targetFor,preferImproved}=require('./combat_value');
 const mainGun=type=>[1,2,3,38].includes(type);
 const gun=type=>mainGun(type)||type===4;
 const slotsOf=(store,entry)=>entry.slots||(store.info.ships[entry.id].api_slot||[])
@@ -106,7 +106,7 @@ function nightLoadout(store,scheme,inventory,{normalizeGuns=false,nightBattles=1
     }
     if(gunCount(store,entry)>=2)continue;
     const weapons=inventory.filter(item=>[1,2,3].includes(Number(item.master.api_type[2])))
-      .sort((a,b)=>Number(b.master.api_houg||0)-Number(a.master.api_houg||0)||a.id-b.id);
+      .sort((a,b)=>Number(b.master.api_houg||0)-Number(a.master.api_houg||0)||preferImproved(store,a,b));
     while(gunCount(store,entry)<2){
       let fitted=false;
       const positions=entry.slots.map((id,slot)=>({id,slot}))
@@ -122,7 +122,7 @@ function nightLoadout(store,scheme,inventory,{normalizeGuns=false,nightBattles=1
   const fitOne=(predicate,aircraft=false,eligible=()=>true)=>{
     const choices=inventory.filter(item=>predicate(item.master)).sort((a,b)=>
       Number(b.master.api_houm||0)-Number(a.master.api_houm||0)||
-      Number(b.master.api_saku||0)-Number(a.master.api_saku||0)||a.id-b.id);
+      Number(b.master.api_saku||0)-Number(a.master.api_saku||0)||preferImproved(store,a,b));
     const positions=entries.flatMap(entry=>entry.slots.map((id,slot)=>({entry,id,slot})))
       .filter(p=>expendable(p.entry,p.slot))
       .filter(p=>eligible(p.entry,p.slot))
@@ -154,7 +154,7 @@ function nightLoadout(store,scheme,inventory,{normalizeGuns=false,nightBattles=1
     const ex=entry.ex??store.info.ships[entry.id].api_slot_ex;
     if(ex!==-1||held.get(entry.id)?.ex)continue;
     const choices=inventory.filter(item=>Number(item.master.api_type[2])===39)
-      .sort((a,b)=>Number(b.master.api_houm||0)-Number(a.master.api_houm||0)||a.id-b.id);
+      .sort((a,b)=>Number(b.master.api_houm||0)-Number(a.master.api_houm||0)||preferImproved(store,a,b));
     const item=choices.find(item=>allowed(entry,item,'ex'));
     if(item)replace(entry,'ex',item.id);
   }

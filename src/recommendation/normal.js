@@ -12,7 +12,7 @@ const {aviationBattleshipLoadouts}=require('./loadout/aviation_fitting');
 const {reconSurvivalLoadout}=require('./loadout/aircraft_survival');
 const {routeGroundTargets}=require('../domain/combat/installation_attack');
 const {nightLoadout}=require('./loadout/night_equipment');
-const {auxiliaryVariants,carrierBulges}=require('./loadout/auxiliary_refinement');
+const {auxiliaryVariants,carrierBulges,refineAuxiliaryCopies}=require('./loadout/auxiliary_refinement');
 const {hasRedundantCargo}=require('./loadout/boss_fitting');
 const {gearShortlist,reserveForRoutes,hullShortlist,adaptiveShortlist,strongestHullFit}=require('./gear_shortlist');
 const {jetLoadouts}=require('./loadout/jet_fitting');
@@ -1999,6 +1999,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           };
           if(attempt()===false)for(const ship of trial.scheme.ships)attempt(ship.id);
         }
+        if(ordinaryCombatRoute(option))
+          trial=refineAuxiliaryCopies(store,trial,stock,args.heldSlots,option,args.landBases,check);
         // A single-slot swap can free the strongest fighter on another deck.
         // Resolve that allocation before measuring the finalist on shared seeds.
         if(ordinaryCombatRoute(option)&&airGoal!=='ignore')
@@ -2654,7 +2656,10 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
         routePlans.strategyAssessment(trial.route,option)?.eligible!==false?trial:null;
       return trial.evidence?.selectedPath.join('>')===option.nodes.join('>')?trial:null;
     };
-    const refine=row=>refineAircraft(store,row,inventory,heldSlots,selectedRoute,landBases,checkOutfit);
+    const refine=row=>{
+      row=refineAuxiliaryCopies(store,row,inventory,heldSlots,selectedRoute,landBases,checkOutfit);
+      return refineAircraft(store,row,inventory,heldSlots,selectedRoute,landBases,checkOutfit);
+    };
     const makeTrial=scheme=>{
       const trial=checkOutfit(scheme);
       return trial&&refine(trial);

@@ -4,6 +4,7 @@ const perf=require('../shared/performance_trace');
 const {memoLoadout,referenceKey}=require('./loadout/search_memo');
 const {snapshotMemo}=require('../domain/fleet/equipment_planner');
 const {routeEncounters}=require('../domain/combat/combat_encounters');
+const {preferImproved}=require('./loadout/combat_value');
 const {airLoadout}=require('./loadout/air_fitting');
 // Equipment variants for route constraints and combat roles; preserve held slots.
 const {canEquip,acceptsOtherSlot}=require('../domain/fleet/equipment_rules');
@@ -381,7 +382,7 @@ function surfaceLoadoutCore(store,scheme,inventory,area,phase,profile,heldSlots)
   if(trimmed)scheme=trimmed;
   const weapons=inventory.filter(item=>[1,5].includes(Number(item.master.api_type[2]))).sort((a,b)=>
     Number(b.master.api_type[2]===1)-Number(a.master.api_type[2]===1)||
-    Number(b.master.api_houg||0)-Number(a.master.api_houg||0)||a.id-b.id);
+    Number(b.master.api_houg||0)-Number(a.master.api_houg||0)||preferImproved(store,a,b));
   const entries=scheme.ships.map(entry=>({...entry}));
   const slots=new Map(scheme.ships.map(entry=>[entry.id,
     (entry.slots||usableSlots(store,entry.id)).slice()]));

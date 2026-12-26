@@ -127,11 +127,12 @@ function emptyLoadout(store,scheme,heldSlots=[]){
   })};
 }
 
-const poolCache=new WeakMap();
-function combatPools(inventory){
-  if(poolCache.has(inventory))return poolCache.get(inventory);
+function combatPools(store,inventory){
+  return snapshotMemo(store,'combatPools',inventory,()=>buildCombatPools(store,inventory));
+}
+function buildCombatPools(store,inventory){
   const select=(types,score=attackValue)=>inventory.filter(i=>types.includes(type(i.master)))
-    .sort((a,b)=>score(b.master)-score(a.master)||a.id-b.id);
+    .sort((a,b)=>score(b.master)-score(a.master)||combatValue.preferImproved(store,a,b));
   const air=m=>Number(m.api_raig||0)+Number(m.api_baku||0)+Number(m.api_houm||0);
   const pools={guns:select([1,2,3]),torpedo:select([5,32]),opening:select([22],m=>Number(m.api_raig||0)),
     // Start with a conventional outfit. Jet alternatives are compared as
@@ -149,13 +150,13 @@ function combatPools(inventory){
   // rankings across repeated candidates. Ownership is still checked per item.
   pools.synergyGuns=new Map([1,2,3].map(t=>[t,pools.guns.filter(item=>type(item.master)===t&&synergyGunIds.has(Number(item.master.api_id)))]));
   pools.byId=new Map(inventory.map(item=>[item.id,item]));
-  poolCache.set(inventory,pools);return pools;
+  return pools;
 }
 
 // Complete the whole fleet together so an instance cannot be assigned twice.
 // Route-specific air/LoS/engine/ground variants may replace these utility slots.
 function completeCombatLoadout(store,scheme,inventory,{area,asw=false,pureAsw=false,profile,heldSlots=[],daySpotting=true,escortOpening=true}={}){
-  const pool=combatPools(inventory),locks=new Map(heldSlots.filter(Boolean).map(s=>[s.id,s.keep||{}]));
+  const pool=combatPools(store,inventory),locks=new Map(heldSlots.filter(Boolean).map(s=>[s.id,s.keep||{}]));
   const entries=scheme.ships.map(s=>({...s,slots:s.slots.slice(),ex:s.ex??store.info.ships[s.id].api_slot_ex}));
   const initiallyEmpty=new Map(entries.map(e=>[e.id,e.slots.map(id=>id<=0)]));
   const airDemand=combatValue.airExposure(store,profile),losDemand=combatValue.losNeeded(store,profile,area);

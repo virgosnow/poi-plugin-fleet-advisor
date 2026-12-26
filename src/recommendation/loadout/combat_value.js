@@ -4,6 +4,8 @@
 const {projectShip}=require('../../domain/fleet/fleet_metrics');
 const perf=require('../../shared/performance_trace');
 const {calculationContext,calculationTable}=require('../../shared/calculation_cache');
+const {dayImprovement}=require('../../domain/combat/attack_power');
+const {nightImprovement}=require('../../domain/combat/night_cutin');
 const {combatBonuses}=require('../../domain/combat/equipment_bonuses');
 const {projectPanel}=require('../../domain/combat/panel_projection');
 const {fitChange,fitForLoadout}=require('../../domain/combat/gun_fit');
@@ -85,6 +87,19 @@ function antiAirScore(store,scheme,profile,reference){
   }finally{perf.end(timing);}
 }
 const rawAttack=m=>Number(m.api_houg||0)*3+Number(m.api_houm||0)*2+Number(m.api_raig||0);
+// Firepower contributes to both attacks (weight 3), torpedo to night only
+// (weight 1). Apply the same split to improvement power, independently of
+// ship-specific bonuses. Unknown levels confer no estimated advantage.
+function improvementScore(store,item,dayWeight=2,nightWeight=1){
+  const instance=store.info.equips[item.id];
+  if(!(instance?.api_level>0))return 0;
+  const gear={instance,master:item.master,type:type(item.master)};
+  return dayWeight*(dayImprovement(gear)??0)+nightWeight*(nightImprovement(gear)??0);
+}
+function preferImproved(store,a,b){
+  const first=store.info.equips[a.id],second=store.info.equips[b.id];
+  return (second?.api_alv||0)-(first?.api_alv||0)||(second?.api_level||0)-(first?.api_level||0)||a.id-b.id;
+}
 const scopes=new WeakMap(),bindings=new WeakMap();
 function withScoreTable(store,descriptor,fn){
   const previous=scopes.get(store);
@@ -152,6 +167,7 @@ function scoreEquipment(store,entry,item,slot,options,roles,context){
       if(context!==undefined)perf.count('loadout.table.miss');
       blueValue=equipmentAffinity(store,entry,item,slot,air,asw);
     }
+    const improvement=improvementScore(store,item);
     if(!auxiliary){
       let fit=0;
       if(dayFit&&[1,2,3].includes(t)){
@@ -164,7 +180,7 @@ function scoreEquipment(store,entry,item,slot,options,roles,context){
       }
       // Main-gun selection must weigh both visible accuracy and fit together.
       // This is a preference, not a conversion to an actual hit probability.
-      return rawAttack(m)+blueValue+.2*air*Number(m.api_tyku||0)+.3*Number(m.api_houk||0)+(asw?Number(m.api_tais||0):0)+fit*4;
+      return rawAttack(m)+improvement+blueValue+.2*air*Number(m.api_tyku||0)+.3*Number(m.api_houk||0)+(asw?Number(m.api_tais||0):0)+fit*4;
     }
     const radar=[12,13,93].includes(t),{radars,aaCore}=roles||utilityRoles(store,entry);
     // Prefer a complementary role once a ship already has a radar. This is a
@@ -176,7 +192,7 @@ function scoreEquipment(store,entry,item,slot,options,roles,context){
     const aa=Number(m.api_tyku||0)*.2*air;
     return Number(m.api_houg||0)*3+Number(m.api_houm||0)*2*hitWeight+Number(m.api_raig||0)+
       Number(m.api_souk||0)+Number(m.api_houk||0)+Number(m.api_saku||0)*(los?1:.1)*(radar&&radars ? .2:1)+
-      aa+blueValue+ci+(asw?Number(m.api_tais||0):0);
+      aa+improvement+blueValue+ci+(asw?Number(m.api_tais||0):0);
 }
 function equipmentGroups(store,items){
   return snapshotMemo(store,'combatValue.equipmentGroups',items,()=>{
@@ -256,7 +272,7 @@ function rankEquipment(store,entry,items,slot,options){
     for(const copy of copies)ranked.push({copy,score});
   }
   if(table&&changed)table.put(context,values);
-  const result=ranked.sort((a,b)=>b.score-a.score||a.copy.id-b.copy.id).map(row=>row.copy);
+  const result=ranked.sort((a,b)=>b.score-a.score||preferImproved(store,a.copy,b.copy)).map(row=>row.copy);
   if(cache.size>=2048)cache.delete(cache.keys().next().value);cache.set(key,result);return result;
   }finally{perf.end(timing);}
 }
@@ -268,5 +284,5 @@ function gunFit(store,entry){
 // chance has a cap, while a large negative fit penalty must remain visible.
 // This is a ranking proxy, not a prediction of the actual hit rate.
 const accuracyScore=(accuracy,fit=0)=>Math.max(-30,Math.min(12,accuracy+fit))*1.5;
-module.exports={targetFor,blueStats,plannedStats,airExposure,losNeeded,antiAirScore,equipmentValue,legalGroups,rankGuns,rankEquipment,
+module.exports={targetFor,blueStats,plannedStats,airExposure,losNeeded,antiAirScore,improvementScore,preferImproved,equipmentValue,legalGroups,rankGuns,rankEquipment,
   prepareLoadoutScores,createScoreTable,withScoreTable,gunFit,accuracyScore};
