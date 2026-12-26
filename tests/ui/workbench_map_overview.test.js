@@ -393,6 +393,29 @@ test('multi-boss progress retains stage order, cleared stages and future bars ac
   }
 });
 
+test('5-6 type 3 counts delivered TP, including resets and the last point before stage two',()=>{
+  const row={api_id:56,api_gauge_num:1,api_gauge_type:3,api_cleared:0,api_required_defeat_count:280,api_defeat_count:0};
+  const store={info:{maps:{11:{api_id:11},56:row}},airbaseSync:{complete:true}};
+  const progress=()=>W.mapProgress(store,'5-6');
+  assert.deepEqual(progress().map(g=>[g.node,g.unitKind,g.state,g.remaining]),[
+    ['G','transport','current',280],['N','defeat','pending',2],['Z','defeat','pending',3]]);
+  assert.equal(progress()[0].detail,'剩余 280 / 280 TP');
+  row.api_cleared=1;
+  for(const done of [0,100,279,280]){
+    row.api_defeat_count=done;
+    const gauge=progress()[0];
+    assert.equal(gauge.remaining,280-done);assert.equal(gauge.isCurrent,done<280);
+    assert.equal(gauge.detail,done===280?'已完成':`剩余 ${280-done} / 280 TP`);
+  }
+  for(const bad of [null,undefined,-1,281,0.5,'100']){
+    row.api_defeat_count=bad;assert.equal(progress()[0].remaining,null);
+  }
+  row.api_defeat_count=0;delete row.api_required_defeat_count;
+  assert.equal(progress()[0].remaining,null);
+  Object.assign(row,{api_gauge_num:2,api_gauge_type:1,api_required_defeat_count:2,api_defeat_count:1});
+  assert.deepEqual(progress().map(g=>g.remaining),[0,1,3]);
+});
+
 test('transport progress never treats defeat counts as remaining TP',()=>{
   const store={info:{maps:{56:{api_gauge_num:1,api_gauge_type:2,api_required_defeat_count:280,api_defeat_count:100}}}};
   const rows=W.mapProgress(store,'5-6');

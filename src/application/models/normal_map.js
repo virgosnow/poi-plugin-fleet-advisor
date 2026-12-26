@@ -113,13 +113,16 @@ function mapProgress(store,area){
     const reference=transport?gauge.transportPoints:gauge.killsToClear;
     let total=Number.isFinite(reference)&&reference>0?reference:null,remaining=null,state='unknown';
     const active=!!row&&current===index;
-    if(active&&!transport&&hasTotal&&stage!=='unknown')total=observedTotal;
+    // On 5-6 G, type 3 reuses the defeat counters for delivered and required TP.
+    // Only read them when the live unit agrees with the selected gauge.
+    const hasCounter=active&&hasTotal&&stage!=='unknown'&&(row.api_gauge_type===3)===transport;
+    if(hasCounter&&(!transport||hasDefeated))total=observedTotal;
     if(locked){remaining=total;state='locked';}
     else if(allCleared||row&&current!==null&&index<current){remaining=0;state='complete';}
     else if(row&&current!==null&&index>current){remaining=total;state='pending';}
-    else if(active&&!transport&&hasTotal&&hasDefeated&&stage!=='unknown'){remaining=Math.max(0,total-defeated);state=remaining===0?'complete':'current';}
-    // Do not interpret normal-map kill counters as transport points or guess
-    // current progress from catalog maxima unless the map is confirmed locked.
+    else if(hasCounter&&hasDefeated){
+      remaining=total-defeated;state=remaining===0?'complete':'current';
+    }
     const label=`${gauge.bossNode} 点`;
     const detail=state==='locked'?'未解锁':state==='complete'?'已完成':state==='pending'?'未开始':
       remaining!==null?`剩余 ${remaining} / ${total}${transport?' TP':''}`:'进度未知';

@@ -391,7 +391,15 @@ test('normal multi-stage gauges follow updated stage and preserve unknown transp
   assert.match(text(bars()[0]),/已完成/);assert.match(text(bars()[1]),/剩余 3/);assert.equal(overview.mock.callCount(),before);
   store.info.maps[56]={api_id:56,api_gauge_num:1,api_required_defeat_count:280,api_defeat_count:100};h.set('area','5-6');h.render();h.flushChecks();
   assert.match(text(bars()[0]),/进度未知/,'kill counts must not be shown as TP');
-  const transportBefore=overview.mock.callCount();store.info.maps[56].api_gauge_num=2;poll();
+  const transportBefore=overview.mock.callCount();
+  store.info.maps[56].api_gauge_type=3;poll();
+  assert.equal(bars()[0].props['data-unit'],'transport');
+  assert.match(text(bars()[0]),/剩余 180 \/ 280 TP/);
+  const bar=()=>find(bars()[0],node=>node.type==='progress');
+  assert.equal(bar().props.max,280);assert.equal(bar().props.value,180);
+  store.info.maps[56].api_defeat_count=175;poll();assert.equal(bar().props.value,105);
+  assert.equal(overview.mock.callCount(),transportBefore);
+  Object.assign(store.info.maps[56],{api_gauge_num:2,api_gauge_type:1,api_required_defeat_count:2,api_defeat_count:0});poll();
   assert.match(text(bars()[0]),/已完成/);assert.equal(overview.mock.callCount(),transportBefore);
 });
 
