@@ -4,7 +4,7 @@ const perf=require('../../shared/performance_trace');
 const {parallelism}=require('../../config/computation_settings');
 const {Worker,isMainThread,parentPort,workerData}=require('worker_threads');
 const {withEquipmentIndexCache}=require('../../domain/fleet/equipment_planner');
-const {BatchReceiver,groupBossInputs}=require('./batch_transport');
+const {BatchReceiver,groupBossInputs,pairedDispatchOrder}=require('./batch_transport');
 const v8=require('v8');
 
 // Leave CPU capacity for poi/game rendering. The coordinator only dispatches
@@ -144,11 +144,13 @@ class RecommendationPool {
     let next=0,completed=0,lastReport=0;
     try{
       const groups=victory&&batch.inputs?.length>1?groupBossInputs(batch,fleetKey):null;
+      const paired=pairedDispatchOrder(batch,groups,chunkSize);
       while(this.workers.length<count)this.spawn();
       await Promise.all(this.workers.slice(0,count).map(async slot=>{
         const sent=groups?new Set():null;
         while(next<batch.items.length){
-          const start=next,end=Math.min(start+chunkSize,batch.items.length);
+          const start=next;
+          const end=Math.min(start+chunkSize,batch.items.length);
           // Keep complete paired dispatches on one worker when they fit.
           // Long reviews still split into bounded units across workers.
           let inputGroup;
@@ -157,17 +159,21 @@ class RecommendationPool {
             if(sent&&!sent.has(report)){
               inputGroup=groups.get(report);sent.add(report);
             }
-            next++;
-            while(next<end&&fleetKey(batch.items[next][0])===report){
-              const index=batch.items[next][0];
-              if(index!==batch.items[next-1][0]&&end<batch.items.length&&batch.items[end][0]===index)break;
+            if(paired?.ends.has(start))next=paired.ends.get(start);
+            else{
               next++;
+              while(next<end&&fleetKey(batch.items[next][0])===report){
+                const index=batch.items[next][0];
+                if(index!==batch.items[next-1][0]&&end<batch.items.length&&batch.items[end][0]===index)break;
+                next++;
+              }
             }
           }else next=end;
-          const items=batch.items.slice(start,next);
+          const positions=paired?.ends.has(start)?paired.positions.slice(start,next):null;
+          const items=positions?positions.map(i=>batch.items[i]):batch.items.slice(start,next);
           const rows=await this.execute(slot,batch,items,inputGroup);
           if(!Array.isArray(rows)||rows.length!==items.length)throw Error('候选批次结果数量不符');
-          for(let i=0;i<rows.length;i++)results[start+i]=rows[i];
+          for(let i=0;i<rows.length;i++)results[positions?positions[i]:start+i]=rows[i];
           if(onProgress){
             completed+=items.length;
             const now=Date.now();

@@ -11,6 +11,42 @@ function groupBossInputs(batch,fleetKey){
   return groups;
 }
 
+// Pair matching seed ranges across dispatches of the same fleet, even when
+// their full series would cross chunk boundaries. Return original positions
+// so the coordinator can restore order before comparing any results.
+function pairedDispatchOrder(batch,groups,chunkSize){
+  if(!groups||batch.items.length<=chunkSize)return null;
+  let order=null;
+  for(let start=0;start<batch.items.length;){
+    const report=batch.inputs[batch.items[start][0]].report;
+    const offsets=[];
+    let end=start;
+    while(end<batch.items.length&&batch.inputs[batch.items[end][0]].report===report){
+      if(end===start||batch.items[end][0]!==batch.items[end-1][0])offsets.push(end);
+      end++;
+    }
+    const size=end-start,width=offsets.length;
+    if(report&&width>1&&width<=chunkSize&&size>chunkSize&&size%width===0){
+      const length=size/width;
+      // A partial cache hit or an extended review can have a different
+      // start seed. Do not realign such a series by ordinal alone.
+      if(offsets.every((offset,i)=>offset===start+i*length&&batch.inputs[batch.items[offset][0]].landBases?.length)&&
+        batch.items.slice(start+length,end).every((item,i)=>item[1]===batch.items[start+i%length][1])){
+        order??={positions:Array.from({length:batch.items.length},(_,i)=>i),ends:new Map()};
+        const stride=Math.floor(chunkSize/width);
+        let cursor=start;
+        for(let base=0;base<length;base+=stride){
+          const first=cursor;
+          for(const offset of offsets)for(let j=base;j<Math.min(length,base+stride);j++)order.positions[cursor++]=offset+j;
+          order.ends.set(first,cursor);
+        }
+      }
+    }
+    start=end;
+  }
+  return order;
+}
+
 // One header per run/worker. The sparse Boss input table grows only within
 // that registration; seed indices and numerical results stay unchanged.
 class BatchReceiver {
@@ -22,4 +58,4 @@ class BatchReceiver {
     return {...this.header,items};
   }
 }
-module.exports={BatchReceiver,groupBossInputs};
+module.exports={BatchReceiver,groupBossInputs,pairedDispatchOrder};

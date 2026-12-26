@@ -43,3 +43,32 @@ test('Boss workers register active report groups once per run, preserving paired
     }
   }finally{await pool.dispose();}
 });
+
+test('paired waves reuse matching seeds in bounded chunks and restore original dispatch order',async()=>{
+  const chunks=[],pool=new RecommendationPool({}, {size:2,createWorker:()=>{
+    const worker=new EventEmitter(),receiver=new BatchReceiver();
+    worker.postMessage=packet=>{
+      const {items,inputs}=receiver.read(structuredClone(packet));
+      chunks.push(items);
+      const result=items.map(([index,seed])=>[inputs[index].dispatch,seed]);
+      setImmediate(()=>worker.emit('message',{id:packet.id,result}));
+    };
+    worker.terminate=async()=>worker.emit('exit',0);
+    return worker;
+  }});
+  try{
+    const first={},second={};
+    const inputs=[first,first,first,first,second].map((report,dispatch)=>({report,dispatch,landBases:[{}]}));
+    const items=inputs.flatMap((_,index)=>Array.from({length:index===4?12:24},(_,i)=>[index,i+100]));
+    const batch={kind:'boss-final',inputs,items};
+    assert.deepEqual(await pool.run(batch,()=>assert.fail()),items);
+    for(const chunk of chunks.filter(rows=>rows[0][0]!==4)){
+      assert(chunk.length<=64);
+      const seeds=i=>chunk.filter(([index])=>index===i).map(([,seed])=>seed);
+      for(const i of [1,2,3])assert.deepEqual(seeds(i),seeds(0));
+    }
+    const {pairedDispatchOrder,groupBossInputs}=require('../../src/infrastructure/workers/batch_transport');
+    items[25][1]++;
+    assert.equal(pairedDispatchOrder(batch,groupBossInputs(batch,i=>inputs[i].report),32),null);
+  }finally{await pool.dispose();}
+});
