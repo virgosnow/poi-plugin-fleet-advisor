@@ -743,3 +743,24 @@ test('a missing unload receipt cannot start a second writer or copy files',async
   await assert.rejects(run(),/completion signal/);assert.equal(report.rollback,false);
   assert.deepEqual(log,['disable']);assert.equal(f.generations.length,1);await turn();
 });
+
+test('menus leave shared work alone, departure cancels immediately and blocks further work until return',async t=>{
+  const f=await host(t),service=f.service,worker=service.recommendations;
+  const stop=t.mock.method(worker,'stopPrecompute'),start=t.mock.method(worker,'precomputeShared',async()=>true);
+  service.recommendationPages.add('normal');
+  for(const path of ['api_req_hensei/change','api_req_kaisou/slotset','api_req_hokyu/charge']){
+    f.emit('game.request',path);
+  }
+  assert.equal(stop.mock.callCount(),0);
+  f.emit('game.request','api_req_map/start',{api_deck_id:1});
+  assert.equal(stop.mock.callCount(),1,'no timer tick or response required');
+  f.response('api_req_map/start',{api_no:1},{api_deck_id:1});
+  assert.equal(service.sortieReturnObserver.active,true);
+  for(let i=0;i<10;i++){
+    f.store.info.ships[1].api_cond--;
+    assert.equal(await service.precomputeShared(()=>true),false);
+  }
+  f.response('api_port/port',{api_basic:{api_member_id:1}});
+  assert.equal(await service.precomputeShared(()=>true),false);
+  assert.equal(start.mock.callCount(),0);
+});

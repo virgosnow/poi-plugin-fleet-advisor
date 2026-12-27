@@ -6,6 +6,22 @@ const snapshotModule=require('./snapshots');
 const expeditionPlanningStore=require('../domain/fleet/expedition_planning_store');
 const landBaseRecommendation=require('../recommendation/land_base');
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
+// Only the hull panels and worn gear can change these two shared tables.
+// Fleet membership, fatigue, supply, map progress and free inventory are irrelevant.
+function sharedInventory({info}){
+  const equips={},rows=[];
+  for(const ship of Object.values(info.ships)){
+    const worn=[...(ship.api_slot||[]),ship.api_slot_ex].map(id=>{
+      const item=id>0&&info.equips[id];
+      if(!item)return null;
+      equips[id]=item;
+      return [item.api_slotitem_id,item.api_level];
+    });
+    rows.push([ship.api_ship_id,ship.api_karyoku,ship.api_raisou,ship.api_soukou,ship.api_taisen,
+      ship.api_onslot_max,ship.api_onslot,ship.api_slotnum,ship.api_slot_ex===0,worn]);
+  }
+  return {equips,key:crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex')};
+}
 const {Controller}=require('./controller');
 const {trackWork}=require('../infrastructure/update_gate');
 const {Snapshots,fingerprint,businessState,error}=snapshotModule;
@@ -122,9 +138,13 @@ class FleetAdvisorService {
       this.sortieReturnObserver=new (sortieReturn.SortieReturnObserver)({now});
       try{this.sortieReturnObserver.observe(null,getStore());}catch(_){/* Store may not be ready at startup. */}
       this.sortieEventTarget=eventTarget;
-      this.onSortieResponse=event=>{try{this.sortieReturnObserver.observe(event.detail,getStore());}catch(_){}};
-      this.onSortieSessionStart=()=>this.sortieReturnObserver.reset();
+      this.onSortieResponse=event=>{try{
+        this.sortieReturnObserver.observe(event.detail,getStore());
+        if(this.sortieReturnObserver.active)this.cancelNormalPrecompute();
+      }catch(_){}};
+      this.onSortieSessionStart=()=>{this.cancelNormalPrecompute();this.sortieReturnObserver.reset();};
       this.onQuestRequest=event=>{try{const api=String(event.detail?.path||'').split('?')[0];
+        if(api==='/kcsapi/api_req_map/start')this.cancelNormalPrecompute();
         if(['/kcsapi/api_req_kousyou/destroyitem2','/kcsapi/api_req_kaisou/powerup','/kcsapi/api_req_hensei/change',
           '/kcsapi/api_req_kaisou/slotset','/kcsapi/api_req_kaisou/unsetslot_all','/kcsapi/api_req_kaisou/slot_deprive'].includes(api)&&this.isSaurySessionVerified())
           this.questProgressObserver.observeRequest(event.detail,getStore());}catch(_){}};
@@ -140,7 +160,7 @@ class FleetAdvisorService {
       getDiagnostics:()=>this.experimentalSettings?.performanceDebug?{level:'modules'}:performanceTrace.options(),
       onProfile:report=>this.experimentalSettings?.performanceDebug?this.performanceLogs.write(report):undefined});
     this.jobs=new Map();
-    this.recommendationPages=new Set();
+    this.recommendationPages=new Set();this.precomputed=new Set();
     this.listeners=new Set();this.epoch=crypto.randomUUID();this.activeJobId=null;this.bridge=null;this.disposed=false;
     this.stateFile=path.join(storageDir,'mcp-state.json');
     this.mcpEnabled=false;this.persistenceReady=false;this.httpPort=DEFAULT_HTTP_PORT;
@@ -274,21 +294,34 @@ class FleetAdvisorService {
   setRecommendationPageActive(kind,active){
     if(this.disposed||!['normal','expedition','practice'].includes(kind))return;
     if(active)this.recommendationPages.add(kind);else this.recommendationPages.delete(kind);
+    if(kind==='normal'&&!active)this.cancelNormalPrecompute();
     this.scheduleRecommendationWarmup();
   }
-  // Use a private copy so speculation cannot evict a caller's MCP snapshot.
-  // Never publish its output. Normal callers still verify all constraints.
-  async precomputeNormal(query,isCurrent){
-    if(!this.activated||!this.recommendationPages.has('normal')||!this.isUpdateIdle()||
-      !this.computationSettings.resultCache||!this.computationSettings.calculationCache||
-      this.sortieReturnObserver.active||!isCurrent())return;
+  async precomputeShared(isCurrent){
+    // Shared facts have no scene or route inputs. Check sortie and plugin
+    // activity locally, without polling the game frame or delaying on menus.
+    if(!this.activated||this.disposed||!this.recommendationPages.has('normal')||
+      !this.computationSettings.calculationCache||this.sortieReturnObserver.active||
+      this.sortieReturnObserver.settling()||!isCurrent()||!this.isUpdateIdle())return false;
+    if(this.observations?.readStore?.()?.sortie?.sortieStatus?.some(Boolean))return false;
     const state=this.getStore();
-    if(!state?.info?.basic?.api_member_id||state.sortie?.sortieStatus?.some(Boolean))return;
-    const store=JSON.parse(JSON.stringify(snapshotModule.businessState(state)));
-    const args=pageQueries.recommendationArgs(store,query);
-    const filters=this.getRecommendationFilters().normal;
-    const input=reserveLandBaseEquipment(selectionFilters.planningStore(store,filters),args.landBaseEquipmentIds);
-    return this.recommendations.precomputeNormal(input,{...args,automaticFilters:filters,includeSaury:this.getSauryUiEnabled()},isCurrent);
+    if(!state?.info?.basic?.api_member_id||state.sortie?.sortieStatus?.some(Boolean))return false;
+    // Private copies never evict callers' public snapshots.
+    const data=snapshotModule.businessState(state);
+    const {equips,key:inventory}=sharedInventory(data);
+    const key=crypto.createHash('sha256').update(JSON.stringify([inventory,data.const,data.selectorTables])).digest('hex');
+    if(this.precomputed.has(key))return true;
+    const input=JSON.parse(JSON.stringify({info:{ships:data.info.ships,equips},const:data.const,selectorTables:data.selectorTables}));
+    const worker=this.recommendations;
+    try{
+      if(!await worker.precomputeShared(input,isCurrent))return false;
+      if(this.precomputed.size>=64)this.precomputed.delete(this.precomputed.values().next().value);
+      this.precomputed.add(key);
+      return true;
+    }catch(error){
+      if(error.code==='RECOMMENDATION_CANCELLED')return false;
+      throw error;
+    }
   }
   cancelNormalPrecompute(){this.recommendations.stopPrecompute();}
   scheduleRecommendationWarmup(){
@@ -533,6 +566,7 @@ class FleetAdvisorService {
     const maintenance=await this.recommendations.maintain(async()=>{
       if(['results','calculations','all'].includes(kind)){
         this.workbenchCombatCache?.clear();
+        if(kind!=='results')this.precomputed.clear();
         this.emit({type:'recommendationCacheCleared'});
       }
       const operations=[];
@@ -942,6 +976,7 @@ class FleetAdvisorService {
   #newJob(affectedIds){
     const job={jobId:crypto.randomUUID(),source:'panel',state:'accepted',createdAt:nowIso(),updatedAt:nowIso(),
       events:[],progress:null,result:null,error:null,partialApplied:false,verified:false,affectedShipIds:affectedIds};
+    this.cancelNormalPrecompute();
     this.jobs.set(job.jobId,job);this.activeJobId=job.jobId;
     this.saveJobState(job);return job;
   }

@@ -16,19 +16,6 @@ function fixture({autoExit=true,startupMs=1000,stopMs=1000}={}){
   const createWorker=(_file,options)=>createRecommendationProcess(options,1,{electron,startupMs,stopMs});
   return {owner,app,children,createWorker,options:{electron,startupMs,stopMs}};
 }
-test('taking over an idle process before or after handshake promotes just its existing job',async()=>{
-  for(const early of [true,false]){
-    const f=fixture(),worker=f.createWorker('',{workerData:{foregroundThreads:6}});
-    const child=f.children[0];
-    if(early)worker.promote();
-    child.emit('message',{ready:true});
-    if(!early)worker.promote();
-    assert.equal(child.sent.length,early?1:2);
-    if(early)assert.equal(child.sent[0].promoted,true);
-    else assert.equal(child.sent[1],'foreground');
-    await worker.terminate();
-  }
-});
 test('remote host transfers nested recommendations and progress by value on a prewarmed process',async()=>{
   const f=fixture(),v8=require('v8'),host=new RecommendationProcessHost(1,f.options);
   const packets=[],progress=[],runner=new RecommendationWorker({createWorker:(_filename,options)=>{

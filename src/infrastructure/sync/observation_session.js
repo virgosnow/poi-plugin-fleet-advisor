@@ -165,11 +165,16 @@ class ObservationSession{
     this.diagnostics.report('observation_invalid');
   }
   deliver(type,detail,store){
+    // Cancel on the first departure notification, before any asynchronous
+    // synchronization or status refresh. Menu activity does not affect shared facts.
+    const api=String(detail?.path||'').split('?')[0];
+    if(type==='game.start'||api.endsWith('/api_req_map/start')||
+      store?.sortie?.sortieStatus?.some?.(Boolean))this.owner?.cancelNormalPrecompute?.();
     if(type==='game.start'){
       this.reset();this.reader.observeStart();return;
     }
     const data=detail?.body?.api_data??detail?.body;
-    const port=type==='game.response'&&String(detail?.path||'').split('?')[0]==='/kcsapi/api_port/port';
+    const port=type==='game.response'&&api==='/kcsapi/api_port/port';
     if(port&&data?.api_basic?.api_member_id!=null&&account({info:{basic:data.api_basic}})!==account(store)){
       this.invalidate('foreign_port');return;
     }

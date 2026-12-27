@@ -803,39 +803,24 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       ...(bossBases?{landBases:bossBases}:{}),...(planningItems.length?{landBaseEquipmentIds:planningItems}:{}),
       airGoal:'superiority',heldSlots:normalSearchHolds(slots)
     });
-    // Speculate on one visible, empty map after a quiet interval. A matching
-    // click may take over the worker, so 'working' alone must not cancel it.
-    const searching=React.useRef(false);searching.current=working;
+    // The shared cache has no map or draft inputs. Changing routes must
+    // neither cancel a running pass nor schedule a new one.
     React.useEffect(()=>{
-      if(paused||kind!=='normal'||!area||target!=='boss'||mapRoute||slots.some(Boolean)||
-        selectedQuests.length||excluded.length||landBaseEntry||!catalog.length)return;
+      if(paused||working||kind!=='normal')return;
       const service=getController();
-      if(!service?.precomputeNormal)return;
-      let stopped=false,watch;
-      const stop=()=>{
-        if(stopped)return;
-        stopped=true;clearTimeout(timer);clearInterval(watch);
-        if(watch)service.cancelNormalPrecompute();
-      };
-      const timer=setTimeout(async()=>{
-        if(stopped||searching.current||globalThis.document?.hidden||isUpdatePaused(service))return;
+      if(!service?.precomputeShared)return;
+      let stopped=false,timer;
+      const current=()=>!stopped&&alive.current&&!globalThis.document?.hidden&&!isUpdatePaused(service);
+      const attempt=async()=>{
+        if(stopped||!alive.current||isUpdatePaused(service))return;
         try{
-          const state=getStore();
-          if(inSortie(state))return;
-          const {bossBases,planningItems}=baseInputs(state,airbaseEditor.observedDraft(state,area));
-          const query=normalQuery({fleet,fixedShipIds:[],excludedShipIds:[]},phaseForRoute('',state),null,bossBases,planningItems);
-          const fingerprint=normalSnapshotKeys(state,area).full;
-          const current=()=>!stopped&&alive.current&&!globalThis.document?.hidden&&!inSortie(getStore());
-          watch=setInterval(()=>{
-            try{if(!current()||normalSnapshotKeys(getStore(),area).full!==fingerprint)stop();}
-            catch(_){stop();}
-          },3000);
-          await service.precomputeNormal(query,current);
-        }catch(_){/* An idle miss must not affect manual completion. */}
-        finally{clearInterval(watch);watch=null;}
-      },4000);
-      return stop;
-    },[paused,kind,area,target,mapRoute,slots,selectedQuests,excluded,landBaseEntry,catalog.length,fleet,effectivePhase,filterKey,revision,sauryUiEnabled]);
+          if(current()&&await service.precomputeShared(current))return;
+        }catch(_){return;}
+        if(!stopped)timer=setTimeout(attempt,2000);
+      };
+      timer=setTimeout(attempt,2000);
+      return ()=>{stopped=true;clearTimeout(timer);service.cancelNormalPrecompute();};
+    },[paused,working,kind,revision,kind==='normal'&&!paused?sortieRevision(store):null]);
     const normalHolds=rows=>{
       const holds=normalSearchHolds(rows).map(hold=>hold&&
         ({...hold,keep:Object.fromEntries(Object.entries(hold.keep).sort(([a],[b])=>a.localeCompare(b)))}));

@@ -644,27 +644,29 @@ test('the shared calculation veil covers the airbase along with the route',()=>{
   assert.equal(region().props['aria-busy'],false);
 });
 
-test('idle search matches one-click base reservations and ignores hidden or edited maps',async t=>{
+test('visible idle work has no map or base request, one-click keeps its reservations',async t=>{
   const h=harness();h.set('area','6-4');h.set('target','boss');
   h.store.airbaseSync={complete:true};
   h.store.info.airbase=[{api_area_id:6,api_rid:1,api_action_kind:1,
     api_plane_info:[{api_squadron_id:1,api_slotid:101,api_state:1}]}];
   let idle,manual;
-  h.service.precomputeNormal=async args=>{idle=args;};
+  h.service.precomputeShared=async (...args)=>{idle=args;return true;};
+  h.service.cancelNormalPrecompute=()=>{};
   h.service.recommendNormalFleet=async({snapshotId,...query})=>{manual=query;return {recommendations:[]};};
   const schedule=props=>{
-    h.render(props);return h.effects.filter(e=>String(e.fn).includes('service.precomputeNormal')).at(-1).fn();
+    h.render(props);return h.effects.filter(e=>String(e.fn).includes('service.precomputeShared')).at(-1).fn();
   };
   assert.equal(schedule({hidden:true}),undefined);
-  h.set('selectedQuests',['B132']);assert.equal(schedule(),undefined);h.set('selectedQuests',[]);
+  h.set('selectedQuests',['B132']);
   const timer=t.mock.method(global,'setTimeout',()=>1);
   const cleanup=schedule();
   const [start,delay]=timer.mock.calls.at(-1).arguments;timer.mock.restore();
-  assert.equal(delay,4000);await start();cleanup();
-  assert.deepEqual(idle.landBaseEquipmentIds,[101]);
+  assert.equal(delay,2000);await start();cleanup();
+  assert.equal(idle.length,1);assert.equal(typeof idle[0],'function');
+  h.set('selectedQuests',[]);
   assert(!h.get('slots').some(Boolean));
   await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
-  assert.deepEqual(manual,idle);
+  assert.deepEqual(manual.landBaseEquipmentIds,[101]);
 });
 
 test('supported normal maps show read-only airbase strips directly below the map',()=>{

@@ -43,11 +43,6 @@ function createRecommendationProcess(options,ownerId,{electron=require('electron
   // Deferred jobs start only after the caller has registered result/error/exit
   // listeners. A warm cache hit can finish before remote listeners attach.
   handle.start=()=>{requested=true;send();};
-  handle.promote=()=>{
-    if(stopping||exited||!job?.foregroundThreads)return;
-    if(sent)child.postMessage('foreground');
-    else job.promoted=true;
-  };
   // A kill timeout rejects the operation, not the independent proof of exit.
   // Keep that signal even if owner loss removes every renderer listener.
   let confirmExit;

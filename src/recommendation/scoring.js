@@ -125,9 +125,22 @@ function hullFeatures(store,row,table){
   const sub=aswPotential(store,row),value={day,night:fire+torpedo,sub:Number.isFinite(sub)?sub:0};
   return table?table.put(key,value):value;
 }
-function combatHullRanker(store,profile){
-  const table=calculationContext('hullCombat',store,()=>
+function hullTable(store){
+  return calculationContext('hullCombat',store,()=>
     calculationTable('hullCombat',[store.const.$ships,store.const.$equips],4096));
+}
+function warmHullFeatures(store){
+  const table=hullTable(store);
+  if(!table)return false;
+  for(const [key,ship] of Object.entries(store.info.ships)){
+    if(table.entries.size>=table.maxEntries)break;
+    const master=ownedShipMaster(store,ship);
+    if(master)hullFeatures(store,{id:Number(key),ship,master,stype:Number(master.api_stype)},table);
+  }
+  return true;
+}
+function combatHullRanker(store,profile){
+  const table=hullTable(store);
   const cache=new Map(),night=profile?.counts?.night?.maximum||0,
     surface=Math.max(0,(profile?.counts?.surface?.maximum||0)-night),asw=profile?.counts?.asw?.maximum||0;
   return row=>{
@@ -538,4 +551,4 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
     fullSupplyCostProxy:cost,sortieCostProxy:sortieCost};
 }
 
-module.exports={carrierStrike,combatHullRanker,openingAirStrike,openingTorpedo,plannedCombatStat,plannedTorpedoStat,scoreRoute,raidAirPolicy,superiorityBeneficiaries};
+module.exports={warmHullFeatures,carrierStrike,combatHullRanker,openingAirStrike,openingTorpedo,plannedCombatStat,plannedTorpedoStat,scoreRoute,raidAirPolicy,superiorityBeneficiaries};
