@@ -84,8 +84,18 @@ async function runRecommendation(workerData,started=workerStarted,onProgress){
           recommend:require('../../recommendation/index').recommendNormalFleetParallel};
         });
         try{
-          const result=await recommend(workerData.store,workerData.args,
-            (batch,fallback)=>pool.run(batch,fallback,progress),scope,progress);
+          // Promotion changes parallelism only at batch boundaries. Do not
+          // restart a search or repartition a partially measured seed series.
+          if(workerData.foregroundThreads){
+            const port=isMainThread?process.parentPort:parentPort;
+            port?.once('message',message=>{
+              if((isMainThread?message.data:message)==='foreground')workerData.promoted=true;
+            });
+          }
+          const result=await recommend(workerData.store,workerData.args,(batch,fallback)=>{
+            if(workerData.promoted)pool.size=workerData.foregroundThreads;
+            return pool.run(batch,fallback,progress);
+          },scope,progress);
           await perf.stageAsync('workers.flush',()=>pool.flush());return result;
         }
         finally{await perf.stageAsync('workers.dispose',()=>pool.dispose());}
@@ -202,13 +212,53 @@ class RecommendationWorker {
     const tracked=task.finally(()=>{this.queued--;this.prepare();});
     this.pending=tracked.catch(()=>{});return tracked;
   }
+  // Speculative work owns no draft or public snapshot. The first exact
+  // foreground match takes ownership, including progress and cancellation.
+  async precomputeNormal(store,args,isCurrent){
+    if(!this.isIdle()||this.idleSearch||!this.cacheDir||!isCurrent())return;
+    const job={store,args,isCurrent};
+    const current=()=>!job.stopped&&(!job.isCurrent||job.isCurrent());
+    const progress=value=>job.onProgress?.(value);
+    this.idleSearch=job;
+    try{
+      job.promise=trackWork(this.updateGate,()=>this.#schedule('recommendNormalFleet',store,args,progress,current,true),'warmup');
+      await job.promise;
+    }finally{if(this.idleSearch===job)this.idleSearch=null;}
+  }
+  stopPrecompute(){
+    const job=this.idleSearch;
+    if(!job)return;
+    job.stopped=true;this.idleSearch=null;
+    if(this.active?.idle)void this.active.cancel();
+  }
   async run(method,store,args,onProgress,isCurrent){
     if(this.closed)throw cancelled();
     if(!METHODS.has(method))throw Error('Unsupported recommendation method');
     const kind=method.startsWith('recommend')?'recommendation':'forecast';
     return trackWork(this.updateGate,()=>this.#schedule(method,store,args,onProgress,isCurrent),kind);
   }
-  #schedule(method,store,args,onProgress,isCurrent){
+  #schedule(method,store,args,onProgress,isCurrent,idle=false){
+    const job=this.idleSearch;
+    if(!idle&&job){
+      const {snapshotId,...options}=args;
+      let current=false;
+      try{current=job.isCurrent();}catch(_){/* A closing page cannot donate a job. */}
+      if(method==='recommendNormalFleet'&&current&&(!isCurrent||isCurrent())&&
+        JSON.stringify(options)===JSON.stringify(job.args)&&JSON.stringify(store)===JSON.stringify(job.store)){
+        this.idleSearch=null;
+        job.isCurrent=isCurrent;job.onProgress=onProgress;
+        if(this.active?.idle){
+          this.active.isCurrent=isCurrent;
+          const {worker}=this.active;
+          try{
+            if(worker.promote)worker.promote();
+            else worker.postMessage?.('foreground');
+          }catch(_){/* A completed worker no longer needs promotion. */}
+        }
+        return job.promise;
+      }
+      this.stopPrecompute();
+    }
     // A new foreground request must not wait for a superseded background
     // forecast. Reap only that stale job; keep the queue and other jobs intact.
     if(this.active?.isCurrent){
@@ -222,11 +272,17 @@ class RecommendationWorker {
       if(generation!==this.generation||isCurrent&&!isCurrent())throw cancelled();
       return new Promise((resolve,reject)=>{
         const settings=require('../../config/computation_settings').normalize(this.getSettings());
+        let foregroundThreads;
+        if(idle&&this.idleSearch){
+          const {effectiveThreads}=require('../../config/computation_settings').resources(settings);
+          if(effectiveThreads>2)foregroundThreads=effectiveThreads;
+          settings.threads=Math.min(2,effectiveThreads);
+        }
         const started=diagnostics?performance.now():0;
         this.invalidateSpare();
-        const worker=this.createWorker(__filename,{workerData:{kind:'fleet-recommendation',method,store,args,cacheDir:this.cacheDir,settings,diagnostics,emitProgress:typeof onProgress==='function'}});
+        const worker=this.createWorker(__filename,{workerData:{kind:'fleet-recommendation',method,store,args,cacheDir:this.cacheDir,settings,...(foregroundThreads?{foregroundThreads}:{}),diagnostics,emitProgress:typeof onProgress==='function'}});
         let finishing=false,received=false,wasCancelled=false,completion;
-        const active={worker,isCurrent,cancel:()=>{wasCancelled=true;return finish(cancelled());}};
+        const active={worker,isCurrent,idle,cancel:()=>{wasCancelled=true;return finish(cancelled());}};
         const finish=(reason,result,message)=>{
           if(finishing)return completion;finishing=true;
           completion=(async()=>{

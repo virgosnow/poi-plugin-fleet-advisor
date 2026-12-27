@@ -276,6 +276,21 @@ class FleetAdvisorService {
     if(active)this.recommendationPages.add(kind);else this.recommendationPages.delete(kind);
     this.scheduleRecommendationWarmup();
   }
+  // Use a private copy so speculation cannot evict a caller's MCP snapshot.
+  // Never publish its output. Normal callers still verify all constraints.
+  async precomputeNormal(query,isCurrent){
+    if(!this.activated||!this.recommendationPages.has('normal')||!this.isUpdateIdle()||
+      !this.computationSettings.resultCache||!this.computationSettings.calculationCache||
+      this.sortieReturnObserver.active||!isCurrent())return;
+    const state=this.getStore();
+    if(!state?.info?.basic?.api_member_id||state.sortie?.sortieStatus?.some(Boolean))return;
+    const store=JSON.parse(JSON.stringify(snapshotModule.businessState(state)));
+    const args=pageQueries.recommendationArgs(store,query);
+    const filters=this.getRecommendationFilters().normal;
+    const input=reserveLandBaseEquipment(selectionFilters.planningStore(store,filters),args.landBaseEquipmentIds);
+    return this.recommendations.precomputeNormal(input,{...args,automaticFilters:filters,includeSaury:this.getSauryUiEnabled()},isCurrent);
+  }
+  cancelNormalPrecompute(){this.recommendations.stopPrecompute();}
   scheduleRecommendationWarmup(){
     // Admit before posting the microtask: maintenance cannot slip between a
     // tab switch and the start (or release) of its shared empty process.

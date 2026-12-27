@@ -792,6 +792,50 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       slots.map((s,i)=>s&&(s.pin||Object.keys(s.keep).length)?[i,s.id,s.pin,!!s.automaticFlagship,Object.keys(s.keep).map(k=>[k,k==='ex'?s.ex:s.slots[k]])]:null),...(selectedQuests.length?[selectedQuests]:[])]);
     const trainingPositions=area==='5-2'&&target==='C';
     const normalSearchHolds=rows=>W.recommendationHolds(rows,{preservePositions:trainingPositions,preserveFlagship:true});
+    const baseInputs=(state,draft)=>{
+      const planningBases=kind==='normal'?airbaseEditor.rebaseDraft(state,area,draft):null;
+      const planningItems=[...new Set((planningBases||[]).flatMap(base=>base.slots||[]).map(slot=>slot.itemId).filter(id=>id>0))].sort((a,b)=>a-b);
+      const bossBases=target==='boss'&&planningBases?.length?planningBases:null;
+      return {planningBases,planningItems,bossBases};
+    };
+    const normalQuery=(query,requestedPhase,routeKey,bossBases,planningItems)=>({
+      ...query,area,target,phase:requestedPhase||undefined,...(routeKey?{routeKey}:{}),
+      ...(bossBases?{landBases:bossBases}:{}),...(planningItems.length?{landBaseEquipmentIds:planningItems}:{}),
+      airGoal:'superiority',heldSlots:normalSearchHolds(slots)
+    });
+    // Speculate on one visible, empty map after a quiet interval. A matching
+    // click may take over the worker, so 'working' alone must not cancel it.
+    const searching=React.useRef(false);searching.current=working;
+    React.useEffect(()=>{
+      if(paused||kind!=='normal'||!area||target!=='boss'||mapRoute||slots.some(Boolean)||
+        selectedQuests.length||excluded.length||landBaseEntry||!catalog.length)return;
+      const service=getController();
+      if(!service?.precomputeNormal)return;
+      let stopped=false,watch;
+      const stop=()=>{
+        if(stopped)return;
+        stopped=true;clearTimeout(timer);clearInterval(watch);
+        if(watch)service.cancelNormalPrecompute();
+      };
+      const timer=setTimeout(async()=>{
+        if(stopped||searching.current||globalThis.document?.hidden||isUpdatePaused(service))return;
+        try{
+          const state=getStore();
+          if(inSortie(state))return;
+          const {bossBases,planningItems}=baseInputs(state,airbaseEditor.observedDraft(state,area));
+          const query=normalQuery({fleet,fixedShipIds:[],excludedShipIds:[]},phaseForRoute('',state),null,bossBases,planningItems);
+          const fingerprint=normalSnapshotKeys(state,area).full;
+          const current=()=>!stopped&&alive.current&&!globalThis.document?.hidden&&!inSortie(getStore());
+          watch=setInterval(()=>{
+            try{if(!current()||normalSnapshotKeys(getStore(),area).full!==fingerprint)stop();}
+            catch(_){stop();}
+          },3000);
+          await service.precomputeNormal(query,current);
+        }catch(_){/* An idle miss must not affect manual completion. */}
+        finally{clearInterval(watch);watch=null;}
+      },4000);
+      return stop;
+    },[paused,kind,area,target,mapRoute,slots,selectedQuests,excluded,landBaseEntry,catalog.length,fleet,effectivePhase,filterKey,revision,sauryUiEnabled]);
     const normalHolds=rows=>{
       const holds=normalSearchHolds(rows).map(hold=>hold&&
         ({...hold,keep:Object.fromEntries(Object.entries(hold.keep).sort(([a],[b])=>a.localeCompare(b)))}));
@@ -930,9 +974,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const activeQuestCodes=unclaimedQuests(selectedQuests,initialStore.questState),questSelectionChanged=activeQuestCodes!==selectedQuests;
       const resultKey=questSelectionChanged?JSON.stringify([kind,area,target,phase,'clear',requestedStyle,missionId,requestedGoal,filterKey,
         ...(activeQuestCodes.length?[activeQuestCodes]:[])]):key;
-      const planningBases=kind==='normal'?airbaseEditor.rebaseDraft(initialStore,area,landBases):null;
-      const planningItems=[...new Set((planningBases||[]).flatMap(base=>base.slots||[]).map(slot=>slot.itemId).filter(id=>id>0))].sort((a,b)=>a-b);
-      const bossBases=kind==='normal'&&target==='boss'&&planningBases?.length?planningBases:null;
+      const {planningBases,planningItems,bossBases}=baseInputs(initialStore,landBases);
       const initialInfo=initialStore.info,initialMaster=initialStore.const;
       let baseSignature=null,baseStore=initialStore,sourceKeys=null;
       try{
@@ -989,10 +1031,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             ...(activeQuestCodes.length?{questCodes:activeQuestCodes}: {})};
           const isCurrent=()=>alive.current&&token===operation.current;
           const searchStart=timings?performance.now():0;
-          if(kind==='normal')found=await requestNormalRoute(service,{...query,area,target,phase:requestedPhase||undefined,
-            ...(routeOnly?{routeKey:requestedRoute}:{}),
-            ...(bossBases?{landBases:bossBases}:{}),
-            ...(planningItems.length?{landBaseEquipmentIds:planningItems}:{}),airGoal:'superiority',heldSlots:normalSearchHolds(slots)},signature,initialStore,sourceFingerprint,onProgress,isCurrent);
+          if(kind==='normal')found=await requestNormalRoute(service,
+            normalQuery(query,requestedPhase,routeOnly?requestedRoute:null,bossBases,planningItems),signature,initialStore,sourceFingerprint,onProgress,isCurrent);
           else {const {snapshotId}=service.createSnapshot();found=await service.recommendExpeditionFleet({...query,snapshotId,limit:3,missionId,goal:requestedGoal,heldSlots:W.recommendationHolds(slots),
               ...(slots[0]&&(slots[0].pin||Object.keys(slots[0].keep).length)?{fixedFlagshipId:slots[0].id}:{})},onProgress,isCurrent);}
           if(timings)timings.push({name:'workbench.search',ms:performance.now()-searchStart});
