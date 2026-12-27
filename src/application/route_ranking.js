@@ -1,4 +1,5 @@
 'use strict';
+const progress=require('../recommendation/boss_progress');
 const routePlans=require('../domain/routes/route_plans');
 const {LABELS}=require('../domain/combat/combat_balance');
 const routeBlocked=option=>['notFound','unconfirmed'].includes(option?.status);
@@ -42,7 +43,8 @@ function rankRoutes(options){
     objectives.get(key).push({option,index,rate:score.rate,arrival:score.arrival});
   });
   for(const rows of objectives.values()){
-    const ranked=rows.slice().sort((a,b)=>b.rate-a.rate||(b.arrival??-1)-(a.arrival??-1));
+    const ranked=rows.slice().sort((a,b)=>progress.compare(a.option.row.questPlan.progress,b.option.row.questPlan.progress,a.rate,b.rate)||
+      b.rate-a.rate||(b.arrival??-1)-(a.arrival??-1));
     rows.forEach(({index},i)=>{options[index]=ranked[i].option;});
   }
   return options;

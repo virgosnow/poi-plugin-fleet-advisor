@@ -1,4 +1,5 @@
 'use strict';
+const progress=require('../boss_progress');
 const plans=require('../../domain/routes/route_plans');
 const {LANDING_CRAFT_IDS}=require('../../domain/routes/normal_routes');
 const {routeGroundTargets}=require('../../domain/combat/installation_attack');
@@ -59,7 +60,7 @@ function selectCombatFit(store,ranked,incumbent){
   // One departure per 2048, on the weighted per-path scale used for wins.
   // Never erase the only evidence of success, or a real arrival difference.
   const margin=64*base.batches/2048;
-  if(best.batches!==base.batches||best.wins-base.wins>margin||best.wins>0&&!base.wins||
+  if(best.batches!==base.batches||progress.compare(best.progress,base.progress,best.wins,base.wins)<0||best.wins-base.wins>margin||best.wins>0&&!base.wins||
     Math.abs(best.arrivals-base.arrivals)>margin)return best;
   const old=base.row.scores,next=best.row.scores;
   if(next.openingTorpedoCount<old.openingTorpedoCount||

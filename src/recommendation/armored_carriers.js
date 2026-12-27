@@ -103,4 +103,4 @@ function armoredAlternatives(store,scheme,roster,{lockedIds=new Set(),heldSlots=
   }
   return results.concat(swaps).slice(0,4);
 }
-module.exports={armoredAlternatives,armoredCount};
+module.exports={armoredAlternatives,armoredCount,transfer};

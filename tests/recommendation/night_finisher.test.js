@@ -158,3 +158,47 @@ test('protect the two Nelson participants and do not propose alternatives for a 
   const g=fixture(),options={profile:previewForMap('1-5',{paths:[[...'ADEJ']]})};
   assert.deepEqual(g.fit(options),[]);assert.deepEqual(g.order(options),[]);
 });
+
+test('armor variants keep held slots and midgets, use only available torpedoes, and cap the candidate count',()=>{
+  const {store,scheme,inventory,gear}=fixture();
+  const {torpedoFits}=require('../../src/recommendation/loadout/armor_finishers');
+  for(const id of [3,5])store.const.$equipShip[id].api_equip_type[5]=null;
+  for(let i=0;i<5;i++)gear(120+i,5,'魚雷',{api_raig:10+i});
+  const run=(heldSlots=[],stock=inventory)=>torpedoFits(store,scheme,stock,{area:'5-5',node:'S',armor:210,heldSlots});
+  const saved=structuredClone(scheme),fits=run();
+  assert.deepEqual(scheme,saved);
+  assert.equal(fits.length,2);
+  const all=fits[1].ships;
+  assert.deepEqual(all[2].slots,[124,123,103]);
+  assert.deepEqual(all[4].slots,[122,121,106]);
+  assert.deepEqual(run([{id:3,keep:[true]}])[0].ships[2],scheme.ships[2]);
+  assert.deepEqual(run([],inventory.slice(0,-4)),[]);
+});
+
+test('armored boss order preserves the flagship, salvo partner, holds and pinned positions',()=>{
+  const {store,scheme}=fixture();
+  const {orders}=require('../../src/recommendation/loadout/armor_trials');
+  const base={scheme,scores:{specialAttack:{participants:[{id:1},{id:2}]}}};
+  const opts={area:'5-6',node:'Z',lockedIds:new Set(),lockedPositions:new Map([[5,6]]),heldSlots:[{id:3,keep:{0:true}}]};
+  const original=JSON.stringify(base),trials=orders(store,base,opts);
+  assert.equal(trials.length,1);
+  assert.deepEqual(ids(trials[0].scheme),[1,2,3,5,4,6]);
+  assert.equal(JSON.stringify(base),original);
+  opts.lockedIds.add(4);
+  assert.deepEqual(orders(store,base,opts),[]);
+});
+
+test('high luck and night deck hull trials respect eligibility, family, native capability and stock',()=>{
+  const {hullChoices}=require('../../src/recommendation/loadout/armor_trials');
+  const row=(id,stype,luck,api_name='DD')=>({id,stype,available:true,
+    master:{api_name,api_stype:stype,api_houg:[70],api_raig:[85],api_yomi:String(id)},
+    ship:{api_ship_id:id,api_lv:90,api_lucky:[luck],api_kyouka:[0,0]}});
+  const rows=[row(1,9,17),row(2,2,18),row(3,11,13)];
+  const unavailable=row(4,2,60),duplicate=row(5,2,60),restricted=row(6,2,60);
+  unavailable.available=false;duplicate.master.api_yomi='1';restricted.sortieRestricted=true;
+  const roster=[...rows,unavailable,duplicate,restricted,row(7,2,55),row(8,11,40,'Saratoga Mk.II'),row(9,11,60,'Saratoga')];
+  const choices=hullChoices(rows,roster,new Set(),true);
+  assert.deepEqual(choices.torpedoes.map(t=>t.row.id),[7]);
+  assert.deepEqual(choices.decks.map(t=>t.row.id),[8]);
+  assert.deepEqual(hullChoices(rows,roster,new Set([2]),false),{torpedoes:[],decks:[]});
+});

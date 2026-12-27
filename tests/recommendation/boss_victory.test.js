@@ -528,6 +528,31 @@ test('the workbench keeps the winning fleet and scored base targets together',as
   assert.deepEqual(ready?.report?.scheme,scheme);assert.deepEqual(ready?.combat?.landBaseProposal,proposal);
 });
 
+test('5-6 Z requires kills before and during final form, but explicit quests still compare rank',t=>{
+  t.mock.method(plans,'fleetPaths',()=>[['Z']]);
+  t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
+  const run=(encounterStage,code=null,rank='S')=>{
+    const fits=['arrival','damage','kill','s'].map((name,i)=>candidate(name,[i+1],[11+i]));
+    for(const {row} of fits)Object.assign(row.route,{area:'5-6',phase:'gauge3',encounterStage});
+    const assess=({report,samples})=>{
+      const id=report.scheme.ships[0].id;
+      const [visits,flagshipDamage,flagshipSunk,aOrBetter]=[[64,.3,0,40],[52,.6,1,35],[20,.9,5,20],[12,.7,3,12]][id-1];
+      return {diagnostics:{journeys:{samples},target:{id:'Z',visits,flagshipDamage,flagshipSunk,aOrBetter,sVictories:code&&id===4?2:0}}};
+    };
+    return choosePlan({}, {},fits,null,{code,rank,destination:'Z'},{assess,batches:4}).questPlan;
+  };
+  const before=run('before'),final=run('final');
+  assert.equal(before.name,'kill');assert.equal(before.progress.damage,20*.9/64);
+  assert.equal(before.progress.mode,'kill');
+  const {mode}=require('../../src/recommendation/boss_progress');
+  assert.equal(mode({area:'5-6',phase:'gauge2',encounterStage:'before'},{destination:'N',rank:'S'}),'kill');
+  assert.equal(mode({area:'5-6',phase:'gauge1',encounterStage:'before'},{destination:'G',rank:'S'}),'tie');
+  assert.equal(final.name,'kill');assert.equal(final.progress.kills,5/64);assert.equal(final.winRate,0);
+  assert.equal(run('after').name,'kill');
+  assert.equal(run('before','task').name,'s');
+  assert.equal(run('final','task','A').name,'arrival');
+});
+
 test('6-4 pilot screens equivalent dispatches, then restores every one for the winning fleet',t=>{
   const land=require('../../src/recommendation/land_base');
   t.mock.method(plans,'fleetPaths',()=>[['N']]);
@@ -554,4 +579,46 @@ test('6-4 pilot screens equivalent dispatches, then restores every one for the w
   assert.equal(seen.get('1-1').length,4);
   assert.ok(seen.size<fits.length*15);
   for(let i=0;i<15;i++)assert.deepEqual(seen.get('6-'+i),seen.get('6-0'));
+});
+
+test('a narrow night CI kill decision reuses the pilot prefix and extends only matched seeds',t=>{
+  t.mock.method(plans,'fleetPaths',()=>[['Z']]);
+  t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
+  const fits=['armor-salvo','salvo-ci'].map((name,i)=>candidate(name,[i+1],[11+i]));
+  for(const {row} of fits)Object.assign(row.route,{area:'5-6',phase:'gauge3',encounterStage:'final'});
+  const seen=[[],[]];
+  const assess=({report,seed,samples})=>{
+    const i=report.scheme.ships[0].id-1,n=seen[i].push(seed);
+    const flagshipSunk=Number(i===0?n===1:n>32&&n<=34);
+    return {diagnostics:{journeys:{samples},target:{id:'Z',visits:40,flagshipDamage:.5,flagshipSunk,aOrBetter:4,sVictories:0}}};
+  };
+  const {questPlan:p}=choosePlan({}, {},fits,null,{rank:'S',destination:'Z'},{assess,batches:32,pilotBatches:8});
+  assert.equal(p.name,'salvo-ci');
+  assert.equal(p.progress.kills,2/4096);
+  assert.equal(new Set(seen[0]).size,64);
+  assert.deepEqual(seen[0],seen[1]);
+});
+
+test('high armor compares both hull roles then the winner order even when every S count is zero',t=>{
+  t.mock.method(plans,'fleetPaths',()=>[['Z']]);
+  t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
+  const fits=['armor-salvo','native-night','luck-ci','finisher-early','finisher-late'].map((name,i)=>candidate(name,[i+1],[11+i]));
+  for(const {row} of fits)Object.assign(row.route,{area:'5-6',phase:'gauge3',encounterStage:'final'});
+  const seen=fits.map(()=>[]);
+  const assess=({report,seed,samples})=>{
+    const i=report.scheme.ships[0].id-1;
+    seen[i].push(seed);
+    const flagshipSunk=[2,1,3,2,4][i];
+    return {diagnostics:{journeys:{samples},target:{id:'Z',visits:40,flagshipDamage:.5,flagshipSunk,aOrBetter:4,sVictories:0}}};
+  };
+  const armorFits=(best,orderOnly)=>{
+    assert.equal(best.name,orderOnly?'luck-ci':'armor-salvo');
+    return orderOnly?fits.slice(3):fits.slice(1,3);
+  };
+  const {questPlan:p}=choosePlan({}, {},fits.slice(0,1),null,{rank:'S',destination:'Z'},{assess,armorFits,batches:32});
+  assert.equal(p.name,'finisher-late');
+  assert.equal(p.progress.kills,4/64);
+  assert.equal(p.winRate,0);
+  assert.equal(new Set(seen[0]).size,32);
+  for(const seeds of seen)assert.deepEqual(seeds,seen[0]);
 });

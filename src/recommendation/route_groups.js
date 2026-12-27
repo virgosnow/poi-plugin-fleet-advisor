@@ -1,4 +1,5 @@
 'use strict';
+const progress=require('./boss_progress');
 const {isDeepStrictEqual}=require('node:util');
 const plans=require('../domain/routes/route_plans');
 const victory=require('./boss_victory');
@@ -113,6 +114,8 @@ function* chooseMembers(store,group,viable,executable,args,goal,escortPilot){
 function betterResult(candidate,incumbent){
   const a=candidate.questPlan,b=incumbent.questPlan;
   if(!a||!b||a.objectiveKey!==b.objectiveKey||!Number.isFinite(a.winRate)||!Number.isFinite(b.winRate))return false;
+  const order=progress.compare(a.progress,b.progress,a.winRate,b.winRate);
+  if(order)return order<0;
   return a.winRate>b.winRate||a.winRate===b.winRate&&a.arrivalRate>b.arrivalRate;
 }
 module.exports={searchGroups,representatives,chooseMembers,betterResult,matchesMember};

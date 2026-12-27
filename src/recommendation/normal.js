@@ -657,6 +657,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   const preview=previewForSnapshot(store,area,{target,phase});
   const initialWantsAsw=aswEscortLimit(preview,store)>0;
   const quests=questRequirements(args.questCodes||[]);
+  const armorByNode=new Map(target==='boss'&&airGoal!=='supremacy'?
+    preview.targetNodes.map(id=>[id,require('../domain/combat/armored_boss').bossArmor(preview,id)]):[]);
   const hardTargets=new Set(target==='boss'&&airGoal!=='supremacy'?
     preview.targetNodes.filter(id=>demandingBoss(preview,id)):[]);
   ctx.combatScore=combatHullRanker(store,preview);
@@ -1816,6 +1818,10 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         victoryGoals.set(option.key,goal);
         const reserve=bossVictory.reserveFits(viable,item,executable);
         if(!yamatoQuest&&hardTargets.has(destination)){
+          if(armorByNode.get(destination)>0){
+            const salvo=bossVictory.strongestSalvo(viable,executable);
+            if(salvo)reserve.push({name:'search-salvo',scheme:salvo.scheme});
+          }
           const armored=armoredRepresentative(viable,executable);
           if(armored&&bossVictory.fitKey(armored.scheme)!==bossVictory.fitKey(item.scheme))
             reserve.push({name:'search-armored',scheme:armored.scheme});
@@ -2122,6 +2128,74 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         const {mixedBossFits}=require('./loadout/mixed_boss_fits');
         finalists.push(...mixedBossFits(store,finalists,inventory,args,option,goal,finalist,escortPilots.get(option.key)));
       }
+      const armor=armorByNode.get(goal.destination);
+      if(armor&&!yamato){
+        const {torpedoFits,salvoFleet}=require('./loadout/armor_finishers');
+        const opts={area,node:goal.destination,armor,heldSlots:args.heldSlots};
+        const alternate=salvoFleet(store,row.scheme,{...opts,roster:ctx.roster,inventory,
+          automaticFilters:args.automaticFilters,lockedIds,lockedPositions:positionLocks,option,
+          fit:(fleet,draft)=>{
+            const fitted=evaluateCandidate(fleet,draft);
+            return fitted&&finalist({name:'armor-salvo',scheme:fitted.scheme});
+          }});
+        if(alternate)finalists.push(alternate);
+        const salvo=alternate||finalists.find(c=>c.row.scores.specialAttack?.bonus>0);
+        for(const seed of new Set([finalists[0],salvo])){
+          if(!seed)continue;
+          const base=seed.row.scheme;
+          const stock=equipmentForFleet(inventory,base.ships,args.automaticFilters);
+          for(const scheme of torpedoFits(store,base,stock,opts)){
+            const fitted=finalist({name:seed===salvo?'salvo-ci':'night-ci',scheme});
+            if(fitted)finalists.push(fitted);
+          }
+        }
+      }
+      function mixedProtection(row){
+        const stock=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
+        return require('./loadout/mixed_finishers').mixedFinishers(store,row.scheme,stock,args.heldSlots).map(finalist).filter(Boolean);
+      }
+      function support(row){
+        const stock=equipmentForFleet(inventory,row.scheme.ships,args.automaticFilters);
+        return require('./loadout/armor_support').supportFits(store,row,stock,
+          {node:goal.destination,heldSlots:args.heldSlots}).map(finalist).filter(Boolean);
+      }
+      // Avoid multiplying every support variant by every base dispatch.
+      if(armor&&!yamato&&!args.landBases?.length){
+        const seed=finalists.findLast(c=>c.name==='salvo-ci')||finalists.findLast(c=>c.name==='night-ci')||
+          finalists.find(c=>c.row.scores.specialAttack?.bonus>0)||finalists[0];
+        if(seed){
+          const choices=support(seed.row);
+          finalists.push(...choices);
+          const anchor=choices.find(c=>c.name==='salvo-radar')||seed;
+          finalists.push(...mixedProtection(anchor.row));
+          const {historicalFleet,torpedoFits}=require('./loadout/armor_finishers');
+          const opts={area,node:goal.destination,armor,heldSlots:args.heldSlots};
+          const history=historicalFleet(store,seed.row.scheme,{...opts,roster:ctx.roster,inventory,
+            automaticFilters:args.automaticFilters,lockedIds,lockedPositions:positionLocks,option,
+            fit:(fleet,draft)=>{
+              const trial=evaluateCandidate(fleet,draft);
+              return trial&&finalist({name:'historical',scheme:trial.scheme});
+            }});
+          if(history){
+            const base=history.row.scheme,stock=equipmentForFleet(inventory,base.ships,args.automaticFilters);
+            const scheme=torpedoFits(store,base,stock,opts).at(-1);
+            const candidate=(scheme&&finalist({name:'historical',scheme}))||history;
+            const variants=support(candidate.row);
+            finalists.push({...(variants.at(-1)||candidate),name:'historical'});
+          }
+        }
+      }
+      function armorFits(best,orderOnly){
+        const {alternatives,orders}=require('./loadout/armor_trials');
+        const {preservesCore}=require('./loadout/boss_continuity');
+        const opts={area,node:goal.destination,armor,heldSlots:args.heldSlots,roster:ctx.roster,inventory,
+          automaticFilters:args.automaticFilters,lockedIds,lockedPositions:positionLocks,fit:finalist};
+        const fits=orderOnly?orders(store,best.row,opts).map(({name,scheme})=>{
+          const trial=check(scheme);
+          return trial&&bossVictory.fitKey(trial.scheme)===bossVictory.fitKey(scheme)?{name,row:finalRow(trial)}:null;
+        }):alternatives(store,best.row,opts);
+        return fits.filter(c=>c&&preservesCore(best.row,c.row,option,best.dispatch?.bases));
+      }
       function* slotGroups(candidate){
         const scheme=candidate.row.scheme,stock=equipmentForFleet(inventory,scheme.ships,args.automaticFilters);
         const groups=require('./loadout/boss_scout').nightScoutSlotGroups(store,scheme,stock,args.heldSlots||[]);
@@ -2167,7 +2241,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         return results;
       }
       function continuity(best){
-        return continuityFits(store,best.row,{option,bases:best.dispatch?.bases,roster:ctx.roster,inventory,
+        const extra=armor&&args.landBases?.length?[...mixedProtection(best.row),...support(best.row)]:[];
+        return extra.concat(continuityFits(store,best.row,{option,bases:best.dispatch?.bases,roster:ctx.roster,inventory,
           automaticFilters:args.automaticFilters,heldSlots:args.heldSlots,lockedIds,lockedPositions:positionLocks,
           fit:finalist,refit:scheme=>{
             const hulls=scheme.ships.map(h=>ctx.byId.get(h.id));
@@ -2176,7 +2251,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
             const stock=equipmentForFleet(inventory,hulls,args.automaticFilters);
             const nodes=planning(trial,option).nodes;
             return fitRouteLoS(store,trial.scheme,stock,{route:trial.route,nodes,heldSlots:args.heldSlots||[]})||trial.scheme;
-          }});
+          }}));
       }
       return yield* bossVictory.choosePlanSteps(store,option,finalists,args.landBases,goal,
         // Cover finalists already assessed support in the coordinator.
@@ -2193,6 +2268,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           surfaceCover:airGoal==='superiority'&&!yamato&&!mixed&&!args.landBases?.length?
             {inventory,heldSlots:args.heldSlots,automaticFilters:args.automaticFilters,fit:finalist}:undefined,
           orderFits:!yamato&&target==='boss'&&ordinaryCombatRoute(option)?orderFits:undefined,
+          armorFits:armor&&!yamato&&!quests.length?armorFits:undefined,
           continuity:!yamato&&hardTargets.has(goal.destination)?continuity:undefined});
     }
     {
