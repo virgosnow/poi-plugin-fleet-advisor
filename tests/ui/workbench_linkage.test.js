@@ -3625,16 +3625,18 @@ test('night aviation tag follows equipment edits without a recommendation and us
 
 test('night tooltip recalculates blue combination bonuses after a manual radar change without searching',()=>{
   const h=harness(),store=h.store;
-  Object.assign(store.const.$ships[1],{api_houg:[30,100],api_raig:[50,100],api_ctype:38,api_aftershipid:'0',api_slot_num:3});
-  Object.assign(store.info.ships[1],{api_kyouka:[10,20,0,0,0],api_lv:99,api_lucky:[30,99]});
+  store.const.$ships[543]={...store.const.$ships[1],api_id:543,api_name:'長波改二',api_stype:2,
+    api_houg:[30,100],api_raig:[50,100],api_ctype:38,api_aftershipid:'0',api_slot_num:3};
+  Object.assign(store.info.ships[1],{api_ship_id:543,api_kyouka:[10,20,0,0,0],api_lv:99,api_lucky:[30,99]});
   store.const.$equips[267]={api_id:267,api_name:'12.7cm連装砲D型改二',api_type:[0,0,1,1],api_houg:3};
   store.const.$equips[28]={api_id:28,api_name:'22号対水上電探',api_type:[0,0,12,11],api_saku:5};
   for(const [id,master]of [[600,267],[601,267],[602,28]])store.info.equips[id]={api_id:id,api_slotitem_id:master,api_level:0};
+  // Base 110 + two D guns (6 raw, 6 bonus) + 9 from the radar pair, times 1.2.
   const entry={...W.entry(store,1),slots:[600,601,602]};h.set('slots',[entry]);
   let badge=h.find(h.render(),n=>n.props['data-mechanism']==='night');
-  assert.match(badge.props['data-tooltip'],/\n\n双炮连击\n攻击力：150 × 2击/);assert(!/完好基准|未计临时|未扣敌甲|Lv\.|运 /.test(badge.props['data-tooltip']));
+  assert.match(badge.props['data-tooltip'],/\n\n双炮连击\n攻击力：157 × 2击/);assert(!/完好基准|未计临时|未扣敌甲|Lv\.|运 /.test(badge.props['data-tooltip']));
   h.set('slots',[{...entry,slots:[600,601,-1]}]);badge=h.find(h.render(),n=>n.props['data-mechanism']==='night');
-  assert.match(badge.props['data-tooltip'],/\n\n双炮连击\n攻击力：144 × 2击/);assert.equal(h.calls.fleet+h.calls.equipment,0);
+  assert.match(badge.props['data-tooltip'],/\n\n双炮连击\n攻击力：146 × 2击/);assert.equal(h.calls.fleet+h.calls.equipment,0);
 });
 
 test('aircraft rows show full destination capacity alongside pins and update after equipment changes',()=>{

@@ -95,3 +95,33 @@ test('cold ranks populate loadoutScores, warm ranks still resolve current copies
   assert.deepEqual(warm.result,[items[1]]);assert.equal(warm.hits,0);
   assert.equal(cache.stats.loadoutScores.hits,1);assert.equal(cache.stats.loadoutScores.misses,1);
 });
+
+test('shared score table keeps two radar requirements and two improved partner checks independent',()=>{
+  const {store,items,add}=fixture();
+  const ship=store.info.ships[1];
+  store.const.$ships[980]={...store.const.$ships[543],api_id:980,api_ctype:30,api_name:'時津風改二'};
+  ship.api_ship_id=980;
+  const sr=items[3].id,ar=items[5].id,both=add(517,12,0,11,{api_saku:5,api_tyku:2});
+  const gun=add(267,1,3),gunLow=add(267,1,2),aa=add(450,1,4),aaLow=add(450,1,3);
+  const table=createScoreTable(store).prepare([[1]]);
+  const run=()=>{
+    const out=[];
+    for(const ids of [[sr],[ar],[sr,ar],[both],[both,gun,aa],[both,gunLow,aa],[both,gun,aaLow],[both,gun,aa,ar]]){
+      for(const [i,id] of ids.entries()){
+        const slots=ids.slice();slots[i]=-1;
+        out.push(equipmentValue(store,{id:1,slots,ex:-1},items.find(item=>item.id===id),i,{air:1,auxiliary:true}));
+      }
+    }
+    return out;
+  };
+  const expected=run(),actual=traced(()=>withScoreTable(store,table,run));
+  assert.deepEqual(actual.result,expected);assert.equal(actual.hits,expected.length);
+  const {bindScoreTable}=require('../../src/domain/combat/loadout_score_table');
+  const read=bindScoreTable(store,table);
+  const delta=(gear,...others)=>[...read({id:1,slots:[-1,...others],ex:-1},0,false).bonuses(gear)];
+  // A second radar property unlocks another +2 evasion, even on a single radar.
+  assert.equal(delta(sr,ar)[3]-delta(sr)[3],2);
+  assert.equal(delta(both)[3],1+2+1+2); // class, AA, surface, combined
+  assert.equal(delta(both,gun,aa)[2]-delta(both,gunLow,aa)[2],4);
+  assert.equal(delta(both,gun,aa)[2]-delta(both,gun,aaLow)[2],4);
+});

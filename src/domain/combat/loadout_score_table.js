@@ -13,31 +13,32 @@ const common=['ids','types','shipId','shipClass','shipCountry','shipBase','shipT
 function compileRules(){
   const rules=[];
   for(const data of [blue,asw]){
-    const allowed=new Set(data===blue?[...common,...fields.slice(0,6),'bomber','scout','requiresIdNum','requiresIdLevel','requiresAR','requiresAccR']:[...common,'asw']);
+    const allowed=new Set(data===blue?[...common,...fields.slice(0,6),'bomber','scout','requiresIdNum','requiresIdLevel','requiresId2','requiresIdLevel2','requiresAR','requiresAccR']:[...common,'asw']);
     for(const r of data.rules){
-      // Do not silently drop a future condition, e.g. a second required ID.
+      // Unknown conditions must fall back to direct evaluation.
       if(Object.keys(r).some(key=>!allowed.has(key))||!!r.ids===!!r.types)return null;
       const values=fields.map(key=>r[key]??0);
       if(!values.some(Boolean))continue;
-      const predicates=Object.keys(combatRadars).filter(key=>r[key]);
-      if(predicates.length>1||values.some(v=>!Number.isInteger(v)||Math.abs(v)>100))return null;
-      const radar=r.requiresSR&&data===asw?aswRadar:combatRadars[predicates[0]];
-      const dynamic=!!(r.num||r.requiresId||r.requiresType||radar);
-      rules.push({r,values,radar,dynamic});
+      const predicates=Object.keys(combatRadars).filter(key=>r[key]).map(key=>data===asw?aswRadar:combatRadars[key]);
+      const required=predicates.length+Number(!!r.requiresType)+Number(!!r.requiresId2);
+      if(required>3||values.some(v=>!Number.isInteger(v)||Math.abs(v)>100))return null;
+      const dynamic=!!(r.num||r.requiresId||required);
+      rules.push({r,values,predicates,required,dynamic});
     }
   }
   return rules.length<=4096?rules:null;
 }
 const rules=compileRules();
 
-// Five independent counts, three bits each (at most five slots plus expansion).
-// A single item may be the fitted item AND satisfy one or more prerequisites.
-const FITTED=1,PARTNER=8,IMPROVED=64,RADAR=512,TYPE=4096;
-function multiplier({r,radar},counts){
+// An item contributes one bit per condition. Six flags fit in Uint16;
+// accumulated counts use three bits each for up to five slots plus expansion.
+// Each radar property is independent and one item may satisfy several.
+const FITTED=1,PARTNER=8,IMPROVED=64,REQUIRED=[512,4096,32768];
+function multiplier({r,required},counts){
   const n=counts&7;
   if(!n||n<(r.num||1))return 0;
   if(r.requiresId&&(((counts>>3)&7)<(r.requiresIdNum||1)||!(counts&(7*IMPROVED))))return 0;
-  if(radar&&!(counts&(7*RADAR))||r.requiresType&&!(counts&(7*TYPE)))return 0;
+  for(let i=0;i<required;i++)if(!(counts&(7*REQUIRED[i])))return 0;
   return r.num?1:n;
 }
 function groupKey(item){
@@ -84,13 +85,23 @@ function catalog(store){
   // Join equipment to rules only once, even when later seeds add more hulls.
   const joined=[],matches=(index,list)=>list?.flatMap(k=>index.get(k)||[])||[];
   for(const [index,rule] of rules.entries()){
-    const {r,radar}=rule,features=new Map();
+    const {r,predicates}=rule,features=new Map();
     const mark=(i,flag)=>features.set(i,(features.get(i)||0)|flag);
     for(const i of r.ids?matches(byId,r.ids):matches(byType,r.types))if(groups[i]%11>=(r.remodel||0))mark(i,FITTED);
     if(!features.size)continue;
     for(const i of matches(byId,r.requiresId))mark(i,PARTNER|(groups[i]%11>=(r.requiresIdLevel||0)?IMPROVED:0));
-    for(const i of matches(byType,r.requiresType))mark(i,TYPE);
-    for(const i of byRadar.get(radar)||[])mark(i,RADAR);
+    let condition=0;
+    for(const test of predicates){
+      const flag=REQUIRED[condition++];
+      for(const i of byRadar.get(test)||[])mark(i,flag);
+    }
+    if(r.requiresType){
+      const flag=REQUIRED[condition++];
+      for(const i of matches(byType,r.requiresType))mark(i,flag);
+    }
+    if(r.requiresId2)for(const i of matches(byId,r.requiresId2)){
+      if(groups[i]%11>=(r.requiresIdLevel2||0))mark(i,REQUIRED[condition]);
+    }
     joined.push({index,rule,features});
   }
   return {columns:{groups,types,masks},joined};

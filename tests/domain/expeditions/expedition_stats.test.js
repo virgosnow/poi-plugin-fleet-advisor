@@ -86,7 +86,9 @@ test('worn aircraft raw stats and blue bonuses are removed before expedition che
   }
 });
 test('aircraft negative bonuses remain conservative when positive aircraft stats are excluded',()=>{
-  const f=fixture();f.store.const.$ships[543].api_stype=7;
+  const f=fixture();
+  f.ship.api_ship_id=74;
+  f.store.const.$ships[74]={...f.store.const.$ships[543],api_id:74,api_stype:7,api_ctype:11};
   const plane=f.gear(420,9,{api_houg:2},0);
   f.ship.api_slot=[plane,-1,-1];f.ship.api_karyoku=[40,100];
   assert.equal(readShipStats(f.store,1).firepower.lower,38,'ignore +2 aircraft firepower but retain -2 blue penalty');

@@ -111,12 +111,12 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 
 插件从 poi 读取舰种、单舰装备许可和补强增设条件。普通槽同时检查 poi 选择器与 `data/equipment_rules.json` 的槽位限制，任一方明确禁止时均不允许安装。数据中的槽位从 0 开始计数。新增限制已对照[制空权模拟器的槽位资料](https://github.com/noro6/kc-web/blob/b3cd08f8a2bfb7d340ba8c8a2c1bedb3d513fb08/src/classes/constants/ships.ts)及日文 Wiki 的[扶桑改二補](https://wikiwiki.jp/kancolle/扶桑改二補)、[北上改三](https://wikiwiki.jp/kancolle/北上改三)、[由良改二偵](https://wikiwiki.jp/kancolle/由良改二偵)、[川内改二偵](https://wikiwiki.jp/kancolle/川内改二偵)、[高波改二偵](https://wikiwiki.jp/kancolle/高波改二偵)、[青葉改偵](https://wikiwiki.jp/kancolle/青葉改偵)、[伊58改哨](https://wikiwiki.jp/kancolle/伊58改哨)、[嵐改襲](https://wikiwiki.jp/kancolle/嵐改襲)、[萩風改偵](https://wikiwiki.jp/kancolle/萩風改偵)、[五月雨改補](https://wikiwiki.jp/kancolle/五月雨改補)及[速力分组](https://wikiwiki.jp/kancolle/速力#table01)。由良改二偵的第 4 槽依日文 Wiki 另禁特型内火艇。
 
-蓝字事实来自 [noro6/kc-web](https://github.com/noro6/kc-web) 的 `src/classes/item/ItemBonus.ts` 及对应舰级／国家信息：
+蓝字事实和对应舰级、国家条件来自 [noro6/kc-web 的 bonusData.ts](https://github.com/noro6/kc-web/blob/b3cd08f8a2bfb7d340ba8c8a2c1bedb3d513fb08/src/classes/item/bonusData.ts)。
 
 | 数据 | 固定来源提交 |
 | --- | --- |
-| `data/asw_bonuses.json` | `975da86160f35f0fdecb924f0d686630911851da` |
-| `data/combat_bonuses.json` | `ac680f36ab2bd6e39dff4fe6b844a4e818882122` |
+| `data/asw_bonuses.json` | `b3cd08f8a2bfb7d340ba8c8a2c1bedb3d513fb08` |
+| `data/combat_bonuses.json` | `b3cd08f8a2bfb7d340ba8c8a2c1bedb3d513fb08` |
 
 表内保留数值、改修、数量、搭配条件和输入哈希，不捆绑上游应用或求值器。提取工具为 `tools/data/import-asw-bonuses.js`，独立计算入口为 `src/domain/combat/equipment_bonuses.js`。
 

@@ -107,3 +107,15 @@ test('blue bonus reuse retains instance attribution, stat filtering and fresh sn
   assert.deepEqual(withEquipmentIndexCache(f.store,()=>f.read()),current);
   f.target.master.api_ctype=38;assert.deepEqual(withEquipmentIndexCache(f.store,()=>f.read()),f.read());
 });
+
+test('late 2026 remodels receive their own combat and ASW equipment bonuses',()=>{
+  const {bonus}=require('../../../src/domain/combat/opening_asw');
+  const f=fixture(750,20,3,'由良改二偵');
+  f.gear(28,12,'22号対水上電探');
+  const {firePower,scout,avoid,accuracy}=f.read();
+  assert.deepEqual([firePower,scout,avoid,accuracy],[1,2,2,1]);
+  assert.equal(bonus(f.store,f.target,[{id:129,type:39,level:0,master:{},raw:0}]).value,1);
+  const t=fixture(980,30,2,'時津風改二');
+  t.gear(27,12,'13号対空電探',0,{api_tyku:4});
+  assert(t.read().matches.some(row=>row.antiAir===2&&row.avoid===2));
+});
