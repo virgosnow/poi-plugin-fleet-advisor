@@ -12,6 +12,8 @@ const filters=require('../config/recommendation_filters');
 const {COMPARISON,FINAL}=require('../domain/combat/forecast_samples');
 const {choosePractice,remodelCandidate,remodelOrder,remodelPriority}=require('./practice_selection');
 const {flagshipGuns}=require('./loadout/practice_flagship');
+const {fitPracticeQuestEquipment}=require('./loadout/practice_quest_equipment');
+const {factoryPlacement}=require('../domain/quests/factory_equipment');
 const {candidateFailure}=require('./candidate_diagnostics');
 const practiceError=(code,message,details)=>Object.assign(Error(message),{code,details});
 const first=v=>Number(Array.isArray(v)?v[0]:v)||0;
@@ -79,7 +81,7 @@ function practiceTrainingPlan(store,{fleet,capacity,targets,fixed,settings,varia
   const flexible=!restrictedPool&&priority.length!==remaining.length;
   return {restrictedPool,flexible,selected,priority,required:[...ids,...priority]};
 }
-function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,capacity=6,trainingShipIds}={},variant='standard',escortOpening=true){
+function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,capacity=6,trainingShipIds,equipmentGoals}={},variant='standard',escortOpening=true){
   if(!Number.isInteger(capacity)||capacity<1||capacity>6)throw practiceError('PRACTICE_CAPACITY_INVALID','演习舰队规模应为 1 至 6 艘');
   if(!Array.isArray(slots))throw practiceError('PRACTICE_DRAFT_INVALID','舰队草稿格式无效');
   if(trainingShipIds!==undefined&&(!Array.isArray(trainingShipIds)||trainingShipIds.some(id=>!Number.isSafeInteger(id)||id<=0)||new Set(trainingShipIds).size!==trainingShipIds.length))
@@ -305,6 +307,7 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
   // Practice is a single encounter, not a normal-map route. Inventing a
   // route here makes shared loadout code look for nonexistent route data.
   const blank=emptyLoadout(store,raw,held);
+  if(equipmentGoals.length)fitPracticeQuestEquipment(store,blank,inventory,held,equipmentGoals);
   if(variant==='opening'&&enemy.submarines>0){
     const used=new Set(blank.ships.flatMap(s=>[...s.slots,s.ex]).filter(id=>id>0));
     const allowed=new Set(inventory.map(item=>item.id));
@@ -319,6 +322,8 @@ function recommendPracticeCandidate(store,{fleet=1,slots=[],settings,opponent,ca
   const usable=practiceAir.usableEquipment(inventory);
   const scheme=practiceAir.fitPracticeAir(store,blank,usable,enemy,held,(stock,daySpotting)=>
     completeCombatLoadout(store,blank,stock,{area:'practice',asw:enemy.submarines>0,pureAsw,profile,heldSlots:held,daySpotting,escortOpening}));
+  if(equipmentGoals.some(goal=>!factoryPlacement(goal,store,scheme)?.complete))
+    throw practiceError('PRACTICE_QUEST_EQUIPMENT','演习方案未满足第一舰队旗舰的装备要求，请重新补全');
   assertFleetEquipment(scheme,inventory,options);createFleetPlanner(()=>store).preview('fleet',scheme);
   let planningOnly=false;
   if(actual!==store)try{createFleetPlanner(()=>actual).preview('fleet',scheme);}catch(_){planningOnly=true;}
@@ -332,7 +337,10 @@ function recommendPractice(store,args={}){
   // Do not run the fleet-variant search or introduce unselected training ships.
   const {resolvePracticeCodes}=require('../domain/quests/practice_quests');
   const quests=resolvePracticeCodes(args.questCodes||[]),{createQuestChecker,questSeeds}=require('./quest_constraints');
-  const questMatches=createQuestChecker(store,quests),enemy=opponentProfile(store,args.opponent);
+  const equipmentGoals=quests.flatMap(q=>q.goals.filter(goal=>goal.kind==='factoryEquip'));
+  args={...args,equipmentGoals};
+  const fleetMatches=createQuestChecker(store,quests),enemy=opponentProfile(store,args.opponent);
+  const questMatches=scheme=>fleetMatches(scheme)&&equipmentGoals.every(goal=>factoryPlacement(goal,store,scheme)?.complete);
   const forecast=require('../domain/combat/practice_forecast'),resources=require('../domain/combat/practice_resources');
   const practiceExp=require('../domain/combat/practice_experience');
   const targets=new Set(args.trainingShipIds||[]);
@@ -465,9 +473,15 @@ function recommendPractice(store,args={}){
     const best=choosePractice(options,preferredFlagship);
     return best?refine(best.result,best.metrics):original;
   }
-  let base=recommendPracticeCandidate(store,args,'standard');
+  let base,placementError;
+  try{base=recommendPracticeCandidate(store,args,'standard');}
+  catch(error){
+    if(error.code!=='PRACTICE_QUEST_EQUIPMENT')throw error;
+    // A different flagship or a ship carrying the missing gear may be legal.
+    placementError=error;
+  }
   if(quests.length){
-    const baseMeetsQuests=questMatches(base.scheme);
+    const baseMeetsQuests=base&&questMatches(base.scheme);
     const settings=filters.normalizeGroup('practice',args.settings),planning=filters.planningStore(store,settings),slots=args.slots||[],targets=args.trainingShipIds||[];
     const fixed=slots.filter(slot=>slot&&(args.trainingShipIds===undefined||slot.pin||Object.keys(slot.keep||{}).length));
     const capacity=args.capacity??6,plan=practiceTrainingPlan(planning,{fleet:args.fleet??1,capacity,targets,fixed,settings});
@@ -515,11 +529,12 @@ function recommendPractice(store,args={}){
         const draft=rows.map((row,index)=>locked[index]?.id===row.id?locked[index]:{id:row.id,pin:true,keep:{}});
         const result=recommendPracticeCandidate(store,{...args,slots:draft},'standard');if(!questMatches(result.scheme))continue;
         seeds.push(measure(result,128));
-      }catch(_){/* A seed may conflict with equipment availability; try the next. */}}
+      }catch(error){if(error.code==='PRACTICE_QUEST_EQUIPMENT')placementError=error;}}
       candidate=(choosePractice(seeds,preferredFlagship)||seeds[0])?.result;
       if(candidate)break;
     }
     if(!candidate){
+      if(placementError)throw placementError;
       const excludedFleetShips=require('./practice_quest_diagnostics').excludedFleetShips(store,quests,ctx,questCtx.roster,settings,
         {restrictedPool,selected:targetSet,required});
       throw practiceError('PRACTICE_QUEST_NO_FLEET','未找到同时满足所选演习任务和固定舰娘的编成，请检查舰娘、装备与筛选设置',
@@ -576,8 +591,11 @@ function recommendPractice(store,args={}){
   const initial=choose();
   if(!initial)return fallback;
   const improveOrder=(result,compareFlags=false)=>{
-    for(const scheme of require('./practice_order').practiceOrderCandidates(store,result.scheme,args,enemy,compareFlags))
-      add({...result,scheme});
+    for(const scheme of require('./practice_order').practiceOrderCandidates(store,result.scheme,args,enemy,compareFlags)){
+      if(equipmentGoals.length&&scheme.fleet===1&&scheme.ships[0].id!==result.scheme.ships[0].id){
+        if(fleetMatches(scheme))add(propose(()=>recommendPracticeCandidate(store,{...args,slots:fixedDraft(scheme)})));
+      }else add({...result,scheme});
+    }
   };
   improveOrder(base);
   let best=choose().result;
@@ -610,7 +628,7 @@ function recommendPractice(store,args={}){
     for(const {index} of replaceable){
       if(ships.some((s,i)=>i!==index&&shipFamilyKey(ctx.byId.get(s.id))===family))continue;
       const proposed=ships.map((entry,i)=>i===index?{id:trainee.id}:entry);
-      if(!questMatches({fleet:args.fleet??1,ships:proposed}))continue;
+      if(!fleetMatches({fleet:args.fleet??1,ships:proposed}))continue;
       if(trials++>=(nearRemodel?2:3))break;
       const draft=proposed.map(entry=>{
         const hold=fixed.find(slot=>slot.id===entry.id);

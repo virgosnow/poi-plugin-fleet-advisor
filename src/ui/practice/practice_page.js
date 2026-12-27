@@ -69,6 +69,7 @@ function trainingPortraitTooltip(master,ship,name){
 }
 const rankText=rank=>`${rank}${t(['SS','S','A','B'].includes(rank)?'胜':'败')}`;
 const {listPracticeQuests:practiceTasks,countPracticeQuests}=require('../../domain/quests/practice_quests');
+const {factoryPlacement}=require('../../domain/quests/factory_equipment');
 module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
   const Dropdown=require('../components/dropdown')(React);
   const h=React.createElement,EquipmentIcon=require('../components/equipment_icon')(React),ResourceIcon=require('../components/resource_icon')(React),badges=require('../components/mechanism_badges')(React),QuestSection=require('../components/quest_section')(React,{getController,subscribe}),ShipPicker=shipPicker(React),EquipmentPicker=equipmentPicker(React);
@@ -320,6 +321,24 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       }catch(_){ownAir={status:'unknown',reason:'航空资料不足'};}
     }
     const applyDisabled=disabled||targetUnavailable||!preview||filled.some(slot=>!store.info?.ships?.[slot.id]);
+    const applyDraft=e=>{
+      if(busy){if(!stopping)onStop?.(e);return;}
+      if(applyDisabled)return;
+      const current=getStore(),activeQuests=pruneQuests(current.questState);
+      const fail=reason=>{setMessage({error:true,reason});setMessageCopied('');};
+      const questError=applySelectionError(activeQuests,completedQuests,current.questState);
+      if(questError)return fail(questError);
+      let submitted=equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet);
+      if(activeQuests.length){
+        const goals=practiceTasks({state:current,slots,deckId:fleet}).tasks.filter(task=>activeQuests.includes(task.code))
+          .flatMap(task=>task.goals.filter(goal=>goal.kind==='factoryEquip'));
+        const ready=plan=>goals.every(goal=>factoryPlacement(goal,current,plan)?.complete);
+        // A retained equivalent item may be locked and ineligible for exchange.
+        if(!ready(scheme))return fail(t('演习方案未满足第一舰队旗舰的装备要求，请重新补全'));
+        if(!ready(submitted))submitted=scheme;
+      }
+      setMessage('');return apply(current,submitted,onApply);
+    };
     const supply=supplySnapshot.current,canAutoSupply=automaticOperations&&!busy&&!applyDisabled&&getController()?.getExperimentalSettings?.()?.recognitionMode==='controls';
     const supplyHint=filled.length&&supply.state==='unknown'?'配装后补给需求待确认':canAutoSupply&&supply.state==='low'?'点击应用将尝试自动补给；完成后请核对舰队状态':undefined;
     const metrics=()=>{
@@ -388,7 +407,9 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       try{
         const service=getController(),{snapshotId}=service.createSnapshot();
         const held=next.filter(Boolean).map(slot=>({...slot,pin:true}));
+        const questCodes=pruneQuests(getStore().questState);
         const result=await service.recommendPracticeFleet({snapshotId,fleet,slots:held,opponent:selected,
+          ...questCodes.length?{questCodes}:{},
           capacity:held.length,trainingShipIds:[],equipmentOnly:true,includeForecast:true,ownFormation:practiceFormation},value=>{if(active)publish(progress.update(value));});
         if(selectionRef.current.opponentId!==startSelection.opponentId||selectionRef.current.opponentKey!==startSelection.opponentKey)return;
         const current=getStore();
@@ -579,7 +600,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
             if(imported.status!=='ready'){setMessage({error:true,reason:({empty:'空舰队',unsynced:'舰队资料未同步',unsupported:'超过六艘'})[imported.status]||'舰队资料未同步'});setMessageCopied('');return;}updateSlots(imported.slots);setCompletedQuests([]);setPopup(null);setMessage('');}})),
         automaticOperations||busy?h('div',{className:'paa-wb-apply-controls'},h(FleetTargetPicker,{value:fleet,disabled,hidden,onChange:setFleet,
           options:[1,2,3,4].map(n=>{const f=store.info?.fleets?.[n-1],unavailable=!f||!Array.isArray(f.api_mission),away=f&&!unavailable&&Number(f.api_mission[0])!==0;return {value:n,label:t('第 {n} 舰队',{n})+(unavailable?t('（未同步）'):away?t('（远征中）'):''),disabled:unavailable||away};})}),
-          h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:applyDisabled,'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):supplyHint?t(supplyHint):undefined,onClick:e=>{if(busy){if(!stopping)onStop?.(e);}else if(!disabled&&!targetUnavailable&&preview){const current=getStore(),activeQuests=pruneQuests(current.questState),questError=applySelectionError(activeQuests,completedQuests,current.questState);if(questError){setMessage({error:true,reason:questError});setMessageCopied('');return;}setMessage('');return apply(current,equivalentEquipment.equivalentEquipmentScheme(current,slots,fleet),onApply);}}},t(busy?(stopping?'正在停止…':'停止操作'):canAutoSupply&&supply.state==='low'?'应用并补给':'应用编成'))):null)),
+          h('button',{type:'button',className:'paa-primary paa-wb-apply',ref:stopButtonRef,'data-running':!!busy,disabled:busy?stopping:applyDisabled,'data-tooltip':busy?t('停止后续操作，已发送的操作会正常完成'):supplyHint?t(supplyHint):undefined,onClick:applyDraft},t(busy?(stopping?'正在停止…':'停止操作'):canAutoSupply&&supply.state==='low'?'应用并补给':'应用编成'))):null)),
         operationFeedback,message?.error?h('div',{className:'paa-error-toast',key:errorRevision},
           h('button',{type:'button',className:'paa-error-toast-close','aria-label':t('关闭'),onClick:()=>{setMessage('');setMessageCopied('');}},'×'),
           h('p',{className:'paa-operation-feedback','data-state':'error',role:'alert'},message.key?t(message.key,{reason:formatError(message.reason)}):formatError(message.reason)),

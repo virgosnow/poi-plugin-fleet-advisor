@@ -10,11 +10,29 @@ function setup(){
  const renderShipPicker=require('../helpers/ship_picker_react')(React);
  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>service});
  const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
- const render=()=>{si=0;ri=0;return renderShipPicker(()=>Page({kind:'practice',automaticOperations:false}));};
+ const render=(options={})=>{si=0;ri=0;return renderShipPicker(()=>Page({kind:'practice',automaticOperations:false,...options}));};
  const clickReplacement=()=>{let tree=render();walk(tree).filter(n=>n.props.className==='paa-wb-replace')[1].props.onClick();tree=render();
   const popup=walk(tree).find(n=>n.props['aria-label']==='替换舰娘'),row=walk(popup).find(n=>n.type==='button'&&n.props.key===3);assert(row,'replacement ship is available');return row.props.onClick();};
  return {store,states,render,walk,clickReplacement,get request(){return request;},get resolve(){return resolve;},get reject(){return reject;}};
 }
+test('practice refits retain the selected secretary goal and application cannot substitute locked teams',async t=>{
+ t.mock.method(Date,'now',()=>Date.parse('2026-12-27T12:00:00Z'));
+ const h=setup(),{store}=h;
+ store.questState.tasks=[{api_no:361,api_category:3,api_state:2,api_title:'【年末年始】海上護衛部隊 特別演習！'}];
+ store.info.fleets[0].api_ship=[1,2];
+ store.info.ships[1].api_slot=[101,102];
+ store.const.$equips[42]={api_id:42,api_type:[0,0,23,14],api_name:'応急修理要員'};
+ for(const id of [101,102,103])store.info.equips[id]={api_slotitem_id:42,api_locked:id===101?1:0};
+ h.states[0]=[W.entry(store,1),W.entry(store,2),null,null,null,null];
+ h.walk(h.render()).find(n=>n.type?.name==='QuestSection').props.onToggleQuest('2612C1');
+ const pending=h.clickReplacement();
+ await new Promise(r=>setTimeout(r,45));assert.deepEqual(h.request.questCodes,['2612C1']);
+ h.resolve({scheme:{fleet:1,ships:[{id:1,slots:[103,102],ex:-1},{id:3,slots:[-1,-1],ex:-1}]}});await pending;
+ const applied=[],apply=()=>h.walk(h.render({automaticOperations:true,onApply:value=>applied.push(value)}))
+   .find(n=>n.props.className==='paa-primary paa-wb-apply').props.onClick({});
+ await apply();assert.deepEqual(applied[0].ships[0].slots,[103,102]);
+ store.info.equips[103].api_locked=1;await apply();assert.equal(applied.length,1);
+});
 test('replacing a practice ship refits only the selected fleet and preserves held slots',async()=>{
  const h=setup(),held={...W.entry(h.store,1),slots:[10,-1],keep:{0:true},pin:false};h.states[0]=[held,W.entry(h.store,2),null,null,null,null];
  const pending=h.clickReplacement();assert.equal(h.states[0][1].id,3);assert.equal(h.states[0][1].pin,true);

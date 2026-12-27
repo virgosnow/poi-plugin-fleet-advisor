@@ -16,6 +16,59 @@ function scenario(){
  store.const.$ships[100]={api_id:100,api_name:'对手',api_stype:2,api_souk:[10,20]};
  return store;
 }
+function yearEndScenario(t){
+ t.mock.method(Date,'now',()=>Date.parse('2026-12-27T12:00:00Z'));
+ const store=scenario();
+ for(const id of [6,7])store.const.$ships[id].api_stype=1;
+ store.const.$shipTypes[1]={api_equip_type:{}};
+ for(const type of Object.values(store.const.$shipTypes))type.api_equip_type[23]=1;
+ store.const.$equips[42]={api_id:42,api_name:'応急修理要員',api_type:[0,0,23,14]};
+ for(const id of [201,202,203])store.info.equips[id]={api_id:id,api_slotitem_id:42,api_locked:id===201?1:0,api_level:0};
+ return store;
+}
+test('practice equips two unlocked teams before simulation, including on fixed-hull refits',t=>{
+ const store=yearEndScenario(t),before=JSON.stringify(store);
+ const args={fleet:1,questCodes:['2612C1'],trainingShipIds:[],opponent:{level:120,ships:[{masterId:100,level:118}]}};
+ const forecast=require('../../src/domain/combat/practice_forecast');
+ const seen=[],flags=new Set();
+ t.mock.method(forecast,'estimate',(_s,scheme)=>{
+   flags.add(scheme.ships[0].id);
+   seen.push(scheme.ships[0].slots);
+   return {status:'estimated',samples:1,rows:[{label:'S',count:1}],xpScenarios:[{rank:'S',ownHp:scheme.ships.map(()=>30),mvpIndex:0}]};
+ });
+ const {scheme}=recommendPractice(store,args);
+ assert(scheme.ships.some(s=>s.id===6)&&scheme.ships.some(s=>s.id===7));
+ assert.deepEqual(scheme.ships[0].slots,[202,203]);
+ const {evaluateQuestFleet}=require('../../src/application/quest_queries');
+ assert(evaluateQuestFleet(store,scheme,args.questCodes,'practice').met);
+ const locked={...scheme,ships:[{...scheme.ships[0],slots:[201,203]},...scheme.ships.slice(1)]};
+ assert.equal(evaluateQuestFleet(store,locked,args.questCodes,'practice').met,false);
+ assert(seen.length>1);
+ assert(scheme.ships.every(ship=>flags.has(ship.id)),'automatic flagship swaps refit the new secretary before comparison');
+ for(const slots of seen)assert.deepEqual(slots,[202,203]);
+ const slots=[{id:6,pin:true,slots:[203,-1],keep:{0:true}},{id:7,pin:true}];
+ const refit={...args,slots,equipmentOnly:true,capacity:2,opponent:null};
+ assert.deepEqual(recommendPractice(store,refit).scheme.ships[0].slots,[203,202]);
+ assert.deepEqual(recommendPractice(store,{...refit,questCodes:[]}).scheme.ships[0].slots,[203,-1]);
+ assert.throws(()=>recommendPractice(store,{...refit,slots:[{...slots[0],slots:[201,-1]},slots[1]]}),/保留.*冲突/);
+ assert.equal(JSON.stringify(store),before);
+});
+test('practice secretary requirements respect borrowing, equipment locks, slot count and the actual first fleet',t=>{
+ const store=yearEndScenario(t),slots=[{id:6,pin:true},{id:7,pin:true}];
+ const args={slots,capacity:2,questCodes:['2612C1'],settings:{borrowIdleShips:false,borrowFleetShips:false}};
+ store.info.ships[2].api_slot=[202,203];
+ assert.throws(()=>recommendPractice(store,args),/未上锁的装备数量/);
+ assert.deepEqual(recommendPractice(store,{...args,settings:{borrowIdleShips:true}}).scheme.ships[0].slots,[202,203]);
+ assert.throws(()=>recommendPractice(store,{...args,fleet:2}),/第一舰队/);
+ store.info.fleets[0].api_ship=[2];
+ assert.deepEqual(recommendPractice(store,{...args,fleet:2}).scheme.ships[0].slots,[-1,-1]);
+ store.info.ships[2].api_slot=[-1,-1];
+ delete store.info.equips[203].api_locked;
+ assert.throws(()=>recommendPractice(store,args),/未上锁的装备数量/);
+ store.info.equips[203].api_locked=0;
+ store.const.$ships[6].api_slot_num=1;
+ assert.throws(()=>recommendPractice(store,args),/槽不足/);
+});
 function sauryScenario(){
  const store=scenario(),names=['曙改','天霧','村雨改二','大潮改二','山汐丸','狭霧','Béarn','しまね丸','无关舰'];
  names.forEach((name,index)=>{const id=30+index;store.const.$ships[id]={...store.const.$ships[6],api_id:id,api_name:name,api_yomi:name,api_aftershipid:'0'};

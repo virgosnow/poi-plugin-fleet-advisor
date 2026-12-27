@@ -222,6 +222,8 @@ Boss 终选在比较现装、单槽换装和其他候选前，排除无用途的
 
 游戏没有提供对手真实装备，插件以公开舰娘资料和参考配装估计战果、经验以及燃弹和飞机补充消耗。经验参考对手前两舰等级、我方舰位、战果和已收录的练巡加成；模型不确定或资料缺失时不能当成确定值。预测不是对手真实配装，也不是经实战校准的胜率。
 
+预选演习任务要求第一舰队旗舰携带指定装备时，先从允许借用的库存中为指定普通槽分配未上锁的实例，再配置其余装备并模拟。手动保留的装备优先，冲突时提示原因。使用其他舰队时核对第一舰队旗舰及其装备能否原样保留。演习胜场独立记录，任务卡分别显示方案和当前实装的数量。
+
 入口见 [`src/infrastructure/practice/`](../src/infrastructure/practice/)、[`src/recommendation/practice.js`](../src/recommendation/practice.js) 和 [`src/domain/combat/practice_forecast.js`](../src/domain/combat/practice_forecast.js)。
 
 ### 任务：条件、预选与进度
