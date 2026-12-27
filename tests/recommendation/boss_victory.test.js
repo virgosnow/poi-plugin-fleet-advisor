@@ -577,8 +577,15 @@ test('6-4 pilot screens equivalent dispatches, then restores every one for the w
   assert.equal(result.name,'fit5');assert.equal(result.proposal.bases[0].slots[0].id,1);
   assert.equal(result.samples,1024);assert.equal(seen.get('6-1').length,16);
   assert.equal(seen.get('1-1').length,4);
-  assert.ok(seen.size<fits.length*15);
+  assert.equal(seen.get('4-0').length,4,'trailing dispatch stays at pilot size on losing fit');
+  assert.equal(seen.get('4-13').length,16,'near leader keeps the full matched trial');
+  // A nonfinalist only crosses the original and the two best variants.
+  assert.deepEqual([...seen.keys()].filter(key=>key.startsWith('2-')).sort(),['2-0','2-13','2-14']);
   for(let i=0;i<15;i++)assert.deepEqual(seen.get('6-'+i),seen.get('6-0'));
+  seen.clear();
+  choosePlan({}, {},fits,variant(0),{rank:'S',destination:'N',code:'B170'},
+    {assess,batches:16,pilotBatches:4,dispatchReviewBatches:16});
+  assert.equal(seen.size,fits.length*15,'quest-specific plans retain the full field');
 });
 
 test('a narrow night CI kill decision reuses the pilot prefix and extends only matched seeds',t=>{

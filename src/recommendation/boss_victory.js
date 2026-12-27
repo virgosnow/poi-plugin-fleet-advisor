@@ -414,13 +414,17 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   // Screen dispatches once, retaining every target pattern, the incumbent and
   // the strongest no-transfer option. Never prune from partial observations.
   let withheld=[];
+  // On 6-4 the short list is only for crossing dispatches with other fits.
+  // All withheld options are restored and fully measured on the winner.
+  const screen64=ordinary.route.area==='6-4'&&proposal&&!gauge&&!goal.code&&!adaptive&&goal.rank==='S'&&
+    !bases?.some(base=>base.targetsLocked||base.modeLocked||base.slots?.some(slot=>slot.locked))&&baseline.paths.length===1;
   if(proposal&&!adaptive&&!goal.code&&pilotBatches>0&&pilotBatches<batches&&
-    dispatches.length>12&&plansByFit.size>4&&land.mapFor(ordinary.route.area)?.maxSortieSquadrons===1){
+    dispatches.length>(screen64?6:12)&&plansByFit.size>4&&land.mapFor(ordinary.route.area)?.maxSortieSquadrons===1){
     const field=plansByFit.get(fitKey(ordinary.scheme));
     const measured=yield* measure(field,pilotBatches,'boss-pilot');
     if(measured.length===field.length&&measured.every(p=>!p.incomplete&&!p.unmatched&&p.batches===pilotBatches)){
       const ordered=measured.slice().sort(ranked);
-      const keep=new Set([proposal,...ordered.slice(0,5).map(p=>p.dispatch)]);
+      const keep=new Set([proposal,...ordered.slice(0,screen64?2:5).map(p=>p.dispatch)]);
       const targets=new Set();
       let savedTransfer=false;
       for(const {dispatch} of ordered){
@@ -510,6 +514,20 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     }
     finalists=[...shortlist];
   }
+  // Compare only identical hulls and loadouts on the same pilot seeds.
+  // Retain every shortlisted fit and close dispatch. Unmeasured siblings
+  // still get their full trial. Restore deferred plans on the winning fit.
+  const deferred=[];
+  if(screen64&&pilot.length&&pilot.every(p=>!p.incomplete&&!p.unmatched&&p.batches===pilotBatches)){
+    const leaders=new Map();
+    for(const plan of pilot)if(!leaders.has(plan.row))leaders.set(plan.row,plan);
+    finalists=finalists.filter(plan=>{
+      const lead=leaders.get(plan.row);
+      if(plan===original||!lead||plan.batches!==pilotBatches||
+        lead.wins-plan.wins<=.025*64*pilotBatches)return true;
+      deferred.push(plan);return false;
+    });
+  }
   const completed=yield* measure(finalists,batches,'boss-final');
   if(!completed.includes(original))return ordinary;
   let best=selectCombatFit(store,completed.slice().sort(ranked),original);
@@ -574,9 +592,9 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   // top of an encounter-based one.
   // Restore the entire dispatch field on the winning fit, reusing the
   // incumbent's pilot prefix only when the ship equipment really matches.
-  if(withheld.length){
+  if(withheld.length||deferred.some(p=>p.row===best.row)){
     const {row,name,basis,report}=best;
-    const trials=[];
+    const trials=deferred.filter(p=>p.row===row&&!completed.includes(p));
     for(const pilotPlan of withheld){
       const {dispatch}=pilotPlan;
       dispatches.push(dispatch);
@@ -587,7 +605,8 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const reviewed=yield* measure(trials,batches,'boss-final');
     const valid=reviewed.filter(p=>!p.unmatched&&!p.incomplete);
     completed.push(...valid);
-    plansByFit.get(fitKey(row.scheme)).push(...valid);
+    const registered=plansByFit.get(fitKey(row.scheme));
+    for(const plan of valid)if(!registered.includes(plan))registered.push(plan);
     best=selectCombatFit(store,[best,...valid].sort(ranked),best);
   }
   const combatBest=best;
