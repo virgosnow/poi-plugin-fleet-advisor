@@ -24,12 +24,13 @@
       "code":"2612B5","category":"B","period":"限时单次","ids":[],"requireTitleMatch":true,
       "title":"【年末年始】大掃除部隊、海上戦闘哨戒！",
       "prerequisites":{"allOf":["2612C1"],"complete":false},
-      "fleet":{"uniqueShipFamilies":true,"allOf":[
-        {"kind":"count","positions":[1],"min":1,"selector":{"anyOf":[
-          {"kind":"ship","name":"曙"},{"kind":"ship","name":"対馬"}
-        ]}},
-        {"anyOf":[
-          {"kind":"count","min":3,"scope":"fleetTotal","selector":{"kind":"shipType","stypeIds":[2]}},
+      "fleet":{"uniqueShipFamilies":true,"anyOf":[
+        {"allOf":[
+          {"kind":"count","positions":[1],"min":1,"selector":{"kind":"ship","name":"曙"}},
+          {"kind":"count","min":3,"scope":"fleetTotal","selector":{"kind":"shipType","stypeIds":[2]}}
+        ]},
+        {"allOf":[
+          {"kind":"count","positions":[1],"min":1,"selector":{"kind":"ship","name":"対馬"}},
           {"kind":"count","min":2,"scope":"fleetTotal","selector":{"kind":"shipType","stypeIds":[1]}}
         ]}
       ]},
@@ -60,6 +61,7 @@
     {
       "code":"2612F2","category":"F","period":"限时单次","ids":[],"requireTitleMatch":true,
       "title":"【年末年始】拡張大掃除&特別資源輸出-I",
+      "prerequisites":{"allOf":["2612F1"],"complete":false},
       "fleet":{"allOf":[]},
       "goals":[
         {"kind":"factoryDiscard","name":"艦上爆撃機","quantity":9,"typeId":7},
@@ -76,6 +78,7 @@
     {
       "code":"2612F3","category":"F","period":"限时单次","ids":[],"requireTitleMatch":true,
       "title":"【年末年始】拡張大掃除&特別資源輸出-II",
+      "prerequisites":{"allOf":["2612F2"],"complete":false},
       "fleet":{"allOf":[]},
       "goals":[
         {"kind":"factoryDiscard","name":"大口径主砲","quantity":8,"typeId":3},

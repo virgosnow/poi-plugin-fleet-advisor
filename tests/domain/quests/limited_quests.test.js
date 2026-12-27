@@ -191,6 +191,10 @@ test('year-end escort and patrol fleets count the flagship once and keep the two
   };
   const dd=[[1,'曙改二'],[2,'漣改'],[3,'潮改二']],de=[[4,'対馬改',1],[5,'平戸改',1]];
   assert.equal(match(patrol,dd),'met');assert.equal(match(patrol,de),'met');
+  assert.equal(match(patrol,[dd[0],...de]),'unmet');
+  assert.equal(match(patrol,[de[0],...dd]),'unmet');
+  assert.equal(match(patrol,[...dd,...de]),'met');
+  assert.equal(match(patrol,[...de,...dd]),'met');
   assert.equal(match(patrol,dd.slice(0,2)),'unmet');
   assert.equal(match(patrol,[dd[1],dd[0],dd[2]]),'unmet');
   assert.equal(match(practice,de),'met');assert.equal(match(practice,[...dd,[6,'吹雪改二']]),'unmet');
@@ -212,6 +216,9 @@ test('year-end escort and patrol fleets count the flagship once and keep the two
 });
 
 test('year-end preparation distinguishes available equipment, furniture boxes and material indices',()=>{
+  for(const [code,previous] of [['2612F2','2612F1'],['2612F3','2612F2']]){
+    assert.deepEqual(yearEnd.quests.find(q=>q.code===code).prerequisites,{allOf:[previous],complete:false});
+  }
   const {factoryGoalRows}=require('../../../src/ui/models/quest_inventory_progress');
   const state={info:{resources:[2026,2025,2030,0],useitems:{11:{api_count:26}},airbase:[],
     ships:{1:{api_slot:[3]}},equips:{1:{api_slotitem_id:45,api_locked:0},
