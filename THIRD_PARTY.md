@@ -109,7 +109,7 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 
 ## 装备适配与蓝字
 
-`data/equipment_rules.json` 保存舰种分类、装备条件和槽位例外；运行时可用时优先采用 poi 选择器表。
+插件从 poi 读取舰种、单舰装备许可和补强增设条件。普通槽同时检查 poi 选择器与 `data/equipment_rules.json` 的槽位限制，任一方明确禁止时均不允许安装。数据中的槽位从 0 开始计数。新增限制已对照[制空权模拟器的槽位资料](https://github.com/noro6/kc-web/blob/b3cd08f8a2bfb7d340ba8c8a2c1bedb3d513fb08/src/classes/constants/ships.ts)及日文 Wiki 的[扶桑改二補](https://wikiwiki.jp/kancolle/扶桑改二補)、[北上改三](https://wikiwiki.jp/kancolle/北上改三)、[由良改二偵](https://wikiwiki.jp/kancolle/由良改二偵)、[川内改二偵](https://wikiwiki.jp/kancolle/川内改二偵)、[高波改二偵](https://wikiwiki.jp/kancolle/高波改二偵)、[青葉改偵](https://wikiwiki.jp/kancolle/青葉改偵)、[伊58改哨](https://wikiwiki.jp/kancolle/伊58改哨)、[嵐改襲](https://wikiwiki.jp/kancolle/嵐改襲)、[萩風改偵](https://wikiwiki.jp/kancolle/萩風改偵)、[五月雨改補](https://wikiwiki.jp/kancolle/五月雨改補)及[速力分组](https://wikiwiki.jp/kancolle/速力#table01)。由良改二偵的第 4 槽依日文 Wiki 另禁特型内火艇。
 
 蓝字事实来自 [noro6/kc-web](https://github.com/noro6/kc-web) 的 `src/classes/item/ItemBonus.ts` 及对应舰级／国家信息：
 

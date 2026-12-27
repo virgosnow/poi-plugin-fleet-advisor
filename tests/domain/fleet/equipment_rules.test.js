@@ -58,3 +58,53 @@ test('the supplied live selector tables override the bundled fallback',()=>{
   const s=state();item(s,800,3,3);s.selectorTables={...rules,equipTypeSpOverrides:{800:93}};
   const p=createEquipmentPlanner(()=>s);assert.equal(p.categoryFor(800).id,9);assert.equal(p.freeListAll()[0].t2,93);
 });
+
+test('Yura Kai Ni Tei uses a recon fourth slot even when poi supplies a pre-remodel selector',()=>{
+  const s=state(),ship=s.info.ships[1];
+  ship.api_ship_id=750;ship.api_slot=[-1,-1,-1,-1];
+  s.const.$ships[750]={api_name:'由良改二偵',api_stype:3,api_slot_num:4};
+  s.const.$equipShip[750]={api_equip_type:{1:null,2:null,4:null,5:null,10:null,11:null,12:null,13:null,22:null,24:null,25:null,39:null,43:null,45:null,46:null}};
+  s.selectorTables={...rules,slotExclusions:[{shipMstIds:[750],slot:0,exclude:[4]}]};
+  for(const [id,type] of [[1,1],[4,2],[5,2],[10,4],[15,5],[25,10],[26,11],[28,12],[32,13],[41,22],[68,24],[69,25],[129,39],[165,45],[167,46]])item(s,id,type);
+  const p=createEquipmentPlanner(()=>s);
+  for(const id of [1,4,15,32,41,68,167]){
+    assert(p.canEquip(1,id,2));assert(!p.canEquip(1,id,3));assert(!R.acceptsOtherSlot(s,1,id,3));
+  }
+  assert(!p.canEquip(1,10,0),'host-specific restrictions still apply');
+  const free=p.freePickerList(0,1,3).map(x=>x.id);
+  assert.deepEqual(new Set(free),new Set([10,25,26,28,69,129,165]));
+  assert.throws(()=>p.resolvePlan({fleet:1,ships:[{id:1,slots:[4,5,25,41]}]}),/无可用装备/);
+  assert(!p.resolvePlan({fleet:1,ships:[{id:1,slots:[4,5,41,25]}]}).done);
+  s.info.ships[2]={api_ship_id:100,api_slot:[41,25,-1,-1,-1],api_slot_ex:-1};
+  assert.deepEqual(p.otherPickerList(0,1,3).map(x=>x.id),[25]);
+  s.const.$exslotEquipShips[28]={api_ship_ids:{750:1},api_req_level:4};
+  assert(!p.canEquip(1,28,'ex'));s.info.equips[28].api_level=4;assert(p.canEquip(1,28,'ex'));
+});
+
+test('remodel exclusions apply only to the affected ordinary slots and preserve distinct sister forms',()=>{
+  const s=state(),ship=s.info.ships[1];
+  for(let t=1;t<=54;t++)item(s,1000+t,t);
+  const cases=[
+    [[748,749],[3,4],[],[11,18,19,21,43,46]],
+    [[1071],[3,4],[1,2,5,10,11,45]],
+    [[750],[3],[1,2,5,13,22,24,46]],
+    [[751],[3],[1,2,5,13,22,24]],
+    [[752,756],[3],[1,5,24]],
+    [[753],[3,4],[1,2,10,11,13,22,24,45,46]],
+    [[754],[2],[],[10,14,17,37,51]],
+    [[755],[3],[1,5]],
+    [[757],[3],[],[21,43]],
+    [[902,980,1040,488],[2,3],[]]
+  ];
+  for(const [ids,slots,deny,allow] of cases)for(const id of ids){
+    ship.api_ship_id=id;s.const.$ships[id]=s.const.$ships[100];
+    for(let type=1;type<=54;type++){
+      assert(R.canEquip(s,1,1000+type,slots[0]-1));
+      for(const slot of slots){
+        const pass=allow?allow.includes(type):!deny.includes(type);
+        assert.equal(R.canEquip(s,1,1000+type,slot),pass,`${id} slot ${slot+1} type ${type}`);
+        assert.equal(R.acceptsOtherSlot(s,1,1000+type,slot),pass);
+      }
+    }
+  }
+});

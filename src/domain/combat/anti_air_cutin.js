@@ -41,7 +41,9 @@ function antiAirCutins(target){
   add(akizuki&&gun>=2,3,'秋月型·双高角炮');
   add((akizuki&&/改/.test(name)||guard)&&eq('10cm連装高角砲改＋高射装置改')>=2&&radar4,48,'改高角炮＋高射装置改×2＋电探');
   const maya=named(name,'摩耶改二|飛龍改三');
-  add((maya||name==='北上改三')&&gun&&specialMG&&airRadar,10,'高角炮＋特殊机枪＋电探');
+  // https://github.com/noro6/kc-web/blob/b3cd08f8a2bfb7d340ba8c8a2c1bedb3d513fb08/src/classes/aerialCombat/antiAirCutInRules.ts
+  const type10=maya||name==='北上改三';
+  add(type10&&gun&&specialMG&&airRadar,10,'高角炮＋特殊机枪＋电探');
   add(maya&&gun&&specialMG,11,'高角炮＋特殊机枪');
   add(named(name,'五十鈴改二|北上改三')&&gun&&mg&&airRadar,14,'高角炮＋机枪＋电探');
   add(named(name,'五十鈴改二|吹雪改三')&&gun&&mg,15,'高角炮＋机枪');
@@ -50,7 +52,7 @@ function antiAirCutins(target){
   add(named(name,'皐月改二|稲木改二')&&specialMG,18,'特殊机枪');
   add(name==='鬼怒改二'&&has(e=>high(e)&&aa(e)<=7)&&specialMG,19,'普通高角炮＋特殊机枪');
   add(name==='鬼怒改二'&&specialMG,20,'特殊机枪');
-  add(named(name,'由良改二|吹雪改三|吹雪改三護(六式)|北上改三')&&gun&&airRadar,21,'高角炮＋电探');
+  add(named(name,'由良改二|由良改二偵|吹雪改三|吹雪改三護(六式)|北上改三')&&gun&&airRadar,21,'高角炮＋电探');
   add(name==='文月改二'&&specialMG,22,'特殊机枪');
   add(named(name,'UIT-25|伊504')&&has(e=>e.type===21&&aa(e)>=3&&aa(e)<=8),23,'潜水舰机枪');
   add(named(name,'天龍改二|龍田改二|吹雪改三')&&gun&&has(e=>e.type===21&&aa(e)>=3&&aa(e)<=8),24,'高角炮＋普通机枪');
@@ -89,7 +91,7 @@ function antiAirCutins(target){
   add(named(name,'飛龍改三|北上改三')&&has(e=>high(e)&&aa(e)>=9)&&radar4,53,'新专用组合（倍率待确认）');
   add(!akizuki&&special>=2&&airRadar,5,'特殊高角炮×2＋电探');add(!akizuki&&special&&airRadar,8,'特殊高角炮＋电探');
   add(!akizuki&&gun&&director&&airRadar,7,'高角炮＋高射装置＋电探');add(gun&&director,9,'高角炮＋高射装置');
-  add(specialMG&&mg3>=2&&airRadar,12,'特殊机枪＋机枪＋电探');add(name!=='摩耶改二'&&special&&specialMG&&airRadar,13,'特殊高角炮＋特殊机枪＋电探');
+  add(specialMG&&mg3>=2&&airRadar,12,'特殊机枪＋机枪＋电探');add(!type10&&special&&specialMG&&airRadar,13,'特殊高角炮＋特殊机枪＋电探');
   const bb=[8,9,10].includes(Number(target.master.api_stype))&&has(e=>[3,38].includes(e.type))&&shell&&director;
   add(bb&&airRadar,4,'主炮＋三式弹＋高射装置＋电探');add(bb,6,'主炮＋三式弹＋高射装置');
   return matches.sort((a,b)=>(b.fixed??0)-(a.fixed??0)||(b.multiplier??0)-(a.multiplier??0)||a.id-b.id);

@@ -14,6 +14,23 @@ function categoryTypes(category,rules) {
   return def.details.flatMap(d=>rules.filteringDetailCategories[d]||[]);
 }
 function acceptsCategory(master,category,rules) {return category===0||categoryTypes(category,rules).includes(filterType(master,rules));}
+// The host selector may predate a remodel. Keep its extra restrictions, but
+// never let a missing entry erase a known slot rule. Slots are zero-based.
+const bundledSlots=new Map();
+for(const rule of fallback.slotExclusions)for(const id of rule.shipMstIds){
+  if(!bundledSlots.has(id))bundledSlots.set(id,[]);
+  bundledSlots.get(id).push(rule);
+}
+function excludes(rule,slot,type){
+  return (rule.fromSlot?slot>=rule.slot:slot===rule.slot)&&
+    (rule.allowOnly?!rule.allowOnly.includes(type):rule.exclude.includes(type));
+}
+function acceptsNormalSlot(rules,shipId,slot,type){
+  const local=bundledSlots.get(shipId);
+  if(local?.some(rule=>excludes(rule,slot,type)))return false;
+  return rules.slotExclusions===fallback.slotExclusions||
+    !rules.slotExclusions?.some(rule=>rule.shipMstIds.includes(shipId)&&excludes(rule,slot,type));
+}
 function canEquip(state,sid,iid,slot) {
   const scope=calculationContext('equipmentEligibility',state,()=>({
     table:calculationTable('equipmentEligibility',[state.const,tables(state)],65536),ships:new Map(),items:new Map(),instances:new Map()}));
@@ -52,14 +69,12 @@ function canEquipUncached(state,sid,iid,slot) {
     return listed(rule.api_ship_ids,ship.api_ship_id)||listed(rule.api_ctypes,sm.api_ctype)||listed(rule.api_stypes,sm.api_stype)||listed(rule.api_stypes,99);
   }
   if(override&&Array.isArray(permissions[type])&&!permissions[type].includes(item.api_slotitem_id))return false;
-  return !rules.slotExclusions.some(r=>r.shipMstIds.includes(ship.api_ship_id)&&
-    (r.fromSlot?slot>=r.slot:slot===r.slot)&&(r.allowOnly?!r.allowOnly.includes(type):r.exclude.includes(type)));
+  return acceptsNormalSlot(rules,ship.api_ship_id,slot,type);
 }
 // The other-ship list additionally applies exclusions to raw api_type[2].
 function acceptsOtherSlot(state,sid,iid,slot) {
   if(slot==='ex')return true;
   const ship=state.info.ships[sid],item=state.info.equips[iid],type=Number(state.const.$equips[item.api_slotitem_id].api_type[2]);
-  return !tables(state).slotExclusions.some(r=>r.shipMstIds.includes(ship.api_ship_id)&&
-    (r.fromSlot?slot>=r.slot:slot===r.slot)&&(r.allowOnly?!r.allowOnly.includes(type):r.exclude.includes(type)));
+  return acceptsNormalSlot(tables(state),ship.api_ship_id,slot,type);
 }
 module.exports={tables,specialType,pickerType,filterType,categoryTypes,acceptsCategory,canEquip,acceptsOtherSlot};

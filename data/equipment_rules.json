@@ -1,5 +1,5 @@
 {
- "source": "Game classification and equipability facts (ship-type category tabs, special-case equip rules, slot exclusions), snapshot 2026-09-18; consistent with the publicly documented tables on the KanColle wikis. Runtime prefers live selectorTables supplied by the host when available.",
+ "source": "Game classification and equipability facts, selector snapshot 2026-09-18. Slot restrictions reviewed 2026-12-27 (see THIRD_PARTY.md). Runtime checks these restrictions in addition to the host selector.",
  "shipFilterTabs": [
   {
    "id": 0,
@@ -568,7 +568,8 @@
   {
    "shipMstIds": [
     961,
-    1035
+    1035,
+    755
    ],
    "slot": 3,
    "exclude": [
@@ -580,12 +581,116 @@
    "shipMstIds": [
     743,
     744,
-    745
+    745,
+    757
    ],
    "slot": 3,
    "allowOnly": [
     21,
     43
+   ]
+  },
+  {
+   "shipMstIds": [
+    748,
+    749
+   ],
+   "slot": 3,
+   "fromSlot": true,
+   "allowOnly": [
+    11,
+    18,
+    19,
+    21,
+    43,
+    46
+   ]
+  },
+  {
+   "shipMstIds": [
+    1071
+   ],
+   "slot": 3,
+   "fromSlot": true,
+   "exclude": [
+    1,
+    2,
+    5,
+    10,
+    11,
+    45
+   ]
+  },
+  {
+   "shipMstIds": [
+    750
+   ],
+   "slot": 3,
+   "exclude": [
+    1,
+    2,
+    5,
+    13,
+    22,
+    24,
+    46
+   ]
+  },
+  {
+   "shipMstIds": [
+    751
+   ],
+   "slot": 3,
+   "exclude": [
+    1,
+    2,
+    5,
+    13,
+    22,
+    24
+   ]
+  },
+  {
+   "shipMstIds": [
+    752,
+    756
+   ],
+   "slot": 3,
+   "exclude": [
+    1,
+    5,
+    24
+   ]
+  },
+  {
+   "shipMstIds": [
+    753
+   ],
+   "slot": 3,
+   "fromSlot": true,
+   "exclude": [
+    1,
+    2,
+    10,
+    11,
+    13,
+    22,
+    24,
+    45,
+    46
+   ]
+  },
+  {
+   "shipMstIds": [
+    754
+   ],
+   "slot": 2,
+   "allowOnly": [
+    10,
+    14,
+    17,
+    37,
+    51
    ]
   }
  ]

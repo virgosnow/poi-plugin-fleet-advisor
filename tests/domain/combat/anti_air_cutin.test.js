@@ -132,3 +132,14 @@ test('barrage uses blue AA at 0.75, handles worn-panel fallback and unknown stat
   assert.match(f.read().detail,/参考发动率：待确认/);
   f.t.ship.api_lucky=[20,99];delete f.t.ship.api_taiku;assert.equal(f.read().rate,null);
 });
+
+test('Yura recon retains type 21 and dedicated type 10 hulls cannot double-roll generic type 13',()=>{
+  for(const name of ['由良改二','由良改二偵'])assert(row(read(name,[high(),radar()],3),21));
+  assert(!row(read('由良改二偵',[high()],3),21));
+  const gearSet=[high(),mg(),radar()];
+  for(const name of ['飛龍改三','北上改三','摩耶改二']){
+    const rows=read(name,gearSet);
+    assert(row(rows,10));assert(!row(rows,13));
+  }
+  assert(row(read('由良改二偵',gearSet,3),13));
+});

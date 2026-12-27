@@ -3,7 +3,7 @@ const {ownedShipMaster}=require('./owned_ship_master');
 
 // Candidate metrics are calculated from the same immutable store and pinned
 // instance allocation as Controller.preview(). No game operation is needed.
-const RULE_VERSION='candidate-metrics-2026-10-26-ship-jets';
+const RULE_VERSION='candidate-metrics-2026-12-27-remodels';
 const {lineOfSight}=require('./line_of_sight');
 const {openingASW}=require('../combat/opening_asw');
 const {snapshotMemo,hasEquipmentIndexCache}=require('./equipment_planner');
@@ -122,13 +122,13 @@ function propulsion(store,state){
     unresolvedStars:equipped.filter(value=>value.masterId===87&&(value.star===null||!Number.isInteger(value.star)||value.star<0)).map(value=>value.id)};
 }
 
-// Wiki speed groups and boiler combinations checked 2026-10-13:
+// Wiki speed groups and boiler combinations checked 2026-12-27:
 // https://wikiwiki.jp/kancolle/速力#table01
 function speedGroup(target){
   const name=String(target.master.api_name||'').normalize('NFKC').replace(/\s/g,''),base=Number(target.master.api_soku);
   if(base===10){
     if(/翔鶴|瑞鶴|大鳳|飛龍改三|最上|三隈|鈴谷|熊野|利根|筑摩|吹雪改三護|島風|天津風改二|Ташкент|Vautour|Visby/.test(name))return 'fastA';
-    if(/蒼龍|飛龍|雲龍|天城|金剛|比叡|榛名|霧島|Iowa|大和改二$|Algérie|北上改三|阿賀野|能代|矢矧|酒匂|天津風|吹雪改三/.test(name))return 'fastB1';
+    if(/蒼龍|飛龍|雲龍|天城|金剛|比叡|榛名|霧島|Iowa|大和改二$|Algérie|青葉改偵|由良改二偵|川内改二偵|高波改二偵|北上改三|阿賀野|能代|矢矧|酒匂|天津風|吹雪改三/.test(name))return 'fastB1';
     if(/加賀|夕張(?!改二)|SamuelB\.RobertsMk\.II/.test(name)||Number(target.master.api_stype)===16)return 'fastC';
     if([2,3,4,5,6,7,8,9,10,11,18].includes(Number(target.master.api_stype)))return 'fastB2';
   }

@@ -213,3 +213,14 @@ test('wikiwiki six-ship 33-formula example retains precision and HQ margin',()=>
   delete store.const.$equips[7];
   assert.equal(lineOfSight(store,projected).status,'unknown');
 });
+
+test('recon remodels gain B1 speed with mixed boilers without upgrading earlier forms',()=>{
+  const store=fixture();
+  store.info.equips[303]={api_slotitem_id:87,api_level:0};
+  store.const.$equips[87]={api_name:'新型高温高圧缶',api_type:[0,0,17,0]};
+  for(const name of ['由良改二','由良改二偵','川内改二偵','高波改二偵','青葉改偵','萩風改偵']){
+    store.const.$ships[1].api_name=name;
+    const value=evaluateCandidate(store,plan({slots:[302,303],ex:301})).speed.ships[0];
+    assert.equal(value.speed,['由良改二','萩風改偵'].includes(name)?'fastPlus':'fastest',name);
+  }
+});
