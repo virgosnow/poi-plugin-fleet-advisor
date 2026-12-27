@@ -34,29 +34,18 @@ function cost(store,scheme,route,option,scores){
   const value=(supply.fuel??0)+(supply.ammo??0)*.5+(loss??exposure*.25)*2+repair;
   return {supply,repair,aircraftLoss:loss,value,penalty:value*1000};
 }
-function combatReference(store,scheme,route,profile,landBases){
-  try{
-    const result=require('../domain/combat/route_estimate').evaluateRoute(store,scheme,
-      {...profile,selectedPathsVerified:true},{route,landBases,objectiveEnemyGroups:{carrier:[1523],transport:[1513,1526]}});
-    const j=result.diagnostics?.journeys,t=result.diagnostics?.target,g=t?.objectiveGroups;
-    if(result.status!=='estimated'||!j?.samples||!t?.visits||!g?.carrier?.seen||!g?.transport?.seen)return null;
-    return {samples:j.samples,completed:j.completed,severe:t.severe,
+const farming=require('./farming_combat');
+const objectives={objectiveEnemyGroups:{carrier:[1523],transport:[1513,1526]}};
+function combatReference(store,scheme,route,profile,landBases,session=farming.createSession(),samples=farming.SCREEN){
+  return session.measure(store,scheme,route,profile,landBases,objectives,samples,({journeys:j,target:t})=>{
+    const g=t?.objectiveGroups;
+    if(!t?.visits||!g?.carrier?.seen||!g?.transport?.seen)return null;
+    return {samples:j.samples,completed:j.completed,severe:t.severe/j.samples,
       carrier:g.carrier.sunk/g.carrier.seen*j.completed/j.samples,
       transport:g.transport.sunk/g.transport.seen*j.completed/j.samples};
-  }catch(_){return null;}
+  });
 }
-// Small, finite scenario sets are only comparative signals. Do not present
-// them as observed probabilities or allow resource savings to hide poor kills
-// or substantially more retreats/damage. Unknown readings keep normal rank.
 function choose(readings){
-  if(readings.length<2||readings.some(row=>!row.combat))return null;
-  const quality=row=>row.combat.carrier+row.combat.transport+row.combat.completed/row.combat.samples-
-    row.combat.severe/row.combat.samples;
-  const baseline=readings.slice().sort((a,b)=>quality(b)-quality(a)||b.rawRank-a.rawRank)[0];
-  const b=baseline.combat,tolerance=3/b.samples;
-  return readings.filter(({combat:c,airTier})=>airTier>=baseline.airTier&&
-    c.carrier>=b.carrier-tolerance&&c.transport>=b.transport-tolerance&&
-    c.completed/c.samples>=b.completed/b.samples-tolerance&&c.severe/c.samples<=b.severe/b.samples+tolerance)
-    .sort((a,b)=>a.cost-b.cost||b.rawRank-a.rawRank);
+  return farming.comparable(readings)?.sort((a,b)=>a.cost-b.cost||b.rawRank-a.rawRank)??null;
 }
 module.exports={applies,templates,cost,combatReference,choose};

@@ -756,7 +756,10 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
     enrouteSevere.splice(0,enrouteSevere.length,...state.enrouteSevere);
   };
   const prior=checkpoints?.[pathKey];
-  if(prior?.ran===COMPARISON&&samples===FINAL&&(!targetResults||('bOrBetter' in targetResults)===('bOrBetter' in (prior.targetResults||{})))){
+  // Farming accumulators stay within a single search, keyed by the outfit,
+  // journey and objective. Resume the same sample indices and enemy draws.
+  const farmingPrefix=prior?.ran===SCREEN&&samples===COMPARISON&&(objectiveEnemyIds||objectiveEnemyGroups);
+  if((farmingPrefix||prior?.ran===COMPARISON&&samples===FINAL)&&(!targetResults||('bOrBetter' in targetResults)===('bOrBetter' in (prior.targetResults||{})))){
     // Never extend a pre-encounter checkpoint or assign its sums to a
     // different draw order. Restore uses a private copy, including counters.
     const pool=targetResults?.encounters,saved=prior.targetResults?.encounters;
@@ -878,7 +881,7 @@ function simulatePrepared({fleet,steps,path,terminalExit,branchUncertain,refineN
       backup=save();limit=EXTENDED;
     }
   }
-  if(checkpoints&&ran===COMPARISON)checkpoints[pathKey]=save();
+  if(checkpoints&&(ran===COMPARISON||ran===SCREEN&&(objectiveEnemyIds||objectiveEnemyGroups)))checkpoints[pathKey]=save();
   // Compare getting through the route and the final target's actual result.
   // Easy en-route victories cannot conceal an ineffective boss battle, and
   // repair costs after a successful boss battle cannot masquerade as retreat.

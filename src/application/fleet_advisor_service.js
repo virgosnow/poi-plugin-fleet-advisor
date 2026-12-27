@@ -67,6 +67,13 @@ function observedState(state,shipIds=[]) {
   }catch(e){return {available:false,reason:e.message};}
 }
 
+function logFarming(logs,result,{area,target}){
+  if(!result?.farmingDiagnostics)return result;
+  const {farmingDiagnostics:counts,...recommendation}=result;
+  logs?.sync('farming-combat',JSON.stringify({area,target,counts}));
+  return recommendation;
+}
+
 class FleetAdvisorService {
   constructor({controller,getStore,storageDir,hostLocale,now=()=>Date.now(),createRecommendationWorker,prepareRecommendationWorker,releaseRecommendationWorker,waitForRecommendationWorkerExit,readQuests,isSaurySessionVerified=()=>true,eventTarget=globalThis.window,updateGate,observations,deferredStart=false}) {
     // Only an externally owned observation island can be attached without
@@ -811,8 +818,9 @@ class FleetAdvisorService {
     args=pageQueries.recommendationArgs(snapshot.store,args);
     const filtered=selectionFilters.planningStore(snapshot.store,filters);
     const input=kind==='expedition'?expeditionPlanningStore(filtered,args.fleet??2):reserveLandBaseEquipment(filtered,args.landBaseEquipmentIds);
-    const result=await this.recommendations.run(method,input,{...args,automaticFilters:filters,
+    const response=await this.recommendations.run(method,input,{...args,automaticFilters:filters,
       ...(kind==='normal'?{includeSaury:this.getSauryUiEnabled()}: {})},onProgress,isCurrent);
+    const result=logFarming(this.diagnosticLogs,response,args);
     pageQueries.verifyConstraints(result,args,false,snapshot.store);
     const reason=selectionFilters.structuredEvaluator(snapshot.store,kind,filters,args.fleet??(kind==='expedition'?2:1)),counts={},details={};
     let excluded=0;
@@ -862,7 +870,8 @@ class FleetAdvisorService {
       ids=[...new Set([...ids,...args.landBases.flatMap(base=>base.slots||[]).map(slot=>slot.itemId).filter(id=>id>0)])];
     }
     const input=reserveLandBaseEquipment(snapshot.store,ids);
-    const result=pageQueries.verifyConstraints(await this.recommendations.run('recommendNormalEquipment',input,args,onProgress,isCurrent),args,true,snapshot.store);
+    const response=pageQueries.verifyConstraints(await this.recommendations.run('recommendNormalEquipment',input,args,onProgress,isCurrent),args,true,snapshot.store);
+    const result=logFarming(this.diagnosticLogs,response,args);
     if(args.landBases!==undefined){
       const check=landBaseRecommendation.validatePlan(snapshot.store,{area:args.area,bases:args.landBases,scheme:result.scheme});
       if(!check.valid)throw error('INVALID_QUERY','基地航空队与舰队配装冲突：'+check.issues.join('；'));

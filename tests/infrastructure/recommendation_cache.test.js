@@ -150,3 +150,14 @@ test('expedition result cache prepares both goals once and invalidates on constr
   store.info.ships[1].api_cond=60;cachedExpeditionRecommendation(dir,store,{...args,goal:'great'});assert.equal(calls,3);
   assert.throws(()=>cachedExpeditionRecommendation(dir,store,{...args,goal:'other'}),e=>e.code==='INVALID_QUERY');assert.equal(calls,3);
 });
+
+test('transient farming failures cannot poison a later normal fleet or equipment result',async t=>{
+  const dir=directory(t);
+  for(const [method,run] of [['recommendNormalFleet',cachedRecommendationAsync],['recommendNormalEquipment',cachedRecommendation]]){
+    let n=0;
+    const next=()=>run(dir,method,{},{area:'2-2',target:'B'},()=>++n===1?{farmingDiagnostics:{fallback:1}}:{n});
+    assert.ok((await next()).farmingDiagnostics);
+    assert.equal((await next()).n,2);
+    assert.equal((await next()).n,2);
+  }
+});

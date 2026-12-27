@@ -991,3 +991,29 @@ test('5-6 saves the one-use salvo and its formation until the armored Z flagship
   assert.equal(result.status,'estimated',result.reasons?.join('；'));
   assert.ok(seen.has('Z')&&seen.size>1);
 });
+
+test('2-1 and 2-2 objective reviews extend 32 to 256 without replaying the screen',t=>{
+  const battle=require('../../../src/domain/combat/combat_battle');
+  const original=battle.runScenario;
+  let runs=0;
+  t.mock.method(battle,'runScenario',(...args)=>{runs++;return original(...args);});
+  const f=fixture({count:6,type:2,fire:70,torpedo:50,armor:35,hp:60});
+  for(const [i,name,type] of [[0,'深海棲艦戦 Mark.II',6],[1,'深海棲艦攻',8],[2,'深海棲艦爆',7]])
+    f.store.const.$equips[200+i]={api_id:200+i,api_name:name,api_type:[0,0,type],api_baku:type===7?6:0,api_raig:type===8?6:0};
+  for(const [area,target,objective] of [['2-1','A',{objectiveEnemyGroups:{carrier:[1523],transport:[1513,1526]}}],
+    ['2-2','B',{objectiveEnemyIds:[1513,1526]}]]){
+    const option=plans.recommendedOptions(area,target)[0],map=previewForMap(area,{target,paths:plans.optionPaths(option)});
+    const p={...map,referenceOnly:false,selectedPathsVerified:true,incomplete:false,truncated:false};
+    const opts={route:{area,targetNodes:[target]},...objective},checkpoints={};
+    runs=0;
+    const run=(samples,checkpoints)=>evaluateRoute(f.store,f.scheme,p,{...opts,now:()=>0,samples,checkpoints},
+      {runs:new Map(),includeThreats:false});
+    const full=run(256),total=runs;
+    assert.ok(total>=256);
+    runs=0;
+    run(32,checkpoints);
+    const resumed=run(256,checkpoints);
+    assert.deepEqual(resumed.diagnostics,full.diagnostics);
+    assert.equal(runs,total);
+  }
+});

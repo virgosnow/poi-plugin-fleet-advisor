@@ -47,6 +47,15 @@ function rankRoutes(options){
       b.rate-a.rate||(b.arrival??-1)-(a.arrival??-1));
     rows.forEach(({index},i)=>{options[index]=ranked[i].option;});
   }
+  // Only move a reviewed farming winner ahead of a sibling for the same
+  // objective. Keep other targets, explicit quest ranks and blocked rows put.
+  const preferred=options.findIndex(o=>o.row?.farmingPreferred&&!scores.get(o)&&combatScore(o));
+  if(preferred>0){
+    const winner=options[preferred];
+    const first=options.findIndex(o=>o.routeTarget===winner.routeTarget&&o.questKind===winner.questKind&&
+      !scores.get(o)&&!routeBlocked(o)&&o.row);
+    if(first>=0&&first<preferred)[options[first],options[preferred]]=[winner,options[first]];
+  }
   return options;
 }
 function representatives(options,value){

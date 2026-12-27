@@ -118,18 +118,23 @@ function estimate(store,scheme,route,option,scores){
   return {fuel:cost.fuel,ammo:cost.ammo,bauxite,aPoint,basis:bauxite===null?'aircraft exposure':'conservative aircraft-loss envelope',
     penalty:(estimatedFuel+estimatedAmmo*.5+(airReference-aPoint.bonus)*2)*1000};
 }
-function combatReference(store,scheme,route,profile,landBases){
-  try{
-    const result=require('../domain/combat/route_estimate').evaluateRoute(store,scheme,
-      {...profile,selectedPathsVerified:true},{route,landBases,objectiveEnemyIds:[1513,1526]});
-    const t=result.diagnostics?.target;
-    if(result.status!=='estimated'||!t?.visits||!Number.isFinite(t.fleetDamage)||!Number.isFinite(t.severe)||!t.objective?.seen)return null;
-    // Both are scenario signals, not real win or damage probabilities.
-    return {damage:t.fleetDamage,severe:t.severe/t.visits,sunk:t.objective.sunk,seen:t.objective.seen,allSunk:t.objective.allSunk,visits:t.visits};
-  }catch(_){return null;}
+const farming=require('./farming_combat');
+const objectives={objectiveEnemyIds:[1513,1526]};
+function combatReference(store,scheme,route,profile,landBases,session=farming.createSession(),samples=farming.SCREEN){
+  return session.measure(store,scheme,route,profile,landBases,objectives,samples,({journeys:j,target:t})=>{
+    if(!t?.visits||!Number.isFinite(t.fleetDamage)||!Number.isFinite(t.severe)||!t.objective?.seen)return null;
+    return {damage:t.fleetDamage,severe:t.severe/t.visits,samples:j.samples,completed:j.completed,
+      transport:t.objective.sunk/t.objective.seen,clear:t.objective.allSunk/t.visits,
+      sunk:t.objective.sunk,seen:t.objective.seen,allSunk:t.objective.allSunk,visits:t.visits};
+  });
+}
+function choose(readings){
+  // 2-2 B measures transports sunk and the chance to clear both in one visit.
+  const value=r=>r.rank+r.combat.transport*200000+r.combat.clear*300000-r.combat.severe*60000;
+  return farming.comparable(readings)?.sort((a,b)=>value(b)-value(a)||b.rawRank-a.rawRank);
 }
 function preservesCombat(before,after){
   return !!before&&!!after&&before.visits===after.visits&&before.seen===after.seen&&
-    after.sunk>=before.sunk&&after.allSunk>=before.allSunk&&after.severe<=before.severe+.125;
+    after.sunk>=before.sunk&&after.allSunk>=before.allSunk&&after.severe<=before.severe+(before.samples>=farming.COMPARISON ? .02 : .125);
 }
-module.exports={applies,aircraftLoss,aircraftSortieCost,recovery,resourceKind,variants,estimate,combatReference,preservesCombat};
+module.exports={applies,aircraftLoss,aircraftSortieCost,recovery,resourceKind,variants,estimate,combatReference,choose,preservesCombat};

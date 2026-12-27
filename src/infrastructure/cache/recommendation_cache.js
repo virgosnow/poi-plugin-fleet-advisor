@@ -111,7 +111,7 @@ function cachedRecommendation(directory,method,store,args,calculate,options){
   const {CalculationCache,withCalculationCache}=require('../../shared/calculation_cache');
   const calculations=cache.calculation?new CalculationCache(cache.calculation):null;
   const result=calculations?withCalculationCache(calculations,calculate,{flush:false}):calculate();
-  perf.stage('cache.persist',()=>{calculations?.flush();if(key)cache.result.write(key,result);});calculationStats(calculations);
+  perf.stage('cache.persist',()=>{calculations?.flush();if(key&&!result?.farmingDiagnostics)cache.result.write(key,result);});calculationStats(calculations);
   return result;
 }
 async function cachedRecommendationAsync(directory,method,store,args,calculate,options){
@@ -124,7 +124,7 @@ async function cachedRecommendationAsync(directory,method,store,args,calculate,o
   const scope=fn=>calculations?withCalculationCache(calculations,fn,{flush:false}):fn();
   const result=await calculate(scope,{cacheDirectory,version:cache.version,cacheMaxBytes:cache.maxBytes,mergeEquipmentEntries:records=>calculations?.mergeEquipmentEntries(records),
     mergeHullEntries:records=>calculations?.mergeHullEntries(records)});
-  perf.stage('cache.persist',()=>{calculations?.flush();if(key)cache.result.write(key,result);});calculationStats(calculations);
+  perf.stage('cache.persist',()=>{calculations?.flush();if(key&&!result?.farmingDiagnostics)cache.result.write(key,result);});calculationStats(calculations);
   return result;
 }
 

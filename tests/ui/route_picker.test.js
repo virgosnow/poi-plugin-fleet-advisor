@@ -361,3 +361,18 @@ test('route popup follows its trigger rather than extending over the reset butto
   const narrow=pickerPlacement(anchor,400);assert.equal(narrow.width,376);
   assert(narrow.rect.left+narrow.left>=12);assert(narrow.rect.left+narrow.left+narrow.width<=388);
 });
+
+test('reviewed farming preference wins only within the same available quest target',()=>{
+  const {fromRatio}=require('../../src/domain/combat/combat_balance');
+  const route=(key,ratio,preferred)=>({key,routeCategory:'quest',questKind:'carrierTransport',routeTarget:'A',
+    row:{farmingPreferred:preferred},combat:{status:'estimated',balance:fromRatio(ratio)}});
+  const heavy=route('heavy',5,false),cheap=route('light',3,true);
+  const other={...route('other',6,false),routeTarget:'B',questKind:'transport'};
+  const ordered=()=>create.routeGroups([heavy,cheap,other],'')[0].options.map(o=>o.key);
+  assert.deepEqual(ordered(),['other','light','heavy']);
+  heavy.row.questPlan={objectiveKey:'quest-S',code:'test',winRate:.8};
+  assert.deepEqual(ordered(),['heavy','other','light']);
+  delete heavy.row.questPlan;
+  cheap.status='notFound';
+  assert.deepEqual(ordered(),['other','heavy','light']);
+});
