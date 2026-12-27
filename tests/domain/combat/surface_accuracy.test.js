@@ -21,7 +21,7 @@ test('day shelling floors the equipment term before formation, then applies fit 
   for(const prop of ['condition','luck','level','accuracy'])assert.equal(calc({...own,[prop]:null}),null);
   for(const other of [{evasion:null},{luck:null},{submarine:true},{installation:true}])
     assert.equal(friendlySurfaceHit(own,{...target,...other},{phase:'shelling'}),null);
-  assert.equal(calc({...own,carrier:true}),null);assert.equal(calc(own,{phase:'night'}),null);
+  assert.equal(calc({...own,carrier:true}),.61);assert.equal(calc(own,{phase:'night'}),null);
 });
 
 test('both torpedo volleys use current power, not gun fit, enemy innate bonuses or shelling counters',()=>{
@@ -50,7 +50,7 @@ test('enemy formation advantage applies only to normal shelling, with all three 
   assert.equal(hit('doubleLine','lineAhead',{smokeLevel:1}),.28);
 });
 
-test('actual route fire uses reviewed target evasion, preserving the fallback for missing data and explicit attacks',()=>{
+test('actual route fire uses reviewed target evasion, including explicit attacks and preserving missing-data fallback',()=>{
   const shot=(id,opts={},special=false)=>{
     const foe={...enemy(id),hp:1000,armor:0,torpedo:0,fire:0};
     const prep=prepareBattle([own],[foe],{hitModel:'route',...opts});
@@ -59,8 +59,8 @@ test('actual route fire uses reviewed target evasion, preserving the fallback fo
   };
   assert.equal(shot(1501),900);assert.equal(shot(1595),1000);
   assert.equal(shot(1598),1000);assert.equal(shot(1501,{hitModel:undefined}),1000);
-  assert.equal(shot(1501,{},true),1000);
-  assert.equal(shot(1501,{ownSpotting:[[{chance:1,multiplier:1.2,hits:2}]]}),1000);
+  assert.equal(shot(1501,{},true),800);
+  assert.equal(shot(1501,{ownSpotting:[[{id:'doubleAttack',chance:1,multiplier:1.2,hits:2}]]}),760);
 });
 
 test('route opening and closing torpedoes gain accuracy against a known low-evasion target',()=>{
@@ -85,4 +85,18 @@ test('depth attacks use the ASW critical threshold without changing aviation or 
   };
   // ASW retains minimum armour 1: two normal hits of 59 vs two criticals of 89.
   assert.equal(shot('depth'),882);assert.equal(shot('air'),822);
+});
+
+test('route AP bonus follows the firing hull and applies once on top of capped salvo power',()=>{
+  const defender={...enemy(1974),hp:1000,armor:0,torpedo:0,fire:0};
+  const shot=(penetration,roll,salvo=false)=>{
+    const p=prepareBattle([{...own,penetration}],[defender],{hitModel:'route'});
+    if(salvo)p.special={rate:1,hpLimits:[],attacks:[{index:0,power:200,hits:1}]};
+    return runScenario(p,()=>roll).enemyHp[0];
+  };
+  assert.equal(shot(0,.5),900);
+  assert.equal(shot(2,.5),890);
+  assert.equal(shot(0,.8,true),1000);
+  assert.equal(shot(2,.8,true),780);
+  assert.equal(shot(2,.9,true),1000);
 });

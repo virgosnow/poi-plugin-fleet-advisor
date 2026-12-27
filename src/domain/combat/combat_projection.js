@@ -1,4 +1,6 @@
 'use strict';
+const {penetration}=require('./surface_rules');
+const nightSurface=require('./night_surface');
 // Combat-balance research primitives. The comparable inputs are bounded
 // attack opportunities on the same formation, not player panel totals or
 // search-ranking weights. They are reference values, not hit probabilities.
@@ -43,6 +45,7 @@ function projectedHull(store,entry){
   if(hull.status!=='known')return copy;
   copy.asw={...hull.asw};
   if(hull.asw.accuracy)copy.asw.accuracy={...hull.asw.accuracy};
+  copy.nightGear={...hull.nightGear};
   copy.nightModes=hull.nightModes.map(mode=>({...mode}));
   copy.nightFixed={...hull.nightFixed,bonuses:hull.nightFixed.bonuses.map(bonus=>({...bonus}))};
   copy.unknownReasons=hull.unknownReasons.slice();
@@ -116,7 +119,7 @@ function readHull(store,entry,ship,master,target){
   const actualHp=stat(ship.api_nowhp),hpEstimated=!finite(actualHp)||actualHp>stat(ship.api_maxhp);
   return {status:'known',id:entry.id,stype,hp:stat(ship.api_maxhp),armor,evasion,torpedoEvasionBonus,luck:stat(ship.api_lucky),level,hpEstimated,
     fire:fire.value,dayFit,torpedo:torpedo.value,torpedoPower:torpedoReading.power,torpedoRaw,accuracy,
-    nightBase:nightBase.basePower,nightModes,nightFixed:night.fixedTerm(target,false),
+    penetration:penetration(items),nightFit:nightBase.fit,nightBase:nightBase.basePower,nightGear:nightSurface.equipment(items,master),nightModes,nightFixed:night.fixedTerm(target,false),
     range:rangeValues.length?Math.max(...rangeValues):null,
     initialHp:hpEstimated?stat(ship.api_maxhp):actualHp,
     condition:finite(stat(ship.api_cond))?stat(ship.api_cond):null,

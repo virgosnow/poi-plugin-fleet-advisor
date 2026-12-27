@@ -34,7 +34,7 @@ function derive(master){
     fire=valid(hull)?hull+addedFire:null;
   }
   const base=valid(fire)&&valid(torpedoStat)?fire+torpedoStat:null;
-  return {id:recipe.id,mechanism:labels[recipe.id],name:recipe.label,multiplier:recipe.multiplier,hits:recipe.hits,
+  return {id:recipe.id,coefficient:recipe.coefficient,mechanism:labels[recipe.id],name:recipe.label,multiplier:recipe.multiplier,hits:recipe.hits,
     base,power:base===null?null:cap(base*recipe.multiplier,360)};
 }
 function reference(master){

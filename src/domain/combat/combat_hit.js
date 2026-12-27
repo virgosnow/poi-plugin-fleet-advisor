@@ -103,14 +103,14 @@ function evadeTerm(evasion,luck,formation='lineAhead',fuel=1,phase='shelling'){
 }
 // Ordinary single-fleet attacks. Equipment and fit are projected once for
 // the outfit; power here is the actual capped volley, not panel torpedo.
-function friendlySurfaceHit(attacker,defender,{phase,defenderFormation='lineAhead',attackerFormation='lineAhead',attackPower,smokeLevel=0,condition=attacker.condition}={}){
+function friendlySurfaceHit(attacker,defender,{phase,defenderFormation='lineAhead',attackerFormation='lineAhead',attackPower,smokeLevel=0,condition=attacker.condition,modifier=1}={}){
   const torpedo=phase==='openingTorpedo'||phase==='torpedo';
-  if(!torpedo&&phase!=='shelling'||attacker.carrier||defender.submarine||defender.installation)return null;
+  if(!torpedo&&phase!=='shelling'||torpedo&&attacker.carrier||defender.submarine||defender.installation)return null;
   const {accuracy,level,luck}=attacker;
   const equipment=torpedo?accuracy?.torpedo:accuracy?.shelling;
   if(!Number.isFinite(equipment)||!finite(level)||!finite(luck)||!finite(condition)||
     (torpedo?!finite(attackPower):!Number.isFinite(accuracy.fit)))return null;
-  const avoid=evadeTerm(defender.evasion,defender.luck,defenderFormation,1,phase);
+  const avoid=evadeTerm(defender.evasion??defender.referenceEvasion,defender.luck,defenderFormation,1,phase);
   if(avoid===null)return null;
   const base=torpedo?85:attacker.stype===1?77:90;
   const raw=Math.floor(base+2*Math.sqrt(level)+1.5*Math.sqrt(luck)+equipment+(torpedo?Math.floor(attackPower/5):0));
@@ -118,7 +118,7 @@ function friendlySurfaceHit(attacker,defender,{phase,defenderFormation='lineAhea
   if(!finite(formation))return null;
   const morale=torpedo?(condition<29?.35:condition<33?.7:condition>=53?1.3:1):
     (condition<29?.5:condition<33?.8:condition>=53?1.2:1);
-  const term=Math.floor(raw*formation*morale+(torpedo?0:accuracy.fit));
+  const term=Math.floor((raw*formation*morale+(torpedo?0:accuracy.fit))*(torpedo?1:modifier));
   return (Math.min(96,Math.max(10,smokeTerm(term,attacker,phase,smokeLevel)-avoid))+1)/100;
 }
 function referenceHit(attacker,defender,{phase,defenderFormation='lineAhead',attackerFormation='lineAhead',fuel=1,combined=false,attackPower,smokeLevel=0,special=false,condition=defender?.condition}={}){

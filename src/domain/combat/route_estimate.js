@@ -1,4 +1,5 @@
 'use strict';
+const {armoredFlagship}=require('./armored_boss');
 const {ownedShipMaster}=require('../fleet/owned_ship_master');
 const routeData=require('../../shared/route_data');
 // Bounded reference scenarios for the current fleet and selected paths only.
@@ -392,9 +393,11 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   const map=routeData.getEncounter(profile.area);
   const special=battle.deriveFleetSpecial(store,scheme.ships);
   const specialReady=special.status!=='unknown'&&special.available===true;
-  // On the 5-5 Boss journey the first surface battle is not the objective.
-  // Keep the once-per-sortie salvo for S, including on the two-night route.
-  const reserveSalvo=profile.area==='5-5'&&chosen.path.nodes.at(-1)==='S'&&profile.targetNodes?.includes('S');
+  // Keep the one-use salvo and its formation for the selected hard Boss.
+  const lastNode=chosen.path.nodes.at(-1);
+  const reserveSalvo=specialReady&&profile.targetNodes?.includes(lastNode)&&(
+    profile.area==='5-5'&&lastNode==='S'||armoredFlagship(nodes.get(lastNode))>0&&
+    profile.mapPreview?.nodes?.some(n=>n.id===lastNode&&n.boss));
   const nightContact=require('./practice_night_contact').friendly(store,scheme);
   const observation=carrierCI.createContext(store,projected,profile,{airReference:reference,airEstimate});
   // Rate terms are shared; actual air state is selected independently at each
@@ -491,14 +494,14 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     const prep=battle.prepareBattle(fleet,formation.ships,{kind:node.kind,area:profile.area,nodeId:node.id,projected,
       escort:formation.escort,enemyFormation:enemyFormation(formation,fleet,node.kind),ownAir,ownAirSecond,enemyAir,ownNight,ownSpotting,hitModel:'route',includeNight,ground,
       ...(['aerialRaid','aerialCombat'].includes(node.kind)?{ownFormation:airFormation(fleet.length)}:
-        specialReady&&(!reserveSalvo||node.id==='S')&&!ground&&['battle','nightBattle'].includes(node.kind)&&allEnemies.some(e=>e.kind==='surface')?
+        specialReady&&(!reserveSalvo||node.id===lastNode)&&!ground&&['battle','nightBattle'].includes(node.kind)&&allEnemies.some(e=>e.kind==='surface')?
           {special,ownFormation:special.formation}:{})});
     if(!combined&&ownJet&&allEnemies.some(e=>e.kind!=='submarine'))prep.ownJet=ownJet;
     // Resolve a formation for either side's day attacks. The node's maximum
     // enemy FP is not the air power of the sampled fleet after base strikes.
     const friendlyDay=!combined&&ownDay?.some(Boolean)&&allEnemies.some(e=>e.kind==='surface');
     let formationSlots;
-    if(node.kind==='battle'&&(friendlyDay||allEnemies.some(enemy=>enemyDay.enemyCapability(enemy.apiId)!==false))){
+    if(node.kind==='battle'&&(friendlyDay||includeNight&&nightContact.candidates.length||allEnemies.some(enemy=>enemyDay.enemyCapability(enemy.apiId)!==false))){
       if(!landEnemyIndex)landEnemyIndex=enemyPlanes.equipmentIndex(store);
       formationSlots=enemyPlanes.formationSlots({enemyShips:formation.ships,escortFleet:{enemyShips:formation.escort}},landEnemyIndex);
       if(formationSlots&&Number.isFinite(step?.before?.min)&&Number.isFinite(step?.before?.max)){
@@ -512,8 +515,10 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     }
     if(includeNight||node.kind==='nightBattle'){
       const step=airEstimate?.paths?.[pathIndex]?.steps?.find(row=>row.node===node.id&&row.round===1);
-      const contact=friendlyNightContact(nightContact,step,{openingNight:node.kind==='nightBattle'});
-      if(contact){prep.practiceNightContact=contact;preflightAssumptions.add(`${node.id} 点：我方夜间接触按固定条件参考，命中加成未计`);}
+      const contact=prep.enemyDay&&nightContact.candidates.length?
+        {states:[],useBattleState:true,own:nightContact,enemy:{candidates:[]}}:
+        friendlyNightContact(nightContact,step,{openingNight:node.kind==='nightBattle'});
+      if(contact){prep.practiceNightContact=contact;preflightAssumptions.add(`${node.id} 点：我方夜间接触根据制空状态及搭载舰存活情况估算`);}
       else if(nightContact.candidates.length||nightContact.incomplete)
         preflightAssumptions.add(`${node.id} 点：夜间接触条件或制空状态待确认，未计入`);
     }
@@ -550,11 +555,12 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       enemy.openingUncertain&&/潜水|棲姫|棲鬼|レ級/.test(enemy.master?.name||'')))
       return fail('敌舰先制雷击条件待确认');
     if(!prep.combined&&node.kind==='battle'&&prep.foes.some(e=>!e.submarine&&!e.installation)){
-      const missingTarget=prep.foes.some(e=>!e.submarine&&!e.installation&&(!Number.isFinite(e.evasion)||!Number.isFinite(e.luck)));
-      const missingAttack=fleet.some(s=>!s.carrier&&(!Number.isFinite(s.level)||!Number.isFinite(s.luck)||!Number.isFinite(s.condition)||
+      const missingTarget=prep.foes.some(e=>!e.submarine&&!e.installation&&(!Number.isFinite(e.evasion??e.referenceEvasion)||!Number.isFinite(e.luck)));
+      const missingAttack=fleet.some(s=>(!Number.isFinite(s.level)||!Number.isFinite(s.luck)||!Number.isFinite(s.condition)||
         !s.submarine&&!Number.isFinite(s.accuracy?.shelling)||(s.openingTorpedo||s.intrinsicTorpedo>0)&&!Number.isFinite(s.accuracy?.torpedo)));
       if(missingTarget||missingAttack)preflightAssumptions.add(`${node.id} 点：部分炮雷命中或敌舰回避资料不足，对应我方攻击按无烟 75% 基准估算`);
     }
+    if(prep.foes.some(e=>Number.isFinite(e.referenceEvasion)))preflightAssumptions.add('部分敌舰回避未知，按同舰种已知回避中位数参考');
     if(prep.foes.some(e=>e.id===1576))preflightAssumptions.add('驱逐ロ级后期型回避暂按52参考，另一来源为48');
     if(prep.foes.some(e=>e.submarine)&&fleet.some(s=>s.asw?.mode==='air'))
       preflightAssumptions.add('通常航空反潜仅估算熟练度暴击伤害加成；命中及暴击率加成未确认，先制反潜不加成');
@@ -571,7 +577,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     '模型使用参考命中条件，不是实际通过率或大破率',
     '我方航空损耗和节点制空范围按中间值参考；敌机按制空与舰队防空逐槽估算，不代表实际事故率',
     '敌方航空、昼炮、雷击和夜战命中按我方回避、士气及燃料参考；雷击计入双方阵形、威力及已知敌舰命中修正',
-    '通常舰队我方普通昼炮及雷击按等级、运、装备、士气、阵形和敌舰回避参考；弹着、齐射、空母炮击和对地另用参考命中',
+    '通常舰队我方昼炮和雷击按等级、运、装备、士气、阵形和敌舰回避参考；齐射采用开火舰命中，战爆命中取参考下限，对地另估',
     '敌方普通昼炮命中项以100为基准计阵形与相克；敌方雷击按参考等级、运、装备命中，资料不足按100，未收录的固有雷击修正按0参考',
     '暴击按参考命中和可确认熟练度估算；空母低熟练度暴击率、航空触接及部分修正未完整计入',
     '索敌等仍未完整计入；敌舰固有雷击命中修正来自推测资料，实际命中可能不同',
@@ -597,7 +603,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       if(!prep.special){
         const original=prep;
         prep=chooseMixedFormation(original,{fuel:supply.fuel??1,fuelByShip,ammo:Math.min(1,remainingAmmo*2),nodeId:node.id,target:node.target,
-          reservedFormation:reserveSalvo&&specialReady&&!node.target?special.formation:undefined,
+          reservedFormation:reserveSalvo&&node.id!==lastNode?special.formation:undefined,
           withFormation:ownFormation=>{
             const candidate={...original,ownFormation,formationCompared:true,
               reasons:original.reasons.filter(r=>!r.startsWith('己方阵形尚未选择')),
@@ -647,6 +653,8 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     if(now()-start>timeMs)return unknown('战力计算超过时间预算',threats,'timeBudgetExceeded');
   }
   if(!prepared.length)return unknown('所选路线没有可比较的战斗',threats);
+  if(prepared.some(step=>step.prep.includeNight||step.prep.kind==='nightBattle'))
+    warnings.add('夜战命中、连击和特殊攻击倍率按参考值估算，命中或回避资料缺失时使用参考命中率');
   if(prepared.every(step=>step.distribution))warnings.delete('按当前舰队及可达分支的较高威胁编成估计');
   else if(prepared.some(step=>step.distribution)){
     warnings.delete('按当前舰队及可达分支的较高威胁编成估计');

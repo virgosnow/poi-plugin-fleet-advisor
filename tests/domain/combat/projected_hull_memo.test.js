@@ -16,6 +16,7 @@ test('snapshot hull reuse keeps battle objects private and respects slot changes
     assert.throws(()=>{first.accuracy.fit=-1;},TypeError);
     assert.equal(first.accuracy,projectedHull(store,entry).accuracy);
     first.initialHp=first.asw.power=first.asw.accuracy.smallSonar=-1;
+    first.nightGear.accuracy=-1;
     first.nightModes[0].hits=first.nightFixed.bonuses[0].value=first.nightFixed.term=-1;
     first.unknownReasons.push('local');
     assert.deepEqual(projectedHull(store,structuredClone(entry)),expected);

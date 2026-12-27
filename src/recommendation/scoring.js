@@ -1,4 +1,5 @@
 'use strict';
+const {sortieMultiplier}=require('../domain/combat/sortie_bonus');
 const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const perf=require('../shared/performance_trace');
 const {calculationContext,calculationTable}=require('../shared/calculation_cache');
@@ -132,7 +133,10 @@ function combatHullRanker(store,profile){
   return row=>{
     if(cache.has(row.id))return cache.get(row.id);
     const facts=hullFeatures(store,row,table);
-    const value=((facts.day*(surface||(!night&&!asw?1:0)))+facts.night*night+facts.sub*asw)/Math.max(1,surface+night+asw)+row.level*.25-sortieDamagePenalty(row.ship);
+    // Keep shared hull features map-independent. Apply the target bonus
+    // only to this route's local surface score, never to ASW or level.
+    const bonus=sortieMultiplier(profile?.area,profile?.targetNodes?.[0],row.master);
+    const value=((facts.day*(surface||(!night&&!asw?1:0))+facts.night*night)*bonus+facts.sub*asw)/Math.max(1,surface+night+asw)+row.level*.25-sortieDamagePenalty(row.ship);
     cache.set(row.id,value);return value;
   };
 }

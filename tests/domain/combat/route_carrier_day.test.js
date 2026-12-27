@@ -165,17 +165,20 @@ test('ship jets precede base waves and air control; sunk ships contribute neithe
   p.fleetAirDefense={weights:[0],defense:0,states:['supremacy'],cutins:[],barrages:[{position:0,rate:.1}]};
   const slot={shipIndex:0,slotIndex:0,count:100,type:6,aa:15,recon:false};
   p.ownJet=prep.ownJet;p.enemyDay={slots:[slot],ownAir:10};p.landBase={waves:[{}],enemySlots:[slot]};
+  let jets=true;
   t.mock.method(land,'simulateWaves',(_waves,_power,_enemies,hp,_rng,options)=>{
+    jets=false;
     assert.equal(hp[0],0);assert.deepEqual(options.enemySlots,[]);
     options.trace.push({stage:'landBase'});return {remainingRatio:1,enemySlots:[]};
   });
-  const before=JSON.stringify(p),{trace,modes}=simulate(p);
+  // Select the flagship and miss the 45% line-ahead protection roll.
+  const before=JSON.stringify(p),{trace,modes}=simulate(p,()=>jets?.46:.2);
   assert.deepEqual(trace.slice(0,5).map(row=>row.stage),['jet','jet','landBase','airControl','air']);
   assert.equal(trace[3].state,'supremacy');assert.deepEqual(modes,['jFjBjB']);
   assert(trace.filter(row=>row.stage==='air'&&row.side==='own').every(row=>row.target===1));
   assert(!trace.some(row=>['airDefense','rocketBarrage'].includes(row.phase)||row.phase==='air'&&row.side==='enemy'));
   assert.equal(JSON.stringify(p),before);
-  const simultaneous=simulate({...p,ownJet:null,landBase:null});
+  const simultaneous=simulate({...p,ownJet:null,landBase:null},.46);
   assert.equal(simultaneous.out.enemyHp[0],0);
   assert(simultaneous.trace.some(row=>row.phase==='air'&&row.side==='enemy'));
 });

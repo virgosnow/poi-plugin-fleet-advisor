@@ -86,11 +86,15 @@ function nightAircraftKind(e){
 // Night aviation is distinct from Graf/Swordfish-style ordinary night combat.
 // Wiki checked 2026-10-14: 夜戦#CarrierNightAttacks, 夜間作戦航空要員,
 // しまね丸改. API icons 45/46/58 identify night fighter/attacker/bomber.
+function nativeNightCarrier(master){
+  const type=Number(master.api_stype),name=compact(master.api_name);
+  return type===22&&name==='しまね丸改'||[7,11,18].includes(type)&&
+    named(name,'Saratoga Mk.II|赤城改二戊|加賀改二戊|龍鳳改二戊|Independence Flight II');
+}
 function nightAviation(target,store){
-  const {master,items,ship}=target,type=Number(master.api_stype),name=compact(master.api_name);
-  const shimane=type===22&&name==='しまね丸改';
-  if(![7,11,18].includes(type)&&!shimane)return null;
-  const native=shimane||named(name,'Saratoga Mk.II|赤城改二戊|加賀改二戊|龍鳳改二戊|Independence Flight II');
+  const {master,items,ship}=target,type=Number(master.api_stype);
+  const native=nativeNightCarrier(master);
+  if(!native&&![7,11,18].includes(type))return null;
   const crew=items.some(e=>named(e.master?.api_name,'夜間作戦航空要員|夜間作戦航空要員＋熟練甲板員'));
   if(!native&&!crew)return null;
   const slots=aircraftSlots(target).map(slot=>({...slot,kind:nightAircraftKind(slot.equipment)})).filter(slot=>slot.kind);
@@ -368,4 +372,4 @@ function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDo
   }));
 }
 
-module.exports={fleetMechanisms,fleetSpeed,speedBadge,aircraftCapacity,nightAttack,nightAircraftKind,nightAviation,carrierNightCutIn,nightZuiunAttack,carrierDayBlocked};
+module.exports={fleetMechanisms,fleetSpeed,speedBadge,aircraftCapacity,nightAttack,nightAircraftKind,nativeNightCarrier,nightAviation,carrierNightCutIn,nightZuiunAttack,carrierDayBlocked};

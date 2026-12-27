@@ -1,4 +1,7 @@
 'use strict';
+const surfaceRules=require('./surface_rules');
+const nightSurface=require('./night_surface');
+const {sortieMultiplier}=require('./sortie_bonus');
 // Bounded, reproducible battle scenarios for relative pre-sortie comparison.
 // Scenario frequencies are NOT observed hit, victory, or retreat probabilities.
 // Unknown equipment, engagement, targeting and losses are kept in `reasons`.
@@ -27,6 +30,21 @@ const radarType=type=>type===12||type===13||type===93;
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(e=>[e.apiId,e]));
 const enemyAccuracy=require('../../../data/sortie/enemy_accuracy.json').enemies;
 const enemyEvasion=require('../../../data/sortie/enemy_evasion.json').enemies;
+// Keep the class proxy local to combat. The catalogue and observed stats
+// must never claim a missing value was measured.
+const classEvasion=new Map();
+for(const [id,master] of catalog){
+  const value=enemyEvasion[id]?.evasion;
+  if(!master.shipType||!Number.isFinite(value))continue;
+  if(!classEvasion.has(master.shipType))classEvasion.set(master.shipType,[]);
+  classEvasion.get(master.shipType).push(value);
+}
+for(const [type,list] of classEvasion){
+  list.sort((a,b)=>a-b);
+  const n=list.length;
+  if(n<3)classEvasion.delete(type);
+  else classEvasion.set(type,(list[Math.floor((n-1)/2)]+list[Math.floor(n/2)])/2);
+}
 const CARRIERS=new Set([7,11,18]),BATTLESHIPS=new Set([8,9,10,12]);
 const FINITE=n=>Number.isFinite(n)&&n>=0;
 const upper=value=>typeof value==='number'?value:FINITE(value?.max)?value.max:null;
@@ -71,7 +89,7 @@ function enemyActor(record,index,nodeKind,airReading,combined=false){
   const nightCarrier=type.carrier&&(/^(空母ヲ級|軽母ヌ級)(?:改)?flagship/.test(name)||/鬼|姫/.test(name));
   const recipe=enemyNight.reference(master);
   // Keep the simulator's reference rates separate from conditional card power.
-  const nightMode=recipe?{multiplier:recipe.multiplier,hits:recipe.hits,rate:recipe.id==='doubleAttack' ? .7 : .4}:null;
+  const nightMode=recipe?{multiplier:recipe.multiplier,hits:recipe.hits,coefficient:recipe.coefficient,rate:recipe.id==='doubleAttack' ? .7 : .4}:null;
   return {side:'enemy',index,id:record.apiId,name:record.name||name,hp,armor,fire,torpedo,
     radar:enemyDay.loadout(record.apiId)?.types?.some(radarType)??master?.equipment?.some(e=>/レーダ|電探/.test(e.name)),
     evasion:enemyEvasion[record.apiId]?.evasion??null,luck:enemyEvasion[record.apiId]?.luck??enemyAccuracy[record.apiId]?.luck??null,
@@ -178,6 +196,21 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
   if(escort.length&&kind!=='battle')return {status:'unknown',reasons:['此敌联合战斗类型尚未建模']};
   const combined=escort.length>0,mainCount=enemies.length;
   const allies=friendly.map(friendlyActor),foes=[...enemies,...escort].map((e,i)=>enemyActor(e,i,kind,enemyAir?.[i],combined)),reasons=new Set(),blockingReasons=new Set();
+  if(area==='5-6')allies.forEach((ally,i)=>{
+    if(ally)ally.sortieBonus=sortieMultiplier(area,nodeId,projected?.[i]?.master);
+  });
+  if(hitModel==='route')for(const foe of foes){
+    if(!foe)continue;
+    foe.apTarget=surfaceRules.apTarget(foe);
+    if(!foe.submarine&&!foe.installation&&foe.evasion==null&&FINITE(foe.luck))
+      foe.referenceEvasion=classEvasion.get(foe.master?.shipType);
+  }
+  if(hitModel==='route'&&(kind==='nightBattle'||includeNight)){
+    for(const foe of foes)if(foe?.master?.equipment?.length){
+      const gear=foe.master.equipment;
+      foe.nightGear={light:gear.some(e=>/探照灯/.test(e.name)),flare:gear.some(e=>/照明弾/.test(e.name))};
+    }
+  }
   const balloon=balloons.reading(area,nodeId,kind,projected);
   if(balloon.ships&&balloon.status==='active'){
     reasons.add(`阻塞气球：${Math.min(3,balloon.ships)} 艘装备舰，昼炮及航空战上限后 ×${balloon.multiplier.toFixed(2)}`);
@@ -340,7 +373,7 @@ function attackPhase(actor,other,hp,phase){
 }
 // Keep defender order and the exact RNG draw, without allocating a ship
 // wrapper for every possible target on every turn.
-function pickTarget(actor,other,hp,phase,rng,indices){
+function pickTarget(actor,other,hp,phase,rng,indices,formation,flagIndex){
   const surface=phase==='shelling'||phase==='night';
   const asw=phase==='openingAsw'||phase==='asw'||phase==='nightAsw'||
     surface&&attackPhase(actor,other,hp,phase)!==phase;
@@ -355,8 +388,9 @@ function pickTarget(actor,other,hp,phase,rng,indices){
     indices[count++]=i;
   }
   if(!count)return null;
-  const i=indices[Math.min(count-1,Math.floor(rng()*count))];
-  return {s:other[i],i};
+  const chosen=indices[Math.min(count-1,Math.floor(rng()*count))];
+  const i=formation&&chosen===flagIndex?surfaceRules.protect(chosen,other,hp,indices,count,formation,rng):chosen;
+  return {s:other[i],i,covered:i!==chosen};
 }
 // Roll a discrete current-HP index before flooring the combined damage.
 // Not a simulation of damage control or a promise against sinking.
@@ -369,7 +403,7 @@ function applyDamage(actor,hp,damage,rng,condition=actor.condition){
   }
   return Math.max(0,hp-damage);
 }
-function scenarioPower(actor,hp,phase,formation,rng,adjust=0,nightBonus=0,engagement=1){
+function scenarioPower(actor,hp,phase,formation,rng,adjust=0,nightBonus=0,engagement=1,ciBonus=null){
   if(phase==='openingAsw'||phase==='asw'||phase==='nightAsw'){
     const night=phase==='nightAsw';
     const damageMultiplier=!night&&isSevere(actor,hp)?.4:medium(actor,hp)?.7:1;
@@ -411,19 +445,22 @@ function scenarioPower(actor,hp,phase,formation,rng,adjust=0,nightBonus=0,engage
       }
       for(const option of actor.nightOptions||[]){
         if(!FINITE(option.power)||!FINITE(option.rate))return null;
-        if(rng()<option.rate)return {power:FINITE(option.basePower)&&FINITE(option.multiplier)?cap(((option.basePower+nightBonus)*option.multiplier+(option.fit||0))*damageMultiplier,360):Math.floor(option.power*damageMultiplier),hits:option.hits||1};
+        if(rng()<option.rate)return {power:FINITE(option.basePower)&&FINITE(option.multiplier)?cap(((option.basePower+nightBonus)*option.multiplier+(option.fit||0))*damageMultiplier,360):Math.floor(option.power*damageMultiplier),hits:option.hits||1,...(ciBonus!==null?{nightMode:'carrier'}:{})};
       }
       return {power:FINITE(actor.nightRawBase)?cap((actor.nightRawBase+nightBonus)*damageMultiplier,360):Math.floor(base*damageMultiplier),hits:1};
     }
     let mode=actor.nightMode;
     if(actor.side==='own'&&actor.nightModes?.length){
-      const raw=actor.nightModes[0],fixed=actor.nightFixed?.term;
-      const rate=raw.coefficient&&FINITE(fixed)?clamp((fixed+(actor.index===0?15:0))/raw.coefficient,0,1):
-        raw.coefficient?.4:actor.doubleAttackRate??.7;
-      mode={multiplier:raw.multiplier,hits:raw.hits,rate};
+      const selected=nightSurface.chooseMode(actor,hp,rng,ciBonus);
+      const result={power:cap((base+nightBonus)*damageMultiplier*(selected?.multiplier??1)+(actor.nightFit||0),360),hits:1};
+      if(selected){
+        if(ciBonus!==null)result.nightMode=selected.id;
+        result.hits=typeof selected.hits==='number'?selected.hits:1+Number(rng()<(ciBonus===null?.5:2/3));
+      }
+      return result;
     }
-    const activated=mode&&rng()<mode.rate;
-    return {power:cap((base+nightBonus)*damageMultiplier*(activated?mode.multiplier:1),360),hits:activated?(typeof mode.hits==='number'?mode.hits:1+(rng()<.5?1:0)):1};
+    const activated=mode&&rng()<mode.rate+(actor.side==='enemy'&&mode.coefficient?ciBonus/mode.coefficient:0);
+    return {power:cap((base+nightBonus)*damageMultiplier*(activated?mode.multiplier:1),360),...(activated&&ciBonus!==null?{nightMode:'enemy'}:{}),hits:activated?(typeof mode.hits==='number'?mode.hits:1+(rng()<.5?1:0)):1};
   }
   if(phase==='shelling'){
     if(actor.submarine)return 0;
@@ -527,9 +564,15 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
   let partial=false,stage='',nightTarget=null,nightBonuses={own:0,enemy:0},enemyAircraftRatio=1;
   const enemyPlaneSlots=new Map();
   let enemyDayState=null;
+  let lights=null,opposingLights=null;
   const startNightContact=()=>{
-    const contact=prepared.practiceNightContact;if(!contact?.states?.length)return;
-    const state=contact.states.length===1?contact.states[0]:contact.states[Math.floor(rng()*contact.states.length)];
+    if(prepared.hitModel==='route'){
+      lights=nightSurface.illuminate(own,ohp,rng);
+      opposingLights=nightSurface.illuminate(enemy,ehp,rng);
+    }
+    const contact=prepared.practiceNightContact;
+    if(!contact||!contact.states?.length&&!contact.useBattleState)return;
+    const state=contact.useBattleState?enemyDayState:contact.states.length===1?contact.states[0]:contact.states[Math.floor(rng()*contact.states.length)];
     const surviving=(reading,hp)=>reading&&({...reading,candidates:(reading.candidates||[]).filter(row=>
       !Number.isInteger(row.shipIndex)||hp[row.shipIndex]>0)});
     nightBonuses={own:practiceNightContact.activate(surviving(contact.own,ohp),state,'own',rng),
@@ -543,7 +586,10 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
     if(!canAct(attacker,attackerHp,phase))return;
     // No submarine means no target or RNG draw for opening ASW.
     if(phase==='openingAsw'&&plan.noEnemySubs&&attacker.side==='own')return;
-    const target=pickTarget(attacker,defenders,selectionHp,phase,rng,targetIndices);
+    const ourShot=attacker.side==='own',route=prepared.hitModel==='route';
+    const flagIndex=ourShot&&prepared.combined&&nightTarget==='escort'?prepared.mainCount:0;
+    const target=pickTarget(attacker,defenders,selectionHp,phase,rng,targetIndices,
+      route&&(ourShot?prepared.enemyFormation:prepared.ownFormation),flagIndex);
     if(!target)return;
     // Aircraft-to-installation damage is not yet modelled. Count this as a
     // wasted launch rather than retargeting a surface ship or fabricating
@@ -578,7 +624,8 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
           break;
         }
       }
-      p=power??scenarioPower(attacker,attackerHp,phase,formation,rng,adjust,phase==='night'?nightBonuses[attacker.side]||0:0,engagement);
+      p=power??scenarioPower(attacker,attackerHp,phase,formation,rng,adjust,phase==='night'?nightBonuses[attacker.side]||0:0,engagement,
+        phase!=='night'||prepared.hitModel!=='route'?null:attacker.side==='own'?nightSurface.ciBonus(lights,opposingLights):nightSurface.ciBonus(opposingLights,lights));
     }
     // Combined-fleet aviation has different power terms against main/escort.
     // The per-slot input is already capped, so the correction is approximate.
@@ -588,7 +635,7 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
     if(p===null||p===undefined){partial=true;return;}
     if(p===0)return;
     if(Array.isArray(trace))trace.push({stage,phase,side:attacker.side,attacker:attacker.index,
-      target:target.i,...(dayMode?{dayMode}:{}),targetGroup:attacker.side==='own'&&prepared.combined?
+      target:target.i,...(target.covered?{covered:flagIndex}:{}),...(dayMode?{dayMode}:{}),targetGroup:attacker.side==='own'&&prepared.combined?
         (target.i<prepared.mainCount?'main':'escort'):null});
     // Only the actual target is protected. Interception and target selection
     // have already run; no retargeting, and carrier shelling is not an air hit.
@@ -597,8 +644,9 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
     if(!FINITE(spec.power)){partial=true;return;}
     const isAsw=phase==='asw'||phase==='openingAsw'||phase==='nightAsw';
     const torpedo=phase==='torpedo'||phase==='openingTorpedo';
-    // An explicit shelling power belongs to a salvo or spotting attack.
-    // Keep its separate reference until its accuracy modifiers are known.
+    // Salvos already include the attacker's special multiplier. Apply the
+    // separate large-target bonus only after interception, before criticals.
+    const ap=route&&ourShot?surfaceRules.shellBonus(attacker,target.s,phase):null;
     const ordinary=phase==='shelling'&&power===undefined&&!target.s.installation;
     let reference=null;
     if(prepared.hitModel==='route'){
@@ -608,17 +656,36 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
           attackPower:spec.power,smokeLevel,special:!ordinary};
         reference=isAsw?enemyAswHit(attacker,target.s,opts):referenceHit(attacker,target.s,opts);
         if(torpedo&&reference===null){partial=true;return;}
+      }else if(phase==='night'){
+        reference=nightSurface.hit(attacker,target.s,formation,prepared.enemyFormation,
+          conditions?.[attacker.index]??attacker.condition,nightBonuses.own,lights,spec.nightMode);
       }else if(isAsw){
         reference=friendlyAswHit(attacker,target.s,{attackerFormation:formation,defenderFormation:prepared.enemyFormation,
           condition:conditions?.[attacker.index],smokeLevel:phase==='nightAsw'?0:smokeLevel});
-      }else if(!prepared.combined&&(ordinary||torpedo)){
+      }else if(!prepared.combined&&(phase==='shelling'||torpedo)){
+        const modifier=(surfaceRules.spotting[dayMode]||1)*(ap?.hit||1);
         reference=friendlySurfaceHit(attacker,target.s,{phase,attackerFormation:formation,defenderFormation:prepared.enemyFormation,
-          condition:conditions?.[attacker.index],attackPower:spec.power,smokeLevel});
+          condition:conditions?.[attacker.index],attackPower:spec.power,smokeLevel,modifier});
       }
     }
     const hit=reference??(smokeLevel?fallbackHit(attacker,phase,smokeLevel):.75);
+    const adjustedPower=ap?Math.floor(spec.power*ap.power/100):spec.power;
     for(let strike=0;strike<(spec.hits||1)&&defenderHp[target.i]>0;strike++){
-      const roll=rng();if(roll>=hit)continue;
+      const roll=rng();
+      if(roll>=hit){
+        // A missed night double or cut-in still scratches remaining HP.
+        if(phase==='night'&&prepared.hitModel==='route'&&(spec.nightMode||spec.hits>1)){
+          const before=defenderHp[target.i];
+          const value=hitDamage(0,target.s,rng,1,false,0,before);
+          defenderHp[target.i]=before-value;
+          if(record!==undefined)damageByEnemy[record]+=value;
+          if(attacker.side==='own'){
+            damageByOwn[attacker.index]+=value;
+            if(mvpDamage)mvpDamage[attacker.index]+=value;
+          }
+        }
+        continue;
+      }
       // Hit and critical share one roll. Torpedo critical rate is based on
       // the capped hit term and is an unconditional fraction of attacks.
       let proficiency={rateBonus:0,damageBonus:0};
@@ -632,8 +699,11 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
         isAsw&&!prepared.combined?(attacker.side==='own'?attacker.asw?.mode:attacker.enemyAsw?.mode):undefined);
       const modifier=attacker.side==='own'?(ammoByShip?.[attacker.index]??ammo):1;
       const balloonPower=attacker.side==='own'&&prepared.balloon?.status==='active'&&
-        (phase==='shelling'||phase==='air'&&stage==='air')?balloons.postCap(spec.power,prepared.balloon.multiplier):spec.power;
-      const before=defenderHp[target.i],value=hitDamage(critical?Math.floor(balloonPower*1.5*(1+proficiency.damageBonus)):balloonPower,target.s,rng,modifier,isAsw,isAsw?(attacker.asw?.penetration||0):0,before);
+        (phase==='shelling'||phase==='air'&&stage==='air')?balloons.postCap(adjustedPower,prepared.balloon.multiplier):adjustedPower;
+      // Surface attacks only, after the cap and before criticals and armor.
+      const powerAtTarget=attacker.sortieBonus>1&&attacker.side==='own'&&!isAsw&&
+        (torpedo||phase==='shelling'||phase==='night')?Math.floor(balloonPower*attacker.sortieBonus):balloonPower;
+      const before=defenderHp[target.i],value=hitDamage(critical?Math.floor(powerAtTarget*1.5*(1+proficiency.damageBonus)):powerAtTarget,target.s,rng,modifier,isAsw,isAsw?(attacker.asw?.penetration||0):0,before);
       defenderHp[target.i]=applyDamage(target.s,before,value,rng,target.s.side==='own'?conditions?.[target.i]:undefined);
       if(record!==undefined)damageByEnemy[record]+=before-defenderHp[target.i];
       if(attacker.side==='own'){

@@ -969,3 +969,25 @@ test('1-5 ASW equipment improves the same fleet and unknown bonuses never become
   const uncertain=assess({...fitted,store:unknownStore},p);
   assert.equal(uncertain.status,'unknown');assert.equal(uncertain.balance,undefined);
 });
+
+test('5-6 saves the one-use salvo and its formation until the armored Z flagship',t=>{
+  const f=transportFleet(),battle=require('../../../src/domain/combat/combat_battle');
+  const p={...previewForMap('5-6',{phase:'gauge3',paths:[[...'IOQUXZ']],encounterStage:'final'}),
+    referenceOnly:false,selectedPathsVerified:true,incomplete:false,truncated:false};
+  f.store.info.basic.api_level=112;
+  t.mock.method(require('../../../src/domain/combat/combat_air_asw'),'deriveEnemyAir',()=>({status:'known',attacks:[],reasons:[]}));
+  t.mock.method(battle,'deriveFleetSpecial',()=>({status:'known',available:true,formation:'doubleLine',rate:1,
+    hpLimits:[[0,.5]],phase:'day-night',attacks:[{index:0,hits:1,power:120,nightPower:120}]}));
+  const seen=new Set();
+  t.mock.method(battle,'runScenario',(prep,rng,opts)=>{
+    if(opts?.initialHp){
+      seen.add(prep.nodeId);
+      assert.equal(!!prep.special,prep.nodeId==='Z',prep.nodeId);
+      assert.equal(prep.ownFormation==='doubleLine',prep.nodeId==='Z',prep.nodeId);
+    }
+    return {status:'estimated',ownHp:prep.allies.map(s=>s.initialHp),enemyHp:prep.foes.map(()=>0),enemyLost:1,severe:false,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  const result=assess(f,p);
+  assert.equal(result.status,'estimated',result.reasons?.join('；'));
+  assert.ok(seen.has('Z')&&seen.size>1);
+});
