@@ -104,6 +104,24 @@ test('a timed-out early install still blocks maintenance and finishes before lis
   t.mock.timers.tick(1500);await step();assert.equal(closed,0);assert.throws(()=>gate.acquire(),{code:'BUSY'});
   remove();await closing;assert.equal(closed,2);assert.equal(gate.active,0);
 });
+test('retire a stranded passive install only when the old frame is destroyed, including during disposal',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const gate=new UpdateGate(),url='https://example.test/kcs2/index.php?api_token=test';
+  let dead=false,missing=true,calls=0,late;
+  const old={url,detached:true,isDestroyed(){if(missing)throw Error('temporarily unavailable');return dead;},
+    executeJavaScript(){calls++;return new Promise(resolve=>{late=resolve;});}};
+  const wc={mainFrame:{framesInSubtree:[old]}};
+  const reader=new QuestReader({updateGate:gate,window:{getStore:()=>wc}});
+  wc.mainFrame.framesInSubtree=[{url,executeJavaScript:()=>Promise.resolve({})}];
+  t.mock.timers.tick(1500);await reader.installation;
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  missing=false;t.mock.timers.tick(2000);await step();
+  assert.throws(()=>gate.acquire(),{code:'BUSY'});
+  const closing=reader.dispose();
+  dead=true;t.mock.timers.tick(2000);await closing;
+  assert.equal(calls,1);assert.equal(reader.pendingInstalls.size,0);assert.equal(gate.active,0);
+  late();await step();assert.equal(gate.active,0);
+});
 test('caller timeouts and cancellation cannot retire an unfinished transport or abort cleanup',async t=>{
   t.mock.timers.enable({apis:['setTimeout']});
   const gate=new UpdateGate(),f=fixture({updateGate:gate});await f.port();

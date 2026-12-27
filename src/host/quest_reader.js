@@ -175,6 +175,25 @@ function apiPath(detail){
   const path=detail?.path;
   return typeof path==='string'&&(path===START_DATA||/^\/kcsapi\/[a-z0-9_]+\/[a-z0-9_]+$/.test(path))?path:null;
 }
+function destroyed(frame){
+  try{return frame.isDestroyed?.()===true;}catch(_){return false;}
+}
+// Navigation can destroy a WebFrameMain without settling executeJavaScript.
+// Only retire a passive install after explicit destruction. A timeout, an
+// unload (detached), a new frame or a remote lookup failure are not proof.
+function installInFrame(frame,send){
+  const result=send();
+  if(!result||typeof result.then!=='function')return result;
+  let timer;
+  const gone=new Promise(resolve=>{
+    const check=()=>{
+      if(destroyed(frame)){resolve({deferred:true});return;}
+      timer=setTimeout(check,2000);
+    };
+    timer=setTimeout(check,1500);
+  });
+  return Promise.race([result,gone]).finally(()=>clearTimeout(timer));
+}
 async function bounded(operation,timeout){
   let timer;
   try{return await Promise.race([operation,new Promise((_,reject)=>{
@@ -207,9 +226,11 @@ class QuestReader{
     // A host timeout ends the caller's wait, not executeJavaScript. Keep the
     // transport admitted independently, including late installs and aborts.
     const send=()=>frame.executeJavaScript(`(${frameOperation.toString()})(${JSON.stringify(this.key)},${JSON.stringify(action)},${JSON.stringify(args||{})})`);
+    if(cleanup&&destroyed(frame))return Promise.resolve({deferred:true});
+    const operation=action==='install'?()=>installInFrame(frame,send):send;
     const pending=action==='install'?this.pendingInstalls:this.pendingReads;
     if(cleanup&&this.updateGate?.closed)return trackPending(this.pendingReads,send);
-    return runRead(this,()=>bounded(trackPending(pending,send,this.updateGate?.enter()),action==='read'?12000:1500),{deferred:true});
+    return runRead(this,()=>bounded(trackPending(pending,operation,this.updateGate?.enter()),action==='read'?12000:1500),{deferred:true});
   }
   discover(){
     const ref=this.window?.getStore('layout.webview.ref');
