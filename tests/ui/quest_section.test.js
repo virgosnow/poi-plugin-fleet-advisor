@@ -44,6 +44,21 @@ function task(overrides={}){
     goals:[{label:'1-5 Boss S胜 1 回'}],...overrides};
 }
 
+test('a practice exchange shows the draft, actual unlocked slots and wins separately',()=>{
+  const {listPracticeQuests}=require('../../src/domain/quests/practice_quests');
+  const state={info:{fleets:[{api_ship:[1]}],ships:{1:{api_ship_id:1,api_slot:[10,11]}},
+    equips:{10:{api_slotitem_id:42,api_locked:0},11:{api_slotitem_id:42,api_locked:1},12:{api_slotitem_id:42,api_locked:0}}},
+    const:{$ships:{1:{api_id:1,api_name:'対馬',api_stype:1}}},
+    questState:{known:true,tasks:[{api_no:361,api_category:3,api_state:2,api_title:'【年末年始】海上護衛部隊 特別演習！'}]}};
+  const props={state,kind:'practice',slots:[{id:1,slots:[10,12]}],deckId:1,defaultOpen:true};
+  const ui=harness(props,input=>listPracticeQuests({...input,now:Date.parse('2026-12-27T12:00:00Z')}));
+  assert.match(ui.text(),/第1、2槽各装备一件未上锁的 応急修理要員（领取时替换为応急修理女神）/);
+  assert.match(ui.text(),/方案 2\/2 · 实装 1\/2/);
+  assert.match(ui.text(),/本日演习A胜以上0 \/ 4/);
+  props.slots=[{id:1,slots:[10,10]}];ui.render();
+  assert.match(ui.text(),/方案 1\/2 · 实装 1\/2/);
+});
+
 test('calculation disables task controls without losing the open state',()=>{
   const props={defaultOpen:true,calculating:true},ui=harness(props,{status:'ready',tasks:[task()]});
   const panel=ui.find(n=>n.props.className==='paa-quest-section');

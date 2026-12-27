@@ -77,6 +77,8 @@ module.exports=`
 .paa .paa-quest-requirements{margin-top:6px}
 .paa-quest-row-label{color:var(--paa-muted);font-size:12px;line-height:20px;white-space:nowrap}
 .paa-quest-goals>ul{display:flex;flex-direction:column;gap:2px;list-style:none;padding:0;margin:0;min-width:0}
+.paa-quest-goals li[data-placement]{flex-wrap:wrap}
+.paa-quest-goals li[data-placement] .paa-quest-goal-text{flex-basis:100%}
 .paa-quest-goals li{display:flex;align-items:baseline;gap:8px;min-width:0}.paa-quest-goal-text{flex:1;min-width:0;overflow-wrap:anywhere}.paa-quest-goal-progress{flex:none;margin-left:auto;color:var(--paa-muted);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .paa .paa-quest-goal-link{flex:0 1 auto;min-width:0;max-width:100%;min-height:20px;padding:0 2px;border:0;background:transparent;color:var(--paa-accent);font-size:12px;line-height:20px;text-align:left;white-space:normal;overflow-wrap:anywhere}.paa .paa-quest-goal-link:hover:not(:disabled){text-decoration:underline}.paa .paa-quest-goal-link strong{font-size:13px;font-variant-numeric:tabular-nums}
 .paa-quest-goal-links{display:flex;flex-wrap:wrap;gap:4px 10px}.paa .paa-quest-goal-links .paa-quest-goal-link{flex:0 1 auto}

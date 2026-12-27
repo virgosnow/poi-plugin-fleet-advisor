@@ -1,8 +1,9 @@
 'use strict';
-const {findDefinition,resolveQuestCodes}=require('../domain/quests/quest_requirements');
+const {findDefinition,resolveQuestCodes,goalLabel}=require('../domain/quests/quest_requirements');
 const {listOverviewQuests}=require('../domain/quests/quest_overview');
 const {resolvePracticeCodes}=require('../domain/quests/practice_quests');
 const {createFleetRequirementEvaluator,describeFleetRequirements}=require('../domain/quests/fleet_requirements');
+const {factoryPlacement}=require('../domain/quests/factory_equipment');
 const {error}=require('../shared/errors');
 const periods={'日常':'daily','周常':'weekly','月常':'monthly','季常':'quarterly','年常':'yearly','单次':'once',
   '限时单次':'limited','限时周常':'limited','限时日常':'limited',daily:'daily',weekly:'weekly',monthly:'monthly',quarterly:'quarterly',yearly:'yearly',once:'once',limited:'limited'};
@@ -53,8 +54,14 @@ function evaluateQuestFleet(store,scheme,codes,kind){
       catch(e){if(e.code!=='INVALID_QUERY')throw e;[quest]=resolvePracticeCodes([code]);}
     }
     if(!quest.fleet)throw error('INVALID_QUERY',`任务 ${code} 暂无可核对的编成条件`);
-    return {code,category:quest.category,title:quest.title,fleetRequirements:describeFleetRequirements(quest.fleet),
-      ...evaluate(quest.fleet,scheme.ships,scheme.fleet)};
+    const result=evaluate(quest.fleet,scheme.ships,scheme.fleet);
+    if(quest.category==='C')for(const goal of quest.goals.filter(g=>g.kind==='factoryEquip')){
+      const placement=factoryPlacement(goal,store,scheme);
+      const status=!placement?'unknown':placement.complete?'met':'unmet';
+      result.checks.push({label:goalLabel(goal),status,actual:placement?.count,required:goal.slots.length});
+      if(status==='unmet'||result.status==='met')result.status=status;
+    }
+    return {code,category:quest.category,title:quest.title,fleetRequirements:describeFleetRequirements(quest.fleet),...result};
   });
   return {items,met:items.every(row=>row.status==='met')};
 }

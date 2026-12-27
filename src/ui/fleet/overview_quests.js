@@ -44,7 +44,7 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
       const progressText=`${count} / ${goal.count}`;
       let label=goal.kind?questDisplay.structuredGoal(goal,task.period):goal.label==='目标条件待确认'?t('目标条件待确认'):questDisplay.goal(goal.label,!!goal.key||goal.known===true);
       if(goal.kind==='factoryDiscard'||goal.kind==='factoryPrepare')label=label.replace(/ ×\d+/,'');
-      if(goal.kind==='factoryEquip'||goal.kind==='factoryPrepare'&&goal.items[0]?.masterId)label+=' '+t('未上锁');
+      if(goal.kind==='factoryEquip'&&!goal.replaceWith||goal.kind==='factoryPrepare'&&goal.items[0]?.masterId)label+=' '+t('未上锁');
       if(hasCount)label=label.replace(/\s+\d+(?:次|回)$/,'');
       const manual=task.state===2&&corrected.has(`${task.id}:${goal.key}`);
       const progressDescription=manual?t('quest.progressLocal',{count,total:goal.count}):complete?t('已观察目标进度 {count}/{total}',{count,total:goal.count}):

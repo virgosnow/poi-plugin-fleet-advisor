@@ -2,6 +2,13 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture');
 const {practiceDataKey}=require('../../src/ui/practice/practice_signature');
+test('live secretary equipment and locks refresh the practice quest even outside the draft',()=>{
+  const store=fixture(),key=()=>practiceDataKey(store,[{id:2,slots:[-1,-1]}],2);
+  store.info.fleets[0].api_ship=[1];
+  store.info.equips[100]={api_slotitem_id:42,api_locked:1};
+  const before=key();store.info.ships[1].api_slot[1]=100;assert.notEqual(key(),before);
+  const locked=key();store.info.equips[100].api_locked=0;assert.notEqual(key(),locked);
+});
 test('practice signatures detect in-place draft, opponent and template changes',()=>{
   const store=fixture(),entry={id:1,slots:[100,-1],ex:-1};
   store.info.equips[100]={api_slotitem_id:22,api_level:0};

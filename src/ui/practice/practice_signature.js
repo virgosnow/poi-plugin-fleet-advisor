@@ -32,7 +32,10 @@ function practiceDataKey(store,slots,fleet,{picker=false}={}){
         .map(id=>{const item=info.equips?.[id];return [item,constants.$equips?.[item?.api_slotitem_id]];})];
   });
   const fleetStates=(info.fleets||[]).map((row,index)=>[row?.api_mission,index===fleet-1?row?.api_ship:null]);
-  return JSON.stringify([info.basic?.api_member_id,info.basic?.api_level,draft,fleetStates,permissions,practice.known,
+  // The quest panel also displays the live secretary, even when the draft
+  // has a different flagship or targets another fleet.
+  const secretary=info.ships?.[info.fleets?.[0]?.api_ship?.[0]]?.api_slot?.map(id=>[id,info.equips?.[id]?.api_slotitem_id,info.equips?.[id]?.api_locked]);
+  return JSON.stringify([info.basic?.api_member_id,info.basic?.api_level,draft,fleetStates,secretary,permissions,practice.known,
     opponents,template,inventory,store.selectorTables,practiceSteel(store,slots)]);
 }
 // Reuse the forecast's opponent, permission and template dependencies without

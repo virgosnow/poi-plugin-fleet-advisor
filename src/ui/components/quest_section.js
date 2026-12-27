@@ -11,6 +11,7 @@ const {rewards}=questOverview;
 const {questTitle}=require('./quest_title_tooltip');
 const disclosureCue=require('./disclosure_cue');
 const {sauryProgress,factoryGoalRows}=require('../models/quest_inventory_progress');
+const {factoryPlacement}=require('../../domain/quests/factory_equipment');
 const useQuestActivity=require('./quest_activity');
 
 const status=value=>['met','unmet','unknown'].includes(value)?value:'unknown';
@@ -134,7 +135,11 @@ module.exports=function createQuestSection(React,options={}){
             const amount=Number.isSafeInteger(count)&&count>0?count:null;
             const placement=goal?.kind==='factoryEquip'?factoryGoalRows(goal,state)[0].inventory:null;
             const fish=placement||sauryProgress(goal,state);
-            if(placement)label+=' '+t('未上锁');
+            if(placement&&!goal.replaceWith)label+=' '+t('未上锁');
+            const showDraft=placement&&kind==='practice'&&deckId&&slots?.some(Boolean);
+            const planned=showDraft?factoryPlacement(goal,state,{fleet:deckId,ships:slots.filter(Boolean)}):null;
+            const summary=showDraft?t('方案 {planned}/{total} · 实装 {actual}/{total}',{
+              planned:planned?.count??'—',total:placement.total,actual:placement.known?placement.count:'—'}):null;
             const observed=amount&&key?(counts?counts.get(`${task.id}:${key}`):service?.getQuestGoalProgress?.(task,{key,count:amount})):null;
             const n=taskState===3&&amount?amount:Number.isSafeInteger(observed)?Math.max(0,Math.min(observed,amount||0)):0;
             if(amount)label=label.replace(/\s+\d+(?:次|回)$/,'');
@@ -145,7 +150,9 @@ module.exports=function createQuestSection(React,options={}){
             const link=(destination,children,index)=>h('button',{key:index,type:'button',className:'paa-quest-goal-link',disabled:disabled||unavailable||!task.code,onClick:()=>onNavigateQuest({...destination,code:task.code})},...children);
             const body=onNavigateQuest&&targets.length===1?link(targets[0],content,0):h('span',{className:'paa-quest-goal-text'},...content,
               onNavigateQuest&&targets.length>1?h('span',{className:'paa-quest-goal-links'},...targets.map((target,i)=>link(target,[questDisplay.navigationLabel(questDisplay.destination(target),target,goal)],i))):null);
-            return h('li',{key:index,'data-related':related?'true':'false'},body,
+            return h('li',{key:index,'data-related':related?'true':'false','data-placement':summary?true:undefined},body,
+              summary?h('span',{className:'paa-quest-goal-progress','data-complete':placement.complete,
+                'data-progress':placement.complete?'complete':planned?.complete||placement.count>0?'partial':'none'},summary):
               fish?h('span',{className:'paa-quest-goal-progress','data-complete':fish.complete,'data-progress':fish.complete?'complete':fish.count>0?'partial':'none',
                 'aria-label':fish.known?t(placement?'当前装备：{count} / {total}':'秋刀鱼库存：{count} / {total}',fish):t(placement?'库存待同步':'秋刀鱼库存待同步')},`${fish.known?fish.count:'—'} / ${fish.total}`):
               amount?h('span',{className:'paa-quest-goal-progress','data-complete':n>=amount,'data-progress':n>=amount?'complete':n>0?'partial':'none',
