@@ -77,6 +77,11 @@ function withoutFreshClaims(selected,questState,baselines){
     if(!baseline||baseline.accountKey!==mark.accountKey||baseline.sessionId===mark.sessionId&&baseline.seq>mark.seq)return true;
     const since=baseline.sessionId===mark.sessionId?baseline.seq:0;
     const definitions=definitionsByCode.get(code)||[],ids=idsFor(code);
+    if(definitions.length===1&&!ids.length&&definitions[0].requireTitleMatch){
+      // A bare number cannot establish a claim for a title-only quest.
+      return baseline.sessionId!==mark.sessionId||!evidence.events.some(event=>event.seq>since&&
+        event.questCode===code&&!questState.tasks.some(row=>Number(row?.api_no)===event.taskId));
+    }
     if(definitions.length!==1||!ids.length||ids.some(id=>questState.tasks.some(row=>Number(row?.api_no)===id)))return true;
     return !evidence.events.some(event=>{
       const matches=definitionsById.get(event.taskId)||[];
@@ -105,7 +110,7 @@ function applySelectionError(selected,completed,questState){
   for(const code of selected){
     if(safelyClaimed(code,questState))continue;
     const id=unknownId(code),ids=idsFor(code);
-    const candidates=rows.filter(row=>ids.includes(Number(row?.api_no)));
+    const candidates=rows.filter(row=>ids.length?ids.includes(Number(row?.api_no)):findDefinition(row,now)?.code===code);
     const classified=candidates.map(row=>{
       const category=Number(row.api_category);
       const validCategory=row.api_category==null||[2,3,4,6,8,9,10,11].includes(category);

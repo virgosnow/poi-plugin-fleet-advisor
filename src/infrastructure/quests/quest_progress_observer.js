@@ -139,7 +139,7 @@ class QuestProgressObserver {
     }
     // Keep only tasks and goal identities that still match the loaded catalog.
     const prepared=rows=>Array.isArray(rows)?rows.flatMap(row=>{
-      const task=row?.task,definition=findDefinition({api_no:task?.id,api_title:task?.title},now);
+      const task=row?.task,definition=findDefinition({api_no:task?.id,api_title:task?.title,api_category:({B:2,D:4})[task?.category]},now);
       if(!definition||definition.code!==task.code||row.period!==cycle(task.period,now)||!Array.isArray(task.goals)||
         definition.goals.length!==task.goals.length)return [];
       const valid=definition.goals.every((goal,i)=>task.goals[i]?.key===crypto.createHash('sha256').update(JSON.stringify(goal)).digest('hex')&&

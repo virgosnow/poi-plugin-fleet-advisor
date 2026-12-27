@@ -82,6 +82,8 @@
 
 ## 任务目录与报酬核对
 
+2026 年末年始任务自日本时间 12 月 27 日起收录，结束日期待确认。任务目标和报酬参考[日文 Wiki 的任务与达成报告](https://wikiwiki.jp/kancolle/任務)、[中文 Wiki 最新任务](https://zh.kcwiki.cn/wiki/任务/最新任务)、[海上战斗哨戒选奖截图](https://x.com/ship_code_cv3/status/2137129071117209634)和[特别资源输出 II 选奖截图](https://x.com/i/status/2137124302579531902)。演习（2612C1，游戏编号 361）与镇守府大扫除（2612F1，游戏编号 1121）已用本地游戏记录核对。2612B5、2612F2、2612F3 的游戏编号待确认，暂以活动期、游戏类别和完整标题匹配。2612B5 根据[出击达成记录](https://x.com/Trickster231/status/2137128704556085358)按四张图各一次 Boss S 胜追踪，A 胜是否有效待确认。
+
 2026 年圣诞任务的收录时间为日本时间 12 月 18 日至 27 日。游戏编号 962–965 对应 2612B1–2612B4，任务编号和标题取自 [KC3 日文任务资料](https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json)，编成、目标及选奖已与[日文 Wiki](https://wikiwiki.jp/kancolle/任務/新着任務#id-2612B1)和[中文 Wiki](https://zh.kcwiki.cn/wiki/任务#2612B1)交叉核对。第一项在 1-2、1-3 各需 4 次 Boss A 胜以上，依日文 Wiki 和 KC3 记录。其余三项要求 S 胜。最后一项关联冬季大演习（Cs2，游戏编号 314）。前置条件仍在核实，任务是否开放以游戏实际返回为准。
 
 2026-12-17 以[日文 Wiki 任务索引](https://wikiwiki.jp/kancolle/任務)及其新着、出击单次、出击定期、演习、远征、工厂、编成、改装、补给入渠和婚舰任务页比对标题，按[中文 Wiki](https://zh.kcwiki.cn/wiki/任务)与 [KC3 日文任务资料](https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json)交叉核对新增及冲突项。仅提取核实的条件和奖励，不随插件分发网页。`requirements.json` 的 `auditedAt` 仍是原始整批审计日期，后续增量和人工核实的奖励分别以条目来源为准。游戏实时资源及选奖优先，固定奖励使用已匹配的资料。

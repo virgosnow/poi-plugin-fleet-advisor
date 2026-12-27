@@ -144,3 +144,81 @@ test('Christmas fleet totals include the flagship and distinguish required forms
   assert.equal(check('2612B4',carriers.slice(0,2)),'unmet');
   assert.equal(check('2612B4',[[4,'自由舰'],...carriers]),'unmet');
 });
+
+const yearEnd=require('../../../data/quests/limited/2026-year-end.json');
+const dec27=Date.parse('2026-12-27T00:00:00+09:00');
+const winterLive=yearEnd.quests.map((q,i)=>({api_no:q.ids[0]??90000+i,api_title:q.title,
+  api_category:({B:10,C:3,F:11})[q.category],api_state:2}));
+
+test('year-end tasks distinguish title, category and date and expose all ten reward groups',()=>{
+  const {listOverviewQuests}=require('../../../src/domain/quests/quest_overview');
+  const {findDefinition}=require('../../../src/domain/quests/quest_requirements');
+  const {links}=require('../../../src/ui/components/quest_wiki_links');
+  const rows=listOverviewQuests({state:{},now:dec27,questState:{known:true,tasks:winterLive}}).tasks;
+  const rewards=code=>rows.find(r=>r.code===code).rewards;
+  for(const [i,live] of winterLive.entries()){
+    const {code}=yearEnd.quests[i],row=rows.find(q=>q.code===code);
+    assert.equal(row.id,live.api_no);
+    assert.equal(new URL(links(row).chinese).hash,'#'+code);
+    assert.equal(new URL(links(row).japanese).hash,'#id-'+code);
+    assert.deepEqual(row.rewards.choices.map(g=>g.length),[3,3]);
+    assert(!findDefinition(live,dec27-1));
+    assert(!findDefinition({...live,api_title:live.api_title+'別'},dec27));
+    assert(!findDefinition({...live,api_no:0},dec27));
+    assert(!findDefinition({...live,api_category:4},dec27));
+  }
+  assert(!findDefinition({...winterLive[1],api_category:undefined},dec27));
+  assert(!findDefinition({...winterLive[1],api_no:361},dec27));
+  assert.equal(findDefinition({...winterLive[4],api_title:winterLive[4].api_title.replace('&','&amp;')},dec27).code,'2612F3');
+  const items=code=>rewards(code).choices.map(g=>g.map(i=>[i.id??i.rewardType,i.count,i.level??0]));
+  assert.deepEqual(items('2612C1'),[[[66,4,0],[4,4,0],[44,5,0]],[[227,1,4],[45,6,0],[33,3300,0]]]);
+  assert.deepEqual(rewards('2612C1').fixed.map(i=>[i.equipmentMasterId,i.count]),[[43,2]]);
+  assert.deepEqual(items('2612B5'),[[[66,3,0],[4,3,0],[94,1,0]],[[27,4,0],[129,1,6],[57,2,0]]]);
+  assert.deepEqual(rewards('2612B5').resources.map(r=>r.amount),[500,550,550,500]);
+  assert.deepEqual(items('2612F1'),[[[50,3,0],[57,2,0],[28,6,0]],[[11,30,0],[104,3,0],[4,8,0]]]);
+  assert.deepEqual(items('2612F2'),[[[33,4800,0],[31,4800,0],[2,27,0]],[[105,2,0],[70,3,0],[57,3,0]]]);
+  assert.deepEqual(items('2612F3'),[[[32,5500,0],[34,2027,0],['capacity',1,0]],[['capacity',4,0],[124,1,1],[2,70,0]]]);
+});
+
+test('year-end escort and patrol fleets count the flagship once and keep the two branches separate',t=>{
+  const {resolvePracticeCodes}=require('../../../src/domain/quests/practice_quests');
+  const {applySelectionError,withoutFreshClaims}=require('../../../src/ui/components/quest_selection');
+  const [practice]=resolvePracticeCodes(['2612C1'],dec27);
+  const patrol=yearEnd.quests.find(q=>q.code==='2612B5');
+  const match=(q,ships)=>{
+    const {state,slots}=fixture(ships);
+    return evaluateFleetRequirements(q.fleet,state,slots,1).status;
+  };
+  const dd=[[1,'曙改二'],[2,'漣改'],[3,'潮改二']],de=[[4,'対馬改',1],[5,'平戸改',1]];
+  assert.equal(match(patrol,dd),'met');assert.equal(match(patrol,de),'met');
+  assert.equal(match(patrol,dd.slice(0,2)),'unmet');
+  assert.equal(match(patrol,[dd[1],dd[0],dd[2]]),'unmet');
+  assert.equal(match(practice,de),'met');assert.equal(match(practice,[...dd,[6,'吹雪改二']]),'unmet');
+  assert.equal(match(practice,[...dd,[6,'吹雪改二'],[7,'鳳翔改',7]]),'met');
+  for(const map of ['1-3','1-5','2-1','3-1']){
+    const [q]=query(winterLive,map,{now:dec27}).tasks;
+    assert.equal(q.code,patrol.code);
+    assert.deepEqual(q.goals.filter(g=>g.relatedToCurrent).map(g=>[g.map,g.count]),[[map,1]]);
+  }
+  assert.equal(query(winterLive,'1-4',{now:dec27}).tasks.length,0);
+  t.mock.method(Date,'now',()=>dec27);
+  const live=winterLive[1];
+  assert.equal(applySelectionError([patrol.code],[],{known:true,tasks:[live]}),'');
+  assert.match(applySelectionError([patrol.code],[],{known:true,tasks:[{...live,api_state:1}]}),/还未接取/);
+  const base={accountKey:'account',sessionId:'session',seq:0};
+  const claimed=questCode=>withoutFreshClaims([patrol.code],{known:true,tasks:[],claimEvents:{...base,seq:1,
+    events:[{seq:1,taskId:live.api_no,questCode}]}},new Map([[patrol.code,base]]));
+  assert.deepEqual(claimed(undefined),[patrol.code]);assert.deepEqual(claimed(patrol.code),[]);
+});
+
+test('year-end preparation distinguishes available equipment, furniture boxes and material indices',()=>{
+  const {factoryGoalRows}=require('../../../src/ui/models/quest_inventory_progress');
+  const state={info:{resources:[2026,2025,2030,0],useitems:{11:{api_count:26}},airbase:[],
+    ships:{1:{api_slot:[3]}},equips:{1:{api_slotitem_id:45,api_locked:0},
+      2:{api_slotitem_id:45,api_locked:1},3:{api_slotitem_id:45,api_locked:0}}}};
+  const progress=code=>factoryGoalRows(yearEnd.quests.find(q=>q.code===code).goals.at(-1),state)
+    .map(({inventory:i})=>[i.count,i.total,i.complete]);
+  assert.deepEqual(progress('2612F1'),[[0,8,false],[0,6,false],[2026,2026,true]]);
+  assert.deepEqual(progress('2612F2'),[[1,6,false],[26,26,true],[2030,2026,true]]);
+  assert.deepEqual(progress('2612F3'),[[0,6,false],[0,6,false],[2025,2026,false]]);
+});

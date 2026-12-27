@@ -10,7 +10,7 @@ const {taskSnapshot,findDefinition}=questRequirements;
 const {rewards}=questOverview;
 const {questTitle}=require('./quest_title_tooltip');
 const disclosureCue=require('./disclosure_cue');
-const {sauryProgress}=require('../models/quest_inventory_progress');
+const {sauryProgress,factoryGoalRows}=require('../models/quest_inventory_progress');
 const useQuestActivity=require('./quest_activity');
 
 const status=value=>['met','unmet','unknown'].includes(value)?value:'unknown';
@@ -132,7 +132,9 @@ module.exports=function createQuestSection(React,options={}){
             if(i18n.getLocale()!=='zh-CN'&&label.startsWith('其他：'))label=t('quest.other',{value:label.slice(3)});
             if(label==='目标条件待确认')label=t(label);
             const amount=Number.isSafeInteger(count)&&count>0?count:null;
-            const fish=sauryProgress(goal,state);
+            const placement=goal?.kind==='factoryEquip'?factoryGoalRows(goal,state)[0].inventory:null;
+            const fish=placement||sauryProgress(goal,state);
+            if(placement)label+=' '+t('未上锁');
             const observed=amount&&key?(counts?counts.get(`${task.id}:${key}`):service?.getQuestGoalProgress?.(task,{key,count:amount})):null;
             const n=taskState===3&&amount?amount:Number.isSafeInteger(observed)?Math.max(0,Math.min(observed,amount||0)):0;
             if(amount)label=label.replace(/\s+\d+(?:次|回)$/,'');
@@ -145,7 +147,7 @@ module.exports=function createQuestSection(React,options={}){
               onNavigateQuest&&targets.length>1?h('span',{className:'paa-quest-goal-links'},...targets.map((target,i)=>link(target,[questDisplay.navigationLabel(questDisplay.destination(target),target,goal)],i))):null);
             return h('li',{key:index,'data-related':related?'true':'false'},body,
               fish?h('span',{className:'paa-quest-goal-progress','data-complete':fish.complete,'data-progress':fish.complete?'complete':fish.count>0?'partial':'none',
-                'aria-label':fish.known?t('秋刀鱼库存：{count} / {total}',fish):t('秋刀鱼库存待同步')},`${fish.known?fish.count:'—'} / ${fish.total}`):
+                'aria-label':fish.known?t(placement?'当前装备：{count} / {total}':'秋刀鱼库存：{count} / {total}',fish):t(placement?'库存待同步':'秋刀鱼库存待同步')},`${fish.known?fish.count:'—'} / ${fish.total}`):
               amount?h('span',{className:'paa-quest-goal-progress','data-complete':n>=amount,'data-progress':n>=amount?'complete':n>0?'partial':'none',
                 'aria-label':taskState===2&&corrected.has(`${task.id}:${key}`)?t('quest.progressLocal',{count:n,total:amount}):
                   n?t('已观察目标进度至少 {count}/{total}',{count:n,total:amount}):t('目标进度未确认')},`${n} / ${amount}`):null);

@@ -111,6 +111,7 @@ const rows={
  'quest.item.airArmament':['新型航空兵装資材','新型航空兵裝資材'],'quest.item.saury':['秋刀魚','秋刀魚'],
  'quest.levelMinimum':[' ★{level}以上',' ★{level}以上'],
  'quest.factoryCategory':['工廠','工廠'],'quest.factoryEquip':['旗艦の第{slots}スロットに {name}{level}を装備','旗艦第{slots}格裝備 {name}{level}'],
+ 'quest.flagshipExchange':['第1艦隊旗艦の第{slots}スロットに{name}を各1個装備（達成時に{replacement}に交換）','第一艦隊旗艦第{slots}格各裝備一件{name}（達成時換成{replacement}）'],
  'quest.factoryDiscard':['{name} ×{count}を廃棄','廢棄 {name} ×{count}'],
  'quest.factoryPrepare':['{items}を準備（達成時に消費）','準備 {items}（達成時消耗）'],
  'quest.factoryReplaced':['（達成時に★10と交換）','（達成時替換為★10）'],
@@ -215,7 +216,8 @@ function structuredGoal(goal,period){
   switch(goal.kind){
     case 'sauryInventory':result=t('持有秋刀鱼 {count} 条（领取不消耗）',{count:goal.quantity});break;
     case 'practice':case 'practiceWin':result=t('quest.practiceCount',{when:goal.withinDay||goal.within==='sameDay'?t('quest.today'):period==='weekly'?t('quest.week'):'',rank:rankText,count});break;
-    case 'factoryEquip':result=t('quest.factoryEquip',{slots:goal.slots.join('、'),name:goal.name,level:(goal.levelMin?t('quest.levelMinimum',{level:goal.levelMin}):goal.level?` ★${goal.level}`:'')+(goal.replaceMax?t('quest.factoryReplaced'):goal.consume||goal.level?t('quest.factoryConsumed'):'')});break;
+    case 'factoryEquip':result=goal.replaceWith?t('quest.flagshipExchange',{slots:goal.slots.join('、'),name:goal.name,replacement:goal.replaceWith}):
+      t('quest.factoryEquip',{slots:goal.slots.join('、'),name:goal.name,level:(goal.levelMin?t('quest.levelMinimum',{level:goal.levelMin}):goal.level?` ★${goal.level}`:'')+(goal.replaceMax?t('quest.factoryReplaced'):goal.consume||goal.level?t('quest.factoryConsumed'):'')});break;
     case 'factoryDiscard':result=t('quest.factoryDiscard',{name:goal.name,count:goal.quantity});break;
     case 'factoryPrepare':result=t('quest.factoryPrepare',{items:goal.items.map(item=>`${item.name||t(({dev:'quest.item.dev',build:'quest.item.build',saury:'quest.item.saury',airArmament:'quest.item.airArmament',newArmament:'quest.item.newArmament',arsenal:'quest.item.arsenal'})[item.key]||item.key)}${item.levelMin?t('quest.levelMinimum',{level:item.levelMin}):''} ×${item.quantity}`).join('、')});break;
     case 'equippedItems':result=t('quest.equipped',{count});break;
@@ -264,6 +266,8 @@ function goal(raw,known){
   if(raw.startsWith('演习完成后：'))return t('quest.afterPractice')+goal(raw.slice('演习完成后：'.length),true);
   const exact={'到达目标时所需舰娘均未退避':'quest.noRetreat','到达目标时仍须保持指定编成':'quest.recheck'};
   if(exact[raw])return t(exact[raw]);
+  const exchange=raw.match(/^第一舰队旗舰第([\d、]+)槽各装备一件 (.+)（达成时替换为(.+)）$/);
+  if(exchange)return t('quest.flagshipExchange',{slots:exchange[1],name:exchange[2],replacement:exchange[3]});
   let m=raw.match(/^(本日|本周)?演习(胜利|[A-Z]胜以上|S胜)? (\d+)次$/);
   if(m)return t('quest.practiceCount',{when:m[1]?t(m[1]==='本日'?'quest.today':'quest.week'):'',rank:rank(m[2]),count:m[3]});
   m=raw.match(/^装备战斗粮食 (\d+)件（领取时消耗）$/);if(m)return t('quest.equipped',{count:m[1]});

@@ -50,7 +50,7 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
       const progressDescription=manual?t('quest.progressLocal',{count,total:goal.count}):complete?t('已观察目标进度 {count}/{total}',{count,total:goal.count}):
         count>0?t('已观察目标进度至少 {count}/{total}',{count,total:goal.count}):t('目标进度未确认');
       const status=fish?h('span',{className:'paa-overview-goal-status','data-complete':fish.complete,'data-progress':fish.complete?'complete':fish.count>0?'partial':'none',
-        'data-progress-source':fish.known?(fish.placement?'equipment':'inventory'):'unknown','aria-label':fish.known?t(saury?'秋刀鱼库存：{count} / {total}':fish.placement?'当前装备：{count} / {total}':'当前持有：{count} / {total}',fish):t(saury?'秋刀鱼库存待同步':'库存待同步')},`${fish.known?fish.count:task.category==='F'?'—':0} / ${fish.total}`):
+        'data-progress-source':fish.known?(fish.placement?'equipment':'inventory'):'unknown','aria-label':fish.known?t(saury?'秋刀鱼库存：{count} / {total}':fish.placement?'当前装备：{count} / {total}':'当前持有：{count} / {total}',fish):t(saury?'秋刀鱼库存待同步':'库存待同步')},`${fish.known?fish.count:task.category==='F'||goal.kind==='factoryEquip'?'—':0} / ${fish.total}`):
         hasCount?h('span',{className:'paa-overview-goal-status','data-complete':complete,'data-progress':complete?'complete':count>0?'partial':'none',
         'data-progress-source':manual?'manual':count>0?'observed':'unknown','aria-label':progressDescription},progressText):null;
       const button=(destination,label,key,showStatus=false)=>{

@@ -1154,3 +1154,63 @@ test('F58 accepts 日向改二 and F89 accepts the light-cruiser class with reta
   event(201);await f.progress.pending;assert.equal(count(666),1);
   f.store.info.ships[1]={api_ship_id:70,api_lv:99,api_slot:[202,-1,-1]};event(203);await f.progress.pending;assert.equal(count(621),1);
 });
+
+test('year-end exercises count A or better today independently of the two live repair team slots',async t=>{
+  const f=fixture(t,['2612C1'],'2026-12-27T13:00:00Z'),{store,progress}=f;
+  const {factoryGoalRows}=require('../../src/ui/models/quest_inventory_progress');
+  store.questState.tasks[0].api_category=3;
+  store.info.fleets[0].api_ship=[1,2];
+  store.info.ships[1].api_slot=[101,102,103];
+  store.info.ships[2]={api_ship_id:2,api_slot:[]};
+  store.const.$ships[1].api_stype=1;
+  store.const.$ships[2]={api_id:2,api_stype:1,api_name:'第二舰'};
+  store.info.equips={101:{api_slotitem_id:42,api_locked:0},102:{api_slotitem_id:42,api_locked:1},103:{api_slotitem_id:42,api_locked:0}};
+  const task=f.task('2612C1'),[equip,exercise]=task.goals;
+  assert.equal(equip.key,undefined);assert.equal(exercise.count,4);
+  assert.match(equip.label,/第一舰队旗舰第1、2槽/);assert.match(exercise.label,/本日演习A胜以上/);
+  const worn=()=>factoryGoalRows(equip,store)[0].inventory.count;
+  assert.equal(worn(),1);
+  store.info.equips[102].api_locked=0;assert.equal(worn(),2);
+  let now=f.now();progress.now=()=>now;
+  const observer=new QuestProgressObserver({progress,now:()=>now});
+  for(const rank of ['B','A','S']){
+    observer.observe({path:'/kcsapi/api_req_practice/battle',postBody:{api_deck_id:1},body:{}},store);
+    observer.observe({path:'/kcsapi/api_req_practice/battle_result',body:{api_win_rank:rank}},store);
+  }
+  await progress.pending;
+  assert.equal(progress.get(store,task,exercise),2);
+  store.info.ships[1].api_slot=[-1,-1,103];assert.equal(worn(),0);
+  now+=86400000;assert.equal(progress.get(store,task,exercise),0);
+});
+
+test('year-end factory quests track separate discard categories and only accept confirmed scraps',async t=>{
+  const codes=['2612F1','2612F2','2612F3'];
+  const f=factoryFixture(t,codes,'2026-12-28T00:00:00Z');
+  f.store.questState.tasks.forEach((row,i)=>{row.api_no??=90003+i;});
+  const types=[1,1,2,10,7,8,5,5,3,11,6,15,12];
+  types.forEach((type,i)=>f.add(i+1,100+i,type));
+  f.request('1,2');f.response('1,2',0);await f.progress.pending;
+  assert.deepEqual(f.counts('2612F1'),[0,0,0]);
+  await f.discard(types.map((_,i)=>i+1).join(','));
+  assert.deepEqual(f.counts('2612F1'),[2,1,1]);
+  assert.deepEqual(f.counts('2612F2'),[1,1,2]);
+  assert.deepEqual(f.counts('2612F3'),[1,1,1]);
+});
+
+test('year-end patrol credits four independent bosses and ignores an ineligible flagship',async t=>{
+  const f=fixture(t,['2612B5'],'2026-12-28T00:00:00Z'),{store,progress,now}=f;
+  const live=store.questState.tasks[0];live.api_no??=90001;live.api_category=10;
+  const observer=new QuestProgressObserver({progress,now});
+  store.info.fleets[0].api_ship=[1,2];
+  store.info.ships[2]={api_ship_id:2,api_slot:[]};
+  store.const.$ships[1]={api_id:1,api_name:'対馬改',api_stype:1};
+  store.const.$ships[2]={api_id:2,api_name:'平戸改',api_stype:1};
+  const boss=(area,map,rank)=>{observer.observe({path:'/kcsapi/api_req_map/start',
+    postBody:{api_deck_id:1,api_maparea_id:area,api_mapinfo_no:map},body:{api_no:3,api_bosscell_no:3}},store);
+    observer.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:rank}},store);};
+  boss(1,3,'S');boss(1,5,'S');boss(2,1,'S');boss(3,1,'C');
+  store.info.fleets[0].api_ship.reverse();boss(3,1,'S');
+  await progress.pending;
+  const task=f.task('2612B5');
+  assert.deepEqual(task.goals.map(goal=>progress.get(store,task,goal)),[1,1,1,0]);
+});

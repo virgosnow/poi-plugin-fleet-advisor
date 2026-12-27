@@ -9,12 +9,20 @@ const {error}=require('../../shared/errors');
 const {evaluateFleetRequirements,createFleetRequirementEvaluator,describeFleetRequirements}=require('./fleet_requirements');
 const {questAtDay}=require('./quest_versions');
 const crypto=require('node:crypto');
-const INDEX=new Map();
+const INDEX=new Map(),pendingTitles=new Map();
+const titleKey=value=>normalizeName(String(value||'').replace(/&amp;/g,'&')).replace(/\s/g,'');
 for(const [quests,event] of [[DATA.quests,null],[FACTORY.quests,null],...LIMITED_EVENTS.map(event=>[event.quests.filter(q=>['B','C','D','F'].includes(q.category)),event])])
   for(const quest of quests)for(const id of quest.ids){
     if(!INDEX.has(id))INDEX.set(id,[]);INDEX.get(id).push({quest,event});
   }
-const titleKey=value=>normalizeName(String(value||'')).replace(/\s/g,'');
+// New limited quests may be documented before their numeric game IDs are known.
+// Only those entries can match by full title, live category and event window.
+for(const event of LIMITED_EVENTS)for(const quest of event.quests){
+  if(!quest.requireTitleMatch||quest.ids.length||!quest.title)continue;
+  const key=titleKey(quest.title);
+  if(!pendingTitles.has(key))pendingTitles.set(key,[]);
+  pendingTitles.get(key).push({quest,event});
+}
 const enemyLabel={carrier:'空母',submarine:'潜水舰',transport:'运输舰'};
 const statusOf=checks=>checks.some(c=>c.status==='unmet')?'unmet':checks.some(c=>c.status==='unknown')?'unknown':'met';
 
@@ -30,10 +38,12 @@ function taskSnapshot(state,provided){
   return {known:false,tasks:[]};
 }
 function findDefinition(task,now){
-  const candidates=INDEX.get(Number(task.api_no))||[];
+  const id=Number(task.api_no);
+  if(!Number.isSafeInteger(id)||id<=0)return null;
   const title=titleKey(task.api_title);
   const category=({2:'B',3:'C',4:'D',6:'F',8:'B',9:'B',10:'B',11:'F'})[Number(task.api_category)];
   const day=new Date(now+9*60*60*1000).toISOString().slice(0,10);
+  const candidates=INDEX.get(id)||(category&&pendingTitles.get(title))||[];
   const allowed=candidates.filter(({quest,event})=>
     (!category||quest.category===category)&&(!event||day>=event.startDate&&(!event.endDate||day<=event.endDate))&&
     (!(quest.requireTitleMatch||candidates.length>1)||titleKey(quest.title)===title));
@@ -85,7 +95,8 @@ function goalLabel(goal,{mapId,missionId,period}={}){
   const rank=goal.rankMin==='win'?'胜利':goal.rankMin==='B'?'B胜以上':goal.rankMin==='A'?'A胜以上':goal.rankMin==='S'?'S胜':goal.rankMin?`${goal.rankMin}胜以上`:'';
   switch(goal.kind){
     case 'sauryInventory':return `持有秋刀鱼 ${goal.quantity} 条（领取不消耗）`;
-    case 'factoryEquip':return `旗舰第${goal.slots.join('、')}槽装备 ${goal.name}${goal.levelMin?` ★${goal.levelMin}以上`:goal.level?` ★${goal.level}`:''}${goal.replaceMax?'（达成时替换为★10）':goal.consume||goal.level?'（达成时消耗）':''}`;
+    case 'factoryEquip':if(goal.replaceWith)return `第一舰队旗舰第${goal.slots.join('、')}槽各装备一件 ${goal.name}（达成时替换为${goal.replaceWith}）`;
+      return `旗舰第${goal.slots.join('、')}槽装备 ${goal.name}${goal.levelMin?` ★${goal.levelMin}以上`:goal.level?` ★${goal.level}`:''}${goal.replaceMax?'（达成时替换为★10）':goal.consume||goal.level?'（达成时消耗）':''}`;
     case 'factoryDiscard':return `废弃 ${goal.name} ×${goal.quantity}`;
     case 'factoryPrepare':return `准备 ${goal.items.map(item=>`${item.name||({dev:'开发资材',build:'高速建造材',saury:'秋刀鱼',airArmament:'新型航空兵装资材',newArmament:'新型兵装资材',arsenal:'工厂资源'})[item.key]||item.key}${item.levelMin?` ★${item.levelMin}以上`:''} ×${item.quantity}`).join('、')}（达成时消耗）`;
     case 'practice':case 'practiceWin':{

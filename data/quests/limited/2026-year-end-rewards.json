@@ -1,0 +1,42 @@
+{
+  "source":"https://zh.kcwiki.cn/wiki/任务/最新任务",
+  "reviewedAt":"2026-12-27",
+  "quests":{
+    "2612C1":{
+      "id":361,"resources":[700,300,300,300],
+      "fixed":[{"kind":13,"id":51,"name":"应急修理女神","count":2}],
+      "choices":[
+        [{"kind":13,"id":66,"name":"战斗粮食","count":4},{"kind":13,"id":4,"name":"改修资材","count":4},{"kind":12,"id":44,"name":"九四式爆雷投射機","count":5}],
+        [{"kind":12,"id":227,"name":"二式爆雷","level":4,"count":1},{"kind":12,"id":45,"name":"三式爆雷投射機","count":6},{"kind":13,"id":33,"name":"钢材","count":3300}]
+      ]
+    },
+    "2612B5":{
+      "resources":[500,550,550,500],
+      "choices":[
+        [{"kind":13,"id":66,"name":"战斗粮食","count":3},{"kind":13,"id":4,"name":"改修资材","count":3},{"kind":13,"id":94,"name":"新型兵装资材","count":1}],
+        [{"kind":12,"id":27,"name":"13号対空電探","count":4},{"kind":12,"id":129,"name":"熟練見張員","level":6,"count":1},{"kind":13,"id":57,"name":"勋章","count":2}]
+      ]
+    },
+    "2612F1":{
+      "id":1121,"resources":[0,1000,1000,1000],
+      "choices":[
+        [{"kind":13,"id":50,"name":"应急修理人员","count":3},{"kind":13,"id":57,"name":"勋章","count":2},{"kind":12,"id":28,"name":"22号対水上電探","count":6}],
+        [{"kind":13,"id":11,"name":"家具箱（中）","count":30},{"kind":13,"id":104,"name":"工厂资源","count":3},{"kind":13,"id":4,"name":"改修资材","count":8}]
+      ]
+    },
+    "2612F2":{
+      "resources":[0,0,0,0],
+      "choices":[
+        [{"kind":13,"id":33,"name":"钢材","count":4800},{"kind":13,"id":31,"name":"燃料","count":4800},{"kind":13,"id":2,"name":"高速建造材","count":27}],
+        [{"kind":13,"id":105,"name":"格納庫増設","count":2},{"kind":13,"id":70,"name":"熟练搭乘员","count":3},{"kind":13,"id":57,"name":"勋章","count":3}]
+      ]
+    },
+    "2612F3":{
+      "resources":[0,0,0,0],
+      "choices":[
+        [{"kind":13,"id":32,"name":"弹药","count":5500},{"kind":13,"id":34,"name":"铝土","count":2027},{"rewardType":"capacity","name":"装备栏位","count":1}],
+        [{"rewardType":"capacity","name":"装备栏位","count":4},{"kind":12,"id":124,"name":"FuMO25 レーダー","level":1,"count":1},{"kind":13,"id":2,"name":"高速建造材","count":70}]
+      ]
+    }
+  }
+}
