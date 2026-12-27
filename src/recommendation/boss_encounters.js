@@ -6,7 +6,7 @@ const objective=rank=>rank==='A'?'aOrBetter':'sVictories';
 const identity=row=>row.enemyIds.join(',')+':'+row.enemyFormation;
 const near=(a,b)=>Math.abs(a-b)<1e-8;
 
-function validPool(pool,samples){
+function validPool(pool,samples,onlyS=false){
   if(!Array.isArray(pool)||!pool.length)return false;
   const seen=new Set();let visits=0,share=0;
   for(const row of pool){
@@ -14,7 +14,7 @@ function validPool(pool,samples){
       typeof row.enemyFormation!=='string'||!row.enemyFormation||seen.has(identity(row))||
       !Number.isFinite(row.share)||row.share<=0||row.share>1||
       counts.some(k=>!Number.isInteger(row[k])||row[k]<0||row[k]>row.visits)||
-      row.sVictories>row.aOrBetter||row.sVictories>row.flagshipSunk||row.sVictories+row.residualSubmarine>row.visits)return false;
+      (onlyS?row.enemyIds.length!==12||row.aOrBetter!==0:row.sVictories>row.aOrBetter)||row.sVictories>row.flagshipSunk||row.sVictories+row.residualSubmarine>row.visits)return false;
     seen.add(identity(row));visits+=row.visits;share+=row.share;
   }
   return visits<=samples&&near(share,1);
@@ -22,14 +22,14 @@ function validPool(pool,samples){
 
 // Missing or incomplete encounter evidence disables only the tie-break, not
 // the independently validated win count. Never substitute the display branch.
-function read(rows,basis,samples){
+function read(rows,basis,samples,onlyS=false){
   if(!rows[0]?.target?.encounters)return null;
   const branches=[];
   for(const {path,weight,probability,target} of rows){
     const pool=target?.encounters;
-    if(!validPool(pool,samples)||probability!==undefined&&(!Number.isFinite(probability)||!near(probability,weight*basis.probability))||
+    if(!validPool(pool,samples,onlyS)||probability!==undefined&&(!Number.isFinite(probability)||!near(probability,weight*basis.probability))||
       basis.encounterProbabilities&&!near(basis.encounterProbabilities[path.join('>')],weight*basis.probability))return null;
-    for(const k of ['visits','sVictories','aOrBetter','flagshipSunk'])
+    for(const k of (onlyS?['visits','sVictories','flagshipSunk']:['visits','sVictories','aOrBetter','flagshipSunk']))
       if(pool.reduce((n,row)=>n+row[k],0)!==target[k])return null;
     branches.push({path:path.join('>'),weight,pool});
   }

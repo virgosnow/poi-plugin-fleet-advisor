@@ -185,10 +185,14 @@ function sampleOutcome(d,basis,goal,samples=64){
   }
   if(Math.abs(weight-1)>1e-8)return null;
   const pool=!unmatched&&goal.rank!=='arrival'&&encounters.read(rows,basis,samples);
+  // Combined enemies have verified S and flagship counts but no A model.
+  // Cache the S prefix only. Keep it ineligible for encounter tie-breaks.
+  const combinedS=!incomplete&&!unmatched&&!pool&&goal.rank==='S'&&rows.length===1&&
+    rows[0].target?.aOrBetter===undefined&&!!encounters.read(rows,basis,samples,true);
   if(!pool&&goal.rank!=='arrival'&&rows.some(row=>row.target?.encounters))incomplete=true;
   const stats=!goal.code&&goal.rank==='S'?progress.sample(rows,basis.probability):null;
   return {...(stats?{progress:stats}:{}),wins:wins*basis.probability,arrivals:arrivals*basis.probability,...(unmatched?{unmatched:true}:{}),
-    ...(incomplete?{incomplete:true}:{}),...(pool?{encounters:pool}:{})};
+    ...(incomplete?{incomplete:true}:{}),...(combinedS?{combinedS:true}:{}),...(pool?{encounters:pool}:{})};
 }
 
 // Each preset keeps a squadron on the objective. The other squadron may
@@ -226,8 +230,8 @@ function victoryCache(store,option,goal,proposal,seeds,settings){
   const context=simulationCache(store,proposal?'landBaseVictory':'bossVictory',4096);
   if(!context)return null;
   return {table:context.table,key:(plan,until)=>context.key(plan.report.scheme,plan.dispatch?.bases,
-    ['victory-v3',option,goal,plan.report.route,plan.report.metrics,plan.row.profile,plan.row.settingsKey,
-      plan.basis,victorySettings,settings,seeds.slice(0,until)])};
+    ['victory-v4',option,goal,plan.report.route,plan.report.metrics,plan.row.profile,plan.row.settingsKey,
+      plan.basis,victorySettings,settings,seeds.slice(0,until)],plan.report.route.area)};
 }
 
 function prepareSupport(store,{report,option,routeNodes,bases}){
@@ -357,15 +361,17 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const inputs=[],items=[];
     for(const [index,plan] of plans.entries()){
       inputs.push({report:plan.report,basis:plan.basis,landBases:plan.dispatch?.bases});
-      if(cache&&plan.batches<until&&!plan.unmatched&&!plan.incomplete){
+      if(cache&&plan.batches<until&&!plan.unmatched&&(!plan.incomplete||plan.combinedS)){
         plan.cacheKey=cache.key(plan,until);
         const saved=cache.table.lookup(plan.cacheKey);
-        if(saved&&saved.batches===until&&saved.wins>=0&&saved.wins<=saved.arrivals&&saved.arrivals<=64*until*plan.basis.probability+1e-8&&
+        if(saved&&(!saved.combinedS||saved.combinedS===true&&goal.rank==='S'&&plan.basis.paths.length===1&&saved.encounters===null)&&
+          saved.batches===until&&saved.wins>=0&&saved.wins<=saved.arrivals&&saved.arrivals<=64*until*plan.basis.probability+1e-8&&
           Number.isFinite(saved.wins)&&Number.isFinite(saved.arrivals)&&
           (!compareOrder||bossOrder.validSeries(saved,until,plan.basis.probability))&&
           (saved.encounters===null||encounters.summarize({...saved,basis:plan.basis,batches:until},goal.rank))){
           plan.batches=until;plan.wins=saved.wins;plan.arrivals=saved.arrivals;plan.encounters=saved.encounters;
           plan.progress=saved.progress;
+          if(saved.combinedS){plan.combinedS=true;plan.incomplete=true;}
           if(compareOrder)plan.series=saved.series;
           continue;
         }
@@ -383,6 +389,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       if(suffix.length!==count||suffix.some(r=>!Number.isFinite(r?.wins)||!Number.isFinite(r.arrivals)||
         r.wins<0||r.wins>r.arrivals||r.arrivals>64*plan.basis.probability+1e-8))continue;
       const pool=encounters.extend(plan,suffix);
+      plan.combinedS=(!plan.batches||plan.combinedS===true)&&readings.length===items.length&&suffix.every(v=>v.combinedS===true);
       // Optional encounter evidence can be absent for a whole route. If it
       // disappears mid-series, keep the ordinary score but don't persist it.
       if(readings.length!==items.length||!pool&&(plan.encounters||suffix.some(r=>r.encounters)))plan.incomplete=true;
@@ -395,8 +402,8 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
         plan.wins+=reading.wins;plan.arrivals+=reading.arrivals;
       }
       plan.batches=until;
-      if(cache&&!plan.unmatched&&!plan.incomplete&&(!pool||encounters.summarize(plan,goal.rank)))
-        cache.table.put(plan.cacheKey,{batches:until,wins:plan.wins,arrivals:plan.arrivals,encounters:pool,progress:plan.progress,
+      if(cache&&!plan.unmatched&&(!plan.incomplete||plan.combinedS)&&(!pool||encounters.summarize(plan,goal.rank)))
+        cache.table.put(plan.cacheKey,{combinedS:plan.combinedS,batches:until,wins:plan.wins,arrivals:plan.arrivals,encounters:pool,progress:plan.progress,
           ...(compareOrder?{series:plan.series}:{})});
     }
     return plans.filter(p=>p.batches===until);
@@ -776,7 +783,7 @@ function runVictoryBatch(store,{kind,items,inputs,goal,option},assess,onProgress
       const outcome=sampleOutcome(reading?.diagnostics,input.basis,input.goal??goal);
       // A timed-out refinement may still have usable fallback diagnostics.
       // Carry this distinction through the worker boundary, not into the cache.
-      if(outcome&&(reading.refinementTimedOut||reading.status&&reading.status!=='estimated'))outcome.incomplete=true;
+      if(outcome&&(reading.refinementTimedOut||reading.status&&reading.status!=='estimated')){outcome.incomplete=true;outcome.combinedS=false;}
       results.push(outcome);
       if(onProgress&&(results.length%interval===0||results.length===items.length))
         onProgress({stage:kind,completed:results.length,total:items.length});

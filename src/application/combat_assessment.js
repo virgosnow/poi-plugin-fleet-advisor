@@ -68,18 +68,34 @@ function simulationCache(store,namespace,limit){
   return calculationContext(namespace,store,()=>{
     const {info,airbaseSync,selectorTables}=store;
     const table=calculationTable(namespace,[store.const,selectorTables],limit);
-    const snapshot=digest([info.server,info.basic?.api_member_id,info.basic?.api_level,info.maps,
-      info.airbase,info.airbaseRelocations,airbaseSync,info.useitems?.[95],require('../domain/combat/jet_aviation').steelAvailable(store)]);
-    return {table,key(scheme,bases,parameters){
+    const snapshots=new Map();
+    function snapshot(area){
+      if(snapshots.has(area))return snapshots.get(area);
+      // Map 11 is the gauge reset sentinel. Preserve the full fallback for
+      // unrecognized maps. Allocation and relocation checks precede lookup.
+      const id=/^[1-7]-[1-9]$/.test(area)?Number(area.replace('-','')):null;
+      const maps=id?[info.maps?.[11],info.maps?.[id]]:info.maps;
+      const baseId=id&&landBaseRecommendation.mapFor(area)?.baseAreaId;
+      const airbase=baseId&&Array.isArray(info.airbase)?
+        info.airbase.filter(row=>Number(row?.api_area_id)===baseId):info.airbase;
+      const key=digest([area,info.server,info.basic?.api_member_id,info.basic?.api_level,maps,
+        airbase,info.airbaseRelocations,airbaseSync,info.useitems?.[95],require('../domain/combat/jet_aviation').steelAvailable(store)]);
+      snapshots.set(area,key);return key;
+    }
+    return {table,key(scheme,bases,parameters,area){
       const items=new Set(),include=id=>{if(id>0)items.add(Number(id));};
       const ships=scheme.ships.map(entry=>{
         const ship=info.ships[entry.id];
         // Projected stats subtract the currently worn items, including ex.
         for(const id of [...ship?.api_slot||[],ship?.api_slot_ex,...entry.slots||[],entry.ex])include(id);
-        return ship;
+        // Experience alone does not enter combat. Keep level, morale,
+        // damage and all projected stats in the key.
+        if(!ship?.api_exp)return ship;
+        const {api_exp,...combat}=ship;
+        return combat;
       });
       for(const base of bases||[])for(const slot of base?.slots||base?.api_plane_info||[])include(slot?.itemId??slot?.api_slotid);
-      return digest([snapshot,scheme,bases,parameters,ships,[...items].map(id=>[id,info.equips[id]])]);
+      return digest([snapshot(area),scheme,bases,parameters,ships,[...items].map(id=>[id,info.equips[id]])]);
     }};
   });
 }
@@ -95,7 +111,7 @@ function assessVictorySeeds(input,seeds,{comparison=false,prefix,shared}={}){
     let key;
     if(cache){
       const {landBases,...settings}=options;
-      key=cache.key(scheme,landBases,[profile,settings,seeds]);
+      key=cache.key(scheme,landBases,[profile,settings,seeds],options.route.area);
       const saved=cache.table.lookup(key);
       if(saved)return saved;
     }

@@ -106,6 +106,61 @@ test('order trials reuse the same reviewed dispatch and paired batch differences
   assert.equal(cold.plan.comparisons.filter(c=>c.name==='order-swap').length,1);
   assert.deepEqual(run(),{stages:[],plan:cold.plan});
 });
+test('combined enemies allow only verified S prefixes, without inventing A rank or encounter comparisons',()=>{
+  const {sampleOutcome,runVictoryBatch}=require('../../src/recommendation/boss_victory');
+  const goal={destination:'M',rank:'S'},basis={paths:[['B','M']],probability:1};
+  const target={id:'M',visits:40,flagshipSunk:32,sVictories:25,encounters:[
+    {enemyIds:Array(12).fill(101),enemyFormation:'combinedThird',share:0.5,visits:20,flagshipSunk:16,sVictories:10,aOrBetter:0,residualSubmarine:0,threeOrMoreSevere:2},
+    {enemyIds:Array(12).fill(102),enemyFormation:'combinedThird',share:0.5,visits:20,flagshipSunk:16,sVictories:15,aOrBetter:0,residualSubmarine:0,threeOrMoreSevere:0}]};
+  const d={target,journeys:{samples:64,completed:40}};
+  const r=sampleOutcome(d,basis,goal);
+  assert(r.combinedS&&r.incomplete);
+  assert.equal(r.wins,25);assert.equal(r.arrivals,40);
+  assert(!sampleOutcome(d,basis,{...goal,rank:'A'})?.combinedS);
+  for(const mutate of [
+   t=>t.visits++,t=>t.sVictories++,t=>t.flagshipSunk++,t=>t.aOrBetter=0,
+   t=>t.encounters[0].aOrBetter=1,t=>t.encounters[0].share=.55,
+   t=>t.encounters[0].enemyIds.length=6,t=>t.encounters[1].enemyIds=t.encounters[0].enemyIds]){
+   const tmp=structuredClone(d);mutate(tmp.target);assert(!sampleOutcome(tmp,basis,goal)?.combinedS);
+  }
+  for(const bad of [{status:'unknown'},{refinementTimedOut:true}]){
+   const [o]=runVictoryBatch({},{kind:'boss-pilot',items:[[0,1]],inputs:[{basis}],goal},()=>({diagnostics:d,...bad}));
+   assert(o.incomplete&&!o.combinedS);
+  }
+});
+
+test('combined S prefixes survive unrelated map and XP changes but not damage or reset markers',t=>{
+  const create=storage(t),land=require('../../src/recommendation/land_base');
+  const {choosePlanSteps,sampleOutcome}=require('../../src/recommendation/boss_victory');
+  const {store,option,report,landBases}=require('../helpers/air_support_fixture')();
+  t.mock.method(land,'recommendLandBases',(_store,{bases})=>({bases,warnings:[]}));
+  const goal={rank:'S',destination:'M'};
+  store.info.maps={11:{api_id:11},64:{api_id:64},65:{api_id:65}};
+  const ship=store.info.ships[report.scheme.ships[0].id];
+  ship.api_exp=[1000,2000];
+  function run(){
+    let batches=0;
+    const plan=withCalculationCache(create(),()=>{
+      const steps=choosePlanSteps(store,option,[{name:'search',row:report}],landBases,goal,{batches:32});
+      let step=steps.next();
+      while(!step.done){
+        const {items,inputs}=step.value;batches+=items.length;
+        step=steps.next(items.map(([index])=>sampleOutcome({journeys:{samples:64},target:{
+          id:'M',visits:40,flagshipSunk:32,sVictories:25,encounters:[{enemyIds:Array(12).fill(101),
+            enemyFormation:'combinedThird',share:1,visits:40,flagshipSunk:32,sVictories:25,aOrBetter:0,
+            residualSubmarine:0,threeOrMoreSevere:2}]}},inputs[index].basis,goal)));
+      }
+      return step.value.questPlan;
+    });
+    return {batches,plan};
+  }
+  const cold=run();assert(cold.batches>0);
+  store.info.maps[64].api_defeat_count=1;ship.api_exp[0]++;
+  assert.deepEqual(run(),{batches:0,plan:cold.plan});
+  ship.api_nowhp--;assert(run().batches>0);
+  store.info.maps[11].api_id=0;assert(run().batches>0);
+});
+
 function storage(t){
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'paa-calculations-'));
   t.after(()=>{assert(path.resolve(directory).startsWith(path.resolve(os.tmpdir())+path.sep));fs.rmSync(directory,{recursive:true,force:true});});
