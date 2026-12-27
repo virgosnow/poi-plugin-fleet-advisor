@@ -527,3 +527,31 @@ test('the workbench keeps the winning fleet and scored base targets together',as
     onPrepared:(_option,value)=>{ready=value;}});
   assert.deepEqual(ready?.report?.scheme,scheme);assert.deepEqual(ready?.combat?.landBaseProposal,proposal);
 });
+
+test('6-4 pilot screens equivalent dispatches, then restores every one for the winning fleet',t=>{
+  const land=require('../../src/recommendation/land_base');
+  t.mock.method(plans,'fleetPaths',()=>[['N']]);
+  t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
+  t.mock.method(land,'recommendLandBases',(_store,{bases})=>({bases,warnings:[]}));
+  t.mock.method(land,'validatePlan',()=>({valid:true}));
+  t.mock.method(land,'improveSurfacePatrols',(_store,{bases})=>bases);
+  t.mock.method(land,'prioritizeTargets',()=>({changed:false}));
+  const variant=id=>[{rid:1,mode:1,targets:['N','N'],slots:[{planned:true,id}]}];
+  t.mock.method(land,'existingAircraftCandidates',()=>Array.from({length:14},(_,i)=>variant(i+1)));
+  const fits=Array.from({length:6},(_,i)=>candidate('fit'+i,[i+1],[11+i]));
+  for(const f of fits)f.row.route.area='6-4';
+  const seen=new Map();
+  const assess=({report,landBases,samples,seed})=>{
+    const ship=report.scheme.ships[0].id,plane=landBases[0].slots[0].id,key=ship+'-'+plane;
+    if(seed!==undefined)seen.set(key,[...(seen.get(key)||[]),seed]);
+    const wins=ship===6&&plane===1?60:ship*4+plane;
+    return {diagnostics:{journeys:{samples},target:{id:'N',visits:61,sVictories:wins}}};
+  };
+  const result=choosePlan({}, {},fits,variant(0),{rank:'S',destination:'N'},
+    {assess,batches:16,pilotBatches:4,dispatchReviewBatches:16}).questPlan;
+  assert.equal(result.name,'fit5');assert.equal(result.proposal.bases[0].slots[0].id,1);
+  assert.equal(result.samples,1024);assert.equal(seen.get('6-1').length,16);
+  assert.equal(seen.get('1-1').length,4);
+  assert.ok(seen.size<fits.length*15);
+  for(let i=0;i<15;i++)assert.deepEqual(seen.get('6-'+i),seen.get('6-0'));
+});

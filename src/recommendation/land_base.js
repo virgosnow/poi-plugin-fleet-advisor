@@ -1046,5 +1046,5 @@ function prioritizeTargets(store,{area,routeNodes,bases,scheme,diagnostics}={}){
   if(changed)warnings.push(...airWarnings(next,nodes));
   return {bases:changed?next:bases,changed,warnings,alternatives};
 }
-module.exports={eligiblePlane,planeCapacity,inventory,sourceBases,planSortieModes,nodesFor,improveSurfacePatrols,nodeRadius:land.nodeRadius,
+module.exports={mapFor,eligiblePlane,planeCapacity,inventory,sourceBases,planSortieModes,nodesFor,improveSurfacePatrols,nodeRadius:land.nodeRadius,
   inspectSquadron:land.inspectSquadron,validatePlan,recommendLandBases,draftSlot,aircraftAlternatives,concentratedExistingAircraft,existingAircraftCandidates,prioritizeTargets};

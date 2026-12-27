@@ -398,6 +398,32 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   }
   const ranked=(a,b)=>b.wins-a.wins||b.arrivals-a.arrivals;
   const original=plansByFit.get(fitKey(ordinary.scheme))[0];
+  // A single sortie squadron can have many near-identical equipment swaps.
+  // Screen dispatches once, retaining every target pattern, the incumbent and
+  // the strongest no-transfer option. Never prune from partial observations.
+  let withheld=[];
+  if(proposal&&!adaptive&&!goal.code&&pilotBatches>0&&pilotBatches<batches&&
+    dispatches.length>12&&plansByFit.size>4&&land.mapFor(ordinary.route.area)?.maxSortieSquadrons===1){
+    const field=plansByFit.get(fitKey(ordinary.scheme));
+    const measured=yield* measure(field,pilotBatches,'boss-pilot');
+    if(measured.length===field.length&&measured.every(p=>!p.incomplete&&!p.unmatched&&p.batches===pilotBatches)){
+      const ordered=measured.slice().sort(ranked);
+      const keep=new Set([proposal,...ordered.slice(0,5).map(p=>p.dispatch)]);
+      const targets=new Set();
+      let savedTransfer=false;
+      for(const {dispatch} of ordered){
+        const active=dispatch.bases.filter(b=>b.mode===1&&b.targets?.some(Boolean));
+        const key=JSON.stringify(active.map(b=>b.targets));
+        if(!targets.has(key)){targets.add(key);keep.add(dispatch);}
+        if(!savedTransfer&&active.every(b=>b.slots.every(s=>!s.planned))){
+          keep.add(dispatch);savedTransfer=true;
+        }
+      }
+      withheld=field.filter(p=>!keep.has(p.dispatch));
+      for(const [key,plans] of plansByFit)plansByFit.set(key,plans.filter(p=>keep.has(p.dispatch)));
+      dispatches.splice(0,dispatches.length,...dispatches.filter(d=>keep.has(d)));
+    }
+  }
   let finalists=[...plansByFit.values()].flat(),pilot=[];
   // Keep the original and the strongest challenger of each kind. A second
   // independent set of seeds resolves close outfits without repeating every
@@ -524,6 +550,24 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   // Compare against the complete field once, not after every aircraft swap.
   // Keep the incumbent role guard and never stack an economic concession on
   // top of an encounter-based one.
+  // Restore the entire dispatch field on the winning fit, reusing the
+  // incumbent's pilot prefix only when the ship equipment really matches.
+  if(withheld.length){
+    const {row,name,basis,report}=best;
+    const trials=[];
+    for(const pilotPlan of withheld){
+      const {dispatch}=pilotPlan;
+      dispatches.push(dispatch);
+      if(row===ordinary)trials.push(pilotPlan);
+      else if(land.validatePlan(store,{area:row.route.area,scheme:row.scheme,bases:dispatch.bases}).valid)
+        trials.push({name,row,basis,report,dispatch,wins:0,arrivals:0,batches:0});
+    }
+    const reviewed=yield* measure(trials,batches,'boss-final');
+    const valid=reviewed.filter(p=>!p.unmatched&&!p.incomplete);
+    completed.push(...valid);
+    plansByFit.get(fitKey(row.scheme)).push(...valid);
+    best=selectCombatFit(store,[best,...valid].sort(ranked),best);
+  }
   const combatBest=best;
   best=encounters.choose(combatBest,completed.slice().sort(ranked),goal.rank);
   let preferred=best!==combatBest;
