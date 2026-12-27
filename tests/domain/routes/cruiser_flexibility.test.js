@@ -38,7 +38,7 @@ function sample(w,types,drums=w.drums){
 const cases=witnesses.filter(w=>w.types.some(cruiser)||alternatives[w.id]);
 const restricted=w=>['1-3-04','1-3-05','4-3-07'].includes(w.id)||w.catalog.startsWith('7-3:');
 test('cruiser coverage includes the flexible guides and the route-specific exceptions',()=>{
-  assert.equal(cases.filter(w=>!restricted(w)).length,71);
+  assert.equal(cases.filter(w=>!restricted(w)).length,72);
   assert.equal(cases.filter(restricted).length,10);
 });
 for(const w of cases)test(`${w.id} CA/CAV combinations respect templates, equipment and actual branch odds`,()=>{

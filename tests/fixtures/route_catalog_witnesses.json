@@ -3335,6 +3335,62 @@
   },
   {
     "catalog": "5-6:gauge3",
+    "id": "5-6-salvo-escort",
+    "types": [
+      10,
+      9,
+      3,
+      2,
+      2,
+      2
+    ],
+    "names": {},
+    "speed": "fast",
+    "los": 88,
+    "radars": 0,
+    "drums": 0,
+    "probability": 1,
+    "paths": [
+      [
+        "I",
+        "O",
+        "Q",
+        "W",
+        "X",
+        "Z"
+      ]
+    ]
+  },
+  {
+    "catalog": "5-6:gauge3",
+    "id": "5-6-salvo-cav",
+    "types": [
+      10,
+      9,
+      11,
+      11,
+      11,
+      6
+    ],
+    "names": {},
+    "speed": "fastPlus",
+    "los": 88,
+    "radars": 0,
+    "drums": 0,
+    "probability": 1,
+    "paths": [
+      [
+        "I",
+        "O",
+        "Q",
+        "W",
+        "X",
+        "Z"
+      ]
+    ]
+  },
+  {
+    "catalog": "5-6:gauge3",
     "id": "5-6-13",
     "types": [
       11,
@@ -5386,7 +5442,7 @@
     "catalog": "5-6:gauge3",
     "id": "5-6-heavy-balanced",
     "types": [
-      9,
+      10,
       9,
       11,
       3,

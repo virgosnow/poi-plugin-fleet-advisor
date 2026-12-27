@@ -79,7 +79,7 @@ test('all route variants have distinct localized names in their stage and keep e
         assert.equal(new Set(labels).size,labels.length,`${locale}: ${scope}`);
         if(entry.target==='boss'||scope==='1-6')count+=picker.routeGroups(entry.routes)[0].options.length;
       }
-      assert.equal(count,137);
+      assert.equal(count,139);
       const label=key=>localized.routeName(guides.find(o=>o.key==='guide:'+key));
       assert.equal(label('5-1-upper-bb-cl'),{'zh-CN':'上路双战双轻巡流','zh-TW':'上路雙戰雙輕巡流','ja-JP':'上・戦艦2隻＋軽巡2隻'}[locale]);
       assert.doesNotMatch(label('5-1-heavy-ca'),/高速＋/);

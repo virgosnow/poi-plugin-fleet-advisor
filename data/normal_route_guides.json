@@ -13282,11 +13282,13 @@
             [
               [
                 8,
-                9
+                9,
+                10
               ],
               [
                 8,
-                9
+                9,
+                10
               ],
               [
                 11,
@@ -13314,7 +13316,8 @@
                 "count": {
                   "stypes": [
                     8,
-                    9
+                    9,
+                    10
                   ],
                   "exact": 2
                 }
@@ -13380,11 +13383,13 @@
             [
               [
                 8,
-                9
+                9,
+                10
               ],
               [
                 8,
-                9
+                9,
+                10
               ],
               [
                 11,
@@ -13415,7 +13420,8 @@
                 "count": {
                   "stypes": [
                     8,
-                    9
+                    9,
+                    10
                   ],
                   "exact": 2
                 }
@@ -13438,6 +13444,194 @@
             "requireFixedArrival": true
           },
           "key": "guide:5-6-heavy-fast"
+        },
+        {
+          "id": "5-6-salvo-escort",
+          "name": "下路战舰三驱流",
+          "nodes": [
+            "I",
+            "O",
+            "Q",
+            "W",
+            "X",
+            "Z"
+          ],
+          "paths": [
+            [
+              "I",
+              "O",
+              "Q",
+              "W",
+              "X",
+              "Z"
+            ]
+          ],
+          "pathLabel": "I→O→Q→W→X→Z",
+          "templates": [
+            [
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                3
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ],
+              [
+                2
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "shipCount": {
+                  "exact": 6
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    8,
+                    9,
+                    10
+                  ],
+                  "exact": 2
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    3
+                  ],
+                  "exact": 1
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    2
+                  ],
+                  "exact": 3
+                }
+              }
+            ]
+          },
+          "summary": "高速双战舰携轻巡和三驱逐，经 W 潜水点，保留齐射和夜战空间。",
+          "priority": "优先",
+          "strategy": {
+            "minimumSpeed": "fast",
+            "requireFixedArrival": true
+          },
+          "key": "guide:5-6-salvo-escort"
+        },
+        {
+          "id": "5-6-salvo-cav",
+          "name": "下路三航母重巡级提速流",
+          "nodes": [
+            "I",
+            "O",
+            "Q",
+            "W",
+            "X",
+            "Z"
+          ],
+          "paths": [
+            [
+              "I",
+              "O",
+              "Q",
+              "W",
+              "X",
+              "Z"
+            ]
+          ],
+          "pathLabel": "I→O→Q→W→X→Z",
+          "templates": [
+            [
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                8,
+                9,
+                10
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                11,
+                18
+              ],
+              [
+                5,
+                6
+              ]
+            ]
+          ],
+          "fleetRequirement": {
+            "all": [
+              {
+                "shipCount": {
+                  "exact": 6
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    8,
+                    9,
+                    10
+                  ],
+                  "exact": 2
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    11,
+                    18
+                  ],
+                  "exact": 3
+                }
+              },
+              {
+                "count": {
+                  "stypes": [
+                    5,
+                    6
+                  ],
+                  "exact": 1
+                }
+              }
+            ]
+          },
+          "summary": "高速＋双战舰配三艘航母和一艘重巡或航巡，经 W 潜水点，兼顾航空战与夜战。",
+          "priority": "优先",
+          "strategy": {
+            "minimumSpeed": "fastPlus",
+            "requireFixedArrival": true
+          },
+          "key": "guide:5-6-salvo-cav"
         },
         {
           "id": "5-6-13",
