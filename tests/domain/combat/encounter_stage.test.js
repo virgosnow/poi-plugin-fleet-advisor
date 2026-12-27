@@ -23,7 +23,11 @@ test('selected multi-gauge phase never borrows a different active gauge counter'
   const map={api_gauge_type:1,api_gauge_num:2,api_required_defeat_count:2,api_defeat_count:1};
   assert.equal(encounterStage(store(56,map),'5-6','gauge1'),'notCleared');
   assert.equal(encounterStage(store(56,map),'5-6','gauge2'),'final');
-  assert.equal(encounterStage(store(56,map),'5-6','gauge3'),'notCleared');
+  assert.equal(encounterStage(store(56,map),'5-6','gauge3'),'before');
+  const tp={api_gauge_type:3,api_gauge_num:1,api_required_defeat_count:280,api_defeat_count:0};
+  assert.equal(encounterStage(store(56,tp),'5-6','gauge3'),'before');
+  const last={api_gauge_type:1,api_gauge_num:3,api_required_defeat_count:3,api_defeat_count:2};
+  assert.equal(encounterStage(store(56,last),'5-6','gauge3'),'final');
   assert.equal(encounterStage(store(56,map),'5-6'),'unknown');
   map.api_gauge_type=2;assert.equal(encounterStage(store(56,map),'5-6','gauge2'),'unknown');
   delete map.api_required_defeat_count;delete map.api_defeat_count;map.api_cleared=1;

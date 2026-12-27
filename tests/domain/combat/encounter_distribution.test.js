@@ -37,3 +37,30 @@ test('recorded K variants include the separately observed red aircraft fleet',()
     }
   }
 });
+
+test('armored Boss reports match the entire active ordered main and escort pool at the given HQ',()=>{
+  const {previewForMap}=require('../../../src/domain/routes/sortie_profile');
+  const {routeEncounters}=require('../../../src/domain/combat/combat_encounters');
+  const data=require('../../../data/sortie/armored_distributions.json');
+  for(const [key,groups] of Object.entries(data.groups)){
+    const [area,id,stage]=key.split(':');
+    const profile=previewForMap(area,{phase:id==='Z'?'gauge3':undefined});
+    const node=routeEncounters({...profile,routePaths:[{nodes:[id]}],encounterStage:stage,incomplete:false,truncated:false}).nodes[0];
+    for(const g of groups){
+      const d=distribution(store(g.min),area,node,stage);
+      assert.equal(d?.total,g.total,key);
+      assert.ok(d.total>=100);
+      assert.equal(distribution(store(g.max),area,node,stage).total,g.total);
+      assert.equal(distribution(store(g.min),area,{...node,formations:node.formations.slice(1)},stage),null);
+      assert.equal(distribution(store(g.min),area,{...node,target:false},stage),null);
+    }
+    if(key==='5-6:Z:final'){
+      const d=distribution(store(112),area,node,stage);
+      assert.equal(d.total,111);
+      assert.deepEqual(d.rows.map(r=>[r.formation.pattern,r.count]),[[6,33],[5,31],[4,47]]);
+      assert.equal(choose(d,()=>.99).pattern,4);
+      assert.equal(distribution(store(109),area,node,stage),null);
+      assert.equal(distribution(store(112),area,node,'before'),null);
+    }
+  }
+});

@@ -1,5 +1,6 @@
 'use strict';
 const data=require('../../../data/sortie/encounter_distributions.json');
+const armored=require('../../../data/sortie/armored_distributions.json');
 const southern=require('../../../data/sortie/encounter_distributions_5-5.json');
 const {enemyRecord,formationRecords}=require('./combat_encounters');
 const {filterFormations}=require('./encounter_stage');
@@ -42,12 +43,46 @@ function southernDistribution(node,stage,level){
   return {rows,total,range:`${minHqLevel}-${maxHqLevel}`,source,stage,sampleStage};
 }
 
+// Never infer a zero frequency for an unmatched variant. Preserve the
+// original encounter object so all ship data and cached preparations agree.
+function armoredDistribution(area,node,stage,level){
+  const groups=armored.groups[area+':'+node.id+':'+stage];
+  if(!groups||!Number.isInteger(level)||!node.target||node.kind!=='battle'||!node.formations?.length)return null;
+  const group=groups.find(row=>level>=row.min&&level<=row.max);
+  if(!group||group.total<100)return null;
+  const expected=new Map();
+  for(const form of node.formations){
+    if(!form.formation?.length||!form.ships?.length||!form.escort||
+      form.ships.concat(form.escort).some(s=>s.status!=='known'))return null;
+    for(const name of form.formation){
+      const key=[form.ships.map(s=>s.apiId),form.escort.map(s=>s.apiId),name].join('|');
+      if(expected.has(key))return null;
+      expected.set(key,form);
+    }
+  }
+  let total=0;
+  const rows=[];
+  for(const {ids,escort=[],formation,count} of group.rows){
+    const name=formation===13?'第三警戒航行序列':names[formation];
+    const key=[ids,escort,name].join('|'),form=expected.get(key);
+    if(!form||!name||!Number.isSafeInteger(count)||count<1)return null;
+    expected.delete(key);
+    total+=count;
+    rows.push({count,formation:form.formation.length===1?form:{...form,formation:[name]}});
+  }
+  if(expected.size||total!==group.total)return null;
+  const source=armored.source.replace('{area}',area).replace('{node}',node.id)+
+    `?${group.query}&minHqLevel=${group.min}&maxHqLevel=${group.max}&start=${armored.start}&end=${armored.end}`;
+  return {source,rows,total,range:group.min+'-'+group.max,stage,sampleStage:stage};
+}
+
 // Only use a complete, explicitly scoped empirical distribution. Rows include
 // the entire ordered fleet and its observed formation, not guessed pattern IDs.
 // Missing/stale identities must fall back to the conservative reference.
 function distribution(store,area,node,stage,from){
   const map=data.maps?.[area],level=store?.info?.basic?.api_level,nodeData=map?.nodes?.[node.id];
   if(area==='5-5')return southernDistribution(node,stage,level);
+  if(!map)return armoredDistribution(area,node,stage,level);
   const incoming=nodeData?.incoming?.[from]||nodeData;
   const specific=(incoming?.strata||[]).filter(s=>Number.isInteger(level)&&level>=s.minHqLevel&&level<=s.maxHqLevel&&
     Array.isArray(s.rows)&&s.rows.reduce((sum,row)=>sum+row.count,0)>=100)

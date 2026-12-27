@@ -1778,6 +1778,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       !conditionsChanged&&expiredReport.current!==report&&finalReading(combat)?
       mapLocalization.nodeOrders(combat,verifiedPaths):null;
     const combatTier=renderCombatBalance.renderTier(h,combat);
+    const bossStage=kind==='normal'&&area==='5-6'&&effectivePhase==='gauge3'&&target==='boss'&&
+      (report?.route?.encounterStage||mapProfile?.encounterStage);
+    const forecastTitle=['before','final','after'].includes(bossStage)?
+      `${t('战况预测')} · ${t('map.stage.'+bossStage)}`:t('战况预测');
     const showCombatDetails=combatDetailsOpen&&!!combatTier;
     const previewCombatDetails=!!combatTier&&!showCombatDetails&&!!combat?.diagnostics;
     const showTaskA=kind==='normal'&&area==='6-4'&&target==='boss'&&selectedQuests.includes('B170');
@@ -1885,7 +1889,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             }},h('div',{className:'paa-wb-section-head'},
                 combatTier?h('button',{type:'button',className:'paa-balance-toggle',disabled,
                   'aria-expanded':combatDetailsOpen,'aria-controls':`${kind}-combat-forecast`,
-                  onClick:toggleCombatDetails},h('span',{className:'paa-balance-title'},t('战况预测')),combatTier,disclosureCue(h)):
+                  onClick:toggleCombatDetails},h('span',{className:'paa-balance-title'},forecastTitle),combatTier,disclosureCue(h)):
                   h('h4',null,t('战况预测'))),
               h('div',{id:`${kind}-combat-forecast`,className:'paa-balance-scroll','data-open':showCombatDetails||undefined,
                 ...(showCombatDetails?{role:'region',tabIndex:0,'aria-label':t('战况预测')}: {})},

@@ -20,6 +20,9 @@ function encounterStage(store,area,phase){
     // gauge. Active incomplete counters prove only that clear-only variants
     // cannot appear; they do not reveal the selected gauge's final state.
     if(selected!==active){
+      // An unopened Z gauge starts with its normal formation. Do not use
+      // the active TP/kill counter to infer a last dance at a future boss.
+      if(area==='5-6'&&phase==='gauge3'&&active<selected)return 'before';
       const total=row.api_required_defeat_count,done=row.api_defeat_count;
       // In 7-2 and 7-3 the first boss changes when its own gauge is broken,
       // even while the second gauge is still being cleared. Do not apply the
