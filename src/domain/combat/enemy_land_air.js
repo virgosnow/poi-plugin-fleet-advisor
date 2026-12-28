@@ -6,7 +6,8 @@
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(row=>[row.apiId,row]));
 const {resolve}=require('./enemy_equipment');
 const TYPES=new Set([6,7,8,11,45,56]),RECON=new Set([9,10,41,49,59,94]);
-const ATTACK=new Set([7,8,11,47,53,91]);
+const ATTACK=new Set([7,8,11,47,53,57,91]);
+const jets=require('./jet_aviation');
 const ASW=new Set([7,8,10,11,25,26,47,53,91]);
 const valid=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const name=value=>String(value||'').normalize('NFKC').replace(/[―ー－]/g,'ー').replace(/\s+/g,'');
@@ -116,8 +117,8 @@ const proportionalLoss=(count,profile)=>Math.floor(count*profile.weighted*profil
 const fixedLoss=profile=>Math.floor((profile.weighted+profile.defense)*profile.combinedFactor*.09375);
 // Integrate the same uniform stage-one roll and two independent AA rolls as
 // simulatePath. This bounded distribution is for screening, not extra trials.
-function attackSurvivors(count,state,profiles){
-  const scale=count*modifier[state]/120,lo=3*scale,hi=7*scale;
+function attackSurvivors(count,state,profiles,jet){
+  const scale=count*modifier[state]*(jet?jets.PHASES.proportionalLoss:1)/120,lo=3*scale,hi=7*scale;
   const weights=new Map();
   for(let lost=Math.floor(lo);lost<=Math.floor(hi);lost++){
     const chance=scale?(Math.min(hi,lost+1)-Math.max(lo,lost))/(hi-lo):1;
@@ -125,7 +126,8 @@ function attackSurvivors(count,state,profiles){
     const left=count-lost;
     if(!profiles?.length){weights.set(left,chance);continue;}
     const weight=chance/(4*profiles.length);
-    for(const profile of profiles){
+    for(const defender of profiles){
+      const profile=jets.evasion(defender,jet);
       const proportional=proportionalLoss(left,profile),fixed=fixedLoss(profile);
       for(const down of [0,proportional,fixed,proportional+fixed]){
         const n=Math.max(0,left-down);
@@ -147,7 +149,7 @@ function indexedWaves(waves,index){
 function basePower(wave,counts){
   let total=0;
   for(const slot of wave.slots){const count=(Array.isArray(counts)?counts[slot.countKey]:counts.get(slot.countKey??`${wave.rid}:${slot.slotId}:${slot.itemId}`))??slot.count;
-    if(count>0&&(TYPES.has(slot.type)||RECON.has(slot.type)||[47,48,53].includes(slot.type)))
+    if(count>0&&(TYPES.has(slot.type)||RECON.has(slot.type)||[47,48,53,57].includes(slot.type)))
       total+=Math.floor(slot.aa*Math.sqrt(count)+(slot.proficiency[0]+slot.proficiency[1])/2);
   }
   return Math.floor(total*wave.reconMultiplier);
@@ -166,6 +168,45 @@ function resolveWave(wave,counts,slots,enemyPower,random){
   }
   return z;
 }
+function survivors(slot,before,z,antiAir,random){
+  const scale=slot.jet?jets.PHASES.proportionalLoss:1;
+  const down=z?Math.floor(before*z*(3+4*random())*scale/120):0,remaining=Math.max(0,before-down);
+  if(!ATTACK.has(slot.type)||!remaining||antiAir?.status!=='known'||!antiAir.profiles?.length)return remaining;
+  const profiles=antiAir.profiles;
+  const profile=jets.evasion(profiles[Math.min(profiles.length-1,Math.floor(random()*profiles.length))],slot.jet);
+  let after=remaining;
+  if(random()<.5)after-=proportionalLoss(remaining,profile);
+  if(random()<.5)after-=fixedLoss(profile);
+  return Math.max(0,after);
+}
+const baseKey=(wave,slot)=>slot.countKey??`${wave.rid}:${slot.slotId}:${slot.itemId}`;
+// All bases at one node share one jet assault, even when both regular
+// waves are concentrated. Only the post-assault count feeds those waves.
+function launchBaseJets(waves,counts,antiAir,random,state,attack){
+  const first=waves.find(w=>w.steel>0);
+  if(!first)return 0;
+  const budget=Math.min(state.steelRemaining??first.steel,first.steel);
+  if(!(budget>0))return 0;
+  const seen=new Set(),dense=Array.isArray(counts);
+  let required=0;
+  for(const wave of waves){
+    if(!wave.steel||seen.has(wave.rid))continue;
+    seen.add(wave.rid);
+    for(const slot of wave.slots){
+      if(!slot.jet)continue;
+      const key=baseKey(wave,slot),before=(dense?counts[key]:counts.get(key))??slot.count;
+      if(!before)continue;
+      required+=Math.round(slot.jet.steel*before);
+      const left=survivors(slot,before,modifier.supremacy,antiAir,random);
+      if(dense)counts[key]=left;else counts.set(key,left);
+      if(left&&slot.jet.role==='bomber')attack?.(wave,slot,left);
+    }
+  }
+  const spent=Math.min(budget,required);
+  state.steelRemaining=budget-spent;
+  state.steelSpent=(state.steelSpent||0)+spent;
+  return spent;
+}
 function percentile(values,fraction){const copy=values.slice().sort((a,b)=>a-b);return copy[Math.floor((copy.length-1)*fraction)];}
 function simulatePath(nodes,wavesByNode,alternativesByNode,{samples=1024}={}){
   const outputs=new Map(nodes.filter(node=>wavesByNode.get(node.id)?.length).map(node=>[node.id,new Map()]));
@@ -182,24 +223,18 @@ function simulatePath(nodes,wavesByNode,alternativesByNode,{samples=1024}={}){
   const start=new Array(index.size),last=new Array(index.size);
   for(let sample=0;sample<samples*variants;sample++){
     start.fill(undefined);last.fill(undefined);
+    const state={};
     for(const {node,waves,variants} of visits){
       if(!variants?.length)return null;
       const enemy=variants[sample%variants.length].map(slot=>({...slot}));
+      if(!node.pureSubmarines)launchBaseJets(waves,start,node.antiAir,random,state);
       for(const wave of waves){
         if(node.pureSubmarines&&!wave.slots.some(slot=>ASW.has(slot.type)&&slot.asw>=7&&(start[slot.countKey]??slot.count)>0))continue;
         const z=resolveWave(wave,start,enemy,power(enemy,true),random);
         for(const slot of wave.slots){
           const key=slot.countKey,before=start[key]??slot.count;
           if(RECON.has(slot.type)||slot.type===25||slot.type===26){last[key]=before;continue;}
-          const down=z?Math.floor(before*z*(3+4*random())/120):0,remaining=Math.max(0,before-down);
-          let after=remaining;
-          // Base bombers can additionally be intercepted by ordinary fleet AA.
-          if(ATTACK.has(slot.type)&&!node.pureSubmarines&&node.antiAir?.status==='known'&&node.antiAir.profiles?.length){
-            const profile=node.antiAir.profiles[Math.floor(random()*node.antiAir.profiles.length)];
-            if(random()<.5)after-=proportionalLoss(remaining,profile);
-            if(random()<.5)after-=fixedLoss(profile);
-          }
-          last[key]=Math.max(0,after);
+          last[key]=survivors(slot,before,z,node.pureSubmarines?null:node.antiAir,random);
         }
       }
       // Concentrated waves share departure counts. Only the last loss
@@ -216,4 +251,4 @@ function simulatePath(nodes,wavesByNode,alternativesByNode,{samples=1024}={}){
     {min:Math.min(...ranges.map(values=>percentile(values,.05))),max:Math.max(...ranges.map(values=>percentile(values,.95)))}];}));
 }
 module.exports={indexedWaves,builtinEquipmentIndex,equipmentIndex,formationSlots,formationAir,alternatives,simulatePath,power,stateFor,resolveWave,
-  proportionalLoss,fixedLoss,attackSurvivors};
+  proportionalLoss,fixedLoss,attackSurvivors,survivors,baseKey,launchBaseJets};

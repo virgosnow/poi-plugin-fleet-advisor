@@ -809,13 +809,14 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
       if(i<enemy.length){const phase=attackPhase(enemy[i],own,ohp,'night');enemyAttack(i,phase);}
     }
   }else{
-    // Fleet jet assault precedes ordinary land-base waves and air control.
-    // A ship sunk here cannot contribute fighters to the subsequent waves.
-    if(prepared.ownJet){stage='jet';air(plan.jet);}
+    // Base jets, fleet jets, conventional base waves, then fleet air.
+    const fleetJet=prepared.ownJet?()=>{stage='jet';air(plan.jet);}:null;
+    const baseFirst=prepared.landBase?.jetSteel>0&&prepared.landBase.waves?.length;
+    if(!baseFirst)fleetJet?.();
     if(prepared.landBase?.waves?.length){
-      const enemySlots=prepared.ownJet?prepared.landBase.enemySlots?.filter(slot=>ehp[slot.shipIndex]>0):prepared.landBase.enemySlots;
+      const enemySlots=fleetJet&&!baseFirst?prepared.landBase.enemySlots?.filter(slot=>ehp[slot.shipIndex]>0):prepared.landBase.enemySlots;
       const result=landBase.simulateWaves(plan.waves??prepared.landBase.waves,prepared.landBase.enemyAirPower,enemy,ehp,rng,
-        {hitDamage,applyDamage,trace,state:landBaseState,enemySlots,antiAir:prepared.landBase.antiAir,
+        {hitDamage,applyDamage,trace,state:landBaseState,enemySlots,antiAir:prepared.landBase.antiAir,fleetJet:baseFirst?fleetJet:null,
           referenceCritical:prepared.hitModel==='route',combined:prepared.combined,
           balloonMultiplier:prepared.balloon?.status==='active'?prepared.balloon.multiplier:1});
       enemyAircraftRatio=result.remainingRatio;

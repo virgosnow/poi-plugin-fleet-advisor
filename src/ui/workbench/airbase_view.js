@@ -68,7 +68,8 @@ function airValue(store,base,planned){
   const value=Number.isFinite(power?.min)&&Number.isFinite(power?.max)?
     power.min===power.max?`${power.min}`:`${power.min}–${power.max}`:'待确认';
   const reasons=visibleWarnings(Array.isArray(reading.reasons)?reading.reasons:reading.reason?[reading.reason]:[]).join('；');
-  return {label,value,power,tooltip:[`${label}：${value}`,reasons].filter(Boolean).join('\n')};
+  return {label,value,power,...(reading.jetSteel?{jetSteel:reading.jetSteel}:{}),
+    tooltip:[`${label}：${value}`,reasons].filter(Boolean).join('\n')};
 }
 function model(store,area,draft){
   const view=basesFor(store,area);
@@ -76,13 +77,16 @@ function model(store,area,draft){
   return {...view,locked:!view.bases.length&&store.airbaseSync?.complete===true&&Array.isArray(store.info?.airbase),bases:view.bases.map(base=>{
     const planned=draft?.find(row=>row.rid===Number(base.api_rid));
     const changed=planned?.slots?.some(slot=>slot.planned||slot.locked);
-    const plannedRange=changed?landBaseRecommendation.inspectSquadron(store,planned):null;
+    const plannedRange=changed||planned?.targets?.some(Boolean)?landBaseRecommendation.inspectSquadron(store,planned):null;
+    const radii={};
+    for(const node of planned?.targets||[])if(node)
+      radii[node]=landBaseCombat.requiredRadius(area,node,plannedRange.slots);
     const distance=changed?(Number.isFinite(plannedRange?.range)?plannedRange.range:null):range(base),planes=Array.isArray(base.api_plane_info)?base.api_plane_info:[];
     const byNumber=new Map(planes.filter(p=>Number.isInteger(p?.api_squadron_id)&&p.api_squadron_id>0)
       .map(p=>[p.api_squadron_id,p]));
     const isPlanned=!!planned?.targets?.some(Boolean)||!!planned?.modePlanned&&!!modes[planned.mode];
     const modeLabel=planned?.targets?.some(Boolean)?modes[1]:planned?.modePlanned&&modes[planned.mode]?modes[planned.mode]:modes[base.api_action_kind]||'状态待确认';
-    return {id:base.api_rid,name:base.api_name||`第 ${base.api_rid} 航空队`,nameIsFallback:!base.api_name,targets:planned?.targets||['',''],air:airValue(store,base,planned),modeLabel,modePlanned:isPlanned,
+    return {id:base.api_rid,name:base.api_name||`第 ${base.api_rid} 航空队`,nameIsFallback:!base.api_name,targets:planned?.targets||['',''],radii,air:airValue(store,base,planned),modeLabel,modePlanned:isPlanned,
       mode:planned?.targets?.some(Boolean)?'出击方案':planned?.modePlanned&&modes[planned.mode]?
         `${modes[planned.mode]}方案`:modes[base.api_action_kind]||'状态待确认',distance,
       slots:Array.from({length:4},(_,i)=>{
@@ -120,6 +124,7 @@ function render(React,EquipmentIcon,store,area,editor,view=model(store,area,edit
     const [, ...reasons]=base.air.tooltip.split('\n');
     const detail=[t('airbase.metric',{label:t(base.air.label),value:t(base.air.value)}),
       ...reasons.map(line=>line.split('；').map(value=>t(value)).join('；'))];
+    if(base.air.jetSteel)detail.push(t('airbase.jetSteel',{steel:base.air.jetSteel}));
     return detail.join('\n');
   };
   const modeBadge=base=>{
@@ -175,7 +180,8 @@ function strips(h,EquipmentIcon,view,{disabled,selected,onPreview,onPreviewEnd})
       const destination=nodes[0]&&nodes[0]===nodes[1]?`${nodes[0]} ×2`:nodes.filter(Boolean).join(' → ');
       const title=`${t(`airbase.region.${view.map.baseAreaId}`)} · ${name}`;
       const tooltip=[title,...(base.modeLabel==='出击'
-        ?[t('airbase.bombingTargets',{targets:destination||t('未指定')})]:[]),air].join('\n');
+        ?[t('airbase.bombingTargets',{targets:destination||t('未指定')})]:[]),air,
+        ...(base.air.jetSteel&&base.modeLabel==='出击'?[t('airbase.jetSteel',{steel:base.air.jetSteel})]:[])].join('\n');
       const detail=[t('airbase.mode',{name,mode:t(base.mode)}),
         ...nodes.flatMap((target,i)=>target?[t('airbase.waveDetail',{wave:i+1,target})]:[]),air,
         t('airbase.range',{value:base.distance??t('待确认')})].join(' · ');

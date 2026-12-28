@@ -25,7 +25,7 @@
     {"id":"enemy_plane_slots","priority":"P0","status":"pending","needs":["敌机逐槽初始搭载","敌侦察机与联合舰队参与范围","空袭及不同波次前后损失"]},
     {"id":"damage_and_targeting","priority":"P0","status":"pending","needs":["对地、对潜、特殊飞机和目标资格","真实命中与回避","特效作用位置与分布","击沉后的后续行为"]},
     {"id":"raid_6_5","priority":"P1","status":"pending","needs":["空袭发生阶段、节点和概率","飞机与资源损失","防空逐槽拦截","基地状态对后续波次影响"]},
-    {"id":"advanced_mechanics","priority":"P2","status":"pending","needs":["基地喷气强袭","触接","熟练度损失","Catalina 救援","未知特殊敌对空迎击"]}
+    {"id":"advanced_mechanics","priority":"P2","status":"pending","needs":["基地喷式强袭的实战损耗与命中校准","触接","熟练度损失","Catalina 救援","未知特殊敌对空迎击"]}
   ],
   "integration": {
     "currentFiles":["src/host/quest_reader.js","src/infrastructure/persistence/basic_data_sync.js","src/application/snapshots.js","src/domain/routes/route_air.js","src/domain/combat/combat_battle.js","src/domain/combat/route_estimate.js","src/recommendation/scoring.js","src/recommendation/normal.js"],

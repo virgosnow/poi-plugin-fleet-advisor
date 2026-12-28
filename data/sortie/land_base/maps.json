@@ -13,7 +13,8 @@
   "maps": [
     {
       "id":"6-4","baseAreaId":6,"available":true,"maxSortieSquadrons":1,"bossNodes":["N"],
-      "bossRadius":5,"baseRaid":{"possible":false,"status":"community_supported"},
+      "bossRadius":5,"radiusOverrides":[{"node":"N","anyAircraft":[199,200],"radius":2,"source":"wiki_jp_6_4"}],
+      "baseRaid":{"possible":false,"status":"community_supported"},
       "encountersPath":"data/sortie/encounters/6-4.json",
       "notableNodes":[{"id":"C","kind":"battle","radius":3},{"id":"M","kind":"asw","radius":8},{"id":"N","kind":"battle","radius":5,"targetTypes":["installation"]}],
       "unlock":{"questCode":"F43","status":"community_supported","accountStateSource":"game_snapshot","note":"任务资料不能替代账号已解锁状态。"},

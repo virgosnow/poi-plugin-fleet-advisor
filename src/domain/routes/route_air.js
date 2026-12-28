@@ -166,19 +166,20 @@ function withLandBases(store,reference,landBases,area){
   // contents, rather than object identity, determine cached results.
   const ids=landBases.flatMap(b=>(b?.slots??b?.api_plane_info??[]).map(s=>s?.itemId??s?.api_slotid)).filter(id=>Number(id)>0);
   const index=enemyPlanes.equipmentIndex(store);
-  const key=JSON.stringify([area,landBases,store?.info?.airbase,ids.map(id=>{
+  const key=JSON.stringify([area,landBases,store?.info?.airbase,jets.steelAvailable(store),ids.map(id=>{
     const item=store?.info?.equips?.[id];return [item,masters?.[item?.api_slotitem_id]];
   }),index.signature]);
   if(resultCache?.has(key))return resultCache.get(key);
   const remember=value=>resultCache?boundedSet(resultCache,key,value,16):value;
   const base=require('../combat/land_base'),issues=[];
-  const wavesByNode=new Map(),alternativesByNode=new Map();
+  const wavesByNode=new Map(),alternativesByNode=new Map(),jetSteel=new Map();
   for(const node of reference.nodes){
     const enemy=valid(node.enemyAirPower)?node.enemyAirPower:node.upperBound;
     const result=base.prepare(store,landBases,{area,nodeId:node.id,nodeKind:node.kind,enemyAirPower:enemy});
     if(result.status==='unknown'){issues.push(...result.reasons);continue;}
     if(!result.waves.length)continue;
     wavesByNode.set(node.id,result.waves);
+    if(result.jetSteel&&!node.pureSubmarines)jetSteel.set(node.id,result.jetSteel);
     const formations=enemyPlanes.alternatives(node,index);
     if(!formations)issues.push(`${node.id} 点敌机槽位或装备资料待确认`);
     else alternativesByNode.set(node.id,formations);
@@ -199,7 +200,7 @@ function withLandBases(store,reference,landBases,area){
       {min:Math.min(old.min,range.min),max:Math.max(old.max,range.max)}:range);}
   }
   const nodes=reference.nodes.map(node=>samples.has(node.id)?{...node,enemyAirPowerRange:samples.get(node.id),
-    landBaseWaves:wavesByNode.get(node.id).length}:node);
+    landBaseWaves:wavesByNode.get(node.id).length,...(jetSteel.has(node.id)?{baseJetSteel:jetSteel.get(node.id)}:{})}:node);
   return remember({...reference,nodes,landBase:true,landBaseRangeKind:'p05-p95',
     basis:'基地航空战按敌机逐槽及逐波制空击坠模拟，不假设敌舰击沉；区间为 5%–95% 参考分位，并非极限或保证。基地飞机的部分特殊损耗未计入。'});
 }
@@ -349,6 +350,10 @@ function simulateJetAirPathCore(air,nodes,details){
     if(applies===null){issues.push(`${node.id} 点喷气阶段适用性未确认`);break;}
     let jetStage;
     if(applies){
+      // Base jets depart first. Reserve their full-strength cost before
+      // projecting carrier launches. Fleet consumption is reported separately.
+      const baseBudget=node.baseJetSteel?Math.min(...budget):null;
+      if(node.baseJetSteel)for(let side=0;side<2;side++)budget[side]=Math.max(0,budget[side]-node.baseJetSteel);
       const active=[0,1].map(side=>budget[side]>0&&jetSlots.some(s=>s.remaining[side]>0));
       const requiredSteel=[0,0],attacks=[];
       for(let side=0;side<2;side++)if(active[side]){
@@ -374,7 +379,8 @@ function simulateJetAirPathCore(air,nodes,details){
           attacks.push({shipId:slot.shipId,slot:slot.slot,masterId:slot.masterId,before,planes:slot.remaining.slice(),power});
         }
       }
-      if(details){jetStage={node:node.id,active,requiredSteel,steelRemaining:budget.slice(),attacks};jetStages.push(jetStage);}
+      if(details){jetStage={node:node.id,active,requiredSteel,steelRemaining:budget.slice(),attacks,
+        ...(baseBudget!==null?{baseBudget}:{})};jetStages.push(jetStage);}
     }
     const rounds=node.kind==='aerialCombat'?2:1;
     for(let round=1;round<=rounds;round++){

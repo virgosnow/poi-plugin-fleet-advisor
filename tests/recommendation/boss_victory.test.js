@@ -588,6 +588,56 @@ test('6-4 pilot screens equivalent dispatches, then restores every one for the w
   assert.equal(seen.size,fits.length*15,'quest-specific plans retain the full field');
 });
 
+test('6-4 checks every target on different hulls and reviews deferred aircraft on the actual winning fit',t=>{
+  const land=require('../../src/recommendation/land_base');
+  const store=require('../helpers/workbench_fixture')();
+  t.mock.method(plans,'fleetPaths',()=>[['C','N']]);
+  t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
+  t.mock.method(land,'recommendLandBases',(_store,{bases})=>({bases,warnings:[]}));
+  t.mock.method(land,'validatePlan',()=>({valid:true}));
+  t.mock.method(land,'improveSurfacePatrols',(_store,{bases})=>bases);
+  const variant=(id,targets=['N','N'])=>[{rid:1,mode:1,targets,slots:[{planned:true,id}]}];
+  t.mock.method(land,'prioritizeTargets',()=>({changed:true,bases:variant(20,['C','N'])}));
+  t.mock.method(land,'existingAircraftCandidates',()=>Array.from({length:18},(_,i)=>variant(i+1)));
+  const fits=[1,1,2,2,3,3].map((id,i)=>candidate('fit'+i,[id],[i+1]));
+  for(const f of fits)f.row.route.area='6-4';
+  const seen=new Map();
+  let interrupted=false;
+  const assess=({report,landBases,samples,seed})=>{
+    const fit=report.scheme.ships[0].slots[0],plane=landBases[0].slots[0].id;
+    const key=fit+'-'+plane;
+    if(seed!==undefined)seen.set(key,[...(seen.get(key)||[]),seed]);
+    const wins=plane===20?(fit===6?55:1):fit===6&&plane===2?59:fit*4+plane;
+    return {refinementTimedOut:interrupted&&fit===6&&plane===3,
+      diagnostics:{journeys:{samples},target:{id:'N',visits:60,sVictories:wins}}};
+  };
+  const run=(bases,code)=>choosePlan(store,{},fits,bases,{rank:'S',destination:'N',code},
+    {assess,batches:32,pilotBatches:8,dispatchReviewBatches:32,orderFits:()=>[]}).questPlan;
+  const result=run(variant(0));
+  assert.equal(result.name,'fit5');
+  assert.equal(result.proposal.bases[0].slots[0].id,2);
+  assert.equal(seen.get('3-20').length,4,'a second hull still sees the split target');
+  assert(!seen.has('2-20'),'distant alternative on another outfit of the original hull');
+  assert.equal(seen.get('6-2').length,32);
+  assert.deepEqual(seen.get('6-20'),seen.get('6-2'),'deferred target and refit both use complete paired seeds');
+  assert.equal(new Set(seen.get('6-2')).size,32);
+  assert.equal(seen.get('6-1').length,4,'a weaker plane is only screened');
+  assert(result.comparisons.every(p=>p.samples===2048));
+  for(const lock of ['targetsLocked','modeLocked','slot','quest']){
+    seen.clear();
+    const input=variant(0);
+    if(lock==='slot')input[0].slots[0].locked=true;
+    else if(lock!=='quest')input[0][lock]=true;
+    run(input,lock==='quest'?'B170':undefined);
+    assert(seen.get('2-20').length>=8,lock);
+  }
+  seen.clear();
+  interrupted=true;
+  const fallback=run(variant(0));
+  assert.equal(seen.get('6-1').length,32,'a partial review cannot prune the rest of the field');
+  assert.equal(fallback.proposal.bases[0].slots[0].id,2);
+});
+
 test('a narrow night CI kill decision reuses the pilot prefix and extends only matched seeds',t=>{
   t.mock.method(plans,'fleetPaths',()=>[['Z']]);
   t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));

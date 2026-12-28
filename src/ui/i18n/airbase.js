@@ -2,6 +2,7 @@
 // Player-facing translations; names and business identifiers are not changed.
 module.exports={
   "zhCN": {
+    "airbase.jetSteel": "本队喷式强袭预计钢耗上限 {steel}，同点集中只计一次",
     "airbase.shortName": "基地",
     "airbase.region.6": "中部海域基地",
     "airbase.region.7": "南西海域基地",
@@ -27,6 +28,7 @@ module.exports={
     "airbase.rangeLabel": "航程"
   },
   "ja": {
+    "airbase.jetSteel": "本隊の噴式強襲で消費する鋼材は最大 {steel}。同じマスへの集中は1回分",
     "airbase.shortName": "基地",
     "airbase.region.6": "中部海域基地",
     "airbase.region.7": "南西海域基地",
@@ -112,6 +114,7 @@ module.exports={
     "airbase.rangeLabel": "航続距離"
   },
   "zhTW": {
+    "airbase.jetSteel": "本隊噴式強襲預計鋼耗上限 {steel}，同點集中只計一次",
     "airbase.shortName": "基地",
     "airbase.region.6": "中部海域基地",
     "airbase.region.7": "南西海域基地",

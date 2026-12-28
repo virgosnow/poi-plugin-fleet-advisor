@@ -156,6 +156,20 @@ test('only ordinary day surface shelling consumes the carrier option, including 
   const surface=isolate(prep,{ground:[[null,reading]]},[foe(),ground]);
   assert.deepEqual(simulate(surface).modes,['FBA']);
 });
+test('a single land jet assault precedes fleet jets and both regular base waves',t=>{
+  const {prep}=forecast(t,fixture([56,57,57,7,8]));
+  const p=isolate(prep,{ownAir:prep.ownAir});
+  p.ownJet=prep.ownJet;
+  const slot={slotId:1,itemId:18,count:18,rank:0,masterId:561,type:57,aa:8,fire:16,proficiency:[0,0],jet:jets.baseSpec(561,57)};
+  const wave={rid:1,slots:[slot],reconMultiplier:1,steel:500};
+  p.landBase={waves:[wave,wave],enemyAirPower:0,enemySlots:[],jetSteel:60};
+  p.enemyDay={slots:[],ownAir:10};
+  const state={counts:{}},before=structuredClone(p.landBase);
+  const {trace}=simulate(p,.2,{landBaseState:state});
+  assert.deepEqual(trace.slice(0,6).map(e=>e.stage),['landBaseJet','jet','jet','landBase','landBase','airControl']);
+  assert.equal(state.steelSpent,60);
+  assert.deepEqual(p.landBase,before);
+});
 test('ship jets precede base waves and air control; sunk ships contribute neither fighters nor targets',t=>{
   const {prep}=forecast(t,fixture([56,57,57,7,8]));
   assert.deepEqual(prep.ownDay[0].supremacy.map(row=>row.id),['jFjBjB','jFjB','jFBA','BA']);

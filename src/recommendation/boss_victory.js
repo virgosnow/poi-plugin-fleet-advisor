@@ -242,6 +242,26 @@ function victorySeeds(count){
   let seed=4026727;
   return Array.from({length:count},()=>seed=(Math.imul(seed,1664525)+1013904223)>>>0);
 }
+// On the actual winning fleet compare matching pilot seeds, even for a plan
+// that previously flew only with a different loadout. Never compare a short
+// pilot directly with the incumbent's full series or use it as a final score.
+function squadronFinalists(best,trials,pilot){
+  const field=[best,...trials];
+  if(field.some(p=>p.incomplete||p.unmatched||p.batches<pilot||
+    !bossOrder.validSeries(p,p.batches,p.basis.probability)))return trials;
+  const score=p=>p.series.slice(0,pilot).reduce((total,[wins])=>total+wins,0);
+  const ordered=field.map(plan=>({plan,wins:score(plan)})).sort((a,b)=>b.wins-a.wins);
+  const keep=new Set(ordered.slice(0,3).map(row=>row.plan)),groups=new Set();
+  for(const {plan,wins} of ordered){
+    const team=plan.dispatch.bases.find(b=>b.mode===1&&b.targets?.some(Boolean));
+    const change=team.slots.some(s=>s.planned&&!s.withinBase)?'stock':team.slots.some(s=>s.planned)?'swap':'unchanged';
+    const key=JSON.stringify([team.targets,change]);
+    if(!groups.has(key)||ordered[0].wins-wins<=.035*64*pilot*plan.basis.probability)keep.add(plan);
+    groups.add(key);
+  }
+  return trials.filter(plan=>keep.has(plan));
+}
+
 function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,clearedFits,gunFits,orderFits,armorFits,dispatchReviewBatches=64,economy=false,economyFits}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
@@ -255,7 +275,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   if(remaining<batches)return ordinary;
   const report=row=>({valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}});
   let proposal=null;
-  const dispatches=[];
+  let dispatches=[];
   if(bases?.length){
     const area=ordinary.route.area,routeNodes=plans.orderedPathNodes(baseline.paths);
     const input={report:report(ordinary),option,routeNodes,bases};
@@ -321,6 +341,14 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
           dispatches.push({...seed,bases:fit,warnings:baseEconomy.warningsFor(fit,seed.warnings)});
         }
       }
+  }
+  const strikeTargets=proposal&&!gauge&&!goal.code&&!adaptive&&goal.rank==='S'&&baseline.paths.length===1&&
+    !bases.some(base=>base.targetsLocked||base.modeLocked||base.slots?.some(slot=>slot.locked))&&
+    land.singleStrikeTargets(store,ordinary.route.area,plans.orderedPathNodes(baseline.paths),goal.destination,dispatches);
+  const largeStrikeField=strikeTargets&&pilotBatches===8&&batches===32&&dispatches.length>12;
+  if(largeStrikeField){
+    dispatches=land.screenSingleSquadron(store,strikeTargets,dispatches);
+    pilotBatches=4;
   }
   const plansByFit=new Map();
   function register({name,row}){
@@ -413,26 +441,27 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   // A single sortie squadron can have many near-identical equipment swaps.
   // Screen dispatches once, retaining every target pattern, the incumbent and
   // the strongest no-transfer option. Never prune from partial observations.
-  let withheld=[];
-  // On 6-4 the short list is only for crossing dispatches with other fits.
-  // All withheld options are restored and fully measured on the winner.
-  const screen64=ordinary.route.area==='6-4'&&proposal&&!gauge&&!goal.code&&!adaptive&&goal.rank==='S'&&
-    !bases?.some(base=>base.targetsLocked||base.modeLocked||base.slots?.some(slot=>slot.locked))&&baseline.paths.length===1;
+  let withheld=[],competitive;
+  const deferred=[];
   if(proposal&&!adaptive&&!goal.code&&pilotBatches>0&&pilotBatches<batches&&
-    dispatches.length>(screen64?6:12)&&plansByFit.size>4&&land.mapFor(ordinary.route.area)?.maxSortieSquadrons===1){
+    dispatches.length>(strikeTargets?6:12)&&plansByFit.size>4&&land.mapFor(ordinary.route.area)?.maxSortieSquadrons===1){
     const field=plansByFit.get(fitKey(ordinary.scheme));
     const measured=yield* measure(field,pilotBatches,'boss-pilot');
     if(measured.length===field.length&&measured.every(p=>!p.incomplete&&!p.unmatched&&p.batches===pilotBatches)){
       const ordered=measured.slice().sort(ranked);
-      const keep=new Set([proposal,...ordered.slice(0,screen64?2:5).map(p=>p.dispatch)]);
+      const keep=new Set([proposal,...ordered.slice(0,strikeTargets?2:5).map(p=>p.dispatch)]);
+      // A different set of ships still gets every target pattern. For extra
+      // outfits on the same ships, defer distant alternatives until review.
+      if(largeStrikeField)competitive=new Set(keep);
       const targets=new Set();
       let savedTransfer=false;
-      for(const {dispatch} of ordered){
+      for(const {dispatch,wins} of ordered){
+        if(competitive&&ordered[0].wins-wins<=.04*64*pilotBatches*baseline.probability)competitive.add(dispatch);
         const active=dispatch.bases.filter(b=>b.mode===1&&b.targets?.some(Boolean));
         const key=JSON.stringify(active.map(b=>b.targets));
         if(!targets.has(key)){targets.add(key);keep.add(dispatch);}
         if(!savedTransfer&&active.every(b=>b.slots.every(s=>!s.planned))){
-          keep.add(dispatch);savedTransfer=true;
+          keep.add(dispatch);competitive?.add(dispatch);savedTransfer=true;
         }
       }
       withheld=field.filter(p=>!keep.has(p.dispatch));
@@ -440,7 +469,18 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       dispatches.splice(0,dispatches.length,...dispatches.filter(d=>keep.has(d)));
     }
   }
-  let finalists=[...plansByFit.values()].flat(),pilot=[];
+  let finalists=[],pilot=[];
+  if(competitive){
+    const seenHulls=new Set();
+    for(const plans of plansByFit.values()){
+      const hull=hullKey(plans[0].row.scheme);
+      for(const p of plans){
+        if(!seenHulls.has(hull)||competitive.has(p.dispatch))finalists.push(p);
+        else deferred.push(p);
+      }
+      seenHulls.add(hull);
+    }
+  }else finalists=[...plansByFit.values()].flat();
   // Keep the original and the strongest challenger of each kind. A second
   // independent set of seeds resolves close outfits without repeating every
   // pilot simulation on every possible ship and every map.
@@ -517,8 +557,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   // Compare only identical hulls and loadouts on the same pilot seeds.
   // Retain every shortlisted fit and close dispatch. Unmeasured siblings
   // still get their full trial. Restore deferred plans on the winning fit.
-  const deferred=[];
-  if(screen64&&pilot.length&&pilot.every(p=>!p.incomplete&&!p.unmatched&&p.batches===pilotBatches)){
+  if(strikeTargets&&pilot.length&&pilot.every(p=>!p.incomplete&&!p.unmatched&&p.batches===pilotBatches)){
     const leaders=new Map();
     for(const plan of pilot)if(!leaders.has(plan.row))leaders.set(plan.row,plan);
     finalists=finalists.filter(plan=>{
@@ -602,7 +641,12 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       else if(land.validatePlan(store,{area:row.route.area,scheme:row.scheme,bases:dispatch.bases}).valid)
         trials.push({name,row,basis,report,dispatch,wins:0,arrivals:0,batches:0});
     }
-    const reviewed=yield* measure(trials,batches,'boss-final');
+    let review=trials;
+    if(competitive&&compareOrder&&trials.length>12){
+      yield* measure(trials.filter(p=>p.batches<pilotBatches),pilotBatches,'boss-pilot');
+      review=squadronFinalists(best,trials,pilotBatches);
+    }
+    const reviewed=yield* measure(review,batches,'boss-final');
     const valid=reviewed.filter(p=>!p.unmatched&&!p.incomplete);
     completed.push(...valid);
     const registered=plansByFit.get(fitKey(row.scheme));

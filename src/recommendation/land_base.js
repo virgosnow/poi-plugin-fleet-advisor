@@ -4,6 +4,7 @@ const routeData=require('../shared/route_data');
 // Radius and combat calculations are delegated to the shared base evaluator.
 const {maps}=require('../../data/sortie/land_base/maps.json');
 const land=require('../domain/combat/land_base');
+const jets=require('../domain/combat/jet_aviation');
 const enemy=require('../domain/combat/enemy_land_air');
 const {encounterStage}=require('../domain/combat/encounter_stage');
 const {routeAirReference}=require('../domain/routes/route_air');
@@ -55,27 +56,51 @@ function sourceBases(store,area){
       }))
     }));
 }
+// Keep all observed owners to detect duplicate claims. Cache only within a
+// single immutable search, never across live previews or equipment changes.
+function observedAirbases(store){
+  return snapshotMemo(store,'base.observedAirbases',null,()=>{
+    const observedBases=new Map(),observedItems=new Map(),relocating=new Set((store?.info?.airbaseRelocations||[]).map(row=>Number(row.itemId)));
+    for(const b of store?.info?.airbase||[]){
+      const areaId=Number(b.api_area_id),rid=Number(b.api_rid),key=`${areaId}:${rid}`;
+      const group=observedBases.get(key)||[];group.push(b);observedBases.set(key,group);
+      for(const s of b.api_plane_info||[])if(validId(s?.api_slotid)){
+        const id=Number(s.api_slotid),sources=observedItems.get(id)||[];
+        sources.push({areaId,rid,slotId:Number(s.api_squadron_id),slot:s});observedItems.set(id,sources);
+      }
+    }
+    return {observedBases,observedItems,relocating};
+  });
+}
+function availableAircraft(store){
+  return snapshotMemo(store,'base.availableAircraft',null,()=>{
+    const {observedItems,relocating}=observedAirbases(store),shipItems=observedShipItems(store);
+    const masters=store?.const?.$equips||{},rows=[];
+    for(const [key,item] of Object.entries(store?.info?.equips||{})){
+      const itemId=Number(key),masterId=Number(item?.api_slotitem_id),master=masters[masterId];
+      if(!validId(itemId)||!eligiblePlane(master)||shipItems.has(itemId)||relocating.has(itemId))continue;
+      const sources=observedItems.get(itemId);
+      if(sources?.length>1)continue;
+      rows.push({itemId,masterId,master,item,old:sources?.[0]});
+    }
+    return rows.sort((a,b)=>a.itemId-b.itemId);
+  });
+}
 // Stock and the specified base's observed equipment are the only safe donors.
 // Equipment on ships, elsewhere in the base group, or reserved in the draft is
 // not silently borrowed. A transferred/not-ready current slot is not a donor.
 function inventory(store,{area,bases,scheme,baseRid}={}){
   const map=mapFor(area);if(!map)return [];
-  const items=store?.info?.equips||{},masters=store?.const?.$equips||{},shipItems=new Set();
-  const relocating=new Set((store?.info?.airbaseRelocations||[]).map(row=>Number(row.itemId)));
-  for(const ship of Object.values(store?.info?.ships||{}))for(const id of [...(ship?.api_slot||[]),ship?.api_slot_ex])if(validId(id))shipItems.add(Number(id));
-  for(const ship of scheme?.ships||[])for(const id of [...(ship?.slots||[]),ship?.ex])if(validId(id))shipItems.add(Number(id));
-  const original=new Map();
-  for(const base of store?.info?.airbase||[])for(const slot of base?.api_plane_info||[])if(validId(slot?.api_slotid))
-    original.set(Number(slot.api_slotid),{areaId:Number(base.api_area_id),rid:Number(base.api_rid),slotId:Number(slot.api_squadron_id),slot});
+  const reservedByFleet=plannedShipItems(scheme);
   const reserved=new Map();
   for(const base of bases||[])for(const slot of base?.slots||[])if(validId(slot?.itemId)){
     const id=Number(slot.itemId),claims=reserved.get(id)||[];
     claims.push({areaId:Number(base.areaId),rid:Number(base.rid),slotId:Number(slot.slotId),withinBase:!!(slot.planned&&slot.withinBase)});reserved.set(id,claims);
   }
   const out=[];
-  for(const [key,item] of Object.entries(items)){
-    const itemId=Number(key),masterId=Number(item?.api_slotitem_id),master=masters[masterId],old=original.get(itemId),draft=reserved.get(itemId);
-    if(!validId(itemId)||!eligiblePlane(master)||shipItems.has(itemId)||relocating.has(itemId))continue;
+  for(const {itemId,masterId,master,item,old} of availableAircraft(store)){
+    if(reservedByFleet.has(itemId))continue;
+    const draft=reserved.get(itemId);
     // Until mapinfo has identified all bases an apparently free item might
     // belong to an unsynchronized base. Never present it as warehouse stock.
     if(!old&&(store?.airbaseSync?.complete!==true||store?.airbaseSync?.relocationsComplete===false))continue;
@@ -87,7 +112,7 @@ function inventory(store,{area,bases,scheme,baseRid}={}){
     out.push({itemId,masterId,master,item,source:old?'base':'stock',areaId:old?.areaId??null,rid:old?.rid??null,slotId:old?.slotId??null,
       count:old?.slot?.api_count??null,maxCount:old?.slot?.api_max_count??null,state:old?.slot?.api_state??null});
   }
-  return out.sort((a,b)=>a.itemId-b.itemId);
+  return out;
 }
 const sortieKinds=new Set(['battle','asw','aerialRaid','aerialCombat']);
 // The largest ordinary fleet value need not be the largest base-air value:
@@ -138,6 +163,7 @@ function nodesFor(area,routeNodes,store){
       });
     });
     return {id,index,area,radius,kind:data.kind,boss,enemyAir,baseEnemyAir,defenses,
+      jetAssault:jets.steelAvailable(store)>0&&jets.applicable(data)===true,
       ...(area==='6-5'&&data.kind==='battle'&&noSubmarines&&positive(baseEnemyAir)&&defenses.length?{
         strike:{combined:patterns.every(p=>p.escortFleet?.enemyShips?.length),profiles:data.antiAir?.profiles}
       }:{}),
@@ -172,9 +198,13 @@ function itemScore(row,target){
   const asw=Math.max(0,Number(m.api_tais)||0),attack=attackScore(row,target,1,target.strike?row.maxCount:undefined);
   // Escort and scout slots have their own beam lanes. AA only breaks ties
   // between similar attackers here; complete strikes are scored after losses.
-  if(target.strike&&attack>0)return attack+aa*.01;
+  // Share one preliminary strike over two concentrated ordinary waves.
+  // Full combat resolves actual losses, split targets and the steel budget.
+  const assault=t===57&&target.jetAssault&&jets.baseSpec(row.item?.api_slotitem_id,t)?
+    (jets.jetPower(Number(m.api_baku),row.maxCount??18)||0)*.2:0;
+  if(target.strike&&attack>0)return attack+assault+aa*.01;
   const mixed=target.mixedAsw&&ASW_TYPES.has(t)&&asw>=7?asw*1.5:0;
-  return attack+mixed+aa*2.5+(t===49?6:0)+(row.source==='base'?0.01:0);
+  return attack+assault+mixed+aa*2.5+(t===49?6:0)+(row.source==='base'?0.01:0);
 }
 const emptySlot=(slot,index)=>({slotId:Number(slot?.slotId??index+1),itemId:0,count:0,maxCount:slot?.maxCount??null,locked:!!slot?.locked,
   ...(validId(slot?.itemId)||slot?.planned?{planned:true}:{})});
@@ -199,11 +229,11 @@ function strikeScore(reading,target){
   for(const slot of reading.slots){
     if(!surfaceAttack(slot,target))continue;
     attacks++;
-    const key=`${state}:${slot.count}`,attackKey=`${key}:${slot.masterId}:${slot.stars}:${recon}`;
+    const key=`${state}:${slot.count}:${slot.jet?slot.masterId:''}`,attackKey=`${key}:${slot.masterId}:${slot.stars}:${recon}`;
     let damage=cache.damage.get(attackKey);
     if(damage===undefined){
       let counts=cache.counts.get(key);
-      if(!counts){counts=enemy.attackSurvivors(slot.count,state,strike.profiles);cache.counts.set(key,counts);}
+      if(!counts){counts=enemy.attackSurvivors(slot.count,state,strike.profiles,slot.jet);cache.counts.set(key,counts);}
       damage=0;
       for(const [count,weight] of counts){
         if(!count)continue;
@@ -211,6 +241,12 @@ function strikeScore(reading,target){
         let effective=0;
         for(const foe of defenses)effective+=Math.min(foe.hp,Math.max(0,power-foe.armor));
         damage+=weight*effective/defenses.length;
+      }
+      if(slot.jet&&target.jetAssault){
+        for(const [count,weight] of enemy.attackSurvivors(slot.count,'supremacy',strike.profiles,slot.jet)){
+          const power=jets.jetPower(slot.fire,count)||0;
+          for(const foe of defenses)damage+=.5*weight*Math.min(foe.hp,Math.max(0,power-foe.armor))/defenses.length;
+        }
       }
       cache.damage.set(attackKey,damage);
     }
@@ -227,7 +263,7 @@ function strikeScore(reading,target){
 const controlBonus={supremacy:120,superiority:80,parity:45};
 function scoreReading(store,reading,target){
   const air=reading.airPower?.min;
-  if(!positive(reading.range)||reading.range<target.radius||!positive(air))return null;
+  if(!positive(reading.range)||!positive(air)||reading.range<land.requiredRadius(target.area,target.id,reading.slots,target.radius))return null;
   if(target.strike)return strikeScore(reading,target);
   let attack=0,asw=0,useful=false;const recon=land.reconAttackMultiplier(reading.slots);
   for(const slot of reading.slots){
@@ -328,6 +364,7 @@ function shortlist(rows,target,oldIds,score=itemScore){
   // aircraft able to reach Boss. Keep independent long-range attack/escort
   // candidates before allowing short-range + reconnaissance combinations.
   add(original,4);
+  if(target.kind!=='asw')add(attackers.filter(row=>typeOf(row.master)===57&&jets.baseSpec(row.masterId,57)),4);
   add(attackers.filter(row=>distance(row)>=target.radius),8);
   add(escorts.filter(row=>distance(row)>=target.radius),8);
   add(asw.filter(row=>distance(row)>=target.radius),5);
@@ -368,17 +405,21 @@ function fitSquadron(store,base,target,available,lockedSlots,requiredTargets,sha
   const oldIds=new Set(input.map(s=>Number(s.itemId)).filter(validId)),targets=[target,...requiredTargets],
     pool=[...new Map(targets.flatMap(node=>shortlist(available,node,oldIds,score)).map(row=>[row.itemId,row])).values()];
   const bestScore=new Map(pool.map(row=>[row.itemId,Math.max(...targets.map(node=>score(row,node)))]));
-  const categories=new Map();
+  const categories=new Map(),needed=Math.max(...targets.map(node=>node.radius));
   for(const id of new Set([...oldIds,...pool.map(row=>row.itemId)])){
     const item=store?.info?.equips?.[id],master=store?.const?.$equips?.[item?.api_slotitem_id],type=typeOf(master);
     const attack=!!master&&attackScore({master,item},target)>0;
-    categories.set(id,{fighter:[6,45,48,56].includes(type),recon:RECON_TYPES.has(type),asw:ASW_TYPES.has(type)&&Number(master?.api_tais)>=7,
+    // A range exemption can make a short-range strike self-sufficient.
+    // Keep it out of the recon-dependent lane, including on split sorties.
+    const required=Math.max(...targets.map(node=>land.requiredRadius(node.area,node.id,
+      [{masterId:item?.api_slotitem_id,count:1}],node.radius)));
+    categories.set(id,{required,fighter:[6,45,48,56].includes(type),recon:RECON_TYPES.has(type),asw:ASW_TYPES.has(type)&&Number(master?.api_tais)>=7,
       landAsw:[47,53].includes(type)&&Number(master?.api_tais)>=7,
-      attack,landAttack:attack&&[47,53].includes(type),distance:Number(master?.api_distance)});
+      attack,jet:type===57,landAttack:attack&&[47,53].includes(type),distance:Number(master?.api_distance)});
   }
   const requirements=shape&&Object.entries(shape);
   const countsFor=slots=>{
-    const counts={fighter:0,recon:0,attack:0,landAttack:0,asw:0,landAsw:0};
+    const counts={fighter:0,recon:0,attack:0,landAttack:0,asw:0,landAsw:0,jet:0};
     for(const slot of slots){const c=categories.get(Number(slot.itemId));if(c)for(const key of Object.keys(counts))if(c[key])counts[key]++;}
     return counts;
   };
@@ -406,17 +447,21 @@ function fitSquadron(store,base,target,available,lockedSlots,requiredTargets,sha
     next.sort((a,b)=>b.rough-a.rough);
     // Preserve materially different fighter/recon/ASW structures; retaining
     // only the highest attack totals would prune every useful escort fighter.
-    const direct=new Map(),extended=new Map(),needed=Math.max(...targets.map(node=>node.radius));
+    const direct=new Map(),extended=new Map();
     for(const beam of next){
-      let fighters=0,recon=0,asw=0,landAsw=0,attack=0,landAttack=0,directRange=true;
+      let fighters=0,recon=0,asw=0,landAsw=0,attack=0,landAttack=0,jetCount=0,required=needed,distance=Infinity;
       for(const slot of beam.slots){const category=categories.get(Number(slot.itemId));
         if(category?.fighter)fighters++;if(category?.recon)recon++;if(category?.asw)asw++;if(category?.attack)attack++;
         if(category?.landAsw)landAsw++;if(category?.landAttack)landAttack++;
-        if(category&&(!Number.isFinite(category.distance)||category.distance<needed))directRange=false;}
+        if(category?.jet)jetCount++;
+        if(category){
+          distance=Math.min(distance,category.distance);
+          required=Math.min(required,category.required);
+        }}
       // Reserve half the beam for aircraft that can reach without extension.
       // Otherwise dozens of stronger short-range interceptors crowd out every
       // feasible Boss combination before range is checked.
-      const lane=directRange?direct:extended,key=`${fighters}:${recon}:${asw}:${attack}:${landAsw}:${landAttack}`;
+      const lane=distance>=required?direct:extended,key=`${fighters}:${recon}:${asw}:${attack}:${landAsw}:${landAttack}:${jetCount}`;
       let group=lane.get(key);if(!group){group={rows:[],seen:new Set()};lane.set(key,group);}
       // Slot permutations of the same aircraft should not occupy all four
       // places for a composition before scouts or other aircraft can compete.
@@ -514,19 +559,10 @@ function validatePlan(store,{area,bases,scheme}={}){
   if(!scheme||!Array.isArray(scheme.ships))issues.push('舰队编成资料不足');
   if(!Array.isArray(store?.info?.airbase))issues.push('基地航空队资料尚未完整同步');
   if(!store?.info?.equips||!store?.const?.$equips||!store?.info?.ships)issues.push('装备或舰娘资料尚未完整同步');
-  const owned=store?.info?.equips||{},masters=store?.const?.$equips||{},ships=store?.info?.ships||{};
-  const occupiedShips=new Set();
-  for(const ship of Object.values(ships))for(const id of [...(ship?.api_slot||[]),ship?.api_slot_ex])if(validId(id))occupiedShips.add(Number(id));
-  for(const ship of scheme?.ships||[])for(const id of [...(ship?.slots||[]),ship?.ex])if(validId(id))occupiedShips.add(Number(id));
-  const observedBases=new Map(),observedItems=new Map(),relocating=new Set((store?.info?.airbaseRelocations||[]).map(row=>Number(row.itemId)));
-  for(const b of store?.info?.airbase||[]){
-    const areaId=Number(b.api_area_id),rid=Number(b.api_rid),key=`${areaId}:${rid}`;
-    const group=observedBases.get(key)||[];group.push(b);observedBases.set(key,group);
-    for(const s of b.api_plane_info||[])if(validId(s?.api_slotid)){
-      const id=Number(s.api_slotid),sources=observedItems.get(id)||[];
-      sources.push({areaId,rid,slotId:Number(s.api_squadron_id),slot:s});observedItems.set(id,sources);
-    }
-  }
+  const owned=store?.info?.equips||{},masters=store?.const?.$equips||{};
+  const observedEquipment=observedShipItems(store);
+  const occupiedShips=plannedShipItems(scheme);
+  const {observedBases,observedItems,relocating}=observedAirbases(store);
   const crossCounts=new Map();
   for(const base of bases)for(const slot of Array.isArray(base?.slots)?base.slots:[]){
     const source=(observedItems.get(Number(slot?.itemId))||[])[0];
@@ -582,7 +618,7 @@ function validatePlan(store,{area,bases,scheme}={}){
       if(!item||!master){issues.push(`${prefix}装备实例或机型资料不足`);continue;}
       if(!eligiblePlane(master)){issues.push(`${prefix}不是可用飞机类型`);continue;}
       if(relocating.has(instanceId))issues.push(`${prefix}飞机转场中`);
-      if(occupiedShips.has(instanceId))issues.push(`${prefix}装备被舰队占用`);
+      if(observedEquipment.has(instanceId)||occupiedShips.has(instanceId))issues.push(`${prefix}装备被舰队占用`);
       if(!sources.length&&store?.airbaseSync?.complete!==true)issues.push(`${prefix}装备归属尚未完整同步`);
       if(sources.length>1)issues.push(`${prefix}当前基地装备归属存在冲突`);
       if(sources.some(source=>source.areaId!==areaId))issues.push(`${prefix}装备由其他海域基地占用`);
@@ -605,7 +641,7 @@ function validatePlan(store,{area,bases,scheme}={}){
     if(targetNodes.length){
       const reading=land.inspectSquadron(store,base);
       if(reading.range===null||reading.airPower===null)issues.push(`${name}航程或制空资料待确认`);
-      for(const target of targetNodes){const radius=land.nodeRadius(area,target);
+      for(const target of targetNodes){const radius=land.requiredRadius(area,target,reading.slots);
         if(radius===null)issues.push(`${name}的 ${target} 点航程资料待确认`);
         else if(reading.range!==null&&reading.range<radius)issues.push(`${name}无法抵达 ${target} 点`);
         // Validation runs for every fit. Only the node kind and range are
@@ -618,12 +654,22 @@ function validatePlan(store,{area,bases,scheme}={}){
   if(dispatched>map.maxSortieSquadrons)issues.push(`指定 ${dispatched} 队出击，超过海域上限 ${map.maxSortieSquadrons} 队`);
   const uniqueIssues=unique(issues);return {valid:uniqueIssues.length===0,issues:uniqueIssues};
 }
+// Reuse only the observed inventory inside an immutable recommendation job.
+// Every proposed fleet still has its own reservations, including extra slots.
+function observedShipItems(store){
+  return snapshotMemo(store,'base.observedShipItems',null,()=>new Set(
+    Object.values(store?.info?.ships||{}).flatMap(s=>[...(s?.api_slot||[]),s?.api_slot_ex]).map(Number).filter(validId)));
+}
+function plannedShipItems(scheme){
+  const items=new Set();
+  for(const ship of scheme?.ships||[])for(const id of [...(ship?.slots||[]),ship?.ex])if(validId(id))items.add(Number(id));
+  return items;
+}
 function recommendLandBases(store,args={}){
   if(!hasEquipmentIndexCache(store))return buildLandBases(store,args);
   // The fleet affects this equipment search only by occupying eligible planes.
   // Planes already observed on any ship are unavailable to every candidate.
-  const occupied=snapshotMemo(store,'base.observedShipItems',null,()=>new Set(
-    Object.values(store.info?.ships||{}).flatMap(s=>[...(s?.api_slot||[]),s?.api_slot_ex]).map(Number)));
+  const occupied=observedShipItems(store);
   const extra=new Set();
   for(const ship of args.scheme?.ships||[])for(const id of [...(ship.slots||[]),ship.ex].map(Number)){
     const master=store.const?.$equips?.[store.info?.equips?.[id]?.api_slotitem_id];
@@ -819,6 +865,17 @@ function aircraftAlternatives(store,{area,routeNodes,bases,scheme,screen=false}=
     const available=inventory(store,{area,bases,scheme,baseRid:base.rid});
     const evaluationCache=new Map();
     const shapes=[null,...strikeShapes];
+    // Include a mixed strike even when the unconstrained winner is all
+    // land bombers. Keep the original shapes as independent competitors.
+    const bombers=available.filter(r=>typeOf(r.master)===57&&jets.baseSpec(r.masterId,57));
+    if(bombers.length){
+      const variants=[{jet:1,landAttack:3,attack:4}];
+      if(bombers.length>1)variants.push({jet:2,landAttack:2,attack:4});
+      if(available.some(r=>RECON_TYPES.has(typeOf(r.master)))&&bombers.some(row=>targets.some(node=>
+        Number(row.master.api_distance)<land.requiredRadius(node.area,node.id,[{masterId:row.masterId,count:1}],node.radius))))
+        variants.push({jet:1,landAttack:2,attack:3,recon:1});
+      shapes.splice(1,0,...variants);
+    }
     if(targets.some(node=>node.mixedAsw))shapes.push(
       {landAttack:2,attack:2,asw:2,landAsw:2,fighter:0,recon:0},{landAttack:3,attack:3,asw:1,fighter:0,recon:0},
       {landAttack:2,attack:2,asw:1,fighter:1,recon:0},{landAttack:2,attack:2,asw:1,fighter:0,recon:1});
@@ -837,9 +894,10 @@ function aircraftAlternatives(store,{area,routeNodes,bases,scheme,screen=false}=
       // Keep both escorted and unescorted strikes in the small combat screen.
       // Deduplicate before filling the spare place with the next best score.
       if(shortlist&&targets.every(node=>node.strike)){
-        const escorted=entry.reading.slots.some(slot=>[6,45,48,56].includes(slot.type));
-        if(profiles.has(escorted)||!entry.reading.slots.some(slot=>surfaceAttack(slot,targets[0]))){reserve.push(candidate);continue;}
-        profiles.add(escorted);
+        const profile=entry.reading.slots.some(slot=>slot.type===57)?'jet':
+          entry.reading.slots.some(slot=>[6,45,48,56].includes(slot.type))?'escort':'strike';
+        if(profiles.has(profile)||!entry.reading.slots.some(slot=>surfaceAttack(slot,targets[0]))){reserve.push(candidate);continue;}
+        profiles.add(profile);
       }
       rows.push(candidate);
       if(shortlist&&rows.length===3)break;
@@ -849,6 +907,9 @@ function aircraftAlternatives(store,{area,routeNodes,bases,scheme,screen=false}=
   }
   const result=[];
   for(let i=0;i<10;i++)for(const rows of perBase)if(rows[i])result.push(rows[i]);
+  return addExchanges(store,{area,bases,scheme,active,byId},result);
+}
+function addExchanges(store,{area,bases,scheme,active,byId},result){
   // Compare a bounded number of reciprocal occupied-slot swaps across the
   // same world's squadrons. Preserve held slots and never infer a move to an
   // empty slot. The actual game state must still match both instances.
@@ -917,8 +978,7 @@ function aircraftAlternatives(store,{area,routeNodes,bases,scheme,screen=false}=
   return result;
 }
 // On one-squadron maps, explore several reciprocal exchanges from the
-// observed sortie team. Keep every intermediate fit as an economy candidate;
-// all variants still face the same fleet-specific combat comparison.
+// observed sortie team. Keep intermediate fits for stock refits and economy.
 function concentratedExistingAircraft(store,{area,routeNodes,bases,scheme}={}){
   const map=mapFor(area),active=bases?.filter(base=>base.targets?.some(Boolean));
   if(map?.maxSortieSquadrons!==1||active?.length!==1||!Array.isArray(routeNodes))return [];
@@ -927,16 +987,23 @@ function concentratedExistingAircraft(store,{area,routeNodes,bases,scheme}={}){
   if(!observed||observed.mode!==1||bases.some(base=>base.slots?.some(slot=>slot.planned&&!slot.withinBase)))return [];
   const originalIds=new Set(actual.flatMap(base=>base.slots.map(slot=>Number(slot.itemId)).filter(Boolean)));
   if(bases.some(base=>base.slots?.some(slot=>slot.itemId&&!originalIds.has(Number(slot.itemId)))))return [];
-  const nodes=nodesFor(area,routeNodes,store),targetIds=unique(sortie.targets.filter(Boolean));
-  const [target,...required]=targetIds.map(id=>nodes.find(node=>node.id===id));
+  const byId=new Map(nodesFor(area,routeNodes,store).map(n=>[n.id,n]));
+  const [target,...required]=unique(sortie.targets.filter(Boolean)).map(id=>byId.get(id));
   if(!target||required.some(node=>!node))return [];
   const resupply=require('./land_base_economy').resupplyReference;
   const signature=plan=>JSON.stringify(plan.map(base=>base.slots.map(slot=>slot.itemId)));
   const seen=new Set([signature(bases)]),result=[];let beam=[bases];
+  const exchangesOnly=sortie.slots?.length===4&&sortie.slots.every(s=>validId(s.itemId))&&
+    !bases.some(b=>b.modeLocked||b.targetsLocked||b.slots?.some(s=>s.locked));
   for(let depth=0;depth<4&&beam.length;depth++){
     const next=[];
     for(const current of beam){
-      for(const candidate of aircraftAlternatives(store,{area,routeNodes,bases:current,scheme,screen:true})){
+      // This beam only exchanges installed planes. Stock fits are computed
+      // separately on the original and on the leading intermediate swaps.
+      const candidates=exchangesOnly?
+        addExchanges(store,{area,bases:current,scheme,active:current.filter(b=>b.targets?.some(Boolean)),byId},[]):
+        aircraftAlternatives(store,{area,routeNodes,bases:current,scheme,screen:true});
+      for(const candidate of candidates){
         if(candidate.some(base=>base.slots.some(slot=>slot.planned&&!slot.withinBase||
           slot.itemId&&!originalIds.has(Number(slot.itemId)))))continue;
         const key=signature(candidate);if(seen.has(key))continue;seen.add(key);
@@ -950,6 +1017,43 @@ function concentratedExistingAircraft(store,{area,routeNodes,bases,scheme}={}){
     beam=next.slice(0,2).map(row=>row.bases);result.push(...beam);
   }
   return result;
+}
+// Choose the search by its objective. A support wave is a separate candidate
+// and must not disable screening for all strikes on the main target.
+function strikeTarget(node){
+  return node?.kind==='battle'&&node.noSubmarines&&!node.mixedAsw;
+}
+function singleStrikeTargets(store,area,routeNodes,destination,dispatches){
+  const map=mapFor(area);
+  if(map?.maxSortieSquadrons!==1||map.baseRaid?.possible!==false)return null;
+  if(!dispatches.every(d=>d.bases.filter(b=>b.mode===1&&b.targets?.some(Boolean)).length===1))return null;
+  const targets=new Map(nodesFor(area,routeNodes,store).filter(strikeTarget).map(n=>[n.id,n]));
+  return targets.has(destination)?targets:null;
+}
+// Never let a stock refit crowd out a reciprocal swap or the observed team.
+function screenSingleSquadron(store,nodes,dispatches){
+  const kept=new Set([dispatches[0]]),groups=new Map();
+  for(const dispatch of dispatches){
+    const base=dispatch.bases.find(b=>b.mode===1&&b.targets?.some(Boolean)),waves=base.targets.map(id=>nodes.get(id));
+    // Mixed, ASW, raid and unresolved waves retain their full range of fits.
+    if(waves.length!==2||waves.some(n=>!n)||!base.slots.some(s=>s.planned)){
+      kept.add(dispatch);continue;
+    }
+    const reading=land.inspectSquadron(store,base);
+    const scores=waves.map(n=>scoreReading(store,reading,n)?.score);
+    if(!scores.every(Number.isFinite)){kept.add(dispatch);continue;}
+    const types=reading.slots.map(s=>s.type).sort((a,b)=>a-b);
+    const stock=base.slots.some(s=>s.planned&&!s.withinBase);
+    const air=waves.map(n=>n.baseEnemyAir>0?land.stateFor(reading.airPower.min,n.baseEnemyAir):null);
+    const key=JSON.stringify([base.targets,types,stock,air]);
+    if(!groups.has(key))groups.set(key,[]);
+    const group=groups.get(key);
+    group.push({dispatch,score:scores[0]+scores[1]});
+    group.sort((a,b)=>b.score-a.score);
+    if(group.length>3)group.pop();
+  }
+  for(const group of groups.values())for(const entry of group)kept.add(entry.dispatch);
+  return dispatches.filter(d=>kept.has(d));
 }
 function existingAircraftCandidates(store,args={}){
   const {area,routeNodes,bases,scheme}=args,map=mapFor(area);
@@ -1047,4 +1151,5 @@ function prioritizeTargets(store,{area,routeNodes,bases,scheme,diagnostics}={}){
   return {bases:changed?next:bases,changed,warnings,alternatives};
 }
 module.exports={mapFor,eligiblePlane,planeCapacity,inventory,sourceBases,planSortieModes,nodesFor,improveSurfacePatrols,nodeRadius:land.nodeRadius,
-  inspectSquadron:land.inspectSquadron,validatePlan,recommendLandBases,draftSlot,aircraftAlternatives,concentratedExistingAircraft,existingAircraftCandidates,prioritizeTargets};
+  inspectSquadron:land.inspectSquadron,validatePlan,recommendLandBases,draftSlot,aircraftAlternatives,concentratedExistingAircraft,existingAircraftCandidates,
+  singleStrikeTargets,screenSingleSquadron,prioritizeTargets};

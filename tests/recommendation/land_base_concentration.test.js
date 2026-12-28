@@ -4,6 +4,84 @@ const assert=require('node:assert/strict');
 const fixture=require('../helpers/land_base_economy_fixture');
 const land=require('../../src/recommendation/land_base');
 const economy=require('../../src/recommendation/land_base_economy');
+const {withEquipmentIndexCache}=require('../../src/domain/fleet/equipment_planner');
+
+test('6-4 keeps ordered target pairs, the original plan, unchanged aircraft and strong alternatives',()=>{
+  const {store,bases}=fixture();
+  function dispatch(id,targets){
+    const plan=structuredClone(bases),master=5000+id;
+    plan[1].targets=targets;
+    store.const.$equips[master]={...store.const.$equips[169],api_id:master,api_baku:id};
+    store.info.equips[master]={api_id:master,api_slotitem_id:master,api_level:0,api_alv:0};
+    plan[1].slots[0].itemId=master;
+    return {bases:plan};
+  }
+  const strike=[1,2,3,4,5,6,7].map(i=>dispatch(i,['N','N']));
+  const forward=dispatch(8,['C','N']),concentrated=dispatch(9,['C','C']);
+  const existing={bases:economy.existingDispatches(store,'6-4',bases)[0]};
+  const field=[...strike,forward,concentrated,existing],before=structuredClone(field);
+  const nodes=land.singleStrikeTargets(store,'6-4',['C','N'],'N',field);
+  const kept=land.screenSingleSquadron(store,nodes,field);
+  assert.deepEqual(kept,[strike[0],...strike.slice(-3),forward,concentrated,existing]);
+  assert.deepEqual(field,before);
+  assert(kept.every(d=>land.validatePlan(store,{area:'6-4',scheme:{ships:[]},bases:d.bases}).valid));
+  forward.bases[0].mode=1;forward.bases[0].targets=['C','C'];
+  assert.equal(land.singleStrikeTargets(store,'6-4',['C','N'],'N',field),null);
+});
+
+test('strike screening follows actual wave types and squadron constraints regardless of map id',()=>{
+  const {store}=fixture();
+  const targets=(area,...waves)=>land.singleStrikeTargets(store,area,waves,waves.at(-1),[{bases:[{mode:1,targets:waves}]}]);
+  assert(targets('7-4','H','H'));
+  assert.equal(targets('7-4','H','P'),null,'mixed surface and submarine targets');
+  const support=targets('6-4','M','N');
+  assert(support.has('N')&&!support.has('M'),'ASW support does not disable screening at the objective');
+  const variants=Array.from({length:6},()=>({bases:[{mode:1,targets:['M','N'],slots:[{planned:true}]}]}));
+  assert.deepEqual(land.screenSingleSquadron(store,support,variants),variants,'support plans bypass strike grouping');
+  assert.equal(targets('6-4','N','M'),null,'ASW objective');
+  assert.equal(targets('6-4','C','?'),null,'unknown wave');
+  assert.equal(targets('6-5','M','M'),null,'two teams and base raids');
+});
+
+test('observed plane indexes never retain draft claims or survive a snapshot',()=>{
+  const {store,bases}=fixture();
+  const valid=ships=>land.validatePlan(store,{area:'6-4',bases,scheme:{ships}}).valid;
+  withEquipmentIndexCache(store,()=>{
+    assert(valid([]));
+    assert(!valid([{slots:[11]}]));
+    assert(!valid([{slots:[],ex:12}]));
+    assert(valid([]));
+  });
+  store.info.ships[1].api_slot_ex=11;
+  assert(!valid([]));
+  withEquipmentIndexCache(store,()=>assert(!valid([])));
+  store.info.ships[1].api_slot_ex=-1;
+  assert(valid([]));
+});
+
+test('shared aircraft inventory respects each base, draft, fleet and live relocation',()=>{
+  const {store,bases}=fixture();
+  const ids=(area,baseRid,args={})=>land.inventory(store,{area,baseRid,...args}).map(row=>row.itemId);
+  withEquipmentIndexCache(store,()=>{
+    assert(ids('6-5',1).includes(1));
+    assert(!ids('6-4',2).includes(1));
+    assert(!ids('7-4',1).includes(1));
+    assert(ids('7-4',1).includes(11));
+    assert(!ids('6-5',1,{bases}).includes(11));
+    assert(!ids('6-5',1,{scheme:{ships:[{ex:11}]}}).includes(11));
+    assert(ids('6-5',1).includes(11));
+  });
+  store.info.airbaseRelocations=[{itemId:11}];
+  assert(!ids('6-5',1).includes(11));
+  withEquipmentIndexCache(store,()=>assert(!ids('7-4',1).includes(11)));
+  store.info.airbaseRelocations=[];
+  store.info.airbase[1].api_plane_info[0].api_slotid=1;
+  withEquipmentIndexCache(store,()=>{
+    assert(!ids('6-5',2).includes(1),'ambiguous owners cannot supply aircraft');
+    assert(!land.validatePlan(store,{area:'6-4',scheme:{ships:[]},bases:land.sourceBases(store,'6-4')
+      .map((b,i)=>i?b:{...b,targets:['N','N']})}).valid);
+  });
+});
 
 function setup(){
   const f=fixture();

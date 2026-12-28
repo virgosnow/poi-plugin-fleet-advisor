@@ -527,6 +527,10 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       const enemyReference=reference.nodes.find(row=>row.id===node.id);
       inputs.base=landBase.prepare(store,landBases,{area:profile.area,nodeId:node.id,nodeKind:node.kind,
         enemyAirPower:enemyReference?.enemyAirPower??enemyReference?.upperBound});
+      if(inputs.base.jetSteel&&Number.isFinite(step?.jetAssault?.baseBudget)){
+        for(const wave of inputs.base.waves)if(wave.steel>0)wave.steel=Math.min(wave.steel,step.jetAssault.baseBudget);
+        preflightAssumptions.add('舰载与基地喷气机共用钢材，舰载强袭按先预留基地出发架数钢耗估算');
+      }
     }
     const base=inputs.base;
     if(base.status==='unknown')return fail(base.reasons.join('；')||'基地航空队资料不足');

@@ -1,5 +1,6 @@
 'use strict';
-// Shared ship-borne jet facts, not land-base/support or enemy-jet simulation.
+// Aircraft rules shared by fleet and base aviation. A base-only aircraft
+// must never unlock a carrier attack or a carrier cut-in.
 // wikiwiki.jp/kancolle/噴式景雲改#JetAssault / #eaec51fd
 // wikiwiki.jp/kancolle/航空戦#Airstrike / 対空砲火#avoid_AAfire
 // wikiwiki.jp/kancolle/震電改三(試製 噴式震電), checked 2026-10-26.
@@ -24,6 +25,14 @@ const spec=(masterId,type)=>{
   const row=RULES[masterId];
   return row&&TYPES[row.role]===Number(type)?row:null;
 };
+// https://wikiwiki.jp/kancolle/Ho229 and 噴式景雲改 (steel per plane).
+const ho229={role:'bomber',steel:3.36,weightedEvasion:.4,fleetEvasion:.4};
+const baseSpec=(id,type)=>Number(id)===561&&Number(type)===57?ho229:spec(id,type);
+function evasion(profile,jet){
+  if(!jet)return profile;
+  return {weighted:Math.floor(profile.weighted*jet.weightedEvasion),
+    defense:Math.floor(profile.defense*jet.fleetEvasion),combinedFactor:profile.combinedFactor};
+}
 function steelAvailable(store){
   const r=store?.info?.resources;
   const n=Array.isArray(r)?typeof r[2]==='number'?r[2]:r.find(e=>Number(e?.api_id)===3)?.api_value:
@@ -58,11 +67,11 @@ function antiAirLoss(count,node,jet){
   }
   let maximum=0;
   for(const p of aa.profiles){
-    const weighted=Math.floor(p.weighted*jet.weightedEvasion),defense=Math.floor(p.defense*jet.fleetEvasion);
+    const {weighted,defense}=evasion(p,jet);
     const proportion=weighted*p.combinedFactor/400;
     const fixed=Math.floor((weighted+defense)*p.combinedFactor*0.09375);
     maximum=Math.max(maximum,Math.floor(count*proportion)+fixed);
   }
   return maximum;
 }
-module.exports={VERSION,TYPES,PHASES,RULES,CI,isJet,spec,carrierModes,steelAvailable,steelCost,jetPower,applicable,antiAirLoss};
+module.exports={VERSION,TYPES,PHASES,RULES,CI,isJet,spec,baseSpec,evasion,carrierModes,steelAvailable,steelCost,jetPower,applicable,antiAirLoss};

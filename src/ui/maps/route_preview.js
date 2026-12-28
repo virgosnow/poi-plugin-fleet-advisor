@@ -224,6 +224,7 @@ module.exports=function routePreview(h,{Dropdown,profile,pathIndex,nodeId,onPath
   }
   const airbase=airbasePosition(profile?.area,layout);
   const hasLandBase=landBaseMaps.some(map=>map.id===profile?.area&&map.available);
+  const targetRadius=id=>airTargets.get(id)?.[0]?.base.radii?.[id]??landBaseNodeRadius(profile.area,id);
   const threat=profile.highlightPaths?.length>1?profile.threat:paths[pathIndex]?.threat||profile.threat;
   // The small workbench map is hover-only, even when the enlarged map still
   // has a selected node. Keep that selection confined to the enlarged map.
@@ -265,7 +266,7 @@ module.exports=function routePreview(h,{Dropdown,profile,pathIndex,nodeId,onPath
   const showBaseAir=hasLandBase&&selectedFormation&&!selectedFormation.noAirBattle;
   const focusedAirbases=focus?airTargets.get(focus.id)||[]:[];
   const focusOffRoute=focusedAirbases.length&&profile.highlightPaths?.length&&!active.has(focus.id);
-  const focusRadius=hasLandBase&&focus&&!focus.id.startsWith('start')?landBaseNodeRadius(profile.area,focus.id):null;
+  const focusRadius=hasLandBase&&focus&&!focus.id.startsWith('start')?targetRadius(focus.id):null;
   const enemyGrid=(ships,label)=>h('div',{className:'paa-map-enemy-group',key:label},
     label?h('small',{className:'paa-map-enemy-group-label'},t(label)):null,
     h('div',{className:'paa-map-enemy-grid'},...ships.map((enemy,k)=>
@@ -378,7 +379,7 @@ module.exports=function routePreview(h,{Dropdown,profile,pathIndex,nodeId,onPath
         start=node.id.startsWith('start'),smallStart=compact&&start&&!onRoute,smallBoss=compact&&boss&&!onRoute,
         radius=nodeRadius(node),
         symbol=smallStart?startSymbol:bossSymbol,symbolWidth=radius*2*symbol.frame.w/symbol.frame.h,
-        baseRadius=hasLandBase&&!start?landBaseNodeRadius(profile.area,node.id):null,
+        baseRadius=hasLandBase&&!start?targetRadius(node.id):null,
         radiusHint=hasLandBase&&!start?` · ${t('map.radius',{radius:baseRadius===null?t('待确认'):baseRadius})}`:'',
         strikes=airTargets.get(node.id)||[],strikeHint=strikes.length?` · ${strikes.map(({base,waves})=>t('map.baseWave',{base:localized.airbaseName(base),waves:waves.join('、')})).join('、')}${profile.highlightPaths?.length&&!onRoute?t('（不在当前路线）'):''}`:'',
         rewardHint=rewardLines(profile.area,node).join('\n'),

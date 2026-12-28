@@ -2,6 +2,9 @@
   "schemaVersion": 1,
   "retrievedOn": "2026-11-04",
   "sources": [
+    {"id":"wiki_jp_base_jets","kind":"community_wiki","url":"https://wikiwiki.jp/kancolle/噴式景雲改","snapshotSha256":null},
+    {"id":"wiki_jp_ho229","kind":"community_wiki","url":"https://wikiwiki.jp/kancolle/Ho229","snapshotSha256":null},
+    {"id":"wiki_cn_jet_order","kind":"community_wiki","url":"https://m.kcwiki.cn/wiki/喷气强袭","snapshotSha256":null},
     {"id":"wiki_jp_land_base","kind":"community_wiki","url":"https://wikiwiki.jp/kancolle/%E5%9F%BA%E5%9C%B0%E8%88%AA%E7%A9%BA%E9%9A%8A","snapshotSha256":"6ad0ad97a029a47dd8c1bf0d3d0ca92a6a777b8399ab2f7fc5db96ca9a80f1bb"},
     {"id":"wiki_en_land_base","kind":"community_wiki","url":"https://en.kancollewiki.net/Land_Base","snapshotSha256":"416dad3a875ba87ef89383e51f3ec84421615f0504008d13094beb9d3cb075cd"},
     {"id":"wiki_cn_land_base","kind":"community_wiki","url":"https://m.kcwiki.cn/wiki/%E5%9F%BA%E5%9C%B0%E8%88%AA%E7%A9%BA%E9%98%9F","snapshotSha256":"318739b8130739a2e9be6d92e278e31e13d8c75b246ce61bf76e932f2dce372c"},

@@ -5,6 +5,7 @@ const landBaseRecommendation=require('../recommendation/land_base');
 function snapshotKey(store){
   const info=store?.info||{};
   return JSON.stringify([store?.airbaseSync,info.airbase,info.airbaseRelocations,info.maps,info.equips,
+    require('../domain/combat/jet_aviation').steelAvailable(store),
     Object.values(info.ships||{}).map(ship=>[ship?.api_slot,ship?.api_slot_ex]),store?.const?.$equips]);
 }
 function argumentsKey(options){

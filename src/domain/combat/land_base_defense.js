@@ -4,7 +4,7 @@
 // land recon multiplier is 1.23 or 1.24, so retain both endpoints.
 // https://wikiwiki.jp/kancolle/基地航空隊#sccf3a4c
 // https://en.kancollewiki.net/Land_Base#Defense_Fighter-Power
-const AIR=new Set([6,7,8,9,10,11,41,45,47,48,49,53,56,59,94]);
+const AIR=new Set([6,7,8,9,10,11,41,45,47,48,49,53,56,57,59,94]);
 const CARRIER_RECON=new Set([9,94]),SEA_RECON=new Set([10,41]),LAND_RECON=new Set([49]);
 function defenseAirPower(store,base){
   const input=base?.slots??base?.api_plane_info;

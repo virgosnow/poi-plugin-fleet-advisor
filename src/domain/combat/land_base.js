@@ -6,8 +6,9 @@ const routeData=require('../../shared/route_data');
 const {maps}=require('../../../data/sortie/land_base/maps.json');
 const ranges=[[0,9],[10,24],[25,39],[40,54],[55,69],[70,84],[85,99],[100,120]];
 const fighterBonus=[0,0,2,5,9,14,14,22],bomberBonus=[0,0,1,1,1,3,3,6];
-const fighters=new Set([6,45,48,56]),airCombat=new Set([6,7,8,11,45,47,48,53,56,91]);
-const scouts=new Set([9,10,41,49,59,94]),surfaceAttack=new Set([7,8,11,47,53,91]);
+const fighters=new Set([6,45,48,56]),airCombat=new Set([6,7,8,11,45,47,48,53,56,57,91]);
+const scouts=new Set([9,10,41,49,59,94]),surfaceAttack=new Set([7,8,11,47,53,57,91]);
+const jets=require('./jet_aviation');
 const aswAttack=new Set([7,8,10,11,25,26,47,53,91]);
 const finite=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
 const critical=require('./critical_reference');
@@ -30,7 +31,7 @@ function surfacePower(slot,count,recon=1,installation=false,{combined=false,boss
   const stat=installation?(type===8?0:slot.fire):[8,47,53].includes(type)?slot.torpedo:slot.fire;
   if(!finite(stat)||!finite(count)||!count)return 0;
   const improvement=land||heavy?.7*Math.sqrt(slot.stars||0):.2*(slot.stars||0);
-  const raw=(land?.8:1)*((stat+improvement)*Math.sqrt((heavy?1:1.8)*count)+25)*recon;
+  const raw=(land?.8:type===57?jets.PHASES.ordinaryPower:1)*((stat+improvement)*Math.sqrt((heavy?1:1.8)*count)+25)*recon;
   const capped=raw>220?220+Math.sqrt(raw-220):raw;
   const proficiency=critical.plane(slot.rank).damageBonus;
   const base=Math.floor(capped)*(land?1.8:1)*(combined?1.1:1)*bossMultiplier;
@@ -77,7 +78,10 @@ function inspectSquadron(store,base){
     if(s.planned&&!s.withinBase)reasons.push('计划中的飞机需完成转场并补给后才能出击');
     if(!Number.isFinite(distance)||distance<=0)rangeUnknown=true;
     if(!Number.isInteger(rank)||rank<0||rank>7||!finite(stars)){airUnknown=true;reasons.push('基地飞机熟练度或改修资料不足');continue;}
-    if([57,58,91].includes(type)){airUnknown=true;reasons.push('基地喷气或特殊大型飞机规则待确认');continue;}
+    const jet=jets.baseSpec(item.api_slotitem_id,type);
+    if(type===91||[57,58].includes(type)&&(!jet||!finite(master.api_baku)||!finite(master.api_tyku))){
+      airUnknown=true;reasons.push('基地喷气或特殊大型飞机规则待确认');continue;
+    }
     if(!airCombat.has(type)&&!scouts.has(type)&&![25,26].includes(type)){airUnknown=true;reasons.push('基地飞机类型暂未支持');continue;}
     const aa=Number(master.api_tyku??0),intercept=type===48?Number(master.api_houk??0):0;
     if(!finite(aa)||!finite(intercept)){airUnknown=true;reasons.push('基地飞机对空或迎击资料不足');continue;}
@@ -87,7 +91,7 @@ function inspectSquadron(store,base){
     const bonus=fighters.has(type)?fighterBonus[rank]:type===11?bomberBonus[rank]:0;
     const coeff=aa+improvement+1.5*intercept;
     slots.push({itemId:id,slotId:position,count,maxCount:max==null?null:Number(max),
-      type,masterId:item.api_slotitem_id,name:master.api_name||'',distance:finite(distance)&&distance>0?distance:null,
+      type,masterId:item.api_slotitem_id,...(jet?{jet}:{}),name:master.api_name||'',distance:finite(distance)&&distance>0?distance:null,
       aa:coeff,proficiency:[bonus+Math.sqrt(ranges[rank][0]/10),bonus+Math.sqrt(ranges[rank][1]/10)],
       fire:Number(master.api_baku??0),torpedo:Number(master.api_raig??0),asw:Number(master.api_tais??0),stars,rank,
       planned:!!s.planned});
@@ -109,7 +113,8 @@ function inspectSquadron(store,base){
     Math.floor(s.aa*Math.sqrt(count(s))+s.proficiency[side]):0),0)*reconMultiplier);
   const airPower=airUnknown?null:{min:value(s=>s.count,0),max:value(s=>s.count,1)};
   if(distance===null)reasons.push('基地航空队航程待确认');
-  return {status:airUnknown||distance===null?'unknown':reasons.length?'partial':'ready',range:distance,airPower,slots,
+  const jetSteel=slots.reduce((total,s)=>total+(s.jet?Math.round(s.jet.steel*s.count):0),0);
+  return {status:airUnknown||distance===null?'unknown':reasons.length?'partial':'ready',range:distance,airPower,slots,...(jetSteel?{jetSteel}:{}),
     reconMultiplier,reasons:unique(reasons)};
 }
 function nodeRadius(area,nodeId){
@@ -118,6 +123,13 @@ function nodeRadius(area,nodeId){
     const values=Object.values(n?.phases||{}).flatMap(phase=>(phase.patterns||[]).map(p=>p.lbasRadius));
     return values.length&&values.every(v=>finite(v)&&v===values[0])?values[0]:null;
   }catch(_){return null;}
+}
+// Override the target requirement only. The squadron's actual range still
+// governs the other wave, even if it is on the very same route.
+function requiredRadius(area,nodeId,slots,standard=nodeRadius(area,nodeId)){
+  if(standard===null)return null;
+  const rules=maps.find(m=>m.id===area)?.radiusOverrides;
+  return rules?.find(r=>r.node===nodeId&&slots.some(s=>s.count>0&&r.anyAircraft.includes(Number(s.masterId))))?.radius??standard;
 }
 function prepare(store,bases,{area,nodeId,nodeKind,enemyAirPower}={}){
   if(!Array.isArray(bases)||!bases.length)return {status:'none',waves:[],reasons:[]};
@@ -133,14 +145,19 @@ function prepare(store,bases,{area,nodeId,nodeKind,enemyAirPower}={}){
   if(selected.some(b=>Number(b.areaId??b.api_area_id)!==map.baseAreaId)||new Set(ids).size!==ids.length||new Set(items).size!==items.length)
     return {status:'unknown',waves:[],reasons:['基地航空队区域或飞机实例分配不正确']};
   if(nodeKind==='nightBattle')return {status:'partial',waves:[],reasons:['夜战节点不计基地航空攻击']};
-  const radius=nodeRadius(area,nodeId);
+  const standard=nodeRadius(area,nodeId),steel=jets.steelAvailable(store);
+  const jetNode=jets.applicable({kind:nodeKind??routeData.getEncounter(area).nodes?.[nodeId]?.kind});
+  let jetSteel=0;
   for(const base of assigned){
     const view=inspectSquadron(store,base),rid=Number(base.rid??base.api_rid);
+    const radius=requiredRadius(area,nodeId,view.slots,standard);
     if(!Number.isInteger(rid)||rid<1||view.status==='unknown'||radius===null||view.range<radius){
       reasons.push(`${nodeId} 点基地 ${Number.isInteger(rid)?rid:'?'} 队${radius===null?'航程需求待确认':view.range!==null&&view.range<radius?'航程不足':'资料待确认'}`);continue;
     }
     if(!finite(enemyAirPower)){reasons.push(`${nodeId} 点敌制空资料不足，未计基地航空攻击`);continue;}
-    for(const target of base.targets.slice(0,2))if(target===nodeId)waves.push({rid,slots:view.slots,reconMultiplier:view.reconMultiplier,
+    const assault=view.jetSteel&&jetNode;
+    if(assault)jetSteel+=view.jetSteel;
+    for(const target of base.targets.slice(0,2))if(target===nodeId)waves.push({rid,slots:view.slots,...(assault?{steel}:{}),reconMultiplier:view.reconMultiplier,
       reconAttackMultiplier:reconAttackMultiplier(view.slots),airPower:view.airPower});
     reasons.push(...view.reasons);
   }
@@ -148,17 +165,36 @@ function prepare(store,bases,{area,nodeId,nodeKind,enemyAirPower}={}){
   if(waves.length)reasons.push('基地航空为参考估算：敌方特殊对空迎击、触接与对地特效未完整计入；飞机损耗按参考场景抽样',
     '基地航空暴击按参考命中及熟练度估算，实际命中与暴击概率待确认',
     '敌机逐槽按制空战抽样；本队制空参考区间为 5%–95% 分位，并非极限或保证');
-  return {status:waves.length?'partial':'unknown',waves,reasons:unique(reasons),enemyAirPower};
+  if(jetSteel)reasons.push(steel===null?'钢材资料缺失，未计基地喷式强袭':steel===0?'钢材为零，未计基地喷式强袭':
+    `基地喷式强袭按同点合并一次估算，按出发架数最多消耗 ${Math.min(steel,jetSteel)} 钢材，实际消耗受沿途损耗影响`);
+  return {status:waves.length?'partial':'unknown',waves,reasons:unique(reasons),enemyAirPower,...(jetSteel?{jetSteel}:{})};
 }
-const {stateFor,resolveWave}=enemyModel;
-function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace,state,enemySlots,antiAir,referenceCritical=false,combined=foes.length>6,balloonMultiplier=1}={}){
+const {stateFor,resolveWave,baseKey}=enemyModel;
+function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace,state={},enemySlots,antiAir,fleetJet,referenceCritical=false,combined=foes.length>6,balloonMultiplier=1}={}){
   if(!waves?.length||!finite(enemyPower))return {enemyPower,remainingRatio:1};
   const counts=state?.counts||(state?(state.counts={}):{}),initial=new Map();
-  const baseKey=(wave,slot)=>slot.countKey??`${wave.rid}:${slot.slotId}:${slot.itemId}`;
   for(const wave of waves)for(const slot of wave.slots){
     const key=baseKey(wave,slot);if(!initial.has(key))initial.set(key,Number.isInteger(counts[key])?counts[key]:slot.count);
   }
-  const enemy=Array.isArray(enemySlots)?enemySlots.map(slot=>({...slot})):null;
+  let steelSpent=0;
+  if(waves.some(w=>w.steel>0)){
+    const targets=[];
+    for(let i=0;i<foes.length;i++)if(hp[i]>0&&!foes[i].submarine&&finite(foes[i].armor))targets.push(i);
+    if(targets.length)steelSpent=enemyModel.launchBaseJets(waves,initial,antiAir,rng,state,(wave,slot,left)=>{
+      const i=targets[Math.min(targets.length-1,Math.floor(rng()*targets.length))],roll=rng();
+      const crit=referenceCritical&&roll<critical.chance('air',.75);
+      const power=Math.floor(jets.jetPower(slot.fire,left)*(crit?1.5:1));
+      if(Array.isArray(trace))trace.push({stage:'landBaseJet',phase:'air',side:'own',base:wave.rid,slot:slot.slotId,target:i,planes:left,power});
+      if(roll>=.75)return;
+      const damage=hitDamage(power,foes[i],rng,1,false,0,hp[i]);
+      hp[i]=applyDamage(foes[i],hp[i],damage,rng);
+    });
+    if(steelSpent)for(const [key,count] of initial)counts[key]=count;
+  }
+  fleetJet?.();
+  const activeSlots=(steelSpent||fleetJet)&&Array.isArray(enemySlots)?
+    enemySlots.filter(slot=>!Number.isInteger(slot.shipIndex)||hp[slot.shipIndex]>0):enemySlots;
+  const enemy=Array.isArray(activeSlots)?activeSlots.map(slot=>({...slot})):null;
   if(enemy)enemyPower=enemyModel.power(enemy,true);
   const original=enemyPower,originalAttack=enemy?.filter(slot=>[7,8,11].includes(slot.type)).reduce((sum,slot)=>sum+slot.count,0);
   for(const wave of waves){
@@ -183,19 +219,8 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
       const fraction=(11-z)/20;enemyPower=Math.floor(enemyPower*Math.sqrt(Math.max(0,1-fraction)));
     }
     for(const slot of wave.slots){
-      const key=baseKey(wave,slot),count=initial.get(key),stageOne=airCombat.has(slot.type)&&z?
-        Math.floor(count*z*(3+4*rng())/120):0;
-      let aircraft=Math.max(0,count-stageOne);
-      // Ordinary enemy fleet AA applies to attack aircraft, not fighters or
-      // reconnaissance. Use one defender per slot, as in enemy_land_air;
-      // unknown special interception remains an explicit unsupported case.
-      if(surfaceAttack.has(slot.type)&&aircraft>0&&antiAir?.status==='known'&&antiAir.profiles?.length){
-        const defender=antiAir.profiles[Math.min(antiAir.profiles.length-1,Math.floor(rng()*antiAir.profiles.length))];
-        let down=0;
-        if(rng()<.5)down+=enemyModel.proportionalLoss(aircraft,defender);
-        if(rng()<.5)down+=enemyModel.fixedLoss(defender);
-        aircraft=Math.max(0,aircraft-down);
-      }
+      const key=baseKey(wave,slot),count=initial.get(key);
+      const aircraft=enemyModel.survivors(slot,count,airCombat.has(slot.type)?z:0,antiAir,rng);
       // Concentrated waves at this node both depart with the aircraft count
       // from before the first wave. Only the last wave's losses persist after
       // the node; first-wave losses are restored between the two attacks.
@@ -225,7 +250,7 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
     }
   }
   const afterAttack=enemy?.filter(slot=>[7,8,11].includes(slot.type)).reduce((sum,slot)=>sum+slot.count,0);
-  return {enemyPower,enemySlots:enemy,remainingRatio:enemy&&originalAttack>0?afterAttack/originalAttack:
+  return {enemyPower,enemySlots:enemy,...(steelSpent?{steelSpent}:{}),remainingRatio:enemy&&originalAttack>0?afterAttack/originalAttack:
     original>0?Math.max(0,Math.min(1,(enemyPower/original)**2)):1};
 }
-module.exports={inspectSquadron,prepare,nodeRadius,stateFor,simulateWaves,reconAttackMultiplier,surfacePower,airCombat,surfaceAttack,aswAttack};
+module.exports={inspectSquadron,prepare,nodeRadius,requiredRadius,stateFor,simulateWaves,reconAttackMultiplier,surfacePower,airCombat,surfaceAttack,aswAttack};
