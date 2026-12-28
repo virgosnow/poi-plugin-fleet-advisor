@@ -27,7 +27,8 @@ function victory(option){
   if(!Number.isFinite(rate)||rate<0||rate>1||!legacy&&!plan.objectiveKey)return null;
   if(option.questObjectiveKey!==undefined&&option.questObjectiveKey!==plan.objectiveKey)return null;
   const arrival=Number.isFinite(plan.arrivalRate)&&plan.arrivalRate>=rate&&plan.arrivalRate<=1?plan.arrivalRate:null;
-  return {key:plan.objectiveKey||plan.code,rate,arrival,task:!!(option.questObjectiveKey||plan.code)};
+  const task=!!(option.questObjectiveKey||plan.code);
+  return {key:plan.objectiveKey||plan.code,winRate:rate,arrivalRate:arrival,task,progress:task?null:plan.progress};
 }
 function rankRoutes(options){
   // Compare rates only for matching goals. Combat breaks exact ties.
@@ -40,11 +41,10 @@ function rankRoutes(options){
     if(!score)return;
     const key=score.key;
     if(!objectives.has(key))objectives.set(key,[]);
-    objectives.get(key).push({option,index,rate:score.rate,arrival:score.arrival});
+    objectives.get(key).push({option,index,...score});
   });
   for(const rows of objectives.values()){
-    const ranked=rows.slice().sort((a,b)=>progress.compare(a.option.row.questPlan.progress,b.option.row.questPlan.progress,a.rate,b.rate)||
-      b.rate-a.rate||(b.arrival??-1)-(a.arrival??-1));
+    const ranked=rows.slice().sort(progress.rankRates);
     rows.forEach(({index},i)=>{options[index]=ranked[i].option;});
   }
   // Only move a reviewed farming winner ahead of a sibling for the same

@@ -2,6 +2,7 @@
 const plans=require('../domain/routes/route_plans');
 const {LIMITS}=require('../domain/combat/route_estimate');
 const land=require('./land_base');
+const progress=require('./boss_progress');
 
 // One unit is one 64-departure branch batch. Charge the same again per
 // supplied airbase, and reserve at least two thirds for matched follow-ups.
@@ -85,7 +86,7 @@ function* chooseAdaptiveSteps(store,option,candidates,bases,goal){
         !land.validatePlan(store,{area,scheme,bases:landBases}).valid)return false;
     }
     const report={valid:true,scheme,route,metrics:{airPower:route.airControl?.fleetAirPower}};
-    trials.push({...candidate,input:{option:candidate.option,goal,report,basis,landBases},cost,wins:0});
+    trials.push({...candidate,input:{option:candidate.option,goal,report,basis,landBases},cost,wins:0,batches:0});
     remaining-=cost*PILOT;maxChallenger=challenger;
     return true;
   }
@@ -124,10 +125,16 @@ function* chooseAdaptiveSteps(store,option,candidates,bases,goal){
         result.wins>result.arrivals||result.arrivals>64*plan.basis.probability+1e-8)return false;
       plan.wins+=result.wins;
     }
+    for(const [index,plan] of group.entries()){
+      const suffix=results.slice(index*(end-start),(index+1)*(end-start));
+      plan.progress=progress.extend(plan,suffix,progress.mode(plan.row.route,goal));
+      plan.batches=end;
+    }
     return true;
   }
   if(!(yield* measure(trials,0,PILOT,'boss-pilot')))return fallback;
-  const ranked=(a,b)=>b.wins-a.wins;
+  const value=plan=>progress.value(plan.progress,plan.wins);
+  const ranked=(a,b)=>progress.compare(a.progress,b.progress,a.wins,b.wins)||b.wins-a.wins;
   const sorted=trials.slice().sort(ranked);
   const hulls=plan=>plan.row.scheme.ships.map(s=>s.id).sort((a,b)=>a-b).join(',');
   const other=sorted.find(plan=>hulls(plan)!==hulls(original));
@@ -142,16 +149,16 @@ function* chooseAdaptiveSteps(store,option,candidates,bases,goal){
   remaining-=cost(review)*(REVIEW-PILOT);
   if(!(yield* measure(review,PILOT,REVIEW,'boss-final')))return fallback;
   const [leader,second]=review.slice().sort(ranked);
-  const close=review.filter(plan=>leader.wins-plan.wins<=.03*64*REVIEW);
+  const close=review.filter(plan=>value(leader)-value(plan)<=.03*64*REVIEW);
   let best=leader;
-  if(leader.wins>0&&close.includes(second)){
+  if(value(leader)>0&&close.includes(second)){
     const finalists=[...new Set([original,...close])];
     const end=Math.min(EXTENDED,REVIEW+Math.floor(remaining/cost(finalists)));
     if(end<=REVIEW||!(yield* measure(finalists,REVIEW,end,'boss-dispatch')))return fallback;
     best=finalists.sort(ranked)[0];
   }
   // Preserve the old winner on a tie, including all-zero outcomes.
-  if(best.wins<=original.wins+1e-8)best=original;
+  if(ranked(best,original)>=-1e-8)best=original;
   return {row:best.row,option:best.option,compared:true};
 }
 module.exports={chooseAdaptiveSteps,selectedBasis,arrivalObjective};

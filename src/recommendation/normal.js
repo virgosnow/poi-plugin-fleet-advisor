@@ -52,6 +52,7 @@ const sauryFarming=require('./saury_farming');
 const dualTarget=require('./dual_target_farming');
 const farming=require('./farming_combat');
 const bossVictory=require('./boss_victory');
+const bossProgress=require('./boss_progress');
 const {arrivalObjective}=require('./adaptive_quest');
 const {searchGroups,representatives,chooseMembers,betterResult,matchesMember}=require('./route_groups');
 const {guideHull,guidePolicy,guideReady,guideSeeds,guideSource,oneOneSeeds,specialFleetSeeds,specialPositionLocks,trainingFormationSeeds}=require('./strategies');
@@ -422,7 +423,7 @@ function calculateBatch(store,batch,onProgress){
 }
 // Retain a finalist for each deck layout before comparing the air support
 // that the workbench will actually assign to that fleet.
-function chooseBossFleet(store,option,viable,finish,coverVariants,executable,landBases,{hullLimit=1,planBases=false,rank='S',onProgress}={}){
+function chooseBossFleet(store,option,viable,finish,coverVariants,executable,landBases,{hullLimit=1,planBases=false,goal,onProgress}={}){
   const {assessCombat,assessComparison,assessVictorySeeds}=require('../application/combat_assessment');
   const assess=landBases?.length?assessComparison:assessCombat;
   const {outcomes,preservesRouting}=require('../application/joint_fitting_comparison');
@@ -436,14 +437,13 @@ function chooseBossFleet(store,option,viable,finish,coverVariants,executable,lan
   }
   function score(candidate,result){
     const value=outcomes(result),d=result.diagnostics;
-    const wins=rank==='A'?value?.aOrBetter:value?.sVictory;
+    const wins=goal?.rank==='A'?value?.aOrBetter:value?.sVictory;
+    const mode=goal&&bossProgress.mode(candidate.report.route,goal);
     return Number.isFinite(wins)&&!d.branchUncertain&&d.journeys.samples===64&&d.target.id===option.nodes.at(-1)?
-      {...candidate,key:value.key,wins,arrivals:value.arrivals,airTier:candidate.fitted.scores.airGoalTier}:null;
+      {...candidate,key:value.key,wins,score:bossProgress.layoutValue(d,mode,wins),arrivals:value.arrivals,airTier:candidate.fitted.scores.airGoalTier}:null;
   }
-  function better(a,b){
-    return a&&(!b||a.wins>b.wins||a.wins===b.wins&&
-      (a.arrivals>b.arrivals||a.arrivals===b.arrivals&&a.airTier>b.airTier));
-  }
+  const rankedLayout=(a,b)=>b.score-a.score||b.wins-a.wins||b.arrivals-a.arrivals||b.airTier-a.airTier;
+  const better=(a,b)=>!b||rankedLayout(a,b)<0;
   const fleets=[];
   for(const row of viable){
     const hulls=row.scheme.ships.map(ship=>ship.id).sort((a,b)=>a-b).join(',');
@@ -467,7 +467,7 @@ function chooseBossFleet(store,option,viable,finish,coverVariants,executable,lan
       if(reading)screened.push(reading);
     }
     onProgress?.({stage:'boss-screen',completed:fleets.length,total:fleets.length});
-    screened.sort((a,b)=>b.wins-a.wins||b.arrivals-a.arrivals||b.airTier-a.airTier);
+    screened.sort(rankedLayout);
     shortlisted=[...new Set([fleets[0],...screened.map(r=>r.row),...fleets])].slice(0,4);
   }
   for(const [i,row] of shortlisted.entries()){
@@ -504,17 +504,17 @@ function chooseBossFleet(store,option,viable,finish,coverVariants,executable,lan
     onProgress?.({stage:'boss-review',completed:reviewed++,total:shortlist.size});
     const {report,proposal}=candidate;
     const bases=proposal?selectBases({store,report,option,proposal}).proposal.bases:landBases;
-    let wins=0,arrivals=0,complete=true;
+    let wins=0,arrivals=0,total=0,complete=true;
     // Recheck the shortlist on matching batches independent of the screening batch.
     const input=request(candidate,bases);
     const results=assessVictorySeeds(input,reviewSeeds,{comparison:true});
     for(const result of results){
       const reading=score(candidate,result);
       if(!reading||reading.key!==baseline.key){complete=false;break;}
-      wins+=reading.wins;arrivals+=reading.arrivals;
+      wins+=reading.wins;arrivals+=reading.arrivals;total+=reading.score;
     }
     if(!complete){if(candidate===baseline)return fallback;continue;}
-    const ranked={...candidate,wins,arrivals};
+    const ranked={...candidate,wins,arrivals,score:total};
     if(better(ranked,best))best=ranked;
   }
   onProgress?.({stage:'boss-review',completed:shortlist.size,total:shortlist.size});
@@ -1831,7 +1831,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending}});
       }
       return variants;
-    },executable,args.landBases,{hullLimit:taskRank==='S'?16:taskRank==='A'?4:1,planBases:true,rank:taskRank,onProgress});
+    },executable,args.landBases,{hullLimit:taskRank==='S'?16:taskRank==='A'?4:1,planBases:true,
+      goal:bossVictory.objective(quests,area,option.phase||phase,option.nodes.at(-1)),onProgress});
     const item=combatWinner?.row||reconWinner||fishing?.winner||ordinary,chance=item?strictChance(item,option):null;
     if(item&&(!adaptiveTask||option.adaptivePlan||yamatoQuest)&&target==='boss'&&airGoal!=='supremacy'&&!option.resource&&!option.resourceGoal&&
       !option.training&&!sauryFarming.applies(option)&&!transportFarming.applies(option)&&!dualTarget.applies(option)){
@@ -2775,7 +2776,7 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
         }
         return alternatives;
       };
-      checked=chooseBossFleet(store,selectedRoute,[checked],row=>row,cover,()=>true,landBases,{rank:goal?.rank}).fitted;
+      checked=chooseBossFleet(store,selectedRoute,[checked],row=>row,cover,()=>true,landBases,{goal}).fitted;
     }
   }
   if(area==='1-6'&&target==='N'){

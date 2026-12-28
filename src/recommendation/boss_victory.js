@@ -230,7 +230,7 @@ function victoryCache(store,option,goal,proposal,seeds,settings){
   const context=simulationCache(store,proposal?'landBaseVictory':'bossVictory',4096);
   if(!context)return null;
   return {table:context.table,key:(plan,until)=>context.key(plan.report.scheme,plan.dispatch?.bases,
-    ['victory-v4',option,goal,plan.report.route,plan.report.metrics,plan.row.profile,plan.row.settingsKey,
+    ['victory-v5',option,goal,plan.report.route,plan.report.metrics,plan.row.profile,plan.row.settingsKey,
       plan.basis,victorySettings,settings,seeds.slice(0,until)],plan.report.route.area)};
 }
 
@@ -436,7 +436,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     }
     return plans.filter(p=>p.batches===until);
   }
-  const ranked=(a,b)=>progress.compare(a.progress,b.progress,a.wins,b.wins)||b.wins-a.wins||b.arrivals-a.arrivals;
+  const ranked=progress.rank;
   const original=plansByFit.get(fitKey(ordinary.scheme))[0];
   // A single sortie squadron can have many near-identical equipment swaps.
   // Screen dispatches once, retaining every target pattern, the incumbent and
@@ -745,7 +745,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       const valid=measured.filter(p=>p.progress&&!p.incomplete&&!p.unmatched);
       for(const plan of valid)if(!completed.includes(plan))completed.push(plan);
       const better=valid.filter(p=>gauge?p.progress.kills>best.progress.kills:
-        p.wins>best.wins&&p.arrivals>=best.arrivals).sort(ranked);
+        ranked(p,best)<0&&p.arrivals>=best.arrivals).sort(ranked);
       if(better.length)best=gauge?better[0]:encounters.choose(better[0],[...better,best],goal.rank);
     }
   }

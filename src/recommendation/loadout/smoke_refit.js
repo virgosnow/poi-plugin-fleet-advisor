@@ -10,6 +10,7 @@ const {routeBasis,sampleOutcome,victorySeeds,fitKey}=require('../boss_victory');
 const {bossAswFits}=require('./boss_asw');
 const {strikeFits}=require('./strike_aircraft');
 const encounters=require('../boss_encounters');
+const progress=require('../boss_progress');
 const {branchProbabilities}=require('../boss_economy');
 const {aswChallengers,reinforceOpener,multiAswArrival}=require('./asw_fitting');
 
@@ -154,6 +155,7 @@ function* compareRouteDefenseSteps({store,base,option,goal,inventory,heldSlots=[
   const basis=defenseBasis(base,option,goal.destination);
   if(!basis)return base;
   const previous=base.questPlan,paths=basis.paths.length;
+  const mode=progress.mode(base.route,goal);
   const batches=previous?previous.samples/(64*paths):16;
   if(!Number.isInteger(batches)||batches<16||batches*paths>512)return base;
   landBases=previous?.proposal?.bases||landBases;
@@ -189,10 +191,12 @@ function* compareRouteDefenseSteps({store,base,option,goal,inventory,heldSlots=[
     }
     const encounterRisk=previous&&encounters.summarize({basis,batches,wins,arrivals,
       encounters:encounters.extend({batches:0},readings)},goal.rank);
+    const stats=progress.extend({},readings,mode);
     return {winRate:wins/(64*batches),arrivalRate:arrivals/(64*batches),
+      ...(stats?{progress:progress.rates({batches,progress:stats})}:{}),
       ...(encounterRisk?{encounterRisk}:{}),...(paths===1&&basis.probability===1?{wins,arrivals}:{})};
   }
-  const rank=(a,b)=>b.wins-a.wins||b.arrivals-a.arrivals;
+  const rank=progress.rank;
   function* compete(name,rows,samples,minimum,roadAsw=false){
     const requireSmoke=name==='smoke',ranked=[];
     for(const row of rows){
@@ -221,8 +225,10 @@ function* compareRouteDefenseSteps({store,base,option,goal,inventory,heldSlots=[
     for(const {row} of ranked.slice(0,batches*paths>64?1:2)){
       const value=yield* review(row,requireSmoke);
       if(!value||value.winRate-baseline.winRate<minimum||value.arrivalRate<baseline.arrivalRate||
-        value.winRate<best.winRate||value.winRate===best.winRate&&value.arrivalRate<best.arrivalRate)continue;
-      if(value.winRate===best.winRate&&value.arrivalRate===best.arrivalRate&&
+        baseline.progress&&!value.progress)continue;
+      const order=progress.rankRates(value,best);
+      if(order>0)continue;
+      if(order===0&&
         !(name==='strike-aircraft'&&row.scores.carrierStrikeProxy>selected.scores.carrierStrikeProxy&&
           row.route.airControl?.fleetAirPower?.min>=selected.route.airControl?.fleetAirPower?.min))continue;
       if(name==='boss-asw'&&sameDispatch.some(other=>other.winRate>value.winRate||
@@ -240,7 +246,7 @@ function* compareRouteDefenseSteps({store,base,option,goal,inventory,heldSlots=[
     const result=assessment.assessComparison({store,...input(row),samples});
     if(result?.status!=='estimated'||result.refinementTimedOut)return null;
     const value=sampleOutcome(result.diagnostics,basis,goal,samples);
-    return value?{...result,value}:null;
+    return value?{...result,value:{...value,progress:progress.extend({},[value],mode)}}:null;
   }
   const pilot=defense&&screen(base,asw||bossFits.length?256:64);
   // The submarine can cost S without causing a single retreat. Merge the

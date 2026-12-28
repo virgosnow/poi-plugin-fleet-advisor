@@ -2,6 +2,7 @@
 const {preservesRouting}=require('../application/joint_fitting_comparison');
 const {preservesFit}=require('./boss_economy');
 const encounters=require('./boss_encounters');
+const progress=require('./boss_progress');
 
 // Each observation is a weighted total over the same 64 departures per
 // branch. Use paired differences, not independent binomial error bars.
@@ -44,7 +45,8 @@ function close(a,b,rank){
     !validSeries(a,a.batches,a.basis.probability)||!validSeries(b,b.batches,b.basis.probability)||!preservesFloor(a,b,rank))return false;
   // A noisy comparison cannot license a large loss, even at low win rates.
   const gap=a.wins-b.wins;
-  return gap>=0&&gap<=Math.min(n*.0025,a.wins*.02,spread(a,b,0));
+  const limit=Math.min(n*.0025,a.wins*.02);
+  return gap>=0&&gap<=Math.min(limit,spread(a,b,0))&&progress.compare(b.progress,a.progress,b.wins,a.wins)<=limit;
 }
 function safer(store,option,best,completed,rank){
   let selected=best;
@@ -69,7 +71,7 @@ function choose(base,trials,priorities,rank,protectedWinner){
   // Compare once against the exact leader, never by fuzzy pairwise sorting.
   const field=[base,...trials.filter(p=>priorities.has(p)&&p.batches===base.batches&&comparable(base,p)&&
     (!protectedWinner||p.wins>=base.wins&&p.arrivals>=base.arrivals&&preservesFloor(base,p,rank)))];
-  field.sort((a,b)=>b.wins-a.wins||b.arrivals-a.arrivals);
+  field.sort(progress.rank);
   const leader=field[0];let best=leader;
   if(protectedWinner)return leader;
   for(const plan of field){

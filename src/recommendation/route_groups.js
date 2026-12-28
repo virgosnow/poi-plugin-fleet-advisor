@@ -91,9 +91,12 @@ function* chooseMembers(store,group,viable,executable,args,goal,escortPilot){
   const items=inputs.flatMap((_,i)=>seeds.map(seed=>[i,seed]));
   const results=yield {kind:'boss-pilot',args:{area:args.area,phase:args.phase},inputs,items};
   if(results.length!==items.length||results.some(r=>!r))return [first];
-  const scores=inputs.map(({option})=>({option,wins:0,arrivals:0}));
-  results.forEach((result,i)=>{const score=scores[items[i][0]];score.wins+=result.wins;score.arrivals+=result.arrivals;});
-  scores.sort((a,b)=>b.wins-a.wins||b.arrivals-a.arrivals);
+  const scores=inputs.map(({option,report},index)=>{
+    const batch=results.slice(index*seeds.length,(index+1)*seeds.length);
+    return {option,wins:batch.reduce((sum,r)=>sum+r.wins,0),arrivals:batch.reduce((sum,r)=>sum+r.arrivals,0),
+      progress:progress.extend({},batch,progress.mode(report.route,goal))};
+  });
+  scores.sort(progress.rank);
   const best=scores[0],next=scores.find(s=>s.option!==best.option);
   if(!next)return [best.option];
   // Preserve the original path-ranked candidate when the probe is weak.
@@ -114,8 +117,6 @@ function* chooseMembers(store,group,viable,executable,args,goal,escortPilot){
 function betterResult(candidate,incumbent){
   const a=candidate.questPlan,b=incumbent.questPlan;
   if(!a||!b||a.objectiveKey!==b.objectiveKey||!Number.isFinite(a.winRate)||!Number.isFinite(b.winRate))return false;
-  const order=progress.compare(a.progress,b.progress,a.winRate,b.winRate);
-  if(order)return order<0;
-  return a.winRate>b.winRate||a.winRate===b.winRate&&a.arrivalRate>b.arrivalRate;
+  return progress.rankRates(a,b)<0;
 }
 module.exports={searchGroups,representatives,chooseMembers,betterResult,matchesMember};

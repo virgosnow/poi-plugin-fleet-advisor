@@ -1,4 +1,5 @@
 'use strict';
+const progress=require('./boss_progress');
 // Keep integer counts per branch until the entire matched prefix is known.
 // A distribution index is local to a node/stage/incoming edge, not an ID.
 const counts=['visits','sVictories','aOrBetter','flagshipSunk','residualSubmarine','threeOrMoreSevere'];
@@ -103,6 +104,7 @@ function choose(best,ranked,rank){
   for(const plan of ranked){
     const route=plan.row.route;
     if(plan===best||plan.batches!==best.batches||plan.wins<best.wins-margin||plan.arrivals<best.arrivals||
+      progress.compare(plan.progress,best.progress,plan.wins,best.wins)>margin||
       plan.basis.probability!==best.basis.probability||route.area!==base.area||route.phase!==base.phase||
       route.target!==base.target||route.encounterStage!==base.encounterStage)continue;
     const risk=summarize(plan,rank);

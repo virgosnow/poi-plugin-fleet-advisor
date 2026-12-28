@@ -1,5 +1,6 @@
 'use strict';
 const routeData=require('../shared/route_data');
+const progress=require('./boss_progress');
 const plans=require('../domain/routes/route_plans');
 const air=require('../domain/routes/route_air');
 const {stateFor}=require('../domain/combat/enemy_land_air');
@@ -113,7 +114,8 @@ function* compare(store,option,best,{economyFits,register,completed,pilot,measur
   }
   const margin=samples*.01;
   const eligible=[...prices.keys()].filter(p=>!p.unmatched&&p.batches===best.batches&&p.wins>=samples*.5&&
-    p.wins>=best.wins-margin&&p.arrivals>=best.arrivals-margin);
+    p.wins>=best.wins-margin&&p.arrivals>=best.arrivals-margin&&
+    progress.compare(p.progress,best.progress,p.wins,best.wins)<=margin);
   return eligible.sort((a,b)=>prices.get(a)-prices.get(b)||b.wins-a.wins||b.arrivals-a.arrivals)[0]||best;
 }
 module.exports={ordinaryBoss,branchProbabilities,preservesFit,compare};

@@ -546,7 +546,7 @@ test('5-6 Z requires kills before and during final form, but explicit quests sti
   assert.equal(before.progress.mode,'kill');
   const {mode}=require('../../src/recommendation/boss_progress');
   assert.equal(mode({area:'5-6',phase:'gauge2',encounterStage:'before'},{destination:'N',rank:'S'}),'kill');
-  assert.equal(mode({area:'5-6',phase:'gauge1',encounterStage:'before'},{destination:'G',rank:'S'}),'tie');
+  assert.equal(mode({area:'5-6',phase:'gauge1',encounterStage:'before'},{destination:'G',rank:'S'}),'balanced');
   assert.equal(final.name,'kill');assert.equal(final.progress.kills,5/64);assert.equal(final.winRate,0);
   assert.equal(run('after').name,'kill');
   assert.equal(run('before','task').name,'s');

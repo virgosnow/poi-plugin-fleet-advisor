@@ -3,6 +3,7 @@ const {preservesRouting}=require('../../application/joint_fitting_comparison');
 const {preservesEnrouteParity}=require('../../application/surface_air_comparison');
 const {superiorityBeneficiaries}=require('../scoring');
 const {nightDoubles}=require('./boss_fitting');
+const progress=require('../boss_progress');
 const {equipmentForFleet}=require('./equipment_borrowing');
 
 // These are distinct thresholds, not a distribution over the listed formations.
@@ -55,7 +56,7 @@ function coverCandidates(store,base,{option,bases,inventory,heldSlots,automaticF
 function preferCover(base,trials,destination){
   if(base.unmatched||base.incomplete)return base;
   const field=[base,...trials.filter(p=>p.batches===base.batches&&!p.unmatched&&!p.incomplete)];
-  field.sort((a,b)=>b.wins-a.wins||b.arrivals-a.arrivals);
+  field.sort(progress.rank);
   const leader=field[0],old=coverage(leader.row.scores,destination),n=64*leader.batches;
   if(!old||!leader.wins||n<1024)return leader;
   let best=leader,chosen=old;
@@ -67,7 +68,8 @@ function preferCover(base,trials,destination){
     // and a bomber wipe-out. Allow the wider trade only when fixing both.
     const protect=!leader.encounters&&!plan.encounters&&old.fragile>next.fragile&&next.covered>old.covered&&!old.parity;
     const margin=protect ? .04 : .01;
-    if(leader.wins-plan.wins>Math.min(n*margin,leader.wins*.08))continue;
+    const allowed=Math.min(n*margin,leader.wins*.08);
+    if(leader.wins-plan.wins>allowed||progress.compare(plan.progress,leader.progress,plan.wins,leader.wins)>allowed)continue;
     if(next.covered>chosen.covered||next.covered===chosen.covered&&next.fragile<chosen.fragile){best=plan;chosen=next;}
   }
   return best;
