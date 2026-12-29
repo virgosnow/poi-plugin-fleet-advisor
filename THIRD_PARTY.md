@@ -133,6 +133,7 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 
 - [对地攻击](https://wikiwiki.jp/kancolle/対地攻撃)、[对空特殊攻击](https://wikiwiki.jp/kancolle/対空砲火/対空カットイン一覧表)、[对潜攻击](https://wikiwiki.jp/kancolle/対潜攻撃)。
 - [伤害与适重](https://wikiwiki.jp/kancolle/戦闘について/与ダメージの算定に関わる要素の考察)、[改修效果](https://wikiwiki.jp/kancolle/改修工廠)、[夜战](https://wikiwiki.jp/kancolle/夜戦)、[甲板人员](https://wikiwiki.jp/kancolle/熟練甲板要員＋航空整備員)。
+- [长门改二的一次出击发动限制](https://wikiwiki.jp/kancolle/長門改二)及 [4-5 双战舰路线](https://wikiwiki.jp/kancolle/西方海域/4-5)，另参考 [B99 编成攻略](https://totoneko.net/kancolle-mission-2)。
 - 各舰日文 Wiki 特殊攻击章节及[英文 Wiki Special Attacks](https://en.kancollewiki.net/Special_Attacks)。
 - 对地主鱼电的判定及未发动时的单击依据[对地攻击的行为](https://wikiwiki.jp/kancolle/対地攻撃#AGBehavior)，击数比采用[夜战](https://wikiwiki.jp/kancolle/夜戦)的参考估计。敌对潜核对 [1622](https://en.kancollewiki.net/Destroyer_Ro-Class_Late_Model_Elite)、[1762](https://en.kancollewiki.net/Light_Carrier_Nu-Class_Elite) 及本地装备资料；[PT 小鬼群](https://en.kancollewiki.net/PT_Imp_Pack) 未列确切对潜值，不据下限反推。
 - 金刚型参考发动率及榛名电探修正依据 [NGA 41784769](https://bbs.nga.cn/read.php?tid=41784769)与第 26 楼；大和三舰齐射按前两舰计算，保留参考性质。模型细节见 `src/domain/combat/special_attacks.js`。

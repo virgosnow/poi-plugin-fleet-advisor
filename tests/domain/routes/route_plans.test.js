@@ -1267,3 +1267,23 @@ test('hull work estimate bounds enumeration without changing roster or candidate
     assert(estimate>=result.attempted);assert(estimate<2000);
   }
 });
+
+test('4-5 B99 fills both central guides with Nagato and Mutsu and avoids M on either start',()=>{
+  const P=require('../../../src/domain/routes/route_plans');
+  for(const [id,type,tail] of [['4-5-01',11,'DHT'],['4-5-09',7,'DHKT']]){
+    const store=backupFixture([9,9,18,type,5,6],{1:'長門改二',2:'陸奥改二'});
+    for(const [i,mid] of [[1,541],[2,573]]){
+      store.const.$ships[mid]={...store.const.$ships[i],api_id:mid,api_soku:5};
+      Object.assign(store.info.ships[i],{api_ship_id:mid,api_soku:5,api_slot_ex:0});
+    }
+    const result=recommendNormalFleet(store,{area:'4-5',fleet:1,questCodes:['B99']});
+    const guide=result.routeResults.find(o=>o.id===id);
+    assert.equal(guide?.status,'available',guide?.message||id);
+    const row=result.recommendations[guide.recommendationIndex];
+    assert.deepEqual(row.scheme.ships.slice(0,2).map(s=>s.id),[1,2]);
+    assert.equal(row.pathChance.probability,1);
+    assert.deepEqual(P.optionPlanning(row.route,guide).branches.map(b=>b.nodes.join('')).sort(),['A'+tail,'C'+tail]);
+    if(type===11)assert.equal(row.route.speed.fleetSpeed,'fastPlus');
+    else assert(!P.fleetRequirementAssessment({ships:[9,9,11,18,5,6].map(stype=>({stype}))},guide).eligible);
+  }
+});
