@@ -89,6 +89,15 @@ test('search budget considers goal, safety and effective damage on the same comp
   assert(need([{...balanced,winRate:.1}]));
 });
 
+test('weak quest rescue requires poor arrivals and success on the same sampled objective',()=>{
+  const plan={rank:'S',code:'Bq13',samples:4096,arrivalRate:.134,winRate:.08};
+  const need=(patch,pending)=>progress.weakQuestPlan({...plan,...patch},pending);
+  assert(need({},true));assert(need({rank:'A',winRate:.12}));
+  assert(!need({winRate:.12},true));assert(!need({arrivalRate:.7}));
+  assert(!need({arrivalRate:.4,winRate:.28}));assert(!need({samples:512}));
+  assert(!need({code:null}));assert(!need({rank:'arrival'}));assert(!need({winRate:null}));
+});
+
 test('strong departure results can end ordinary automatic search below 60% arrivals',()=>{
   const plan={...goal,samples:2048,arrivalRate:.56,winRate:.47,progress:{mode:'balanced',damage:.55,fleetDamage:.55}};
   const need=(patch={},progressPatch={})=>progress.needsBroaderSearch([{...plan,...patch,progress:{...plan.progress,...progressPatch}}]);

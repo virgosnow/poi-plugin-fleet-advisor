@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fixture=require('../helpers/workbench_fixture');
 const {context,schemeOf}=require('../../src/recommendation/context');
-const {questRequirements,questSeeds,createQuestPrecheck,createQuestChecker,routeCoverageAnchors}=require('../../src/recommendation/quest_constraints');
+const {questRequirements,questSeeds,questRouteSeeds,createQuestPrecheck,createQuestChecker,routeCoverageAnchors}=require('../../src/recommendation/quest_constraints');
 const {recommendedOptions,optionPlanning}=require('../../src/domain/routes/route_plans');
 const {evaluateSearchRoute}=require('../../src/domain/routes/normal_routes');
 
@@ -62,6 +62,45 @@ test('7-3 B157 retains both low-ranked routing names beyond the same-type cutoff
   assert(createQuestChecker(store,quests)(scheme));
   const path=optionPlanning(evaluateSearchRoute(store,{...args,scheme}),routes[0]);
   assert.equal(path.nodes.at(-1),'P');assert.equal(path.chance.probability,1);
+});
+
+test('5-4 Bq13 ranks free destroyers by strength with a movable or last-slot 由良改二偵',()=>{
+  const store=roster([3,3,4,6,2,2,2,2,2,2],['夕張改二特','由良改二偵','北上改二','最上改二特',
+    '望月改','弥生改','雪風改','時雨改二','秋月改','朝潮改二丁']);
+  const levels=[96,94,99,96,61,69,98,97,84,95];
+  levels.forEach((level,i)=>{store.info.ships[i+1].api_lv=level;});
+  const quests=questRequirements(['Bq13']),matches=createQuestChecker(store,quests);
+  const templates=[[[3],[4],[6],[2],[2],[3]]];
+  for(const holdPosition of [true,false]){
+    const args={fleet:1,area:'5-4',fixedShipIds:[1,2],heldSlots:[{id:1,pin:true},null,null,null,null,{id:2,pin:true,holdPosition}]};
+    const ctx=context(store,args,1,true);
+    const rows=six(questSeeds(store,ctx,args,quests,{routes:fallback(args),templates}))
+      .filter(group=>group.some(r=>r.stype===4)&&group.some(r=>r.stype===6)&&group.filter(r=>r.stype===2).length===2);
+    assert(rows.length);
+    assert.deepEqual(ids(rows[0]).sort(),[1,2,3,4,7,8]);
+    assert(rows.every(group=>group[0].id===1&&(!holdPosition||group[5].id===2)&&matches(schemeOf(1,group))));
+  }
+});
+
+test('Bq13 retains both branches through a one-entry beam and fills them with route-compatible escorts',()=>{
+  const store=roster([3,3,2,2,2,2,10,18,17,3,3,2,2],['夕張改二特','由良改二偵','望月改','卯月改','綾波改二','朝潮改二丁']);
+  // Master IDs 1 and 2 are themselves two of the qualifying destroyers.
+  for(const [id,mid] of [[1,623],[2,750]]){
+    store.info.ships[id].api_ship_id=mid;
+    store.const.$ships[mid]={...store.const.$ships[id],api_id:mid};
+    delete store.const.$ships[id];
+  }
+  const args={area:'6-4',fleet:1},ctx=context(store,args,1,true);
+  const quests=questRequirements(['Bq13']),matches=createQuestChecker(store,quests),cores=new Map();
+  const routes=recommendedOptions('6-4').filter(r=>['6-4-06','6-4-07'].includes(r.id));
+  questSeeds(store,ctx,args,quests,{limit:1,routes,cores});
+  assert.deepEqual([...cores.values()].map(ids),[[1,2],[1,3,4]]);
+  const hulls=[[10,7,8,9,12,13],[10,11,7,8,5,6]].map(fleet=>fleet.map(id=>ctx.byId.get(id)));
+  const filled=questRouteSeeds(cores.values(),hulls,2);
+  assert.deepEqual(filled.map(ids),[[1,2,7,8,5,6],[1,3,4,7,8,9]]);
+  assert(filled.every(rows=>matches(schemeOf(1,rows))));
+  assert.equal(questRouteSeeds(cores.values(),hulls,1).length,1);
+  assert.deepEqual(questRouteSeeds(cores.values(),[hulls[1],hulls[1]]).map(ids),[[1,2,7,8,5,6],[1,3,4,10,7,8]]);
 });
 
 test('B102 protects both eligible first-pair orders, explicit positions and distinct escort sets across templates',()=>{

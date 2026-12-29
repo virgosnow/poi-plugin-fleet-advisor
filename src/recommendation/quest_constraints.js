@@ -4,7 +4,7 @@ const routeData=require('../shared/route_data');
 // authoritative: approximate partial scores must never approve a fleet.
 const {resolveQuestCodes}=require('../domain/quests/quest_requirements');
 const {createFleetRequirementEvaluator,createFleetRequirementPrecheck,familyIndex}=require('../domain/quests/fleet_requirements');
-const {num,shipFamilyKey}=require('./context');
+const {num,shipFamilyKey,hasDuplicateShipFamily}=require('./context');
 const {SHIP_GROUPS}=require('../domain/routes/normal_routes');
 const {specialAttackCores}=require('../domain/combat/special_attacks');
 
@@ -109,7 +109,7 @@ function staticSeedCheck(store,ctx,quests,readings,positions,evaluate){
   };
 }
 const SEEDS_PER_SIZE=24;
-function normalSeedSelection(ctx,positions,named,possible){
+function normalSeedSelection(ctx,positions,named,possible,branches,questCores){
   const slots=positionGroups([[1],...positions]),roles=new Map(),seen=new Set();
   const distinctSlots=slots.map((group,i)=>slots.indexOf(group)===i&&slots.lastIndexOf(group)===i);
   // Distinguish a real special-attack core from an arbitrary escort order.
@@ -158,6 +158,14 @@ function normalSeedSelection(ctx,positions,named,possible){
     };
     const hulls=rows=>rows.map(row=>row.id).sort().join(',');
     take(hulls,4);
+    // Keep a complete representative of each alternative even when all
+    // stronger fleets share the same hull types or task companions.
+    for(const branch of branches){
+      const item=eligible.find(item=>branch.score(item.rows)>=branch.weight*100);
+      if(!item)continue;
+      selected.add(item);
+      if(questCores&&item.rows.length<6&&!questCores.has(branch))questCores.set(branch,item.rows);
+    }
     for(const item of leaders)if(item)selected.add(item);
     take(rows=>rows[0].id,selected.size+3);
     if(distinctSlots.slice(1).some(Boolean))take(rows=>rows.filter((_,i)=>distinctSlots[i]).map(row=>row.id).join(','),selected.size+3);
@@ -170,7 +178,38 @@ function normalSeedSelection(ctx,positions,named,possible){
     }
   };
 }
-function questSeeds(store,ctx,args,quests,{limit=128,templates=[],rankPower,routes=[]}={}){
+// Fill the free positions of short task fleets with the escorts from actual
+// routing candidates. Preserve the core order (including any locked slots)
+// and consume each hull role once. Final checks still use the fitted fleet.
+function questRouteSeeds(cores,routeRows,limit=24){
+  const groups=[];
+  for(const core of new Set(cores)){
+    const shapes=new Set(),choices=[];
+    for(const rows of routeRows){
+      if(rows.length<=core.length)continue;
+      const spare=rows.slice();
+      for(const ship of core){
+        const exact=spare.findIndex(s=>s.id===ship.id);
+        const index=exact>=0?exact:spare.findLastIndex(s=>s.stype===ship.stype&&!core.includes(s));
+        if(index<0)break;
+        spare.splice(index,1);
+      }
+      if(spare.length+core.length!==rows.length)continue;
+      const key=spare.map(s=>s.stype).sort().join(',');
+      if(shapes.has(key))continue;
+      const fleet=core.concat(spare);
+      if(hasDuplicateShipFamily(fleet))continue;
+      shapes.add(key);choices.push(fleet);
+      if(choices.length>=limit)break;
+    }
+    groups.push(choices);
+  }
+  const result=[];
+  for(let i=0;groups.some(g=>g[i])&&result.length<limit;i++)
+    for(const group of groups)if(group[i]&&result.length<limit)result.push(group[i]);
+  return result;
+}
+function questSeeds(store,ctx,args,quests,{limit=128,templates=[],rankPower,routes=[],cores}={}){
   if(!quests.length)return [];
   const normal=routes.length>0,positions=[],selectors=new Map(),alternativeTypes=new Set();
   function visit(node){
@@ -197,7 +236,8 @@ function questSeeds(store,ctx,args,quests,{limit=128,templates=[],rankPower,rout
     readings.set(row.id,values);
     for(const prefix of prefixes)if(row.name.startsWith(prefix)){named.add(row.id);break;}
   }
-  const select=normal&&normalSeedSelection(ctx,positions,named,staticSeedCheck(store,ctx,quests,readings,positions,evaluate));
+  const branches=[];
+  const select=normal&&normalSeedSelection(ctx,positions,named,staticSeedCheck(store,ctx,quests,readings,positions,evaluate),branches,cores);
   const keyIndex=new Map(keys.map((key,index)=>[key,index]));
   // Keep multiple distinct families for each role/type signature. This is a
   // bounded search, not a guarantee that every possible fleet is examined.
@@ -231,21 +271,39 @@ function questSeeds(store,ctx,args,quests,{limit=128,templates=[],rankPower,rout
   }
   // Resolve the static selector keys and expression tree once per search,
   // not once per partially assembled fleet in the beam.
+  // A completed alternative is worth one unit, regardless of how many
+  // ships it requires. Nested alternatives already contribute one unit.
+  function units(rule){
+    if(rule.anyOf)return 1;
+    if(rule.allOf)return rule.allOf.reduce((total,child)=>total+units(child),0);
+    return rule.kind==='count'?Number(rule.min||0):0;
+  }
   function compileRule(rule){
-    if(rule.anyOf){const options=rule.anyOf.map(compileRule);return rows=>{let best=-Infinity;for(const option of options){const value=option(rows);if(Number.isFinite(value)&&value>best)best=value;}return best;};}
+    if(rule.anyOf){
+      const options=rule.anyOf.map(child=>({score:compileRule(child),weight:units(child)||1}));
+      if(normal)branches.push(...options);
+      return rows=>{
+        let best=-Infinity;
+        for(const option of options)best=Math.max(best,option.score(rows)/option.weight);
+        return best;
+      };
+    }
     if(rule.allOf){const children=rule.allOf.map(compileRule);return rows=>{let sum=0;for(const child of children){const value=child(rows);if(!Number.isFinite(value))return -Infinity;sum+=value;}return sum;};}
     if(rule.kind==='fleetSize'){const max=rule.exact??rule.max??6;return rows=>rows.length>max?-Infinity:0;}
     if(rule.kind!=='count')return ()=>0;
     const index=keyIndex.get(JSON.stringify(rule.selector)),positions=rule.positions;
     const min=Number(rule.min||0),max=rule.max??6;
+    // A later locked ship is already guaranteed. Count it once, at its
+    // actual position, even while the beam is choosing earlier escorts.
+    const end=positions?Math.max(0,...positions.filter(p=>!locks.has(p-1))):Infinity;
     return rows=>{
       let yes=0,unknown=0;
-      for(let i=0;i<rows.length;i++){
+      for(let i=0;i<rows.length||i<=lastLock;i++){
         if(positions&&!positions.includes(i+1))continue;
-        const value=readings.get(rows[i].id)?.[index];
+        const value=readings.get(rows[i]?.id??locks.get(i))?.[index];
         if(value==='met')yes++;else if(value==='unknown')unknown++;
       }
-      if(yes>max||positions&&positions.every(position=>position<=rows.length)&&yes+unknown<min)return -Infinity;
+      if(yes>max||rows.length>=end&&yes+unknown<min)return -Infinity;
       return Math.min(yes,min)*100+Math.min(unknown,Math.max(0,min-yes))*10;
     };
   }
@@ -304,6 +362,17 @@ function questSeeds(store,ctx,args,quests,{limit=128,templates=[],rankPower,rout
     // routing feature. This prevents high-level task hulls from crowding out
     // a weaker but route-critical tender or named ship before route scoring.
     const coverage=[];
+    // A half-filled two-ship branch can lose to a complete one-ship
+    // branch before its second companion is even considered.
+    for(const branch of branches){
+      let best=0,leader;
+      for(const item of next){
+        const value=branch.score(item.rows);
+        if(value>best){best=value;leader=item;}
+        if(best>=branch.weight*100)break;
+      }
+      if(leader)coverage.push(leader);
+    }
     for(const anchor of anchors){
       const candidate=next.find(item=>anchor(item.rows));
       if(candidate)coverage.push(candidate);
@@ -314,4 +383,4 @@ function questSeeds(store,ctx,args,quests,{limit=128,templates=[],rankPower,rout
   }
   return result;
 }
-module.exports={questRequirements,createQuestChecker,createQuestPrecheck,satisfiesQuests,questSeeds,routeCoverageAnchors};
+module.exports={questRequirements,createQuestChecker,createQuestPrecheck,satisfiesQuests,questSeeds,questRouteSeeds,routeCoverageAnchors};

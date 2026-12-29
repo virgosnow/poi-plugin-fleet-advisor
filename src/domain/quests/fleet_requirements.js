@@ -7,6 +7,8 @@ const all=states=>states.includes(UNMET)?UNMET:states.includes(UNKNOWN)?UNKNOWN:
 const any=states=>states.includes(MET)?MET:states.includes(UNKNOWN)?UNKNOWN:UNMET;
 const negate=status=>status===UNKNOWN?UNKNOWN:status===MET?UNMET:MET;
 const result=value=>value?MET:UNMET;
+// normalizeName folds 偵/補/襲/護/戦 before the ordinary remodel check.
+const remodelForm=/^(.+)改([二三四]?)([甲乙丙丁戊重特侦补哨袭护战]|护\(六式\))?$/;
 const TYPES={1:'海防',2:'驱逐',3:'轻巡',4:'雷巡',5:'重巡',6:'航巡',7:'轻空母',8:'高速战舰',9:'战舰',10:'航战',11:'正规空母',13:'潜水舰',14:'潜水空母',16:'水母',17:'扬陆舰',18:'装甲空母',19:'工作舰',20:'潜水母舰',21:'练巡',22:'补给舰'};
 const COUNTRIES={US:'美国舰',GB:'英国舰',UK:'英国舰',DE:'德国舰',IT:'意大利舰',FR:'法国舰',RU:'苏联舰',SE:'瑞典舰',AU:'澳大利亚舰',NL:'荷兰舰'};
 
@@ -106,9 +108,10 @@ function selectorStatus(selector,row,ctx){
       // Ordinary suffix remodels preserve the requested form. Rename and
       // aircraft-carrier conversions are never accepted by family alone.
       if(wanted&&name===wanted)return MET;
-      if(wanted&&name.startsWith(wanted)&&/^(?:改(?:二|三|四)?[甲乙丙丁戊重特]?|[甲乙丙丁戊重特])$/.test(name.slice(wanted.length)))return MET;
-      const requestedForm=wanted.match(/^(.*)改([二三四]?)([甲乙丙丁戊重特]?)$/);
-      const currentForm=name.match(/^(.*)改([二三四]?)([甲乙丙丁戊重特]?)$/);
+      if(wanted&&name.startsWith(wanted)&&/^[甲乙丙丁戊重特]$/.test(name.slice(wanted.length)))return MET;
+      const currentForm=name.match(remodelForm);
+      if(currentForm&&currentForm[1]===wanted)return MET;
+      const requestedForm=wanted.match(remodelForm);
       if(requestedForm&&currentForm&&requestedForm[1]===currentForm[1]&&!requestedForm[3]){
         const rank={'':1,二:2,三:3,四:4};
         if(rank[currentForm[2]]>=rank[requestedForm[2]])return MET;

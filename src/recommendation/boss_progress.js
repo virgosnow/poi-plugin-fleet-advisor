@@ -133,6 +133,14 @@ function rankRates(a,b){
 }
 // Search thresholds only. A near-tied alternative must satisfy all
 // requirements on its own; don't assemble a fictitious fleet from maxima.
+// Quest ranking remains the requested victory rank per departure. Spend a
+// single rescue pass only when both arrival and task success are poor. A
+// preliminary fleet-only plan has a stricter gate while support is pending.
+function weakQuestPlan(plan,pendingDispatch=false){
+  return !!plan?.code&&['A','S'].includes(plan.rank)&&plan.samples>=1024&&
+    fraction(plan.arrivalRate)&&fraction(plan.winRate)&&plan.winRate<=plan.arrivalRate&&
+    plan.arrivalRate<.50&&plan.winRate<(pendingDispatch ? .10 : .20);
+}
 function needsBroaderSearch(plans,{automatic=true}={}){
   const first=plans[0];
   if(first?.rank!=='S'||first.code||!fraction(first.winRate))return false;
@@ -150,4 +158,4 @@ function needsBroaderSearch(plans,{automatic=true}={}){
     return p.winRate>=.20||p.winRate>=.15&&p.arrivalRate>=.75;
   });
 }
-module.exports={mode,sample,extend,rates,conditional,value,layoutValue,compare,rank,rankRates,needsBroaderSearch};
+module.exports={mode,sample,extend,rates,conditional,value,layoutValue,compare,rank,rankRates,weakQuestPlan,needsBroaderSearch};

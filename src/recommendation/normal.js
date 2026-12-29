@@ -43,7 +43,7 @@ const {combatHullRanker,plannedCombatStat,plannedTorpedoStat,scoreRoute}=require
 const {positionUpgrades,combineUpgrades,reinforceSpecialists,finalHullUpgrades}=require('./refinement');
 const {routeDifficulty,cheaperBattleships}=require('./route_economy');
 const {fleetOrderChoices,fleetOrderTrials}=require('./fleet_order');
-const {questRequirements,createQuestChecker,createQuestPrecheck,questSeeds}=require('./quest_constraints');
+const {questRequirements,createQuestChecker,createQuestPrecheck,questSeeds,questRouteSeeds}=require('./quest_constraints');
 const {adaptiveHullGroups,flagshipRouteSeeds,confirmedRouteEvidence,bestPathDiagnostics}=require('./normal_route_search');
 const airRaidTraining=require('./loadout/air_raid_training');
 const resourceRoutes=require('./resource_routes');
@@ -520,8 +520,10 @@ function* chooseBossFleetSteps(store,option,viable,finish,coverVariants,executab
   onProgress?.({stage:'boss-review',completed:shortlist.size,total:shortlist.size});
   return best||fallback;
 }
-function weakBossPlan(result,args){
-  if((args.target||'boss')!=='boss'||args.questCodes?.length||args.airGoal==='supremacy')return false;
+function weakBossPlan(result,args,pendingDispatch){
+  if((args.target||'boss')!=='boss'||args.airGoal==='supremacy')return false;
+  if(args.questCodes?.length)return bossProgress.weakQuestPlan(result.recommendations[0]?.questPlan,pendingDispatch);
+  if(pendingDispatch)return false;
   const automatic=!args.fixedShipIds?.length&&!args.heldSlots?.length&&!args.landBases?.length;
   return bossProgress.needsBroaderSearch(result.recommendations.map(row=>row.questPlan),{automatic});
 }
@@ -574,7 +576,7 @@ function* normalFleetSteps(store,args,onProgress,comparePasses){
   if(primary.sortieConflict)return primary;
   // Only an in-process diagnostic driver can request both passes. This is
   // deliberately outside query arguments and never enters the result cache.
-  const needed=!hasPreset||!pendingDispatch&&weakBossPlan(primary,scoped);
+  const needed=!hasPreset||weakBossPlan(primary,scoped,pendingDispatch);
   if(!needed&&!comparePasses)return primary;
   if(needed)perf.count(hasPreset?'search.broaden':'search.noPreset');
   const rescue=yield* searchNormalFleet(store,scoped,[fallback],onProgress,false,initialFits);
@@ -735,7 +737,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   const adaptiveTask=fallbackOnly&&quests.length>0;
   const adaptiveTemplates=adaptiveTask?policy?.adaptiveTemplates:null;
   const taskTemplates=options=>adaptiveTemplates||options.flatMap(option=>option.templates||[]);
-  if(quests.length)for(const rows of questSeeds(store,ctx,args,quests,{routes:requestedRoutes,templates:taskTemplates(requestedRoutes)}))evaluate(rows);
+  const questCores=new Map();
+  if(quests.length)for(const rows of questSeeds(store,ctx,args,quests,{routes:requestedRoutes,templates:taskTemplates(requestedRoutes),cores:questCores}))evaluate(rows);
   // Adaptive search compares different physical paths, including their arrival
   // probabilities. Matched combat fits below compete within a named boss route.
   const bossRoutes=requestedRoutes.filter(option=>target==='boss'&&option.arrivalMode==='boss'&&!option.fallback&&
@@ -789,6 +792,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     pathSeeds=routePlans.mergeHullParts(parts,ctx.byId);
   }
   for(const rows of (fallbackOnly?pathSeeds?.rows:pathSeeds?.baselineRows)||[])evaluate(rows);
+  if(questCores.size)for(const rows of questRouteSeeds(questCores.values(),pathSeeds.rows))evaluate(rows);
   // Cover the coastal escort variant as well as the stronger surface fleet.
   // Protect its initial fit, not its score or its place in the final comparison.
   const escortSeeds=new Set();

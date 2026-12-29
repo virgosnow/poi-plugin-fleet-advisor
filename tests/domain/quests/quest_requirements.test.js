@@ -332,6 +332,38 @@ test('explicit ship missing is unmet; ordinary same-name remodels are accepted',
   assert.equal(evaluateFleetRequirements(q.fleet,state,slots.slice(0,3),1).status,'unmet');
 });
 
+test('Bq13 accepts 由良改二偵 alone as escort and still requires the correct flagship or two named destroyers',()=>{
+  const {state,add}=fixture(),fleet=byCode.get('Bq13').fleet;
+  const flag=add(1,623,'夕張改二特',3),yura=add(2,750,'由良改二偵',3);
+  const original=add(3,488,'由良改二',3,{api_aftershipid:750}),early=add(4,310,'由良改',3,{api_aftershipid:488});
+  const yayoi=add(5,416,'弥生改',2),mochi=add(6,255,'望月改',2),other=add(7,145,'時雨改二',2);
+  const check=(...slots)=>evaluateFleetRequirements(fleet,state,slots,1).status;
+  assert.equal(check(flag,yura),'met');
+  assert.equal(check(flag,original),'met');
+  assert.equal(check(flag,other,yura),'met');
+  assert.equal(check(flag,yayoi,mochi),'met');
+  assert.equal(check(flag,other,yayoi),'unmet');
+  assert.notEqual(check(flag,early),'met');
+  assert.notEqual(check(yura,flag),'met');
+});
+
+test('ordinary remodel suffixes preserve minimum stages without relaxing exact or branch requirements',()=>{
+  const {state,add}=fixture();
+  const check=(name,slot,extra={})=>evaluateFleetRequirements({allOf:[{kind:'count',min:1,
+    selector:{kind:'ship',name,...extra}}]},state,[slot],1).status;
+  for(const [i,[base,form]] of [['由良改二','偵'],['青葉改','偵'],['長波改二','補'],['伊58改','哨'],
+    ['嵐改','襲'],['吹雪改三','護(六式)'],['加賀改二','護'],['鳳翔改二','戦']].entries()){
+    const slot=add(i+1,1000+i,base+form,2);
+    assert.equal(check(base,slot),'met',base+form);
+    assert.equal(check(base.split('改')[0],slot),'met',base+form);
+    assert.equal(check(base,slot,{masterIds:[999],exactMasterIds:true}),'unmet');
+  }
+  assert.equal(check('由良改二偵',add(10,488,'由良改二',3)),'unmet');
+  assert.equal(check('由良改二特',{id:1}),'unmet');
+  assert.equal(check('青葉改二',{id:2}),'unmet');
+  assert.equal(check('由良改二',add(11,999,'由良改二未知',3)),'unmet');
+});
+
 test('renamed remodel requires explicit permission; same-family relation alone is unknown',()=>{
   const {state,add}=fixture();
   const hibiki=add(1,35,'響',2,{api_aftershipid:'147'}),verny=add(2,147,'Верный',2);
