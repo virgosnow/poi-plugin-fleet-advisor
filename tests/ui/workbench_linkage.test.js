@@ -1392,7 +1392,7 @@ test('battle comparison result appears beside its heading without hover details'
   const compact=figures(preview());
   assert.deepEqual(compact.map(([label])=>label),['目标点抵达率','抵达目标点后 S 胜率（含夜战）','综合资源消耗']);
   assert.match(compact[0][1],/%$/);
-  assert.match(compact[2][1],/^\d+（(?:极低|较低|平衡|较高|极高)）$/);
+  assert.match(compact[2][1],/^(?:极低|较低|平衡|较高|极高)$/);
   assert.equal(h.find(detail(),n=>n.props.className==='paa-balance-details'),undefined);
   toggle.props.onClick();assert.equal(h.find(section(),n=>n.props.className==='paa-balance-toggle').props['aria-expanded'],true);
   assert.equal(preview(),undefined);

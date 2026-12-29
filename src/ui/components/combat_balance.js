@@ -55,19 +55,27 @@ function percentage(ratio){
   const value=(100*ratio).toFixed(1);
   return ratio>0&&value==='0.0'?'<0.1%':ratio<1-1e-12&&value==='100.0'?'>99.9%':value+'%';
 }
-// Grade the displayed integer so identical totals always have the same label.
-function costText(cost){
-  if(!Number.isFinite(cost))return '—';
+// Use the same precision as percentage() at the color boundaries.
+function rateTone(ratio){
+  if(!Number.isFinite(ratio))return;
+  const pct=Number((100*ratio).toFixed(1));
+  return pct<20?'bad':pct<40?'warning':pct<60?'neutral':pct<80?'accent':'good';
+}
+function costGrade(cost){
+  if(!Number.isFinite(cost))return {label:'—'};
   const total=Math.round(cost);
-  const label=total<250?'combat.costVeryLow':total<500?'combat.costLow':total<900?'combat.costBalanced':
-    total<1500?'combat.costHigh':'combat.costVeryHigh';
-  return `${total}（${t(label)}）`;
+  if(total<250)return {label:t('combat.costVeryLow'),tone:'good'};
+  if(total<500)return {label:t('combat.costLow'),tone:'accent'};
+  if(total<900)return {label:t('combat.costBalanced'),tone:'neutral'};
+  if(total<1500)return {label:t('combat.costHigh'),tone:'warning'};
+  return {label:t('combat.costVeryHigh'),tone:'bad'};
 }
 function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}={}){
   const rows=Array.isArray(assessment?.diagnostics?.nodes)?assessment.diagnostics.nodes:[];
   const journeys=assessment?.diagnostics?.journeys;
   const sampleCount=journeys?.samples,shipNames=new Map(ships.map(ship=>[ship.id,ship.name]));
   const summary=forecastSummary(assessment?.diagnostics,routeProbability);
+  const cost=summary&&costGrade(summary.cost);
   const target=assessment?.diagnostics?.target;
   const outcome=summary&&target?(summary.reached?percentage(summary.bossS):t('combat.targetNotReached')):null;
   const taskA=showTaskA&&!assessment?.diagnostics?.branchUncertain&&!assessment?.diagnostics?.branches?.length?
@@ -83,7 +91,8 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
   const supply=value=>Number.isFinite(value)&&value>=0?(value>=1?t('满'):`${Math.round(value*100)}%`):'—';
   const ratio=(left,right)=>h('span',{className:'paa-balance-ratio','aria-label':`${left} / ${right}`},
     h('span',null,left),h('span',{'aria-hidden':true},'/'),h('span',null,right));
-  const summaryRow=(label,value)=>value?h('div',{className:'paa-balance-summary-row'},h('span',null,label),h('strong',null,value)):null;
+  const summaryRow=(label,value,tone)=>value?h('div',{className:'paa-balance-summary-row'},
+    h('span',null,label),h('strong',{'data-tone':tone},value)):null;
   const showSummary=summary||taskA||shipRisks.length;
   const shownSamples=summary?.samples??sampleCount;
   return h('div',{className:'paa-balance-details'},
@@ -91,9 +100,9 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
       showSummary?h('div',{className:'paa-balance-summary-head','data-tooltip':branchLabel},
         h('span',null,t('combat.referenceCases')),Number.isSafeInteger(shownSamples)&&shownSamples>0?
           h('span',{className:'paa-balance-samples'},t('combat.sampleCount',{count:shownSamples})):null):null,
-      summaryRow(t('combat.arrival'),summary&&percentage(summary.arrival)),
-      summaryRow(t('combat.targetS')+(summary?.reached&&target?.includeNight?t('（含夜战）'):''),outcome),
-      summaryRow(t('combat.resourceCost'),summary&&costText(summary.cost)),
+      summaryRow(t('combat.arrival'),summary&&percentage(summary.arrival),rateTone(summary?.arrival)),
+      summaryRow(t('combat.targetS')+(summary?.reached&&target?.includeNight?t('（含夜战）'):''),outcome,rateTone(summary?.bossS)),
+      summaryRow(t('combat.resourceCost'),cost?.label,cost?.tone),
       summaryRow(t('combat.taskA'),taskA),
       journeys?.terminalExit?summaryRow(t('combat.escortArrival',{node:journeys.terminalExit}),rate(journeys.escortArrivals,sampleCount)):null,
       shipRisks.length?h('section',{className:'paa-balance-ship-risks','aria-label':t('combat.shipHeavy')},
@@ -103,7 +112,7 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
           h('strong',null,rate(entry.count,sampleCount))))):null),
     rows.length?h('div',{className:'paa-balance-summary-head paa-balance-node-head'},h('span',null,t('combat.nodeDetails'))):null,
     rows.length?h('div',{className:'paa-balance-table-scroll'},h('table',{'aria-label':t('逐点敌我战况参考')},
-      h('thead',null,h('tr',null,...['节点','战前油弹','我方损失','敌方损失','我方大破率'].map(label=>h('th',{key:label,scope:'col'},t(label))))),
+      h('thead',null,h('tr',null,...['节点','战前油弹','我方损失','敌方损失','大破率'].map(label=>h('th',{key:label,scope:'col'},t(label))))),
       h('tbody',null,...rows.map((row,i)=>h('tr',{key:`${row.id}:${i}`},
         h('th',{scope:'row'},t('combat.point',{node:row.id})),
         h('td',null,ratio(supply(row.supplyBefore?.fuel),supply(row.supplyBefore?.ammo))),

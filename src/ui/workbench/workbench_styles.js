@@ -458,19 +458,23 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-workbench[data-kind=normal] .paa-wb-threat .paa-threat-cards{cursor:default}
 .paa .paa-wb-threat .paa-balance-toggle::after{content:'';flex:none;width:6px;height:6px;margin:0 2px 0 0;border:solid var(--paa-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .26s cubic-bezier(.2,.65,.3,1)}
 .paa .paa-wb-threat .paa-balance-toggle[aria-expanded=true]::after{transform:rotate(225deg)}
-.paa-balance-details{--paa-result-inset:calc(1px + var(--paa-forecast-card-padding,8px));padding-top:12px;font-size:12px;line-height:1.375;font-variant-numeric:tabular-nums;max-width:100%;overflow-x:auto}
+.paa-balance-details{--paa-result-inset:calc(1px + var(--paa-forecast-card-padding,8px));--paa-result-gap:6px;padding-top:12px;font-size:13px;line-height:19px;font-variant-numeric:tabular-nums;max-width:100%;overflow-x:auto}
 .paa-balance-details p{margin:0 0 6px;color:var(--paa-muted)}
-.paa-balance-summary{display:grid;gap:5px;margin-bottom:8px}
-.paa-balance-summary-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;gap:12px;min-width:0;padding-inline-end:var(--paa-result-inset)}
+.paa-balance-summary{display:grid;gap:var(--paa-result-gap);margin-bottom:10px}
+.paa-balance-summary-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;gap:12px;min-width:0;padding-inline:var(--paa-result-inset)}
 .paa-balance-summary-row strong{text-align:right;white-space:nowrap}
-.paa-balance-summary-row>span{position:relative;padding-inline-start:var(--paa-result-inset)}
-.paa-balance-summary-row>span::before{content:"";position:absolute;inset-inline-start:1px;top:.6875em;transform:translateY(-50%);width:3px;height:3px;border-radius:50%;background:var(--paa-muted)}
-.paa-balance-ship-risks{--paa-forecast-heading-space:0px;display:grid;gap:3px;min-width:0;margin:1px 0 0}
+.paa-balance-summary-row [data-tone=good]{color:var(--paa-good)}
+.paa-balance-summary-row [data-tone=accent]{color:var(--paa-accent)}
+.paa-balance-summary-row [data-tone=neutral]{color:color-mix(in srgb,var(--paa-muted) 65%,var(--paa-text))}
+.paa-balance-summary-row [data-tone=warning]{color:#a45309}
+:is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-balance-summary-row [data-tone=warning]{color:#ffc078}
+.paa-balance-summary-row [data-tone=bad]{color:var(--paa-bad)}
+.paa-balance-ship-risks{--paa-forecast-heading-space:0px;display:grid;gap:var(--paa-result-gap);min-width:0;margin-top:calc(10px - var(--paa-result-gap))}
 .paa-balance-ship-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:6px;padding-inline:var(--paa-result-inset)}
 .paa-balance-ship-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .paa-balance-ship-row strong{color:var(--paa-bad);text-align:right;white-space:nowrap}
-.paa-balance-samples{font-size:12px;font-weight:400;color:var(--paa-muted);white-space:nowrap}
-.paa-balance-node-head{margin-bottom:5px}
+.paa-balance-samples{font-size:inherit;font-weight:400;color:var(--paa-muted);white-space:nowrap}
+.paa-balance-node-head{margin-bottom:calc(var(--paa-result-gap) - 4px)}
 .paa-balance-details table{width:100%;min-width:286px;table-layout:fixed;border-collapse:collapse;font:inherit;color:var(--paa-text)}
 .paa-balance-scroll[data-open=true] .paa-balance-table-scroll{overflow-x:auto}
 .paa-balance-details :is(th,td){padding:4px 2px;font-weight:400;white-space:nowrap;text-align:right}
@@ -478,7 +482,7 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-balance-details :is(th,td):first-child{width:16%;padding-inline-start:var(--paa-result-inset);text-align:left}
 .paa-balance-details :is(th,td):nth-child(2){width:26%;text-align:center}
 .paa-balance-details :is(th,td):last-child{padding-inline-end:var(--paa-result-inset);width:20%}
-.paa-balance-details thead th{white-space:normal;overflow-wrap:anywhere;line-height:13.75px;vertical-align:bottom}
+.paa-balance-details thead th{white-space:normal;overflow-wrap:anywhere;vertical-align:bottom}
 .paa-balance-details .paa-balance-ratio{display:inline-grid;width:11ch;max-width:100%;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:2px;align-items:baseline}
 .paa-balance-details .paa-balance-ratio>span:first-child{text-align:right}
 .paa-balance-details .paa-balance-ratio>span:last-child{text-align:left}
@@ -494,7 +498,7 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-balance-blue{display:block;height:100%;background:#65b3d9;transition:width .3s ease}
 .paa-balance-divider{position:absolute;z-index:1;top:0;bottom:0;width:2px;background:#ffffffcc;transform:translateX(-50%);transition:left .3s ease}
 @media(prefers-reduced-motion:reduce){.paa-balance-blue,.paa-balance-divider{transition:none}}
-.paa-threat-title,.paa-balance-summary-head{display:flex;align-items:center;gap:8px;color:var(--paa-muted);color:color-mix(in srgb,var(--paa-accent) 45%,var(--paa-muted));font-size:13px;font-weight:600;line-height:16px}
+.paa-threat-title,.paa-balance-summary-head{display:flex;align-items:center;gap:8px;color:var(--paa-muted);color:color-mix(in srgb,var(--paa-accent) 45%,var(--paa-muted));font-size:14px;font-weight:600;line-height:20px}
 .paa-threat-title::after,.paa-balance-summary-head::after{content:'';flex:1;block-size:1px;background:linear-gradient(to right,currentColor,var(--paa-line) 65%,transparent);opacity:.5}
 .paa-threat-title{grid-column:1/-1}.paa-threat-empty{grid-column:1/-1;color:var(--paa-muted);font-size:13px}
 .paa-threat-identity{display:block;flex:1;min-width:0}.paa-threat-name{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

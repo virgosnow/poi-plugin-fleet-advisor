@@ -30,7 +30,11 @@ test('battle details translate simulated rates and keep fractional loss and supp
   try{
     i18n.setLocale('ja-JP');const ja=text(render.renderDetails(h,assessment));
     for(const value of ['32 回','15.6%','40.0%','12.5%','80%'])assert(ja.includes(value),value);
-    assert.match(ja,/目標マス到達後のS勝利率（夜戦を含む）55.6%/);
+    assert.match(ja,/到達後S勝率（夜戦含む）55.6%/);
+    assert.match(ja,/敵損失大破率B満\/80%/);
+    assert.equal(i18n.t('combat.point',{node:'A2'}),'A2');
+    const day={diagnostics:{...assessment.diagnostics,target:{visits:27,sVictories:15}}};
+    assert.match(text(render.renderDetails(h,day)),/到達後S勝率55.6%/);
     assert.match(ja,/目標マス到達率—/);assert.match(ja,/総資源消費量—/);
     assert.doesNotMatch(ja,/敵旗艦|道中大破撤退/);
     assert.match(ja,/各マスの戦況/);
@@ -40,6 +44,8 @@ test('battle details translate simulated rates and keep fractional loss and supp
     assert.match(tw,/綜合資源消耗—/);
     assert.doesNotMatch(tw,/敵旗艦|道中大破撤退/);
     assert.match(tw,/逐點戰況/);
+    assert.match(tw,/敵方損失大破率B 點/);
+    assert.equal(i18n.t('combat.point',{node:'B'}),'B 點');
     assert.doesNotMatch(tw,/10%|30%|B→D|目標戰後我方大破/);
     assert.equal(JSON.stringify(assessment),before);
   }finally{i18n.setLocale('zh-CN');}

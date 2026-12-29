@@ -199,7 +199,7 @@ module.exports=`
 .paa .paa-workbench[data-kind=normal] .paa-wb-left .paa-forecast-preview>.paa-balance-details {
   max-height:none;overflow:visible;scrollbar-gutter:auto;padding-top:10px;
 }
-.paa-forecast-preview .paa-balance-summary { gap:2px }
+.paa-forecast-preview .paa-balance-details { --paa-result-gap:4px }
 /* Keep the full list measurable, but let the key figures use its space first. */
 .paa-forecast-preview:not([data-summary]) .paa-balance-ship-risks { order:1 }
 .paa-forecast-preview[data-summary] .paa-balance-summary,

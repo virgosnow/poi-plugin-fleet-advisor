@@ -84,7 +84,7 @@ test('per-node details distinguish simulated losses and unvisited or air raid no
     ['D 点','满 / 80%','0.0%','0.0%','0.0%'],['E 点','100% / 满','0.0%','0.0%','0.0%']]);
   assert.deepEqual(body.children[1].children[4].children,['3.4%']);
   assert.equal(text(v.children[0]),'','no explanatory paragraphs are shown without summary data');
-  assert.equal(table.children[0].children[0].children[4].children[0],'我方大破率');
+  assert.equal(table.children[0].children[0].children[4].children[0],'大破率');
   const styles=require('../../src/ui/workbench/workbench_styles');
   assert.match(styles,/\.paa-balance-details table\{[^}]*table-layout:fixed/);
   assert.match(styles,/\.paa-balance-scroll\[data-open=true\] \.paa-balance-table-scroll\{overflow-x:auto/);
@@ -138,44 +138,64 @@ test('target summary aligns values, labels night combat and removes explanatory 
   assert.match(styles,/\.paa-balance-summary-row strong\{[^}]*text-align:right/);
   assert.match(styles,/\.paa-balance-details :is\(th,td\):first-child\{[^}]*padding-inline-start:var\(--paa-result-inset\)/);
   assert.match(styles,/\.paa-balance-details :is\(th,td\):last-child\{padding-inline-end:var\(--paa-result-inset\)/);
-  assert.match(styles,/\.paa-balance-summary-row\{[^}]*padding-inline-end:var\(--paa-result-inset\)/);
+  for(const row of ['summary-row','ship-row'])
+    assert.match(styles,new RegExp('\\.paa-balance-'+row+'\\{[^}]*padding-inline:var\\(--paa-result-inset\\)'));
   const layout=styles+require('../../src/ui/components/panel_layout_styles');
   assert.doesNotMatch(layout,/\.paa-balance-summary(?:-row|-head)?\s*\{[^}]*padding-(?:left|inline-start):/,
     'summary headings and rows keep the same left edge');
-  assert.match(styles,/\.paa-balance-summary-row>span\{[^}]*padding-inline-start:var\(--paa-result-inset\)/);
-  assert.match(styles,/\.paa-balance-summary-row>span::before\{[^}]*content:""[^}]*border-radius:50%/);
+  assert.doesNotMatch(layout,/\.paa-balance-summary-row[^{}]*::before/);
+  assert.match(styles,/\.paa-balance-details\{[^}]*font-size:13px;line-height:19px/);
+  assert.match(styles,/\.paa-balance-samples\{[^}]*font-size:inherit/);
+  assert.match(styles,/\.paa-balance-summary\{[^}]*gap:var\(--paa-result-gap\)/);
+  assert.match(styles,/\.paa-balance-ship-risks\{[^}]*gap:var\(--paa-result-gap\)/);
 });
 
 test('route diversions affect arrival alone and a zero resource bill stays visible',()=>{
   const diagnostics={journeys:{samples:64,completed:48},target:{visits:48,sVictories:12},
     cost:{fuel:0,ammo:0,repairFuel:0,steel:0,buckets:0}};
   const summary=render.renderDetails(h,{diagnostics},false,{routeProbability:.5}).children[0];
-  assert.equal(text(summary),'模拟结果64 次目标点抵达率37.5%抵达目标点后 S 胜率25.0%综合资源消耗0（极低）');
+  assert.equal(text(summary),'模拟结果64 次目标点抵达率37.5%抵达目标点后 S 胜率25.0%综合资源消耗极低');
+});
+
+test('arrival and conditional S share five tones at the displayed rate, and missing results stay uncolored',()=>{
+  const tones=(visits,sVictories,branchUncertain=false)=>{
+    const diagnostics={journeys:{samples:10000},target:{visits,sVictories},branchUncertain};
+    return render.renderDetails(h,{diagnostics}).children[0].children
+      .filter(n=>n?.props?.className==='paa-balance-summary-row').map(row=>row.children[1].props['data-tone']);
+  };
+  for(const [n,tone] of [[0,'bad'],[1994,'bad'],[1999,'warning'],[2000,'warning'],[4000,'neutral'],
+    [6000,'accent'],[8000,'good'],[10000,'good']]){
+    assert.equal(tones(n,0)[0],tone);
+    assert.equal(tones(10000,n)[1],tone);
+  }
+  assert.deepEqual(tones(0,0),['bad',undefined,undefined]);
+  assert.deepEqual(tones(2000,1600,true),[undefined,'good',undefined]);
 });
 
 test('resource labels follow the rounded total across all five bands and locales',()=>{
   const i18n=require('../../src/shared/i18n'),original=i18n.getLocale();
   const display=total=>{
     const diagnostics={journeys:{samples:32,completed:32},cost:{fuel:total*32,ammo:0,repairFuel:0,steel:0,buckets:0}};
-    return text(render.renderDetails(h,{diagnostics}).children[0]);
+    const row=render.renderDetails(h,{diagnostics}).children[0].children.filter(Boolean).at(-1);
+    return [text(row.children[1]),row.children[1].props['data-tone']];
   };
   try{
     i18n.setLocale('zh-CN');
-    for(const [cost,label] of [[249.49,'极低'],[249.5,'较低'],[499,'较低'],[500,'平衡'],
-      [899,'平衡'],[900,'较高'],[1499,'较高'],[1500,'极高']])
-      assert(display(cost).endsWith(`${Math.round(cost)}（${label}）`));
-    i18n.setLocale('ja-JP');assert(display(900).endsWith('900（多め）'));
-    i18n.setLocale('zh-TW');assert(display(900).endsWith('900（較高）'));
+    for(const [cost,label,tone] of [[249.49,'极低','good'],[249.5,'较低','accent'],[499,'较低','accent'],
+      [500,'平衡','neutral'],[899,'平衡','neutral'],[900,'较高','warning'],[1499,'较高','warning'],[1500,'极高','bad']])
+      assert.deepEqual(display(cost),[label,tone]);
+    i18n.setLocale('ja-JP');assert.deepEqual(display(900),['多め','warning']);
+    i18n.setLocale('zh-TW');assert.deepEqual(display(900),['較高','warning']);
   }finally{i18n.setLocale(original);}
 });
 
 test('weight adaptive branches before dividing S by visits or rounding cost, ignoring the representative branch',()=>{
   const branch=(samples,weight,visits,sVictories,fuel)=>({journeys:{samples},weight,probability:weight*.8,
     target:{visits,sVictories},cost:{fuel,ammo:0,repairFuel:0,steel:0,buckets:0}});
-  const branches=[branch(32,.25,32,32,3200),branch(64,.75,32,0,12848)];
+  const branches=[branch(32,.25,32,32,12800),branch(64,.75,32,0,12848)];
   const diagnostics={...branches[1],branches};
   const display=()=>text(render.renderDetails(h,{diagnostics},false,{routeProbability:.8}).children[0]);
-  assert.equal(display(),'模拟结果96 次目标点抵达率50.0%抵达目标点后 S 胜率40.0%综合资源消耗176（极低）');
+  assert.equal(display(),'模拟结果96 次目标点抵达率50.0%抵达目标点后 S 胜率40.0%综合资源消耗较低');
   delete branches[0].cost;
   assert.match(display(),/综合资源消耗—$/);
 });
@@ -200,8 +220,8 @@ test('target rates use arrivals and display plain percentages without count tool
     target:{id:'M',visits:483,sVictories:40,flagshipSunk:148,includeNight:true}};
   const v=render.renderDetails(h,{diagnostics});
   const rows=v.children[0].children.filter(n=>n?.props?.className==='paa-balance-summary-row');
-  assert.deepEqual(rows.map(text),['目标点抵达率47.2%','抵达目标点后 S 胜率（含夜战）8.3%','综合资源消耗500（平衡）']);
-  assert.deepEqual(rows.map(row=>row.children[1].children[0]),['47.2%','8.3%','500（平衡）']);
+  assert.deepEqual(rows.map(text),['目标点抵达率47.2%','抵达目标点后 S 胜率（含夜战）8.3%','综合资源消耗平衡']);
+  assert.deepEqual(rows.map(row=>row.children[1].props['data-tone']),['neutral','bad','neutral']);
   assert.doesNotMatch(JSON.stringify(rows),/data-tooltip|"title"/);
   assert.doesNotMatch(text(v),/\d+ \/ \d+/);
 });
