@@ -26,6 +26,22 @@ function forecastPage(t,store,overrides={}){
  const unmount=()=>{for(const e of effects.splice(0))e.cleanup?.();};t.after(unmount);
  return {states,dispatches,render,walk,flush,calls,unmount};
 }
+test('practice shows a manual slot gap and clears it after the draft is corrected',t=>{
+ const store=fixture(),{states,walk,render}=forecastPage(t,store);
+ store.info.ships[1].api_slot=[101,102];
+ store.info.equips={101:{api_slotitem_id:1},102:{api_slotitem_id:1}};
+ store.const.$equips[1]={api_name:'主砲',api_type:[0,0,1,1]};
+ store.const.$shipTypes[3]={api_equip_type:{1:1}};
+ states[0]=[W.entry(store,1),null,null,null,null,null];states[3]={1:true};
+ const clear=slot=>{
+  walk(render()).filter(n=>n.props.className==='paa-wb-gear')[slot].props.onClick();
+  walk(render()).find(n=>n.type==='button'&&n.children.includes('清空此槽')).props.onClick();
+ };
+ clear(0);
+ assert.match(walk(render()).find(n=>n.props.role==='alert').children[0],/「测试舰1」第 1 槽为空，第 2 槽已有装备/);
+ assert.deepEqual(states[0][0].slots,[-1,102]);
+ clear(1);assert.equal(walk(render()).find(n=>n.props.role==='alert'),undefined);
+});
 test('practice supply action follows observed draft state, controls and execution state',t=>{
  const store=fixture(),states=[],refs=[],effects=[],intervals=[];let si,ri,ei,pending,props={},tree,stopped=0,applied;
  t.mock.method(global,'setInterval',(fn,ms)=>{const timer={fn,ms,active:true};intervals.push(timer);return timer;});

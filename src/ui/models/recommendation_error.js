@@ -1,6 +1,9 @@
 'use strict';
 const {t,registerCatalog}=require('../../shared/i18n');
 registerCatalog('ja',{
+  '「{name}」第 {empty} 槽为空，第 {occupied} 槽已有装备。':'「{name}」の第{empty}スロットが空で、第{occupied}スロットに装備があります。',
+  '请填补前面的空槽，或将后面的装备前移。':'空きスロットを埋めるか、後ろの装備を前に詰めてください。',
+  '请先在游戏中整理装备并同步。':'先にゲーム内で装備を整理し、データを同期してください。',
   '请切换到第一舰队补全，或先在第一舰队旗舰装好任务装备并保留该舰和装备':'第1艦隊で自動編成するか、第1艦隊旗艦に任務装備を装着し、その艦と装備を残してください',
   '旗舰普通装备槽不足，请换用符合演习任务要求的旗舰':'旗艦の通常スロットが不足しています。演習任務の条件を満たす旗艦に変更してください',
   '旗舰保留的装备与演习任务冲突，请检查指定槽位和上锁状态':'旗艦の固定装備が演習任務と競合しています。指定スロットとロック状態を確認してください',
@@ -36,6 +39,9 @@ registerCatalog('ja',{
   '等级低于 {level}':'練度 {level} 未満','未改造':'未改造','远征中':'遠征中','入渠中':'入渠中','未锁定':'未ロック','大破':'大破','士气低于 40':'疲労中','第一舰队成员':'第1艦隊所属','舰娘不存在':'艦娘データなし','{reason} {count} 艘':'{reason} {count}隻'
 });
 registerCatalog('zh-TW',{
+  '「{name}」第 {empty} 槽为空，第 {occupied} 槽已有装备。':'「{name}」第 {empty} 槽為空，第 {occupied} 槽已有裝備。',
+  '请填补前面的空槽，或将后面的装备前移。':'請填補前面的空槽，或將後面的裝備前移。',
+  '请先在游戏中整理装备并同步。':'請先在遊戲中整理裝備並同步。',
   '请切换到第一舰队补全，或先在第一舰队旗舰装好任务装备并保留该舰和装备':'請切換到第一艦隊補全，或先在第一艦隊旗艦裝好任務裝備並保留該艦和裝備',
   '旗舰普通装备槽不足，请换用符合演习任务要求的旗舰':'旗艦普通裝備格不足，請換用符合演習任務要求的旗艦',
   '旗舰保留的装备与演习任务冲突，请检查指定槽位和上锁状态':'旗艦保留的裝備與演習任務衝突，請檢查指定裝備格和上鎖狀態',
@@ -81,12 +87,17 @@ const practiceLabels={PRACTICE_CAPACITY_INVALID:'演习舰队规模应为 1 至 
   PRACTICE_TRAINING_POOL_CONFLICT:'固定舰娘不在优先培养名单中，请调整固定舰娘或培养名单',
   PRACTICE_QUEST_CONFLICT:'预选舰娘与任务条件冲突',PRACTICE_QUEST_NO_FLEET:'未找到同时满足所选演习任务和固定舰娘的编成，请检查舰娘、装备与筛选设置'};
 function practiceError(error,fallback){
+  if(error?.code==='NORMAL_SLOT_GAP')return formatSlotGap(error.details);
   return practiceLabels[error?.code]?{kind:'practiceError',code:error.code,details:error.details||{}}:error?.message||fallback;
 }
 function recommendationError(result,fallback){
   if(result.sortieConflict)return {kind:'sortieConflict',...result.sortieConflict};
   const base=result.reasonBase||result.reason||result.message||fallback,details=result.selectionFilters?.details||[];
   return details.length?{kind:'recommendationError',base,details}:base;
+}
+function formatSlotGap(details){
+  return t('「{name}」第 {empty} 槽为空，第 {occupied} 槽已有装备。',details)+
+    t(details.current?'请先在游戏中整理装备并同步。':'请填补前面的空槽，或将后面的装备前移。');
 }
 function formatError(error){
   if(error?.kind==='sortieConflict')return t('{names} 的舰种不能在 {area} 出击，请更换舰娘',error);
@@ -103,4 +114,4 @@ function formatError(error){
   });
   return [t(error.base),items.length?t('全局排除：{items}。可到设置调整',{items:items.join('、')}):''].filter(Boolean).join('；');
 }
-module.exports={recommendationError,practiceError,formatError};
+module.exports={recommendationError,practiceError,formatError,formatSlotGap};

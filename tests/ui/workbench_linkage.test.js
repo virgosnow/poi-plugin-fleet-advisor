@@ -6,6 +6,30 @@ const {Controller}=require('../../src/application/controller');
 const {recommendNormalEquipment}=require('../../src/recommendation/index');
 const normalDraftContext=area=>JSON.stringify(['normal',area,'boss','','clear','lower',1,'great',JSON.stringify([null,false])]);
 
+test('manual slot gaps give immediate feedback without shifting gear in either workbench',()=>{
+  for(const kind of ['normal','expedition']){
+    const h=harness(kind);
+    h.store.info.ships[1].api_slot=[101,102];
+    h.store.info.equips={101:{api_slotitem_id:1},102:{api_slotitem_id:1}};
+    h.store.const.$equips[1]={api_name:'主砲',api_type:[0,0,1,1]};
+    h.store.const.$shipTypes[3]={api_equip_type:{1:1}};
+    h.set('slots',[W.entry(h.store,1)]);
+    const clear=slot=>{
+      h.set('popup',{index:0,slot});
+      h.find(h.render(),n=>n.type==='button'&&n.children.includes('清空此槽')).props.onClick();
+    };
+    clear(0);
+    const alert=h.find(h.render(),n=>n.props.role==='alert');
+    assert.match(alert.children[0],/「测试舰1」第 1 槽为空，第 2 槽已有装备。请填补前面的空槽，或将后面的装备前移/);
+    assert.deepEqual(h.get('slots')[0].slots,[-1,102]);
+    assert.equal(h.get('slots')[0].keep[0],true);
+    const report=W.inspect(h.service,h.store,h.get('slots'),{kind,fleet:kind==='normal'?1:2,missionId:1,area:'3-5',target:'boss'});
+    assert.equal(report.valid,false);assert.equal(report.error,alert.children[0]);
+    clear(1);assert.equal(h.get('error'),'');
+    assert.deepEqual(h.store.info.ships[1].api_slot,[101,102]);
+  }
+});
+
 test('all support modes retain the ordinary expedition metrics above the ship cards',()=>{
   const h=harness('expedition'),E=require('../../src/domain/expeditions/expeditions');
   for(const id of [4,5])h.store.const.$ships[id].api_stype=8;

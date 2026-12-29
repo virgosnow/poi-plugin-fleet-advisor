@@ -32,6 +32,26 @@ function snapshotMemo(snapshot,namespace,key,calculate){
   }
   cache.set(key,value);return value;
 }
+function normalSlotGap(slots){
+  const first=slots.indexOf(-1);
+  if(first<0)return null;
+  for(let i=first+1;i<slots.length;i++){
+    if(slots[i]>0)return {empty:first+1,occupied:i+1};
+  }
+  return null;
+}
+function checkNormalSlots({name,before,want}){
+  for(const state of [before,want]){
+    const gap=normalSlotGap(state.slots);
+    if(!gap)continue;
+    const current=state===before;
+    const advice=current?'请先在游戏中整理装备并同步。':'请填补前面的空槽，或将后面的装备前移。';
+    const error=new Error(`「${name}」第 ${gap.empty} 槽为空，第 ${gap.occupied} 槽已有装备。${advice}`);
+    error.code='NORMAL_SLOT_GAP';
+    error.details={name,...gap,current};
+    throw error;
+  }
+}
 function createEquipmentPlanner(getStore) {
   const store = () => getStore();
   const info = () => store().info;
@@ -208,10 +228,7 @@ function createEquipmentPlanner(getStore) {
         !Array.isArray(entry.slots)||entry.slots.length!==drafts[i].before.slots.length||
         !entry.slots.concat(entry.ex).every(id=>Number.isInteger(id)&&(id===-1||id>0))))
         throw new Error('搜索投影需要完整的装备实例');
-      for(const d of drafts)for(const state of [d.before,d.want]){
-        const firstEmpty=state.slots.indexOf(-1);
-        if(firstEmpty>=0&&state.slots.slice(firstEmpty+1).some(id=>id>0))throw new Error('普通装备槽不能在空槽后指定装备: '+d.shipId);
-      }
+      for(const d of drafts)checkNormalSlots(d);
       const initial=snapshotMemo(store(),'equipmentPlanningStates','all',()=>Object.keys(info().ships).map(id=>[Number(id),currentState(id)]));
       const unique=snapshotMemo(store(),'equipmentProjectionOwnership','unique',()=>{
         const seen=new Set();
@@ -262,10 +279,7 @@ function createEquipmentPlanner(getStore) {
       if(!requests.some(q=>q.draft===d&&typeof q.j==='number')) {
         const ids=d.want.slots.filter(id=>id>0);d.want.slots=ids.concat(Array(d.want.slots.length-ids.length).fill(-1));
       }
-      for(const state of [d.before,d.want]) {
-        const firstEmpty=state.slots.indexOf(-1);
-        if(firstEmpty>=0&&state.slots.slice(firstEmpty+1).some(id=>id>0))throw new Error('普通装备槽不能在空槽后指定装备: '+d.shipId);
-      }
+      checkNormalSlots(d);
     }
     const copy=s=>({slots:s.slots.slice(),ex:s.ex});
     // Every candidate sees the same immutable starting equipment. Revalidate
@@ -363,5 +377,5 @@ function createEquipmentPlanner(getStore) {
   freeListAll=indexed('free',freeListAll);
   return {resolvePlan,currentState,sameState,occupiedMap,sourceMap,availableShip,availableEquipmentSource,otherPickerList,freeListAll,freePickerList,t3of,canEquip,categoryFor,categoryAccepts,get groupDefs(){return groupDefs();}};
 }
-module.exports={createEquipmentPlanner,withEquipmentIndexCache,snapshotMemo,
+module.exports={createEquipmentPlanner,withEquipmentIndexCache,snapshotMemo,normalSlotGap,
   hasEquipmentIndexCache:snapshot=>indexScopes.has(snapshot)};

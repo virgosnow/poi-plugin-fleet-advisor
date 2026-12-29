@@ -424,7 +424,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const pick=row=>{const next=slots.slice(),replacing=popup.slot===undefined&&!!next[popup.index];
       if(popup.slot===undefined){if(next[popup.index]?.id===row.id){setPopup(null);return;}next[popup.index]={...W.entry(store,row.id),pin:true};}
       else{const old=next[popup.index],s={...old,slots:old.slots.slice(),keep:{...old.keep,[popup.slot]:true}};if(popup.slot==='ex')s.ex=row.id;else s.slots[popup.slot]=row.id;next[popup.index]=s;}
-      updateSlots(next);setPopup(null);setMessage('');if(replacing)return refreshEquipment(next);};
+      const hint=Number.isInteger(popup.slot)?W.manualSlotHint(store,next[popup.index]):'';
+      updateSlots(next);setPopup(null);setMessage(hint?{error:true,reason:hint}:'');if(replacing)return refreshEquipment(next);};
     const errorShips=message?.reason?.code==='PRACTICE_QUEST_NO_FLEET'&&Array.isArray(message.reason.details?.excludedFleetShips)?
       message.reason.details.excludedFleetShips.filter(ship=>Number.isSafeInteger(ship.id)&&ship.id>0):[];
     const pinErrorShip=ship=>{

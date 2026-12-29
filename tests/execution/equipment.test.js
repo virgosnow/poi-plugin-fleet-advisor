@@ -87,6 +87,22 @@ test('projection retains all allocation guards and falls back for partial or nam
   {fleet:1,ships:[{name:'ship1',slots:['gun','gun'],ex:'any'}]},
  ])withEquipmentIndexCache(f.data,()=>assert.deepEqual(p.project(scheme),p.preview('fleet',scheme)));
 });
+test('normal slot gaps identify the ship and one-based slots in preview and projection',()=>{
+ const f=fixture(),{ships,fleets}=f.data.info;
+ ships[6668]=ships[1];delete ships[1];fleets[0].api_ship[0]=6668;
+ f.data.const.$ships[1].api_name='翔鶴改二';
+ for(const slots of [[101,-1,104],[-1,-1,104]]){
+  const scheme={fleet:1,ships:[{id:6668,slots,ex:103}]};
+  for(const projectionOnly of [false,true]){
+   assert.throws(()=>f.api.resolvePlan(scheme,{projectionOnly}),{
+    code:'NORMAL_SLOT_GAP',message:`「翔鶴改二」第 ${slots[0]>0?2:1} 槽为空，第 3 槽已有装备。请填补前面的空槽，或将后面的装备前移。`
+   });
+  }
+ }
+ assert.doesNotThrow(()=>f.plan([{id:6668,slots:[-1,-1,-1],ex:103}]));
+ ships[6668].api_slot=[101,-1,102];
+ assert.throws(()=>f.plan([{id:6668,slots:[101,102,-1]}]),/第 2 槽为空，第 3 槽已有装备。请先在游戏中整理装备并同步/);
+});
 test('an aircraft reported as relocating is excluded from stock and explicit execution plans',()=>{
  const f=fixture();f.data.info.airbaseRelocations=[{itemId:104,startedAt:1000}];
  assert(!f.api.freeListAll().some(row=>row.id===104));

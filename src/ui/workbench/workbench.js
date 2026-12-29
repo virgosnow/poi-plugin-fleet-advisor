@@ -1653,6 +1653,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         if(k==='ex')next[popup.index].ex=row.id;else next[popup.index].slots[k]=row.id;}
       invalidateRouteChoices();
       commit(next);setPopup(null);
+      if(Number.isInteger(popup.slot))setError(W.manualSlotHint(store,next[popup.index]));
       if(kind==='normal'&&!mapRoute&&popup.slot===undefined&&routePlans.isMainTarget(area,target)){
         const adaptive=routeOptions.find(option=>option.fallback&&(option.phase||'')===effectivePhase);
         if(adaptive)displayRoute(adaptive.key,true);

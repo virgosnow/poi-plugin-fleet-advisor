@@ -3,6 +3,8 @@ const recommendationFilters=require('../../config/recommendation_filters');
 const equivalentEquipment=require('./equivalent_equipment');
 const expeditionPlanningStore=require('../../domain/fleet/expedition_planning_store');
 const fleetPlan=require('../../domain/fleet/fleet_plan');
+const {normalSlotGap}=require('../../domain/fleet/equipment_planner');
+const {formatSlotGap}=require('../models/recommendation_error');
 const normalRoutes=require('../../domain/routes/normal_routes');
 const fleetMetrics=require('../../domain/fleet/fleet_metrics');
 const V=require('../models/presentation_model');
@@ -109,6 +111,12 @@ function withEquipment(slots,candidate){
     throw Error('配装结果改变了舰娘或顺序，当前编成已保留');
   return slots.map(s=>s?{...s,slots:candidate.ships.find(row=>row.id===s.id).slots.slice(),ex:candidate.ships.find(row=>row.id===s.id).ex}:null);
 }
+function manualSlotHint(store,entry){
+  const gap=normalSlotGap(entry.slots);
+  if(!gap)return '';
+  const ship=store.info.ships[entry.id],name=store.const.$ships[ship?.api_ship_id]?.api_name;
+  return formatSlotGap({name:name||'#'+entry.id,...gap});
+}
 function inspect(service,store,slots,settings){
   const {fleet,kind,area,target,phase,missionId}=settings,candidate=scheme(slots,fleet);
   const out={scheme:candidate,settingsKey:JSON.stringify(settings),valid:false,profile:null,route:null,metrics:null,expedition:null,error:''};
@@ -128,7 +136,7 @@ function inspect(service,store,slots,settings){
     out.valid=true;out.planningOnly=hypothetical;
   };
   try{evaluate(store);}catch(e){
-    out.error=e.message;
+    out.error=e.code==='NORMAL_SLOT_GAP'?formatSlotGap(e.details):e.message;
     const imported=slots.some(slot=>slot?.imported);
     const expeditionDraft=kind==='expedition'&&candidate.ships.length&&!out.plan;
     if(imported||expeditionDraft)try{
@@ -178,4 +186,4 @@ function badges(report){
 const {mapOverview,routeEdgeProbabilities,selectedMapProfile,finalStageNotice,mapProgress,displayThreat,displayBossFlagship,draftRouteIssue,routeArrival,applicationWarning,routeSpeedSummary,fleetSummary}=require('../../application/models/normal_map');
 const income=require('../../domain/expeditions/expedition_income').missionIncome;
 
-module.exports={TYPES,entry,importFleet,scheme,resolved,roster,prepareReplacementCandidates,replacementCandidates,landBasesForApplication,changeSummary,equipmentOptions,prepareEquipmentOptions,searchEquipmentOptions,recommendationHolds,merge,withEquipment,projected,inspect,refitRoute,routeChoices,badges,income,mapOverview,selectedMapProfile,finalStageNotice,routeEdgeProbabilities,mapProgress,displayThreat,displayBossFlagship,fleetSummary,routeArrival,draftRouteIssue,routeSpeedSummary,applicationWarning};
+module.exports={TYPES,entry,importFleet,scheme,resolved,roster,prepareReplacementCandidates,replacementCandidates,landBasesForApplication,changeSummary,equipmentOptions,prepareEquipmentOptions,searchEquipmentOptions,recommendationHolds,merge,withEquipment,projected,manualSlotHint,inspect,refitRoute,routeChoices,badges,income,mapOverview,selectedMapProfile,finalStageNotice,routeEdgeProbabilities,mapProgress,displayThreat,displayBossFlagship,fleetSummary,routeArrival,draftRouteIssue,routeSpeedSummary,applicationWarning};
