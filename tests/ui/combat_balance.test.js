@@ -110,16 +110,19 @@ test('transport stops and terminal escort damage are distinct per-departure outc
   const v=render.renderDetails(h,{diagnostics:{journeys:{samples:100,completed:81,stoppedBeforeTarget:19,terminalExit:'D',escortArrivals:6},nodes:[]}});
   assert.match(text(v.children[0]),/目标点抵达率81\.0%.*D→N 仅僚舰大破仍抵达6\.0%/);
 });
-test('route details show each damaged ship and its own scenario fraction',()=>{
+test('enroute heavy damage has one compact section with no list or ship hover tips',()=>{
   const diagnostics={journeys:{samples:32,stoppedBeforeTarget:10},representativePath:['A','C'],branches:[{}],
     enrouteSevere:[{shipId:1,count:4},{shipId:2,count:9},{shipId:3,count:0},{shipId:4,count:33}],nodes:[]};
   const view=render.renderDetails(h,{diagnostics},false,{ships:[{id:1,name:'舰娘甲'},{id:2,name:'舰娘乙'}]});
   const risks=view.children[0].children.find(node=>node?.props?.className==='paa-balance-ship-risks');
-  assert.doesNotMatch(text(risks),/道中各舰大破率|参考分支/);
-  assert.deepEqual(risks.children.map(text),['舰娘乙28.1%','舰娘甲12.5%']);
-  assert.deepEqual(risks.children[0].children[1].children,['28.1%']);
+  assert.equal(risks.type,'section');
+  assert.equal(risks.children[0].props.className,'paa-balance-summary-head');
+  assert.deepEqual(risks.children.map(text),['道中各舰大破率','舰娘乙28.1%','舰娘甲12.5%']);
+  assert.doesNotMatch(JSON.stringify(risks),/data-tooltip|"title"/);
   assert.equal(view.children[0].children[0].props['data-tooltip'],'参考分支 A→C');
   assert(!text(risks).includes('第 3 舰'));
+  const safe=render.renderDetails(h,{diagnostics:{...diagnostics,enrouteSevere:[{shipId:1,count:0}]}});
+  assert.doesNotMatch(text(safe),/道中各舰大破率/);
 });
 
 test('target summary aligns values, labels night combat and removes explanatory paragraphs',()=>{
