@@ -38,7 +38,7 @@ const {FINAL,finalForecast}=require('../../domain/combat/forecast_samples');
 const {runRouteCombatBatch}=require('./route_combat_batch');
 const {createShipPickerCache}=require('./ship_picker_cache');
 const {useEquipmentPickerCache}=require('./equipment_picker_cache');
-const {shipGroup,matchesLock}=require('../components/ship_picker');
+const {matchesType,matchesLock,compareShipRows}=require('../components/ship_picker');
 const equipmentPicker=require('../components/equipment_picker');
 const {withoutClaimed,updateClaimBaselines,withoutFreshClaims,completedSelection,applySelectionError}=require('../components/quest_selection');
 const {recommendationError,formatError}=require('../models/recommendation_error');
@@ -1635,9 +1635,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const key=JSON.stringify([slots.map(slot=>slot?.id||null),popup.index,search,shipType,shipLock,shipSort]);
       if(pickerRowsCache.current?.prepared===prepared&&pickerRowsCache.current.key===key)return pickerRowsCache.current.rows;
       const rows=W.replacementCandidates(store,slots,popup.index,search,'all',selection,prepared,{sortFirstFleet:false})
-        .filter(row=>(shipType==='all'||(shipType.startsWith('type:')?String(row.typeId)===shipType.slice(5):shipGroup(row.typeId)===shipType))&&matchesLock(store,row.id,shipLock))
-        .sort((a,b)=>shipSort==='level-asc'?a.level-b.level||a.id-b.id:shipSort==='morale-desc'?b.cond-a.cond||b.level-a.level||a.id-b.id:
-          shipSort==='name'?a.name.localeCompare(b.name,'ja')||b.level-a.level||a.id-b.id:b.level-a.level||a.id-b.id);
+        .filter(row=>matchesType(row,shipType)&&matchesLock(store,row.id,shipLock))
+        .sort((a,b)=>compareShipRows(a,b,shipSort));
       pickerRowsCache.current={prepared,key,rows};return rows;
     })():[];
     const currentEquipment=popup?.slot!==undefined?(popup.slot==='ex'?slots[popup.index]?.ex:slots[popup.index]?.slots[popup.slot]):null;

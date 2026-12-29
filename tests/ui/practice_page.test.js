@@ -876,6 +876,9 @@ test('practice training targets can be searched and selected without altering th
    walk(tree).find(n=>n.type?.name==='Dropdown'&&n.props['aria-label']==='排序方式').props.onChange('remodel-exp-desc');tree=render();
    assert.deepEqual(walk(tree).filter(n=>n.props.className==='paa-practice-training-option').slice(0,2).map(n=>n.props.key),[1,8]);
    assert.match(text(option(tree,8)),/还需 26,500 经验/);
+   store.const.$ships[1].api_sort_id=1026;store.const.$ships[8].api_sort_id=1016;
+   walk(tree).find(n=>n.type?.name==='Dropdown'&&n.props['aria-label']==='排序方式').props.onChange('name');tree=render();
+   assert.deepEqual(walk(tree).filter(n=>n.props.className==='paa-practice-training-option').slice(0,2).map(n=>n.props.key),[8,1]);
    walk(tree).find(n=>n.type?.name==='Dropdown'&&n.props['aria-label']==='排序方式').props.onChange('level-asc');tree=render();
    walk(option(tree,2)).find(n=>n.type==='input').props.onChange();tree=render();
    assert.equal(walk(option(tree,2)).find(n=>n.type==='input').props.checked,true);
@@ -976,11 +979,11 @@ test('practice replacement picker sorts by experience remaining for remodeling',
  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
  const walk=n=>n&&typeof n==='object'?[n,...(n.children||[]).flatMap(walk)]:[],render=()=>{i=0;return Page({kind:'practice'});};
  let tree=render();walk(tree).find(n=>n.props.className==='paa-wb-empty').props.onClick();tree=render();
- walk(tree).find(n=>n.type?.name==='Dropdown'&&n.props['aria-label']==='排序方式').props.onChange('remodel-exp');tree=render();
+ walk(tree).find(n=>n.props['data-sort']==='remodel-exp').props.onClick();tree=render();
  const list=walk(tree).find(n=>typeof n.type==='function'&&n.type.name==='ShipPickerList');
  assert.deepEqual(list.props.rows.map(row=>row.id),[2,1,3]);
  assert.equal(list.props.rows[0].remodelExperience.remaining,13700);
- walk(tree).find(n=>n.type?.name==='Dropdown'&&n.props['aria-label']==='排序方式').props.onChange('remodel-exp-desc');tree=render();
+ walk(tree).find(n=>n.props['data-sort']==='remodel-exp').props.onClick();tree=render();
  const descending=walk(tree).find(n=>typeof n.type==='function'&&n.type.name==='ShipPickerList');
  assert.deepEqual(descending.props.rows.map(row=>row.id),[1,2,3]);
  assert.equal(states[0].filter(Boolean).length,0,'sorting does not change the draft');

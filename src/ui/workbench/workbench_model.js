@@ -12,6 +12,7 @@ const {normalizeName}=require('../../shared/name_matching');
 const {profileForRoute}=require('../../domain/routes/sortie_profile');
 const expeditions=require('../../domain/expeditions/expeditions');
 const {TYPES}=require('../../application/models/ship_types');
+const {barePanel}=require('../../application/models/ship_stats');
 const clone=x=>JSON.parse(JSON.stringify(x));
 const {entry,importFleet,scheme,resolved,projected}=require('../../application/draft_fleet');
 function family(store,id){
@@ -28,7 +29,7 @@ function roster(store,slots=[],index=-1,search='',{deferPortraits=false}={}){
     const ship=store.info.ships[row.id],master=store.const.$ships[ship.api_ship_id];
     const type=TYPES[master.api_stype]||store.const.$shipTypes?.[master.api_stype]?.api_name||'未知舰种';
     const fleetIndex=(store.info.fleets||[]).findIndex(f=>(f.api_ship||[]).includes(row.id));
-    return {...row,type,typeId:master.api_stype,fleet:fleetIndex<0?null:fleetIndex+1,fleetLabel:fleetIndex<0?'未编入舰队':`第 ${fleetIndex+1} 舰队`,cond:ship.api_cond,portrait:deferPortraits?null:portrait(ship.api_ship_id),
+    return {...row,type,typeId:master.api_stype,classId:Number(master.api_ctype)||null,sortId:Number(master.api_sort_id)||null,fleet:fleetIndex<0?null:fleetIndex+1,fleetLabel:fleetIndex<0?'未编入舰队':`第 ${fleetIndex+1} 舰队`,cond:ship.api_cond,portrait:deferPortraits?null:portrait(ship.api_ship_id),
       unavailable:row.unavailable||(used.has(family(store,row.id))?'同舰已编入':null)};
   }).filter(row=>!term||normalizeName(row.name+' '+row.type+' '+row.id).toLowerCase().includes(term));
 }
@@ -36,7 +37,7 @@ function roster(store,slots=[],index=-1,search='',{deferPortraits=false}={}){
 // selected draft position. They can be prepared while the workbench is idle.
 function prepareReplacementCandidates(store,selection,{deferPortraits=false}={}){
   const excluded=selection?recommendationFilters.evaluator(store,selection.kind,selection.filters,selection.fleet):()=>[];
-  return roster(store,[], -1,'',{deferPortraits}).map(row=>({...row,familyKey:family(store,row.id),
+  return roster(store,[], -1,'',{deferPortraits}).map(row=>({...row,familyKey:family(store,row.id),bare:barePanel(store,row.id),
     searchText:normalizeName(row.name+' '+row.type+' '+row.id).toLowerCase(),preferenceReasons:excluded(row.id)}));
 }
 function replacementCandidates(store,slots,index,search='',scope='similar',selection,prepared,{sortFirstFleet=true}={}){

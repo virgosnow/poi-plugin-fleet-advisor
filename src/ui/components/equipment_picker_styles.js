@@ -1,20 +1,12 @@
 'use strict';
 module.exports=`
 .paa-wb-popup[data-picker=equipment]{
-  --paa-eq-blue:#235eae;
-  box-sizing:border-box;width:762px;height:min(82vh,600px);max-height:82vh;padding:12px;gap:7px;
+  --paa-eq-blue:#235eae;--paa-picker-gap:7px;
+  height:min(82vh,600px);max-height:82vh;padding:12px;gap:var(--paa-picker-gap);
 }
 :is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-wb-popup[data-picker=equipment]{--paa-eq-blue:#81baff}
-.paa-equipment-picker-head{display:flex;align-items:center;gap:8px;min-width:0}
-.paa-equipment-picker-head h3{margin:0;font-size:15px;white-space:nowrap}
 .paa-equipment-context{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--paa-muted);font-size:12px}
-.paa-equipment-count{margin-left:auto;flex:none;color:var(--paa-muted);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
-.paa .paa-equipment-picker-head>button{margin-left:2px;min-width:27px;min-height:27px;padding:0 4px;font-size:17px;line-height:1}
-.paa .paa-equipment-filters :is(input,.paa-dropdown){min-height:33px}
-.paa-equipment-table-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
-.paa-equipment-group-row{flex:1 1 auto;min-width:0}
-.paa .paa-equipment-table-tools .paa-dropdown{min-width:0;min-height:28px;max-width:48%;font-size:12px;text-overflow:ellipsis}
-.paa-equipment-table-tools[data-size=wide] .paa-equipment-compact-sort{display:none}
+.paa .paa-equipment-settings .paa-dropdown{min-height:28px;max-width:48%;font-size:12px}
 .paa-wb-popup[data-picker=equipment] .paa-equipment-table-scroll{
   flex:1 1 0;min-height:0;overflow:auto;overflow-x:hidden;overscroll-behavior:contain;overflow-anchor:none;
   scrollbar-width:thin;scrollbar-color:var(--paa-muted) transparent;scrollbar-gutter:stable;
@@ -35,9 +27,12 @@ module.exports=`
   white-space:nowrap;
 }
 .paa .paa-equipment-table th[data-column=name]>button{justify-content:flex-start;padding-left:12px}
+.paa .paa-equipment-table th:not([data-column=name])>button{justify-content:center;position:relative;padding:0 2px}
 .paa .paa-equipment-table th[aria-sort]>button,.paa .paa-equipment-table th>button:hover:not(:disabled){background:var(--paa-soft);color:var(--paa-accent)}
 .paa-equipment-sort-arrow{width:9px;flex:none;text-align:center}
-.paa-equipment-table th:not([aria-sort]) .paa-equipment-sort-arrow{opacity:.65}
+.paa-equipment-table th:not([aria-sort]) .paa-equipment-sort-arrow{visibility:hidden}
+.paa-equipment-table th:not([aria-sort]):not([data-column=name]) .paa-equipment-sort-arrow{position:absolute;right:2px}
+.paa-equipment-table th:not([aria-sort]) button:is(:hover,:focus-visible) .paa-equipment-sort-arrow{visibility:visible;opacity:.65}
 .paa-equipment-table tbody>tr:not(.paa-equipment-spacer){height:44px;background:var(--paa-bg)}
 .paa-equipment-table tbody>tr[data-alt]{background:color-mix(in srgb,var(--paa-card) 45%,var(--paa-bg))}
 .paa-equipment-table tbody>tr:not([data-unavailable]):not(.paa-equipment-spacer){cursor:pointer}
@@ -47,12 +42,12 @@ module.exports=`
 .paa-equipment-table tbody>tr[data-current]{background:var(--paa-soft)}
 .paa-equipment-table tbody>tr[data-unavailable]{opacity:.65}
 .paa-equipment-table td{box-sizing:border-box;padding:0;border-bottom:1px solid color-mix(in srgb,var(--paa-line) 70%,transparent)}
-.paa-equipment-table td[data-column]{text-align:right;padding-inline:3px 7px;white-space:nowrap}
-.paa-equipment-table td[data-column=count]{padding-right:17px}
+.paa-equipment-table td[data-column]{text-align:center;padding-inline:2px;white-space:nowrap}
 .paa-equipment-table td[data-active-sort]{background:color-mix(in srgb,var(--paa-accent) 6%,transparent)}
-.paa-equipment-table td[data-column=accuracy] .paa-equipment-stat-modifiers{min-width:29px}
+.paa-equipment-stat{display:flex;flex-direction:column;align-items:center;line-height:16px}
 .paa-equipment-stat-empty{color:var(--paa-muted)}
-.paa-equipment-stat-modifiers{display:inline-flex;justify-content:flex-start;min-width:27px;font-size:10px;letter-spacing:-.3px}
+.paa-equipment-stat-modifiers{display:inline-flex;font-size:10px;letter-spacing:-.3px}
+.paa-equipment-stat-modifiers:empty{display:none}
 .paa-equipment-stat .is-fit-positive,.paa-equipment-stat.is-fit-positive{color:var(--paa-good)}
 .paa-equipment-stat .is-fit-negative,.paa-equipment-stat.is-fit-negative{color:var(--paa-bad)}
 .paa-equipment-stat.is-blue,.paa-equipment-stat .is-blue,.paa-equipment-picker-foot .is-blue{color:var(--paa-eq-blue);font-weight:600}

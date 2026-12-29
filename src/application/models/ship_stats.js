@@ -3,6 +3,7 @@ const fleetMetrics=require('../../domain/fleet/fleet_metrics');
 const equipmentBonuses=require('../../domain/combat/equipment_bonuses');
 const openingAsw=require('../../domain/combat/opening_asw');
 const panelProjection=require('../../domain/combat/panel_projection');
+const {hullStat}=require('../../domain/combat/night_cutin');
 const fields=[['火力','api_karyoku'],['雷装','api_raisou'],['对空','api_taiku'],['装甲','api_soukou'],
   ['对潜','api_taisen'],['索敌','api_sakuteki'],['回避','api_kaihi'],['运','api_lucky']];
 const equipmentFields={火力:['api_houg','firePower'],雷装:['api_raig','torpedo'],对空:['api_tyku','antiAir'],
@@ -43,4 +44,19 @@ function draftStats(store,entry){
     });
   }catch(_){return observed.map(row=>row.label==='运'?row:{...row,value:null});}
 }
-module.exports={stats,draftStats};
+// Prefer the same intrinsic values as combat scoring. Incomplete equipment
+// bonus tables can otherwise move a hull above or below another candidate.
+const modernization=['火力','雷装','对空','装甲'];
+function barePanel(store,id){
+  const ship=store.info.ships[id],master=store.const.$ships[ship.api_ship_id];
+  const panel={耐久:Number.isFinite(ship.api_maxhp)?ship.api_maxhp:null};
+  for(const {label,value} of draftStats(store,{id,slots:[],ex:-1}))panel[label]=value;
+  modernization.forEach((label,index)=>{
+    const [field]=equipmentFields[label],hull=hullStat({ship,master},field,index);
+    if(hull===null)return;
+    const permanent=(ship.api_sp_effect_items||[]).reduce((sum,item)=>sum+Number(item?.[field]||0),0);
+    panel[label]=Number.isFinite(permanent)?hull+permanent:null;
+  });
+  return panel;
+}
+module.exports={stats,draftStats,barePanel};

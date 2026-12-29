@@ -208,7 +208,7 @@ test('expedition single-ship replacement fits drums without searching or replaci
   let fits=0;h.service.recommendExpeditionFleet=()=>{throw Error('Must not search hulls');};
   h.service.recommendExpeditionEquipment=args=>{fits++;return require('../../src/recommendation/index').recommendExpeditionEquipment(h.store,args);};
   h.set('popup',{index:1});
-  const button=h.find(h.render(),n=>n.type==='button'&&n.children.some(c=>c?.children?.some(v=>v?.children?.includes('测试舰8'))));
+  const button=h.find(h.render(),n=>n.props['data-ship-index']!==undefined&&n.props.key===8);
   assert(button);await button.props.onClick();
   assert.equal(fits,1);assert.deepEqual(h.get('slots').map(s=>s?.id),[1,8,3,4,5,6]);
   assert.equal(h.get('slots')[5].slots[0],101);
@@ -2427,18 +2427,25 @@ test('ship picker filters by lock and broad ship groups and sorts without changi
   h.store.const.$ships[2].api_name='朝潮改二丁';h.store.info.ships[2].api_cond=20;
   h.store.info.fleets[0].api_ship=[2,4];h.store.info.ships[4].api_lv=70;
   h.store.info.ships[1].api_lv=99;h.store.info.ships[2].api_lv=50;
+  h.store.const.$ships[8].api_stype=6;
+  for(const [id,sortId] of [[2,105],[3,101],[4,104],[5,103],[6,102]])h.store.const.$ships[id].api_sort_id=sortId;
   const before=JSON.stringify(h.store);h.set('popup',{index:0});
   const list=()=>h.find(h.render(),n=>n.props.className==='paa-wb-popup-list');
   const ids=()=>list().children.filter(n=>n?.type==='button').map(n=>n.props.key);
   const group=label=>h.control(h.render(),label);
   const button=(label,text)=>h.find(group(label),n=>n.type==='button'&&n.children.includes(text));
   assert.equal(h.get('shipLock'),'locked');assert.equal(h.get('shipType'),'all');
-  assert.equal(h.control(h.render(),'排序方式').props.value,'level-desc');assert.equal(ids()[0],4);
+  assert.equal(button('排序方式','等级').props['aria-pressed'],true);assert.equal(ids()[0],4);
   button('锁定筛选','已锁定').props.onClick();assert.deepEqual(ids(),[4,2]);
   button('锁定筛选','全部').props.onClick();button('舰种筛选','驱逐').props.onClick();
   assert(ids().every(id=>h.store.const.$ships[h.store.info.ships[id].api_ship_id].api_stype===2));
-  h.control(h.render(),'排序方式').props.onChange('level-asc');
+  button('排序方式','等级').props.onClick();
   const levels=ids().map(id=>h.store.info.ships[id].api_lv);assert.deepEqual(levels,levels.slice().sort((a,b)=>a-b));
+  button('排序方式','士气').props.onClick();assert.equal(ids().at(-1),2);
+  button('排序方式','士气').props.onClick();assert.equal(ids()[0],2);
+  assert.equal(button('排序方式','舰名').props['data-tooltip'],'按舰型排序');
+  button('排序方式','舰名').props.onClick();assert.deepEqual(ids(),[3,6,5,4,2]);
+  button('排序方式','舰名').props.onClick();assert.deepEqual(ids(),[2,4,5,6,3]);
   h.control(h.render(),'搜索候选').props.onChange({target:{value:'朝潮'}});assert.deepEqual(ids(),[2]);
   const choice=list().children.find(n=>n?.props?.key===2);assert.equal(choice.props.disabled,false);
   assert(h.find(choice,n=>n.type==='small'&&n.children.some(s=>typeof s==='string'&&s.includes('疲劳'))));
@@ -2447,9 +2454,92 @@ test('ship picker filters by lock and broad ship groups and sorts without changi
   h.find(h.render(),n=>n.props.className==='paa-wb-replace').props.onClick();
   assert.equal(h.get('shipType'),'type:2');assert.equal(h.get('shipLock'),'all');assert.equal(h.get('shipSort'),'level-desc');
   assert(!ids().includes(7),'same ship type does not include other ships in the broad group');
-  button('舰种筛选','巡洋舰').props.onClick();assert.deepEqual(ids(),[1]);
+  button('舰种筛选','巡洋舰').props.onClick();assert.deepEqual(ids(),[1,8]);
+  button('舰种细类','航巡').props.onClick();assert.deepEqual(ids(),[8]);
+  assert.equal(button('舰种筛选','巡洋舰').props['aria-pressed'],true);
+  assert.equal(button('舰种细类','航巡').props['aria-pressed'],true);
+  button('舰种细类','不限').props.onClick();assert.deepEqual(ids(),[1,8]);
+  button('舰种细类','轻巡').props.onClick();assert.deepEqual(ids(),[1]);
   h.control(h.render(),'搜索候选').props.onChange({target:{value:'朝潮'}});assert.deepEqual(ids(),[]);
   assert.equal(h.calls.equipment+h.calls.fleet,0);assert.equal(JSON.stringify(h.store),before);
+});
+
+test('all nine ship panel columns sort in both directions and keep unknowns last',()=>{
+  for(const kind of ['normal','expedition']){
+    const h=harness(kind),ships=h.store.info.ships;
+    for(const ship of Object.values(ships))ship.api_locked=ship.api_id<=3?1:0;
+    for(const [key,label] of [['api_maxhp','耐久'],['api_karyoku','火力'],['api_raisou','雷装'],['api_taiku','对空'],
+      ['api_soukou','装甲'],['api_taisen','对潜'],['api_sakuteki','索敌'],['api_kaihi','回避'],['api_lucky','运']]){
+      ships[1][key]=key==='api_maxhp'?20:[0,90];ships[2][key]=key==='api_maxhp'?40:[40,90];delete ships[3][key];
+    }
+    const before=JSON.stringify(h.store);h.set('popup',{index:0});
+    const list=()=>h.control(h.render(),'舰娘列表').children.filter(n=>n?.type==='button');
+    const ids=()=>list().map(n=>n.props.key);
+    for(const label of ['耐久','火力','雷装','对空','装甲','对潜','索敌','回避','运']){
+      const header=()=>h.find(h.control(h.render(),'排序方式'),n=>n.type==='button'&&n.children.includes(label));
+      assert.match(header().props['data-tooltip'],/裸装.*从高到低/);
+      header().props.onClick();assert.deepEqual(ids(),[2,1,3],label);
+      assert.equal(header().props['aria-pressed'],true);
+      const active=list().map(row=>h.find(row,n=>n.props['data-active']===true).children[0]);
+      assert.deepEqual(active,[40,label==='耐久'?20:0,'—']);
+      header().props.onClick();assert.deepEqual(ids(),[1,2,3],label);
+    }
+    assert.equal(JSON.stringify(h.store),before);assert.equal(h.calls.equipment+h.calls.fleet,0);
+  }
+});
+
+test('ship picker groups owned destroyers and coastal ships by class without losing siblings or changing the draft',()=>{
+  for(const kind of ['normal','expedition']){
+    const h=harness(kind),masters=h.store.const.$ships;
+    for(const [id,name,stype,ctype] of [[2,'白露',2,23],[3,'時雨改三',2,23],[4,'浦風丁改',2,30],[5,'Верный',2,5],
+      [6,'占守改',1,74],[7,'松輪改',1,77],[8,'択捉',1,77]]){
+      Object.assign(masters[id],{api_name:name,api_stype:stype,api_ctype:ctype});
+    }
+    h.store.info.ships[3].api_locked=0;
+    h.store.const.$shipTypes[12]={api_name:'超弩級戦艦'};
+    h.set('slots',[W.entry(h.store,2),null,null,null,null,null]);
+    h.find(h.render(),n=>n.props.className==='paa-wb-replace').props.onClick();
+    const buttons=label=>h.control(h.render(),label).children.filter(n=>n?.type==='button');
+    const tags=()=>buttons('舰种细类').map(n=>n.children[0]);
+    const choose=(label,group='舰种细类')=>buttons(group).find(n=>n.children.includes(label)).props.onClick();
+    const ids=()=>h.control(h.render(),'舰娘列表').children.filter(n=>n?.type==='button').map(n=>n.props.key);
+    assert.deepEqual(tags(),['不限','晓级','白露级','阳炎级']);
+    assert.equal(buttons('舰种细类')[0].props['aria-pressed'],true);
+    choose('白露级');assert.deepEqual(ids(),[2]);
+    choose('全部','锁定筛选');assert.deepEqual(ids(),[2,3]);
+    h.control(h.render(),'搜索候选').props.onChange({target:{value:'時雨'}});assert.deepEqual(ids(),[3]);
+    assert.deepEqual(tags(),['不限','晓级','白露级','阳炎级']);
+    h.control(h.render(),'搜索候选').props.onChange({target:{value:''}});
+    choose('阳炎级');assert.deepEqual(ids(),[4]);
+    masters[5].api_ctype=30;assert.deepEqual(ids(),[4,5]);
+    choose('不限');assert.deepEqual(ids(),[2,3,4,5]);
+    choose('海防','舰种筛选');assert.deepEqual(tags(),['不限','占守级','择捉级']);
+    choose('择捉级');assert.deepEqual(ids(),[7,8]);
+    choose('战舰','舰种筛选');assert.deepEqual(tags(),['不限','高速战舰','战舰','航战']);
+    assert.equal(h.get('slots')[0].id,2);assert.equal(h.calls.equipment+h.calls.fleet,0);
+  }
+});
+
+test('overseas class filters merge only the foreign classes of the selected ship type',()=>{
+  const h=harness('normal');
+  for(const [id,name,stype,ctype] of [[1,'Fletcher Mk.II',2,91],[2,'Z1 zwei',2,48],[3,'Ташкент改',2,81],
+    [4,'Верный',2,5],[5,'丹陽',2,30],[6,'占守改',1,74],[7,'Norge',1,133],[8,'Thonburi',1,137]]){
+    Object.assign(h.store.const.$ships[id],{api_name:name,api_stype:stype,api_ctype:ctype});
+  }
+  h.set('popup',{index:0});
+  const buttons=group=>h.control(h.render(),group).children.filter(n=>n?.type==='button');
+  const choose=(group,label)=>buttons(group).find(n=>n.children.includes(label)).props.onClick();
+  const tags=()=>buttons('舰种细类').map(n=>n.children[0]);
+  const ids=()=>buttons('舰娘列表').map(n=>n.props.key);
+  choose('舰种筛选','驱逐');assert.deepEqual(tags(),['不限','晓级','阳炎级','海外舰']);
+  choose('舰种细类','海外舰');assert.deepEqual(ids(),[1,2,3]);
+  assert.equal(buttons('舰种细类').at(-1).props['aria-pressed'],true);
+  h.control(h.render(),'搜索候选').props.onChange({target:{value:'Fletcher'}});assert.deepEqual(ids(),[1]);
+  h.control(h.render(),'搜索候选').props.onChange({target:{value:''}});
+  choose('舰种细类','不限');assert.deepEqual(ids(),[1,2,3,4,5]);
+  choose('舰种筛选','海防');assert.deepEqual(tags(),['不限','占守级','海外舰']);
+  choose('舰种细类','海外舰');assert.deepEqual(ids(),[7,8]);
+  choose('舰种细类','占守级');assert.deepEqual(ids(),[6]);
 });
 
 test('ship picker remembers the lock filter across empty slots and replacements',()=>{
@@ -2462,7 +2552,7 @@ test('ship picker remembers the lock filter across empty slots and replacements'
     h.find(h.render(),n=>n.props.className==='paa-wb-replace').props.onClick();
     const dialog=h.find(h.render(),n=>n.props.className==='paa-wb-popup');
     assert.equal(dialog.props['data-picker'],'ship');assert.equal(h.get('shipType'),'type:2');assert.equal(h.get('shipLock'),'locked');
-    assert.equal(button('舰种筛选','同舰种：驱逐').props['aria-pressed'],true);
+    assert.equal(button('舰种筛选','驱逐').props['aria-pressed'],true);
     assert(ids().includes(2));assert(!ids().includes(3));assert(!ids().includes(7));
     button('舰种筛选','海防').props.onClick();assert(ids().includes(7));assert(!ids().includes(2));
     h.find(h.render(),n=>n.props.className==='paa-wb-empty').props.onClick();
@@ -4012,18 +4102,19 @@ test('equipment popup groups and filters categories without hiding equipment bey
   h.set('slots',[W.entry(h.store,1)]);h.set('popup',{index:0,slot:0});
   let tree=h.render();
   assert.equal(h.find(tree,n=>n.type==='table'&&n.props.className==='paa-equipment-table').props['aria-rowcount'],83);
-  let categories=h.find(tree,n=>n.props['aria-label']==='装备细类');
-  assert(categories.props.options.some(([,label])=>label==='舰上战斗机'));
-  const radar=categories.props.options.find(([,label])=>label==='电探')[0];
-  categories.props.onChange(radar);
+  const switchGroup=label=>{
+    const group=h.find(tree,n=>n.props['aria-label']==='装备大类');
+    h.find(group,n=>n.type==='button'&&n.children.includes(label)).props.onClick();tree=h.render();
+  };
+  switchGroup('航空');assert(h.find(tree,n=>n.props['data-category']==='1'));
+  switchGroup('辅助');h.find(tree,n=>n.props['data-category']==='9').props.onClick();
   tree=h.render();assert.equal(h.find(tree,n=>n.type==='table').props['aria-rowcount'],2);
   h.find(tree,n=>n.props['data-equipment-index']===0).props.onClick();
   assert.equal(h.get('slots')[0].slots[0],999);assert(h.get('slots')[0].keep[0]);
   assert.equal(h.get('popup'),null);
   h.store.info.equips[998]={api_id:998,api_slotitem_id:2000}; // same configuration, different instance
   tree=h.render();h.find(tree,n=>n.props.className==='paa-wb-gear kept').props.onClick();
-  tree=h.render();categories=h.find(tree,n=>n.props['aria-label']==='装备细类');
-  assert.equal(categories.props.value,radar);
+  tree=h.render();assert(h.find(tree,n=>n.props['data-category']==='9').props['aria-pressed']);
   const option=h.find(tree,n=>n.props['data-equipment-index']===0);
   assert.equal(option.props.className,'paa-wb-equipment-option');
   const stats=h.find(tree,n=>n.type==='td'&&n.props['data-column']==='los');
@@ -4032,8 +4123,7 @@ test('equipment popup groups and filters categories without hiding equipment bey
   assert.equal(h.find(tree,n=>n.type==='table').props['aria-rowcount'],2);
   assert.equal(h.find(option,n=>n.type==='strong').children[0],'测试电探');
   h.set('popup',null);tree=h.render();h.find(tree,n=>n.props.className==='paa-wb-gear').props.onClick();
-  tree=h.render();categories=h.find(tree,n=>n.props['aria-label']==='装备细类');
-  assert.equal(categories.props.value,'all','empty slot resets the category');
+  tree=h.render();assert(!h.find(tree,n=>n.props['aria-label']==='装备细类'),'empty slot resets the category');
   assert(!h.find(tree,n=>n.props.className==='paa-wb-equipment-current'),'empty slot must not highlight another slot or a duplicate');
   h.store.info.equips[101].api_level=6;h.store.info.equips[101].api_alv=7;
   tree=h.render();const upgraded=h.find(tree,n=>n.props.className==='paa-equipment-quality');
@@ -4129,7 +4219,7 @@ test('map stays manual, prepared styles switch immediately, and ship replacement
   tree=h.render();await h.control(tree,'攻略流派').props.onChange({target:{value:'guide:3-5-01'}});
   assert.equal(h.get('slots')[0].id,2);assert.equal(h.calls.fleet,1,'prepared route reused');
   tree=h.render();h.find(tree,n=>n.props.className==='paa-wb-replace').props.onClick();
-  tree=h.render();await h.find(tree,n=>n.type==='button'&&n.children.some(c=>c?.children?.some(v=>v?.children?.includes('测试舰3')))).props.onClick();
+  tree=h.render();await h.find(tree,n=>n.props['data-ship-index']!==undefined&&n.props.key===3).props.onClick();
   assert.equal(h.get('slots')[0].id,3);assert(h.get('slots')[0].pin);
   assert.equal(h.calls.equipment,1);assert.equal(h.calls.fleet,1);
   h.set('excluded',[1]);h.set('error','旧提示');
@@ -4299,7 +4389,7 @@ test('same-scheme route switches and pin or keep changes retain inspected probab
   assert.equal(marker(h.render(),'G>I').props['data-probability'],0.65);
 
   h.set('popup',{index:0});
-  const pin=h.find(h.render(),n=>n.type==='button'&&n.props.key===1&&n.children.some(c=>c?.children?.some(v=>v?.children?.includes('测试舰1'))));
+  const pin=h.find(h.render(),n=>n.props['data-ship-index']!==undefined&&n.props.key===1);
   assert(pin);const fitting=pin.props.onClick();
   assert.equal(h.get('slots')[0].pin,true);assert.equal(h.get('report'),report,'pin metadata must not invalidate the same hull and loadout');
   assert(marker(h.render(),'G>I'));await fitting;assert.equal(h.get('report'),report);

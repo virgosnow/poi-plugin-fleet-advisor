@@ -28,8 +28,10 @@ test('practice remodel experience sorting is localized',()=>{
  const row={id:1,name:'日向',type:'驱逐',level:42,remodelExperience:{status:'remaining',remaining:1200}};
  try{for(const [locale,option,descending,detail] of [['zh-CN','距改造经验由少到多','距改造经验由多到少','还需 1,200 经验'],['zh-TW','距改造經驗由少到多','距改造經驗由多到少','還需 1,200 經驗'],['ja-JP','改装までの経験値が少ない順','改装までの経験値が多い順','改装まであと 1,200 EXP']]){
   i18n.setLocale(locale);const tree=render(()=>Picker({index:0,rows:[row],store,kind:'practice',shipSort:'remodel-exp'}));
-  const labels=walk(tree).find(n=>n.type?.name==='Dropdown').props.options.map(([,label])=>label);
-  assert(labels.includes(option));assert(labels.includes(descending));assert(text(tree).some(value=>value.includes(detail)));
+  const hint=panel=>walk(panel).find(n=>n.props['data-sort']==='remodel-exp').props['aria-label'];
+  assert.equal(hint(tree),descending);
+  assert.equal(hint(render(()=>Picker({index:0,rows:[row],store,kind:'practice',shipSort:'remodel-exp-desc'}))),option);
+  assert(text(tree).some(value=>value.includes(detail)));
  }}finally{i18n.setLocale('zh-CN');}
 });
 test('destroyer and coastal defense filters have separate localized choices',()=>{
@@ -41,6 +43,18 @@ test('destroyer and coastal defense filters have separate localized choices',()=
   assert.equal(createShipPicker.shipGroup(2),'destroyer');assert.equal(createShipPicker.shipGroup(1),'coastal');
  }}finally{i18n.setLocale('zh-CN');}
 });
+test('ship class labels use localized suffixes while selection keys stay stable',()=>{
+ const {shipClassOptions:choices}=require('../../src/ui/components/ship_class_options');
+ const store={info:{ships:{}},const:{$ships:{}}};
+ for(const [id,type] of [[23,2],[5,2],[91,2],[48,2],[77,1],[104,1],[133,1],[137,1]]){
+   store.info.ships[id]={api_ship_id:id};store.const.$ships[id]={api_stype:type,api_ctype:id};
+ }
+ assert.deepEqual(choices(store,2,'ja-JP'),[['type:2:5','暁型'],['type:2:23','白露型'],['type:2:overseas','海外艦']]);
+ assert.deepEqual(choices(store,2,'zh-TW'),[['type:2:5','曉級'],['type:2:23','白露級'],['type:2:overseas','海外艦']]);
+ assert.deepEqual(choices(store,1,'ja-JP'),[['type:1:77','択捉型'],['type:1:104','第二号型'],['type:1:overseas','海外艦']]);
+ assert.deepEqual(choices(store,1,'zh-TW'),[['type:1:77','擇捉級'],['type:1:104','第二號級'],['type:1:overseas','海外艦']]);
+});
+
 test('map picker preserves game map names and mission resource search across locales',()=>{
  const picker=require('../../src/ui/components/area_picker');
  const Stub={...React,useState:initial=>[typeof initial==='function'?initial():initial,()=>{}],useRef:initial=>({current:initial}),useEffect:()=>{}};
@@ -74,7 +88,7 @@ test('unknown game reward names remain original even if they equal a resource la
 test('ship picker does not translate unknown game-defined ship types even on a catalog collision',()=>{
  const pickerReact={...React},renderShipPicker=require('../helpers/ship_picker_react')(pickerReact),Picker=createShipPicker(pickerReact),state={info:{ships:{1:{api_ship_id:9,api_lv:10,api_cond:49,api_nowhp:8,api_maxhp:20}}},const:{$ships:{9:{api_stype:99}},$shipTypes:{99:{api_name:'驱逐'}}}};
  try{i18n.setLocale('ja-JP');const tree=renderShipPicker(()=>Picker({index:0,rows:[{id:1,name:'原名',type:'驱逐',level:10}],store:state,kind:'normal'}));
-  const line=walk(tree).find(n=>n.type==='small'&&n.children.some(c=>typeof c==='string'&&c.includes('Lv.10')));assert.match(line.children[0],/^驱逐 ·/);
+  const candidate=walk(tree).find(n=>n.props.className==='paa-ship-candidate');assert.equal(walk(candidate).find(n=>n.type==='small').children[0],'驱逐');
  }finally{i18n.setLocale('zh-CN');}
 });
 test('conditionally rendered picker functions do not add hooks to the parent workbench',()=>{
@@ -87,12 +101,18 @@ test('equipment table translates controls and stat headers without changing valu
  const equipmentReact={...React},render=require('../helpers/ship_picker_react')(equipmentReact,'EquipmentPickerTable');
  const Picker=createEquipmentPicker(equipmentReact),state={info:{equips:{}},const:{$equips:{7:{api_raig:5,api_tais:6}}}};
  const row={id:7,masterId:7,name:'試製装備',categoryId:1,statsSummary:'雷装+5 对潜+6',stats:[['雷装','+5'],['对潜','+6']],count:1};
- try{for(const [locale,label,columns] of [['ja-JP','装備を検索','表示する能力値'],['zh-TW','搜尋裝備','顯示屬性欄']]){
+ try{for(const [locale,label,settings,columns] of [['ja-JP','装備を検索','表示項目と並び順','表示する能力値'],['zh-TW','搜尋裝備','屬性與排序','顯示屬性欄']]){
   i18n.setLocale(locale);
-  const tree=render(()=>Picker({index:0,slot:0,rows:[row],store:state,shipEntry:{id:1,slots:[-1]}}));
+  const show=()=>render(()=>Picker({index:0,slot:0,group:'air',rows:[row],store:state,shipEntry:{id:1,slots:[-1]}}));
+  let tree=show();
   assert(walk(tree).some(n=>n.props.placeholder===label));
+  assert(!walk(tree).some(n=>n.props['aria-label']===columns));
+  assert(text(tree).includes(locale==='ja-JP'?'艦戦':'艦戰'));
+  const toggle=walk(tree).find(n=>n.props['aria-label']===settings);
+  toggle.props.onClick();tree=show();
   assert(walk(tree).some(n=>n.props['aria-label']===columns));
   assert(text(tree).includes('試製装備'));assert(text(tree).includes('+5'));assert(text(tree).includes('+6'));
+  toggle.props.onClick();
  }
  }finally{i18n.setLocale('zh-CN');}
 });

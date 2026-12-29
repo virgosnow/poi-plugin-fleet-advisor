@@ -59,7 +59,7 @@ test('practice uses the shared picker and remembers the lock filter until cleare
   let lock=find(dialog,n=>n.props['aria-label']==='锁定筛选');
   assert.equal(find(lock,n=>n.type==='button'&&text(n)==='已锁定').props['aria-pressed'],true);
   assert(find(dialog,n=>n.props['aria-label']==='舰种筛选'));
-  assert.equal(find(dialog,n=>n.props['aria-label']==='排序方式').props.value,'level-desc');
+  assert.equal(find(dialog,n=>n.props['data-sort']==='level-desc').props['aria-pressed'],true);
   find(lock,n=>n.type==='button'&&text(n)==='未锁定').props.onClick();tree=render();
   dialog=find(tree,n=>n.props['aria-label']==='替换舰娘');
   let list=find(dialog,n=>n.props.className==='paa-wb-popup-list');
@@ -69,13 +69,32 @@ test('practice uses the shared picker and remembers the lock filter until cleare
   dialog=find(tree,n=>n.props['aria-label']==='替换舰娘');lock=find(dialog,n=>n.props['aria-label']==='锁定筛选');
   assert.equal(find(lock,n=>n.type==='button'&&text(n)==='未锁定').props['aria-pressed'],true);
   const type=find(dialog,n=>n.props['aria-label']==='舰种筛选');
-  assert.equal(find(type,n=>n.type==='button'&&text(n).startsWith('同舰种')).props['aria-pressed'],true);
-  find(dialog,n=>n.type==='button'&&text(n)==='关闭').props.onClick();tree=render();
+  assert.equal(find(type,n=>n.type==='button'&&text(n)==='海防').props['aria-pressed'],true);
+  find(dialog,n=>n.type==='button'&&n.props['aria-label']==='关闭').props.onClick();tree=render();
   find(tree,n=>n.type==='button'&&n.props.className==='paa-wb-quiet'&&text(n)==='一键清空').props.onClick();tree=render();
   find(tree,n=>n.props.className==='paa-wb-empty').props.onClick();tree=render();
   lock=find(tree,n=>n.props['aria-label']==='锁定筛选');
   assert.equal(find(lock,n=>n.type==='button'&&text(n)==='已锁定').props['aria-pressed'],true);
   assert.deepEqual(store.info.fleets.map(f=>f.api_ship),[[1,2],[3],[7],[8]],'draft edits do not operate on game fleets');
+});
+
+test('practice ship replacement filters by class and keeps remodels of that class',()=>{
+  const store=fixture(),states=[];let i=0;
+  store.practiceState={known:true,opponents:[],revision:1};store.questState={known:true,tasks:[]};
+  for(const id of [2,3,4])store.const.$ships[id].api_ctype=id===4?30:23;
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},useRef:value=>({current:value}),
+    useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
+  const Page=require('../../src/ui/practice/practice_page')(React,{getStore:()=>store,getController:()=>({preview:()=>({})})});
+  const walk=n=>n&&typeof n==='object'?[n,...(n.children||[]).flatMap(walk)]:[];
+  const nodes=()=>{i=0;return walk(Page({kind:'practice'}));};
+  nodes().find(n=>n.props.className==='paa-wb-empty').props.onClick();
+  const click=label=>nodes().find(n=>n.type==='button'&&n.children.includes(label)).props.onClick();
+  click('驱逐');click('白露级');
+  assert.deepEqual(nodes().find(n=>n.type?.name==='ShipPickerList').props.rows.map(r=>r.id),[2,3]);
+  store.info.ships[3].api_taisen[0]=85;
+  click('对潜');assert.deepEqual(nodes().find(n=>n.type?.name==='ShipPickerList').props.rows.map(r=>r.id),[3,2]);
+  click('阳炎级');assert.deepEqual(nodes().find(n=>n.type?.name==='ShipPickerList').props.rows.map(r=>r.id),[4]);
+  assert.equal(states[0].filter(Boolean).length,0);
 });
 
 test('practice equipment picker shares filtering, sorting, counts and preserves draft-only selection',()=>{
@@ -97,7 +116,7 @@ test('practice equipment picker shares filtering, sorting, counts and preserves 
   states[0]=[require('../../src/ui/workbench/workbench_model').entry(store,1),null,null,null,null,null];
   let tree=render();find(tree,n=>n.props.className==='paa-wb-gear').props.onClick();tree=render();
   let dialog=find(tree,n=>n.props['aria-label']==='替换装备');assert(dialog);
-  assert(find(dialog,n=>n.props['aria-label']==='装备大类'));assert(find(dialog,n=>n.props['aria-label']==='装备细类'));
+  assert(find(dialog,n=>n.props['aria-label']==='装备大类'));assert(!find(dialog,n=>n.props['aria-label']==='装备细类'));
   assert.equal(find(dialog,n=>n.type==='table').props['aria-rowcount'],106);
   assert.equal(text(find(dialog,n=>n.type==='td'&&n.props['data-column']==='count')),'2');
   find(dialog,n=>n.props['aria-label']==='按对空排序').props.onClick();tree=render();
@@ -107,6 +126,7 @@ test('practice equipment picker shares filtering, sorting, counts and preserves 
   first.props.onClick();assert.equal(states[0][0].slots[0],1104);assert.equal(store.info.ships[1].api_slot[0],-1);
   tree=render();find(tree,n=>n.props.className==='paa-wb-gear').props.onClick();tree=render();
   dialog=find(tree,n=>n.props['aria-label']==='替换装备');
+  assert(find(dialog,n=>n.props['data-category']==='1').props['aria-pressed']);
   find(dialog,n=>n.props['aria-label']==='按对空排序').props.onClick();tree=render();
   dialog=find(tree,n=>n.props['aria-label']==='替换装备');assert(find(dialog,n=>n.props['aria-current']==='true'));
   find(dialog,n=>n.type==='button'&&text(n)==='清空此槽').props.onClick();assert.equal(states[0][0].slots[0],-1);

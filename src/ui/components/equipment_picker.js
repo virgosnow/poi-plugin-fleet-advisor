@@ -20,11 +20,17 @@ const STATS={
 };
 const LAYOUTS={
   general:['常用属性',['fire','torpedo','aa','accuracy','asw']],
-  air:['航空属性',['aa','bomb','asw','los','range']],
+  air:['航空属性',['aa','torpedo','bomb','asw','los','range']],
   support:['辅助属性',['los','armor','evasion','accuracy','asw']],
 };
 const ROW_HEIGHT=44,HEADER_HEIGHT=34,WINDOW_SIZE=20,OVERSCAN=4;
 const groupForCategory=id=>GROUPS.find(group=>group[2].includes(Number(id)))?.[0]||'all';
+// Keep the full table stable. When space runs out, retain the comparisons
+// most useful for this filter, including a subcategory chosen under "all".
+const priorities={
+  2:['torpedo','bomb'],3:['los','asw'],4:['fire','accuracy'],6:['aa','fire'],
+  7:['torpedo'],8:['asw'],9:['los','accuracy'],12:['aa','range','torpedo','bomb'],13:['armor','evasion'],
+};
 const filterRows=(rows,group,category)=>rows.filter(row=>(group==='all'||groupForCategory(row.categoryId)===group)&&
   (category==='all'||String(row.categoryId)===String(category)));
 const labelFor=key=>key==='name'?'装备':key==='count'?'可用':STATS[key][0];
@@ -52,11 +58,13 @@ function sortedRows(rows,sort,store,blueFor){
   return rows.map(row=>({row,value:key==='count'?count(row):statCell(row,key,store,blueFor(row)).total}))
     .sort((a,b)=>order*(a.value-b.value)).map(entry=>entry.row);
 }
-function shownStats(keys,sortKey,width){
-  const limit=width>625?keys.length:width>515?4:width>435?3:width>345?2:1;
-  const shown=keys.slice(0,limit);
-  if(keys.indexOf(sortKey)>=limit)shown[limit-1]=sortKey;
-  return shown;
+function shownStats(keys,sortKey,width,priority=[]){
+  const limit=width>=660?6:width>=595?5:width>515?4:width>435?3:width>345?2:1;
+  if(keys.length<=limit)return keys;
+  const ranked=[...new Set([...priority.filter(key=>keys.includes(key)),...keys])];
+  const shown=ranked.slice(0,limit);
+  if(ranked.indexOf(sortKey)>=limit)shown[limit-1]=sortKey;
+  return keys.filter(key=>shown.includes(key));
 }
 
 function createEquipmentPicker(React){
@@ -66,16 +74,24 @@ function createEquipmentPicker(React){
   const chooseIcon=row=>row.icon?h('img',{src:row.icon,alt:'',draggable:false}):null;
 
   function EquipmentPickerTable({rows,sourceRows,prepared,store,shipEntry,slot,group,category,search,sort,setSort,disabled,onPick,listRef,
-    currentEquipment,searchControl,groupControl,categoryControl}){
-    const [layout,setLayout]=React.useState(()=>group==='air'||!shipEntry?'air':group==='support'?'support':'general');
+    currentEquipment,searchControl,groupControl,categoryButtons}){
+    const family=category==='all'?group:groupForCategory(category);
+    const automatic=family==='air'||!shipEntry?'air':family==='support'?'support':'general';
+    const [choice,setChoice]=React.useState(null);
+    const [settingsOpen,setSettingsOpen]=React.useState(false);
+    const layout=choice?.group===group&&choice.category===category?choice.layout:automatic;
     const [width,setWidth]=React.useState(750),[start,setStart]=React.useState(0);
     const fallbackRef=React.useRef(null),focusIndex=React.useRef(null),bonusCache=React.useRef(null),orderCache=React.useRef(null);
     const scrollRef=listRef||fallbackRef;
     const place=React.useLayoutEffect||React.useEffect;
     const layoutKeys=LAYOUTS[layout][1],keys=['name',...layoutKeys,'count'];
     const [sortKey,direction]=sort.split(':');
-    const columns=['name',...shownStats(layoutKeys,sortKey,width),'count'];
+    const priority=priorities[category]||(family==='torpedo'?['torpedo','asw']:[]);
+    const columns=['name',...shownStats(layoutKeys,sortKey,width,priority),'count'];
     const sizeClass=width>625?'wide':width>435?'medium':'narrow';
+    place(()=>{
+      if(STATS[sortKey]&&!layoutKeys.includes(sortKey))setSort?.('default');
+    },[layout,sortKey]);
     place(()=>{
       const node=scrollRef.current;
       if(!node)return;
@@ -178,14 +194,21 @@ function createEquipmentPicker(React){
     const options=[['default',t('默认顺序')],...keys.flatMap(key=>['desc','asc'].map(dir=>
       [key+':'+dir,t(labelFor(key))+(dir==='asc'?' ↑':' ↓')]))];
     return h(React.Fragment,null,
-      h('div',{className:'paa-wb-popup-filters paa-equipment-filters'},searchControl,
-        h(Dropdown,{'aria-label':t('显示属性列'),value:layout,disabled,onChange:next=>{
-          setLayout(next);
-          if(STATS[sortKey]&&!LAYOUTS[next][1].includes(sortKey))setSort?.(LAYOUTS[next][1][0]+':desc');
-        },options:Object.entries(LAYOUTS).map(([key,[label]])=>[key,t(label)])})),
-      h('div',{className:'paa-equipment-table-tools','data-size':width>625?'wide':'compact'},groupControl,categoryControl,
-        h(Dropdown,{className:'paa-equipment-compact-sort','aria-label':t('排序方式'),value:keys.includes(sortKey)?sort:'default',
-          disabled,onChange:setSort,options})),
+      h('div',{className:'paa-picker-toolbar','data-compact':width<535},groupControl,
+        h('div',{className:'paa-picker-search'},
+          h('svg',{width:15,height:15,viewBox:'0 0 16 16',fill:'none',stroke:'currentColor',strokeWidth:1.5,'aria-hidden':true},
+            h('circle',{cx:6.6,cy:6.6,r:4.8}),h('path',{d:'M10 10l4 4'})),searchControl,
+          h('button',{type:'button',disabled,'aria-label':t('属性与排序'),'data-tooltip':t('属性与排序'),
+            'aria-expanded':settingsOpen,onClick:()=>setSettingsOpen(open=>!open)},
+            h('svg',{width:17,height:17,viewBox:'0 0 20 20',fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinecap:'round','aria-hidden':true},
+              h('path',{d:'M2 6h3m4 0h9M2 14h9m4 0h3'}),h('circle',{cx:7,cy:6,r:2}),h('circle',{cx:13,cy:14,r:2}))))),
+      categoryButtons.length?h('div',{className:'paa-picker-subcategories','data-tight':width<360,role:'group','aria-label':t('装备细类')},
+        ...categoryButtons):null,
+      settingsOpen?h('div',{className:'paa-equipment-settings'},
+        h(Dropdown,{'aria-label':t('显示属性列'),value:layout,disabled,onChange:next=>setChoice({group,category,layout:next}),
+          options:Object.entries(LAYOUTS).map(([key,[label]])=>[key,t(label)])}),
+        h(Dropdown,{'aria-label':t('排序方式'),value:keys.includes(sortKey)?sort:'default',
+          disabled,onChange:setSort,options})):null,
       h('div',{className:'paa-wb-popup-list paa-equipment-table-scroll',ref:scrollRef,'data-size':sizeClass,
         onScroll:event=>setStart(windowStart(event.currentTarget.scrollTop)),onKeyDown:moveFocus},
         h('table',{className:'paa-equipment-table','aria-label':t('可选装备'),'aria-rowcount':ordered.length+1},
@@ -201,29 +224,35 @@ function createEquipmentPicker(React){
     // null follows the equipped item on open; 'all' is an explicit user choice.
     group??=groupForCategory(prepared?.currentCategory);
     category??=String(prepared?.currentCategory??'all');
+    // Search narrows the candidates, not the filters available for this slot.
     const categories=new Map();
-    for(const row of rows)if((group==='all'||groupForCategory(row.categoryId)===group)&&!categories.has(String(row.categoryId)))
-      categories.set(String(row.categoryId),row.category);
+    if(group!=='all')for(const item of prepared?.groups||rows){
+      const row=item.row||item;
+      if(groupForCategory(row.categoryId)===group)categories.set(String(row.categoryId),row.category);
+    }
     const visible=filterRows(rows,group,category);
     const owned=store?.info?.ships?.[shipEntry?.id],shipName=store?.const?.$ships?.[owned?.api_ship_id]?.api_name;
     const slotName=slot==='ex'?t('补强增设'):t('第 {n} 槽',{n:Number(slot)+1});
     const context=title||(shipName?shipName+' · '+slotName:t('第 {n} 位 · {slot}',{n:index+1,slot:slotName}));
     const searchControl=h('input',{autoFocus:true,type:'search',value:search,'aria-label':t('搜索候选'),placeholder:t('搜索装备'),
       disabled,onChange:event=>setSearch?.(event.target.value)});
-    const categoryControl=h(Dropdown,{'aria-label':t('装备细类'),value:category,disabled,onChange:setCategory,
-      options:[['all',t('全部细类')],...categories]});
-    const groupControl=h('div',{className:'paa-wb-ship-filter-row paa-equipment-group-row',role:'group','aria-label':t('装备大类')},
-      h('div',{className:'paa-wb-ship-filter-options'},...[['all','全部'],...GROUPS].map(([key,label])=>
-        h('button',{key,type:'button','aria-pressed':group===key,disabled,onClick:()=>{setGroup?.(key);setCategory?.('all');}},t(label)))));
+    const subcategories=[...categories].sort(([a],[b])=>Number(a)-Number(b));
+    if(subcategories.length)subcategories.unshift(['all','不限']);
+    const categoryButtons=subcategories.map(([key,label])=>
+      h('button',{key,type:'button','data-category':key,'aria-pressed':String(category)===key,disabled,
+        onClick:()=>setCategory?.(key)},t(key==='1'?'舰战':label)));
+    const groupControl=h('div',{className:'paa-picker-group-row',role:'group','aria-label':t('装备大类')},
+      ...[['all','全部'],...GROUPS].map(([key,label])=>
+        h('button',{key,type:'button','aria-pressed':group===key,disabled,onClick:()=>{setGroup?.(key);setCategory?.('all');}},t(label))));
     return h('div',{className:'paa-wb-popup-shade','data-picker':'equipment',onClick:onClose},
       h('section',{className:'paa-wb-popup','data-picker':'equipment',role:'dialog','aria-modal':true,'aria-label':t('替换装备'),
         onClick:event=>event.stopPropagation(),onKeyDown:event=>{if(event.key==='Escape'){event.stopPropagation();onClose?.();}}},
-        h('header',{className:'paa-equipment-picker-head'},
+        h('header',{className:'paa-picker-head'},
           h('h3',null,t('选择装备')),h('span',{className:'paa-equipment-context','data-tooltip':context},context),
           h('span',{className:'paa-equipment-count','aria-live':'polite'},t('{n} 种配置',{n:visible.length})),
           h('button',{type:'button',onClick:onClose,'aria-label':t('关闭')},'×')),
         h(EquipmentPickerTable,{key:shipEntry?.id??'airbase',rows:visible,sourceRows:rows,prepared,store,shipEntry,slot,group,category,search,sort,setSort,disabled,onPick,listRef,
-          currentEquipment,searchControl,groupControl,categoryControl}),
+          currentEquipment,searchControl,groupControl,categoryButtons}),
         shipEntry||onClear||onAuto?h('footer',{className:'paa-equipment-picker-foot'},
           shipEntry?h('span',null,h('span',{className:'is-blue'},'（+3）'),' ',t('本舰装备加成')):null,
           h('span',{className:'paa-equipment-picker-actions'},

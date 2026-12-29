@@ -51,6 +51,62 @@ test('equipment filters and table ordering preserve ties and ignore interceptor-
   assert.equal(picker.statValue(rows[0],'accuracy',intercept),0);
 });
 
+test('aircraft columns follow filters and sort by displayed torpedo including ship bonuses',t=>{
+  const state=fixture(),render=harness(),shipEntry={id:1,slots:[-1,-1],ex:-1};
+  state.const.$equips={101:{api_raig:8,api_baku:1},102:{api_raig:10},103:{api_baku:12}};
+  const candidates=['舰攻甲','舰攻乙','舰爆'].map((name,i)=>({id:i+1,masterId:i+101,name,categoryId:2,category:'舰爆／舰攻'}));
+  t.mock.method(require('../../src/ui/models/equipment_blue_bonus'),'createEquipmentBlueBonusReader',
+    ()=>id=>({known:true,values:id===1?[{label:'雷装',value:3}]:[]}));
+  let sort='default',tree;
+  const show=(group,category='all')=>{tree=render({group,category,store:state,shipEntry,rows:candidates,sort,setSort:value=>{sort=value;}});};
+  const control=label=>walk(tree).find(n=>n.props['aria-label']===label);
+  const columns=()=>walk(tree).filter(n=>n.type==='th').map(n=>n.props['data-column']);
+  const values=()=>walk(tree).filter(n=>n.type==='td'&&n.props['data-column']==='torpedo').map(text);
+  show('all');assert(!control('显示属性列'));assert(!control('排序方式'));
+  control('属性与排序').props.onClick();show('all');
+  assert.equal(control('显示属性列').props.value,'general');
+  show('air');assert.deepEqual(columns(),['name','aa','torpedo','bomb','asw','los','range','count']);
+  control('按雷装排序').props.onClick();show('air');
+  assert.equal(sort,'torpedo:desc');assert.deepEqual(values(),['+11（+3）','+10','—']);
+  control('按雷装排序').props.onClick();show('all','2');
+  assert.equal(sort,'torpedo:asc');assert.deepEqual(values(),['—','+10','+11（+3）']);
+  assert.equal(control('显示属性列').props.value,'air');
+  show('support');assert.equal(sort,'default');assert.equal(control('显示属性列').props.value,'support');
+  control('显示属性列').props.onChange('air');show('support');assert(columns().includes('torpedo'));
+});
+
+test('narrow equipment picker prioritizes the category and always exposes the sorted stat',()=>{
+  const render=harness(),listRef={current:{clientWidth:390}},shipEntry={id:1,slots:[-1,-1]};
+  const show=(category,sort='default')=>render({group:'all',category,sort,listRef,shipEntry});
+  const columns=tree=>walk(tree).filter(n=>n.type==='th').map(n=>n.props['data-column']);
+  walk(show('2')).find(n=>n.props['aria-label']==='属性与排序').props.onClick();
+  const tree=show('2');
+  assert.deepEqual(columns(tree),['name','torpedo','bomb','count']);
+  const options=walk(tree).find(n=>n.props['aria-label']==='排序方式').props.options;
+  assert.deepEqual(options.filter(([key])=>key.startsWith('torpedo:')).map(([key])=>key),['torpedo:desc','torpedo:asc']);
+  assert.deepEqual(columns(show('2','range:desc')),['name','torpedo','range','count']);
+  for(const [category,key] of [['1','aa'],['3','los'],['7','torpedo'],['8','asw'],['9','los'],['12','range'],['13','armor']])
+    assert(columns(show(category)).includes(key),category);
+});
+
+test('category tabs follow the active family, stay available during search and clear on family change',()=>{
+  const render=harness(),prepared={groups:rows.map(row=>({row}))};
+  let group='all',category='all';
+  const show=(matches=rows)=>render({group,category,rows:matches,prepared,shipEntry:{id:1,slots:[-1]},
+    setGroup:key=>{group=key;},setCategory:key=>{category=key;}});
+  const filters=tree=>walk(tree).filter(n=>n.props['data-category']);
+  const press=label=>walk(show()).find(n=>n.type==='button'&&text(n)===label).props.onClick();
+  assert.equal(filters(show()).length,0);
+  press('航空');
+  assert.deepEqual(filters(show()).map(text),['不限','舰战','舰爆／舰攻']);
+  press('舰爆／舰攻');assert.equal(buttons(show()).length,1);
+  assert.equal(filters(show([])).find(n=>n.props['aria-pressed']).props['data-category'],'2');
+  press('不限');assert.equal(buttons(show()).length,2);
+  press('舰战');press('炮装');assert.equal(category,'all');assert.equal(buttons(show()).length,2);
+  assert.deepEqual(filters(show()).map(text),['不限','主炮']);
+  press('全部');assert.equal(buttons(show()).length,4);
+});
+
 test('equipment blue totals and sorting follow the candidate and existing draft synergy',()=>{
   const store=fixture();
   store.info.ships[1].api_ship_id=543;
