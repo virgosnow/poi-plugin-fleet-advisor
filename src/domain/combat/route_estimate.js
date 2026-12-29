@@ -390,11 +390,29 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   const map=routeData.getEncounter(profile.area);
   const special=battle.deriveFleetSpecial(store,scheme.ships);
   const specialReady=special.status!=='unknown'&&special.available===true;
-  // Keep the one-use salvo and its formation for the selected hard Boss.
-  const lastNode=chosen.path.nodes.at(-1);
-  const reserveSalvo=specialReady&&profile.targetNodes?.includes(lastNode)&&(
-    profile.area==='5-5'&&lastNode==='S'||armoredFlagship(nodes.get(lastNode))>0&&
-    profile.mapPreview?.nodes?.some(n=>n.id===lastNode&&n.boss));
+  // A static formation plan cannot know whether an earlier attempt fired.
+  // Allocate the salvo once per path, reusing the fleet's threat readings.
+  // Keep hard Boss priority. Installation salvos are not modelled yet.
+  let salvoNode;
+  if(specialReady){
+    const lastNode=chosen.path.nodes.at(-1);
+    let highest=-Infinity;
+    for(const node of chosen.nodes){
+      if(node.kind!=='battle'&&!(node.kind==='nightBattle'&&special.phase==='day-night'))continue;
+      if(!node.formations.every(row=>{
+        const foes=row.ships.concat(row.escort);
+        return foes.some(e=>e.kind==='surface')&&!foes.some(e=>e.kind==='installation');
+      }))continue;
+      const score=ranked.get(node.id)?.score??0;
+      if(node.id===lastNode&&profile.targetNodes?.includes(lastNode)&&(
+        profile.area==='5-5'&&lastNode==='S'||armoredFlagship(node)>0&&
+        profile.mapPreview?.nodes?.some(n=>n.id===lastNode&&n.boss))){
+        salvoNode=node.id;
+        break;
+      }
+      if(score>highest){highest=score;salvoNode=node.id;}
+    }
+  }
   const nightContact=require('./practice_night_contact').friendly(store,scheme);
   const observation=carrierCI.createContext(store,projected,profile,{airReference:reference,airEstimate});
   // Rate terms are shared; actual air state is selected independently at each
@@ -491,7 +509,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     const prep=battle.prepareBattle(fleet,formation.ships,{kind:node.kind,area:profile.area,nodeId:node.id,projected,
       escort:formation.escort,enemyFormation:enemyFormation(formation,fleet,node.kind),ownAir,ownAirSecond,enemyAir,ownNight,ownSpotting,hitModel:'route',includeNight,ground,
       ...(['aerialRaid','aerialCombat'].includes(node.kind)?{ownFormation:airFormation(fleet.length)}:
-        specialReady&&(!reserveSalvo||node.id===lastNode)&&!ground&&['battle','nightBattle'].includes(node.kind)&&allEnemies.some(e=>e.kind==='surface')?
+        node.id===salvoNode?
           {special,ownFormation:special.formation}:{})});
     if(!combined&&ownJet&&allEnemies.some(e=>e.kind!=='submarine'))prep.ownJet=ownJet;
     // Resolve a formation for either side's day attacks. The node's maximum
@@ -605,7 +623,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       if(!prep.special){
         const original=prep;
         prep=chooseMixedFormation(original,{fuel:supply.fuel??1,fuelByShip,ammo:Math.min(1,remainingAmmo*2),nodeId:node.id,target:node.target,
-          reservedFormation:reserveSalvo&&node.id!==lastNode?special.formation:undefined,
+          reservedFormation:salvoNode&&node.id!==salvoNode?special.formation:undefined,
           withFormation:ownFormation=>{
             const candidate={...original,ownFormation,formationCompared:true,
               reasons:original.reasons.filter(r=>!r.startsWith('己方阵形尚未选择')),

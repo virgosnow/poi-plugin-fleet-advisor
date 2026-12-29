@@ -1004,7 +1004,7 @@ test('qualifying Nelson fleet uses the explicit special-attack formation as a re
   const r=assess(f,profile('1-1','雷巡流'));
   assert.equal(r.status,'estimated');
   assert(r.reasons.some(reason=>reason.includes('特殊炮击发动阵形')));
-  assert.equal(r.diagnostics.nodes[0].ownFormation,'doubleLine');
+  assert.deepEqual(r.diagnostics.nodes.map(n=>n.ownFormation),['lineAhead','doubleLine']);
   const phase=require('../../../data/sortie/encounters/1-1.json').nodes.A.phases.base,original=phase.patterns;
   try{
     // Even a node labelled battle can lack a target for special shelling.
@@ -1082,5 +1082,27 @@ test('2-1 and 2-2 objective reviews extend 32 to 256 without replaying the scree
     const resumed=run(256,checkpoints);
     assert.deepEqual(resumed.diagnostics,full.diagnostics);
     assert.equal(runs,total);
+  }
+});
+
+test('B99 assigns one Nagato salvo formation per 4-5 journey, including both long detours',t=>{
+  const f=transportFleet();
+  for(const id of [1,2]){
+    Object.assign(f.store.const.$ships[id],{api_stype:9,api_name:id===1?'長門改二':'陸奥改二',api_houg:[100,100]});
+    Object.assign(f.store.info.ships[id],{api_maxhp:95,api_nowhp:95,api_karyoku:[100,100],api_soukou:[100,100],api_lv:99,api_lucky:[40,99]});
+  }
+  for(const id of [3,4,5,6])f.store.const.$ships[id].api_stype=5;
+  f.store.info.basic.api_level=112;
+  t.mock.method(require('../../../src/domain/combat/combat_air_asw'),'deriveEnemyAir',()=>({status:'known',attacks:[],reasons:[]}));
+  for(const path of ['ABEMRSQONT','CDHKMRSQONT','ADHKT','CDHT']){
+    const p={...previewForMap('4-5',{paths:[[...path]],encounterStage:'before'}),
+      referenceOnly:false,selectedPathsVerified:true,incomplete:false,truncated:false};
+    const result=assess(f,p);
+    assert.equal(result.status,'estimated',result.reasons?.join('；'));
+    const nodes=result.diagnostics.nodes;
+    assert.equal(nodes.filter(n=>n.ownFormation==='echelon').length,1,path);
+    assert.equal(nodes.at(-1).ownFormation,'lineAhead');
+    for(const n of nodes.filter(n=>['B','D','O'].includes(n.id)))assert.equal(n.ownFormation,'lineAbreast',n.id);
+    if(path==='CDHT')assert.equal(nodes[1].ownFormation,'echelon');
   }
 });
