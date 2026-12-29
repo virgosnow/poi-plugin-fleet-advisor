@@ -22,12 +22,11 @@ module.exports=function usePickerHover(React,{enabled,open,anchor,onOpen,onClose
     state.source=source;state.open=true;timing.opened();state.onOpen();
   };
   const enter=event=>{
-    if(event.pointerType==='mouse'&&!event.buttons&&state.enabled&&!state.suppressHover)
+    if(event.pointerType==='mouse'&&!event.buttons&&state.enabled)
       timing.enter(state.open,()=>show('hover'));
   };
   const leave=event=>{
     if(event.pointerType!=='mouse')return;
-    state.suppressHover=false;
     timing.leave(state.open,()=>{
       if(state.open&&!state.focusBoundary?.contains(state.doc?.activeElement)&&!state.shouldHoldOpen?.())state.close();
     });
@@ -35,7 +34,6 @@ module.exports=function usePickerHover(React,{enabled,open,anchor,onOpen,onClose
   const engageKeyboard=event=>{if(state.open&&event.key!=='Escape')state.focusBoundary=event.currentTarget;};
   const engagePointer=()=>{state.focusBoundary=null;};
   const click=()=>{if(!state.enabled)return;if(state.open)state.close();else show('click');};
-  const suppressHoverUntilLeave=()=>{timing.cancel();state.suppressHover=true;};
   const guardClick=event=>{
     if(state.open)timing.guardClick(event);
   };
@@ -51,5 +49,5 @@ module.exports=function usePickerHover(React,{enabled,open,anchor,onOpen,onClose
     doc?.addEventListener?.('pointerover',outside,true);
     return()=>doc?.removeEventListener?.('pointerover',outside,true);
   },[enabled,open,anchor]);
-  return {enter,leave,click,guardClick,dismiss,engageKeyboard,engagePointer,cancelPendingHover:timing.cancelPendingHover,suppressHoverUntilLeave,isHover:()=>state.source==='hover'};
+  return {enter,leave,click,guardClick,dismiss,engageKeyboard,engagePointer,cancelPendingHover:timing.cancelPendingHover,isHover:()=>state.source==='hover'};
 };

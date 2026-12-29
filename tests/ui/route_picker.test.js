@@ -138,18 +138,16 @@ test('2-4 and 6-3 expose development-material routes in collapsed resource group
     toggle.props.onClick();ui.render();assert.equal(ui.find(n=>n.props.key===key).props.tabIndex,0);
   }
 });
-test('route popup groups stages, highlights selection and keeps clear in the trigger',()=>{
+test('route popup groups stages, highlights selection and has no separate clear button',()=>{
   const options=require('../../src/domain/routes/route_plans').recommendedOptions('7-3'),calls=[];
   const props={options,value:options[0].key,currentPhase:'gauge2',onChange:v=>calls.push(v)},ui=harness(props);
   ui.open();assert(ui.find(n=>n.props.role==='dialog'));assert.equal(ui.all(n=>n.props.role==='group')[0].props['aria-label'],'第 2 阶段');
   assert.equal(ui.all(n=>n.props['aria-selected']===true).length,1);
   assert(!ui.find(n=>n.props.className==='paa-area-panel-head'));
   assert(!ui.find(n=>n.props.className==='paa-route-reset'));
-  const panel=ui.find(n=>n.props.role==='dialog');assert(!panel.children.some(n=>n?.props?.className==='paa-route-clear'));
-  ui.find(n=>n.props.className==='paa-route-clear').props.onClick();ui.render();assert.deepEqual(calls,['']);
-  assert(!ui.find(n=>n.props.role==='dialog'));
-  ui.open();ui.find(n=>n.props.className==='paa-route-option'&&n.props['aria-selected']===false).props.onClick();ui.render();
-  assert.equal(calls.length,2);assert(!ui.find(n=>n.props.role==='dialog'));
+  assert(!ui.find(n=>n.props.className==='paa-route-clear'));
+  ui.find(n=>n.props.className==='paa-route-option'&&n.props['aria-selected']===false).props.onClick();ui.render();
+  assert.equal(calls.length,1);assert(calls[0]);assert(!ui.find(n=>n.props.role==='dialog'));
   props.disabled=true;ui.open();assert(!ui.find(n=>n.props.role==='dialog'));
 });
 test('route popup stays anchored and Escape never changes the fleet or selected route',()=>{
@@ -192,52 +190,57 @@ test('keyboard route browsing stays open when the pointer leaves',t=>{
   assert(!ui.find(n=>n.props.role==='dialog'));assert.deepEqual(calls,[]);
 });
 
-test('clearing by mouse cancels pending hover until the pointer leaves, while clicks still work',t=>{
-  t.mock.timers.enable({apis:['setTimeout']});
-  const calls=[],props={options:[{key:'a',name:'路线',nodes:['A']}],value:'a',onChange:key=>{calls.push(key);props.value=key;}},ui=harness(props);
-  const anchor=()=>ui.find(n=>n.props.className==='paa-area-anchor');
-  anchor().props.onPointerEnter({pointerType:'mouse'});t.mock.timers.tick(300);
-  ui.find(n=>n.props.className==='paa-route-clear').props.onClick({detail:1});ui.render();
-  t.mock.timers.tick(600);ui.render();assert(!ui.find(n=>n.props.role==='dialog'));
-  anchor().props.onPointerEnter({pointerType:'mouse'});t.mock.timers.tick(600);ui.render();assert(!ui.find(n=>n.props.role==='dialog'));
-  ui.open();assert(ui.find(n=>n.props.role==='dialog'),'explicit click remains available');
-  ui.open();anchor().props.onPointerLeave({pointerType:'mouse'});anchor().props.onPointerEnter({pointerType:'mouse'});
-  t.mock.timers.tick(600);ui.render();assert(ui.find(n=>n.props.role==='dialog'),'hover works again after leaving');
-  assert.deepEqual(calls,['']);
+test('selected route uses the same icon and color as its card for all five combat tiers',()=>{
+  const {fromRatio}=require('../../src/domain/combat/combat_balance');
+  const options=[.2,.5,1,2,4].map((ratio,i)=>({key:String(i),name:'路线',nodes:['A'],
+    combat:{status:'estimated',samples:1024,balance:fromRatio(ratio)}}));
+  const props={options,value:'0',onChange:()=>assert.fail('opening the picker must not clear a route')};
+  const ui=harness(props);
+  for(const option of options){
+    props.value=option.key;ui.render();
+    const trigger=ui.find(n=>n.props['aria-haspopup']==='dialog'),badge=trigger.children.at(-2);
+    assert.equal(trigger.children.at(-1).props.className,'paa-area-chevron');
+    assert.equal(badge.props.className,'paa-balance-tier');
+    assert.equal(badge.props['data-tooltip'],option.combat.balance.label);
+    assert(trigger.props['aria-description'].includes(option.combat.balance.label));
+    assert.equal(badge.children.length,1);assert.equal(badge.children[0].type,'svg');
+    assert.equal(ui.all(n=>n.type==='button').length,1);
+    ui.open();
+    const card=ui.find(n=>n.props['aria-selected']===true).children[0].children[1];
+    assert.equal(badge.props['data-tier'],card.props['data-tier']);
+    assert.deepEqual(badge.children[0],card.children[0]);
+    ui.open();
+  }
 });
 
-test('hovering the clear icon does not open routes, and moving back onto the selector does',t=>{
+test('the combat icon shares the route trigger hover and click behavior',t=>{
   t.mock.timers.enable({apis:['setTimeout']});
-  const ui=harness({options:[{key:'a',name:'路线',nodes:['A']}],value:'a',onChange(){}});
-  const anchor=()=>ui.find(n=>n.props.className==='paa-area-anchor'),clear=()=>ui.find(n=>n.props.className==='paa-route-clear');
-  const trigger={};anchor().props.ref.current={contains:node=>node===trigger};
-  anchor().props.onPointerEnter({pointerType:'mouse',target:{closest:selector=>selector==='.paa-route-clear'}});t.mock.timers.tick(500);ui.render();
-  assert(!ui.find(n=>n.props.role==='dialog'));
-  anchor().props.onPointerEnter({pointerType:'mouse'});t.mock.timers.tick(300);
-  clear().props.onPointerEnter({pointerType:'mouse'});t.mock.timers.tick(700);ui.render();
-  assert(!ui.find(n=>n.props.role==='dialog'));
-  clear().props.onPointerLeave({pointerType:'mouse',relatedTarget:trigger});t.mock.timers.tick(600);ui.render();
-  assert(ui.find(n=>n.props.role==='dialog'));
+  const combat={status:'estimated',samples:4096,balance:require('../../src/domain/combat/combat_balance').fromRatio(1)};
+  const ui=harness({options:[{key:'a',name:'路线',nodes:['A'],combat}],value:'a',onChange:()=>assert.fail()});
+  const icon=ui.find(n=>n.props['data-tier']==='势均力敌');
+  assert(icon);assert.equal(icon.props.onClick,undefined);
+  ui.find(n=>n.props.className==='paa-area-anchor').props.onPointerEnter({pointerType:'mouse',target:icon});
+  t.mock.timers.tick(600);ui.render();assert(ui.find(n=>n.props.role==='dialog'));
+  ui.open();assert(!ui.find(n=>n.props.role==='dialog'));
 });
 
-test('mouse clear keeps the selector visually idle until the pointer leaves',()=>{
-  const props={options:[{key:'a',name:'路线',nodes:['A']}],value:'a',onChange:key=>{props.value=key;}},ui=harness(props);
-  const anchor=()=>ui.find(n=>n.props.className==='paa-area-anchor');
-  ui.find(n=>n.props.className==='paa-route-clear').props.onClick({detail:1,clientX:120,clientY:50});ui.render();
-  assert.equal(anchor().props['data-mute-hover'],true);
-  assert.equal(anchor().props.onPointerMove,undefined,'movement within the selector does not restore hover');
-  ui.open();assert(ui.find(n=>n.props.role==='dialog'),'click opens even while hover is muted');
-  ui.open();assert.equal(anchor().props['data-mute-hover'],true);
-  anchor().props.onPointerLeave({pointerType:'mouse'});ui.render();
-  assert.equal(anchor().props['data-mute-hover'],undefined);
-  props.value='a';ui.render();ui.find(n=>n.props.className==='paa-route-clear').props.onClick({detail:0});ui.render();
-  assert.equal(anchor().props['data-mute-hover'],undefined,'keyboard activation retains normal focus feedback');
+test('route trigger localizes its icon without changing the tier',()=>{
+  const {setLocale}=require('../../src/shared/i18n');
+  const combat={status:'estimated',samples:1024,balance:require('../../src/domain/combat/combat_balance').fromRatio(2)};
+  const ui=harness({options:[{key:'a',name:'路线',nodes:['A'],combat}],value:'a'});
+  try{
+    for(const [locale,label] of [['ja-JP','優勢'],['zh-TW','明顯優勢']]){
+      setLocale(locale);ui.render();
+      assert.equal(ui.find(n=>n.props['data-tier']==='明显优势').props['data-tooltip'],label);
+      assert(ui.find(n=>n.props['aria-haspopup']==='dialog').props['aria-description'].includes(label));
+    }
+  }finally{setLocale('zh-CN');}
 });
 
 test('opening the picker checks freshness and never advertises a dispatch screen as a final tier',()=>{
   const {fromRatio}=require('../../src/domain/combat/combat_balance');let checks=0;
   const combat={status:'estimated',samples:256,balance:fromRatio(2.99)};
-  const ui=harness({options:[{key:'preview',nodes:['A'],name:'预览',combat}],onOpen:()=>checks++});
+  const ui=harness({value:'preview',options:[{key:'preview',nodes:['A'],name:'预览',combat}],onOpen:()=>checks++});
   ui.open();assert.equal(checks,1);assert(!ui.find(n=>n.props['data-tier']));
   assert(ui.find(n=>n.type==='small'&&n.children.includes('待计算')));
   combat.samples=1024;combat.balance=fromRatio(3.1);ui.render();
@@ -291,37 +294,27 @@ test('other gauges stay folded and cannot be selected until explicitly expanded;
   assert.deepEqual(toggles().map(n=>n.props['aria-expanded']),[true,false],'expansion from another map cannot leak');
 });
 
-test('clear icon works while closed or open and preserves the current gauge',()=>{
-  const options=require('../../src/domain/routes/route_plans').recommendedOptions('5-6'),calls=[];
-  const first=options.filter(o=>o.phase==='gauge1'&&!o.fallback);
-  const props={area:'5-6',options,value:first.at(-1).key,currentPhase:'gauge3',onChange:key=>calls.push(key)},ui=harness(props);
-  assert(!ui.find(n=>n.props.className==='paa-route-reset'));
-  const clear=()=>ui.find(n=>n.props.className==='paa-route-clear');
-  assert(clear());assert.equal(clear().props['aria-label'],'取消路线选择');
-  assert(ui.find(n=>n.props.className==='paa-area-anchor').children.includes(clear()));
-  ui.open();clear().props.onClick();ui.render();assert.deepEqual(calls,['']);
-  assert(!ui.find(n=>n.props.role==='dialog'));
-  props.value='';ui.render();ui.open();assert(!clear());
-  props.value=first[0].key;props.disabled=true;ui.render();assert(clear().props.disabled);
-  props.disabled=false;props.hidden=true;ui.render();assert(clear().props.disabled);assert.deepEqual(calls,['']);
+test('route trigger removes stale icons for unselected, pending, unknown and blocked routes',()=>{
+  const combat={status:'estimated',samples:1024,balance:require('../../src/domain/combat/combat_balance').fromRatio(1)};
+  const option={key:'a',name:'路线',nodes:['A'],combat},props={options:[option],value:'a'};
+  const ui=harness(props);assert(ui.find(n=>n.props['data-tier']));
+  props.value='';ui.render();assert(!ui.find(n=>n.props['data-tier']));
+  props.value='a';
+  for(const status of ['pending','unknown','unreachable']){
+    option.combat={...combat,status};ui.render();assert(!ui.find(n=>n.props['data-tier']));
+  }
+  option.combat=combat;option.status='notFound';ui.render();assert(!ui.find(n=>n.props['data-tier']));
 });
 
-test('adaptive result is display-only, cannot be selected, and can be reset',()=>{
+test('adaptive result remains display-only and the user can choose a curated route',()=>{
   const options=require('../../src/domain/routes/route_plans').recommendedOptions('1-2'),fallback=options.find(o=>o.fallback);
   const curated=options.filter(o=>!o.fallback),calls=[];
   const props={area:'1-2',options,value:fallback.key,onChange:key=>calls.push(key)},ui=harness(props);
   assert.match(ui.find(n=>n.props.className==='paa-wb-route-name').children.join(''),/自适应路线/);
   ui.open();assert(!ui.find(n=>n.props.role==='option'&&n.props.key===fallback.key));
   assert(ui.find(n=>n.props.role==='option'&&n.props.key===curated[0].key));
-  const reset=ui.find(n=>n.props.className==='paa-route-clear');assert(reset);reset.props.onClick();
-  assert.deepEqual(calls,['']);assert(!calls.includes(fallback.key));
-});
-
-test('reset remains available for a single route, including an unavailable one',()=>{
-  const only={key:'only',name:'唯一路线',nodes:['A','B']},calls=[];
-  const props={options:[{...only,status:'notFound'}],value:'only',onChange:key=>calls.push(key)},ui=harness(props);
-  ui.open();const reset=ui.find(n=>n.props.className==='paa-route-clear');assert(reset);reset.props.onClick();
-  assert.deepEqual(calls,['']);
+  ui.find(n=>n.props.role==='option'&&n.props.key===curated[0].key).props.onClick();
+  assert.deepEqual(calls,[curated[0].key]);
 });
 
 test('failed or unconfirmed route choices are disabled until their status is cleared',()=>{

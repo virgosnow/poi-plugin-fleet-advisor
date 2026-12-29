@@ -18,7 +18,6 @@ module.exports=function createRoutePicker(React){
       h('path',{d:'m6 3 5 5-5 5'}));
     const [open,setOpen]=React.useState(false),anchor=React.useRef(null),trigger=React.useRef(null),panel=React.useRef(null),pointerInside=React.useRef(false);
     const [expanded,setExpanded]=React.useState({});
-    const [muteHover,setMuteHover]=React.useState(false);
     const show=()=>{onOpen?.();setExpanded({});setOpen(true);};
     const picker=usePickerToggle(React,{enabled:!disabled&&!hidden,open,anchor,onOpen:show,onClose:()=>setOpen(false)});
     const close=()=>{picker.dismiss();setOpen(false);trigger.current?.focus({preventScroll:true});};
@@ -69,6 +68,7 @@ module.exports=function createRoutePicker(React){
     // An automatically selected rescue route can remain the displayed value,
     // but it is never a manual option or a shortcut destination.
     const selected=options.find(o=>o.key===value),groups=routeGroups(options.filter(o=>!o.fallback),currentPhase,value);
+    const tier=selected?.combat?.samples>=FINAL&&combatScore(selected)?.label;
     const context=[area,currentPhase,selected?.phase].join(':');
     const sections=expanded.context===context?expanded.sections:{};
     const isExpanded=group=>groups.length===1||(sections[group.phase]??
@@ -79,22 +79,18 @@ module.exports=function createRoutePicker(React){
       return label==='无可达分支'?t('map.noRoute'):label==='按舰队寻找可达路线'?t(label):label;
     };
     return h('div',{className:'paa-area-picker paa-wb-route-picker','data-kind':'route'},
-      h('div',{className:'paa-area-anchor',ref:anchor,'data-has-selection':!!value,'data-mute-hover':muteHover||undefined,onKeyDown:keys,
-        onClickCapture:e=>{if(!e.target?.closest?.('.paa-route-clear'))picker.guardClick(e);},onPointerEnter:e=>{if(!e.target?.closest?.('.paa-route-clear'))picker.enter(e);},
-        onPointerLeave:e=>{if(e.pointerType==='mouse')setMuteHover(false);picker.leave(e);}},
+      h('div',{className:'paa-area-anchor',ref:anchor,onKeyDown:keys,
+        onClickCapture:picker.guardClick,onPointerEnter:picker.enter,onPointerLeave:picker.leave},
         h('button',{type:'button',className:'paa-area-trigger paa-route-trigger',ref:trigger,disabled,
           'aria-label':t('路线'),'aria-haspopup':'dialog','aria-expanded':open&&!disabled&&!hidden,
+          'aria-description':tier?t('combat.aria',{label:t(tier)}):undefined,
           onClick:()=>{if(!disabled&&!hidden)picker.click();}},
           h('span',{className:'paa-picker-title'},t('路线')),
           h('span',{className:'paa-wb-route-name'},selected?localized.routeName(selected):t('选择路线')),
           selected?h('span',{className:'paa-wb-route-path'},`${selected.phaseLabel?localized.phaseLabel(selected.phaseLabel)+'　':''}${path(selected)}`):null,
+          tier?h('span',{className:'paa-balance-tier','data-tier':tier,'data-tooltip':t(tier)},
+            renderCombatBalance.renderTierIcon(h,selected.combat)):null,
           h('span',{className:'paa-area-chevron','aria-hidden':true})),
-        value?h('button',{className:'paa-route-clear',type:'button',disabled:disabled||hidden,'aria-label':t('取消路线选择'),
-          onPointerEnter:e=>{if(e.pointerType==='mouse')picker.cancelPendingHover();},
-          onPointerLeave:e=>{if(e.pointerType==='mouse'&&anchor.current?.contains(e.relatedTarget))picker.enter(e);},
-          onClick:e=>{if(e?.detail!==0){picker.suppressHoverUntilLeave();setMuteHover(true);}choose('');}},
-          h('svg',{viewBox:'0 0 20 20',width:18,height:18,fill:'none',stroke:'currentColor',strokeWidth:1.3,strokeLinecap:'round','aria-hidden':true},
-            h('circle',{cx:10,cy:10,r:7}),h('path',{d:'M7.5 7.5l5 5m0-5l-5 5'}))):null,
         open&&!disabled&&!hidden?h('section',{className:'paa-area-panel paa-route-panel',ref:panel,role:'dialog','aria-label':t('选择路线'),
           onKeyDownCapture:picker.engageKeyboard,onPointerDownCapture:picker.engagePointer},
           h('div',{className:'paa-area-regions paa-route-list',role:'listbox','aria-label':t('推荐路线')},
