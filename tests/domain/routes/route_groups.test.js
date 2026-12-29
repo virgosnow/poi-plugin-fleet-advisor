@@ -52,7 +52,7 @@ test('reviewed groups preserve every original guide, complete journey set, strat
       }
     }
   }
-  assert.deepEqual([main,sets],[196,102]);
+  assert.deepEqual([main,sets],[197,103]);
 });
 
 test('first appearance orders groups and their original members, even with non-adjacent or filtered keys',()=>{

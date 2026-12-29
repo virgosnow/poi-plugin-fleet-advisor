@@ -167,6 +167,23 @@ test('6-4 landing route accepts a slow light carrier flagship and still needs th
     assert.equal(P.optionPlanning(route,option).chance.max,0);
   }
 });
+test('6-4 separates landing shortcuts from air raids without requiring a second light cruiser',()=>{
+  const options=P.recommendedOptions('6-4').filter(o=>!o.fallback&&o.nodes[0]==='M');
+  assert.deepEqual(options.map(o=>o.nodes.join('')),['MKJN','MKJIN']);
+  const check=(types,speed='slow')=>{
+    const route={area:'6-4',targetNodes:['N'],ships:types.map((stype,i)=>({instanceId:i+1,stype})),
+      speed:{status:'observed',fleetSpeed:speed}};
+    return options.filter(o=>P.fleetRequirementAssessment(route,o).eligible&&P.optionPlanning(route,o).chance.probability===1)
+      .map(o=>o.nodes.join(''));
+  };
+  for(const types of [[3,10,18,2,2,3],[3,9,11,2,2,6],[3,8,7,2,2,4],[3,11,2,2,2,2],[3,11,5,6,2,2]])
+    assert.deepEqual(check(types),['MKJIN']);
+  for(const types of [[17,3,2,2,9,11],[17,3,2,2,3,9],[17,3,2,2,7,11]])
+    assert.deepEqual(check(types),['MKJN']);
+  assert.deepEqual(check([11,18,3,6,2,2],'fast'),['MKJIN']);
+  for(const types of [[11,18,3,6,2,2],[11,18,3,10,2,2],[3,10,9,18,2,2],[8,18,4,5,2,2],[3,11,6,5,4,2]])
+    assert.deepEqual(check(types),[]);
+});
 test('6-3 compatible and custom paths preserve mandatory sortie composition',()=>{
   const options=P.routeOptions('6-3').filter(option=>option.fallback||option.recommend===false);
   assert(options.length>1);

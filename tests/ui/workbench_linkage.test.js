@@ -858,7 +858,7 @@ test('6-4 completes all dispatches after the foreground choice and reuses each p
   }finally{release();}
   await wait(()=>keys.every(key=>result(key)?.samples===1024));
   assert.equal(calls.length,keys.length);
-  assert.deepEqual(calls.map(c=>c.working),[true,false,false,false]);
+  assert.deepEqual(calls.map(c=>c.working),keys.map((_,i)=>i===0));
   for(const [i,key] of keys.entries())assert.equal(calls.find(c=>c.key===key).id,i+1);
   assert.equal(h.get('mapRoute'),winner);assert.equal(h.get('slots'),slots);assert.equal(h.get('landBaseDrafts'),draft);
   const other=calls[1];
@@ -882,7 +882,7 @@ test('6-4 groups only remaining routes after the foreground selection and publis
   await complete();
   await wait(()=>keys.every(key=>result(key)?.samples===1024));
   assert.deepEqual(batches,[keys.filter(k=>k!==h.get('mapRoute'))]);
-  assert.deepEqual(calls.map(c=>c.working),[true,false,false,false]);
+  assert.deepEqual(calls.map(c=>c.working),keys.map((_,i)=>i===0));
 });
 
 test('switching during dispatch gives the clicked route priority and still finishes the other routes',async()=>{

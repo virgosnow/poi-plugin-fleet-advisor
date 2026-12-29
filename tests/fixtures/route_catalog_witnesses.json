@@ -3948,6 +3948,33 @@
     ]
   },
   {
+    "catalog": "6-4",
+    "id": "6-4-07",
+    "types": [
+      3,
+      10,
+      18,
+      2,
+      2,
+      3
+    ],
+    "names": {},
+    "speed": "slow",
+    "los": 100,
+    "radars": 0,
+    "drums": 0,
+    "probability": 1,
+    "paths": [
+      [
+        "M",
+        "K",
+        "J",
+        "I",
+        "N"
+      ]
+    ]
+  },
+  {
     "catalog": "6-5",
     "id": "6-5-01",
     "types": [
