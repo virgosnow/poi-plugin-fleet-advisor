@@ -551,7 +551,6 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-route-option-head .paa-balance-tier{flex:none;font-size:11px;line-height:17px;font-weight:600}
 .paa-route-option-head .paa-balance-tier svg{width:11px;height:11px}
 .paa-route-option-path{line-height:17px;overflow-wrap:anywhere}
-.paa-route-option-composition{font-size:12px;font-weight:400;line-height:17px;overflow-wrap:anywhere}
 .paa-route-panel [aria-selected=true]{border-color:var(--paa-accent);background:var(--paa-soft);color:var(--paa-accent)}
 .paa-route-panel [role=option]:focus-visible,.paa-route-phase-toggle:focus-visible{outline:2px solid var(--paa-accent);outline-offset:1px}
 .paa-map-airstrike-marker{pointer-events:none}.paa-workbench .paa-map-node .paa-map-airstrike-marker circle{fill:#3c321d;stroke:#f0c96e;stroke-width:1.4px;vector-effect:non-scaling-stroke}.paa-map-airstrike-marker path{fill:#ffe3a0;stroke:none}

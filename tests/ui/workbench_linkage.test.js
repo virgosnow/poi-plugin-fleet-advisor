@@ -718,11 +718,11 @@ test('supported normal maps show read-only airbase strips directly below the map
   assert.equal(h.calls.equipment+h.calls.fleet,0);
 });
 
-test('6-4 expanded rules distinguish the selected preset from the condition for turning toward M',()=>{
+test('6-4 expanded rules explain the exception for M without a duplicate preset description',()=>{
   const h=harness();h.set('area','6-4');h.set('mapRoute','guide:6-4-04');h.set('routeRulesOpen',true);
   const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join(' ');
   const rules=text(h.find(h.render(),n=>n.props.className==='paa-wb-route-rules-scroll'));
-  assert.match(rules,/长门改二＋陆奥改二＋秋津洲＋驱逐×2.*轻巡或航巡/);
+  assert.doesNotMatch(rules,/长门改二＋陆奥改二＋秋津洲＋驱逐×2/);
   assert.match(rules,/→ M.*战舰系至少 2 艘.*长门改二和陆奥改二.*除外/);
   assert.doesNotMatch(rules,/不满足 包含 長門/);
 });

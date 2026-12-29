@@ -41,29 +41,22 @@ test('the route selector uses the compact formula in both selected and popup row
   assert.deepEqual(captions.map(text),[options[0],...visible].map(routeFormula));
 });
 
-test('6-4 picker distinguishes both A routes and shows the full preset before selection',()=>{
+test('6-4 picker keeps each option to the existing heading and path in every locale',()=>{
   const React={createElement:h,useState:()=>[true,()=>{}],useRef:()=>({current:null}),useEffect:()=>{}};
   const options=P.recommendedOptions('6-4'),picker=require('../../src/ui/components/route_picker')(React);
   const {setLocale}=require('../../src/shared/i18n');
-  const {routeComposition}=require('../../src/ui/maps/map_localization');
   try{
-    for(const [locale,pair] of [['zh-CN','长门改二＋陆奥改二'],['zh-TW','長門改二＋陸奧改二'],['ja-JP','長門改二＋陸奥改二']]){
+    for(const locale of ['zh-CN','zh-TW','ja-JP']){
       setLocale(locale);
       const tree=picker({options,value:'guide:6-4-04',onChange:()=>{}});
       const rows=all(tree,n=>n.props.role==='option'),row=id=>text(rows.find(n=>n.props.key==='guide:6-4-'+id));
       assert.equal(rows.length,5);
       assert.match(row('06'),/M→K→J→N/);assert.match(row('07'),/M→K→J→I→N/);
       assert.match(row('04'),/A→D→C→F→N/);assert.match(row('03'),/A→D→C→F→N/);
-      assert(row('04').includes(pair+'＋秋津洲'));assert(!row('03').includes(pair));
-      if(locale==='zh-CN'){
-        assert.match(row('04'),/双战舰.*驱逐×2.*剩余 1 艘选轻巡或航巡/);
-        assert.match(row('03'),/单战舰.*轻巡＋重巡，或航巡＋轻巡\/雷巡\/重巡\/练巡/);
-        assert.match(row('01'),/全队高速以上.*轻巡旗舰.*驱逐×3/);
-        assert.match(row('06'),/扬陆舰≥1.*轻巡≥1.*驱逐≥2/);
-        assert.match(row('07'),/无扬陆舰.*双空母需高速统一/);
-      }
+      assert.notEqual(row('04'),row('03'));
+      for(const option of rows)assert.deepEqual(option.children.map(child=>child.props.className),
+        ['paa-route-option-head','paa-route-option-path']);
     }
-    assert.equal(routeComposition({...options[0],name:'changed'}),'');
   }finally{setLocale('zh-CN');}
 });
 
