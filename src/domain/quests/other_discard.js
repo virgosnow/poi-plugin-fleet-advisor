@@ -1,4 +1,5 @@
 'use strict';
+const {factoryShipIds}=require('./ship_forms');
 const {normalizeName}=require('../../shared/name_matching');
 const {rewardItemId}=require('./reward_items');
 // Explicitly reviewed mappings: operation-count quests count one API call;
@@ -39,7 +40,7 @@ function selectorOf(expression){
 }
 function shipMatches(ship,selector={}){
   if(!ship)return false;
-  const master=selector.masterIds||[],family=selector.familyIds||[];
+  const master=factoryShipIds(selector.masterIds)||[],family=selector.familyIds||[];
   if((master.length||family.length)&&!master.includes(ship.masterId)&&!family.some(id=>ship.family?.includes(id)))return false;
   if(selector.typeIds?.length&&!selector.typeIds.includes(ship.type))return false;
   if(selector.classIds?.length&&!selector.classIds.includes(ship.classId))return false;
@@ -84,8 +85,7 @@ function itemStateMatches(item,state={}){
 function placedEquipment(cost,snapshot,used,taskId){
   const placement=cost.placement,flagship=snapshot.fleet?.[0];
   let selector=placement?.shipSelector;
-  // F58 accepts 日向改二 as well as 日向改; F89's 軽巡級 includes CLT/CT.
-  if(taskId===666)selector={...selector,masterIds:[88,554]};
+  // F89's 軽巡級 includes CLT/CT.
   if(taskId===621)selector={...selector,typeIds:[3,4,21]};
   if(placement?.role!=='secretary'||!flagship||!Array.isArray(flagship.slots)||
     selector&&!shipMatches(flagship,selector))return false;

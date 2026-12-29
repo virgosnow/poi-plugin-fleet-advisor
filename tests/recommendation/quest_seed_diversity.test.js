@@ -151,3 +151,23 @@ test('B11 leaves a speed-dependent sixth role open until fitting, but requires a
   sixth.slots=[301,302];assert(strict(scheme));
   sixth.slots=[301,-1];assert(!strict(scheme),'cached prechecks cannot approve a later loadout');
 });
+
+test('B99 can seed both maps with 陸奥改二 in second position and keeps deck and order mandatory',()=>{
+  const store=roster([2,2,9,9,11,7],['吹雪改','白雪改','陸奥改二','長門改二','赤城改','瑞鳳改']);
+  for(const [id,mid] of [[3,573],[4,541]]){
+    store.const.$ships[mid]={...store.const.$ships[id],api_id:mid};
+    delete store.const.$ships[id];store.info.ships[id].api_ship_id=mid;
+  }
+  store.const.$ships[276]={api_id:276,api_name:'陸奥改',api_aftershipid:'573'};
+  const quests=questRequirements(['B99']),check=createQuestChecker(store,quests),pre=createQuestPrecheck(store,quests);
+  for(const area of ['4-5','5-5']){
+    const args={fleet:1,area},ctx=context(store,args,1,true);
+    const seeds=six(questSeeds(store,ctx,args,quests,{routes:fallback(args)}));
+    assert(seeds.length,area);
+    const plan=schemeOf(1,seeds[0]);
+    assert.deepEqual(plan.ships.slice(0,2).map(row=>row.id),[4,3]);
+    assert(pre(plan)&&check(plan));
+    assert(!check({...plan,fleet:2}));
+    assert(!check({...plan,ships:[plan.ships[1],plan.ships[0],...plan.ships.slice(2)]}));
+  }
+});

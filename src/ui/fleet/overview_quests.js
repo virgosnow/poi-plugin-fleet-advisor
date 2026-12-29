@@ -134,7 +134,7 @@ module.exports=function createOverviewQuests(React,{getController,subscribe=()=>
                   const value=check.actual!==undefined?`${check.actual} / ${check.rule?.min??check.required??1}`:'';
                   return h('li',{key:index,'data-status':check.status},
                     h('span',{className:'paa-quest-check-mark','aria-hidden':true},check.status==='met'?'✓':check.status==='unmet'?'!':'?'),
-                    h('span',{className:'paa-quest-check-label'},check.rule?questDisplay.fleetRule(check.rule):questDisplay.check(check.label)),
+                    h('span',{className:'paa-quest-check-label'},check.rule?questDisplay.fleetRule(check.rule,state?.const?.$ships):questDisplay.check(check.label)),
                     value?h('span',{className:'paa-quest-check-value'},value):null);
                 })):h('ul',null,...(requirements===null?[t('readability.fleetUnknown')]:requirements.length?requirements.map(questDisplay.fleetRule):[t('readability.fleetUnrestricted')]).map((label,index)=>h('li',{key:index},label)))),
               gameOnlyDescription&&!currentFleet&&!structured&&(referenceDescription||task.description)?

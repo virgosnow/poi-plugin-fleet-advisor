@@ -126,7 +126,7 @@ module.exports=function createQuestSection(React,options={}){
               const detail=[text(check.actual)?t('当前 {value}',{value:text(check.actual)}):'',text(check.required)?t('要求 {value}',{value:text(check.required)}):''].filter(Boolean).join('\n');
               return h('li',{key:index,'data-status':checkStatus},
                 checkStatus?h('span',{className:'paa-quest-check-mark','aria-hidden':true},checkStatus==='met'?'✓':checkStatus==='unmet'?'!':'?'):h('span',null),
-                h('span',{className:'paa-quest-check-label'},check.rule?questDisplay.fleetRule(check.rule):questDisplay.check(text(check.label))),value?h('span',{className:'paa-quest-check-value','aria-label':detail},value):null);
+                h('span',{className:'paa-quest-check-label'},check.rule?questDisplay.fleetRule(check.rule,state?.const?.$ships):questDisplay.check(text(check.label))),value?h('span',{className:'paa-quest-check-value','aria-label':detail},value):null);
             }))),
         h('div',{className:'paa-quest-goals'},h('span',{className:'paa-quest-row-label'},t('目标')),
           h('ul',{'aria-label':t('任务行动目标')},...displayGoalRows(localizedGoals).map(({label,related,key,count,goal},index)=>{

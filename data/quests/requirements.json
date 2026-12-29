@@ -1120,9 +1120,10 @@
               "kind": "ship",
               "name": "響",
               "masterIds": [
-                35
+                35,
+                147
               ],
-              "formPolicy": "literal-wiki-reference"
+              "formPolicy": "explicit-reviewed-source-permission"
             },
             "min": 1
           },
@@ -3481,9 +3482,10 @@
                   "kind": "ship",
                   "name": "響",
                   "masterIds": [
-                    35
+                    35,
+                    147
                   ],
-                  "formPolicy": "literal-wiki-reference"
+                  "formPolicy": "explicit-reviewed-source-permission"
                 },
                 "min": 1
               },
@@ -3723,9 +3725,10 @@
                   "kind": "ship",
                   "name": "響",
                   "masterIds": [
-                    35
+                    35,
+                    147
                   ],
-                  "formPolicy": "literal-wiki-reference"
+                  "formPolicy": "explicit-reviewed-source-permission"
                 },
                 "min": 1
               },
@@ -3926,9 +3929,10 @@
               "kind": "ship",
               "name": "響",
               "masterIds": [
-                35
+                35,
+                147
               ],
-              "formPolicy": "literal-wiki-reference"
+              "formPolicy": "explicit-reviewed-source-permission"
             },
             "min": 1
           },
@@ -7381,9 +7385,10 @@
               "kind": "ship",
               "name": "陸奥改",
               "masterIds": [
-                276
+                276,
+                573
               ],
-              "formPolicy": "literal-wiki-reference"
+              "formPolicy": "explicit-reviewed-source-permission"
             },
             "min": 1,
             "positions": [
@@ -15532,9 +15537,10 @@
               "kind": "ship",
               "name": "Gambier Bay",
               "masterIds": [
-                544
+                544,
+                707
               ],
-              "formPolicy": "literal-wiki-reference"
+              "formPolicy": "explicit-reviewed-source-permission"
             },
             "min": 1
           },
@@ -15556,9 +15562,10 @@
               "kind": "ship",
               "name": "Samuel B.Roberts",
               "masterIds": [
-                561
+                561,
+                920
               ],
-              "formPolicy": "literal-wiki-reference"
+              "formPolicy": "explicit-reviewed-source-permission"
             },
             "min": 1
           },
@@ -18267,9 +18274,10 @@
                   "kind": "ship",
                   "name": "鈴谷",
                   "masterIds": [
-                    124
+                    124,
+                    508
                   ],
-                  "formPolicy": "literal-wiki-reference"
+                  "formPolicy": "explicit-reviewed-source-permission"
                 },
                 {
                   "kind": "ship",
@@ -18407,9 +18415,10 @@
                   "kind": "ship",
                   "name": "響",
                   "masterIds": [
-                    35
+                    35,
+                    147
                   ],
-                  "formPolicy": "literal-wiki-reference"
+                  "formPolicy": "explicit-reviewed-source-permission"
                 },
                 {
                   "kind": "ship",
@@ -23178,7 +23187,12 @@
             "kind": "count",
             "selector": {
               "kind": "ship",
-              "name": "雪風"
+              "name": "雪風",
+              "masterIds": [
+                20,
+                651
+              ],
+              "formPolicy": "explicit-reviewed-source-permission"
             },
             "min": 1,
             "scope": "fleetTotal",
@@ -24782,7 +24796,12 @@
                 },
                 {
                   "kind": "ship",
-                  "name": "雪風"
+                  "name": "雪風",
+                  "masterIds": [
+                    20,
+                    651
+                  ],
+                  "formPolicy": "explicit-reviewed-source-permission"
                 },
                 {
                   "kind": "ship",

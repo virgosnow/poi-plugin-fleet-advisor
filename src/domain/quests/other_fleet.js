@@ -1,4 +1,5 @@
 'use strict';
+const {factoryShipIds}=require('./ship_forms');
 const {describeFleetRequirements,evaluateFleetRequirements}=require('./fleet_requirements');
 
 // These first-fleet factory instructions were reviewed against the full task
@@ -48,9 +49,10 @@ function importedSelector(input,state,{minimumForm=false}={}){
   const allowed=['masterIds','familyIds','typeIds','classIds','level','remodel','speed'];
   if(Object.keys(input).some(key=>!allowed.includes(key)))return null;
   const masters=state?.const?.$ships||{},parts=[];
-  const identifiers=[...(input.masterIds||[]),...(input.familyIds||[])];
+  const ids=minimumForm?input.masterIds:factoryShipIds(input.masterIds);
+  const identifiers=[...(ids||[]),...(input.familyIds||[])];
   if(identifiers.length){
-    const options=[...(input.masterIds||[]).map(id=>({kind:'ship',name:masters[id]?.api_name||names[id]||`#${id}`,masterIds:[id],...minimumForm?{}:{exactMasterIds:true}})),
+    const options=[...(ids||[]).map(id=>({kind:'ship',name:masters[id]?.api_name||names[id]||`#${id}`,masterIds:[id],...minimumForm?{}:{exactMasterIds:true}})),
       ...(input.familyIds||[]).map(id=>({kind:'shipFamily',name:masters[id]?.api_name||names[id]||`#${id}`,masterIds:[id]}))];
     parts.push(options.length===1?options[0]:{anyOf:options});
   }
@@ -106,7 +108,6 @@ function importedFleet(reference,state,selectedFleet=1){
       if(reference.id===621)selector={typeIds:[3,4,21]};
       if([614,615,616,627,628].includes(reference.id))selector={typeIds:[7,11,18]};
       if(reference.id===623)selector={familyIds:[83,110]};
-      if(reference.id===666)selector={masterIds:[88,554]};
       if(reference.id===1138)selector={classIds:[54]};
       if(!selector)return null;
       p={positions:[{role:'flagship',selector}],groups:[],size:{},forbidden:[]};

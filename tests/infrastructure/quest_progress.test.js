@@ -1080,11 +1080,12 @@ test('conditional F88 requires matching secretary equipment while claim-time ite
   event();await f.progress.pending;assert.deepEqual(counts(),[1,1,1],'claim-time resources need not exist during a valid discard');
 });
 
-test('conditional F130 checks both secretary slots and accounts for batch discards',async t=>{
+for(const [mid,name] of [[426,'吹雪改二'],[1040,'吹雪改三護(六式)']])
+test('conditional F130 checks both secretary slots and accounts for batch discards with '+name,async t=>{
   const f=fixture(t,[]),q=require('../../data/quests/other.json').entries.find(e=>e.id===1148);
   f.store.questState.tasks=[{api_no:q.id,api_title:q.title,api_category:q.category,api_state:2}];
-  f.store.info.fleets[0].api_ship=[1,-1,-1,-1,-1,-1];f.store.info.ships={1:{api_ship_id:426,api_lv:99,api_slot:[301,302,-1,-1]}};
-  f.store.const.$ships={426:{api_id:426,api_name:'吹雪改二',api_stype:2,api_ctype:12}};
+  f.store.info.fleets[0].api_ship=[1,-1,-1,-1,-1,-1];f.store.info.ships={1:{api_ship_id:mid,api_lv:99,api_slot:[301,302,-1,-1]}};
+  f.store.const.$ships={[mid]:{api_id:mid,api_name:name,api_stype:2,api_ctype:12}};
   f.store.info.equips={301:{api_slotitem_id:120,api_locked:0,api_level:0},302:{api_slotitem_id:120,api_locked:0,api_level:0},
     303:{api_slotitem_id:120,api_locked:0},304:{api_slotitem_id:27,api_locked:0}};
   f.store.const.$equips={120:{api_name:'91式高射装置',api_type:[0,0,36]},27:{api_name:'13号対空電探',api_type:[0,0,12]}};

@@ -85,6 +85,12 @@
 
 ## 任务目录与报酬核对
 
+舰娘形态按[日文 Wiki 任务判定说明](https://wikiwiki.jp/kancolle/任務/フロントページ)区分最低改造阶段和指定形态。[B99](https://totoneko.net/kancolle-mission-2) 的第二舰可用陸奥改或陸奥改二。任务卡按主数据的改造链展开同名后续形态，指定编号、舰种和位置仍按各任务检查。
+
+改名或转舰种需逐项核对。響与 Верный 参见[第六驱逐队](https://wikiwiki.jp/kancolle/響)、[B47](https://teitokunikki-kankore.livedoor.biz/archives/15772140.html) 和 [B217](https://zekamashi.net/kancolle-kouryaku/tamokutekitousaibokan-kitakamikaisan/)。[B187](https://kamigame.jp/艦これ/page/222443168598072009.html) 可用两艘美舰的 Mk.II，[B216](https://totoneko.net/kancolle-mission-529) 可用鈴谷航改二。[P347](https://zekamashi.net/kancolle-kouryaku/kiseki-kutiku/) 和 [P368](https://zekamashi.net/kancolle-kouryaku/zyuuroku-ensyu/) 可用丹陽满足雪風条件。
+
+工厂任务的秘书舰和废弃进度共用形态表。F78、F103、F101、F111、Fy10、F126、F121、F130 的后续改造按上述通用规则和主数据推定，尚未逐项取得游戏内达成记录。F91 仍限加賀改二護。
+
 2026 年末年始任务自日本时间 12 月 27 日起收录，结束日期待确认。按活动期、游戏编号、类别和完整标题核对。编号来自 [KC3 日文任务资料](https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json)，2612C1、2612B5、2612F1、2612F2、2612F3 依次为 361、1024、1121、1146、1147。目标与报酬参考[日文 Wiki 新任务](https://wikiwiki.jp/kancolle/任務/新着任務#id-2612B5)、[中文 Wiki 最新任务](https://zh.kcwiki.cn/wiki/任务/最新任务)、[海上战斗哨戒选奖截图](https://x.com/ship_code_cv3/status/2137129071117209634)和[特别资源输出 II 选奖截图](https://x.com/i/status/2137124302579531902)。
 
 按[玩家达成记录](https://wikiwiki.jp/kancolle/任務/コメント44)和[演习攻略](https://zekamashi.net/kancolle-kouryaku/2026nenmatu-ensyuu/)，2612C1 仅累计开战时第一舰队旗舰第一、二槽各装一件未锁应急修理要员、编成合格的当日演习 A 胜以上。领取时仍须装备两件。2612B5 按曙旗舰加两驱逐，或对马旗舰加一海防，在 1-3、1-5、2-1、3-1 各取得一次 Boss S 胜。工厂任务按类别累计成功废弃的装备，交付物品和资源按当前可用量核对。

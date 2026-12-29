@@ -537,3 +537,68 @@ test('imported scope and provenance are complete without raw page content',()=>{
   assert.ok(DATA.quests.every(q=>q.source.url&&q.fleet&&q.goals.length));
   assert.ok(DATA.quests.every(q=>!q.rawText&&!q.contentHtml&&!q.detailText&&!q.sourceFile));
 });
+
+test('B99 displays both eligible second ships and keeps minimum and exact remodels separate',()=>{
+  const {state,add}=fixture(),flag=add(1,541,'長門改二',9);
+  const early=add(2,2,'陸奥',9,{api_aftershipid:276}),kai=add(3,276,'陸奥改',9,{api_aftershipid:573}),kai2=add(4,573,'陸奥改二',9);
+  const display=require('../../../src/ui/i18n/quest_display');
+  const read=second=>query(state,[flag,second],['B99'],{mapId:'4-5'}).tasks[0];
+  for(const ship of [kai,kai2]){
+    const row=read(ship).checks.find(c=>c.rule?.positions?.[0]===2);
+    assert.equal(row.status,'met');
+    assert.equal(row.label,'第2舰：陸奥改／陸奥改二 ≥1艘');
+    assert.equal(display.fleetRule(row.rule,state.const.$ships),row.label);
+  }
+  assert.notEqual(read(early).status,'met');
+  const only={kind:'count',selector:{kind:'ship',name:'陸奥改',masterIds:[276],exactMasterIds:true},min:1};
+  assert.doesNotMatch(display.fleetRule(only,state.const.$ships),/改二/);
+  assert.equal(evaluateFleetRequirements({allOf:[only]},state,[kai2],1).status,'unmet');
+});
+
+test('reviewed nonstandard successors satisfy only their own named roles',()=>{
+  const {state,add}=fixture(),status=(code,slots)=>evaluateFleetRequirements(byCode.get(code).fleet,state,slots,1).status;
+  const ship=(id,name,type=2)=>add(id,id,name,type);
+  const sixth=[ship(437,'暁改二'),ship(147,'Верный'),ship(36,'雷'),ship(37,'電')];
+  for(const code of ['B12','B42','B45'])assert.equal(status(code,sixth),'met',code);
+  assert.equal(status('B217',[ship(1071,'北上改三',4),sixth[1],ship(1041,'花月')]),'met');
+  assert.equal(status('B47',[ship(200,'阿武隈改二',3),sixth[1],ship(133,'夕雲'),ship(135,'長波'),ship(132,'秋雲'),ship(50,'島風')]),'met');
+  assert.equal(status('B187',[ship(707,'Gambier Bay Mk.II',7),ship(562,'Johnston'),ship(920,'Samuel B.Roberts Mk.II')]),'met');
+  const cvl=ship(508,'鈴谷航改二',7);
+  assert.equal(status('B216',[ship(1034,'涼波改二'),cvl,ship(69,'鳥海',5)]),'met');
+  assert.notEqual(status('B95',[cvl]),'met');
+  const dan=ship(651,'丹陽');
+  assert.equal(status('P347',[dan,...sixth.slice(1)]),'met');
+  assert.notEqual(status('P347',[...sixth.slice(1),dan]),'met');
+  assert.equal(status('P368',[dan,ship(181,'天津風')]),'met');
+});
+
+test('factory secretary selectors cover later stages but not a different conversion branch',()=>{
+  const entries=require('../../../data/quests/other.json').entries;
+  const {otherFleet}=require('../../../src/domain/quests/other_fleet');
+  const cases=[
+    [554,'日向改二',['F58']],[961,'時雨改三',['F78','F103']],
+    [750,'由良改二偵',['F101','F111','Fy10','F126']],[751,'川内改二偵',['F111']],
+    [744,'朝霜改二補',['F121']],[1035,'吹雪改三',['F130']],[1040,'吹雪改三護(六式)',['F130']],
+    [646,'加賀改二護',['F91']],[698,'加賀改二',['F91'],false],[599,'赤城改二戊',['F91'],false]
+  ];
+  for(const [id,name,codes,accept=true] of cases){
+    const {state,add}=fixture();add(1,id,name,2);state.info.fleets=[{api_ship:[1]}];
+    for(const code of codes){
+      const reference=entries.find(q=>q.code===code);
+      const {checks}=otherFleet({...reference,category:'F'},state);
+      const flag=checks.find(c=>c.rule?.positions?.[0]===1);
+      assert.equal(flag.status,accept?'met':'unmet',code+' '+name);
+    }
+  }
+});
+
+test('name-only minimum stages stop at conversion loops and deduplicate alternatives',()=>{
+  const {state,add}=fixture();
+  add(1,488,'由良改二',3,{api_aftershipid:750});
+  add(2,750,'由良改二偵',3,{api_aftershipid:488});
+  const {fleetRule}=require('../../../src/ui/i18n/quest_display');
+  const options=['由良改二','由良改二偵'].map(name=>({kind:'ship',name}));
+  for(const selector of [options[0],{anyOf:options}]){
+    assert.equal(fleetRule({kind:'count',min:1,selector},state.const.$ships),'由良改二／由良改二偵 ≥1艘');
+  }
+});

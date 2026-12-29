@@ -1,4 +1,5 @@
 'use strict';
+const {shipFormLabel,alternativeLabels}=require('../../domain/quests/ship_forms');
 const questRequirements=require('../../domain/quests/quest_requirements');
 // Only call goal() for labels produced by our quest definitions. Unknown
 // api_detail and all player/game names must bypass these formatters.
@@ -168,13 +169,14 @@ const countries={US:'quest.countryUS',GB:'quest.countryGB',UK:'quest.countryGB',
 // than a game master name. Match their numeric IDs, never the displayed label.
 const classGroups={'30,38':'kageroYugumo','87,91':'fletcherButler','70,79,128,129':'french'};
 const countryCN={US:'美国舰',GB:'英国舰',UK:'英国舰',DE:'德国舰',IT:'意大利舰',FR:'法国舰',RU:'苏联舰',SE:'瑞典舰',AU:'澳大利亚舰',NL:'荷兰舰'};
-function structuredSelector(selector={}){
-  if(selector.not)return t('quest.rule.not',{name:structuredSelector(selector.not)});
-  if(selector.anyOf)return selector.anyOf.map(structuredSelector).join('／');
-  if(selector.allOf)return selector.allOf.filter(s=>s.kind!=='shipType'||s.stypeIds?.length<20).map(structuredSelector).join(t('quest.join.and'));
+function structuredSelector(selector={},masters){
+  if(selector.not)return t('quest.rule.not',{name:structuredSelector(selector.not,masters)});
+  if(selector.anyOf)return alternativeLabels(selector.anyOf,structuredSelector,masters);
+  if(selector.allOf)return selector.allOf.filter(s=>s.kind!=='shipType'||s.stypeIds?.length<20).map(s=>structuredSelector(s,masters)).join(t('quest.join.and'));
   const type=id=>shipTypes[id]?t(`quest.type.${shipTypes[id]}`):t('quest.rule.unknownType',{n:id});
   switch(selector.kind){
-    case 'ship':case 'shipFamily':return selector.name||t('quest.selector.unknown');
+    case 'ship':return shipFormLabel(selector,masters)||t('quest.selector.unknown');
+    case 'shipFamily':return selector.name||t('quest.selector.unknown');
     case 'anyShip':return t('quest.selector.anyShip');
     case 'shipClass':{const key=(selector.ctypeIds||[]).slice().sort((a,b)=>a-b).join(',');
       return classGroups[key]?t(`quest.class.${classGroups[key]}`):selector.name||t('quest.selector.unknown');}
@@ -187,19 +189,19 @@ function structuredSelector(selector={}){
     default:return t('quest.rule.unknown');
   }
 }
-function fleetRule(rule={}){
-  if(rule.anyOf)return t('quest.rule.choose',{options:rule.anyOf.map(fleetRule).join(t('quest.join.or'))});
-  if(rule.allOf)return rule.allOf.filter(r=>r.kind!=='freeSlots').map(fleetRule).join('，');
+function fleetRule(rule={},masters){
+  if(rule.anyOf)return t('quest.rule.choose',{options:rule.anyOf.map(r=>fleetRule(r,masters)).join(t('quest.join.or'))});
+  if(rule.allOf)return rule.allOf.filter(r=>r.kind!=='freeSlots').map(r=>fleetRule(r,masters)).join('，');
   if(rule.kind==='count'){
     const position=rule.positions?.length===1?(rule.positions[0]===1?t('quest.rule.flagship'):t('quest.rule.position',{n:rule.positions[0]})):rule.positions?.length?t('quest.rule.escort'):'';
     const quantity=rule.max===0?t('quest.rule.forbidden'):rule.min===rule.max?t('quest.rule.quantity',{n:rule.min}):rule.max===undefined?t('quest.rule.min',{n:rule.min||0}):t('quest.rule.range',{min:rule.min||0,max:rule.max});
-    return `${position}${structuredSelector(rule.selector)} ${quantity}`;
+    return `${position}${structuredSelector(rule.selector,masters)} ${quantity}`;
   }
   if(rule.kind==='fleetSize')return t('quest.rule.fleetSize',{sign:rule.exact!==undefined?'＝':rule.max!==undefined?'≤':'≥',count:rule.exact??rule.max??rule.min});
   if(rule.kind==='allSpeed')return t('quest.allSpeed');
   if(rule.kind==='combinedCarrier')return t('quest.combinedCarrier');
   if(rule.kind==='fleetIndex')return t('quest.rule.fleetIndex',{n:rule.index});
-  if(rule.kind==='forbiddenCount')return t('quest.rule.forbiddenCount',{name:structuredSelector(rule.selector),n:rule.equal});
+  if(rule.kind==='forbiddenCount')return t('quest.rule.forbiddenCount',{name:structuredSelector(rule.selector,masters),n:rule.equal});
   return t(rule.kind==='freeSlots'?'quest.rule.free':'quest.rule.unknown');
 }
 const rank=raw=>raw==='胜利'?t('quest.win'):raw==='S胜'?t('quest.sRank'):raw&&/^([A-Z])胜以上$/.test(raw)?t('quest.rank',{rank:raw[0]}):raw||'';
