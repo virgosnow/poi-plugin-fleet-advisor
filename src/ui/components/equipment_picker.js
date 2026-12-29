@@ -5,6 +5,7 @@ const {t}=require('../../shared/i18n');
 const blueBonus=require('../models/equipment_blue_bonus');
 const {label:equipmentType}=require('../i18n/equipment_types');
 const {retain}=require('./retained_view');
+const proficiency=require('./aircraft_proficiency');
 
 const GROUPS=[
   ['air','航空',[1,2,3,12]],
@@ -160,7 +161,7 @@ function createEquipmentPicker(React){
       const blue=blueFor(row),current=row.id===currentEquipment;
       const available=!disabled&&!row.unavailable;
       const details=row.equipmentTypeId||row.aircraftType?equipmentType(row.equipmentTypeId??row.aircraftType,row.equipmentTypeName):t(row.category);
-      const quality=[row.stars>0?'★'+row.stars:'',row.proficiency>0?t('熟练 {n}',{n:row.proficiency}):''].filter(Boolean).join(' · ');
+      const stars=row.stars>0?'★'+row.stars:'',badge=proficiency.icon(h,row.proficiency);
       return h('tr',{key:row.id,'aria-rowindex':index+2,'data-current':current||undefined,'data-unavailable':!available||undefined,
         'data-alt':index%2===1||undefined,
         onClick:available?event=>{if(!event.target.closest?.('button'))onPick(row);}:undefined},
@@ -169,7 +170,7 @@ function createEquipmentPicker(React){
           h('span',{className:'paa-equipment-row-icon','aria-hidden':true},chooseIcon(row)),
           h('span',{className:'paa-equipment-row-label'},
             h('strong',null,row.name),
-            h('small',null,details,quality?h('span',{className:'paa-equipment-quality'},quality):null,
+            h('small',null,details,stars||badge?h('span',{className:'paa-equipment-quality'},stars,badge):null,
               current?h('span',{className:'paa-wb-equipment-current'},t('当前')):null,
               shipEntry&&!blue?.known?h('span',{className:'paa-equipment-unknown','aria-label':t('部分装备加成待确认')},' *'):null)))),
         ...columns.slice(1).map(key=>dataCell(row,key,blue)));

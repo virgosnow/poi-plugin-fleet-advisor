@@ -29,6 +29,7 @@ const {selectBadges,withSpeedBadges}=require('../components/mechanism_badge_poli
 require('../i18n/readability');
 require('../i18n/execution');
 const statIcon=require('../components/stat_icon');
+const proficiency=require('../components/aircraft_proficiency');
 const {draftSupply,supplySignature}=require('../../application/models/draft_supply');
 const {assessCombat}=require('../../application/combat_assessment');
 const {departureAircraft}=require('../../application/battle_prediction');
@@ -1597,16 +1598,13 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const row=rowById.get(s.id),master=ownedShipMaster(store,store.info.ships[s.id]);
       const gearSlot=k=>{
         const item=V.withAirPower(row.gearIcons.find(x=>x.slot===k),dirty?null:report.metrics?.airPower,s.id);
-        const equipmentInstance=store.info.equips[item?.id];
-        const displayName=item?(item.name+(equipmentInstance?.api_level>0?` ★${equipmentInstance.api_level}`:'')+
-          (equipmentInstance?.api_alv>0?' · '+t('熟练度 {level}',{level:equipmentInstance.api_alv}):'')):'';
         const equipment=store.const.$equips[store.info.equips[item?.id]?.api_slotitem_id];
         const planes=aircraftCapacity(master,equipment,k);
         const tooltip=V.equipmentTooltipProps(item,s.keep[k]?[t('一键补全时保留')]:[]);
         return h('button',{key:k,type:'button',disabled:disabled||preselecting,className:'paa-wb-gear'+(s.keep[k]?' kept':''),
           ...tooltip,'data-tooltip-focus-only':true,'data-equipment-tooltip-group':item?true:undefined,onClick:()=>open(i,k)},
           h('span',{className:'paa-wb-slot-label'},k==='ex'?t('增'):Number(k)+1),item?h(EquipmentIcon,{item}):h('span',{className:'paa-wb-gear-empty'},'＋'),
-          h('span',{className:'paa-wb-gear-name',...(item?tooltip:{})},item?displayName:t('空槽')),
+          proficiency.slotName(h,item,t('空槽'),{className:'paa-wb-gear-name',...(item?tooltip:{})}),
           planes!==undefined?h('span',{className:'paa-wb-aircraft-count','data-planes':planes??'unknown','aria-label':planes===null?t('满载数量未知'):t('满载 {count} 架',{count:planes})},t('{count} 架',{count:planes??'—'})):null,
           s.keep[k]?h('span',{className:'paa-wb-kept'},t('定')):null);
       };

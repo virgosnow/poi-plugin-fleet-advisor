@@ -4,6 +4,7 @@ const landBaseCombat=require('../../domain/combat/land_base');
 const landBaseRecommendation=require('../../recommendation/land_base');
 const {maps}=require('../../../data/sortie/land_base/maps.json');
 const V=require('../models/presentation_model');
+const proficiency=require('../components/aircraft_proficiency');
 const {bomberIcon}=require('../maps/airstrike_overlay');
 const {t,registerCatalog}=require('../../shared/i18n');
 const catalog=require('../i18n/airbase');
@@ -157,7 +158,7 @@ function render(React,EquipmentIcon,store,area,editor,view=model(store,area,edit
             onClick:editor?()=>editor.onEditSlot(base.id,slot.number):undefined,'aria-label':editor?t('airbase.slot',{name:baseName(base),slot:slot.number,item:slotName(slot)}):undefined},
             h('span',{className:'paa-airbase-slot-number'},slot.number),
             slot.item?h(EquipmentIcon,{item:slot.item}):h('span',{className:'paa-airbase-slot-empty','aria-hidden':true},'—'),
-            h('span',{className:'paa-airbase-slot-name',...(slot.item?V.equipmentTooltipProps(slot.item):{'data-tooltip':slotName(slot)})},slotName(slot)),
+            proficiency.slotName(h,slot.item,slotName(slot),{className:'paa-airbase-slot-name',...(slot.item?V.equipmentTooltipProps(slot.item):{'data-tooltip':slotName(slot)})}),
             slot.relocating?h('span',{className:'paa-airbase-slot-state',role:'status',
               'data-tooltip':t('转场时间取决于基地整备等级，最终状态以游戏数据为准')},relocationText(slot)):
               slot.count?h('span',{className:'paa-airbase-slot-count','aria-label':t('airbase.loaded',{count:slot.count})},slot.count):null)));

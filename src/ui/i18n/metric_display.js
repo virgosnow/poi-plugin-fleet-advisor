@@ -11,7 +11,7 @@ registerCatalog('ja',{
   '预计全程空优':'全マス優勢見込','预计全程空确':'全マス確保見込','无需制空':'制空不要','未配制空':'制空機なし','损耗待确认':'損耗要確認',
   '按抵达 Boss 时的制空下限估算，沿途不一定空优。':'ボス到達時の制空値下限で判定。道中の優勢は保証されません。',
   '能否取得空优取决于敌编成或飞机损耗。':'航空優勢を取れるかどうかは敵編成や機体の損耗によります。',
-  'tooltip.equipmentSlot':'{n} スロット','tooltip.proficiency':'熟練度 {n}',
+  'tooltip.equipmentSlot':'{n} スロット',
   '{node}（第 {round} 轮）':'{node}（第{round}回）',
   '无属性加成':'能力補正なし','装备属性资料待同步':'装備の能力情報は同期待ち',
   '制空按当前搭载':'制空値は現在の搭載数で計算','制空按出击前满载':'制空値は出撃前の満載で計算',
@@ -45,7 +45,7 @@ registerCatalog('zh-TW',{
   '预计全程空优':'預計全程空優','预计全程空确':'預計全程空確','无需制空':'無需制空','未配制空':'未配制空','损耗待确认':'損耗待確認',
   '按抵达 Boss 时的制空下限估算，沿途不一定空优。':'按抵達 Boss 時的制空下限估算，沿途不一定空優。',
   '能否取得空优取决于敌编成或飞机损耗。':'能否取得空優取決於敵編成或飛機損耗。',
-  'tooltip.equipmentSlot':'第 {n} 格','tooltip.proficiency':'熟練度 {n}',
+  'tooltip.equipmentSlot':'第 {n} 格',
   '{node}（第 {round} 轮）':'{node}（第 {round} 輪）',
   '无属性加成':'無屬性加成','装备属性资料待同步':'裝備屬性資料待同步',
   '制空按当前搭载':'制空按目前搭載計算','制空按出击前满载':'制空按出擊前滿載計算',
@@ -81,8 +81,7 @@ function title(content){
   if(content.kind==='equipment'&&content.equipmentTitle){
     const item=content.equipmentTitle,position=item.extra?t('增设'):Number.isInteger(item.slot)?
       (getLocale()==='zh-CN'?`${item.slot+1} 槽`:t('tooltip.equipmentSlot',{n:item.slot+1})):'';
-    const level=item.proficiency>0?' · '+(getLocale()==='zh-CN'?`熟练度 ${item.proficiency}`:t('tooltip.proficiency',{n:item.proficiency})):'';
-    return (position?position+' · ':'')+item.name+(item.improvement>0?` ★${item.improvement}`:'')+level;
+    return (position?position+' · ':'')+item.name+(item.improvement>0?` ★${item.improvement}`:'');
   }
   if(content.displayKind==='fleet-speed')return t('舰队速力：{value}',{value:t(data.value||'—')});
   if(content.displayKind==='fleet-air')return t('综合制空：{value}',{value:data.value||'—'})+(data.state?`（${airState(data.state)}）`:'');

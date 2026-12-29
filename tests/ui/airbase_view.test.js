@@ -35,6 +35,9 @@ test('only supported maps show their own area bases with aircraft and observed s
   assert.equal(southwest.bases[0].slots[1].name,'空槽');
   assert.equal(southwest.bases[0].slots[2].name,'资料待同步');
   const tree=view.render({createElement:h},()=>null,store,'7-4');
+  assert.match(text(tree),/测试陆攻 ★3/);
+  assert.doesNotMatch(text(tree),/熟练度 7/);
+  assert.equal(find(tree,n=>n.props.className==='paa-aircraft-proficiency').props.alt,'熟练度 7');
   assert.match(text(tree),/基地航空队.*出击上限 1 队.*南西航空队.*防空/);
   assert(find(tree,node=>node.props['aria-label']==='航程 6'));
   const row=find(strips(store,'7-4'),node=>node.props.className==='paa-airbase-strip');

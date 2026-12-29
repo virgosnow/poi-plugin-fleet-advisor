@@ -21,6 +21,26 @@ function harness(){
   return props=>inline(()=>Picker({index:0,slot:0,rows,store,onPick(){},...props}));
 }
 
+test('aircraft proficiency shares seven self-contained SVGs and omits zero or unknown levels',()=>{
+  const ranks=require('../../src/ui/components/aircraft_proficiency');
+  const h=(type,props)=>({type,props}),doc={createElement:tag=>({tag})};
+  const sources=new Set();
+  for(const level of [undefined,null,-1,0,1.5,8]){
+    assert.equal(ranks.icon(h,level),null);
+    assert.equal(ranks.dom(doc,level),null);
+  }
+  for(let level=1;level<=7;level++){
+    const {props}=ranks.icon(h,level),tip=ranks.dom(doc,level);
+    assert.match(props.src,/^data:image\/svg\+xml,/);
+    const svg=decodeURIComponent(props.src.split(',')[1]);
+    assert.match(svg,/<path /);assert.doesNotMatch(svg,/href=|<image|\.png|\.asar/);
+    assert.deepEqual([props.width,props.height],[13,16]);
+    sources.add(props.src);
+    assert.equal(tip.src,props.src);assert.equal(tip.alt,'熟练度 '+level);
+  }
+  assert.equal(sources.size,7);
+});
+
 test('equipment filters and table ordering preserve ties and ignore interceptor-only values',()=>{
   assert.equal(picker.groupForCategory(2),'air');assert.equal(picker.groupForCategory(4),'gun');
   assert.deepEqual(picker.filterRows(rows,'air','all').map(r=>r.id),[1,3]);
@@ -84,7 +104,8 @@ test('equipment picker displays a table, available counts, current, and draft ac
   find(n=>n.props['aria-label']==='按对空排序').props.onClick();
   assert.deepEqual(calls.pop(),['sort','aa:asc']);
   const option=buttons(tree)[0];assert.equal(option.props['aria-current'],'true');
-  assert.match(text(option),/舰攻/);assert.match(text(option),/★2/);assert.match(text(option),/熟练 7/);assert.match(text(option),/当前/);
+  assert.match(text(option),/舰攻/);assert.match(text(option),/★2/);assert.doesNotMatch(text(option),/熟练/);assert.match(text(option),/当前/);
+  assert.equal(walk(option).find(n=>n.props.className==='paa-aircraft-proficiency').props.alt,'熟练度 7');
   assert.equal(text(find(n=>n.type==='td'&&n.props['data-column']==='count')),'3');
   const itemRow=find(n=>n.type==='tr'&&n.props['aria-rowindex']===2);
   assert(!walk(itemRow).some(n=>n.props['data-tooltip']||n.props['data-tooltip-content']||n.props.title));

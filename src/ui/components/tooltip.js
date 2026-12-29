@@ -7,6 +7,7 @@ const equipmentTypes=require('../i18n/equipment_types');
 const {rewardOwnedCount,equipmentOwnedCount}=require('../models/reward_inventory');
 const {equipmentBlueBonus}=require('../models/equipment_blue_bonus');
 const statIcon=require('./stat_icon');
+const proficiency=require('./aircraft_proficiency');
 registerCatalog('ja',{'位置':'位置','槽位':'スロット','节点':'マス','分岐':'分岐','系数':'係数','速力':'速力','预计结果':'予測結果',
   '类型':'種類','阵型':'陣形','攻击阶段':'攻撃段階','舰娘':'艦娘','提速装备':'増速装備','战前制空':'戦闘前制空値','敌方制空':'敵制空値',
   '门槛':'閾値','当前':'現在','属性':'項目','数值':'数値','火力':'火力','雷装':'雷装','爆装':'爆装','对空':'対空','对潜':'対潜','索敌':'索敵',
@@ -137,6 +138,8 @@ function renderStructured(doc,tip,raw,store){
   tip.className+=' paa-tooltip-structured'+(content.compact?' paa-tooltip-compact':'')+(content.kind==='equipment'?' paa-tooltip-equipment':'');
   if(content.title&&content.kind!=='reward-item'){
     const heading=text('div','paa-tooltip-heading',metricDisplay.title(content));
+    const badge=proficiency.dom(doc,content.equipmentTitle?.proficiency);
+    if(badge)heading.appendChild(badge);
     if(content.kind==='equipment'&&content.equipmentIcon){
       const icon=doc.createElement('img');icon.className='paa-tooltip-equipment-icon';icon.src=content.equipmentIcon;icon.alt='';
       icon.onerror=()=>icon.remove();heading.prepend(icon);

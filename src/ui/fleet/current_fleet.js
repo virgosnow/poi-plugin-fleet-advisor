@@ -9,6 +9,7 @@ const useCountdown=require('../components/countdown');
 const collapse=require('../components/collapse');
 const shipDetailsView=require('../components/ship_details');
 const statIcon=require('../components/stat_icon');
+const proficiency=require('../components/aircraft_proficiency');
 const shipPortrait=require('../components/ship_portrait');
 const unopenedExpansionSlot=require('../components/unopened_expansion_slot');
 const {selectBadges}=require('../components/mechanism_badge_policy');
@@ -155,7 +156,8 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
             h(BadgeRow,{className:'paa-wb-mechanisms',label:t('战斗与远征机制'),'aria-label':t('战斗与远征机制')},...badges(selectBadges('current',ship.badges))),
             h('div',{className:'paa-wb-gears'},...(ship.equipment||[]).map(eq=>h('div',{key:eq.slot,className:'paa-wb-gear',...V.equipmentTooltipProps(eq.id>0&&!eq.item?{name:t('装备资料待同步')}:eq.item),'data-tooltip-focus-only':true,'data-equipment-tooltip-group':eq.item?true:undefined,tabIndex:0},
               h('span',{className:'paa-wb-slot-label'},eq.slot==='ex'?t('增'):eq.slot+1),eq.item?h(EquipmentIcon,{item:eq.item}):h('span',{className:'paa-wb-gear-empty'},eq.id>0?'?':'＋'),
-              h('span',{className:'paa-wb-gear-name',...(eq.id>0?V.equipmentTooltipProps(eq.item||{name:t('装备资料待同步')}):{})},eq.item?eq.item.tooltip.replace(/^.*? · /,''):eq.id>0?t('装备 #{id}',{id:eq.id}):t('空槽')),
+              proficiency.slotName(h,eq.item,eq.id>0?t('装备 #{id}',{id:eq.id}):t('空槽'),
+                {className:'paa-wb-gear-name',...(eq.id>0?V.equipmentTooltipProps(eq.item||{name:t('装备资料待同步')}):{})}),
               eq.capacity!==undefined?h('span',{className:'paa-wb-aircraft-count','data-tooltip':t('当前搭载 / 最大搭载')},t('{current} / {max} 架',{current:show(eq.planes),max:show(eq.capacity)})):null)),!ship.unknown&&!ship.expansion?unopenedExpansionSlot(h,t):null))))))));
     page.current=rendered;return rendered;
   };

@@ -74,6 +74,13 @@ module.exports=`
 .paa-tooltip-equipment:has(.paa-tooltip-equipment-stat:only-child){min-inline-size:min(144px,calc(100vw - 16px))}
 .paa-tooltip-equipment .paa-tooltip-heading{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:6px;line-height:18px;margin-bottom:1px;white-space:normal;overflow-wrap:anywhere}
 .paa-tooltip-equipment .paa-tooltip-heading:has(>.paa-tooltip-equipment-icon){grid-template-columns:21px minmax(0,1fr)}
+.paa-tooltip-equipment .paa-tooltip-heading:has(>.paa-aircraft-proficiency){grid-template-columns:minmax(0,auto) 13px;justify-content:start}
+.paa-tooltip-equipment .paa-tooltip-heading:has(>.paa-tooltip-equipment-icon):has(>.paa-aircraft-proficiency){grid-template-columns:21px minmax(0,auto) 13px}
+.paa :is(.paa-wb-gear-name,.paa-airbase-slot-name):has(>.paa-aircraft-proficiency){display:flex;align-items:center;gap:4px}
+.paa .paa-aircraft-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.paa-aircraft-proficiency{flex:none;object-fit:contain;vertical-align:middle;pointer-events:none;filter:brightness(.86) saturate(1.18)}
+:is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-aircraft-proficiency{filter:brightness(.94) saturate(.9)}
+.paa-equipment-quality .paa-aircraft-proficiency{margin-inline-start:3px}
 .paa-tooltip-equipment-icon{width:21px;height:21px;flex:none;object-fit:contain}
 .paa-tooltip-equipment-type{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 7px;margin:0 0 5px;font-size:11px;line-height:16px;opacity:.85;overflow-wrap:anywhere}
 .paa-tooltip-equipment-ship::before{content:'·';margin-right:6px}

@@ -624,7 +624,8 @@ test('changing the workbench display language preserves the ship draft and recom
     assert(findComplete(tree).children.includes('一括補完'));
     assert(h.find(tree,n=>n.props.className==='paa-wb-ship'));
     const gearName=h.find(tree,n=>n.props.className==='paa-wb-gear-name'),gear=h.find(tree,n=>n.props.className==='paa-wb-gear');
-    assert.equal(gearName.children[0],'Test Plane ★3 · 熟練度 7');
+    assert.equal(h.find(gearName,n=>n.props.className==='paa-aircraft-name').children[0],'Test Plane ★3');
+    assert.equal(h.find(gearName,n=>n.props.className==='paa-aircraft-proficiency').props.alt,'熟練度 7');
     assert(gearName.props['data-tooltip-content']);assert.equal(gear.props['data-tooltip-focus-only'],true);
     assert.equal(gear.children[0].props['data-tooltip'],undefined);
     assert.equal(h.find(tree,n=>n.props.className==='paa-wb-progress').props['data-tooltip'],undefined);
@@ -4036,9 +4037,12 @@ test('equipment popup groups and filters categories without hiding equipment bey
   assert(!h.find(tree,n=>n.props.className==='paa-wb-equipment-current'),'empty slot must not highlight another slot or a duplicate');
   h.store.info.equips[101].api_level=6;h.store.info.equips[101].api_alv=7;
   tree=h.render();const upgraded=h.find(tree,n=>n.props.className==='paa-equipment-quality');
-  assert.equal(upgraded.children[0],'★6 · 熟练 7');
+  assert.equal(upgraded.children[0],'★6');
+  assert.equal(h.find(upgraded,n=>n.props.className==='paa-aircraft-proficiency').props.alt,'熟练度 7');
   h.store.info.equips[101].api_level=0;tree=h.render();
-  assert.equal(h.find(tree,n=>n.props.className==='paa-equipment-quality').children[0],'熟练 7');
+  const withoutStars=h.find(tree,n=>n.props.className==='paa-equipment-quality');
+  assert.equal(withoutStars.children[0],'');
+  assert.equal(h.find(withoutStars,n=>n.props.className==='paa-aircraft-proficiency').props.alt,'熟练度 7');
   h.store.info.equips[101].api_alv=0;tree=h.render();
   assert(!h.find(tree,n=>n.props.className==='paa-equipment-quality'));
 });

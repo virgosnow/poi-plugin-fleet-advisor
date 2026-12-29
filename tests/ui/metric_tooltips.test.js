@@ -24,13 +24,15 @@ test('equipment and route metric hover text follows locale without translating g
  try{
   i18n.setLocale('ja-JP');let tip=render(data);
   assert.equal(V.equipmentTooltipProps(null)['data-tooltip'],'空きスロット');
-  assert.equal(all(tip).find(n=>n.className==='paa-tooltip-heading').textContent,'2 スロット · 零式水上偵察機 ★6 · 熟練度 7');
+  assert.equal(all(tip).find(n=>n.className==='paa-tooltip-heading').textContent,'2 スロット · 零式水上偵察機 ★6');
+  assert.equal(all(tip).find(n=>n.className==='paa-aircraft-proficiency').alt,'熟練度 7');
   assert.equal(all(tip).find(n=>n.className.includes('paa-tooltip-notes')).textContent,'能力補正なし');
   assert.deepEqual(display.notes(speed),['C/E/G マス · 高速+以上','編成後に各艦の速力を表示します。']);
   assert.match(display.notes(los)[0],/閾値 ≥ 29 · G→H · 全 2 箇所/);
   assert.equal(display.cell({displayKind:'fleet-air'},{columnKeys:['node']},0,'A（第 2 轮）'),'A（第2回）');
   i18n.setLocale('zh-TW');tip=render(data);
-  assert.equal(all(tip).find(n=>n.className==='paa-tooltip-heading').textContent,'第 2 格 · 零式水上偵察機 ★6 · 熟練度 7');
+  assert.equal(all(tip).find(n=>n.className==='paa-tooltip-heading').textContent,'第 2 格 · 零式水上偵察機 ★6');
+  assert.equal(all(tip).find(n=>n.className==='paa-aircraft-proficiency').alt,'熟練度 7');
   assert.equal(all(tip).find(n=>n.className.includes('paa-tooltip-notes')).textContent,'無屬性加成');
   assert.match(display.notes(los)[0],/門檻 ≥ 29 · G→H · 共 2 處/);
   assert.equal(display.cell({displayKind:'fleet-air'},{columnKeys:['node']},0,'A（第 2 轮）'),'A（第 2 輪）');

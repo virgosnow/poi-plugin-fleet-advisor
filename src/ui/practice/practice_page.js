@@ -37,6 +37,7 @@ const {projectShip,airPower}=require('../../domain/fleet/fleet_metrics');
 const {remodelExperience,compareRemodelExperience}=require('../../domain/fleet/remodel_experience');
 const metricTooltips=require('../models/metric_tooltips');
 const details=require('../components/ship_details'),statIcon=require('../components/stat_icon'),collapse=require('../components/collapse');
+const proficiency=require('../components/aircraft_proficiency');
 const disclosureCue=require('../components/disclosure_cue');
 const drag=require('../components/ship_drag');
 const shipPicker=require('../components/ship_picker');
@@ -485,7 +486,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         const tooltip=V.equipmentTooltipProps(eq);
         return h('button',{key:k,type:'button',disabled,className:'paa-wb-gear',...tooltip,'data-tooltip-focus-only':true,'data-equipment-tooltip-group':eq?true:undefined,onClick:()=>choose(index,k)},
           h('span',{className:'paa-wb-slot-label'},k==='ex'?t('增'):k+1),eq?h(EquipmentIcon,{item:eq}):h('span',{className:'paa-wb-gear-empty'},'＋'),
-          h('span',{className:'paa-wb-gear-name',...(eq?tooltip:{})},eq?eq.tooltip.replace(/^.*? · /,''):t('空槽')),capacity!==undefined?h('span',{className:'paa-wb-aircraft-count'},t('{n} 架',{n:capacity??'—'})):null);};
+          proficiency.slotName(h,eq,t('空槽'),{className:'paa-wb-gear-name',...(eq?tooltip:{})}),
+          capacity!==undefined?h('span',{className:'paa-wb-aircraft-count'},t('{n} 架',{n:capacity??'—'})):null);};
       return h('article',{key:slot.id,className:'paa-wb-ship','data-fleet-slot':index,'data-ship-id':slot.id},h('div',{className:'paa-fleet-ship-heading'},
         h('div',{className:'paa-wb-ship-head'},shipPortrait(h,{...row,sparkled:shipPortrait.hasSparkle(moraleSnapshot.current.get(slot.id))},{tag:'button',props:{type:'button',className:'paa-wb-portrait paa-fleet-portrait-toggle',disabled,'aria-expanded':!!attributeDetails[slot.id],
           'aria-controls':detailId,'aria-label':t('{name}：属性',{name:row.name}),'data-tooltip':attributeDetails[slot.id]?undefined:t('查看属性'),onClick:e=>details.toggle(setAttributeDetails,slot.id,e)}}),
