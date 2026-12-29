@@ -33,6 +33,29 @@ test('the Boss rank follows the selected map, node and gauge, with S as the defa
 const candidate=(name,ids,slots,probability=1)=>({name,row:{
   scheme:{fleet:1,ships:ids.map((id,i)=>({id,slots:[slots[i]],ex:-1}))},route:{probability}}});
 
+test('night support challenges the equipped quest winner on matched seeds, never a worse arrival or timeout',t=>{
+  t.mock.method(plans,'fleetPaths',()=>[['H','J','P']]);
+  t.mock.method(plans,'optionPlanning',()=>({chance:{probability:1}}));
+  const run=(visits,timeout=false,night=2)=>{
+    const rows=['search','equipped','night-flare-1'].map((name,i)=>candidate(name,[1],[11+i]));
+    for(const {row} of rows)row.profile={counts:{night:{maximum:night}}};
+    const seeds=[[],[],[]];
+    const result=choosePlan({}, {},rows.slice(0,2),null,{rank:'S',destination:'P',code:'Bq13'},{
+      batches:16,nightFits:best=>{assert.equal(best.name,'equipped');return [rows[2]];},
+      assess:({report,seed,samples})=>{
+        const i=report.scheme.ships[0].slots[0]-11;seeds[i].push(seed);
+        return {refinementTimedOut:i===2&&timeout,diagnostics:{journeys:{samples},
+          target:{id:'P',visits:i===2?visits:50,sVictories:38+2*i}}};
+      }});
+    assert.deepEqual(seeds[2],night?seeds[1]:[]);
+    return result.questPlan.name;
+  };
+  assert.equal(run(52),'night-flare-1');
+  assert.equal(run(49),'equipped');
+  assert.equal(run(52,true),'equipped');
+  assert.equal(run(52,false,0),'equipped');
+});
+
 test('5-5 retains one executable salvo outfit behind a higher ranked fleet',()=>{
   const rows=[1,2,3,4].map(id=>candidate('search',[id],[11]).row);
   rows[0].route.area='5-5';

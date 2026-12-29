@@ -164,19 +164,20 @@ function continuityFits(store,base,{option,bases,roster,inventory,automaticFilte
 // proposed outfits on the same paths without changing the user's order.
 function compareFixed(store,base,options,goal){
   const {option,bases}=options;
+  const challengers=options.challengers||(options.challenger?[{row:options.challenger}]:null);
   if(!goal)return base;
   const {coverCandidates,preferCover}=require('./surface_cover');
-  const cover=options.surfaceCover&&!options.challenger?coverCandidates(store,base,options,goal.destination):[];
-  const cleared=!options.challenger&&base.route.area==='5-5'&&base.route.encounterStage==='after'&&goal.destination==='S';
+  const cover=options.surfaceCover&&!challengers?coverCandidates(store,base,options,goal.destination):[];
+  const cleared=!challengers&&base.route.area==='5-5'&&base.route.encounterStage==='after'&&goal.destination==='S';
   const decks=cleared?require('./cleared_cover').clearedCover(store,base,options):[];
-  const guns=options.challenger?[]:expansionFits(store,base,options);
-  const demanding=demandingBoss(base.profile,goal.destination);
-  const armor=options.fit&&options.inventory&&!options.challenger?
+  const guns=challengers?[]:expansionFits(store,base,options);
+  const demanding=!challengers&&demandingBoss(base.profile,goal.destination);
+  const armor=options.fit&&options.inventory&&!challengers?
     require('../../domain/combat/armored_boss').bossArmor(base.profile,goal.destination):0;
-  if(!cover.length&&!decks.length&&!guns.length&&!demanding&&!options.challenger&&!armor)return base;
+  if(!cover.length&&!decks.length&&!guns.length&&!demanding&&!challengers&&!armor)return base;
   const basis=routeBasis(base,option,goal.destination);
   if(!basis||basis.paths.length>4)return base;
-  const fits=cover.length?cover.concat(guns):options.challenger?[{row:options.challenger}]:
+  const fits=cover.length?cover.concat(guns):challengers||
     decks.concat(guns,demanding?continuityFits(store,base,options):[]);
   if(armor){
     const {torpedoFits}=require('./armor_finishers');
@@ -210,7 +211,7 @@ function compareFixed(store,base,options,goal){
     for(const result of results){
       if(result.status!=='estimated'||result.refinementTimedOut)return null;
       const reading=sampleOutcome(result.diagnostics,basis,goal);
-      if(!reading||reading.unmatched||(cover.length||decks.length)&&reading.incomplete)return null;
+      if(!reading||reading.unmatched||(cover.length||decks.length||options.challengers)&&reading.incomplete)return null;
       readings.push(reading);
       encounters||=!!reading.encounters;
       wins+=reading.wins;arrivals+=reading.arrivals;

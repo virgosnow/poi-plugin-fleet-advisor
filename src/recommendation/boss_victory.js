@@ -266,7 +266,7 @@ function squadronFinalists(best,trials,pilot){
   return trials.filter(plan=>keep.has(plan));
 }
 
-function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,clearedFits,gunFits,escortFits,orderFits,armorFits,dispatchReviewBatches=64,economy=false,economyFits,saiunFits}={}){
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,clearedFits,gunFits,escortFits,orderFits,armorFits,dispatchReviewBatches=64,economy=false,economyFits,saiunFits,nightFits}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
   const mode=progress.mode(ordinary.route,goal),gauge=mode==='kill';
@@ -645,7 +645,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   // A deck or gun refit must prove its value on the same seed prefix and
   // dispatch. Never credit an incomplete series or a worse arrival count.
   function* challenge(fits,stage){
-    const trials=fits.map(registerExtra).filter(p=>p&&p!==best&&bossOrder.comparable(best,p));
+    const trials=fits.map(registerExtra).filter(p=>p&&p!==best&&p.batches<=best.batches&&bossOrder.comparable(best,p));
     if(!trials.length)return;
     const measured=yield* measure(trials,best.batches,stage);
     const valid=measured.filter(p=>!p.incomplete&&!p.unmatched&&p.arrivals>=best.arrivals);
@@ -824,6 +824,10 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       }
     }
   }
+  // Revisit the actual winner, including the equipped fleet. Keep its
+  // dispatch, route and sample prefix, and reject a loss of route stability.
+  if(nightFits&&best.row.profile?.counts?.night?.maximum&&!best.incomplete&&!best.unmatched)
+    yield* challenge(nightFits(best),'boss-final');
   function summarize(p,name){
     const encounterRisk=encounters.summarize(p,goal.rank);
     return {name,...(p.progress?{progress:progress.rates(p)}:{}),winRate:p.wins/(64*p.batches),arrivalRate:p.arrivals/(64*p.batches),

@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {nightLoadout,nightReadiness,doubleAttack}=require('../../src/recommendation/loadout/night_equipment');
+const {nightLoadout,nightReadiness,nightSupportFits,doubleAttack}=require('../../src/recommendation/loadout/night_equipment');
 const {recommendNormalFleet}=require('../../src/recommendation/index');
 const {Controller}=require('../../src/application/controller');
 function fixture(){
@@ -72,6 +72,50 @@ test('a second flare cannot displace a radar, a fighter, or a manual empty slot'
   const held=scheme.ships.map(e=>({id:e.id,slots:[-1,-1,-1,-1],keep:{3:true}}));
   const locked=nightLoadout(store,scheme,inventory(),{nightBattles:3,heldSlots:held});
   assert.equal(nightReadiness(store,locked).flares,0);
+});
+
+test('a full equipped fleet can compare recon, one or two distributed flares and both combinations',()=>{
+  const {store,scheme,inventory,add}=fixture();
+  add(510,33,27,'照明弾');add(511,33,27,'照明弾');add(512,10,9,'紫雲');
+  for(const e of scheme.ships){
+    e.slots=store.info.ships[e.id].api_slot.slice();e.ex=-1;
+    add(520+e.id,12,11,'电探',{api_saku:5});e.slots[3]=520+e.id;
+  }
+  scheme.ships[0].slots[3]=503;
+  scheme.ships[1].slots[3]=512;
+  const base={scheme,profile:{counts:{night:{maximum:2}}}},before=JSON.stringify(scheme);
+  const fits=nightSupportFits(store,base,inventory(),[null,{id:3,keep:{3:true}}],next=>
+    next.ships[3].slots[3]===524?{scheme:next}:null);
+  assert.deepEqual(fits.map(({row})=>{
+    const n=nightReadiness(store,row.scheme);
+    assert.equal(n.flares,n.flareCarriers);assert.equal(n.doubleAttackShips,6);
+    assert.equal(n.searchlights,0);
+    const ids=row.scheme.ships.flatMap(h=>h.slots);
+    assert.equal(new Set(ids).size,ids.length);
+    assert.equal(row.scheme.ships[2].slots[3],523);
+    assert.equal(row.scheme.ships[3].slots[3],524);
+    if(n.flares)assert.equal(row.scheme.ships[0].slots[3],501);
+    if(n.flares===2)assert.equal(row.scheme.ships[4].slots[3],510);
+    if(n.recon)assert.equal(row.scheme.ships[1].slots[3],500);
+    assert.doesNotThrow(()=>new Controller({getStore:()=>store}).preview('fleet',row.scheme));
+    return [n.recon,n.flares];
+  }),[[1,0],[0,1],[0,2],[1,1],[1,2]]);
+  assert.equal(JSON.stringify(scheme),before);
+});
+
+test('final support respects night count, existing flares, empty holds, aircraft and inventory',()=>{
+  const {store,scheme,inventory,add}=fixture();add(510,33,27,'照明弾');
+  for(const h of scheme.ships)h.slots=store.info.ships[h.id].api_slot.slice();
+  const fit=(n,stock=inventory(),held=[])=>nightSupportFits(store,{scheme,profile:{counts:{night:{maximum:n}}}},
+    stock,held,scheme=>({scheme})).map(f=>nightReadiness(store,f.row.scheme));
+  assert.deepEqual(fit(0),[]);assert.deepEqual(fit(2,[]),[]);
+  assert.deepEqual(fit(2,inventory(),scheme.ships.map(h=>({id:h.id,keep:{3:true}}))),[]);
+  for(const h of Object.values(store.info.ships))h.api_onslot[3]=0;
+  scheme.ships[0].slots[3]=501;
+  assert.deepEqual(fit(1),[]);
+  assert.deepEqual(fit(2).map(n=>[n.recon,n.flareCarriers]),[[0,2]]);
+  add(512,11,10,'試製 夜間瑞雲(攻撃装備)');scheme.ships[0].slots[3]=512;
+  assert.deepEqual(fit(2),[]);
 });
 
 test('manual searchlights survive night normalization without adding any new searchlights',()=>{

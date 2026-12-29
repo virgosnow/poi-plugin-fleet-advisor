@@ -11,7 +11,7 @@ const {groundLoadout,groundLoadouts}=require('./loadout/ground_fitting');
 const {aviationBattleshipLoadouts}=require('./loadout/aviation_fitting');
 const {reconSurvivalLoadout}=require('./loadout/aircraft_survival');
 const {routeGroundTargets}=require('../domain/combat/installation_attack');
-const {nightLoadout}=require('./loadout/night_equipment');
+const {nightLoadout,nightSupportFits}=require('./loadout/night_equipment');
 const {auxiliaryVariants,carrierBulges,refineAuxiliaryCopies}=require('./loadout/auxiliary_refinement');
 const {hasRedundantCargo}=require('./loadout/boss_fitting');
 const {gearShortlist,reserveForRoutes,hullShortlist,adaptiveShortlist,strongestHullFit}=require('./gear_shortlist');
@@ -32,7 +32,7 @@ const {fitAswLoadouts}=require('./loadout/asw_fitting');
 const arrivalEscort=require('./loadout/arrival_escort');
 const {compareRouteDefense,compareRouteDefenseSteps,reviewRoutes,runAssessmentBatch,safeDefenseFit}=require('./loadout/smoke_refit');
 const {mixedBoss,bossAswFits,carrierEscort,escortLane}=require('./loadout/boss_asw');
-const {demandingBoss,armoredRepresentative,continuityFits,expansionFits,lightEscortFits,compareFixed}=require('./loadout/boss_continuity');
+const {demandingBoss,armoredRepresentative,continuityFits,expansionFits,lightEscortFits,compareFixed,preservesCore}=require('./loadout/boss_continuity');
 const {balancedCoverLoadouts}=require('./loadout/carrier_cover');
 const {upgradeAircraft}=require('./loadout/aircraft_upgrades');
 const selectionFilters=require('../config/recommendation_filters');
@@ -625,6 +625,15 @@ async function recommendNormalFleetParallel(store,args,runBatch,scope=run=>run()
 function ordinaryCombatRoute(option){
   return !option?.resource&&!option?.resourceGoal&&!option?.training&&!sauryFarming.applies(option)&&
     !transportFarming.applies(option)&&!dualTarget.applies(option);
+}
+function finalNightFits(store,base,option,bases,inventory,heldSlots,check){
+  return nightSupportFits(store,base,inventory,heldSlots,scheme=>{
+    const trial=check(scheme);
+    if(!trial||!preservesCore(base,trial,option,bases)||
+      trial.scores.antiAirDefense?.value<base.scores.antiAirDefense?.value||
+      bossVictory.fitKey(trial.scheme)!==bossVictory.fitKey(scheme))return null;
+    return trial;
+  });
 }
 // Re-evaluate the exact upgraded outfit before comparison. In particular, a
 // higher scout stat can change a branch, even when the air margin improves.
@@ -2286,7 +2295,6 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       }
       function armorFits(best,orderOnly){
         const {alternatives,orders}=require('./loadout/armor_trials');
-        const {preservesCore}=require('./loadout/boss_continuity');
         const opts={area,node:goal.destination,armor,heldSlots:args.heldSlots,roster:ctx.roster,inventory,
           automaticFilters:args.automaticFilters,lockedIds,lockedPositions:positionLocks,fit:finalist};
         const fits=orderOnly?orders(store,best.row,opts).map(({name,scheme})=>{
@@ -2321,7 +2329,6 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       const economy=!quests.length&&ordinaryCombatRoute(option)&&!option.fallback&&option.arrivalMode==='boss';
       function saiunFits(best){
         const {alternatives}=require('./loadout/saiun');
-        const {preservesCore}=require('./loadout/boss_continuity');
         const stock=equipmentForFleet(inventory,best.row.scheme.ships,args.automaticFilters);
         const fits=[];
         for(const scheme of alternatives(store,best.row.scheme,stock,args.heldSlots)){
@@ -2372,6 +2379,11 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         // Cover finalists already assessed support in the coordinator.
         {batchSupport:options.length>1&&!item.finished,batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,
           slotGroups:yamato?undefined:slotGroups,aircraftGroups,economy,economyFits,saiunFits,
+          nightFits:!yamato&&ordinaryCombatRoute(option)?best=>finalNightFits(store,best.row,option,best.dispatch?.bases,
+            equipmentForFleet(inventory,best.row.scheme.ships,args.automaticFilters),args.heldSlots,scheme=>{
+              const trial=check(scheme,true);
+              return trial&&(!questMatches||questMatches(scheme))?finalRow(trial):null;
+            }):undefined,
           escortFits:economy&&!lockedIds.size&&!positionLocks.size&&!args.landBases?.length?
             base=>lightEscortFits(store,base,{option,ctx,fit:finalist,inventory,automaticFilters:args.automaticFilters}):undefined,
           gunFits:!yamato&&ordinaryCombatRoute(option)?best=>expansionFits(store,best.row,
@@ -2434,7 +2446,12 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
           donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending};
       }};
-    return yield* compareRouteDefenseSteps(defense);
+    const reviewed=yield* compareRouteDefenseSteps(defense);
+    // Arrival objectives and routes without a Boss contest have no
+    // choosePlanSteps winner. Use the same fixed-fleet check as a refit.
+    if(!goal||base.questPlan||!reviewed.profile?.counts?.night?.maximum)return reviewed;
+    const challengers=finalNightFits(store,reviewed,option,args.landBases,defense.inventory,args.heldSlots,defense.makeTrial);
+    return challengers.length?compareFixed(store,reviewed,{option,bases:args.landBases,challengers},goal):reviewed;
   });
   const ordered=yield* reviewRoutes(store,reviews);
   // Within a common goal prefer completed simulations per departure. Leave
@@ -2940,6 +2957,10 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
           !require('../application/joint_fitting_comparison').preservesRouting(checked,trial,option,landBases))continue;
         checked=compareFixed(store,checked,{option,bases:landBases,challenger:trial},goal);
       }
+    }
+    if(goal&&checked.profile?.counts?.night?.maximum){
+      const challengers=finalNightFits(store,checked,option,landBases,inventory,heldSlots,checkOutfit);
+      if(challengers.length)checked=compareFixed(store,checked,{option,bases:landBases,challengers},goal);
     }
   }
   return {scheme:checked.scheme,variants:candidates.length,...farm.diagnostics(),selectedPath:selectedRoute?(routePlans.optionPaths(selectedRoute).length>1?checked.planning.nodes:selectedRoute.nodes):checked.evidence.selectedPath,
