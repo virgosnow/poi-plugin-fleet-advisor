@@ -4,6 +4,7 @@ const recommendationFilterConfig=require('../../config/recommendation_filters');
 const experimentalSettingsConfig=require('../../config/experimental_settings');
 const M=require('./model'),css=require('./styles')+require('../battles/styles');
 const {windowsFontLocale}=require('./typography');
+const {realignEquipmentText}=require('../components/equipment_text_alignment');
 const {t,useLocale,setLocale,registerCatalog}=require('../../shared/i18n');
 const shellCatalog=require('../i18n/shell');
 const battleText=require('../battles/catalog');
@@ -96,16 +97,20 @@ module.exports=function createPanel(React,{getController,getStore,subscribe,appe
     React.useEffect(()=>{
       const root=tooltipRoot.current,content=workspace.current,host=root?.ownerDocument.defaultView;
       if(!content||!host?.ResizeObserver)return;
+      let scale;
       const update=()=>{
         const top=content.getBoundingClientRect().top-root.getBoundingClientRect().top+root.scrollTop-root.clientTop;
         const available=Math.floor(root.clientHeight-top-parseFloat(host.getComputedStyle(root).paddingBottom));
+        const nextScale=(host.devicePixelRatio||1)*(root.currentCSSZoom||1);
+        if(nextScale!==scale){scale=nextScale;realignEquipmentText(root);}
         if(available>0)content.style.setProperty('--paa-workspace-height',`${available}px`);
       };
       const observer=new host.ResizeObserver(update),masthead=root.querySelector('.paa-masthead');
       observer.observe(root);
       if(masthead)observer.observe(masthead);
+      host.addEventListener('resize',update);
       update();
-      return ()=>observer.disconnect();
+      return ()=>{observer.disconnect();host.removeEventListener('resize',update);};
     },[]);
     React.useEffect(()=>{
       const document=workspace.current?.ownerDocument||tooltipRoot.current?.ownerDocument;if(!document)return;

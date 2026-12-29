@@ -1,18 +1,19 @@
 'use strict';
 const {t}=require('../../shared/i18n');
+const {equipmentTextRef}=require('./equipment_text_alignment');
 require('../i18n/workbench_catalog');
 
-// Draw at display size. Filled bars leave a visible gap even at 1x.
+// Draw at display size, centered on the same 13 × 16 box at each level.
 const width=13,height=16;
 const badges=[
   null,
-  'M5 1h3v14H5z',
-  'M3 1h3v14H3z M7 1h3v14H7z',
-  'M0 1h3v14H0z M5 1h3v14H5z M10 1h3v14h-3z',
-  'M4 1h3l2 14H6z',
-  'M2 1h3l2 14H4z M6 1h3l2 14H8z',
-  'M0 1h3l2 14H2z M4 1h3l2 14H6z M8 1h3l2 14H10z',
-  'M0 2h4l3 6-3 6H0l3-6z M6 2h4l3 6-3 6H6l3-6z'
+  'M5.25 1h2.5v14h-2.5z',
+  'M3 1h2.5v14H3z M7.5 1H10v14H7.5z',
+  'M1 1h2.5v14H1z M5.25 1h2.5v14h-2.5z M9.5 1H12v14H9.5z',
+  'M4.25 1h2.5l2 14h-2.5z',
+  'M2.25 1h2.5l2 14h-2.5z M6.25 1h2.5l2 14h-2.5z',
+  'M.25 1h2.5l2 14h-2.5z M4.25 1h2.5l2 14h-2.5z M8.25 1h2.5l2 14h-2.5z',
+  'M.5 2h3l3 6-3 6h-3l3-6z M6.5 2h3l3 6-3 6h-3l3-6z'
 ].map((d,level)=>{
   if(!d)return null;
   const fill=level>=4?'#ffbf13':'#29aaff';
@@ -35,6 +36,11 @@ function slotName(h,item,empty,props){
   const {improvement,proficiency}=item?.displayTitle||{};
   const name=item?item.name+(improvement>0?` ★${improvement}`:''):empty;
   const badge=icon(h,proficiency);
-  return h('span',props,badge?h('span',{className:'paa-aircraft-name'},name):name,badge);
+  // Keep font corrections on the lettering alone, never on the rank image.
+  const han=item&&/\p{Script=Han}/u.test(item.name);
+  const textProps=han?{'data-gear-han':true,ref:equipmentTextRef()}:null;
+  const baseline=han?h('span',{className:'paa-gear-baseline','aria-hidden':true}):null;
+  if(!badge)return h('span',{...props,...textProps},name,baseline);
+  return h('span',props,h('span',{className:'paa-aircraft-name',...textProps},name,baseline),badge);
 }
 module.exports={icon,dom,slotName};

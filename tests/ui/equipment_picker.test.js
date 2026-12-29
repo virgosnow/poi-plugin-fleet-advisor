@@ -45,6 +45,22 @@ test('aircraft proficiency shares seven self-contained SVGs and omits zero or un
   assert.equal(sources.size,7);
 });
 
+test('slot font adjustment targets Han lettering alone with or without an aircraft rank',()=>{
+  const {slotName}=require('../../src/ui/components/aircraft_proficiency');
+  const h=(type,props,...children)=>({type,props,children});
+  const slot=(name,proficiency)=>slotName(h,name?{name,displayTitle:{proficiency}}:null,'空槽',{className:'paa-wb-gear-name'});
+  for(const name of ['紫雲','Ro.44水上戦闘機','F6F-5N']){
+    const expected=name==='F6F-5N'?undefined:true;
+    const ranked=slot(name,7),plain=slot(name,0);
+    assert.equal(plain.props['data-gear-han'],expected);
+    assert.equal(plain.children[0],name);
+    assert.equal(ranked.props['data-gear-han'],undefined);
+    assert.equal(ranked.children[0].props['data-gear-han'],expected);
+    assert.equal(ranked.children[1].props['data-gear-han'],undefined);
+  }
+  assert.equal(slot(null,0).props['data-gear-han'],undefined);
+});
+
 test('equipment filters and table ordering preserve ties and ignore interceptor-only values',()=>{
   assert.equal(picker.groupForCategory(2),'air');assert.equal(picker.groupForCategory(4),'gun');
   assert.deepEqual(picker.filterRows(rows,'air','all').map(r=>r.id),[1,3]);
