@@ -18,6 +18,9 @@ const {projectPanel}=require('./panel_projection');
 const SURFACE_CARRIERS=new Set([7,11,18]);
 const SUBMARINES=new Set([13,14]);
 const SAIUN=new Set(['彩雲','彩雲(東カロリン空)','彩雲(偵四)']);
+function isSaiun(master){
+  return master?.api_type?.[2]===9&&SAIUN.has(String(master.api_name||'').normalize('NFKC').replace(/\s/g,''));
+}
 const finite=value=>Number.isFinite(value)&&value>=0;
 const stat=value=>{const v=Array.isArray(value)?value[0]:value;return v===null||v===undefined||v===''?NaN:Number(v);};
 const type=master=>Number(master?.api_type?.[2]);
@@ -83,7 +86,7 @@ function readHull(store,entry,ship,master,target){
   // Only light cruisers share the night power fit by day, separate from accuracy.
   const dayFit=[3,4,21].includes(stype)?fire.fit:0;
   const saiun=items.some(e=>{
-    if(e.type!==9||!SAIUN.has(String(e.master?.api_name||'').normalize('NFKC').replace(/\s/g,'')))return false;
+    if(!isSaiun(e.master))return false;
     const slot=target.after.slots.indexOf(e.id);
     if(slot<0||slot>=target.before.slots.length)return false;
     // A retained plane uses its actual count. A refit uses the owned hull's
@@ -208,4 +211,4 @@ function surfaceBattle(friendly,enemies){
   return balance?{status:'experimental',balance,outgoing,incoming,
     reasons:['按固定目标集合的普通命中参考','未模拟命中、目标变化、损伤变化及特殊攻击']}:{status:'unknown',reasons:['战力输入不足']};
 }
-module.exports={referenceDamage,projectedHull,loadoutAccuracy,attackFor,coverage,enemyAttackFor,surfaceBattle};
+module.exports={referenceDamage,projectedHull,loadoutAccuracy,attackFor,coverage,enemyAttackFor,surfaceBattle,isSaiun};

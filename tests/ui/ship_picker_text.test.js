@@ -106,11 +106,29 @@ test('ship picker uses one fixed row height and hides the entire stats group bel
   const css=require('../../src/ui/components/ship_picker_styles');
   assert.doesNotMatch(css,/grid-row:2|grid-template-rows:/);
   assert.deepEqual(css.match(/--ship-step:[0-9]+px/g),['--ship-step:57px']);
-  assert.match(css,/@container ship-picker \(width < 460px\)\{\s*\.paa-ship-attributes\{display:none\}/);
+  assert.match(css,/@container ship-picker \(width < 512px\)\{\s*\.paa-ship-attributes\{display:none\}/);
   for(let rank=5;rank<=9;rank++){
-    const rules=css.split('@container ship-picker (width < '+(460+40*(rank-4))+'px)')[1].split('@container')[0];
+    const rules=css.split('@container ship-picker (width < '+(512+50*(rank-4))+'px)')[1].split('@container')[0];
     assert.match(rules,new RegExp('data-rank="'+rank+'".*display:none'));
     assert.match(rules,new RegExp('paa-ship-options button.*data-rank="'+rank+'".*display:block'));
+  }
+});
+
+test('all ship sort buttons have leading shared icons and accessible labels without hover tooltips',()=>{
+  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()})};
+  const ShipPicker=picker(React);
+  const walk=node=>node&&typeof node==='object'?[node,...(node.children||[]).flatMap(walk)]:[];
+  for(const kind of ['normal','expedition','practice']){
+    const headers=walk(ShipPicker({index:0,store:{},kind})).filter(n=>n.props['data-sort']);
+    assert.equal(headers.length,12);
+    for(const button of headers){
+      const [icon,label]=button.children;
+      assert.equal(icon.props.className,'paa-stat-icon');
+      assert.equal(icon.props['data-stat'],label);
+      assert.equal(icon.props['aria-hidden'],true);
+      assert(button.props['aria-label']);
+      assert(walk(button).every(n=>!n.props['data-tooltip']&&!n.props.title));
+    }
   }
 });
 

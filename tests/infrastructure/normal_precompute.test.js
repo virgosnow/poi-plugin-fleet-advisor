@@ -76,6 +76,48 @@ test('only shared facts are warmed and reused by two independent foreground sear
   await service.precomputeShared(current);assert.equal(calls.mock.callCount(),2);
 });
 
+test('idle aircraft rankings feed the selected route worker without caching reservations',async t=>{
+  const {store,report,option,landBases}=require('../helpers/air_support_fixture')();
+  const storageDir=fs.mkdtempSync(path.join(os.tmpdir(),'fa-aircraft-'));
+  store.info.basic.api_member_id=1;
+  const service=new FleetAdvisorService({controller:{dispose(){}},getStore:()=>store,
+    storageDir,updateGate:new UpdateGate(),eventTarget:null});
+  t.after(async()=>{await service.dispose();fs.rmSync(storageDir,{recursive:true,force:true});});
+  await service.cacheReady;
+  const current=()=>true,worker=service.recommendations;
+  worker.getDiagnostics=()=>({level:'stages'});
+  service.setRecommendationPageActive('normal',true);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(await service.precomputeShared(current),true);
+  const first=worker.lastProfile;
+  assert.equal(first.counters['calculation.landBaseTemplates.misses'],1);
+  store.info.ships[1].api_cond--;
+  store.info.airbase[0].api_plane_info[0].api_count=12;
+  landBases[0].slots[0].count=12;
+  assert.equal(await service.precomputeShared(current),true);
+  assert.equal(worker.lastProfile,first);
+  const input={store,report,option,proposal:{autoFit:true,bases:landBases}};
+  const selected=await service.selectWorkbenchLandBaseCombat(input,current);
+  const counts=worker.lastProfile.counters;
+  assert.equal(counts['calculation.landBaseTemplates.loaded'],1);
+  assert.equal(counts['calculation.landBaseTemplates.hits'],1);
+  assert(!selected.incomplete);
+  assert(['ready','partial'].includes(selected.fitStatus));
+  assert(selected.assessment.samples>=1024);
+  const active=selected.proposal.bases.filter(b=>b.targets.some(Boolean));
+  assert.equal(active.length,2);
+  assert.equal(new Set(active.flatMap(b=>b.slots.map(s=>s.itemId))).size,8);
+  const profile=worker.lastProfile;
+  assert.deepEqual(await service.selectWorkbenchLandBaseCombat(input,current),JSON.parse(JSON.stringify(selected)));
+  assert.equal(worker.lastProfile,profile);
+  for(const field of ['api_alv','api_level']){
+    store.info.equips[110][field]=3;
+    assert.equal(await service.precomputeShared(current),true);
+    assert.equal(worker.lastProfile.method,'precomputeShared');
+    assert.equal(worker.lastProfile.counters['calculation.landBaseTemplates.misses'],1);
+  }
+});
+
 const tick=()=>new Promise(done=>setImmediate(done));
 function setup(t){
   const gate=new UpdateGate(),jobs=[],settings={threads:6};

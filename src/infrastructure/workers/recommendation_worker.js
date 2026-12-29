@@ -4,7 +4,8 @@ const perf=require('../../shared/performance_trace');
 const {trackWork}=require('../update_gate');
 const reapingDiagnostics=require('../../shared/reaping_diagnostics');
 const {Worker,isMainThread,parentPort,workerData}=require('worker_threads');
-const METHODS=new Set(['recommendNormalFleet','recommendNormalEquipment','recommendExpeditionFleet','recommendExpeditionEquipment','recommendPracticeFleet','assessPracticeCombat','assessWorkbenchCombat','compareWorkbenchRoutes','selectWorkbenchLandBaseCombat']);
+const SUPPORT_BATCH='selectWorkbenchLandBaseBatch';
+const METHODS=new Set(['recommendNormalFleet','recommendNormalEquipment','recommendExpeditionFleet','recommendExpeditionEquipment','recommendPracticeFleet','assessPracticeCombat','assessWorkbenchCombat','compareWorkbenchRoutes','selectWorkbenchLandBaseCombat',SUPPORT_BATCH]);
 const cancelled=()=>Object.assign(Error('推荐计算已取消'),{code:'RECOMMENDATION_CANCELLED'});
 
 // The existing worker computes success while ONE child computes great success.
@@ -44,6 +45,30 @@ if(!isMainThread&&workerData?.kind==='expedition-goal'){
   }catch(e){parentPort.postMessage({ok:false,error:{message:e.message,code:e.code,stack:e.stack}});}
 }
 
+function selectSupport({cacheDir,method,store,args,settings},workerAssessment,progress){
+  const {cachedRecommendation}=require('../cache/recommendation_cache');
+  const {withEquipmentIndexCache}=require('../../domain/fleet/equipment_planner');
+  const {COMPARISON}=require('../../domain/combat/forecast_samples');
+  const {assessComparison}=require('../../application/combat_assessment');
+  const {createLandBaseCombatSelector}=require('../../application/land_base_combat_choice');
+  function select(row){
+    const assess=input=>input.adaptive||!row.proposal?.autoFit?workerAssessment(input):
+      assessComparison({...input,samples:COMPARISON});
+    // Each route owns its selector, allocation, deadline and final forecast.
+    return createLandBaseCombatSelector({assess,finalize:true})({...row,store});
+  }
+  return cachedRecommendation(cacheDir,method,store,args,()=>withEquipmentIndexCache(store,()=>{
+    if(method!==SUPPORT_BATCH)return select(args);
+    return args.rows.map((row,index)=>{
+      let result;
+      try{result=select(row);}
+      catch(error){result={incomplete:true,assessment:{status:'unknown',reasons:[error.message||'战况暂无法计算']}};}
+      progress?.({stage:'dispatch',index,result});
+      return result;
+    });
+  }),{...settings,resultCache:false});
+}
+
 // Pure calculations only: snapshots cross the thread boundary, never the live
 // controller, game bridge or account-storage service.
 async function runRecommendation(workerData,started=workerStarted,onProgress){
@@ -64,6 +89,7 @@ async function runRecommendation(workerData,started=workerStarted,onProgress){
         workerData.cacheDir,workerData.method,workerData.store,{},()=>{
           if(!require('../../recommendation/scoring').warmHullFeatures(workerData.store))return false;
           require('../../domain/fleet/equipment_rules').warmWornEligibility(workerData.store);
+          require('../../recommendation/land_base_templates').rankings(workerData.store);
           return true;
         },{...workerData.settings,resultCache:false});
       return {ok:true,result,profile:report('success')};
@@ -74,16 +100,11 @@ async function runRecommendation(workerData,started=workerStarted,onProgress){
     const result=workerData.method==='assessPracticeCombat'?
       require('../../application/practice_combat').assessPracticeCombat(workerData.store,workerData.args):
       workerData.method==='compareWorkbenchRoutes'?
-      workerData.args.comparisons.map(input=>{
-        try{
-          const result=workerAssessment({...input,store:workerData.store});
-          return result.status==='estimated'&&input.checkpoints?{...result,checkpoints:input.checkpoints}:result;
-        }catch(error){return {status:'unknown',reasons:[error.message||'战况暂无法计算']};}
-      }):
+      await require('./route_forecasts').compareRoutes(workerData.store,workerData.args.comparisons,
+        require('../../config/computation_settings').resources(workerData.settings).effectiveThreads):
       workerData.method==='assessWorkbenchCombat'?
       workerAssessment({...workerData.args,store:workerData.store}):
-      workerData.method==='selectWorkbenchLandBaseCombat'?
-        require('../../application/land_base_combat_choice').createLandBaseCombatSelector({assess:workerAssessment,finalize:true})({...workerData.args,store:workerData.store}):
+      workerData.method==='selectWorkbenchLandBaseCombat'||workerData.method===SUPPORT_BATCH?selectSupport(workerData,workerAssessment,progress):
       workerData.method==='recommendNormalFleet'?await require('../cache/recommendation_cache').cachedRecommendationAsync(
       workerData.cacheDir,workerData.method,workerData.store,workerData.args,async(scope,cache)=>{
         const {pool,recommend}=perf.stage('search.setup',()=>{
@@ -118,7 +139,7 @@ async function runRecommendation(workerData,started=workerStarted,onProgress){
     if(workerData.method==='assessWorkbenchCombat'&&workerData.args.checkpoints&&result.status==='estimated'&&
       result.samples===require('../../domain/combat/forecast_samples').COMPARISON)result.checkpoints=workerData.args.checkpoints;
     progress?.({stage:'finalize'});
-    return {ok:true,result,profile:report('success')};
+    return {ok:true,result,profile:report('success'),implementation:workerData.settings?.implementation?.version};
   }catch(e){return {ok:false,error:{message:e.message,code:e.code,details:e.details,stack:e.stack},profile:report('error')};}
   };
   return trace?trace.run(execute):execute();
@@ -241,19 +262,35 @@ class RecommendationWorker {
       let current=false;try{current=this.active.isCurrent();}catch(_){/* A failed freshness check is stale. */}
       if(!current)void this.active.cancel();
     }
+    if(!idle&&method!==SUPPORT_BATCH){
+      this.foregroundRevision=(this.foregroundRevision||0)+1;
+      this.active?.yieldToForeground?.();
+    }
+    const revision=this.foregroundRevision;
     const requested=this.getDiagnostics(),diagnostics=requested?{level:requested.level==='modules'?'modules':'stages'}:null;
     const queuedAt=diagnostics?performance.now():0,generation=this.generation;
     // Serialize heavy work from different tabs/MCP callers to avoid CPU spikes.
     return this.#queue(()=>{
       if(generation!==this.generation||isCurrent&&!isCurrent())throw cancelled();
+      if(method===SUPPORT_BATCH&&revision!==this.foregroundRevision)
+        throw Object.assign(cancelled(),{code:'BACKGROUND_YIELDED'});
       return new Promise((resolve,reject)=>{
         const settings=require('../../config/computation_settings').normalize(this.getSettings());
         if(idle){settings.threads=1;settings.resultCache=false;}
+        let implementation;
+        if(this.cacheDir&&(method.startsWith('recommend')||method==='selectWorkbenchLandBaseCombat'||method===SUPPORT_BATCH)){
+          this.implementation??=require('../cache/implementation_generation').watchImplementation();
+          implementation=this.implementation.begin();
+          if(implementation)settings.implementation={version:implementation.version};
+        }
         const started=diagnostics?performance.now():0;
         this.invalidateSpare();
         const worker=this.createWorker(__filename,{workerData:{kind:'fleet-recommendation',method,store,args,cacheDir:this.cacheDir,settings,diagnostics,emitProgress:typeof onProgress==='function'}});
         let finishing=false,received=false,wasCancelled=false,completion;
         const active={worker,isCurrent,idle,cancel:()=>{wasCancelled=true;return finish(cancelled());}};
+        if(method===SUPPORT_BATCH)active.yieldToForeground=()=>{
+          if(!finishing)void finish(Object.assign(cancelled(),{code:'BACKGROUND_YIELDED'}));
+        };
         const finish=(reason,result,message)=>{
           if(finishing)return completion;finishing=true;
           completion=(async()=>{
@@ -305,6 +342,7 @@ class RecommendationWorker {
           if(message?.progress){if(!finishing)try{onProgress?.(message.progress);}catch(_){}return;}
           received=true;
           if(!message||typeof message.ok!=='boolean')return void finish(Error('推荐进程返回了无效结果'));
+          if(implementation&&message.ok&&message.implementation)implementation.version=message.implementation;
           void finish(message.ok?null:message.error||Error('推荐计算失败'),message.result,message);
         });
         worker.once('error',e=>{if(!received)void finish(e);});
@@ -346,6 +384,7 @@ class RecommendationWorker {
   }
   async dispose(){
     this.closed=true;this.warmEnabled=false;
+    this.implementation?.close();
     const gate=this.updateGate,release=gate&&!gate.closed&&!gate.isHeld?gate.enter('worker_exit'):null;
     try{
       const results=await Promise.allSettled([this.cancelOwned(),this.pending,...this.background]);

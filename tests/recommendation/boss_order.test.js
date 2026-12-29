@@ -69,7 +69,8 @@ test('only a noisy small difference can favor a tactical order; compare to a sin
 test('a clear arrival gain can break a noisy near tie without stacking economy or order concessions',t=>{
   const {run,base,fit}=setup(t),safe=fit('equipped',[1,5,3,4]);
   function check(loss,gain){
-    return run((key,i)=>key==='1234'?[45]:[45-(i===1?loss+(key!=='1534'?1:0):0),56+gain],{
+    // At 49/56 the arrival gain leaves a small conditional-S deficit.
+    return run((key,i)=>key==='1234'?[49]:[49-(i===1?loss+(key!=='1534'?1:0):0),56+gain],{
       orderFits:best=>best.row===safe.row?[fit('order-balanced',[1,4,3,5])]:[],economy:true,
       economyFits:best=>{assert.notEqual(best.row,safe.row);return [];}
     },[base,safe]);

@@ -34,7 +34,7 @@ function whirlpoolParameters(node){
 function combatFuel(rate,capacity){
   return rate>0&&Number.isFinite(capacity)&&capacity>0?Math.max(1,Math.floor(rate*capacity+1e-9))/capacity:rate;
 }
-function createSupplyTracker(store,scheme,{combat=false}={}){
+function createSupplyTracker(store,scheme,{combat=false,strongAt}={}){
   const radarShips=radarShipCount(store,scheme.ships),factor=1-RADAR_REDUCTION[Math.min(6,radarShips)],estimates=[];
   const ships=scheme.ships.map(entry=>{
     const master=store.const.$ships?.[store.info.ships[entry.id]?.api_ship_id];
@@ -61,11 +61,13 @@ function createSupplyTracker(store,scheme,{combat=false}={}){
     for(const ship of ships){
       const key=rule.resource,remaining=ship[key],capacity=ship.capacity[key];
       if(!Number.isFinite(remaining))continue;
-      const loss=rule.branches.reduce((sum,branch)=>{
+      const chosen=rule.strong&&strongAt?Number(strongAt.has(node.node)):null;
+      const loss=rule.branches.reduce((sum,branch,i)=>{
+        if(chosen!==null&&i!==chosen)return sum;
         const fraction=remaining*branch.rate*factor;
         const amount=Number.isFinite(capacity)&&capacity>0?
           Math.min(Math.floor(capacity*fraction+1e-9),branch.cap??Infinity)/capacity:fraction;
-        return sum+branch.weight*Math.min(remaining,amount);
+        return sum+(chosen===null?branch.weight:1)*Math.min(remaining,amount);
       },0);
       ship[key]=Math.max(0,remaining-loss);
     }
@@ -76,4 +78,16 @@ function createSupplyTracker(store,scheme,{combat=false}={}){
       ammo:before.ammo===null||after.ammo===null?null:before.ammo-after.ammo,estimated:true};
   }};
 }
-module.exports={advanceSupply,radarShipCount,whirlpoolParameters,createSupplyTracker};
+// The last visited battle determines the supply debit, even on a retreat.
+// Follow-up night combat costs an extra tenth of ammunition. The attack
+// simulator supplies any additional per-participant salvo debit.
+function recordSupply(remaining,nights,extra,total){
+  for(let i=0;i<remaining.length;i++){
+    const {fuel,ammo,capacity}=remaining[i];
+    if(!Number.isFinite(fuel)||!Number.isFinite(ammo)||!(capacity.fuel>0&&capacity.ammo>0))return false;
+    total.fuel+=capacity.fuel*(1-fuel);
+    total.ammo+=capacity.ammo*Math.min(1,1-ammo+nights*.1+(extra?.[i]||0));
+  }
+  return true;
+}
+module.exports={advanceSupply,radarShipCount,whirlpoolParameters,createSupplyTracker,recordSupply};

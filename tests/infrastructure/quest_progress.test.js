@@ -1155,7 +1155,7 @@ test('F58 accepts 日向改二 and F89 accepts the light-cruiser class with reta
   f.store.info.ships[1]={api_ship_id:70,api_lv:99,api_slot:[202,-1,-1]};event(203);await f.progress.pending;assert.equal(count(621),1);
 });
 
-test('year-end exercises count A or better today independently of the two live repair team slots',async t=>{
+test('year-end exercises require both unlocked repair teams at battle start and keep earned wins after removal',async t=>{
   const f=fixture(t,['2612C1'],'2026-12-27T13:00:00Z'),{store,progress}=f;
   const {factoryGoalRows}=require('../../src/ui/models/quest_inventory_progress');
   store.questState.tasks[0].api_category=3;
@@ -1167,26 +1167,32 @@ test('year-end exercises count A or better today independently of the two live r
   store.info.equips={101:{api_slotitem_id:42,api_locked:0},102:{api_slotitem_id:42,api_locked:1},103:{api_slotitem_id:42,api_locked:0}};
   const task=f.task('2612C1'),[equip,exercise]=task.goals;
   assert.equal(equip.key,undefined);assert.equal(exercise.count,4);
-  assert.match(equip.label,/第一舰队旗舰第1、2槽/);assert.match(exercise.label,/本日演习A胜以上/);
+  assert.match(equip.label,/演习时第一舰队旗舰第1、2槽/);assert.match(exercise.label,/本日演习A胜以上/);
   const worn=()=>factoryGoalRows(equip,store)[0].inventory.count;
   assert.equal(worn(),1);
-  store.info.equips[102].api_locked=0;assert.equal(worn(),2);
   let now=f.now();progress.now=()=>now;
   const observer=new QuestProgressObserver({progress,now:()=>now});
-  for(const rank of ['B','A','S']){
-    observer.observe({path:'/kcsapi/api_req_practice/battle',postBody:{api_deck_id:1},body:{}},store);
-    observer.observe({path:'/kcsapi/api_req_practice/battle_result',body:{api_win_rank:rank}},store);
-  }
+  const start=()=>observer.observe({path:'/kcsapi/api_req_practice/battle',postBody:{api_deck_id:1},body:{}},store);
+  const finish=rank=>observer.observe({path:'/kcsapi/api_req_practice/battle_result',body:{api_win_rank:rank}},store);
+  start();finish('S'); // second item locked
+  store.info.equips[102].api_locked=0;assert.equal(worn(),2);
+  store.info.ships[1].api_slot=[101,-1,103];start();
+  store.info.ships[1].api_slot=[101,102,103];finish('A'); // too late
+  start();finish('B');
+  await progress.pending;
+  assert.equal(progress.get(store,task,exercise),0);
+  start();finish('A');start();finish('S');
   await progress.pending;
   assert.equal(progress.get(store,task,exercise),2);
   store.info.ships[1].api_slot=[-1,-1,103];assert.equal(worn(),0);
+  assert.equal(progress.get(store,task,exercise),2);
   now+=86400000;assert.equal(progress.get(store,task,exercise),0);
 });
 
 test('year-end factory quests track separate discard categories and only accept confirmed scraps',async t=>{
   const codes=['2612F1','2612F2','2612F3'];
   const f=factoryFixture(t,codes,'2026-12-28T00:00:00Z');
-  f.store.questState.tasks.forEach((row,i)=>{row.api_no??=90003+i;});
+  assert.deepEqual(f.store.questState.tasks.map(row=>row.api_no),[1121,1146,1147]);
   const types=[1,1,2,10,7,8,5,5,3,11,6,15,12];
   types.forEach((type,i)=>f.add(i+1,100+i,type));
   f.request('1,2');f.response('1,2',0);await f.progress.pending;
@@ -1199,7 +1205,7 @@ test('year-end factory quests track separate discard categories and only accept 
 
 test('year-end patrol credits four independent bosses and ignores an ineligible flagship',async t=>{
   const f=fixture(t,['2612B5'],'2026-12-28T00:00:00Z'),{store,progress,now}=f;
-  const live=store.questState.tasks[0];live.api_no??=90001;live.api_category=10;
+  const live=store.questState.tasks[0];assert.equal(live.api_no,1024);live.api_category=10;
   const observer=new QuestProgressObserver({progress,now});
   store.info.fleets[0].api_ship=[1,2];
   store.info.ships[2]={api_ship_id:2,api_slot:[]};
@@ -1208,9 +1214,21 @@ test('year-end patrol credits four independent bosses and ignores an ineligible 
   const boss=(area,map,rank)=>{observer.observe({path:'/kcsapi/api_req_map/start',
     postBody:{api_deck_id:1,api_maparea_id:area,api_mapinfo_no:map},body:{api_no:3,api_bosscell_no:3}},store);
     observer.observe({path:'/kcsapi/api_req_sortie/battleresult',body:{api_win_rank:rank}},store);};
-  boss(1,3,'S');boss(1,5,'S');boss(2,1,'S');boss(3,1,'C');
+  boss(1,3,'S');boss(1,3,'S');boss(1,5,'S');boss(2,1,'S');boss(3,1,'A');
   store.info.fleets[0].api_ship.reverse();boss(3,1,'S');
   await progress.pending;
   const task=f.task('2612B5');
   assert.deepEqual(task.goals.map(goal=>progress.get(store,task,goal)),[1,1,1,0]);
+  store.info.fleets[0].api_ship=[3,1,2];
+  store.info.ships[3]={api_ship_id:665,api_slot:[]};
+  store.const.$ships[665]={api_id:665,api_name:'曙改二',api_stype:2};
+  boss(3,1,'S');await progress.pending;
+  assert.equal(progress.get(store,task,task.goals[3]),0);
+  for(const id of [4,5]){
+    store.info.ships[id]={api_ship_id:id,api_slot:[]};
+    store.const.$ships[id]={api_id:id,api_name:'駆逐'+id,api_stype:2};
+  }
+  store.info.fleets[0].api_ship=[3,4,5];
+  boss(3,1,'S');await progress.pending;
+  assert.deepEqual(task.goals.map(goal=>progress.get(store,task,goal)),[1,1,1,1]);
 });

@@ -354,7 +354,7 @@ function simulateNodeThreat(friendly,node,{store,scheme,samples=8,maxFormations=
     if(!Array.isArray(formation.ships)||!formation.ships.length||formation.ships.length>MAX_SHIPS||
       !Array.isArray(formation.escort)||formation.escort.length>MAX_SHIPS){warnings.add('敌编成资料不完整');critical.add('敌编成资料不完整');continue;}
     const foes=formation.ships.concat(formation.escort),enemyAir=foes.map(enemyAirFor);
-    const prepared=battle.prepareBattle(friendly,formation.ships,{kind:node.kind,
+    const prepared=battle.prepareBattle(friendly,formation.ships,{kind:node.kind,hitModel:'route',
       escort:formation.escort,ownAir,enemyAir,enemyFormation:formation.formation?.[0],
       ...(explicitSpecial?{special,ownFormation}: {})});
     if(prepared.status==='unknown'){warnings.add('部分敌编成无法模拟');critical.add('部分敌编成无法模拟');continue;}
@@ -376,7 +376,9 @@ function simulateNodeThreat(friendly,node,{store,scheme,samples=8,maxFormations=
     if(ownAir?.some(air=>air.status!=='known'))warnings.add('己方航空损耗或装备资料待确认');
     if((formation.formation?.length||0)>1)warnings.add('敌方可能使用其他阵形');
     const rng=battle.random((seed+formation.pattern*0x9e37)>>>0),runs=[],plan=battle.scenarioPlan(prepared);
-    for(let i=0;i<samples;i++)runs.push(battle.runScenario(prepared,rng,{plan,specialUsed:explicitSpecial?specialUsed:false}));
+    const engagementRoll=battle.random(seed^0x454e4741),saiun=prepared.allies.some(ship=>ship.saiun);
+    for(let i=0;i<samples;i++)runs.push(battle.runScenario(prepared,rng,{plan,collectHitSources:false,specialUsed:explicitSpecial?specialUsed:false,
+      engagement:battle.engagementMultiplier(engagementRoll(),saiun)}));
     if(runs.some(run=>run.status==='unknown')){warnings.add('部分模拟场景资料不足');critical.add('部分模拟场景资料不足');continue;}
     if(runs.some(run=>run.status==='partial')){warnings.add('部分攻击缺少资料');critical.add('部分攻击缺少资料');}
     const severe=runs.filter(run=>run.severe),basis=severe.length?severe:runs;

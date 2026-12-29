@@ -3,6 +3,35 @@ const test=require('node:test'),assert=require('node:assert/strict'),{EventEmitt
 const {RecommendationPool}=require('../../src/infrastructure/workers/recommendation_pool');
 const {BatchReceiver}=require('../../src/infrastructure/workers/batch_transport');
 
+test('wide dispatch reviews keep contiguous seed ranges and leave partial hits alone',()=>{
+  const {pairedDispatchOrder,groupBossInputs}=require('../../src/infrastructure/workers/batch_transport');
+  const report={},inputs=Array.from({length:33},()=>({report,landBases:[{}]}));
+  for(const length of [4,28]){
+    const items=inputs.flatMap((_,i)=>Array.from({length},(_,j)=>[i,j+4]));
+    const batch={inputs,items},groups=groupBossInputs(batch,()=>report);
+    const {positions,ends}=pairedDispatchOrder(batch,groups,64);
+    const restored=[];
+    for(let start=0;start<items.length;){
+      const end=ends.get(start);
+      assert.ok(end>start&&end-start<=64);
+      const chunks=new Map();
+      for(const index of positions.slice(start,end)){
+        const [id,seed]=items[index];
+        restored[index]=[id,seed];
+        if(!chunks.has(id))chunks.set(id,[]);
+        chunks.get(id).push(seed);
+      }
+      assert.ok(length===4?chunks.size===33:chunks.size<=8);
+      const [first]=chunks.values();
+      for(const seeds of chunks.values())assert.deepEqual(seeds,first);
+      start=end;
+    }
+    assert.deepEqual(restored,items);
+    items.shift();
+    assert.equal(pairedDispatchOrder(batch,groups,64),null);
+  }
+});
+
 test('Boss workers register active report groups once per run, preserving paired inputs and global indices',async()=>{
   const reports=Array.from({length:4},(_,id)=>({id,phase:1}));
   const inputs=reports.flatMap(report=>[0,1].map(dispatch=>({report,dispatch})));

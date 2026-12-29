@@ -506,6 +506,16 @@ test('final reserve includes candidates with distinct ASW and ground capabilitie
   assert(result.some(row=>row.scheme===asw.scheme));assert(result.some(row=>row.scheme===ground.scheme));
 });
 
+test('only confirmed submarine-free routes can skip the extra ASW reservation',()=>{
+  const rows=[1,2,3].map(id=>candidate('base',[id],[id]).row);
+  rows[2].scores={openingAswCount:3};
+  const select=(status,mixedAsw,asw)=>reserveFits(rows,rows[0],()=>true,
+    {status,counts:{asw:{maximum:asw},mixedAsw:{maximum:mixedAsw}}}).map(f=>f.name);
+  assert.deepEqual(select('known',0,0),['search-fleet']);
+  for(const args of [['known',1,0],['known',0,1],['possible',0,0],['known',undefined,0]])
+    assert.deepEqual(select(...args),['search-fleet','search-asw']);
+});
+
 test('a cut-in alternative outside the leading fleets gets one combat comparison',()=>{
   const rows=[1,2,3,4].map(id=>candidate('base',[id],[id]).row);
   rows.forEach((row,i)=>{row.scores={antiAirDefense:{value:[0,0,15,25][i]}};});
@@ -548,7 +558,7 @@ test('5-6 Z requires kills before and during final form, but explicit quests sti
   assert.equal(mode({area:'5-6',phase:'gauge2',encounterStage:'before'},{destination:'N',rank:'S'}),'kill');
   assert.equal(mode({area:'5-6',phase:'gauge1',encounterStage:'before'},{destination:'G',rank:'S'}),'balanced');
   assert.equal(final.name,'kill');assert.equal(final.progress.kills,5/64);assert.equal(final.winRate,0);
-  assert.equal(run('after').name,'kill');
+  assert.equal(run('after').name,'arrival','after clearing the gauge, equal S rates favor safer arrivals');
   assert.equal(run('before','task').name,'s');
   assert.equal(run('final','task','A').name,'arrival');
 });

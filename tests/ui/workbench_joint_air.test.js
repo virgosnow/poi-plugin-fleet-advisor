@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const W=require('../../src/ui/workbench/workbench_model');
 const {Controller}=require('../../src/application/controller');
 
-test('completion assigns air support only to the chosen route and preserves the fitted fleet when switching',async()=>{
+test('completion prioritizes the chosen route and reuses background support without refitting when switching',async()=>{
   const state=[],refs=[];let index=0,refIndex=0;
   const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),
     useState(initial){const i=index++;if(!(i in state))state[i]=typeof initial==='function'?initial():initial;
@@ -27,7 +27,7 @@ test('completion assigns air support only to the chosen route and preserves the 
   const baseCache=require('../../src/application/land_base_proposal_cache'),baseChoice=require('../../src/application/land_base_combat_choice');
   const assessor=require('../../src/application/route_combat_assessments');
   const oldAssessor=assessor.assessRouteChoices;
-  const reading=()=>({status:'estimated',balance:{ratio:1},diagnostics:{journeys:{samples:32,completed:10},
+  const reading=({samples=256}={})=>({status:'estimated',samples,balance:{ratio:1},diagnostics:{journeys:{samples,completed:10},
     target:{id:'M',visits:10,sVictories:2}}});
   assessor.assessRouteChoices=assessor.createRouteCombatAssessor({merge:W.merge,inspect:W.inspect,assess:reading});
   const oldCache=baseCache.createLandBaseProposalCache,oldChoice=baseChoice.createLandBaseCombatSelector,oldIssue=W.draftRouteIssue;
@@ -35,7 +35,7 @@ test('completion assigns air support only to the chosen route and preserves the 
   baseCache.createLandBaseProposalCache=()=>()=>{const target=proposals++===0?'C':'M';
     return {bases:[{areaId:6,rid:1,targets:[target,target],slots:[]}],warnings:[]};};
   baseChoice.createLandBaseCombatSelector=()=>({option,report,proposal})=>{supported.push(option.key);
-    assert.deepEqual(report.scheme,candidate);return {assessment:{...reading(),withSupport:true},proposal};};
+    assert.deepEqual(report.scheme,candidate);return {assessment:{...reading({samples:1024}),withSupport:true},proposal};};
   W.draftRouteIssue=()=>null;
   try{
     const Component=require('../../src/ui/workbench/workbench')(React,{getController:()=>service,getStore:()=>store});
@@ -48,8 +48,10 @@ test('completion assigns air support only to the chosen route and preserves the 
     assert.deepEqual(supported,[option.key]);assert.equal(state[pos('error')],'');
     assert.equal(state[pos('slots')][0].slots[0],101);
     assert.deepEqual(state[pos('landBaseDrafts')]['6-5'].bases[0].targets,['C','C']);
-    for(let i=0;i<100&&!state[pos('batchRouteChoices')]?.[other.key];i++)await new Promise(resolve=>setTimeout(resolve,10));
-    assert.deepEqual(supported,[option.key],'the other route gets a fleet-only forecast');
+    for(let i=0;i<100&&!state[pos('routeCombatResults')]?.[other.key]?.withSupport;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    assert.deepEqual(supported,[option.key,other.key]);
+    assert.equal(state[pos('routeCombatResults')][other.key].withSupport,true);
+    assert.deepEqual(state[pos('landBaseDrafts')]['6-5'].bases[0].targets,['C','C']);
     assert.equal(state[pos('routeCombatResults')][option.key].withSupport,true);
     assert(state[pos('batchRouteChoices')]?.[other.key]);
     const picker=find(render(),node=>node.type?.name==='RoutePicker');

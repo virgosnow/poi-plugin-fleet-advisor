@@ -19,7 +19,8 @@ test('day shelling floors the equipment term before formation, then applies fit 
   assert.deepEqual([28,29,32,33,52,53].map(condition=>calc({...own,condition})),[.11,.38,.38,.61,.61,.84]);
   assert.equal(calc({...own,accuracy:{shelling:-4,fit:0}}),.56);
   for(const prop of ['condition','luck','level','accuracy'])assert.equal(calc({...own,[prop]:null}),null);
-  for(const other of [{evasion:null},{luck:null},{submarine:true},{installation:true}])
+  assert.equal(friendlySurfaceHit(own,{...target,installation:true},{phase:'shelling'}),.61);
+  for(const other of [{evasion:null},{luck:null},{submarine:true}])
     assert.equal(friendlySurfaceHit(own,{...target,...other},{phase:'shelling'}),null);
   assert.equal(calc({...own,carrier:true}),.61);assert.equal(calc(own,{phase:'night'}),null);
 });

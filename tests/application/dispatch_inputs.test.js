@@ -5,6 +5,20 @@ const {runVictoryBatch}=require('../../src/recommendation/boss_victory');
 const air=require('../../src/domain/combat/combat_air_asw');
 const fixture=require('../helpers/air_support_fixture');
 
+test('score-only pilots keep identical battle outcomes without suppressing later full diagnostics',()=>{
+  const input={...fixture(),samples:64,timeBudgetMs:5000},prefix=new Map(),seeds=[17,24];
+  const pilots=assessVictorySeeds(input,seeds,{prefix,collectHitSources:false});
+  const results=assessVictorySeeds(input,seeds,{prefix});
+  for(const [i,row] of results.entries()){
+    assert.equal(row.status,'estimated');
+    assert(row.diagnostics.nodes.some(n=>n.hitSources?.byPhase));
+    const expected=structuredClone(row.diagnostics);
+    for(const node of expected.nodes)delete node.hitSources;
+    assert.deepEqual(pilots[i].diagnostics,expected);
+    assert.deepEqual(pilots[i].balance,row.balance);
+  }
+});
+
 test('single-path dispatches share enemy readings, not waves or observations',t=>{
   const input={...fixture(),samples:64,timeBudgetMs:5000},shared={},prefix=new Map();
   const changed={...input,landBases:structuredClone(input.landBases)};

@@ -1,0 +1,71 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const hit=require('../../../src/domain/combat/combat_hit');
+test('hit sources record one trial per attack without consuming random draws',()=>{
+  const s=hit.counters(),a={side:'own'};
+  assert.equal(hit.resolveHit(null,s,false,a,'shelling',1),.19);
+  assert.equal(hit.resolveHit(null,s),.75);
+  assert.equal(hit.resolveHit(.75,s),.75);
+  assert.equal(hit.resolveHit(.75,s,true),.75);
+  const summary=hit.accumulate(hit.counters(),s);
+  assert.deepEqual(summary,{formula:1,proxy:1,fallback:2,skipped:0,byPhase:{shelling:{...hit.counters(),fallback:1}}});
+  hit.accumulate(summary,s);
+  assert.equal(summary.byPhase.shelling.fallback,2);assert.equal(s.byPhase.shelling.fallback,1);
+  assert.equal(hit.hitRate(95,null),null);
+  assert.equal(hit.hitRate(95,51),.45);
+});
+const air=require('../../../src/domain/combat/air_hit');
+test('airstrikes use the actual target and main or escort constants, ordinary LBAS uses aircraft accuracy',()=>{
+  const foe={evasion:48,luck:30,master:{shipType:'駆逐艦'}};
+  assert.equal(air.airHit(foe),.45);
+  assert.equal(air.airHit(foe,true),.65);
+  assert.equal(air.airHit(foe,true,true),.3);
+  assert.equal(air.baseHit({accuracy:0},foe),.48);
+  assert.equal(air.baseHit({accuracy:2},foe),.62);
+  assert.equal(air.baseHit({accuracy:2,bomber:air.bomberType(459)},foe),.75);
+  assert.equal(air.baseHit({accuracy:2},foe,true),.71);
+  assert.equal(air.baseHit({accuracy:0},{}),null);
+});
+test('single vs combined uses distinct gun and torpedo constants; installations take shelling only',()=>{
+  const a={level:25,luck:0,condition:49,accuracy:{fit:0,torpedo:0,shelling:0}},t={evasion:20,luck:0};
+  const rate=(phase,combined,installation=false)=>hit.friendlySurfaceHit(a,{...t,installation},{phase,combined,attackPower:50});
+  assert.equal(rate('shelling',true),.71);
+  assert.equal(rate('shelling',false,true),.81);
+  assert.equal(rate('torpedo',true),.51);
+  assert.equal(rate('openingTorpedo',false,true),null);
+  const night=require('../../../src/domain/combat/night_surface');
+  assert.equal(night.hit({...a,carrier:true,nightGear:{accuracy:0}},{...t,installation:true},'lineAhead','lineAhead',49,0,null,'carrier'),.60);
+});
+test('base ASW uses its own accuracy and independent power ranges',()=>{
+  const {aswFactor}=require('../../../src/domain/combat/land_base');
+  assert.equal(air.baseHit({accuracy:0},{submarine:true,evasion:10,luck:20}),.80);
+  assert.equal(air.baseHit({accuracy:2},{submarine:true,evasion:10,luck:20}),.94);
+  assert.equal(hit.SUB_EVASION[1534],10);
+  assert.equal(hit.SUB_EVASION[1570],5);
+  assert.deepEqual([0,.5,1].map(x=>aswFactor(9,x)),[.35,.575,.8]);
+  assert.deepEqual([0,.5,1].map(x=>aswFactor(10,x)),[.7,.85,1]);
+});
+test('enemy equipment, level, luck and fleet search affect attack rolls',()=>{
+  const enemy={side:'enemy',torpedoReferenceStats:{level:25,luck:0,equipmentAccuracy:0}};
+  const target={side:'own',evasion:40,luck:0,condition:49};
+  const rate=phase=>hit.referenceHit(enemy,target,{phase});
+  assert.equal(rate('shelling'),.61);assert.equal(rate('night'),.4);
+  enemy.torpedoReferenceStats.equipmentAccuracy=10;
+  assert.equal(rate('shelling'),.71);assert.equal(rate('night'),.5);
+  const day=require('../../../src/domain/combat/enemy_air_combat');
+  const master=require('../../../data/sortie/enemy_catalog.json').enemies.find(e=>e.apiId===1527);
+  const foe={id:1527,luck:20,master},terms=day.observation([foe,foe]);
+  assert.equal(terms[0].loss-terms[1].loss,15);
+  assert.equal(day.modes(1527,0,new Map(),'loss',terms)[0].chance,terms[0].loss/130);
+  assert.equal(day.observation([{...foe,id:-1}]),null);
+});
+test('practice uses verified hull identity, projected evasion and practice sonar bonus',()=>{
+  const {opponentActor}=require('../../../src/domain/combat/practice_forecast');
+  const master={api_name:'睦月',api_stype:2,api_luck:[12,49],api_taik:[13,24],api_souk:[1,18],api_houg:[6,29],api_raig:[18,59]};
+  const actor=level=>opponentActor({masterId:1,master,level,slots:[]},0);
+  assert.equal(actor(99).evasion,79);assert.equal(actor(50).evasion,58);
+  master.api_name='unknown';assert.equal(actor(99).evasion,null);
+  const a={level:1,luck:1,condition:49,asw:{accuracy:{smallSonar:0,improvement:0}}};
+  const sub={evasion:30,luck:10};
+  assert.ok(hit.friendlyAswHit(a,sub,{practice:true})>hit.friendlyAswHit(a,sub));
+});

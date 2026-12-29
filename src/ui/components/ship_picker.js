@@ -6,6 +6,7 @@ const presentationModel=require('../models/presentation_model');
 require('../shared_catalog');
 const i18n=require('../../shared/i18n');
 const renderShipPortrait=require('./ship_portrait');
+const statIcon=require('./stat_icon');
 i18n.registerCatalog('ja',{'舰名':'艦名','士气':'士気','状态':'状態','距改造经验':'改装までの経験値','不限':'すべて','更多属性':'その他の能力値',
   '裸装{stat}从高到低':'装備なしの{stat}が高い順','裸装{stat}从低到高':'装備なしの{stat}が低い順','耐久上限':'最大耐久',
   '按舰型排序':'艦型順','按舰型逆序':'艦型の逆順','士气从低到高':'士気の低い順','舰种细类':'艦種の詳細'});
@@ -161,8 +162,11 @@ function createShipPicker(React){
       const active=shipSort===first||shipSort===second,reverse=shipSort===first;
       const ascending=shipSort==='name'||shipSort==='remodel-exp'||shipSort.endsWith('-asc');
       const hint=t(reverse?secondHint:firstHint,params);
-      return h('button',{key:first,type:'button',disabled,'data-sort':first,'data-rank':ranks[first.split('-')[0]],'aria-pressed':active,'aria-label':hint,'data-tooltip':hint,
-        onClick:()=>setShipSort(reverse?second:first)},t(label),h('span',{'aria-hidden':true},active?(ascending?'↑':'↓'):'↕'));
+      return h('button',{key:first,type:'button',disabled,'data-sort':first,'data-rank':ranks[first.split('-')[0]],'aria-pressed':active,'aria-label':hint,
+        onClick:()=>setShipSort(reverse?second:first)},statIcon.react(React,label),t(label),
+        active?h('svg',{className:'paa-ship-sort-arrow',width:7,height:10,viewBox:'0 0 7 10',fill:'none',
+          stroke:'currentColor',strokeWidth:1.4,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
+          h('path',{d:ascending?'M3.5 9V1M1 3.5 3.5 1 6 3.5':'M3.5 1V9M1 6.5 3.5 9 6 6.5'})):null);
     };
     return h('div',{className:'paa-wb-popup-shade','data-picker':'ship',onClick:onClose},
       h('section',{className:'paa-wb-popup','data-picker':'ship','data-practice':kind==='practice',role:'dialog','aria-modal':true,

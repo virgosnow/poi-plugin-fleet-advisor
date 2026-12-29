@@ -325,8 +325,8 @@ function groundCombatContext(store,scheme,profile,{airReference,airEstimate,scor
         if(main>=2)modes.push({multiplier:1.2,hits:2,coefficient:130});
       }
       const nightMode=attack.groundNightMode(target);
-      const nightRate=nightMode.hits===2?1:nightMode.multiplier===1?0:
-        nightCI.reading(target,flagship,[{...nightMode,coefficient:main>=3?140:130}],null).rows[0].rate??0;
+      const nightRate=nightMode.hits===2?nightCI.doubleRate(target.ship.api_lv):nightMode.multiplier===1?0:
+        nightCI.reading(target,flagship,[nightMode],null).rows[0].rate??0;
       const rawLuck=Array.isArray(target.ship.api_lucky)?target.ship.api_lucky[0]:target.ship.api_lucky,
         luck=rawLuck==null?NaN:Number(rawLuck);
       const ready=!carrier||carrierGroundState(target.items)==='ready';

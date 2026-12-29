@@ -63,7 +63,9 @@ test('searchlight and flare penalties reach the enemy CI roll but not the normal
   const {scenarioPower}=require('../../../src/domain/combat/combat_battle');
   const ally={status:'known',stype:2,hp:30,initialHp:30,armor:10,fire:40,torpedo:35,range:1,condition:49};
   const actor=id=>prepareBattle([ally],[enemyRecord({apiId:id,apiIdStatus:'verified'})],{kind:'nightBattle',hitModel:'route'}).foes[0];
-  const attack=(foe,bonus)=>scenarioPower(foe,foe.hp,'night','lineAhead',()=>.35,0,0,1,bonus);
+  // 1561: Lv1, luck 60, flagship. Term 83, reduced to 68 by lights.
+  assert.equal(actor(1561).nightMode.rate,83/115);
+  const attack=(foe,bonus)=>scenarioPower(foe,foe.hp,'night','lineAhead',()=>.65,0,0,1,bonus);
   assert.equal(attack(actor(1561),0).hits,2);
   assert.equal(attack(actor(1561),-15).hits,1);
   assert.equal(attack(actor(1562),-15).hits,2);

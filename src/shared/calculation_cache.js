@@ -4,30 +4,51 @@
 // and always evaluate again. No inventory allocations or execution plans here.
 let active=null;
 const portableFacts=new Set(['equipmentEligibility','loadoutScores','hullCombat','combatComparison']);
+const {packFacts,lookupFact}=require('./readonly_facts');
 class CalculationCache {
   constructor(storage){this.storage=storage;this.tables=new Map();this.contexts=new Map();this.stats={};}
   table(namespace,dependencies,maxEntries=32768){
     const key=this.storage.key('calculation:'+namespace,dependencies,{});
     if(this.tables.has(key))return this.tables.get(key);
-    const saved=this.storage.read(key)?.result;
+    const shared=this.shared?.get(key);
+    const saved=shared||this.storage.read(key)?.result;
     const entries=saved?.entries instanceof Map?saved.entries:new Map();
     const tokens=saved?.tokens instanceof Map?saved.tokens:new Map();
     const stats=this.stats[namespace]||(this.stats[namespace]={hits:0,misses:0,loaded:0});
     stats.loaded+=entries.size;
-    const table={namespace,maxEntries,dirty:false,entries,tokens,delta:new Map(),token:descriptor=>{
+    const table={namespace,maxEntries,loaded:entries.size,dirty:false,entries,tokens,delta:new Map(),token:descriptor=>{
       if(!tokens.has(descriptor)){tokens.set(descriptor,tokens.size);table.dirty=true;}
       return tokens.get(descriptor);
     },lookup:input=>{
       if(entries.has(input)){stats.hits++;return entries.get(input);}
+      if(shared){
+        const value=lookupFact(shared,input);
+        if(value!==undefined){stats.hits++;return value;}
+      }
       stats.misses++;
     },put:(input,result)=>{
       if(!entries.has(input)&&entries.size>=maxEntries){const oldest=entries.keys().next().value;entries.delete(oldest);table.delta.delete(oldest);}
       entries.set(input,result);if(namespace==='hullFeasibility'||portableFacts.has(namespace))table.delta.set(input,result);table.dirty=true;return result;
     },memo:(input,calculate)=>{
       if(entries.has(input)){stats.hits++;return entries.get(input);}
+      if(shared){
+        const value=lookupFact(shared,input);
+        if(value!==undefined){stats.hits++;return value;}
+      }
       stats.misses++;return table.put(input,calculate());
     }};
     this.tables.set(key,table);return table;
+  }
+  // Only children install shared indexes. They retain private token dictionaries
+  // and send new entries through the existing coordinator merge on completion.
+  sharedFacts(){
+    const facts=[];
+    for(const [key,table] of this.tables){
+      if(table.loaded<8192||!['equipmentEligibility','hullFeasibility'].includes(table.namespace))continue;
+      if(!Object.hasOwn(table,'packed'))table.packed=packFacts(table);
+      if(table.packed)facts.push([key,table.packed]);
+    }
+    return facts;
   }
   flush(){for(const [key,table] of this.tables)if(table.dirty)this.storage.write(key,{entries:table.entries,tokens:table.tokens});}
   // Hull keys use worker-local tokens. Transfer only newly calculated facts,

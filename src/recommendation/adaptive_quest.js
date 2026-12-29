@@ -3,6 +3,7 @@ const plans=require('../domain/routes/route_plans');
 const {LIMITS}=require('../domain/combat/route_estimate');
 const land=require('./land_base');
 const progress=require('./boss_progress');
+const {measureProbe}=require('./route_probe');
 
 // One unit is one 64-departure branch batch. Charge the same again per
 // supplied airbase, and reserve at least two thirds for matched follow-ups.
@@ -116,10 +117,10 @@ function* chooseAdaptiveSteps(store,option,candidates,bases,goal){
   if(trials.length===1)return {...fallback,option:original.option};
   function* measure(group,start,end,kind){
     const inputs=group.map(plan=>plan.input);
-    const items=inputs.flatMap((_,index)=>seeds.slice(start,end).map(seed=>[index,seed]));
-    const results=yield {kind,args,items,inputs};
-    if(results?.length!==items.length)return false;
-    for(const [i,[index]] of items.entries()){
+    const results=yield* measureProbe(store,kind,args,inputs,seeds.slice(start,end));
+    if(results.length!==inputs.length*(end-start))return false;
+    for(let i=0;i<results.length;i++){
+      const index=Math.floor(i/(end-start));
       const result=results[i],plan=group[index];
       if(!Number.isFinite(result?.wins)||!Number.isFinite(result.arrivals)||result.wins<0||
         result.wins>result.arrivals||result.arrivals>64*plan.basis.probability+1e-8)return false;

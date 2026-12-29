@@ -40,6 +40,34 @@ test('activity display does not hide sortie, practice or factory tasks or change
   }
 });
 
+test('year-end cards show individual objectives without extra progress summaries',t=>{
+  t.mock.method(Date,'now',()=>Date.parse('2026-12-28T03:00:00Z'));
+  const tasks=require('../../data/quests/limited/2026-year-end.json').quests.map(q=>({
+    api_no:q.ids[0],api_title:q.title,api_category:({B:10,C:3,F:11})[q.category],api_state:2,api_progress_flag:q.category==='B'?2:1
+  }));
+  const state={questState:{known:true,tasks},info:{ships:{},equips:{},airbase:[],resources:[2026,2026,2026,0],useitems:{11:{api_count:26}}}};
+  const getQuestGoalProgressForTasks=rows=>new Map(rows.flatMap(q=>q.goals.filter(g=>g.key).map(g=>
+    [`${q.id}:${g.key}`,g.map==='1-3'?1:g.kind==='factoryDiscard'?2:0])));
+  const ui=harness({state},{getController:()=>({getQuestGoalProgressForTasks})});
+  const progress=id=>{
+    const card=ui.find(n=>n.props['data-quest-id']===id);
+    assert(card);
+    assert.equal(walk(card,n=>n.props.className==='paa-overview-game-progress').length,0);
+    return walk(card,n=>n.props.className==='paa-overview-goal-status').map(strings);
+  };
+  const tab=label=>{ui.find(n=>n.type==='button'&&strings(n).startsWith(label)).props.onClick();ui.render();};
+  assert.deepEqual(progress(1024),['1 / 1','0 / 1','0 / 1','0 / 1']);
+  tab('演习');assert.deepEqual(progress(361),['— / 2','0 / 4']);
+  tab('工厂');
+  assert.deepEqual(progress(1121),['2 / 12','2 / 12','2 / 12','0 / 8','0 / 6','2026 / 2026']);
+  assert.deepEqual(progress(1146),['2 / 9','2 / 9','2 / 18','0 / 6','26 / 26','2026 / 2026']);
+  assert.deepEqual(progress(1147),['2 / 8','2 / 16','2 / 20','0 / 6','0 / 6','2026 / 2026']);
+  state.info.useitems[11].api_count=25;ui.render();
+  assert.equal(progress(1146)[4],'25 / 26');
+  delete state.info.useitems;ui.render();
+  assert.equal(progress(1146)[4],'— / 26');
+});
+
 test('uncatalogued tasks show game facts and progress flags without placeholder checks or estimated counts',()=>{
   for(const [api_category,label,api_progress_flag,progress] of [[2,'出击',1,'进度 50% 以上'],[3,'演习',2,'进度 80% 以上'],[4,'远征',0,'进度未满 50%'],[11,'工厂',null,null]]){
     const live={api_no:999991,api_category,api_state:2,api_progress_flag,api_title:'臨時任務',api_detail:'艦隊を編成<br>出撃せよ！',api_get_material:[300,0,0,0]};
@@ -522,6 +550,39 @@ test('A76 accepts the carrier remodels in the required flagship and second posit
   const evaluate=()=>otherFleet({...q,category:'A'},state).checks;
   assert(evaluate().every(check=>check.status==='met'));
   state.info.fleets[0].api_ship=[2,1,3,4,-1,-1];assert(evaluate().some(check=>check.status==='unmet'));
+});
+
+function compositionMatches(forms){
+  const entries=require('../../data/quests/other.json').entries,{otherFleet}=require('../../src/domain/quests/other_fleet');
+  const masters={},ships={};
+  for(const [id,name,after] of forms){
+    masters[id]={api_id:id,api_name:name,api_aftershipid:after};ships[id]={api_ship_id:id};
+  }
+  const state={const:{$ships:masters},info:{ships,fleets:[{}]}};
+  return (code,...ids)=>{
+    state.info.fleets[0].api_ship=ids;
+    const {checks}=otherFleet({...entries.find(q=>q.code===code),category:'A'},state);
+    return checks.length>0&&checks.every(c=>c.status==='met');
+  };
+}
+
+test('A86 accepts either or both 丁改 while A90 still requires both',()=>{
+  const passes=compositionMatches([[168,'浦風',317],[317,'浦風改',556],[556,'浦風丁改'],[169,'谷風',313],[313,'谷風改',559],
+    [559,'谷風丁改'],[320,'磯風改',557],[557,'磯風乙改'],[312,'浜風改',558],[558,'浜風乙改']]);
+  for(const ura of [317,556])for(const tani of [313,559]){
+    assert(passes('A86',ura,tani,557,558));
+    assert.equal(passes('A90',ura,tani,557,558),ura===556&&tani===559);
+  }
+  for(const fleet of [[168,559,557,558],[556,169,557,558],[556,559,320,558],[556,559,557,312],[317,556,557,558]])
+    assert(!passes('A86',...fleet));
+});
+
+test('A83 accepts 改二補 in the correct positions only',()=>{
+  const passes=compositionMatches([[543,'長波改二',743],[743,'長波改二補'],[345,'高波改'],[359,'沖波改'],
+    [344,'朝霜改',578],[578,'朝霜改二',744],[744,'朝霜改二補']]);
+  for(const flagship of [543,743])for(const escort of [345,359,344,578,744])assert(passes('A83',flagship,escort));
+  assert(!passes('A83',744,743));
+  assert(!passes('A83',743,744,345));
 });
 
 test('overview shows active task status without coarse game progress and retains helpful empty states',()=>{

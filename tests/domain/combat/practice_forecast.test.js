@@ -119,7 +119,7 @@ test('practice forecast recognizes night scout and documents its air and damage 
  s.info.equips[1]={api_slotitem_id:21,api_level:0,api_alv:7};s.info.equips[2]={api_slotitem_id:102,api_level:0,api_alv:7};
  const result=estimate(s,{fleet:1,ships:[{id:1,slots:[1,2],ex:-1}]},{known:true,ships:[{masterId:2,level:50}]},{samples:64});
  assert.equal(result.status,'estimated',result.reason);assert.deepEqual(result.air.states,['supremacy']);
- assert.match(result.assumptions,/夜间接触按装备、等级/);assert.match(result.assumptions,/命中加成未计/);
+ assert.match(result.assumptions,/夜间接触按装备、等级/);assert.match(result.assumptions,/夜战命中计入触接修正/);
 });
 test('unknown opposing anti-submarine capability does not become a false forecast',()=>{
  const s=equippedFixture();Object.assign(s.const.$ships[1],{api_stype:13,api_taik:[15,20],api_houg:[1,5],api_raig:[10,50],api_souk:[3,12]});

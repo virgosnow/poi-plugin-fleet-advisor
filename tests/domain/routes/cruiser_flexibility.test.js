@@ -36,10 +36,10 @@ function sample(w,types,drums=w.drums){
 }
 
 const cases=witnesses.filter(w=>w.types.some(cruiser)||alternatives[w.id]);
-const restricted=w=>['1-3-04','1-3-05','4-3-07'].includes(w.id)||w.catalog.startsWith('7-3:');
+const restricted=w=>['1-3-04','1-3-05','4-3-07','6-2-four-carriers'].includes(w.id)||w.catalog.startsWith('7-3:');
 test('cruiser coverage includes the flexible guides and the route-specific exceptions',()=>{
-  assert.equal(cases.filter(w=>!restricted(w)).length,72);
-  assert.equal(cases.filter(restricted).length,10);
+  assert.equal(cases.filter(w=>!restricted(w)).length,73);
+  assert.equal(cases.filter(restricted).length,12);
 });
 for(const w of cases)test(`${w.id} CA/CAV combinations respect templates, equipment and actual branch odds`,()=>{
   const guide=catalog[w.catalog],original=sample(w,w.types);
@@ -50,7 +50,8 @@ for(const w of cases)test(`${w.id} CA/CAV combinations respect templates, equipm
   const expectedBranches=branchOdds(P.optionPlanning(original,option));
   for(const shape of [w.types,...(alternatives[w.id]||[])])for(const types of combinations(shape)){
     const route=sample(w,types),label=`${w.id} [${types}]`;
-    const excluded=restricted(w)&&types.some((t,i)=>t!==w.types[i]);
+    const tender=w.id==='7-3-cruiser-tender';
+    const excluded=tender?!types.includes(5)||!types.includes(6):restricted(w)&&types.some((t,i)=>t!==w.types[i]);
     const equipped=route.ships.filter(s=>s.drumEquipped).length===w.drums;
     assert.equal(guideHull(option,route.ships),!excluded,`${label} template`);
     if(w.drums){
@@ -61,7 +62,10 @@ for(const w of cases)test(`${w.id} CA/CAV combinations respect templates, equipm
     }
     assert.equal(P.fleetRequirementAssessment(route,option).eligible,!excluded&&equipped,`${label} eligibility`);
     const plan=P.optionPlanning(route,option);
-    if(excluded){
+    if(tender&&!types.includes(6)){
+      // Two CAs still take this path but do not fill the aviation cruiser role.
+      assert.equal(plan.chance.probability,1,label);
+    }else if(excluded){
       assert(plan.chance.max<w.probability,`${label} must lose arrival probability`);
     }else if(!equipped){
       assert.equal(plan.chance.max,0,`${label} short of drums`);

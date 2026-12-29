@@ -245,4 +245,5 @@ if(require.main===module){
   try{run(parseArgs(process.argv.slice(2))).catch(error=>{console.error(error.message);process.exitCode=1;});}
   catch(error){console.error(error.message);process.exitCode=1;}
 }
-module.exports={parseArgs,uniqueTarget,ensureIdle,ensureReport,run,classifySnapshot,isSnapshotAllowed,sameIdentity};
+module.exports={parseArgs,uniqueTarget,ensureIdle,ensureReport,run,classifySnapshot,isSnapshotAllowed,sameIdentity,
+  listTargets,mainTarget,connect};

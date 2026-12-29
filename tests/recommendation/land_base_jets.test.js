@@ -31,6 +31,21 @@ test('automatic fitting compares mixed and conventional strikes without granting
   assert(held.length&&held.every(bases=>bases[0].slots.every(s=>![199,200,561].includes(s.itemId))));
   assert.deepEqual(store,before);
 });
+test('template jets check both waves and cannot use Ho229 alone as a radius exemption',()=>{
+  const {store,input}=setup();
+  const alternatives=()=>land.aircraftAlternatives(store,{...input,useTemplates:true});
+  const uses=id=>bases=>bases[0].slots.some(s=>s.itemId===id);
+  const fits=alternatives();
+  assert(fits.some(b=>uses(199)(b)&&uses(561)(b)));
+  assert(fits.every(b=>!uses(561)(b)||uses(199)(b)||uses(200)(b)));
+  assert(fits.every(bases=>land.validatePlan(store,{...input,bases}).valid));
+  input.routeNodes=['J','N'];input.bases[0].targets=['J','N'];
+  assert(alternatives().every(b=>![561,199,200].some(id=>uses(id)(b))));
+  input.area='6-5';input.routeNodes=['M'];input.bases[0].targets=['M','M'];
+  store.info.equips[311]={api_id:311,api_slotitem_id:311,api_level:0,api_alv:0};
+  store.const.$equips[311]={api_id:311,api_type:[0,0,49],api_distance:8,api_saku:8,api_tyku:1};
+  assert(alternatives().some(b=>uses(561)(b)&&uses(311)(b)));
+});
 test('a scout extends Ho229 when the target has no range exemption',()=>{
   const {store,input}=setup();
   input.area='6-5';input.routeNodes=['M'];input.bases[0].targets=['M','M'];
@@ -56,9 +71,13 @@ test('changing steel invalidates the base proposal cache in the same live store'
   const {store,input}=setup();
   let reads=0;
   const cached=createLandBaseProposalCache(()=>({reads:++reads}));
+  const {key}=require('../../src/application/workbench_combat_cache');
+  const read=()=>key({store,landBases:input.bases,report:{valid:true,scheme:{ships:[{id:1}]},route:{area:input.area}},option:{nodes:['N']}});
+  const original=read();assert(original);
   assert.equal(cached(store,input).reads,1);
   assert.equal(cached(store,input).reads,1);
   store.info.resources.steel=0;
+  assert.notEqual(read(),original);
   assert.equal(cached(store,input).reads,2);
   assert.equal(land.nodesFor('6-4',['N'],store)[0].jetAssault,false);
 });

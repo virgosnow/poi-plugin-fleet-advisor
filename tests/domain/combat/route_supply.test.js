@@ -56,6 +56,10 @@ test('7-4 E uses the observed fuel reference only in combat and only without an 
 test('strong whirlpools average separately capped outcomes and ammunition losses persist',()=>{
   const f=fixture(),t=createSupplyTracker(f.store,f.scheme);t.advance(node('5-5','L'),'5-5');
   assert(Math.abs(t.snapshot().fuel-.54)<1e-9);assert.equal(t.estimates[0].strongChance,.1);
+  for(const [ids,remaining] of [[[],.6],[['L'],0]]){
+    const sim=createSupplyTracker(f.store,f.scheme,{combat:true,strongAt:new Set(ids)});
+    sim.advance(node('5-5','L'),'5-5');assert.equal(sim.fuelByShip()[0],remaining);
+  }
   const ammo=createSupplyTracker(f.store,f.scheme);ammo.advance({kind:'battle'},'6-2');ammo.advance(node('6-2','D'),'6-2');
   assert(Math.abs(ammo.snapshot().ammo-.65)<1e-9);assert.equal(ammo.snapshot().fuel,.8);
   ammo.advance({kind:'battle'},'6-2');assert(Math.abs(ammo.snapshot().ammo-.45)<1e-9);

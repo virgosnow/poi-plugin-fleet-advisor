@@ -5336,6 +5336,23 @@
           "summary": "单轻母四驱逐控制编成成本，前提是能处理 Boss 硬目标。",
           "priority": "备用",
           "key": "guide:3-1-06"
+        },
+        {
+          "id": "3-1-four-carriers",
+          "name": "四空母强袭流",
+          "nodes": ["C","D","F","G"],
+          "paths": [["C","D","F","G"]],
+          "pathLabel": "C→D→F→G",
+          "templates": [[[11,18],[11,18],[11,18],[11,18],[3],[4]]],
+          "fleetRequirement": {"all": [
+            {"shipCount":{"exact":6}},
+            {"count":{"stypes":[11,18],"exact":4}},
+            {"count":{"stypes":[3],"exact":1}},
+            {"count":{"stypes":[4],"exact":1}}
+          ]},
+          "summary": "四艘正航或装母配轻巡、雷巡。经 D 点多打一战，用开幕航空和先制雷击压制道中。",
+          "priority": "备用",
+          "key": "guide:3-1-four-carriers"
         }
       ]
     },
@@ -5926,6 +5943,24 @@
           "summary": "水母队绕开 G，改走强燃料漩涡 F；先验证水母航空与夜战，不凭舰种断言省油。",
           "priority": "备用",
           "key": "guide:3-3-05"
+        },
+        {
+          "id": "3-3-three-carriers",
+          "name": "三空母巡洋流",
+          "nodes": ["A","C","E","G","M"],
+          "paths": [["A","C","E","G","M"]],
+          "pathLabel": "A→C→E→G→M",
+          "templates": [[[11,18],[11,18],[11,18],[3],[4],[5,6]]],
+          "fleetRequirement": {"all": [
+            {"shipCount":{"exact":6}},
+            {"count":{"stypes":[11,18],"exact":3}},
+            {"count":{"stypes":[3],"exact":1}},
+            {"count":{"stypes":[4],"exact":1}},
+            {"count":{"stypes":[5,6],"exact":1}}
+          ]},
+          "summary": "三艘正航或装母配轻巡、雷巡和重巡级。经 C 点漩涡和 E 点战斗，保留三艘空母以固定 G 到 M。",
+          "priority": "备用",
+          "key": "guide:3-3-three-carriers"
         }
       ]
     },
@@ -6749,6 +6784,24 @@
           "summary": "三正空换强航空；H 空优常态 332 / 最终 381、Boss 弹药补正参考 0.8。对地装只服务 H，不能挤光 K 的水面输出。",
           "priority": "备用",
           "key": "guide:3-5-05"
+        },
+        {
+          "id": "3-5-torpedo-tender",
+          "name": "雷巡水母流",
+          "nodes": ["B","C","F","G","K"],
+          "paths": [["B","C","F","G","K"]],
+          "pathLabel": "B→C→F→G→K",
+          "templates": [[[4],[16],[3],[3],[2],[2]]],
+          "fleetRequirement": {"all": [
+            {"shipCount":{"exact":6}},
+            {"count":{"stypes":[4],"exact":1}},
+            {"count":{"stypes":[16],"exact":1}},
+            {"count":{"stypes":[3],"exact":2}},
+            {"count":{"stypes":[2],"exact":2}}
+          ]},
+          "summary": "雷巡固定从 B 出发，水母配双轻巡、双驱逐经 C 转入下路。G 点按系数四核对索敌。",
+          "priority": "备用",
+          "key": "guide:3-5-torpedo-tender"
         }
       ]
     },
@@ -12940,7 +12993,10 @@
               }
             ]
           },
-          "summary": "重巡级替换第三艘驱逐，补充炮击和夜战火力。",
+          "summary": "双空母搭配重巡级、轻巡与两驱逐。另比较双空母强袭配装，保留舰载攻击机与巡洋舰的炮雷火力。",
+          "loadoutPresets": [
+            "carrier-strike"
+          ],
           "priority": "优先",
           "strategy": {
             "minimumSpeed": "fast",
@@ -14865,6 +14921,23 @@
           "summary": "双正空强制经 F，不受 E 的窗口约束；航空参考 252、Boss 弹药补正参考 0.8。",
           "priority": "备用",
           "key": "guide:6-2-05"
+        },
+        {
+          "id": "6-2-four-carriers",
+          "name": "四空母水母流",
+          "nodes": ["C","D","F","I","K"],
+          "paths": [["C","D","F","I","K"]],
+          "pathLabel": "C→D→F→I→K",
+          "templates": [[[11,18],[11,18],[11,18],[11,18],[16],[6]]],
+          "fleetRequirement": {"all": [
+            {"shipCount":{"exact":6}},
+            {"count":{"stypes":[11,18],"exact":4}},
+            {"count":{"stypes":[16],"exact":1}},
+            {"count":{"stypes":[6],"exact":1}}
+          ]},
+          "summary": "航巡和水母共同固定起点，四艘正航或装母负责开幕航空。经过 D 点弹药漩涡和 F 点战斗，I 点按系数三核对索敌。",
+          "priority": "备用",
+          "key": "guide:6-2-four-carriers"
         }
       ]
     },
@@ -16888,6 +16961,22 @@
           "summary": "轻巡、雷巡或练巡配一驱逐和三海防，兼顾清理水面舰与反潜。",
           "priority": "备用",
           "key": "guide:7-2-04"
+        },
+        {
+          "id": "7-2-dual-light",
+          "name": "双轻母海防流",
+          "nodes": ["C","E","G"],
+          "paths": [["C","E","G"]],
+          "pathLabel": "C→E→G",
+          "templates": [[[7],[7],[1],[1],[1]]],
+          "fleetRequirement": {"all": [
+            {"shipCount":{"exact":5}},
+            {"count":{"stypes":[7],"exact":2}},
+            {"count":{"stypes":[1],"exact":3}}
+          ]},
+          "summary": "双轻母配三海防，以五舰固定经 C、E 到 G。海防舰负责反潜，轻母补充对水面舰火力。",
+          "priority": "备用",
+          "key": "guide:7-2-dual-light"
         }
       ]
     },
@@ -17318,6 +17407,24 @@
             "requireFixedArrival": true
           },
           "key": "guide:7-2-10"
+        },
+        {
+          "id": "7-2-three-carriers",
+          "name": "三空母双雷巡流",
+          "nodes": ["A","B","C","D","I","M"],
+          "paths": [["A","B","C","D","I","M"]],
+          "pathLabel": "A→B→C→D→I→M",
+          "templates": [[[11,18],[11,18],[11,18],[4],[4],[3]]],
+          "fleetRequirement": {"all": [
+            {"shipCount":{"exact":6}},
+            {"count":{"stypes":[11,18],"exact":3}},
+            {"count":{"stypes":[4],"exact":2}},
+            {"count":{"stypes":[3],"exact":1}}
+          ]},
+          "summary": "高速统一，三艘正航或装母配双雷巡和轻巡。经过 A 点漩涡，D 点检查航速，I 点按系数四核对索敌。",
+          "priority": "备用",
+          "strategy": {"minimumSpeed":"fast","requireFixedArrival":true},
+          "key": "guide:7-2-three-carriers"
         }
       ]
     },
@@ -17922,6 +18029,25 @@
             "requireFixedArrival": true
           },
           "key": "guide:7-3-09"
+        },
+        {
+          "id": "7-3-cruiser-tender",
+          "name": "航巡水母绕行流",
+          "nodes": ["A","C","D","G","I","L","M","P"],
+          "paths": [["A","C","D","G","I","L","M","P"]],
+          "pathLabel": "A→C→D→G→I→L→M→P",
+          "templates": [[[6],[16],[5],[2],[2],[2]]],
+          "fleetRequirement": {"all": [
+            {"shipCount":{"exact":6}},
+            {"count":{"stypes":[6],"exact":1}},
+            {"count":{"stypes":[16],"exact":1}},
+            {"count":{"stypes":[5],"exact":1}},
+            {"count":{"stypes":[2],"exact":3}}
+          ]},
+          "summary": "高速统一，航巡、水母、重巡配三驱逐，经 G、I 和 L 点燃料漩涡。神风与羽黑或足柄同队时会改道。",
+          "priority": "备用",
+          "strategy": {"minimumSpeed":"fast","requireFixedArrival":true},
+          "key": "guide:7-3-cruiser-tender"
         }
       ]
     },
@@ -18694,6 +18820,24 @@
           "summary": "轻巡三驱逐减少绝对补给，也减少攻击次数和耐久冗余，不作为普遍首选。",
           "priority": "备用",
           "key": "guide:7-5-05"
+        },
+        {
+          "id": "7-5-three-carriers",
+          "name": "三空母航战流",
+          "nodes": ["A","B","C","D","E","F","G","H","K"],
+          "paths": [["A","B","C","D","E","F","G","H","K"]],
+          "pathLabel": "A→B→C→D→E→F→G→H→K",
+          "templates": [[[11,18],[11,18],[11,18],[10],[2],[3]]],
+          "fleetRequirement": {"all": [
+            {"shipCount":{"exact":6}},
+            {"count":{"stypes":[11,18],"exact":3}},
+            {"count":{"stypes":[10],"exact":1}},
+            {"count":{"stypes":[2],"exact":1}},
+            {"count":{"stypes":[3],"exact":1}}
+          ]},
+          "summary": "三艘正航或装母配航战、驱逐和轻巡，绕行 C、E 两战。F 点选 G，H 点选 K。",
+          "priority": "备用",
+          "key": "guide:7-5-three-carriers"
         }
       ]
     },

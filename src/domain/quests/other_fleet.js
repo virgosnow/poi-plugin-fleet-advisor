@@ -82,6 +82,16 @@ function importedFleet(reference,state,selectedFleet=1){
     if(reference.id===149){p.groups=[{selector:{familyIds:[9,10,11,32,33]},min:4}];p.size={min:4,max:4};}
     if(reference.id===181){p.positions[0]={...p.positions[0],selector:{masterIds:[504,509]}};
       p.positions[1]={...p.positions[1],selector:{masterIds:[503,508]}};}
+    // A83 keeps 長波 as flagship and 朝霜 as an escort option after 改二補.
+    if(reference.id===188){
+      p.positions[0]={...p.positions[0],selector:{masterIds:[543,743]}};
+      p.groups[0]={...p.groups[0],selector:{masterIds:[345,359,344,744]}};
+    }
+    // A86 accepts 浦風丁改 and 谷風丁改 independently. A90 requires both.
+    if(reference.id===191){
+      p.groups[0]={...p.groups[0],selector:{masterIds:[317,556]}};
+      p.groups[1]={...p.groups[1],selector:{masterIds:[313,559]}};
+    }
     if(reference.id===190){p.groups=p.groups.slice(0,3);p.size={min:3,max:4};}
     if(reference.id===174)p.positions[0]={...p.positions[0],selector:{typeIds:[3,4,21]}};
     const exact={114:4,119:6,120:4,131:4,132:4,133:4,135:6,136:4,150:4,151:4,155:4,172:4,173:5,188:2,196:2,197:4,198:4};

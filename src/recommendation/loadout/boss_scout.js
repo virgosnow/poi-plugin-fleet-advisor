@@ -3,7 +3,7 @@ const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const plans=require('../../domain/routes/route_plans');
 const {routeAirReference}=require('../../domain/routes/route_air');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
-const {assessVictorySeeds}=require('../../application/combat_assessment');
+const {runAssessmentBatch}=require('../assessment_groups');
 const {outcomes,preservesRouting}=require('../../application/joint_fitting_comparison');
 
 function passesScoutGates(route,paths){
@@ -112,17 +112,18 @@ function* scoutAlternatives(store,scheme,inventory,heldSlots,onlyShipId){
 
 // A small AP-shell advantage can disappear in a single 32/64-sortie UI batch.
 // Compare complete victories per departure over matched independent batches.
-function compareBossScout({store,base,option,inventory,heldSlots=[],landBases,makeTrial,assess}){
+function* compareBossScoutSteps({store,base,option,inventory,heldSlots=[],landBases,makeTrial}){
   const destination=scoutComparisonBoss(base,option);
   if(!destination)return base;
   const seeds=Array.from({length:16},(_,batch)=>Math.imul(batch,0x9e3779b1)>>>0);
-  function reading(row){
+  function job(row){
     const report={valid:true,route:row.route,scheme:row.scheme,metrics:{airPower:row.route.airControl?.fleetAirPower}};
+    return {kind:'assessment',args:{area:row.route.area},input:{report,option,landBases,samples:64,timeBudgetMs:1200},items:seeds};
+  }
+  function reading(readings){
+    if(readings?.length!==seeds.length)return null;
     let score=0,arrivals=0,key;
-    const input={store,report,option,landBases,samples:64,timeBudgetMs:1200};
-    const readings=assess?null:assessVictorySeeds(input,seeds,{comparison:true});
-    for(const [batch,seed] of seeds.entries()){
-      const ref=assess?assess({...input,seed}):readings[batch];
+    for(const [batch,ref] of readings.entries()){
       const value=outcomes(ref);
       if(!value||ref.diagnostics.branchUncertain||ref.diagnostics.journeys.samples!==64||
         ref.diagnostics.target.id!==destination||batch&&value.key!==key)return null;
@@ -132,14 +133,21 @@ function compareBossScout({store,base,option,inventory,heldSlots=[],landBases,ma
   }
   let best=base,reference;
   for(;;){
-    const previous=best;
+    const previous=best,trials=[];
     for(const scheme of scoutAlternatives(store,previous.scheme,inventory,heldSlots)){
       const trial=makeTrial(scheme);
       if(!trial||!preservesRouting(previous,trial,option,landBases)||
         !passesScoutGates(trial.route,plans.fleetPaths(trial.route,option)))continue;
-      reference??=reading(previous);
-      if(!reference)return previous;
-      const current=reading(trial);
+      trials.push(trial);
+    }
+    if(!trials.length)return best;
+    const items=(reference?trials:[previous,...trials]).map(job);
+    const results=yield {kind:'assessment',grouped:true,args:items[0].args,items};
+    let index=0;
+    reference??=reading(results[index++]);
+    if(!reference)return previous;
+    for(const trial of trials){
+      const current=reading(results[index++]);
       if(current&&current.key===reference.key&&current.score>reference.score&&current.arrivals>=reference.arrivals){
         best=trial;reference=current;
       }
@@ -148,4 +156,14 @@ function compareBossScout({store,base,option,inventory,heldSlots=[],landBases,ma
     if(best===previous)return best;
   }
 }
-module.exports={compareBossScout,scoutAlternatives,nightScoutSlotGroups};
+function compareBossScout(args){
+  const steps=compareBossScoutSteps(args);
+  let step=steps.next();
+  while(!step.done){
+    const results=args.assess?step.value.items.map(job=>job.items.map(seed=>
+      args.assess({store:args.store,...job.input,seed}))):runAssessmentBatch(args.store,step.value);
+    step=steps.next(results);
+  }
+  return step.value;
+}
+module.exports={compareBossScout,compareBossScoutSteps,scoutAlternatives,nightScoutSlotGroups};

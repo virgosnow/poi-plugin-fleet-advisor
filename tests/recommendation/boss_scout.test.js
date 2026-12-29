@@ -59,6 +59,23 @@ test('5-3 compares the unlocked ordinary scout against a legal improved AP shell
   assert(new Set(seeds(true)).size>1);assert.deepEqual(seeds(true),seeds(false));
   assert(seen.every(row=>row.slots[3]===14));
 });
+test('scout batches use matching seeds and require a complete comparison before replacing a slot',t=>{
+  const {args}=scenario(t);
+  const {compareBossScoutSteps}=require('../../src/recommendation/loadout/boss_scout');
+  for(const missing of [true,false]){
+    const steps=compareBossScoutSteps(args),batch=steps.next().value;
+    assert.equal(batch.kind,'assessment');
+    assert.equal(batch.grouped,true);
+    assert.equal(batch.items.length,2);
+    assert.equal(batch.items[0].items.length,16);
+    assert.deepEqual(batch.items[0].items,batch.items[1].items);
+    const result=batch.items.map(job=>job.items.map(seed=>args.assess({...job.input,seed})));
+    if(missing)result[1].pop();
+    const end=steps.next(result);
+    assert(end.done);
+    assert.equal(end.value.scheme.ships[0].slots[2],missing?13:16);
+  }
+});
 test('5-3 retains the scout on a tie, failed preview, locked slot or missing evidence',t=>{
   const {args,seen}=scenario(t);
   assert.equal(compareBossScout({...args,heldSlots:[{id:1,keep:{2:true}}]}),args.base);

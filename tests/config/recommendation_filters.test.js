@@ -191,19 +191,19 @@ test('all stages retain every curated route regardless of progress or old route 
     P.recommendedOptions(area,'boss',phase,{maxRoutes},store).filter(row=>!row.fallback).reduce((groups,row)=>
       groups.set(row.phase,(groups.get(row.phase)||0)+1),new Map()));
   const store={info:{maps:{73:{api_gauge_num:2},56:{api_gauge_num:3}}}};
-  assert.deepEqual(counts('7-3',store),{gauge1:3,gauge2:4});
-  assert.deepEqual(counts('7-3',store,3),{gauge1:3,gauge2:4});
-  assert.deepEqual(counts('7-3',store,1),{gauge1:3,gauge2:4});
+  assert.deepEqual(counts('7-3',store),{gauge1:3,gauge2:5});
+  assert.deepEqual(counts('7-3',store,3),{gauge1:3,gauge2:5});
+  assert.deepEqual(counts('7-3',store,1),{gauge1:3,gauge2:5});
   assert.deepEqual(counts('5-6',store),{gauge1:3,gauge2:4,gauge3:8});
   assert.deepEqual(counts('5-6',store,1),{gauge1:3,gauge2:4,gauge3:8});
   store.info.maps[56].api_gauge_num=2;
   assert.deepEqual(counts('5-6',store),{gauge1:3,gauge2:4,gauge3:8});
   store.info.maps[75]={api_gauge_num:2};
-  assert.deepEqual(counts('7-5',store),{gauge1:5,gauge2:5,gauge3:5});
-  assert.deepEqual(counts('7-3',store,3,'gauge2'),{gauge2:4},'explicit phase still selects only that stage');
+  assert.deepEqual(counts('7-5',store),{gauge1:6,gauge2:5,gauge3:5});
+  assert.deepEqual(counts('7-3',store,3,'gauge2'),{gauge2:5},'explicit phase still selects only that stage');
   for(const value of [undefined,null,0,9,1.5]){
     store.info.maps[73].api_gauge_num=value;
-    assert.deepEqual(counts('7-3',store),{gauge1:3,gauge2:4},'unknown progress must not hide stages');
+    assert.deepEqual(counts('7-3',store),{gauge1:3,gauge2:5},'unknown progress must not hide stages');
   }
   store.info.maps[73].api_gauge_num=2;
   assert.deepEqual(W.mapOverview('7-3','boss',undefined,{maxRoutes:3},store).options,
@@ -220,8 +220,8 @@ test('snapshot worker searches only the observed phase while the UI retains the 
     const catalog=P.recommendedOptions('7-2','boss','gauge2');
     assert.deepEqual(result.routeResults.map(r=>[r.phase,r.groupKey||r.key]),
       P.groupOptions(catalog).map(([r])=>[r.phase,r.groupKey||r.key]));
-    assert.equal(catalog.filter(r=>!r.fallback).length,4);
-    assert.equal(result.routeResults.filter(r=>r.phase==='gauge2'&&!r.fallback).length,3);
+    assert.equal(catalog.filter(r=>!r.fallback).length,5);
+    assert.equal(result.routeResults.filter(r=>r.phase==='gauge2'&&!r.fallback).length,4);
     assert.equal(result.routeResults.filter(r=>r.phase==='gauge2'&&r.fallback).length,1);
     assert.equal(result.routeResults.filter(r=>r.phase==='gauge1').length,0);
     assert.deepEqual(require('../../src/ui/workbench/workbench_model').mapOverview('7-2','boss',undefined,undefined,store).profile.targetNodes,['M']);

@@ -1,4 +1,5 @@
 'use strict';
+const {measureProbe}=require('./route_probe');
 const progress=require('./boss_progress');
 const {isDeepStrictEqual}=require('node:util');
 const plans=require('../domain/routes/route_plans');
@@ -88,9 +89,8 @@ function* chooseMembers(store,group,viable,executable,args,goal,escortPilot){
   }
   if(inputs.length<2)return [first];
   const seeds=[4026727,0x9e3779b1];
-  const items=inputs.flatMap((_,i)=>seeds.map(seed=>[i,seed]));
-  const results=yield {kind:'boss-pilot',args:{area:args.area,phase:args.phase},inputs,items};
-  if(results.length!==items.length||results.some(r=>!r))return [first];
+  const results=yield* measureProbe(store,'boss-pilot',{area:args.area,phase:args.phase},inputs,seeds);
+  if(results.length!==inputs.length*seeds.length||results.some(r=>!r))return [first];
   const scores=inputs.map(({option,report},index)=>{
     const batch=results.slice(index*seeds.length,(index+1)*seeds.length);
     return {option,wins:batch.reduce((sum,r)=>sum+r.wins,0),arrivals:batch.reduce((sum,r)=>sum+r.arrivals,0),

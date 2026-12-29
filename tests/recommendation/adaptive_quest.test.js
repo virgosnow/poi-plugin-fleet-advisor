@@ -35,14 +35,16 @@ function run(generator,simulate,observe){
 const surface=()=>candidate('2-3',[3,18,18,2,1,1]);
 const submarines=()=>candidate('2-3',[13,13,13,13,13,13,13],7);
 
-test('S and A use weighted wins per departure, not a representative path, arrival count or win rate after arrival',()=>{
+test('tasks use weighted wins per departure while ordinary S balances arrival with S on arrival',()=>{
   const option=fallback('2-3'),rows=[surface(),submarines()],before=structuredClone({option,rows});
   const simulate=assess((scheme,path)=>scheme.ships[0].id===1?
     {visits:61,sVictories:path==='BEFJN'?36:5,aOrBetter:39}:{visits:45,sVictories:30,aOrBetter:45});
   const s=run(choice(option,rows,objective('2-3')),simulate);
   assert.equal(s.compared,true);assert.equal(s.row,rows[1]);
   const regular=run(choice(option,rows,victory.objective([],'2-3',null,'N')),simulate);
-  assert.equal(regular.row,rows[1]);assert.equal(regular.compared,true);
+  // Ordinary surface scores about (93% + 31%)/2 versus (54% + 67%)/2
+  // for submarines. The task above still rewards total wins per departure.
+  assert.equal(regular.row,rows[0]);assert.equal(regular.compared,true);
   assert(s.option.adaptivePlan.paths.every(path=>path[0]==='C'));
   assert.equal(s.option.paths,option.paths);assert.equal(s.option.key,option.key);
   const goal=objective('2-3','A'),a=run(choice(option,rows,goal),simulate);

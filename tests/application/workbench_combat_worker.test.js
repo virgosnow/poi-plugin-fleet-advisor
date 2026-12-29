@@ -81,6 +81,46 @@ test('ordinary hit and depth-charge projections reproduce the serial forecast in
   }finally{await worker.dispose();}
 });
 
+test('background support yields to a new foreground request and resumes only unfinished routes',async()=>{
+  const {EventEmitter}=require('node:events');
+  const service=Object.create(FleetAdvisorService.prototype);
+  const store=require('../helpers/workbench_fixture')(),calls=[],delivered=[];
+  const runner=service.recommendations=new RecommendationWorker({createWorker:(_file,{workerData:{method,args}})=>{
+    const child=new EventEmitter();
+    child.terminate=async()=>{};
+    calls.push(args.rows?.map(row=>row.id)||method);
+    child.start=()=>{
+      if(calls.length===1)child.emit('message',{progress:{stage:'dispatch',index:0,result:{id:1}}});
+      else child.emit('message',{ok:true,result:args.rows||'foreground'});
+    };
+    return child;
+  }});
+  try{
+    const task=service.selectWorkbenchLandBaseBatch(store,[{id:1},{id:2},{id:3}],()=>true,
+      (index,row)=>delivered.push([index,row.id]));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(await runner.run('assessWorkbenchCombat',{},{}),'foreground');
+    await task;
+    assert.deepEqual(calls,[[1,2,3],'assessWorkbenchCombat',[2,3]]);
+    assert.deepEqual(delivered,[[0,1],[1,2],[2,3]]);
+  }finally{await runner.dispose();}
+});
+
+test('remaining support never replays stale progress or restarts an explicitly cancelled batch',async()=>{
+  const service=Object.create(FleetAdvisorService.prototype),delivered=[];
+  let current=true,starts=0;
+  service.runWorkbenchCombat=async(_method,_input,_active,progress)=>{
+    starts++;
+    progress({stage:'dispatch',index:0,result:{id:1}});
+    current=false;
+    progress({stage:'dispatch',index:1,result:{id:2}});
+    throw Object.assign(Error('cancelled'),{code:'RECOMMENDATION_CANCELLED'});
+  };
+  await assert.rejects(service.selectWorkbenchLandBaseBatch({},[{},{}],()=>current,
+    (_index,result)=>delivered.push(result.id)),{code:'RECOMMENDATION_CANCELLED'});
+  assert.deepEqual(delivered,[1]);assert.equal(starts,1);
+});
+
 test('a new request reaps a superseded active forecast before starting',async()=>{
   const {EventEmitter}=require('node:events');let current=true,starts=0,terminations=0;
   const worker=new RecommendationWorker({createWorker:()=>{

@@ -102,13 +102,13 @@ test('a newly selected stage prompts for explicit completion instead of claiming
   assert.equal(v.props.className,'paa-balance-pending');assert.equal(v.children[0].children[1].children[0],'一键补全后计算');
 });
 
-test('route details show the simulation count once and retreat risk per departure',()=>{
+test('route details show the simulation count once and arrival per departure',()=>{
   const v=render.renderDetails(h,{diagnostics:{journeys:{samples:32,completed:0,stoppedBeforeTarget:32},nodes:[]}});
-  assert.equal(text(v.children[0]),'模拟结果32 次道中大破撤退率100.0%');
+  assert.equal(text(v.children[0]),'模拟结果32 次目标点抵达率0.0%综合资源消耗—');
 });
 test('transport stops and terminal escort damage are distinct per-departure outcomes',()=>{
   const v=render.renderDetails(h,{diagnostics:{journeys:{samples:100,completed:81,stoppedBeforeTarget:19,terminalExit:'D',escortArrivals:6},nodes:[]}});
-  assert.match(text(v.children[0]),/道中大破撤退率19\.0%.*D→N 仅僚舰大破仍抵达6\.0%/);
+  assert.match(text(v.children[0]),/目标点抵达率81\.0%.*D→N 仅僚舰大破仍抵达6\.0%/);
 });
 test('route details show each damaged ship and its own scenario fraction',()=>{
   const diagnostics={journeys:{samples:32,stoppedBeforeTarget:10},representativePath:['A','C'],branches:[{}],
@@ -128,7 +128,7 @@ test('target summary aligns values, labels night combat and removes explanatory 
     representativePath:['A','C'],supplyEstimates:[{strongChance:.1,assumedBaseRate:true}],nodes:[]}});
   const summary=v.children[0],rows=summary.children.filter(n=>n?.props?.className==='paa-balance-summary-row');
   assert.deepEqual(rows.map(row=>row.children.map(text)),[
-    ['道中大破撤退率','0.0%'],['抵达目标点后 S 胜率（含夜战）','100.0%'],['目标点敌方旗舰平均损伤','40.0%']]);
+    ['目标点抵达率','100.0%'],['抵达目标点后 S 胜率（含夜战）','100.0%'],['综合资源消耗','—']]);
   assert(!summary.children.some(node=>node?.type==='p'),'supplementary notes are omitted');
   const styles=require('../../src/ui/workbench/workbench_styles');
   assert.match(styles,/\.paa-balance-summary-row\{display:grid;grid-template-columns:minmax\(0,1fr\) max-content/);
@@ -143,11 +143,38 @@ test('target summary aligns values, labels night combat and removes explanatory 
   assert.match(styles,/\.paa-balance-summary-row>span::before\{[^}]*content:""[^}]*border-radius:50%/);
 });
 
-test('flagship average damage uses one decimal place',()=>{
-  for(const [damage,expected] of [[0,'0.0%'],[.437,'43.7%'],[1,'100.0%']]){
-    const view=render.renderDetails(h,{diagnostics:{target:{visits:1,flagshipDamage:damage}}});
-    assert.match(text(view.children[0]),new RegExp(`目标点敌方旗舰平均损伤${expected.replace('.','\\.')}`));
-  }
+test('route diversions affect arrival alone and a zero resource bill stays visible',()=>{
+  const diagnostics={journeys:{samples:64,completed:48},target:{visits:48,sVictories:12},
+    cost:{fuel:0,ammo:0,repairFuel:0,steel:0,buckets:0}};
+  const summary=render.renderDetails(h,{diagnostics},false,{routeProbability:.5}).children[0];
+  assert.equal(text(summary),'模拟结果64 次目标点抵达率37.5%抵达目标点后 S 胜率25.0%综合资源消耗0（极低）');
+});
+
+test('resource labels follow the rounded total across all five bands and locales',()=>{
+  const i18n=require('../../src/shared/i18n'),original=i18n.getLocale();
+  const display=total=>{
+    const diagnostics={journeys:{samples:32,completed:32},cost:{fuel:total*32,ammo:0,repairFuel:0,steel:0,buckets:0}};
+    return text(render.renderDetails(h,{diagnostics}).children[0]);
+  };
+  try{
+    i18n.setLocale('zh-CN');
+    for(const [cost,label] of [[249.49,'极低'],[249.5,'较低'],[499,'较低'],[500,'平衡'],
+      [899,'平衡'],[900,'较高'],[1499,'较高'],[1500,'极高']])
+      assert(display(cost).endsWith(`${Math.round(cost)}（${label}）`));
+    i18n.setLocale('ja-JP');assert(display(900).endsWith('900（多め）'));
+    i18n.setLocale('zh-TW');assert(display(900).endsWith('900（較高）'));
+  }finally{i18n.setLocale(original);}
+});
+
+test('weight adaptive branches before dividing S by visits or rounding cost, ignoring the representative branch',()=>{
+  const branch=(samples,weight,visits,sVictories,fuel)=>({journeys:{samples},weight,probability:weight*.8,
+    target:{visits,sVictories},cost:{fuel,ammo:0,repairFuel:0,steel:0,buckets:0}});
+  const branches=[branch(32,.25,32,32,3200),branch(64,.75,32,0,12848)];
+  const diagnostics={...branches[1],branches};
+  const display=()=>text(render.renderDetails(h,{diagnostics},false,{routeProbability:.8}).children[0]);
+  assert.equal(display(),'模拟结果96 次目标点抵达率50.0%抵达目标点后 S 胜率40.0%综合资源消耗176（极低）');
+  delete branches[0].cost;
+  assert.match(display(),/综合资源消耗—$/);
 });
 
 test('forecast clipping leaves paint room for glyphs without shifting the text columns',()=>{
@@ -166,11 +193,12 @@ test('forecast clipping leaves paint room for glyphs without shifting the text c
 
 test('target rates use arrivals and display plain percentages without count tooltips',()=>{
   const diagnostics={journeys:{samples:1024,stoppedBeforeTarget:541},
+    cost:{fuel:102400,ammo:102400,repairFuel:51200,steel:47104,buckets:1024},
     target:{id:'M',visits:483,sVictories:40,flagshipSunk:148,includeNight:true}};
   const v=render.renderDetails(h,{diagnostics});
   const rows=v.children[0].children.filter(n=>n?.props?.className==='paa-balance-summary-row');
-  assert.deepEqual(rows.map(text),['道中大破撤退率52.8%','抵达目标点后 S 胜率（含夜战）8.3%','抵达目标点后敌旗舰击沉率30.6%']);
-  assert.deepEqual(rows.map(row=>row.children[1].children[0]),['52.8%','8.3%','30.6%']);
+  assert.deepEqual(rows.map(text),['目标点抵达率47.2%','抵达目标点后 S 胜率（含夜战）8.3%','综合资源消耗500（平衡）']);
+  assert.deepEqual(rows.map(row=>row.children[1].children[0]),['47.2%','8.3%','500（平衡）']);
   assert.doesNotMatch(JSON.stringify(rows),/data-tooltip|"title"/);
   assert.doesNotMatch(text(v),/\d+ \/ \d+/);
 });
@@ -183,10 +211,10 @@ test('A-or-better uses all departures, and stays hidden with uncertain branches'
 });
 
 test('rare events never round to impossible or certain and invalid counts have no rate',()=>{
-  const v=render.renderDetails(h,{diagnostics:{journeys:{samples:4096,stoppedBeforeTarget:0},
-    target:{visits:4096,sVictories:1,flagshipSunk:4095},nodes:[{id:'A',visits:12,severe:13}]}});
+  const v=render.renderDetails(h,{diagnostics:{journeys:{samples:4096,stoppedBeforeTarget:1},
+    target:{visits:4095,sVictories:1,flagshipSunk:4095},nodes:[{id:'A',visits:12,severe:13}]}});
   assert.match(text(v),/S 胜率<0\.1%/);
-  assert.match(text(v),/击沉率>99\.9%/);
+  assert.match(text(v),/抵达率>99\.9%/);
   assert.equal(text(v.children[2].children[0].children[1].children[0].children[4]),'—');
   const bad=render.renderDetails(h,{diagnostics:{journeys:{samples:0,stoppedBeforeTarget:0},target:{visits:4,sVictories:5,flagshipSunk:-1}}});
   assert.equal(text(bad.children[0]),'');
@@ -206,13 +234,13 @@ test('branch and supply explanations do not add extra summary text',()=>{
 
 test('summary labels and missing-target status are localized',()=>{
   const i18n=require('../../src/shared/i18n'),original=i18n.getLocale();
-  try{for(const [locale,heading,retreat,damage,missing] of [
-    ['zh-CN','模拟结果32 次','道中大破撤退率','目标点敌方旗舰平均损伤','未抵达目标点'],
-    ['ja-JP','シミュレーション結果32 回','道中大破撤退率','目標マス敵旗艦の平均損傷','目標マス未到達'],
-    ['zh-TW','模擬結果32 次','道中大破撤退率','目標點敵方旗艦平均損傷','未抵達目標點']]){
-    i18n.setLocale(locale);assert.equal(i18n.t('combat.enroute'),retreat);
+  try{for(const [locale,heading,arrival,cost,missing] of [
+    ['zh-CN','模拟结果32 次','目标点抵达率','综合资源消耗','未抵达目标点'],
+    ['ja-JP','シミュレーション結果32 回','目標マス到達率','総資源消費量','目標マス未到達'],
+    ['zh-TW','模擬結果32 次','目標點抵達率','綜合資源消耗','未抵達目標點']]){
+    i18n.setLocale(locale);assert.equal(i18n.t('combat.arrival'),arrival);
     const view=render.renderDetails(h,{diagnostics:{journeys:{samples:32,stoppedBeforeTarget:0}}});
     assert.equal(text(view.children[0].children[0]),heading);
-    assert.equal(i18n.t('combat.flagshipDamageLabel'),damage);assert.equal(i18n.t('combat.targetNotReached'),missing);
+    assert.equal(i18n.t('combat.resourceCost'),cost);assert.equal(i18n.t('combat.targetNotReached'),missing);
   }}finally{i18n.setLocale(original);}
 });

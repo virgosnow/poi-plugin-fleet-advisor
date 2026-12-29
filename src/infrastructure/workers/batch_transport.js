@@ -33,12 +33,18 @@ function pairedDispatchOrder(batch,groups,chunkSize){
       if(offsets.every((offset,i)=>offset===start+i*length&&batch.inputs[batch.items[offset][0]].landBases?.length)&&
         batch.items.slice(start+length,end).every((item,i)=>item[1]===batch.items[start+i%length][1])){
         order??={positions:Array.from({length:batch.items.length},(_,i)=>i),ends:new Map()};
-        const stride=Math.floor(chunkSize/width);
+        // Long reviews need several seeds per dispatch to amortize battle
+        // preparation. Balance the groups so the last one isn't a singleton.
+        // Keep short pilot series together for shared en-route samples.
+        const groupWidth=length>4?Math.ceil(width/Math.ceil(width/8)):width;
         let cursor=start;
-        for(let base=0;base<length;base+=stride){
-          const first=cursor;
-          for(const offset of offsets)for(let j=base;j<Math.min(length,base+stride);j++)order.positions[cursor++]=offset+j;
-          order.ends.set(first,cursor);
+        for(let i=0;i<width;i+=groupWidth){
+          const group=offsets.slice(i,i+groupWidth),stride=Math.floor(chunkSize/group.length);
+          for(let base=0;base<length;base+=stride){
+            const first=cursor;
+            for(const offset of group)for(let j=base;j<Math.min(length,base+stride);j++)order.positions[cursor++]=offset+j;
+            order.ends.set(first,cursor);
+          }
         }
       }
     }

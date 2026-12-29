@@ -147,7 +147,7 @@ test('Christmas fleet totals include the flagship and distinguish required forms
 
 const yearEnd=require('../../../data/quests/limited/2026-year-end.json');
 const dec27=Date.parse('2026-12-27T00:00:00+09:00');
-const winterLive=yearEnd.quests.map((q,i)=>({api_no:q.ids[0]??90000+i,api_title:q.title,
+const winterLive=yearEnd.quests.map(q=>({api_no:q.ids[0],api_title:q.title,
   api_category:({B:10,C:3,F:11})[q.category],api_state:2}));
 
 test('year-end tasks distinguish title, category and date and expose all ten reward groups',()=>{
@@ -156,18 +156,22 @@ test('year-end tasks distinguish title, category and date and expose all ten rew
   const {links}=require('../../../src/ui/components/quest_wiki_links');
   const rows=listOverviewQuests({state:{},now:dec27,questState:{known:true,tasks:winterLive}}).tasks;
   const rewards=code=>rows.find(r=>r.code===code).rewards;
+  assert.deepEqual(winterLive.map(q=>q.api_no),[361,1024,1121,1146,1147]);
+  const rewardEntries=require('../../../data/quests/limited/2026-year-end-rewards.json').quests;
   for(const [i,live] of winterLive.entries()){
     const {code}=yearEnd.quests[i],row=rows.find(q=>q.code===code);
     assert.equal(row.id,live.api_no);
+    assert.equal(rewardEntries[code].id,live.api_no);
     assert.equal(new URL(links(row).chinese).hash,'#'+code);
     assert.equal(new URL(links(row).japanese).hash,'#id-'+code);
     assert.deepEqual(row.rewards.choices.map(g=>g.length),[3,3]);
     assert(!findDefinition(live,dec27-1));
     assert(!findDefinition({...live,api_title:live.api_title+'別'},dec27));
     assert(!findDefinition({...live,api_no:0},dec27));
+    assert(!findDefinition({...live,api_no:90000+i},dec27));
+    assert(!findDefinition({...live,api_category:undefined},dec27));
     assert(!findDefinition({...live,api_category:4},dec27));
   }
-  assert(!findDefinition({...winterLive[1],api_category:undefined},dec27));
   assert(!findDefinition({...winterLive[1],api_no:361},dec27));
   assert.equal(findDefinition({...winterLive[4],api_title:winterLive[4].api_title.replace('&','&amp;')},dec27).code,'2612F3');
   const items=code=>rewards(code).choices.map(g=>g.map(i=>[i.id??i.rewardType,i.count,i.level??0]));
@@ -198,6 +202,7 @@ test('year-end escort and patrol fleets count the flagship once and keep the two
   assert.equal(match(patrol,dd.slice(0,2)),'unmet');
   assert.equal(match(patrol,[dd[1],dd[0],dd[2]]),'unmet');
   assert.equal(match(practice,de),'met');assert.equal(match(practice,[...dd,[6,'吹雪改二']]),'unmet');
+  assert.equal(match(practice,[[738,'Norge改',1],[739,'Eidsvold改',1]]),'met');
   assert.equal(match(practice,[...dd,[6,'吹雪改二'],[7,'鳳翔改',7]]),'met');
   for(const map of ['1-3','1-5','2-1','3-1']){
     const [q]=query(winterLive,map,{now:dec27}).tasks;

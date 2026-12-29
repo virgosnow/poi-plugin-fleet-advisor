@@ -44,12 +44,12 @@ test('resource value tooltips localize the per-trip and hourly breakdown',()=>{
     i18n.setLocale('ja-JP');const ja=nodes(view.overview(args)).find(n=>n.props.className==='paa-exp-income-value').props['data-tooltip'];
     assert.equal(ja,'基本報酬：+40\n報酬加算：+10\n補給消費：-15\n修理消費：-2.5');
     const jaNote=nodes(view.overview(args)).find(n=>n.props['data-tooltip']?.includes('参考条件'));
-    assert.match(jaNote.props['data-tooltip'],/全艦.*10%/);
+    assert.match(jaNote.props['data-tooltip'],/最大3隻.*中破/);
     i18n.setLocale('zh-TW');const tw=nodes(view.overview(args)).find(n=>n.props.className==='paa-exp-income-value').props['data-tooltip'];
     assert.equal(tw,'基礎收益：+40\n收益加成：+10\n補給消耗：-15\n修理消耗：-2.5');
     const twNote=nodes(view.overview({...args,income:{...args.income,repair:{status:'reference',type:2,protectedLine:false}}}))
       .find(n=>n.props['data-tooltip']?.includes('參考情境'));
-    assert.match(twNote.props['data-tooltip'],/全隊.*75%/);
+    assert.match(twNote.props['data-tooltip'],/剩餘 1 點耐久.*上限/);
   }finally{i18n.setLocale('zh-CN');}
 });
 

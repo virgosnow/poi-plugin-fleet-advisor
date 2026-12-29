@@ -78,8 +78,8 @@ module.exports=React=>{
     if(repair.status!=='reference')return t(repair.reason||'修理待确认');
     if(repair.protectedLine)return t(repair.note||'交战 II 型各项属性达到要求的 220%，已有无伤报告；实际损伤仍以游戏为准');
     if(![1,2].includes(repair.type)||typeof repair.protectedLine!=='boolean')return t(repair.note||repair.reason||'修理待确认');
-    const scenario=t(repair.type===1?'参考情景：全队各损失最大耐久的 10%；非实际损伤概率或平均值':
-      '参考情景：全队各损失最大耐久的 75%；非实际损伤概率或平均值');
+    const scenario=t(repair.type===1?'交战Ⅰ型按最多三艘降至中破估算，取维修资源最高的组合。可能无伤。':'交战Ⅱ型按各舰剩余 1 点耐久估算维修上限。可能无伤。')+
+      (repair.reportedThreshold?'\n'+t('交战 II 型各项属性达到要求的 220%，已有无伤报告；实际损伤仍以游戏为准'):'');
     if(repair.time?.status!=='reference'||!Number.isFinite(repair.time.totalSeconds))return scenario;
     const minutes=Math.ceil(repair.time.totalSeconds/60),time=t('{hours}小时{minutes}分',{hours:Math.floor(minutes/60),minutes:minutes%60});
     return scenario+'\n'+t('新增入渠时间合计：{time}（可并行；未使用高速修复）',{time});
@@ -136,10 +136,13 @@ module.exports=React=>{
           const value=!powers.length?'—':powers[0]===powers.at(-1)?String(powers[0]):powers[0]+'–'+powers.at(-1);
           const count=attacks?.length&&powers.length?h('span',{className:'paa-exp-attack-count'},' × '+attacks.length):null;
           const slots=(attacks||[]).map(a=>t('第 {slot} 格 · {name} ×{n}',{slot:a.slot,name:a.name||'—',n:a.count})+'　'+(a.powers.length?a.powers.join(' / '):t('待核对')));
-          const hit=Number.isFinite(hitPercent)?h('span',{className:'paa-exp-hit-value'},hitPercent+'%',
+          const range=forecast.ranges?.[i],display=range?.median??hitPercent;
+          const hit=Number.isFinite(display)?h('span',{className:'paa-exp-hit-value'},display+'%',
             h('span',{className:'paa-exp-hit-meter','aria-hidden':true},
-              h('span',{style:{width:hitPercent+'%'}}))):'—';
-          const detail=[name,powerNote,...slots,Number.isFinite(hitPercent)?reference:null,forecast.partialBonuses?t('部分装备加成资料不足，按已知面板和装备属性估算。'):null].filter(Boolean).join('\n');
+              h('span',{style:{width:display+'%'}}))):'—';
+          const detail=[name,powerNote,...slots,range?
+            t('南方海域已知目标 {n} 种，单纵阵命中范围 {min}%–{max}%，显示中位数。',{n:range.count,min:range.min,max:range.max}):
+            Number.isFinite(hitPercent)?reference:null,forecast.partialBonuses?t('部分装备加成资料不足，按已知面板和装备属性估算。'):null].filter(Boolean).join('\n');
           return h('div',{key:i,className:'paa-exp-income-row paa-exp-support-ship',role:'row',tabIndex:0,'data-tooltip':detail},
             h('span',{role:'rowheader'},name),h('strong',{role:'cell'},attacks?.length===0?t('0 次'):value,count),h('strong',{className:'paa-exp-support-hit',role:'cell'},hit));
         })):h('p',{className:'paa-muted'},t(note)));

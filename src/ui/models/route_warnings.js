@@ -112,7 +112,14 @@ function formatRule(detail){
  return text;
 }
 function formatBlockedRoute(detail){
- if(getLocale()==='zh-CN')return detail?.text||'';
+ if(getLocale()==='zh-CN'){
+   let text=detail?.text||'';
+   if(detail?.code==='routeBlocked')for(const rule of [detail.current,...(detail.requirements||[])]){
+     const tree=rule?.conditionTree;
+     if(tree?.text)text=text.replace(tree.text,()=>describeCondition(tree));
+   }
+   return text;
+ }
  if(detail?.code==='fleetRequirement'){
    const condition=describeExpression(detail.expression);
    return condition===null?detail.text||'':t('route.blocked.fleetRequirement',{condition});

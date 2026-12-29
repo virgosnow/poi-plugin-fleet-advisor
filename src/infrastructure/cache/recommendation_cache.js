@@ -85,7 +85,8 @@ class RecommendationCache {
 function caches(directory,options){
   const policy=settings.normalize(options),maxBytes=policy.cacheLimitMiB*1024*1024;
   if(directory&&(policy.resultCache||policy.calculationCache))try{
-    const version=algorithmVersion(path.join(__dirname,'../../..'));
+    const version=options?.implementation?.version||algorithmVersion(path.join(__dirname,'../../..'));
+    if(options?.implementation)options.implementation.version=version;
     return {version,maxBytes,result:policy.resultCache?new RecommendationCache(directory,{version,maxBytes,budgetRoot:directory}):null,
       calculation:policy.calculationCache?new RecommendationCache(path.join(directory,'calculations'),{version,maxBytes,budgetRoot:directory}):null};
   }catch(_){/* Optional storage must not prevent calculation. */}
@@ -122,7 +123,8 @@ async function cachedRecommendationAsync(directory,method,store,args,calculate,o
   // Scope each synchronous continuation separately; never expose a snapshot's
   // cache to unrelated work while the coordinator awaits its child workers.
   const scope=fn=>calculations?withCalculationCache(calculations,fn,{flush:false}):fn();
-  const result=await calculate(scope,{cacheDirectory,version:cache.version,cacheMaxBytes:cache.maxBytes,mergeEquipmentEntries:records=>calculations?.mergeEquipmentEntries(records),
+  const result=await calculate(scope,{cacheDirectory,version:cache.version,cacheMaxBytes:cache.maxBytes,
+    sharedFacts:()=>calculations?.sharedFacts(),mergeEquipmentEntries:records=>calculations?.mergeEquipmentEntries(records),
     mergeHullEntries:records=>calculations?.mergeHullEntries(records)});
   perf.stage('cache.persist',()=>{calculations?.flush();if(key&&!result?.farmingDiagnostics)cache.result.write(key,result);});calculationStats(calculations);
   return result;

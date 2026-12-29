@@ -6,9 +6,10 @@ const snapshotModule=require('./snapshots');
 const expeditionPlanningStore=require('../domain/fleet/expedition_planning_store');
 const landBaseRecommendation=require('../recommendation/land_base');
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
-// Only the hull panels and worn gear can change these two shared tables.
-// Fleet membership, fatigue, supply, map progress and free inventory are irrelevant.
-function sharedInventory({info}){
+// Hull panels, worn gear and aircraft profiles are independent of the map,
+// fatigue, supply, base placement and current fleet membership.
+function sharedInventory(store){
+  const {info}=store;
   const equips={},rows=[];
   for(const ship of Object.values(info.ships)){
     const worn=[...(ship.api_slot||[]),ship.api_slot_ex].map(id=>{
@@ -20,7 +21,11 @@ function sharedInventory({info}){
     rows.push([ship.api_ship_id,ship.api_karyoku,ship.api_raisou,ship.api_soukou,ship.api_taisen,
       ship.api_onslot_max,ship.api_onslot,ship.api_slotnum,ship.api_slot_ex===0,worn]);
   }
-  return {equips,key:crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex')};
+  const {eligiblePlane}=require('../domain/fleet/airbase_relocation');
+  for(const [id,item] of Object.entries(info.equips))
+    if(item&&eligiblePlane(store.const.$equips[item.api_slotitem_id]))equips[id]=item;
+  const aircraft=require('../recommendation/land_base_templates').inventoryProfiles(store);
+  return {equips,key:crypto.createHash('sha256').update(JSON.stringify([rows,aircraft])).digest('hex')};
 }
 const {Controller}=require('./controller');
 const {trackWork}=require('../infrastructure/update_gate');
@@ -116,7 +121,7 @@ class FleetAdvisorService {
     guard('observation_write',['observeQuestProgress','observeSauryHistory']);
     guard('cache',['getComputationStatus','maintainDiskCache','setComputationSettings','resetRecommendationSettings','clearRecommendationCache'],true);
     guard('recommendation',['recommendExpeditionFleet','recommendNormalFleet','recommendPracticeFleet','recommendNormalEquipment','recommendExpeditionEquipment'],true);
-    guard('forecast',['compareWorkbenchRoutes','assessWorkbenchCombat','selectWorkbenchLandBaseCombat','assessPracticeCombat',
+    guard('forecast',['compareWorkbenchRoutes','assessWorkbenchCombat','selectWorkbenchLandBaseCombat','selectWorkbenchLandBaseBatch','assessPracticeCombat',
       'recommendNormalWithCombat','simulateNormalCombat','recommendLandBases','simulatePracticeCombat','recommendPracticeOpponent'],true);
     guard('worker_exit',['cancelStaleWorkbenchRecommendation'],true);
     guard('execution',['run'],true);
@@ -747,10 +752,10 @@ class FleetAdvisorService {
   cancelStaleWorkbenchRecommendation(request){return this.recommendations.cancelStale(request);}
   // The visible draft forecast is pure and must not block poi's renderer.
   // Work on an immutable business snapshot and discard queued stale requests.
-  async runWorkbenchCombat(method,{store,...input},isCurrent){
+  async runWorkbenchCombat(method,{store,...input},isCurrent,onProgress){
     const snapshot=JSON.parse(JSON.stringify(snapshotModule.businessState(store)));
     const args=JSON.parse(JSON.stringify(input));
-    return this.recommendations.run(method,snapshot,args,undefined,isCurrent);
+    return this.recommendations.run(method,snapshot,args,onProgress,isCurrent);
   }
   getCachedWorkbenchCombat(input){return this.workbenchCombatCache?.get(input.samples===undefined?{...input,...finalForecast}:input)||null;}
   // Auto-selection compares several independent, already inspected drafts
@@ -795,12 +800,43 @@ class FleetAdvisorService {
     const cached=key&&cache.getKey(key);
     if(cached&&(!isCurrent||isCurrent()))return cached;
     const result=await this.runWorkbenchCombat('selectWorkbenchLandBaseCombat',input,isCurrent);
-    if(key&&(!isCurrent||isCurrent())&&selectionKey(input)===key){
-      cache.putSelection(key,result);
-      if(!result.incomplete&&result.assessment?.samples>=FINAL)cache.putKey(workbenchCombatKey({...input,...finalForecast,
-        landBases:result.proposal.bases}),result.assessment);
-    }
+    if(key&&(!isCurrent||isCurrent()))this.rememberDispatch(input,key,result);
     return result;
+  }
+  rememberDispatch(input,key,result){
+    if(!key||selectionKey(input)!==key)return;
+    this.workbenchCombatCache.putSelection(key,result);
+    if(!result.incomplete&&result.assessment?.samples>=FINAL&&result.proposal)
+      this.workbenchCombatCache.putKey(workbenchCombatKey({...input,...finalForecast,landBases:result.proposal.bases}),result.assessment);
+  }
+  // Only the remaining routes, after the chosen fleet is already visible.
+  async selectWorkbenchLandBaseBatch(store,rows,isCurrent,onResult){
+    const pending=new Map(),cache=this.workbenchCombatCache;
+    rows.forEach((row,index)=>{
+      if(!isCurrent())return;
+      const input={...row,store},key=cache&&selectionKey(input),hit=key&&cache.getKey(key);
+      if(hit)onResult(index,hit);
+      else pending.set(index,{index,row,input,key});
+    });
+    while(pending.size&&isCurrent()){
+      const jobs=[...pending.values()];
+      const publish=(position,result)=>{
+        const job=jobs[position];
+        if(!job||!result||!isCurrent()||!pending.delete(job.index))return;
+        this.rememberDispatch(job.input,job.key,result);
+        onResult(job.index,result);
+      };
+      try{
+        const results=await this.runWorkbenchCombat('selectWorkbenchLandBaseBatch',
+          {store,rows:jobs.map(job=>job.row)},isCurrent,
+          event=>{if(event.stage==='dispatch')publish(event.index,event.result);});
+        results.forEach((result,index)=>publish(index,result));
+        if(pending.size&&isCurrent())throw Error('陆航战况结果不完整');
+      }catch(error){
+        // An explicit cancellation or stale snapshot must never restart work.
+        if(error.code!=='BACKGROUND_YIELDED')throw error;
+      }
+    }
   }
   async assessPracticeCombat({store,scheme,opponent,ownFormation='auto'},isCurrent){
     const {practiceCombatStore}=require('./practice_combat');
@@ -1056,4 +1092,4 @@ class FleetAdvisorService {
     if(failures.length)throw new AggregateError(failures,'服务清理未完成');
   }
 }
-module.exports={FleetAdvisorService,observedState};
+module.exports={FleetAdvisorService,observedState,reserveLandBaseEquipment};

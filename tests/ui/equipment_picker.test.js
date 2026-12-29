@@ -35,6 +35,10 @@ test('aircraft proficiency shares seven self-contained SVGs and omits zero or un
     const svg=decodeURIComponent(props.src.split(',')[1]);
     assert.match(svg,/<path /);assert.doesNotMatch(svg,/href=|<image|\.png|\.asar/);
     assert.deepEqual([props.width,props.height],[13,16]);
+    assert(svg.includes(`viewBox="0 0 ${props.width} ${props.height}"`));
+    assert.doesNotMatch(svg,/gradient|stroke=/i);
+    const bars=svg.match(/<path d="([^"]+)"/)[1];
+    assert.equal(bars.split('M').length-1,level===7?2:level>3?level-3:level);
     sources.add(props.src);
     assert.equal(tip.src,props.src);assert.equal(tip.alt,'熟练度 '+level);
   }
@@ -87,6 +91,22 @@ test('narrow equipment picker prioritizes the category and always exposes the so
   assert.deepEqual(columns(show('2','range:desc')),['name','torpedo','range','count']);
   for(const [category,key] of [['1','aa'],['3','los'],['7','torpedo'],['8','asw'],['9','los'],['12','range'],['13','armor']])
     assert(columns(show(category)).includes(key),category);
+});
+
+test('equipment picker keeps search in the shared toolbar and joins both filter levels',()=>{
+  const listRef={current:{clientWidth:860}};
+  for(const width of [860,390,600]){
+    listRef.current.clientWidth=width;
+    // Re-mount to measure the requested panel width.
+    const render=harness();render({group:'air',listRef});
+    const tree=render({group:'air',listRef});
+    const nodes=walk(tree),toolbar=nodes.find(n=>n.props.className==='paa-picker-toolbar');
+    assert(nodes.some(n=>n.props.className==='paa-picker-head'));
+    assert.equal(toolbar.props['data-compact'],width<535);
+    assert.deepEqual(toolbar.children.map(n=>n.props.className),['paa-picker-group-row','paa-picker-search']);
+    const owner=nodes.find(n=>n.children.includes(toolbar));
+    assert.equal(owner.children[owner.children.indexOf(toolbar)+1].props.className,'paa-picker-subcategories');
+  }
 });
 
 test('category tabs follow the active family, stay available during search and clear on family change',()=>{

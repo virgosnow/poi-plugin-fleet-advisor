@@ -24,6 +24,34 @@ function profile(area,name){
   return {...map,referenceOnly:false,selectedPathsVerified:true,incomplete:false,truncated:false};
 }
 const assess=(f,p,options={})=>evaluateRoute(f.store,f.scheme,p,{route:{area:p.area},now:()=>0,...options});
+test('repair accumulation charges the additional dock bill once per ship, including large scratch totals',()=>{
+  const {bill,repairTable,recordRepair}=require('../../../src/domain/fleet/repair_cost');
+  assert.deepEqual(bill(300,28),{fuel:268,steel:504});
+  assert.deepEqual(bill(15,1),{fuel:0,steel:0});
+  const fleet=[{id:1,hp:100,initialHp:100},{id:2,hp:30,initialHp:29}];
+  const table=repairTable(fleet,id=>id===1?300:15);
+  const totals={repairFuel:0,steel:0,buckets:0};
+  recordRepair(table,[100,29],totals);
+  recordRepair(table,[72,28],totals);
+  assert.deepEqual(totals,{repairFuel:268,steel:505,buckets:0});
+  assert.equal(repairTable(fleet,()=>undefined),null);
+  assert.equal(repairTable([{...fleet[0],hpEstimated:true}],()=>300),null);
+});
+test('one bucket per new medium or heavy damage, including exact half HP and no repeat charges',()=>{
+  const {repairTable,recordRepair}=require('../../../src/domain/fleet/repair_cost');
+  const table=repairTable([31,31,32,32,16].map((hp,i)=>({id:i,hp:i===4?32:hp,initialHp:hp})),()=>15);
+  const totals={repairFuel:0,steel:0,buckets:0};
+  recordRepair(table,[16,15,16,8,1],totals);
+  assert.equal(totals.buckets,3);
+});
+test('simulated supply stops at the last battle and caps night and special ammo per ship',()=>{
+  const {recordSupply}=require('../../../src/domain/combat/route_supply');
+  const totals={fuel:0,ammo:0};
+  const remaining=[.1,.6].map(ammo=>({fuel:.4,ammo,capacity:{fuel:100,ammo:100}}));
+  assert(recordSupply(remaining,1,[.24,0],totals));
+  assert.deepEqual(totals,{fuel:120,ammo:150});
+  assert.equal(recordSupply([{...remaining[0],fuel:null}],0,null,totals),false);
+});
 test('B-or-better reference uses the current battle HP and includes flagship, A and damage-gauge wins',()=>{
   const {bVictoryReference}=require('../../../src/domain/combat/route_estimate');
   const foes=[{hp:100},{hp:50},{hp:50},{hp:50},{hp:50},{hp:50}];
@@ -165,6 +193,31 @@ test('remaining supply is tracked independently and unknown costs propagate',()=
   assert.deepEqual(advanceSupply({fuel:.1,ammo:.1},{fuel:.2,ammo:.2}),{fuel:0,ammo:0});
 });
 
+test('Boss sees actual damage, fuel and individual ammo after a capped whirlpool and night pursuit',t=>{
+  const map=require('../../../data/sortie/encounters/1-1.json'),old=map.nodes.W;
+  map.nodes.W={node:'W',kind:'whirlpool',effect:{raw:'弾薬 基本喪失割合：40% 喪失上限値：30'}};
+  t.after(()=>{if(old)map.nodes.W=old;else delete map.nodes.W;});
+  const f=fixture({count:2,hp:40}),base=profile('1-1','雷巡流');
+  const p={...base,routePaths:[{nodes:['W','A','C']}],mapPreview:{...base.mapPreview,nodes:[...base.mapPreview.nodes,{id:'W'}]}};
+  for(const id of [1,2])Object.assign(f.store.const.$ships[id],{api_fuel_max:20,api_bull_max:id===1?100:20});
+  const battle=require('../../../src/domain/combat/combat_battle');
+  let arrivals=0;
+  t.mock.method(battle,'runScenario',(prep,rng,opts)=>{
+    if(prep.nodeId==='C'){
+      arrivals++;
+      assert.deepEqual(opts.initialHp,[20,40]);
+      assert.deepEqual(opts.fuelByShip,[.8,.8]);
+      assert.deepEqual(opts.ammoByShip.map(x=>Math.round(x*100)),[80,60]);
+    }
+    return {status:'estimated',ownHp:[20,40],followupNight:prep.nodeId==='A',
+      enemyHp:prep.foes.map(()=>0),enemyLost:1,severe:false,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  const [result]=require('../../../src/domain/combat/route_estimate').evaluateRouteSeeds(
+    f.store,f.scheme,p,{now:()=>0},[1],{includeThreats:false});
+  assert.equal(result.status,'estimated');
+  assert.equal(arrivals,32);
+  assert.equal(result.diagnostics.cost.buckets,32);
+});
 test('a whirlpool keeps numeric supply and prefixes distinguish equal means with different per-ship fuel',t=>{
   const map=require('../../../data/sortie/encounters/1-1.json'),old=map.nodes.W;
   map.nodes.W={...require('../../../data/sortie/encounters/3-3.json').nodes.C,node:'W'};
@@ -191,6 +244,14 @@ test('a whirlpool keeps numeric supply and prefixes distinguish equal means with
       assert.deepEqual(first[0].arguments[2].fuelByShip,capacities.map(n=>1-Math.floor(.3*n)/n));
       assert.notStrictEqual(rows[0].diagnostics.nodes[0].supplyBefore,rows[1].diagnostics.nodes[0].supplyBefore);
     }
+    map.nodes.W={...require('../../../data/sortie/encounters/5-5.json').nodes.L,node:'W'};
+    spy.mock.resetCalls();
+    const [sampled]=evaluateRouteSeeds(f.store,f.scheme,p,{route:{area:p.area},now:()=>0},[1,2],{prefix,includeThreats:false});
+    const fuel=new Set(spy.mock.calls.filter(c=>c.arguments[0].nodeId==='A').map(c=>c.arguments[2].fuelByShip[0]));
+    assert.deepEqual(fuel,new Set([0,.6]));
+    const totals=sampled.diagnostics.nodes[0].hitSources;
+    for(const key of ['formula','proxy','fallback','skipped'])
+      assert.equal(Object.values(totals.byPhase).reduce((sum,s)=>sum+s[key],0),totals[key]);
   }finally{if(old)map.nodes.W=old;else delete map.nodes.W;}
 });
 test('per-sortie morale follows the sampled result, including reused opening battles',t=>{
@@ -625,7 +686,8 @@ test('safe journeys reward flagship kills and final S victories without treating
     assert.equal(light.status,'estimated');assert.equal(heavy.status,'estimated');
     assert.equal(light.balance.label,'压倒性优势');assert.deepEqual(heavy.balance,light.balance);
     assert.deepEqual(heavy.diagnostics.journeys,{samples:32,completed:32,stoppedBeforeTarget:0});
-    assert.deepEqual(heavy.diagnostics.target,{id:'C',visits:32,sVictories:32,aOrBetter:32,flagshipSunk:32,severe:32,flagshipDamage:1,fleetDamage:1,includeNight:true});
+    assert.deepEqual(heavy.diagnostics.target,{id:'C',visits:32,sVictories:32,aOrBetter:32,flagshipSunk:32,severe:32,flagshipDamage:1,fleetDamage:1,includeNight:true,
+      engagements:{disadvantage:{visits:4,wins:4},reverse:{visits:11,wins:11}}});
     assert.equal(light.diagnostics.target.severe,0);assert(nightBattles>=64);
     bossHeavy=false;bossCleared=false;
     const failed=assess(f,p);
@@ -673,10 +735,15 @@ test('route engagement boundaries and opt-in use the selected enemy variant',t=>
     const [result]=evaluateRouteSeeds(f.store,f.scheme,p,{now:()=>0},[7],{includeThreats:false});
     assert.equal(result.status,'estimated',result.reasons?.join('；'));
     assert.deepEqual([...seen],[expected]);
+    const {visits,engagements}=result.diagnostics.target;
+    assert.equal(engagements?.disadvantage.visits??0,expected===.6?visits:0);
+    assert.equal(engagements?.reverse.wins??0,expected===.8?visits:0);
   };
   for(const [draw,value] of [[0,1],[.449999,1],[.45,.8],[.749999,.8],[.75,1.2],[.899999,1.2],[.9,.6],[.999999,.6]])check(draw,value);
   check(.9,.6,{kind:'asw'});
-  for(const changes of [{combined:true},{hitModel:'practice'},{hitModel:undefined},{kind:'nightBattle'},{kind:'aerialRaid'},{kind:'aerialCombat'}])
+  check(.9,.6,{combined:true});
+  check(.9,.8,{combined:true,allies:[{saiun:true}]});
+  for(const changes of [{hitModel:'practice'},{hitModel:undefined},{kind:'nightBattle'},{kind:'aerialRaid'},{kind:'aerialCombat'}])
     check(.9,undefined,changes);
 });
 test('mixed formation pilots pair engagement rolls across formations and skip non-route models',t=>{

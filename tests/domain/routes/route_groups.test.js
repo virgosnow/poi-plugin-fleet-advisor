@@ -52,7 +52,7 @@ test('reviewed groups preserve every original guide, complete journey set, strat
       }
     }
   }
-  assert.deepEqual([main,sets],[188,95]);
+  assert.deepEqual([main,sets],[196,102]);
 });
 
 test('first appearance orders groups and their original members, even with non-adjacent or filtered keys',()=>{
@@ -87,6 +87,17 @@ test('only reviewed play styles share a group, not a path label, a special ship 
   assert.deepEqual(grouped('7-5','gauge1'),[['7-5-02','7-5-01']]);
   assert.deepEqual(grouped('7-5','gauge2'),[['7-5-ground-cruiser','7-5-11'],['7-5-12','7-5-13']]);
   assert.deepEqual(grouped('7-5','gauge3'),[['7-5-16','7-5-battle-cruiser']]);
+});
+
+test('5-6 gauge two adds a strike loadout to its existing double carrier guide only',()=>{
+  const guides=P.recommendedOptions('5-6','boss','gauge2');
+  const presets=guides.filter(o=>o.loadoutPresets?.includes('carrier-strike'));
+  assert.deepEqual(presets.map(o=>o.key),['guide:5-6-air-cruiser']);
+  assert.deepEqual(presets[0].nodes,['I','J','K','L','N']);
+  assert.equal(presets[0].strategy.minimumSpeed,'fast');
+  assert.equal(presets[0].strategy.requireFixedArrival,true);
+  for(const phase of ['gauge1','gauge3'])
+    assert(!P.recommendedOptions('5-6','boss',phase).some(o=>o.loadoutPresets));
 });
 
 test('phase, objective and fishing scopes stay isolated even if a group key is reused',()=>{

@@ -718,6 +718,15 @@ test('supported normal maps show read-only airbase strips directly below the map
   assert.equal(h.calls.equipment+h.calls.fleet,0);
 });
 
+test('6-4 expanded rules distinguish the selected preset from the condition for turning toward M',()=>{
+  const h=harness();h.set('area','6-4');h.set('mapRoute','guide:6-4-04');h.set('routeRulesOpen',true);
+  const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join(' ');
+  const rules=text(h.find(h.render(),n=>n.props.className==='paa-wb-route-rules-scroll'));
+  assert.match(rules,/长门改二＋陆奥改二＋秋津洲＋驱逐×2.*轻巡或航巡/);
+  assert.match(rules,/→ M.*战舰系至少 2 艘.*长门改二和陆奥改二.*除外/);
+  assert.doesNotMatch(rules,/不满足 包含 長門/);
+});
+
 test('both maps follow the local airbase draft and enlarged formation tabs switch without a game operation',()=>{
   const h=harness();h.set('area','6-4');h.set('mapRoute','guide:6-4-01');h.store.airbaseSync={complete:true};
   const planes=Array.from({length:4},(_,i)=>({api_squadron_id:i+1,api_slotid:i?0:1001,api_count:i?0:18,api_max_count:18,api_state:i?0:1}));
@@ -802,6 +811,134 @@ test('base changes during completion discard the result and preserve the fleet d
   await pending;assert.equal(JSON.stringify(h.get('slots')),before);assert.match(h.get('error'),/基地航空队资料已变化/);
 });
 
+function airRouteHarness(){
+  const h=harness(),routes=require('../../src/domain/routes/route_plans').recommendedOptions('6-4','boss').filter(o=>!o.fallback);
+  h.set('area','6-4');h.store.airbaseSync={complete:true,relocationsComplete:true};
+  h.store.info.airbase=[{api_area_id:6,api_rid:1,api_action_kind:0,api_distance:8,
+    api_plane_info:Array.from({length:4},(_,i)=>({api_squadron_id:i+1,api_slotid:0,api_count:0,api_max_count:18,api_state:0}))}];
+  const calls=[],keys=routes.map(o=>o.key);
+  h.service.recommendNormalFleet=async()=>{
+    h.calls.fleet++;
+    return {routeResults:routes.map((o,i)=>({...o,status:'available',chance:{probability:1},recommendationIndex:i})),
+      recommendations:keys.map((routeKey,i)=>({routeKey,scheme:W.scheme([W.entry(h.store,i+1)],1)}))};
+  };
+  const assessment=samples=>({status:'estimated',samples,balance:require('../../src/domain/combat/combat_balance').fromRatio(2)});
+  h.service.compareWorkbenchRoutes=async(_store,rows)=>rows.map(row=>assessment(row.samples));
+  h.service.assessWorkbenchCombat=async args=>assessment(args.samples);
+  const dispatch=async({option,proposal,report})=>{
+    calls.push({key:option.key,id:report.scheme.ships[0].id,working:h.get('working')});
+    return {proposal:{bases:proposal.bases,warnings:[option.key]},assessment:assessment(1024)};
+  };
+  h.service.selectWorkbenchLandBaseCombat=dispatch;
+  const complete=()=>h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();
+  const wait=async check=>{
+    for(let i=0;i<200&&!check();i++)await new Promise(resolve=>setTimeout(resolve,10));
+    assert(check(),JSON.stringify(calls));
+  };
+  return {h,calls,keys,complete,wait,dispatch,result:key=>h.get('routeCombatResults')[key]};
+}
+
+test('6-4 completes all dispatches after the foreground choice and reuses each prepared route',async()=>{
+  const {h,calls,keys,complete,wait,dispatch,result}=airRouteHarness();
+  let release;
+  h.service.selectWorkbenchLandBaseCombat=async input=>{
+    const selected=await dispatch(input);
+    if(calls.length===3)await new Promise(resolve=>{release=resolve;});
+    return selected;
+  };
+  await complete();
+  assert.equal(calls.length,1);
+  const winner=h.get('mapRoute'),draft=h.get('landBaseDrafts'),slots=h.get('slots');
+  assert.equal(winner,calls[0].key);
+  assert.equal(result(winner).samples,1024);
+  await wait(()=>!!release);
+  try{
+    assert.equal(result(calls[1].key).samples,1024);
+    assert.equal(result(calls[2].key).status,'pending');
+  }finally{release();}
+  await wait(()=>keys.every(key=>result(key)?.samples===1024));
+  assert.equal(calls.length,keys.length);
+  assert.deepEqual(calls.map(c=>c.working),[true,false,false,false]);
+  for(const [i,key] of keys.entries())assert.equal(calls.find(c=>c.key===key).id,i+1);
+  assert.equal(h.get('mapRoute'),winner);assert.equal(h.get('slots'),slots);assert.equal(h.get('landBaseDrafts'),draft);
+  const other=calls[1];
+  await h.find(h.render(),n=>n.type?.name==='RoutePicker').props.onChange(other.key);
+  assert.equal(h.get('slots')[0].id,other.id);
+  assert.deepEqual(h.get('landBaseDrafts')['6-4'].warnings,[other.key]);
+  assert.equal(calls.length,keys.length);assert.equal(h.calls.fleet,1);
+});
+
+test('6-4 groups only remaining routes after the foreground selection and publishes each completion',async()=>{
+  const {h,calls,keys,complete,wait,dispatch,result}=airRouteHarness();
+  const batches=[];
+  h.service.selectWorkbenchLandBaseBatch=async(store,rows,isCurrent,notify)=>{
+    batches.push(rows.map(row=>row.option.key));
+    for(const [i,row] of rows.entries()){
+      assert(isCurrent());
+      notify(i,await dispatch({...row,store}));
+      assert.equal(result(row.option.key).samples,1024);
+    }
+  };
+  await complete();
+  await wait(()=>keys.every(key=>result(key)?.samples===1024));
+  assert.deepEqual(batches,[keys.filter(k=>k!==h.get('mapRoute'))]);
+  assert.deepEqual(calls.map(c=>c.working),[true,false,false,false]);
+});
+
+test('switching during dispatch gives the clicked route priority and still finishes the other routes',async()=>{
+  const {h,calls,keys,complete,wait,dispatch,result}=airRouteHarness();
+  let release;
+  h.service.selectWorkbenchLandBaseCombat=async input=>{
+    const selected=await dispatch(input);
+    if(calls.length===2)await new Promise(resolve=>{release=resolve;});
+    return selected;
+  };
+  await complete();await wait(()=>!!release);
+  const other=keys.find(key=>!calls.some(c=>c.key===key));
+  try{
+    await h.find(h.render(),n=>n.type?.name==='RoutePicker').props.onChange(other);
+    assert.equal(h.get('mapRoute'),other);
+  }finally{release();}
+  await wait(()=>keys.every(key=>result(key)?.samples===1024));
+  assert.equal(h.get('mapRoute'),other);
+  assert.deepEqual(h.get('landBaseDrafts')['6-4'].warnings,[other]);
+});
+
+test('in-place inventory changes retire pending support and preserve the completed route',async()=>{
+  const {h,calls,complete,wait,dispatch,result}=airRouteHarness();
+  let release;
+  h.service.selectWorkbenchLandBaseCombat=async input=>{
+    const selected=await dispatch(input);
+    if(calls.length===2)await new Promise(resolve=>{release=resolve;});
+    return selected;
+  };
+  await complete();await wait(()=>!!release);
+  h.store.info.ships[7].api_lv++;release();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,2);
+  assert.equal(result(calls[0].key).samples,1024);
+  assert.equal(result(calls[1].key),undefined);
+});
+
+test('a failed dispatch does not strand the rest, and clearing the draft cancels late results',async()=>{
+  const {h,calls,complete,wait,dispatch,result}=airRouteHarness();
+  let release;
+  h.service.selectWorkbenchLandBaseCombat=async input=>{
+    const selected=await dispatch(input);
+    if(calls.length===2)throw Error('failed');
+    if(calls.length===3)await new Promise(resolve=>{release=resolve;});
+    return selected;
+  };
+  await complete();await wait(()=>!!release);
+  try{
+    assert.equal(result(calls[1].key).status,'unknown');
+    assert.equal(h.get('error'),'');
+    h.find(h.render(),n=>n.type==='button'&&n.children.includes('一键清空')).props.onClick();
+  }finally{release();}
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(h.get('routeCombatResults'),{});assert.equal(calls.length,3);
+});
+
 test('7-4 completion does not wait for another route after the selected group winner is ready',async()=>{
   const h=harness(),routes=require('../../src/domain/routes/route_plans').recommendedOptions('7-4','boss');
   const [first,second]=routes.filter(o=>o.groupKey==='guide:7-4-01');
@@ -815,11 +952,16 @@ test('7-4 completion does not wait for another route after the selected group wi
     recommendations:options.map(o=>({routeKey:o.key,scheme}))});
   let release;const seen=[];
   h.service.selectWorkbenchLandBaseCombat=async args=>{
+    assert.equal(args.proposal.autoFit,true);
+    assert.equal(args.proposal.bases.length,1);
+    assert(!args.proposal.bases[0].targets.some(Boolean),'each worker plans its own waves');
     seen.push(args.option.key);
-    return {assessment:{status:'estimated'},proposal:args.proposal};
+    return {assessment:{status:'estimated',samples:1024},proposal:args.proposal};
   };
-  h.service.assessWorkbenchCombat=async({option})=>{
+  h.service.assessWorkbenchCombat=async({option,samples,landBases})=>{
     assert.equal(option.key,options[0].key);
+    assert.equal(samples,256);
+    assert(!landBases?.length);
     assert.equal(h.get('working'),false,'background fleet comparison starts after the selected route finishes');
     await new Promise(resolve=>{release=resolve;});return {status:'estimated'};
   };
@@ -833,6 +975,8 @@ test('7-4 completion does not wait for another route after the selected group wi
     assert.equal(h.get('mapRoute'),second.key);
     assert.equal(h.get('routeCombatResults')[options[1].key].status,'estimated','selected forecast is available while other routes are still being assessed');
   }finally{release();await completed;}
+  for(let i=0;i<100&&seen.length<2;i++)await new Promise(resolve=>setTimeout(resolve,10));
+  assert.deepEqual(seen,[options[1].key,options[0].key]);
 });
 
 test('completion uses current base aircraft instead of an unlocked stale proposal',async()=>{
@@ -1228,7 +1372,7 @@ test('battle comparison result appears beside its heading without hover details'
   Object.assign(ship,{api_nowhp:30,api_maxhp:30,api_soukou:[12,12],api_karyoku:[35,35],api_raisou:[30,30],api_kyouka:[0,0,0,0],api_lucky:[20,20],api_kaihi:[60,60]});
   Object.assign(master,{api_houg:[35,35],api_raig:[30,30],api_leng:2});
   const slots=[W.entry(h.store,1)],settings={kind:'normal',fleet:1,area:'1-1',target:'boss',phase:'',missionId:1,revision:0};
-  h.set('area','1-1');h.set('slots',slots);h.set('mapRoute',W.mapOverview('1-1').options[0].key);
+  h.set('area','1-1');h.set('slots',slots);h.set('mapRoute',W.mapOverview('1-1').options.find(o=>o.name==='单巡洋流').key);
   h.set('report',W.inspect(h.service,h.store,slots,settings));
   const section=()=>h.find(h.render(),n=>n.props.className==='paa-wb-threat');
   const head=h.find(section(),n=>n.props.className==='paa-wb-section-head');
@@ -1243,11 +1387,17 @@ test('battle comparison result appears beside its heading without hover details'
   const detail=()=>h.find(section(),n=>n.props.id==='normal-combat-details');
   assert.equal(detail().props['aria-hidden'],true);assert.equal(detail().props.inert,'');
   const preview=()=>h.find(section(),n=>n.props.className==='paa-forecast-preview');
-  assert(h.find(preview(),n=>n.props.className==='paa-balance-summary'));
+  const figures=root=>h.find(root,n=>n.props.className==='paa-balance-summary').children
+    .filter(n=>n?.props?.className==='paa-balance-summary-row').map(row=>row.children.map(cell=>cell.children[0]));
+  const compact=figures(preview());
+  assert.deepEqual(compact.map(([label])=>label),['目标点抵达率','抵达目标点后 S 胜率（含夜战）','综合资源消耗']);
+  assert.match(compact[0][1],/%$/);
+  assert.match(compact[2][1],/^\d+（(?:极低|较低|平衡|较高|极高)）$/);
   assert.equal(h.find(detail(),n=>n.props.className==='paa-balance-details'),undefined);
   toggle.props.onClick();assert.equal(h.find(section(),n=>n.props.className==='paa-balance-toggle').props['aria-expanded'],true);
   assert.equal(preview(),undefined);
   assert.equal(detail().props['aria-hidden'],false);assert.equal(detail().props.inert,undefined);
+  assert.deepEqual(figures(detail()),compact);
   const scroller=h.find(section(),n=>n.props.className==='paa-balance-scroll');
   assert.equal(scroller.props.role,'region');assert.equal(scroller.props.tabIndex,0);
   assert(h.find(scroller,n=>n.props.className==='paa-balance-details'));
@@ -2443,7 +2593,7 @@ test('ship picker filters by lock and broad ship groups and sorts without changi
   const levels=ids().map(id=>h.store.info.ships[id].api_lv);assert.deepEqual(levels,levels.slice().sort((a,b)=>a-b));
   button('排序方式','士气').props.onClick();assert.equal(ids().at(-1),2);
   button('排序方式','士气').props.onClick();assert.equal(ids()[0],2);
-  assert.equal(button('排序方式','舰名').props['data-tooltip'],'按舰型排序');
+  assert.equal(button('排序方式','舰名').props['aria-label'],'按舰型排序');
   button('排序方式','舰名').props.onClick();assert.deepEqual(ids(),[3,6,5,4,2]);
   button('排序方式','舰名').props.onClick();assert.deepEqual(ids(),[2,4,5,6,3]);
   h.control(h.render(),'搜索候选').props.onChange({target:{value:'朝潮'}});assert.deepEqual(ids(),[2]);
@@ -2477,7 +2627,7 @@ test('all nine ship panel columns sort in both directions and keep unknowns last
     const ids=()=>list().map(n=>n.props.key);
     for(const label of ['耐久','火力','雷装','对空','装甲','对潜','索敌','回避','运']){
       const header=()=>h.find(h.control(h.render(),'排序方式'),n=>n.type==='button'&&n.children.includes(label));
-      assert.match(header().props['data-tooltip'],/裸装.*从高到低/);
+      assert.match(header().props['aria-label'],/裸装.*从高到低/);
       header().props.onClick();assert.deepEqual(ids(),[2,1,3],label);
       assert.equal(header().props['aria-pressed'],true);
       const active=list().map(row=>h.find(row,n=>n.props['data-active']===true).children[0]);

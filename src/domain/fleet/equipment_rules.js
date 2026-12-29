@@ -35,6 +35,9 @@ function eligibilityScope(state){
   return calculationContext('equipmentEligibility',state,()=>({
     table:calculationTable('equipmentEligibility',[state.const,tables(state)],65536),ships:new Map(),items:new Map(),instances:new Map()}));
 }
+// Let the coordinator publish the read-only eligibility table before the
+// first parallel fit. No equipment is selected or reserved here.
+function prepareEligibility(state){eligibilityScope(state);}
 // Check only gear already worn by this hull. Never enumerate the warehouse
 // or evict entries learned from foreground searches to make room for guesses.
 function warmWornEligibility(state){
@@ -100,4 +103,4 @@ function acceptsOtherSlot(state,sid,iid,slot) {
   const ship=state.info.ships[sid],item=state.info.equips[iid],type=Number(state.const.$equips[item.api_slotitem_id].api_type[2]);
   return acceptsNormalSlot(tables(state),ship.api_ship_id,slot,type);
 }
-module.exports={tables,specialType,pickerType,filterType,categoryTypes,acceptsCategory,canEquip,acceptsOtherSlot,warmWornEligibility};
+module.exports={tables,specialType,pickerType,filterType,categoryTypes,acceptsCategory,canEquip,acceptsOtherSlot,warmWornEligibility,prepareEligibility};

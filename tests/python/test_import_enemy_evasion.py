@@ -103,6 +103,20 @@ class EnemyEvasionImportTest(unittest.TestCase):
                 MODULE.main('wiki', 'master')
             write.assert_not_called()
 
+    def test_practice_hulls_and_enemy_search_keep_separate_identities(self):
+        practice = json.loads((MODULE.DATA / 'practice_evasion.json').read_bytes())
+        self.assertEqual(practice['source'], MODULE.SOURCES['jervisOR'])
+        self.assertEqual(practice['fields'], ['name', 'stype', 'base', 'lv99'])
+        self.assertEqual(practice['ships']['1'], ['睦月', 2, 37, 79])
+        self.assertEqual(len(practice['ships']), 869)
+        for key, (name, stype, base, limit) in practice['ships'].items():
+            self.assertTrue(0 < int(key) < 1500 and name and stype > 0 and 0 <= base <= limit)
+        data = json.loads((MODULE.DATA / 'enemy_evasion.json').read_bytes())
+        self.assertEqual(data['hullLos']['1527'], 20)
+        self.assertEqual(len(data['hullLos']), 84)
+        self.assertTrue(data['hullLos'].keys() <= data['enemies'].keys())
+        self.assertTrue(all(type(v) is int and v >= 0 for v in data['hullLos'].values()))
+
     def test_committed_surface_reference(self):
         data = json.loads((MODULE.DATA / 'enemy_evasion.json').read_bytes())
         entries = data['enemies']
@@ -122,7 +136,13 @@ class EnemyEvasionImportTest(unittest.TestCase):
         catalog = json.loads((MODULE.DATA / 'enemy_catalog.json').read_bytes())['enemies']
         surface = {str(r['apiId']) for r in catalog if r.get('apiIdStatus') == 'verified'
                    and r['shipType'] not in ('潜水艦', '潜水空母', '陸上施設')}
-        self.assertTrue(entries.keys() <= surface)
+        subs = {'1530', '1531', '1532', '1533', '1534', '1535', '1570', '1571', '1572'}
+        ground = {'1573', '1581', '1582', '1587', '1588', '1589', '1613'}
+        self.assertEqual(entries.keys() - surface, subs | ground)
+        self.assertEqual(entries['1535'], {'evasion': 10, 'luck': 20})
+        self.assertEqual(entries['1587'], {'evasion': 15, 'luck': 40})
+        self.assertNotIn('1590', entries)  # conflicting evasion
+        self.assertNotIn('1653', entries)  # single source
         self.assertFalse({key for key in surface - entries.keys() if 1501 <= int(key) <= 1595})
         accuracy = json.loads((MODULE.DATA / 'enemy_accuracy.json').read_bytes())['enemies']
         for key, row in entries.items():

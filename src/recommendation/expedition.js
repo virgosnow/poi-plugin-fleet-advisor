@@ -85,8 +85,8 @@ function prepareExpeditionSearch(store,args,spec,missionId){
   const statsOf=row=>({firepower:num(row.ship.api_karyoku),antiAir:num(row.ship.api_taiku),asw:num(row.ship.api_taisen),los:num(row.ship.api_sakuteki)});
   const statKeys=Object.keys(spec.totals||{});
   const engagement=expeditionRepair.typeOf(missionId);
-  const timeByShip=new Map(engagement?pool.map(row=>[row.id,expeditionRepair.repairTimeReference(store,[{id:row.id}],missionId)]):[]);
-  const knownTimes=[...timeByShip.values()].filter(time=>time?.status==='reference'&&time.totalSeconds>0).map(time=>time.totalSeconds).sort((a,b)=>a-b);
+  const repairByShip=new Map(engagement?pool.map(row=>[row.id,expeditionRepair.repairReference(store,[{id:row.id}],missionId)]):[]);
+  const knownTimes=[...repairByShip.values()].map(r=>r.time).filter(time=>time?.status==='reference'&&time.totalSeconds>0).map(time=>time.totalSeconds).sort((a,b)=>a-b);
   // Missing observations must not make a ship look free to repair. A neutral
   // roster median is used only for ordering; it is never reported as a time.
   const unknownSeconds=knownTimes.length?knownTimes[Math.floor(knownTimes.length/2)]:0;
@@ -94,9 +94,9 @@ function prepareExpeditionSearch(store,args,spec,missionId){
     const stats=statsOf(row),incomeGroup=incomeSearch.capacity.get(row.id)*2+Number(Number(row.ship.api_ship_id)===487);
     // A per-hull risk reference makes cheaper alternatives survive candidate
     // generation; final ranking recalculates with the full fitted fleet.
-    const repair=engagement?expeditionRepair.repairReference(store,[{id:row.id}],missionId,{checks:[]}):null;
+    const repair=repairByShip.get(row.id);
     const risk=repair?.status==='reference'?(repair.fuel+repair.steel)*(engagement===1?.5:1):0;
-    const time=timeByShip.get(row.id),timePenalty=engagement?(time?.status==='reference'?time.totalSeconds:unknownSeconds)/3600*REPAIR_HOUR_WEIGHT:0;
+    const time=repair?.time,timePenalty=engagement?(time?.status==='reference'?time.totalSeconds:unknownSeconds)/3600*REPAIR_HOUR_WEIGHT:0;
     return [row.id,{row,family:shipFamilyKey(row),cost:shipCost(row,rates.fuel,rates.ammo)+risk+timePenalty,timePenalty,stats,
       vector:statKeys.map(key=>stats[key]),level:row.level/3,incomeGroup,sparkled:Number(row.ship.api_cond)>=50}];
   }));
@@ -404,7 +404,9 @@ function searchExpeditionFleet(store,args,shared={}){
   const sparkleCost=row=>sparklePenalty(row.evaluation.greatSuccess.sparkledCount);
   const repairCost=row=>row.repair?.status==='reference'?row.repair.fuel+row.repair.steel:0;
   const dockPenalty=ships=>ships.reduce((sum,ship)=>sum+(metadata.get(ship.id)?.timePenalty||0),0);
-  const timePenalty=row=>dockPenalty(row.scheme.ships);
+  const fleetPenalty=(repair,ships)=>repair?.time?.status==='reference'?
+    repair.time.totalSeconds/3600*REPAIR_HOUR_WEIGHT:dockPenalty(ships);
+  const timePenalty=row=>fleetPenalty(row.repair,row.scheme.ships);
   const candidateCost=row=>row.cost.fuel+row.cost.ammo+repairCost(row)+timePenalty(row)+sparkleCost(row);
   const oldOrder=(a,b)=>probabilityOrder(a,b)||sparkleOrder(a,b)||
     (goal==='great'?a.evaluation.greatSuccess.sparkledCount-b.evaluation.greatSuccess.sparkledCount:0)||
@@ -519,7 +521,7 @@ function searchExpeditionFleet(store,args,shared={}){
       const slots=next.map(r=>({id:r.id,slots:[],ex:-1}));
       const income=expeditionIncome.missionIncome(store,slots,missionId);
       if(income){
-        const penalty=dockPenalty(next)+sparklePenalty(next.filter(r=>metadata.get(r.id).sparkled).length);
+        const penalty=fleetPenalty(income.repair,next)+sparklePenalty(next.filter(r=>metadata.get(r.id).sparkled).length);
         if(expeditionLoadout.maximumPlanningNet(income,missionId,chance/100)-penalty+1e-8<net(current))return false;
       }
     }

@@ -1,6 +1,6 @@
 'use strict';
 module.exports=`
-.paa-wb-popup:is([data-picker=ship],[data-picker=equipment]){box-sizing:border-box;width:762px}
+.paa-wb-popup:is([data-picker=ship],[data-picker=equipment]){box-sizing:border-box;width:896px}
 .paa-picker-head{display:flex;align-items:center;gap:8px;min-width:0}
 .paa-picker-head h3{margin:0;font-size:15px;white-space:nowrap}
 .paa-equipment-count,.paa-ship-picker-count{margin-left:auto;flex:none;color:var(--paa-muted);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}

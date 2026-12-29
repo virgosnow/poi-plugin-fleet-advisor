@@ -1,7 +1,6 @@
 'use strict';
 // Reference only: https://wikiwiki.jp/kancolle/命中と回避について
-// The enemy catalogue has no level/luck/equipment-accuracy fields. A daytime
-// shelling hit term of 100 is a neutral assumption, not observed enemy data.
+// Unknown enemy levels and outfits retain labelled fallback terms.
 const finite=n=>Number.isFinite(n)&&n>=0;
 // Estimated innate enemy torpedo accuracy from the Wiki's Vita-derived table;
 // browser verification is incomplete. Unknown ships remain explicitly assumed.
@@ -27,10 +26,10 @@ function enemyTorpedoBonus(name,variant){
   if(name==='PT小鬼群')return variant==='PT小鬼群(B)'?80:variant==='PT小鬼群(C)'?90:null;
   return Object.hasOwn(TORPEDO_BONUS,name)?TORPEDO_BONUS[name]:null;
 }
-// Identity-checked submarine references; other enemies use an explicitly
-// conservative So-flagship reference, not a fabricated observed stat.
-// https://wikiwiki.jp/kancolle/練習ページ/1001/海域便覧 (7-1)
-const SUB_EVASION={1530:1,1531:1,1532:5,1533:5,1571:10,1572:15};
+const verified=require('../../../data/sortie/enemy_evasion.json').enemies;
+const subIds=require('../../../data/sortie/enemy_catalog.json').enemies
+  .filter(row=>/潜水/.test(row.shipType)&&verified[row.apiId]).map(row=>row.apiId);
+const SUB_EVASION=Object.fromEntries(subIds.map(id=>[id,verified[id].evasion]));
 // https://en.kancollewiki.net/Combat/Day_Battle#Smoke_Screen
 // Preliminary upper bounds are NOT evidence that more smoke improves aim.
 // No radar: enemy <.69/.70/.70, own <.30/.33/.37. Use .69 as an enemy
@@ -51,6 +50,37 @@ function smokeTerm(term,attacker,phase,level){
 // a term of 74 with zero avoidance, then apply the same cap and +1 point.
 function fallbackHit(attacker,phase,smokeLevel){
   return (Math.max(10,smokeTerm(74,attacker,phase,smokeLevel))+1)/100;
+}
+// Count actual strike attempts (including misses), not the number of recipes.
+// One counter per scenario, so cached prefix outcomes can be replayed safely.
+function counters(){return {formula:0,proxy:0,fallback:0,skipped:0};}
+function recordSource(stats,phase,source){
+  if(!stats)return;
+  stats[source]++;
+  if(phase){
+    const phases=stats.byPhase??={};
+    (phases[phase]??=counters())[source]++;
+  }
+}
+function accumulate(sum,row){
+  if(row){sum.formula+=row.formula;sum.proxy+=row.proxy;sum.fallback+=row.fallback;sum.skipped+=row.skipped;}
+  if(row?.byPhase){
+    const phases=sum.byPhase??={};
+    for(const phase in row.byPhase)accumulate(phases[phase]??=counters(),row.byPhase[phase]);
+  }
+  return sum;
+}
+function resolveHit(reference,stats,proxy=false,attacker,phase,smokeLevel=0){
+  if(!Number.isFinite(reference)){
+    if(stats)recordSource(stats,phase,'fallback');
+    return fallbackHit(attacker||{},phase,smokeLevel);
+  }
+  if(stats)recordSource(stats,phase,proxy?'proxy':'formula');
+  return Math.min(1,Math.max(0,reference));
+}
+function hitRate(term,avoid,morale=1){
+  if(!Number.isFinite(term)||!Number.isFinite(avoid)||!finite(morale))return null;
+  return (Math.floor(Math.min(96,Math.max(10,term-avoid)*morale))+1)/100;
 }
 function shellingFormation(from,to){
   if(from==='doubleLine'&&to!=='lineAbreast'||from==='echelon'&&to!=='lineAhead'||
@@ -76,13 +106,15 @@ function enemyAswHit(attacker,defender,{attackerFormation='lineAhead',defenderFo
   const avoid=aswAvoid(defender.evasion,defender.luck,defenderFormation,fuel);
   return (Math.floor(Math.min(96,Math.max(10,term-avoid)*defenseMorale(condition,false)))+1)/100;
 }
-function friendlyAswHit(attacker,defender,{attackerFormation='lineAhead',defenderFormation='lineAhead',smokeLevel=0,condition=attacker.condition}={}){
+function friendlyAswHit(attacker,defender,{attackerFormation='lineAhead',defenderFormation='lineAhead',smokeLevel=0,condition=attacker.condition,practice=false}={}){
   const gear=attacker.asw?.accuracy;
   if(!finite(attacker.level)||!finite(attacker.luck)||!gear||!finite(gear.smallSonar)||!finite(gear.improvement))return null;
   const formation=shellingFormation(attackerFormation,defenderFormation);
   const morale=finite(condition)?condition<29?.5:condition<33?.8:condition>=53?1.2:1:1;
-  const hit=Math.floor((80+2*Math.sqrt(attacker.level)+1.5*Math.sqrt(attacker.luck)+gear.improvement+2*gear.smallSonar)*formation*morale);
-  const evasion=SUB_EVASION[defender.id]??15,luck=defender.torpedoReferenceStats?.luck??45;
+  const hit=Math.floor((80+2*Math.sqrt(attacker.level)+1.5*Math.sqrt(attacker.luck)+gear.improvement+2*gear.smallSonar)*formation*morale*(practice?1.5:1));
+  const evasion=defender.evasion??defender.referenceEvasion??SUB_EVASION[defender.id],
+    luck=defender.luck??defender.torpedoReferenceStats?.luck??verified[defender.id]?.luck??defender.referenceLuck;
+  if(!finite(evasion)||!finite(luck))return null;
   const avoid=aswAvoid(evasion,luck,defenderFormation,1);
   const term=smokeTerm(hit,attacker,'asw',smokeLevel);
   return (Math.floor(Math.min(96,Math.max(10,term-avoid)))+1)/100;
@@ -101,27 +133,28 @@ function evadeTerm(evasion,luck,formation='lineAhead',fuel=1,phase='shelling'){
   const formationFactor=phase==='air'?1:(factors[formation]||1);
   return baseAvoid(evasion,luck,formationFactor)-fuelPenalty(fuel);
 }
-// Ordinary single-fleet attacks. Equipment and fit are projected once for
+// Single-fleet attacks against either fleet type. Equipment and fit are projected once for
 // the outfit; power here is the actual capped volley, not panel torpedo.
-function friendlySurfaceHit(attacker,defender,{phase,defenderFormation='lineAhead',attackerFormation='lineAhead',attackPower,smokeLevel=0,condition=attacker.condition,modifier=1}={}){
+function friendlySurfaceHit(attacker,defender,{phase,defenderFormation='lineAhead',attackerFormation='lineAhead',attackPower,smokeLevel=0,condition=attacker.condition,modifier=1,combined=false}={}){
   const torpedo=phase==='openingTorpedo'||phase==='torpedo';
-  if(!torpedo&&phase!=='shelling'||torpedo&&attacker.carrier||defender.submarine||defender.installation)return null;
+  if(!torpedo&&phase!=='shelling'||torpedo&&attacker.carrier||defender.submarine||torpedo&&defender.installation)return null;
   const {accuracy,level,luck}=attacker;
   const equipment=torpedo?accuracy?.torpedo:accuracy?.shelling;
   if(!Number.isFinite(equipment)||!finite(level)||!finite(luck)||!finite(condition)||
     (torpedo?!finite(attackPower):!Number.isFinite(accuracy.fit)))return null;
   const avoid=evadeTerm(defender.evasion??defender.referenceEvasion,defender.luck,defenderFormation,1,phase);
   if(avoid===null)return null;
-  const base=torpedo?85:attacker.stype===1?77:90;
+  // en.kancollewiki.net/Accuracy — player single fleet vs combined fleet.
+  const base=combined?(torpedo?50:80):torpedo?85:attacker.stype===1?77:90;
   const raw=Math.floor(base+2*Math.sqrt(level)+1.5*Math.sqrt(luck)+equipment+(torpedo?Math.floor(attackPower/5):0));
-  const formation=torpedo?TORPEDO_ACCURACY_FORMATION[attackerFormation]:shellingFormation(attackerFormation,defenderFormation);
+  const formation=torpedo?TORPEDO_ACCURACY_FORMATION[attackerFormation]:combined?1:shellingFormation(attackerFormation,defenderFormation);
   if(!finite(formation))return null;
   const morale=torpedo?(condition<29?.35:condition<33?.7:condition>=53?1.3:1):
     (condition<29?.5:condition<33?.8:condition>=53?1.2:1);
   const term=Math.floor((raw*formation*morale+(torpedo?0:accuracy.fit))*(torpedo?1:modifier));
   return (Math.min(96,Math.max(10,smokeTerm(term,attacker,phase,smokeLevel)-avoid))+1)/100;
 }
-function referenceHit(attacker,defender,{phase,defenderFormation='lineAhead',attackerFormation='lineAhead',fuel=1,combined=false,attackPower,smokeLevel=0,special=false,condition=defender?.condition}={}){
+function referenceHit(attacker,defender,{phase,defenderFormation='lineAhead',attackerFormation='lineAhead',fuel=1,combined=false,attackPower,smokeLevel=0,special=false,condition=defender?.condition,escort=false,nightTerm,modifier=1}={}){
   if(attacker?.side!=='enemy'||defender?.side!=='own'||!['air','shelling','night','torpedo','openingTorpedo'].includes(phase))return null;
   let avoid=evadeTerm(defender.evasion,defender.luck,defenderFormation,fuel,phase);
   if(avoid===null)return null;
@@ -137,14 +170,16 @@ function referenceHit(attacker,defender,{phase,defenderFormation='lineAhead',att
   const formation=!combined&&attackerFormation==='echelon'?.75:TORPEDO_ACCURACY_FORMATION[attackerFormation];
   if(torpedo&&!finite(formation))return null;
   const stats=attacker.torpedoReferenceStats;
-  const base=stats&&finite(stats.level)&&finite(stats.luck)&&Number.isFinite(stats.equipmentAccuracy)?
-    85+2*Math.sqrt(stats.level)+1.5*Math.sqrt(stats.luck)+stats.equipmentAccuracy:100;
+  const trained=stats&&finite(stats.level)&&finite(stats.luck)&&Number.isFinite(stats.equipmentAccuracy);
+  const bonus=trained?2*Math.sqrt(stats.level)+1.5*Math.sqrt(stats.luck)+stats.equipmentAccuracy:0;
+  const base=trained?(torpedo?85:combined&&escort?75:90)+bonus:100;
+  const shellFormation=combined||special||attacker.carrier||attacker.installation?1:shellingFormation(attackerFormation,defenderFormation);
   const term=torpedo?Math.floor(Math.floor(base+Math.floor(attackPower/5)+(attacker.torpedoAccuracyBonus??0))*formation):
-    phase==='air'?95:phase==='night'?80:combined||special||attacker.carrier||attacker.installation?100:
-      Math.floor(100*shellingFormation(attackerFormation,defenderFormation));
+    phase==='air'?95:phase==='night'?nightTerm??(trained?Math.floor(69+bonus):80):
+      Math.floor(Math.floor(base)*shellFormation*modifier);
   if(torpedo)avoid=Math.floor(avoid+(defender.torpedoEvasionBonus||0));
   const morale=defenseMorale(condition,combined);
   const accuracy=smokeTerm(term,attacker,phase,smokeLevel);
-  return (Math.floor(Math.min(96,Math.max(10,accuracy-avoid)*morale))+1)/100;
+  return hitRate(accuracy,avoid,morale);
 }
-module.exports={evadeTerm,referenceHit,enemyTorpedoBonus,enemyAswHit,friendlySurfaceHit,friendlyAswHit,fallbackHit,SUB_EVASION};
+module.exports={counters,recordSource,accumulate,resolveHit,hitRate,evadeTerm,referenceHit,enemyTorpedoBonus,enemyAswHit,friendlySurfaceHit,friendlyAswHit,fallbackHit,SUB_EVASION};

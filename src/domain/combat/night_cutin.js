@@ -80,6 +80,8 @@ function aviationPower(target,slots,store){
 
 // Generic equipment recipes in descending priority (Wiki 夜戦#dfcb6e1f).
 // The friendly-only submarine and destroyer recipes are handled by surfaceModes.
+// Provisional level bands for a first-choice double, not a hit chance.
+const doubleRate=level=>level>=80?.95:.7;
 function standardSurfaceMode(main,secondary,torpedo){
   const mode=(id,label,multiplier,hits,coefficient)=>({id,label,multiplier,hits,coefficient,displayHits:hits,hitsUncertain:false});
   if(main>=3)return mode('mainTriple','主炮×3',2,1,140);
@@ -147,4 +149,4 @@ function reading(target,flagship,modes,power,{zuiun=false,available=true,aviatio
       activationRows:ciRows.length?[{key:'rate',percent:total},...(rows.length>1?ciRows.map(m=>({key:'mode',id:m.id,planeCount:m.planeCount,radar:m.radar,label:m.label,percent:m.occurrence})):[])]:null}};
 }
 
-module.exports={standardSurfaceMode,surfaceModes,zuiunModes,surfacePower,aviationPower,reading,fixedTerm,hullStat,nightImprovement};
+module.exports={doubleRate,standardSurfaceMode,surfaceModes,zuiunModes,surfacePower,aviationPower,reading,fixedTerm,hullStat,nightImprovement};

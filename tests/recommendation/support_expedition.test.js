@@ -105,11 +105,16 @@ test('support shows pre-armor power and reference hit rate from draft gear and m
   const ship=store.info.ships[3],entry=scheme.ships[2],shell=()=>forecast('shelling').rows[2];
   assert.equal(shell().hitPercent,null,'unknown luck');
   ship.api_lucky=[16,80];
-  assert.deepEqual(shell(),{name:'测试舰3',powers:[94],hitPercent:34});
-  entry.slots=[92,-1];assert.deepEqual(shell(),{name:'测试舰3',powers:[99],hitPercent:36});
-  entry.ex=94;assert.equal(shell().hitPercent,38);
-  store.info.equips[92].api_level=10;assert.equal(shell().hitPercent,38,'improvement is excluded');
-  for(const [cond,hit] of [[50,55],[30,38],[29,20],[19,11]]){
+  assert.deepEqual(shell(),{name:'测试舰3',powers:[94],hitPercent:35});
+  const range=forecast('shelling').ranges[2];
+  assert.equal(shell().hitPercent,range.median);
+  const boss=forecastSupport(store,scheme,'shelling',evaluateExpedition(store,2,34,scheme).support);
+  assert.equal(boss.rows[2].hitPercent,33);
+  assert(range.count>1&&range.min<range.median&&range.median<range.max);
+  entry.slots=[92,-1];assert.deepEqual(shell(),{name:'测试舰3',powers:[99],hitPercent:37});
+  entry.ex=94;assert.equal(shell().hitPercent,39);
+  store.info.equips[92].api_level=10;assert.equal(shell().hitPercent,39,'improvement is excluded');
+  for(const [cond,hit] of [[50,56],[30,39],[29,21],[19,11]]){
     ship.api_cond=cond;assert.equal(shell().hitPercent,hit);
   }
   delete ship.api_cond;assert.equal(shell().hitPercent,null);
@@ -121,7 +126,7 @@ test('support shows pre-armor power and reference hit rate from draft gear and m
   scheme.ships.push({id:6});store.const.$equips[93].api_baku=10;
   store.info.ships[6].api_slot=[93,-1];store.info.ships[6].api_onslot=[4,0];
   const air=()=>forecast('aviation').rows.at(-1);
-  assert.deepEqual(air().powers,[31]);assert.equal(air().hitPercent,35);
+  assert.deepEqual(air().powers,[31]);assert.equal(air().hitPercent,36);
   store.info.equips[103]={api_slotitem_id:93};store.info.ships[6].api_slot[1]=103;store.info.ships[6].api_onslot[1]=9;
   assert.deepEqual(air().powers,[31,44]);
   assert.deepEqual(air().attacks.map(a=>[a.slot,a.count,a.powers]),[[1,4,[31]],[2,9,[44]]]);
@@ -131,7 +136,7 @@ test('support shows pre-armor power and reference hit rate from draft gear and m
   assert.deepEqual(air().attacks.map(a=>a.powers),[[24,45],[35,66]]);
   store.info.ships[6].api_onslot[1]=0;
   assert.equal(air().attacks.length,1);
-  store.const.$equips[93].api_houm=20;store.info.ships[6].api_cond=15;assert.equal(air().hitPercent,35);
+  store.const.$equips[93].api_houm=20;store.info.ships[6].api_cond=15;assert.equal(air().hitPercent,36);
   store.info.ships[6].api_onslot[0]=0;assert.deepEqual(forecast('aviation').rows,[]);
   for(const id of [3,6]){
     store.const.$ships[id].api_stype=7;store.const.$ships[id].api_maxeq=[18,0];

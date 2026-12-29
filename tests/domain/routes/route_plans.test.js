@@ -7,6 +7,25 @@ const {evaluateNormalRoute}=require('../../../src/domain/routes/normal_routes');
 const {planningPath,possiblePoint}=require('../../../src/domain/routes/route_plans');
 const {recommendNormalEquipment}=require('../../../src/recommendation/index');
 
+test('pre-fit filtering preserves complete alternatives and treats repairable facts as unknown',()=>{
+  const {prepareHullFilter}=require('../../../src/domain/routes/route_plans');
+  const rows=(...types)=>types.map(stype=>({stype}));
+  const dd={count:{stypes:[2],exact:2}},cv={count:{groups:['carrier'],min:1}};
+  const option={fleetRequirement:{any:[
+    {all:[dd,{shipCount:{exact:3}},{not:{radarCarriers:{min:1}}}]},
+    {all:[cv,{not:dd},{flagshipStype:[11]}]}
+  ]}};
+  const filter=prepareHullFilter([option]);
+  assert(filter(rows(2,2,3)));
+  assert(filter(rows(2,11)));
+  assert(!filter(rows(2,2,11,3)),'do not mix requirements from different templates');
+  assert(!filter(rows(3,3,3)));
+  assert(prepareHullFilter([option,{fleetRequirement:{allStypes:[3]}}])(rows(3,3,3)));
+  assert(prepareHullFilter([{fleetRequirement:{count:{prefixes:['A'],min:1}}}])(rows(2)));
+  assert.equal(prepareHullFilter([option,{templates:[[2]]}]),null);
+  assert.equal(prepareHullFilter([{...option,fallback:true}]),null);
+});
+
 test('fleet-size projection keeps equipment, speed, uncertain branches and alternative paths possible',()=>{
   const {routeFleetSizes}=require('../../../src/domain/routes/route_plans');
   assert.deepEqual(routeFleetSizes('1-1',routeOptions('1-1')),[1,2,3,4,5,6],'small-fleet preference is not a game rule');
@@ -50,6 +69,27 @@ test('size-limited hull enumeration keeps the original feasible beams and parall
   assert(limited.attempted<full.attempted);
   const parts=Array.from({length:6},(_,index)=>P.hullSeeds(ctx,{...options,partial:true,shard:{index,count:6}},r=>r.id));
   assert.deepEqual(P.mergeHullParts(parts.reverse(),ctx.byId),limited);
+});
+
+test('speed searches share only identical ordered buckets and retain each requirement and beam order',()=>{
+  const P=require('../../../src/domain/routes/route_plans');
+  const roster=Array.from({length:24},(_,i)=>({id:i+1,name:'ship'+i,stype:[2,3,7][i%3],
+    power:100-Math.floor(i/4),ship:{api_soku:10}}));
+  const ctx={fixed:[1],roster,byId:new Map(roster.map(r=>[r.id,r]))};
+  const base=P.routeOptions('1-1').find(o=>o.key==='A>C'),family=r=>Math.floor(r.id/2);
+  const requests=[1,2,3,4,5].map((exact,i)=>({option:{...base,key:'test'+i,
+    strategy:{minimumSpeed:i===2?'fastPlus':'fast'},fleetRequirement:{count:{stypes:[i===3?3:2],exact}}},
+    roster:i===4?roster.slice(0,10):roster}));
+  const shared=P.speedHullSeeds(ctx,{area:'1-1',requests},family);
+  assert.equal(shared.groups,4);
+  let attempts=0;
+  for(const {option,roster} of requests){
+    const separate=P.hullSeeds({...ctx,roster},{area:'1-1',routes:[option],speed:option.strategy.minimumSpeed},family);
+    assert.deepEqual(shared.rows.get(option),separate.rows);
+    attempts+=separate.attempted;
+  }
+  assert(shared.attempted<attempts);
+  assert.notDeepEqual(shared.rows.get(requests[0].option),shared.rows.get(requests[1].option));
 });
 
 test('lazy path assessment skips fixed edges and stops at blocked or zero-probability exits',()=>{
@@ -946,7 +986,7 @@ test('all-route diagnostics list later blockers too, with full LoS and hull cond
 
 test('phase-less route selection exposes and previews the correct 7-3 gauge',()=>{
   const W=require('../../../src/ui/workbench/workbench_model'),overview=W.mapOverview('7-3','boss',undefined,undefined,{info:{maps:{73:{api_gauge_num:2}}}});
-  assert.deepEqual(overview.options.filter(r=>!r.fallback).map(r=>r.phase),['gauge1','gauge1','gauge1','gauge2','gauge2','gauge2','gauge2']);
+  assert.deepEqual(overview.options.filter(r=>!r.fallback).map(r=>r.phase),['gauge1','gauge1','gauge1','gauge2','gauge2','gauge2','gauge2','gauge2']);
   assert.deepEqual(overview.options.filter(r=>r.fallback).map(r=>r.phase),['gauge1','gauge2']);
   for(const option of overview.options){
     const profile=W.selectedMapProfile(overview,option.key);

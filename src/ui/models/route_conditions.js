@@ -3,7 +3,14 @@
 // predicate, match state, rule ordering and route calculations never use these
 // translated strings. Unknown shapes retain their existing text.
 const {getLocale,t,registerCatalog}=require('../../shared/i18n');
+const {isDeepStrictEqual}=require('node:util');
+registerCatalog('zh-CN',{
+ 'route.battleshipPairException':'战舰系至少 2 艘（仅有长门改二和陆奥改二这 2 艘战舰时除外）',
+ 'route.largeShipPairMissing':'战舰系与空母系合计至少 3 艘，且长门改二、陆奥改二至少缺 1 艘'
+});
 const ja={
+ 'route.battleshipPairException':'戦艦級が2隻以上（長門改二と陸奥改二の2隻だけの場合を除く）',
+ 'route.largeShipPairMissing':'戦艦級と空母系が計3隻以上で、長門改二と陸奥改二の少なくとも一方が不在',
  'route.other':'その他の編成','route.unknown':'未確認の条件','route.all':'{items}','route.and':'、かつ ', 'route.or':' または ',
  'route.not':'次を満たさない：{condition}','route.count.exact':'{name} {count}隻','route.count.min':'{name}が{count}隻以上','route.count.max':'{name}が{count}隻以下',
  'route.fleet':'艦隊','route.openingTorpedo':'先制雷撃可能艦','route.passed':'{node}マスを経由済み','route.allShips':'全艦が次の艦種・艦のみ：{names}',
@@ -18,6 +25,8 @@ const ja={
  'route.group.supply':'補給艦','route.group.heavyCruiser':'重巡／航巡','route.group.slowBattleship':'低速戦艦'
 };
 const tw={
+ 'route.battleshipPairException':'戰艦系至少 2 艘（僅有長門改二和陸奧改二這 2 艘戰艦時除外）',
+ 'route.largeShipPairMissing':'戰艦系與空母系合計至少 3 艘，且長門改二、陸奧改二至少缺 1 艘',
  'route.other':'其餘編成','route.unknown':'尚未確認的條件','route.all':'{items}','route.and':'，且 ', 'route.or':' 或 ',
  'route.not':'不滿足 {condition}','route.count.exact':'{name} {count} 艘','route.count.min':'{name}至少 {count} 艘','route.count.max':'{name}最多 {count} 艘',
  'route.fleet':'艦隊','route.openingTorpedo':'可先制雷擊艦','route.passed':'已經過 {node} 點','route.allShips':'全隊僅含 {names}',
@@ -36,10 +45,34 @@ const localized=(key,value)=>Object.prototype.hasOwnProperty.call(ja,key)?t(key)
 const shipType=type=>localized('route.type.'+type,type);
 const groupType=group=>localized('route.group.'+group,group);
 const speed=value=>localized('route.speed.'+value,value);
+// Match the full predicate, not the map or rule index. A changed condition
+// falls back to the normal tree, including any new limits or alternatives.
+const battleships=[8,9,10,12];
+const missingPair={not:{all:['長門改二','陸奥改二'].map(name=>({shipName:{prefixes:[name]}}))}};
+const pairRules=[
+ [{all:[{count:{stypes:battleships,min:2}},{any:[{count:{stypes:battleships,min:3}},missingPair]}]},'route.battleshipPairException'],
+ [{all:[{count:{stypes:[...battleships,7,11,18],min:3}},missingPair]},'route.largeShipPairMissing']
+];
+function predicateOf(node){
+ if(!node.operator)return node.expression;
+ const parts=node.children.map(predicateOf);
+ return {[node.operator]:node.operator==='not'?parts[0]:parts};
+}
+function conciseCondition(node){
+ if(node?.operator!=='all'||node.children.length!==2||!node.children[0].expression?.count||!node.children[1].operator)return '';
+ const predicate=predicateOf(node);
+ const match=pairRules.find(([expected])=>isDeepStrictEqual(predicate,expected));
+ return match?t(match[1]):'';
+}
 function describeCondition(node){
  if(!node)return '';
- if(getLocale()==='zh-CN')return node.text||'';
  const children=node.children||[];
+ const concise=conciseCondition(node);
+ if(concise)return concise;
+ if(getLocale()==='zh-CN'){
+  if(node.operator==='any'&&children.some(conciseCondition))return '('+children.map(describeCondition).join(' 或 ')+')';
+  return node.text||'';
+ }
  if(node.operator==='all')return children.map(describeCondition).join(t('route.and'));
  if(node.operator==='any')return '('+children.map(describeCondition).join(t('route.or'))+')';
  if(node.operator==='not')return t('route.not',{condition:describeCondition(children[0])});
@@ -88,4 +121,4 @@ function describeExpression(expression){
  };
  const node=tree(expression);return node?describeCondition(node):null;
 }
-module.exports={describeCondition,describeExpression};
+module.exports={describeCondition,describeExpression,conciseCondition};

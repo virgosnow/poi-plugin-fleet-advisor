@@ -11,6 +11,8 @@ const scouts=new Set([9,10,41,49,59,94]),surfaceAttack=new Set([7,8,11,47,53,57,
 const jets=require('./jet_aviation');
 const aswAttack=new Set([7,8,10,11,25,26,47,53,91]);
 const finite=n=>typeof n==='number'&&Number.isFinite(n)&&n>=0;
+const {airHit,baseHit,bomberType}=require('./air_hit');
+const {resolveHit}=require('./combat_hit');
 const critical=require('./critical_reference');
 const enemyModel=require('./enemy_land_air');
 const targetModifiers=require('./land_base_target_modifiers');
@@ -43,6 +45,14 @@ function observedRange(base){
   const value=base?.range??base?.api_distance;
   if(finite(value))return value;
   return finite(value?.api_base)&&finite(value?.api_bonus)?value.api_base+value.api_bonus:null;
+}
+function squadronRange(baseMin,maxRecon){
+  return baseMin+(maxRecon==null?0:Math.min(3,Math.round(Math.sqrt(Math.max(0,maxRecon-baseMin)))));
+}
+function fighterAirPower(master,stars,rank,count){
+  const intercept=Number(master.api_type[2])===48?Number(master.api_houk||0):0;
+  const aa=Number(master.api_tyku||0)+stars*.2+1.5*intercept;
+  return Math.floor(aa*Math.sqrt(count)+fighterBonus[rank]+Math.sqrt(ranges[rank][0]/10));
 }
 function inspectSquadron(store,base){
   const input=base?.slots??base?.api_plane_info;
@@ -92,13 +102,13 @@ function inspectSquadron(store,base){
     const coeff=aa+improvement+1.5*intercept;
     slots.push({itemId:id,slotId:position,count,maxCount:max==null?null:Number(max),
       type,masterId:item.api_slotitem_id,...(jet?{jet}:{}),name:master.api_name||'',distance:finite(distance)&&distance>0?distance:null,
-      aa:coeff,proficiency:[bonus+Math.sqrt(ranges[rank][0]/10),bonus+Math.sqrt(ranges[rank][1]/10)],
+      accuracy:Number(master.api_houm??0),bomber:bomberType(item.api_slotitem_id),aa:coeff,proficiency:[bonus+Math.sqrt(ranges[rank][0]/10),bonus+Math.sqrt(ranges[rank][1]/10)],
       fire:Number(master.api_baku??0),torpedo:Number(master.api_raig??0),asw:Number(master.api_tais??0),stars,rank,
       planned:!!s.planned});
   }
   const known=slots.filter(s=>s.distance!==null),baseMin=known.length?Math.min(...known.map(s=>s.distance)):null;
   const recon=known.filter(s=>scouts.has(s.type)),maxRecon=recon.length?Math.max(...recon.map(s=>s.distance)):null;
-  let distance=rangeUnknown||baseMin===null?null:baseMin+(maxRecon===null?0:Math.min(3,Math.round(Math.sqrt(Math.max(0,maxRecon-baseMin)))));
+  let distance=rangeUnknown||baseMin===null?null:squadronRange(baseMin,maxRecon);
   if(distance===null&&!input.some(s=>s?.planned)&&observedRange(base)!==null){distance=observedRange(base);reasons.push('航程采用当前基地实测值');}
   let reconMultiplier=1;
   for(const s of slots.filter(s=>s.type===49)){
@@ -163,14 +173,25 @@ function prepare(store,bases,{area,nodeId,nodeKind,enemyAirPower}={}){
   }
   if(waves.length&&nodeKind==='aerialRaid')reasons.push('空袭点的基地攻击对敌舰伤害尚未完整建模，预测主要反映敌机削减');
   if(waves.length)reasons.push('基地航空为参考估算：敌方特殊对空迎击、触接与对地特效未完整计入；飞机损耗按参考场景抽样',
-    '基地航空暴击按参考命中及熟练度估算，实际命中与暴击概率待确认',
+    '基地航空按普通士气、机型命中和目标回避估算，部分特效未确认，缺资料时使用参考命中',
     '敌机逐槽按制空战抽样；本队制空参考区间为 5%–95% 分位，并非极限或保证');
+  if(waves.some(w=>w.slots.some(s=>s.asw>=7&&aswAttack.has(s.type))))
+    reasons.push('基地对潜威力在公开范围内均匀抽样，实际分布和回避补正待确认');
   if(jetSteel)reasons.push(steel===null?'钢材资料缺失，未计基地喷式强袭':steel===0?'钢材为零，未计基地喷式强袭':
     `基地喷式强袭按同点合并一次估算，按出发架数最多消耗 ${Math.min(steel,jetSteel)} 钢材，实际消耗受沿途损耗影响`);
   return {status:waves.length?'partial':'unknown',waves,reasons:unique(reasons),enemyAirPower,...(jetSteel?{jetSteel}:{})};
 }
 const {stateFor,resolveWave,baseKey}=enemyModel;
-function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace,state={},enemySlots,antiAir,fleetJet,referenceCritical=false,combined=foes.length>6,balloonMultiplier=1}={}){
+// wikiwiki.jp/kancolle/基地航空隊. Endpoints are documented, the
+// distribution is not. Integrate the midpoint only in candidate screening.
+function aswFactor(asw,draw){
+  return asw>=10?.7+.3*draw:.35+.45*draw;
+}
+function aswPower(slot,aircraft,draw,recon=1){
+  const raw=(slot.asw+.66*Math.sqrt(slot.stars))*Math.sqrt(1.8*aircraft)+25;
+  return Math.floor(Math.min(170,raw*aswFactor(slot.asw,draw))*recon*(slot.type===47?1.8:1));
+}
+function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace,hitSources,state={},enemySlots,antiAir,fleetJet,referenceCritical=false,combined=foes.length>6,mainCount=6,balloonMultiplier=1}={}){
   if(!waves?.length||!finite(enemyPower))return {enemyPower,remainingRatio:1};
   const counts=state?.counts||(state?(state.counts={}):{}),initial=new Map();
   for(const wave of waves)for(const slot of wave.slots){
@@ -182,10 +203,11 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
     for(let i=0;i<foes.length;i++)if(hp[i]>0&&!foes[i].submarine&&finite(foes[i].armor))targets.push(i);
     if(targets.length)steelSpent=enemyModel.launchBaseJets(waves,initial,antiAir,rng,state,(wave,slot,left)=>{
       const i=targets[Math.min(targets.length-1,Math.floor(rng()*targets.length))],roll=rng();
-      const crit=referenceCritical&&roll<critical.chance('air',.75);
+      const hit=resolveHit(airHit(foes[i],combined,i>=mainCount),hitSources,foes[i].referenceEvasion!=null||foes[i].id===1576,null,'landBaseJet');
+      const crit=referenceCritical&&roll<critical.chance('air',hit);
       const power=Math.floor(jets.jetPower(slot.fire,left)*(crit?1.5:1));
       if(Array.isArray(trace))trace.push({stage:'landBaseJet',phase:'air',side:'own',base:wave.rid,slot:slot.slotId,target:i,planes:left,power});
-      if(roll>=.75)return;
+      if(roll>=hit)return;
       const damage=hitDamage(power,foes[i],rng,1,false,0,hp[i]);
       hp[i]=applyDamage(foes[i],hp[i],damage,rng);
     });
@@ -231,12 +253,12 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
       const targets=canAsw&&submarines.length?submarines:surfaceAttack.has(slot.type)?surface:null;
       if(!targets?.length)continue;
       const target=targets[Math.min(targets.length-1,Math.floor(rng()*targets.length))],isAsw=target.foe.submarine;
-      const hitRoll=rng();
-      const criticalHit=referenceCritical&&hitRoll<critical.chance('air',.75,critical.plane(slot.rank,.8).rateBonus);
+      const hitRoll=rng(),hit=resolveHit(baseHit(slot,target.foe,combined),hitSources,
+        isAsw||target.foe.referenceEvasion!=null||target.foe.id===1576,null,isAsw?'landBaseAsw':'landBase');
+      const criticalHit=referenceCritical&&hitRoll<critical.chance('air',hit,critical.plane(slot.rank,.8).rateBonus);
       let power;
       if(isAsw){
-        const factor=slot.asw>=10?.85:.575,recon=wave.reconAttackMultiplier??reconAttackMultiplier(wave.slots);
-        power=Math.floor(Math.min(170,((slot.asw+.66*Math.sqrt(slot.stars))*Math.sqrt(1.8*aircraft)+25)*factor)*recon*(slot.type===47?1.8:1));
+        power=aswPower(slot,aircraft,rng(),wave.reconAttackMultiplier??reconAttackMultiplier(wave.slots));
         if(criticalHit)power=Math.floor(power*1.5*(1+critical.plane(slot.rank).damageBonus));
       }else{
         const bossMultiplier=targetModifiers.sample(target.foe.id,target.foe.installation,rng);
@@ -244,7 +266,7 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
           {combined,bossMultiplier,criticalHit,balloonMultiplier});
       }
       if(Array.isArray(trace))trace.push({stage:'landBase',phase:isAsw?'asw':'air',side:'own',base:wave.rid,slot:slot.slotId,target:target.i});
-      if(hitRoll>=.75||!finite(power))continue;
+      if(hitRoll>=hit||!finite(power))continue;
       const damage=hitDamage(power,target.foe,rng,1,isAsw,0,hp[target.i]);
       hp[target.i]=applyDamage(target.foe,hp[target.i],damage,rng);
     }
@@ -253,4 +275,4 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
   return {enemyPower,enemySlots:enemy,...(steelSpent?{steelSpent}:{}),remainingRatio:enemy&&originalAttack>0?afterAttack/originalAttack:
     original>0?Math.max(0,Math.min(1,(enemyPower/original)**2)):1};
 }
-module.exports={inspectSquadron,prepare,nodeRadius,requiredRadius,stateFor,simulateWaves,reconAttackMultiplier,surfacePower,airCombat,surfaceAttack,aswAttack};
+module.exports={aswFactor,aswPower,squadronRange,fighterAirPower,inspectSquadron,prepare,nodeRadius,requiredRadius,stateFor,simulateWaves,reconAttackMultiplier,surfacePower,airCombat,surfaceAttack,aswAttack};

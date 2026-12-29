@@ -62,9 +62,7 @@ function fireBase(target,store,{night:atNight=false}={}){
 }
 function groundNightMode(target){
   const main=target.items.filter(e=>[1,2,3,38].includes(e.type)).length,secondary=target.items.filter(e=>e.type===4).length;
-  if(main>=3)return {multiplier:2,hits:1};
-  if(main>=2&&secondary)return {multiplier:1.75,hits:1};
-  return main+secondary>=2?{multiplier:1.2,hits:2}:{multiplier:1,hits:1};
+  return night.standardSurfaceMode(main,secondary,0)??{multiplier:1,hits:1};
 }
 function apMultiplier(target){
   if(!target.items.some(e=>[1,2,3,38].includes(e.type))||!target.items.some(e=>e.type===19))return 1;

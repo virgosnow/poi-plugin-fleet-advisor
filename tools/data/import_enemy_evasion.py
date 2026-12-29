@@ -76,13 +76,23 @@ def extract(wiki, master, catalog, equipment):
     items = unique(equipment['equipment'], 'anchor')
     result = {}
     for api_id, enemy in unique(catalog['enemies'], 'apiId').items():
-        if type(api_id) is not int or api_id < 1501 or not enemy or enemy.get('apiIdStatus') != 'verified':
+        if type(api_id) is not int or api_id < 1501 or not enemy:
+            continue
+        # Older labels append a variant number. Only these reviewed installation
+        # aliases may proceed to the same two-source name/HP/slot/stat checks.
+        aliases = {1582: '北方棲姫2', 1587: '北方棲姫3', 1588: '北方棲姫4',
+                   1589: '北方棲姫5', 1613: '港湾棲姫2'}
+        if enemy.get('apiIdStatus') != 'verified' and not (
+                api_id in aliases and enemy.get('apiIdStatus') == 'nameDisagreement'
+                and enemy.get('shipType') == '陸上施設' and enemy.get('kcwikiNameJa') == aliases[api_id]):
             continue
         row, ship = records.get(api_id), ships.get(api_id)
         if not row or not ship or row.get('_id') != api_id:
             continue
-        if (row.get('_installation') or row.get('_speed') not in (5, 10)
-                or row.get('_type') in (13, 14) or row.get('_type') != ship['stype']
+        ground = enemy.get('shipType') in ('陸上施設', '沿岸砲台')
+        if (bool(row.get('_installation')) != ground or row.get('_speed') not in ((0,) if ground else (5, 10))
+                or (row.get('_type') in (13, 14)) != ('潜水' in enemy.get('shipType', ''))
+                or row.get('_type') != ship['stype']
                 or ship['yomi'] not in ('', '-', 'elite', 'flagship')):
             continue
         suffix = ship['yomi'] if ship['yomi'] != '-' else ''
@@ -128,17 +138,23 @@ def main(wiki_file, master_file):
             or entries.get('1548') != {'evasion': 33, 'luck': 50}
             or entries.get('1595') != {'evasion': 68, 'luck': 70}):
         raise ValueError('Enemy data coverage, identity or equipment checks failed')
+    records = unique(json.loads(wiki).values(), '_api_id')
+    ships = unique(json.loads(master)['ships'], 'ship_id')
+    # Same vetted hull identities, separate field. Do not add equipment here.
+    hull_los = {key: records[int(key)]['_los'] for key in entries
+                if fixed_stat(records[int(key)].get('_los'), ships[int(key)].get('los'))}
     data = {
+        'hullLos': hull_los,
         'schemaVersion': 1,
         'sourceGrade': 'community-cross-checked',
         'sources': SOURCES,
         'includesEquipmentEvasion': True,
-        'notes': '社区参考值，非官方实测；两份资料可能同源。仅取 enemy_catalog 已核验的水面敌舰，按精确 API ID、日文名、耐久核对。除 provisionalOverrides 外，舰体回避仅取两表一致值。evasion 已加上逐槽与 enemy_equipment 核对的 stock 装备回避，请勿重复加算。运仅取两表一致值。',
+        'notes': '社区参考值，非官方实测；两份资料可能同源。仅取 enemy_catalog 已核验的敌舰及复核过的陆上目标数字别名（含潜艇），按精确 API ID、日文名、耐久核对。除 provisionalOverrides 外，舰体回避仅取两表一致值。evasion 已加上逐槽与 enemy_equipment 核对的 stock 装备回避，请勿重复加算。运仅取两表一致值。',
         'provisionalOverrides': {'1576': REVIEW_1576},
         'enemies': entries,
     }
     (DATA / 'enemy_evasion.json').write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
-    print(f'Imported {len(entries)} reference surface enemies')
+    print(f'Imported {len(entries)} reference enemies')
 
 
 if __name__ == '__main__':

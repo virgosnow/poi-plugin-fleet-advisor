@@ -2,6 +2,7 @@
 const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const plans=require('../domain/routes/route_plans');
 const land=require('./land_base');
+const {dispatchSamples}=require('./dispatch_samples');
 const baseEconomy=require('./land_base_economy');
 const {createLandBaseCombatSelector}=require('../application/land_base_combat_choice');
 const {assessCombat,assessVictorySeeds,assessComparison,simulationCache}=require('../application/combat_assessment');
@@ -14,6 +15,7 @@ const bossEconomy=require('./boss_economy');
 const bossOrder=require('./boss_order');
 const encounters=require('./boss_encounters');
 const progress=require('./boss_progress');
+const bossScreen=require('./boss_screen');
 const {chooseAdaptiveSteps,selectedBasis}=require('./adaptive_quest');
 
 function objective(quests,area,phase,destination){
@@ -35,7 +37,7 @@ function strongestSalvo(viable,executable){
 }
 // Reserve a second outfit on the same hulls as well as a different fleet.
 // The existing search order still determines which of each kind is tried.
-function reserveFits(viable,ordinary,executable){
+function reserveFits(viable,ordinary,executable,profile){
   if(!ordinary)return [];
   const key=hullKey(ordinary.scheme),original=fitKey(ordinary.scheme),fits=new Map();
   for(const row of viable){
@@ -47,11 +49,13 @@ function reserveFits(viable,ordinary,executable){
   // A strength-ranked prefix can omit a fleet that trades surface power for
   // opening ASW, installation damage or an AA cut-in. Let the same combat
   // scenarios decide whether those alternatives actually help this route.
+  const surfaceOnly=profile?.status==='known'&&profile.counts?.asw?.maximum===0&&profile.counts?.mixedAsw?.maximum===0;
   for(const [name,value] of [
     ['search-asw',row=>row.scores?.openingAswCount],
     ['search-ground',row=>row.scores?.groundAttack?.bonus],
     ['search-aa',row=>ordinary.scores?.antiAirDefense?.value?0:row.scores?.antiAirDefense?.value]
   ]){
+    if(name==='search-asw'&&surfaceOnly)continue;
     const candidate=viable.filter(row=>fitKey(row.scheme)!==original&&Number.isFinite(value(row))&&value(row)>0)
       .sort((a,b)=>value(b)-value(a)).find(executable);
     if(candidate&&!Array.from(fits.values()).some(fit=>fitKey(fit.scheme)===fitKey(candidate.scheme)))
@@ -158,7 +162,7 @@ function routeBasis(row,option,destination){
 
 function sampleOutcome(d,basis,goal,samples=64){
   if(!d||d.branchUncertain)return null;
-  const rows=d.branches||[{path:basis.paths[0],weight:1,journeys:d.journeys,target:d.target}];
+  const rows=d.branches||[{path:basis.paths[0],weight:1,journeys:d.journeys,target:d.target,cost:d.cost}];
   if(!Array.isArray(rows)||rows.length!==basis.paths.length)return null;
   const expected=new Set(basis.paths.map(p=>p.join('>')));
   let wins=0,arrivals=0,weight=0,unmatched=false,incomplete=false;
@@ -222,7 +226,7 @@ function presetDispatches(option,paths,bases,risks,forward,samples){
   return options;
 }
 
-const victorySettings=Object.freeze({samples:64,timeBudgetMs:2500});
+const {victorySettings}=require('./route_probe');
 // Only complete numerical prefixes survive a search. Allocation, route checks
 // and dispatch validation still run. The backing table versions code, enemy
 // data and masters; include the selected profile and actual ordered seeds too.
@@ -230,7 +234,7 @@ function victoryCache(store,option,goal,proposal,seeds,settings){
   const context=simulationCache(store,proposal?'landBaseVictory':'bossVictory',4096);
   if(!context)return null;
   return {table:context.table,key:(plan,until)=>context.key(plan.report.scheme,plan.dispatch?.bases,
-    ['victory-v5',option,goal,plan.report.route,plan.report.metrics,plan.row.profile,plan.row.settingsKey,
+    ['victory-v8',option,goal,plan.report.route,plan.report.metrics,plan.row.profile,plan.row.settingsKey,
       plan.basis,victorySettings,settings,seeds.slice(0,until)],plan.report.route.area)};
 }
 
@@ -262,7 +266,7 @@ function squadronFinalists(best,trials,pilot){
   return trials.filter(plan=>keep.has(plan));
 }
 
-function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,clearedFits,gunFits,orderFits,armorFits,dispatchReviewBatches=64,economy=false,economyFits}={}){
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,clearedFits,gunFits,escortFits,orderFits,armorFits,dispatchReviewBatches=64,economy=false,economyFits,saiunFits}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
   const mode=progress.mode(ordinary.route,goal),gauge=mode==='kill';
@@ -408,7 +412,9 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     }
     if(!items.length)return plans;
     onProgress?.({stage,completed:0,total:items.length});
-    const readings=yield {kind:stage,args:{area:ordinary.route.area,phase:ordinary.route.phase},items,inputs,goal,option};
+    const batch={kind:stage,args:{area:ordinary.route.area,phase:ordinary.route.phase},items,inputs,goal,option};
+    const readings=proposal&&assess===assessCombat&&inputs.length>1?
+      yield* dispatchSamples(store,batch):yield batch;
     // Commit only complete, contiguous suffixes. A failed pilot can be
     // reintroduced by a sibling fit; never resume it after a missing seed.
     for(let start=0;start<items.length;){
@@ -485,6 +491,21 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   // independent set of seeds resolves close outfits without repeating every
   // pilot simulation on every possible ship and every map.
   if(pilotBatches>0&&pilotBatches<batches&&plansByFit.size>4){
+    // Large ordinary fields share 4 then 8 batches. Only the contenders
+    // advance, always extending the same prefix to the full 32 batches.
+    const staged=mode&&!proposal&&!adaptive&&pilotBatches===8&&batches===32&&finalists.length>=12;
+    if(staged){
+      const early=yield* measure(finalists,4,'boss-pilot');
+      const budget=early.length===finalists.length&&bossScreen.screen(early,4,original);
+      if(budget){
+        // Preserve a representative of each tactic, including rare salvos.
+        const roles=new Set();
+        for(const p of early.slice().sort(ranked))if(!roles.has(p.name)){
+          roles.add(p.name);budget.keep.add(p);
+        }
+        finalists=finalists.filter(p=>budget.keep.has(p));
+      }
+    }
     pilot=(yield* measure(finalists,pilotBatches,'boss-pilot')).sort(ranked);
     if(!pilot.includes(original))return ordinary;
     // Rank each outfit by its best dispatch, then give every surviving
@@ -528,7 +549,14 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     if(support)rows.add(support.row);
     const mixedDefense=pilot.find(p=>p.name==='aaci-hybrid'||p.name==='aaci-double');
     if(mixedDefense)rows.add(mixedDefense.row);
-    finalists=pilot.filter(p=>rows.has(p.row));
+    const budget=staged&&pilot.length===finalists.length&&bossScreen.screen(pilot,pilotBatches,original);
+    if(budget){
+      for(const p of budget.leaders)rows.add(p.row);
+      // Keep dedicated escort and installation comparisons. Slot siblings
+      // below also receive full matched trials, even if screened out here.
+      for(const p of [balanced,escort,mixed,balloon])if(p)budget.keep.add(p);
+    }
+    finalists=pilot.filter(p=>rows.has(p.row)&&(!budget||budget.keep.has(p)));
   }
   // Expand just one shortlisted outfit. Each sibling uses the same snapshot,
   // dispatch and batch seeds, even if the pilot would have eliminated it.
@@ -705,12 +733,14 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     }
   }
   if(gunFits&&comparableWinner(best)&&!best.incomplete)yield* challenge(gunFits(best),'boss-final');
+  if(escortFits&&mode==='balanced'&&!preferred&&!proposal&&comparableWinner(best)&&!best.incomplete)
+    yield* challenge(escortFits(best.row),'boss-final');
   if(compareOrder&&!preferred&&comparableWinner(best)){
     const field=completed.filter(p=>p.batches===best.batches).sort(ranked);
     if(field[0]===best)best=bossOrder.safer(store,option,best,field,goal.rank);
     preferred=best!==field[0];
   }
-  if(compareEconomy&&!preferred){
+  if(!preferred&&(compareEconomy||adaptive&&mode==='balanced'&&economyFits&&bossEconomy.comfortable(best))){
     const anchor=best;
     best=yield* bossEconomy.compare(store,option,best,{economyFits,register:registerExtra,completed,pilot,measure});
     preferred=best!==anchor;
@@ -747,6 +777,21 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       const better=valid.filter(p=>gauge?p.progress.kills>best.progress.kills:
         ranked(p,best)<0&&p.arrivals>=best.arrivals).sort(ranked);
       if(better.length)best=gauge?better[0]:encounters.choose(better[0],[...better,best],goal.rank);
+    }
+  }
+  // Test the real trade on the winning fleet and dispatch. Changing course
+  // also changes enemy fire, en-route survival and the opportunity cost of a slot.
+  if(saiunFits&&mode==='balanced'&&!best.incomplete&&!best.unmatched&&
+    require('./loadout/saiun').worthTrial(best.progress?.engagements)){
+    const trials=saiunFits(best).map(registerExtra).filter(p=>p&&p!==best&&
+      p.batches<=best.batches&&bossOrder.comparable(best,p));
+    if(trials.length){
+      const measured=yield* measure(trials,best.batches,'boss-aircraft');
+      for(const p of measured)if(!completed.includes(p))completed.push(p);
+      const improved=measured.filter(p=>!p.incomplete&&!p.unmatched&&p.progress&&
+        (!best.progress.cost||p.progress.cost)&&p.wins*best.arrivals>best.wins*p.arrivals&&
+        progress.value(p.progress,p.wins)>progress.value(best.progress,best.wins));
+      if(improved.length)best=improved.sort(ranked)[0];
     }
   }
   // Spend no more than the same small combat margin once. Compare only the
@@ -841,7 +886,7 @@ function runVictoryBatch(store,{kind,items,inputs,goal,option},assess,onProgress
       previous=input.report;
     }
     const request={store,report:input.report,option:input.option??option,landBases:input.landBases,...victorySettings};
-    const readings=assess?seeds.map(seed=>assess({...request,seed})):assessVictorySeeds(request,seeds,{prefix,shared});
+    const readings=assess?seeds.map(seed=>assess({...request,seed})):assessVictorySeeds(request,seeds,{prefix,shared,collectHitSources:false});
     for(const reading of readings){
       const outcome=sampleOutcome(reading?.diagnostics,input.basis,input.goal??goal);
       // A timed-out refinement may still have usable fallback diagnostics.

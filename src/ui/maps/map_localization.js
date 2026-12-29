@@ -21,6 +21,11 @@ function routeName(option){
   }
   return t(name);
 }
+function routeComposition(option){
+  const item=routeNames[option?.key];
+  if(!item?.composition||item.source!==option.name||option.pickerName||option.saury)return '';
+  return item.composition[getLocale()==='ja-JP'?'ja':getLocale()==='zh-TW'?'zhTW':'zhCN']||'';
+}
 function arrivalMessage(row){
   if(row.playerChoices?.length){
     const choices=row.playerChoices.map(({from,to})=>t('{from} 点选 {to}',{from,to}));
@@ -103,5 +108,5 @@ function enemyName(enemy){
     getLocale()==='zh-TW'?(enemyNamesTW[String(id)]||original):original;
 }
 function airbaseName(base){return base?.nameIsFallback?t('map.airbaseName',{number:base.id}):base?.name||'';}
-module.exports={routeName,arrivalMessage,phaseLabel,airState,ownFormations,nodeOrders,enemyName,airbaseName,
+module.exports={routeName,routeComposition,arrivalMessage,phaseLabel,airState,ownFormations,nodeOrders,enemyName,airbaseName,
   enemyFormation,observedShare,patternLabel};

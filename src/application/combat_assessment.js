@@ -101,7 +101,7 @@ function simulationCache(store,namespace,limit){
 }
 // One validation and route profile for the whole seed series. The ordinary
 // preview cache is keyed by a single seed and must never store a series.
-function assessVictorySeeds(input,seeds,{comparison=false,prefix,shared}={}){
+function assessVictorySeeds(input,seeds,{comparison=false,prefix,shared,collectHitSources=true,cacheOnly=false}={}){
   const assess=createCombatAssessment({...sources,evaluate:(store,scheme,profile,options)=>{
     // Only the internal fitting/dispatch comparisons consume these numbers.
     // The callback runs AFTER checking the current route and base allocation.
@@ -111,10 +111,11 @@ function assessVictorySeeds(input,seeds,{comparison=false,prefix,shared}={}){
     let key;
     if(cache){
       const {landBases,...settings}=options;
-      key=cache.key(scheme,landBases,[profile,settings,seeds],options.route.area);
+      key=cache.key(scheme,landBases,[profile,settings,seeds,collectHitSources],options.route.area);
       const saved=cache.table.lookup(key);
       if(saved)return saved;
     }
+    if(cacheOnly)return [];
     // Batch-local only. Revalidate every dispatch above, even with the same
     // immutable inspection; a different route option can select another path.
     let inputs;
@@ -123,7 +124,7 @@ function assessVictorySeeds(input,seeds,{comparison=false,prefix,shared}={}){
         Object.assign(shared,{store,report:input.report,option:input.option,inputs:{}});
       inputs=shared.inputs;
     }
-    const results=evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats:false,prefix,inputs});
+    const results=evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats:false,prefix,inputs,collectHitSources});
     if(comparison&&results.every(r=>r.status==='estimated'&&!r.refinementTimedOut)){
       const readings=results.map(({status,path,samples,balance,diagnostics})=>({status,path,samples,balance,diagnostics}));
       return cache?cache.table.put(key,readings):readings;
@@ -137,6 +138,6 @@ function assessComparison(input){
   // Background dispatch screening shares the same per-reading budget as
   // fleet screening. Cold worker startup can otherwise discard the first
   // reading on busy machines. The selector still enforces its total budget.
-  return assessVictorySeeds({timeBudgetMs:1200,...input},[input.seed??0],{comparison:true})[0];
+  return assessVictorySeeds({timeBudgetMs:1200,...input},[input.seed??0],{comparison:true,collectHitSources:false})[0];
 }
 module.exports={createCombatAssessment,assessCombat,assessVictorySeeds,assessComparison,simulationCache};

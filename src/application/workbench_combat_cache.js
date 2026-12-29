@@ -2,6 +2,7 @@
 const crypto=require('node:crypto');
 const plans=require('../domain/routes/route_plans');
 const {encounterStage}=require('../domain/combat/encounter_stage');
+const {steelAvailable}=require('../domain/combat/jet_aviation');
 const {COMPARISON,FINAL}=require('../domain/combat/forecast_samples');
 
 // Only the displayed fleet, its old and planned equipment, and the selected
@@ -30,7 +31,7 @@ function keys({store,report,option,dirty=false,landBases,cacheVersion,bypassCach
       landBases?.length?landBases:null,cacheVersion??null,seed,conditionalTarget,
       encounterStage(store,area,report.route.phase),ships,
       [...items].sort((a,b)=>a-b).map(id=>[id,store.info.equips?.[id]??null]),
-      activeBases?[store.info.airbase,store.info.airbaseRelocations,store.airbaseSync,ownership]:null,
+      activeBases?[store.info.airbase,store.info.airbaseRelocations,store.airbaseSync,ownership,steelAvailable(store)]:null,
       [store.const.$ships,store.const.$equips,store.const.$shipTypes,store.const.$equipShip,
         store.const.$exslotEquips,store.const.$exslotEquipShips,store.const.$exslotEquipLimits],store.selectorTables??null];
     const id=crypto.createHash('sha256').update(JSON.stringify(dependencies)).digest('hex');

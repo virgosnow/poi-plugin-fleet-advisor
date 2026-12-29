@@ -41,6 +41,30 @@ test('the route selector uses the compact formula in both selected and popup row
   assert.deepEqual(captions.map(text),[options[0],...visible].map(routeFormula));
 });
 
+test('6-4 picker distinguishes both A routes and shows the full preset before selection',()=>{
+  const React={createElement:h,useState:()=>[true,()=>{}],useRef:()=>({current:null}),useEffect:()=>{}};
+  const options=P.recommendedOptions('6-4'),picker=require('../../src/ui/components/route_picker')(React);
+  const {setLocale}=require('../../src/shared/i18n');
+  const {routeComposition}=require('../../src/ui/maps/map_localization');
+  try{
+    for(const [locale,pair] of [['zh-CN','长门改二＋陆奥改二'],['zh-TW','長門改二＋陸奧改二'],['ja-JP','長門改二＋陸奥改二']]){
+      setLocale(locale);
+      const tree=picker({options,value:'guide:6-4-04',onChange:()=>{}});
+      const rows=all(tree,n=>n.props.role==='option'),row=id=>text(rows.find(n=>n.props.key==='guide:6-4-'+id));
+      assert.equal(rows.length,4);
+      assert.match(row('04'),/A→D→C→F→N/);assert.match(row('03'),/A→D→C→F→N/);
+      assert(row('04').includes(pair+'＋秋津洲'));assert(!row('03').includes(pair));
+      if(locale==='zh-CN'){
+        assert.match(row('04'),/双战舰.*驱逐×2.*剩余 1 艘选轻巡或航巡/);
+        assert.match(row('03'),/单战舰.*轻巡＋重巡，或航巡＋轻巡\/雷巡\/重巡\/练巡/);
+        assert.match(row('01'),/全队高速以上.*轻巡旗舰.*驱逐×3/);
+        assert.match(row('06'),/扬陆舰.*含轻母.*含航战/);
+      }
+    }
+    assert.equal(routeComposition({...options[0],name:'changed'}),'');
+  }finally{setLocale('zh-CN');}
+});
+
 test('merged arrival probabilities render one complete journey and one unchanged chance per list row',()=>{
   const store=require('../helpers/workbench_fixture')();
   for(const id of Object.keys(store.info.ships)){

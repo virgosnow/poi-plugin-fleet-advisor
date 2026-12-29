@@ -9,6 +9,15 @@ const {preservesRoles}=require('./loadout/surface_air_recovery');
 const {nightDoubles}=require('./loadout/boss_fitting');
 const {superiorityBeneficiaries}=require('./scoring');
 const resources=require('./resource_routes');
+const {routeDifficulty}=require('./route_economy');
+
+// This gate only opens additional hull trials. All measured outfits
+// compete by the same score; there is no second economy bonus.
+function comfortable(p){
+  if(!p?.progress?.cost||p.progress.mode!=='balanced'||p.incomplete||p.unmatched||p.dispatch||p.batches<16)return false;
+  const d=routeDifficulty(p.row.profile),n=64*p.batches;
+  return (d.enabled||d.ordinarySurface)&&p.arrivals>=n*.92&&progress.conditional(p.wins,p.arrivals)>=.90;
+}
 
 function ordinaryBoss(option,goal,route){
   if(goal.code!=null||goal.rank!=='S'||option.adaptivePlan||option.fallback||option.training||option.resource||
@@ -75,19 +84,19 @@ function preservesFit(store,base,next){
     superiorityBeneficiaries(store,next.scheme)>=superiorityBeneficiaries(store,base.scheme);
 }
 
-// No tolerance in a sort comparator. Every challenger must qualify against the
-// immutable combat winner, including after a longer dispatch review.
+// Compare cheaper challengers on the same path, dispatch and full seed set.
 function* compare(store,option,best,{economyFits,register,completed,pilot,measure}){
   const samples=best.batches*64;
   if(samples<1024||!(best.wins>=samples*.5)||best.unmatched)return best;
   const baseline=supply(store,best);if(!baseline)return best;
+  const easy=comfortable(best);
   const bases=best.dispatch?.bases,base=best.row;
   const raw=air.routeAirReference(base.route,base.route.area,{examples:best.basis.paths});
   const reference=air.withLandBases(store,raw,bases,base.route.area);
   const estimate=row=>air.estimateRouteAir(row.route.airControl?.fleetAirPower,reference);
   const oldAir=estimate(base);
   if(oldAir.status!=='estimated')return best;
-  const extra=(economyFits?.(best)||[]).slice(0,2).map(register).filter(Boolean);
+  const extra=(economyFits?.(best,easy)||[]).slice(0,2).map(register).filter(Boolean);
   const prices=new Map(),trials=new Map();
   for(const p of new Set([...extra,...completed,...pilot])){
     if(p===best||p.unmatched||p.dispatch!==best.dispatch||p.batches>best.batches||p.batches<best.batches&&trials.size>=2)continue;
@@ -112,10 +121,16 @@ function* compare(store,option,best,{economyFits,register,completed,pilot,measur
       if(!completed.includes(original))completed.push(original);
     }
   }
+  if(best.progress?.cost){
+    const contenders=[...prices.keys()].filter(p=>!p.unmatched&&!p.incomplete&&
+      p.batches===best.batches&&p.progress?.cost);
+    return [best,...contenders].sort(progress.rank)[0];
+  }
+  // Legacy readings with no measured costs keep the supply-only guard.
   const margin=samples*.01;
   const eligible=[...prices.keys()].filter(p=>!p.unmatched&&p.batches===best.batches&&p.wins>=samples*.5&&
     p.wins>=best.wins-margin&&p.arrivals>=best.arrivals-margin&&
     progress.compare(p.progress,best.progress,p.wins,best.wins)<=margin);
   return eligible.sort((a,b)=>prices.get(a)-prices.get(b)||b.wins-a.wins||b.arrivals-a.arrivals)[0]||best;
 }
-module.exports={ordinaryBoss,branchProbabilities,preservesFit,compare};
+module.exports={ordinaryBoss,branchProbabilities,preservesFit,compare,comfortable};

@@ -70,11 +70,28 @@ test('a fully reused fleet gets fresh adaptive path evidence and no preset annot
   assert.deepEqual(row.donorShipIds,[]);assert.equal(row.fleetOrder,undefined);
 });
 
+test('adaptive ordinary equipment trials skip only the same ordered input and recompute route evidence',async t=>{
+  const {store,args}=fixedFleet(),sent=[];
+  const search=()=>recommendNormalFleetParallel(store,args,(batch,local)=>{
+    if(batch.kind==='gear')sent.push([Boolean(batch.routes[0].fallback),batch.items.length]);
+    return local();
+  });
+  const reused=await search();
+  assert.deepEqual(sent,[[false,1]]);
+  const options=plans.recommendedOptions;
+  t.mock.method(plans,'recommendedOptions',(...values)=>options(...values).filter(o=>o.fallback));
+  const cold=await search();
+  assert.deepEqual(sent,[[false,1],[true,1]]);
+  assert.deepEqual(reused.recommendations,cold.recommendations);
+  assert.deepEqual(reused.search,cold.search);
+});
+
 test('failed initial fits and a changed hold are not reused',async()=>{
   for(const rejected of [true,false]){
-    const {store,args}=fixedFleet();let passes=0,dispatched=0;
+    const {store,args}=fixedFleet();let passes=0,dispatched=0,adaptiveGear=0;
     const result=await recommendNormalFleetParallel(store,args,(batch,local)=>{
       if(batch.kind==='hulls'&&++passes===2&&!rejected)args.heldSlots[0].keep[1]=true;
+      if(batch.kind==='gear'&&passes===2)adaptiveGear+=batch.items.length;
       if(batch.kind==='seeds'){
         dispatched+=batch.items.length;
         if(rejected&&passes===1)return batch.items.map(()=>({candidate:null,paths:[]}));
@@ -82,6 +99,7 @@ test('failed initial fits and a changed hold are not reused',async()=>{
       return local();
     });
     assert.equal(dispatched,2);assert.equal(result.search.evaluated,1);
+    assert.equal(adaptiveGear,1);
     assert(result.recommendations[0].routeKey.startsWith('fallback:'));
   }
 });

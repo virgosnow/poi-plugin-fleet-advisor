@@ -178,6 +178,10 @@ class QuestProgressObserver {
       const definition=findDefinition(live.find(row=>Number(row.api_no)===task.id),this.now());
       if(!definition||definition.acceptanceInitialization||definition.completionChecks||
         evaluateFleetRequirements(definition.fleet,store,slots,deck).status!=='met')return [];
+      // Capture the first fleet's actual gear at battle start. Equipping it
+      // later can satisfy the exchange, but cannot qualify earlier wins.
+      if(definition.category==='C'&&definition.goals.some(goal=>goal.kind==='factoryEquip'&&
+        goal.requiredDuringPractice&&!factoryPlacement(goal,store)?.complete))return [];
       return [{task,definition,period:cycle(task.period,this.now())}];
     });
   }

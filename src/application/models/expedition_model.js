@@ -3,9 +3,8 @@ const tooltip=require('../../shared/mechanism_text');
 const UNLOCKS=require('../../../data/expedition_requirements.json').unlocks;
 const REWARDS=require('../../../data/expedition_rewards.json');
 const {expeditionPeriod}=require('../../infrastructure/persistence/expedition_progress');
-const {equipmentRewardRate}=require('../../domain/expeditions/expedition_income');
+const {equipmentRewardRate,referenceIncome,itemRange,hourlyItems}=require('../../domain/expeditions/expedition_income');
 const {supportGoalChecks}=require('../../domain/expeditions/support');
-const {unsparkledPercent}=require('../../domain/expeditions/expeditions');
 const RESOURCES=['燃料','弹药','钢材','铝土'];
 const ITEMS={1:'高速修复材',2:'高速建造材',3:'开发资材',4:'改修资材',10:'家具箱（小）',11:'家具箱（中）',12:'家具箱（大）',59:'伊良湖'};
 function missionSummary(mission,master={},useItems={},progress={},fleets=[]){
@@ -156,19 +155,6 @@ function incomeBreakdown(row,missionId){
       [{key:'repair',label:'修理参考',success:-row.repairCost,great:-row.repairCost}]:[]),
   ];
 }
-function referenceIncome(missionId){
-  const preset=REWARDS.incomeReference?.missions?.[missionId],resources=REWARDS.missions[missionId]?.resources;
-  if(!preset||!resources||!Number.isFinite(preset.minutes)||preset.minutes<=0||
-    ![preset.fuelCost,preset.ammoCost,...resources].every(Number.isFinite))return null;
-  // Only the gross reward increases. Support missions have costs but no reward roll.
-  const probability=(unsparkledPercent(missionId)??0)/100;
-  return {cost:{fuelCost:preset.fuelCost,ammoCost:preset.ammoCost},minutes:preset.minutes,
-    hourly:Object.fromEntries(RESOURCES.map((name,i)=>{
-      const base=resources[i],expected=base+(Math.floor(base*1.5)-base)*probability;
-      const cost=i===0?preset.fuelCost:i===1?preset.ammoCost:0;
-      return [name,(expected-cost)*60/preset.minutes];
-    }))};
-}
 function rewardItems(master={},useItems={}){
   // First/sole item is random; with two items, the second needs great success.
   // https://wikiwiki.jp/kancolle/遠征#shiyou
@@ -177,29 +163,8 @@ function rewardItems(master={},useItems={}){
     count:Number.isFinite(count)&&count>0?count:null,greatOnly:entries.length>1&&index===1}));
 }
 const ITEM_ORDERS={development:3,construction:2,repair:1};
-// Wiki 遠征#shiyou: uniform quantities 0..N for a sole/left drop,
-// 1..N for a right drop conditional on great success. No resource bonus.
-function itemRange(item,unit,minutes){
-  if(!Number.isSafeInteger(item.count)||item.count<=0)return null;
-  if(unit==='hour'&&(!Number.isFinite(minutes)||minutes<=0))return null;
-  const factor=unit==='hour'?60/minutes:1;
-  return {min:Number(item.greatOnly)*factor,max:item.count*factor};
-}
-// Only the right slot depends on great success. The two outcome columns
-// remain conditional, so the rate must be applied only in the picker.
 function itemExpectation(master,id,missionId){
-  const rows=rewardItems(master).filter(item=>item.id===id);
-  if(!rows.length)return null;
-  let total=0;
-  for(const item of rows){
-    const range=itemRange(item,'hour',master.api_time);
-    if(!range)return null;
-    const value=(range.min+range.max)/2;
-    const percent=item.greatOnly?unsparkledPercent(missionId):100;
-    if(!Number.isFinite(percent))return null;
-    total+=value*percent/100;
-  }
-  return total;
+  return hourlyItems(rewardItems(master).filter(item=>item.id===id),master?.api_time,missionId);
 }
 function missionNumber(id,master={}){
   const series=Math.floor(id/10),prefix=({10:'A',11:'B',13:'D',14:'E'})[series];

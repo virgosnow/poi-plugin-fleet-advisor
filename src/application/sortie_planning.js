@@ -139,11 +139,11 @@ async function refit(service,store,args){
 async function selectBases(service,input,bases){
   const {store,report,option}=input,area=report.route.area,routeNodes=nodes(report,option);
   if(!routeNodes.length)return {status:'unreachable',...resultFor(input,{status:'unreachable',reasons:['当前编成无法沿所选路线到达']})};
-  const proposal=land.recommendLandBases(store,{area,routeNodes,scheme:report.scheme,bases});
+  const proposal={autoFit:true,bases};
   const selected=await service.selectWorkbenchLandBaseCombat({...input,proposal});
   const plan=selected.proposal;
   checkBases(store,area,plan.bases,report.scheme,routeNodes);
-  return {status:proposal.status,incomplete:!!selected.incomplete,...resultFor(input,selected.assessment,plan.bases,plan.warnings)};
+  return {status:selected.fitStatus,incomplete:!!selected.incomplete,...resultFor(input,selected.assessment,plan.bases,plan.warnings)};
 }
 async function recommendBases(service,store,args){
   const view=queryBases(store,args);

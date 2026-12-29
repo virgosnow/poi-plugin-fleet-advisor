@@ -5,6 +5,46 @@ const {RecommendationCache}=require('../../src/infrastructure/cache/recommendati
 const {canEquip}=require('../../src/domain/fleet/equipment_rules');
 const fixture=require('../helpers/workbench_fixture');
 
+test('route probes restore exact ordered series across mixed hits and reject missing or timed-out readings',t=>{
+  const create=storage(t),{measureProbe}=require('../../src/recommendation/route_probe');
+  const {store,option,report,landBases}=require('../helpers/air_support_fixture')();
+  const input={option,report,landBases,basis:{probability:1,paths:[option.nodes]},goal:{rank:'S',destination:'M'}};
+  const other={...input,goal:{...input.goal,code:'quest'}};
+  function run(inputs,seeds=[11,22],change=x=>x){
+    const steps=measureProbe(store,'boss-pilot',{area:'6-5'},inputs,seeds);
+    return withCalculationCache(create(),()=>{
+      let step=steps.next(),sent=0;
+      if(!step.done){
+        const {inputs,items}=step.value;sent=items.length;
+        step=steps.next(change(items.map(([i,seed])=>({wins:inputs[i].goal.code?2:1,arrivals:seed}))));
+      }
+      assert(step.done);return [sent,step.value.map(v=>v.wins)];
+    });
+  }
+  assert.deepEqual(run([input]),[2,[1,1]]);
+  assert.deepEqual(run([other,input]),[2,[2,2,1,1]]);
+  assert.deepEqual(run([input,other]),[0,[1,1,2,2]]);
+  const validate=t.mock.method(require('../../src/recommendation/land_base'),'validatePlan',()=>({valid:false}));
+  assert.equal(run([input])[0],2,'a cached dispatch still requires a valid allocation');
+  validate.mock.restore();
+  store.info.ships[1].api_nowhp--;
+  assert.equal(run([input])[0],2);
+  store.info.ships[1].api_nowhp++;
+  store.info.equips[11].api_level++;
+  assert.equal(run([input])[0],2);
+  store.info.equips[11].api_level--;
+  assert.equal(run([input])[0],0);
+  assert.equal(run([input],[22,11])[0],2);
+  for(const patch of [{option:{...option,adaptivePlan:{playerChoices:[]}}},{landBases:[]},
+    {basis:{...input.basis,paths:[['M']]}},{report:{...report,route:{...report.route,encounterStage:'changed'}}}]){
+    assert.equal(run([{...input,...patch}])[0],2);
+  }
+  for(const change of [x=>x.slice(1),x=>x.map(v=>({...v,incomplete:true})),x=>x.map(v=>({...v,unmatched:true}))])
+    assert.equal(run([input],[1,2],change)[0],2);
+  assert.equal(run([input],[1,2])[0],2);
+  assert.equal(run([input],[1,2])[0],0);
+});
+
 test('airbase comparisons reuse only complete matched seed totals and revalidate every allocation',t=>{
   const create=storage(t),land=require('../../src/recommendation/land_base');
   const {choosePlanSteps}=require('../../src/recommendation/boss_victory');
@@ -239,9 +279,9 @@ test('comparison cache keeps matched numeric readings only after validating curr
   const create=storage(t),land=require('../../src/recommendation/land_base');
   const input={...require('../helpers/air_support_fixture')(),samples:64,timeBudgetMs:2500};
   const check=t.mock.method(land,'validatePlan');
-  function run(seeds,request=input){
+  function run(seeds,request=input,collectHitSources=true){
     const cache=create();
-    const readings=withCalculationCache(cache,()=>assessVictorySeeds(request,seeds,{comparison:true}));
+    const readings=withCalculationCache(cache,()=>assessVictorySeeds(request,seeds,{comparison:true,collectHitSources}));
     return {readings,...cache.stats.combatComparison};
   }
   const original=run([3,5]);
@@ -255,6 +295,11 @@ test('comparison cache keeps matched numeric readings only after validating curr
   const warm=run([3,5]);
   assert.equal(warm.hits,1);assert.equal(check.mock.callCount(),1);
   assert.deepEqual(warm.readings,original.readings);
+  const scores=run([3,5],input,false);
+  assert.equal(scores.misses,1);
+  assert(scores.readings.every(r=>r.diagnostics.nodes.every(node=>!node.hitSources)));
+  assert.equal(run([3,5],input,false).hits,1);
+  assert.deepEqual(run([3,5]).readings,original.readings);
   const {ships,equips}=input.store.info,flag=ships[input.report.scheme.ships[0].id];
   ships[999]={...flag,api_id:999,api_slot:[],api_slot_ex:-1};
   equips[900]={...equips[11],api_id:900};

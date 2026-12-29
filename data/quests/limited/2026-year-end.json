@@ -2,6 +2,9 @@
   "schemaVersion":1,
   "event":"2026 年末年始",
   "startDate":"2026-12-27",
+  "reviewedAt":"2026-12-28",
+  "idSource":"https://github.com/KC3Kai/kc3-translations/blob/master/data/jp/quests.json",
+  "requireCategoryMatch":true,
   "timeZone":"Asia/Tokyo",
   "quests":[
     {
@@ -15,13 +18,13 @@
         {"kind":"count","min":2,"selector":{"kind":"shipType","stypeIds":[1]}}
       ]},
       "goals":[
-        {"kind":"factoryEquip","slots":[1,2],"masterId":42,"name":"応急修理要員","replaceWith":"応急修理女神"},
+        {"kind":"factoryEquip","slots":[1,2],"masterId":42,"name":"応急修理要員","replaceWith":"応急修理女神","requiredDuringPractice":true},
         {"kind":"practice","rankMin":"A","count":4,"withinDay":true}
       ],
       "source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2612C1"}
     },
     {
-      "code":"2612B5","category":"B","period":"限时单次","ids":[],"requireTitleMatch":true,
+      "code":"2612B5","category":"B","period":"限时单次","ids":[1024],"requireTitleMatch":true,
       "title":"【年末年始】大掃除部隊、海上戦闘哨戒！",
       "prerequisites":{"allOf":["2612C1"],"complete":false},
       "fleet":{"uniqueShipFamilies":true,"anyOf":[
@@ -59,7 +62,7 @@
       "source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2612F1"}
     },
     {
-      "code":"2612F2","category":"F","period":"限时单次","ids":[],"requireTitleMatch":true,
+      "code":"2612F2","category":"F","period":"限时单次","ids":[1146],"requireTitleMatch":true,
       "title":"【年末年始】拡張大掃除&特別資源輸出-I",
       "prerequisites":{"allOf":["2612F1"],"complete":false},
       "fleet":{"allOf":[]},
@@ -76,7 +79,7 @@
       "source":{"url":"https://wikiwiki.jp/kancolle/任務/新着任務#id-2612F2"}
     },
     {
-      "code":"2612F3","category":"F","period":"限时单次","ids":[],"requireTitleMatch":true,
+      "code":"2612F3","category":"F","period":"限时单次","ids":[1147],"requireTitleMatch":true,
       "title":"【年末年始】拡張大掃除&特別資源輸出-II",
       "prerequisites":{"allOf":["2612F2"],"complete":false},
       "fleet":{"allOf":[]},

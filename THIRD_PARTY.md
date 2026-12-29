@@ -24,7 +24,7 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 
 ## 远征资料
 
-33、34 的支援类型、基础到达率和扣甲前攻击力参考[日文 Wiki 支援舰队](https://wikiwiki.jp/kancolle/支援艦隊)。基础到达率不含通信装备的额外判定。炮击与航空的命中率按双方单纵阵、[驱逐イ级后期型](https://m.kcwiki.cn/wiki/驱逐舰I级)的回避与运估算。对潜采用潜水ヨ级旗舰的实测参考值。命中公式与实测来源见[支援舰队的命中率](https://wikiwiki.jp/kancolle/命中と回避について#supporthit)。
+33、34 的支援类型、基础到达率和扣甲前攻击力参考[日文 Wiki 支援舰队](https://wikiwiki.jp/kancolle/支援艦隊)。基础到达率不含通信装备的额外判定。炮击与航空按双方单纵阵，以南方海域道中或 Boss 已知非潜艇目标的命中中位数和范围估算。各编号等权，不代表遭遇频率。对潜采用潜水ヨ级旗舰的实测参考值。命中公式与实测来源见[支援舰队的命中率](https://wikiwiki.jp/kancolle/命中と回避について#supporthit)。
 
 远征收益、补给与大成功概率根据日文 Wiki 独立实现，入口为 `src/domain/expeditions/expedition_income.js` 和 `expeditions.js`。数值存在差异时优先采用 Wiki。
 
@@ -36,7 +36,7 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 | 合计属性、装备蓝字、远征改修和飞机搭载补正 | [远征：要求属性时的改修与舰载机](https://wikiwiki.jp/kancolle/遠征#about_stat)；`expedition_stats.js` 独立实现，未确认的飞机贡献使用保守下限 |
 | 特大发组合加成 | [特大発動艇](https://wikiwiki.jp/kancolle/特大発動艇) |
 | 婚舰补给修正 | [ケッコンカッコカリ](https://wikiwiki.jp/kancolle/ケッコンカッコカリ) |
-| 交战类型、损伤及修理消耗 | [远征：交战型远征](https://wikiwiki.jp/kancolle/遠征#monthlyensei)、[入渠：修理时间与费用](https://wikiwiki.jp/kancolle/入渠)；I 型以损失 10%、II 型以损失 75% 耐久作为比较情景，并非资料给出的概率或平均损伤 |
+| 交战类型、损伤及修理消耗 | [远征：交战型远征](https://wikiwiki.jp/kancolle/遠征#monthlyensei)、[入渠：修理时间与费用](https://wikiwiki.jp/kancolle/入渠)。Ⅰ型按最多三艘降至中破门槛，Ⅱ型按全队剩余各 1 点耐久估计维修上限。两者均为保守比较情景，平均损伤未知 |
 
 `tools/data/import-expedition-wiki.py` 解析奖励、装备加成、特大发组合和大成功参考表，保存地址、取得信息及原文 SHA-256。完整 Wiki 原文只存项目外。
 
@@ -64,7 +64,8 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 | `data/sortie/enemy_catalog.json` | 敌舰身份、装备与属性资料；部分搭载按 [KCNav](https://tsunkit.net/nav) 公开上报的首轮敌机数、[游戏装备主数据](https://api.kcwiki.moe/start2)和[制空権シミュレータ](https://noro6.github.io/kc-web/)的[搭载](https://noro6.net/kc-web-data/master.json)及[编成](https://noro6.net/kc-web-data/cells.json)核对。仅保留必要事实、匿名计数及推算依据，不含原始战报或第三方数据库；见[制空证据与复算](data/sortie/README.md#制空证据与复算) |
 | `data/sortie/enemy_equipment.json` | [日文 Wiki 敌方装备表](https://wikiwiki.jp/kancolle/敵艦船#enemy_weapon)的装备分类、属性与射程，保留来源和原文哈希 |
 | `data/sortie/land_base/assignment_costs.json` | 根据[日文 Wiki 基地航空队机种性能表](https://wikiwiki.jp/kancolle/基地航空隊/機種別性能表)整理的装备编号及整槽配置铝耗；缺失机型不推定成本。 |
-| `data/sortie/enemy_evasion.json` | [kcwiki 敌舰资料](https://github.com/kcwiki/kancolle-data/blob/6ad0d810ca256da1e550ab76b0a4cb45ff315097/wiki/enemy.json)与[作战室公开主数据](https://storage.googleapis.com/kcfleethub/data/master_data.json?generation=1797599037613648)交叉核对的水面敌舰总回避与运。除 1576 按来源标记暂取 52（另表 48）外，冲突值不导入；离线生成见 `tools/data/import_enemy_evasion.py`。 |
+| `data/sortie/enemy_evasion.json` | [kcwiki 敌舰资料](https://github.com/kcwiki/kancolle-data/blob/6ad0d810ca256da1e550ab76b0a4cb45ff315097/wiki/enemy.json)与[作战室公开主数据](https://storage.googleapis.com/kcfleethub/data/master_data.json?generation=1797599037613648)交叉核对的水面舰、潜艇和陆上目标总回避、运及舰体索敌。1576 按来源标记暂取 52（另表 48），其他冲突值不导入。离线生成见 `tools/data/import_enemy_evasion.py`。 |
+| `data/sortie/practice_evasion.json` | [作战室公开主数据](https://storage.googleapis.com/kcfleethub/data/master_data.json?generation=1797599037613648)的舰娘编号、名称、舰种及回避端点。由 `tools/data/import_practice_evasion.py` 校验文件摘要后提取，供演习对手估计。 |
 | `data/sortie/enemy_accuracy.json` | [舰娘百科深海栖舰列表](https://zh.kcwiki.cn/wiki/深海栖舰列表)的等级、运和装备命中参考，按敌舰编号及日文名称与已有资料核对；保留来源差异 |
 | `data/sortie/adjudications.json` | 来源冲突、依据和裁定状态 |
 | `data/expedition_requirements.json` | 日文 Wiki 远征条件与解锁关系 |

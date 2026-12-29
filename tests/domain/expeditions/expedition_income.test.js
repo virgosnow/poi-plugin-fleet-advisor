@@ -2,6 +2,15 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {equipmentRewardRate,rewardBonus,resupplyCost,grossReward,missionIncome}=require('../../../src/domain/expeditions/expedition_income');
 const DATA=require('../../../data/expedition_rewards.json');
+test('mission 2 values one repair bucket at the same net hourly income as the picker',()=>{
+  const {referenceIncome,bucketEquivalent,hourlyItems}=require('../../../src/domain/expeditions/expedition_income');
+  const {minutes,hourly}=referenceIncome(2);
+  assert.equal(minutes,30);
+  assert.deepEqual(Object.values(hourly),[-56,200,60,0]);
+  assert.equal(hourlyItems([{count:1,greatOnly:false}],minutes,2),1);
+  assert.equal(bucketEquivalent(),204);
+});
+
 const ship=(items=[],masterId=1)=>({masterId,equipment:items.map(([masterId,stars=0])=>({masterId,stars}))});
 
 test('Wiki landing-craft examples include improvement averages, innate bonus and special synergy',()=>{

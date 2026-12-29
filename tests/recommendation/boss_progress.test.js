@@ -11,11 +11,11 @@ const basis={paths:[['K']],probability:1};
 const target=(visits,wins,kills,flagshipDamage,fleetDamage)=>({
   id:'K',visits,sVictories:wins,aOrBetter:wins,flagshipSunk:kills,flagshipDamage,fleetDamage});
 const reading=t=>({journeys:{samples:64,completed:t.visits},target:t});
-const stable=target(44,5,9,.6,.8),fragile=target(18,13,14,.9,.96);
+const stable=target(44,5,9,.6,.8),fragile=target(18,6,14,.9,.96);
 const row=id=>({scheme:{fleet:1,ships:[{id,slots:[10+id],ex:-1}]},route:{area:'3-5',probability:1}});
 const candidates=[fragile,stable].map((t,i)=>({name:i?'stable':'fragile',row:row(i+1)}));
 
-test('ordinary Boss pilots and finals reward damage per departure while explicit quests still require their rank',t=>{
+test('ordinary pilots and finals balance arrivals with S per encounter while quests still require their rank',t=>{
   t.mock.method(plans,'fleetPaths',()=>basis.paths);
   t.mock.method(plans,'optionPlanning',()=>({chance:{probability:1}}));
   const assess=({report})=>({status:'estimated',diagnostics:reading(report.scheme.ships[0].id===2?stable:fragile)});
@@ -27,7 +27,7 @@ test('ordinary Boss pilots and finals reward damage per departure while explicit
   assert.equal(chosen.arrivalRate,44/64);
   assert.equal(chosen.progress.damage,44*.6/64);
   assert.equal(chosen.progress.fleetDamage,44*.8/64);
-  assert.equal(progress.value(chosen.progress,chosen.winRate),(5+44*.6+44*.8)/192);
+  assert.equal(progress.value(chosen.progress,chosen.winRate),(44/64+5/44)/2);
   for(const rank of ['S','A']){
     const task=run({...goal,code:'task',rank});
     assert.equal(task.name,'fragile');
@@ -35,7 +35,76 @@ test('ordinary Boss pilots and finals reward damage per departure while explicit
   }
 });
 
-test('branch weights, diversions and zero visits count once in every component',()=>{
+test('staged ordinary pilots stop weak fits, extend shared seeds and preserve the arrival leader',t=>{
+  t.mock.method(plans,'fleetPaths',()=>basis.paths);
+  t.mock.method(plans,'optionPlanning',()=>({chance:{probability:1}}));
+  const fits=Array.from({length:16},(_,i)=>({name:i?'change':'search',row:row(i+1)}));
+  const seen=new Map();
+  const assess=({report,seed})=>{
+    const id=report.scheme.ships[0].id;
+    if(!seen.has(id))seen.set(id,[]);
+    seen.get(id).push(seed);
+    const value=id===16?target(60,12,16,.80,.85):id<=4?target(50,20,22,.9,.9):target(20,0,1,.1,.1);
+    return {status:'estimated',diagnostics:reading(value)};
+  };
+  const chosen=victory.choosePlan({}, {},fits,null,goal,{assess,pilotBatches:8,batches:32}).questPlan;
+  assert.equal(chosen.samples,2048);
+  assert.equal(seen.size,16);
+  assert.equal(seen.get(10).length,4);
+  assert.deepEqual(seen.get(16),victory.victorySeeds(32));
+  for(const series of seen.values())assert.deepEqual(series,victory.victorySeeds(series.length));
+  seen.clear();
+  victory.choosePlan({}, {},fits,null,{...goal,code:'task'},{assess,pilotBatches:8,batches:32});
+  assert.equal(seen.get(10).length,8);
+});
+
+test('partial readings and rare kills cannot establish a screening cutoff',()=>{
+  const {screen}=require('../../src/recommendation/boss_screen');
+  const first={batches:4,arrivals:210,wins:4,progress:{mode:'kill',kills:5,damage:110,fleetDamage:155}};
+  const other={...first,progress:{...first.progress,kills:80}};
+  assert.equal(screen([first],4,first),null);
+  for(const invalid of [{unmatched:true},{incomplete:true},{batches:2},{progress:null}])
+    assert.equal(screen([first,{...other,...invalid}],4,first),null);
+  assert(screen([first,other],4,first).keep.has(first));
+});
+
+test('search budget considers goal, safety and effective damage on the same competitive preset',()=>{
+  const need=progress.needsBroaderSearch;
+  const plan=(kills,arrivalRate,damage)=>({...goal,arrivalRate,winRate:.04,progress:{mode:'kill',kills,damage}});
+  const lead=plan(.18,.64,.43);
+  assert(need([lead]));
+  assert(!need([lead,plan(.17,.82,.58)]));
+  assert(need([lead,plan(.15,.85,.60)]),'a materially worse alternative cannot block a search');
+  assert(need([lead,plan(.17,.82,.31),plan(.17,.65,.58)]));
+  assert(need([lead,{...plan(.17,.82,.58),destination:'other'}]));
+  assert(!need([plan(.3,.71,.48)]),'required kill, even when S is rare');
+  assert(need([plan(.23,.51,.45)]),'poor arrivals');
+  assert(need([plan(.23,.71,.33)]),'poor damage per departure');
+  assert(!need([{...lead,code:'task'}]));
+  assert(!need([{...goal,winRate:.2}]));
+  assert(need([{...goal,winRate:.19}]));
+  assert(!need([undefined]));
+  const balanced={...goal,arrivalRate:.83,winRate:.16,progress:{mode:'balanced',damage:.6,fleetDamage:.72}};
+  assert(!need([balanced]));
+  assert(need([{...balanced,winRate:.1}]));
+});
+
+test('strong departure results can end ordinary automatic search below 60% arrivals',()=>{
+  const plan={...goal,samples:2048,arrivalRate:.56,winRate:.47,progress:{mode:'balanced',damage:.55,fleetDamage:.55}};
+  const need=(patch={},progressPatch={})=>progress.needsBroaderSearch([{...plan,...patch,progress:{...plan.progress,...progressPatch}}]);
+  assert(!need());
+  assert(!need({samples:1024,winRate:.4}));
+  assert(need({samples:512}));
+  assert(need({samples:undefined}));
+  assert(need({arrivalRate:.49}));
+  assert(need({winRate:.39}));
+  assert(!need({},{damage:null,fleetDamage:null}));
+  assert(!need({winRate:.41},{damage:.50,fleetDamage:.50}));
+  assert(need({},{mode:'kill',kills:.54}));
+  assert(progress.needsBroaderSearch([plan],{automatic:false}));
+});
+
+test('diversions and zero visits reduce arrival only, layouts use conditional route weights',()=>{
   const branches=[{path:['B','K'],weight:.75,probability:.375,...reading(stable)},
     {path:['D','K'],weight:.25,probability:.125,...reading(target(0,0,0,null,null))}];
   const b={paths:branches.map(r=>r.path),probability:.5,probabilities:{'B>K':.375,'D>K':.125}};
@@ -45,8 +114,61 @@ test('branch weights, diversions and zero visits count once in every component',
   assert(Math.abs(result.progress.damage-.375*(44*.6))<1e-9);
   assert(Math.abs(result.progress.fleetDamage-.375*(44*.8))<1e-9);
   const score=progress.value(progress.extend({},[result],'balanced'),result.wins);
-  assert(Math.abs(score-(5+44*.6+44*.8)*.375/3)<1e-9);
-  assert.equal(progress.layoutValue({branches,journeys:{samples:64}},'balanced',5*.75/64),score/32);
+  assert.equal(score,(44*.375+64*5/44)/2);
+  assert.equal(progress.layoutValue({branches,journeys:{samples:64}},'balanced',5*.75/64),(44*.75/64+5/44)/2);
+});
+
+test('40% arrival, 40% S on arrival, 20% bucket-inclusive economy and zero damage weight',()=>{
+  const cost={fuel:100,ammo:100,repairFuel:50,steel:46,buckets:1};
+  const p={mode:'balanced',arrivals:.8,damage:.8,fleetDamage:.7,cost},v=progress.value;
+  const near=(x,y)=>assert(Math.abs(x-y)<1e-10,`${x} != ${y}`);
+  const total=v(p,.6);
+  near(total,.4*.8+.4*.75+.2*.5);
+  near(total-v(p,0),.75*.4);
+  near(total-v({...p,arrivals:.4},.3),.4*.4);
+  near(v({...p,damage:0,fleetDamage:null},.6),total);
+  near(v({...p,arrivals:0},0),.1);
+  near(v({...p,cost:{...cost,buckets:0,steel:250}},.6),total);
+  near(v({...p,cost:{...cost,buckets:.5,ammo:202}},.6),total);
+  near(v({...p,cost:{fuel:0,ammo:0,repairFuel:0,steel:0,buckets:0}},.6)-total,.1);
+  near(v({...p,cost:{...cost,buckets:NaN}},.6),(.8+.75)/2);
+  assert.equal(v({...p,mode:'kill',kills:.12},.6),.12);
+});
+
+test('pool encounters before dividing, excluding retreats, not averaging conditional rates',()=>{
+  const samples=[target(1,1,1,1,1),target(63,0,0,.1,.2)].map(t=>victory.sampleOutcome(reading(t),basis,goal));
+  const p=progress.extend({},samples,'balanced');
+  assert.equal(progress.value(p,1)/128,(.5+1/64)/2);
+  assert.equal(progress.value(progress.rates({progress:p}),1/128),progress.value(p,1)/128);
+});
+
+test('aggregate raw expenditure over weighted branches and pilot suffixes before scoring',()=>{
+  const b={paths:[['B','K'],['C','K']],probability:1,economyProbabilities:{'B>K':.25,'C>K':.75}};
+  const branches=b.paths.map((path,i)=>({path,weight:i?.75:.25,journeys:{samples:64},
+    target:i?target(64,64,64,1,1):target(0,0,0,null,null),
+    cost:{fuel:6400,ammo:6400,repairFuel:0,steel:i?0:12800,buckets:i?0:64}}));
+  const r=victory.sampleOutcome({branches},b,goal);
+  const prefix={batches:1,progress:progress.extend({},[r],'balanced')};
+  const both=progress.extend(prefix,[r],'balanced');
+  assert.deepEqual(both,progress.extend({},[r,r],'balanced'));
+  const rates=progress.rates({batches:2,progress:both});
+  assert.deepEqual(rates.cost,{fuel:100,ammo:100,repairFuel:0,steel:50,buckets:.25});
+  const score=progress.value(rates,.75);
+  assert.equal(progress.value(both,96)/128,score);
+  assert.equal(progress.layoutValue({branches,journeys:{samples:64}},'balanced',.75),score);
+  delete branches[0].cost;
+  const missing=victory.sampleOutcome({branches},b,goal);
+  assert.equal(progress.extend(prefix,[missing],'balanced').cost,undefined);
+});
+
+test('the picker and recommendation choose the same better-value route without altering task ranks',()=>{
+  const option=(key,rate,fuel,buckets)=>({key,row:{questPlan:{...goal,winRate:rate,arrivalRate:rate,
+    progress:{mode:'balanced',arrivals:rate,cost:{fuel,ammo:0,repairFuel:0,steel:0,buckets}}}}});
+  const big=option('big',.99,1000,1),light=option('light',.96,400,.5);
+  assert(betterResult(light.row,big.row));
+  assert.equal(routeNeighbor([big,light],'','',1),'light');
+  big.row.questPlan.code=light.row.questPlan.code='task';
+  assert.equal(routeNeighbor([big,light],'','',1),'big');
 });
 
 test('a missing damage reading cannot be filled with zero or carried over from a prefix',()=>{
@@ -55,7 +177,7 @@ test('a missing damage reading cannot be filled with zero or carried over from a
   const prefix={progress:first,batches:1};
   const next=progress.extend(prefix,[sample({...stable,fleetDamage:null})],'balanced');
   assert.equal(next.fleetDamage,null);
-  assert.equal(progress.value(next,10),10);
+  assert.equal(progress.value(next,10),2*progress.value(first,5));
   assert.equal(first.fleetDamage,44*.8);
   assert.equal(progress.extend(prefix,[{...sample(stable),incomplete:true}],'balanced'),null);
   assert.equal(progress.extend(prefix,[{...sample(stable),unmatched:true}],'balanced'),null);
@@ -63,9 +185,9 @@ test('a missing damage reading cannot be filled with zero or carried over from a
 });
 
 test('a missing reading keeps its S rate without changing the order of fully measured plans',()=>{
-  const good={wins:5,arrivals:44,progress:{mode:'balanced',damage:26,fleetDamage:35}};
+  const good={wins:5,arrivals:44,progress:{mode:'balanced',samples:64,arrivals:44}};
   const partial={wins:10,arrivals:32};
-  const risky={wins:13,arrivals:18,progress:{mode:'balanced',damage:16,fleetDamage:17}};
+  const risky={wins:6,arrivals:18,progress:{mode:'balanced',samples:64,arrivals:18}};
   for(const field of [[good,partial,risky],[partial,risky,good],[risky,good,partial]])
     assert.deepEqual(field.sort(progress.rank),[good,risky,partial]);
   assert.equal(progress.layoutValue({journeys:{samples:64}},'balanced',10/64),10/64);
@@ -83,8 +205,8 @@ test('fleet selection and route picker apply the same comparison across differen
   assert(!betterResult(a.row,b.row));
   assert.equal(routeNeighbor([a,b],'','',1),'stable');
   assert.equal(routeNeighbor([b,a],'','',1),'stable');
-  const empty=entry('no-damage',target(64,0,0,0,0),32);
-  assert(betterResult(a.row,empty.row),'arrival alone cannot win');
+  const empty=entry('no-arrivals',target(0,0,0,null,null),32);
+  assert(betterResult(a.row,empty.row),'zero visits cannot earn an S');
   for(const option of [a,b])option.row.questPlan.progress.mode='kill';
   assert(betterResult(a.row,b.row));
   assert.equal(routeNeighbor([b,a],'','',1),'fragile');

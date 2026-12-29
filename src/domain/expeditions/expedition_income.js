@@ -5,6 +5,7 @@
 // https://wikiwiki.jp/kancolle/特大発動艇#bonus
 // https://wikiwiki.jp/kancolle/ケッコンカッコカリ
 const DATA=require('../../../data/expedition_rewards.json');
+const {unsparkledPercent}=require('./expeditions');
 const RULES=DATA.rules;
 const BASIS_POINTS=10000;
 const RESOURCE_NAMES=['燃料','弹药','钢材','铝土'];
@@ -79,4 +80,50 @@ function missionIncome(store,slots,missionId,evaluation){
   }).filter(row=>row.success||row.cost||row.repairCost);
   return {bonus:bonus.totalRate,cost,rows,...(repair?{repair}:{})};
 }
-module.exports={equipmentRewardRate,rewardBonus,resupplyCost,grossReward,missionIncome};
+
+function referenceIncome(missionId){
+  const preset=DATA.incomeReference?.missions?.[missionId],resources=DATA.missions[missionId]?.resources;
+  if(!preset||!resources||!Number.isFinite(preset.minutes)||preset.minutes<=0||
+    ![preset.fuelCost,preset.ammoCost,...resources].every(Number.isFinite))return null;
+  // Only the gross reward increases. Support missions have costs but no reward roll.
+  const probability=(unsparkledPercent(missionId)??0)/100;
+  return {cost:{fuelCost:preset.fuelCost,ammoCost:preset.ammoCost},minutes:preset.minutes,
+    hourly:Object.fromEntries(RESOURCE_NAMES.map((name,i)=>{
+      const base=resources[i],expected=base+(Math.floor(base*1.5)-base)*probability;
+      const cost=i===0?preset.fuelCost:i===1?preset.ammoCost:0;
+      return [name,(expected-cost)*60/preset.minutes];
+    }))};
+}
+// Wiki 遠征#shiyou: uniform quantities 0..N for a sole/left drop,
+// 1..N for a right drop conditional on great success. No resource bonus.
+function itemRange(item,unit,minutes){
+  if(!Number.isSafeInteger(item.count)||item.count<=0)return null;
+  if(unit==='hour'&&(!Number.isFinite(minutes)||minutes<=0))return null;
+  const factor=unit==='hour'?60/minutes:1;
+  return {min:Number(item.greatOnly)*factor,max:item.count*factor};
+}
+// Only the right slot depends on great success. The two outcome columns
+// remain conditional, so the rate must be applied only in the picker.
+function hourlyItems(rows,minutes,missionId){
+  if(!rows.length)return null;
+  let total=0;
+  for(const item of rows){
+    const range=itemRange(item,'hour',minutes);
+    if(!range)return null;
+    const value=(range.min+range.max)/2;
+    const percent=item.greatOnly?unsparkledPercent(missionId):100;
+    if(!Number.isFinite(percent))return null;
+    total+=value*percent/100;
+  }
+  return total;
+}
+
+// Mission 2 (長距離練習航海) has a single 0–1 repair bucket drop.
+// Use the picker's unsparkled reference fleet, independent of the player's roster.
+function bucketEquivalent(){
+  const income=referenceIncome(2);
+  if(!income)return null;
+  const buckets=hourlyItems([{count:1,greatOnly:false}],income.minutes,2);
+  return buckets>0?Object.values(income.hourly).reduce((a,b)=>a+b,0)/buckets:null;
+}
+module.exports={referenceIncome,itemRange,hourlyItems,bucketEquivalent,equipmentRewardRate,rewardBonus,resupplyCost,grossReward,missionIncome};

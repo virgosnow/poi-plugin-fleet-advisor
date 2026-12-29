@@ -9,7 +9,7 @@ function forecastShip(ship,{practice=false}={}){
   // can cross a threshold after the next battle on a sortie.
   const morale=ship.api_cond;
   if(practice&&Number.isFinite(morale)&&morale>=0)
-    input.api_cond=morale<=19?0:morale<=29?20:morale<50?30:morale<53?50:53;
+    input.api_cond=morale<=19?0:morale<29?20:morale<=29?29:morale<33?30:morale<50?33:morale<53?50:53;
   return input;
 }
 

@@ -32,6 +32,7 @@ function startBatchWorker(workerData){
     const {id}=message;
     try{
       const batch=receiver.read(message);
+      if(cache&&batch.sharedFacts)cache.shared=new Map(batch.sharedFacts);
       const started=trace?performance.now():0;
       const compute=()=>{
         const token=perf.begin('batch.'+batch.kind);
@@ -47,7 +48,8 @@ function startBatchWorker(workerData){
 }
 
 class RecommendationPool {
-  constructor(store,{size=parallelism(),cacheDirectory,version,cacheMaxBytes,mergeEquipmentEntries,mergeHullEntries,createWorker=(file,options)=>new Worker(file,options)}={}){
+  constructor(store,{size=parallelism(),cacheDirectory,version,cacheMaxBytes,sharedFacts,mergeEquipmentEntries,mergeHullEntries,createWorker=(file,options)=>new Worker(file,options)}={}){
+    this.sharedFacts=sharedFacts;
     // Explicit resource settings may use eight; the automatic cap stays six.
     this.store=store;this.size=Math.max(1,Math.min(8,Math.floor(size)||1));
     this.cacheDirectory=cacheDirectory;this.version=version;this.createWorker=createWorker;
@@ -108,14 +110,16 @@ class RecommendationPool {
     const hulls=batch.kind==='hulls',fitting=['path-fit','los-fit','combat','refinement','speed-fit','speed-refit'].includes(batch.kind);
     const victory=batch.kind?.startsWith('boss-'),support=batch.kind==='base-plans';
     // Reuse warm workers only. Each chunk repeats the smoke pilot and route preparation.
-    const assessment=batch.kind==='assessment';
+    const grouped=batch.kind==='assessment'&&batch.grouped;
+    const assessment=batch.kind==='assessment'&&!grouped;
+    if(grouped&&(this.workers.length<2||batch.items.length<2))return fallback();
     if(assessment&&(this.workers.length<2||batch.items.length<64))return fallback();
     const fleetKey=index=>batch.inputs?.[index]?.report??index;
     // Finalists are few but expensive. Reuse already warm workers for small
     // fitting batches; a tiny map should not start a pool just for this stage.
     // Grouped routes often fall below 24 fits. An individual gear trial can
     // still be expensive; reuse the hull workers instead of serializing them.
-    const minimum=support&&this.workers.length?2:(fitting||batch.kind==='gear')&&this.workers.length?4:24;
+    const minimum=grouped||support&&this.workers.length?2:(fitting||batch.kind==='gear')&&this.workers.length?4:24;
     // One builder per immutable search. A rescue pass only adds new hulls;
     // previously published rows are never modified while workers can read them.
     if(batch.kind==='seeds'&&batch.items.length>=minimum&&this.store.info?.ships){
@@ -129,7 +133,8 @@ class RecommendationPool {
     // Registration is per invocation, even if a caller reuses a batch object
     // with a new phase/held-slot query after the previous invocation completed.
     batch=scores?{...batch,scoreTable:this.scoreTable}:{...batch};
-    const count=assessment?Math.min(this.workers.length,Math.floor(batch.items.length/16)):
+    const count=grouped?Math.min(this.workers.length,batch.items.length):
+      assessment?Math.min(this.workers.length,Math.floor(batch.items.length/16)):
       hulls?this.size:Math.min(batch.finalAsw?this.workers.length:this.size,Math.max(
       Math.ceil(batch.items.length/(support?1:fitting?2:victory?8:24)),
       batch.kind==='gear'?Math.min(this.workers.length,Math.ceil(batch.items.length/2)):0));
@@ -138,7 +143,7 @@ class RecommendationPool {
     if(hulls)batch={...batch,items:Array.from({length:count},(_,index)=>({index,count}))};
     // Larger combat batches get multiple waves, without rebuilding evaluation
     // context for every two fleets; each task takes at least two fleets.
-    const chunkSize=assessment?Math.ceil(batch.items.length/count):hulls||support?1:victory?Math.min(64,Math.ceil(batch.items.length/(count*2))):
+    const chunkSize=assessment?Math.ceil(batch.items.length/count):hulls||support||grouped?1:victory?Math.min(64,Math.ceil(batch.items.length/(count*2))):
       batch.kind==='combat'?Math.max(2,Math.min(12,Math.ceil(batch.items.length/(count*2)))):
       fitting||batch.kind==='gear'?2:batch.kind==='seeds'?24:6,results=new Array(batch.items.length);
     let next=0,completed=0,lastReport=0;
@@ -146,6 +151,9 @@ class RecommendationPool {
       const groups=victory&&batch.inputs?.length>1?groupBossInputs(batch,fleetKey):null;
       const paired=pairedDispatchOrder(batch,groups,chunkSize);
       while(this.workers.length<count)this.spawn();
+      // Build the compact index during worker startup. Some tiny hull
+      // enumerations ran locally and the pool only starts at the seed stage.
+      if(this.sharedFacts&&(hulls||batch.kind==='seeds'))batch={...batch,sharedFacts:this.sharedFacts()};
       await Promise.all(this.workers.slice(0,count).map(async slot=>{
         const sent=groups?new Set():null;
         while(next<batch.items.length){

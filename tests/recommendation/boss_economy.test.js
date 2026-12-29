@@ -36,6 +36,21 @@ function setup(t){
   return {store,option,goal,fit,base,cheap,run,assess,seen,settings};
 }
 
+test('matched costs use the common score without a second concession for lower supply',t=>{
+  const {run}=setup(t);
+  const compare=(visits,steel,buckets)=>run({assess:({report,samples})=>{
+    const first=report.scheme.ships[0].id===1,n=first?64:visits;
+    return {diagnostics:{journeys:{samples},cost:{fuel:64*(first?300:100),ammo:64*100,repairFuel:0,
+      steel:64*(first?200:steel),buckets:64*(first?1:buckets)},
+      target:{id:'K',visits:n,sVictories:n,aOrBetter:n,flagshipSunk:n,flagshipDamage:1,fleetDamage:1}}};
+  }}).questPlan;
+  assert.equal(compare(62,20,1).name,'economy');
+  assert.equal(compare(60,20,1).name,'economy');
+  assert.equal(compare(58,20,1).name,'search');
+  assert.equal(compare(62,20,3).name,'search');
+  assert.equal(compare(64,500,1).name,'search','supply saving alone does not outweigh repairs');
+});
+
 test('1024 matched departures: 15% combined fuel + ammo qualifies; both one-point limits are independent',t=>{
   const {store,run,cheap,assess,seen}=setup(t);
   const compare=(wins,arrivals)=>run({assess:assess((id,n)=>id===1||n!==1?[45,60]:[45-wins,60-arrivals])});

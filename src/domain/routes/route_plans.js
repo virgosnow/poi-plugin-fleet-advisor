@@ -194,6 +194,7 @@ function routeOptions(area,target='boss',phase){
     ...(!p.fallback&&guide?.arrivalMode==='boss'?{arrivalMode:'boss'}:{}),
     ...(p.fallback?{fallback:true}:{}),
     ...(p.strategy?{strategy:p.strategy}:{}),
+    ...(p.loadoutPresets?{loadoutPresets:p.loadoutPresets}:{}),
     ...(p.fleetRequirement?{fleetRequirement:p.fleetRequirement}:{}),
     ...(p.summary?{summary:p.summary,priority:p.priority}:{}),
     ...(guide?.category==='training'?{training:true}:{}),
@@ -378,6 +379,20 @@ function possiblePoint(rules,ships,metrics,prepared){
     if(match===true&&(!Number.isFinite(rule.chance)||rule.chance>=1))break;
   }
   return {status:'unknown',destinations:[...destinations]};
+}
+// Before fitting, only fleet size and type counts survive every reorder
+// and refit. Preserve unknowns even under negation and grouped alternatives.
+function prepareHullFilter(options){
+  function project(rule){
+    if(rule?.all)return {all:rule.all.map(project)};
+    if(rule?.any)return {any:rule.any.map(project)};
+    if(rule?.not)return {not:project(rule.not)};
+    if(rule?.shipCount||rule?.allStypes||rule?.count&&!rule.count.prefixes?.length)return rule;
+    return null;
+  }
+  if(!options.length||options.some(o=>o.fallback||!o.fleetRequirement))return null;
+  const possible=preparePredicate({any:options.map(o=>project(o.fleetRequirement))});
+  return rows=>possible(rows)!==false;
 }
 // Necessary fleet-size conditions only. Everything requiring a hull, gear,
 // speed, LoS or route history stays unknown, so a repairable fleet survives.
@@ -725,6 +740,48 @@ function mergeHullParts(parts,byId){
   return {rows:unique(beams),baselineRows:unique(beams.filter(b=>!b.key.endsWith(':combat'))),
     attempted:parts[0]?.attempted||0,truncated:parts[0]?.truncated||false};
 }
+function hullBuckets(ctx,map,options){
+  const names=JSON.stringify([map.machineRules,options.routes.map(o=>o.fleetRequirement)]).match(/"prefixes":\[[^\]]+\]/g)?.flatMap(s=>JSON.parse('{'+s+'}').prefixes)||[];
+  const typeGroups={carrier:[7,11,18],fleetCarrier:[11,18],battleship:[8,9,10,12],supply:[22],heavyCruiser:[5,6],slowBattleship:[9]},tests=[];
+  const scan=v=>{if(!v||typeof v!=='object')return;
+    if(v.stypes||v.groups)tests.push(new Set([...(v.stypes||[]),...(v.groups||[]).flatMap(g=>typeGroups[g]||[])]));
+    for(const key of ['allStypes','flagshipStype'])if(v[key])tests.push(new Set(v[key]));
+    Object.values(v).forEach(x=>{if(Array.isArray(x))x.forEach(scan);else scan(x);});
+  };scan(map.machineRules);options.routes.forEach(o=>scan(o.fleetRequirement));
+  const groups=new Map();
+  for(const row of ctx.roster.filter(r=>!ctx.fixed.includes(r.id)).sort((a,b)=>b.power-a.power)){
+    const key=JSON.stringify([tests.map(types=>types.has(row.stype)),Number(row.ship.api_soku),names.filter(n=>row.name.startsWith(n))]);
+    if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);
+  }
+  // Named routing ships must be visited before the bounded enumeration fills
+  // with ordinary hulls. Keep each bucket's original strength ordering.
+  const named=rows=>names.some(name=>rows[0].name.startsWith(name));
+  const buckets=[...groups.values()].sort((a,b)=>Number(named(b))-Number(named(a)));
+  return {names,buckets};
+}
+// One snapshot, fixed fleet and family policy. Distinct requirements may
+// partition the same ordered roster identically. Only then can the bounded
+// DFS share its visit order and cutoff. Each route keeps its own beam.
+function speedHullSeeds(ctx,{area,phase,requests},family){
+  const groups=new Map(),rows=new Map();
+  for(const {option,roster} of requests){
+    const speed=option.strategy.minimumSpeed;
+    const {buckets}=hullBuckets({...ctx,roster},mapFor(area),{routes:[option]});
+    const key=JSON.stringify([speed,buckets.map(bucket=>bucket.map(row=>row.id))]);
+    if(!groups.has(key))groups.set(key,{speed,roster,routes:[]});
+    groups.get(key).routes.push(option);
+  }
+  let attempted=0;
+  for(const {speed,roster,routes} of groups.values()){
+    const part=hullSeeds({...ctx,roster,combatScore:null},{area,phase,routes,speed,partial:true},family);
+    attempted+=part.attempted;
+    routes.forEach((option,i)=>{
+      const beams=part.beams.filter(b=>b.routeIndex===i);
+      rows.set(option,mergeHullParts([{beams}],ctx.byId).rows);
+    });
+  }
+  return {rows,attempted,groups:groups.size};
+}
 function hullSeeds(ctx,options,family){
   const map=mapFor(options.area),phase=options.phase,fixed=ctx.fixed.map(id=>ctx.byId.get(id));
   const maxAttempts=Number.isSafeInteger(options.maxAttempts)&&options.maxAttempts>0?Math.min(180000,options.maxAttempts):180000;
@@ -734,13 +791,7 @@ function hullSeeds(ctx,options,family){
   const families=new Map();
   for(const row of ctx.roster.concat(fixed))if(!families.has(row.id))families.set(row.id,family(row));
   const familyKey=row=>families.get(row.id);
-  const names=JSON.stringify([map.machineRules,options.routes.map(o=>o.fleetRequirement)]).match(/"prefixes":\[[^\]]+\]/g)?.flatMap(s=>JSON.parse('{'+s+'}').prefixes)||[];
-  const typeGroups={carrier:[7,11,18],fleetCarrier:[11,18],battleship:[8,9,10,12],supply:[22],heavyCruiser:[5,6],slowBattleship:[9]},tests=[];
-  const scan=v=>{if(!v||typeof v!=='object')return;
-    if(v.stypes||v.groups)tests.push(new Set([...(v.stypes||[]),...(v.groups||[]).flatMap(g=>typeGroups[g]||[])]));
-    for(const key of ['allStypes','flagshipStype'])if(v[key])tests.push(new Set(v[key]));
-    Object.values(v).forEach(x=>{if(Array.isArray(x))x.forEach(scan);else scan(x);});
-  };scan(map.machineRules);options.routes.forEach(o=>scan(o.fleetRequirement));
+  const {names,buckets}=hullBuckets(ctx,map,options);
   const relevantNodes=new Set(['start',...options.routes.flatMap(o=>optionPaths(o).flatMap(nodes=>nodes.slice(0,-1)))]);
   const pointRules=Object.entries(map.machineRules||{}).filter(([key])=>relevantNodes.has(key.split('#')[0])&&(!key.includes('#')||key.endsWith('#'+phase)));
   // Preserve the first matching assessment, including the existing phase ordering.
@@ -748,15 +799,8 @@ function hullSeeds(ctx,options,family){
   for(const [key,rules] of pointRules){const from=key.split('#')[0];if(!ruleIndex.has(from))ruleIndex.set(from,rules);}
   const prepared=new Map(pointRules.flatMap(([,rules])=>rules.map(rule=>[rule,preparePredicate(rule.when)])));
   const routeRequirements=options.routes.map(option=>option.fleetRequirement?preparePredicate(option.fleetRequirement):null);
-  const groups=new Map();
-  for(const row of ctx.roster.filter(r=>!ctx.fixed.includes(r.id)).sort((a,b)=>b.power-a.power)){
-    const key=JSON.stringify([tests.map(types=>types.has(row.stype)),Number(row.ship.api_soku),names.filter(n=>row.name.startsWith(n))]);
-    if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row);
-  }
-  // Named routing ships must be visited before the bounded enumeration fills
-  // with ordinary hulls. Keep each bucket's original strength ordering.
-  const named=rows=>names.some(name=>rows[0].name.startsWith(name));
-  const buckets=[...groups.values()].sort((a,b)=>Number(named(b))-Number(named(a))),best=new Map(),firstSeen=new Map();let attempted=0,truncated=false;
+  const hullFits=prepareHullFilter(options.routes);
+  const best=new Map(),firstSeen=new Map();let attempted=0,truncated=false;
   // A combinations-with-repetition upper bound avoids starting workers for
   // tiny maps. Family/ownership restrictions can only make this bound smaller.
   if(options.estimate){
@@ -801,6 +845,9 @@ function hullSeeds(ctx,options,family){
     return !list||list.length<12||score>list[11].score;
   });
   const consider=(rows,combat=false,stronger=null)=>{
+    // Reject before allocating a cache key. DFS ordinals, descendants and
+    // beam order remain independent of this cheap necessary condition.
+    if(hullFits&&!hullFits(rows))return;
     if(combat){const ids=rows.map(r=>r.id).join(',');if(combatSeen.has(ids))return;combatSeen.add(ids);}
     const score=hullScore(rows,combat);
     // Even if every route were feasible, neither beam could retain these
@@ -849,25 +896,30 @@ function hullSeeds(ctx,options,family){
     }
     if(stronger&&possible.length)consider(stronger,true);
   };
+  // All shards count the same DFS prefix. For terminal leaves owned by
+  // another shard we can skip both array copies and the combat hull lookup.
+  const takeOrdinal=size=>{
+    if(++attempted>maxAttempts){truncated=true;return false;}
+    return sizes.has(size)&&(!options.shard||(attempted-1)%options.shard.count===options.shard.index);
+  };
+  const submit=(rows,stronger)=>consider(rows,false,stronger?.some((r,i)=>r.id!==rows[i].id)?stronger:null);
   const visit=(index,rows,stronger)=>{
+    if(rows.length&&takeOrdinal(rows.length))submit(rows,stronger);
     if(truncated)return;
-    // All shards traverse the same bounded DFS. Interleaving its ordinals
-    // spreads the expensive six-ship leaves without changing the global cutoff.
-    if(rows.length){
-      if(++attempted>maxAttempts){truncated=true;return;}
-      if(!options.shard||(attempted-1)%options.shard.count===options.shard.index)
-        if(sizes.has(rows.length))consider(rows,false,stronger?.some((r,i)=>r.id!==rows[i].id)?stronger:null);
-    }
     if(rows.length===maxSize)return;
+    const terminal=rows.length+1===maxSize;
     const used=new Set(rows.map(familyKey));
     const combatUsed=stronger?new Set(stronger.map(familyKey)):null;
-    for(let i=index;i<buckets.length;i++){
+    for(let i=index;i<buckets.length&&!truncated;i++){
       const next=buckets[i].find(r=>!used.has(familyKey(r)));
       if(next){
+        if(terminal&&!takeOrdinal(maxSize))continue;
         // Extend the already selected combat prefix. Rebuilding the same
         // leading five hulls at every six-ship leaf wastes most of this pass.
         const combatNext=stronger?combatBuckets.get(next.id).find(r=>!combatUsed.has(familyKey(r))):null;
-        visit(i,[...rows,next],combatNext?[...stronger,combatNext]:null);
+        const fleet=[...rows,next],combat=combatNext?[...stronger,combatNext]:null;
+        if(terminal)submit(fleet,combat);
+        else visit(i,fleet,combat);
       }
     }
   };
@@ -881,4 +933,4 @@ function hullSeeds(ctx,options,family){
   const unique=lists=>[...new Map(lists.flatMap(([,rows])=>rows).map(s=>[s.rows.map(r=>r.id).join(','),s.rows])).values()];
   return {rows:unique(beams),baselineRows:unique(beams.filter(([key])=>!key.endsWith(':combat'))),attempted,truncated};
 }
-module.exports={optionPaths,bossArrivalChance,pathLabel,fleetPaths,displayFleetPaths,adaptiveArrival,fleetPathOption,orderedPathNodes,optionPlanning,fleetRequirementAssessment,isMainTarget,routeOptions,recommendedOptions,groupOptions,currentPhase,targetPhase,pathChance,isPlayerChoice,requirements,requirementDetails,hullSeeds,hullCache,mergeHullParts,possiblePoint,routeFleetSizes,planningPath,hullPath,strategyAssessment,routeDiagnostics,routingNeeds,losGates,losWindows,createLoSWindowReader,withPlanningCache,namedShipRequirements};
+module.exports={optionPaths,bossArrivalChance,pathLabel,fleetPaths,displayFleetPaths,adaptiveArrival,fleetPathOption,orderedPathNodes,optionPlanning,fleetRequirementAssessment,isMainTarget,routeOptions,recommendedOptions,groupOptions,currentPhase,targetPhase,pathChance,isPlayerChoice,requirements,requirementDetails,hullSeeds,speedHullSeeds,hullCache,mergeHullParts,possiblePoint,prepareHullFilter,routeFleetSizes,planningPath,hullPath,strategyAssessment,routeDiagnostics,routingNeeds,losGates,losWindows,createLoSWindowReader,withPlanningCache,namedShipRequirements};

@@ -19,10 +19,40 @@ function enemyCapability(id){
   if(row.carrierCutin===true)return null;
   return row.spotting===false&&row.carrierCutin===false?false:null;
 }
-// These reference rolls are deliberately not presented as observed enemy
-// activation rates: enemy LOS and the precise enemy-side formula are unknown.
+const {resolve}=require('./enemy_equipment');
+const {fleetTerm,observationTerm}=require('./observation_term');
+const {hullLos}=require('../../../data/sortie/enemy_evasion.json');
+// Project the published friendly spotting model onto known enemy outfits.
+// Keep the previous reference only for formations with incomplete inputs.
+function observation(foes){
+  let search=0;
+  const gear=[];
+  for(const foe of foes){
+    const base=hullLos[foe.id];
+    if(!Number.isFinite(base)||!foe.master?.equipment)return null;
+    search+=base;
+    let total=0;
+    for(const ref of foe.master.equipment){
+      if(!ref.name)continue;
+      const item=resolve(ref);
+      if(!item)return null;
+      const los=item.stats?.lineOfSight??0;
+      total+=los;
+      if([10,11].includes(item.equipmentTypeId)){
+        if(!Number.isFinite(ref.slotCapacity))return null;
+        search+=los*Math.floor(Math.sqrt(ref.slotCapacity));
+      }
+    }
+    gear.push(total);
+  }
+  const fleet=fleetTerm(search);
+  return foes.map((foe,i)=>Number.isFinite(foe.luck)?{
+    loss:observationTerm(foe.luck,fleet,gear[i],i===0,true),
+    disadvantage:observationTerm(foe.luck,fleet,gear[i],i===0,false)
+  }:null);
+}
 // Roll higher-priority modes first, as in the friendly spotting model.
-function modes(id,shipIndex,remaining,airState){
+function modes(id,shipIndex,remaining,airState,terms){
   const row=loadout(id);
   if(!row||!Array.isArray(row.types)||row.types.length!==row.equipment.length)return null;
   if(!['disadvantage','loss'].includes(airState))return [];
@@ -32,7 +62,7 @@ function modes(id,shipIndex,remaining,airState){
     const n=remaining.get(`${shipIndex}:${i}`);
     return (n===undefined?row.equipment[i][1]:n)>0;
   };
-  const term=airState==='loss'?55:45;
+  const term=terms?.[shipIndex]?.[airState]??(airState==='loss'?55:45);
   if(row.carrierCutin===true){
     // Some abyssal carriers lack this ability even with the same aircraft
     // recipe. Only model verified variants; an unverified fit stays unknown.
@@ -76,4 +106,4 @@ function referenceModes(id){
   return options.map(mode=>({id:mode.id,mechanism:carrier?'空母CI':'昼战弹着',
     power:base===null?null:Math.floor(base*mode.multiplier),hits:mode.hits}));
 }
-module.exports={enemyCapability,enemyAirCombat,loadout,modes,referenceModes};
+module.exports={observation,enemyCapability,enemyAirCombat,loadout,modes,referenceModes};

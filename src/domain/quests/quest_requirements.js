@@ -45,7 +45,7 @@ function findDefinition(task,now){
   const day=new Date(now+9*60*60*1000).toISOString().slice(0,10);
   const candidates=INDEX.get(id)||(category&&pendingTitles.get(title))||[];
   const allowed=candidates.filter(({quest,event})=>
-    (!category||quest.category===category)&&(!event||day>=event.startDate&&(!event.endDate||day<=event.endDate))&&
+    (category?quest.category===category:!event?.requireCategoryMatch)&&(!event||day>=event.startDate&&(!event.endDate||day<=event.endDate))&&
     (!(quest.requireTitleMatch||candidates.length>1)||titleKey(quest.title)===title));
   return allowed.length===1?questAtDay(allowed[0].quest,day):null;
 }
@@ -95,7 +95,7 @@ function goalLabel(goal,{mapId,missionId,period}={}){
   const rank=goal.rankMin==='win'?'胜利':goal.rankMin==='B'?'B胜以上':goal.rankMin==='A'?'A胜以上':goal.rankMin==='S'?'S胜':goal.rankMin?`${goal.rankMin}胜以上`:'';
   switch(goal.kind){
     case 'sauryInventory':return `持有秋刀鱼 ${goal.quantity} 条（领取不消耗）`;
-    case 'factoryEquip':if(goal.replaceWith)return `第一舰队旗舰第${goal.slots.join('、')}槽各装备一件未上锁的 ${goal.name}（领取时替换为${goal.replaceWith}）`;
+    case 'factoryEquip':if(goal.replaceWith)return `${goal.requiredDuringPractice?'演习时':''}第一舰队旗舰第${goal.slots.join('、')}槽各装备一件未上锁的 ${goal.name}（领取时替换为${goal.replaceWith}）`;
       return `旗舰第${goal.slots.join('、')}槽装备 ${goal.name}${goal.levelMin?` ★${goal.levelMin}以上`:goal.level?` ★${goal.level}`:''}${goal.replaceMax?'（达成时替换为★10）':goal.consume||goal.level?'（达成时消耗）':''}`;
     case 'factoryDiscard':return `废弃 ${goal.name} ×${goal.quantity}`;
     case 'factoryPrepare':return `准备 ${goal.items.map(item=>`${item.name||({dev:'开发资材',build:'高速建造材',saury:'秋刀鱼',airArmament:'新型航空兵装资材',newArmament:'新型兵装资材',arsenal:'工厂资源'})[item.key]||item.key}${item.levelMin?` ★${item.levelMin}以上`:''} ×${item.quantity}`).join('、')}（达成时消耗）`;

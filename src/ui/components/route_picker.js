@@ -96,11 +96,15 @@ module.exports=function createRoutePicker(React){
           h('div',{className:'paa-area-regions paa-route-list',role:'listbox','aria-label':t('推荐路线')},
             ...groups.map(group=>{
               const expanded=isExpanded(group),id=`paa-routes-${area}-${group.phase}`;
-              const row=(option,visible)=>h('button',{key:option.key,type:'button',className:'paa-route-option',role:'option',disabled:routeBlocked(option),tabIndex:visible&&!routeBlocked(option)?0:-1,'aria-selected':option.key===value,onClick:()=>{if(visible&&!routeBlocked(option))choose(option.key);}},
+              const row=(option,visible)=>{
+                const composition=localized.routeComposition(option);
+                return h('button',{key:option.key,type:'button',className:'paa-route-option',role:'option',disabled:routeBlocked(option),tabIndex:visible&&!routeBlocked(option)?0:-1,'aria-selected':option.key===value,onClick:()=>{if(visible&&!routeBlocked(option))choose(option.key);}},
                 h('span',{className:'paa-route-option-head'},h('span',null,localized.routeName(option)),
                   combatScore(option)?option.combat.samples<FINAL?h('small',null,t('待计算')):renderCombatBalance.renderTier(h,option.combat):
                     h('small',null,t(option.status==='notFound'?'上次未找到方案':option.status==='unconfirmed'?'方案待确认':option.combat?.status==='pending'?'计算中':option.combat?'暂不可评估':''))),
-                h('span',{className:'paa-route-option-path'},path(option)));
+                h('span',{className:'paa-route-option-path'},path(option)),
+                composition?h('span',{className:'paa-route-option-composition'},composition):null);
+              };
               const regular=group.options.filter(option=>!specialRoute(option));
               const tasks=['quest','training','resource','saury'].map(kind=>({kind,options:group.options.filter(option=>category(option)===kind)})).filter(section=>section.options.length);
               return h('section',{key:group.phase,role:'group','aria-label':localized.phaseLabel(group.label),className:'paa-route-group'},

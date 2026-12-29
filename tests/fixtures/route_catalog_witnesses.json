@@ -5635,5 +5635,13 @@
         "T"
       ]
     ]
-  }
+  },
+  {"catalog":"3-1","id":"3-1-four-carriers","types":[18,18,18,18,3,4],"names":{},"speed":"fast","los":100,"radars":0,"drums":0,"probability":1,"paths":[["C","D","F","G"]]},
+  {"catalog":"3-3","id":"3-3-three-carriers","types":[18,18,18,3,4,6],"names":{},"speed":"fast","los":100,"radars":0,"drums":0,"probability":1,"paths":[["A","C","E","G","M"]]},
+  {"catalog":"3-5","id":"3-5-torpedo-tender","types":[4,16,3,3,2,2],"names":{},"speed":"slow","los":28,"radars":0,"drums":0,"probability":1,"paths":[["B","C","F","G","K"]]},
+  {"catalog":"6-2","id":"6-2-four-carriers","types":[18,18,18,18,16,6],"names":{},"speed":"slow","los":40,"radars":0,"drums":0,"probability":1,"paths":[["C","D","F","I","K"]]},
+  {"catalog":"7-2:gauge1","id":"7-2-dual-light","types":[7,7,1,1,1],"names":{},"speed":"slow","los":100,"radars":0,"drums":0,"probability":1,"paths":[["C","E","G"]]},
+  {"catalog":"7-2:gauge2","id":"7-2-three-carriers","types":[18,18,18,4,4,3],"names":{},"speed":"fast","los":69,"radars":0,"drums":0,"probability":1,"paths":[["A","B","C","D","I","M"]]},
+  {"catalog":"7-3:gauge2","id":"7-3-cruiser-tender","types":[6,16,5,2,2,2],"names":{},"speed":"fast","los":100,"radars":0,"drums":0,"probability":1,"paths":[["A","C","D","G","I","L","M","P"]]},
+  {"catalog":"7-5:gauge1","id":"7-5-three-carriers","types":[18,18,18,10,2,3],"names":{},"speed":"slow","los":100,"radars":0,"drums":0,"probability":1,"paths":[["A","B","C","D","E","F","G","H","K"]]}
 ]

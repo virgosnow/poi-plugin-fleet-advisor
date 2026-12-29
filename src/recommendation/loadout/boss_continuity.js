@@ -65,6 +65,49 @@ function expansionFits(store,base,{option,bases,inventory,automaticFilters,heldS
   return [...best.values()].slice(0,3).map(item=>item.candidate);
 }
 
+// After the final gun fit, give a light opening fleet at most two trials:
+// protect a healthy destroyer in the lead, then try a sturdier opening CL.
+// Refit replacements together from the new fleet's permitted inventory.
+function lightEscortFits(store,base,{option,ctx,fit,inventory,automaticFilters}){
+  const {scheme,scores,profile}=base;
+  if(!(profile?.counts?.surface?.minimum>=3)||!(scores.openingTorpedoCount>=2)||scores.specialAttack?.bonus>0)return [];
+  const hulls=scheme.ships.map(s=>ctx.byId.get(s.id));
+  if(hulls.some(h=>![2,3,4,16,21].includes(h.stype)))return [];
+  const escorts=hulls.filter(h=>h.stype===2);
+  if(escorts.length<2)return [];
+  const {plannedStats}=require('./combat_value');
+  const {hasDuplicateShipFamily}=require('../context');
+  const {emptyLoadout,completeCombatLoadout}=require('./loadout_policy');
+  const original=new Map(scheme.ships.map(s=>[s.id,s]));
+  const power=h=>{const p=plannedStats(store,original.get(h.id));return p.firePower+p.torpedo;};
+  const fits=[];
+  function replace(rows,old,flagship){
+    const rest=rows.filter(h=>h!==old);
+    const choices=ctx.roster.filter(h=>h.stype===old.stype&&h.ship.api_maxhp>0&&
+      h.ship.api_nowhp===h.ship.api_maxhp&&h.ship.api_maxhp>=old.ship.api_maxhp&&h.level>=old.level&&
+      (flagship?h.level>old.level:h.ship.api_maxhp>old.ship.api_maxhp)&&!hasDuplicateShipFamily([...rest,h]))
+      .sort((a,b)=>b.level-a.level||b.ship.api_maxhp-a.ship.api_maxhp||a.id-b.id);
+    for(const h of choices.slice(0,3)){
+      const fleet=flagship?[h,...rest]:rows.map(r=>r===old?h:r);
+      const draft=emptyLoadout(store,{fleet:scheme.fleet,ships:fleet});
+      draft.ships=draft.ships.map(s=>original.get(s.id)||s);
+      const stock=equipmentForFleet(inventory,fleet,automaticFilters);
+      const proposal=completeCombatLoadout(store,draft,stock,{area:base.route.area,profile});
+      const candidate=fit({name:flagship?'escort-flagship':'opening-cruiser',scheme:proposal});
+      if(candidate&&preservesCore(base,candidate.row,option)){
+        fits.push(candidate);return fleet;
+      }
+    }
+    return rows;
+  }
+  const rows=replace(hulls,escorts.sort((a,b)=>power(a)-power(b))[0],true);
+  const type=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2];
+  const cruiser=rows.find(h=>h.stype===3&&original.get(h.id).slots.some(id=>type(id)===22)&&
+    !original.get(h.id).slots.some(id=>[10,11,45].includes(type(id))));
+  if(cruiser)replace(rows,cruiser,false);
+  return fits;
+}
+
 // Compare the winner itself, not just the initial search seed. Only the
 // automatic path supplies a roster and may change hulls or fleet order.
 function continuityFits(store,base,{option,bases,roster,inventory,automaticFilters,heldSlots=[],lockedIds,lockedPositions,fit,refit}){
@@ -160,7 +203,7 @@ function compareFixed(store,base,options,goal){
     const trial=routeBasis(row,option,goal.destination);
     if(JSON.stringify(trial)!==JSON.stringify(basis))return null;
     const report={valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}};
-    const results=assessVictorySeeds({store,report,option,landBases:bases,samples:64,timeBudgetMs:1200},seeds,{comparison:true});
+    const results=assessVictorySeeds({store,report,option,landBases:bases,samples:64,timeBudgetMs:1200},seeds,{comparison:true,collectHitSources:false});
     if(results.length!==seeds.length)return null;
     const readings=[];
     let wins=0,arrivals=0,encounters=false;
@@ -186,4 +229,4 @@ function compareFixed(store,base,options,goal){
   }
   return winner;
 }
-module.exports={preservesCore,demandingBoss,armoredRepresentative,continuityFits,expansionFits,compareFixed};
+module.exports={preservesCore,demandingBoss,armoredRepresentative,continuityFits,expansionFits,lightEscortFits,compareFixed};

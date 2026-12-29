@@ -6,12 +6,22 @@ const {ownedShipMaster}=require('../fleet/owned_ship_master');
 const {projectedHull}=require('./combat_projection');
 const {FINAL}=require('./forecast_samples');
 const {deriveFriendlyAir}=require('./combat_air_asw');
-const {random,runScenario,scenarioPlan,deriveOwnNight}=require('./combat_battle');
+const {random,engagementMultiplier,runScenario,scenarioPlan,deriveOwnNight}=require('./combat_battle');
 const nightCombat=require('./night_cutin');
 const enemyLoadout=require('./practice_enemy_loadout');
 const enemyAviation=require('./practice_enemy_air');
 const nightContact=require('./practice_night_contact');
 const jetAviation=require('./practice_jet');
+const {counters,accumulate}=require('./combat_hit');
+const practiceHulls=require('../../../data/sortie/practice_evasion.json').ships;
+// wikiwiki.jp/kancolle/Lv165時ステータス. The curve continues above Lv99.
+function opponentEvasion(ship){
+  const m=ship.master,ref=practiceHulls[ship.masterId];
+  if(!Number.isInteger(ship.level)||ship.level<1)return null;
+  const range=m.api_houk??(ref&&ref[0]===m.api_name&&ref[1]===m.api_stype?ref.slice(2):null);
+  if(maximum(range)==null)return null;
+  return range[0]+Math.floor((range[1]-range[0])*ship.level/99);
+}
 const CARRIERS=new Set([7,11,18]),BATTLESHIPS=new Set([8,9,10,12]),SUBMARINES=new Set([13,14]);
 const AIR_FLAGSHIPS=new Set([7,11,16,18]);
 const finite=n=>Number.isFinite(n)&&n>=0;
@@ -49,10 +59,14 @@ function opponentActor(ship,index){
   const shelling=carrier?(armed?Math.floor((fire+total('api_raig')+Math.floor(total('api_baku')*1.3))*1.5)+55:0):fire;
   const target={master:m,ship:{api_lv:ship.level,api_lucky:m.api_luck},items},mode=nightCombat.surfaceModes(target)[0];
   const fixed=nightCombat.fixedTerm(target,index===0).term;
-  const nightMode=mode?{multiplier:mode.multiplier,hits:mode.hits,rate:mode.coefficient&&fixed!==null?
-    Math.max(0,Math.min(1,fixed/mode.coefficient)):mode.coefficient?.4:.7}:null;
+  const nightMode=mode?{id:mode.id,coefficient:mode.coefficient,multiplier:mode.multiplier,hits:mode.hits,rate:mode.coefficient&&fixed!==null?
+    Math.max(0,Math.min(1,fixed/mode.coefficient)):mode.coefficient?.4:nightCombat.doubleRate(ship.level)}:null;
   const ranges=[m.api_leng,...items.map(item=>item.master.api_leng)].filter(finite);
-  return {side:'enemy',index,hp,armor,stype,submarine,carrier,battleship:BATTLESHIPS.has(stype),installation:false,
+  const hull=opponentEvasion(ship),luck=m.api_luck?.[0]??null;
+  const stats=finite(luck)&&finite(ship.level)?{level:ship.level,luck,equipmentAccuracy:total('api_houm')}:null;
+  return {side:'enemy',index,hp,armor,stype,submarine,carrier,
+    level:ship.level,luck,evasion:hull===null?null:hull+total('api_houk'),torpedoReferenceStats:stats,torpedoAccuracyBonus:0,
+    nightGear:require('./night_surface').equipment(items,m),battleship:BATTLESHIPS.has(stype),installation:false,
     fire:shelling,torpedo,range:ranges.length?Math.max(...ranges):0,nightMode,
     aswCapable:false,nightAswCapable:false,nightCarrier:false,
     openingTorpedo:items.some(item=>item.type===22&&/甲標的/.test(item.master.api_name||''))||submarine&&Number(ship.level)>=10};
@@ -60,7 +74,8 @@ function opponentActor(ship,index){
 function friendlyActor(ship,index,night){
   if(ship.status!=='known'||!finite(ship.fire)||!finite(ship.torpedo)||!finite(ship.initialHp)||ship.initialHp<=ship.hp*.25)return null;
   const carrier=CARRIERS.has(ship.stype);
-  return {...ship,side:'own',index,carrier,battleship:BATTLESHIPS.has(ship.stype),installation:false,
+  return {...ship,side:'own',index,carrier,
+    doubleAttackRate:nightCombat.doubleRate(ship.level),battleship:BATTLESHIPS.has(ship.stype),installation:false,
     aswCapable:ship.asw?.status==='known'&&!!ship.asw.normal,
     nightAswCapable:[1,2,3,4,21,22].includes(ship.stype)&&ship.asw?.status==='known'&&!!ship.asw.normal&&ship.asw.hull>0,
     nightAswScratchOnly:true,nightCarrier:carrier&&night?.available===true,nightBase:carrier?night?.power:ship.nightBase,
@@ -146,20 +161,24 @@ function estimate(store,scheme,enemy,{samples=FINAL,ownFormation:requestedFormat
     nightContact.statesForContact(aviation.states,ownAir,aviation.enemyAir):null;
   const contactAvailable=!!(contactOwn.candidates.length||contactEnemy.candidates.length);
   const rng=random(173),counts={},enemyFormation=opponentFormation(own,foes),ownFormation=requestedFormation==='auto'?playerFormation(own,foes):requestedFormation;
-  const prepared={status:'estimated',kind:'battle',allies:own,foes,combined:false,mainCount:foes.length,includeNight:true,
+  const hitSources=counters();
+  const prepared={status:'estimated',kind:'battle',hitModel:'route',practice:true,allies:own,foes,combined:false,mainCount:foes.length,includeNight:true,
     ownFormation,enemyFormation,ownAir,enemyAir:hasAir?aviation.enemyAir:[],ownJet:jet.active?jet.attacks:null,special:null,
     ...(contactAvailable&&contactStates?{practiceNightContact:{states:contactStates,own:contactOwn,enemy:contactEnemy}}:{})};
   const xpScenarios=[],plan=scenarioPlan(prepared);
+  const engagementRoll=random(0x50524143),saiun=own.some(ship=>ship.saiun);
   for(let i=0;i<samples;i++){
-    const result=runScenario(prepared,rng,{plan});if(result.status==='unknown'||result.status==='partial')return fail('部分攻击机制资料不足');
+    const engagement=engagementMultiplier(engagementRoll(),saiun);
+    const result=runScenario(prepared,rng,{plan,engagement});if(result.status==='unknown'||result.status==='partial')return fail('部分攻击机制资料不足');
+    accumulate(hitSources,result.hitSources);
     const key=rank(own,foes,result.ownHp,result.enemyHp);counts[key]=(counts[key]||0)+1;
     // MVP = 己方存活舰中打出最多伤害的那个（保留 idx 以便 filter 后仍能取到位置）
     const alive=own.map((s,idx)=>({idx,hp:result.ownHp[idx],dmg:(result.damageByOwn||[])[idx]||0})).filter(x=>x.hp>0);
     const mvpIndex=alive.length?alive.reduce((best,x)=>x.dmg>best.dmg?x:best,alive[0]).idx:0;
     xpScenarios.push({rank:key,ownHp:result.ownHp,mvpIndex});
   }
-  return {status:'estimated',rows:percentages(counts,samples),samples,xpScenarios,
+  return {status:'estimated',rows:percentages(counts,samples),samples,xpScenarios,hitSources,
     enemyFormation,ownFormation,assumedEquipment,air:aviation,...jet.status==='estimated'?{jet}: {},
-    assumptions:`模拟昼战与夜战；对手按本体满改和可开发装备常见搭配假设，并非真实配装；对手${formationName[enemyFormation]}，计入已知婚舰耐久，等级未知按未婚，未计耐久改修、装备蓝字与改修。夜战按本体初始运估算，资料不足时按参考发动率。${hasAir?'计入假设敌机开幕航空，敌机未计我方拦截。':'对手航空资料不足，未计敌方开幕航空。'}${hasLoss?'己机按残机范围中间值参考。':'普通飞机损耗未确认，按满载参考。'}${jet.status==='estimated'?jet.assumptions:''}${contactAvailable&&contactStates?'夜间接触按装备、等级及可能制空状态参考；多种制空状态等权近似，并非真实概率，夜侦按存活参考，分散多舰判定规则待验证，命中加成未计。':contactAvailable?'制空资料不足，夜间接触未计。':''}${contactOwn.incomplete||contactEnemy.incomplete?'部分夜侦资料不足，未计其触接。':''}己方采用${formationName[ownFormation]}，双方命中按固定参考值。同射程攻击顺序按等概率随机参考，实际可能存在偏差。暂未计弹着；演习不能发动特殊炮击。结果仅供比较。`};
+    assumptions:`模拟昼战与夜战，按常规交战形态抽样。对手按本体满改和可开发装备常见搭配假设，并非真实配装；对手${formationName[enemyFormation]}，计入已知婚舰耐久，等级未知按未婚，未计耐久改修、装备蓝字与改修。夜战按本体初始运估算，资料不足时按参考发动率。${hasAir?'计入假设敌机开幕航空，敌机未计我方拦截。':'对手航空资料不足，未计敌方开幕航空。'}${hasLoss?'己机按残机范围中间值参考。':'普通飞机损耗未确认，按满载参考。'}${jet.status==='estimated'?jet.assumptions:''}${contactAvailable&&contactStates?'夜间接触按装备、等级及可能制空状态参考；多种制空状态等权近似，并非真实概率，夜侦按存活参考，分散多舰判定规则待验证，夜战命中计入触接修正。':contactAvailable?'制空资料不足，夜间接触未计。':''}${contactOwn.incomplete||contactEnemy.incomplete?'部分夜侦资料不足，未计其触接。':''}己方采用${formationName[ownFormation]}，命中按等级、参考配装和回避估算，缺少资料时使用参考值。同射程攻击顺序按等概率随机参考，实际可能存在偏差。暂未计弹着；演习不能发动特殊炮击。结果仅供比较。`};
 }
 module.exports={estimate,rank,percentages,opponentActor,opponentFormation,playerFormation,recommendFormation,referenceHp};

@@ -188,6 +188,9 @@ test('night attacks on land roll only the radar CI, then a separate hit count fr
   assert.deepEqual(normal,run(plain));
   const rate=57/115; // 15 base + 21 luck + 6 level + 15 flagship
   assert.deepEqual(run(radar,rate),[draws+1,25]);
+  radar.allies[0].nightGear.light=true;
+  assert.deepEqual(run(radar,rate,2/3),[draws+2,32],'searchlight also boosts the ground radar CI');
+  radar.allies[0].nightGear.light=false;
   assert.deepEqual(run(young,0),[draws+1,32]);
   assert.deepEqual(run(radar,rate-1e-9,2/3),[draws+2,32]);
   assert.deepEqual(run(radar,0,2/3-1e-9),[draws+4,64]); // extra hit and armor rolls

@@ -195,6 +195,46 @@ test('assessment keeps the ASW winner before the smoke review and excludes the s
   assert.equal(count,2);assert.deepEqual(step.value,expected);
 });
 
+test('independent defense reviews keep whole seed sequences and only advance resolved routes',async()=>{
+  const {reviewRoutes}=require('../../src/recommendation/loadout/smoke_refit');
+  const {recommendationBatch}=require('../../src/recommendation/normal');
+  const {RecommendationPool}=require('../../src/infrastructure/workers/recommendation_pool');
+  const {store,report,option,landBases}=require('../helpers/air_support_fixture')();
+  function* route(seed){
+    const input={report,option,landBases,samples:64,timeBudgetMs:1200};
+    const readings=yield {kind:'assessment',args:{area:'6-5'},input,items:[seed,seed+1]};
+    if(!seed)return readings;
+    return [readings,yield {kind:'assessment',args:{area:'6-5'},input,items:[seed+2]}];
+  }
+  const pool=new RecommendationPool(store,{size:2});
+  try{
+    const jobs=reviewRoutes(store,[route(0),route(7)]),batch=jobs.next().value;
+    assert.deepEqual(batch.items.map(x=>x.items),[[0,1],[7,8]]);
+    assert.equal(await pool.run(batch,()=>42),42);
+    pool.spawn();pool.spawn();
+    const serial=recommendationBatch(store,batch);
+    const result=await pool.run(batch,()=>assert.fail('warm group'));
+    assert.deepEqual(result,serial);
+    const next=jobs.next(result).value;
+    assert.deepEqual(next.items,[9]);
+    assert.deepEqual(jobs.next(['last']).value,[result[0],[result[1],['last']]]);
+  }finally{await pool.dispose();}
+});
+
+test('a screen group and a review resume with their own ordered readings before a dependent second round',()=>{
+  const {reviewRoutes}=require('../../src/recommendation/assessment_groups');
+  const job=i=>({kind:'assessment',args:{area:'1-1'},items:[i]});
+  function* screens(){
+    const [a,b]=yield {kind:'assessment',grouped:true,items:[job(1),job(2)]};
+    return yield {kind:'assessment',grouped:true,items:[job(a[0]+b[0])]};
+  }
+  function* review(){return yield job(3);}
+  const steps=reviewRoutes({},[screens(),review()]);
+  assert.deepEqual(steps.next().value.items.map(j=>j.items),[[1],[2],[3]]);
+  assert.deepEqual(steps.next([[4],[5],[6]]).value.items.map(j=>j.items),[[9]]);
+  assert.deepEqual(steps.next([[8]]).value,[[[8]],[6]]);
+});
+
 test('assessment splits long reviews on existing JS workers only, preserving all readings',async()=>{
   const {RecommendationPool}=require('../../src/infrastructure/workers/recommendation_pool');
   const {recommendationBatch}=require('../../src/recommendation/normal');

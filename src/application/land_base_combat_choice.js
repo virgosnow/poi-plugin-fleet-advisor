@@ -101,6 +101,12 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
   paths=routePlans,now=()=>performance.now(),budgetMs=5000}={}){
   const cache=new Map();
   return function select({store,report,option,proposal}){
+    const useTemplates=proposal?.autoFit===true;
+    const draft=Array.isArray(proposal)?proposal:proposal?.bases;
+    const routeNodes=useTemplates||draft?.some(b=>b.targets?.some(Boolean))?
+      paths.orderedPathNodes(paths.fleetPaths(report.route,option)):[];
+    if(useTemplates)proposal=landBaseRecommendation.recommendLandBases(store,{
+      area:report.route.area,routeNodes,scheme:report.scheme,bases:proposal.bases,useTemplates});
     let interrupted=false;
     const assess=input=>{
       const result=simulate(input);
@@ -110,16 +116,16 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
     let bases=sortBases(store,Array.isArray(proposal)?proposal:proposal?.bases);
     const warnings=Array.isArray(proposal?.warnings)?proposal.warnings:[];
     if(!Array.isArray(bases)||!bases.some(base=>base.targets?.some(Boolean))){
-      return {assessment:assess({store,report,option,dirty:false,landBases:bases,...(finalize?finalForecast:{})}),proposal:{bases,warnings}};
+      return {assessment:assess({store,report,option,dirty:false,landBases:bases,...(finalize?finalForecast:{})}),
+        proposal:{bases,warnings},...(useTemplates?{fitStatus:proposal.status}:{})};
     }
-    const routeNodes=paths.orderedPathNodes(paths.fleetPaths(report.route,option));
     bases=landBaseRecommendation.improveSurfacePatrols(store,{area:report.route?.area,routeNodes,bases,scheme:report.scheme});
-    const key=selectionKey({store,report,option,proposal}),cacheVersion=key;
+    const key=selectionKey({store,report,option,proposal:useTemplates?{...proposal,autoFit:true}:proposal}),cacheVersion=key;
     if(key&&cache.has(key))return cache.get(key);
     const started=now(),original=assess({store,report,option,dirty:false,landBases:bases,cacheVersion,bypassCache:!key});
     let best={assessment:original,proposal:{bases,warnings}},incomplete=false;
     if(valid(original)&&now()-started<budgetMs){
-      const nodes=paths.orderedPathNodes(paths.fleetPaths(report.route,option));
+      const nodes=routeNodes;
       const target=original.diagnostics.target.id;
       const finalBoss=report.route?.encounterStage==='final'&&option.arrivalMode==='boss'&&report.route.targetNodes?.includes(target);
       const bossFirst=finalBoss||report.route?.area==='7-4'&&target==='P';
@@ -134,12 +140,15 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
         if(best.conditionalFlagship)best.proposal.warnings=[...new Set([...warnings,conditionalNote])];
       }
       const emergency=!bossFirst&&original.balance?.rank===0&&!hasForwardSupport(bases,target);
-      const tuned=prioritize(store,{area:report.route?.area,routeNodes:nodes,bases,scheme:report.scheme,diagnostics:original.diagnostics});
+      const tuned=prioritize(store,{area:report.route?.area,routeNodes:nodes,bases,scheme:report.scheme,diagnostics:original.diagnostics,useTemplates});
       const targetPlans=tuned?.changed?[tuned.bases,...(tuned.alternatives||[])].map(candidate=>sortBases(store,candidate)):[];
-      const options={area:report.route?.area,routeNodes:nodes,scheme:report.scheme};
+      const options={area:report.route?.area,routeNodes:nodes,scheme:report.scheme,useTemplates};
       const existing=baseEconomy.existingDispatches(store,options.area,bases)
         .filter(candidate=>landBaseRecommendation.validatePlan(store,{...options,bases:candidate}).valid);
-      const concentrated=[bases,...existing].flatMap(candidate=>landBaseRecommendation.existingAircraftCandidates(store,{...options,bases:candidate}));
+      // Installed and reciprocal-swap alternatives already compete with
+      // templates. Do not expand each one into another full stock search.
+      const concentrated=useTemplates?[]:[bases,...existing].flatMap(candidate=>
+        landBaseRecommendation.existingAircraftCandidates(store,{...options,bases:candidate}));
       const active=bases.filter(base=>base.targets?.some(Boolean));
       if(bossFirst&&active.length===1&&!active[0].targetsLocked&&active[0].targets.includes(target)&&
         active[0].targets.slice(0,2).some(id=>id!==target)){
@@ -211,7 +220,7 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
       // Refit once more against the chosen plan so both the forward and Boss
       // teams can improve. Rebuild inventory each time; the second fit must
       // not borrow a plane already selected by the first one.
-      if(!exhausted&&best.proposal.bases!==bases&&valid(best.assessment)){
+      if(!exhausted&&best.proposal.bases!==bases&&valid(best.assessment)&&(!useTemplates||active.length>1)){
         const baseline=best,reference=outcomes(baseline.assessment),improved=[];
         const second=aircraft(store,{...options,bases:baseline.proposal.bases});
         for(const rawCandidate of second.slice(0,16)){
@@ -247,6 +256,7 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
       else incomplete=true;
       if(reading.refinementTimedOut)incomplete=true;
     }
+    if(useTemplates)best.fitStatus=proposal.status;
     if(incomplete||interrupted)best.incomplete=true;
     if(key&&!best.incomplete&&best.assessment?.status==='estimated'){if(cache.size>=8)cache.delete(cache.keys().next().value);cache.set(key,best);}
     return best;

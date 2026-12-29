@@ -130,6 +130,31 @@ test('an existing sortie squadron can keep its strong planes and combine stock w
   assert(plans.every(plan=>land.validatePlan(store,{...args,bases:plan}).valid));
 });
 
+test('stock-only passes retain the full filtered field, including locked and split-wave drafts',()=>{
+  const {store,args}=setup();
+  args.routeNodes=['C','N'];
+  store.const.$equips[169]={...store.const.$equips[169],api_baku:40,api_raig:40};
+  const stock=plan=>plan.some(b=>b.slots.some(s=>s.planned&&!s.withinBase));
+  const full=bases=>land.aircraftAlternatives(store,{...args,bases,screen:true}).filter(stock);
+  for(const locked of [false,true]){
+    args.bases[0].targets=locked?['C','N']:['N','N'];
+    args.bases[0].slots[0].locked=locked;
+    const cross=land.concentratedExistingAircraft(store,args);
+    const expected=[...full(args.bases).slice(0,4),...cross,
+      ...cross.slice(0,2).flatMap(plan=>full(plan).slice(0,2))];
+    const unique=[...new Map(expected.map(plan=>[JSON.stringify(plan),plan])).values()];
+    assert(unique.some(stock));
+    withEquipmentIndexCache(store,()=>{
+      const plans=land.existingAircraftCandidates(store,args);
+      assert.deepEqual(plans,unique);
+      assert(plans.every(plan=>land.validatePlan(store,{...args,bases:plan}).valid));
+      const reserved=land.existingAircraftCandidates(store,{...args,scheme:{ships:[{slots:[11]}]}});
+      assert(reserved.every(plan=>plan.every(b=>b.slots.every(s=>s.itemId!==11))));
+      assert.deepEqual(land.existingAircraftCandidates(store,args),unique);
+    });
+  }
+});
+
 test('initial fitting treats ready depleted planes as full without changing observed counts',()=>{
   const {store}=setup();
   store.info.airbase[0].api_plane_info[0].api_count=0;

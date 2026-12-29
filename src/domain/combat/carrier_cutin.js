@@ -5,6 +5,7 @@ const {combatBonuses}=require('./equipment_bonuses');
 const {airPower}=require('../fleet/fleet_metrics');
 const {routeAirReference,estimateRouteAir}=require('../routes/route_air');
 const jets=require('./jet_aviation');
+const {fleetTerm,observationTerm}=require('./observation_term');
 const coefficients={...Object.fromEntries(Object.entries(jets.CI).map(([k,v])=>[k,v.observationConstant])),FBA:125,BBA:140,BA:155};
 const multipliers={...Object.fromEntries(Object.entries(jets.CI).map(([k,v])=>[k,v.multiplier])),FBA:1.25,BBA:1.2,BA:1.15};
 const value=v=>{const n=Array.isArray(v)?v[0]:v;return n==null||n===''||!Number.isFinite(Number(n))?null:Number(n);};
@@ -31,7 +32,7 @@ function createContext(store,targets,profile,{airReference,airEstimate,incomplet
     });
   }
   let route;
-  return {fleetTerm:Math.floor(Math.sqrt(search)+.1*search),reason:[...reasons].join('；'),
+  return {fleetTerm:fleetTerm(search),reason:[...reasons].join('；'),
     route(){if(route!==undefined)return route;
       const paths=profile?.routePaths?.map(p=>p.nodes)||profile?.examples||[];
       if(!paths.some(p=>p.length))return route=null;
@@ -67,8 +68,7 @@ function read(context,target,flagship,modes,{blocked=false,uncertain=false,const
       uncertain?'飞机槽位容量待确认':modes.some(mode=>!constants[mode])?'组合发动率资料不足':'');
   const equipment=stats.reduce((n,v)=>n+(v||0),0),rates={};
   for(const state of ['superiority','supremacy']){
-    const term=reason?null:Math.floor(Math.floor(Math.sqrt(luck)+10)+
-      (state==='supremacy'?.7*(context.fleetTerm+1.6*equipment+10):.6*(context.fleetTerm+1.2*equipment)))+(flagship?15:0);
+    const term=reason?null:observationTerm(luck,context.fleetTerm,equipment,flagship,state==='supremacy');
     let remaining=1;const rows=modes.map(label=>{
       const chance=blocked?0:term===null?null:Math.min(1,Math.max(0,Math.ceil(term)/constants[label]));
       const rate=chance===null?null:remaining*chance;if(chance!==null)remaining*=1-chance;

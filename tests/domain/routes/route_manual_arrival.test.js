@@ -17,6 +17,39 @@ function sample(w){
 }
 const middle=()=>sample(witnesses.find(w=>w.id==='5-6-17'));
 
+test('carrier detours follow real speed, scout and active branch gates',()=>{
+  const get=id=>sample(witnesses.find(w=>w.id===id));
+  for(const [id,coefficient,min] of [['3-5-torpedo-tender',4,28],['6-2-four-carriers',3,40],['7-2-three-carriers',4,69]]){
+    const {route,option}=get(id);
+    assert.equal(P.optionPlanning(route,option).chance.probability,1,id);
+    route.lineOfSight.rawScoresByCoefficient[coefficient]=min-1;
+    assert(P.optionPlanning(route,option).chance.min<1,id);
+  }
+  const second=get('7-2-three-carriers');
+  second.route.speed.fleetSpeed='slow';
+  assert(!P.strategyAssessment(second.route,second.option).eligible);
+  const first=get('7-5-three-carriers');
+  const arrival=P.bossArrivalChance(first.route,first.option);
+  assert.deepEqual(arrival.playerChoices,[{from:'F',to:'G'},{from:'H',to:'K'}]);
+  assert.equal(arrival.probability,1);
+  first.route.speed.fleetSpeed='fastPlus';
+  assert.equal(P.optionPlanning(first.route,first.option).chance.max,0);
+});
+
+test('7-3 cruiser and tender guide checks the exact G and I exits after named ships and speed changes',()=>{
+  const {route,option}=sample(witnesses.find(w=>w.id==='7-3-cruiser-tender'));
+  const check=(fleetSpeed,heavy,destroyer)=>{
+    const ships=route.ships.map((s,i)=>({...s,name:i===2?heavy:i===3?destroyer:s.name}));
+    return P.strategyAssessment({...route,ships,speed:{...route.speed,fleetSpeed}},option).eligible;
+  };
+  assert(check('fast','妙高改二','神風改'));
+  assert(check('fast','羽黒改二','吹雪改二'));
+  assert(!check('fast','羽黒改二','神風改'));
+  assert(!check('fast','足柄改二','神風改'));
+  assert(!check('slow','妙高改二','吹雪改二'));
+  assert(!check('fastest','妙高改二','吹雪改二'));
+});
+
 test('single-path speed strategies still prompt for manual exits without phase prose',()=>{
   const {route,option}=sample(witnesses.find(w=>w.id==='5-6-heavy-fast'));
   const card=W.routeArrival({route},option,true);

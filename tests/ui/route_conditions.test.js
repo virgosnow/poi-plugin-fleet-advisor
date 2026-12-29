@@ -47,6 +47,31 @@ test('5-5 localized guide conditions distinguish cruisers, supply ships and drum
    }
  }finally{setLocale('zh-CN');}
 });
+test('6-4 distinguishes the two-battleship exception at start from the missing pair at J',()=>{
+ const {formatBlockedRoute}=require('../../src/ui/models/route_warnings');
+ const {conciseCondition}=require('../../src/ui/models/route_conditions');
+ const points=requirementDetails('6-4',[...'MKJN'],null,null,{structured:true});
+ const start=points[0].rules[0].conditionTree,j=points.find(p=>p.from==='J').rules[2].conditionTree;
+ const pair=start.children.at(-1),before=JSON.stringify(points);
+ try{
+  for(const [locale,exception,missing] of [
+   ['zh-CN',/至少 2 艘.*长门改二和陆奥改二.*除外/,/合计至少 3 艘.*长门改二、陆奥改二至少缺 1 艘/],
+   ['zh-TW',/至少 2 艘.*長門改二和陸奧改二.*除外/,/合計至少 3 艘.*長門改二、陸奧改二至少缺 1 艘/],
+   ['ja-JP',/2隻以上.*長門改二と陸奥改二.*除く/,/計3隻以上.*長門改二と陸奥改二.*不在/]
+  ]){
+   setLocale(locale);
+   assert.match(conciseCondition(pair),exception);assert.match(describeCondition(start),exception);
+   assert.match(conciseCondition(j),missing);
+   const warning=formatBlockedRoute({code:'routeBlocked',from:'start',to:'A',text:start.text,
+    current:{code:'matched',conditionTree:start,destinations:'M'},requirements:[]});
+   assert.match(warning,exception);
+  }
+  assert.equal(JSON.stringify(points),before);
+  const changed=JSON.parse(JSON.stringify(pair));
+  changed.children[1].children[0].expression.count.min=4;
+  assert.equal(conciseCondition(changed),'');
+ }finally{setLocale('zh-CN');}
+});
 test('unknown conditions and legacy trees remain unknown rather than being invented',()=>{
  try{
   setLocale('ja-JP');assert.equal(describeCondition(leaf({unknown:'尚未确认的条件'})),'未確認の条件');
