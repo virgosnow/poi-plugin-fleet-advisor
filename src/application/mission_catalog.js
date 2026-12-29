@@ -1,6 +1,7 @@
 'use strict';
 // Shared mission filtering and ordering for both UI and application queries.
 const {normalizeName}=require('../shared/name_matching');
+const {pickerQuery}=require('../shared/picker_search');
 const {ITEM_ORDERS}=require('./models/expedition_model');
 const INCOME_ORDERS={fuel:'燃料',ammo:'弹药',steel:'钢材',bauxite:'铝土'};
 const MISSION_SORTS=Object.freeze(['number','short','long',...Object.keys(INCOME_ORDERS),...Object.keys(ITEM_ORDERS)]);
@@ -23,13 +24,14 @@ function missionRegions(missions,masters={}){
     });
 }
 function filterMissions(missions,summary,{query='',region='all',masters={}}={}){
-  const words=normalizeName(query).toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const words=normalizeName(query).toLowerCase().trim().split(/\s+/).filter(Boolean).map(pickerQuery);
   const aliases={燃料:'油 fuel',弹药:'弹 ammo 弾薬 彈藥',钢材:'钢 steel 鋼材',铝土:'铝 bauxite ボーキサイト 鋁土',高速修复材:'桶 修复 高速修復材',高速建造材:'建造 高速建造材',开发资材:'钉子 开发 開発資材 開發資材',改修资材:'螺丝 改修資材'};
   return missions.filter(m=>{
     if(region!=='all'&&missionRegion(m,masters)!==region)return false;
-    const row=summary(m);
-    const text=normalizeName([m.missionId,row.number,row.name,row.time,...row.rewards.map(r=>r.name+' '+(aliases[r.name]||''))].join(' ')).toLowerCase();
-    return words.every(word=>text.includes(word));
+    if(!words.length)return true;
+    const row=summary(m),rewards=row.rewards.flatMap(r=>[r.name,...(aliases[r.name]||'').split(' ')]);
+    const text=normalizeName([m.missionId,row.number,row.name,row.time,...rewards].join(' ')).toLowerCase();
+    return words.every(word=>word.matches(text,row.name,...rewards));
   });
 }
 function sortMissions(missions,summary,order='number'){

@@ -9,6 +9,7 @@ const normalRoutes=require('../../domain/routes/normal_routes');
 const fleetMetrics=require('../../domain/fleet/fleet_metrics');
 const V=require('../models/presentation_model');
 const {normalizeName}=require('../../shared/name_matching');
+const {pickerQuery,matchesShip}=require('../../shared/picker_search');
 const {profileForRoute}=require('../../domain/routes/sortie_profile');
 const expeditions=require('../../domain/expeditions/expeditions');
 const {TYPES}=require('../../application/models/ship_types');
@@ -20,7 +21,7 @@ function family(store,id){
   return master?.api_yomi?.trim()?`reading:${master.api_yomi.normalize('NFKC').trim()}`:`master:${ship?.api_ship_id}`;
 }
 function roster(store,slots=[],index=-1,search='',{deferPortraits=false}={}){
-  const term=normalizeName(search).toLowerCase(),used=new Set(slots.filter((x,i)=>x&&i!==index).map(x=>family(store,x.id)));
+  const query=pickerQuery(search),used=new Set(slots.filter((x,i)=>x&&i!==index).map(x=>family(store,x.id)));
   const graph=store.const?.$shipgraph,graphIndex=!deferPortraits&&Array.isArray(graph)?new Map(graph.filter(Boolean).map(row=>[Number(row.api_id),row])):null;
   const portraits=new Map();let resolvePortrait;
   if(!deferPortraits)try{resolvePortrait=require('views/utils/ship-img').getShipImgPath;}catch(_){resolvePortrait=()=>null;}
@@ -31,7 +32,7 @@ function roster(store,slots=[],index=-1,search='',{deferPortraits=false}={}){
     const fleetIndex=(store.info.fleets||[]).findIndex(f=>(f.api_ship||[]).includes(row.id));
     return {...row,type,typeId:master.api_stype,classId:Number(master.api_ctype)||null,sortId:Number(master.api_sort_id)||null,fleet:fleetIndex<0?null:fleetIndex+1,fleetLabel:fleetIndex<0?'未编入舰队':`第 ${fleetIndex+1} 舰队`,cond:ship.api_cond,portrait:deferPortraits?null:portrait(ship.api_ship_id),
       unavailable:row.unavailable||(used.has(family(store,row.id))?'同舰已编入':null)};
-  }).filter(row=>!term||normalizeName(row.name+' '+row.type+' '+row.id).toLowerCase().includes(term));
+  }).filter(row=>matchesShip(query,row,store));
 }
 // The owned roster and automatic-exclusion reasons do not depend on the
 // selected draft position. They can be prepared while the workbench is idle.
@@ -42,12 +43,12 @@ function prepareReplacementCandidates(store,selection,{deferPortraits=false}={})
 }
 function replacementCandidates(store,slots,index,search='',scope='similar',selection,prepared,{sortFirstFleet=true}={}){
   const current=slots[index],typeId=store.const.$ships[store.info.ships[current?.id]?.api_ship_id]?.api_stype;
-  const term=normalizeName(search).toLowerCase();
+  const query=pickerQuery(search);
   const used=new Set(slots.filter((row,i)=>row&&i!==index).map(row=>family(store,row.id)));
   // Explicit selections override automatic preferences. First-fleet members
   // lead each list, then both groups descend by level. Search spans ship types.
   const rows=(prepared||prepareReplacementCandidates(store,selection))
-    .filter(row=>(!term||row.searchText.includes(term))&&(search.trim()||scope==='all'||!typeId||row.typeId===typeId))
+    .filter(row=>matchesShip(query,row,store)&&(query.term||scope==='all'||!typeId||row.typeId===typeId))
     .map(row=>({...row,unavailable:row.unavailable||(used.has(row.familyKey)?'同舰已编入':null)}));
   return sortFirstFleet?rows.sort((a,b)=>Number(b.fleet===1)-Number(a.fleet===1)||b.level-a.level||a.id-b.id):rows;
 }

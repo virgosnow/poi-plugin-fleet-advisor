@@ -2,6 +2,7 @@
 const R=require('../../domain/fleet/equipment_rules');
 const {unverifiedRelocation}=require('../../domain/fleet/airbase_relocation');
 const {normalizeName}=require('../../shared/name_matching');
+const {pickerQuery}=require('../../shared/picker_search');
 const {equipmentItem,withGunFit}=require('./equipment_detail');
 
 // Check each instance before merging copies: ownership, slot restrictions and
@@ -59,7 +60,7 @@ function prepareEquipmentOptions(store,slots,index,slot,reservedEquipment=[]){
   return {groups,currentCategory};
 }
 function searchEquipmentOptions(prepared,search=''){
-  const term=normalizeName(search).toLowerCase();
+  const query=pickerQuery(search),{term}=query;
   if(!term)return prepared.groups.map(group=>group.row);
   // Most pickers open without a query. Build the normalized text index only
   // on the first search, and never for each new character or sort column.
@@ -67,7 +68,7 @@ function searchEquipmentOptions(prepared,search=''){
   for(const group of prepared.groups){
     const {row,copies}=group;
     const exact=numeric&&copies.find(copy=>String(copy.id)===term);
-    if(!exact&&(group.normalized??=normalizeName(group.searchText).toLowerCase()).includes(term)){rows.push(row);continue;}
+    if(!exact&&query.matches(group.normalized??=normalizeName(group.searchText).toLowerCase(),row.name,row.category,row.equipmentTypeName)){rows.push(row);continue;}
     const match=exact||numeric&&copies.find(copy=>String(copy.id).includes(term));
     if(match)rows.push(match.id===row.id?row:{...row,...match});
   }

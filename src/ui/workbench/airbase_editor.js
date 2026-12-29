@@ -5,6 +5,7 @@ const landBaseRecommendation=require('../../recommendation/land_base');
 const {maps}=require('../../../data/sortie/land_base/maps.json');
 const V=require('../models/presentation_model');
 const {normalizeName}=require('../../shared/name_matching');
+const {pickerQuery}=require('../../shared/picker_search');
 const {t,registerCatalog}=require('../../shared/i18n');
 const localeCatalog=require('../i18n/airbase');
 registerCatalog('ja',localeCatalog.ja);registerCatalog('zh-TW',localeCatalog.zhTW);
@@ -65,7 +66,7 @@ function equipmentOptions(store,area,bases,scheme,rid,slotId,search=''){
   const planner=landBaseRecommendation,base=(bases||[]).find(row=>row.rid===rid);
   const current=base?.slots?.find(slot=>slot.slotId===slotId)?.itemId;
   const used=new Set((bases||[]).flatMap(row=>(row.slots||[]).filter(slot=>row.rid!==rid||slot.slotId!==slotId).map(slot=>slot.itemId)).filter(id=>id>0));
-  const term=normalizeName(search).toLowerCase(),groups=new Map();
+  const query=pickerQuery(search),groups=new Map();
   const available=planner.inventory(store,{area,bases,scheme,baseRid:rid});
   const target=base?.slots?.find(slot=>slot.slotId===slotId),actualTarget=store.info?.airbase
     ?.find(row=>Number(row.api_area_id)===Number(base?.areaId)&&Number(row.api_rid)===rid)
@@ -94,7 +95,8 @@ function equipmentOptions(store,area,bases,scheme,rid,slotId,search=''){
   }
   // Search accepts both the original internal category and the displayed
   // locale label; inventory eligibility, IDs and game names remain untouched.
-  return [...groups.values()].filter(row=>!term||normalizeName(`${row.name} ${row.category} ${t(row.category)} ${row.id}`).toLowerCase().includes(term))
+  return [...groups.values()].filter(row=>!query.term||query.matches(
+    normalizeName(`${row.name} ${row.category} ${t(row.category)} ${row.id}`).toLowerCase(),row.name,row.category,row.equipmentTypeName))
     .sort((a,b)=>a.categoryId-b.categoryId||a.sortNo-b.sortNo||b.stars-a.stars||b.proficiency-a.proficiency||a.id-b.id);
 }
 function replaceSlot(store,bases,rid,slotId,itemId){

@@ -29,6 +29,8 @@ test('search chooses a matching legal instance, not the representative, with the
   assert.deepEqual(search('504'),[]);assert.deepEqual(search('505'),[]);
   assert.deepEqual(search('试制飞机'),search('舰上战斗机'));
   assert.equal(search('试制飞机')[0].id,9502,'search does not overwrite the preferred copy');
+  for(const query of ['DT','diantan','dentan'])assert.deepEqual(search(query).map(row=>row.id),[506],query);
+  for(const query of ['szfj','shizhifeiji','shisei','jszdj'])assert.deepEqual(search(query),search('试制飞机'),query);
   for(const query of ['', '试制飞机','电探','502','03'])assert.deepEqual(search(query),W.equipmentOptions(store,slots,0,0,query,reserved));
   const mcp=require('../../src/application/page_queries').equipmentOptions(store,{shipId:1,slot:0,search:'502'});
   assert.deepEqual(mcp.items.map(item=>[item.instanceId,item.source,item.count,item.current]),[[502,2,6,false]]);

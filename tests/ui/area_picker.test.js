@@ -189,9 +189,15 @@ test('expedition search and supported sorting preserve selection and keep every 
   ui.find(n=>n.props.className==='paa-mission-search-reset').props.onClick();ui.render();assert.equal(options().length,3);
   assert.equal(ui.find(n=>n.props['aria-label']==='远征排序').props.value,'long');
   change('搜索远征','海峡警备');assert.equal(options().length,1);assert.match(options()[0].props['aria-label'],/^101 /);
+  for(const value of ['hxjb','haixiajingbei','kaikyoukeibi','A2 kaikyo']){
+    change('搜索远征',value);assert.equal(options().length,1,value);assert.match(options()[0].props['aria-label'],/^101 /);
+  }
   assert.deepEqual(calls,[]);assert(ui.find(n=>n.props.className==='paa-area-trigger').children.some(n=>n?.props?.className==='paa-area-name'));
   const summary=m=>create.missionSummary(m,missionMasters[m.missionId],{},missionProgress);
   assert.deepEqual(create.filterMissions(missions,summary,{query:'螺丝'}).map(m=>m.missionId),[43]);
+  for(const query of ['luosi','gxzc','sendan kaishuu']){
+    assert.deepEqual(create.filterMissions(missions,summary,{query}).map(m=>m.missionId),[43],query);
+  }
 });
 
 test('expedition region tabs filter alongside search and sorting without changing the selected expedition',()=>{

@@ -88,6 +88,9 @@ test('base aircraft category search accepts translated and original labels witho
     const original=editor.equipmentOptions(store,'6-5',draft,{ships:[]},1,1,'陆上机');
     const translated=editor.equipmentOptions(store,'6-5',draft,{ships:[]},1,1,'陸上機');
     assert(original.some(row=>row.id===1));assert.deepEqual(translated.map(row=>row.id),original.map(row=>row.id));
+    for(const query of ['shikenki','shiyanji','syj','lsj','rikujouki']){
+      assert.deepEqual(editor.equipmentOptions(store,'6-5',draft,{ships:[]},1,1,query),original,query);
+    }
     assert.equal(JSON.stringify({store,draft}),before);
   }finally{i18n.setLocale('zh-CN');}
 });

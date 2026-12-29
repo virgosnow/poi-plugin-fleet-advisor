@@ -46,7 +46,7 @@ const unopenedExpansionSlot=require('../components/unopened_expansion_slot');
 const {selectBadges,withSpeedBadges}=require('../components/mechanism_badge_policy');
 const usePickerToggle=require('../components/picker_hover');
 const useOpponentMotion=require('./opponent_motion');
-const {normalizeName}=require('../../shared/name_matching');
+const {pickerQuery,matchesShip}=require('../../shared/picker_search');
 const equipmentPicker=require('../components/equipment_picker');
 const {withoutClaimed,updateClaimBaselines,withoutFreshClaims,completedSelection,applySelectionError}=require('../components/quest_selection');
 const {practiceError,formatError}=require('../models/recommendation_error');
@@ -264,8 +264,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
       return {id,name:master.api_name||'舰娘',level:Number(ship.api_lv)||0,remodel,typeId,sortId:Number(master.api_sort_id)||null,remodelExperience:isRemodelSort(trainingSort)?remodelExperience(master,ship):null,locked:ship.api_locked==null?null:Number(ship.api_locked)===1,
         type:W.TYPES[typeId]||store.const.$shipTypes?.[typeId]?.api_name||'未知舰种',cond:Number(ship.api_cond)||0,masterId:ship.api_ship_id,unavailable:trainingAvailability.get(id)};
     }).filter(Boolean);
-    const trainingQuery=normalizeName(trainingSearch).toLowerCase();
-    const trainingMatches=trainingRows.filter(row=>(!trainingQuery||normalizeName(`${row.name} ${row.type} ${W.TYPES[row.typeId]?t(W.TYPES[row.typeId]):row.type} ${row.id} ${row.level} ${row.remodel}`).toLowerCase().includes(trainingQuery))&&
+    const trainingQuery=pickerQuery(trainingSearch);
+    const trainingMatches=trainingRows.filter(row=>(!trainingQuery.term||matchesShip(trainingQuery,row,store,`${W.TYPES[row.typeId]?t(W.TYPES[row.typeId]):row.type} ${row.id} ${row.level} ${row.remodel}`))&&
       (trainingType==='all'||shipPicker.shipGroup(row.typeId)===trainingType)&&
       (!trainingLock||row.locked===true))
       .sort((a,b)=>isRemodelSort(trainingSort)?compareRemodelExperience(a,b,trainingSort==='remodel-exp-desc'):shipPicker.compareShipRows(a,b,trainingSort));

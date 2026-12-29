@@ -925,7 +925,7 @@ test('training picker supports hover on blank areas and filters and sorts withou
  const store=fixture(),states=[];let i=0;store.practiceState={known:true,opponents:[],revision:1};store.questState={known:true,tasks:[]};
  store.info.ships={1:store.info.ships[1],2:store.info.ships[2]};store.info.ships[1].api_lv=1;store.info.ships[2].api_lv=90;store.info.fleets[0].api_ship=[1,2,-1,-1,-1,-1];
  store.const.$ships[1].api_stype=1;
- store.const.$ships[2].api_name='翔鶴';store.info.ships[1].api_locked=1;store.info.ships[2].api_locked=0;
+ Object.assign(store.const.$ships[2],{api_name:'翔鶴',api_yomi:'しょうかく'});store.info.ships[1].api_locked=1;store.info.ships[2].api_locked=0;
  const React={createElement:(type,props,...children)=>({type,props:props||{},children:children.flat()}),useEffect:()=>{},useRef:value=>({current:value}),
    useState(initial){const at=i++;if(!(at in states))states[at]=typeof initial==='function'?initial():initial;return [states[at],value=>{states[at]=typeof value==='function'?value(states[at]):value;}];}};
  const renderTraining=require('../helpers/training_picker_react')(React);
@@ -959,8 +959,10 @@ test('training picker supports hover on blank areas and filters and sorts withou
  walk(tree).find(n=>n.props['aria-label']==='排序方式').props.onChange('level-desc');tree=render();
  types=walk(tree).find(n=>n.props['aria-label']==='舰种筛选');walk(types).find(n=>n.type==='button'&&n.children.includes('全部')).props.onClick();tree=render();
  assert.deepEqual(options().map(n=>n.props.key),[2,1],'manual sorting remains available');
- walk(tree).find(n=>n.props['aria-label']==='搜索舰娘').props.onChange({target:{value:'翔鹤'}});tree=render();
- assert.deepEqual(options().map(n=>n.props.key),[2],'search accepts simplified and original names');
+ for(const value of ['翔鹤','翔鶴','xh','xianghe','shokaku']){
+   walk(tree).find(n=>n.props['aria-label']==='搜索舰娘').props.onChange({target:{value}});tree=render();
+   assert.deepEqual(options().map(n=>n.props.key),[2],value);
+ }
  assert(options().every(n=>walk(n).some(x=>x.type==='input'&&x.props.type==='checkbox')));
  assert.match(walk(tree).find(n=>n.props.className==='paa-practice-training-trigger').props['aria-label'],/无特别指定/);
  walk(options()[0]).find(n=>n.type==='input').props.onChange();tree=render();
