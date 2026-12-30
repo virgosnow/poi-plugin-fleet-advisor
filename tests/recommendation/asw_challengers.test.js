@@ -28,6 +28,19 @@ function fixture(){
   return {store,scheme,inventory,gear,guns,ship,fit};
 }
 
+test('a second lookout can be replaced only by spare sonar on the new escorts',()=>{
+  const {replaceSpareLookout}=require('../../src/recommendation/loadout/role_fits');
+  const {scheme,store,gear,inventory}=fixture();
+  scheme.ships[1].slots[2]=gear(1305,129,39,'熟練見張員');
+  scheme.ships[1].ex=gear(1306,129,39,'熟練見張員');
+  const before=structuredClone(scheme),proposal=replaceSpareLookout(store,scheme,inventory,[1]);
+  assert.deepEqual(proposal.ships[1].slots,[1020,1021,1301]);
+  assert.equal(proposal.ships[1].ex,1306);
+  assert.deepEqual(scheme,before);
+  scheme.ships[0].slots[2]=1301;
+  assert.deepEqual(replaceSpareLookout(store,scheme,inventory,[1]),scheme);
+});
+
 test('one escort at a time: keep the midget submarine, offer a synergistic pair and a smoke-to-sonar hybrid',()=>{
   const {store,scheme,inventory,fit}=fixture(),before=structuredClone({store,scheme,inventory});
   const rows=fit();assert.equal(rows.length,3);

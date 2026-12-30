@@ -273,7 +273,7 @@ function squadronFinalists(best,trials,pilot){
   return trials.filter(plan=>keep.has(plan));
 }
 
-function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,clearedFits,gunFits,escortFits,orderFits,armorFits,dispatchReviewBatches=64,economy=false,economyFits,saiunFits,nightFits}={}){
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,clearedFits,gunFits,escortFits,roleFits,orderFits,armorFits,dispatchReviewBatches=64,economy=false,economyFits,saiunFits,nightFits}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
   const mode=progress.mode(ordinary.route,goal);
@@ -838,6 +838,10 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   // dispatch, route and sample prefix, and reject a loss of route stability.
   if(nightFits&&best.row.profile?.counts?.night?.maximum&&!best.incomplete&&!best.unmatched)
     yield* challenge(nightFits(best),'boss-final');
+  // Challenge weak automatic plans before considering a full adaptive pass.
+  if(roleFits&&mode==='balanced'&&!proposal&&baseline.paths.length===1&&best.progress&&
+    !best.unmatched&&!best.incomplete&&best.wins<best.arrivals*.5)
+    yield* challenge(roleFits(best.row),'boss-final');
   function summarize(p,name){
     const encounterRisk=encounters.summarize(p,goal.rank);
     return {name,...(p.progress?{progress:progress.rates(p)}:{}),winRate:p.wins/(64*p.batches),arrivalRate:p.arrivals/(64*p.batches),

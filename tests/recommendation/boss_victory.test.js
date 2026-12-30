@@ -33,6 +33,27 @@ test('the Boss rank follows the selected map, node and gauge, with S as the defa
 const candidate=(name,ids,slots,probability=1)=>({name,row:{
   scheme:{fleet:1,ships:ids.map((id,i)=>({id,slots:[slots[i]],ex:-1}))},route:{probability}}});
 
+test('weak S plans compare a different escort pair on matched seeds and protect arrival',t=>{
+  t.mock.method(plans,'fleetPaths',()=>[['H','P']]);
+  t.mock.method(plans,'optionPlanning',()=>({chance:{probability:1}}));
+  const run=(visits,wins=18)=>{
+    const base=candidate('search',[1,2],[11,12]),pair=candidate('escort-pair',[3,4],[13,14]);
+    const seeds=[[],[]];
+    const result=choosePlan({}, {},[base],null,{rank:'S',destination:'P'},{
+      batches:16,roleFits:row=>{assert.equal(row,base.row);return [pair];},
+      assess:({report,seed,samples})=>{
+        const changed=report.scheme.ships[0].id===3;
+        seeds[Number(changed)].push(seed);
+        return {diagnostics:{journeys:{samples},target:{id:'P',visits:changed?visits:50,sVictories:changed?30:wins}}};
+      }});
+    assert.deepEqual(seeds[1],wins<25?seeds[0]:[]);
+    return result.questPlan.name;
+  };
+  assert.equal(run(51),'escort-pair');
+  assert.equal(run(49),'search');
+  assert.equal(run(51,25),'search');
+});
+
 test('night support challenges the equipped quest winner on matched seeds, never a worse arrival or timeout',t=>{
   t.mock.method(plans,'fleetPaths',()=>[['H','J','P']]);
   t.mock.method(plans,'optionPlanning',()=>({chance:{probability:1}}));

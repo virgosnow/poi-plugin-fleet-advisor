@@ -2430,6 +2430,12 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
               const trial=check(scheme,true);
               return trial&&(!questMatches||questMatches(scheme))?finalRow(trial):null;
             }):undefined,
+          roleFits:economy&&!lockedIds.size&&!positionLocks.size&&airGoal!=='supremacy'?
+            base=>require('./loadout/role_fits').escortPairs(store,base,{ctx,option,inventory,
+              automaticFilters:args.automaticFilters,fit:scheme=>{
+                const trial=check(scheme,option.loadoutPresets?.includes('carrier-strike'));
+                return trial&&finalRow(trial);
+              }}):undefined,
           escortFits:economy&&!lockedIds.size&&!positionLocks.size&&!args.landBases?.length?
             base=>lightEscortFits(store,base,{option,ctx,fit:finalist,inventory,automaticFilters:args.automaticFilters}):undefined,
           gunFits:!yamato&&ordinaryCombatRoute(option)?best=>expansionFits(store,best.row,
