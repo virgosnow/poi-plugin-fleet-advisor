@@ -2688,33 +2688,10 @@
       ]
     ]
   },
-  {
-    "catalog": "5-2",
-    "id": "5-2-06",
-    "types": [
-      11,
-      7,
-      5,
-      6,
-      2,
-      2
-    ],
-    "names": {},
-    "speed": "fast",
-    "los": 76,
-    "radars": 0,
-    "drums": 0,
-    "probability": 1,
-    "paths": [
-      [
-        "B",
-        "C",
-        "D",
-        "F",
-        "O"
-      ]
-    ]
-  },
+  {"catalog":"5-2","id":"5-2-yubari","types":[3,7,7,5,6,6],"names":{"0":"夕張改二特"},"speed":"slow","los":76,"radars":0,"drums":0,"probability":1,"paths":[["B","C","D","F","O"]]},
+  {"catalog":"5-2","id":"5-2-shouhou","types":[7,3,3,3,5,6],"names":{"0":"祥鳳改"},"speed":"slow","los":76,"radars":0,"drums":0,"probability":1,"paths":[["B","C","D","F","O"]]},
+  {"catalog":"5-2","id":"5-2-heavyt","types":[11,18,8,9,4,4],"names":{},"speed":"slow","los":76,"radars":0,"drums":0,"probability":1,"paths":[["B","C","E","F","O"]]},
+  {"catalog":"5-2","id":"5-2-heavymix","types":[11,18,9,10,6,4],"names":{},"speed":"slow","los":76,"radars":0,"drums":0,"probability":1,"paths":[["B","C","E","F","O"]]},
   {
     "catalog": "5-3",
     "id": "5-3-01",

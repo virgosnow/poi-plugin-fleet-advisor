@@ -7,6 +7,7 @@ const plans=require('../domain/routes/route_plans');
 const victory=require('./boss_victory');
 const {routeGroundTargets}=require('../domain/combat/installation_attack');
 const land=require('./land_base');
+const {strongestHullFit}=require('./gear_shortlist');
 
 // Share the journey search, never the probability of a particular fleet.
 // A mixed group fits its speed-specific members separately, then admits each
@@ -76,6 +77,14 @@ function* chooseMembers(store,group,viable,executable,args,goal,escortPilot){
   }
   if(args.area==='5-5')for(const {option} of entries){
     const row=victory.strongestSalvo(viable.filter(r=>matchesMember(r.route,option)),executable);
+    if(row)pilots.push({row,option});
+  }
+  // Interchangeable light and heavy cruisers can give the same guide
+  // very different opening attacks. Keep one combat-ranked fleet too.
+  for(const {option} of entries){
+    if(!option.templates?.some(slots=>slots.filter(types=>types.includes(3)&&
+      (types.includes(5)||types.includes(6))).length>=2))continue;
+    const row=strongestHullFit(viable,r=>matchesMember(r.route,option,group),executable);
     if(row)pilots.push({row,option});
   }
   const inputs=[],seen=new Set();

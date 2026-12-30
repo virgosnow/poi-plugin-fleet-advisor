@@ -10432,8 +10432,8 @@
       "minLevel": 60,
       "arrivalMode": "boss",
       "pickerNames": {
-        "guide:5-2-02": "五航战流",
-        "guide:5-2-03": "空母巡洋流"
+        "guide:5-2-02": "D 点路线",
+        "guide:5-2-heavyt": "E 点路线"
       },
       "routes": [
         {
@@ -10632,7 +10632,7 @@
           },
           "summary": "任意合格双正空可用，巡洋负责夜战；加入战舰可能破坏 C→D。",
           "priority": "优先",
-          "groupKey": "guide:5-2-03",
+          "groupKey": "guide:5-2-02",
           "key": "guide:5-2-03"
         },
         {
@@ -10740,97 +10740,86 @@
           "key": "guide:5-2-01"
         },
         {
-          "id": "5-2-06",
-          "name": "轻母混编流",
-          "nodes": [
-            "B",
-            "C",
-            "D",
-            "F",
-            "O"
-          ],
-          "paths": [
-            [
-              "B",
-              "C",
-              "D",
-              "F",
-              "O"
-            ]
-          ],
+          "id": "5-2-yubari",
+          "name": "夕张流",
+          "nodes": ["B","C","D","F","O"],
+          "paths": [["B","C","D","F","O"]],
           "pathLabel": "B→C→D→F→O",
-          "templates": [
-            [
-              [
-                11,
-                18
-              ],
-              [
-                7
-              ],
-              [
-                5,
-                6
-              ],
-              [
-                5,
-                6
-              ],
-              [
-                2
-              ],
-              [
-                2
-              ]
-            ]
-          ],
+          "templates": [[[3],[7],[7],[5,6],[5,6],[5,6]]],
           "fleetRequirement": {
             "all": [
-              {
-                "shipCount": {
-                  "exact": 6
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    11,
-                    18
-                  ],
-                  "exact": 1
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    7
-                  ],
-                  "exact": 1
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    5,
-                    6
-                  ],
-                  "exact": 2
-                }
-              },
-              {
-                "count": {
-                  "stypes": [
-                    2
-                  ],
-                  "exact": 2
-                }
-              }
+              {"shipCount":{"exact":6}},
+              {"count":{"stypes":[3],"exact":1}},
+              {"count":{"stypes":[7],"exact":2}},
+              {"count":{"stypes":[5,6],"exact":3}},
+              {"shipName":{"prefixes":["夕張"]}}
             ]
           },
-          "summary": "用成熟轻母替一正空，勿重复塞彩云；既要索敌达标，也要保攻击机与小槽用途。",
-          "priority": "备用",
-          "groupKey": "guide:5-2-03",
-          "key": "guide:5-2-06"
+          "summary": "夕张带两艘轻母和三艘重巡级，经 D 点。",
+          "priority": "优先",
+          "groupKey": "guide:5-2-02",
+          "key": "guide:5-2-yubari"
+        },
+        {
+          "id": "5-2-shouhou",
+          "name": "祥凤流",
+          "nodes": ["B","C","D","F","O"],
+          "paths": [["B","C","D","F","O"]],
+          "pathLabel": "B→C→D→F→O",
+          "templates": [[[7],[3],[3],[3],[5,6],[5,6]],[[7],[3,5,6],[3,5,6],[3,5,6],[3,5,6],[3,5,6]]],
+          "fleetRequirement": {
+            "all": [
+              {"shipCount":{"exact":6}},
+              {"count":{"stypes":[7],"exact":1}},
+              {"count":{"stypes":[3,5,6],"exact":5}},
+              {"shipName":{"prefixes":["祥鳳"]}}
+            ]
+          },
+          "summary": "祥凤带五艘轻巡或重巡级，经 D 点。",
+          "priority": "优先",
+          "groupKey": "guide:5-2-02",
+          "key": "guide:5-2-shouhou"
+        },
+        {
+          "id": "5-2-heavyt",
+          "name": "重型双雷巡流",
+          "nodes": ["B","C","E","F","O"],
+          "paths": [["B","C","E","F","O"]],
+          "pathLabel": "B→C→E→F→O",
+          "templates": [[[11,18],[11,18],[8,9,10],[8,9,10],[4],[4]]],
+          "fleetRequirement": {
+            "all": [
+              {"shipCount":{"exact":6}},
+              {"count":{"stypes":[11,18],"exact":2}},
+              {"count":{"stypes":[8,9,10],"exact":2}},
+              {"count":{"stypes":[4],"exact":2}}
+            ]
+          },
+          "summary": "双正空、双战舰搭配双雷巡，经 E 点。",
+          "priority": "优先",
+          "groupKey": "guide:5-2-heavyt",
+          "key": "guide:5-2-heavyt"
+        },
+        {
+          "id": "5-2-heavymix",
+          "name": "重型巡雷流",
+          "nodes": ["B","C","E","F","O"],
+          "paths": [["B","C","E","F","O"]],
+          "pathLabel": "B→C→E→F→O",
+          "templates": [[[11,18],[11,18],[8,9,10],[8,9,10],[5,6],[4]]],
+          "fleetRequirement": {
+            "all": [
+              {"shipCount":{"exact":6}},
+              {"count":{"stypes":[11,18],"exact":2}},
+              {"count":{"stypes":[8,9,10],"exact":2}},
+              {"count":{"stypes":[5,6],"exact":1}},
+              {"count":{"stypes":[4],"exact":1}}
+            ]
+          },
+          "summary": "双正空、双战舰搭配一艘重巡级和一艘雷巡，经 E 点。",
+          "priority": "优先",
+          "groupKey": "guide:5-2-heavyt",
+          "key": "guide:5-2-heavymix"
         }
       ]
     },

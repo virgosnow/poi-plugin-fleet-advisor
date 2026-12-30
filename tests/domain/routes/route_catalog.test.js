@@ -55,6 +55,21 @@ test('retired detours remain physical and adaptive options, not dedicated Boss g
       'the same journey remains valid as part of a random branch');
   }
 });
+test('5-2 named escorts and heavy cruisers keep their own requirements after grouping',()=>{
+  const options=P.recommendedOptions('5-2','boss');
+  const accepts=(id,types,name)=>{
+    const option=options.find(o=>o.id==='5-2-'+id);
+    const ships=types.map((stype,i)=>({stype,name:i?'':name}));
+    return P.fleetRequirementAssessment({ships},option).eligible;
+  };
+  assert(!accepts('yubari',[3,7,7,5,6,6],'由良改二'));
+  assert(!accepts('shouhou',[7,3,3,3,5,6],'瑞鳳改二'));
+  assert(accepts('shouhou',[7,3,3,3,3,3],'祥鳳改'));
+  assert(accepts('shouhou',[7,5,6,5,6,5],'祥鳳改'));
+  assert(!accepts('shouhou',[7,4,3,3,5,6],'祥鳳改'));
+  for(const id of ['heavyt','heavymix'])assert(!accepts(id,[11,18,9,10,5,6]));
+});
+
 test('5-1 shortest and heavy presets keep exact hull alternatives and complete ordered journeys',()=>{
   const {guideHull}=require('../../../src/recommendation/strategies');
   const options=P.recommendedOptions('5-1').filter(o=>!o.fallback&&!o.saury);

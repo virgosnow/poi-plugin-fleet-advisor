@@ -106,6 +106,8 @@ test('5-2 training routes are grouped and initially folded in all locales',()=>{
   try{for(const [locale,label] of [['zh-CN','练级路线'],['ja-JP','レベリングルート'],['zh-TW','練級路線']]){
     setLocale(locale);ui.open();const toggle=ui.find(n=>n.props.className==='paa-route-phase-toggle paa-route-task-toggle');
     assert(toggle.children.some(n=>n?.children?.includes(label)));assert.equal(toggle.props['aria-expanded'],false);
+    assert.deepEqual(ui.all(n=>n.props.key?.startsWith?.('guide:5-2-')&&n.props.tabIndex===0).map(n=>n.props.key),
+      ['guide:5-2-02','guide:5-2-heavyt']);
     assert.equal(ui.find(n=>n.props.key==='guide:5-2-training-submarine').props.tabIndex,-1);
     ui.open();
   }}finally{setLocale('zh-CN');}

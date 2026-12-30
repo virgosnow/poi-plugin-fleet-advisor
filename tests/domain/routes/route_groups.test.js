@@ -42,6 +42,8 @@ test('reviewed groups preserve every original guide, complete journey set, strat
           assert.deepEqual(o.templates,ordinary.templates);
           assert.deepEqual(o.fleetRequirement,ordinary.fleetRequirement);
         }else if(o.id==='5-5-03')assert.deepEqual(strategy(o),['fastPlus',0,true]);
+        else if(o.groupKey==='guide:5-2-02')
+          assert.deepEqual(strategy(o),['5-2-02','5-2-01'].includes(o.id)?['fast',0,true]:undefined,o.key);
         else assert.deepEqual(strategy(o),strategy(first),o.key);
         // 7-5's old CA and CAV keys now describe the same grouped preset.
         const cruiserKeys=['guide:7-5-02','guide:7-5-01'];
@@ -52,7 +54,7 @@ test('reviewed groups preserve every original guide, complete journey set, strat
       }
     }
   }
-  assert.deepEqual([main,sets],[203,103]);
+  assert.deepEqual([main,sets],[206,104]);
 });
 
 test('first appearance orders groups and their original members, even with non-adjacent or filtered keys',()=>{
@@ -79,7 +81,10 @@ test('only reviewed play styles share a group, not a path label, a special ship 
   assert.deepEqual(grouped('6-3'),[['6-3-01','6-3-training'],['6-3-03','6-3-04','6-3-cruisers']]);
   assert.deepEqual(grouped('4-4'),[['4-4-01','4-4-04'],['4-4-05','4-4-light-carriers']]);
   assert.deepEqual(grouped('3-2'),[['3-2-01','3-2-04']]);
-  assert.deepEqual(grouped('5-2'),[['5-2-02','5-2-01'],['5-2-03','5-2-06']]);
+  assert.deepEqual(ids(P.groupOptions(guides('5-2'))),[
+    ['5-2-02','5-2-03','5-2-01','5-2-yubari','5-2-shouhou'],
+    ['5-2-heavyt','5-2-heavymix']
+  ]);
   assert.deepEqual(grouped('6-1'),[['6-1-06','6-1-05']]);
   assert.deepEqual(grouped('5-5'),[['5-5-surface-center','5-5-supply-center','5-5-03'],['5-5-lower-destroyers','5-5-05']]);
   for(const area of ['1-1','2-2','4-5','6-4','7-3'])assert.deepEqual(grouped(area),[],area);

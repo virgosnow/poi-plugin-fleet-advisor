@@ -93,7 +93,24 @@ function* cruiserSeeds(ctx,remaining,groups,base,seeds,compare,accept){
   }
 }
 function guideSeeds(ctx,policy,sorterLimit=6){
-  return [...guideSeedRows(ctx,[policy],sorterLimit)];
+  const seeds=[...guideSeedRows(ctx,[policy],sorterLimit)];
+  // A lower-ranked named ship can disappear from every hull ranking before
+  // a merged route compares its members. Reserve it for a supplemental pass
+  // only when no original seed satisfies all mandatory names.
+  const names=policy?.fleetRequirement?.all?.flatMap(rule=>rule.shipName?.prefixes?.length?[rule.shipName.prefixes]:[]);
+  if(!names?.length||!seeds.length)return seeds;
+  const matches=prefixes=>row=>prefixes.some(prefix=>row.name?.startsWith(prefix));
+  if(seeds.some(rows=>names.every(prefixes=>rows.some(matches(prefixes)))))return seeds;
+  const fixed=ctx.fixed.map(id=>ctx.byId.get(id));
+  for(const prefixes of names){
+    const match=matches(prefixes);
+    if(fixed.some(match))continue;
+    const next=ctx.roster.filter(row=>match(row)&&!hasDuplicateShipFamily([...fixed,row])&&
+      policy.templates.some(slots=>remainingSlots([...fixed,row],slots))).sort((a,b)=>b.power-a.power||a.id-b.id)[0];
+    if(!next)return seeds;
+    fixed.push(next);
+  }
+  return seeds.concat([...guideSeedRows({...ctx,fixed:fixed.map(row=>row.id)},[policy],sorterLimit)]);
 }
 // Finish every original template before spending any special-core budget on
 // extra counts. A capped search need not build the extra fleets at all.

@@ -103,6 +103,22 @@ test('5-1 compares both ordinary and fast+ cruiser fits even when the faster one
     ['5-1-heavy-ca','5-1-heavy-ca-fast'],'compare the cost of propulsion after full task fitting');
 });
 
+test('5-2 compares a mixed cruiser fit before eliminating the whole Shouhou preset',()=>{
+  const group=searchGroups(plans.recommendedOptions('5-2'))[0];
+  const row=(id,types,strengthProxy)=>({
+    scheme:{fleet:1,ships:types.map((_,i)=>({id:id+i,slots:[],ex:-1}))},scores:{strengthProxy},
+    route:{area:'5-2',targetNodes:['O'],probability:1,ships:types.map((stype,i)=>({
+      instanceId:id+i,stype,name:stype===7?'祥鳳改':''})),speed:{status:'observed',fleetSpeed:'slow'},
+      lineOfSight:{status:'computed',rawScoresByCoefficient:{2:76},thresholdMargin:0}}});
+  const rows=[row(1,[11,18,5,6,2,2],100),row(11,[7,3,3,3,3,3],80),
+    row(21,[7,3,3,3,5,6],120),row(31,[7,3,3,3,5,6],140)];
+  const probe=chooseMembers({},group,rows,r=>r!==rows[3],{area:'5-2'},{rank:'S',destination:'O'});
+  const {inputs,items}=probe.next().value;
+  assert.deepEqual(inputs.map(r=>r.report.scheme.ships[0].id),[1,11,21]);
+  const result=probe.next(items.map(([i])=>({wins:[20,10,32][i],arrivals:40}))).value;
+  assert.deepEqual(result.map(o=>o.id),['5-2-shouhou']);
+});
+
 test('5-5 center pilots keep salvo coverage and never lend a speed exception to a slow carrier fleet',()=>{
   const members=plans.recommendedOptions('5-5').filter(o=>o.groupKey==='guide:5-5-surface-center');
   const group=searchGroups(members)[0];assert.equal(group.search.strategy,undefined);

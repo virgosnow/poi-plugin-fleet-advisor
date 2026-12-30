@@ -19,6 +19,21 @@ function check(ctx,templates,limit=2){
   return seeds;
 }
 
+test('named presets still seed a lower-ranked carrier without replacing a fixed ship or using an excluded one',()=>{
+  const guide=require('../../data/normal_route_guides.json').maps['5-2'].routes.find(r=>r.id==='5-2-shouhou');
+  const ctx=context([7,3,3,3,5,6,7],[2]);
+  ctx.byId.get(7).name='祥鳳改';
+  const seeds=guideSeeds(ctx,guide,1);
+  assert(seeds.some(rows=>rows.some(row=>row.id===7)));
+  assert(seeds.every(rows=>rows[0].id===2&&!hasDuplicateShipFamily(rows)));
+  assert.deepEqual(ctx.fixed,[2]);
+  for(const restricted of [{...ctx,fixed:[1]},{...ctx,roster:ctx.roster.slice(0,-1)}]){
+    const alternatives=guideSeeds(restricted,guide,1);
+    assert(alternatives.length);
+    assert(alternatives.every(rows=>!rows.some(row=>row.id===7)));
+  }
+});
+
 test('single, double and larger CA/CAV groups fill each count once in either ranking direction',()=>{
   for(const n of [1,2,3,5])for(const strong of [5,6]){
     const ctx=context([2,...Array(n).fill(strong),...Array(n).fill(11-strong)]);
