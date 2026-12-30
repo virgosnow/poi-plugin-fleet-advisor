@@ -2332,14 +2332,22 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           }
         }
       }
-      function armorFits(best,orderOnly){
+      function armorFits(best,stage){
         const {alternatives,orders}=require('./loadout/armor_trials');
         const opts={area,node:goal.destination,armor,heldSlots:args.heldSlots,roster:ctx.roster,inventory,
           automaticFilters:args.automaticFilters,lockedIds,lockedPositions:positionLocks,fit:finalist};
-        const fits=orderOnly?orders(store,best.row,opts).map(({name,scheme})=>{
+        function asEquipped({name,scheme}){
           const trial=check(scheme);
           return trial&&bossVictory.fitKey(trial.scheme)===bossVictory.fitKey(scheme)?{name,row:finalRow(trial)}:null;
-        }):alternatives(store,best.row,opts);
+        }
+        let fits;
+        if(stage==='guns'){
+          if(armor<200)return [];
+          const stock=equipmentForFleet(inventory,best.row.scheme.ships,args.automaticFilters);
+          fits=require('./loadout/armor_finishers').torpedoFits(store,best.row.scheme,stock,{...opts,gunPairs:true})
+            .map(scheme=>asEquipped({name:'escort-ci',scheme}));
+        }else if(stage==='order')fits=orders(store,best.row,opts).map(asEquipped);
+        else fits=alternatives(store,best.row,opts);
         return fits.filter(c=>c&&preservesCore(best.row,c.row,option,best.dispatch?.bases));
       }
       function* slotGroups(candidate){

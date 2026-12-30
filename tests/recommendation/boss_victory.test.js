@@ -689,25 +689,25 @@ test('a narrow night CI kill decision reuses the pilot prefix and extends only m
   assert.deepEqual(seen[0],seen[1]);
 });
 
-test('high armor compares both hull roles then the winner order even when every S count is zero',t=>{
+test('high armor compares hulls, a single refit and the winning order even with zero S victories',t=>{
   t.mock.method(plans,'fleetPaths',()=>[['Z']]);
   t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
-  const fits=['armor-salvo','native-night','luck-ci','finisher-early','finisher-late'].map((name,i)=>candidate(name,[i+1],[11+i]));
+  const fits=['armor-salvo','native-night','luck-ci','escort-ci','finisher-early','finisher-late'].map((name,i)=>candidate(name,[i+1],[11+i]));
   for(const {row} of fits)Object.assign(row.route,{area:'5-6',phase:'gauge3',encounterStage:'final'});
   const seen=fits.map(()=>[]);
   const assess=({report,seed,samples})=>{
     const i=report.scheme.ships[0].id-1;
     seen[i].push(seed);
-    const flagshipSunk=[2,1,3,2,4][i];
-    return {diagnostics:{journeys:{samples},target:{id:'Z',visits:40,flagshipDamage:.5,flagshipSunk,aOrBetter:4,sVictories:0}}};
+    const flagshipSunk=[2,1,3,4,2,5][i];
+    return {diagnostics:{journeys:{samples},target:{id:'Z',visits:40+flagshipSunk,flagshipDamage:.5,flagshipSunk,aOrBetter:5,sVictories:0}}};
   };
-  const armorFits=(best,orderOnly)=>{
-    assert.equal(best.name,orderOnly?'luck-ci':'armor-salvo');
-    return orderOnly?fits.slice(3):fits.slice(1,3);
+  const armorFits=(best,stage)=>{
+    assert.equal(best.name,{hulls:'armor-salvo',guns:'luck-ci',order:'escort-ci'}[stage]);
+    return {hulls:fits.slice(1,3),guns:[fits[3]],order:fits.slice(4)}[stage];
   };
   const {questPlan:p}=choosePlan({}, {},fits.slice(0,1),null,{rank:'S',destination:'Z'},{assess,armorFits,batches:32});
   assert.equal(p.name,'finisher-late');
-  assert.equal(p.progress.kills,4/64);
+  assert.equal(p.progress.kills,5/64);
   assert.equal(p.winRate,0);
   assert.equal(new Set(seen[0]).size,32);
   for(const seeds of seen)assert.deepEqual(seeds,seen[0]);

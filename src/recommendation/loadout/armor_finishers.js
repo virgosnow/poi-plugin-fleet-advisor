@@ -8,9 +8,10 @@ const {equipmentForFleet}=require('./equipment_borrowing');
 const {emptyLoadout}=require('./loadout_policy');
 const {fitGuideStrategy}=require('../fitting');
 
-function potential(row,area,node){
+function potential(row,area,node,flagship){
   const t={master:row.master,ship:row.ship};
   const base=(hullStat(t,'api_houg',0)||0)+(hullStat(t,'api_raig',1)||0);
+  if(flagship!==undefined)return (base+34)*sortieMultiplier(area,node,row.master)*(fixedTerm(row,flagship).term||0);
   const term=fixedTerm({...t,items:[]},false).term||0;
   return (base+34)*sortieMultiplier(area,node,row.master)*(1+Math.min(term,122)/122);
 }
@@ -19,7 +20,7 @@ function potential(row,area,node){
 // Lock propulsion, aircraft, midget subs, cargo, expansion slots and manual
 // choices. An optional third torpedo costs daytime utility, so only the
 // simulation of the whole journey can justify taking it.
-function torpedoFits(store,scheme,stock,{heldSlots=[],area,node,armor}){
+function torpedoFits(store,scheme,stock,{heldSlots=[],area,node,armor,gunPairs=false}){
   const reserved=new Set(scheme.ships.flatMap(h=>h.slots.concat(h.ex)));
   const locks=new Map(heldSlots.filter(Boolean).map(h=>[h.id,h.keep]));
   const power=i=>Number(i.master.api_raig||0)+Math.sqrt(store.info.equips[i.id]?.api_level||0);
@@ -35,10 +36,15 @@ function torpedoFits(store,scheme,stock,{heldSlots=[],area,node,armor}){
     for(const [k,id] of h.slots.entries()){
       const type=store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2];
       if(type===5)count++;
-      if(!locks.get(h.id)?.[k]&&(id<=0||[1,2,4,12,13,14,15,21,39,40,93].includes(type)))free.push(k);
+      if(locks.get(h.id)?.[k])continue;
+      if(gunPairs?[1,2,4].includes(type):id<=0||[1,2,4,12,13,14,15,21,39,40,93].includes(type))free.push(k);
     }
     if(count>=2||count+free.length<2)continue;
-    const score=potential(t,area,node);
+    // On an already fitted winner, challenge one gun pair at a time.
+    // Keep sonar, radar, scouts and propulsion, and leave the other
+    // finishers on their existing double attack or cut-in recipe.
+    if(gunPairs&&(count||!surfaceModes(t).some(m=>m.id==='doubleAttack')))continue;
+    const score=potential(t,area,node,gunPairs?index===0:undefined);
     eligible.push({index,h,free,count,score});
   }
   eligible.sort((a,b)=>b.score-a.score||b.index-a.index);
@@ -47,7 +53,7 @@ function torpedoFits(store,scheme,stock,{heldSlots=[],area,node,armor}){
   for(const {h,index,free,count} of eligible){
     const slots=h.slots.slice(),added=[];
     for(const k of free){
-      if(count+added.length>=(armor>=200&&free.length+count>=3?3:2))break;
+      if(count+added.length>=(!gunPairs&&armor>=200&&free.length+count>=3?3:2))break;
       const item=pool.find(i=>{
         if(reserved.has(i.id)||added.includes(i.id))return false;
         try{return canEquip(store,h.id,i.id,k)&&(!i.sourceShipId||i.sourceShipId===h.id||acceptsOtherSlot(store,h.id,i.id,k));}
@@ -58,6 +64,11 @@ function torpedoFits(store,scheme,stock,{heldSlots=[],area,node,armor}){
     if(count+added.length<2)continue;
     const fitted={...h,slots};
     if(!surfaceModes(projectShip(store,h.id,fitted)).some(m=>m.id==='torpedoDouble'))continue;
+    if(gunPairs){
+      out.push({...scheme,ships:ships.with(index,fitted)});
+      if(out.length===2)break;
+      continue;
+    }
     ships[index]=fitted;
     for(const id of added)reserved.add(id);
     if(++changed===1)out.push({...scheme,ships:ships.slice()});

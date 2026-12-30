@@ -760,13 +760,13 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     best=bossOrder.choose(best,trials,priorities,goal.rank,preferred);
   }
   // Kill gauges may have zero S victories. Keep the winning dispatch and
-  // compare up to two hulls, then two orders on that exact equipped fleet.
+  // compare up to two hulls, two single-ship refits and two fleet orders.
   // Do not trade away an earlier safety decision or compare unequal samples.
   if(armorFits&&!preferred&&best.progress&&!best.incomplete&&!best.unmatched&&best.batches>=16&&
     best.batches<=64&&(best.basis.paths.length===1||best.basis.probabilities||best.basis.economyProbabilities)){
-    for(const orderOnly of [false,true]){
+    for(const stage of (gauge?['hulls','guns','order']:['hulls','order'])){
       const field=new Set();
-      for(const candidate of armorFits(best,orderOnly).slice(0,2)){
+      for(const candidate of armorFits(best,stage).slice(0,2)){
         const plan=registerExtra(candidate);
         if(plan&&plan!==best&&plan.batches<=best.batches&&bossOrder.comparable(best,plan))field.add(plan);
       }
@@ -813,7 +813,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const close=completed.filter(p=>p.batches===batches&&p.progress&&!p.incomplete&&!p.unmatched&&
       Math.abs(p.progress.kills-best.progress.kills)<=2).sort(ranked);
     const night=close.find(p=>p.name==='salvo-ci'||p.name==='night-ci'||p.name==='night-support'||p.name==='salvo-radar');
-    const finisher=close.find(p=>['luck-ci','native-night','finisher-late','finisher-early'].includes(p.name));
+    const finisher=close.find(p=>['luck-ci','native-night','escort-ci','finisher-late','finisher-early'].includes(p.name));
     if((night||finisher)&&close.length>1){
       const field=[...new Set([best,finisher,night,...close].filter(Boolean))].slice(0,3);
       const trials=field.map(p=>({...p}));

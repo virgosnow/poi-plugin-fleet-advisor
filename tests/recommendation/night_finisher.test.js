@@ -175,6 +175,28 @@ test('armor variants keep held slots and midgets, use only available torpedoes, 
   assert.deepEqual(run([],inventory.slice(0,-4)),[]);
 });
 
+test('gun pair refits challenge only one double attacker at a time and preserve utility and held slots',()=>{
+  const {store,scheme,inventory,gear}=fixture();
+  const {torpedoFits}=require('../../src/recommendation/loadout/armor_finishers');
+  for(const id of [3,5])store.const.$equipShip[id].api_equip_type[5]=null;
+  gear(120,5,'魚雷',{api_raig:12});gear(121,5,'魚雷',{api_raig:11});
+  const run=(heldSlots=[])=>torpedoFits(store,scheme,inventory,{area:'7-5',node:'T',armor:244,heldSlots,gunPairs:true});
+  assert.equal(run().length,1);
+  assert.deepEqual(run()[0].ships[2].slots,[101,102,103]);
+  scheme.ships[2].slots=[gear(122,2,'主砲'),gear(123,2,'主砲'),101,103];
+  const before=structuredClone(scheme),fits=run();
+  assert.equal(fits.length,2);
+  for(const fit of fits){
+    const changed=fit.ships.filter((h,i)=>scheme.ships[i]!==h);
+    assert.equal(changed.length,1);
+    const [h]=changed;
+    assert.deepEqual(h.slots,h.id===3?[120,121,101,103]:[120,121,106]);
+    assert(surfaceModes(projectShip(store,h.id,h)).some(m=>m.id==='torpedoDouble'));
+  }
+  assert.deepEqual(run([{id:3,keep:{1:true}},{id:5,keep:{0:true}}]),[]);
+  assert.deepEqual(scheme,before);
+});
+
 test('armored boss order preserves the flagship, salvo partner, holds and pinned positions',()=>{
   const {store,scheme}=fixture();
   const {orders}=require('../../src/recommendation/loadout/armor_trials');
