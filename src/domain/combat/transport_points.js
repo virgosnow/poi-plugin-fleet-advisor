@@ -1,0 +1,23 @@
+'use strict';
+// Standard transport gauges. The simulation retreats on heavy damage before
+// unloading, and subsequent damage at the Boss cannot remove delivered cargo.
+// https://zekamashi.net/kancolle-kouryaku/yusou-tp/
+const shipTP={2:5,3:2,6:4,10:7,14:1,16:9,17:12,20:7,21:6,22:15};
+const itemTP={24:8,30:5,43:1,46:2};
+
+function isTransportGauge(map,destination,stage){
+  return stage!=='after'&&!!map?.gauges?.some(g=>g.mechanism==='transport'&&g.bossNode===destination);
+}
+function transportPoints(map,path,stage,projected){
+  if(!isTransportGauge(map,path.at(-1),stage))return null;
+  let s=0;
+  if(path.some(id=>map.nodes[id]?.kind==='transport')){
+    for(const {master,items} of projected){
+      s+=shipTP[master.api_stype]??0;
+      if(master.api_name==='鬼怒改二')s+=8;
+      for(const item of items)s+=itemTP[item.type]??0;
+    }
+  }
+  return {s,a:Math.floor(s*7/10)};
+}
+module.exports={isTransportGauge,transportPoints,itemTP};

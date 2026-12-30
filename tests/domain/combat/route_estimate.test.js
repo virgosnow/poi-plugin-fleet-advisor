@@ -1082,6 +1082,26 @@ test('PT approaches compare once per snapshot and outfit, independent of forecas
   assert.equal(pilots.length,512,'respect the assigned or reserved salvo');
 });
 
+test('5-6 records standard cargo only for the active transport gauge after unloading',t=>{
+  const f=transportFleet();
+  f.store.info.basic.api_level=112;
+  t.mock.method(require('../../../src/domain/combat/combat_air_asw'),'deriveEnemyAir',()=>({status:'known',attacks:[],reasons:[]}));
+  const path=['A','C2','D','E','G'];
+  const p={...previewForMap('5-6',{phase:'gauge1',paths:[path],encounterStage:'before'}),
+    referenceOnly:false,selectedPathsVerified:true,incomplete:false,truncated:false};
+  const result=assess(f,p);
+  assert.equal(result.status,'estimated',result.reasons?.join('；'));
+  assert.deepEqual(result.diagnostics.target.transport,{s:30,a:21});
+  const {transportPoints}=require('../../../src/domain/combat/transport_points');
+  const map=require('../../../src/shared/route_data').getEncounter('5-6');
+  const fleet=[{master:{api_name:'鬼怒改二',api_stype:3},items:[{type:24},{type:30},{type:46},{type:43}]},
+    {master:{api_stype:2},items:[{type:1}]}];
+  assert.deepEqual(transportPoints(map,path,'before',fleet),{s:31,a:21});
+  assert.deepEqual(transportPoints(map,['G'],'before',fleet),{s:0,a:0});
+  assert.equal(transportPoints(map,path,'after',fleet),null);
+  assert.equal(transportPoints(map,['N'],'before',fleet),null);
+});
+
 test('5-6 saves the one-use salvo and its formation until the armored Z flagship',t=>{
   const f=transportFleet(),battle=require('../../../src/domain/combat/combat_battle');
   const p={...previewForMap('5-6',{phase:'gauge3',paths:[[...'IOQUXZ']],encounterStage:'final'}),

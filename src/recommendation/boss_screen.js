@@ -10,14 +10,16 @@ function screen(field,batches,original){
   const score=p=>progress.value(p.progress,p.wins);
   const best=score(leader),n=batches*64;
   // Cheap retreats provide no evidence of a successful battle.
-  if((leader.progress.mode==='balanced'?leader.wins:best)<8)return null;
+  const transport=Number.isFinite(leader.progress.transportPoints);
+  if((transport?leader.progress.a:leader.progress.mode==='balanced'?leader.wins:best)<8)return null;
   // A bounded score has variance at most mean*(1-mean). This is a search
   // tolerance, not a confidence interval for correlated battle outcomes.
-  const gap=Math.max(.02*n,2*Math.sqrt(2*best*(1-best/n)));
+  // Transport can exceed 100 TP. Use the widest tolerance for that score.
+  const gap=transport?Math.sqrt(2*n):Math.max(.02*n,2*Math.sqrt(2*best*(1-best/n)));
   const keep=new Set([original,...ranked.slice(0,batches===4?4:2)]);
   const leaders=[];
   const metrics=leader.progress.mode==='kill'?[p=>p.progress.damage,p=>p.progress.fleetDamage,p=>p.progress.kills]:
-    [p=>progress.conditional(p.wins,p.arrivals)];
+    [p=>progress.encounterValue(p.progress,p.wins)];
   for(const value of [p=>p.arrivals,...metrics]){
     const top=ranked.reduce((a,b)=>value(b)>value(a)?b:a);
     keep.add(top);

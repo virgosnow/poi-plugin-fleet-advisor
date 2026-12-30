@@ -1,4 +1,5 @@
 'use strict';
+const {transportPoints}=require('./transport_points');
 const {isPT}=require('./pt_boats');
 const {armoredFlagship}=require('./armored_boss');
 const {ownedShipMaster}=require('../fleet/owned_ship_master');
@@ -783,7 +784,8 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   if(supplyTracker.estimates.some(e=>e.assumedBaseRate!=null))warnings.add('部分漩涡缺基础损失率，按 30% 参考');
   const collectHitSources=series?.collectHitSources!==false;
   if(series?.prefix&&!whirlpools.length)shareOpeningSteps(series.prefix,chosen.path.nodes,fleet,prepared,collectHitSources);
-  const context={fleet,steps:prepared,collectHitSources,supplyAt,path:chosen.path.nodes,terminalExit:transportExit(map,chosen.path.nodes),branchUncertain:!_singleBranch&&candidates.length>1,
+  const context={fleet,steps:prepared,transport:transportPoints(map,chosen.path.nodes,encounterStage,projected),
+    collectHitSources,supplyAt,path:chosen.path.nodes,terminalExit:transportExit(map,chosen.path.nodes),branchUncertain:!_singleBranch&&candidates.length>1,
     costs:repairTable(fleet,id=>ownedShipMaster(store,store.info.ships[id])?.api_fuel_max),
     refineNodeThreats:evidence.paths.length===1&&series?.includeThreats!==false,supplyEstimates:supplyTracker.estimates,threats,warnings,
     samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,now,timeMs};
@@ -820,7 +822,7 @@ function bVictoryReference(before,ownHp,foes,enemyHp){
   const taken=before.reduce((sum,hp,i)=>sum+hp-ownHp[i],0)/before.reduce((sum,hp)=>sum+hp,0);
   return dealt>0&&dealt>taken*2.5;
 }
-function simulatePrepared({fleet,costs,steps,collectHitSources,supplyAt,path,terminalExit,branchUncertain,refineNodeThreats,supplyEstimates,threats,warnings:initialWarnings,
+function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyAt,path,terminalExit,branchUncertain,refineNodeThreats,supplyEstimates,threats,warnings:initialWarnings,
   samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,reviewAsw,now,timeMs},seed,start){
   const warnings=new Set(initialWarnings);
   const prepared=steps.map(step=>({...step,observed:{visits:0,sVictories:0,severe:0,loss:0,enemyLoss:0,damage:step.enemies.map(()=>0)}}));
@@ -836,6 +838,7 @@ function simulatePrepared({fleet,costs,steps,collectHitSources,supplyAt,path,ter
   // respectively and no friendly sinking for at least an A victory.
   const requiredForA=[null,1,1,2,2,3,4][targetBattle?.prep.foes.length];
   if(requiredForA)targetResults.aOrBetter=0;
+  if(targetResults&&transport)targetResults.transport=transport;
   if(recordBVictory&&targetResults)targetResults.bOrBetter=0;
   // Only a sampled pool has an encounter mix. Keep unvisited variants too:
   // zero visits is not evidence that a difficult formation never appears.
