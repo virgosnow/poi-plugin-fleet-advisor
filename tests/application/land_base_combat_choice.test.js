@@ -6,7 +6,7 @@ const result=(completed,sVictories=0,status='estimated')=>({status,diagnostics:{
 const bases=target=>[{rid:1,targets:['M','M']},{rid:2,targets:target}];
 const args=()=>({store:require('../helpers/workbench_fixture')(),report:{scheme:{ships:[{id:1}]},route:{area:'6-5'}},option:{key:'x'},proposal:{bases:bases(['B','B']),warnings:['原提示']}});
 const paths={optionPaths:()=>[['B','F','I','M']],fleetPaths:()=>[['B','F','I','M']],orderedPathNodes:p=>p[0]};
-test('6-4 compares the refilled existing team and prefers its lower cost only for close matched results',t=>{
+test('6-4 compares the refilled existing team and prefers its lower setup cost on matched ties',t=>{
  const planner=require('../../src/recommendation/land_base'),setup=require('../helpers/land_base_economy_fixture');
  t.mock.method(planner,'improveSurfacePatrols',(_store,{bases})=>bases);
  t.mock.method(planner,'validatePlan',()=>({valid:true,issues:[]}));
@@ -23,11 +23,12 @@ test('6-4 compares the refilled existing team and prefers its lower cost only fo
      option:{key:'6-4',arrivalMode:'boss'},proposal:{bases,warnings:['第 2 航空队换装后需完成转场和补给']}});
    return {out,seen,store};
  };
- const close=run(340);assert.equal(close.out.proposal.bases.find(b=>b.targets.length).rid,1);
+ const close=run(350);assert.equal(close.out.proposal.bases.find(b=>b.targets.length).rid,1);
  assert(close.seen.some(b=>b.rid===1&&b.slots.every(s=>s.assumeResupply)));
  assert(close.out.proposal.warnings.some(s=>s.includes('按补满后比较')));
  assert(!close.out.proposal.warnings.some(s=>s.includes('第 2 航空队换装')));
  assert.deepEqual(close.store.info.airbase[0].api_plane_info.map(s=>s.api_count),[11,11,10,12]);
+ assert.equal(run(340).out.proposal.bases.find(b=>b.targets.length).rid,2,'even a small score gain wins');
  assert.equal(run(300).out.proposal.bases.find(b=>b.targets.length).rid,2,'a material combat improvement remains available');
 });
 test('safe arrivals take priority over Boss S; the best plan is reused',()=>{
@@ -379,7 +380,7 @@ test('7-4 can restore an unlocked split to both boss waves without overriding a 
  assert.deepEqual(selector(locked).proposal.bases[0].targets,['E','P']);
 });
 
-test('a verified final Boss favors flagship kills per sortie while the same pre-final fleet favors safe arrivals',()=>{
+test('all sinking gauge stages prefer the higher arrival and conditional S score',()=>{
   const initial=[{rid:1,targets:['M','M'],slots:['fighters']}],strike=[{rid:1,targets:['M','M'],slots:['attackers']}];
   const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:false}),
     aircraft:(_store,{bases})=>bases===initial?[strike]:[],
@@ -388,7 +389,7 @@ test('a verified final Boss favors flagship kills per sortie while the same pre-
   const input=args();input.option.arrivalMode='boss';input.report.route.targetNodes=['M'];input.proposal.bases=initial;
   for(const stage of ['before','unknown','after','final']){
     input.report.route.encounterStage=stage;
-    assert.strictEqual(selector(input).proposal.bases,stage==='final'?strike:initial,stage);
+    assert.strictEqual(selector(input).proposal.bases,initial,stage);
   }
   input.option.arrivalMode='node';assert.strictEqual(selector(input).proposal.bases,initial);
 });

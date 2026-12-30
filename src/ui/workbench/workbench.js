@@ -899,6 +899,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const batch=work(runRouteCombatBatch)({firstPhase:current,firstResult:found,isCancelled:cancelled,
         evaluate:requested=>assessRouteChoices({store:baseStore,service,slots,fleet,
           settings:{...settings,phase:requested},options:routeChoices,isCancelled:cancelled,priorityKey,awaitingDispatch:!!proposalFor,
+          reviewBases:proposalFor&&selectLandBaseCombat&&!routeOnly&&!selectedQuests.length?
+            (option,report)=>selectLandBaseCombat({store:baseStore,report,option,proposal:proposalFor(option,report)},()=>!cancelled()):null,
           // Adaptive selection waits for the complete batch below. Deferring
           // that same batch until completion would deadlock the workbench.
           waitAfterPriority:total>1&&priorityKey&&!String(priorityKey).startsWith('fallback:')?()=>remaining:undefined,

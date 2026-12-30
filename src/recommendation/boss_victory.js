@@ -470,8 +470,9 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       if(largeStrikeField)competitive=new Set(keep);
       const targets=new Set();
       let savedTransfer=false;
-      for(const {dispatch,wins} of ordered){
-        if(competitive&&ordered[0].wins-wins<=.04*64*pilotBatches*baseline.probability)competitive.add(dispatch);
+      for(const plan of ordered){
+        const {dispatch}=plan;
+        if(competitive&&progress.compare(plan.progress,ordered[0].progress,plan.wins,ordered[0].wins)<=.04*64*pilotBatches*baseline.probability)competitive.add(dispatch);
         const active=dispatch.bases.filter(b=>b.mode===1&&b.targets?.some(Boolean));
         const key=JSON.stringify(active.map(b=>b.targets));
         if(!targets.has(key)){targets.add(key);keep.add(dispatch);}
@@ -600,7 +601,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     finalists=finalists.filter(plan=>{
       const lead=leaders.get(plan.row);
       if(plan===original||!lead||plan.batches!==pilotBatches||
-        lead.wins-plan.wins<=.025*64*pilotBatches)return true;
+        progress.compare(plan.progress,lead.progress,plan.wins,lead.wins)<=.025*64*pilotBatches)return true;
       deferred.push(plan);return false;
     });
   }
@@ -698,7 +699,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   if(dispatches.length>1&&best.wins>0&&batches>=32&&dispatchReviewBatches>batches){
     const margin=Math.min(64*batches*.02,best.wins*.2);
     const close=[best,...completed.filter(p=>p!==best&&p.row===best.row&&p.dispatch&&
-      best.wins-p.wins<=margin).sort(ranked).slice(0,1)];
+      progress.compare(p.progress,best.progress,p.wins,best.wins)<=margin).sort(ranked).slice(0,1)];
     if(close.length>1){
       // A failed or interrupted review must not leave partial counts mixed
       // with the initial equal-sized comparison.
@@ -811,7 +812,8 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       if(plan===reference||plan.row!==reference.row||!plan.dispatch||plan.incomplete||plan.unmatched||
         plan.batches!==reference.batches||!baseEconomy.closeRates(rate(reference),rate(plan))||
         !baseEconomy.closeRates(arrival(reference),arrival(plan)))continue;
-      if(baseEconomy.cheaper(store,ordinary.route.area,plan.dispatch.bases,best.dispatch.bases))best=plan;
+      if(progress.compare(plan.progress,best.progress,plan.wins,best.wins)<=0&&
+        baseEconomy.cheaper(store,ordinary.route.area,plan.dispatch.bases,best.dispatch.bases))best=plan;
     }
   }
   // Tiny score leads are common against very tough flagships. Reuse the

@@ -52,6 +52,12 @@ function rankRoutes(options){
     const comparable=rows.every(r=>Number.isFinite(r.option.combat?.sortieScore?.value)&&
       r.option.combat.supportScore==null&&!r.option.combat.refinementTimedOut);
     const ranked=rows.slice().sort((a,b)=>(comparable?compareCombat(a.option,b.option):0)||progress.rankRates(a,b));
+    const first=ranked[0],score=first.option.combat?.supportScore;
+    if(!first.task&&Number.isFinite(score)){
+      const better=ranked.findIndex(({option,task})=>!task&&Number.isFinite(option.combat?.supportScore)&&
+        option.combat.supportScore>score);
+      if(better>0)ranked.unshift(...ranked.splice(better,1));
+    }
     rows.forEach(({index},i)=>{options[index]=ranked[i].option;});
   }
   // Only move a reviewed farming winner ahead of a sibling for the same

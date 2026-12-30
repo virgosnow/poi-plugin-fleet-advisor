@@ -186,6 +186,8 @@ async function recommend(service,store,args){
   const prepared=new Map();
   const combat=await assessRouteChoices({store,service,slots:[],fleet,settings:{area,target,phase},
     options:available,awaitingDispatch:!manual&&!!bases.length,landBases:manual?bases:undefined,
+    reviewBases:args.routeKey||quests.length?null:(option,report)=>
+      service.selectWorkbenchLandBaseCombat({store,report,option,proposal:{autoFit:true,bases}}),
     onPrepared:(option,value)=>prepared.set(option.key,value)},
     {merge:(_store,_slots,scheme)=>scheme,inspect:(_service,state,scheme,settings)=>inspect(state,scheme,settings),
       assess:input=>service.assessWorkbenchCombat(input)});

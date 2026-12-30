@@ -9,12 +9,42 @@ const {valid:validComparison,preservesRouting,improvesOrMatches}=require('./join
 const {balancedHybridImprovement,preservesBranchOutcomes,preservesEnrouteParity}=require('./surface_air_comparison');
 const plans=require('../domain/routes/route_plans');
 
+// Review just one safer runner-up when the fleet-only winner usually
+// fails to arrive. Never mix an evaluated dispatch with a fleet-only score.
+async function reviewSupport(options,entries,choose,isCancelled){
+  const {routeGroups}=require('./route_ranking');
+  const {supportScore}=require('./land_base_combat_choice');
+  const field=options.filter(o=>entries.has(o.key)&&!o.fallback&&o.arrivalMode==='boss'&&
+    !o.questRank&&!o.questObjectiveKey&&!o.row.questPlan?.code&&o.row.questPlan?.progress?.mode==='balanced');
+  if(field.length<2||options.some(o=>o.fallback&&o.row))return;
+  const [a,...rest]=routeGroups(field,field[0].phase,'')[0].options;
+  if(!(a.row.questPlan.arrivalRate<.5))return;
+  const b=rest.find(o=>o.routeTarget===a.routeTarget&&o.row.questPlan.objectiveKey===a.row.questPlan.objectiveKey&&
+    o.row.questPlan.arrivalRate>=.5);
+  if(!b)return;
+  const reviewed=[];
+  for(const option of [a,b]){
+    const entry=entries.get(option.key);
+    if(isCancelled()||entry.landBaseProposal)return;
+    const selected=await choose(option,entry.report);
+    if(isCancelled()||selected?.incomplete||!selected?.proposal||selected.assessment?.status!=='estimated'||
+      selected.assessment.refinementTimedOut)return;
+    const probability=plans.optionPlanning(entry.report.route,option).chance.probability;
+    const score=supportScore(selected.assessment,probability);
+    if(score==null)return;
+    reviewed.push({option,entry,selected,score});
+  }
+  return reviewed;
+}
+
 function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
   yieldControl=()=>new Promise(resolve=>setTimeout(resolve,0))}={}){
   if(typeof merge!=='function'||typeof inspect!=='function')throw new TypeError('Route assessor requires merge and inspect functions');
   return async function assessRouteChoices({store,service,slots,fleet,settings={},options,landBases,selectLandBaseCombat,refineLandBaseEquipment,onTiming,onPrepared,onResult,priorityKey,waitAfterPriority,awaitingDispatch=false,
-    isCancelled=()=>false}){
+    reviewBases,isCancelled=()=>false}){
     const outcomes=Object.create(null),inspections=new Map();
+    const entries=new Map();
+    const prepared=(option,entry)=>{entries.set(option.key,entry);onPrepared?.(option,entry);};
     const notify=async option=>{
       onResult?.(option,outcomes[option.key]);
       if(option.key===priorityKey&&waitAfterPriority&&!isCancelled())await waitAfterPriority();
@@ -125,7 +155,7 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
           }
         }
         if(isCancelled())return null;
-        onPrepared?.(option,{slots:merged,report,combat:outcomes[option.key],
+        prepared(option,{slots:merged,report,combat:outcomes[option.key],
           landBaseProposal:outcomes[option.key].landBaseProposal||proposal});
         if(onTiming)onTiming([{name:'route.inspect',ms:inspected-started},{name:'route.base',ms:planned-inspected},
           {name:'route.combat',ms:performance.now()-planned}]);
@@ -157,12 +187,21 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
         pending.forEach(({option,merged,report,proposal,index})=>{
           const combat=proposal?{...results[index],landBaseProposal:proposal}:results[index];
           outcomes[option.key]=combat;
-          onPrepared?.(option,{slots:merged,report,combat,landBaseProposal:proposal});
+          prepared(option,{slots:merged,report,combat,landBaseProposal:proposal});
         });
       }
       for(const option of ordered){
         if(isCancelled())return null;
         if(option?.key&&batched(option))await notify(option);
+      }
+    }
+    if(awaitingDispatch&&!priorityKey&&reviewBases&&!isCancelled()){
+      // A failed optional challenger must not invalidate the original shortlist.
+      const reviewed=await reviewSupport(ordered,entries,reviewBases,isCancelled).catch(()=>null);
+      if(reviewed&&!isCancelled())for(const {option,entry,selected,score} of reviewed){
+        const combat={...selected.assessment,landBaseProposal:selected.proposal,supportScore:score};
+        outcomes[option.key]=combat;
+        prepared(option,{...entry,combat,landBaseProposal:selected.proposal});
       }
     }
     return isCancelled()?null:outcomes;

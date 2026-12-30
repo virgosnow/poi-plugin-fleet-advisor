@@ -8,6 +8,14 @@ const snapshots=require('./snapshots');
 const crypto=require('node:crypto');
 const {outcomes}=require('./joint_fitting_comparison');
 const {sortBases}=require('../recommendation/land_base_order');
+const {forecastSummary,balancedScore}=require('../domain/combat/sortie_summary');
+const {gaugeGoal}=require('../domain/combat/sortie_goal');
+function supportScore(reading,probability){
+  if(reading?.sortieScore?.cost!=null)return reading.sortieScore.value;
+  const summary=forecastSummary(reading?.diagnostics,probability);
+  return summary?.arrival!=null&&summary.cost!=null&&summary.reached&&summary.bossS!=null?
+    balancedScore(summary.arrival,summary.bossS,summary.cost):null;
+}
 const conditionalNote='目标点到达样本不足，飞机组合参考舰队当前状态直接抵达目标的战斗，不含道中损伤和基地飞机损耗';
 // Keep the forecast used for route ordering and the aircraft/targets ultimately
 // shown to the player together. Comparisons are bounded reference scenarios,
@@ -36,7 +44,7 @@ function insufficientFlagshipEvidence(assessment){
   return result&&Number.isFinite(result.flagshipSunk)&&Number.isFinite(result.targetVisits)&&Number.isInteger(samples)&&
     result.flagshipSunk<3/samples&&result.targetVisits<8/samples;
 }
-// For a flagship objective compare destruction per sortie, including retreats.
+// Use the common score first. Retain combat diagnostics for ties and missing scores.
 function comparePlans(a,b,bossFirst,target,compareBossDamage=false){
   const x=outcomes(a.assessment),y=outcomes(b.assessment);
   const bossWaves=plan=>plan.proposal.bases.reduce((sum,base)=>sum+(base.targets||[]).slice(0,2).filter(id=>id===target).length,0);
@@ -51,6 +59,7 @@ function comparePlans(a,b,bossFirst,target,compareBossDamage=false){
   const damageDelta=canCompareConditional&&Number.isFinite(a.conditionalFlagship?.damage)&&Number.isFinite(b.conditionalFlagship?.damage)?
     b.conditionalFlagship.damage-a.conditionalFlagship.damage:0;
   const conditionalDamage=Math.abs(damageDelta)>=.02?damageDelta:0;
+  const score=Number.isFinite(a.score)&&Number.isFinite(b.score)?b.score-a.score:0;
   const primary=bossFirst?y.sVictory-x.sVictory:y.arrivals-x.arrivals;
   const secondary=bossFirst?y.arrivals-x.arrivals:y.sVictory-x.sVictory;
   // On other Boss maps, use observed target damage only to break an otherwise
@@ -66,7 +75,7 @@ function comparePlans(a,b,bossFirst,target,compareBossDamage=false){
   const damageTie=!bossFirst&&compareBossDamage&&!primary&&!secondary&&x.targetVisits===y.targetVisits&&
     damageA!==null&&damageB!==null&&Math.abs(damageB-damageA)>=.02?damageB-damageA:0;
   const worstA=worstEnroute(a.assessment),worstB=worstEnroute(b.assessment);
-  return conditional||conditionalDamage||flagship||primary||secondary||damageTie||(bossFirst?bossWaves(b)-bossWaves(a):0)||
+  return score||conditional||conditionalDamage||flagship||primary||secondary||damageTie||(bossFirst?bossWaves(b)-bossWaves(a):0)||
     (worstA!==null&&worstB!==null?worstA-worstB:0);
 }
 function preferCheaper(store,area,reference,plans,bossFirst){
@@ -76,6 +85,7 @@ function preferCheaper(store,area,reference,plans,bossFirst){
     const next=outcomes(candidate.assessment);if(!next||next.key!==original.key||
       candidate.assessment.diagnostics.journeys.samples!==reference.assessment.diagnostics.journeys.samples||
       !baseEconomy.closeRates(original.sVictory,next.sVictory)||!baseEconomy.closeRates(original.arrivals,next.arrivals))continue;
+    if(Number.isFinite(reference.score)&&(!Number.isFinite(candidate.score)||candidate.score<reference.score))continue;
     if(bossFirst&&Number.isFinite(original.flagshipSunk)&&
       (!Number.isFinite(next.flagshipSunk)||!baseEconomy.closeRates(original.flagshipSunk,next.flagshipSunk)))continue;
     if(reference.conditionalFlagship&&(!candidate.conditionalFlagship||
@@ -91,7 +101,7 @@ function preferCheaper(store,area,reference,plans,bossFirst){
 function selectionKey({store,report,option,proposal}){
   try{
     return crypto.createHash('sha256').update(JSON.stringify([snapshots.businessState(store),report.valid,report.scheme,
-      report.route,report.metrics?.airPower,option.key,option.phase,option.arrivalMode,option.fallback,
+      report.route,report.metrics?.airPower,option.key,option.phase,option.arrivalMode,option.fallback,option.questObjectiveKey,option.questRank,option.tpReference,option.resourceGoal?.kind,option.saury,option.training,option.row?.questPlan?.code,
       option.strategy?.paths||option.paths||option.nodes,option.adaptivePlan,proposal])).digest('hex');
   }catch(_){return null;}
 }
@@ -128,7 +138,17 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
       const nodes=routeNodes;
       const target=original.diagnostics.target.id;
       const finalBoss=report.route?.encounterStage==='final'&&option.arrivalMode==='boss'&&report.route.targetNodes?.includes(target);
-      const bossFirst=finalBoss||report.route?.area==='7-4'&&target==='P';
+      const task=option.questRank;
+      const bossFirst=!task&&(finalBoss||option.arrivalMode==='boss'&&gaugeGoal(report.route,target)==='kill'||
+        report.route?.area==='7-4'&&target==='P'&&report.route.encounterStage!=='after');
+      const ordinary=option.arrivalMode==='boss'||!!task||!!option.resource||!!option.training||!!option.saury;
+      const probability=ordinary?paths.optionPlanning?.(report.route,option)?.chance?.probability??report.route.probability:undefined;
+      const score=assessment=>{
+        if(!ordinary)return null;
+        return assessment.sortieScore?.value??require('../domain/combat/sortie_score')
+          .scoreForecast(store,report,option,assessment.diagnostics,probability)?.value??null;
+      };
+      best.score=score(original);
       const conditionalFlagship=candidate=>{
         const reference=assess({store,report,option,dirty:false,landBases:candidate,cacheVersion,bypassCache:!key,conditionalTarget:true});
         const value=outcomes(reference),damage=reference?.diagnostics?.target?.flagshipDamage;
@@ -139,7 +159,7 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
         best.conditionalFlagship=conditionalFlagship(bases);
         if(best.conditionalFlagship)best.proposal.warnings=[...new Set([...warnings,conditionalNote])];
       }
-      const emergency=!bossFirst&&original.balance?.rank===0&&!hasForwardSupport(bases,target);
+      const emergency=!bossFirst&&best.score==null&&original.balance?.rank===0&&!hasForwardSupport(bases,target);
       const tuned=prioritize(store,{area:report.route?.area,routeNodes:nodes,bases,scheme:report.scheme,diagnostics:original.diagnostics,useTemplates});
       const targetPlans=tuned?.changed?[tuned.bases,...(tuned.alternatives||[])].map(candidate=>sortBases(store,candidate)):[];
       const options={area:report.route?.area,routeNodes:nodes,scheme:report.scheme,useTemplates};
@@ -155,8 +175,8 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
         const concentrated=bases.map(base=>base===active[0]?{...base,targets:[target,target]}:base);
         if(landBaseRecommendation.validatePlan(store,{...options,bases:concentrated}).valid)targetPlans.unshift(concentrated);
       }
-      if(finalBoss){
-        // Compare moving available waves to the verified last-dance Boss.
+      if(finalBoss||ordinary||task==='S'||task==='A'){
+        // Include a concentrated strike even when the initial template splits waves.
         // Validate range and inventory; a manual assignment stays in place.
         const concentrated=bases.map(base=>active.includes(base)&&!base.targetsLocked?{...base,targets:[target,target]}:base);
         if(concentrated.some((base,i)=>base!==bases[i]&&bases[i].targets.some(node=>node!==target))&&
@@ -199,7 +219,7 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
         const worstBefore=worstEnroute(original),worstAfter=worstEnroute(reading);
         const sameOutcome=Math.abs(after.arrivals-before.arrivals)<1e-9&&Math.abs(after.sVictory-before.sVictory)<1e-9;
         const improvesWorst=sameOutcome&&worstBefore!==null&&worstAfter!==null&&worstAfter<worstBefore;
-        const candidatePlan={assessment:reading,proposal:{bases:candidate}};
+        const candidatePlan={assessment:reading,proposal:{bases:candidate},score:score(reading)};
         if(bossFirst&&insufficientFlagshipEvidence(reading)&&insufficientFlagshipEvidence(original))
           candidatePlan.conditionalFlagship=conditionalFlagship(candidate);
         const improves=comparePlans(candidatePlan,best,bossFirst,target,option.arrivalMode==='boss')<0;
@@ -233,7 +253,7 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
           if(!valid(reading)||reading.diagnostics.journeys.samples!==baseline.assessment.diagnostics.journeys.samples||
             reading.diagnostics.target.id!==baseline.assessment.diagnostics.target.id)continue;
           const after=outcomes(reading);if(!reference||!after||reference.key!==after.key)continue;
-          const candidatePlan={assessment:reading,proposal:{bases:candidate}};
+          const candidatePlan={assessment:reading,proposal:{bases:candidate},score:score(reading)};
           if(bossFirst&&insufficientFlagshipEvidence(reading)&&insufficientFlagshipEvidence(baseline.assessment))candidatePlan.conditionalFlagship=conditionalFlagship(candidate);
           if(comparePlans(candidatePlan,baseline,bossFirst,target,option.arrivalMode==='boss')<0)
             improved.push({...candidatePlan,proposal:{bases:candidate,warnings:[...new Set([...baseline.proposal.warnings,
@@ -256,10 +276,11 @@ function createLandBaseCombatSelector({assess:simulate=combatAssessment.assessCo
       else incomplete=true;
       if(reading.refinementTimedOut)incomplete=true;
     }
+    delete best.score;
     if(useTemplates)best.fitStatus=proposal.status;
     if(incomplete||interrupted)best.incomplete=true;
     if(key&&!best.incomplete&&best.assessment?.status==='estimated'){if(cache.size>=8)cache.delete(cache.keys().next().value);cache.set(key,best);}
     return best;
   };
 }
-module.exports={createLandBaseCombatSelector,selectionKey};
+module.exports={createLandBaseCombatSelector,selectionKey,supportScore};

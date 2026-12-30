@@ -349,7 +349,7 @@ test('boss comparison scores each outfit with both dispatches on matching depart
   canReach=false;assert.deepEqual(run(bases).proposal.bases[1].targets,['C','D']);
 });
 
-test('Boss finalist keeps the refilled existing squadron when the complete matched outcome is close',t=>{
+test('Boss finalist keeps the refilled existing squadron when the complete matched scores tie',t=>{
   const land=require('../../src/recommendation/land_base'),setup=require('../helpers/land_base_economy_fixture');
   t.mock.method(land,'existingAircraftCandidates',()=>[]);
   const {store,bases}=setup(),fit=candidate('search',[1],[101]);fit.row.route.area='6-4';
@@ -362,7 +362,7 @@ test('Boss finalist keeps the refilled existing squadron when the complete match
     const team=landBases.find(b=>b.targets?.length),rid=team.rid;
     if(seed!==undefined){if(!seen.has(rid))seen.set(rid,[]);seen.get(rid).push(seed);}
     return {status:'estimated',diagnostics:{journeys:{samples},nodes:[],
-      target:{id:'N',visits:55,sVictories:rid===1?35:36}}};
+      target:{id:'N',visits:55,sVictories:36}}};
   };
   const result=choosePlan(store,{key:'test'},[fit],bases,{rank:'S',destination:'N'},
     {assess,batches:32,dispatchReviewBatches:32}).questPlan;
@@ -390,8 +390,8 @@ test('a split-wave initial proposal also compares the refilled original team at 
   };
   const result=choosePlan(store,{key:'test'},[fit],bases,{rank:'S',destination:'N'},
     {assess,batches:32,dispatchReviewBatches:32}).questPlan;
-  assert.equal(result.proposal.bases.find(b=>b.targets.length).rid,1);
-  assert.deepEqual(result.proposal.bases[0].targets,['N','N']);
+  assert.equal(result.proposal.bases.find(b=>b.targets.length).rid,2);
+  assert.deepEqual(result.proposal.bases[1].targets,['N','N']);
   assert.deepEqual(seen.get('1:NN'),seen.get('2:NN'));assert.equal(seen.get('1:NN').length,32);
 });
 
