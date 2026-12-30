@@ -35,4 +35,15 @@ function forecastSummary(d,routeProbability=1){
   return {samples,arrival:known?Math.min(1,arrivals/weightSum*routeProbability):null,
     reached:arrivals>0,bossS:arrivals>0&&wins!==null?wins/arrivals:null,cost:cost===null?null:cost/weightSum};
 }
-module.exports={fields,resourceCost,forecastSummary};
+// One scale for fleet ranking and post-selection support. Missing economy
+// data leaves the two combat terms with equal weight.
+function balancedScore(arrival,outcome,cost){
+  // A null outcome means an arrival objective, never an unknown S rate.
+  const saving=cost==null?null:1/(1+(cost/1200)**2);
+  if(outcome===null)return saving===null?arrival:.8*arrival+.2*saving;
+  const combat=arrival+outcome;
+  // Half credit at the midpoint of the high-cost band (900-1500).
+  // Tiny savings at either extreme should not dominate combat differences.
+  return saving===null?combat/2:.4*combat+.2*saving;
+}
+module.exports={fields,resourceCost,forecastSummary,balancedScore};

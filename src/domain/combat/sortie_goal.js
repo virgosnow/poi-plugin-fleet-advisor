@@ -1,0 +1,37 @@
+'use strict';
+const {getEncounter}=require('../../shared/route_data');
+
+// Resolve the selected destination, never inherit the active gauge's rule
+// for an unrelated node. A confirmed clear goes back to ordinary S runs.
+function gaugeGoal(route,destination){
+  if(!route?.area||!destination)return 'balanced';
+  let gauges;
+  try{gauges=getEncounter(route.area).gauges;}
+  catch(e){if(e.code==='MODULE_NOT_FOUND')return 'balanced';throw e;}
+  const gauge=gauges?.find(g=>g.bossNode===destination);
+  if(gauge?.mechanism==='arrival')return 'arrival';
+  if(!gauge||['after','priorCleared'].includes(route.encounterStage))return 'balanced';
+  if(gauge.mechanism==='transport')return 'transport';
+  if(gauge.mechanism==='bossSunk'&&(['before','notCleared','final'].includes(route.encounterStage)||
+    gauges.some(g=>g.mechanism==='transport')))return 'kill';
+  return 'balanced';
+}
+// Classify each actual endpoint, including the fight after a pickup.
+const battleKinds=new Set(['battle','nightBattle','asw','aerialRaid','aerialCombat']);
+function endpointMode(area,destination){
+  if(!area||!destination)return null;
+  try{
+    const kind=getEncounter(area).nodes?.[destination]?.kind;
+    return kind?(battleKinds.has(kind)?'balanced':'arrival'):null;
+  }catch(e){if(e.code==='MODULE_NOT_FOUND')return null;throw e;}
+}
+function scoringMode(route,option={},destination=option.nodes?.at(-1)){
+  if(option.saury)return 'saury';
+  if(option.resourceGoal||option.resource)return endpointMode(route?.area,destination)||'balanced';
+  if((option.phase||route?.phase)==='gimmick'||option.questRank==='arrival')return 'arrival';
+  if(option.training||option.questRank)return 'balanced';
+  const gauge=gaugeGoal(route,destination);
+  if(gauge==='arrival'||gauge==='transport')return gauge;
+  return endpointMode(route?.area,destination)||'balanced';
+}
+module.exports={gaugeGoal,scoringMode};

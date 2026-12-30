@@ -2,6 +2,10 @@
 
 本文说明 Fleet Advisor 1.1 使用的软件依赖、规则数据与游戏素材。来源版本、取得信息和校验值以数据文件、锁文件及随附许可证为准。
 
+运输条的舰种与装备 TP、A 胜折算及 5-6 目标规则参考[ぜかまし运输量表](https://zekamashi.net/kancolle-kouryaku/yusou-tp/)与[日文 Wiki 5-6](https://wikiwiki.jp/kancolle/南方海域/5-6)。仅用于普通舰队运输量估算。
+
+秋刀鱼周回使用[艦ろぐ 2026 年各点分胜级观测](https://kanlog.info/saury2026/)中对应的 S、A 胜战斗数与掉落数估算，未推算未公开的渔具倍率和渔场衰减。空袭点无伤 S 胜参考[日文 Wiki 胜利条件](https://wikiwiki.jp/kancolle/勝利条件)。
+
 ## 许可证范围
 
 本项目自有源码采用 MIT License，Copyright (c) 2026 virgosnow，全文见 [LICENSE](LICENSE)。第三方软件保留其许可证和署名。游戏图片、画面识别模板、提取轮廓及第三方文字的原有权利，不因存入本项目而转为本项目的 MIT 授权。

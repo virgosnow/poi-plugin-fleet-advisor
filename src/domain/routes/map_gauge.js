@@ -24,4 +24,10 @@ function clearedGaugeCount(store,area){
 function observedGaugeNumber(store,area){
   return clearedGaugeCount(store,area)||Number(store?.info?.maps?.[Number(area.replace('-',''))]?.api_gauge_num);
 }
-module.exports={resetsMonthly:area=>monthly.has(area),countersAbsent,clearedGaugeCount,observedGaugeNumber};
+function remainingTransport(store,area,phase){
+  const row=store.info?.maps?.[Number(area.replace('-',''))];
+  if(!row||row.api_gauge_type!==3||'gauge'+row.api_gauge_num!==phase)return null;
+  const total=row.api_required_defeat_count,done=row.api_defeat_count;
+  return Number.isSafeInteger(total)&&total>0&&Number.isSafeInteger(done)&&done>=0&&done<=total?total-done:null;
+}
+module.exports={resetsMonthly:area=>monthly.has(area),countersAbsent,clearedGaugeCount,observedGaugeNumber,remainingTransport};
