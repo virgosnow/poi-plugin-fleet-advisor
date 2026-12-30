@@ -1,5 +1,6 @@
 'use strict';
 const landBaseRecommendation=require('../recommendation/land_base');
+const {forecastSummary,useRouteSupport,useBossSupport}=require('../domain/combat/sortie_summary');
 const {scoringMode}=require('../domain/combat/sortie_goal');
 const {rateForecast}=require('../domain/combat/sortie_score');
 const {calculationContext,calculationTable}=require('../shared/calculation_cache');
@@ -8,7 +9,7 @@ const {calculationContext,calculationTable}=require('../shared/calculation_cache
 // immutable inspection and the same store references, never across snapshots.
 function createCombatAssessment({plans,profileForRoute,evaluate}){
   const inspections=new WeakMap();
-  return function assess({store,report,option,dirty=false,landBases,cacheVersion,bypassCache=false,samples,adaptive=false,checkpoints,timeBudgetMs,conditionalTarget=false,recordBVictory=false,seed=0,bossSupport=option?.bossSupport??'auto'}){
+  return function assess({store,report,option,dirty=false,landBases,cacheVersion,bypassCache=false,samples,adaptive=false,checkpoints,timeBudgetMs,conditionalTarget=false,recordBVictory=false,seed=0,bossSupport=option?.bossSupport??'auto',routeSupport=option?.routeSupport??(bossSupport==='auto'?'auto':false)}){
     if(!option)return {status:'unselected',reasons:['请选择路线']};
     if(!report?.scheme?.ships?.length)return {status:'empty',reasons:['请选择舰娘']};
     if(dirty)return {status:'pending',reasons:['正在核对当前编成与路线']};
@@ -18,7 +19,7 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
       return {status:'pending',reasons:['正在核对当前编成与路线']};
     let cache=inspections.get(report);
     if(!cache){cache=new Map();inspections.set(report,cache);}
-    const key=bypassCache?null:JSON.stringify([option.key||null,option.phase||null,option.arrivalMode,option.questRank,option.tpReference,option.resourceGoal?.kind,option.training,option.saury,plans.optionPaths(option),option.adaptivePlan?.playerChoices,landBases||null,cacheVersion||null,samples||null,adaptive,conditionalTarget,recordBVictory,seed,bossSupport]);
+    const key=bypassCache?null:JSON.stringify([option.key||null,option.phase||null,option.arrivalMode,option.questRank,option.tpReference,option.resourceGoal?.kind,option.training,option.saury,plans.optionPaths(option),option.adaptivePlan?.playerChoices,landBases||null,cacheVersion||null,samples||null,adaptive,conditionalTarget,recordBVictory,seed,bossSupport,routeSupport]);
     const prior=bypassCache||checkpoints?null:cache.get(key);
     if(prior&&prior.info===store.info&&prior.master===store.const)return prior.value;
     let value;
@@ -54,7 +55,7 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
             objective={mode,endpoint:true,probability:Number.isFinite(probability)?Math.min(1,Math.max(0,probability)):probability};
           }
           value=baseCheck&&!baseCheck.valid?{status:'unknown',reasons:baseCheck.issues}:
-            evaluate(store,report.scheme,selected,{route:report.route,objective,bossSupport,airPower:report.metrics?.airPower,landBases,seed,samples,adaptive,checkpoints,timeBudgetMs,recordBVictory,
+            evaluate(store,report.scheme,selected,{route:report.route,objective,bossSupport,routeSupport,airPower:report.metrics?.airPower,landBases,seed,samples,adaptive,checkpoints,timeBudgetMs,recordBVictory,
               recordNodeVictories:!!option.saury});
           if(objective){
             const rate=r=>rateForecast(store,report,option,r,objective.probability);
@@ -73,8 +74,24 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
 }
 const sources={plans:require('../domain/routes/route_plans'),
   profileForRoute:require('../domain/routes/sortie_profile').profileForRoute};
-const {evaluateRoute,evaluateRouteSeeds}=require('../domain/combat/route_estimate');
-const assessCombat=createCombatAssessment({...sources,evaluate:evaluateRoute});
+const {evaluateRoute,evaluateRouteSeeds,routeSupportEligible}=require('../domain/combat/route_estimate');
+// Only final forecasts need both populations. Worker probes already have a
+// fleet-only reference and evaluate just their requested arm.
+function evaluateForecast(store,scheme,profile,options){
+  const {routeSupport,bossSupport,objective}=options;
+  if(!routeSupport||!routeSupportEligible(profile,objective))return evaluateRoute(store,scheme,profile,{...options,routeSupport:false});
+  const base=evaluateRoute(store,scheme,profile,{...options,routeSupport:false,bossSupport:routeSupport===true?false:bossSupport});
+  if(base.status!=='estimated'||base.refinementTimedOut)return base;
+  const summary=forecastSummary(base.diagnostics,objective.probability);
+  if(summary?.arrival==null||routeSupport!==true&&!useRouteSupport(summary.arrival))return base;
+  // A changed journey invalidates both its checkpoints and saved Boss entries.
+  const result=evaluateRoute(store,scheme,profile,{...options,routeSupport:true,
+    bossSupport:bossSupport==='auto'?useBossSupport(summary.bossS):bossSupport});
+  if(result.status!=='estimated'||result.refinementTimedOut)return {...base,refinementTimedOut:true};
+  return {...result,elapsedMs:base.elapsedMs+result.elapsedMs,unsupportedArrival:summary.arrival,
+    fleetOnly:{samples:base.samples,path:base.path,uncertain:base.uncertain,diagnostics:base.diagnostics}};
+}
+const assessCombat=createCombatAssessment({...sources,evaluate:evaluateForecast});
 const digest=value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
 // Reuse only the numerical model inputs. Changing an unused hull or spare
 // item can change the shortlist, but not a particular validated battle.
@@ -115,7 +132,7 @@ function simulationCache(store,namespace,limit){
 }
 // One validation and route profile for the whole seed series. The ordinary
 // preview cache is keyed by a single seed and must never store a series.
-function assessVictorySeeds(input,seeds,{comparison=false,prefix,shared,collectHitSources=true,cacheOnly=false,pairedSupport=false,capture,reuse}={}){
+function assessVictorySeeds(input,seeds,{comparison=false,prefix,shared,collectHitSources=true,cacheOnly=false,pairedSupport=false,routeSupport=false,capture,reuse}={}){
   const assess=createCombatAssessment({...sources,evaluate:(store,scheme,profile,options)=>{
     // Only the internal fitting/dispatch comparisons consume these numbers.
     // The callback runs AFTER checking the current route and base allocation.
@@ -145,9 +162,8 @@ function assessVictorySeeds(input,seeds,{comparison=false,prefix,shared,collectH
     }
     return results;
   }});
-  // Candidate probes are fleet-only. A matched series is requested only
-  // after the final shortlist has crossed the unsupported S threshold.
-  const results=assess({...input,bypassCache:true,bossSupport:pairedSupport});
+  // Both support flags stay off until the final shortlist has been scored.
+  const results=assess({...input,bypassCache:true,bossSupport:pairedSupport,routeSupport});
   return Array.isArray(results)?results:seeds.map(()=>results);
 }
 function assessComparison(input){

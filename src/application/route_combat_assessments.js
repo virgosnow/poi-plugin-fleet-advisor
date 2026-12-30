@@ -91,7 +91,7 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
           // fleet, journeys and dispatch. Share only the numerical comparison;
           // preserve the original route objects, warnings and draft callbacks.
           const bases=proposal?.bases||proposal;
-          const signature=option.nodes&&!option.fallback?JSON.stringify([inspectionKey,option.arrivalMode,option.questRank,option.bossSupport,option.tpReference,option.resourceGoal?.kind,option.training,option.saury,plans.optionPaths(option),bases,forecast.samples]):null;
+          const signature=option.nodes&&!option.fallback?JSON.stringify([inspectionKey,option.arrivalMode,option.questRank,option.bossSupport,option.routeSupport,option.tpReference,option.resourceGoal?.kind,option.training,option.saury,plans.optionPaths(option),bases,forecast.samples]):null;
           let index=signature===null?undefined:identical.get(signature);
           if(index===undefined){
             index=comparisons.length;

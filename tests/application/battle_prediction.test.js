@@ -36,6 +36,15 @@ test('a sortie actually launched damaged cannot calibrate a full-HP forecast',()
   assert.equal(match,'manual');assert.equal(forecast.eligible,false);
 });
 
+test('prediction history keeps fleet-only departures when the display assumes route support',()=>{
+  const {input,paths,prediction,take}=setup('1-1',1);
+  input.combat={...reading(paths[0],1024,1024,1024),fleetOnly:input.combat};
+  assert(prediction.remember(input));
+  const {forecast:f}=take();
+  assert.equal(f.arrival,.4);assert.equal(f.bossS,.5);
+  assert.equal(input.combat.diagnostics.target.visits,1024);
+});
+
 test('only the latest formal displayed forecast is consumed, detached from the cache, draft and account',()=>{
   const {input,prediction,take}=setup('1-1',1);
   input.store.info.basic.api_member_id='not-recorded';

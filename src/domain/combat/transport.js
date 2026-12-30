@@ -19,11 +19,11 @@ function capacity(store,scheme){
   return total;
 }
 const conditional=(n,d)=>d>0?n/d:0;
-function expectedTP(tp,s,a,arrival,remaining=null){
+function expectedTP(tp,s,a,arrival,remaining=null,transport=null){
   if(!Number.isInteger(tp)||tp<0||!Number.isFinite(a)||!Number.isFinite(s)||!Number.isFinite(arrival)||
     s<0||s>a+1e-8||a>arrival+1e-8||arrival>1+1e-8||arrival<0)return null;
   const cap=remaining??Infinity;
   const pureA=conditional(Math.max(0,a-s),arrival),pureS=conditional(s,arrival);
-  return pureA*Math.min(cap,Math.floor(tp*7/10))+pureS*Math.min(cap,tp);
+  return pureA*Math.min(cap,transport?.a??Math.floor(tp*7/10))+pureS*Math.min(cap,transport?.s??tp);
 }
 module.exports={capacity,equipmentTP,expectedTP};

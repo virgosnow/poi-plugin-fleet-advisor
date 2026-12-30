@@ -166,7 +166,7 @@ function rank(a,b){
 function rankRates(a,b){
   // A route outside the shortlist or a failed replay still has a useful
   // baseline, but cannot displace a finalist with a verified support score.
-  const paired=plan=>Number.isFinite(plan.progress?.mode==='kill'?plan.progress.supportedKills:plan.progress?.supportedS);
+  const paired=plan=>plan.progress?.unsupportedArrival!=null||Number.isFinite(plan.progress?.mode==='kill'?plan.progress.supportedKills:plan.progress?.supportedS);
   return Number(paired(b))-Number(paired(a))||compare(a.progress,b.progress,a.winRate,b.winRate)||successes(b)-successes(a)||
     (b.arrivalRate??-1)-(a.arrivalRate??-1);
 }

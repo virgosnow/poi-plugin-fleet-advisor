@@ -67,10 +67,20 @@ function scoreForecast(store,report,option,d,probability){
     outcome=amount/reference;
   }else if(mode==='transport'){
     const tp=capacity(store,scheme),remaining=remainingTransport(store,route.area,route.phase);
-    const visits=rows.reduce((sum,r)=>sum+(r.weight??1)*r.target?.visits/r.journeys.samples,0);
-    const a=rows.reduce((sum,r)=>sum+(r.weight??1)*r.target?.aOrBetter/r.journeys.samples,0);
-    amount=expectedTP(tp,outcome*visits,a,visits,remaining);
-    if(amount==null||outcome==null)return null;
+    if(tp==null||outcome==null)return null;
+    // A branch bypassing unloading still counts as an arrival, with zero TP.
+    let visits=0,delivered=0;
+    for(const {target,journeys,weight=1} of rows){
+      if(!target)return null;
+      if(!target.visits)continue;
+      if(!Number.isInteger(target.sVictories)||!Number.isInteger(target.aOrBetter))return null;
+      const n=journeys.samples,rate=target.visits/n;
+      const mean=expectedTP(tp,target.sVictories/n,target.aOrBetter/n,rate,remaining,target.transport);
+      if(mean==null)return null;
+      visits+=weight*rate;
+      delivered+=weight*rate*mean;
+    }
+    amount=visits?delivered/visits:0;
     reference=Math.min(remaining??Infinity,Math.max(option.tpReference||0,tp));
     outcome=reference?amount/reference:0;
   }else if(outcome==null)return null;

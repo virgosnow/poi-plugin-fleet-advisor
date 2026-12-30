@@ -63,8 +63,8 @@ function nodeScenarioSeed(seed,sample,node){
 }
 // Separate from attack, smoke and enemy draws. All fleets see the same roll;
 // a live Saiun changes only T-disadvantage, not the favorable interval.
-function engagementSampler(prepared,nodeId){
-  if(prepared.hitModel!=='route'||!['battle','asw'].includes(prepared.kind))return null;
+function engagementSampler(prepared,nodeId,routeSupport=false){
+  if(prepared.hitModel!=='route'||!['battle','asw'].includes(prepared.kind)&&!(routeSupport&&prepared.kind==='nightBattle'))return null;
   const stream=nodeId+':engagement',saiun=prepared.allies.some(ship=>ship.saiun);
   return (seed,sample)=>battle.engagementMultiplier(battle.random(nodeScenarioSeed(seed,sample,stream))(),saiun);
 }
@@ -362,7 +362,14 @@ function reviewSupport(reviews,paired,now=()=>performance.now()){
     }else result.refinementTimedOut=true;
   }
 }
+function routeSupportEligible(profile,objective){
+  if(!profile?.area?.startsWith('5-')||!isCombatMode(objective?.mode)||!profile.routePaths?.length)return false;
+  const bosses=routeData.getEncounter(profile.area).bossNodes;
+  return profile.routePaths.every(path=>bosses?.includes(path.nodes.at(-1)));
+}
 function evaluateRoute(store,scheme,profile,options={},series){
+  if(options.routeSupport&&(options.routeSupport!==true||!routeSupportEligible(profile,options.objective)))
+    options={...options,routeSupport:false};
   const forecast=plan=>{
     if(plan?.status==='unknown')return plan;
     const replays=options.bossSupport!==false&&isCombatMode(options.objective?.mode)&&profile?.area?.startsWith('5-')?new Map():null;
@@ -407,7 +414,7 @@ function evaluateRoute(store,scheme,profile,options={},series){
   if(series)series.planned=planned;
   return forecast(planned);
 }
-function evaluateScenarios(store,scheme,profile,{route,objective,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,recordBVictory=false,timeBudgetMs,_singleBranch=false}={},series,planned,replays){
+function evaluateScenarios(store,scheme,profile,{route,objective,routeSupport=false,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,recordBVictory=false,timeBudgetMs,_singleBranch=false}={},series,planned,replays){
   if(!scheme?.ships?.length||scheme.ships.length>6)return unknown('舰队资料不足');
   if(!profile||profile.referenceOnly||!profile.selectedPathsVerified)return unknown('所选路线尚未核对');
   if(!Number.isInteger(samples)||samples<LIMITS.samples||samples>EXTENDED||samples%2)return unknown('参考场景数量无效');
@@ -417,7 +424,7 @@ function evaluateScenarios(store,scheme,profile,{route,objective,airPower,landBa
       const rows=[];
       for(let i=0;i<profile.routePaths.length;i++){
         const result=evaluateScenarios(store,scheme,{...profile,routePaths:[profile.routePaths[i]]},
-          {route,objective,airPower,landBases,now,seed,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,timeBudgetMs,_singleBranch:true},series,planned,replays);
+          {route,objective,routeSupport,airPower,landBases,now,seed,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,timeBudgetMs,_singleBranch:true},series,planned,replays);
         if(result.status!=='estimated')return result;
         rows.push({probability:chances[i],result});
       }
@@ -769,9 +776,9 @@ function evaluateScenarios(store,scheme,profile,{route,objective,airPower,landBa
       for(const variant of alternatives){
         variant.damageIndices=variant.enemies.map(foe=>enemies.findIndex(enemy=>enemy.apiId===foe.apiId));
         variant.plan=battle.scenarioPlan(variant.prep);
-        variant.engagement=engagementSampler(variant.prep,id);
+        variant.engagement=engagementSampler(variant.prep,id,routeSupport);
       }
-      const engagement=engagementSampler(prep,id);
+      const engagement=engagementSampler(prep,id,routeSupport);
       if(distribution?alternatives.some(row=>row.engagement):engagement)
         warnings.add('昼战交战形态按同航 45%、反航 30%、T 字有利 15%、T 字不利 10% 参考抽样；有可用彩云时将 T 字不利改为反航');
       const afterAmmoLoss=supplyTracker.estimates.some(e=>e.resource==='ammo')?supplyTracker.individual():null;
@@ -797,7 +804,7 @@ function evaluateScenarios(store,scheme,profile,{route,objective,airPower,landBa
   }
   const hasSpecial=prepared.some(step=>step.prep.special),hasBase=prepared.some(step=>step.prep.landBase?.waves?.length);
   if(hasSpecial)warnings.add('按特殊炮击发动阵形参考，实际须选择该阵形');
-  warnings.add(`未计支援${hasBase?'':'、基地航空队'}${hasSpecial?'':'、特殊炮击'}；敌方命中资料不足时按参考值估算`);
+  warnings.add(`${routeSupport?'已模拟道中炮击支援，未计支援舰队消耗':'未计支援'}${hasBase?'':'、基地航空队'}${hasSpecial?'':'、特殊炮击'}；敌方命中资料不足时按参考值估算`);
   // An air-raid node offers no opportunity to damage the enemy fleet. It
   // affects subsequent HP and retreat but is not a failed friendly attack.
   const attackableSteps=prepared.filter(step=>step.prep.kind!=='aerialRaid').length;
@@ -837,10 +844,11 @@ function evaluateScenarios(store,scheme,profile,{route,objective,airPower,landBa
   }
   if(supplyTracker.estimates.some(e=>e.assumedBaseRate!=null))warnings.add('部分漩涡缺基础损失率，按 30% 参考');
   const collectHitSources=series?.collectHitSources!==false;
-  if(series?.prefix&&!whirlpools.length)shareOpeningSteps(series.prefix,chosen.path.nodes,fleet,prepared,collectHitSources);
-  const track=isCombatMode(objective?.mode)&&profile.area.startsWith('5-')&&!landBases?.length&&!adaptive&&!checkpoints;
-  const context={fleet,steps:prepared,transport:transportPoints(map,chosen.path.nodes,encounterStage,projected),
-    collectHitSources,capture:track&&series?.capture,reuse:track&&series?.reuse,boss:map.bossNodes?.includes(chosen.path.nodes.at(-1)),supplyAt,path:chosen.path.nodes,terminalExit:transportExit(map,chosen.path.nodes),branchUncertain:!_singleBranch&&candidates.length>1,
+  if(!routeSupport&&series?.prefix&&!whirlpools.length)shareOpeningSteps(series.prefix,chosen.path.nodes,fleet,prepared,collectHitSources);
+  const track=!routeSupport&&isCombatMode(objective?.mode)&&profile.area.startsWith('5-')&&!landBases?.length&&!adaptive&&!checkpoints;
+  const remainingTP=objective?.mode==='transport'?require('../routes/map_gauge').remainingTransport(store,profile.area,route?.phase??profile.phase):null;
+  const context={fleet,steps:prepared,transport:transportPoints(map,chosen.path.nodes,encounterStage,projected,remainingTP),
+    collectHitSources,routeSupport,capture:track&&series?.capture,reuse:track&&series?.reuse,boss:map.bossNodes?.includes(chosen.path.nodes.at(-1)),supplyAt,path:chosen.path.nodes,terminalExit:transportExit(map,chosen.path.nodes),branchUncertain:!_singleBranch&&candidates.length>1,
     costs:repairTable(fleet,id=>ownedShipMaster(store,store.info.ships[id])?.api_fuel_max),
     refineNodeThreats:evidence.paths.length===1&&series?.includeThreats!==false,supplyEstimates:supplyTracker.estimates,threats,warnings,
     objective,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,now,timeMs};
@@ -877,7 +885,7 @@ function bVictoryReference(before,ownHp,foes,enemyHp){
   const taken=before.reduce((sum,hp,i)=>sum+hp-ownHp[i],0)/before.reduce((sum,hp)=>sum+hp,0);
   return dealt>0&&dealt>taken*2.5;
 }
-function simulatePrepared({fleet,costs,steps,transport,boss,capture,reuse,collectHitSources,supplyAt,path,terminalExit,branchUncertain,refineNodeThreats,supplyEstimates,threats,warnings:initialWarnings,
+function simulatePrepared({fleet,costs,steps,transport,boss,routeSupport,capture,reuse,collectHitSources,supplyAt,path,terminalExit,branchUncertain,refineNodeThreats,supplyEstimates,threats,warnings:initialWarnings,
   objective,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,reviewAsw,now,timeMs},seed,start,replays){
   const warnings=new Set(initialWarnings);
   const prepared=steps.map(step=>({...step,observed:{visits:0,sVictories:0,severe:0,loss:0,enemyLoss:0,damage:step.enemies.map(()=>0)}}));
@@ -913,7 +921,7 @@ function simulatePrepared({fleet,costs,steps,transport,boss,capture,reuse,collec
   // The workbench owns the complete battle key. Checkpoints carry raw sums
   // and serializable Boss entry states, never prepared fleets or RNGs.
   const attempt=prepared.find(step=>step.smoke);
-  const pathKey=path.join('>')+(attempt?JSON.stringify([attempt.id,attempt.smoke]):'');
+  const pathKey=(routeSupport?'routeSupport:':'')+path.join('>')+(attempt?JSON.stringify([attempt.id,attempt.smoke]):'');
   // These records belong to the very same fit from this search. Validate
   // the branch, smoke decision and seed before skipping the whole journey.
   const saved=entries&&replays&&reuse&&reuse.get(seed)?.get(pathKey);
@@ -969,7 +977,10 @@ function simulatePrepared({fleet,costs,steps,transport,boss,capture,reuse,collec
         const smokeLevel=step.smoke?smoke.roll(step.smoke,battle.random(nodeScenarioSeed(seed,sample,step.id+':smoke'))):0;
         engagement=active.engagement?.(seed,sample);
         const ammo=ammoFactor(step.ammo,0),fuel=step.supplyBefore.fuel,fuelByShip=actual?actual.map(s=>s.fuel):step.fuelByShip;
-        result=battle.runScenario(activePrep,rng,{collectHitSources,plan:active.plan,engagement,initialHp:hp,ammo,ammoByShip,
+        const routeSupportRng=routeSupport&&boss&&step!==targetBattle&&
+          (activePrep.kind==='battle'||activePrep.kind==='nightBattle')?
+          battle.random(nodeScenarioSeed(seed,sample,step.id+':routeSupport')):undefined;
+        result=battle.runScenario(activePrep,rng,{collectHitSources,plan:active.plan,engagement,routeSupportRng,initialHp:hp,ammo,ammoByShip,
           fuel,fuelByShip,conditions,specialUsed,landBaseState,smokeLevel});
         if(entries&&step===targetBattle&&!result.stopped)
           entries.push({sample,index:variant?step.alternatives.indexOf(variant):-1,
@@ -1173,4 +1184,4 @@ function simulatePrepared({fleet,costs,steps,transport,boss,capture,reuse,collec
   return {status:'estimated',balance,threats,reasons:[...warnings],samples:ran,uncertain,diagnostics,...(refinementTimedOut?{refinementTimedOut}:{}),
     path,elapsedMs:now()-start};
 }
-module.exports={LIMITS,enemyFormation,chooseMixedFormation,choosePtFormation,groundReferenceSlots,laterBattleExists,preflightAlternatives,advanceSupply,spottingAtNode,friendlyNightContact,combineBranches,evaluateRoute,evaluateRouteSeeds,bVictoryReference};
+module.exports={LIMITS,enemyFormation,chooseMixedFormation,choosePtFormation,groundReferenceSlots,laterBattleExists,preflightAlternatives,advanceSupply,spottingAtNode,friendlyNightContact,combineBranches,routeSupportEligible,evaluateRoute,evaluateRouteSeeds,bVictoryReference};

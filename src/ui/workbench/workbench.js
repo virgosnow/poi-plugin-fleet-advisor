@@ -1402,7 +1402,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const reusableCombat=preparedCandidate&&preparedCandidate.report===report&&!dirty&&!preselecting&&!working&&
         preparedCandidate.combat?.reasonCode!=='timeBudgetExceeded'&&
         JSON.stringify(preparedCandidate.landBaseProposal?.bases||[])===JSON.stringify(routeBases||[])?preparedCandidate.combat:null;
-      const combatKey=JSON.stringify([selectedRoute?.key,selectedRoute?.phase,selectedRoute?.bossSupport,
+      const combatKey=JSON.stringify([selectedRoute?.key,selectedRoute?.phase,selectedRoute?.bossSupport,selectedRoute?.routeSupport,
         selectedRoute?routePlans.optionPaths(selectedRoute):null,verifiedPaths,routeBases]);
       const combatInputKey=kind==='normal'?normalForecastKey(store,slots,{area,fleet,phase:effectivePhase,landBases:routeBases}):null;
       const currentDraftCombat=currentDraft?.usable&&currentDraft.revision===revision&&currentDraft.fleet===fleet&&
@@ -1841,8 +1841,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           if(historyEnabled)try{aircraft=departureAircraft(current,report.scheme);}catch(_){/* Unverified forecasts cannot be attributed. */}
           const run={report,token:operation.current,sortie:seenSortieReturn.current,context:conditionKey,combatKey:data.combatKey,routeKey:mapRoute,
             scheme,recommended,aircraft,
-            policy:selectedRoute.adaptivePlan||selectedRoute.bossSupport!==undefined?
-              {bossSupport:selectedRoute.bossSupport,...(selectedRoute.adaptivePlan?{adaptivePlan:selectedRoute.adaptivePlan,nodes:selectedRoute.nodes}:{})}:null,
+            policy:selectedRoute.adaptivePlan||selectedRoute.bossSupport!==undefined||selectedRoute.routeSupport!==undefined?
+              {bossSupport:selectedRoute.bossSupport,routeSupport:selectedRoute.routeSupport,...(selectedRoute.adaptivePlan?{adaptivePlan:selectedRoute.adaptivePlan,nodes:selectedRoute.nodes}:{})}:null,
             key:normalApplicationKey(current,scheme,report.scheme,routeBases,observedBases,bases),
             bases:routeBases,includesBase:!!options,baseKey:JSON.stringify(observedBases),
             combat:finalReading(combat)&&!data.requestCombat?combat:null,

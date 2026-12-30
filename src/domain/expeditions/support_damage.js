@@ -81,7 +81,7 @@ function supportMorale(condition){
 // Battleships and carriers share the line-ahead, parallel engagement target
 // before formation and engagement. See THIRD_PARTY.md for class parameters.
 // Apply morale once to the neutral accuracy term, independently of the map.
-function standardFleet(){
+function standardFleet(target){
   const battleship={stype:9,power:shellingTarget,accuracy:101};
   const carrier={stype:11,power:shellingTarget,accuracy:106};
   const destroyer={stype:2,power:basePower(false,70),accuracy:108};
@@ -91,10 +91,10 @@ function standardFleet(){
     return Object.freeze({stype,power,condition,sparkled:condition>=50,moraleKnown:true,
       term:Math.round(accuracy*supportMorale(condition))});
   }));
-  return Object.freeze({target:'boss',type:supportType(shots.map(s=>s.stype)),
-    arrivalPercent:supportArrivalPercent('boss',shots),shots});
+  return Object.freeze({target,type:supportType(shots.map(s=>s.stype)),
+    arrivalPercent:supportArrivalPercent(target,shots),shots});
 }
-const standardBossSupport=standardFleet();
+const standardBossSupport=standardFleet('boss'),standardRouteSupport=standardFleet('route');
 function shellingTerm({ship,items}){
   const level=ship.api_lv,luck=ship.api_lucky?.[0],condition=ship.api_cond;
   if(![level,luck,condition].every(n=>Number.isFinite(n)&&n>=0)||items.some(item=>!item.master))return null;
@@ -148,4 +148,4 @@ function forecastSupport(store,scheme,goal,support){
   }
   return {rows,partialBonuses,ranges};
 }
-module.exports={aircraftPowers,forecastSupport,shellPower,shellingCap,shellingTarget,standardBossSupport,projectedPower,shellingTerm};
+module.exports={aircraftPowers,forecastSupport,shellPower,shellingCap,shellingTarget,standardBossSupport,standardRouteSupport,projectedPower,shellingTerm};

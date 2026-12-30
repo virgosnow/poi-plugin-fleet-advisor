@@ -29,6 +29,26 @@ test('standard boss shelling precedes opening ASW, uses the same course and neve
     assert.deepEqual(runScenario(sub,random(1),{supportRng:()=>assert.fail()}),runScenario(sub,random(1)));
   }
 });
+test('route shelling rolls once per fight, before day or opening night, without changing the main fleet course',()=>{
+  for(const kind of ['battle','nightBattle']){
+    const prep=prepareBattle([ship],[enemy(1501)],{kind,hitModel:'route'});
+    const trace=[];
+    let rolls=0;
+    const result=runScenario(prep,random(1),{engagement:.6,trace,routeSupportRng:()=>rolls++?.3:.65999});
+    assert.equal(result.enemyHp[0],0);
+    assert.deepEqual(result.ownHp,[30]);
+    assert.deepEqual(trace.slice(0,6).map(t=>t.stage),Array(6).fill('routeSupport'));
+    assert.equal(trace[0].power,102);
+    rolls=0;
+    const miss=runScenario(prep,random(1),{engagement:.6,routeSupportRng:()=>{rolls++;return .66;}});
+    assert.equal(rolls,1);
+    assert.deepEqual(miss,runScenario(prep,random(1),{engagement:kind==='battle'?.6:1}));
+  }
+  for(const kind of ['asw','aerialRaid','aerialCombat','battle']){
+    const prep=prepareBattle([ship],[enemy(kind.startsWith('aerial')?1501:1532)],{kind,hitModel:'route'});
+    runScenario(prep,random(1),{routeSupportRng:()=>assert.fail(kind)});
+  }
+});
 test('scenario smoke uses individual projected and enemy radars, and critical shares the reduced day hit roll',()=>{
   const friendly={...ship,fire:95,torpedo:0,intrinsicTorpedo:0,hp:1000,initialHp:1000,armor:0,evasion:20,luck:0};
   const target={...enemy(1501),hp:1000,armor:0,fire:95,torpedo:0};

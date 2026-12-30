@@ -7,7 +7,7 @@ const text=node=>node==null?'':typeof node==='object'?(node.children||[]).map(te
 test('paired Boss S follows the original row, with independent colors in all languages',()=>{
   const i18n=require('../../src/shared/i18n'),original=i18n.getLocale();
   const target={visits:20,sVictories:2,supportedSVictories:15,includeNight:true};
-  const view=(mode='balanced')=>render.renderDetails(h,{sortieScore:{mode,outcome:.75},
+  const view=(mode='balanced',unsupportedArrival)=>render.renderDetails(h,{unsupportedArrival,sortieScore:{mode,outcome:.75},
     diagnostics:{journeys:{samples:32},target}}).children[0].children.filter(r=>r?.props.className==='paa-balance-summary-row');
   try{
     for(const [locale,label] of [['zh-CN','追加决战支援'],['ja-JP','決戦支援を追加'],['zh-TW','追加決戰支援']]){
@@ -22,6 +22,12 @@ test('paired Boss S follows the original row, with independent colors in all lan
       assert.equal(rows[2].children[0].children[0].props['aria-hidden'],true);
       assert.equal(rows[1].children[1].props['data-tone'],'bad');
       assert.equal(rows[2].children[1].props['data-tone'],'accent');
+      const both=view('kill',.375);
+      assert.equal(both.length,5);
+      assert.match(text(both[0]),/37\.5%$/);
+      assert.equal(text(both[1]),'└\t'+(locale==='ja-JP'?'道中支援を追加':'追加道中支援')+'62.5%');
+      assert.match(text(both[2]),/60\.0%$/);
+      assert.equal(text(both[3]),'└\t'+label+'85.0%');
     }
     target.supportedSVictories=0;assert.match(text(view()[2]),/0\.0%$/);
     target.sVictories=14;target.supportedSVictories=18;

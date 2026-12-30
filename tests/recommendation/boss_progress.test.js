@@ -102,7 +102,7 @@ test('final support shares the top 16 and route leaders across preset and adapti
   }
   const base=fit(1,'preset',20),other=fit(2,'adaptive',19);
   for(const change of [r=>r.route.area='3-5',r=>r.questPlan.destination='A',
-    r=>r.questPlan.progress.mode='transport',r=>r.questPlan.progress.mode='arrival',r=>r.questPlan.progress.arrivals=0]){
+    r=>r.questPlan.progress.mode='transport',r=>r.questPlan.progress.mode='arrival',r=>r.questPlan.progress.arrivals=NaN]){
     const excluded=fit(1,'preset',0);
     change(excluded);
     assert.deepEqual(shortlist([pass(excluded,[])]),[]);
@@ -158,6 +158,44 @@ test('final support shares the top 16 and route leaders across preset and adapti
   retry.next();
   const [changed]=retry.next([30,19].map((s,i)=>({progress:{samples:64,s,arrivals:40,supportedS:i?29:28}}))).value;
   assert.equal(changed.scheme.ships[0].id,2,'do not switch back to the stronger unsupported score');
+});
+test('arrival and Boss S gate independently across the full field, replacing journeys and costs together',t=>{
+  const {finishSearch}=require('../../src/recommendation/boss_support_review');
+  t.mock.method(plans,'fleetPaths',()=>[['Z']]);
+  t.mock.method(plans,'optionPlanning',()=>({chance:{probability:1}}));
+  const cost={fuel:100,ammo:90,repairFuel:70,steel:80,buckets:0};
+  function candidate(id,visits,s){
+    const progress={mode:'balanced',arrivals:visits/64,s:s/64,cost};
+    return {routeKey:'r',route:{area:'5-6',phase:'gauge3'},scheme:row(id).scheme,
+      questPlan:{objectiveKey:'Z',rank:'S',destination:'Z',samples:64,arrivalRate:visits/64,winRate:s/64,progress}};
+  }
+  function review(...fits){
+    return finishSearch({},[{recommendations:[fits[0]],supportFits:new Map([['r',fits.slice(1)]]),
+      supportEntries:new Map(fits.map(r=>[r.questPlan,new Map()])),finalRoutes:new Map([['r',{}]]),
+      publish:([winner],boss,road)=>({winner,boss,road})}]);
+  }
+  const edge=candidate(1,32,16);
+  assert.deepEqual(review(edge).next().value,[{winner:edge,boss:false,road:false}]);
+  for(const visits of [0,31])for(const dual of [false,true]){
+    const strong=candidate(1,48,dual?23:24),weak=candidate(2,visits,visits?16:0);
+    const steps=review(strong,weak),job=steps.next().value;
+    assert.equal(job.inputs.length,2);
+    assert(job.inputs.every(i=>i.routeSupport&&i.reuse===undefined&&i.pairedSupport===dual));
+    const answers=job.inputs.map(({report})=>{
+      const s=report.scheme.ships[0].id===1?20:40;
+      return {progress:{samples:64,arrivals:50,s,cost:{...cost,samples:64,steel:3200},
+        ...(dual?{supportedS:s+5,supportedKills:s+6}:{})}};
+    });
+    const [{winner,boss,road}]=steps.next(answers).value;
+    assert.equal(road,true);assert.equal(boss,dual);
+    assert.equal(winner.scheme.ships[0].id,2);
+    const p=winner.questPlan.progress;
+    assert.equal(p.unsupportedArrival,visits/64);
+    assert.equal(p.arrivals,50/64);assert.equal(p.cost.steel,50);
+    assert.equal(winner.questPlan.winRate,40/64);
+    assert.equal(progress.scoredS(p),dual?45/64:40/64);
+    assert.equal(weak.questPlan.progress.arrivals,visits/64);
+  }
 });
 test('ordinary pilots and finals balance arrivals with S per encounter while quests still require their rank',t=>{
   t.mock.method(plans,'fleetPaths',()=>basis.paths);

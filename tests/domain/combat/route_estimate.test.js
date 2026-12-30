@@ -557,6 +557,40 @@ test('5-5 replays exactly the visited Boss fights below 50%, preserving entry st
   assert.equal(base.length,768);assert.deepEqual(paired,prefix.concat(base));
   assert.deepEqual(resumed,run(0,'balanced',false,{samples:1024}));
 });
+test('5-5 route support reruns each eligible node, pairing Boss replays only with the new arrivals',t=>{
+  const f=transportFleet(),battle=require('../../../src/domain/combat/combat_battle');
+  const p={...profile('5-5','上路四大船双巡流'),encounterStage:'before'};
+  f.store.info.basic.api_level=112;
+  t.mock.method(require('../../../src/domain/combat/combat_air_asw'),'deriveEnemyAir',()=>({status:'known',attacks:[],reasons:[]}));
+  const draws=new Map(),base=[],paired=[];
+  t.mock.method(battle,'runScenario',(prep,rng,opts)=>{
+    const boss=prep.nodeId==='S',hp=opts.initialHp||prep.allies.map(s=>s.initialHp);
+    const eligible=!boss&&['battle','nightBattle'].includes(prep.kind);
+    if(opts.routeSupportRng){
+      assert(eligible);
+      if(!draws.has(prep.nodeId))draws.set(prep.nodeId,[]);
+      draws.get(prep.nodeId).push(opts.routeSupportRng());
+    }
+    if(opts.supportRng)assert(boss);
+    if(boss&&opts.initialHp)(opts.supportRng?paired:base).push([hp,opts.conditions,rng()]);
+    return {status:'estimated',ownHp:hp.slice(),enemyHp:prep.foes.map(()=>opts.supportRng?0:1),
+      enemyLost:0,severe:eligible&&!opts.routeSupportRng,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  const {evaluateRouteSeeds}=require('../../../src/domain/combat/route_estimate');
+  const options={route:{area:p.area},objective:{mode:'kill',endpoint:true},now:()=>0};
+  const capture=new Map(),run=(changes,series)=>evaluateRouteSeeds(f.store,f.scheme,p,{...options,...changes},[3],series)[0].diagnostics;
+  const before=run({bossSupport:false},{capture});
+  assert.equal(before.target.visits,0);assert.equal(capture.size,1);
+  run({routeSupport:true,objective:{mode:'transport',endpoint:true}});
+  assert.equal(draws.size,0);
+  const after=run({routeSupport:true,bossSupport:true},{reuse:capture,pairedSupport:true});
+  assert(draws.size>=2);
+  const [a,b]=draws.values();
+  assert.equal(a.length,32);assert.equal(b.length,32);assert.notDeepEqual(a,b);
+  assert.equal(after.target.visits,32);assert.equal(after.target.sVictories,0);
+  assert.equal(after.target.supportedSVictories,32);
+  assert.equal(base.length,32);assert.deepEqual(paired,base);
+});
 test('5-5 chooses the salvo formation for S, not for K or P, across observed enemy variants',t=>{
   const f=transportFleet(),battle=require('../../../src/domain/combat/combat_battle');
   const p={...profile('5-5','上路四大船双巡流'),encounterStage:'before'};
@@ -1228,6 +1262,7 @@ test('5-6 records standard cargo only for the active transport gauge after unloa
   const fleet=[{master:{api_name:'鬼怒改二',api_stype:3},items:[{type:24},{type:30},{type:46},{type:43}]},
     {master:{api_stype:2},items:[{type:1}]}];
   assert.deepEqual(transportPoints(map,path,'before',fleet),{s:31,a:21});
+  assert.deepEqual(transportPoints(map,path,'before',fleet,25),{s:25,a:21});
   assert.deepEqual(transportPoints(map,['G'],'before',fleet),{s:0,a:0});
   assert.equal(transportPoints(map,path,'after',fleet),null);
   assert.equal(transportPoints(map,['N'],'before',fleet),null);

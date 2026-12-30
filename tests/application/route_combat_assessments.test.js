@@ -38,16 +38,17 @@ test('identical battle inputs share work but retain each guide and never share a
 
 test('a group support decision survives route selection and separates otherwise identical forecasts',async()=>{
   const {routeChoices}=require('../../src/application/route_ranking');
-  const catalog=['one','two','manual'].map(key=>({key,nodes:['A','S']}));
+  const catalog=['one','two','manual','road','both'].map(key=>({key,nodes:['A','S']}));
   const options=routeChoices({routeResults:catalog.map(({key},i)=>({key,recommendationIndex:0,
-    ...(i===2?{}:{bossSupport:!i})})),recommendations:[{scheme:{ships:[{id:1}]}}]},{catalog});
-  const assess=({option})=>({status:'estimated',flag:option.bossSupport});
+    ...(i===2?{}:{bossSupport:i===0||i===4,routeSupport:i>=3})})),recommendations:[{scheme:{ships:[{id:1}]}}]},{catalog});
+  const assess=({option})=>({status:'estimated',flag:option.bossSupport,road:option.routeSupport});
   const run=createRouteCombatAssessor({merge:(_s,_r,scheme)=>scheme.ships,inspect:()=>({valid:true}),
     yieldControl:async()=>{},assess});
   const service={compareWorkbenchRoutes:async(_s,rows)=>rows.map(assess)};
   for(const priorityKey of [undefined,'one','two']){
     const result=await run({options,priorityKey,service});
-    assert.deepEqual(options.map(o=>result[o.key].flag),[true,false,undefined]);
+    assert.deepEqual(options.map(o=>result[o.key].flag),[true,false,undefined,false,true]);
+    assert.deepEqual(options.map(o=>result[o.key].road),[false,false,undefined,true,true]);
   }
 });
 

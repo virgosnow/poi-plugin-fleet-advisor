@@ -92,6 +92,14 @@ test('transport forecast normalizes capped TP against the same stage reference a
   const score=scoreForecast(store,report,{nodes:['G'],tpReference:8},{branches:[
     {...results('G',80,60,70),weight:.5},{...results('G',20,0,10),weight:.5}]});
   near(score.amount,.6*8+.2*6);
+  const bypass=results('G',20,10,20);
+  bypass.target.transport={s:0,a:0};
+  const unload=results('G',80,60,70);
+  unload.target.transport={s:8,a:6};
+  const partial=scoreForecast(store,report,{nodes:['G'],tpReference:8},{branches:[
+    {...unload,weight:.5},{...bypass,weight:.5}]});
+  near(partial.amount,.6*8+.1*6);
+  near(partial.arrival,.5);
   near(score.value,balancedScore(.5,score.amount/8,1200));
   const task=scoreForecast(store,report,{questRank:'A'},results('G',80,60,70));
   assert.equal(task.mode,'balanced');

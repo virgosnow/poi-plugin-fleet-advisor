@@ -373,7 +373,7 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
   return {status:reasons.size?'partial':'estimated',kind,allies,foes,combined,mainCount,includeNight:!!includeNight,
     enemyMain:foes.slice(0,mainCount),enemyEscort:foes.slice(mainCount),ownFormation:own,enemyFormation:enemy,special:specialEnabled?special:null,area,nodeId,balloon,
     enemyObservation:hitModel==='route'&&kind==='battle'&&foes.some(s=>enemyDay.enemyCapability(s.id))?enemyDay.observation(foes):null,
-    ownAir,ownAirSecond,enemyAir,ownSpotting,hitModel,reasons:[...reasons],blockingReasonCodes:[...blockingReasons],assumptions:['按出击前补给及当前耐久',
+    ownAir,ownAirSecond,enemyAir,ownSpotting,hitModel,reasons:[...reasons],blockingReasonCodes:[...blockingReasons],assumptions:[allies.every(s=>s.hp===s.initialHp)?'按满补给及满耐久出发':'按出击前补给及当前耐久',
       ...(!ownFormation?[`己方阵形尚未选择，按${own==='lineAbreast'?'单横':'单纵'}阵参考`]:[]),
       `未计支援、基地航空队${specialEnabled?'':'、特殊炮击'}；弹着观测仅在提供对应昼战条件时判定`,
       '命中与交战条件取参考值。模拟结果不是实际胜率或撤退率。','航空损耗区间取中间架数参考，不代表实际损耗概率',
@@ -581,15 +581,16 @@ function scenarioPlan(prepared){
 // fraction. specialAmmoCost reports only this node's new cost as hull fractions.
 // All six shots select from the same post-air snapshot. A second hit on a
 // sunken target is wasted. Support consumes neither main-fleet draws nor ammo.
-function bossShelling(prepared,hp,engagement,rng,trace){
-  const {standardBossSupport,shellingCap}=require('../expeditions/support_damage');
+function supportShelling(prepared,hp,engagement,rng,trace,enroute){
+  const {standardBossSupport,standardRouteSupport,shellingCap}=require('../expeditions/support_damage');
+  const support=enroute?standardRouteSupport:standardBossSupport;
   const {foes,ownFormation,enemyFormation,combined}=prepared;
   const targets=[];
   for(let i=0;i<foes.length;i++)if(hp[i]>0&&!foes[i].submarine)targets.push(i);
-  if(!targets.length||standardBossSupport.arrivalPercent<100&&rng()*100>=standardBossSupport.arrivalPercent)return;
+  if(!targets.length||support.arrivalPercent<100&&rng()*100>=support.arrivalPercent)return;
   const formation=combined?1:FORMATION[ownFormation];
   const accuracy=combined?1:shellingFormation(ownFormation,enemyFormation);
-  for(const [index,shot] of standardBossSupport.shots.entries()){
+  for(const [index,shot] of support.shots.entries()){
     const i=pick(targets,rng),foe=foes[i],before=hp[i];
     const power=cap(shot.power*formation*engagement,shellingCap);
     const type=foe.installation?'陸上施設':foe.master?.shipType;
@@ -598,12 +599,14 @@ function bossShelling(prepared,hp,engagement,rng,trace){
     const hit=resolveHit(hitRate(Math.floor(shot.term*accuracy),avoid));
     const roll=rng(),critical=roll<critModel.chance('shelling',hit);
     if(roll<hit)hp[i]=Math.max(0,before-hitDamage(critical?Math.floor(1.5*power):power,foe,rng,1,false,0,before));
-    if(Array.isArray(trace))trace.push({stage:'bossSupport',phase:'shelling',side:'support',attacker:index,target:i,power,hit,critical,damage:before-hp[i]});
+    if(Array.isArray(trace))trace.push({stage:enroute?'routeSupport':'bossSupport',phase:'shelling',side:'support',attacker:index,target:i,power,hit,critical,damage:before-hp[i]});
   }
 }
-function runScenario(prepared,rng=random(1),{plan,supportRng,initialHp,ammo=1,ammoByShip,fuel=1,fuelByShip,conditions,trace,specialUsed=false,landBaseState,smokeLevel=0,engagement=1,collectHitSources=true}={}){
+function runScenario(prepared,rng=random(1),{plan,supportRng,routeSupportRng,initialHp,ammo=1,ammoByShip,fuel=1,fuelByShip,conditions,trace,specialUsed=false,landBaseState,smokeLevel=0,engagement=1,collectHitSources=true}={}){
   if(!prepared||prepared.status==='unknown')return {status:'unknown'};
   const hitSources=collectHitSources?counters():undefined;
+  // A night-start battle has a hidden course for support only.
+  const supportCourse=engagement;
   if(prepared.hitModel!=='route'||!['battle','asw'].includes(prepared.kind))engagement=1;
   if(!Number.isInteger(smokeLevel)||smokeLevel<1||smokeLevel>3)smokeLevel=0;
   const own=prepared.allies,enemy=prepared.foes;
@@ -868,6 +871,7 @@ function runScenario(prepared,rng=random(1),{plan,supportRng,initialHp,ammo=1,am
     }
   };
   if(prepared.kind==='nightBattle'){
+    if(routeSupportRng)supportShelling(prepared,ehp,supportCourse,routeSupportRng,trace,true);
     stage='night';
     startNightContact();
     const rounds=Math.max(own.length,enemy.length);
@@ -918,7 +922,8 @@ function runScenario(prepared,rng=random(1),{plan,supportRng,initialHp,ammo=1,am
     }
     stage='air';air(plan.air);if(prepared.kind==='aerialCombat'){stage='air2';air(plan.air2);}
     if(prepared.kind!=='aerialRaid'&&prepared.kind!=='aerialCombat'){
-      if(supportRng&&prepared.kind==='battle')bossShelling(prepared,ehp,engagement,supportRng,trace);
+      if(prepared.kind==='battle'&&(routeSupportRng||supportRng))
+        supportShelling(prepared,ehp,engagement,routeSupportRng||supportRng,trace,!!routeSupportRng);
       stage='openingAsw';
       // Target masks are consumed synchronously by fire(). Refresh the active
       // half after each hit, including successive special attacks. Simultaneous

@@ -925,8 +925,8 @@ function runVictoryBatch(store,{kind,items,inputs,goal,option},assess,onProgress
     }
     const request={store,report:input.report,option:input.option??option,landBases:input.landBases,...victorySettings};
     const capture=input.capture?new Map():undefined;
-    const readings=assess?seeds.map(seed=>assess({...request,seed})):assessVictorySeeds(request,seeds,
-      {prefix,shared,collectHitSources:false,pairedSupport:input.pairedSupport,capture,reuse:input.reuse});
+    const readings=assess?seeds.map(seed=>assess({...request,seed,bossSupport:!!input.pairedSupport,routeSupport:!!input.routeSupport})):assessVictorySeeds(request,seeds,
+      {prefix,shared,collectHitSources:false,pairedSupport:input.pairedSupport,routeSupport:input.routeSupport,capture,reuse:input.reuse});
     for(const [i,reading] of readings.entries()){
       const outcome=sampleOutcome(reading?.diagnostics,input.basis,input.goal??goal);
       if(outcome&&capture?.has(seeds[i]))outcome.entries=capture.get(seeds[i]);

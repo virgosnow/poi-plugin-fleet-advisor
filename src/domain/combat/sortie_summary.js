@@ -3,6 +3,7 @@ const bucketPrice=require('../expeditions/expedition_income').bucketEquivalent()
 const fields=['fuel','ammo','repairFuel','steel','buckets'];
 
 const bossSupportThreshold=.5;
+const useRouteSupport=arrival=>Number.isFinite(arrival)&&arrival>=0&&arrival<.5;
 function useBossSupport(s,visits=1){
   return Number.isFinite(s)&&s>=0&&visits>0&&s<bossSupportThreshold*visits;
 }
@@ -58,4 +59,4 @@ function balancedScore(arrival,outcome,cost){
   // Tiny savings at either extreme should not dominate combat differences.
   return saving===null ? .25*arrival+.75*outcome : .2*arrival+.6*outcome+.2*saving;
 }
-module.exports={useBossSupport,fields,resourceCost,forecastSummary,balancedScore};
+module.exports={useBossSupport,useRouteSupport,fields,resourceCost,forecastSummary,balancedScore};

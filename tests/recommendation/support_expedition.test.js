@@ -39,7 +39,10 @@ test('Southern Area support models dispatch separately from arrivals and great s
 });
 
 test('standard boss shelling support sparkles only the flagship and preserves pre-cap power',()=>{
-  const {standardBossSupport:standard}=require('../../src/domain/expeditions/support_damage');
+  const {standardBossSupport:standard,standardRouteSupport:road}=require('../../src/domain/expeditions/support_damage');
+  assert.equal(road.arrivalPercent,66);
+  assert.equal(road.target,'route');
+  assert.deepEqual(road.shots,standard.shots);
   const {evadeTerm,hitRate}=require('../../src/domain/combat/combat_hit');
   assert.equal(standard.target,'boss');
   assert.equal(standard.type,'shelling');

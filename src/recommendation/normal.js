@@ -2562,7 +2562,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   // path requirements, donor ships, ranks and recommendation indices.
   if(supportFits?.size)return {recommendations:ordered,supportFits,supportEntries,finalRoutes,publish};
   return publish(ordered);
-  function publish(ordered,bossSupport){
+  function publish(ordered,bossSupport,routeSupport){
     const recommendations=ordered.map((row,i)=>({...row,rank:i+1}));
     const confirmedCount=recommendations.filter(item=>item.scores.airGoalTier===3).length;
     const combatPriorityCount=recommendations.filter(item=>item.scores.airPriority==='combat').length;
@@ -2582,7 +2582,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       const diagnostics=routePlans.routeDiagnostics(row.route,option);
       diagnostics.briefWarnings=diagnostics.points.filter(p=>p.status!=='random').map(p=>p.summary);
       return {...routePlans.fleetPathOption(row.route,option),status:'available',message:'',chance,recommendationIndex:i,diagnostics,
-        ...(bossSupport!==undefined&&isCombatMode(row.questPlan?.progress?.mode)?{bossSupport}:{}),
+        ...(bossSupport!==undefined&&isCombatMode(row.questPlan?.progress?.mode)?{bossSupport,routeSupport}:{}),
         unmetRequirements:plan.losRequirements.filter(r=>r.shortfall>0||r.shortfall===null),
         requirements:[...new Map(paths.flatMap(nodes=>routePlans.requirements(area,nodes,phase)).map(r=>[r.from+'>'+r.to,r])).values()]};
     });

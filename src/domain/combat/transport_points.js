@@ -9,7 +9,7 @@ const hullTP=master=>(shipTP[master.api_stype]??0)+(master.api_name==='鬼怒改
 function isTransportGauge(map,destination,stage){
   return stage!=='after'&&stage!=='priorCleared'&&!!map?.gauges?.some(g=>g.mechanism==='transport'&&g.bossNode===destination);
 }
-function transportPoints(map,path,stage,projected){
+function transportPoints(map,path,stage,projected,remaining=null){
   if(!isTransportGauge(map,path.at(-1),stage))return null;
   let s=0;
   if(path.some(id=>map.nodes[id]?.kind==='transport')){
@@ -18,6 +18,7 @@ function transportPoints(map,path,stage,projected){
       for(const item of items)s+=itemTP[item.type]??0;
     }
   }
-  return {s,a:Math.floor(s*7/10)};
+  const cap=remaining??Infinity;
+  return {s:Math.min(s,cap),a:Math.min(Math.floor(s*7/10),cap)};
 }
 module.exports={isTransportGauge,transportPoints,hullTP,itemTP};

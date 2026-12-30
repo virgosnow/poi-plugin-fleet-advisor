@@ -11,7 +11,7 @@ function* measureProbe(store,kind,args,inputs,seeds){
   for(const [i,input] of inputs.entries()){
     const {report,option,basis,goal,landBases}=input;
     const key=cache?.key(report.scheme,landBases,
-      [kind,args,report.route,report.metrics,option,basis,goal,victorySettings,seeds,!!input.pairedSupport],report.route.area);
+      [kind,args,report.route,report.metrics,option,basis,goal,victorySettings,seeds,!!input.pairedSupport,!!input.routeSupport],report.route.area);
     const saved=cache?.table.lookup(key);
     if(saved?.length===seeds.length&&report.valid&&
       (!landBases?.some(b=>b.targets?.some(Boolean))||

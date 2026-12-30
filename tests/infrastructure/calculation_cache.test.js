@@ -31,6 +31,9 @@ test('route probes restore exact ordered series across mixed hits and reject mis
   assert.equal(run([paired],[11,22],rows=>rows.map(r=>({...r,progress:{supportedS:0,supportedKills:0}})))[0],2,
     'a paired replay also needs flagship kills');
   assert.equal(run([paired])[0],0,'zero supported victories is a complete result');
+  assert.equal(run([{...input,routeSupport:true}])[0],2,'route support changes the journey');
+  assert.equal(run([{...paired,routeSupport:true}])[0],2,'combined support cannot reuse either single support');
+  assert.equal(run([{...input,routeSupport:true}])[0],0);
   const validate=t.mock.method(require('../../src/recommendation/land_base'),'validatePlan',()=>({valid:false}));
   assert.equal(run([input])[0],2,'a cached dispatch still requires a valid allocation');
   validate.mock.restore();

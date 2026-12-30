@@ -33,7 +33,7 @@ test('combat data, route, stage, equipment and masters invalidate content cache 
     x=>x.store.info.equips[101].api_level++,
     x=>x.store.const.$equips[501].api_raig++,x=>x.store.const.$ships[1].api_fuel_max++,
     x=>x.report.scheme.ships[0].slots[0]=-1,x=>x.report.route.targetNodes=['K'],
-    x=>x.option.nodes=['A','C','J'],x=>x.option.fallback=true,x=>x.samples=64,x=>x.option.bossSupport=true,x=>x.option.bossSupport=false,
+    x=>x.option.nodes=['A','C','J'],x=>x.option.fallback=true,x=>x.samples=64,x=>x.option.bossSupport=true,x=>x.option.bossSupport=false,x=>x.option.routeSupport=true,x=>x.option.routeSupport=false,
     x=>x.seed=123,x=>x.conditionalTarget=true,x=>x.adaptive=true,
     x=>x.store.info.maps[15].api_defeat_count=4,x=>x.store.info.basic.api_member_id++
   ];

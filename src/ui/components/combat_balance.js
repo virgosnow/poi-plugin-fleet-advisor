@@ -75,6 +75,7 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
   const journeys=assessment?.diagnostics?.journeys;
   const sampleCount=journeys?.samples,shipNames=new Map(ships.map(ship=>[ship.id,ship.name]));
   const summary=forecastSummary(assessment?.diagnostics,routeProbability);
+  const arrival=assessment?.unsupportedArrival??summary?.arrival;
   const cost=summary&&costGrade(summary.cost);
   const target=assessment?.diagnostics?.target;
   const score=assessment?.sortieScore;
@@ -99,6 +100,9 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
     h('span',null,left),h('span',{'aria-hidden':true},'/'),h('span',null,right));
   const summaryRow=(label,value,tone)=>value?h('div',{className:'paa-balance-summary-row'},
     h('span',null,label),h('strong',{'data-tone':tone},value)):null;
+  const supportRow=(label,value)=>summaryRow([
+    h('span',{key:'branch',className:'paa-balance-branch','aria-hidden':true},'└\t'),
+    t(label)],percentage(value),rateTone(value));
   const showSummary=summary||taskA||shipRisks.length;
   const shownSamples=summary?.samples??sampleCount;
   return h('div',{className:'paa-balance-details'},
@@ -106,12 +110,11 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
       showSummary?h('div',{className:'paa-balance-summary-head','data-tooltip':branchLabel},
         h('span',null,t('combat.referenceCases')),Number.isSafeInteger(shownSamples)&&shownSamples>0?
           h('span',{className:'paa-balance-samples'},t('combat.sampleCount',{count:shownSamples})):null):null,
-      summaryRow(t('combat.arrival'),summary&&percentage(summary.arrival),rateTone(summary?.arrival)),
+      summaryRow(t('combat.arrival'),summary&&percentage(arrival),rateTone(arrival)),
+      ...(summary&&assessment?.unsupportedArrival!=null?[supportRow('combat.supportedArrival',summary.arrival)]:[]),
       summaryRow(cargo?t(score.mode==='saury'?'combat.fish':'combat.tp'):
         t(kill?'combat.targetKill':'combat.targetS')+(summary?.reached&&target?.includeNight?t('（含夜战）'):''),outcome,rateTone(cargo||score?.mode==='mixed'?score.outcome:baseline)),
-      ...(supported!=null?[summaryRow([
-        h('span',{key:'branch',className:'paa-balance-branch','aria-hidden':true},'└\t'),
-        t('combat.supportedS')],percentage(supported),rateTone(supported))]:[]),
+      ...(supported!=null?[supportRow('combat.supportedS',supported)]:[]),
       summaryRow(t('combat.resourceCost'),cost?.label,cost?.tone),
       summaryRow(t('combat.taskA'),taskA),
       journeys?.terminalExit?summaryRow(t('combat.escortArrival',{node:journeys.terminalExit}),rate(journeys.escortArrivals,sampleCount)):null,

@@ -140,6 +140,8 @@ class BattlePrediction{
   remember({store,report,option,combat,landBases,questCodes=[],applied=false,appliedScheme,aircraft,recommended=false,at=this.now()}){
     const {route,scheme:draft}=report||{},fleet=draft?.fleet,area=route?.area;
     this.resetSession();
+    // Hypothetical route support must not enter fleet-only calibration.
+    if(combat?.fleetOnly)combat={...combat,...combat.fleetOnly};
     if(!report?.valid||report.planningOnly||!area||!count(fleet,4)||!fleet||!option?.key||
       route.fleet!==fleet||option.phase&&option.phase!==route.phase||combat?.status!=='estimated'||!formal(combat.samples)||
       !combat.diagnostics||combat.conditionalTarget||!Number.isFinite(at))return false;
