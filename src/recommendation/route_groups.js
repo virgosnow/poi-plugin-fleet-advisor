@@ -101,6 +101,14 @@ function* chooseMembers(store,group,viable,executable,args,goal,escortPilot){
   if(!next)return [best.option];
   // Preserve the original path-ranked candidate when the probe is weak.
   const selected=new Set([best.option]);
+  // A 128-sortie pilot can overstate savings before the last air and
+  // escort refits. Keep the strongest combat representative for a matched
+  // full review when cost alone would eliminate its entire hull group.
+  if(best.progress?.mode==='balanced'&&best.progress.cost){
+    const combat=p=>p.arrivals/p.progress.samples+progress.conditional(p.progress.s??p.wins,p.arrivals);
+    const strongest=scores.filter(p=>p.progress?.cost).sort((a,b)=>combat(b)-combat(a))[0];
+    if(combat(strongest)>combat(best))selected.add(strongest.option);
+  }
   if(best.wins<4||(goal.code||pilots.some(p=>p.original))&&best.wins-next.wins<=4)
     selected.add(first===best.option?next.option:first);
   // A propulsion trade can reverse after task fitting: the 5-1 cruiser pair

@@ -46,7 +46,10 @@ test('matched costs use the common score without a second concession for lower s
   }}).questPlan;
   assert.equal(compare(62,20,1).name,'economy');
   assert.equal(compare(60,20,1).name,'economy');
-  assert.equal(compare(58,20,1).name,'search');
+  // Cost falls from 804 to 424. The shared curve offsets six missed
+  // arrivals out of 64, but not seven. No extra supply bonus is applied.
+  assert.equal(compare(58,20,1).name,'economy');
+  assert.equal(compare(57,20,1).name,'search');
   assert.equal(compare(62,20,3).name,'search');
   assert.equal(compare(64,500,1).name,'search','supply saving alone does not outweigh repairs');
 });

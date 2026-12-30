@@ -181,7 +181,7 @@ function sampleOutcome(d,basis,goal,samples=64){
       if(!Number.isFinite(probability)||Math.abs(row.weight-probability/basis.probability)>1e-8||
         row.probability!==undefined&&(!Number.isFinite(row.probability)||Math.abs(row.probability-probability)>1e-8)){
         if(basis.probabilities)return null;
-        if(basis.economyProbabilities)unmatched=true; // Keep ordinary scoring, not the economic comparison.
+        if(basis.economyProbabilities)unmatched=true;
         else incomplete=true; // No verified weights for a reusable prefix.
       }
     }
@@ -193,10 +193,15 @@ function sampleOutcome(d,basis,goal,samples=64){
   // Cache the S prefix only. Keep it ineligible for encounter tie-breaks.
   const combinedS=!incomplete&&!unmatched&&!pool&&goal.rank==='S'&&rows.length===1&&
     rows[0].target?.aOrBetter===undefined&&!!encounters.read(rows,basis,samples,true);
+  // Some callers supply only a total path chance. The modelled weights
+  // still determine the relative combat rates, but cannot certify a prefix.
+  const modelWeights=incomplete&&!basis.encounterProbabilities&&!unmatched;
   if(!pool&&goal.rank!=='arrival'&&rows.some(row=>row.target?.encounters))incomplete=true;
-  const stats=!goal.code&&goal.rank==='S'?progress.sample(rows,basis.probability):null;
+  const stats=progress.sample(rows,basis.probability,goal.rank==='arrival');
+  // A-or-better counts alone cannot stand in for the S term.
+  if(goal.rank==='A'&&stats?.s==null)return null;
   return {...(stats?{progress:stats}:{}),wins:wins*basis.probability,arrivals:arrivals*basis.probability,...(unmatched?{unmatched:true}:{}),
-    ...(incomplete?{incomplete:true}:{}),...(combinedS?{combinedS:true}:{}),...(pool?{encounters:pool}:{})};
+    ...(incomplete?{incomplete:true}:{}),...(modelWeights?{modelWeights:true}:{}),...(combinedS?{combinedS:true}:{}),...(pool?{encounters:pool}:{})};
 }
 
 // Each preset keeps a squadron on the objective. The other squadron may
@@ -271,7 +276,9 @@ function squadronFinalists(best,trials,pilot){
 function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,clearedFits,gunFits,escortFits,orderFits,armorFits,dispatchReviewBatches=64,economy=false,economyFits,saiunFits,nightFits}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
-  const mode=progress.mode(ordinary.route,goal),gauge=mode==='kill';
+  const mode=progress.mode(ordinary.route,goal);
+  // A kill gauge changes the candidate set, never the scoring formula.
+  const gauge=!goal.code&&require('../domain/combat/sortie_goal').gaugeGoal(ordinary.route,goal.destination)==='kill';
   const compareEconomy=!gauge&&economy&&bossEconomy.ordinaryBoss(option,goal,ordinary.route);
   const compareOrder=!gauge&&!!orderFits&&batches>=16&&batches<=64&&['A','S'].includes(goal.rank);
   // Multiple random journeys multiply the cost of every outfit and dispatch.
@@ -776,8 +783,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       const measured=yield* measure([...field],best.batches,'boss-final');
       const valid=measured.filter(p=>p.progress&&!p.incomplete&&!p.unmatched);
       for(const plan of valid)if(!completed.includes(plan))completed.push(plan);
-      const better=valid.filter(p=>gauge?p.progress.kills>best.progress.kills:
-        ranked(p,best)<0&&p.arrivals>=best.arrivals).sort(ranked);
+      const better=valid.filter(p=>ranked(p,best)<0&&(gauge||p.arrivals>=best.arrivals)).sort(ranked);
       if(better.length)best=gauge?better[0]:encounters.choose(better[0],[...better,best],goal.rank);
     }
   }
@@ -808,12 +814,12 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       if(baseEconomy.cheaper(store,ordinary.route.area,plan.dispatch.bases,best.dispatch.bases))best=plan;
     }
   }
-  // A one-kill lead is common against very tough flagships. Reuse the
+  // Tiny score leads are common against very tough flagships. Reuse the
   // existing prefix and extend at most three matched outfits on a single path.
   if(gauge&&baseline.paths.length===1&&batches>=32&&dispatchReviewBatches>batches&&
     best.batches===batches&&best.progress&&!best.incomplete&&!best.unmatched){
     const close=completed.filter(p=>p.batches===batches&&p.progress&&!p.incomplete&&!p.unmatched&&
-      Math.abs(p.progress.kills-best.progress.kills)<=2).sort(ranked);
+      Math.abs(progress.compare(p.progress,best.progress,p.wins,best.wins))<=2).sort(ranked);
     const night=close.find(p=>p.name==='salvo-ci'||p.name==='night-ci'||p.name==='night-support'||p.name==='salvo-radar');
     const finisher=close.find(p=>['luck-ci','native-night','escort-ci','finisher-late','finisher-early'].includes(p.name));
     if((night||finisher)&&close.length>1){
@@ -897,7 +903,7 @@ function runVictoryBatch(store,{kind,items,inputs,goal,option},assess,onProgress
       const outcome=sampleOutcome(reading?.diagnostics,input.basis,input.goal??goal);
       // A timed-out refinement may still have usable fallback diagnostics.
       // Carry this distinction through the worker boundary, not into the cache.
-      if(outcome&&(reading.refinementTimedOut||reading.status&&reading.status!=='estimated')){outcome.incomplete=true;outcome.combinedS=false;}
+      if(outcome&&(reading.refinementTimedOut||reading.status&&reading.status!=='estimated')){outcome.incomplete=true;outcome.combinedS=false;outcome.modelWeights=false;}
       results.push(outcome);
       if(onProgress&&(results.length%interval===0||results.length===items.length))
         onProgress({stage:kind,completed:results.length,total:items.length});

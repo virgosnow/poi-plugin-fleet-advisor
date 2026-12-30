@@ -28,7 +28,7 @@ function victory(option){
   if(option.questObjectiveKey!==undefined&&option.questObjectiveKey!==plan.objectiveKey)return null;
   const arrival=Number.isFinite(plan.arrivalRate)&&plan.arrivalRate>=rate&&plan.arrivalRate<=1?plan.arrivalRate:null;
   const task=!!(option.questObjectiveKey||plan.code);
-  return {key:plan.objectiveKey||plan.code,winRate:rate,arrivalRate:arrival,task,progress:task?null:plan.progress};
+  return {key:plan.objectiveKey||plan.code,winRate:rate,arrivalRate:arrival,task,progress:plan.progress};
 }
 function rankRoutes(options){
   // Compare rates only for matching goals. Combat breaks exact ties.

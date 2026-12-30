@@ -359,7 +359,7 @@ function mockFleetReview(t,assess){
   t.after(()=>assert(review.mock.calls.some(call=>call.arguments[2]?.comparison)));
 }
 
-test('6-5 B143 compares the fitted Musashi/Suzuya and light cruiser fleets by S wins per departure',t=>{
+test('6-5 B143 compares the fitted Musashi/Suzuya and light cruiser fleets by arrival and conditional S',t=>{
   const store=adaptiveYamatoStore();
   for(const [id,name,stype] of [[7,'鈴谷改二',6],[8,'矢矧改二乙',3]]){
     store.const.$ships[id]={...store.const.$ships[4],api_id:id,api_name:name,api_stype:stype};
@@ -386,7 +386,8 @@ test('6-5 B143 compares the fitted Musashi/Suzuya and light cruiser fleets by S 
     return row.scheme;
   };
   const selected=pick(args);
-  assert.deepEqual(selected.ships.map(ship=>ship.id).sort((a,b)=>a-b),[2,3,4,5,6,7]);
+  assert.deepEqual(selected.ships.map(ship=>ship.id).sort((a,b)=>a-b),[1,2,3,4,5,7]);
+  assert(seen.has('2,3,4,5,6,7'));
   assert(seen.has('2,3,4,5,7,8'));
   seen.clear();
   assert(pick({...args,fixedShipIds:[8],excludedShipIds:[6]}).ships.some(ship=>ship.id===8));

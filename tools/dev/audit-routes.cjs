@@ -45,7 +45,7 @@ function summarize(readings,mode){
   const totals=progress.extend({},readings,mode);
   if(!totals)return null;
   const p=progress.rates({progress:totals,batches:seeds.length});
-  if(!Number.isFinite(p.arrivals)||mode==='kill'&&!Number.isFinite(p.kills))return null;
+  if(!Number.isFinite(p.arrivals))return null;
   const samples=seeds.length*64,rate=field=>readings.reduce((n,r)=>n+r[field],0)/samples;
   const winRate=rate('wins');
   return {samples,arrivalRate:rate('arrivals'),winRate,progress:p,score:progress.value(p,winRate)};

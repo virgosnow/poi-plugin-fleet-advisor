@@ -89,7 +89,7 @@ test('only cleared S can exchange excess cover for measured gains under the sele
       }});
     assert.equal(run('S').questPlan.name,'cleared-cover');
     assert.equal(run('S',1).questPlan.name,'base');
-    assert.equal(run('A').questPlan.name,'base');
+    assert.equal(run('A').questPlan.name,'cleared-cover');
   }
 });
 

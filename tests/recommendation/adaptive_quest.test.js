@@ -35,20 +35,20 @@ function run(generator,simulate,observe){
 const surface=()=>candidate('2-3',[3,18,18,2,1,1]);
 const submarines=()=>candidate('2-3',[13,13,13,13,13,13,13],7);
 
-test('tasks use weighted wins per departure while ordinary S balances arrival with S on arrival',()=>{
+test('tasks and ordinary S balance arrival with conditional S across branches',()=>{
   const option=fallback('2-3'),rows=[surface(),submarines()],before=structuredClone({option,rows});
   const simulate=assess((scheme,path)=>scheme.ships[0].id===1?
     {visits:61,sVictories:path==='BEFJN'?36:5,aOrBetter:39}:{visits:45,sVictories:30,aOrBetter:45});
   const s=run(choice(option,rows,objective('2-3')),simulate);
-  assert.equal(s.compared,true);assert.equal(s.row,rows[1]);
+  assert.equal(s.compared,true);assert.equal(s.row,rows[0]);
   const regular=run(choice(option,rows,victory.objective([],'2-3',null,'N')),simulate);
   // Ordinary surface scores about (93% + 31%)/2 versus (54% + 67%)/2
-  // for submarines. The task above still rewards total wins per departure.
+  // for submarines. The task uses that same score.
   assert.equal(regular.row,rows[0]);assert.equal(regular.compared,true);
-  assert(s.option.adaptivePlan.paths.every(path=>path[0]==='C'));
+  assert.deepEqual(s.option.adaptivePlan.paths,regular.option.adaptivePlan.paths);
   assert.equal(s.option.paths,option.paths);assert.equal(s.option.key,option.key);
   const goal=objective('2-3','A'),a=run(choice(option,rows,goal),simulate);
-  assert.equal(a.row,rows[0],'39 × 97.9% beats 45 × 76.1%, even though the latter wins on every visit');
+  assert.equal(a.row,rows[0],'A task still ranks by S and arrival');
   assert.deepEqual({option,rows},before);
   assert.equal(victory.routeBasis(rows[1],a.option,'N'),null,'a refit that changed paths is not a formal finalist');
   const final=rank=>victory.choosePlan({},a.option,rows.map((row,i)=>({name:`fit${i}`,row})),null,objective('2-3',rank),

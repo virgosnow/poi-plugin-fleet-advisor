@@ -438,7 +438,7 @@ function* chooseBossFleetSteps(store,option,viable,finish,coverVariants,executab
   }
   function score(candidate,result){
     const value=outcomes(result),d=result.diagnostics;
-    const wins=goal?.rank==='A'?value?.aOrBetter:value?.sVictory;
+    const wins=value?.sVictory;
     const mode=goal&&bossProgress.mode(candidate.report.route,goal);
     return Number.isFinite(wins)&&!d.branchUncertain&&d.journeys.samples===64&&d.target.id===option.nodes.at(-1)?
       {...candidate,key:value.key,wins,score:bossProgress.layoutValue(d,mode,wins),arrivals:value.arrivals,airTier:candidate.fitted.scores.airGoalTier}:null;
@@ -506,6 +506,7 @@ function* chooseBossFleetSteps(store,option,viable,finish,coverVariants,executab
     const {report,proposal}=candidate;
     const bases=proposal?selectBases({store,report,option,proposal}).proposal.bases:landBases;
     let wins=0,arrivals=0,total=0,complete=true;
+    const samples=[];
     // Recheck the shortlist on matching batches independent of the screening batch.
     const input=request(candidate,bases);
     const results=assessVictorySeeds(input,reviewSeeds,{comparison:true,collectHitSources:false});
@@ -513,9 +514,11 @@ function* chooseBossFleetSteps(store,option,viable,finish,coverVariants,executab
       const reading=score(candidate,result);
       if(!reading||reading.key!==baseline.key){complete=false;break;}
       wins+=reading.wins;arrivals+=reading.arrivals;total+=reading.score;
+      samples.push({progress:bossProgress.layoutSample(result.diagnostics)});
     }
     if(!complete){if(candidate===baseline)return fallback;continue;}
-    const ranked={...candidate,wins,arrivals,score:total};
+    const stats=goal&&bossProgress.extend({},samples,bossProgress.mode(candidate.report.route,goal));
+    const ranked={...candidate,wins,arrivals,score:stats?bossProgress.value(stats,wins)/64:total};
     if(better(ranked,best))best=ranked;
   }
   onProgress?.({stage:'boss-review',completed:shortlist.size,total:shortlist.size});

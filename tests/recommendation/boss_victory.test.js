@@ -276,7 +276,7 @@ test('a candidate outside the destination fleet can restore its own gear after s
   assert.deepEqual(observed.api_slot,[11,12,13,14]);
 });
 
-test('A and S may select different loadouts on the same ships, weighted by branch and chance per departure',t=>{
+test('A and S use the same weighted score even when only total path chance is known',t=>{
   const paths=[['A','M'],['B','M']],chance={min:0.8,max:0.8,probability:0.8};
   t.mock.method(plans,'fleetPaths',()=>paths);
   t.mock.method(plans,'optionPlanning',()=>({chance}));
@@ -288,8 +288,10 @@ test('A and S may select different loadouts on the same ships, weighted by branc
   };
   const goal=rank=>({rank,destination:'M'});
   const a=choosePlan({}, {},candidates,null,goal('A'),{assess,batches:2}).questPlan;
-  assert.equal(a.name,'one-slot');
-  assert.equal(a.winRate,(12*0.75+50*0.25)*0.8/64);
+  assert.equal(a.name,'original');
+  assert.equal(a.winRate,10*0.8/64);
+  assert.equal(a.progress.s,8*0.8/64);
+  assert.equal(a.comparisons[1].winRate,(12*0.75+50*0.25)*0.8/64);
   assert.equal(a.arrivalRate,60*0.8/64);assert.equal(a.samples,256);assert.equal(a.wins,undefined);
   assert.equal(choosePlan({}, {},candidates,null,goal('S'),{assess,batches:2}).questPlan.name,'original');
   const uncertain=()=>({diagnostics:{...assess({report:candidates[0].row,samples:64}).diagnostics,branchUncertain:true}});
@@ -431,10 +433,11 @@ test('a single unlocked squadron compares concentrating on route threats against
     const targets=landBases[0].targets.join('>');
     if(seed!==undefined){if(!seen.has(targets))seen.set(targets,[]);seen.get(targets).push(seed);}
     return {diagnostics:{journeys:{samples},nodes:[{id:'C',visits:64,severe:10},{id:'D',visits:50,severe:20}],
-      target:{id:'M',visits:50,aOrBetter:targets==='D>D'?30:10,sVictories:targets==='M>M'?20:4}}};
+      target:{id:'M',visits:50,aOrBetter:targets==='D>D'?30:22,sVictories:targets==='M>M'?20:4}}};
   };
   const result=choosePlan({}, {},[fit],bases,{rank:'A',destination:'M'},{assess,batches:2}).questPlan;
-  assert.deepEqual(result.proposal.bases[0].targets,['D','D']);
+  assert.deepEqual(result.proposal.bases[0].targets,['M','M']);
+  assert.equal(result.winRate,22/64);
   assert.deepEqual(seen.get('D>D'),seen.get('C>M'));assert.deepEqual(bases[0].targets,['C','M']);
   const locked=choosePlan({}, {},[fit],[{...bases[0],targetsLocked:true}],{rank:'A',destination:'M'},{assess,batches:2}).questPlan;
   assert.deepEqual(locked.proposal.bases[0].targets,['C','M']);
@@ -561,7 +564,7 @@ test('the workbench keeps the winning fleet and scored base targets together',as
   assert.deepEqual(ready?.report?.scheme,scheme);assert.deepEqual(ready?.combat?.landBaseProposal,proposal);
 });
 
-test('5-6 Z requires kills before and during final form, but explicit quests still compare rank',t=>{
+test('5-6 Z compares arrival and S across stages and explicit quests',t=>{
   t.mock.method(plans,'fleetPaths',()=>[['Z']]);
   t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
   const run=(encounterStage,code=null,rank='S')=>{
@@ -575,14 +578,14 @@ test('5-6 Z requires kills before and during final form, but explicit quests sti
     return choosePlan({}, {},fits,null,{code,rank,destination:'Z'},{assess,batches:4}).questPlan;
   };
   const before=run('before'),final=run('final');
-  assert.equal(before.name,'kill');assert.equal(before.progress.damage,20*.9/64);
-  assert.equal(before.progress.mode,'kill');
+  assert.equal(before.name,'arrival');assert.equal(before.progress.damage,.3);
+  assert.equal(before.progress.mode,'balanced');
   const {mode}=require('../../src/recommendation/boss_progress');
-  assert.equal(mode({area:'5-6',phase:'gauge2',encounterStage:'before'},{destination:'N',rank:'S'}),'kill');
-  assert.equal(mode({area:'5-6',phase:'gauge1',encounterStage:'before'},{destination:'G',rank:'S'}),'balanced');
-  assert.equal(final.name,'kill');assert.equal(final.progress.kills,5/64);assert.equal(final.winRate,0);
+  assert.equal(mode({area:'5-6',phase:'gauge2',encounterStage:'before'},{destination:'N',rank:'S'}),'balanced');
+  assert.equal(mode({area:'5-6',phase:'gauge1',encounterStage:'before'},{destination:'G',rank:'S'}),'transport');
+  assert.equal(final.name,'arrival');assert.equal(final.progress.kills,0);assert.equal(final.winRate,0);
   assert.equal(run('after').name,'arrival','after clearing the gauge, equal S rates favor safer arrivals');
-  assert.equal(run('before','task').name,'s');
+  assert.equal(run('before','task').name,'arrival');
   assert.equal(run('final','task','A').name,'arrival');
 });
 
@@ -671,7 +674,7 @@ test('6-4 checks every target on different hulls and reviews deferred aircraft o
   assert.equal(fallback.proposal.bases[0].slots[0].id,2);
 });
 
-test('a narrow night CI kill decision reuses the pilot prefix and extends only matched seeds',t=>{
+test('a narrow night CI S decision reuses the pilot prefix and extends only matched seeds',t=>{
   t.mock.method(plans,'fleetPaths',()=>[['Z']]);
   t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
   const fits=['armor-salvo','salvo-ci'].map((name,i)=>candidate(name,[i+1],[11+i]));
@@ -680,7 +683,7 @@ test('a narrow night CI kill decision reuses the pilot prefix and extends only m
   const assess=({report,seed,samples})=>{
     const i=report.scheme.ships[0].id-1,n=seen[i].push(seed);
     const flagshipSunk=Number(i===0?n===1:n>32&&n<=34);
-    return {diagnostics:{journeys:{samples},target:{id:'Z',visits:40,flagshipDamage:.5,flagshipSunk,aOrBetter:4,sVictories:0}}};
+    return {diagnostics:{journeys:{samples},target:{id:'Z',visits:40,flagshipDamage:.5,flagshipSunk,aOrBetter:4,sVictories:flagshipSunk}}};
   };
   const {questPlan:p}=choosePlan({}, {},fits,null,{rank:'S',destination:'Z'},{assess,batches:32,pilotBatches:8});
   assert.equal(p.name,'salvo-ci');

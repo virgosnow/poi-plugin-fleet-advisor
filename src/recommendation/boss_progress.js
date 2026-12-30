@@ -1,20 +1,11 @@
 'use strict';
-const routeData=require('../shared/route_data');
-const {fields,resourceCost}=require('../domain/combat/sortie_summary');
-const halfCreditCost=500;
+const {scoringMode}=require('../domain/combat/sortie_goal');
+const {fields,resourceCost,balancedScore}=require('../domain/combat/sortie_summary');
 // Normalize expected cargo per Boss encounter before weighting it.
 const transportScale=100;
 
-// Keep explicit objectives separate from ordinary fleet selection.
 function mode(route,goal){
-  if(goal.code||goal.rank!=='S')return null;
-  // N and Z both require a sinking on every step, even before final form.
-  // A preview of an unopened gauge uses the same progress rule.
-  if(route.area==='5-6'&&route.encounterStage!=='after'){
-    const gauge=routeData.getEncounter(route.area).gauges.find(g=>g.bossNode===goal.destination);
-    if(gauge?.mechanism==='bossSunk')return 'kill';
-  }
-  return 'balanced';
+  return scoringMode(route,{questRank:goal.code||goal.rank==='arrival'?goal.rank:undefined},goal.destination);
 }
 const fraction=value=>Number.isFinite(value)&&value>=0&&value<=1;
 // Branch data are raw sums. Average over all departures before applying
@@ -35,14 +26,15 @@ function costTotals(rows){
 // Pool successes and visits separately. A small branch or a seed with
 // one arrival must not get the same vote as a full batch of Boss fights.
 const courses=['disadvantage','reverse'];
-function sample(rows,probability){
+function sample(rows,probability,arrivalOnly=false){
   const samples=rows[0]?.journeys?.samples;
   if(!(samples>0))return null;
   let transportPoints=rows[0]?.target?.transport?0:null;
-  let arrivals=0,kills=0,damage=0,fleetDamage=0,a=0,engagements;
+  let arrivals=0,kills=0,damage=0,fleetDamage=0,a=0,s=0,engagements;
   for(const {target,weight,journeys} of rows){
-    if(!target||journeys?.samples!==samples)return null;
-    const {visits,flagshipSunk,flagshipDamage,aOrBetter}=target;
+    if(!target&&!arrivalOnly||journeys?.samples!==samples)return null;
+    const {flagshipSunk,flagshipDamage,aOrBetter}=target||{};
+    const visits=arrivalOnly?journeys.completed:target.visits;
     if(!Number.isInteger(visits)||visits<0||visits>samples)return null;
     if(!visits)continue;
     const w=weight*probability;
@@ -50,6 +42,8 @@ function sample(rows,probability){
     // Damage is diagnostic for ordinary Boss fights. It is never needed
     // to compute the two combat rates.
     const count=v=>Number.isInteger(v)&&v>=0&&v<=visits;
+    if(arrivalOnly)continue;
+    if(s!==null)s=count(target.sVictories)?s+w*target.sVictories:null;
     if(kills!==null)kills=count(flagshipSunk)?kills+w*flagshipSunk:null;
     if(a!==null)a=count(aOrBetter)?a+w*aOrBetter:null;
     if(transportPoints!==null){
@@ -64,7 +58,7 @@ function sample(rows,probability){
     if(target.engagements)engagements=mergeCourses(engagements,target.engagements,w);
   }
   const cost=costTotals(rows);
-  return {samples,arrivals,...(transportPoints!==null?{transportPoints}:{}),...(cost?{cost}:{}),...(engagements?{engagements}:{}),kills,damage,fleetDamage,a};
+  return {samples,arrivals,...(transportPoints!==null?{transportPoints}:{}),...(cost?{cost}:{}),...(engagements?{engagements}:{}),kills,damage,fleetDamage,a,s};
 }
 function mergeCourses(base,extra,weight){
   const result={};
@@ -75,9 +69,9 @@ function mergeCourses(base,extra,weight){
   return result;
 }
 function extend(plan,suffix,mode){
-  if(!mode||plan.batches&&!plan.progress||suffix.some(r=>!r.progress||r.incomplete&&!r.combinedS||r.unmatched))return null;
-  const sum=plan.progress?{...plan.progress}:{mode,samples:0,arrivals:0,kills:0,damage:0,fleetDamage:0,a:0};
-  if(mode==='balanced'){
+  if(!mode||plan.batches&&!plan.progress||suffix.some(r=>!r.progress||r.incomplete&&!r.combinedS&&!r.modelWeights||r.unmatched))return null;
+  const sum=plan.progress?{...plan.progress}:{mode,samples:0,arrivals:0,kills:0,damage:0,fleetDamage:0,a:0,s:0};
+  {
     const parts=suffix.map(r=>r.progress);
     if(plan.progress)parts.push(plan.progress);
     const cost=costTotals(parts);
@@ -91,49 +85,54 @@ function extend(plan,suffix,mode){
     sum.samples+=p.samples;
     sum.arrivals+=p.arrivals;
     if(p.engagements&&mode==='balanced')sum.engagements=mergeCourses(sum.engagements,p.engagements,1);
-    for(const key of ['kills','damage','fleetDamage','a'])
+    for(const key of ['kills','damage','fleetDamage','a','s'])
       sum[key]=sum[key]==null||p[key]==null?null:sum[key]+p[key];
   }
-  return mode==='kill'&&sum.kills===null?null:sum;
+  return sum;
 }
 function rates(plan){
-  const {mode,samples:n,arrivals,kills,damage,fleetDamage,a,cost,transportPoints}=plan.progress;
+  const {mode,samples:n,arrivals,kills,damage,fleetDamage,a,s,cost,transportPoints}=plan.progress;
   const mean=cost&&Object.fromEntries(fields.map(k=>[k,cost[k]/cost.samples]));
   const rate=v=>v==null?null:v/n;
   return {mode,arrivals:arrivals/n,...(Number.isFinite(transportPoints)?{transportPoints:rate(transportPoints)}:{}),
-    ...(mean?{cost:mean}:{}),kills:rate(kills),damage:rate(damage),fleetDamage:rate(fleetDamage),a:rate(a)};
+    ...(mean?{cost:mean}:{}),kills:rate(kills),damage:rate(damage),fleetDamage:rate(fleetDamage),a:rate(a),s:rate(s)};
 }
 function conditional(wins,arrivals){
   return arrivals>0?wins/arrivals:0;
 }
 function encounterValue(p,wins){
-  const credit=Number.isFinite(p.transportPoints)?p.transportPoints/transportScale:wins;
+  const credit=Number.isFinite(p.transportPoints)?p.transportPoints/transportScale:p.s??wins;
   return conditional(credit,p.arrivals);
 }
 // Match the caller's units (raw samples or rates). Diversion and retreat
 // reduce arrival only. The second term is conditional on actually fighting.
 function value(p,wins){
-  if(p?.mode==='kill')return p.kills;
-  if(p?.mode!=='balanced'||!Number.isFinite(p.arrivals))return wins;
+  if(!p||!Number.isFinite(p.arrivals))return wins;
   const n=p.samples??1,c=p.cost;
-  const encounter=n*encounterValue(p,wins);
-  const cost=resourceCost(c);
-  // Without cost data retain the relative weights of the two known terms.
-  const transport=Number.isFinite(p.transportPoints);
-  if(cost===null)return transport?(p.arrivals+3*encounter)/4:(p.arrivals+encounter)/2;
-  const combat=transport ? .2*p.arrivals+.6*encounter : .4*(p.arrivals+encounter);
-  return combat+.2*n/(1+cost/halfCreditCost);
+  if(p.mode==='arrival')return n*balancedScore(p.arrivals/n,null,resourceCost(c));
+  const s=p.s??wins;
+  let outcome=conditional(s,p.arrivals);
+  if(p.mode==='transport'&&Number.isFinite(p.a)){
+    // Compare measured delivery in pilots, then use a shared useful load
+    // for finalists. Only diagnostics without cargo need the unit-load fallback.
+    outcome=p.tpReference>0&&Number.isFinite(p.expectedTP)?p.expectedTP/p.tpReference:
+      Number.isFinite(p.transportPoints)?encounterValue(p,wins):conditional(s+(p.a-s)*.7,p.arrivals);
+  }
+  return n*balancedScore(p.arrivals/n,outcome,resourceCost(c));
 }
 // Short comparisons of deck layouts use rates conditional on identical
 // verified routes. Apply branch weights here, without a second route factor.
-function layoutValue(diagnostics,mode,winRate){
-  if(!mode)return winRate;
+function layoutSample(diagnostics){
   const n=diagnostics.journeys.samples;
   const rows=diagnostics.branches?.length?diagnostics.branches:[{target:diagnostics.target,weight:1,
     journeys:diagnostics.journeys,cost:diagnostics.cost}];
-  if(rows.some(row=>row.journeys&&row.journeys.samples!==n))return winRate;
-  const stats=sample(rows,1);
-  return stats&&(mode!=='kill'||stats.kills!==null)?value({...stats,mode},winRate*n)/n:winRate;
+  if(rows.some(row=>row.journeys&&row.journeys.samples!==n))return null;
+  return sample(rows,1);
+}
+function layoutValue(diagnostics,mode,winRate){
+  if(!mode)return winRate;
+  const n=diagnostics.journeys.samples,stats=layoutSample(diagnostics);
+  return stats?value({...stats,mode},winRate*n)/n:winRate;
 }
 // Compare raw counts on matching batches, or rates across routes. Keep
 // prescribed quest ranks and the legacy zero-win fallback for missing data.
@@ -141,9 +140,7 @@ function compare(a,b,aw,bw){
   // Use each plan's own score even in a mixed field. Falling back to S
   // for both sides of a missing reading could create a ranking cycle.
   if(!a&&!b)return 0;
-  const gap=value(b,bw)-value(a,aw);
-  if(gap||a?.mode!=='kill'&&b?.mode!=='kill')return gap;
-  return (b?.kills??0)-(a?.kills??0)||(b?.damage??0)-(a?.damage??0)||(b?.a??0)-(a?.a??0);
+  return value(b,bw)-value(a,aw);
 }
 function rank(a,b){
   return compare(a.progress,b.progress,a.wins,b.wins)||b.wins-a.wins||b.arrivals-a.arrivals;
@@ -154,7 +151,7 @@ function rankRates(a,b){
 }
 // Search thresholds only. A near-tied alternative must satisfy all
 // requirements on its own; don't assemble a fictitious fleet from maxima.
-// Quest ranking remains the requested victory rank per departure. Spend a
+// Quest success remains a diagnostic for expanding the search. Spend a
 // single rescue pass only when both arrival and task success are poor. A
 // preliminary fleet-only plan has a stricter gate while support is pending.
 function weakQuestPlan(plan,pendingDispatch=false){
@@ -165,19 +162,17 @@ function weakQuestPlan(plan,pendingDispatch=false){
 function needsBroaderSearch(plans,{automatic=true}={}){
   const first=plans[0];
   if(first?.rank!=='S'||first.code||!fraction(first.winRate))return false;
-  const complete=p=>fraction(p.arrivalRate)&&(p.progress?.mode==='kill'?
-    fraction(p.progress.kills)&&fraction(p.progress.damage):p.progress?.mode==='balanced');
+  if(first.progress?.mode==='transport')return !(first.progress.a>=.20&&first.arrivalRate>=.60);
+  const complete=p=>fraction(p.arrivalRate)&&p.progress?.mode==='balanced';
   if(!complete(first))return first.winRate<.20;
   const score=p=>value(p.progress,p.winRate),leader=score(first);
   return !plans.some(p=>{
     if(p?.rank!=='S'||p.code||p.objectiveKey!==first.objectiveKey||p.destination!==first.destination||
       !fraction(p.winRate)||!complete(p)||p.progress.mode!==first.progress.mode||score(p)<leader-.02)return false;
-    if(p.progress.mode==='kill')return p.arrivalRate>=.60&&p.progress.kills>=.20&&p.progress.damage>=.40||
-      p.arrivalRate>=.75&&p.progress.kills>=.15&&p.progress.damage>=.50;
-    const success=Number.isFinite(p.progress.transportPoints)?p.progress.a:p.winRate;
+    const success=p.winRate;
     if(p.arrivalRate<.60)return automatic&&Number.isInteger(p.samples)&&p.samples>=1024&&
       p.arrivalRate>=.50&&success>=.40;
     return success>=.20||success>=.15&&p.arrivalRate>=.75;
   });
 }
-module.exports={mode,sample,extend,rates,conditional,encounterValue,value,layoutValue,compare,rank,rankRates,weakQuestPlan,needsBroaderSearch};
+module.exports={mode,sample,extend,rates,conditional,encounterValue,value,layoutSample,layoutValue,compare,rank,rankRates,weakQuestPlan,needsBroaderSearch};

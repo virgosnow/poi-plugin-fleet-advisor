@@ -70,7 +70,7 @@ test('both expansion roles enter the ordinary and quest Boss review with the inc
     scores:{rank:1,openingTorpedoCount:1,airRankingTier:3,airGoalTier:3,strengthProxy:10}}});
   const inventory=availableEquipment(store),base=fit({name:'base',scheme});
   const gunFits=best=>expansionFits(store,best.row,{inventory,option,fit});
-  for(const [rank,expected] of [['S',1004],['A',1051]]){
+  for(const [rank,expected] of [['S',1004],['A',1004]]){
     const seen=new Map();
     const assess=({report,samples,seed})=>{
       const ex=report.scheme.ships[0].ex;
