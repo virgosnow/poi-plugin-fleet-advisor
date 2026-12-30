@@ -269,6 +269,38 @@ function aswChallengers(store,scheme,inventory,{profile,heldSlots=[],boss=false}
     ships:scheme.ships.map(e=>e.id===entry.id?entry:e)}));
 }
 
+// On a mixed route, try trading a spare anti-installation rocket for
+// one sonar. Leave at least two other equipped ground attackers, and
+// allocate the second sonar against the first refit's actual inventory.
+function groundEscortFits(store,scheme,inventory,{profile,heldSlots=[],protectedIds=[]}={}){
+  const {flags,dedicated,routeGroundTargets}=require('../../domain/combat/installation_attack');
+  if(!routeGroundTargets(profile).length)return [];
+  const item=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
+  const armed=entry=>entry.slots.concat(entry.ex).some(id=>dedicated(item(id)));
+  const used=new Set(scheme.ships.flatMap(e=>e.slots.concat(e.ex)));
+  const sonars=aswPools(store,inventory.filter(i=>!used.has(i.id))).get('sonar');
+  if(!sonars?.length)return [];
+  const output=[];
+  let current=scheme;
+  for(const [i,entry] of scheme.ships.entries()){
+    if(protectedIds.includes(entry.id)||current.ships.filter(armed).length<3)continue;
+    const keep=heldSlots.find(h=>h?.id===entry.id)?.keep;
+    const slot=entry.slots.findIndex((id,k)=>!keep?.[k]&&flags(item(id)).some(f=>['wg','rocket','rocketConcentrated'].includes(f)));
+    if(slot<0)continue;
+    const before=reading(store,entry);
+    if(before.status!=='known'||before.equipmentAsw>0)continue;
+    for(const sonar of escortItems(store,entry,slot,sonars.filter(s=>!used.has(s.id)))){
+      const next={...entry,slots:entry.slots.with(slot,sonar.id)};
+      const after=reading(store,next);
+      if(after.status!=='known'||!after.normal||!(after.power>before.power))continue;
+      current={...current,ships:current.ships.with(i,next)};
+      output.push(current);used.add(sonar.id);break;
+    }
+    if(output.length===2)break;
+  }
+  return output;
+}
+
 // An unconditional opener without a sonar can be much weaker than its
 // eligibility flag suggests. Only offer a utility slot; routing and task
 // checks in the final comparison must still accept any displaced radar.
@@ -404,4 +436,4 @@ function fitAswLoadoutsCore(store,scheme,inventory,{profile,escorts,heldSlots=[]
   }
   return results;
 }
-module.exports={fitAswLoadouts,aswCandidates,aswChallengers,reinforceOpener,coastalHybrid,aviationOpeningVariants,multiAswArrival};
+module.exports={groundEscortFits,fitAswLoadouts,aswCandidates,aswChallengers,reinforceOpener,coastalHybrid,aviationOpeningVariants,multiAswArrival};

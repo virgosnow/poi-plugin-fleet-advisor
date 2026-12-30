@@ -12,7 +12,7 @@ const {strikeFits}=require('./strike_aircraft');
 const encounters=require('../boss_encounters');
 const progress=require('../boss_progress');
 const {branchProbabilities}=require('../boss_economy');
-const {aswChallengers,reinforceOpener,multiAswArrival}=require('./asw_fitting');
+const {aswChallengers,groundEscortFits,reinforceOpener,multiAswArrival}=require('./asw_fitting');
 
 const master=(store,id)=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
 const type=item=>Number(item?.api_type?.[2]);
@@ -263,6 +263,11 @@ function* compareRouteDefenseSteps({store,base,option,goal,inventory,heldSlots=[
     const roadFits=roadAsw?aswChallengers(store,base.scheme,inventory,{profile:base.profile,heldSlots}):[];
     const rows=bossFits.concat(roadFits).map(validateAsw);
     yield* compete(bossFits.length?'boss-asw':'asw-escort',rows,256,.01,roadAsw);
+  }
+  if(roadAsw&&mode==='balanced'&&!goal.code&&winner===base){
+    const refits=groundEscortFits(store,base.scheme,inventory,{profile:base.profile,heldSlots,
+      protectedIds:base.scores.specialAttack?.participants?.map(p=>p.id)});
+    yield* compete('ground-escort',refits.map(validateAsw),256,0);
   }
   if(pilot&&devices.length&&planning.hotspots(winner===base?pilot:(yield* screen([winner]))[0],winner.route.area).length){
     const stars=item=>Number(store.info.equips[item.id].api_level);

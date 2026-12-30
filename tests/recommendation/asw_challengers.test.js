@@ -41,6 +41,27 @@ test('a second lookout can be replaced only by spare sonar on the new escorts',(
   assert.deepEqual(replaceSpareLookout(store,scheme,inventory,[1]),scheme);
 });
 
+test('spare ground rockets can fund road sonar without consuming the last two attackers or held gear',()=>{
+  const {groundEscortFits}=require('../../src/recommendation/loadout/asw_fitting');
+  const {store,scheme,inventory,gear,ship}=fixture();
+  const mixed=previewForMap('6-4',{paths:[['M','K','J','I','N']]});
+  const rocket=id=>gear(1400+id,126,37,'WG42 (Wurfgerät 42)');
+  scheme.ships[0].slots[2]=rocket(1);scheme.ships[1].slots[2]=rocket(2);
+  const fits=(options={})=>groundEscortFits(store,scheme,inventory,{profile:mixed,...options});
+  assert.deepEqual(fits(),[]);
+  ship(3,'第三',2,85,[rocket(3)]);ship(4,'第四',2,85,[rocket(4)]);
+  gear(1303,110,14,'备用声呐',10);
+  const before=structuredClone(scheme),rows=fits();
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].ships[0].slots[2],1301);
+  assert.equal(rows[1].ships[1].slots[2],1303);
+  assert.deepEqual(rows[1].ships.slice(2),scheme.ships.slice(2));
+  assert.deepEqual(fits({profile}),[]);
+  const held=fits({heldSlots:[{id:1,keep:{2:true}}],protectedIds:[2]});
+  assert(held.length&&held.every(r=>r.ships[0].slots[2]===1401&&r.ships[1].slots[2]===1402));
+  assert.deepEqual(scheme,before);
+});
+
 test('one escort at a time: keep the midget submarine, offer a synergistic pair and a smoke-to-sonar hybrid',()=>{
   const {store,scheme,inventory,fit}=fixture(),before=structuredClone({store,scheme,inventory});
   const rows=fit();assert.equal(rows.length,3);
