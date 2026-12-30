@@ -255,6 +255,17 @@ test('branch and supply explanations do not add extra summary text',()=>{
   assert.equal(text(view(true).children[0]),'');
 });
 
+test('the forecast uses the objective amount or omits the outcome for safe arrival',()=>{
+  const diagnostics={journeys:{samples:100,completed:90},target:{visits:90,sVictories:72},
+    cost:{fuel:120000,ammo:0,steel:0,repairFuel:0,buckets:0}};
+  const view=sortieScore=>text(render.renderDetails(h,{diagnostics,sortieScore}).children[0]);
+  const head='模拟结果100 次目标点抵达率90.0%',tail='综合资源消耗较高';
+  assert.equal(view({mode:'arrival'}),head+tail);
+  assert.equal(view({mode:'transport',amount:45.06}),head+'抵达后期望运输量（TP）45.1'+tail);
+  assert.equal(view({mode:'saury',amount:.958}),head+'期望渔获（尾）0.96'+tail);
+  assert.equal(view({mode:'mixed',outcome:.35}),head+'抵达目标点后 S 胜率35.0%'+tail);
+});
+
 test('summary labels and missing-target status are localized',()=>{
   const i18n=require('../../src/shared/i18n'),original=i18n.getLocale();
   try{for(const [locale,heading,arrival,cost,missing] of [

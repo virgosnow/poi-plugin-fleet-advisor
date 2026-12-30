@@ -77,7 +77,11 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
   const summary=forecastSummary(assessment?.diagnostics,routeProbability);
   const cost=summary&&costGrade(summary.cost);
   const target=assessment?.diagnostics?.target;
-  const outcome=summary&&target?(summary.reached?percentage(summary.bossS):t('combat.targetNotReached')):null;
+  const score=assessment?.sortieScore;
+  const cargo=Number.isFinite(score?.amount);
+  const outcome=cargo?score.amount.toFixed(score.mode==='saury'?2:1):score?.mode==='mixed'?
+    percentage(score.outcome):score?.mode!=='arrival'&&summary&&target?
+    (summary.reached?percentage(summary.bossS):t('combat.targetNotReached')):null;
   const taskA=showTaskA&&!assessment?.diagnostics?.branchUncertain&&!assessment?.diagnostics?.branches?.length?
     rate(target?.aOrBetter,sampleCount):null;
   const percent=value=>Number.isFinite(value)&&value>=0?`${(value*100).toFixed(1)}%`:'—';
@@ -101,7 +105,8 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
         h('span',null,t('combat.referenceCases')),Number.isSafeInteger(shownSamples)&&shownSamples>0?
           h('span',{className:'paa-balance-samples'},t('combat.sampleCount',{count:shownSamples})):null):null,
       summaryRow(t('combat.arrival'),summary&&percentage(summary.arrival),rateTone(summary?.arrival)),
-      summaryRow(t('combat.targetS')+(summary?.reached&&target?.includeNight?t('（含夜战）'):''),outcome,rateTone(summary?.bossS)),
+      summaryRow(cargo?t(score.mode==='saury'?'combat.fish':'combat.tp'):
+        t('combat.targetS')+(summary?.reached&&target?.includeNight?t('（含夜战）'):''),outcome,rateTone(score?.outcome??summary?.bossS)),
       summaryRow(t('combat.resourceCost'),cost?.label,cost?.tone),
       summaryRow(t('combat.taskA'),taskA),
       journeys?.terminalExit?summaryRow(t('combat.escortArrival',{node:journeys.terminalExit}),rate(journeys.escortArrivals,sampleCount)):null,
