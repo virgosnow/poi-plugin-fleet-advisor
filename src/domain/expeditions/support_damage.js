@@ -7,7 +7,7 @@ const {combatBonuses}=require('../combat/equipment_bonuses');
 const {projectPanel}=require('../combat/panel_projection');
 const {projectShip}=require('../fleet/fleet_metrics');
 const {ownedShipMaster}=require('../fleet/owned_ship_master');
-const {aviationHulls,strikePlane,patrolPlane,aircraftCount,supportGoalRule,supportLabels}=require('./support');
+const {aviationHulls,strikePlane,patrolPlane,aircraftCount,supportGoalRule,supportLabels,supportArrivalPercent,supportType}=require('./support');
 const carriers=[7,11,18];
 const shellingCap=170;
 // At 171 the square-root soft cap still preserves the last full point.
@@ -53,26 +53,53 @@ function aircraftPowers(goal,master,count){
   const base=(Number(master[torpedo?'api_raig':'api_baku'])||0)*Math.sqrt(count)+3;
   return (torpedo?[.8,1.5]:[1]).map(mod=>Math.floor(1.35*cap(base*mod,170)));
 }
-function shellPower(store,target){
+// Fitted ship power before engagement, formation and the soft cap.
+function basePower(carrier,fire,torpedo=0,bomb=0){
+  return carrier?Math.floor((fire+torpedo+Math.floor(bomb*1.3)-1)*1.5)+55:fire+4;
+}
+function projectedPower(store,target){
   const original=projectShip(store,target.id),carrier=carriers.includes(target.master.api_stype);
   const before=combatBonuses(store,original),after=combatBonuses(store,target);
   const known=before.known&&after.known;
   const project=(field,panel,oldBonus,newBonus)=>projectPanel({observed:target.ship[panel]?.[0],worn:original.items,fitted:target.items,
     field,oldBonus,newBonus,bonusKnown:known}).value;
   const fire=project('api_houg','api_karyoku',before.firePower,after.firePower);
-  if(fire===null||!carrier)return {power:fire===null?null:cap(fire+4,shellingCap),known};
+  if(fire===null||!carrier)return {power:fire===null?null:basePower(false,fire),known};
   const bonus=key=>after.matches.filter(row=>(key==='torpedo'&&row.fromType===8)||row.fromType===35).reduce((sum,row)=>sum+row[key],0);
   const torpedo=project('api_raig','api_raisou',before.torpedo,bonus('torpedo'));
   if(torpedo===null)return {power:null,known};
   const bomb=target.items.reduce((sum,item)=>sum+(item.master?.api_baku||0),0)+(known?bonus('bomber'):0);
-  return {power:cap(Math.floor((fire+torpedo+Math.floor(bomb*1.3)-1)*1.5)+55,shellingCap),known};
+  return {power:basePower(true,fire,torpedo,bomb),known};
 }
+function shellPower(store,target){
+  const {power,known}=projectedPower(store,target);
+  return {power:cap(power,shellingCap),known};
+}
+function supportMorale(condition){
+  return condition<20?.5:condition<30?.8:condition>=50?1.2:1;
+}
+// Battleships and carriers share the line-ahead, parallel engagement target
+// before formation and engagement. See THIRD_PARTY.md for class parameters.
+// Apply morale once to the neutral accuracy term, independently of the map.
+function standardFleet(){
+  const battleship={stype:9,power:shellingTarget,accuracy:101};
+  const carrier={stype:11,power:shellingTarget,accuracy:106};
+  const destroyer={stype:2,power:basePower(false,70),accuracy:108};
+  const fleet=[battleship,battleship,battleship,carrier,destroyer,destroyer];
+  const shots=Object.freeze(fleet.map(({stype,power,accuracy},index)=>{
+    const condition=index===0?60:49;
+    return Object.freeze({stype,power,condition,sparkled:condition>=50,moraleKnown:true,
+      term:Math.round(accuracy*supportMorale(condition))});
+  }));
+  return Object.freeze({target:'boss',type:supportType(shots.map(s=>s.stype)),
+    arrivalPercent:supportArrivalPercent('boss',shots),shots});
+}
+const standardBossSupport=standardFleet();
 function shellingTerm({ship,items}){
   const level=ship.api_lv,luck=ship.api_lucky?.[0],condition=ship.api_cond;
   if(![level,luck,condition].every(n=>Number.isFinite(n)&&n>=0)||items.some(item=>!item.master))return null;
   const equipmentAccuracy=items.reduce((sum,item)=>sum+(item.master.api_houm??0),0);
-  const morale=condition<20?.5:condition<30?.8:condition>=50?1.2:1;
-  return (64+2*Math.sqrt(level)+1.5*Math.sqrt(luck)+equipmentAccuracy)*morale;
+  return (64+2*Math.sqrt(level)+1.5*Math.sqrt(luck)+equipmentAccuracy)*supportMorale(condition);
 }
 function forecastSupport(store,scheme,goal,support){
   const rule=supportGoalRule(goal),selected=Object.hasOwn(supportLabels,goal)?goal:'shelling';
@@ -121,4 +148,4 @@ function forecastSupport(store,scheme,goal,support){
   }
   return {rows,partialBonuses,ranges};
 }
-module.exports={aircraftPowers,forecastSupport,shellPower,shellingTarget};
+module.exports={aircraftPowers,forecastSupport,shellPower,shellingCap,shellingTarget,standardBossSupport,projectedPower,shellingTerm};

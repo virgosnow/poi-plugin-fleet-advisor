@@ -185,4 +185,4 @@ function referenceHit(attacker,defender,{phase,defenderFormation='lineAhead',att
   const accuracy=smokeTerm(term,attacker,phase,smokeLevel);
   return hitRate(accuracy,avoid,morale);
 }
-module.exports={counters,recordSource,accumulate,resolveHit,hitRate,evadeTerm,referenceHit,enemyTorpedoBonus,enemyAswHit,friendlySurfaceHit,friendlyAswHit,fallbackHit,SUB_EVASION};
+module.exports={counters,recordSource,accumulate,resolveHit,hitRate,shellingFormation,evadeTerm,referenceHit,enemyTorpedoBonus,enemyAswHit,friendlySurfaceHit,friendlyAswHit,fallbackHit,SUB_EVASION};

@@ -26,7 +26,7 @@ const enemyPlanes=require('./enemy_land_air');
 const {fleetSpecialAttacks,specialAmmoCost,salvoPower}=require('./special_attacks');
 const {groundAttackPower}=require('./combat_ground');
 const {sortedRanges,shuffleRanges}=require('./range_order');
-const {referenceHit,enemyTorpedoBonus,enemyAswHit,friendlyAswHit,friendlySurfaceHit,resolveHit,counters,recordSource,SUB_EVASION}=require('./combat_hit');
+const {referenceHit,enemyTorpedoBonus,enemyAswHit,friendlyAswHit,friendlySurfaceHit,resolveHit,evadeTerm,hitRate,shellingFormation,counters,recordSource,SUB_EVASION}=require('./combat_hit');
 // Any radar, as in day spotting. Surface-only mitigation is unconfirmed.
 const radarType=type=>type===12||type===13||type===93;
 const catalog=new Map(require('../../../data/sortie/enemy_catalog.json').enemies.map(e=>[e.apiId,e]));
@@ -34,20 +34,24 @@ const enemyAccuracy=require('../../../data/sortie/enemy_accuracy.json').enemies;
 const enemyEvasion=require('../../../data/sortie/enemy_evasion.json').enemies;
 // Keep the class proxy local to combat. The catalogue and observed stats
 // must never claim a missing value was measured.
-const classEvasion=new Map();
 const subLuck=Object.keys(SUB_EVASION).map(id=>enemyEvasion[id].luck).filter(Number.isFinite).sort((a,b)=>a-b);
-for(const [id,master] of catalog){
-  const value=enemyEvasion[id]?.evasion;
-  if(!master.shipType||!Number.isFinite(value))continue;
-  if(!classEvasion.has(master.shipType))classEvasion.set(master.shipType,[]);
-  classEvasion.get(master.shipType).push(value);
+function classMedians(field){
+  const values=new Map();
+  for(const [id,master] of catalog){
+    const value=enemyEvasion[id]?.[field];
+    if(!master.shipType||!Number.isFinite(value))continue;
+    if(!values.has(master.shipType))values.set(master.shipType,[]);
+    values.get(master.shipType).push(value);
+  }
+  for(const [type,list] of values){
+    list.sort((a,b)=>a-b);
+    const n=list.length;
+    if(n<3)values.delete(type);
+    else values.set(type,(list[Math.floor((n-1)/2)]+list[Math.floor(n/2)])/2);
+  }
+  return values;
 }
-for(const [type,list] of classEvasion){
-  list.sort((a,b)=>a-b);
-  const n=list.length;
-  if(n<3)classEvasion.delete(type);
-  else classEvasion.set(type,(list[Math.floor((n-1)/2)]+list[Math.floor(n/2)])/2);
-}
+const classEvasion=classMedians('evasion'),classLuck=classMedians('luck');
 const CARRIERS=new Set([7,11,18]),BATTLESHIPS=new Set([8,9,10,12]);
 const FINITE=n=>Number.isFinite(n)&&n>=0;
 const upper=value=>typeof value==='number'?value:FINITE(value?.max)?value.max:null;
@@ -575,7 +579,29 @@ function scenarioPlan(prepared){
 // between route nodes. Enemies always start at full HP on every new node.
 // ammoByShip overrides the entry damage multiplier, not the remaining ammo
 // fraction. specialAmmoCost reports only this node's new cost as hull fractions.
-function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fuel=1,fuelByShip,conditions,trace,specialUsed=false,landBaseState,smokeLevel=0,engagement=1,collectHitSources=true}={}){
+// All six shots select from the same post-air snapshot. A second hit on a
+// sunken target is wasted. Support consumes neither main-fleet draws nor ammo.
+function bossShelling(prepared,hp,engagement,rng,trace){
+  const {standardBossSupport,shellingCap}=require('../expeditions/support_damage');
+  const {foes,ownFormation,enemyFormation,combined}=prepared;
+  const targets=[];
+  for(let i=0;i<foes.length;i++)if(hp[i]>0&&!foes[i].submarine)targets.push(i);
+  if(!targets.length||standardBossSupport.arrivalPercent<100&&rng()*100>=standardBossSupport.arrivalPercent)return;
+  const formation=combined?1:FORMATION[ownFormation];
+  const accuracy=combined?1:shellingFormation(ownFormation,enemyFormation);
+  for(const [index,shot] of standardBossSupport.shots.entries()){
+    const i=pick(targets,rng),foe=foes[i],before=hp[i];
+    const power=cap(shot.power*formation*engagement,shellingCap);
+    const type=foe.installation?'陸上施設':foe.master?.shipType;
+    const avoid=evadeTerm(foe.evasion??foe.referenceEvasion??classEvasion.get(type),
+      foe.luck??foe.referenceLuck??classLuck.get(type),enemyFormation);
+    const hit=resolveHit(hitRate(Math.floor(shot.term*accuracy),avoid));
+    const roll=rng(),critical=roll<critModel.chance('shelling',hit);
+    if(roll<hit)hp[i]=Math.max(0,before-hitDamage(critical?Math.floor(1.5*power):power,foe,rng,1,false,0,before));
+    if(Array.isArray(trace))trace.push({stage:'bossSupport',phase:'shelling',side:'support',attacker:index,target:i,power,hit,critical,damage:before-hp[i]});
+  }
+}
+function runScenario(prepared,rng=random(1),{plan,supportRng,initialHp,ammo=1,ammoByShip,fuel=1,fuelByShip,conditions,trace,specialUsed=false,landBaseState,smokeLevel=0,engagement=1,collectHitSources=true}={}){
   if(!prepared||prepared.status==='unknown')return {status:'unknown'};
   const hitSources=collectHitSources?counters():undefined;
   if(prepared.hitModel!=='route'||!['battle','asw'].includes(prepared.kind))engagement=1;
@@ -892,6 +918,7 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
     }
     stage='air';air(plan.air);if(prepared.kind==='aerialCombat'){stage='air2';air(plan.air2);}
     if(prepared.kind!=='aerialRaid'&&prepared.kind!=='aerialCombat'){
+      if(supportRng&&prepared.kind==='battle')bossShelling(prepared,ehp,engagement,supportRng,trace);
       stage='openingAsw';
       // Target masks are consumed synchronously by fire(). Refresh the active
       // half after each hit, including successive special attacks. Simultaneous

@@ -9,6 +9,26 @@ const enemy=id=>enemyRecord({apiId:id,apiIdStatus:'verified'});
 const ship={status:'known',stype:2,hp:30,initialHp:30,armor:10,fire:40,torpedo:35,
   intrinsicTorpedo:30,openingTorpedo:false,range:1,condition:49,submarine:false,hasAircraft:false,
   asw:{status:'known',normal:true,opening:true,power:90,penetration:0}};
+test('standard boss shelling precedes opening ASW, uses the same course and never retargets or hits subs',()=>{
+  const prep=prepareBattle([ship],[enemy(1532),enemy(1501),enemy(1501)],{hitModel:'route'});
+  const run=engagement=>{
+    const trace=[];
+    runScenario(prep,()=>.3,{trace,engagement,supportRng:()=>.3,ammo:0});
+    assert.deepEqual(trace.slice(0,6).map(t=>t.stage),Array(6).fill('bossSupport'));
+    assert.equal(trace[6].stage,'openingAsw');
+    assert.deepEqual(trace.slice(0,6).map(t=>t.target),Array(6).fill(1));
+    assert.equal(trace[0].damage,prep.foes[1].hp);
+    assert(trace.slice(1,6).every(t=>!t.damage));
+    return trace.slice(0,6).map(t=>t.power);
+  };
+  assert.deepEqual(run(1),[171,171,171,171,74,74]);
+  assert.deepEqual(run(1.2),[175,175,175,175,88,88]);
+  assert.deepEqual(run(.6),[102,102,102,102,44,44]);
+  for(const kind of ['asw','battle']){
+    const sub=prepareBattle([ship],[enemy(1532)],{kind,hitModel:'route'});
+    assert.deepEqual(runScenario(sub,random(1),{supportRng:()=>assert.fail()}),runScenario(sub,random(1)));
+  }
+});
 test('scenario smoke uses individual projected and enemy radars, and critical shares the reduced day hit roll',()=>{
   const friendly={...ship,fire:95,torpedo:0,intrinsicTorpedo:0,hp:1000,initialHp:1000,armor:0,evasion:20,luck:0};
   const target={...enemy(1501),hp:1000,armor:0,fire:95,torpedo:0};

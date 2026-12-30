@@ -38,6 +38,44 @@ test('Southern Area support models dispatch separately from arrivals and great s
   assert.equal(supportType([2,2]),'torpedo');
 });
 
+test('standard boss shelling support sparkles only the flagship and preserves pre-cap power',()=>{
+  const {standardBossSupport:standard}=require('../../src/domain/expeditions/support_damage');
+  const {evadeTerm,hitRate}=require('../../src/domain/combat/combat_hit');
+  assert.equal(standard.target,'boss');
+  assert.equal(standard.type,'shelling');
+  assert.equal(standard.arrivalPercent,100);
+  const {shots}=standard;
+  assert.deepEqual(shots.map(s=>s.stype),[9,9,9,11,2,2]);
+  assert.deepEqual(shots.map(s=>s.sparkled),[true,false,false,false,false,false]);
+  assert.deepEqual(shots.slice(0,4).map(s=>s.power),[171,171,171,171]);
+  // Equal-weight, fully modernized support destroyers (THIRD_PARTY.md).
+  const fire=[74,76,66,67,69,69,69];
+  const mean=fire.reduce((a,b)=>a+b,0)/fire.length;
+  assert.equal(mean,70);
+  assert.deepEqual(shots.slice(4).map(s=>s.power),[mean+4,mean+4]);
+  assert.deepEqual(shots.map(s=>s.term),[121,101,101,106,108,108]);
+  assert(shots.every(s=>!('masterId' in s||'name' in s||'equipmentIds' in s)));
+  const hitAgainst=(evasion,luck)=>shots.map(s=>hitRate(s.term,evadeTerm(evasion,luck,'diamond')));
+  assert.deepEqual(hitAgainst(50,30),[.68,.48,.48,.53,.55,.55]);
+  assert.deepEqual(hitAgainst(78,70),[.56,.36,.36,.41,.43,.43]);
+  assert.throws(()=>{shots[1].sparkled=true;},TypeError);
+});
+
+test('fitted battleships and carriers keep excess power under the same soft cap',()=>{
+  const {projectedPower,shellPower}=require('../../src/domain/expeditions/support_damage');
+  const {projectShip}=require('../../src/domain/fleet/fleet_metrics');
+  const store=port();
+  for(const [id,fire,bomb,raw] of [[3,170,0,174],[6,80,8,188]]){
+    const ship=store.info.ships[id];
+    ship.api_karyoku=[fire];
+    ship.api_raisou=[0];
+    Object.assign(store.const.$equips[93],{api_houg:0,api_baku:bomb,api_raig:0});
+    const target=projectShip(store,id,{slots:[bomb?93:-1,-1],ex:-1});
+    assert.equal(projectedPower(store,target).power,raw);
+    assert.equal(shellPower(store,target).power,170+Math.floor(Math.sqrt(raw-170)));
+  }
+});
+
 test('support goals require the selected attack and respect locked aircraft across the worker boundary',async()=>{
   const {runRecommendation}=require('../../src/infrastructure/workers/recommendation_worker');
   const store=port();

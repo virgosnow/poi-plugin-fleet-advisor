@@ -47,12 +47,15 @@ function supportType(types){
   if(types.filter(t=>t===2).length<2)return null;
   return Object.keys(formations).find(key=>formations[key].some(option=>hullCombination(types,option).sat));
 }
+function supportArrivalPercent(target,ships){
+  // Wiki base estimate, without the communication equipment reroll.
+  if(!ships.length||!ships.every(ship=>ship.moraleKnown))return null;
+  const escorts=ships.slice(1).filter(ship=>ship.sparkled).length;
+  return Math.min(100,(target==='route'?51:86)+(ships[0].sparkled?15:0)+5*escorts);
+}
 function supportAssessment(missionId,ships,store,draft){
   const target=supportTarget(missionId),hullTypes=ships.map(ship=>ship.stype),type=supportType(hullTypes);
-  // Wiki base estimate, without the communication equipment reroll.
-  const known=type&&ships.every(ship=>ship.moraleKnown);
-  const escorts=ships.slice(1).filter(ship=>ship.sparkled).length;
-  const arrivalPercent=known?Math.min(100,(target==='route'?51:86)+(ships[0].sparkled?15:0)+5*escorts):null;
+  const arrivalPercent=type?supportArrivalPercent(target,ships):null;
   let strikeSlots=0,patrolSlots=0;
   const patrolCrew=[];
   for(const {instanceId,stype} of ships){
@@ -97,4 +100,4 @@ function withSupportGoal(evaluation,goal){
   const checks=evaluation.checks.filter(check=>!check.goal).concat(supportGoalChecks(goal,evaluation.support));
   return {...evaluation,checks,eligible:checks.every(c=>c.sat)};
 }
-module.exports={supportLabels,supportTarget,supportType,supportAssessment,supportGoalRule,supportGoalChecks,withSupportGoal,minimumSupportHulls,aviationHulls,patrolHulls,strikePlane,patrolPlane,aircraftCount};
+module.exports={supportLabels,supportTarget,supportType,supportArrivalPercent,supportAssessment,supportGoalRule,supportGoalChecks,withSupportGoal,minimumSupportHulls,aviationHulls,patrolHulls,strikePlane,patrolPlane,aircraftCount};
