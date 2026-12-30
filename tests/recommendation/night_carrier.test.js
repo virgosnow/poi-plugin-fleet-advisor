@@ -65,16 +65,16 @@ test('legal expansion crew retains a day strike pair and includes fighter/attack
   assert(fits().every(s=>s.ships[0].ex===-1));
 });
 
-test('native remodel needs no crew; ordinary, surface-night and damaged carriers must actually launch',()=>{
+test('night loadouts require launch equipment and assume port damage is repaired',()=>{
   const {store,sm,ship,fits}=setup();store.planningUnavailableEquipmentIds=[107,108];
   for(const name of ['赤城改二','Graf Zeppelin改','Saratoga Mk.II Mod.2']){sm.api_name=name;assert.deepEqual(fits(),[]);}
   for(const name of ['赤城改二戊','Saratoga Mk.II','龍鳳改二戊']){
     sm.api_name=name;const rows=fits();assert(rows.length>0);assert(rows.every(r=>!ids(r.ships[0]).some(id=>[107,108].includes(id))));
   }
-  ship.api_nowhp=40;assert.deepEqual(fits(),[]);
+  const native=fits();ship.api_nowhp=40;assert.deepEqual(fits(),native);
   sm.api_name='大鳳改';sm.api_stype=18;store.planningUnavailableEquipmentIds=[108];
   assert(fits().some(row=>row.ships[0].slots.includes(107)));
-  ship.api_nowhp=20;assert.deepEqual(fits(),[]);
+  const armored=fits();ship.api_nowhp=20;assert.deepEqual(fits(),armored);
 });
 
 test('explicit zero, empty holds, and depletion prevent launch, not crew placement',()=>{

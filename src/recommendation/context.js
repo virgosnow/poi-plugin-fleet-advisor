@@ -67,15 +67,6 @@ function aswPotential(store,row){
     return (bare.total??0)+(oaswCapableNow(store,row)?100:nativeCarrier?70:0);
   });
 }
-// How much of the HP buffer above heavy damage has already been spent?
-// This is a selection weight in combat-score units, not a retreat probability.
-function sortieDamagePenalty(ship){
-  if(ship?.api_nowhp==null||ship.api_nowhp==='')return 0;
-  const hp=Number(ship.api_nowhp),maxHp=Number(ship.api_maxhp);
-  if(!Number.isFinite(hp)||!Number.isFinite(maxHp)||maxHp<=0||hp<0||hp>=maxHp)return 0;
-  const spent=(maxHp-hp)/(maxHp-Math.floor(maxHp/4));
-  return spent*(30+70*spent);
-}
 function context(store,args,defaultFleet,forSortie=false){
   const {fleet,fixedShipIds,excludedShipIds,automaticFilters,selectionOverrideIds}=args;
   const selected=fleet??defaultFleet;
@@ -111,8 +102,7 @@ function buildContext(store,{area,fleet,fixedShipIds,excludedShipIds,automaticFi
       name:master.api_name||'',fuel:Number(master.api_fuel_max||0),ammo:Number(master.api_bull_max||0),
       remodelTier:tiers(ship.api_ship_id),rarity:Number(master.api_backs||0),
       power:Number(ship.api_lv||0)*1000+tiers(ship.api_ship_id)*100+
-        Number(master.api_backs||0)*10+statSum*0.02-
-        (forSortie?sortieDamagePenalty(ship)*200:0), // At the heavy-damage threshold, prefer up to 20 levels of healthy alternative.
+        Number(master.api_backs||0)*10+statSum*0.02,
       available:!excluded.includes(id)&&!expeditionShips.has(id)&&!docked.has(id)&&ship.api_situation!==2&&
         (fixed.includes(id)||overrides.has(id)||filtered(id).length===0)};
   }).filter(Boolean);
@@ -164,4 +154,4 @@ const usableSlots=(store,id)=>{
   return (ship.api_slot||[]).slice(0,count);
 };
 
-module.exports={aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,num,oaswCapableNow,schemeOf,shipCost,shipFamilyKey,sortieDamagePenalty,stableHash,usableSlots};
+module.exports={aswPotential,context,hasDuplicateShipFamily,holdDraftEquipment,idsKey,num,oaswCapableNow,schemeOf,shipCost,shipFamilyKey,stableHash,usableSlots};

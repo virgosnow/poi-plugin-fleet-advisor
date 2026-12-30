@@ -20,10 +20,10 @@ test('paired 6-5 dispatches reuse the unchanged opening and recompute after the 
   const readings=list=>list.map(({elapsedMs,...result})=>result);
   assert.deepEqual(readings(paired),readings(independent));
   assert.notDeepEqual(original[0].diagnostics,paired[0].diagnostics);
-  // The result from a different seed or different initial HP must never leak.
+  // Port damage is outside this forecast. Seed and loadout still matter.
   const damaged={...changed,store:structuredClone(changed.store)};
   damaged.store.info.ships[changed.report.scheme.ships[0].id].api_nowhp--;
-  assert.deepEqual(readings(assessVictorySeeds(damaged,[14,53],{prefix})),readings(assessVictorySeeds(damaged,[14,53])));
+  assert.deepEqual(readings(assessVictorySeeds(damaged,[14,53],{prefix})),readings(assessVictorySeeds(changed,[14,53])));
 });
 
 test('6-5 seed series shares battle preparation while preserving independent air losses and outcomes',t=>{

@@ -35,7 +35,10 @@ test('route probes restore exact ordered series across mixed hits and reject mis
   assert.equal(run([input])[0],2,'a cached dispatch still requires a valid allocation');
   validate.mock.restore();
   store.info.ships[1].api_nowhp--;
+  assert.equal(run([input])[0],0);
+  store.info.ships[1].api_maxhp++;
   assert.equal(run([input])[0],2);
+  store.info.ships[1].api_maxhp--;
   store.info.ships[1].api_nowhp++;
   store.info.equips[11].api_level++;
   assert.equal(run([input])[0],2);
@@ -176,7 +179,7 @@ test('combined enemies allow only verified S prefixes, without inventing A rank 
   }
 });
 
-test('combined S prefixes survive unrelated map and XP changes but not damage or reset markers',t=>{
+test('combined S prefixes survive port damage but not max HP or reset changes',t=>{
   const create=storage(t),land=require('../../src/recommendation/land_base');
   const {choosePlanSteps,sampleOutcome}=require('../../src/recommendation/boss_victory');
   const {store,option,report,landBases}=require('../helpers/air_support_fixture')();
@@ -204,7 +207,8 @@ test('combined S prefixes survive unrelated map and XP changes but not damage or
   const cold=run();assert(cold.batches>0);
   store.info.maps[64].api_defeat_count=1;ship.api_exp[0]++;
   assert.deepEqual(run(),{batches:0,plan:cold.plan});
-  ship.api_nowhp--;assert(run().batches>0);
+  ship.api_nowhp--;assert.deepEqual(run(),{batches:0,plan:cold.plan});
+  ship.api_maxhp++;assert(run().batches>0);
   store.info.maps[11].api_id=0;assert(run().batches>0);
 });
 
@@ -221,7 +225,7 @@ function equipmentStore(){
   s.const.$exslotEquipShips[500]={api_req_level:2,api_ship_ids:{2:1}};
   return s;
 }
-test('hull features cross areas but reweight combat roles, damage and current equipment',t=>{
+test('hull features cross areas but reweight combat roles and current equipment',t=>{
   const {combatHullRanker}=require('../../src/recommendation/scoring');
   const create=storage(t),s=equipmentStore();
   function rank(area,counts){

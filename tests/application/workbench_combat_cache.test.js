@@ -28,7 +28,7 @@ test('sortie forecasts keep exact starting morale but ignore port supply',()=>{
 });
 test('combat data, route, stage, equipment and masters invalidate content cache even when mutated in place',()=>{
   const changes=[
-    x=>x.store.info.ships[1].api_nowhp--,x=>x.store.info.ships[1].api_cond--,
+    x=>x.store.info.ships[1].api_maxhp=45,x=>x.store.info.ships[1].api_cond--,
     x=>x.store.info.ships[1].api_onslot[0]++,x=>x.store.info.ships[1].api_onslot_max=[32],
     x=>x.store.info.equips[101].api_level++,
     x=>x.store.const.$equips[501].api_raig++,x=>x.store.const.$ships[1].api_fuel_max++,
@@ -72,6 +72,8 @@ test('service reuses identical forecasts across workers, but never caches stale 
   assert.equal(first.balance.rank,1);assert.equal((await service.assessWorkbenchCombat(clone(a),()=>true)).balance.rank,1);
   assert.equal(service.getCachedWorkbenchCombat(clone(a)).balance.rank,1);assert.equal(calls,1);
   const changed=clone(a);changed.store.info.ships[1].api_nowhp--;
+  assert.equal((await service.assessWorkbenchCombat(changed,()=>true)).balance.rank,1);
+  changed.store.info.ships[1].api_maxhp=45;
   assert.equal((await service.assessWorkbenchCombat(changed,()=>true)).balance.rank,2);
   const stale=clone(a);stale.report.scheme.ships[0].slots[0]=-1;
   await service.assessWorkbenchCombat(stale,()=>false);assert.equal(service.getCachedWorkbenchCombat(stale),null);

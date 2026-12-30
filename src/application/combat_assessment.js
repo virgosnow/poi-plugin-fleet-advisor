@@ -37,7 +37,7 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
           // was explicitly found. Per-path uncertainty is retained unchanged.
           let selected={...profile,incomplete:false,truncated:false,selectedPathsVerified:true};
           // This separate reference assumes the current fleet reaches the
-          // shared destination in its present condition. It must never be
+          // shared destination at full HP. It must never be
           // presented as a route arrival or real-world victory probability.
           if(conditionalTarget){
             const destinations=new Set(paths.map(path=>path.at(-1)));
@@ -102,10 +102,10 @@ function simulationCache(store,namespace,limit){
         const ship=info.ships[entry.id];
         // Projected stats subtract the currently worn items, including ex.
         for(const id of [...ship?.api_slot||[],ship?.api_slot_ex,...entry.slots||[],entry.ex])include(id);
-        // Experience alone does not enter combat. Keep level, morale,
-        // damage and all projected stats in the key.
-        if(!ship?.api_exp)return ship;
-        const {api_exp,...combat}=ship;
+        // Only validated combat inputs are cached here. Eligibility still
+        // uses the actual port HP in the full recommendation snapshot.
+        if(!ship)return ship;
+        const {api_exp,api_nowhp,...combat}=ship;
         return combat;
       });
       for(const base of bases||[])for(const slot of base?.slots||base?.api_plane_info||[])include(slot?.itemId??slot?.api_slotid);

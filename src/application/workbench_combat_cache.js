@@ -16,7 +16,9 @@ function keys({store,report,option,dirty=false,landBases,cacheVersion,bypassCach
     const items=new Set(),ships=report.scheme.ships.map(entry=>{
       const ship=store.info.ships?.[entry.id];
       for(const id of [...entry.slots||[],entry.ex,...ship?.api_slot||[],ship?.api_slot_ex])if(Number(id)>0)items.add(Number(id));
-      return [entry.id,ship||null];
+      if(!ship)return [entry.id,null];
+      const {api_nowhp,...combat}=ship;
+      return [entry.id,combat];
     });
     for(const base of landBases||[])for(const slot of base.slots||[])if(Number(slot?.itemId)>0)items.add(Number(slot.itemId));
     const activeBases=landBases?.some(base=>base.targets?.some(Boolean));

@@ -28,6 +28,14 @@ function setup(area='6-5',n=6,index=0){
   return {input,paths,prediction,take:other=>prediction.take(store,{area,fleet:1,...other})};
 }
 
+test('a sortie actually launched damaged cannot calibrate a full-HP forecast',()=>{
+  const {input,prediction,take}=setup('1-1',1);
+  input.store.info.ships[input.report.scheme.ships[0].id].api_nowhp--;
+  assert(prediction.remember(input));
+  const {match,forecast}=take();
+  assert.equal(match,'manual');assert.equal(forecast.eligible,false);
+});
+
 test('only the latest formal displayed forecast is consumed, detached from the cache, draft and account',()=>{
   const {input,prediction,take}=setup('1-1',1);
   input.store.info.basic.api_member_id='not-recorded';

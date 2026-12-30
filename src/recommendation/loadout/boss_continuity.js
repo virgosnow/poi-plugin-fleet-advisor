@@ -66,7 +66,7 @@ function expansionFits(store,base,{option,bases,inventory,automaticFilters,heldS
 }
 
 // After the final gun fit, give a light opening fleet at most two trials:
-// protect a healthy destroyer in the lead, then try a sturdier opening CL.
+// protect a higher-level destroyer in the lead, then try a sturdier opening CL.
 // Refit replacements together from the new fleet's permitted inventory.
 function lightEscortFits(store,base,{option,ctx,fit,inventory,automaticFilters}){
   const {scheme,scores,profile}=base;
@@ -84,7 +84,7 @@ function lightEscortFits(store,base,{option,ctx,fit,inventory,automaticFilters})
   function replace(rows,old,flagship){
     const rest=rows.filter(h=>h!==old);
     const choices=ctx.roster.filter(h=>h.stype===old.stype&&h.ship.api_maxhp>0&&
-      h.ship.api_nowhp===h.ship.api_maxhp&&h.ship.api_maxhp>=old.ship.api_maxhp&&h.level>=old.level&&
+      h.ship.api_maxhp>=old.ship.api_maxhp&&h.level>=old.level&&
       (flagship?h.level>old.level:h.ship.api_maxhp>old.ship.api_maxhp)&&!hasDuplicateShipFamily([...rest,h]))
       .sort((a,b)=>b.level-a.level||b.ship.api_maxhp-a.ship.api_maxhp||a.id-b.id);
     for(const h of choices.slice(0,3)){

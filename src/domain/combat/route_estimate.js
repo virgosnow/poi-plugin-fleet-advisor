@@ -11,7 +11,7 @@ const {isDeepStrictEqual}=require('node:util');
 const {performance}=require('perf_hooks');
 const {routeEncounters}=require('./combat_encounters');
 const observedFormations=require('./encounter_distribution');
-const {projectedHull}=require('./combat_projection');
+const {sortieHull}=require('./combat_projection');
 const {rankThreats,nodeThreat,equipmentLookup,simulateNodeThreat,uniqueThreatCandidates}=require('./combat_threat');
 const {counters,accumulate}=require('./combat_hit');
 const battle=require('./combat_battle');
@@ -447,7 +447,7 @@ function evaluateScenarios(store,scheme,profile,{route,objective,airPower,landBa
   const defaultBudget=comparesFormations||landBases?.some(base=>base.targets?.some(Boolean))?200:LIMITS.timeMs;
   const budget=Math.max(defaultBudget,Number.isFinite(timeBudgetMs)?timeBudgetMs:0);
   const timeMs=budget*Math.min(samples/LIMITS.samples,8);
-  const fleet=shared?.fleet??scheme.ships.map(entry=>projectedHull(store,entry));
+  const fleet=shared?.fleet??scheme.ships.map(entry=>sortieHull(store,entry));
   if(fleet.some(ship=>ship.status!=='known'))return unknown('舰娘战斗资料不足');
   const ranked=shared?.ranked??new Map();
   let threats=shared?.threats??rankThreats(fleet,evidence,{equipmentMasters:store.const.$equips,rankedNodes:ranked});

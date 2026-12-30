@@ -7,7 +7,7 @@ const {previewForMap}=require('../../src/domain/routes/sortie_profile');
 const candidate=(name,id,types=[11])=>({name,row:{scheme:{fleet:1,ships:types.map((_,i)=>({id:id+i,slots:[id+i],ex:-1}))},
   route:{probability:1,ships:types.map(stype=>({stype}))}}});
 
-test('light escorts retain the stronger destroyer and refit a healthy flagship and opening cruiser',t=>{
+test('light escorts retain the stronger destroyer and refit the best eligible flagship and opening cruiser',t=>{
   const {lightEscortFits}=require('../../src/recommendation/loadout/boss_continuity');
   const store=require('../helpers/workbench_fixture')();
   const hulls=[3,2,2,2,2,3,2,2].map((stype,i)=>{
@@ -29,11 +29,11 @@ test('light escorts retain the stronger destroyer and refit a healthy flagship a
   const base={profile:{counts:{surface:{minimum:3}}},scores:{openingTorpedoCount:2},
     scheme:{fleet:1,ships:[1,2,3].map(id=>({id,slots:[id===1?11:-1,-1],ex:-1}))},route:{}};
   const before=structuredClone(base);
-  const settings={ctx,inventory:[1,2,3,5,6].map(id=>({id,sourceShipId:id})),automaticFilters:{allowEquipmentBorrowing:false},
+  const settings={ctx,inventory:[1,2,3,5,6,8].map(id=>({id,sourceShipId:id})),automaticFilters:{allowEquipmentBorrowing:false},
     fit:({name,scheme})=>({name,row:{...base,scheme}})};
   const results=lightEscortFits(store,base,settings);
-  assert.deepEqual(results.map(c=>c.row.scheme.ships.map(s=>s.id)),[[5,1,3],[5,6,3]]);
-  assert.deepEqual(scopes,[[1,3,5],[3,5,6]]);
+  assert.deepEqual(results.map(c=>c.row.scheme.ships.map(s=>s.id)),[[8,1,3],[8,6,3]]);
+  assert.deepEqual(scopes,[[1,3,8],[3,6,8]]);
   assert.deepEqual(base,before);
   assert.deepEqual(lightEscortFits(store,base,{...settings,fit:()=>null}),[]);
   assert.deepEqual(lightEscortFits(store,base,{...settings,fit:()=>({row:{...base,scores:{openingTorpedoCount:1}}})}),[]);

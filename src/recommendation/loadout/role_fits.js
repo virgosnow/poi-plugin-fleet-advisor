@@ -17,7 +17,7 @@ function escortPairs(store,base,{ctx,option,inventory,automaticFilters,fit}){
   const rows=scheme.ships.map(h=>ctx.byId.get(h.id));
   const slots=rows.flatMap((r,i)=>r.stype===2?[i]:[]);
   if(slots.length!==2||!rows.some(r=>[7,11,18].includes(r.stype)))return [];
-  const pool=ctx.roster.filter(r=>r.stype===2&&r.ship.api_nowhp===r.ship.api_maxhp);
+  const pool=ctx.roster.filter(r=>r.stype===2);
   const stats=new Map(pool.map(r=>[r,plannedStats(store,emptyLoadout(store,{ships:[r]}).ships[0])]));
   const surface=r=>(stats.get(r).firePower||0)+(stats.get(r).torpedo||0);
   const rank=score=>pool.slice().sort((a,b)=>score(b)-score(a)||b.level-a.level||a.id-b.id);

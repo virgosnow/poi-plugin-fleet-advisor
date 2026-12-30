@@ -37,7 +37,9 @@ test('no-dispatch 6-4 reopens the actual paired seed totals and encounter pools 
   const route=require('../../src/domain/routes/normal_routes').evaluateNormalRoute(store,{area,scheme});
   const option=plans.recommendedOptions(area).find(o=>o.fallback);
   const input={store,report:{scheme,route},option,goal:{rank:'S',destination:'N'}};
-  const cold=run(input),warm=run(structuredClone(input));
+  const cold=run(input),damaged=structuredClone(input);
+  damaged.store.info.ships[scheme.ships[0].id].api_nowhp--;
+  const warm=run(damaged);
   assert.deepEqual(cold.stages,[['boss-final',32]]);assert.equal(cold.plan.samples,2048);
   assert(cold.plan.encounterRisk.rows.length>1);
   assert.deepEqual(warm.plan,cold.plan);assert.deepEqual(warm.stages,[]);
@@ -60,7 +62,7 @@ test('only identical objectives, scenarios, settings, ships and gear can reuse a
     x=>x.store.selectorTables={changed:true},x=>x.store.const.$equips[11].api_houg++,
     x=>x.report.scheme.ships.reverse(),x=>x.report.scheme.ships[0].slots.reverse(),x=>x.report.scheme.ships[0].ex=110,
     x=>x.store.info.ships[1].api_slot_ex=110,x=>x.store.info.equips[11].api_level++,x=>x.store.info.equips[11].api_alv=7,
-    ...['api_fuel','api_bull','api_cond','api_nowhp','api_lv'].map(key=>x=>x.store.info.ships[1][key]--)
+    ...['api_fuel','api_bull','api_cond','api_maxhp','api_lv'].map(key=>x=>x.store.info.ships[1][key]--)
   ]){
     const changed=structuredClone(input);change(changed);
     assert.equal(run(changed,counts).stats.misses,1,String(change));

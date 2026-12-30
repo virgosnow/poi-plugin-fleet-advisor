@@ -54,6 +54,20 @@ function projectedHull(store,entry){
   copy.unknownReasons=hull.unknownReasons.slice();
   return copy;
 }
+// Sortie planning starts after repairs. Keep port readings for live badges,
+// eligibility checks and practice, and never modify a memoized projection.
+function sortieHull(store,entry){
+  const hull=projectedHull(store,entry);
+  if(hull.status==='known'){
+    hull.initialHp=hull.hp;
+    hull.hpEstimated=false;
+  }
+  return hull;
+}
+function fullHpTarget(target){
+  const {ship}=target;
+  return ship.api_nowhp===ship.api_maxhp?target:{...target,ship:{...ship,api_nowhp:ship.api_maxhp}};
+}
 function readHull(store,entry,ship,master,target){
   const beforeTarget=projectShip(store,entry.id,target.before);
   const identity=state=>state.slots.concat(state.ex).filter(id=>id>0).sort((a,b)=>a-b).join(',');
@@ -211,4 +225,4 @@ function surfaceBattle(friendly,enemies){
   return balance?{status:'experimental',balance,outgoing,incoming,
     reasons:['按固定目标集合的普通命中参考','未模拟命中、目标变化、损伤变化及特殊攻击']}:{status:'unknown',reasons:['战力输入不足']};
 }
-module.exports={referenceDamage,projectedHull,loadoutAccuracy,attackFor,coverage,enemyAttackFor,surfaceBattle,isSaiun};
+module.exports={referenceDamage,projectedHull,sortieHull,fullHpTarget,loadoutAccuracy,attackFor,coverage,enemyAttackFor,surfaceBattle,isSaiun};

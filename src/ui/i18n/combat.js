@@ -24,7 +24,7 @@ module.exports={
     "combat.nodeDetails": "逐点战况",
     "combat.targetNotReached": "未抵达目标点",
     "combat.flagshipDamage": "目标点敌方旗舰平均损伤 {percent}%",
-    "combat.summaryBasis": "参考场景，并非实际概率；从当前耐久计算；逐点损失为各舰新增损伤占最大耐久的平均；我方油弹按满补给与参考分支估算。",
+    "combat.summaryBasis": "参考场景，并非实际概率；从满耐久计算；逐点损失为各舰新增损伤占最大耐久的平均；我方油弹按满补给与参考分支估算。",
     "combat.afterTarget": "目标战后我方大破仅计损耗。",
     "combat.branchShort": "逐点参考较不利分支 {path}；总评价按所选分支概率加权。",
     "combat.branchUncertainShort": "分支概率不完整；逐点参考较危险的 {path}。",
@@ -39,7 +39,7 @@ module.exports={
     "combat.supplyBase": "漩涡后显示各舰剩余比例均值，按电探搭载舰数估算。",
     "combat.supplyStrong": "强漩涡暂按约 10% 发生率参考。",
     "combat.supplyUnknown": "损失率未知的节点暂按普通漩涡 30% 参考。",
-    "combat.explanation": "从当前耐久出发，损失为该点新增战损占最大耐久的比例；场景次数并非实际概率。油弹按满补给出发和参考分支估算。",
+    "combat.explanation": "从满耐久出发，损失为该点新增战损占最大耐久的比例；场景次数并非实际概率。油弹按满补给出发和参考分支估算。",
     "combat.point": "{node} 点"
   },
   "ja": {
@@ -65,7 +65,7 @@ module.exports={
     "combat.nodeDetails": "各マスの戦況",
     "combat.targetNotReached": "目標マス未到達",
     "combat.flagshipDamage": "目標マス敵旗艦の平均損傷 {percent}%",
-    "combat.summaryBasis": "参考ケースであり実際の確率ではありません。現在の耐久を基に、各マスの損失は各艦の追加損傷の最大耐久比の平均。味方の燃弾は満補給と参考分岐で推定。",
+    "combat.summaryBasis": "参考ケースであり実際の確率ではありません。最大耐久を基に、各マスの損失は各艦の追加損傷の最大耐久比の平均。味方の燃弾は満補給と参考分岐で推定。",
     "combat.afterTarget": "目標戦後の味方大破は損耗にのみ計上。",
     "combat.branchShort": "各マスは不利寄りの {path} を参考。総合評価は選択分岐の確率で加重。",
     "combat.branchUncertainShort": "分岐確率が不明なため、危険寄りの {path} を参考。",
@@ -103,7 +103,7 @@ module.exports={
     "combat.supplyBase": "渦潮後の各艦の残量割合の平均を、電探搭載艦数に基づき推定。",
     "combat.supplyStrong": "強い渦潮の発生率は暫定で約 10% を参考。",
     "combat.supplyUnknown": "損失率不明のマスは通常の渦潮 30% を暫定参考。",
-    "combat.explanation": "現在の耐久から計算。損失はそのマスで新たに受けた損傷の最大耐久に対する割合です。ケース数は実際の確率ではありません。燃弾は満補給で出撃し、参考分岐を通ると仮定しています。",
+    "combat.explanation": "最大耐久から計算。損失はそのマスで新たに受けた損傷の最大耐久に対する割合です。ケース数は実際の確率ではありません。燃弾は満補給で出撃し、参考分岐を通ると仮定しています。",
     "combat.point": "{node}"
   },
   "zhTW": {
@@ -129,7 +129,7 @@ module.exports={
     "combat.nodeDetails": "逐點戰況",
     "combat.targetNotReached": "未抵達目標點",
     "combat.flagshipDamage": "目標點敵方旗艦平均損傷 {percent}%",
-    "combat.summaryBasis": "參考情境，並非實際機率；從目前耐久計算；逐點損失為各艦新增損傷佔最大耐久的平均；我方油彈依滿補給與參考分歧估算。",
+    "combat.summaryBasis": "參考情境，並非實際機率；從滿耐久計算；逐點損失為各艦新增損傷佔最大耐久的平均；我方油彈依滿補給與參考分歧估算。",
     "combat.afterTarget": "目標戰後我方大破僅計入損耗。",
     "combat.branchShort": "逐點參考較不利的 {path} 分支；總評價依所選分支機率加權。",
     "combat.branchUncertainShort": "分支機率不完整；逐點參考較危險的 {path}。",
@@ -167,7 +167,7 @@ module.exports={
     "combat.supplyBase": "漩渦後顯示各艦剩餘比例均值，依搭載電探艦數估算。",
     "combat.supplyStrong": "強漩渦暫以約 10% 發生率參考。",
     "combat.supplyUnknown": "損失率未知的節點暫以普通漩渦 30% 參考。",
-    "combat.explanation": "從目前耐久出發，損失為該點新增戰損佔最大耐久的比例；情境次數並非實際機率。油彈以滿補給出發及參考分支估算。",
+    "combat.explanation": "從滿耐久出發，損失為該點新增戰損佔最大耐久的比例；情境次數並非實際機率。油彈以滿補給出發及參考分支估算。",
     "combat.point": "{node} 點"
   }
 };

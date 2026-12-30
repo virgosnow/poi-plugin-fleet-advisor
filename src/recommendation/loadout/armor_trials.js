@@ -1,4 +1,5 @@
 'use strict';
+const {fullHpTarget}=require('../../domain/combat/combat_projection');
 const {projectShip}=require('../../domain/fleet/fleet_metrics');
 const {fixedTerm,hullStat,surfaceModes,surfacePower}=require('../../domain/combat/night_cutin');
 const {sortieMultiplier}=require('../../domain/combat/sortie_bonus');
@@ -72,7 +73,7 @@ function alternatives(store,base,opts){
       const qualifies=s=>{
         if(s.ships[i]?.id!==row.id)return false;
         const t=projectShip(store,row.id,s.ships[i]);
-        return deck?ready(nightAviation(t,store)):cutIn(t);
+        return deck?ready(nightAviation(fullHpTarget(t),store)):cutIn(t);
       };
       const fits=deck?nightCarrierFits(store,swapped,stock,opts):torpedoFits(store,swapped,stock,opts).reverse();
       for(const proposal of [...fits,swapped]){
@@ -98,7 +99,7 @@ function orders(store,base,opts){
     const bonus=sortieMultiplier(opts.area,opts.node,t.master);
     let score=0;
     if(carrier(t.master.api_stype)){
-      const night=nightAviation(t,store);
+      const night=nightAviation(fullHpTarget(t),store);
       if(ready(night))score=night.basePower;
     }else{
       const power=surfacePower(t,store),modes=surfaceModes(t);

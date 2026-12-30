@@ -11,7 +11,7 @@ const routes=require('../domain/routes/normal_routes');
 const {aswEscortLimit,submarineObjective,aswEncounterWeight}=require('./loadout/loadout_policy');
 const aswCombat=require('../domain/combat/asw_combat');
 const {routeAirReference,estimateRouteAir}=require('../domain/routes/route_air');
-const {aswPotential,num,shipCost,sortieDamagePenalty,usableSlots}=require('./context');
+const {aswPotential,num,shipCost,usableSlots}=require('./context');
 const {healthySupremacy,supportedAirGoal,smallCarrierSlot}=require('./loadout/carrier_policy');
 const jets=require('../domain/combat/jet_aviation');
 const {hasSpottingGuns}=require('../domain/combat/day_spotting');
@@ -104,7 +104,7 @@ function plannedCombatStat(store,row,scheme,shipKey,equipKey){
 }
 const plannedTorpedoStat=(store,row,scheme)=>plannedCombatStat(store,row,scheme,'api_raisou','api_raig');
 // Map-independent inputs for hull sampling. Worn gear determines the panel
-// correction and opening ASW. Reapply map weights, level and damage below.
+// correction and opening ASW. Reapply map weights and level below.
 function hullFeatures(store,row,table){
   let key;
   if(table){
@@ -149,7 +149,7 @@ function combatHullRanker(store,profile){
     // Keep shared hull features map-independent. Apply the target bonus
     // only to this route's local surface score, never to ASW or level.
     const bonus=sortieMultiplier(profile?.area,profile?.targetNodes?.[0],row.master);
-    const value=((facts.day*(surface||(!night&&!asw?1:0))+facts.night*night)*bonus+facts.sub*asw)/Math.max(1,surface+night+asw)+row.level*.25-sortieDamagePenalty(row.ship);
+    const value=((facts.day*(surface||(!night&&!asw?1:0))+facts.night*night)*bonus+facts.sub*asw)/Math.max(1,surface+night+asw)+row.level*.25;
     cache.set(row.id,value);return value;
   };
 }
@@ -521,13 +521,9 @@ function scoreRouteCore(result,profile,rows,airGoal,area,store,scheme){
   // Every 1-1 enemy can attack submarines; a pair of subs is cheap but takes
   // concentrated ASW fire if the opening torpedoes leave survivors.
   const oneOneSubRisk=rows.filter(row=>[13,14].includes(row.stype)).length;
-  // Charge the departure condition outside the easy-map firepower ceiling.
-  // Two fleets with capped offense can still have very different HP reserves.
-  const hasBattle=!profile?.counts||['surface','air','asw','night'].some(kind=>profile.counts[kind]?.maximum>0);
-  const departurePenalty=hasBattle?rows.reduce((sum,row)=>sum+sortieDamagePenalty(row.ship),0):0;
-  const combatScore=area==='1-1'?(oneOneEffective-departurePenalty)*100-sortieCost*15-
+  const combatScore=area==='1-1'?oneOneEffective*100-sortieCost*15-
     oneOneHeavy*2000-oneOneSubRisk*5000:
-    (effectiveStrength-departurePenalty)*20-sortieCost*(difficulty.enabled?difficulty.costWeight:0.01)-readinessPenalty;
+    effectiveStrength*20-sortieCost*(difficulty.enabled?difficulty.costWeight:0.01)-readinessPenalty;
   return {rank:airRankingTier*1e10+routePriority*1e8+
       (nightSupport?.supportTier||0)*1e7+specialBonus+groundAttack.bonus*100+coastalNightBonus+
       (profile?.counts?.night?.maximum>=2&&!nightSupport?.zuiunEquipped?Math.max(0,Math.min(2,nightSupport?.flareCarriers||0)-1)*1000:0)+combatScore+probability-

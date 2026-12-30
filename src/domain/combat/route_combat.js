@@ -3,7 +3,7 @@
 // been calibrated against battle outcomes and MUST NOT be presented as a
 // certified route grade or used to reorder recommendations.
 const {routeEncounters}=require('./combat_encounters');
-const {projectedHull,surfaceBattle}=require('./combat_projection');
+const {sortieHull,surfaceBattle}=require('./combat_projection');
 const SIMPLE_TYPES=new Set([1,2,3,4,5,21]);
 const LIMITS=Object.freeze({ships:6,nodes:24,formationsPerNode:16,totalFormations:128});
 function referenceEnemy(enemy){
@@ -53,7 +53,7 @@ function evaluateRoute(store,scheme,profile){
   if(!scheme?.ships?.length)return {status:'unknown',nodes:[],reasons:['没有可评估的舰队']};
   if(scheme.ships.length>LIMITS.ships)return {status:'unknown',nodes:[],reasons:['舰队规模超过计算预算']};
   if(!profile||profile.referenceOnly)return {status:'unknown',nodes:[],reasons:['尚未核对当前编成的可达路线']};
-  const fleet=scheme.ships.map(entry=>projectedHull(store,entry));
+  const fleet=scheme.ships.map(entry=>sortieHull(store,entry));
   return evaluateEvidence(fleet,routeEncounters(profile));
 }
 module.exports={LIMITS,referenceEnemy,evaluateEvidence,evaluateRoute};

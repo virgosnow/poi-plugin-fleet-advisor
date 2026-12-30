@@ -9,6 +9,7 @@ const attack=require('../domain/combat/attack_power');
 const night=require('../domain/combat/night_cutin');
 const observation=require('../domain/combat/carrier_cutin');
 const spotting=require('../domain/combat/day_spotting');
+const {fullHpTarget}=require('../domain/combat/combat_projection');
 const mechanisms=require('../domain/combat/ship_mechanisms');
 const ground=require('../domain/combat/installation_attack');
 const jets=require('../domain/combat/jet_aviation');
@@ -46,10 +47,10 @@ function dayExpected(base,reading,attacks){
   return count?total/count:base;
 }
 function combatReadings(store,scheme,profile,rows,air){
-  const targets=scheme.ships.map(entry=>{const ship=store.info.ships[entry.id];return {
+  const targets=scheme.ships.map(entry=>{const ship=store.info.ships[entry.id];return fullHpTarget({
     id:entry.id,ship,master:ownedShipMaster(store,ship),
     before:{slots:ship.api_slot,ex:ship.api_slot_ex},after:entry,
-    items:ground.itemsForEntry(store,entry).map(e=>({...e,type:Number(e.master.api_type[2])}))};});
+    items:ground.itemsForEntry(store,entry).map(e=>({...e,type:Number(e.master.api_type[2])}))});});
   const context=observation.createContext(store,targets,profile,
     {airReference:air?.routeAirReference,airEstimate:air?.routeAirEstimate});
   const land=ground.routeGroundTargets(profile).length?ground.groundCombatContext(store,scheme,profile,
@@ -57,7 +58,6 @@ function combatReadings(store,scheme,profile,rows,air){
   const lighting=targets.some(t=>t.items.some(e=>[29,33,42].includes(e.type)));
   const readings=new Map(targets.map(t=>{
     const type=Number(t.master.api_stype),carrier=[7,11,18].includes(type),sub=[13,14].includes(type);
-    const dayBlocked=carrier&&mechanisms.carrierDayBlocked(t.ship,type);
     const fire=attack.fireBase(t,store).value??plannedCombatStat(store,rows.find(r=>r.id===t.id),scheme,'api_karyoku','api_houg');
     const power=night.surfacePower(t,store),plainNight=attack.cap(power.basePower??fire+
       plannedCombatStat(store,rows.find(r=>r.id===t.id),scheme,'api_raisou','api_raig'),360);
@@ -69,7 +69,7 @@ function combatReadings(store,scheme,profile,rows,air){
           const e=t.items.find(e=>e.id===id);return t.master.api_maxeq?.[k]>0&&e&&Number(e.master.api_type[0])!==21?[e.type]:[];
         });
         const modes=jets.carrierModes(types),p=observation.attackPowers(t,store,modes);
-        day=!dayBlocked&&types.some(v=>[7,8,57].includes(v))?dayExpected(p.basePower??day,observation.read(context,t,flagship,modes),p.rows):0;
+        day=types.some(v=>[7,8,57].includes(v))?dayExpected(p.basePower??day,observation.read(context,t,flagship,modes),p.rows):0;
         atNight=aviation?nightExpected(mechanisms.carrierNightCutIn(t,aviation,flagship,store)||aviation,aviation.attacks[0]?.power??0):0;
       }else{
         if(!sub&&t.items.some(e=>[10,11].includes(e.type)&&e.planes>0)){
@@ -79,7 +79,7 @@ function combatReadings(store,scheme,profile,rows,air){
         atNight=nightExpected(mechanisms.nightZuiunAttack(t,lighting,flagship,store),atNight);
       }
       const landAttacks=land?.score(t.after,fire,{flagship}).attacks||[];
-      return {day,night:atNight,landDay:dayBlocked?0:landAttacks.length?landAttacks.reduce((s,a)=>s+a.day,0)/landAttacks.length:day,
+      return {day,night:atNight,landDay:landAttacks.length?landAttacks.reduce((s,a)=>s+a.day,0)/landAttacks.length:day,
         landNight:landAttacks.length?landAttacks.reduce((s,a)=>s+a.night,0)/landAttacks.length:atNight};
     })];
   }));

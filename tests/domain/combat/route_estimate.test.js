@@ -67,6 +67,25 @@ test('one bucket per new medium or heavy damage, including exact half HP and no 
   recordRepair(table,[16,15,16,8,1],totals);
   assert.equal(totals.buckets,3);
 });
+test('port HP never changes simulated repairs or the bucket at exactly half HP',t=>{
+  const f=fixture({hp:40}),p={...profile('1-1','雷巡流'),routePaths:[{nodes:['C']}]};
+  const ship=f.store.info.ships[1];
+  Object.assign(f.store.const.$ships[1],{api_fuel_max:100,api_bull_max:100});
+  t.mock.method(require('../../../src/domain/combat/combat_battle'),'runScenario',(prep,rng,opts)=>{
+    assert.equal(prep.allies[0].initialHp,40);
+    return {status:'estimated',ownHp:[20],enemyHp:prep.foes.map(()=>0),enemyLost:1,severe:false,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  for(const hp of [40,39,20,1,undefined]){
+    ship.api_nowhp=hp;
+    const result=assess(f,p);
+    assert.equal(result.status,'estimated');
+    const {repairFuel,steel,buckets}=result.diagnostics.cost;
+    assert.deepEqual([repairFuel,steel,buckets],[64*32,120*32,32]);
+    assert.equal(ship.api_nowhp,hp);
+  }
+  delete ship.api_maxhp;
+  assert.equal(assess(f,p).status,'unknown');
+});
 test('simulated supply stops at the last battle and caps night and special ammo per ship',()=>{
   const {recordSupply}=require('../../../src/domain/combat/route_supply');
   const totals={fuel:0,ammo:0};
@@ -722,7 +741,8 @@ test('all journeys stopping before the target are not an even route despite high
   let sample=0,step=0;
   battle.runScenario=(prepared,rng,{initialHp,specialUsed}={})=>{
     if(!initialHp)return original(prepared,rng);
-    if(step===0){sample++;assert.equal(initialHp[0],20,'use current medium-damaged HP');}
+    if(step===0)sample++;
+    assert.equal(initialHp[0],step===0?40:19,'repair only before departure, never between nodes');
     const severe=sample<=14||step===1;
     step=severe?0:step+1;
     return {status:'estimated',ownHp:[severe?10:19],enemyLost:.87,severe,

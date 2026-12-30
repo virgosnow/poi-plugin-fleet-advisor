@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {withEquipmentIndexCache}=require('../../../src/domain/fleet/equipment_planner');
-const {projectedHull}=require('../../../src/domain/combat/combat_projection');
+const {projectedHull,sortieHull}=require('../../../src/domain/combat/combat_projection');
 const attack=require('../../../src/domain/combat/attack_power');
 
 test('snapshot hull reuse keeps battle objects private and respects slot changes',t=>{
@@ -30,7 +30,13 @@ test('snapshot hull reuse keeps battle objects private and respects slot changes
   });
   const ship=store.info.ships[entry.id];
   ship.api_nowhp--;
-  assert.equal(withEquipmentIndexCache(store,()=>projectedHull(store,entry)).initialHp,ship.api_nowhp);
+  withEquipmentIndexCache(store,()=>{
+    const before=projectedHull(store,entry);
+    assert.equal(before.initialHp,ship.api_nowhp);
+    assert.equal(sortieHull(store,entry).initialHp,ship.api_maxhp);
+    assert.deepEqual(projectedHull(store,entry),before);
+    assert.equal(ship.api_nowhp,ship.api_maxhp-1);
+  });
   ship.api_nowhp--;
   assert.equal(projectedHull(store,entry).initialHp,ship.api_nowhp);
 });

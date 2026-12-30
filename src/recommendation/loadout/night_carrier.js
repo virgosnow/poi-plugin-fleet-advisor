@@ -3,7 +3,8 @@ const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
 const {airPower,projectShip}=require('../../domain/fleet/fleet_metrics');
 const {shipLoS}=require('../../domain/fleet/line_of_sight');
-const {nightAircraftKind,nightAviation,carrierDayBlocked}=require('../../domain/combat/ship_mechanisms');
+const {fullHpTarget}=require('../../domain/combat/combat_projection');
+const {nightAircraftKind,nightAviation}=require('../../domain/combat/ship_mechanisms');
 const {deriveOwnNight}=require('../../domain/combat/combat_battle');
 const {carrierModes}=require('../../domain/combat/jet_aviation');
 const {jetCutInAllowed}=require('./carrier_policy');
@@ -53,7 +54,7 @@ function nightCarrierFits(store,scheme,inventory,{heldSlots=[]}={}){
   const results=[];
   for(const entry of decks){
     const ship=store.info.ships[entry.id],sm=ownedShipMaster(store,ship),keep=holds.get(entry.id)?.keep||{};
-    if(carrierDayBlocked(ship,sm.api_stype)||!Array.isArray(sm.api_maxeq))continue;
+    if(!Array.isArray(sm.api_maxeq))continue;
     const ex=entry.ex??ship.api_slot_ex,slots=entry.slots.slice();
     const remaining=slots.map((_,k)=>{
       const max=sm.api_maxeq[k],now=ship.api_onslot?.[k]??max;
@@ -66,7 +67,7 @@ function nightCarrierFits(store,scheme,inventory,{heldSlots=[]}={}){
     if(!sample)continue;
     // Probe innate eligibility with a real night plane and no crew. Do not
     // duplicate the remodel list or mistake a surface night attack for flight.
-    const native=nightAviation(projectShip(store,entry.id,{slots:[sample],ex:-1}),store);
+    const native=nightAviation(fullHpTarget(projectShip(store,entry.id,{slots:[sample],ex:-1})),store);
     const crews=[];
     if(native||[...slots,ex].some(id=>crew(master(id))))crews.push({});
     else for(const slot of [...positions,'ex']){

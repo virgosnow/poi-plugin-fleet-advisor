@@ -8,7 +8,7 @@ const {sourceBases}=require('../recommendation/land_base');
 const baseAreas=new Set(require('../../data/sortie/land_base/maps.json').maps.filter(m=>m.available).map(m=>m.id));
 const {importFleet,scheme}=require('./draft_fleet');
 
-const MODEL=`normal-route-v1@${require('../../package.json').version}`,TTL=15*60*1000;
+const MODEL=`normal-route-v2@${require('../../package.json').version}`,TTL=15*60*1000;
 const formal=n=>n===FINAL||n===EXTENDED;
 const close=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<1e-8;
 const count=(n,max)=>Number.isInteger(n)&&n>=0&&n<=max;
@@ -187,6 +187,10 @@ class BattlePrediction{
       const {panels,...state}=keys;
       for(const key of Object.keys(state))if(state[key]!==current[key])return changed(key);
       if(Object.keys(panels).some(id=>panels[id]!==current.panels[id]))return changed('shipState');
+      // The route forecast assumes repairs before departure. Keep the
+      // matching battle record, but exclude damaged starts from calibration.
+      if(actual.slots.some(slot=>slot&&store.info.ships[slot.id].api_nowhp!==store.info.ships[slot.id].api_maxhp))
+        forecast.eligible=false;
       if(area.startsWith('5-')&&store.info.fleets.some(f=>f.api_mission?.[0]>0&&[33,34].includes(f.api_mission[1])))forecast.eligible=false;
       return {match:record.applied?'applied':'manual',forecast};
     }catch(error){return changed(reasonOf(error));}

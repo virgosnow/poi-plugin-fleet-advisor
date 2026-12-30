@@ -220,33 +220,33 @@ function damagedCarrierFixture(stype=11,hp=40){
   return {store,scheme,rows,profile};
 }
 
-test('day ordering shares carrier damage limits with badges, including armored carriers and exact HP thresholds',()=>{
+test('day ordering assumes full HP while carrier badges retain exact port damage thresholds',()=>{
   const {fleetMechanisms}=require('../../src/domain/combat/ship_mechanisms');
   for(const [stype,hp,blocked]of [[7,50,true],[11,40,true],[11,50,true],[11,51,false],[18,25,true],[18,26,false],[18,40,false]]){
     const {store,scheme,rows,profile}=damagedCarrierFixture(stype,hp),before=JSON.stringify([store,scheme]);
     const badge=fleetMechanisms(store,scheme.ships).get(2).find(b=>b.key==='carrier-ci');
     assert.equal(badge.state==='blocked',blocked);
     const reading=combatReadings(store,scheme,profile,rows).readings.get(2);
-    for(const value of reading)assert.equal(value.day===0,blocked,`${stype} HP ${hp} daytime shelling`);
-    // A torpedo-only carrier has no CI badge but still obeys the same rule.
+    for(const value of reading)assert(value.day>0,`${stype} HP ${hp} daytime shelling`);
+    // A torpedo-only carrier has no CI badge but is still evaluated after repairs.
     scheme.ships[1].slots=[501,-1,-1];
-    assert.equal(combatReadings(store,scheme,profile,rows).readings.get(2)[0].day===0,blocked);
+    assert(combatReadings(store,scheme,profile,rows).readings.get(2)[0].day>0);
     scheme.ships[1].slots=[501,502,503];assert.equal(JSON.stringify([store,scheme]),before);
   }
 });
 
-test('a damaged ordinary carrier cannot win flagship order using unavailable shelling power',()=>{
+test('port damage does not change ordinary or armored carrier flagship selection',()=>{
   const {store,scheme,rows,profile}=damagedCarrierFixture();
-  assert(fleetOrderChoices(store,scheme,profile,rows).every(c=>c.scheme.ships[0].id===1));
+  assert.equal(fleetOrderChoices(store,scheme,profile,rows)[0].scheme.ships[0].id,2);
   const armored=damagedCarrierFixture(18,40);
   assert.equal(fleetOrderChoices(armored.store,armored.scheme,armored.profile,armored.rows)[0].scheme.ships[0].id,2);
 });
 
-test('damaged carriers do not regain daytime power through the land-target sorting fallback',()=>{
-  for(const [stype,blocked]of [[11,true],[18,false]]){
+test('land-target sorting also evaluates both carrier types at full HP',()=>{
+  for(const stype of [11,18]){
     const {store,scheme,rows}=damagedCarrierFixture(stype,40);
     const profile={counts:{surface:{maximum:1}},examples:[['Z']],mapPreview:{nodes:[{id:'Z',kind:'battle',enemies:[{name:'港湾棲姫'}]}]}};
     const value=combatReadings(store,scheme,profile,rows).readings.get(2)[0];
-    assert.equal(value.landDay===0,blocked);
+    assert(value.landDay>0);
   }
 });
