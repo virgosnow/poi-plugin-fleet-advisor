@@ -78,3 +78,31 @@ test('battle resolves PT damage after targeting, before armor, without penalizin
   battle.foes[0].pt=false;
   assert.equal(run(),100);
 });
+
+test('PT comparison pairs variant and engagement rolls, prefers safety en route and protects the objective',t=>{
+  const battle=require('../../../src/domain/combat/combat_battle');
+  const {choosePtFormation}=require('../../../src/domain/combat/route_estimate');
+  const pure=setup([equipped,equipped,equipped,equipped]);
+  const mixed=setup([equipped,equipped,equipped,equipped],[1575,1638,1638],'7-3');
+  const alternatives=[{prep:pure,formation:{}},{prep:mixed,formation:{}}];
+  const distribution={rows:alternatives.map(({formation})=>({formation,count:1})),total:2};
+  let trials=[],safe=false;
+  t.mock.method(battle,'runScenario',(prep,rng,opts)=>{
+    trials.push([prep.foes.length,opts.engagement,rng()]);
+    const single=prep.ownFormation==='lineAhead';
+    return {status:'estimated',severe:!safe&&single,ownLost:.1,enemyHp:[single?0:20],enemyLost:single?1:.5};
+  });
+  const choose=target=>choosePtFormation(pure,{alternatives,distribution,nodeId:'B',target});
+  assert.equal(choose(false),'doubleLine');
+  assert.equal(trials.length,256);
+  assert.equal(new Set(trials.map(t=>t[0])).size,2);
+  for(let i=0;i<trials.length;i+=2)assert.deepEqual(trials[i],trials[i+1]);
+  trials=[];
+  assert.equal(choose(true),'lineAhead');
+  assert.equal(trials.length,1024);
+  trials=[];safe=true;
+  assert.equal(choose(false),'lineAhead');
+  assert.equal(trials.length,128);
+  assert.equal(pure.ownFormation,'lineAhead');
+  assert.equal(mixed.ownFormation,'lineAhead');
+});

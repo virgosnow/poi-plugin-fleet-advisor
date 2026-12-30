@@ -1037,6 +1037,51 @@ test('1-5 ASW equipment improves the same fleet and unknown bonuses never become
   assert.equal(uncertain.status,'unknown');assert.equal(uncertain.balance,undefined);
 });
 
+test('PT approaches compare once per snapshot and outfit, independent of forecast seeds and batches',t=>{
+  const battle=require('../../../src/domain/combat/combat_battle'),original=battle.runScenario;
+  const {withEquipmentIndexCache}=require('../../../src/domain/fleet/equipment_planner');
+  const f=transportFleet();
+  f.store.info.basic.api_level=112;
+  const p={...previewForMap('5-6',{phase:'gauge1',paths:[['A','C2','D','E','G']],encounterStage:'before'}),
+    referenceOnly:false,selectedPathsVerified:true,incomplete:false,truncated:false};
+  t.mock.method(require('../../../src/domain/combat/combat_air_asw'),'deriveEnemyAir',()=>({status:'known',attacks:[],reasons:[]}));
+  const pilots=[],formal=[];
+  t.mock.method(battle,'runScenario',(prep,rng,options)=>{
+    if(prep.nodeId==='C2'){
+      if(!options.initialHp){
+        pilots.push(prep.ownFormation);
+        return {status:'estimated',severe:prep.ownFormation==='lineAhead',ownLost:.3};
+      }
+      formal.push(prep.ownFormation);
+    }
+    return original(prep,rng,options);
+  });
+  const choice=(fleet,seed=0)=>{
+    const result=assess(fleet,p,{seed});
+    assert.equal(result.status,'estimated',result.reasons?.join('；'));
+    return result.diagnostics.nodes.find(row=>row.id==='C2').ownFormation;
+  };
+  withEquipmentIndexCache(f.store,()=>{
+    assert.equal(choice(f),'doubleLine');
+    assert.equal(pilots.length,256);
+    assert.equal(choice(f,17),'doubleLine');
+    assert.equal(pilots.length,256);
+    assert.deepEqual(new Set(formal),new Set(['doubleLine']));
+    const swapped=structuredClone(f.scheme);
+    [swapped.ships[0],swapped.ships[1]]=[swapped.ships[1],swapped.ships[0]];
+    assert.equal(choice({...f,scheme:swapped}),'doubleLine');
+    assert.equal(pilots.length,512);
+  });
+  const short=transportFleet(3);
+  short.store.info.basic.api_level=112;
+  assert.equal(choice(short),undefined);
+  assert.equal(pilots.length,512);
+  t.mock.method(battle,'deriveFleetSpecial',()=>({status:'known',available:true,formation:'doubleLine',rate:1,
+    hpLimits:[[0,.5]],phase:'day-night',attacks:[{index:0,hits:1,power:120,nightPower:120}]}));
+  choice(f);
+  assert.equal(pilots.length,512,'respect the assigned or reserved salvo');
+});
+
 test('5-6 saves the one-use salvo and its formation until the armored Z flagship',t=>{
   const f=transportFleet(),battle=require('../../../src/domain/combat/combat_battle');
   const p={...previewForMap('5-6',{phase:'gauge3',paths:[[...'IOQUXZ']],encounterStage:'final'}),

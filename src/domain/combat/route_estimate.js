@@ -1,4 +1,5 @@
 'use strict';
+const {isPT}=require('./pt_boats');
 const {armoredFlagship}=require('./armored_boss');
 const {ownedShipMaster}=require('../fleet/owned_ship_master');
 const {repairTable,recordRepair}=require('../fleet/repair_cost');
@@ -86,6 +87,46 @@ function chooseMixedFormation(prep,{fuel=1,fuelByShip,ammo=1,nodeId='',target=fa
   });
   candidates.sort((a,b)=>a.score-b.score);
   return Number.isFinite(candidates[0].score)?candidates[0].candidate:prep;
+}
+// PT-only and mixed surface battles: compare the same enemy, engagement
+// and smoke rolls in both formations. Never select after seeing a variant.
+// Only the decision is shared with later batches, not the pilot outcomes.
+function choosePtFormation(prep,{alternatives=[],distribution,withFormation,target=false,nodeId=prep.nodeId,
+  ammo=1,fuel=1,fuelByShip,smokeReading}={}){
+  const rows=alternatives.length?alternatives:[{prep}];
+  const candidates=['lineAhead','doubleLine'].map(formation=>{
+    const variants=rows.map(row=>{
+      const candidate=withFormation?withFormation(row.prep,formation):{...row.prep,ownFormation:formation};
+      return {candidate,plan:battle.scenarioPlan(candidate)};
+    });
+    return {formation,variants,severe:0,damage:0,objective:0};
+  });
+  const [single,double]=candidates,conditions=prep.allies.map(s=>s.condition);
+  const seed=0x72a5,engagement=engagementSampler(prep,nodeId);
+  for(let i=0;i<512;i++){
+    const selected=distribution?observedFormations.choose(distribution,battle.random(nodeScenarioSeed(seed,i,nodeId+':enemy'))):null;
+    const index=selected?rows.findIndex(row=>row.formation===selected):0;
+    const draw=nodeScenarioSeed(seed,i,nodeId),course=engagement?.(seed,i);
+    const smokeLevel=smokeReading?smoke.roll(smokeReading,battle.random(nodeScenarioSeed(seed,i,nodeId+':smoke'))):0;
+    for(const arm of candidates){
+      const {candidate,plan}=arm.variants[index];
+      const result=battle.runScenario(candidate,battle.random(draw),{plan,ammo,fuel,fuelByShip,conditions,
+        engagement:course,smokeLevel,collectHitSources:false,landBaseState:candidate.landBase?{counts:{}}:undefined});
+      if(result.status!=='estimated'||result.stopped)return prep.ownFormation;
+      arm.severe+=Number(result.severe);
+      arm.damage+=result.ownLost;
+      if(target)arm.objective+=Number(result.enemyHp[0]>0)+.5*(1-result.enemyLost);
+    }
+    // Two-round fleets often eliminate every threat. Avoid spending the
+    // full comparison on safe approaches or a clear early winner.
+    if(!target&&i===63&&!single.severe&&!double.severe)return prep.ownFormation;
+    if(!target&&i===127&&Math.abs(single.severe-double.severe)>=16)break;
+  }
+  // Match mixed-node target priorities. On the approach, use damage only
+  // to separate tied retreat counts, never to overrule a safer formation.
+  const score=arm=>target?arm.objective+.15*arm.severe:arm.severe;
+  const gap=score(single)-score(double);
+  return gap>0||(!gap&&single.damage>double.damage)?double.formation:single.formation;
 }
 function laterBattleExists(path,pathStep,nodes){return path.slice(pathStep+1).some(id=>nodes.has(id));}
 // https://wikiwiki.jp/kancolle/陣形 — four ships may use double line, five
@@ -344,13 +385,14 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   const shared=!_singleBranch&&profile.routePaths?.length===1?series?.shared:null;
   const start=now(),evidence=shared?.evidence??routeEncounters({...profile,encounterStage});
   if(evidence.status==='unknown')return unknown(evidence.reasons?.join('；')||'路线敌情待确认');
-  const hasMixed=evidence.nodes.some(node=>node.formations.some(formation=>{
+  const comparesFormations=evidence.nodes.some(node=>node.formations.some(formation=>{
     const enemies=formation.ships.concat(formation.escort);
-    return enemies.some(enemy=>enemy.kind==='submarine')&&enemies.some(enemy=>enemy.kind!=='submarine');
+    return enemies.some(enemy=>isPT(enemy.apiId))||
+      enemies.some(enemy=>enemy.kind==='submarine')&&enemies.some(enemy=>enemy.kind!=='submarine');
   }));
-  // Mixed-node formation comparisons add bounded scenarios. Give their
+  // PT and ASW formation comparisons add bounded scenarios. Give their
   // background forecast the same budget already used for land-base waves.
-  const defaultBudget=hasMixed||landBases?.some(base=>base.targets?.some(Boolean))?200:LIMITS.timeMs;
+  const defaultBudget=comparesFormations||landBases?.some(base=>base.targets?.some(Boolean))?200:LIMITS.timeMs;
   const budget=Math.max(defaultBudget,Number.isFinite(timeBudgetMs)?timeBudgetMs:0);
   const timeMs=budget*Math.min(samples/LIMITS.samples,8);
   const fleet=shared?.fleet??scheme.ships.map(entry=>projectedHull(store,entry));
@@ -621,17 +663,18 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       if(rank?.warnings?.some(reason=>reason.includes('主要敌舰可能改变')))warnings.add(`${id} 点敌机损耗可能改变主要威胁`);
       let {prep,allEnemies,includeNight}=prepareFor(node,formation,chosen.index);
       const fuelByShip=supplyTracker.fuelByShip();
+      const reservedFormation=salvoNode&&node.id!==salvoNode?special.formation:undefined;
+      const inFormation=(original,ownFormation)=>{
+        const candidate={...original,ownFormation,formationCompared:true,
+          reasons:original.reasons.filter(r=>!r.startsWith('己方阵形尚未选择')),
+          assumptions:original.assumptions.filter(r=>!r.startsWith('己方阵形尚未选择'))};
+        if(original.fleetAirDefense)candidate.fleetAirDefense=defenseFor(node,chosen.index,ownFormation);
+        return candidate;
+      };
       if(!prep.special){
         const original=prep;
         prep=chooseMixedFormation(original,{fuel:supply.fuel??1,fuelByShip,ammo:Math.min(1,remainingAmmo*2),nodeId:node.id,target:node.target,
-          reservedFormation:salvoNode&&node.id!==salvoNode?special.formation:undefined,
-          withFormation:ownFormation=>{
-            const candidate={...original,ownFormation,formationCompared:true,
-              reasons:original.reasons.filter(r=>!r.startsWith('己方阵形尚未选择')),
-              assumptions:original.assumptions.filter(r=>!r.startsWith('己方阵形尚未选择'))};
-            if(original.fleetAirDefense)candidate.fleetAirDefense=defenseFor(node,chosen.index,ownFormation);
-            return candidate;
-          }});
+          reservedFormation,withFormation:formation=>inFormation(original,formation)});
       }
       for(const reason of prep.reasons)warnings.add(`${id} 点：${reason}`);
       if((formation.formation?.length||0)>1)warnings.add(`${id} 点有多种敌方阵形，按较高攻击修正参考`);
@@ -655,6 +698,20 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
         }
         const period={before:'削减期',beforeClear:'击破前',final:'斩杀期',after:'击破后'}[distribution.sampleStage??'after'];
         warnings.add(`${id} 点敌编成和阵形按 KCNav ${period}司令部 ${distribution.range} 级的 ${distribution.total} 条上报记录抽样；不代表官方概率`);
+      }
+      // ASW mixtures have already compared all three formations. A scheduled
+      // salvo or a formation reserved for a later node must take precedence.
+      if(node.kind==='battle'&&fleet.length>=4&&!prep.special&&!prep.formationCompared&&
+        reservedFormation!=='doubleLine'&&reservedFormation!=='lineAhead'&&
+        (distribution?alternatives.some(v=>v.prep.foes.some(e=>e.pt)):prep.foes.some(e=>e.pt))){
+        const smokeReading=planned?.node===id?planned.reading:undefined;
+        const key=JSON.stringify([profile.area,profile.phase,route?.phase,encounterStage,chosen.path.nodes,
+          pathStep,node.target,formation.key,profile.targetNodes,scheme,airPower,landBases,smokeReading]);
+        const formationName=snapshotMemo(store,'ptFormation',key,()=>choosePtFormation(prep,{
+          alternatives,distribution,withFormation:inFormation,nodeId:id,target:node.target,smokeReading,
+          fuel:supply.fuel??1,fuelByShip,ammo:Math.min(1,remainingAmmo*2)}));
+        prep=inFormation(prep,formationName);
+        for(const variant of alternatives)variant.prep=inFormation(variant.prep,formationName);
       }
       const enemies=distribution?[...new Map(allEnemies.concat(alternatives.flatMap(row=>row.enemies)).map(enemy=>[enemy.apiId,enemy])).values()]:allEnemies;
       for(const variant of alternatives){
@@ -1017,4 +1074,4 @@ function simulatePrepared({fleet,costs,steps,collectHitSources,supplyAt,path,ter
   return {status:'estimated',balance,threats,reasons:[...warnings],samples:ran,uncertain,diagnostics,...(refinementTimedOut?{refinementTimedOut}:{}),
     path,elapsedMs:now()-start};
 }
-module.exports={LIMITS,enemyFormation,chooseMixedFormation,groundReferenceSlots,laterBattleExists,preflightAlternatives,advanceSupply,spottingAtNode,friendlyNightContact,combineBranches,evaluateRoute,evaluateRouteSeeds,bVictoryReference};
+module.exports={LIMITS,enemyFormation,chooseMixedFormation,choosePtFormation,groundReferenceSlots,laterBattleExists,preflightAlternatives,advanceSupply,spottingAtNode,friendlyNightContact,combineBranches,evaluateRoute,evaluateRouteSeeds,bVictoryReference};
