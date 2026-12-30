@@ -1,0 +1,63 @@
+'use strict';
+// https://wikiwiki.jp/kancolle/命中と回避について#antiPtTerms
+// https://wikiwiki.jp/kancolle/PT小鬼群#y6a20d6f
+// B/C are measured estimates. For A/D use proxies giving the provisional
+// line-ahead avoidance terms 81/84 at luck 60, not verified panel stats.
+// Schnellboot lacks per-variant readings. Use the B/C midpoint as a proxy.
+const evasion={1637:230,1638:220,1639:250,1640:270,2192:235,2193:235,2194:235};
+const isPT=id=>Object.hasOwn(evasion,id);
+const amagiri=ship=>/^天霧改二丁?$/.test(ship?.master?.api_name);
+
+// Compute once per outfit before simulation, including the expansion slot.
+function outfit(stype,fleet,index){
+  let small=0,mg=0,boats=0,stars=0,katsu=0,bombers=0,jets=0;
+  let lookout=false,secondary=false,seaplane=false;
+  for(const {type,instance,master} of fleet?.[index]?.items||[]){
+    const id=instance?.api_slotitem_id??master?.api_id;
+    if(type===1)small++;
+    else if(type===21)mg++;
+    else if(type===4)secondary=true;
+    else if(type===11||type===45)seaplane=true;
+    else if(type===7)bombers++;
+    else if(type===57)jets++;
+    else if(id===129||id===412)lookout=true;
+    else if(id===408||id===409){boats++;stars+=instance?.api_level??0;}
+    else if(id===525||id===526)katsu++;
+  }
+  const light=stype===1||stype===2;
+  const aim=amagiri(fleet?.[index])?64:light&&(amagiri(fleet?.[index-1])||amagiri(fleet?.[index+1]))?32:0;
+  const hull=light?1:[3,4,21].includes(stype)?.82:.7;
+  const damage=[];
+  let accuracy=1;
+  function bonus(applies,hit,power){
+    if(applies){accuracy*=hit;damage.push(power);}
+  }
+  bonus(small,1.3,1.5);bonus(small>=2,1.15,1.4);
+  bonus(mg,1.45,1.2);bonus(mg>=2,1.35,1.2);
+  bonus(boats,1.45,1.2);bonus(boats>=2||katsu>=2,boats>=2?1.3:1,1.1);
+  bonus(lookout,1.75,1.1);bonus(secondary,1.55,1.3);bonus(seaplane,1.5,1.2);
+  const air=Math.max(bombers,jets);
+  bonus(air,bombers?1.38:1,1.4);bonus(air>=2,bombers>=2?1.2:1,1.3);
+  if(stars)damage.push((1+stars/boats/50)**boats);
+  return {aim,hull,accuracy,damage};
+}
+
+function hitTerm(term,gear,phase){
+  const reduced=Math.floor(term*.42+24);
+  // Torpedo accuracy is poorly documented. Approximate with the unassisted
+  // PT reduction, without gun, lookout, hull or Amagiri bonuses.
+  if(phase==='torpedo'||phase==='openingTorpedo')return reduced;
+  return Math.floor(reduced*gear.accuracy*gear.hull*(phase==='night'?.7:1));
+}
+function airPower(power,rng){
+  // The two observed outcomes have no established weights.
+  return power*(rng()<.5?.5:.8);
+}
+function postCap(power,gear,phase,rng){
+  if(phase==='air')return airPower(power,rng);
+  let result=.3*power+Math.sqrt(power)+10;
+  // Night remains a proxy. Do not apply the withdrawn 0.6 night modifier.
+  if(phase==='shelling'||phase==='night')for(const factor of gear.damage)result*=factor;
+  return result;
+}
+module.exports={isPT,evasion,outfit,hitTerm,airPower,postCap};

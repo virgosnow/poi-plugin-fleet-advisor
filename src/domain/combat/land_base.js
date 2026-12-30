@@ -1,4 +1,5 @@
 'use strict';
+const pt=require('./pt_boats');
 const routeData=require('../../shared/route_data');
 // Base aviation is a bounded battle reference, not a prediction of the game's
 // hidden random rolls. Inputs are owned equipment instances and explicit targets.
@@ -205,7 +206,8 @@ function simulateWaves(waves,enemyPower,foes,hp,rng,{hitDamage,applyDamage,trace
       const i=targets[Math.min(targets.length-1,Math.floor(rng()*targets.length))],roll=rng();
       const hit=resolveHit(airHit(foes[i],combined,i>=mainCount),hitSources,foes[i].referenceEvasion!=null||foes[i].id===1576,null,'landBaseJet');
       const crit=referenceCritical&&roll<critical.chance('air',hit);
-      const power=Math.floor(jets.jetPower(slot.fire,left)*(crit?1.5:1));
+      const jetPower=jets.jetPower(slot.fire,left);
+      const power=Math.floor((foes[i].pt?pt.airPower(jetPower,rng):jetPower)*(crit?1.5:1));
       if(Array.isArray(trace))trace.push({stage:'landBaseJet',phase:'air',side:'own',base:wave.rid,slot:slot.slotId,target:i,planes:left,power});
       if(roll>=hit)return;
       const damage=hitDamage(power,foes[i],rng,1,false,0,hp[i]);

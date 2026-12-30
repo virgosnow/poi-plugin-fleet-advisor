@@ -1,4 +1,5 @@
 'use strict';
+const pt=require('./pt_boats');
 // Reference only: https://wikiwiki.jp/kancolle/命中と回避について
 // Unknown enemy levels and outfits retain labelled fallback terms.
 const finite=n=>Number.isFinite(n)&&n>=0;
@@ -146,12 +147,14 @@ function friendlySurfaceHit(attacker,defender,{phase,defenderFormation='lineAhea
   if(avoid===null)return null;
   // en.kancollewiki.net/Accuracy — player single fleet vs combined fleet.
   const base=combined?(torpedo?50:80):torpedo?85:attacker.stype===1?77:90;
-  const raw=Math.floor(base+2*Math.sqrt(level)+1.5*Math.sqrt(luck)+equipment+(torpedo?Math.floor(attackPower/5):0));
+  const gear=defender.pt?attacker.antiPT:null;
+  const raw=Math.floor(base+2*Math.sqrt(level)+1.5*Math.sqrt(luck)+equipment+(torpedo?Math.floor(attackPower/5):gear?.aim??0));
   const formation=torpedo?TORPEDO_ACCURACY_FORMATION[attackerFormation]:combined?1:shellingFormation(attackerFormation,defenderFormation);
   if(!finite(formation))return null;
   const morale=torpedo?(condition<29?.35:condition<33?.7:condition>=53?1.3:1):
     (condition<29?.5:condition<33?.8:condition>=53?1.2:1);
-  const term=Math.floor((raw*formation*morale+(torpedo?0:accuracy.fit))*(torpedo?1:modifier));
+  const adjusted=(raw*formation*morale+(torpedo?0:accuracy.fit))*(torpedo?1:modifier);
+  const term=gear?pt.hitTerm(adjusted,gear,phase):Math.floor(adjusted);
   return (Math.min(96,Math.max(10,smokeTerm(term,attacker,phase,smokeLevel)-avoid))+1)/100;
 }
 function referenceHit(attacker,defender,{phase,defenderFormation='lineAhead',attackerFormation='lineAhead',fuel=1,combined=false,attackPower,smokeLevel=0,special=false,condition=defender?.condition,escort=false,nightTerm,modifier=1}={}){

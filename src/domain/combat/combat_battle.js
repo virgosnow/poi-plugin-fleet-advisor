@@ -1,4 +1,5 @@
 'use strict';
+const pt=require('./pt_boats');
 const surfaceRules=require('./surface_rules');
 const nightSurface=require('./night_surface');
 const {sortieMultiplier}=require('./sortie_bonus');
@@ -216,8 +217,13 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
   if(hitModel==='route')for(const foe of foes){
     if(!foe)continue;
     foe.apTarget=surfaceRules.apTarget(foe);
+    if(pt.isPT(foe.id)){
+      foe.pt=true;
+      if(foe.evasion==null)foe.referenceEvasion=pt.evasion[foe.id];
+      foe.luck??=60;
+    }
     if(foe.submarine&&foe.luck==null&&subLuck.length>=3)foe.referenceLuck=subLuck[Math.floor(subLuck.length/2)];
-    if(foe.evasion==null&&FINITE(foe.luck??foe.referenceLuck))
+    if(foe.evasion==null&&foe.referenceEvasion==null&&FINITE(foe.luck??foe.referenceLuck))
       foe.referenceEvasion=classEvasion.get(foe.installation?'陸上施設':foe.master?.shipType);
   }
   if(hitModel==='route'&&(kind==='nightBattle'||includeNight)){
@@ -235,6 +241,7 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
     reasons.add('敌方阻塞气球倍率与航空命中影响未量化，未计入');
   const block=(code,message)=>{blockingReasons.add(code);reasons.add(message);};
   if(allies.some(s=>!s)||foes.some(s=>!s))return {status:'unknown',reasons:['舰娘或敌舰耐久、装甲、攻击资料不足']};
+  if(foes.some(s=>s.pt))for(const ally of allies)ally.antiPT=pt.outfit(ally.stype,projected,ally.index);
   // Range affects the first shelling round, not air-only or opening-night
   // nodes. Keep conflicting source evidence visible on the assessment.
   if(kind==='battle'||kind==='asw')for(const foe of foes)if(foe.master?.rangeSourceNote)reasons.add(foe.master.rangeSourceNote);
@@ -404,6 +411,11 @@ function pickTarget(actor,other,hp,phase,rng,indices,formation,flagIndex){
     indices[count++]=i;
   }
   if(!count)return null;
+  if(surface&&!asw&&actor.antiPT?.aim){
+    let boats=0;
+    for(let j=0;j<count;j++)if(other[indices[j]].pt)indices[boats++]=indices[j];
+    if(boats)count=boats;
+  }
   const chosen=indices[Math.min(count-1,Math.floor(rng()*count))];
   const i=formation&&chosen===flagIndex?surfaceRules.protect(chosen,other,hp,indices,count,formation,rng):chosen;
   return {s:other[i],i,covered:i!==chosen};
@@ -729,8 +741,9 @@ function runScenario(prepared,rng=random(1),{plan,initialHp,ammo=1,ammoByShip,fu
       const balloonPower=attacker.side==='own'&&prepared.balloon?.status==='active'&&
         (phase==='shelling'||phase==='air'&&stage==='air')?balloons.postCap(adjustedPower,prepared.balloon.multiplier):adjustedPower;
       // Surface attacks only, after the cap and before criticals and armor.
-      const powerAtTarget=attacker.sortieBonus>1&&attacker.side==='own'&&!isAsw&&
+      const areaPower=attacker.sortieBonus>1&&attacker.side==='own'&&!isAsw&&
         (torpedo||phase==='shelling'||phase==='night')?Math.floor(balloonPower*attacker.sortieBonus):balloonPower;
+      const powerAtTarget=ourShot&&target.s.pt?pt.postCap(areaPower,attacker.antiPT,phase,rng):areaPower;
       const before=defenderHp[target.i],value=hitDamage(critical?Math.floor(powerAtTarget*1.5*(1+proficiency.damageBonus)):powerAtTarget,target.s,rng,modifier,isAsw,isAsw?(attacker.asw?.penetration||0):0,before);
       defenderHp[target.i]=applyDamage(target.s,before,value,rng,target.s.side==='own'?conditions?.[target.i]:undefined);
       if(record!==undefined)damageByEnemy[record]+=before-defenderHp[target.i];

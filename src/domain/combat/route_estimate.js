@@ -580,7 +580,8 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       if(missingTarget||missingAttack)preflightAssumptions.add(`${node.id} 点：部分炮雷命中或敌舰回避资料不足，对应我方攻击按无烟 75% 基准估算`);
     }
     if(prep.foes.some(e=>Number.isFinite(e.referenceLuck)))preflightAssumptions.add('敌潜艇运未知，按已核实潜艇的运中位数参考');
-    if(prep.foes.some(e=>Number.isFinite(e.referenceEvasion)))preflightAssumptions.add('部分敌舰回避未知，按同舰种已知回避中位数参考（沿岸炮台借用陆上设施）');
+    if(prep.foes.some(e=>e.pt))preflightAssumptions.add('PT 小鬼按分型回避估算，A、D 型回避、对 PT 雷击命中及夜战伤害仍为参考值');
+    if(prep.foes.some(e=>!e.pt&&Number.isFinite(e.referenceEvasion)))preflightAssumptions.add('部分敌舰回避未知，按同舰种已知回避中位数参考（沿岸炮台借用陆上设施）');
     if(prep.foes.some(e=>e.id===1576))preflightAssumptions.add('驱逐ロ级后期型回避暂按52参考，另一来源为48');
     if(prep.foes.some(e=>e.submarine)&&fleet.some(s=>s.asw?.mode==='air'))
       preflightAssumptions.add('通常航空反潜仅估算熟练度暴击伤害加成；命中及暴击率加成未确认，先制反潜不加成');

@@ -129,6 +129,8 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 
 ## 战斗机制
 
+[PT 小鬼](src/domain/combat/pt_boats.js)的昼夜命中、装备与天雾补正采用[日文 Wiki 命中与回避](https://wikiwiki.jp/kancolle/命中と回避について#antiPtTerms)，攻击力参考 [PT 小鬼群](https://wikiwiki.jp/kancolle/PT小鬼群#y6a20d6f)。[英文 Wiki](https://en.kancollewiki.net/Accuracy) 用于对照分型回避与适用范围，天雾的选敌参考 [ぜかましねっと](https://zekamashi.net/kancolle-kouryaku/ptboat-taisaku/)。A、D 型按单纵回避项 81、84 估算，S 艇借用 B、C 型平均素回避。雷击命中暂借用无装备加成的 PT 命中压缩，夜战伤害暂用昼炮补正，航空伤害两档暂按等概率。
+
 对地、对空、对潜、夜战和特殊攻击的独立实现位于 `src/domain/combat/`，对地参数还保存在 `data/installation_effects.json`。参考资料：
 
 - [对地攻击](https://wikiwiki.jp/kancolle/対地攻撃)、[对空特殊攻击](https://wikiwiki.jp/kancolle/対空砲火/対空カットイン一覧表)、[对潜攻击](https://wikiwiki.jp/kancolle/対潜攻撃)。

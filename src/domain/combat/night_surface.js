@@ -1,4 +1,5 @@
 'use strict';
+const pt=require('./pt_boats');
 const {evadeTerm}=require('./combat_hit');
 
 // https://wikiwiki.jp/kancolle/夜戦 and /命中と回避について
@@ -51,20 +52,23 @@ function chooseMode(actor,hp,rng,bonus=0){
   return null;
 }
 const formation={lineAhead:1,doubleLine:.9,diamond:.7,echelon:.9,lineAbreast:.8};
-function nightTerm(level,luck,accuracy,from,condition,contact,lights,mode,carrier=false){
+function nightTerm(level,luck,accuracy,from,condition,contact,lights,mode,carrier=false,antiPT=null){
   const scout=contact>=9?1.2:contact>=7?1.15:contact>=5?1.1:1;
-  const base=Math.floor((69+(lights?.flare?5:0))*scout+2*Math.sqrt(level)+1.5*Math.sqrt(luck)+accuracy);
+  const base=Math.floor((69+(lights?.flare?5:0))*scout+2*Math.sqrt(level)+1.5*Math.sqrt(luck)+accuracy+(antiPT?.aim??0));
   const morale=condition<29?.5:condition<33?.8:condition>=53?1.2:1;
   // Carrier CI accuracy is unresolved. Keep the base night term only.
   const multiplier=carrier?1:mode==='torpedoDouble'?1.65:mode==='doubleAttack'?1.1:mode?1.2:1;
-  return Math.floor(base*(formation[from]??1)*morale*multiplier)+(lights?.light?7:0);
+  const term=base*(formation[from]??1)*morale*multiplier;
+  return (antiPT?term:Math.floor(term))+(lights?.light?7:0);
 }
 function hit(attacker,target,from,to,condition,contact,lights,mode){
   if(target.submarine)return null;
   const {level,luck,nightGear}=attacker;
   const avoid=evadeTerm(target.evasion??target.referenceEvasion??target.nightEvasion,target.luck,to,1,'night');
   if(avoid===null||![level,luck,condition,nightGear?.accuracy,formation[from]].every(Number.isFinite))return null;
-  const term=nightTerm(level,luck,nightGear.accuracy,from,condition,contact,lights,mode,attacker.carrier)+(nightGear.gunHit||0)+(attacker.battleship?attacker.accuracy?.fit||0:0);
+  const gear=target.pt?attacker.antiPT:null;
+  const adjusted=nightTerm(level,luck,nightGear.accuracy,from,condition,contact,lights,mode,attacker.carrier,gear)+(nightGear.gunHit||0)+(attacker.battleship?attacker.accuracy?.fit||0:0);
+  const term=gear?pt.hitTerm(adjusted,gear,'night'):adjusted;
   return (Math.min(96,Math.max(10,term-avoid))+1)/100;
 }
 module.exports={nightTerm,equipment,illuminate,ciBonus,activationRate,chooseMode,hit};
