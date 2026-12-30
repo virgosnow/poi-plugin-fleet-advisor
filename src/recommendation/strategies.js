@@ -254,7 +254,7 @@ function oneOneSeeds(ctx){
   }
   return results;
 }
-function guideReady(policy,area,phase,store,scheme,rows,route,profile,{verifyOpeners=false}={}){
+function guideReady(policy,area,phase,store,scheme,rows,route,profile,{verifyOpeners=false,transport=false}={}){
   if(!policy)return true;
   // Preset identity is checked per selected option, not against the union of
   // every preset. Explicit physical-path queries must still compare strong
@@ -271,7 +271,11 @@ function guideReady(policy,area,phase,store,scheme,rows,route,profile,{verifyOpe
   const escort=entry=>escorts.has(entry.id)||verifyOpeners&&
     (profile.counts?.asw?.maximum>0||profile.counts?.mixedAsw?.maximum>0)&&
     aswCombat.reading(store,entry).opening===true;
-  const armed=minimum=>destroyers.every((entry,i)=>guns[i]>=minimum||escort(entry)&&
+  // A transport finalist may exchange its second weapon for cargo. Keep a
+  // real surface weapon and never relax the guide for a non-carrying ship.
+  const carrying=entry=>transport&&entry.slots.some(id=>[24,30].includes(Number(
+    store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2])));
+  const armed=minimum=>destroyers.every((entry,i)=>guns[i]>=minimum||guns[i]>=1&&carrying(entry)||escort(entry)&&
     aswCombat.requiresAswPackages(profile)&&entry.slots.filter(id=>aswCombat.isAswWeapon(
       store.const.$equips[store.info.equips[id]?.api_slotitem_id])).length>=2);
   // A real ASW escort may trade guns for a useful package. Do not veto it

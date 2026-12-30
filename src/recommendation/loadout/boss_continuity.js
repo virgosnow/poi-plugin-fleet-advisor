@@ -223,7 +223,8 @@ function compareFixed(store,base,options,goal){
   let winner=base,score=initial;
   for(const {row} of fits){
     const next=measure(row);
-    if(!next||mode!=='kill'&&next.arrivals<initial.arrivals)continue;
+    if(!next||mode!=='kill'&&!options.transport&&next.arrivals<initial.arrivals)continue;
+    if(options.transport&&(!Number.isFinite(next.progress?.transportPoints)||!Number.isFinite(initial.progress?.transportPoints)))continue;
     const difference=progress.compare(next.progress,score.progress,next.wins,score.wins);
     if(difference>0||!difference&&next.wins<=score.wins)continue;
     winner=row;score=next;
