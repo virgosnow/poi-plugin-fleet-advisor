@@ -1363,6 +1363,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           JSON.stringify((selected?landBaseEntry:draft.landBaseEntry)?.bases||[])!==JSON.stringify(candidate.questPlan.proposal.bases||[]));
         const saved=selected&&appliedForecast.current?.policy||(changedObjective||differentDraft?null:result);
         const option={...saved,...o,...(saved?.adaptivePlan?{nodes:saved.nodes}:{}),
+          ...(!changedObjective&&result?.tpReference?{tpReference:result.tpReference}:{}),
           combat:draftValid&&draft.combat?draft.combat:changedObjective||differentDraft?null:routeCombatResults[o.key],
           ...(draft?.usable&&o.key!==mapRoute&&draft.revision===revision&&draft.fleet===fleet?{status:'available'}:{}),displayPaths:undefined,displayPathLabel:undefined,
           ...(rows.length&&saved?.displayPaths?{name:saved.name||o.name,presetName:o.name,label:saved.label,pathLabel:saved.pathLabel,displayPaths:saved.displayPaths,displayPathLabel:saved.displayPathLabel||saved.pathLabel}:{})};

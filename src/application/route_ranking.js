@@ -111,6 +111,8 @@ function routeChoices(result,{catalog,area,phase,quests,routeOnly=false,context}
     if(!guide)return choice;
     const option={...guide,...choice,questContext:context};
     if(guide.paths)option.paths=guide.paths;
+    const reference=choice.row?.questPlan?.progress?.tpReference;
+    if(reference>0)option.tpReference=reference;
     if(guide.groupKey&&!routeOnly&&choice.row)option.groupWinner=true;
     if(quests?.length&&choice.row){
       const destination=option.adaptivePlan?.paths?.[0]?.at(-1)||option.nodes?.at(-1);

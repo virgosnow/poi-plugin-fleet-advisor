@@ -2479,6 +2479,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     const group=finalRoutes.get(row.routeKey).groupKey||row.routeKey,previous=winners.get(group);
     if(!previous||betterResult(row,previous))winners.set(group,row);
   }
+  const transportFields=new Map();
   const reviews=Array.from(winners.values(),function* review(base){
     const option=finalRoutes.get(base.routeKey);
     if(!ordinaryCombatRoute(option))return base;
@@ -2505,11 +2506,18 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       return compareTransportRefit(store,reviewed,goal,option,args.landBases,defense.inventory,args.heldSlots,defense.makeTrial);
     // Arrival objectives and routes without a Boss contest have no
     // choosePlanSteps winner. Use the same fixed-fleet check as a refit.
+    if(transport&&!reviewed.questPlan?.code&&reviewed.questPlan&&
+      require('../domain/combat/sortie_goal').gaugeGoal(reviewed.route,goal.destination)==='transport')
+      return yield* transportGauge.reviewTransport({...defense,base:reviewed},transportFields);
     if(!goal||base.questPlan||!reviewed.profile?.counts?.night?.maximum)return reviewed;
     const challengers=finalNightFits(store,reviewed,option,args.landBases,defense.inventory,args.heldSlots,defense.makeTrial);
     return challengers.length?compareFixed(store,reviewed,{option,bases:args.landBases,challengers},goal):reviewed;
   });
   const ordered=yield* reviewRoutes(store,reviews);
+  if(transportFields.size){
+    const selected=transportGauge.selectTransport([...transportFields.values()]);
+    for(const row of selected)ordered[ordered.findIndex(r=>r.routeKey===row.routeKey)]=row;
+  }
   // Within a common goal prefer completed simulations per departure. Leave
   // unrelated objectives in catalogue order and break ties by safe arrival.
   const goalKey=ordered.find(r=>r.questPlan?.objectiveKey)?.questPlan.objectiveKey;

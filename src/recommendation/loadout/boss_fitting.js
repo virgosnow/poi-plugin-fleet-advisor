@@ -21,6 +21,7 @@ function needsCarrier(route,option,id,flag){
 }
 
 function hasRedundantCargo(store,{scheme,route,profile},option,holds,questMatches){
+  if(require('../../domain/combat/sortie_goal').gaugeGoal(route,option.nodes?.at(-1))==='transport')return false;
   const masterId=id=>Number(store.info.equips[id]?.api_slotitem_id);
   const type=id=>Number(store.const.$equips[masterId(id)]?.api_type?.[2]);
   for(const ship of scheme.ships){

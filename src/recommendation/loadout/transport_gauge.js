@@ -4,6 +4,12 @@ const {itemTP,isTransportGauge}=require('../../domain/combat/transport_points');
 const {isPT}=require('../../domain/combat/pt_boats');
 const {equipmentForFleet}=require('./equipment_borrowing');
 
+const {preservesCore}=require('./boss_continuity');
+const {routeBasis,sampleOutcome,victorySeeds}=require('../boss_victory');
+const progress=require('../boss_progress');
+
+const {capacity,expectedTP}=require('../../domain/combat/transport');
+
 function applies(map,goal,profile){
   return goal?.rank==='S'&&!goal.code&&isTransportGauge(map,goal.destination,profile.encounterStage)&&
     !!profile.routePaths?.some(p=>p.nodes.at(-1)===goal.destination&&p.nodes.some(id=>map.nodes[id]?.kind==='transport'));
@@ -45,11 +51,11 @@ function alternate(store,base,viable,inventory,args,executable){
 // Grow a single legal chain. If removing a radar, for example, breaks LoS,
 // leave it in place and continue with the other slots. Sample the whole range
 // of loads without enumerating combinations of interchangeable copies.
-function fits(store,base,inventory,heldSlots,validate,limit=5){
+function loadingOptions(store,base,inventory,heldSlots){
   const {scheme,profile}=base;
   const held=new Map(heldSlots?.filter(Boolean).map(s=>[s.id,s.keep]));
-  const nodes=new Set(profile.routePaths.flatMap(p=>p.nodes));
-  const pt=profile.mapPreview?.nodes?.some(n=>nodes.has(n.id)&&n.enemies?.some(e=>isPT(e.apiId)));
+  const nodes=new Set(profile?.routePaths?.flatMap(p=>p.nodes));
+  const pt=profile?.mapPreview?.nodes?.some(n=>nodes.has(n.id)&&n.enemies?.some(e=>isPT(e.apiId)));
   const used=new Set(scheme.ships.flatMap(s=>s.slots.concat(s.ex)));
   const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
   const type=id=>Number(master(id)?.api_type?.[2]);
@@ -57,7 +63,7 @@ function fits(store,base,inventory,heldSlots,validate,limit=5){
   const cargo=inventory.filter(i=>!used.has(i.id)&&[24,30].includes(category(i)))
     .sort((a,b)=>itemTP[category(b)]-itemTP[category(a)]||priority(a)-priority(b)||
       Number(!!a.sourceShipId)-Number(!!b.sourceShipId)||a.id-b.id);
-  if(!cargo.length)return [];
+  if(!cargo.length)return {positions:[],used};
   const positions=[];
   for(const [index,ship] of scheme.ships.entries()){
     const guns=ship.slots.filter(id=>[1,2,3].includes(type(id)));
@@ -75,6 +81,11 @@ function fits(store,base,inventory,heldSlots,validate,limit=5){
       if(options.length)positions.push({index,slot,options,old,cost:id<=0||old?0:guns.includes(id)?2:1});
     }
   }
+  return {positions,used};
+}
+function fits(store,base,inventory,heldSlots,validate,limit=5){
+  const {scheme}=base;
+  const {positions,used}=loadingOptions(store,base,inventory,heldSlots);
   const chain=[];
   let current=scheme;
   for(let attempts=0;attempts<14&&positions.length;attempts++){
@@ -99,4 +110,76 @@ function fits(store,base,inventory,heldSlots,validate,limit=5){
   if(chain.length<=limit)return chain;
   return Array.from({length:limit},(_,i)=>chain[Math.round(i*(chain.length-1)/(limit-1))]);
 }
-module.exports={applies,alternate,fits};
+
+// Use the largest useful S load in the same field. Keeping the divisor
+// common rewards extra cargo, while the other two terms retain 40% and 20%.
+function selectTransport(fields){
+  const reference=Math.max(...fields.flat().map(row=>row.questPlan.progress.usefulTP));
+  return fields.map(rows=>{
+    for(const row of rows)row.questPlan.progress.tpReference=reference;
+    return rows.slice().sort((a,b)=>progress.rankRates(a.questPlan,b.questPlan))[0];
+  });
+}
+function alternatives(store,base,inventory,holds=[]){
+  const {positions}=loadingOptions(store,base,inventory,holds);
+  return positions.map(({index,slot,options:[item],old})=>{
+    const ships=base.scheme.ships.slice(),ship=ships[index],slots=ship.slots.slice();
+    slots[slot]=item.id;
+    ships[index]={...ship,slots};
+    return {scheme:{...base.scheme,ships},gain:itemTP[category(item)]-old};
+  }).sort((a,b)=>b.gain-a.gain);
+}
+
+// Work only on a verified combat finalist. Try a single replacement, then
+// rebuild available copies for the second pass. All trials use its seeds.
+function* reviewTransport({store,base,option,inventory,heldSlots,makeTrial},fields){
+  const plan=base.questPlan,basis=routeBasis(base,option,plan.destination);
+  if(!basis||basis.paths.length!==1||!plan.progress||plan.proposal)return base;
+  const batches=plan.samples/64;
+  if(!Number.isInteger(batches)||batches<16||batches>64)return base;
+  const remaining=require('../../domain/routes/map_gauge').remainingTransport(store,base.route.area,base.route.phase);
+  if(remaining===0)return base;
+  function cargo(row,p){
+    const tp=capacity(store,row.scheme),mean=expectedTP(tp,p.winRate,p.progress.a,p.arrivalRate,remaining);
+    return mean==null?null:{...p,progress:{...p.progress,mode:'transport',tp,expectedTP:mean,usefulTP:Math.min(tp,remaining??Infinity)}};
+  }
+  const baseline=cargo(base,plan);
+  if(!baseline)return base;
+  const seeds=victorySeeds(batches),args={area:base.route.area};
+  let best={...base,questPlan:baseline};
+  const field=[best];
+  fields.set(base.routeKey,field);
+  for(let pass=0;pass<2;pass++){
+    if(remaining!=null&&Math.floor(best.questPlan.progress.tp*7/10)>=remaining)break;
+    const trials=[];
+    for(const {scheme} of alternatives(store,best,inventory,heldSlots)){
+      const row=makeTrial(scheme);
+      if(!row||!preservesCore(base,row,option)||JSON.stringify(routeBasis(row,option,plan.destination))!==JSON.stringify(basis))continue;
+      trials.push(row);
+      if(trials.length>=10)break;
+    }
+    if(!trials.length)break;
+    const results=yield {kind:'assessment',grouped:true,args,items:trials.map(row=>({kind:'assessment',args,items:seeds,
+      input:{option,samples:64,timeBudgetMs:1200,report:{valid:true,scheme:row.scheme,route:row.route,
+        metrics:{airPower:row.route.airControl?.fleetAirPower}}}}))};
+    const prior=best;
+    for(const [i,row] of trials.entries()){
+      const series=results[i];
+      if(series?.length!==batches||series.some(r=>r?.status!=='estimated'||r.refinementTimedOut))continue;
+      const values=series.map(r=>sampleOutcome(r.diagnostics,basis,plan));
+      if(values.some(r=>!r))continue;
+      const stats=progress.extend({},values,'transport');
+      if(!stats)continue;
+      const wins=values.reduce((sum,r)=>sum+r.wins,0),arrivals=stats.arrivals;
+      const winRate=wins/plan.samples,arrivalRate=arrivals/plan.samples;
+      const {encounterRisk,comparisons,...original}=plan;
+      const value=cargo(row,{...original,name:'transport',winRate,arrivalRate,progress:progress.rates({progress:stats}),
+        ...(basis.probability===1?{wins,arrivals}:{})});
+      if(value)field.push({...row,questPlan:{...value,comparisons:[...(comparisons||[]),{...value,ships:row.scheme.ships}]}});
+    }
+    [best]=selectTransport([field]);
+    if(prior===best)break;
+  }
+  return best;
+}
+module.exports={applies,alternate,fits,capacity,expectedTP,alternatives,reviewTransport,selectTransport};
