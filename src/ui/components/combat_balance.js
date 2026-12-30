@@ -78,10 +78,12 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
   const cost=summary&&costGrade(summary.cost);
   const target=assessment?.diagnostics?.target;
   const score=assessment?.sortieScore;
-  const cargo=Number.isFinite(score?.amount);
+  const cargo=Number.isFinite(score?.amount),kill=score?.mode==='kill';
+  const baseline=kill?summary?.flagshipSunk:summary?.bossS;
   const outcome=cargo?score.amount.toFixed(score.mode==='saury'?2:1):score?.mode==='mixed'?
     percentage(score.outcome):score?.mode!=='arrival'&&summary&&target?
-    (summary.reached?percentage(summary.bossS):t('combat.targetNotReached')):null;
+    (summary.reached?percentage(baseline):t('combat.targetNotReached')):null;
+  const supported=kill?summary?.supportedFlagshipSunk:score?.mode==='balanced'||!score?summary?.supportedBossS:null;
   const taskA=showTaskA&&!assessment?.diagnostics?.branchUncertain&&!assessment?.diagnostics?.branches?.length?
     rate(target?.aOrBetter,sampleCount):null;
   const percent=value=>Number.isFinite(value)&&value>=0?`${(value*100).toFixed(1)}%`:'—';
@@ -106,7 +108,10 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
           h('span',{className:'paa-balance-samples'},t('combat.sampleCount',{count:shownSamples})):null):null,
       summaryRow(t('combat.arrival'),summary&&percentage(summary.arrival),rateTone(summary?.arrival)),
       summaryRow(cargo?t(score.mode==='saury'?'combat.fish':'combat.tp'):
-        t('combat.targetS')+(summary?.reached&&target?.includeNight?t('（含夜战）'):''),outcome,rateTone(score?.outcome??summary?.bossS)),
+        t(kill?'combat.targetKill':'combat.targetS')+(summary?.reached&&target?.includeNight?t('（含夜战）'):''),outcome,rateTone(cargo||score?.mode==='mixed'?score.outcome:baseline)),
+      ...(supported!=null?[summaryRow([
+        h('span',{key:'branch',className:'paa-balance-branch','aria-hidden':true},'└\t'),
+        t('combat.supportedS')],percentage(supported),rateTone(supported))]:[]),
       summaryRow(t('combat.resourceCost'),cost?.label,cost?.tone),
       summaryRow(t('combat.taskA'),taskA),
       journeys?.terminalExit?summaryRow(t('combat.escortArrival',{node:journeys.terminalExit}),rate(journeys.escortArrivals,sampleCount)):null,

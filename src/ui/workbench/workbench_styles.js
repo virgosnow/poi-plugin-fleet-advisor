@@ -463,6 +463,7 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-balance-summary{display:grid;gap:var(--paa-result-gap);margin-bottom:10px}
 .paa-balance-summary-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;gap:12px;min-width:0;padding-inline:var(--paa-result-inset)}
 .paa-balance-summary-row strong{text-align:right;white-space:nowrap}
+.paa-balance-branch{white-space:pre;tab-size:1.5em;color:var(--paa-muted)}
 .paa-balance-summary-row [data-tone=good]{color:var(--paa-good)}
 .paa-balance-summary-row [data-tone=accent]{color:var(--paa-accent)}
 .paa-balance-summary-row [data-tone=neutral]{color:color-mix(in srgb,var(--paa-muted) 65%,var(--paa-text))}

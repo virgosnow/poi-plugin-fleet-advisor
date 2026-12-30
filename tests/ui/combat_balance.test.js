@@ -4,6 +4,31 @@ const render=require('../../src/ui/components/combat_balance');
 const {compare}=require('../../src/domain/combat/combat_balance');
 const h=(type,props,...children)=>({type,props:props||{},children:children.flat()});
 const text=node=>node==null?'':typeof node==='object'?(node.children||[]).map(text).join(''):String(node);
+test('paired Boss S follows the original row, with independent colors in all languages',()=>{
+  const i18n=require('../../src/shared/i18n'),original=i18n.getLocale();
+  const target={visits:20,sVictories:2,supportedSVictories:15,includeNight:true};
+  const view=(mode='balanced')=>render.renderDetails(h,{sortieScore:{mode,outcome:.75},
+    diagnostics:{journeys:{samples:32},target}}).children[0].children.filter(r=>r?.props.className==='paa-balance-summary-row');
+  try{
+    for(const [locale,label] of [['zh-CN','追加决战支援'],['ja-JP','決戦支援を追加'],['zh-TW','追加決戰支援']]){
+      i18n.setLocale(locale);
+      Object.assign(target,{flagshipSunk:12,supportedFlagshipSunk:17});
+      const kill=view('kill');
+      assert.equal(kill.length,4);
+      assert.match(text(kill[1]),/(旗舰击沉率|旗艦撃沈率|旗艦擊沉率).*60\.0%$/);
+      assert.equal(text(kill[2]),'└\t'+label+'85.0%');
+      const rows=view();
+      assert.equal(rows.length,4);assert.equal(text(rows[2]),'└\t'+label+'75.0%');
+      assert.equal(rows[2].children[0].children[0].props['aria-hidden'],true);
+      assert.equal(rows[1].children[1].props['data-tone'],'bad');
+      assert.equal(rows[2].children[1].props['data-tone'],'accent');
+    }
+    target.supportedSVictories=0;assert.match(text(view()[2]),/0\.0%$/);
+    target.sVictories=14;target.supportedSVictories=18;
+    assert.equal(view().length,4);assert.match(text(view()[1]),/70\.0%$/);assert.match(text(view()[2]),/90\.0%$/);
+    delete target.supportedSVictories;assert.equal(view().length,3);
+  }finally{i18n.setLocale(original);}
+});
 test('ready route uses a red blue comparison with the requested label',()=>{
   const v=render(h,{status:'ready',balance:compare(2,1),reasons:['对潜已计入']});
   assert.equal(v.props['data-tier'],'明显优势');assert.equal(v.props['data-tooltip'],undefined);
