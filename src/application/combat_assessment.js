@@ -1,5 +1,7 @@
 'use strict';
 const landBaseRecommendation=require('../recommendation/land_base');
+const {scoringMode}=require('../domain/combat/sortie_goal');
+const {rateForecast}=require('../domain/combat/sortie_score');
 const {calculationContext,calculationTable}=require('../shared/calculation_cache');
 // The assessment follows the inspected draft and its selected, feasible paths;
 // it never uses map-overview paths as proof of reachability. Cache only for an
@@ -16,7 +18,7 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
       return {status:'pending',reasons:['正在核对当前编成与路线']};
     let cache=inspections.get(report);
     if(!cache){cache=new Map();inspections.set(report,cache);}
-    const key=bypassCache?null:JSON.stringify([option.key||null,option.phase||null,plans.optionPaths(option),option.adaptivePlan?.playerChoices,landBases||null,cacheVersion||null,samples||null,adaptive,conditionalTarget,recordBVictory,seed]);
+    const key=bypassCache?null:JSON.stringify([option.key||null,option.phase||null,option.arrivalMode,option.questRank,option.tpReference,option.resourceGoal?.kind,option.training,option.saury,plans.optionPaths(option),option.adaptivePlan?.playerChoices,landBases||null,cacheVersion||null,samples||null,adaptive,conditionalTarget,recordBVictory,seed]);
     const prior=bypassCache||checkpoints?null:cache.get(key);
     if(prior&&prior.info===store.info&&prior.master===store.const)return prior.value;
     let value;
@@ -44,8 +46,20 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
           }
           const baseCheck=landBases?.some(base=>base.targets?.some(Boolean))?
             landBaseRecommendation.validatePlan(store,{area:report.route.area,bases:landBases,scheme:report.scheme}):null;
+          const destination=paths[0].at(-1);
+          let objective;
+          if(!conditionalTarget&&destination){
+            const mode=scoringMode(report.route,option,destination);
+            const probability=plans.optionPlanning?.(report.route,option)?.chance?.probability;
+            objective={mode,endpoint:true,probability:Number.isFinite(probability)?Math.min(1,Math.max(0,probability)):probability};
+          }
           value=baseCheck&&!baseCheck.valid?{status:'unknown',reasons:baseCheck.issues}:
-            evaluate(store,report.scheme,selected,{route:report.route,airPower:report.metrics?.airPower,landBases,seed,samples,adaptive,checkpoints,timeBudgetMs,recordBVictory});
+            evaluate(store,report.scheme,selected,{route:report.route,objective,airPower:report.metrics?.airPower,landBases,seed,samples,adaptive,checkpoints,timeBudgetMs,recordBVictory,
+              recordNodeVictories:!!option.saury});
+          if(objective){
+            const rate=r=>rateForecast(store,report,option,r,objective.probability);
+            value=Array.isArray(value)?value.map(rate):rate(value);
+          }
         }
       }
     }catch(error){value={status:'unknown',reasons:['战力资料暂无法计算']};}

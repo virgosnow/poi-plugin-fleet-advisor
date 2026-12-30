@@ -280,8 +280,8 @@ function combineBranches(readings){
   const summary=weighted.map(({weight,probability,result})=>({path:result.path,weight,probability,
     balance:result.balance,journeys:result.diagnostics.journeys,target:result.diagnostics.target,
     ...(result.diagnostics.cost?{cost:result.diagnostics.cost}:{}),
-    nodes:(result.diagnostics.nodes||[]).map(({id,kind,visits,severe,sVictories,zeroSunk,hitSources})=>({id,kind,visits,severe,...(hitSources?{hitSources}:{}),
-      ...(zeroSunk!=null?{sVictories,zeroSunk}:{})})),
+    nodes:(result.diagnostics.nodes||[]).map(({id,kind,visits,severe,sVictories,aOrBetter,zeroSunk,hitSources})=>({id,kind,visits,severe,...(hitSources?{hitSources}:{}),
+      ...(zeroSunk!=null?{sVictories,zeroSunk}:sVictories!=null?{sVictories,aOrBetter}:{})})),
     formations:(result.diagnostics.nodes||[]).filter(node=>node.ownFormation)
       .map(({id,ownFormation,smoke})=>({id,ownFormation,...(smoke?{smoke}:{})}))}));
   return {...conservative,balance,uncertain,...(weighted.some(row=>row.result.refinementTimedOut)?{refinementTimedOut:true}:{}),
@@ -356,7 +356,7 @@ function evaluateRoute(store,scheme,profile,options={},series){
   if(series)series.planned=planned;
   return forecast(planned);
 }
-function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,recordBVictory=false,timeBudgetMs,_singleBranch=false}={},series,planned){
+function evaluateScenarios(store,scheme,profile,{route,objective,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,recordBVictory=false,timeBudgetMs,_singleBranch=false}={},series,planned){
   if(!scheme?.ships?.length||scheme.ships.length>6)return unknown('舰队资料不足');
   if(!profile||profile.referenceOnly||!profile.selectedPathsVerified)return unknown('所选路线尚未核对');
   if(!Number.isInteger(samples)||samples<LIMITS.samples||samples>EXTENDED||samples%2)return unknown('参考场景数量无效');
@@ -366,7 +366,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
       const rows=[];
       for(let i=0;i<profile.routePaths.length;i++){
         const result=evaluateScenarios(store,scheme,{...profile,routePaths:[profile.routePaths[i]]},
-          {route,airPower,landBases,now,seed,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,timeBudgetMs,_singleBranch:true},series,planned);
+          {route,objective,airPower,landBases,now,seed,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,timeBudgetMs,_singleBranch:true},series,planned);
         if(result.status!=='estimated')return result;
         rows.push({probability:chances[i],result});
       }
@@ -747,7 +747,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
   // An air-raid node offers no opportunity to damage the enemy fleet. It
   // affects subsequent HP and retreat but is not a failed friendly attack.
   const attackableSteps=prepared.filter(step=>step.prep.kind!=='aerialRaid').length;
-  if(!attackableSteps)return {...unknown('所选路线只有空袭，缺少可比较的交战节点',threats,'airRaidOnly'),
+  if(!attackableSteps&&!objective?.endpoint)return {...unknown('所选路线只有空袭，缺少可比较的交战节点',threats,'airRaidOnly'),
     path:chosen.path.nodes,samples,diagnostics:{nodes:prepared.map(step=>({id:step.id,kind:step.prep.kind,...formationReading(step)}))}};
   if(planned?.node){
     const attempt=prepared.find(step=>step.id===planned.node&&['battle','asw'].includes(step.prep.kind));
@@ -788,7 +788,7 @@ function evaluateScenarios(store,scheme,profile,{route,airPower,landBases,now=()
     collectHitSources,supplyAt,path:chosen.path.nodes,terminalExit:transportExit(map,chosen.path.nodes),branchUncertain:!_singleBranch&&candidates.length>1,
     costs:repairTable(fleet,id=>ownedShipMaster(store,store.info.ships[id])?.api_fuel_max),
     refineNodeThreats:evidence.paths.length===1&&series?.includeThreats!==false,supplyEstimates:supplyTracker.estimates,threats,warnings,
-    samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,now,timeMs};
+    objective,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,now,timeMs};
   series?.runs.set(branch,context);
   return simulatePrepared(context,seed,start);
 }
@@ -823,7 +823,7 @@ function bVictoryReference(before,ownHp,foes,enemyHp){
   return dealt>0&&dealt>taken*2.5;
 }
 function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyAt,path,terminalExit,branchUncertain,refineNodeThreats,supplyEstimates,threats,warnings:initialWarnings,
-  samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,reviewAsw,now,timeMs},seed,start){
+  objective,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,reviewAsw,now,timeMs},seed,start){
   const warnings=new Set(initialWarnings);
   const prepared=steps.map(step=>({...step,observed:{visits:0,sVictories:0,severe:0,loss:0,enemyLoss:0,damage:step.enemies.map(()=>0)}}));
   if(reviewAsw)for(const step of prepared)if(step.prep.kind==='asw'&&!step.target)step.observed.zeroSunk=0;
@@ -832,7 +832,7 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
     step.outcomes=step.shared.get(seed);
   }
   const destination=path.at(-1);
-  const targetBattle=prepared.find(step=>step.target&&step.id===destination);
+  const targetBattle=prepared.find(step=>(step.target||objective?.endpoint)&&step.id===destination);
   const targetResults=targetBattle?{id:destination,visits:0,sVictories:0,flagshipSunk:0,severe:0,flagshipDamage:0,fleetDamage:0,includeNight:targetBattle.prep.includeNight||targetBattle.prep.kind==='nightBattle'}:null;
   // Standard enemy fleets of 1–6 ships require 1, 1, 2, 2, 3, 4 sinkings
   // respectively and no friendly sinking for at least an A victory.
@@ -920,7 +920,13 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
       if(countVictory){
         if(!Array.isArray(result.enemyHp)||result.enemyHp.length!==activePrep.foes.length||
           result.enemyHp.some(value=>!Number.isFinite(value)||value<0))return unknown(`${step.id} 点最终战果资料不足`,threats);
-        targetCleared=result.enemyHp.every(value=>value===0)&&hp.every(value=>value>0);
+        targetCleared=activePrep.kind==='aerialRaid'?hp.every((v,i)=>v===before[i]):
+          result.enemyHp.every(value=>value===0)&&hp.every(value=>value>0);
+        if(recordNodeVictories){
+          const needed=[null,1,1,2,2,3,4][result.enemyHp.length];
+          if(needed&&hp.every(v=>v>0)&&result.enemyHp.filter(v=>v===0).length>=needed)
+            step.observed.aOrBetter=(step.observed.aOrBetter||0)+1;
+        }
         step.observed.sVictories+=Number(targetCleared);
         if(step.observed.zeroSunk!=null&&!result.enemyHp.includes(0))step.observed.zeroSunk++;
       }
@@ -929,10 +935,7 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
         // A final-node S victory is determined after the complete battle,
         // including night combat. Heavy damage afterwards is repair cost,
         // not an en-route retreat or an automatic failure of this victory.
-        // Use both flagship damage and fleet-wide damage. Destroying escorts
-        // cannot conceal an untouched boss; near-clears still differ from a
-        // fleet that cannot hurt the target. Exact S results are kept apart
-        // rather than converting finite samples into a guarantee of victory.
+        // Keep damage for diagnostics and non-objective reference battles.
         const flagship=1-result.enemyHp[0]/activePrep.foes[0].hp;
         targetProgress=hp.every(value=>value>0)?Math.max(0,Math.min(1,.7*flagship+.3*result.enemyLost)):0;
         targetResults.visits++;targetResults.sVictories+=Number(targetCleared);
@@ -943,8 +946,16 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
           course.visits++;course.wins+=Number(targetCleared);
         }
         const needed=[null,1,1,2,2,3,4][activePrep.foes.length];
-        const aOrBetter=needed&&hp.every(value=>value>0)&&result.enemyHp.filter(value=>value===0).length>=needed;
+        const aOrBetter=needed&&(targetCleared||hp.every(value=>value>0)&&result.enemyHp.filter(value=>value===0).length>=needed);
         if(aOrBetter)targetResults.aOrBetter++;
+        if(objective){
+          const mode=objective.mode;
+          if(mode==='arrival')targetProgress=1;
+          else if(mode==='transport'||mode==='saury'){
+            // Keep the reference exchange when this enemy has no A model.
+            if(needed)targetProgress=Number(aOrBetter);
+          }else targetProgress=Number(targetCleared);
+        }
         if(recordBVictory){
           const won=bVictoryReference(before,hp,activePrep.foes,result.enemyHp);
           if(won===null)return unknown(`${step.id} 点 B 胜参考资料不足`,threats);
@@ -1003,7 +1014,7 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
       if(remaining&&!recordSupply(remaining,nights,specialAmmoCost,cost))cost=null;
     }
     completed+=Number(finished);stoppedBeforeTarget+=Number(!finished);
-    const progress=finished?(targetBattle?targetProgress:1):0;
+    const progress=finished?(targetBattle?targetProgress:1)*(objective?.probability??1):0;
     objectiveProgress+=progress;squaredProgress+=progress*progress;
     const batch=batches[sample%2];batch.progress+=progress;batch.count++;
     ran++;
@@ -1022,9 +1033,8 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
   // These bounded sample frequencies remain model references, not real odds.
   // HP attrition already changes attacks, target selection and retreat in
   // these same scenarios. Do not penalize it a second time in the outcome
-  // comparison. A combat target uses final flagship/fleet damage; a passive
-  // target uses safe arrival. S victories and repair costs stay explicit in
-  // diagnostics instead of being confused with en-route retreat.
+  // comparison. The simulator tests stability of the sampled event.
+  // The application combines these counts with the cost and objective.
   const ownImpact=objectiveProgress/ran;
   if(targetResults){
     targetResults.flagshipDamage=targetResults.visits?targetResults.flagshipDamage/targetResults.visits:null;
@@ -1070,7 +1080,7 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
     ...(step.prep.formationCompared?{formation:step.prep.ownFormation}:{}),supplyBefore:{...step.supplyBefore},
     visits:step.observed.visits,severe:step.observed.severe,...(step.observed.hitSources?{hitSources:step.observed.hitSources}:{}),
     ...(step.observed.zeroSunk!=null?{sVictories:step.observed.sVictories,zeroSunk:step.observed.zeroSunk}:
-      recordNodeVictories&&step.prep.kind!=='aerialRaid'?{sVictories:step.observed.sVictories}:{}),
+      recordNodeVictories&&step.prep.kind!=='aerialRaid'?{sVictories:step.observed.sVictories,aOrBetter:step.observed.aOrBetter||0}:{}),
     ownHpLoss:step.observed.visits?step.observed.loss/step.observed.visits:null,
     enemyHpLoss:step.prep.kind==='aerialRaid'||!step.observed.visits?null:
       step.observed.enemyLoss/step.observed.visits}))};

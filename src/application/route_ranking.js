@@ -15,6 +15,9 @@ const combatScore=option=>{
   return balance;
 };
 const compareCombat=(a,b)=>{
+  const score=o=>!routeBlocked(o)&&(o.combat?.sortieScore||o.row?.sortieScore);
+  const x=score(a),y=score(b);
+  if(x&&y)return y.value-x.value;
   const left=combatScore(a),right=combatScore(b);
   if(!left||!right)return Number(!!right)-Number(!!left);
   return right.rank-left.rank||right.ratio-left.ratio;
@@ -44,12 +47,16 @@ function rankRoutes(options){
     objectives.get(key).push({option,index,...score});
   });
   for(const rows of objectives.values()){
-    const ranked=rows.slice().sort(progress.rankRates);
+    // Once every sibling has a comparable forecast, use the exact readings
+    // shown in the picker. A supported pair has its own separate review.
+    const comparable=rows.every(r=>Number.isFinite(r.option.combat?.sortieScore?.value)&&
+      r.option.combat.supportScore==null&&!r.option.combat.refinementTimedOut);
+    const ranked=rows.slice().sort((a,b)=>(comparable?compareCombat(a.option,b.option):0)||progress.rankRates(a,b));
     rows.forEach(({index},i)=>{options[index]=ranked[i].option;});
   }
   // Only move a reviewed farming winner ahead of a sibling for the same
   // objective. Keep other targets, explicit quest ranks and blocked rows put.
-  const preferred=options.findIndex(o=>o.row?.farmingPreferred&&!scores.get(o)&&combatScore(o));
+  const preferred=options.findIndex(o=>o.row?.farmingPreferred&&!o.row.sortieScore&&!o.combat?.sortieScore&&!scores.get(o)&&combatScore(o));
   if(preferred>0){
     const winner=options[preferred];
     const first=options.findIndex(o=>o.routeTarget===winner.routeTarget&&o.questKind===winner.questKind&&
@@ -118,6 +125,8 @@ function routeChoices(result,{catalog,area,phase,quests,routeOnly=false,context}
       const destination=option.adaptivePlan?.paths?.[0]?.at(-1)||option.nodes?.at(-1);
       const goal=require('../recommendation/boss_victory').objective(quests,area,option.phase||phase,destination);
       option.questObjectiveKey=goal?.objectiveKey??null;
+      if(goal?.code)option.questRank=goal.rank;
+      else if(choice.row.questPlan?.rank==='arrival')option.questRank='arrival';
     }
     return option;
   });

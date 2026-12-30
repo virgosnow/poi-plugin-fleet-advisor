@@ -106,8 +106,9 @@ function probabilities(route,option,combat,paths){
       d.branches&&(!close(p,row.probability)||!close(p/total,row.weight)))return null;
     const scale=p/samples,visits=journeys.completed;
     arrival+=scale*visits;
+    const raid=row.nodes?.some(node=>node.id===path.at(-1)&&node.kind==='aerialRaid');
     if(!target||target.id!==path.at(-1)||target.visits!==visits||!count(target.sVictories,visits)||
-      !count(target.flagshipSunk,visits)||target.flagshipSunk<target.sVictories)complete=false;
+      !count(target.flagshipSunk,visits)||!raid&&target.flagshipSunk<target.sVictories)complete=false;
     else{
       sVictory+=scale*target.sVictories;flagship+=scale*target.flagshipSunk;
       // Combined fleets have no A threshold in the simulator.
