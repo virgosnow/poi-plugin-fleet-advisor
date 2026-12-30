@@ -33,7 +33,12 @@ function createSession(){
         break;
       }
       const value=result.status==='estimated'&&result.diagnostics?.journeys?.samples===samples&&read(result.diagnostics);
-      if(value)return entry[samples]=value;
+      if(value){
+        const option={questRank:'S',nodes:result.path};
+        const score=require('../domain/combat/sortie_score').scoreForecast(store,{scheme,route},option,
+          result.diagnostics,route.probability);
+        return entry[samples]=score?{...value,score:score.value}:value;
+      }
       break;
     }
     note('unavailable');
@@ -69,7 +74,7 @@ function review(rows,session,measure,choose,referenceRow,unverified=referenceRow
   return choose(valid)?.[0]||fallback();
 }
 function compareQuality(a,b){
-  return quality(b.combat)-quality(a.combat)||b.rawRank-a.rawRank;
+  return b.combat.score-a.combat.score||quality(b.combat)-quality(a.combat)||b.rawRank-a.rawRank;
 }
 function quality(c){
   return (c.carrier??c.clear)+c.transport+c.completed/c.samples-c.severe;
@@ -82,4 +87,9 @@ function comparable(readings){
     (c.carrier??c.clear)>=(b.carrier??b.clear)-tolerance&&c.transport>=b.transport-tolerance&&
     c.completed/c.samples>=b.completed/b.samples-tolerance&&c.severe<=b.severe+tolerance);
 }
-module.exports={createSession,review,comparable,SCREEN,COMPARISON};
+function ranked(readings){
+  if(!readings.length||!readings.every(r=>Number.isFinite(r.combat?.score)&&r.combat.samples===readings[0].combat.samples))return null;
+  const tier=Math.max(...readings.map(r=>r.airTier));
+  return readings.filter(r=>r.airTier===tier).sort(compareQuality);
+}
+module.exports={createSession,review,comparable,ranked,SCREEN,COMPARISON};

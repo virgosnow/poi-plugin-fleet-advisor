@@ -1767,6 +1767,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     }
   }
   const finalRoutes=new Map(selected.map(({option})=>[option.key,option]));
+  const review=require('./sortie_review').createReview(store,args.landBases);
   function* selectRoute({option,possible,viable}){
     const reconnaissance=option.resourceGoal?.kind==='reconNail';
     // Compare a bounded set of finalists with the same combat reference
@@ -1822,14 +1823,6 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         if(screens.length>=6)break;
       }
       reconWinner=resourceRoutes.chooseReconFleet(store,[...screens,...upgrades,...eligible],currentFleet,option,args.landBases,preferS);
-    }else if(option.resourceGoal){
-      const finalists=viable.filter(executable).slice(0,6),samples=finalists.map(row=>({row,risk:resourceRoutes.retreatReference(store,row.scheme,row.route,
-        profileForRoute(area,row.route,routeProfilePaths(row.route,option)),args.landBases)}));
-      if(samples.length>1&&samples.every(row=>Number.isFinite(row.risk))){
-        const rank=new Map(samples.map(({row,risk})=>[row,pathRank(row,option)-risk*1e8]));
-        samples.sort((a,b)=>rank.get(b.row)-rank.get(a.row));
-        const selected=new Set(finalists);viable.splice(0,viable.length,...samples.map(row=>row.row),...viable.filter(row=>!selected.has(row)));
-      }
     }
     if(transportFarming.applies(option)){
       // Compare distinct hull groups: six nearly identical loadouts should
@@ -1916,7 +1909,10 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       return variants;
     },executable,args.landBases,{hullLimit:taskRank==='S'?16:taskRank==='A'?4:1,planBases:true,
       goal:bossVictory.objective(quests,area,option.phase||phase,option.nodes.at(-1)),onProgress}));
-    const item=combatWinner?.row||reconWinner||fishing?.winner||ordinary,chance=item?strictChance(item,option):null;
+    const compare=!reconWinner&&!fishing&&!transportFarming.applies(option)&&!dualTarget.applies(option)&&
+      !option.adaptivePlan&&(target!=='boss'||option.saury);
+    const selectedFit=compare&&review.choose(viable.filter(executable),option,row=>pathScores(row,option));
+    const item=combatWinner?.row||reconWinner||fishing?.winner||selectedFit||ordinary,chance=item?strictChance(item,option):null;
     if(item&&(!adaptiveTask||option.adaptivePlan||yamatoQuest)&&target==='boss'&&airGoal!=='supremacy'&&!option.resource&&!option.resourceGoal&&
       !option.training&&!sauryFarming.applies(option)&&!transportFarming.applies(option)&&!dualTarget.applies(option)){
       const paths=routePlans.fleetPaths(item.route,option),destination=paths[0]?.at(-1);
@@ -2534,6 +2530,13 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       const i=ordered.findIndex(r=>r.scheme===best.row.scheme);
       ordered.unshift({...ordered.splice(i,1)[0],farmingPreferred:true});
     }
+  }
+  if(ordered.length&&ordered.every(r=>!r.questPlan)&&(target!=='boss'||!ordinaryCombatRoute(finalRoutes.get(ordered[0].routeKey)))){
+    for(const row of ordered){
+      const score=review.measure(row,finalRoutes.get(row.routeKey));
+      if(score)row.sortieScore=score;
+    }
+    if(ordered.every(r=>r.sortieScore))ordered.sort((a,b)=>b.sortieScore.value-a.sortieScore.value);
   }
   const recommendations=ordered.map((row,i)=>({...row,rank:i+1}));
   const confirmedCount=recommendations.filter(item=>item.scores.airGoalTier===3).length;

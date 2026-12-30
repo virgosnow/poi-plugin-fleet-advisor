@@ -174,13 +174,13 @@ function chooseReconFleet(store,eligible,baseline,option,landBases,preferS=false
       !Number.isInteger(journeys.completed)||target.visits!==journeys.completed)return null;
     const grade=display.status==='estimated'&&!display.uncertain?display.balance.rank:full.balance.rank;
     const recon=reconnaissanceScore(store,row.scheme),expected=reconNailExpectation(recon);
-    return {row,grade,completed:journeys.completed,wins:target.sVictories,bWins:target.bOrBetter,
+    return {row,score:full.sortieScore?.value,grade,completed:journeys.completed,wins:target.sVictories,bWins:target.bOrBetter,
       recon,expected,yield:expected*target.bOrBetter/journeys.samples};
   }).filter(Boolean);
   // Incomplete samples cannot safely displace a valid baseline. Expected
   // reward already includes retreat and the sampled B-or-better result.
   if(readings.length!==finalists.length)return hasBaseline?baseline:routed[0];
-  readings.sort((a,b)=>(preferS?b.wins-a.wins:0)||b.yield-a.yield||b.bWins-a.bWins||
+  readings.sort((a,b)=>b.score-a.score||(preferS?b.wins-a.wins:0)||b.yield-a.yield||b.bWins-a.bWins||
     b.grade-a.grade||b.completed-a.completed||b.recon-a.recon||
     (b.row.scores?.strengthProxy??0)-(a.row.scores?.strengthProxy??0)||Number(b.row===baseline)-Number(a.row===baseline));
   return readings[0]?.row||routed[0];

@@ -46,6 +46,6 @@ function combatReference(store,scheme,route,profile,landBases,session=farming.cr
   });
 }
 function choose(readings){
-  return farming.comparable(readings)?.sort((a,b)=>a.cost-b.cost||b.rawRank-a.rawRank)??null;
+  return farming.ranked(readings)??farming.comparable(readings)?.sort((a,b)=>a.cost-b.cost||b.rawRank-a.rawRank)??null;
 }
 module.exports={applies,templates,cost,combatReference,choose};

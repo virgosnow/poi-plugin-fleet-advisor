@@ -131,7 +131,7 @@ function combatReference(store,scheme,route,profile,landBases,session=farming.cr
 function choose(readings){
   // 2-2 B measures transports sunk and the chance to clear both in one visit.
   const value=r=>r.rank+r.combat.transport*200000+r.combat.clear*300000-r.combat.severe*60000;
-  return farming.comparable(readings)?.sort((a,b)=>value(b)-value(a)||b.rawRank-a.rawRank);
+  return farming.ranked(readings)??farming.comparable(readings)?.sort((a,b)=>value(b)-value(a)||b.rawRank-a.rawRank);
 }
 function preservesCombat(before,after){
   return !!before&&!!after&&before.visits===after.visits&&before.seen===after.seen&&

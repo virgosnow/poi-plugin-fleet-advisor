@@ -859,7 +859,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const scheme=W.scheme(ready.slots,fleet),row=option.row;
       // A manual lock can change the merged fit. Its forecast is still valid,
       // but the recommendation's victory rate belonged to the original fit.
-      return {...option,row:{...row,scheme,questPlan:JSON.stringify(scheme)===JSON.stringify(row.scheme)?row.questPlan:null}};
+      const same=JSON.stringify(scheme)===JSON.stringify(row.scheme);
+      return {...option,row:{...row,scheme,questPlan:same?row.questPlan:null,sortieScore:same?row.sortieScore:null}};
     };
     const isFishingRoute=key=>!!key&&routeOptions.some(option=>option.key===key&&option.saury);
     const routeVisible=key=>sauryUiEnabled||!isFishingRoute(key);

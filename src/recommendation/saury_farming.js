@@ -165,14 +165,14 @@ function compareNorthern(store,rows,option,scoresFor,landBases){
     const scores=scoresFor(row),gear=score(store,row.scheme),jet=scores.jetAviation;
     const steel=jet?(jet.steelPerSortie??(Number.isFinite(jet.steelPenalty)?jet.steelPenalty*10:null)):0;
     if(steel===null)continue;
-    // Ranking units, not a drop-rate formula: one point for each S per
-    // departure, a modest gear/diversity preference and full-trip supply cost.
-    const {bauxite,airReference}=require('./transport_farming').aircraftSortieCost(row.route,scores);
-    const utility=(g.sVictories+m.sVictories)/journeys.samples+.025*gear-.001*(cost.fuel+cost.ammo+steel+airReference);
+    const {bauxite}=require('./transport_farming').aircraftSortieCost(row.route,scores);
+    const utility=require('../domain/combat/sortie_score').scoreForecast(store,row,option,result.diagnostics,
+      require('../domain/routes/route_plans').optionPlanning(row.route,option).chance.probability)?.value;
+    if(!Number.isFinite(utility))continue;
     readings.push({row,utility,escort:escortType(row),gear,cost:{...cost,steel,bauxite},samples:journeys.samples,
       G:{visits:g.visits,s:g.sVictories},M:{visits:m.visits,s:m.sVictories}});
   }
-  readings.sort((a,b)=>b.utility-a.utility);
+  readings.sort((a,b)=>b.utility-a.utility||b.gear-a.gear);
   if(!readings.length)return null;
   const families=new Set(),comparison=[];
   for(const {row,utility,...reading} of readings){

@@ -83,8 +83,8 @@ test('one-click 3-3 compares both fitted escort families and ranks their G and M
     const tender=scheme.ships.some(row=>types[row.id-1]===16);
     const withSonar=scheme.ships.some(row=>row.slots.some(id=>state.info.equips[id]?.api_slotitem_id===14));
     if(withSonar)compared.add(tender?'AV':'CLT');
-    return {status:'estimated',diagnostics:{journeys:{samples:32},nodes:[
-      {id:'G',visits:32,sVictories:tender?30:10},{id:'M',visits:30,sVictories:tender?28:9}]}};
+    return {status:'estimated',diagnostics:{journeys:{samples:32,completed:30},nodes:[
+      {id:'G',visits:32,sVictories:tender?30:10,aOrBetter:31},{id:'M',visits:30,sVictories:tender?28:9,aOrBetter:29}]}};
   });
   const result=require('../../src/recommendation/normal').recommendNormalFleet(store,
     {fleet:1,area:'3-3',routeKey:'guide:3-3-01-saury'}).recommendations[0];
