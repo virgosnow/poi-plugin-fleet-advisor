@@ -75,6 +75,9 @@ test('few pilot wins retain a challenger; only like-for-like complete results ca
   assert.deepEqual(run([0,0,1,0].map(score)),[second,first]);
   assert.deepEqual(run([10,10,40,40].map(score)),[second]);
   assert.deepEqual(run([score(10),null,score(40),score(40)]),[first]);
+  const landing={examples:[['N']],mapPreview:{nodes:[{id:'N',enemies:[{name:'砲台小鬼'}]}]}};
+  for(const row of rows)row.profile=landing;
+  assert.deepEqual(run([10,10,40,40].map(score)),[second,first],'keep a different hull group until after ground fitting');
   const result=(winRate,arrivalRate,key='S')=>({questPlan:{winRate,arrivalRate,objectiveKey:key}});
   assert(betterResult(result(.1,.6),result(.04,.9)));
   assert(!betterResult(result(.8,.9,'A'),result(.1,.6)));

@@ -4,6 +4,7 @@ const progress=require('./boss_progress');
 const {isDeepStrictEqual}=require('node:util');
 const plans=require('../domain/routes/route_plans');
 const victory=require('./boss_victory');
+const {routeGroundTargets}=require('../domain/combat/installation_attack');
 const land=require('./land_base');
 
 // Share the journey search, never the probability of a particular fleet.
@@ -108,6 +109,16 @@ function* chooseMembers(store,group,viable,executable,args,goal,escortPilot){
     const combat=p=>p.arrivals/p.progress.samples+progress.conditional(p.progress.s??p.wins,p.arrivals);
     const strongest=scores.filter(p=>p.progress?.cost).sort((a,b)=>combat(b)-combat(a))[0];
     if(combat(strongest)>combat(best))selected.add(strongest.option);
+  }
+  // A pilot sees only one equipment layout per hull group. On landing
+  // routes a cruiser can provide both opening fire and a full ground kit
+  // only after final fitting. Retain one structurally different alternative.
+  const representative=option=>entries.find(e=>e.option===option)?.row;
+  const lead=representative(best.option);
+  if(lead?.profile&&routeGroundTargets(lead.profile).length){
+    const shape=row=>row.route.ships.map(h=>h.stype).sort((a,b)=>a-b).join(',');
+    const peer=scores.find(p=>p.option!==best.option&&shape(representative(p.option))!==shape(lead));
+    if(peer)selected.add(peer.option);
   }
   if(best.wins<4||(goal.code||pilots.some(p=>p.original))&&best.wins-next.wins<=4)
     selected.add(first===best.option?next.option:first);
