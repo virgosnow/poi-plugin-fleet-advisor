@@ -24,6 +24,29 @@ function profile(area,name){
   return {...map,referenceOnly:false,selectedPathsVerified:true,incomplete:false,truncated:false};
 }
 const assess=(f,p,options={})=>evaluateRoute(f.store,f.scheme,p,{route:{area:p.area},now:()=>0,...options});
+test('sortie steel includes launches on visited nodes and the final base debit once per sample',t=>{
+  const battle=require('../../../src/domain/combat/combat_battle');
+  const f=fixture({type:18,hp:50}),p=profile('1-1','雷巡流');
+  const {info,const:m}=f.store;
+  info.resources={steel:1000};
+  m.$ships[1].api_maxeq=[18,0];m.$shipTypes[18]={api_equip_type:{57:1}};
+  m.$equips[199]={api_id:199,api_name:'噴式景雲改',api_type:[0,0,57,57],api_tyku:6,api_baku:15};
+  info.equips[101]={api_id:101,api_slotitem_id:199,api_level:0,api_alv:7};
+  info.ships[1].api_onslot=[18,0];info.ships[1].api_slot=[101,-1];
+  f.scheme.ships[0].slots=[101,-1];
+  let retire=true;
+  t.mock.method(battle,'runScenario',(prep,_rng,opts)=>{
+    if(opts.landBaseState)opts.landBaseState.steelSpent=(opts.landBaseState.steelSpent||0)+5;
+    return {status:'estimated',ownHp:opts.initialHp,enemyHp:prep.foes.map(()=>0),
+      enemyLost:1,severe:retire,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  const result=assess(f,p,{samples:32});
+  assert.equal(result.status,'estimated',JSON.stringify(result.reasons));
+  assert.equal(result.diagnostics.cost.steel,32*(50+5));
+  retire=false;
+  const through=assess(f,p,{samples:32});
+  assert(through.diagnostics.cost.steel>32*(50+10));
+});
 test('repair accumulation charges the additional dock bill once per ship, including large scratch totals',()=>{
   const {bill,repairTable,recordRepair}=require('../../../src/domain/fleet/repair_cost');
   assert.deepEqual(bill(300,28),{fuel:268,steel:504});

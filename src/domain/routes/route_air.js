@@ -356,9 +356,10 @@ function simulateJetAirPathCore(air,nodes,details){
       if(node.baseJetSteel)for(let side=0;side<2;side++)budget[side]=Math.max(0,budget[side]-node.baseJetSteel);
       const active=[0,1].map(side=>budget[side]>0&&jetSlots.some(s=>s.remaining[side]>0));
       const requiredSteel=[0,0],attacks=[];
+      let paid=0;
       for(let side=0;side<2;side++)if(active[side]){
         requiredSteel[side]=jetSlots.reduce((sum,s)=>sum+jets.steelCost(s.masterId,s.aircraftType,s.remaining[side]),0);
-        const spent=Math.min(budget[side],requiredSteel[side]);budget[side]-=spent;debit[side]+=spent;
+        const spent=Math.min(budget[side],requiredSteel[side]);paid+=spent;budget[side]-=spent;debit[side]+=spent;
       }
       for(const slot of jetSlots){
         const before=details?slot.remaining.slice():null;
@@ -379,7 +380,7 @@ function simulateJetAirPathCore(air,nodes,details){
           attacks.push({shipId:slot.shipId,slot:slot.slot,masterId:slot.masterId,before,planes:slot.remaining.slice(),power});
         }
       }
-      if(details){jetStage={node:node.id,active,requiredSteel,steelRemaining:budget.slice(),attacks,
+      if(details){jetStage={node:node.id,active,requiredSteel,steelSpent:paid/2,steelRemaining:budget.slice(),attacks,
         ...(baseBudget!==null?{baseBudget}:{})};jetStages.push(jetStage);}
     }
     const rounds=node.kind==='aerialCombat'?2:1;

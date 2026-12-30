@@ -270,13 +270,28 @@ function* compareRouteDefenseSteps({store,base,option,goal,inventory,heldSlots=[
     yield* compete('smoke',smokeFits(store,winner,heldSlots,devices,inventory,validate),64,.02);
   }
   if(strike){
-    const fits=strikeFits(store,winner,inventory,heldSlots,basis.paths,scheme=>{
+    const validateStrike=scheme=>{
       const row=validate(scheme);
       if(!row)return null;
       const readiness=winner.scores.aswCombat?.readiness;
       if(Number.isFinite(readiness)&&!(row.scores.aswCombat?.readiness>=readiness))return null;
       return row;
-    });
+    };
+    const fits=strikeFits(store,winner,inventory,heldSlots,basis.paths,validateStrike);
+    // Test complete jet packages on the actual winner. Do not multiply the
+    // hull search by jet combinations or trade away a required carrier CI.
+    if(basis.paths.length===1&&inventory.some(i=>[56,57].includes(type(i.master)))&&
+      require('../../domain/combat/jet_aviation').steelAvailable(store)>0){
+      const {jetLoadouts}=require('./jet_fitting');
+      const jets=jetLoadouts(store,winner.scheme,inventory,{heldSlots,limit:6});
+      let added=0;
+      for(const scheme of jets){
+        const row=validateStrike(scheme);
+        if(!row)continue;
+        fits.push(row);
+        if(++added===2)break;
+      }
+    }
     yield* compete('strike-aircraft',fits,256,0);
   }
   return winner;

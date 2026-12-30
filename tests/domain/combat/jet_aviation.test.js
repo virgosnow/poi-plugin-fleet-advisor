@@ -100,6 +100,7 @@ test('steel zero disables assault only; any positive budget permits the first as
   assert(none.jetStages.every(s=>s.active.every(v=>!v)));assert.equal(none.steelConsumed.max,0);
   const one=simulateAirPath(air({steel:1}),[node('A'),node()]);
   assert(one.jetStages[0].active.every(Boolean));assert.equal(one.jetStages[0].requiredSteel[0],95);
+  assert.deepEqual(one.jetStages.map(stage=>stage.steelSpent),[1,0]);
   assert(one.jetStages[1].active.every(v=>!v));assert.equal(one.steelConsumed.max,1);
 });
 

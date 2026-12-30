@@ -205,6 +205,20 @@ test('manual jets remain exempt but cannot exempt another automatic jet or borro
   assert.equal(jetCutInAllowed(store,base),false,'another carrier FBA does not help');
 });
 
+test('two open attack slots can form a jet pair while preserving a scout and a held slot',()=>{
+  const {jetLoadouts}=require('../../src/recommendation/loadout/jet_fitting');
+  const store=jetCarrierFixture(),base=scheme(store);
+  base.ships[0].slots=[101,201,401,501];
+  const run=keep=>jetLoadouts(store,base,availableEquipment(store),{heldSlots:[{id:1,keep}]});
+  const fits=run({3:true});
+  assert.equal(fits.length,2);
+  for(const fit of fits)assert.deepEqual(types(store,fit.ships[0]),[56,57,9,35]);
+  assert.deepEqual(run({0:true}),[]);
+  assert.deepEqual(run({1:true}),[]);
+  delete store.info.equips[10548];
+  assert.deepEqual(run({}),[]);
+});
+
 test('jet enumeration keeps atomic CI combinations while rejecting CI-breaking singles and protecting small slots',()=>{
   const {jetLoadouts}=require('../../src/recommendation/loadout/jet_fitting');
   const {jetCutInAllowed}=require('../../src/recommendation/loadout/carrier_policy');

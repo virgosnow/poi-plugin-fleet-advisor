@@ -67,6 +67,23 @@ function jetLoadoutsCore(store,scheme,inventory,{heldSlots=[],limit=12}={}){
       if(item){const next=swap(base,p,item);if(add(next))paired.push(next);}
     }
   }
+  // On a deck with only two attack slots, keep propulsion and the scout.
+  // A jet fighter paired with a jet bomber can still form its own cut-in.
+  for(const p of positions){
+    if(type(p.id)!==7||smallCarrierSlot(p.ship,p.sm,p.slot))continue;
+    const other=positions.find(q=>q.index===p.index&&type(q.id)===8);
+    if(!other||p.entry.slots.some(id=>[6,56].includes(type(id))))continue;
+    for(const fighter of wanted){
+      if(type(fighter.id)!==56||variants.length>=limit)continue;
+      const base=swap(scheme,other,fighter);
+      if(!base)continue;
+      for(const item of wanted){
+        if(type(item.id)!==57||variants.length>=limit)continue;
+        const next=swap(base,p,item);if(next)add(next);
+      }
+      break;
+    }
+  }
   // jFjBjB requires three substitutions from a conventional FBA outfit.
   for(const base of paired.slice(0,6))for(const p of positions){
     if(variants.length>=limit)break;

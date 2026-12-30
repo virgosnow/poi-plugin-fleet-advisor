@@ -724,7 +724,10 @@ function evaluateScenarios(store,scheme,profile,{route,objective,airPower,landBa
       if(distribution?alternatives.some(row=>row.engagement):engagement)
         warnings.add('昼战交战形态按同航 45%、反航 30%、T 字有利 15%、T 字不利 10% 参考抽样；有可用彩云时将 T 字不利改为反航');
       const afterAmmoLoss=supplyTracker.estimates.some(e=>e.resource==='ammo')?supplyTracker.individual():null;
-      prepared.push({id,prep,plan:battle.scenarioPlan(prep),engagement,ammo:remainingAmmo,afterAmmoLoss,supplyBefore:supply,fuelByShip,target:node.target,enemies,distribution,alternatives});
+      // Use the same attrition envelope as the fleet air phase. Only
+      // reached nodes incur a launch fee, including when every jet is lost.
+      const fleetSteel=nodeInputs.get(chosen.index+':'+id)?.step?.jetAssault?.steelSpent||0;
+      prepared.push({id,prep,fleetSteel,plan:battle.scenarioPlan(prep),engagement,ammo:remainingAmmo,afterAmmoLoss,supplyBefore:supply,fuelByShip,target:node.target,enemies,distribution,alternatives});
     }
     const used=supplyTracker.advance(map.nodes[id],profile.area);
     if(prepared.at(-1)?.id===id)prepared.at(-1).remaining=supplyTracker.individual();
@@ -884,7 +887,7 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
   let limit=samples,backup=null,refinementTimedOut=false;
   for(let sample=ran;sample<limit;sample++){
     const supply=supplyAt?.(seed,sample);
-    let remaining=null,nights=0;
+    let remaining=null,nights=0,fleetSteel=0;
     let conditions=fleet.map(ship=>ship.condition);
     let hp=initial,stopped=false,specialUsed=false,specialAmmoCost=null,reachedTarget=false,targetProgress=0,landBaseState={counts:{}};
     for(const step of prepared){
@@ -910,6 +913,7 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
       if(result.hitSources)accumulate(step.observed.hitSources??=counters(),result.hitSources);
       hp=result.ownHp;specialUsed=result.specialUsed;
       if(!result.stopped){
+        fleetSteel+=step.fleetSteel;
         remaining=supply?.get(step.id)?.remaining||step.remaining;
         if(result.followupNight)nights++;
       }
@@ -1011,6 +1015,9 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
     const finished=reachedTarget||!stopped;
     if(cost){
       recordRepair(costs,hp,cost);
+      // Base state records the actual surviving aircraft once per squadron
+      // and node. Fleet budgets already reserve base departures first.
+      cost.steel+=fleetSteel+(landBaseState.steelSpent||0);
       if(remaining&&!recordSupply(remaining,nights,specialAmmoCost,cost))cost=null;
     }
     completed+=Number(finished);stoppedBeforeTarget+=Number(!finished);
