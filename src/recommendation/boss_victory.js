@@ -1,4 +1,5 @@
 'use strict';
+const {isCombatMode}=require('../domain/combat/sortie_goal');
 const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const plans=require('../domain/routes/route_plans');
 const land=require('./land_base');
@@ -273,12 +274,12 @@ function squadronFinalists(best,trials,pilot){
   return trials.filter(plan=>keep.has(plan));
 }
 
-function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,slotGroups,aircraftGroups,continuity,surfaceCover,clearedFits,gunFits,escortFits,roleFits,orderFits,armorFits,dispatchReviewBatches=64,economy=false,economyFits,saiunFits,nightFits}={}){
+function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessCombat,batchSupport=false,batches=64,pilotBatches=0,onProgress,retainFinalists,supportEntries,slotGroups,aircraftGroups,continuity,surfaceCover,clearedFits,gunFits,escortFits,roleFits,orderFits,armorFits,dispatchReviewBatches=64,economy=false,economyFits,saiunFits,nightFits}={}){
   const ordinary=candidates[0].row,baseline=routeBasis(ordinary,option,goal.destination);
   if(!baseline)return ordinary;
   const mode=progress.mode(ordinary.route,goal);
-  // A kill gauge changes the candidate set, never the scoring formula.
-  const gauge=!goal.code&&require('../domain/combat/sortie_goal').gaugeGoal(ordinary.route,goal.destination)==='kill';
+  const gauge=mode==='kill',combat=isCombatMode(mode);
+  const {successes}=progress;
   const compareEconomy=!gauge&&economy&&bossEconomy.ordinaryBoss(option,goal,ordinary.route);
   const compareOrder=!gauge&&!!orderFits&&batches>=16&&batches<=64&&['A','S'].includes(goal.rank);
   // Multiple random journeys multiply the cost of every outfit and dispatch.
@@ -363,6 +364,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     dispatches=land.screenSingleSquadron(store,strikeTargets,dispatches);
     pilotBatches=4;
   }
+  const capture=!!supportEntries&&combat&&!proposal;
   const plansByFit=new Map();
   function register({name,row}){
     const key=fitKey(row.scheme);
@@ -401,7 +403,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     }
     const inputs=[],items=[];
     for(const [index,plan] of plans.entries()){
-      inputs.push({report:plan.report,basis:plan.basis,landBases:plan.dispatch?.bases});
+      inputs.push({report:plan.report,basis:plan.basis,landBases:plan.dispatch?.bases,...(capture?{capture:true}:{})});
       if(cache&&plan.batches<until&&!plan.unmatched&&(!plan.incomplete||plan.combinedS)){
         plan.cacheKey=cache.key(plan,until);
         const saved=cache.table.lookup(plan.cacheKey);
@@ -431,6 +433,13 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       const suffix=Array.from({length:count},(_,i)=>readings?.[start+i]);start+=count;
       if(suffix.length!==count||suffix.some(r=>!Number.isFinite(r?.wins)||!Number.isFinite(r.arrivals)||
         r.wins<0||r.wins>r.arrivals||r.arrivals>64*plan.basis.probability+1e-8))continue;
+      if(capture){
+        // Keep the prefix immutable across cloned review trials. Cached
+        // numerical prefixes can be absent here and are regenerated on demand.
+        const entries=new Map(plan.entries);
+        for(const [i,r] of suffix.entries())if(r.entries)entries.set(seeds[plan.batches+i],r.entries);
+        plan.entries=entries;
+      }
       const pool=encounters.extend(plan,suffix);
       plan.combinedS=(!plan.batches||plan.combinedS===true)&&readings.length===items.length&&suffix.every(v=>v.combinedS===true);
       // Optional encounter evidence can be absent for a whole route. If it
@@ -653,12 +662,12 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     best=selectCombatFit(store,[best,...reviewed.filter(p=>!p.unmatched)].sort(ranked),best);
   }
   // A deck or gun refit must prove its value on the same seed prefix and
-  // dispatch. Never credit an incomplete series or a worse arrival count.
+  // dispatch. On kill gauges let the score weigh arrival against finishing.
   function* challenge(fits,stage){
     const trials=fits.map(registerExtra).filter(p=>p&&p!==best&&p.batches<=best.batches&&bossOrder.comparable(best,p));
     if(!trials.length)return;
     const measured=yield* measure(trials,best.batches,stage);
-    const valid=measured.filter(p=>!p.incomplete&&!p.unmatched&&p.arrivals>=best.arrivals);
+    const valid=measured.filter(p=>!p.incomplete&&!p.unmatched&&(gauge||p.arrivals>=best.arrivals));
     for(const plan of valid)if(!completed.includes(plan))completed.push(plan);
     best=selectCombatFit(store,[best,...valid].sort(ranked),best);
   }
@@ -696,8 +705,8 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   let preferred=best!==combatBest;
   // Extend only a close pair on the winning fleet, using the same seed prefix.
   // At low win rates a flat two-point band can admit even a zero-win plan.
-  if(dispatches.length>1&&best.wins>0&&batches>=32&&dispatchReviewBatches>batches){
-    const margin=Math.min(64*batches*.02,best.wins*.2);
+  if(dispatches.length>1&&successes(best)>0&&batches>=32&&dispatchReviewBatches>batches){
+    const margin=Math.min(64*batches*.02,successes(best)*.2);
     const close=[best,...completed.filter(p=>p!==best&&p.row===best.row&&p.dispatch&&
       progress.compare(p.progress,best.progress,p.wins,best.wins)<=margin).sort(ranked).slice(0,1)];
     if(close.length>1){
@@ -708,7 +717,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       if(reviewed.length===trials.length){
         for(let i=0;i<close.length;i++)Object.assign(close[i],trials[i]);
         close.sort(ranked);
-        best=encounters.choose(close[0],close,goal.rank);
+        best=gauge?close[0]:encounters.choose(close[0],close,goal.rank);
         preferred=best!==close[0]||best.row!==combatBest.row;
       }
     }
@@ -718,7 +727,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     if(!known&&plans)comparisonCandidates.push(candidate);
     return plans?.find(p=>p.dispatch===best.dispatch);
   }
-  const comparableWinner=plan=>!plan.unmatched&&plan.wins>0&&
+  const comparableWinner=plan=>!plan.unmatched&&successes(plan)>0&&
     (plan.basis.paths.length===1||!!plan.basis.probabilities||!!plan.basis.economyProbabilities);
   // Do not spend another margin after the role or encounter guard has already
   // kept a lower-scoring plan. A longer dispatch review has its own sample set.
@@ -743,14 +752,14 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     }
   }
   if(gunFits&&comparableWinner(best)&&!best.incomplete)yield* challenge(gunFits(best),'boss-final');
-  if(escortFits&&mode==='balanced'&&!preferred&&!proposal&&comparableWinner(best)&&!best.incomplete)
+  if(escortFits&&combat&&!preferred&&!proposal&&comparableWinner(best)&&!best.incomplete)
     yield* challenge(escortFits(best.row),'boss-final');
   if(compareOrder&&!preferred&&comparableWinner(best)){
     const field=completed.filter(p=>p.batches===best.batches).sort(ranked);
     if(field[0]===best)best=bossOrder.safer(store,option,best,field,goal.rank);
     preferred=best!==field[0];
   }
-  if(!preferred&&(compareEconomy||adaptive&&mode==='balanced'&&economyFits&&bossEconomy.comfortable(best))){
+  if(!preferred&&(compareEconomy||adaptive&&combat&&economyFits&&bossEconomy.comfortable(best))){
     const anchor=best;
     best=yield* bossEconomy.compare(store,option,best,{economyFits,register:registerExtra,completed,pilot,measure});
     preferred=best!==anchor;
@@ -790,7 +799,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   }
   // Test the real trade on the winning fleet and dispatch. Changing course
   // also changes enemy fire, en-route survival and the opportunity cost of a slot.
-  if(saiunFits&&mode==='balanced'&&!best.incomplete&&!best.unmatched&&
+  if(saiunFits&&combat&&!best.incomplete&&!best.unmatched&&
     require('./loadout/saiun').worthTrial(best.progress?.engagements)){
     const trials=saiunFits(best).map(registerExtra).filter(p=>p&&p!==best&&
       p.batches<=best.batches&&bossOrder.comparable(best,p));
@@ -798,7 +807,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       const measured=yield* measure(trials,best.batches,'boss-aircraft');
       for(const p of measured)if(!completed.includes(p))completed.push(p);
       const improved=measured.filter(p=>!p.incomplete&&!p.unmatched&&p.progress&&
-        (!best.progress.cost||p.progress.cost)&&p.wins*best.arrivals>best.wins*p.arrivals&&
+        (!best.progress.cost||p.progress.cost)&&successes(p)*best.arrivals>successes(best)*p.arrivals&&
         progress.value(p.progress,p.wins)>progress.value(best.progress,best.wins));
       if(improved.length)best=improved.sort(ranked)[0];
     }
@@ -806,8 +815,8 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   // Spend no more than the same small combat margin once. Compare only the
   // same fleet, route and completed matched samples; preserve all prior
   // safety/role decisions and prefer lower known setup cost, then operations.
-  if(!preferred&&best.dispatch&&!best.incomplete&&!best.unmatched&&best.batches>0&&best.wins>0){
-    const reference=best,rate=plan=>plan.wins/(64*plan.batches),arrival=plan=>plan.arrivals/(64*plan.batches);
+  if(!preferred&&best.dispatch&&!best.incomplete&&!best.unmatched&&best.batches>0&&successes(best)>0){
+    const reference=best,rate=plan=>successes(plan)/(64*plan.batches),arrival=plan=>plan.arrivals/(64*plan.batches);
     for(const plan of completed){
       if(plan===reference||plan.row!==reference.row||!plan.dispatch||plan.incomplete||plan.unmatched||
         plan.batches!==reference.batches||!baseEconomy.closeRates(rate(reference),rate(plan))||
@@ -839,8 +848,8 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   if(nightFits&&best.row.profile?.counts?.night?.maximum&&!best.incomplete&&!best.unmatched)
     yield* challenge(nightFits(best),'boss-final');
   // Challenge weak automatic plans before considering a full adaptive pass.
-  if(roleFits&&mode==='balanced'&&!proposal&&baseline.paths.length===1&&best.progress&&
-    !best.unmatched&&!best.incomplete&&best.wins<best.arrivals*.5)
+  if(roleFits&&combat&&!proposal&&baseline.paths.length===1&&best.progress&&
+    !best.unmatched&&!best.incomplete&&successes(best)<best.arrivals*.5)
     yield* challenge(roleFits(best.row),'boss-final');
   function summarize(p,name){
     const encounterRisk=encounters.summarize(p,goal.rank);
@@ -855,7 +864,18 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       if(completed.includes(plan))comparisons.push({...summarize(plan,name),ships:plan.row.scheme.ships});
   }
   const {encounterRisk:previousRisk,...objectiveFields}=goal;
-  return {...best.row,questPlan:{...objectiveFields,...summarize(best,best.name),proposal:best.dispatch,comparisons}};
+  const result=p=>{
+    const questPlan={...objectiveFields,...summarize(p,p.name),proposal:p.dispatch,comparisons};
+    // Exact plan identity excludes subsequent outfitting or defense changes.
+    // Only numerical scores are published or written to the disk cache.
+    if(p.entries?.size)supportEntries.set(questPlan,p.entries);
+    return {...p.row,questPlan};
+  };
+  // Keep only verified, fully measured fits. The coordinator owns them
+  // until the preset and adaptive searches have both finished.
+  if(retainFinalists&&combat&&!proposal)
+    retainFinalists(completed.filter(p=>p!==best&&p.batches>=batches&&p.progress&&!p.incomplete&&!p.unmatched).map(result));
+  return result(best);
 }
 
 const stages=['boss-pilot','boss-final','boss-aircraft','boss-dispatch'];
@@ -904,9 +924,12 @@ function runVictoryBatch(store,{kind,items,inputs,goal,option},assess,onProgress
       previous=input.report;
     }
     const request={store,report:input.report,option:input.option??option,landBases:input.landBases,...victorySettings};
-    const readings=assess?seeds.map(seed=>assess({...request,seed})):assessVictorySeeds(request,seeds,{prefix,shared,collectHitSources:false});
-    for(const reading of readings){
+    const capture=input.capture?new Map():undefined;
+    const readings=assess?seeds.map(seed=>assess({...request,seed})):assessVictorySeeds(request,seeds,
+      {prefix,shared,collectHitSources:false,pairedSupport:input.pairedSupport,capture,reuse:input.reuse});
+    for(const [i,reading] of readings.entries()){
       const outcome=sampleOutcome(reading?.diagnostics,input.basis,input.goal??goal);
+      if(outcome&&capture?.has(seeds[i]))outcome.entries=capture.get(seeds[i]);
       // A timed-out refinement may still have usable fallback diagnostics.
       // Carry this distinction through the worker boundary, not into the cache.
       if(outcome&&(reading.refinementTimedOut||reading.status&&reading.status!=='estimated')){outcome.incomplete=true;outcome.combinedS=false;outcome.modelWeights=false;}

@@ -67,7 +67,7 @@ function recoverSurfaceAir({store,base,option,inventory,heldSlots=[],landBases,m
   const includeCruisers=true;
   if(!option||!unfinishedSurfaceShips(store,base.scheme,includeCruisers).length)return base;
   const report=row=>({valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}});
-  const read=row=>assess({store,option,report:report(row),landBases,samples:64,timeBudgetMs:2500,bypassCache:true});
+  const read=row=>assess({store,option,report:report(row),landBases,bossSupport:false,samples:64,timeBudgetMs:2500,bypassCache:true});
   let best=base,reference=null,original=null,oldScores=scoreFor(base);
   const improved=(from,to,previous,current)=>{
     const old=comparison.outcomes(previous),next=comparison.outcomes(current);

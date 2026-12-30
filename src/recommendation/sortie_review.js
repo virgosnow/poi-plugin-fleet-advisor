@@ -11,7 +11,7 @@ function createReview(store,landBases){
     const key=JSON.stringify([option.key,scheme]);
     if(!cache.has(key)){
       const report={valid:true,scheme,route,metrics:{airPower:route.airControl?.fleetAirPower}};
-      const result=assessCombat({store,report,option,landBases,samples:COMPARISON,timeBudgetMs:1200});
+      const result=assessCombat({store,report,option,landBases,bossSupport:false,samples:COMPARISON,timeBudgetMs:1200});
       cache.set(key,result.sortieScore??null);
     }
     return cache.get(key);

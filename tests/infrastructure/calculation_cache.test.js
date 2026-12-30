@@ -24,6 +24,13 @@ test('route probes restore exact ordered series across mixed hits and reject mis
   assert.deepEqual(run([input]),[2,[1,1]]);
   assert.deepEqual(run([other,input]),[2,[2,2,1,1]]);
   assert.deepEqual(run([input,other]),[0,[1,1,2,2]]);
+  const paired={...input,pairedSupport:true};
+  assert.equal(run([paired])[0],2,'fleet-only readings do not answer a paired request');
+  assert.equal(run([paired],[11,22],rows=>rows.map(r=>({...r,progress:{supportedS:0}})))[0],2,
+    'a missing support count cannot be reused');
+  assert.equal(run([paired],[11,22],rows=>rows.map(r=>({...r,progress:{supportedS:0,supportedKills:0}})))[0],2,
+    'a paired replay also needs flagship kills');
+  assert.equal(run([paired])[0],0,'zero supported victories is a complete result');
   const validate=t.mock.method(require('../../src/recommendation/land_base'),'validatePlan',()=>({valid:false}));
   assert.equal(run([input])[0],2,'a cached dispatch still requires a valid allocation');
   validate.mock.restore();

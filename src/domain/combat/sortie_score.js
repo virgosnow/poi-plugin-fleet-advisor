@@ -57,7 +57,10 @@ function scoreForecast(store,report,option,d,probability){
   const rows=d.branches?.length?d.branches:[d];
   let outcome=summary.reached?summary.bossS:0,amount,reference;
   if(mode==='arrival')outcome=null;
-  else if(mode==='saury'){
+  else if(mode==='kill'){
+    outcome=summary.reached?summary.supportedFlagshipSunk??summary.flagshipSunk:0;
+    if(outcome==null)return null;
+  }else if(mode==='saury'){
     const fish=fishingYield(route.area,rows);
     if(!fish)return null;
     ({amount,reference}=fish);
@@ -71,6 +74,7 @@ function scoreForecast(store,report,option,d,probability){
     reference=Math.min(remaining??Infinity,Math.max(option.tpReference||0,tp));
     outcome=reference?amount/reference:0;
   }else if(outcome==null)return null;
+  else if(mode==='balanced'&&summary.supportedBossS!=null)outcome=summary.supportedBossS;
   const value=balancedScore(summary.arrival,outcome,summary.cost);
   return {mode,value,arrival:summary.arrival,outcome,cost:summary.cost,
     ...(amount==null?{}:{amount,reference})};

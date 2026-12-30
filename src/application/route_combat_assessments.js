@@ -1,4 +1,5 @@
 'use strict';
+const {isCombatMode}=require('../domain/combat/sortie_goal');
 
 // Assess exactly the candidate that choosing each recommendation would place
 // in the workbench. Every iteration yields so a list of bounded simulations
@@ -15,7 +16,7 @@ async function reviewSupport(options,entries,choose,isCancelled){
   const {routeGroups}=require('./route_ranking');
   const {supportScore}=require('./land_base_combat_choice');
   const field=options.filter(o=>entries.has(o.key)&&!o.fallback&&o.arrivalMode==='boss'&&
-    !o.questRank&&!o.questObjectiveKey&&!o.row.questPlan?.code&&o.row.questPlan?.progress?.mode==='balanced');
+    !o.questRank&&!o.questObjectiveKey&&!o.row.questPlan?.code&&isCombatMode(o.row.questPlan?.progress?.mode));
   if(field.length<2||options.some(o=>o.fallback&&o.row))return;
   const [a,...rest]=routeGroups(field,field[0].phase,'')[0].options;
   if(!(a.row.questPlan.arrivalRate<.5))return;
@@ -90,7 +91,7 @@ function createRouteCombatAssessor({merge,inspect,assess=assessCombat,
           // fleet, journeys and dispatch. Share only the numerical comparison;
           // preserve the original route objects, warnings and draft callbacks.
           const bases=proposal?.bases||proposal;
-          const signature=option.nodes&&!option.fallback?JSON.stringify([inspectionKey,option.arrivalMode,option.questRank,option.tpReference,option.resourceGoal?.kind,option.training,option.saury,plans.optionPaths(option),bases,forecast.samples]):null;
+          const signature=option.nodes&&!option.fallback?JSON.stringify([inspectionKey,option.arrivalMode,option.questRank,option.bossSupport,option.tpReference,option.resourceGoal?.kind,option.training,option.saury,plans.optionPaths(option),bases,forecast.samples]):null;
           let index=signature===null?undefined:identical.get(signature);
           if(index===undefined){
             index=comparisons.length;

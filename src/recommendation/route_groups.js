@@ -1,4 +1,5 @@
 'use strict';
+const {isCombatMode}=require('../domain/combat/sortie_goal');
 const {measureProbe}=require('./route_probe');
 const progress=require('./boss_progress');
 const {isDeepStrictEqual}=require('node:util');
@@ -105,8 +106,8 @@ function* chooseMembers(store,group,viable,executable,args,goal,escortPilot){
   // A 128-sortie pilot can overstate savings before the last air and
   // escort refits. Keep the strongest combat representative for a matched
   // full review when cost alone would eliminate its entire hull group.
-  if(best.progress?.mode==='balanced'&&best.progress.cost){
-    const combat=p=>p.arrivals/p.progress.samples+progress.conditional(p.progress.s??p.wins,p.arrivals);
+  if(isCombatMode(best.progress?.mode)&&best.progress.cost){
+    const combat=p=>progress.value({...p.progress,cost:null},p.wins)/p.progress.samples;
     const strongest=scores.filter(p=>p.progress?.cost).sort((a,b)=>combat(b)-combat(a))[0];
     if(combat(strongest)>combat(best))selected.add(strongest.option);
   }
@@ -120,7 +121,7 @@ function* chooseMembers(store,group,viable,executable,args,goal,escortPilot){
     const peer=scores.find(p=>p.option!==best.option&&shape(representative(p.option))!==shape(lead));
     if(peer)selected.add(peer.option);
   }
-  if(best.wins<4||(goal.code||pilots.some(p=>p.original))&&best.wins-next.wins<=4)
+  if(progress.successes(best)<4||(goal.code||pilots.some(p=>p.original))&&progress.successes(best)-progress.successes(next)<=4)
     selected.add(first===best.option?next.option:first);
   // A propulsion trade can reverse after task fitting: the 5-1 cruiser pair
   // trades a 15% diversion for slots. Recheck both against the actual goal.

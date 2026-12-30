@@ -44,7 +44,7 @@ test('support review compares only the leading matched pair before publication a
   async function check(extra,timeout){
     const seen=[];
     const results=await run({options,awaitingDispatch:true,...extra,reviewBases:async o=>{
-      seen.push(o.key);return {proposal:{bases:[]},assessment:o.key==='0'?reading(300,270):reading(600,480),incomplete:timeout&&o.key==='1'};
+      seen.push(o.key);return {proposal:{bases:[]},assessment:o.key==='0'?reading(300,270):reading(600,510),incomplete:timeout&&o.key==='1'};
     }});
     return [seen,routeNeighbor(options.map(o=>({...o,combat:results[o.key]})),'','',1)];
   }
@@ -57,7 +57,7 @@ test('support review compares only the leading matched pair before publication a
   assert.deepEqual(await check({}),[[],'0']);
 });
 
-test('sortie badge follows the same 442 formula for a sinking gauge and quest on identical combat samples, including the cache key',()=>{
+test('sortie badge follows the 262 weights with different outcomes for a sinking gauge and quest on identical combat samples, including the cache key',()=>{
   const input={...require('../helpers/air_support_fixture')(),samples:256,timeBudgetMs:2500};
   input.report.route.encounterStage='before';
   const quest={...input,option:{...input.option,questRank:'S'}};
@@ -65,10 +65,13 @@ test('sortie badge follows the same 442 formula for a sinking gauge and quest on
   const a=assessCombat(input),b=assessCombat(quest);
   assert.equal(a.status,'estimated');assert.equal(b.status,'estimated');
   assert.deepEqual(a.diagnostics.target,b.diagnostics.target);
-  assert.deepEqual(a.sortieScore,b.sortieScore);
+  assert.equal(a.sortieScore.mode,'kill');
+  assert.equal(b.sortieScore.mode,'balanced');
   for(const r of [a,b]){
-    const {visits,sVictories}=r.diagnostics.target;
-    const p=require('../../src/domain/combat/sortie_summary').balancedScore(visits/r.samples,sVictories/visits,r.sortieScore.cost);
+    const {visits,sVictories,flagshipSunk}=r.diagnostics.target;
+    const outcome=(r===a?flagshipSunk:sVictories)/visits;
+    assert.equal(r.sortieScore.outcome,outcome);
+    const p=require('../../src/domain/combat/sortie_summary').balancedScore(visits/r.samples,outcome,r.sortieScore.cost);
     assert(Math.abs(r.balance.ratio-(p+.05)/(1.05-p))<1e-9);
   }
 });

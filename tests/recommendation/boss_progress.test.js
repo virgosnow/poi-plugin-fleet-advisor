@@ -46,7 +46,7 @@ test('transport favors cargo over arrival at 2:6:2, retaining 1:3 without cost d
   assert.ok(Math.abs(progress.value(loaded,0)-.54)<1e-12);
   assert.ok(Math.abs(progress.value({...loaded,cost:null},0)-.55)<1e-12);
   assert.ok(Math.abs(progress.value({...loaded,transportPoints:0},.7)-.24)<1e-12);
-  assert.ok(Math.abs(progress.value({...loaded,mode:'balanced',transportPoints:undefined},.35)-.66)<1e-12);
+  assert.ok(Math.abs(progress.value({...loaded,mode:'balanced',transportPoints:undefined},.35)-.54)<1e-12);
 });
 
 test('a larger delivery can beat perfect S in pilots and finals without changing quest ranks or raw S',t=>{
@@ -67,6 +67,98 @@ test('a larger delivery can beat perfect S in pilots and finals without changing
   assert.equal(run('task').name,'fragile');
 });
 
+test('a complete supported series remains active at any individual baseline rate',()=>{
+  const batch=(s,supportedSVictories)=>({progress:progress.sample([{journeys:{samples:64},weight:1,
+    target:{visits:40,sVictories:s,supportedSVictories}}],1)});
+  const add=(p,...readings)=>progress.extend({progress:p},readings,'balanced');
+  const high=add(null,batch(28,36)),low=add(high,batch(4,20));
+  assert.equal(progress.scoredS(high),36);assert.equal(progress.scoredS(low),56);
+  assert.equal(low.s,32);assert.equal(progress.value(low)/128,.25*(80/128)+.75*(56/80));
+  const rates=progress.rates({progress:low});
+  assert.equal(progress.value(rates),progress.value(low)/128);
+  assert.equal(progress.scoredS(add(low,batch(28,40))),96);
+  assert.equal(progress.scoredS(add(low,batch(0,undefined))),32);
+});
+test('kill progress pools by visits and never substitutes S when one paired batch is missing',()=>{
+  const batch=(visits,kills,supportedFlagshipSunk)=>({progress:progress.sample([{weight:1,journeys:{samples:64},
+    target:{visits,sVictories:0,supportedSVictories:0,flagshipSunk:kills,supportedFlagshipSunk}}],1)});
+  const a=batch(40,10,20),b=batch(10,5,9),none=batch(0,0);
+  const score=rows=>progress.value(progress.rates({progress:progress.extend({},rows,'kill')}));
+  assert(Math.abs(score([a,b,none])-(.25*50/192+.75*29/50))<1e-12);
+  assert(Math.abs(score([a,batch(10,5)])-(.25*50/128+.75*15/50))<1e-12);
+});
+test('final support shares the top 16 and route leaders across preset and adaptive fits and promotes the supported runner-up',t=>{
+  const {shortlist,finishSearch}=require('../../src/recommendation/boss_support_review');
+  t.mock.method(plans,'fleetPaths',()=>[['Z']]);
+  t.mock.method(plans,'optionPlanning',()=>({chance:{probability:1}}));
+  function fit(id,key,s){
+    return {routeKey:key,route:{area:'5-6',phase:'gauge3'},scheme:row(id).scheme,questPlan:{
+      objectiveKey:'Z',rank:'S',destination:'Z',winRate:s/64,arrivalRate:40/64,samples:64,
+      progress:{mode:'balanced',arrivals:40/64,s:s/64}}};
+  }
+  function pass(base,extras){
+    return {recommendations:[base],supportFits:new Map([[base.routeKey,extras]]),
+      finalRoutes:new Map([[base.routeKey,{}]]),publish:rows=>rows[0]};
+  }
+  const base=fit(1,'preset',20),other=fit(2,'adaptive',19);
+  for(const change of [r=>r.route.area='3-5',r=>r.questPlan.destination='A',
+    r=>r.questPlan.progress.mode='transport',r=>r.questPlan.progress.mode='arrival',r=>r.questPlan.progress.arrivals=0]){
+    const excluded=fit(1,'preset',0);
+    change(excluded);
+    assert.deepEqual(shortlist([pass(excluded,[])]),[]);
+  }
+  assert.deepEqual(shortlist([pass(base,[base])]).map(e=>e.row),[base]);
+  assert.deepEqual(finishSearch({},[pass(base,[])]).next(),{done:true,value:[base]});
+  const field=[pass(base,[base,...Array.from({length:40},(_,i)=>fit(i+3,'preset',18))]),pass(other,[])];
+  const selected=shortlist(field);
+  assert.equal(selected.length,16);assert.equal(selected[1].row,other);
+  const steps=finishSearch({},field),job=steps.next().value;
+  assert.equal(job.items.length,16,'a single weaker fit triggers the entire shortlist');
+  assert.equal(job.inputs[0].report.scheme.ships[0].id,1);
+  assert(job.inputs.every(input=>input.pairedSupport));
+  const answers=job.inputs.map(({report})=>{
+    const id=report.scheme.ships[0].id;
+    return {progress:{samples:64,s:id===1?20:id===2?19:18,arrivals:id===4?39:40,supportedS:id===4?39:id===3?35:21}};
+  });
+  const result=steps.next(answers);
+  assert(result.done);
+  const [first,second]=result.value;
+  assert.equal(first.scheme.ships[0].id,3,'unmatched arrivals must not win');
+  assert.equal(first.questPlan.progress.s,18/64);
+  assert.equal(first.questPlan.progress.supportedS,35/64);
+  assert.equal(second.questPlan.progress.supportedS,21/64);
+  assert.equal(base.questPlan.progress.supportedS,undefined);
+  const strong=fit(1,'preset',30);
+  const outside=pass(strong,Array.from({length:16},(_,i)=>fit(i+2,'preset',i===15?19:20)));
+  assert(finishSearch({},[outside]).next().done,'rank 17 on an already covered route cannot trigger support');
+  const missing=pass(fit(21,'extra',5),[fit(22,'extra',10),fit(23,'extra',7)]);
+  const expanded=shortlist([outside,missing]);
+  assert.equal(expanded.length,17);
+  assert.equal(expanded.at(-1).row.scheme.ships[0].id,22);
+  assert.equal(finishSearch({},[outside,missing]).next().value.items.length,17);
+  const gauges=[fit(1,'kill',19),fit(2,'kill',10)];
+  for(const row of gauges)Object.assign(row.questPlan.progress,{mode:'kill',kills:25/64});
+  const review=finishSearch({},[pass(gauges[0],[gauges[1]])]);
+  assert.equal(review.next().value.items.length,2);
+  const [killWinner]=review.next([19,10].map((s,i)=>({progress:{samples:64,s,arrivals:40,kills:25,
+    supportedS:i?12:24,supportedKills:i?36:25}}))).value;
+  assert.equal(killWinner.scheme.ships[0].id,2);
+  assert.equal(killWinner.questPlan.progress.supportedKills,36/64);
+  assert.equal(progress.value(killWinner.questPlan.progress),.25*40/64+.75*36/40);
+  const rival=fit(2,'preset',19);
+  const mixed=finishSearch({},[pass(strong,[rival])]);
+  const pair=mixed.next().value;
+  assert.equal(pair.items.length,2);
+  const [winner]=mixed.next([30,19].map((s,i)=>({progress:{samples:64,s,arrivals:40,supportedS:i?32:36}}))).value;
+  assert.equal(winner.scheme.ships[0].id,1);
+  assert.equal(progress.scoredS(winner.questPlan.progress),36/64);
+  assert.equal(winner.questPlan.progress.s,30/64);
+  assert(betterResult(winner,fit(3,'outside',39)));
+  const retry=finishSearch({},[pass(strong,[rival])]);
+  retry.next();
+  const [changed]=retry.next([30,19].map((s,i)=>({progress:{samples:64,s,arrivals:40,supportedS:i?29:28}}))).value;
+  assert.equal(changed.scheme.ships[0].id,2,'do not switch back to the stronger unsupported score');
+});
 test('ordinary pilots and finals balance arrivals with S per encounter while quests still require their rank',t=>{
   t.mock.method(plans,'fleetPaths',()=>basis.paths);
   t.mock.method(plans,'optionPlanning',()=>({chance:{probability:1}}));
@@ -74,15 +166,15 @@ test('ordinary pilots and finals balance arrivals with S per encounter while que
   const fits=[...candidates,...[3,4,5].map(id=>({name:'extra',row:row(id)}))];
   const run=objective=>victory.choosePlan({}, {},fits,null,objective,{assess,pilotBatches:2,batches:4}).questPlan;
   const chosen=run(goal);
-  assert.equal(chosen.name,'stable');
-  assert.equal(chosen.winRate,5/64);
-  assert.equal(chosen.arrivalRate,44/64);
-  assert.equal(chosen.progress.damage,44*.6/64);
-  assert.equal(chosen.progress.fleetDamage,44*.8/64);
-  assert.equal(progress.value(chosen.progress,chosen.winRate),(44/64+5/44)/2);
+  assert.equal(chosen.name,'fragile');
+  assert.equal(chosen.winRate,6/64);
+  assert.equal(chosen.arrivalRate,18/64);
+  assert.equal(chosen.progress.damage,18*.9/64);
+  assert.equal(chosen.progress.fleetDamage,18*.96/64);
+  assert.equal(progress.value(chosen.progress,chosen.winRate),.25*18/64+.75*6/18);
   for(const rank of ['S','A']){
     const task=run({...goal,code:'task',rank});
-    assert.equal(task.name,'stable');
+    assert.equal(task.name,'fragile');
     assert.deepEqual(task.progress,chosen.progress);
   }
 });
@@ -96,7 +188,7 @@ test('staged ordinary pilots stop weak fits, extend shared seeds and preserve th
     const id=report.scheme.ships[0].id;
     if(!seen.has(id))seen.set(id,[]);
     seen.get(id).push(seed);
-    const value=id===16?target(60,12,16,.80,.85):id<=4?target(50,20,22,.9,.9):target(20,0,1,.1,.1);
+    const value=id===16?target(60,20,22,.80,.85):id<=4?target(50,20,22,.9,.9):target(20,0,1,.1,.1);
     return {status:'estimated',diagnostics:reading(value)};
   };
   const chosen=victory.choosePlan({}, {},fits,null,goal,{assess,pilotBatches:8,batches:32}).questPlan;
@@ -126,7 +218,10 @@ test('search budget considers safety and S on the same competitive preset',()=>{
   const lead=plan(.13,.90,.83);
   assert(need([lead]));
   assert(!need([lead,plan(.17,.82,.58)]));
-  assert(need([lead,plan(.2,.60,.60)]),'a materially worse alternative cannot block a search');
+  assert(!need([lead,plan(.2,.60,.60)]),'a stronger conditional outcome can compensate for lower arrival');
+  const kill=plan(.04,.71,.68);
+  kill.progress.mode='kill';
+  assert(!need([kill]));
   assert(need([lead,plan(.17,.71,.31),plan(.17,.65,.58)]));
   assert(need([lead,{...plan(.17,.82,.58),destination:'other'}]));
   assert(!need([plan(.3,.71,.48)]));
@@ -175,25 +270,25 @@ test('diversions and zero visits reduce arrival only, layouts use conditional ro
   assert(Math.abs(result.progress.damage-.375*(44*.6))<1e-9);
   assert(Math.abs(result.progress.fleetDamage-.375*(44*.8))<1e-9);
   const score=progress.value(progress.extend({},[result],'balanced'),result.wins);
-  assert.equal(score,(44*.375+64*5/44)/2);
-  assert.equal(progress.layoutValue({branches,journeys:{samples:64}},'balanced',5*.75/64),(44*.75/64+5/44)/2);
+  assert.equal(score,.25*44*.375+.75*64*5/44);
+  assert.equal(progress.layoutValue({branches,journeys:{samples:64}},'balanced',5*.75/64),.25*44*.75/64+.75*5/44);
 });
 
-test('40% arrival, 40% S on arrival, 20% bucket-inclusive economy and zero damage weight',()=>{
+test('20% arrival, 60% S on arrival, 20% bucket-inclusive economy and zero damage weight',()=>{
   const cost={fuel:100,ammo:100,repairFuel:50,steel:46,buckets:1};
   const p={mode:'balanced',arrivals:.8,damage:.8,fleetDamage:.7,cost},v=progress.value;
   const near=(x,y)=>assert(Math.abs(x-y)<1e-10,`${x} != ${y}`);
   const total=v(p,.6);
   const economy=.2/(1+(500/1200)**2);
-  near(total,.4*.8+.4*.75+economy);
-  near(total-v(p,0),.75*.4);
-  near(total-v({...p,arrivals:.4},.3),.4*.4);
+  near(total,.2*.8+.6*.75+economy);
+  near(total-v(p,0),.75*.6);
+  near(total-v({...p,arrivals:.4},.3),.2*.4);
   near(v({...p,damage:0,fleetDamage:null},.6),total);
   near(v({...p,arrivals:0},0),economy);
   near(v({...p,cost:{...cost,buckets:0,steel:250}},.6),total);
   near(v({...p,cost:{...cost,buckets:.5,ammo:202}},.6),total);
   near(v({...p,cost:{fuel:0,ammo:0,repairFuel:0,steel:0,buckets:0}},.6)-total,.2-economy);
-  near(v({...p,cost:{...cost,buckets:NaN}},.6),(.8+.75)/2);
+  near(v({...p,cost:{...cost,buckets:NaN}},.6),.25*.8+.75*.75);
   near(v({...p,kills:.12},.6),total);
   near(v({...p,mode:'arrival'},.6),.8*p.arrivals+economy);
 });
@@ -201,7 +296,7 @@ test('40% arrival, 40% S on arrival, 20% bucket-inclusive economy and zero damag
 test('pool encounters before dividing, excluding retreats, not averaging conditional rates',()=>{
   const samples=[target(1,1,1,1,1),target(63,0,0,.1,.2)].map(t=>victory.sampleOutcome(reading(t),basis,goal));
   const p=progress.extend({},samples,'balanced');
-  assert.equal(progress.value(p,1)/128,(.5+1/64)/2);
+  assert.equal(progress.value(p,1)/128,.25*.5+.75/64);
   assert.equal(progress.value(progress.rates({progress:p}),1/128),progress.value(p,1)/128);
 });
 
@@ -252,7 +347,7 @@ test('a missing reading keeps its S rate without changing the order of fully mea
   const partial={wins:10,arrivals:32};
   const risky={wins:6,arrivals:18,progress:{mode:'balanced',samples:64,arrivals:18}};
   for(const field of [[good,partial,risky],[partial,risky,good],[risky,good,partial]])
-    assert.deepEqual(field.sort(progress.rank),[good,risky,partial]);
+    assert.deepEqual(field.sort(progress.rank),[risky,good,partial]);
   assert.equal(progress.layoutValue({journeys:{samples:64}},'balanced',10/64),10/64);
 });
 
@@ -264,13 +359,13 @@ test('fleet selection and route picker apply the same comparison across differen
       winRate:r.wins/64,arrivalRate:r.arrivals/64}}};
   }
   const a=entry('fragile',fragile,32),b=entry('stable',stable,16);
-  assert(betterResult(b.row,a.row));
-  assert(!betterResult(a.row,b.row));
-  assert.equal(routeNeighbor([a,b],'','',1),'stable');
-  assert.equal(routeNeighbor([b,a],'','',1),'stable');
+  assert(betterResult(a.row,b.row));
+  assert(!betterResult(b.row,a.row));
+  assert.equal(routeNeighbor([a,b],'','',1),'fragile');
+  assert.equal(routeNeighbor([b,a],'','',1),'fragile');
   const empty=entry('no-arrivals',target(0,0,0,null,null),32);
   assert(betterResult(a.row,empty.row),'zero visits cannot earn an S');
   for(const option of [a,b])option.row.questPlan.code='task';
-  assert(betterResult(b.row,a.row));
-  assert.equal(routeNeighbor([b,a],'','',1),'stable');
+  assert(betterResult(a.row,b.row));
+  assert.equal(routeNeighbor([b,a],'','',1),'fragile');
 });

@@ -456,6 +456,10 @@ function evaluateNormalRouteCore(store,{area,target='boss',fleet=1,scheme,phase}
   const {ships,metrics}=resolveFleet(store,fleet,scheme,search);
   const assess=createRouteAssessor(ships,metrics);
   const encounterStage=require('../combat/encounter_stage').encounterStage(store,area,phase);
+  // A previous gauge can be complete while the map's enemy formations
+  // still follow the not-cleared rules (e.g. 5-6 N while Z is active).
+  const phases=Object.keys(map.bossPhases||{}),active=store.info?.maps?.[Number(area.replace('-',''))]?.api_gauge_num;
+  const priorGaugeCleared=phases.includes(phase)&&Number.isInteger(active)&&active<=phases.length&&phases.indexOf(phase)+1<active;
   const airControl=assessAirControl(map,metrics.airPower,phase,encounterStage);
   const unmappedLandingCraft=ships.filter(ship=>ship.landingCraftEquipped===null)
     .map(ship=>ship.name);
@@ -490,7 +494,7 @@ function evaluateNormalRouteCore(store,{area,target='boss',fleet=1,scheme,phase}
     probability=minimum===maximum&&verdict!=='likelyGuaranteed'?minimum:null;
   }
   const hops=map.graphComplete?reachableHops(map,'start',targetNodes,ships,metrics,new Set(),phase||null,assess):[];
-  return {area,target,targetNodes,phase:phase||null,encounterStage,fleet,ships,
+  return {area,target,targetNodes,phase:phase||null,encounterStage,...(priorGaugeCleared?{priorGaugeCleared}:{}),fleet,ships,
     lineOfSight:metrics.lineOfSight,speed:metrics.speed,openingASW:metrics.openingASW,
     airControl,bossNodes:map.bossNodes,
     terminalNodes:map.terminalNodes,verdict,probability,chanceRange,

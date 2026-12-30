@@ -12,7 +12,7 @@ function gaugeGoal(route,destination){
   if(gauge?.mechanism==='arrival')return 'arrival';
   if(!gauge||['after','priorCleared'].includes(route.encounterStage))return 'balanced';
   if(gauge.mechanism==='transport')return 'transport';
-  if(gauge.mechanism==='bossSunk'&&(['before','notCleared','final'].includes(route.encounterStage)||
+  if(gauge.mechanism==='bossSunk'&&!route.priorGaugeCleared&&(['before','notCleared','final'].includes(route.encounterStage)||
     gauges.some(g=>g.mechanism==='transport')))return 'kill';
   return 'balanced';
 }
@@ -31,7 +31,8 @@ function scoringMode(route,option={},destination=option.nodes?.at(-1)){
   if((option.phase||route?.phase)==='gimmick'||option.questRank==='arrival')return 'arrival';
   if(option.training||option.questRank)return 'balanced';
   const gauge=gaugeGoal(route,destination);
-  if(gauge==='arrival'||gauge==='transport')return gauge;
+  if(gauge!=='balanced')return gauge;
   return endpointMode(route?.area,destination)||'balanced';
 }
-module.exports={gaugeGoal,scoringMode};
+const isCombatMode=mode=>mode==='balanced'||mode==='kill';
+module.exports={gaugeGoal,scoringMode,isCombatMode};

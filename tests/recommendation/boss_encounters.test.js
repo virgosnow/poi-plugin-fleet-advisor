@@ -36,7 +36,7 @@ test('only a close, fully sampled matched rank can prefer the stronger worst com
   assert.deepEqual(plan.encounterRisk,plan.comparisons[1].encounterRisk);
   assert.equal(run(read,{batches:15}).name,'fit1');
   assert.equal(run((id,i)=>id===1?read(id,i):target([12,18-(i===0?3:0)])).name,'fit1');
-  assert.equal(run((id,i)=>id===1?read(id,i):target([12,18],[28,28-(i===0?1:0)])).name,'fit1');
+  assert.equal(run((id,i)=>id===1?read(id,i):target([12,18],[28,28-(i===0?1:0)])).name,'fit2','same S count in fewer visits earns the higher primary score');
   assert.equal(run(id=>id===1?target([5,25]):target([6,24])).name,'fit1');
   assert.equal(run(id=>id===1?target([1,4],[7,49]):target([2,3],[7,49])).name,'fit1');
   const mixed=id=>id===1?target([6,6],[28,28],[6,24]):target([1,11],[28,28],[15,15]);
@@ -77,7 +77,13 @@ test('merged journeys pool weighted numerators and denominators, not rates or co
   assert.equal(row.weightedVisits,26*16);assert.equal(row.arrivalRate,26*.8/64);
   assert.equal(row.sVictoryRate,5.5/26);assert.equal(row.residualSubmarineRate,20.5/26);
   assert.equal(row.threeOrMoreSevereRate,1/26);
-  assert.equal(run(id=>read(id,true)).name,'fit1');
+  // Preserve the same conditional S rate while changing branch weights.
+  const mismatched=run(id=>{
+    const value=read(id,true);
+    value.branches[1].target=id===2?target([12,16]):target([4,24]);
+    return value;
+  });
+  assert.equal(mismatched.name,'fit1');
   const partial=run(id=>{const value=read(id);if(id===2)delete value.branches[1].target.encounters;return value;});
   assert.equal(partial.name,'fit1');assert.equal(partial.comparisons[1].encounterRisk,undefined);
 });

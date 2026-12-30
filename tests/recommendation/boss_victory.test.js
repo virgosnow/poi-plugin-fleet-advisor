@@ -585,7 +585,7 @@ test('the workbench keeps the winning fleet and scored base targets together',as
   assert.deepEqual(ready?.report?.scheme,scheme);assert.deepEqual(ready?.combat?.landBaseProposal,proposal);
 });
 
-test('5-6 Z compares arrival and S across stages and explicit quests',t=>{
+test('5-6 Z compares flagship kills until clear and S for explicit quests',t=>{
   t.mock.method(plans,'fleetPaths',()=>[['Z']]);
   t.mock.method(plans,'optionPlanning',()=>({chance:{min:1}}));
   const run=(encounterStage,code=null,rank='S')=>{
@@ -599,12 +599,12 @@ test('5-6 Z compares arrival and S across stages and explicit quests',t=>{
     return choosePlan({}, {},fits,null,{code,rank,destination:'Z'},{assess,batches:4}).questPlan;
   };
   const before=run('before'),final=run('final');
-  assert.equal(before.name,'arrival');assert.equal(before.progress.damage,.3);
-  assert.equal(before.progress.mode,'balanced');
+  assert.equal(before.name,'kill');assert.equal(before.progress.damage,20*.9/64);
+  assert.equal(before.progress.mode,'kill');
   const {mode}=require('../../src/recommendation/boss_progress');
-  assert.equal(mode({area:'5-6',phase:'gauge2',encounterStage:'before'},{destination:'N',rank:'S'}),'balanced');
+  assert.equal(mode({area:'5-6',phase:'gauge2',encounterStage:'before'},{destination:'N',rank:'S'}),'kill');
   assert.equal(mode({area:'5-6',phase:'gauge1',encounterStage:'before'},{destination:'G',rank:'S'}),'transport');
-  assert.equal(final.name,'arrival');assert.equal(final.progress.kills,0);assert.equal(final.winRate,0);
+  assert.equal(final.name,'kill');assert.equal(final.progress.kills,5/64);assert.equal(final.winRate,0);
   assert.equal(run('after').name,'arrival','after clearing the gauge, equal S rates favor safer arrivals');
   assert.equal(run('before','task').name,'arrival');
   assert.equal(run('final','task','A').name,'arrival');

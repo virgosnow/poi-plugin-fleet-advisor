@@ -10,6 +10,43 @@ function results(id,visits,s,a){
     target:id?{id,visits,sVictories:s,aOrBetter:a}:null};
 }
 
+test('paired S replaces only the 60% outcome after pooling visits across branches',()=>{
+  const {forecastSummary}=require('../../../src/domain/combat/sortie_summary');
+  const d={branches:[{...results('Z',80,45,60),weight:.25},{...results('Z',40,10,30),weight:.75}]};
+  d.branches[0].target.supportedSVictories=60;
+  d.branches[1].target.supportedSVictories=25;
+  const read=()=>scoreForecast({},{route:{area:'5-6',encounterStage:'after'}},{},d,.8);
+  near(forecastSummary(d).bossS,.375);
+  near(read().outcome,.675);near(read().value,.2*.4+.6*.675+.2*.5);
+  d.branches[0].target.sVictories=70;
+  near(forecastSummary(d).bossS,.5);near(read().outcome,.675);
+  d.branches[1].target.sVictories=35;
+  near(forecastSummary(d).bossS,.875);near(read().outcome,.675);
+  d.branches[1].target.sVictories=10;
+  d.branches[0].target.sVictories=45;
+  delete d.branches[0].target.supportedSVictories;
+  near(read().outcome,.375);
+});
+test('active gauges pool actual flagship kills per visit, including paired support, then revert to S',()=>{
+  const d={branches:[{...results('Z',80,10,60),weight:.25,path:['Z']},{...results('Z',40,5,30),weight:.75,path:['Z']}]};
+  Object.assign(d.branches[0].target,{flagshipSunk:40,supportedFlagshipSunk:60,supportedSVictories:20});
+  Object.assign(d.branches[1].target,{flagshipSunk:10,supportedFlagshipSunk:30,supportedSVictories:10});
+  const read=(encounterStage,extra={})=>scoreForecast({},{route:{area:'5-6',encounterStage,...extra}},{},d,.8);
+  for(const stage of ['before','final']){
+    const r=read(stage);
+    assert.equal(r.mode,'kill');
+    near(r.arrival,.4);near(r.outcome,.75);near(r.value,.2*.4+.6*.75+.2*.5);
+  }
+  for(const r of [read('after'),read('priorCleared'),read('notCleared',{priorGaugeCleared:true})]){
+    assert.equal(r.mode,'balanced');near(r.outcome,.25);
+  }
+  delete d.branches[0].target.supportedFlagshipSunk;
+  near(read('before').outcome,.35);
+  delete d.branches[0].target.flagshipSunk;
+  assert.equal(read('before'),null);
+  const empty=scoreForecast({},{route:{area:'5-5',encounterStage:'final'}},{},results('S',0,0,0));
+  assert.equal(empty.outcome,0);
+});
 test('resource score follows the last node, including a battle after pickup and both longer 2-4 paths',()=>{
   for(const [area,nodes,mode] of [['2-4','BGHI','balanced'],['2-4','BGHIK','arrival'],['2-4','BCGHIKN','arrival'],
     ['2-1','CED','balanced'],['2-1','CEF','balanced'],['6-3','ACEGHJ','balanced'],['7-4','O','arrival']]){
@@ -18,17 +55,17 @@ test('resource score follows the last node, including a battle after pickup and 
   const d={branches:[{...results(null,80),path:[...'BCFA'],weight:.25,probability:.25},
     {...results('I',50,20,40),path:[...'BCGHI'],weight:.75,probability:.75}]};
   const score=scoreForecast({},{route:{area:'2-4'}},{resource:true},d);
-  near(score.value,.25*(.8*.8+.2*.5)+.75*(.4*.5+.4*.4+.2*.5));
+  near(score.value,.25*(.8*.8+.2*.5)+.75*(.2*.5+.6*.4+.2*.5));
   near(score.arrival,.575);near(score.outcome,.4);
 });
 test('gimmick ignores S even at a combat node, training and specified ranks use conditional S',()=>{
   for(const [area,id,option,mode] of [['7-5','M',{phase:'gimmick'},'arrival'],['1-6','N',{},'arrival'],
     ['5-6','R',{phase:'gimmick'},'arrival'],['5-2','C',{training:true},'balanced'],
     ['6-5','M',{questRank:'A'},'balanced'],['2-2','B',{questKind:'transport'},'balanced'],
-    ['5-6','Z',{},'balanced'],['6-5','M',{questRank:'S'},'balanced']]){
+    ['5-1','J',{},'balanced'],['6-5','M',{questRank:'S'},'balanced']]){
     const r=scoreForecast({},{route:{area,encounterStage:'before'}},option,results(id,80,20,70),.75);
     assert.equal(r.mode,mode);
-    near(r.value,mode==='arrival'?.8*.6+.2*.5:.4*.6+.4*.25+.2*.5);
+    near(r.value,mode==='arrival'?.8*.6+.2*.5:.2*.6+.6*.25+.2*.5);
   }
 });
 test('safe arrival favors reliability at 80/20 and uses arrival alone for unknown costs',()=>{
@@ -44,7 +81,7 @@ test('saury counts pure A and S at G even when no fleet reaches M, without a sec
   const r=scoreForecast({},{route:{area:'3-3'}},{saury:true},d);
   near(r.amount,.5*3734/10775+.25*48/443);
   near(r.reference,3734/10775+5853/9252);
-  near(r.value,.4*r.amount/r.reference+.2*.5);
+  near(r.value,.6*r.amount/r.reference+.2*.5);
   delete d.nodes[0].aOrBetter;
   assert.equal(fishingYield('3-3',[d]),null);
 });

@@ -18,7 +18,7 @@ test('audit requires the whole paired sample and keeps departure weights and arr
   const rows=Array(64).fill(sample),balanced=summarize(rows,'balanced');
   assert.equal(balanced.samples,4096);
   assert.equal(balanced.arrivalRate,40/64);
-  assert.equal(balanced.score,(40/64+18/40)/2);
+  assert.equal(balanced.score,.25*40/64+.75*18/40);
   assert.equal(summarize(rows,'arrival').score,40/64);
   assert.equal(summarize(rows.slice(1),'balanced'),null);
   for(const change of [{incomplete:true},{unmatched:true},{progress:null},{wins:NaN}])

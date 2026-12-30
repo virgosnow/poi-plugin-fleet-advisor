@@ -1,4 +1,5 @@
 'use strict';
+const {isCombatMode}=require('../../domain/combat/sortie_goal');
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 const {projectShip}=require('../../domain/fleet/fleet_metrics');
 const smoke=require('../../domain/combat/smoke');
@@ -264,7 +265,7 @@ function* compareRouteDefenseSteps({store,base,option,goal,inventory,heldSlots=[
     const rows=bossFits.concat(roadFits).map(validateAsw);
     yield* compete(bossFits.length?'boss-asw':'asw-escort',rows,256,.01,roadAsw);
   }
-  if(roadAsw&&mode==='balanced'&&!goal.code&&winner===base){
+  if(roadAsw&&isCombatMode(mode)&&!goal.code&&winner===base){
     const refits=groundEscortFits(store,base.scheme,inventory,{profile:base.profile,heldSlots,
       protectedIds:base.scores.specialAttack?.participants?.map(p=>p.id)});
     yield* compete('ground-escort',refits.map(validateAsw),256,0);

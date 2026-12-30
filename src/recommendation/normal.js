@@ -1,4 +1,5 @@
 'use strict';
+const {isCombatMode}=require('../domain/combat/sortie_goal');
 const {ownedShipMaster}=require('../domain/fleet/owned_ship_master');
 const routeData=require('../shared/route_data');
 const perf=require('../shared/performance_trace');
@@ -54,6 +55,7 @@ const dualTarget=require('./dual_target_farming');
 const farming=require('./farming_combat');
 const bossVictory=require('./boss_victory');
 const bossProgress=require('./boss_progress');
+const {finishSearch,rankPlans}=require('./boss_support_review');
 const {arrivalObjective}=require('./adaptive_quest');
 const {searchGroups,representatives,chooseMembers,betterResult,matchesMember}=require('./route_groups');
 const {guideHull,guidePolicy,guideReady,guideSeeds,guideSource,oneOneSeeds,specialFleetSeeds,specialPositionLocks,trainingFormationSeeds}=require('./strategies');
@@ -432,7 +434,7 @@ function* chooseBossFleetSteps(store,option,viable,finish,coverVariants,executab
   const {createLandBaseCombatSelector}=require('../application/land_base_combat_choice');
   const seen=new Set(),finalists=new Map();
   let fallback,baseline,originalFleetFits=[];
-  const request=(candidate,bases)=>({store,report:candidate.report,option,landBases:bases,samples:64,timeBudgetMs:1200});
+  const request=(candidate,bases)=>({store,report:candidate.report,option,landBases:bases,samples:64,timeBudgetMs:1200,bossSupport:false});
   function assessFleet(candidate,bases){
     return score(candidate,assess({...request(candidate,bases),seed:0}));
   }
@@ -553,12 +555,16 @@ function* normalFleetSteps(store,args,onProgress,comparePasses){
   // A pure submarine resource fleet cannot use carrier fighters and cannot
   // be hit by ordinary air strikes. Retain the real displayed air assessment.
   if(args.area==='7-4'&&args.target==='O')args={...args,airGoal:'ignore'};
+  function* singlePass(query,options,compact=true){
+    const pass=yield* searchNormalFleet(store,query,options,onProgress,compact);
+    return (yield* finishSearch(store,[pass]))[0];
+  }
   if(args.routeKey!==undefined){
     const selected=routePlans.routeOptions(args.area,args.target||'boss',args.phase).find(o=>o.key===args.routeKey);
     if(!selected)throw error('INVALID_QUERY','Unknown routeKey for this area, target and phase');
     if(selected.saury&&args.includeSaury===false)throw error('INVALID_QUERY','秋刀鱼活动已关闭');
     if(selected.fallback)throw error('INVALID_QUERY','自适应路线由推荐器自动搜索');
-    return yield* searchNormalFleet(store,{...args,phase:selected.phase||args.phase},[selected],onProgress);
+    return yield* singlePass({...args,phase:selected.phase||args.phase},[selected]);
   }
   // The complete catalog is cheap to browse; fleet/equipment search is scoped
   // to one gauge. Explicit phases and route keys still allow planning ahead.
@@ -568,12 +574,12 @@ function* normalFleetSteps(store,args,onProgress,comparePasses){
   const scoped={...args,phase},options=routePlans.recommendedOptions(args.area,args.target||'boss',phase,args.automaticFilters)
     .filter(option=>!option.saury);
   const fallback=options.find(option=>option.fallback),curated=options.filter(option=>!option.fallback);
-  if(!fallback)return yield* searchNormalFleet(store,scoped,curated,onProgress);
-  if(!curated.length)return yield* searchNormalFleet(store,scoped,[fallback],onProgress,false);
+  if(!fallback)return yield* singlePass(scoped,curated);
+  if(!curated.length)return yield* singlePass(scoped,[fallback],false);
   // Private to these two passes over one snapshot. Keep the full evaluator
   // query identity, including holds, filters and quests, across async yields.
   const initialFits={query:JSON.stringify(scoped),byOrder:new Map(),gear:new Map()};
-  const primary=yield* searchNormalFleet(store,scoped,curated,onProgress,true,initialFits);
+  let primary=yield* searchNormalFleet(store,scoped,curated,onProgress,true,initialFits);
   const hasPreset=primary.recommendations.length>0;
   // A fleet-only reading is preliminary while support is pending. Applying
   // the final search thresholds here can spuriously repeat the hull search.
@@ -581,9 +587,10 @@ function* normalFleetSteps(store,args,onProgress,comparePasses){
   // Only an in-process diagnostic driver can request both passes. This is
   // deliberately outside query arguments and never enters the result cache.
   const needed=!hasPreset||weakBossPlan(primary,scoped,pendingDispatch);
-  if(!needed&&!comparePasses)return primary;
+  if(!needed&&!comparePasses)return (yield* finishSearch(store,[primary]))[0];
   if(needed)perf.count(hasPreset?'search.broaden':'search.noPreset');
-  const rescue=yield* searchNormalFleet(store,scoped,[fallback],onProgress,false,initialFits);
+  let rescue=yield* searchNormalFleet(store,scoped,[fallback],onProgress,false,initialFits);
+  [primary,rescue]=yield* finishSearch(store,[primary,rescue]);
   if(comparePasses)return comparePasses({primary,rescue,curated,needed,pendingDispatch:!!pendingDispatch});
   if(hasPreset){
     const alternative=rescue.recommendations[0],best=primary.recommendations[0];
@@ -2089,6 +2096,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       routeAfterEquipPending,
       note:'舰娘与装备来自快照；可组合建议水上战、对潜、对地、制空与索敌换装，借装来源见 donorShipIds；Boss 前弹药按满补给估算，随机路线显示范围'};
   }
+  const supportFits=area.startsWith('5-')&&target==='boss'?new Map():null;
+  const supportEntries=supportFits?new WeakMap():null;
   function* finishOption(item,row){
     const option=finalRoutes.get(row.routeKey),goal=victoryGoals.get(option.key);
     if(goal){
@@ -2428,7 +2437,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       }
       return yield* bossVictory.choosePlanSteps(store,option,finalists,args.landBases,goal,
         // Cover finalists already assessed support in the coordinator.
-        {batchSupport:options.length>1&&!item.finished,batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,
+        {supportEntries,retainFinalists:supportFits?fits=>supportFits.set(option.key,fits):undefined,
+          batchSupport:options.length>1&&!item.finished,batches:yamato?512:quests.length?64:32,pilotBatches:yamato?0:8,
           slotGroups:yamato?undefined:slotGroups,aircraftGroups,economy,economyFits,saiunFits,
           nightFits:!yamato&&ordinaryCombatRoute(option)?best=>finalNightFits(store,best.row,option,best.dispatch?.bases,
             equipmentForFleet(inventory,best.row.scheme.ships,args.automaticFilters),args.heldSlots,scheme=>{
@@ -2467,7 +2477,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       if(!trial||!validFor(trial,option)||!executable(trial)||item.guideSuitable&&!trial.guideSuitable||
         !comparison.preservesRouting(row,trial,option,args.landBases)||
         pathScores(trial,option).airRankingTier<row.scores.airRankingTier)return row;
-      const assess=candidate=>require('../application/combat_assessment').assessCombat({store,option,
+      const assess=candidate=>require('../application/combat_assessment').assessCombat({store,option,bossSupport:false,
         report:{valid:true,scheme:candidate.scheme,route:candidate.route,metrics:{airPower:candidate.route.airControl?.fleetAirPower}},
         samples:64,timeBudgetMs:1200,landBases:args.landBases});
       const before=assess(row),after=assess(trial);
@@ -2527,10 +2537,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   }
   // Within a common goal prefer completed simulations per departure. Leave
   // unrelated objectives in catalogue order and break ties by safe arrival.
-  const goalKey=ordered.find(r=>r.questPlan?.objectiveKey)?.questPlan.objectiveKey;
-  if(goalKey&&ordered.every(r=>!r.questPlan||r.questPlan.objectiveKey===goalKey))
-    ordered.sort((a,b)=>Number(!!b.questPlan)-Number(!!a.questPlan)||
-      (betterResult(a,b)?-1:betterResult(b,a)?1:0));
+  rankPlans(ordered);
   // Compare only reviewed outfits for the same farming objective. Carry the
   // preference to both the workbench and read-only API without another run.
   if(!quests.length&&ordered.length>1&&ordered.every(r=>farmWinners.get(r.routeKey)?.row.scheme===r.scheme)){
@@ -2549,51 +2556,58 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     }
     if(ordered.every(r=>r.sortieScore))ordered.sort((a,b)=>b.sortieScore.value-a.sortieScore.value);
   }
-  const recommendations=ordered.map((row,i)=>({...row,rank:i+1}));
-  const confirmedCount=recommendations.filter(item=>item.scores.airGoalTier===3).length;
-  const combatPriorityCount=recommendations.filter(item=>item.scores.airPriority==='combat').length;
-  const submarinePriorityCount=recommendations.filter(item=>item.scores.airPriority==='combat'&&!item.scores.airPolicy).length;
-  const raidPriorityCount=recommendations.filter(item=>item.scores.airPolicy==='raidAware').length;
-  // The last air/LoS or flagship adjustment can change the actual route.
-  // Never publish a pre-refinement path or a stale recommendation index.
-  const results=routeResults.map(({item,...result},index)=>{
-    if(!item)return {...result,recommendationIndex:null};
-    const i=recommendations.findIndex(row=>row.routeKey===result.key);if(i<0)return null;
-    const row=recommendations[i];
-    const {option,compared}=selected[index],plan=planning(row,option),chance=strictChance(row,option);
-    row.selectedPath=plan.nodes;row.pathChance=chance;
-    if(adaptiveTask)row.adaptiveNote=target!=='boss'&&compared?'arrival':
-      row.questPlan&&(compared||row.questPlan.comparisons?.length>1)?'compared':'limited';
-    const paths=option.fallback?routePlans.fleetPaths(row.route,option):routePlans.optionPaths(option);
-    const diagnostics=routePlans.routeDiagnostics(row.route,option);
-    diagnostics.briefWarnings=diagnostics.points.filter(p=>p.status!=='random').map(p=>p.summary);
-    return {...routePlans.fleetPathOption(row.route,option),status:'available',message:'',chance,recommendationIndex:i,diagnostics,
-      unmetRequirements:plan.losRequirements.filter(r=>r.shortfall>0||r.shortfall===null),
-      requirements:[...new Map(paths.flatMap(nodes=>routePlans.requirements(area,nodes,phase)).map(r=>[r.from+'>'+r.to,r])).values()]};
-  });
-  return {area,target,phase:phase||null,airGoal,fleet:ctx.fleet,...farm.diagnostics(),
-    routeResults:results.filter(Boolean),
-    airGoalSummary:{confirmedCount,combatPriorityCount,returnedCount:recommendations.length,
-      status:airGoal==='ignore'?'notRequested':confirmedCount?'confirmedOptions':'noConfirmedOption',
-      basis:'逐槽估算所选路线的道中飞机损耗，按各战制空判定前的保守制空下限配装；不采用固定百分比余量'+
-        (submarinePriorityCount?'；2-3 六潜艇默认优先雷击输出':'')+
-        (raidPriorityCount?'；空袭与水面战按舰队和敌方能力分别权衡':'')+
-        (combatPriorityCount?'，制空状态仍按实际配装计算':'')},
-    recommendations,
-    search:{kind:'boundedHeuristic',attempted:seen.size,evaluated:seeds.length,
-      equipmentVariantsTried:variantAttempts,poolSize:pool.length,gearPruning,combatRefinement:refinement,specialPositioning:positioning,lightening,fleetOrdering,auxiliaryRefinement,balloonRefinement,
-      ...(extensionSearch?{extensions:extensionSearch}:{}),
-      ...(pathSeeds?{routeCompositionsTried:pathSeeds.attempted,routeCompositionSearchTruncated:pathSeeds.truncated}:{}),
-      globalOptimal:false,reason:'按路线条件、练度与作战能力保留不同候选，配装后复核路线并有界尝试局部战力升级；保留攻略、制空、索敌和手动条件，不保证全局最优'},
-    ...(policy?{guide:{source:guideSource(area),minLevel:policy.minLevel,
-        note:area==='1-1'? '1-1 敌舰最多四艘，优先小编成的先制雷击或开幕航空攻击；伊势型改二可搭载水爆／舰爆并带来第二轮炮击，但燃弹消耗较高，Boss 方向仍是随机。':
-          '攻略练度仅供参考。选舰遵循玩家设置的等级限制，并按舰种、装备与实际战斗能力比较。'},
-      guideWarnings}:area==='1-5'&&target==='boss'?{guide:{source:guideSource(area),
-        note:'1-5 沿用四舰以内的对潜专用推荐，优先能先制对潜的舰娘与声呐／爆雷；此处没有额外设置练度线，战斗结果仍需实战确认。'},
-      guideWarnings:[]}:{}),
-    ...(picked.length?{}:{reason:quests.length?'本轮未找到同时满足已选任务及路线条件的编成，请调整勾选任务或固定舰娘。':(policy?
-      '本轮未找到同时满足攻略舰种、练度、关键装备和可达路线的编成；可调整固定舰娘、装备或制空目标':
-      '在本轮有界搜索中未找到到达率可确认的可用编成；不等于不存在解') })};
+  // Resolve the support shortlist across both searches before publishing
+  // path requirements, donor ships, ranks and recommendation indices.
+  if(supportFits?.size)return {recommendations:ordered,supportFits,supportEntries,finalRoutes,publish};
+  return publish(ordered);
+  function publish(ordered,bossSupport){
+    const recommendations=ordered.map((row,i)=>({...row,rank:i+1}));
+    const confirmedCount=recommendations.filter(item=>item.scores.airGoalTier===3).length;
+    const combatPriorityCount=recommendations.filter(item=>item.scores.airPriority==='combat').length;
+    const submarinePriorityCount=recommendations.filter(item=>item.scores.airPriority==='combat'&&!item.scores.airPolicy).length;
+    const raidPriorityCount=recommendations.filter(item=>item.scores.airPolicy==='raidAware').length;
+    // The last air/LoS or flagship adjustment can change the actual route.
+    // Never publish a pre-refinement path or a stale recommendation index.
+    const results=routeResults.map(({item,...result},index)=>{
+      if(!item)return {...result,recommendationIndex:null};
+      const i=recommendations.findIndex(row=>row.routeKey===result.key);if(i<0)return null;
+      const row=recommendations[i];
+      const {option,compared}=selected[index],plan=planning(row,option),chance=strictChance(row,option);
+      row.selectedPath=plan.nodes;row.pathChance=chance;
+      if(adaptiveTask)row.adaptiveNote=target!=='boss'&&compared?'arrival':
+        row.questPlan&&(compared||row.questPlan.comparisons?.length>1)?'compared':'limited';
+      const paths=option.fallback?routePlans.fleetPaths(row.route,option):routePlans.optionPaths(option);
+      const diagnostics=routePlans.routeDiagnostics(row.route,option);
+      diagnostics.briefWarnings=diagnostics.points.filter(p=>p.status!=='random').map(p=>p.summary);
+      return {...routePlans.fleetPathOption(row.route,option),status:'available',message:'',chance,recommendationIndex:i,diagnostics,
+        ...(bossSupport!==undefined&&isCombatMode(row.questPlan?.progress?.mode)?{bossSupport}:{}),
+        unmetRequirements:plan.losRequirements.filter(r=>r.shortfall>0||r.shortfall===null),
+        requirements:[...new Map(paths.flatMap(nodes=>routePlans.requirements(area,nodes,phase)).map(r=>[r.from+'>'+r.to,r])).values()]};
+    });
+    return {area,target,phase:phase||null,airGoal,fleet:ctx.fleet,...farm.diagnostics(),
+      routeResults:results.filter(Boolean),
+      airGoalSummary:{confirmedCount,combatPriorityCount,returnedCount:recommendations.length,
+        status:airGoal==='ignore'?'notRequested':confirmedCount?'confirmedOptions':'noConfirmedOption',
+        basis:'逐槽估算所选路线的道中飞机损耗，按各战制空判定前的保守制空下限配装；不采用固定百分比余量'+
+          (submarinePriorityCount?'；2-3 六潜艇默认优先雷击输出':'')+
+          (raidPriorityCount?'；空袭与水面战按舰队和敌方能力分别权衡':'')+
+          (combatPriorityCount?'，制空状态仍按实际配装计算':'')},
+      recommendations,
+      search:{kind:'boundedHeuristic',attempted:seen.size,evaluated:seeds.length,
+        equipmentVariantsTried:variantAttempts,poolSize:pool.length,gearPruning,combatRefinement:refinement,specialPositioning:positioning,lightening,fleetOrdering,auxiliaryRefinement,balloonRefinement,
+        ...(extensionSearch?{extensions:extensionSearch}:{}),
+        ...(pathSeeds?{routeCompositionsTried:pathSeeds.attempted,routeCompositionSearchTruncated:pathSeeds.truncated}:{}),
+        globalOptimal:false,reason:'按路线条件、练度与作战能力保留不同候选，配装后复核路线并有界尝试局部战力升级；保留攻略、制空、索敌和手动条件，不保证全局最优'},
+      ...(policy?{guide:{source:guideSource(area),minLevel:policy.minLevel,
+          note:area==='1-1'? '1-1 敌舰最多四艘，优先小编成的先制雷击或开幕航空攻击；伊势型改二可搭载水爆／舰爆并带来第二轮炮击，但燃弹消耗较高，Boss 方向仍是随机。':
+            '攻略练度仅供参考。选舰遵循玩家设置的等级限制，并按舰种、装备与实际战斗能力比较。'},
+        guideWarnings}:area==='1-5'&&target==='boss'?{guide:{source:guideSource(area),
+          note:'1-5 沿用四舰以内的对潜专用推荐，优先能先制对潜的舰娘与声呐／爆雷；此处没有额外设置练度线，战斗结果仍需实战确认。'},
+        guideWarnings:[]}:{}),
+      ...(picked.length?{}:{reason:quests.length?'本轮未找到同时满足已选任务及路线条件的编成，请调整勾选任务或固定舰娘。':(policy?
+        '本轮未找到同时满足攻略舰种、练度、关键装备和可达路线的编成；可调整固定舰娘、装备或制空目标':
+        '在本轮有界搜索中未找到到达率可确认的可用编成；不等于不存在解') })};
+  }
 }
 
 function recommendNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=[],routeKey,automaticFilters,landBases,combatBaseline,includeSaury,refitQuestCodes=[]}){

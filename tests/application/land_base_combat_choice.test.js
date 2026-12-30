@@ -196,7 +196,10 @@ test('other Boss maps break equal arrival and S results using sufficiently obser
   for(const mode of ['comparable','few-visits','unknown','different-visits','branches','non-boss']){
    const original=result(mode==='few-visits'?7:12,2),candidate=result(mode==='few-visits'?7:12,2);
    original.diagnostics.target.flagshipDamage=.2;candidate.diagnostics.target.flagshipDamage=mode==='unknown'?null:.6;
-   if(mode==='different-visits')candidate.diagnostics.target.visits--;
+   if(mode==='different-visits'){
+     candidate.diagnostics.target.visits--;
+     candidate.diagnostics.target.sVictories=1;
+   }
    if(mode==='branches')for(const reading of [original,candidate])reading.diagnostics.branches=[
     {path:['A','M'],weight:.5,journeys:{samples:32,completed:12},target:{visits:12,sVictories:2}},
     {path:['B','M'],weight:.5,journeys:{samples:32,completed:12},target:{visits:12,sVictories:2}}];
@@ -380,16 +383,16 @@ test('7-4 can restore an unlocked split to both boss waves without overriding a 
  assert.deepEqual(selector(locked).proposal.bases[0].targets,['E','P']);
 });
 
-test('all sinking gauge stages prefer the higher arrival and conditional S score',()=>{
+test('active gauges reward kills while cleared gauges reward S',()=>{
   const initial=[{rid:1,targets:['M','M'],slots:['fighters']}],strike=[{rid:1,targets:['M','M'],slots:['attackers']}];
   const selector=createLandBaseCombatSelector({paths,now:()=>0,prioritize:()=>({changed:false}),
     aircraft:(_store,{bases})=>bases===initial?[strike]:[],
-    assess:({landBases})=>{const better=landBases===strike,r=result(better?20:25,4);
+    assess:({landBases})=>{const better=landBases===strike,r=result(better?20:25,better?3:4);
       r.diagnostics.target.flagshipSunk=better?12:4;return r;}});
   const input=args();input.option.arrivalMode='boss';input.report.route.targetNodes=['M'];input.proposal.bases=initial;
   for(const stage of ['before','unknown','after','final']){
     input.report.route.encounterStage=stage;
-    assert.strictEqual(selector(input).proposal.bases,initial,stage);
+    assert.strictEqual(selector(input).proposal.bases,['before','final'].includes(stage)?strike:initial,stage);
   }
   input.option.arrivalMode='node';assert.strictEqual(selector(input).proposal.bases,initial);
 });

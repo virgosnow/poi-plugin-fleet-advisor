@@ -74,7 +74,7 @@ test('a three-device fit has its own pilot, then only the leading A-rank contend
   args.goal.rank='A';base.questPlan={...args.goal,samples:512*64,winRate:30/64,arrivalRate:40/64};
   store.info.equips[529]={api_id:529,api_slotitem_id:527,api_level:10};
   args.inventory=availableEquipment(store);
-  const {screens,reviews}=mock(t,{fit:scheme=>scheme.ships.flatMap(devices).length===3,s:19,a:35});
+  const {screens,reviews}=mock(t,{fit:scheme=>scheme.ships.flatMap(devices).length===3,s:24,a:35});
   const winner=compareRouteDefense(args);
   assert.deepEqual(winner.scheme.ships.flatMap(devices).sort(),[527,528,529]);
   assert.equal(winner.questPlan.winRate,35/64);assert.equal(winner.questPlan.comparisons.length,1);
@@ -145,7 +145,7 @@ function escortMock(t,settings){
     return {status:'estimated',refinementTimedOut:settings.timeout&&escort&&samples===64,diagnostics:{journeys:{samples,completed},
       nodes:[{kind:settings.kind||'asw',id:'C',visits:samples,severe:(settings.severe??12)*unit},
         {kind:'battle',id:'F',visits:50*unit,severe:9*unit,...smoked?{smoke:{rate:1}}:{}}],
-      target:{id:'J',visits:completed,sVictories:(escort?19:20)*unit,aOrBetter:(smoked?settings.smokeWins??35:escort?34:30)*unit}}};
+      target:{id:'J',visits:completed,sVictories:(escort?settings.escortS??19:20)*unit,aOrBetter:(smoked?settings.smokeWins??35:escort?34:30)*unit}}};
   }
   t.mock.method(assessment,'assessComparison',result);
   t.mock.method(assessment,'assessVictorySeeds',(input,seeds)=>{
@@ -273,9 +273,14 @@ test('6-3 one-click and fixed refit both compare a third opener for Bq2+Bq4, not
     const k=id+120;store.info.equips[k]={api_id:k,api_slotitem_id:111,api_level:0};heldSlots[id-1].slots[0]=k;
   }
   store.const.$equips[115].api_houg=14;delete store.info.equips[527];delete store.info.equips[528];
-  const reviews=escortMock(t,{}),args={area:'6-3',routeKey:option.key,heldSlots},codes=['Bq2','Bq4'];
-  const fixed=recommendNormalEquipment(store,{...args,scheme:base.scheme,refitQuestCodes:codes});
+  const settings={},reviews=escortMock(t,settings),args={area:'6-3',routeKey:option.key,heldSlots},codes=['Bq2','Bq4'];
+  const refit=()=>recommendNormalEquipment(store,{...args,scheme:base.scheme,refitQuestCodes:codes});
   const plain=recommendNormalEquipment(store,{...args,scheme:base.scheme});
+  // More A victories alone cannot compensate for the loss of conditional S.
+  assert.deepEqual(refit().scheme.ships[0].slots,plain.scheme.ships[0].slots);
+  reviews.length=0;
+  settings.escortS=23;
+  const fixed=refit();
   let batches=0;
   const result=await recommendNormalFleetParallel(store,{...args,questCodes:codes},(batch,fallback)=>{
     if(batch.kind==='assessment')batches++;
@@ -287,7 +292,7 @@ test('6-3 one-click and fixed refit both compare a third opener for Bq2+Bq4, not
     assert.deepEqual(row.scheme.ships[0].slots,[113,111,112,-1]);
     assert.equal(row.scheme.ships[1].slots[0],122);assert.equal(row.scheme.ships[5].slots[0],126);
   }
-  assert.equal(reviews.length,6);
+  assert.equal(reviews.length,4);
 });
 
 function mixedMock(t,settings={}){

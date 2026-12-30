@@ -8,7 +8,7 @@ const {calculationContext,calculationTable}=require('../shared/calculation_cache
 // immutable inspection and the same store references, never across snapshots.
 function createCombatAssessment({plans,profileForRoute,evaluate}){
   const inspections=new WeakMap();
-  return function assess({store,report,option,dirty=false,landBases,cacheVersion,bypassCache=false,samples,adaptive=false,checkpoints,timeBudgetMs,conditionalTarget=false,recordBVictory=false,seed=0}){
+  return function assess({store,report,option,dirty=false,landBases,cacheVersion,bypassCache=false,samples,adaptive=false,checkpoints,timeBudgetMs,conditionalTarget=false,recordBVictory=false,seed=0,bossSupport=option?.bossSupport??'auto'}){
     if(!option)return {status:'unselected',reasons:['请选择路线']};
     if(!report?.scheme?.ships?.length)return {status:'empty',reasons:['请选择舰娘']};
     if(dirty)return {status:'pending',reasons:['正在核对当前编成与路线']};
@@ -18,7 +18,7 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
       return {status:'pending',reasons:['正在核对当前编成与路线']};
     let cache=inspections.get(report);
     if(!cache){cache=new Map();inspections.set(report,cache);}
-    const key=bypassCache?null:JSON.stringify([option.key||null,option.phase||null,option.arrivalMode,option.questRank,option.tpReference,option.resourceGoal?.kind,option.training,option.saury,plans.optionPaths(option),option.adaptivePlan?.playerChoices,landBases||null,cacheVersion||null,samples||null,adaptive,conditionalTarget,recordBVictory,seed]);
+    const key=bypassCache?null:JSON.stringify([option.key||null,option.phase||null,option.arrivalMode,option.questRank,option.tpReference,option.resourceGoal?.kind,option.training,option.saury,plans.optionPaths(option),option.adaptivePlan?.playerChoices,landBases||null,cacheVersion||null,samples||null,adaptive,conditionalTarget,recordBVictory,seed,bossSupport]);
     const prior=bypassCache||checkpoints?null:cache.get(key);
     if(prior&&prior.info===store.info&&prior.master===store.const)return prior.value;
     let value;
@@ -54,7 +54,7 @@ function createCombatAssessment({plans,profileForRoute,evaluate}){
             objective={mode,endpoint:true,probability:Number.isFinite(probability)?Math.min(1,Math.max(0,probability)):probability};
           }
           value=baseCheck&&!baseCheck.valid?{status:'unknown',reasons:baseCheck.issues}:
-            evaluate(store,report.scheme,selected,{route:report.route,objective,airPower:report.metrics?.airPower,landBases,seed,samples,adaptive,checkpoints,timeBudgetMs,recordBVictory,
+            evaluate(store,report.scheme,selected,{route:report.route,objective,bossSupport,airPower:report.metrics?.airPower,landBases,seed,samples,adaptive,checkpoints,timeBudgetMs,recordBVictory,
               recordNodeVictories:!!option.saury});
           if(objective){
             const rate=r=>rateForecast(store,report,option,r,objective.probability);
@@ -115,7 +115,7 @@ function simulationCache(store,namespace,limit){
 }
 // One validation and route profile for the whole seed series. The ordinary
 // preview cache is keyed by a single seed and must never store a series.
-function assessVictorySeeds(input,seeds,{comparison=false,prefix,shared,collectHitSources=true,cacheOnly=false}={}){
+function assessVictorySeeds(input,seeds,{comparison=false,prefix,shared,collectHitSources=true,cacheOnly=false,pairedSupport=false,capture,reuse}={}){
   const assess=createCombatAssessment({...sources,evaluate:(store,scheme,profile,options)=>{
     // Only the internal fitting/dispatch comparisons consume these numbers.
     // The callback runs AFTER checking the current route and base allocation.
@@ -125,7 +125,7 @@ function assessVictorySeeds(input,seeds,{comparison=false,prefix,shared,collectH
     let key;
     if(cache){
       const {landBases,...settings}=options;
-      key=cache.key(scheme,landBases,[profile,settings,seeds,collectHitSources],options.route.area);
+      key=cache.key(scheme,landBases,[profile,settings,seeds,collectHitSources,pairedSupport],options.route.area);
       const saved=cache.table.lookup(key);
       if(saved)return saved;
     }
@@ -138,14 +138,16 @@ function assessVictorySeeds(input,seeds,{comparison=false,prefix,shared,collectH
         Object.assign(shared,{store,report:input.report,option:input.option,inputs:{}});
       inputs=shared.inputs;
     }
-    const results=evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats:false,prefix,inputs,collectHitSources});
+    const results=evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats:false,prefix,inputs,collectHitSources,pairedSupport,capture,reuse});
     if(comparison&&results.every(r=>r.status==='estimated'&&!r.refinementTimedOut)){
       const readings=results.map(({status,path,samples,balance,diagnostics})=>({status,path,samples,balance,diagnostics}));
       return cache?cache.table.put(key,readings):readings;
     }
     return results;
   }});
-  const results=assess({...input,bypassCache:true});
+  // Candidate probes are fleet-only. A matched series is requested only
+  // after the final shortlist has crossed the unsupported S threshold.
+  const results=assess({...input,bypassCache:true,bossSupport:pairedSupport});
   return Array.isArray(results)?results:seeds.map(()=>results);
 }
 function assessComparison(input){

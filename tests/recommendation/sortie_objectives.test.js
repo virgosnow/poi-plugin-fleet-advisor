@@ -7,7 +7,7 @@ const {balancedScore}=require('../../src/domain/combat/sortie_summary');
 
 test('the selected gauge determines progress until clear and explicit quests retain priority',()=>{
   const route={area:'7-5',encounterStage:'notCleared'},goal={destination:'T',rank:'S'};
-  assert.equal(progress.mode(route,goal),'balanced');
+  assert.equal(progress.mode(route,goal),'kill');
   assert.equal(progress.mode(route,{...goal,code:'task'}),'balanced');
   assert.equal(progress.mode({...route,encounterStage:'after'},goal),'balanced');
   assert.equal(progress.mode({...route,encounterStage:'unknown'},goal),'balanced');
@@ -15,6 +15,20 @@ test('the selected gauge determines progress until clear and explicit quests ret
   assert.equal(gaugeGoal({area:'5-6'},'G'),'transport');
   assert.equal(gaugeGoal({area:'5-6',encounterStage:'after'},'G'),'balanced');
   assert.equal(gaugeGoal({area:'1-6'},'N'),'arrival');
+});
+test('an already beaten phase uses S while later active gauges use kills without changing enemy formations',()=>{
+  const {evaluateNormalRoute}=require('../../src/domain/routes/normal_routes');
+  const store=require('../helpers/workbench_fixture')();
+  for(const [area,prior,active] of [['5-6','N','Z'],['7-5','Q','T']]){
+    store.info.maps={[Number(area.replace('-',''))]:{api_gauge_type:1,api_gauge_num:3,api_required_defeat_count:3,api_defeat_count:2}};
+    const earlier=evaluateNormalRoute(store,{area,phase:'gauge2'});
+    const current=evaluateNormalRoute(store,{area,phase:'gauge3'});
+    assert.equal(earlier.encounterStage,'notCleared');
+    assert.equal(progress.mode(earlier,{destination:prior,rank:'S'}),'balanced');
+    assert.equal(current.encounterStage,'final');
+    assert.equal(progress.mode(current,{destination:active,rank:'S'}),'kill');
+    assert.equal(progress.mode(current,{destination:active,rank:'S',code:'task'}),'balanced');
+  }
 });
 test('transport counts hulls and equipped copies, floors a fleet A once and includes retreats',()=>{
   const store=require('../helpers/workbench_fixture')();
@@ -60,21 +74,21 @@ test('transport uses one reference across fleets and counts each retreat and S v
   assert.equal(winner,loaded);
   const score=row=>progress.value(row.questPlan.progress,row.questPlan.winRate);
   assert.equal(loaded.questPlan.progress.tpReference,50);
-  assert(Math.abs(score(loaded)-(.4*.8+.4*(.5*41+.5*28)/50+.2*.5))<1e-9);
+  assert(Math.abs(score(loaded)-(.2*.8+.6*(.5*41+.5*28)/50+.2*.5))<1e-9);
   assert(score(loaded)>score(other));
   const weaker=plan(41,.2,.4);
   selectTransport([[weaker],[other]]);
-  assert(Math.abs(score(loaded)-score(weaker)-.4*(.8-.4))<1e-9);
+  assert(Math.abs(score(loaded)-score(weaker)-.2*(.8-.4))<1e-9);
   weaker.questPlan.progress.cost.fuel=0;
-  assert(Math.abs(score(loaded)-score(weaker)-.06)<1e-9);
+  assert(Math.abs(score(loaded)-score(weaker)+.02)<1e-9);
 });
 test('resource curve prefers efficient repeat runs but preserves hard-map combat gains',()=>{
   assert(balancedScore(.814,.967,1002)>balancedScore(.891,.997,1898));
   assert(balancedScore(.956,.962,657)>balancedScore(.986,.991,1026));
   assert(balancedScore(.771,.968,1533)>balancedScore(.618,.885,944));
-  assert(balancedScore(.814,.967,1002)>balancedScore(.724,.940,609));
+  assert(balancedScore(.814,.967,1002)<balancedScore(.724,.940,609));
   assert.equal(balancedScore(0,0,1200),.1);
-  assert.equal(balancedScore(.8,.6,null),.7);
+  assert(Math.abs(balancedScore(.8,.6,null)-.65)<1e-9);
   for(const cost of [0,50,250,899,900,1500,3000])
     assert(balancedScore(.9,.9,cost)>balancedScore(.9,.9,cost+1));
 });

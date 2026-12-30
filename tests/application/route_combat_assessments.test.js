@@ -36,6 +36,21 @@ test('identical battle inputs share work but retain each guide and never share a
   assert.equal(results.two.landBaseProposal,choices[1].row.questPlan.proposal);
 });
 
+test('a group support decision survives route selection and separates otherwise identical forecasts',async()=>{
+  const {routeChoices}=require('../../src/application/route_ranking');
+  const catalog=['one','two','manual'].map(key=>({key,nodes:['A','S']}));
+  const options=routeChoices({routeResults:catalog.map(({key},i)=>({key,recommendationIndex:0,
+    ...(i===2?{}:{bossSupport:!i})})),recommendations:[{scheme:{ships:[{id:1}]}}]},{catalog});
+  const assess=({option})=>({status:'estimated',flag:option.bossSupport});
+  const run=createRouteCombatAssessor({merge:(_s,_r,scheme)=>scheme.ships,inspect:()=>({valid:true}),
+    yieldControl:async()=>{},assess});
+  const service={compareWorkbenchRoutes:async(_s,rows)=>rows.map(assess)};
+  for(const priorityKey of [undefined,'one','two']){
+    const result=await run({options,priorityKey,service});
+    assert.deepEqual(options.map(o=>result[o.key].flag),[true,false,undefined]);
+  }
+});
+
 test('automatic comparison recovers from a failed batch and drops a superseded batch',async()=>{
   const options=['a','b'].map(key=>({key,row:{scheme:{ships:[]}}}));
   const run=createRouteCombatAssessor({merge:()=>[],inspect:()=>({valid:true}),yieldControl:async()=>{},

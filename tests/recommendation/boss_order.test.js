@@ -60,7 +60,7 @@ test('only a noisy small difference can favor a tactical order; compare to a sin
   const {run,balanced,swap}=setup(t);
   const compare=(loss,arrivals=0)=>run((key,i)=>key==='1234'?[45]:[45-(i===1?loss:0),56-(i===1?arrivals:0)],{orderFits:()=>[balanced]});
   assert.equal(compare(2).name,'order-balanced');assert.equal(compare(3).name,'search-outfit');
-  assert.equal(compare(1,3).name,'search-outfit');
+  assert.equal(compare(1,3).name,'order-balanced','the higher conditional S rate now leads outright');
   assert.equal(run((key,i)=>[45-Number(key!=='1234'&&i<=2)]).name,'search-outfit');
   assert.equal(run((key,i)=>[45+(i===1?(key==='1324'?2:key==='1432'?-2:0):0)],{orderFits:()=>[swap,balanced]}).name,'order-swap');
   assert.equal(run((key,i)=>[i===1&&key==='1234'?1:0]).name,'search-outfit');
@@ -69,8 +69,8 @@ test('only a noisy small difference can favor a tactical order; compare to a sin
 test('a clear arrival gain can break a noisy near tie without stacking economy or order concessions',t=>{
   const {run,base,fit}=setup(t),safe=fit('equipped',[1,5,3,4]);
   function check(loss,gain){
-    // At 49/56 the arrival gain leaves a small conditional-S deficit.
-    return run((key,i)=>key==='1234'?[49]:[49-(i===1?loss+(key!=='1534'?1:0):0),56+gain],{
+    // At 16/56 the arrival gain leaves a small conditional-S deficit.
+    return run((key,i)=>key==='1234'?[16]:[16-(i===1?loss+(key!=='1534'?1:0):0),56+gain],{
       orderFits:best=>best.row===safe.row?[fit('order-balanced',[1,4,3,5])]:[],economy:true,
       economyFits:best=>{assert.notEqual(best.row,safe.row);return [];}
     },[base,safe]);

@@ -15,6 +15,10 @@ const {projectedHull}=require('./combat_projection');
 const {rankThreats,nodeThreat,equipmentLookup,simulateNodeThreat,uniqueThreatCandidates}=require('./combat_threat');
 const {counters,accumulate}=require('./combat_hit');
 const battle=require('./combat_battle');
+const {useBossSupport}=require('./sortie_summary');
+const {isCombatMode}=require('./sortie_goal');
+const bossEntries=require('./boss_entries');
+const perf=require('../../shared/performance_trace');
 const smoke=require('./smoke');
 const smokePlanning=require('./smoke_planning');
 const {snapshotMemo}=require('../fleet/equipment_planner');
@@ -303,9 +307,11 @@ function needsMoreSamples(batches,sum,squares,count,target){
 }
 // A seed series belongs to one immutable fleet, route and dispatch. Share only
 // preparations, never observations or the state of an individual departure.
-function evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats=true,prefix,inputs,collectHitSources=true}={}){
-  const series={runs:new Map(),includeThreats,prefix,collectHitSources,shared:includeThreats?undefined:inputs};
+function evaluateRouteSeeds(store,scheme,profile,options,seeds,{includeThreats=true,prefix,inputs,collectHitSources=true,pairedSupport=false,capture,reuse}={}){
+  const series={runs:new Map(),includeThreats,prefix,collectHitSources,shared:includeThreats?undefined:inputs,
+    reviews:[],capture,reuse};
   const results=seeds.map(seed=>evaluateRoute(store,scheme,profile,{...options,seed,checkpoints:undefined},series));
+  if(series.reviews.length)reviewSupport(series.reviews,pairedSupport,options.now);
   // Keep report-owned paths and threat cards out of mutable dispatch results.
   if(series.shared?.evidence){
     const threats=structuredClone(series.shared.threats);
@@ -321,10 +327,55 @@ function branchChances(profile,route){
   const plans=require('../routes/route_plans');
   return profile.routePaths.map(path=>plans.planningPath(route,path.nodes,{allowTentative:false,includeLosRequirements:false}).chance?.probability);
 }
+// Reuse the boss entry state, including previous damage, fuel, ammo, morale,
+// enemy variant, engagement and one-use salvo. Never resample the journey.
+function replayBoss(step,entries,seed,now,timeMs){
+  const start=now();
+  let wins=0,kills=0;
+  for(const {sample,index,inputs} of entries){
+    const active=index<0?step:step.alternatives[index];
+    const result=battle.runScenario(active.prep,battle.random(nodeScenarioSeed(seed,sample,step.id)),{
+      ...inputs,plan:active.plan,collectHitSources:false,landBaseState:{counts:{}},
+      supportRng:battle.random(nodeScenarioSeed(seed,sample,step.id+':support'))});
+    if(result.status!=='estimated'||result.stopped||now()-start>timeMs)return null;
+    if(result.enemyHp[0]===0)kills++;
+    if(result.enemyHp.every(hp=>hp===0)&&result.ownHp.every(hp=>hp>0))wins++;
+  }
+  return {supportedSVictories:wins,supportedFlagshipSunk:kills};
+}
+// Worker series have equal departure counts. Weight victories and visits
+// before testing the threshold, never average per-seed conditional rates.
+function reviewSupport(reviews,paired,now=()=>performance.now()){
+  let visits=0,wins=0;
+  for(const {rows} of reviews)for(const {target,weight=1,journeys} of rows){
+    visits+=weight*target.visits/journeys.samples;
+    wins+=weight*target.sVictories/journeys.samples;
+  }
+  if(!visits||!paired&&!useBossSupport(wins,visits))return;
+  for(const {result,rows,replays} of reviews){
+    const start=now();
+    const counts=rows.map(row=>replays.get(row.target)());
+    result.elapsedMs+=now()-start;
+    if(counts.every(Boolean)){
+      rows.forEach(({target},i)=>Object.assign(target,counts[i]));
+      result.reasons=result.reasons.map(reason=>reason.replace(/^未计支援/,'主队基准未计支援'));
+    }else result.refinementTimedOut=true;
+  }
+}
 function evaluateRoute(store,scheme,profile,options={},series){
   const forecast=plan=>{
     if(plan?.status==='unknown')return plan;
-    const result=evaluateScenarios(store,scheme,profile,options,series,plan);
+    const replays=options.bossSupport!==false&&isCombatMode(options.objective?.mode)&&profile?.area?.startsWith('5-')?new Map():null;
+    const result=evaluateScenarios(store,scheme,profile,options,series,plan,replays);
+    const d=result.diagnostics;
+    if(replays?.size&&d&&!d.branchUncertain){
+      const rows=d.branches||[d];
+      if(rows.every(row=>replays.has(row.target))){
+        const review={result,rows,replays};
+        if(series?.reviews)series.reviews.push(review);
+        else reviewSupport([review],options.bossSupport===true,options.now);
+      }
+    }
     return plan?.refinementTimedOut?{...result,refinementTimedOut:true}:result;
   };
   if(series?.planned!==undefined)return forecast(series.planned);
@@ -333,11 +384,11 @@ function evaluateRoute(store,scheme,profile,options={},series){
   if(!profile?.selectedPathsVerified||profile.referenceOnly||!(scheme?.ships?.length>=4)||scheme.ships.length>6||
     !scheme.ships.some(entry=>entry?.slots?.some(equipped)||equipped(entry?.ex))||
     scheme.ships.some(entry=>!store.info.ships[entry?.id]||!Array.isArray(entry.slots)))
-    return evaluateScenarios(store,scheme,profile,options,series);
+    return forecast();
   const {route,airPower,landBases,now,timeBudgetMs}=options;
   const projected=scheme.ships.map(e=>require('../fleet/fleet_metrics').projectShip(store,e.id,{slots:e.slots,ex:e.ex}));
   const reading=smoke.profile(store,projected);
-  if(!reading?.rate)return evaluateScenarios(store,scheme,profile,options,series);
+  if(!reading?.rate)return forecast();
   // Choose once over the complete set of feasible paths, not separately for
   // each still-unknown exit. Allow only one designated node per departure.
   const chances=branchChances(profile,route);
@@ -356,7 +407,7 @@ function evaluateRoute(store,scheme,profile,options={},series){
   if(series)series.planned=planned;
   return forecast(planned);
 }
-function evaluateScenarios(store,scheme,profile,{route,objective,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,recordBVictory=false,timeBudgetMs,_singleBranch=false}={},series,planned){
+function evaluateScenarios(store,scheme,profile,{route,objective,airPower,landBases,now=()=>performance.now(),seed=0,samples=LIMITS.samples,adaptive=false,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories=false,recordBVictory=false,timeBudgetMs,_singleBranch=false}={},series,planned,replays){
   if(!scheme?.ships?.length||scheme.ships.length>6)return unknown('舰队资料不足');
   if(!profile||profile.referenceOnly||!profile.selectedPathsVerified)return unknown('所选路线尚未核对');
   if(!Number.isInteger(samples)||samples<LIMITS.samples||samples>EXTENDED||samples%2)return unknown('参考场景数量无效');
@@ -366,7 +417,7 @@ function evaluateScenarios(store,scheme,profile,{route,objective,airPower,landBa
       const rows=[];
       for(let i=0;i<profile.routePaths.length;i++){
         const result=evaluateScenarios(store,scheme,{...profile,routePaths:[profile.routePaths[i]]},
-          {route,objective,airPower,landBases,now,seed,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,timeBudgetMs,_singleBranch:true},series,planned);
+          {route,objective,airPower,landBases,now,seed,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,timeBudgetMs,_singleBranch:true},series,planned,replays);
         if(result.status!=='estimated')return result;
         rows.push({probability:chances[i],result});
       }
@@ -377,7 +428,7 @@ function evaluateScenarios(store,scheme,profile,{route,objective,airPower,landBa
   if(series?.runs.has(branch)){
     const context=series.runs.get(branch);
     return simulatePrepared(planned?.pilot?{...context,samples,reviewAsw:true,
-      timeMs:context.timeMs*samples/context.samples}:context,seed,now());
+      timeMs:context.timeMs*samples/context.samples}:context,seed,now(),replays);
   }
   const encounterStage=profile.encounterStage&&profile.encounterStage!=='unknown'?profile.encounterStage:
     require('./encounter_stage').encounterStage(store,profile.area,route?.phase);
@@ -787,13 +838,14 @@ function evaluateScenarios(store,scheme,profile,{route,objective,airPower,landBa
   if(supplyTracker.estimates.some(e=>e.assumedBaseRate!=null))warnings.add('部分漩涡缺基础损失率，按 30% 参考');
   const collectHitSources=series?.collectHitSources!==false;
   if(series?.prefix&&!whirlpools.length)shareOpeningSteps(series.prefix,chosen.path.nodes,fleet,prepared,collectHitSources);
+  const track=isCombatMode(objective?.mode)&&profile.area.startsWith('5-')&&!landBases?.length&&!adaptive&&!checkpoints;
   const context={fleet,steps:prepared,transport:transportPoints(map,chosen.path.nodes,encounterStage,projected),
-    collectHitSources,supplyAt,path:chosen.path.nodes,terminalExit:transportExit(map,chosen.path.nodes),branchUncertain:!_singleBranch&&candidates.length>1,
+    collectHitSources,capture:track&&series?.capture,reuse:track&&series?.reuse,boss:map.bossNodes?.includes(chosen.path.nodes.at(-1)),supplyAt,path:chosen.path.nodes,terminalExit:transportExit(map,chosen.path.nodes),branchUncertain:!_singleBranch&&candidates.length>1,
     costs:repairTable(fleet,id=>ownedShipMaster(store,store.info.ships[id])?.api_fuel_max),
     refineNodeThreats:evidence.paths.length===1&&series?.includeThreats!==false,supplyEstimates:supplyTracker.estimates,threats,warnings,
     objective,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,now,timeMs};
   series?.runs.set(branch,context);
-  return simulatePrepared(context,seed,start);
+  return simulatePrepared(context,seed,start,replays);
 }
 // Nodes use independent (seed, sample, node) streams. Up to the first
 // different input, identical initial HP and preparations therefore yield
@@ -825,8 +877,8 @@ function bVictoryReference(before,ownHp,foes,enemyHp){
   const taken=before.reduce((sum,hp,i)=>sum+hp-ownHp[i],0)/before.reduce((sum,hp)=>sum+hp,0);
   return dealt>0&&dealt>taken*2.5;
 }
-function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyAt,path,terminalExit,branchUncertain,refineNodeThreats,supplyEstimates,threats,warnings:initialWarnings,
-  objective,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,reviewAsw,now,timeMs},seed,start){
+function simulatePrepared({fleet,costs,steps,transport,boss,capture,reuse,collectHitSources,supplyAt,path,terminalExit,branchUncertain,refineNodeThreats,supplyEstimates,threats,warnings:initialWarnings,
+  objective,samples,adaptive,checkpoints,objectiveEnemyIds,objectiveEnemyGroups,recordNodeVictories,recordBVictory,reviewAsw,now,timeMs},seed,start,replays){
   const warnings=new Set(initialWarnings);
   const prepared=steps.map(step=>({...step,observed:{visits:0,sVictories:0,severe:0,loss:0,enemyLoss:0,damage:step.enemies.map(()=>0)}}));
   if(reviewAsw)for(const step of prepared)if(step.prep.kind==='asw'&&!step.target)step.observed.zeroSunk=0;
@@ -837,6 +889,7 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
   const destination=path.at(-1);
   const targetBattle=prepared.find(step=>(step.target||objective?.endpoint)&&step.id===destination);
   const targetResults=targetBattle?{id:destination,visits:0,sVictories:0,flagshipSunk:0,severe:0,flagshipDamage:0,fleetDamage:0,includeNight:targetBattle.prep.includeNight||targetBattle.prep.kind==='nightBattle'}:null;
+  let entries=(replays||capture)&&boss&&targetBattle?.prep.kind==='battle'?[]:undefined;
   // Standard enemy fleets of 1–6 ships require 1, 1, 2, 2, 3, 4 sinkings
   // respectively and no friendly sinking for at least an A victory.
   const requiredForA=[null,1,1,2,2,3,4][targetBattle?.prep.foes.length];
@@ -857,15 +910,26 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
   const enrouteSevere=fleet.map(ship=>({shipId:ship.id,count:0}));
   let cost=costs?{fuel:0,ammo:0,repairFuel:0,steel:0,buckets:0}:null;
   const batches=[{progress:0,count:0},{progress:0,count:0}];
-  // The workbench owns the complete battle key. Only raw sums cross worker
-  // boundaries, never a mutable fleet, an RNG or already averaged diagnostics.
+  // The workbench owns the complete battle key. Checkpoints carry raw sums
+  // and serializable Boss entry states, never prepared fleets or RNGs.
   const attempt=prepared.find(step=>step.smoke);
   const pathKey=path.join('>')+(attempt?JSON.stringify([attempt.id,attempt.smoke]):'');
+  // These records belong to the very same fit from this search. Validate
+  // the branch, smoke decision and seed before skipping the whole journey.
+  const saved=entries&&replays&&reuse&&reuse.get(seed)?.get(pathKey);
+  if(saved&&saved.journeys.samples===samples&&saved.n===fleet.length&&!branchUncertain){
+    const target={...saved.target};
+    replays.set(target,()=>replayBoss(targetBattle,bossEntries.unpack(saved),seed,now,timeMs));
+    perf.count('bossSupport.reusedDepartures',samples);
+    return {status:'estimated',path,samples,balance:saved.balance,reasons:[],elapsedMs:now()-start,
+      diagnostics:{journeys:saved.journeys,cost:saved.cost,target}};
+  }
   const save=()=>JSON.parse(JSON.stringify({ran,completed,stoppedBeforeTarget,objectiveProgress,squaredProgress,
-    batches,targetResults,enrouteSevere,cost,nodes:prepared.map(step=>step.observed)}));
+    batches,targetResults,entries,enrouteSevere,cost,nodes:prepared.map(step=>step.observed)}));
   const restore=state=>{
     ({ran,completed,stoppedBeforeTarget,objectiveProgress,squaredProgress}=state);
     if(targetResults)Object.assign(targetResults,state.targetResults);
+    if(entries)entries=state.entries;
     cost=state.cost;
     state.nodes.forEach((row,i)=>prepared[i].observed=row);
     batches.splice(0,batches.length,...state.batches);
@@ -875,7 +939,7 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
   // Farming accumulators stay within a single search, keyed by the outfit,
   // journey and objective. Resume the same sample indices and enemy draws.
   const farmingPrefix=prior?.ran===SCREEN&&samples===COMPARISON&&(objectiveEnemyIds||objectiveEnemyGroups);
-  if((farmingPrefix||prior?.ran===COMPARISON&&samples===FINAL)&&(!cost||prior.cost)&&(!targetResults||('bOrBetter' in targetResults)===('bOrBetter' in (prior.targetResults||{})))){
+  if((!entries||prior?.entries?.length===prior?.targetResults?.visits)&&(farmingPrefix||prior?.ran===COMPARISON&&samples===FINAL)&&(!cost||prior.cost)&&(!targetResults||('bOrBetter' in targetResults)===('bOrBetter' in (prior.targetResults||{})))){
     // Never extend a pre-encounter checkpoint or assign its sums to a
     // different draw order. Restore uses a private copy, including counters.
     const pool=targetResults?.encounters,saved=prior.targetResults?.encounters;
@@ -904,8 +968,12 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
           specialAmmoCost?.map(cost=>ammoFactor(step.ammo,cost));
         const smokeLevel=step.smoke?smoke.roll(step.smoke,battle.random(nodeScenarioSeed(seed,sample,step.id+':smoke'))):0;
         engagement=active.engagement?.(seed,sample);
-        result=battle.runScenario(activePrep,rng,{collectHitSources,plan:active.plan,engagement,initialHp:hp,ammo:ammoFactor(step.ammo,0),ammoByShip,
-          fuel:step.supplyBefore.fuel,fuelByShip:actual?actual.map(s=>s.fuel):step.fuelByShip,conditions,specialUsed,landBaseState,smokeLevel});
+        const ammo=ammoFactor(step.ammo,0),fuel=step.supplyBefore.fuel,fuelByShip=actual?actual.map(s=>s.fuel):step.fuelByShip;
+        result=battle.runScenario(activePrep,rng,{collectHitSources,plan:active.plan,engagement,initialHp:hp,ammo,ammoByShip,
+          fuel,fuelByShip,conditions,specialUsed,landBaseState,smokeLevel});
+        if(entries&&step===targetBattle&&!result.stopped)
+          entries.push({sample,index:variant?step.alternatives.indexOf(variant):-1,
+            inputs:{engagement,initialHp:hp,ammo,ammoByShip,fuel,fuelByShip,conditions,specialUsed,smokeLevel}});
         if(step.outcomes)step.outcomes[sample]=result;
       }
       if(result.status==='unknown')return unknown(`${step.id} 点战斗状态待确认`,threats);
@@ -947,7 +1015,7 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
         if(engagement===.6||engagement===.8){
           const courses=targetResults.engagements??={disadvantage:{visits:0,wins:0},reverse:{visits:0,wins:0}};
           const course=engagement===.6?courses.disadvantage:courses.reverse;
-          course.visits++;course.wins+=Number(targetCleared);
+          course.visits++;course.wins+=Number(objective?.mode==='kill'?result.enemyHp[0]===0:targetCleared);
         }
         const needed=[null,1,1,2,2,3,4][activePrep.foes.length];
         const aOrBetter=needed&&(targetCleared||hp.every(value=>value>0)&&result.enemyHp.filter(value=>value===0).length>=needed);
@@ -955,6 +1023,7 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
         if(objective){
           const mode=objective.mode;
           if(mode==='arrival')targetProgress=1;
+          else if(mode==='kill')targetProgress=Number(result.enemyHp[0]===0);
           else if(mode==='transport'||mode==='saury'){
             // Keep the reference exchange when this enemy has no A model.
             if(needed)targetProgress=Number(aOrBetter);
@@ -1034,6 +1103,8 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
     }
   }
   if(checkpoints&&(ran===COMPARISON||ran===SCREEN&&(objectiveEnemyIds||objectiveEnemyGroups)))checkpoints[pathKey]=save();
+  if(replays&&entries&&entries.length===targetResults.visits)
+    replays.set(targetResults,()=>replayBoss(targetBattle,entries,seed,now,timeMs));
   // Compare getting through the route and the final target's actual result.
   // Easy en-route victories cannot conceal an ineffective boss battle, and
   // repair costs after a successful boss battle cannot masquerade as retreat.
@@ -1091,6 +1162,14 @@ function simulatePrepared({fleet,costs,steps,transport,collectHitSources,supplyA
     ownHpLoss:step.observed.visits?step.observed.loss/step.observed.visits:null,
     enemyHpLoss:step.prep.kind==='aerialRaid'||!step.observed.visits?null:
       step.observed.enemyLoss/step.observed.visits}))};
+  if(capture&&entries&&entries.length===targetResults.visits&&!branchUncertain&&!refinementTimedOut){
+    const packed=bossEntries.pack(entries,fleet.length);
+    if(packed){
+      if(!capture.has(seed))capture.set(seed,new Map());
+      capture.get(seed).set(pathKey,{...packed,n:fleet.length,balance,journeys:diagnostics.journeys,target:targetResults,cost});
+      perf.count('bossSupport.entryBytes',packed.codes.byteLength+packed.values.length*8);
+    }
+  }
   return {status:'estimated',balance,threats,reasons:[...warnings],samples:ran,uncertain,diagnostics,...(refinementTimedOut?{refinementTimedOut}:{}),
     path,elapsedMs:now()-start};
 }

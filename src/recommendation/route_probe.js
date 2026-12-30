@@ -11,7 +11,7 @@ function* measureProbe(store,kind,args,inputs,seeds){
   for(const [i,input] of inputs.entries()){
     const {report,option,basis,goal,landBases}=input;
     const key=cache?.key(report.scheme,landBases,
-      [kind,args,report.route,report.metrics,option,basis,goal,victorySettings,seeds],report.route.area);
+      [kind,args,report.route,report.metrics,option,basis,goal,victorySettings,seeds,!!input.pairedSupport],report.route.area);
     const saved=cache?.table.lookup(key);
     if(saved?.length===seeds.length&&report.valid&&
       (!landBases?.some(b=>b.targets?.some(Boolean))||
@@ -29,7 +29,8 @@ function* measureProbe(store,kind,args,inputs,seeds){
       const batch=series[i]=readings.slice(index*seeds.length,(index+1)*seeds.length);
       if(cache&&batch.every(r=>Number.isFinite(r?.wins)&&Number.isFinite(r.arrivals)&&
         r.wins>=0&&r.wins<=r.arrivals&&r.arrivals<=victorySettings.samples*input.basis.probability+1e-8&&
-        !r.unmatched&&!r.incomplete))cache.table.put(key,batch);
+        !r.unmatched&&!r.incomplete&&(!input.pairedSupport||!r.arrivals||
+          r.progress?.supportedS!=null&&r.progress.supportedKills!=null)))cache.table.put(key,batch);
     }
   }
   return series.flat();

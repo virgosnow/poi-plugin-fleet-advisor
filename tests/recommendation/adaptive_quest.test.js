@@ -40,14 +40,17 @@ test('tasks and ordinary S balance arrival with conditional S across branches',(
   const simulate=assess((scheme,path)=>scheme.ships[0].id===1?
     {visits:61,sVictories:path==='BEFJN'?36:5,aOrBetter:39}:{visits:45,sVictories:30,aOrBetter:45});
   const s=run(choice(option,rows,objective('2-3')),simulate);
-  assert.equal(s.compared,true);assert.equal(s.row,rows[0]);
+  assert.equal(s.compared,true);assert.equal(s.row,rows[1]);
   const regular=run(choice(option,rows,victory.objective([],'2-3',null,'N')),simulate);
-  // Ordinary surface scores about (93% + 31%)/2 versus (54% + 67%)/2
-  // for submarines. The task uses that same score.
-  assert.equal(regular.row,rows[0]);assert.equal(regular.compared,true);
+  // The stronger conditional S rate offsets the lower arrival rate.
+  assert.equal(regular.row,rows[1]);assert.equal(regular.compared,true);
   assert.deepEqual(s.option.adaptivePlan.paths,regular.option.adaptivePlan.paths);
   assert.equal(s.option.paths,option.paths);assert.equal(s.option.key,option.key);
-  const goal=objective('2-3','A'),a=run(choice(option,rows,goal),simulate);
+  const goal=objective('2-3','A');
+  assert.equal(run(choice(option,rows,goal),simulate).row,rows[1]);
+  const surfaceOnly=assess((scheme,path)=>scheme.ships[0].id===1?
+    {visits:61,sVictories:path==='BEFJN'?36:5,aOrBetter:39}:{visits:45,sVictories:10,aOrBetter:45});
+  const a=run(choice(option,rows,goal),surfaceOnly);
   assert.equal(a.row,rows[0],'A task still ranks by S and arrival');
   assert.deepEqual({option,rows},before);
   assert.equal(victory.routeBasis(rows[1],a.option,'N'),null,'a refit that changed paths is not a formal finalist');

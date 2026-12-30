@@ -450,6 +450,94 @@ test('a smoked node uses an independent stream and survives comparison, resumpti
   assert.deepEqual(run(f.scheme,prefix),run(f.scheme));
   assert.deepEqual(run(dry,prefix),before);
 });
+test('cross-worker Boss records keep exact modifiers and never wrap dictionary indices',()=>{
+  const {pack,unpack}=require('../../../src/domain/combat/boss_entries');
+  const rows=Array.from({length:64},(_,sample)=>({sample,index:sample%4-1,inputs:{
+    engagement:sample%2?.6:undefined,initialHp:[101-sample,26],conditions:[null,42],
+    ammo:.1+.2,fuel:.55,ammoByShip:sample%2?[.33,.66]:undefined,fuelByShip:[.3,.42],
+    specialUsed:!!(sample%2),smokeLevel:sample%4}}));
+  const saved=structuredClone(pack(rows,2));
+  assert.deepEqual([...unpack({...saved,n:2})],rows);
+  for(const {sample,inputs} of rows){
+    inputs.fuelByShip=[(sample+1)/191,(sample+65)/191];
+    inputs.ammoByShip=[(sample+1)/199,(sample+65)/199];
+  }
+  assert.equal(pack(rows,2),null);
+});
+test('5-5 replays exactly the visited Boss fights below 50%, preserving entry state and the baseline',t=>{
+  const f=transportFleet(),battle=require('../../../src/domain/combat/combat_battle');
+  const p={...profile('5-5','上路四大船双巡流'),encounterStage:'before'};
+  f.store.info.basic.api_level=112;
+  t.mock.method(require('../../../src/domain/combat/combat_air_asw'),'deriveEnemyAir',()=>({status:'known',attacks:[],reasons:[]}));
+  let base,paired,retire,limit,road=0;
+  t.mock.method(battle,'runScenario',(prep,rng,opts)=>{
+    const boss=prep.nodeId==='S',hp=opts.initialHp||prep.allies.map(s=>s.initialHp);
+    let won=false;
+    if(opts.supportRng)assert(boss);
+    if(!boss&&opts.initialHp)road++;
+    if(boss&&opts.initialHp){
+      const {initialHp,ammo,ammoByShip,fuelByShip,conditions,specialUsed,engagement}=opts;
+      const entry={initialHp,ammo,ammoByShip,fuelByShip,conditions,specialUsed,engagement,enemy:prep.foes.map(e=>e.id),draw:rng()};
+      if(opts.supportRng){paired.push(entry);won=paired.length<=24;}
+      else {base.push(entry);won=base.length<=limit;}
+    }
+    return {status:'estimated',ownHp:hp.map(n=>n-1),enemyHp:prep.foes.map((_,i)=>won||opts.supportRng&&i===0&&paired.length<=27?0:1),enemyLost:won?1:.9,
+      severe:retire&&!boss,specialUsed:true,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  function run(wins,mode='balanced',stop=false,options={}){
+    base=[];paired=[];retire=stop;limit=wins;
+    const result=assess(f,p,{objective:{mode,endpoint:true},...options});
+    assert.equal(result.status,'estimated',result.reasons.join('；'));
+    return result.diagnostics;
+  }
+  const {evaluateRouteSeeds}=require('../../../src/domain/combat/route_estimate');
+  for(const wins of [32,31]){
+    base=[];paired=[];retire=false;limit=wins;
+    const results=evaluateRouteSeeds(f.store,f.scheme,p,{route:{area:p.area},objective:{mode:'balanced',endpoint:true},now:()=>0},[1,2]);
+    assert.equal(results.length,2);assert.equal(base.length,64);
+    assert.equal(paired.length,wins===32?0:64);
+    if(wins===31)assert.deepEqual(paired,base);
+  }
+  const capture=new Map(),options={route:{area:p.area},objective:{mode:'balanced',endpoint:true},now:()=>0};
+  base=[];paired=[];limit=15;road=0;
+  const original=evaluateRouteSeeds(f.store,f.scheme,p,{...options,bossSupport:false},[1,2],{capture});
+  const before=base,journeyCount=road;
+  assert.equal(capture.size,2);assert.equal(paired.length,0);assert(journeyCount>0);
+  const reuse=structuredClone(capture);
+  base=[];road=0;
+  const replay=evaluateRouteSeeds(f.store,f.scheme,p,options,[2,1],{reuse,pairedSupport:true});
+  assert.equal(road,0);assert.equal(base.length,0);
+  assert.deepEqual(paired,before.slice(32).concat(before.slice(0,32)));
+  assert.equal(replay[1].diagnostics.target.sVictories,15);
+  assert.equal(replay[0].diagnostics.target.supportedSVictories,24);
+  assert.equal(original[1].diagnostics.target.supportedSVictories,undefined);
+  assert.deepEqual(reuse,capture);
+  base=[];paired=[];road=0;
+  evaluateRouteSeeds(f.store,f.scheme,p,options,[1,3],{reuse,pairedSupport:true});
+  assert.equal(road,journeyCount/2);assert.equal(base.length,32);
+  assert.deepEqual(paired,before.slice(0,32).concat(base));
+  const gauge=run(15,'kill');
+  assert.equal(gauge.target.supportedFlagshipSunk,27);
+  assert.equal(gauge.target.supportedSVictories,24);
+  assert.equal(gauge.target.flagshipSunk,15);
+  const high=run(28,'balanced',false,{bossSupport:true});
+  assert.equal(high.target.sVictories,28);assert.equal(high.target.supportedSVictories,24);
+  assert.deepEqual(paired,base);
+  const low=run(15);
+  assert.equal(base.length,32);assert.deepEqual(paired,base);
+  assert.equal(low.target.sVictories,15);assert.equal(low.target.supportedSVictories,24);
+  assert.equal(low.target.aOrBetter,15);assert.equal(low.target.flagshipSunk,15);
+  for(const args of [[16],[31],[0,'arrival'],[0,'transport'],[0,'balanced',true],[0,'balanced',false,{bossSupport:false}]]){
+    assert.equal(run(...args).target.supportedSVictories,undefined);
+    assert.equal(paired.length,0);
+  }
+  const checkpoints={};
+  run(0,'balanced',false,{samples:256,checkpoints});
+  const prefix=base;
+  const resumed=run(0,'balanced',false,{samples:1024,checkpoints});
+  assert.equal(base.length,768);assert.deepEqual(paired,prefix.concat(base));
+  assert.deepEqual(resumed,run(0,'balanced',false,{samples:1024}));
+});
 test('5-5 chooses the salvo formation for S, not for K or P, across observed enemy variants',t=>{
   const f=transportFleet(),battle=require('../../../src/domain/combat/combat_battle');
   const p={...profile('5-5','上路四大船双巡流'),encounterStage:'before'};
