@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('fs'),path=require('path');
 const {DEFAULTS}=require('../../config/computation_settings');
-const GAME_DATA_FILE=/^(?:quest-observations\.json(?:\.bak)?|quest-progress\.json|saury-history-[a-f0-9]{64}\.json(?:\.bak)?)(?:\.[a-f0-9-]{36}\.tmp)?$/;
+const GAME_DATA_FILE=/^(?:quest-observations\.json(?:\.bak)?|quest-progress\.json|map-unlocks-[a-f0-9]{64}\.json|saury-history-[a-f0-9]{64}\.json(?:\.bak)?)(?:\.[a-f0-9-]{36}\.tmp)?$/;
 const SAURY_RECORD=/^saury-history-[a-f0-9]{64}\.json(?:\.bak)?$/;
 const COMPUTATION_FILE=/^[a-f0-9]{64}(?:\.bin|\.[a-f0-9-]{36}\.tmp)$/;
 const LOG_FILE=/^(?:(?:performance|run|job)-\d{13}-[a-f0-9-]{36}\.json(?:\.[a-f0-9-]{36}\.tmp)?|sync-\d{13}-[a-f0-9-]{36}\.jsonl)$/;
@@ -23,7 +23,7 @@ function record(file,stat,kind){
   const name=path.basename(file);
   // Protect staging files too: a synchronous reservation can run during a rename.
   if(kind==='battles')return {file,size:stat.size,time:stat.mtimeMs,kind,primary:true,changeTime:stat.ctimeMs};
-  return {file,size:stat.size,time:stat.mtimeMs,kind,primary:kind==='gameData'&&(['quest-progress.json','quest-observations.json','quest-observations.json.bak'].includes(name)||SAURY_RECORD.test(name))};
+  return {file,size:stat.size,time:stat.mtimeMs,kind,primary:kind==='gameData'&&(['quest-progress.json','quest-observations.json','quest-observations.json.bak'].includes(name)||SAURY_RECORD.test(name)||/^map-unlocks-[a-f0-9]{64}\.json$/.test(name))};
 }
 // Exact owned paths only; never recurse, follow links or deserialize payloads.
 async function cacheFiles(root,kind){

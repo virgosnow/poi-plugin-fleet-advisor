@@ -58,8 +58,8 @@ test('resource score follows the last node, including a battle after pickup and 
   near(score.value,.25*(.8*.8+.2*.5)+.75*(.2*.5+.6*.4+.2*.5));
   near(score.arrival,.575);near(score.outcome,.4);
 });
-test('gimmick ignores S even at a combat node, training and specified ranks use conditional S',()=>{
-  for(const [area,id,option,mode] of [['7-5','M',{phase:'gimmick'},'arrival'],['1-6','N',{},'arrival'],
+test('S-rank unlocks, training and specified ranks use conditional S while arrival gimmicks ignore it',()=>{
+  for(const [area,id,option,mode] of [['7-5','M',{phase:'gimmick'},'balanced'],['1-6','N',{},'arrival'],
     ['5-6','R',{phase:'gimmick'},'arrival'],['5-2','C',{training:true},'balanced'],
     ['6-5','M',{questRank:'A'},'balanced'],['2-2','B',{questKind:'transport'},'balanced'],
     ['5-1','J',{},'balanced'],['6-5','M',{questRank:'S'},'balanced']]){

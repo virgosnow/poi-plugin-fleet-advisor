@@ -103,10 +103,12 @@ module.exports=function createRoutePicker(React){
                 h('span',{className:'paa-route-option-path'},path(option)));
               const regular=group.options.filter(option=>!specialRoute(option));
               const tasks=['quest','training','resource','saury'].map(kind=>({kind,options:group.options.filter(option=>category(option)===kind)})).filter(section=>section.options.length);
-              return h('section',{key:group.phase,role:'group','aria-label':localized.phaseLabel(group.label),className:'paa-route-group'},
+              const first=group.options[0],label=first?.unlockRank?
+                t(first.unlockRank==='arrival'?'map.unlockArrival':'map.unlock',{node:first.routeTarget,rank:first.unlockRank}):localized.phaseLabel(group.label);
+              return h('section',{key:group.phase,role:'group','aria-label':label,className:'paa-route-group'},
                 groups.length>1?h('button',{type:'button',className:'paa-route-phase-toggle','aria-expanded':expanded,'aria-controls':id,onClick:()=>toggle(group.phase,expanded)},
                   chevron(expanded),
-                  h('span',{className:'paa-route-phase-label'},localized.phaseLabel(group.label)),group.phase===currentPhase?h('small',null,t('当前阶段')):null,
+                  h('span',{className:'paa-route-phase-label'},label),group.phase===currentPhase?h('small',null,t('当前阶段')):null,
                   h('small',{className:'paa-route-phase-count'},t('map.routeCount',{count:group.options.length}))):null,
                 h('div',{id,className:'paa-collapse','data-open':expanded,'aria-hidden':!expanded,inert:expanded?undefined:''},
                   h('div',{className:'paa-collapse-clip'},
@@ -129,11 +131,11 @@ module.exports.routeGroups=routeGroups;
 // workbench's calculation options scoped to its actual target.
 module.exports.pickerOptions=(area,target,options,settings,store)=>{
   const catalog=routeGuides.maps;
-  const taskEntries=Object.entries(catalog).filter(([key,entry])=>key.startsWith(`${area}:`)&&['quest','training','resource','saury'].includes(entry.category)).map(([,entry])=>entry);
+  const taskEntries=Object.entries(catalog).filter(([key,entry])=>key.startsWith(`${area}:`)&&(entry.unlock||['quest','training','resource','saury'].includes(entry.category))).map(([,entry])=>entry);
   const taskTargets=[...new Set(taskEntries.map(entry=>entry.target))];
   if(!taskTargets.length||target!=='boss'&&!taskTargets.includes(target))return options;
   const tag=(rows,current)=>rows.map(row=>{const entry=taskEntries.find(item=>item.target===current);return {...row,routeTarget:current,
-    ...entry&&!row.saury?{routeCategory:entry.category,questKind:entry.questKind}:{}};});
+    ...entry?.unlock?{phaseLabel:'解谜',unlockRank:entry.unlock.rank}:entry&&!row.saury?{routeCategory:entry.category,questKind:entry.questKind}:{}};});
   const extraTargets=target==='boss'?taskTargets:['boss',...taskTargets.filter(item=>item!==target)];
   const plans=routePlans;
   return [...tag(options,target),...extraTargets.flatMap(item=>tag(plans.recommendedOptions(area,item,undefined,settings,store).filter(row=>!row.fallback),item))];

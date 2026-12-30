@@ -1,4 +1,5 @@
 'use strict';
+const {unlockGoal}=require('../routes/target_nodes');
 const {getEncounter}=require('../../shared/route_data');
 
 // Resolve the selected destination, never inherit the active gauge's rule
@@ -28,7 +29,8 @@ function endpointMode(area,destination){
 function scoringMode(route,option={},destination=option.nodes?.at(-1)){
   if(option.saury)return 'saury';
   if(option.resourceGoal||option.resource)return endpointMode(route?.area,destination)||'balanced';
-  if((option.phase||route?.phase)==='gimmick'||option.questRank==='arrival')return 'arrival';
+  if((option.phase||route?.phase)==='gimmick')return unlockGoal(route?.area,destination||route?.target)?.rank==='S'?'balanced':'arrival';
+  if(option.questRank==='arrival')return 'arrival';
   if(option.training||option.questRank)return 'balanced';
   const gauge=gaugeGoal(route,destination);
   if(gauge!=='balanced')return gauge;

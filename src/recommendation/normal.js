@@ -56,6 +56,8 @@ const farming=require('./farming_combat');
 const bossVictory=require('./boss_victory');
 const bossProgress=require('./boss_progress');
 const {finishSearch,rankPlans}=require('./boss_support_review');
+const {unlockGoal}=require('../domain/routes/target_nodes');
+const nodeObjective=(area,target)=>({rank:unlockGoal(area,target)?.rank||'arrival',destination:target});
 const {arrivalObjective}=require('./adaptive_quest');
 const {searchGroups,representatives,chooseMembers,betterResult,matchesMember}=require('./route_groups');
 const {guideHull,guidePolicy,guideReady,guideSeeds,guideSource,oneOneSeeds,specialFleetSeeds,specialPositionLocks,trainingFormationSeeds}=require('./strategies');
@@ -2502,7 +2504,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     if(!ordinaryCombatRoute(option))return base;
     const destination=base.selectedPath?.at(-1),goal=base.questPlan||(target==='boss'?
       bossVictory.objective(quests,area,option.phase||phase,destination):quests.length?
-      arrivalObjective(quests,area,option.phase||phase,target,destination):{rank:'arrival',destination:target});
+      arrivalObjective(quests,area,option.phase||phase,target,destination):nodeObjective(area,target));
     const hulls=base.scheme.ships.map(ship=>ctx.byId.get(ship.id));
     const transport=target==='boss'&&transportGauge.applies(routeData.getEncounter(area),goal,base.profile);
     const defense={store,base,goal,option,batchScreens:true,inventory:equipmentForFleet(inventory,hulls,args.automaticFilters),
@@ -3006,7 +3008,7 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
     // for a matching fleet; never change the user's hulls to satisfy it.
     const quests=questRequirements(refitQuestCodes),matches=createQuestChecker(store,quests);
     const active=matches(checked.scheme)?quests:[];
-    const goal=target==='boss'?bossVictory.objective(active,area,phase,destination):{rank:'arrival',destination:target};
+    const goal=target==='boss'?bossVictory.objective(active,area,phase,destination):nodeObjective(area,target);
     const checkOutfit=scheme=>{
       if(active.length&&!matches(scheme))return null;
       const trial=evaluate(scheme,true);if(!trial||!preservesCombat(trial))return null;

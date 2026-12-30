@@ -1,5 +1,6 @@
 'use strict';
 const {ownedShipMaster}=require('../../domain/fleet/owned_ship_master');
+const {pendingUnlock}=require('../../domain/routes/target_nodes');
 const {clearedGaugeCount}=require('../../domain/routes/map_gauge');
 const W=require('./workbench_model'),V=require('../models/presentation_model');
 const E=require('../expedition/expedition_model');
@@ -66,7 +67,7 @@ const inSortie=state=>Array.isArray(state?.sortie?.sortieStatus)&&state.sortie.s
 function mapProgressKey(store,area){
   const id=Number(String(area).replace('-','')),maps=store?.info?.maps,row=maps?.[id];
   return JSON.stringify([area,!!row,row?.api_id,row?.api_cleared,row?.api_gauge_num,row?.api_gauge_type,
-    clearedGaugeCount(store,area),
+    clearedGaugeCount(store,area),pendingUnlock(area,store)?.target,
     row?.api_defeat_count,row?.api_required_defeat_count,maps?.[11]?.api_id,store?.const?.$maps?.[id]?.api_id]);
 }
 function expeditionDraftKey(store,slots){
@@ -331,9 +332,12 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     // Persist the completion state with manually selected ships across reloads.
     if(kind==='normal'&&!prepared.current&&slots.some(Boolean)&&slots.every(s=>!s||s.preselectionComplete!==false&&(!s.preselected||s.preselectionComplete)))prepared.current=true;
     const disabled=busy||working||updating,store=observed.current;
+    const unlockTarget=React.useRef();
     const progress=retain(progressView,paused,[kind,area,slots,progressRevision],()=>{
       if(kind!=='normal')return null;
-      const current=getStore();progressKey.current=mapProgressKey(current,area);return W.mapProgress(current,area);
+      const current=getStore();progressKey.current=mapProgressKey(current,area);
+      unlockTarget.current=pendingUnlock(area,current)?.target;
+      return W.mapProgress(current,area);
     });
     React.useEffect(()=>{
       if(paused||working)return;
@@ -488,7 +492,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       commit(blank());setChoices([]);setRouteDrafts({});setLandBaseDrafts({});selectQuests([]);setCompletedQuests([]);setExcluded([]);setPopup(null);setNoPlan('');setSearch('');setShipLock('locked');
       setWorking(false);setActivity('');
       setArea(value);const selected=catalog.find(m=>m.area===value);
-      setTarget(selected?.bossNodes?.length?'boss':selected?.terminalNodes?.[0]||'boss');
+      observed.current=getStore();
+      setTarget(pendingUnlock(value,observed.current)?.target||(selected?.bossNodes?.length?'boss':selected?.terminalNodes?.[0]||'boss'));
       setPhase('');setCombatDeferredPhase('');setRoutePhaseAnchor('');setPurpose('clear');displayRoute('');setPathIndex(0);setNodeId(null);
     };
     const changeMission=(value,{preserveDraft=false}={})=>{
@@ -1723,7 +1728,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         if(value&&!pickerOption)return;
         const expired=expireRouteResults(getStore(),true);
         if(value&&value===mapRoute){setAutoRouteKey('');return;}
-        if(value&&pickerOption?.routeTarget&&pickerOption.routeTarget!==target){
+        const nextPhase=pickerOption?.phase||phaseForRoute(value);
+        const changeTarget=pickerOption?.routeTarget&&pickerOption.routeTarget!==target;
+        if(changeTarget&&nextPhase!=='gimmick'&&effectivePhase!=='gimmick'){
           // Save the old route before changing the target; then finish the
           // selection on the next render with the correct target settings.
           changeRoute('');
@@ -1731,8 +1738,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           operation.current++;routeCache.current=null;invalidateRouteCombat();setChoices([]);setReport({valid:false});
           setTarget(pickerOption.routeTarget);setPhase('');setCombatDeferredPhase('');setRoutePhaseAnchor('');return;
         }
-        const nextPhase=routeOptions.find(option=>option.key===value)?.phase||phaseForRoute(value);
         if(value&&nextPhase!==effectivePhase){
+          if(changeTarget)setTarget(pickerOption.routeTarget);
           // A gauge is a fresh composition: don't carry a saved fleet, fixed
           // equipment, exclusions or predictions into the next stage.
           operation.current++;routeCache.current=null;routeRequests.current.clear();prepared.current=false;invalidateRouteCombat();resultViews.current.clear();
@@ -1800,7 +1807,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       };
     pendingRouteApply.current=changeRoute;
     const normalRouteControl=kind==='normal'?h(RoutePicker,{options:pickerRouteOptions,value:mapRoute,area,disabled,hidden,
-      currentPhase:routePlans.currentPhase(area,store),onOpen:()=>expireRouteResults(getStore(),true),onChange:changeRoute}):null;
+      currentPhase:unlockTarget.current?'gimmick':routePlans.currentPhase(area,store),onOpen:()=>expireRouteResults(getStore(),true),onChange:changeRoute}):null;
     const routeNeighbor=routePickerModule.routeNeighbor;
     const previousRoute=kind==='normal'?routeNeighbor(routeOptions,mapRoute,effectivePhase,-1):null;
     const nextRoute=kind==='normal'?routeNeighbor(routeOptions,mapRoute,effectivePhase,1):null;
@@ -1809,7 +1816,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         h(React.Fragment,null,h(AreaPicker,{kind:'expedition',missions:catalog,missionMasters:store.const.$missions,missionProgress:store.expeditionProgress,fleets:store.info.fleets,useItems:store.const.$useitems,value:missionId,onChange:changeMission,disabled,hidden}),expeditionView.goal({value:goal,onChange:changeGoal,support:!!supportTarget(missionId),disabled})),normalRouteControl);
     const fleetTargetControl=h(FleetTargetPicker,{value:fleet,disabled,hidden,onChange:value=>{setFleet(value);setReport({valid:false});},options:[1,2,3,4].filter(n=>kind!=='expedition'||n>1).map(n=>{const f=store.info?.fleets?.[n-1],unavailable=!f||!Array.isArray(f.api_mission),away=f&&!unavailable&&Number(f.api_mission[0])!==0;return {value:n,label:t('第 {fleet} 舰队{status}',{fleet:n,status:unavailable?t('（未同步）'):away?t('（远征中）'):''}),disabled:unavailable||kind!=='expedition'&&away};})});
     const commandControls=h('div',{className:'paa-wb-command-area','data-running':!!busy},h('div',{className:'paa-wb-command-row'},h('div',{className:'paa-wb-edit-controls'},h('button',{type:'button',className:'paa-wb-complete','data-running':!!working,disabled:busy||calculationStopping,onClick:()=>working?stopCalculation():complete()},h('svg',{width:15,height:15,viewBox:'0 0 20 20',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},working?h('rect',{x:5,y:5,width:10,height:10,rx:1}):h('path',{d:'m4 16 9-9 3 3-9 9zM4 3v4M2 5h4M14 1v3M12.5 2.5h3'})),t(working?(calculationStopping?'正在停止…':'停止计算'):'一键补全')),
-          h('button',{type:'button',className:'paa-wb-quiet',disabled,onClick:()=>{if(kind==='normal'){operation.current++;routeCache.current=null;prepared.current=false;invalidateRouteCombat();resultViews.current.clear();setExcluded([]);setPopup(null);setLandBaseDrafts({});setSearch('');setWorking(false);setActivity('');setPhase('');setCombatDeferredPhase('');setRoutePhaseAnchor('');setPurpose('clear');displayRoute('');setPathIndex(0);setNodeId(null);setRouteRulesOpen(false);setRouteDrafts({});}else setExpeditionCompleted(false);setCompletedQuests([]);commit(blank());setChoices([]);setShipLock('locked');}},t('一键清空')),
+          h('button',{type:'button',className:'paa-wb-quiet',disabled,onClick:()=>{if(kind==='normal'){if(target==='boss'||effectivePhase==='gimmick')setTarget(pendingUnlock(area,getStore())?.target||'boss');operation.current++;routeCache.current=null;prepared.current=false;invalidateRouteCombat();resultViews.current.clear();setExcluded([]);setPopup(null);setLandBaseDrafts({});setSearch('');setWorking(false);setActivity('');setPhase('');setCombatDeferredPhase('');setRoutePhaseAnchor('');setPurpose('clear');displayRoute('');setPathIndex(0);setNodeId(null);setRouteRulesOpen(false);setRouteDrafts({});}else setExpeditionCompleted(false);setCompletedQuests([]);commit(blank());setChoices([]);setShipLock('locked');}},t('一键清空')),
           h(FleetImportPicker,{store,disabled,hidden,onImport:importCurrentFleet}),
         ),
         automaticOperations||busy?h('div',{className:'paa-wb-apply-controls'},showLandBaseOption?h('div',{className:'paa-wb-apply-destination'},fleetTargetControl,

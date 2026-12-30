@@ -63,6 +63,35 @@ function harness(props){
   const all=(node,p)=>!node||typeof node!=='object'?[]:[...(p(node)?[node]:[]),...node.children.flatMap(c=>all(c,p))];
   render();return {render,all:p=>all(tree,p),find:p=>all(tree,p)[0],open(){all(tree,n=>n.props['aria-haspopup']==='dialog')[0].props.onClick();render();}};
 }
+test('7-5 offers all three S unlock routes as a separate localized phase',()=>{
+  const plans=require('../../src/domain/routes/route_plans'),{setLocale}=require('../../src/shared/i18n');
+  const options=create.pickerOptions('7-5','boss',plans.recommendedOptions('7-5','boss'));
+  const calls=[],ui=harness({area:'7-5',options,currentPhase:'gauge3',onChange:key=>calls.push(key)});
+  const rows=options.filter(o=>o.routeTarget==='M');
+  assert.equal(rows.length,3);assert(rows.every(o=>o.phase==='gimmick'&&o.nodes.at(-1)==='M'));
+  try{for(const [locale,label] of [['zh-CN','解谜 · M 点 S 胜'],['ja-JP','ギミック · MマスS勝利'],['zh-TW','解謎 · M 點 S 勝']]){
+    setLocale(locale);ui.open();
+    const group=ui.find(n=>n.props.role==='group'&&n.props['aria-label']===label);
+    const toggle=group.children[0];assert.equal(toggle.props['aria-expanded'],false);
+    toggle.props.onClick();ui.render();
+    ui.find(n=>n.props.key===rows[0].key).props.onClick();ui.render();
+    assert.equal(calls.at(-1),rows[0].key);
+  }}finally{setLocale('zh-CN');}
+});
+test('5-6 shows both arrival presets without a victory requirement in every locale',()=>{
+  const plans=require('../../src/domain/routes/route_plans'),{setLocale}=require('../../src/shared/i18n');
+  const options=create.pickerOptions('5-6','boss',plans.recommendedOptions('5-6'));
+  const entries=options.filter(o=>o.phase==='gimmick');
+  assert.deepEqual(entries.map(o=>o.key),['guide:5-6-06','guide:5-6-07']);
+  assert(entries.every(o=>o.routeTarget==='R'&&o.unlockRank==='arrival'));
+  try{for(const [locale,label] of [['zh-CN','解谜 · 抵达 R 点'],['ja-JP','ギミック · Rマス到達'],['zh-TW','解謎 · 抵達 R 點']]){
+    setLocale(locale);
+    const ui=harness({area:'5-6',options,currentPhase:'gimmick'});ui.open();
+    const group=ui.all(n=>n.props.role==='group')[0];
+    assert.equal(group.props['aria-label'],label);assert.equal(group.children[0].props['aria-expanded'],true);
+    for(const row of entries)assert.equal(ui.find(n=>n.props.key===row.key).props.tabIndex,0);
+  }}finally{setLocale('zh-CN');}
+});
 test('task routes are collapsed by default and expand independently of normal routes in every locale',()=>{
   const plans=require('../../src/domain/routes/route_plans'),{setLocale}=require('../../src/shared/i18n');
   const options=create.pickerOptions('2-2','boss',plans.recommendedOptions('2-2','boss'));

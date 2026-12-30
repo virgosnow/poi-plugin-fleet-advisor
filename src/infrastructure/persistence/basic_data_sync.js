@@ -168,4 +168,4 @@ class BasicDataSync{
     finally{this.abort=null;this.running=false;}
   }
 }
-module.exports={BasicDataSync,account,portRelocations};
+module.exports={BasicDataSync,account,mapMonth,portRelocations};

@@ -594,7 +594,7 @@ class FleetAdvisorService {
         }
         try{this.persist();}catch(e){result.failed++;result.error=e.message;}
       }
-      if(kind==='gameData'||kind==='all'){this.sauryHistory.resetSession();this.emit({type:'questProgress'});this.emit({type:'sauryHistory'});}
+      if(kind==='gameData'||kind==='all'){this.observations?.resetMapUnlocks?.();this.sauryHistory.resetSession();this.emit({type:'questProgress'});this.emit({type:'sauryHistory'});}
       return result;
     });
     return {...await this.getComputationStatus(),maintenance};

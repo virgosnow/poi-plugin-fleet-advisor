@@ -12800,6 +12800,7 @@
       "routingSource": "https://zh.kcwiki.cn/wiki/%E5%8D%97%E6%96%B9%E6%B5%B7%E5%9F%9F/5-6",
       "target": "R",
       "phase": "gimmick",
+      "unlock": { "rank": "arrival", "gauge": 2, "openedNodes": ["I", "N"] },
       "minLevel": 80,
       "arrivalMode": "boss",
       "routes": [
@@ -19233,6 +19234,7 @@
       "routingSource": "https://zh.kcwiki.cn/wiki/%E5%8D%97%E8%A5%BF%E6%B5%B7%E5%9F%9F/7-5",
       "target": "M",
       "phase": "gimmick",
+      "unlock": { "rank": "S", "gauge": 3, "openedNodes": ["T"] },
       "minLevel": 30,
       "arrivalMode": "boss",
       "routes": [

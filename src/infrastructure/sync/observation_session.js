@@ -1,7 +1,8 @@
 'use strict';
 const {UpdateGate}=require('../update_gate');
 const {attachLiveObservers}=require('./event_hub');
-const {account}=require('../persistence/basic_data_sync');
+const mapUnlocks=require('../persistence/map_unlocks');
+const {account,mapMonth}=require('../persistence/basic_data_sync');
 const {DEFAULTS}=require('../../config/computation_settings');
 const {SyncDiagnostics}=require('./sync_diagnostics');
 const {syncQuests}=require('../quests/quest_sync');
@@ -144,7 +145,9 @@ class ObservationSession{
       this.battleHistory[method](detail,start?prior:store);
     }catch(_){this.resetBattleHistory();this.diagnostics.report('battle_event_failed');}
   }
+  resetMapUnlocks(){this.unlockState=null;}
   reset(){
+    this.resetMapUnlocks();
     this.generation++;this.observedSession=null;this.diagnostics.resetSession();this.battleEvents.reset();
     this.historyProof(false,true);
     this.quest.resetSession();this.auto.resetSession();this.practice.resetSession();this.practiceSync.reset();
@@ -210,6 +213,10 @@ class ObservationSession{
           this.diagnostics.report('battle_event_failed');
         }
       }
+      if(this.unlockState){
+        try{mapUnlocks.observe(this.unlockState,detail,writeOperations(this));}
+        catch(_){this.diagnostics.report('map_unlock_failed');}
+      }
       this.questProgressObserver.observe(detail,prior);
       this.sauryHistory.observe(detail,prior);
       this.quest.observe(detail,store);
@@ -222,8 +229,14 @@ class ObservationSession{
     if(view!==this.lastView||this.publicView?.complete!==complete){
       this.lastView=view;this.publicView=Object.freeze({...view,complete});
     }
-    return {...state,expeditionProgress:this.expedition.view(state),
-      practiceState:this.verified(raw)?this.practice.view(state):unknownPractice,questState:this.publicView};
+    const verified=this.verified(raw),key=verified&&this.basic.key,now=Date.now();
+    if(!key)this.unlockState=null;
+    else if(this.unlockState?.key!==key||this.unlockState.month!==mapMonth(now)){
+      this.unlockState=mapUnlocks.load(this.storageDir,key,now);
+      if(this.unlockState.unreadable)this.diagnostics.report('map_unlock_failed');
+    }
+    return {...state,mapUnlocks:this.unlockState?.flags,expeditionProgress:this.expedition.view(state),
+      practiceState:verified?this.practice.view(state):unknownPractice,questState:this.publicView};
   }
   syncTasks(options){
     const service=this.owner;

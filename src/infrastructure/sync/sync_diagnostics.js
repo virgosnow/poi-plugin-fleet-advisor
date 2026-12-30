@@ -28,6 +28,7 @@ const messages=Object.freeze({
   practice_failed:'演习数据同步失败，将重试',
   practice_backoff:'演习数据等待重试',
   tick_failed:'后台同步出错，将继续重试',
+  map_unlock_failed:'海域解谜记录读写失败，请手动选择攻略阶段',
   battle_event_failed:'战报记录异常，本次记录可能不完整，其他同步继续运行',
   observation_invalid:'观察状态已失效，等待重新同步，无法确认的事件不计入任务进度'
 });

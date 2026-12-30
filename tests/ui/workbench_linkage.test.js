@@ -1560,6 +1560,45 @@ test('route choices retain each recommended fleet name and clear it with the fle
   h.set('slots',[]);h.set('mapRoute','');assert.equal(choice().name,base.name,'empty drafts do not retain a previous fleet verdict');
 });
 
+test('5-6 switches from transport to R planning and then to N after local arrival evidence',()=>{
+  const h=harness();
+  const row={api_gauge_type:3,api_gauge_num:1,api_required_defeat_count:280,api_defeat_count:279};
+  h.store.info.maps={56:row};h.store.mapUnlocks={};
+  const enter=area=>h.find(h.render(),n=>n.type?.name==='AreaPicker').props.onChange(area);
+  const picker=()=>h.find(h.render(),n=>n.type?.name==='RoutePicker').props;
+  enter('5-6');assert.equal(picker().currentPhase,'gauge1');assert.equal(h.get('target'),'boss');
+  enter('1-1');Object.assign(row,{api_gauge_type:1,api_gauge_num:2,api_required_defeat_count:2,api_defeat_count:0});
+  enter('5-6');assert.equal(picker().currentPhase,'gimmick');assert.equal(h.get('target'),'R');
+  picker().onChange('guide:5-6-07');h.render();assert.equal(h.get('mapRoute'),'guide:5-6-07');
+  h.store.mapUnlocks={'5-6:R':true};
+  h.find(h.render(),n=>n.props.className==='paa-wb-quiet'&&n.children.includes('一键清空')).props.onClick();
+  assert.equal(picker().currentPhase,'gauge2');assert.equal(h.get('target'),'boss');
+  picker().onChange('guide:5-6-06');h.render();assert.equal(h.get('target'),'R');
+});
+test('7-5 defaults to the unrecorded M unlock, isolates its search and keeps T selectable',async()=>{
+  const h=harness(),queries=[],plans=require('../../src/domain/routes/route_plans');
+  h.store.mapUnlocks={};h.store.info.maps={75:{api_gauge_num:3,api_gauge_type:1,api_required_defeat_count:3,api_defeat_count:0}};
+  const enter=area=>h.find(h.render(),n=>n.type?.name==='AreaPicker').props.onChange(area);
+  const picker=()=>h.find(h.render(),n=>n.type?.name==='RoutePicker').props;
+  const choose=phase=>picker().onChange(picker().options.find(o=>o.phase===phase&&!o.fallback).key);
+  h.service.recommendNormalFleet=args=>{
+    queries.push([args.target,args.phase]);const options=plans.recommendedOptions(args.area,args.target,args.phase).filter(o=>!o.fallback);
+    return {phase:args.phase,routeResults:options.map((o,i)=>({...o,status:'available',chance:{probability:1},recommendationIndex:i})),
+      recommendations:options.map(o=>({routeKey:o.key,scheme:W.scheme([W.entry(h.store,1),W.entry(h.store,2)],1)}))};
+  };
+  enter('7-5');assert.equal(picker().currentPhase,'gimmick');assert.equal(h.get('target'),'M');
+  choose('gauge3');h.render();assert.equal(h.get('target'),'boss');assert.equal(h.get('routePhaseAnchor'),'gauge3');
+  h.set('slots',[{...W.entry(h.store,2),pin:true}]);choose('gimmick');h.render();
+  assert.equal(h.get('target'),'M');assert.equal(h.get('combatDeferredPhase'),'gimmick');
+  assert(h.get('slots').every(s=>!s));assert.deepEqual(queries,[]);
+  await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();h.render();
+  assert.deepEqual(queries,[['M','gimmick']]);
+  choose('gauge3');h.render();assert.equal(h.get('target'),'boss');assert(h.get('slots').every(s=>!s));
+  await h.find(h.render(),n=>n.props.className==='paa-wb-complete').props.onClick();h.render();
+  assert.deepEqual(queries,[['M','gimmick'],['boss','gauge3']]);
+  enter('1-1');h.store.mapUnlocks={'7-5:M':true};enter('7-5');
+  assert.equal(picker().currentPhase,'gauge3');assert.equal(h.get('target'),'boss');
+});
 test('multi-stage completion only evaluates the chosen gauge until the player explicitly completes another',async()=>{
   const h=harness(),plans=require('../../src/domain/routes/route_plans'),queries=[];
   h.set('area','5-6');h.store.info.maps={56:{api_gauge_num:3}};
