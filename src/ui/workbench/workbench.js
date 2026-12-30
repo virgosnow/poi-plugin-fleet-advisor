@@ -1899,13 +1899,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const threatRows=!mapRoute?[{unselected:true}]:selectedRoute?.resource?resourceRows:targetNonCombat?(threat?.enemies?.length?
       [0,1].map(index=>threat.enemies[index]?{enemy:threat.enemies[index],item:threat}:{placeholder:true}):[{item:threat},{placeholder:true}]):ordinaryThreatRows;
     const threatNodes=showCombatDetails?new Set(threatRows.flatMap(({enemy})=>enemy?.nodes||[])):null;
-    const threatCards=h('div',{className:'paa-threat-cards','data-detailed':showCombatDetails||undefined},h('strong',{className:'paa-threat-title'},t('最大威胁')),
+    const threatCards=showCombatDetails&&h('div',{className:'paa-threat-cards','data-detailed':true},h('strong',{className:'paa-threat-title'},t('最大威胁')),
       ...threatRows.map(({enemy,item,unselected,placeholder},index)=>h('div',{key:index,className:placeholder?'paa-threat-placeholder':unselected?'paa-threat-empty':'paa-threat-card',...(placeholder?{'aria-hidden':true}:{})},
-        placeholder?null:enemy?showCombatDetails?enemyThreatCard.render(h,{enemy:withThreatMechanisms(enemy,combat?.threats),store,EquipmentIcon,displayName:mapLocalization.enemyName(enemy),
+        placeholder?null:enemy?enemyThreatCard.render(h,{enemy:withThreatMechanisms(enemy,combat?.threats),store,EquipmentIcon,displayName:mapLocalization.enemyName(enemy),
           nodeKinds:(enemy.nodes||[]).map(id=>mapProfile?.mapPreview?.nodes?.find(node=>node.id===id)?.kind).filter(Boolean),
           portrait:portrait({name:mapLocalization.enemyName(enemy),portrait:V.portraitUrl(store,enemy.apiId)})}):
-          enemyThreatCard.compact(h,{enemy,displayName:mapLocalization.enemyName(enemy),
-            portrait:portrait({name:mapLocalization.enemyName(enemy),portrait:V.portraitUrl(store,enemy.apiId)})}):
           h('span',{className:'paa-muted'},unselected?'—':t((item?.referenceStatus||item?.status)==='none'?'无战斗':'敌情暂不可用')))));
     const rendered=h('div',{className:'paa-workbench','data-kind':kind,hidden},
       h('div',{className:'paa-wb-columns'},
@@ -1987,8 +1985,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               h('div',{id:`${kind}-combat-forecast`,className:'paa-balance-scroll','data-open':showCombatDetails||undefined,
                 ...(showCombatDetails?{role:'region',tabIndex:0,'aria-label':t('战况预测')}: {})},
                 renderCombatBalance(h,combat,{compactUnselected:true}),
-                threatCards,
-                collapse(h,{id:`${kind}-combat-details`,open:showCombatDetails},showCombatDetails?renderCombatBalance.renderDetails(h,combat,showTaskA,forecastOptions):null)),
+                collapse(h,{id:`${kind}-combat-details`,open:showCombatDetails},showCombatDetails?renderCombatBalance.renderDetails(h,combat,showTaskA,forecastOptions):null),
+                threatCards),
               previewCombatDetails?h('div',{className:'paa-forecast-preview'},renderCombatBalance.renderDetails(h,combat,showTaskA,forecastOptions)):null))),
           resultsPending?h('div',{ref:sharedVeil,className:'paa-wb-calculating paa-wb-shared-calculation',role:'status'},
             h('span',{className:'paa-wb-calculation-label'},h('span',{className:'paa-wb-calculation-spinner','aria-hidden':true}),t('计算中…'))):null,

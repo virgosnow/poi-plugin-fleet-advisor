@@ -193,13 +193,13 @@ module.exports=`
 .paa-wb-threat :is(.paa-threat-title,.paa-balance-summary-head) {
   padding-block:var(--paa-forecast-heading-space,0px);
 }
-/* The preview can only spend leftover space. Its contents must never enlarge
-   the forecast or influence the map's existing height calculation. */
+/* Measure the full forecast without letting hidden rows stretch the card. */
 .paa-forecast-preview { flex:1 0 0;min-height:0;contain:size;overflow:clip;visibility:hidden }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left .paa-forecast-preview>.paa-balance-details {
   max-height:none;overflow:visible;scrollbar-gutter:auto;padding-top:10px;
 }
 .paa-forecast-preview .paa-balance-details { --paa-result-gap:4px }
+.paa-forecast-preview .paa-balance-details>p { display:none }
 /* Keep the full list measurable, but let the key figures use its space first. */
 .paa-forecast-preview:not([data-summary]) .paa-balance-ship-risks { order:1 }
 .paa-forecast-preview[data-summary] .paa-balance-summary,
@@ -222,10 +222,6 @@ module.exports=`
 .paa .paa-workbench[data-kind=normal] .paa-wb-left .paa-map-scroll>svg:not(.zoomed) { max-height:var(--paa-map-adaptive-height,min(235px,24vh)) }
 .paa .paa-workbench[data-kind=normal] .paa-threat-cards { margin-top:8px; gap:4px }
 .paa .paa-workbench[data-kind=normal] .paa-threat-card { padding:3px }
-.paa .paa-workbench[data-kind=normal] .paa-threat-enemy { min-height:max(32px,calc(var(--paa-threat-preview-width,34px) / 2)) }
-.paa .paa-workbench[data-kind=normal] .paa-threat-enemy .paa-wb-portrait {
-  width:min(45%,var(--paa-threat-portrait-max-width,48px),var(--paa-threat-preview-width,34px));height:auto;
-}
 @container (max-width:780px) {
   .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]) {
     height:calc(var(--paa-workspace-height,100vh) - 100px);
@@ -813,7 +809,12 @@ module.exports=`
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-balance-toggle[aria-expanded=true]) .paa-wb-threat {
   display:flex;flex-direction:column;flex:1 0 112px;min-height:0;
 }
+/* The panel moves with the map. Give its contents their final positions on
+   the first frame so the growing detail grid cannot push the threats down. */
+.paa-wb-threat > .paa-balance-scroll > .paa-collapse { transition:none }
 .paa .paa-workbench[data-kind=normal] .paa-wb-threat .paa-balance-scroll[data-open=true] {
+  /* The workspace height stays stable while the scrollport grows. */
+  --paa-forecast-heading-space:clamp(0px,calc((var(--paa-workspace-height,100vh) - 820px) * .035),6px);
   flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin;padding-right:5px;
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-threat .paa-balance-scroll[data-open=true] .paa-balance-details {

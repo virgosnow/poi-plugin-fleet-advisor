@@ -1341,13 +1341,13 @@ test('only current final forecasts supply map formations, including prepared rai
   assert.doesNotMatch(hint(),/推荐阵形/);assert.equal(label(),undefined);
 });
 
-test('map node selection never replaces route-level combat assessment or its two threat cards',()=>{
+test('map node selection preserves the collapsed assessment without exposing threats',()=>{
   const h=harness(),slots=[W.entry(h.store,2)],settings={kind:'normal',fleet:1,area:'1-1',target:'boss',phase:'',missionId:1,revision:0};
   h.set('area','1-1');h.set('slots',slots);h.set('mapRoute',W.mapOverview('1-1').options[0].key);
   h.set('report',W.inspect(h.service,h.store,slots,settings));
   const section=()=>h.find(h.render(),n=>n.props.className==='paa-wb-threat');
   const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join(' ');
-  const before=text(section());assert.match(before,/战况预测/);assert.match(before,/最大威胁/);
+  const before=text(section());assert.match(before,/战况预测/);assert.doesNotMatch(before,/最大威胁/);
   assert.doesNotMatch(before,/目标点最大威胁|道中最大威胁|资料待确认/);
   h.set('nodeId','A');assert.equal(text(section()),before);
   h.set('nodeId','C');assert.equal(text(section()),before);
@@ -1390,6 +1390,8 @@ test('battle comparison result appears beside its heading without hover details'
   const figures=root=>h.find(root,n=>n.props.className==='paa-balance-summary').children
     .filter(n=>n?.props?.className==='paa-balance-summary-row').map(row=>row.children.map(cell=>cell.children[0]));
   const compact=figures(preview());
+  assert(h.find(preview(),n=>n.props.className==='paa-balance-table-scroll'));
+  assert(!h.find(section(),n=>n.props.className==='paa-threat-cards'));
   assert.deepEqual(compact.map(([label])=>label),['目标点抵达率','抵达目标点后 S 胜率（含夜战）','综合资源消耗']);
   assert.match(compact[0][1],/%$/);
   assert.match(compact[2][1],/^(?:极低|较低|平衡|较高|极高)$/);
@@ -1398,15 +1400,17 @@ test('battle comparison result appears beside its heading without hover details'
   assert.equal(preview(),undefined);
   assert.equal(detail().props['aria-hidden'],false);assert.equal(detail().props.inert,undefined);
   assert.deepEqual(figures(detail()),compact);
+  assert(h.find(detail(),n=>n.props.className==='paa-balance-table-scroll'));
   const scroller=h.find(section(),n=>n.props.className==='paa-balance-scroll');
   assert.equal(scroller.props.role,'region');assert.equal(scroller.props.tabIndex,0);
   assert(h.find(scroller,n=>n.props.className==='paa-balance-details'));
   assert(h.find(scroller,n=>n.props.className==='paa-threat-cards'),'the threat cards share the same scroll area');
-  assert(scroller.children.findIndex(n=>n?.props?.className==='paa-threat-cards')<
-    scroller.children.findIndex(n=>n?.props?.id==='normal-combat-details'),'the animated table cannot push the portraits below the fold');
+  assert(scroller.children.findIndex(n=>n?.props?.className==='paa-threat-cards')>
+    scroller.children.findIndex(n=>n?.props?.id==='normal-combat-details'),'expanded threats follow all simulation details');
   assert(h.find(scroller,n=>n.props.className==='paa-enemy-detail-card'),'expanded enemies show the detailed card');
   h.find(section(),n=>n.props.className==='paa-balance-toggle').props.onClick();
   assert.equal(detail().props['aria-hidden'],true);
+  assert(!h.find(section(),n=>n.props.className==='paa-threat-cards'));
   assert.equal(h.find(head,n=>n.props.className==='paa-balance-title').children[0],'战况预测');
   const click=(target={},selection=null,extra={})=>({button:0,target,currentTarget:{ownerDocument:{getSelection:()=>selection},contains:()=>true},...extra});
   assert.equal(section().props['data-expandable'],true);
@@ -1433,8 +1437,14 @@ test('battle comparison result appears beside its heading without hover details'
   assert(h.find(pending,n=>n.props.className==='paa-balance-pending'));
 });
 
-test('1-6 noncombat destination shows two distinct enroute enemies under one title',()=>{
+function expandForecast(t,h){
+  t.mock.method(require('../../src/ui/components/combat_balance'),'renderTier',(_h,combat)=>{combat.balance={label:'势均力敌',blueShare:0.5};return {type:'strong',props:{},children:[]};});
+  h.set('combatDetailsOpen',true);
+}
+
+test('expanded 1-6 forecast shows two distinct enroute enemies under one title',t=>{
   const h=harness();h.set('area','1-6');h.set('target','N');h.set('mapRoute',W.mapOverview('1-6','N').options[0].key);
+  expandForecast(t,h);
   const tree=h.render(),findAll=(node,pred)=>!node||typeof node!=='object'?[]:
     [...(pred(node)?[node]:[]),...(node.children||[]).flatMap(child=>findAll(child,pred))];
   const section=h.find(tree,n=>n.props.className==='paa-wb-threat');
@@ -1447,7 +1457,7 @@ test('noncombat destination reserves a blank second slot when fewer than two thr
   const h=harness();h.set('area','1-6');h.set('target','N');h.set('mapRoute',W.mapOverview('1-6','N').options[0].key);
   const original=W.displayThreat;let enemies=1,status='partial';
   t.mock.method(W,'displayThreat',(...args)=>{const result=original(...args);return {...result,status,enemies:(result?.enemies||[]).slice(0,enemies)};});
-  t.mock.method(require('../../src/ui/components/combat_balance'),'renderTier',(_h,combat)=>{combat.balance={label:'势均力敌',blueShare:0.5};return {type:'strong',props:{},children:[]};});
+  expandForecast(t,h);
   const findAll=(node,pred)=>!node||typeof node!=='object'?[]:
     [...(pred(node)?[node]:[]),...(node.children||[]).flatMap(child=>findAll(child,pred))];
   const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join(' ');
@@ -1457,7 +1467,8 @@ test('noncombat destination reserves a blank second slot when fewer than two thr
     const grid=h.find(section,n=>n.props.className==='paa-threat-cards');
     const cards=findAll(section,n=>n.props.className==='paa-threat-card');
     const placeholders=findAll(section,n=>n.props.className==='paa-threat-placeholder');
-    assert.equal(grid.props['data-detailed'],detailed||undefined);
+    if(!detailed){assert.equal(grid,undefined);continue;}
+    assert.equal(grid.props['data-detailed'],true);
     assert.equal(cards.length,1);assert.equal(placeholders.length,1);
     assert.equal(grid.children.length,3);assert.equal(grid.children[2],placeholders[0]);
     assert.equal(placeholders[0].props['aria-hidden'],true);assert.equal(text(placeholders[0]),'');
@@ -1470,7 +1481,8 @@ test('resource threats use both enroute enemies, deduplicate and preserve unknow
   h.set('area',area);h.set('target',target);h.set('mapRoute',overview.options[0].key);
   h.set('phase','gauge1');h.set('combatDeferredPhase','gauge1');
   const base=W.displayThreat(overview.profile,null).enemies[0];assert(base);
-  const a={...base,familyKey:'test-a',name:'测试敌甲'},b={...base,familyKey:'test-b',name:'测试敌乙'};
+  expandForecast(t,h);
+  const a={...base,identityVerified:false,familyKey:'test-a',name:'测试敌甲'},b={...base,identityVerified:false,familyKey:'test-b',name:'测试敌乙'};
   let targetData,enrouteData;
   t.mock.method(W,'displayThreat',(_profile,node)=>node?targetData:enrouteData);
   t.mock.method(W,'displayBossFlagship',()=>targetData);
@@ -1497,10 +1509,11 @@ test('resource threats use both enroute enemies, deduplicate and preserve unknow
   enrouteData={status:'qualitative',enemies:[{...a,nodes:['E']}]};
   result=check(7);assert.equal(result.cards.length,1);assert.match(text(result.cards[0]),/H.*E|E.*H/);
 });
-test('resource routes keep two threat positions for empty and populated fleets',()=>{
+test('expanded resource routes keep two threat positions for empty and populated fleets',t=>{
   const h=harness(),findAll=(node,pred)=>!node||typeof node!=='object'?[]:
     [...(pred(node)?[node]:[]),...(node.children||[]).flatMap(child=>findAll(child,pred))];
   const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join(' ');
+  expandForecast(t,h);
   for(const [area,target] of [['2-1','R1'],['2-1','R2'],['2-4','R1'],['6-3','R1'],['7-4','O']]){
     const overview=W.mapOverview(area,target),option=overview.options[0];
     h.set('area',area);h.set('target',target);h.set('mapRoute',option.key);
@@ -1514,10 +1527,11 @@ test('resource routes keep two threat positions for empty and populated fleets',
     }
   }
 });
-test('battle target keeps target then enroute threat as independent cards',()=>{
+test('expanded battle target keeps target then enroute threat as independent cards',t=>{
   const h=harness(),slots=[W.entry(h.store,2)],settings={kind:'normal',fleet:1,area:'1-1',target:'boss',phase:'',missionId:1,revision:0};
   h.set('area','1-1');h.set('slots',slots);h.set('mapRoute',W.mapOverview('1-1').options[0].key);
   h.set('report',W.inspect(h.service,h.store,slots,settings));
+  expandForecast(t,h);
   const section=h.find(h.render(),n=>n.props.className==='paa-wb-threat');
   const findAll=(node,pred)=>!node||typeof node!=='object'?[]:
     [...(pred(node)?[node]:[]),...(node.children||[]).flatMap(child=>findAll(child,pred))];
@@ -1525,9 +1539,7 @@ test('battle target keeps target then enroute threat as independent cards',()=>{
   const text=n=>typeof n==='string'?n:(n?.children||[]).map(text).join(' ');
   assert.equal(cards.length,2);assert.match(text(cards[0]),/C 点/);assert.match(text(cards[1]),/A 点/);
   assert.match(text(cards[0]),/轻巡|軽巡/,'Boss card shows the first main-fleet flagship');
-  for(const card of cards){const meta=findAll(card,n=>n.props?.className==='paa-threat-meta')[0];
-    assert(meta);assert.equal(meta.children.length,1);assert.equal(meta.children[0].props.className,'paa-threat-node');
-    assert.doesNotMatch(text(card),/\bHP\b/);assert.equal(findAll(card,n=>n.props?.className==='paa-threat-hp-track').length,0);}
+  for(const card of cards)assert.equal(findAll(card,n=>n.props?.className==='paa-enemy-node-chip').length,1);
   for(const card of cards){const name=findAll(card,n=>n.props?.className==='paa-threat-name')[0];
     assert(name);assert.equal(name.props['data-tooltip'],name.children[0]);assert.equal(name.props['data-tooltip-overflow'],true);}
 });
@@ -4753,7 +4765,7 @@ test('an unselected route avoids repeated prompts without changing available fle
   const arrival=h.find(tree,n=>n.props.className==='paa-wb-arrival'),threat=h.find(tree,n=>n.props.className==='paa-wb-threat');
   const air=h.find(tree,n=>n.props.className==='paa-wb-metric air'),los=h.find(tree,n=>n.props.className==='paa-wb-metric los');
   assert(!text(arrival).includes('请选择路线'));assert(!text(threat).includes('选择路线'));
-  assert.equal(text(h.find(threat,n=>n.props.className==='paa-threat-empty')),'—');
+  assert(!h.find(threat,n=>n.props.className==='paa-threat-cards'));
   assert.match(text(air),/制空/);assert.match(text(los),/索敌/);
   assert(!text(air).includes('请选择路线'));assert(!text(los).includes('请选择路线'));
   assert(h.find(tree,n=>n.type?.name==='RoutePicker'),'the route selector remains available');
@@ -4763,7 +4775,7 @@ test('route and forecast follow their contents with and without a recommendation
   const h=harness(),route=W.mapOverview('1-1').options[0];
   const verify=()=>{
     const tree=h.render();
-    assert(h.find(tree,n=>n.props.className==='paa-threat-cards'));
+    assert(!h.find(tree,n=>n.props.className==='paa-threat-cards'));
     assert(!h.find(tree,n=>['paa-wb-route-placeholder','paa-wb-threat-placeholder'].includes(n.props.className)));
   };
   verify();h.set('mapRoute',route.key);verify();h.set('choices',[{key:route.key,status:'available'}]);verify();

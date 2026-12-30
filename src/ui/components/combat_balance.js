@@ -117,7 +117,6 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
       ...(supported!=null?[supportRow('combat.supportedS',supported)]:[]),
       summaryRow(t('combat.resourceCost'),cost?.label,cost?.tone),
       summaryRow(t('combat.taskA'),taskA),
-      journeys?.terminalExit?summaryRow(t('combat.escortArrival',{node:journeys.terminalExit}),rate(journeys.escortArrivals,sampleCount)):null,
       shipRisks.length?h('section',{className:'paa-balance-ship-risks','aria-label':t('combat.shipHeavy')},
         h('div',{className:'paa-balance-summary-head'},h('span',null,t('combat.shipHeavy'))),
         ...shipRisks.map(entry=>h('div',{className:'paa-balance-ship-row',key:entry.shipId},

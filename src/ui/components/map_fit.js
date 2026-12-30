@@ -1,18 +1,18 @@
 'use strict';
 
-// Fit the map first, then use any spare height for the compact enemy portraits.
+// Reserve the forecast figures before fitting the map.
 const expandedSelector='.paa-wb-route-requirements[data-open=true],.paa-balance-toggle[aria-expanded=true],.paa-airbase-disclosure[data-open=true]';
 const spacingProperty='--paa-forecast-heading-space';
 function fitHeadingSpace(node,free,sides,current){
-  const gap=Math.max(0,Math.min(6,Math.floor(free/sides)));
+  const gap=sides?Math.max(0,Math.min(6,Math.floor(free/sides))):0;
   if(gap!==current)node.style.setProperty(spacingProperty,gap+'px');
 }
 function fitForecastPreview(node,preview,limit,current){
   const bounds=preview.getBoundingClientRect(),bottom=Math.min(bounds.bottom,limit);
   const summary=preview.querySelector('.paa-balance-summary');
   const heading=preview.querySelector('.paa-balance-summary>.paa-balance-summary-head');
-  const sides=heading?4:2;
-  let free=bottom-bounds.top+2*current,visibleSides=2;
+  const sides=heading?2:0;
+  let free=0,visibleSides=0;
   function fits(element,paddingSides){
     const box=element?.getBoundingClientRect();
     if(!box||box.height<=0||box.right>bounds.right+1)return false;
@@ -35,7 +35,8 @@ function fitForecastPreview(node,preview,limit,current){
     }
   }
   preview.toggleAttribute('data-partial',partial);
-  const nodes=(!heading||full)&&fits(preview.querySelector('table'),sides+2);
+  const table=preview.querySelector('table');
+  const nodes=(!heading||full)&&fits(table,sides+2);
   preview.toggleAttribute('data-nodes',nodes);
   fitHeadingSpace(node,free,visibleSides,current);
 }
@@ -47,27 +48,14 @@ function fit(node,win,map,calculation,content){
   const maxWidth=portraitBounds?.width>0&&portraitBounds.height>0?Math.floor(Math.min(portraitBounds.width,portraitBounds.height*64/37)):48;
   if(node.style.getPropertyValue('--paa-threat-portrait-max-width')!==maxWidth+'px')
     node.style.setProperty('--paa-threat-portrait-max-width',maxWidth+'px');
+  if(node.querySelector(expandedSelector))return false;
   const currentGap=parseFloat(node.style.getPropertyValue(spacingProperty))||0;
-  if(node.querySelector(expandedSelector)){
-    const scroll=node.querySelector('.paa-wb-threat > .paa-balance-scroll[data-open=true]');
-    const details=scroll?.querySelector('.paa-balance-details');
-    if(details){
-      const sides=details.querySelector('.paa-balance-summary-head')?4:2;
-      const height=details.getBoundingClientRect().bottom-scroll.getBoundingClientRect().top+scroll.scrollTop;
-      fitHeadingSpace(node,scroll.clientHeight-height+sides*currentGap,sides,currentGap);
-    }
-    return false;
-  }
   const quest=node.querySelector('.paa-quest-section');
   if(!quest?.getClientRects().length)return false;
   const style=win.getComputedStyle(node);
   const bottom=node.getBoundingClientRect().bottom-(parseFloat(style.paddingBottom)||0)-(parseFloat(style.borderBottomWidth)||0);
-  const budget=bottom-calculation.getBoundingClientRect().top-quest.getBoundingClientRect().height-(parseFloat(style.rowGap)||0);
-  const enemies=content.querySelectorAll('.paa-threat-enemy');
-  const rows=new Set(Array.from(enemies,enemy=>enemy.closest('.paa-threat-card').getBoundingClientRect().top)).size;
-  const currentWidth=parseFloat(node.style.getPropertyValue('--paa-threat-preview-width'))||34;
-  // Only the part of a portrait taller than its two-line label adds height to a row.
-  const usedPerRow=Math.max(0,currentWidth/2-32);
+  const limit=bottom-quest.getBoundingClientRect().height-(parseFloat(style.rowGap)||0);
+  const budget=limit-calculation.getBoundingClientRect().top;
   // The compact forecast card can stretch to the footer. Only its actual
   // contents, bottom padding and border count against the map's budget.
   const contentBounds=content.getBoundingClientRect();
@@ -79,28 +67,25 @@ function fit(node,win,map,calculation,content){
     const cardStyle=win.getComputedStyle(forecastBody.parentElement);
     cardInset=(parseFloat(cardStyle.paddingBottom)||0)+(parseFloat(cardStyle.borderBottomWidth)||0);
     needed=forecastBody.getBoundingClientRect().bottom-contentBounds.top+cardInset;
-    needed-=2*currentGap; // Decorative spacing must not shrink the map or portraits.
+    if(preview){
+      // Leave room for the key figures, excluding the per-ship list and table.
+      const figures=preview.querySelectorAll('.paa-balance-summary-row');
+      const last=figures[figures.length-1];
+      if(last)needed+=last.getBoundingClientRect().bottom-preview.getBoundingClientRect().top-2*currentGap;
+    }
   }
-  const spare=budget-needed+rows*usedPerRow;
   const svg=map.querySelector('.paa-map-scroll>svg:not(.zoomed)');
-  let remaining=spare;
   if(svg?.getClientRects().length){
-    const bounds=svg.getBoundingClientRect(),view=svg.viewBox?.baseVal;
-    const natural=view?.width>0&&view.height>0?bounds.width*view.height/view.width:bounds.height;
-    const available=bounds.height+spare;
+    const available=svg.getBoundingClientRect().height+budget-needed;
     const height=Math.max(116,Math.min(335,Math.floor(available)));
     const target=height+'px';
     if(node.style.getPropertyValue('--paa-map-adaptive-height')!==target)node.style.setProperty('--paa-map-adaptive-height',target);
-    remaining=available-Math.min(height,natural);
   }
-  const width=rows?Math.min(maxWidth,34+Math.floor(2*Math.max(0,remaining)/rows)):34;
-  if(width!==currentWidth)node.style.setProperty('--paa-threat-preview-width',width+'px');
-  if(preview)fitForecastPreview(node,preview,calculation.getBoundingClientRect().top+budget-cardInset,currentGap);
-  else if(forecastBody)fitHeadingSpace(node,remaining-rows*Math.max(0,width/2-32),2,currentGap);
+  if(preview)fitForecastPreview(node,preview,limit-cardInset,currentGap);
   return true;
 }
 // Used before painting a resized task view's closing transition. The panel
-// is already in its new collapsed layout; settle its map and portraits first.
+// is already in its new collapsed layout; settle its map and forecast first.
 function fitNow(node){
   const win=node?.ownerDocument?.defaultView,map=node?.querySelector('.paa-wb-map-section');
   const calculation=node?.querySelector('.paa-wb-calculation-region'),content=calculation?.querySelector('.paa-wb-calculation-content');

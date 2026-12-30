@@ -137,9 +137,12 @@ test('route details show the simulation count once and arrival per departure',()
   const v=render.renderDetails(h,{diagnostics:{journeys:{samples:32,completed:0,stoppedBeforeTarget:32},nodes:[]}});
   assert.equal(text(v.children[0]),'模拟结果32 次目标点抵达率0.0%综合资源消耗—');
 });
-test('transport stops and terminal escort damage are distinct per-departure outcomes',()=>{
-  const v=render.renderDetails(h,{diagnostics:{journeys:{samples:100,completed:81,stoppedBeforeTarget:19,terminalExit:'D',escortArrivals:6},nodes:[]}});
-  assert.match(text(v.children[0]),/目标点抵达率81\.0%.*D→N 仅僚舰大破仍抵达6\.0%/);
+test('1-6 includes terminal escort damage in arrival without a separate summary row',()=>{
+  for(const [terminalExit,escortArrivals] of [['B',64],['D',30]]){
+    const journeys={samples:500,completed:405,stoppedBeforeTarget:95,terminalExit,escortArrivals};
+    const v=render.renderDetails(h,{diagnostics:{journeys,nodes:[]}});
+    assert.equal(text(v.children[0]),'模拟结果500 次目标点抵达率81.0%综合资源消耗—');
+  }
 });
 test('enroute heavy damage has one compact section with no list or ship hover tips',()=>{
   const diagnostics={journeys:{samples:32,stoppedBeforeTarget:10},representativePath:['A','C'],branches:[{}],
