@@ -1064,5 +1064,11 @@
   "guide:7-2-dual-light": {"source":"双轻母海防流","ja":"軽空母2隻と海防艦","zhTW":"雙輕母海防流"},
   "guide:7-2-three-carriers": {"source":"三空母双雷巡流","ja":"空母3隻と雷巡2隻","zhTW":"三空母雙雷巡流"},
   "guide:7-3-cruiser-tender": {"source":"航巡水母绕行流","ja":"航巡と水母の迂回","zhTW":"航巡水母繞行流"},
-  "guide:7-5-three-carriers": {"source":"三空母航战流","ja":"空母3隻と航戦","zhTW":"三空母航戰流"}
+  "guide:7-5-three-carriers": {"source":"三空母航战流","ja":"空母3隻と航戦","zhTW":"三空母航戰流"},
+  "guide:5-6-salvo-light": {"source":"下路双航母双巡提速流","zhCN":"下路双航母双巡·高速＋","ja":"下・空母2重巡級1軽巡1・高速＋","zhTW":"下路雙航母雙巡·高速＋"},
+  "guide:6-5-upper-dual": {"source":"上路双空母雷巡流","ja":"上・空母2と雷巡","zhTW":"上路雙空母雷巡流"},
+  "guide:7-5-upper-twins": {"source":"轻母双雷巡流","ja":"軽空母と雷巡2隻","zhTW":"輕母雙雷巡流"},
+  "guide:7-5-upper-clt": {"source":"轻母巡雷流","ja":"軽空母と重巡級・雷巡","zhTW":"輕母巡雷流"},
+  "guide:7-5-light-clt": {"source":"轻母双雷巡流","ja":"軽空母と雷巡2隻","zhTW":"輕母雙雷巡流"},
+  "guide:7-5-light-mixed": {"source":"轻母巡雷流","ja":"軽空母と重巡級・雷巡","zhTW":"輕母巡雷流"}
 }

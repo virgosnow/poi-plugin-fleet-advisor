@@ -14187,6 +14187,19 @@
           "summary": "两正空一轻母保航空槽，改为多 U 水面而非 W 潜水；不是同一条短路。",
           "priority": "备用",
           "key": "guide:5-6-17"
+        },
+        {
+          "id": "5-6-salvo-light",
+          "name": "下路双航母双巡提速流",
+          "nodes": ["I", "O", "Q", "W", "X", "Z"],
+          "paths": [["I", "O", "Q", "W", "X", "Z"]],
+          "pathLabel": "I→O→Q→W→X→Z",
+          "templates": [[[8, 9, 10], [8, 9, 10], [11, 18], [11, 18], [5, 6], [3]]],
+          "fleetRequirement": {"all": [{"shipCount": {"exact": 6}}, {"count": {"stypes": [8, 9, 10], "exact": 2}}, {"count": {"stypes": [11, 18], "exact": 2}}, {"count": {"stypes": [5, 6], "exact": 1}}, {"count": {"stypes": [3], "exact": 1}}]},
+          "summary": "高速＋双战舰与双空母负责昼战，重巡级与轻巡兼顾先雷、索敌和夜战。",
+          "priority": "备用",
+          "strategy": {"minimumSpeed": "fastPlus", "requireFixedArrival": true},
+          "key": "guide:5-6-salvo-light"
         }
       ]
     },
@@ -16335,7 +16348,8 @@
       "minLevel": 80,
       "arrivalMode": "boss",
       "pickerNames": {
-        "guide:6-5-01": "下路战舰流"
+        "guide:6-5-01": "下路战舰流",
+        "guide:6-5-06": "上路洗地流"
       },
       "routes": [
         {
@@ -16766,7 +16780,21 @@
           },
           "summary": "双空母、两驱逐、一艘重巡级，余位可用战舰级或巡洋舰。四水面战加空袭，Boss 弹药补正基准 0.64。",
           "priority": "备用",
+          "groupKey": "guide:6-5-06",
           "key": "guide:6-5-06"
+        },
+        {
+          "id": "6-5-upper-dual",
+          "name": "上路双空母雷巡流",
+          "nodes": ["A", "C", "D", "G", "M"],
+          "paths": [["A", "C", "D", "G", "M"]],
+          "pathLabel": "A→C→D→G→M",
+          "templates": [[[8, 9, 10], [11, 18], [11, 18], [5, 6], [4], [2]]],
+          "fleetRequirement": {"all": [{"shipCount": {"exact": 6}}, {"count": {"stypes": [8, 9, 10], "exact": 1}}, {"count": {"stypes": [11, 18], "exact": 2}}, {"count": {"stypes": [5, 6], "exact": 1}}, {"count": {"stypes": [4], "exact": 1}}, {"count": {"stypes": [2], "exact": 1}}]},
+          "summary": "战舰与两艘空母配重巡级、雷巡和驱逐，兼顾制空、炮击和先雷。",
+          "priority": "备用",
+          "groupKey": "guide:6-5-06",
+          "key": "guide:6-5-upper-dual"
         }
       ]
     },
@@ -18724,7 +18752,8 @@
       "minLevel": 70,
       "arrivalMode": "boss",
       "pickerNames": {
-        "guide:7-5-02": "巡洋流"
+        "guide:7-5-02": "巡洋流",
+        "guide:7-5-upper-twins": "轻母雷巡流"
       },
       "routes": [
         {
@@ -19179,6 +19208,34 @@
           "summary": "三艘正航或装母配航战、驱逐和轻巡，绕行 C、E 两战。F 点选 G，H 点选 K。",
           "priority": "备用",
           "key": "guide:7-5-three-carriers"
+        },
+        {
+          "id": "7-5-upper-twins",
+          "name": "轻母双雷巡流",
+          "nodes": ["A", "B", "D", "F", "G", "H", "K"],
+          "paths": [["A", "B", "D", "F", "G", "H", "K"]],
+          "pathLabel": "A→B→D→F→G→H→K",
+          "templates": [[[7], [4], [4], [3], [2], [2]]],
+          "fleetRequirement": {"all": [{"shipCount": {"exact": 6}}, {"count": {"stypes": [7], "exact": 1}}, {"count": {"stypes": [4], "exact": 2}}, {"count": {"stypes": [3], "exact": 1}}, {"count": {"stypes": [2], "exact": 2}}]},
+          "summary": "高速轻母配双雷巡与轻巡、两驱逐，先雷清理道中。",
+          "priority": "备用",
+          "key": "guide:7-5-upper-twins",
+          "strategy": {"minimumSpeed": "fast", "requireFixedArrival": true},
+          "groupKey": "guide:7-5-upper-twins"
+        },
+        {
+          "id": "7-5-upper-clt",
+          "name": "轻母巡雷流",
+          "nodes": ["A", "B", "D", "F", "G", "H", "K"],
+          "paths": [["A", "B", "D", "F", "G", "H", "K"]],
+          "pathLabel": "A→B→D→F→G→H→K",
+          "templates": [[[7], [5, 6], [4], [3], [2], [2]]],
+          "fleetRequirement": {"all": [{"shipCount": {"exact": 6}}, {"count": {"stypes": [7], "exact": 1}}, {"count": {"stypes": [5, 6], "exact": 1}}, {"count": {"stypes": [4], "exact": 1}}, {"count": {"stypes": [3], "exact": 1}}, {"count": {"stypes": [2], "exact": 2}}]},
+          "summary": "轻母配重巡级、雷巡、轻巡与两驱逐，争取开幕清除水面敌舰。",
+          "priority": "备用",
+          "key": "guide:7-5-upper-clt",
+          "strategy": {"minimumSpeed": "fast", "requireFixedArrival": true},
+          "groupKey": "guide:7-5-upper-twins"
         }
       ]
     },
@@ -19933,7 +19990,8 @@
       "minLevel": 80,
       "arrivalMode": "boss",
       "pickerNames": {
-        "guide:7-5-16": "航战流"
+        "guide:7-5-16": "航战流",
+        "guide:7-5-light-clt": "轻母雷巡流"
       },
       "routes": [
         {
@@ -20389,6 +20447,34 @@
           "priority": "备用",
           "groupKey": "guide:7-5-16",
           "key": "guide:7-5-battle-cruiser"
+        },
+        {
+          "id": "7-5-light-clt",
+          "name": "轻母双雷巡流",
+          "nodes": ["A", "B", "D", "F", "J", "O", "P", "T"],
+          "paths": [["A", "B", "D", "F", "J", "O", "P", "T"]],
+          "pathLabel": "A→B→D→F→J→O→P→T",
+          "templates": [[[7], [4], [4], [3], [2], [2]]],
+          "fleetRequirement": {"all": [{"shipCount": {"exact": 6}}, {"count": {"stypes": [7], "exact": 1}}, {"count": {"stypes": [4], "exact": 2}}, {"count": {"stypes": [3], "exact": 1}}, {"count": {"stypes": [2], "exact": 2}}]},
+          "summary": "高速轻母和双雷巡分担开幕，轻巡及两驱逐补先潜与夜战。",
+          "priority": "备用",
+          "key": "guide:7-5-light-clt",
+          "strategy": {"minimumSpeed": "fast", "requireFixedArrival": true},
+          "groupKey": "guide:7-5-light-clt"
+        },
+        {
+          "id": "7-5-light-mixed",
+          "name": "轻母巡雷流",
+          "nodes": ["A", "B", "D", "F", "J", "O", "P", "T"],
+          "paths": [["A", "B", "D", "F", "J", "O", "P", "T"]],
+          "pathLabel": "A→B→D→F→J→O→P→T",
+          "templates": [[[7], [5, 6], [4], [3], [2], [2]]],
+          "fleetRequirement": {"all": [{"shipCount": {"exact": 6}}, {"count": {"stypes": [7], "exact": 1}}, {"count": {"stypes": [5, 6], "exact": 1}}, {"count": {"stypes": [4], "exact": 1}}, {"count": {"stypes": [3], "exact": 1}}, {"count": {"stypes": [2], "exact": 2}}]},
+          "summary": "高速轻母、重巡级和雷巡兼顾航空与先雷，配轻巡及两驱逐直达 T。",
+          "priority": "备用",
+          "key": "guide:7-5-light-mixed",
+          "strategy": {"minimumSpeed": "fast", "requireFixedArrival": true},
+          "groupKey": "guide:7-5-light-clt"
         }
       ]
     }

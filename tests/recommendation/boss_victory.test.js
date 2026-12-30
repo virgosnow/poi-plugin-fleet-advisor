@@ -487,7 +487,7 @@ test('6-5 keeps all guide paths, protects locks and adds dispatches only for obs
     return assignments.map(targets=>targets.slice(0,2).map(pair=>pair.join('')).join('+'));
   };
   assert.deepEqual(options.map(o=>run(o)),[['MM+MM','MM+FI'],['MM+MM','MM+II'],
-    ['MM+MM','MM+DD','MM+CC'],['MM+MM','MM+CC','MM+GG']]);
+    ['MM+MM','MM+DD','MM+CC'],['MM+MM','MM+CC','MM+GG'],['MM+MM','MM+CC','MM+GG']]);
   assert.deepEqual(run(options[1],[{id:'B',severe:6,visits:64}]),['MM+MM','MM+II']);
   assert.deepEqual(run(options[1],[{id:'B',severe:12,visits:64}]),['MM+MM','MM+II','MM+BB']);
   assert.deepEqual(run(options[0],[],true),['MM+FF']);

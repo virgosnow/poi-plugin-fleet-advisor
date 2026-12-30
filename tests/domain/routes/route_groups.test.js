@@ -52,7 +52,7 @@ test('reviewed groups preserve every original guide, complete journey set, strat
       }
     }
   }
-  assert.deepEqual([main,sets],[197,103]);
+  assert.deepEqual([main,sets],[203,103]);
 });
 
 test('first appearance orders groups and their original members, even with non-adjacent or filtered keys',()=>{
@@ -84,9 +84,10 @@ test('only reviewed play styles share a group, not a path label, a special ship 
   assert.deepEqual(grouped('5-5'),[['5-5-surface-center','5-5-supply-center','5-5-03'],['5-5-lower-destroyers','5-5-05']]);
   for(const area of ['1-1','2-2','4-5','6-4','7-3'])assert.deepEqual(grouped(area),[],area);
   assert.deepEqual(grouped('5-6'),[['5-6-01','5-6-02'],['5-6-air-cruiser','5-6-08','5-6-09'],['5-6-14','5-6-15']]);
-  assert.deepEqual(grouped('7-5','gauge1'),[['7-5-02','7-5-01']]);
+  assert.deepEqual(grouped('6-5'),[['6-5-01','6-5-02'],['6-5-06','6-5-upper-dual']]);
+  assert.deepEqual(grouped('7-5','gauge1'),[['7-5-02','7-5-01'],['7-5-upper-twins','7-5-upper-clt']]);
   assert.deepEqual(grouped('7-5','gauge2'),[['7-5-ground-cruiser','7-5-11'],['7-5-12','7-5-13']]);
-  assert.deepEqual(grouped('7-5','gauge3'),[['7-5-16','7-5-battle-cruiser']]);
+  assert.deepEqual(grouped('7-5','gauge3'),[['7-5-16','7-5-battle-cruiser'],['7-5-light-clt','7-5-light-mixed']]);
 });
 
 test('5-6 gauge two adds a strike loadout to its existing double carrier guide only',()=>{

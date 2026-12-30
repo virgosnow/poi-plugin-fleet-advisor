@@ -202,11 +202,13 @@ function sampleOutcome(d,basis,goal,samples=64){
 // Each preset keeps a squadron on the objective. The other squadron may
 // cover one or two nodes. The two lower-route fleets share a path but have
 // different needs. Never apply a preset to an adaptive or changed path.
+const upperSupport={path:'ACDGM',waves:['CC','GG']};
 const dispatchPresets={
   'guide:6-5-01':{path:'BFIJM',waves:['FI']},
   'guide:6-5-02':{path:'BFIJM',waves:['II']},
   'guide:6-5-04':{path:'BCDGM',waves:['DD','CC']},
-  'guide:6-5-06':{path:'ACDGM',waves:['CC','GG']}
+  'guide:6-5-06':upperSupport,
+  'guide:6-5-upper-dual':upperSupport
 };
 function presetDispatches(option,paths,bases,risks,forward,samples){
   const preset=dispatchPresets[option.key],teams=bases.filter(base=>base.mode===1&&base.targets?.some(Boolean));
