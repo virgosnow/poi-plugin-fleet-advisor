@@ -1822,7 +1822,12 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
         if(changed>1)screens.unshift(current);
         if(screens.length>=6)break;
       }
-      reconWinner=resourceRoutes.chooseReconFleet(store,[...screens,...upgrades,...eligible],currentFleet,option,args.landBases,preferS);
+      const openers=require('./loadout/role_fits').reconOpeners(store,[screens[0],eligible[0],scout],{
+        ctx,lockedIds,inventory,automaticFilters:args.automaticFilters,fit:(rows,scheme)=>{
+          const trial=evaluateCandidate(rows,scheme,'asEquipped');
+          return trial&&validFor(trial,option)&&planning(trial,option).losShortfall===0&&executable(trial)?trial:null;
+        }});
+      reconWinner=resourceRoutes.chooseReconFleet(store,[...screens,...upgrades,...eligible],currentFleet,option,args.landBases,preferS,openers);
     }
     if(transportFarming.applies(option)){
       // Compare distinct hull groups: six nearly identical loadouts should

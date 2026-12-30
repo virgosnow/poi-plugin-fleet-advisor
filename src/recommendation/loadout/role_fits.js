@@ -64,4 +64,43 @@ function replaceSpareLookout(store,scheme,stock,indices){
   }
   return {...scheme,ships};
 }
-module.exports={escortPairs,replaceSpareLookout};
+// Keep the seaplanes and guns of a scout fit. An extra opening torpedo
+// can replace utility equipment only if the new hull still passes LoS.
+function reconOpeners(store,bases,{ctx,lockedIds,inventory,automaticFilters,fit}){
+  const {reconnaissanceScore}=require('../../domain/routes/air_recon');
+  const kind=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2];
+  const cruisers=ctx.roster.filter(h=>h.available&&h.stype===3&&!lockedIds.has(h.id))
+    .sort((a,b)=>ctx.combatScore(b)-ctx.combatScore(a)||a.id-b.id);
+  const output=[],seen=new Set();
+  for(const base of new Set(bases.filter(Boolean))){
+    const {scheme}=base;
+    const used=new Set(scheme.ships.flatMap(h=>h.slots.concat(h.ex)));
+    const index=scheme.ships.findIndex(h=>!lockedIds.has(h.id)&&[3,21].includes(ctx.byId.get(h.id).stype)&&
+      !h.slots.some(id=>kind(id)===22));
+    if(index<0)continue;
+    const old=scheme.ships[index],slot=old.slots.findLastIndex(id=>id<=0||[12,13,39].includes(kind(id)));
+    if(slot<0)continue;
+    const before=reconnaissanceScore(store,scheme);
+    for(const hull of cruisers){
+      if((hull.master.api_slot_num??hull.ship.api_slotnum??hull.ship.api_slot.length)!==old.slots.length)continue;
+      const rows=scheme.ships.map((h,i)=>i===index?hull:ctx.byId.get(h.id));
+      if(hasDuplicateShipFamily(rows))continue;
+      const weapon=equipmentForFleet(inventory,rows,automaticFilters)
+        .filter(i=>!used.has(i.id)&&kind(i.id)===22&&canEquip(store,hull.id,i.id,slot)&&
+          (!i.sourceShipId||i.sourceShipId===hull.id||acceptsOtherSlot(store,hull.id,i.id,slot)))
+        .sort((a,b)=>b.master.api_raig-a.master.api_raig||a.id-b.id)[0];
+      if(!weapon)continue;
+      const entry={...old,id:hull.id,slots:old.slots.with(slot,weapon.id)};
+      const next={...scheme,ships:scheme.ships.with(index,entry)};
+      if(reconnaissanceScore(store,next)<before)continue;
+      const trial=fit(rows,next);
+      if(!trial||!(trial.scores.openingTorpedoCount>base.scores.openingTorpedoCount))continue;
+      const key=JSON.stringify(trial.scheme);
+      if(!seen.has(key)){output.push(trial);seen.add(key);}
+      break;
+    }
+    if(output.length===2)break;
+  }
+  return output;
+}
+module.exports={escortPairs,replaceSpareLookout,reconOpeners};

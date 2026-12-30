@@ -48,6 +48,26 @@ test('6-3 nail expectation distinguishes failure, success and both great-success
   assert(resource.reconNailExpectation(30)>resource.reconNailExpectation(20));
   assert(resource.reconNailExpectation(30)<2);
 });
+test('recon opener must preserve the scout, respect hull locks and use an available torpedo',()=>{
+  const {reconOpeners}=require('../../src/recommendation/loadout/role_fits');
+  const store=storeFor([21,3]);
+  for(const id of [1,2])store.const.$ships[id].api_maxeq=[4,0];
+  add(store,101,701,'水上偵察機',10,{api_saku:9});
+  add(store,102,702,'電探',12);
+  add(store,103,703,'甲標的',22,{api_raig:12});
+  const roster=[1,2].map(id=>({id,stype:store.const.$ships[id].api_stype,ship:store.info.ships[id],master:store.const.$ships[id],available:true}));
+  const ctx={roster,byId:new Map(roster.map(h=>[h.id,h]))};
+  const base={scheme:{fleet:1,ships:[{id:1,slots:[101,102],ex:-1}]},scores:{openingTorpedoCount:0}};
+  const run=(locks=[],inventory=availableEquipment(store))=>reconOpeners(store,[base],{
+    ctx,inventory,lockedIds:new Set(locks),fit:(_,scheme)=>({scheme,scores:{openingTorpedoCount:1}})});
+  assert.deepEqual(run()[0].scheme.ships,[{id:2,slots:[101,103],ex:-1}]);
+  assert.deepEqual(run([1]),[]);
+  assert.deepEqual(run([],[]),[]);
+  store.const.$ships[2].api_maxeq=[1,0];
+  assert.deepEqual(run(),[],'a loss of reconnaissance cannot be bought with a torpedo');
+  assert.deepEqual(base.scheme.ships[0].slots,[101,102]);
+});
+
 test('6-3 resource finalists compare B wins per departure and preserve explicit S quests',t=>{
   const store=storeFor([16,3,2,2,2,2,2]);store.info.basic.api_level=1;
   for(const ship of Object.values(store.info.ships))ship.api_sakuteki=[100,100];
@@ -68,6 +88,16 @@ test('6-3 resource finalists compare B wins per departure and preserve explicit 
     'a higher B-win yield beats a higher arrival count');
   assert.equal(resource.chooseReconFleet(store,[baseline,strong],baseline,option,undefined,true).scheme.ships.at(-1).id,6,
     'a selected S-rank quest retains priority');
+  const checked=[];
+  t.mock.method(require('../../src/application/combat_assessment'),'assessCombat',({report,samples})=>{
+    const challenger=report.scheme.ships.at(-1).id===7;
+    if(samples===1024)checked.push(challenger);
+    if(unavailable&&challenger)return {status:'unknown'};
+    return {status:'estimated',balance:{rank:2},sortieScore:{value:challenger&&samples===1024?.7:.5},
+      diagnostics:{journeys:{samples,completed:samples},target:{visits:samples,bOrBetter:samples,sVictories:10}}};
+  });
+  assert.equal(resource.chooseReconFleet(store,[baseline],baseline,option,undefined,false,[strong]),strong);
+  assert.deepEqual(checked,[false,true]);
   unavailable=true;
   assert.equal(resource.chooseReconFleet(store,[baseline,strong],baseline,option).scheme.ships.at(-1).id,6,
     'an incomplete comparison retains the baseline');

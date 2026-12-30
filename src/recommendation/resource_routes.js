@@ -133,7 +133,7 @@ function reconNailExpectation(score){
 }
 // This guide has one verified path and a combat target after the two recon
 // nodes. Compare complete sorties, including retreats, on the panel's scenarios.
-function chooseReconFleet(store,eligible,baseline,option,landBases,preferS=false){
+function chooseReconFleet(store,eligible,baseline,option,landBases,preferS=false,openers=[]){
   if(!eligible.length)return null;
   const chances=eligible.map(row=>optionPlanning(row.route,option).chance.probability);
   const bestChance=Math.max(...chances);
@@ -161,14 +161,17 @@ function chooseReconFleet(store,eligible,baseline,option,landBases,preferS=false
     const index=finalists.findIndex(row=>JSON.stringify(row.scheme)===JSON.stringify(baseline.scheme));
     if(index<0)finalists.push(baseline);else finalists[index]=baseline;
   }
+  const added=openers.filter(row=>optionPlanning(row.route,option).chance.probability===bestChance&&
+    !finalists.some(f=>JSON.stringify(f.scheme)===JSON.stringify(row.scheme)));
+  finalists.push(...added);
   if(finalists.length===1)return finalists[0];
   const assess=require('../application/combat_assessment').assessCombat;
-  const readings=finalists.map(row=>{
+  const read=(row,samples)=>{
     const report={valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}};
     const input={store,report,option,landBases,timeBudgetMs:800,recordBVictory:true};
-    const display=assess({...input,samples:32});
-    const full=assess({...input,samples:64});
-    if(full.status!=='estimated'||full.diagnostics?.journeys?.samples!==64||!full.diagnostics.target)return null;
+    const full=assess({...input,samples});
+    const display=samples===64?assess({...input,samples:32}):full;
+    if(full.status!=='estimated'||full.refinementTimedOut||full.diagnostics?.journeys?.samples!==samples||!full.diagnostics.target)return null;
     const {journeys,target}=full.diagnostics;
     if(!Number.isInteger(target.bOrBetter)||target.bOrBetter<0||target.bOrBetter>target.visits||
       !Number.isInteger(journeys.completed)||target.visits!==journeys.completed)return null;
@@ -176,14 +179,22 @@ function chooseReconFleet(store,eligible,baseline,option,landBases,preferS=false
     const recon=reconnaissanceScore(store,row.scheme),expected=reconNailExpectation(recon);
     return {row,score:full.sortieScore?.value,grade,completed:journeys.completed,wins:target.sVictories,bWins:target.bOrBetter,
       recon,expected,yield:expected*target.bOrBetter/journeys.samples};
-  }).filter(Boolean);
+  };
+  const readings=finalists.map(row=>read(row,64)).filter(Boolean);
   // Incomplete samples cannot safely displace a valid baseline. Expected
   // reward already includes retreat and the sampled B-or-better result.
   if(readings.length!==finalists.length)return hasBaseline?baseline:routed[0];
-  readings.sort((a,b)=>b.score-a.score||(preferS?b.wins-a.wins:0)||b.yield-a.yield||b.bWins-a.bWins||
+  const rank=(a,b)=>b.score-a.score||(preferS?b.wins-a.wins:0)||b.yield-a.yield||b.bWins-a.bWins||
     b.grade-a.grade||b.completed-a.completed||b.recon-a.recon||
-    (b.row.scores?.strengthProxy??0)-(a.row.scores?.strengthProxy??0)||Number(b.row===baseline)-Number(a.row===baseline));
-  return readings[0]?.row||routed[0];
+    (b.row.scores?.strengthProxy??0)-(a.row.scores?.strengthProxy??0)||Number(b.row===baseline)-Number(a.row===baseline);
+  readings.sort(rank);
+  if(added.length){
+    const original=readings.find(r=>!added.includes(r.row)).row;
+    const challenger=readings.find(r=>added.includes(r.row)).row;
+    const pair=[original,challenger].map(row=>read(row,1024));
+    return pair.every(r=>Number.isFinite(r?.score))?pair.sort(rank)[0].row:original;
+  }
+  return readings[0].row;
 }
 function retreatReference(store,scheme,route,profile,landBases){
   try{
