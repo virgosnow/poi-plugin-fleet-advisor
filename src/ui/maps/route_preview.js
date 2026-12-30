@@ -382,6 +382,7 @@ module.exports=function routePreview(h,{Dropdown,profile,pathIndex,nodeId,onPath
         baseRadius=hasLandBase&&!start?targetRadius(node.id):null,
         radiusHint=hasLandBase&&!start?` · ${t('map.radius',{radius:baseRadius===null?t('待确认'):baseRadius})}`:'',
         strikes=airTargets.get(node.id)||[],strikeHint=strikes.length?` · ${strikes.map(({base,waves})=>t('map.baseWave',{base:localized.airbaseName(base),waves:waves.join('、')})).join('、')}${profile.highlightPaths?.length&&!onRoute?t('（不在当前路线）'):''}`:'',
+        heading=`${node.id.startsWith('start')?t('出发点'):t('map.node',{node:node.id})} · ${boss?t('map.bossBattle'):''}${t(V.nodeKind[node.kind]||'资料不足')}`,
         rewardHint=rewardLines(profile.area,node).join('\n'),
         sauryTip=sauryPoints?.get(node.id),threat=threatNodes?.has(node.id),threatHint=threat?' · '+t('最大威胁'):'',
         formation=ownFormation(node),smoke=formation&&smokeHints?.get(node.id),
@@ -393,8 +394,8 @@ module.exports=function routePreview(h,{Dropdown,profile,pathIndex,nodeId,onPath
           '--paa-node-background':compact?(compactBackgrounds[canonicalKind(node.kind)]||'#303b4b'):!onRoute?'#253345':boss?'#293a4b':type.background},
         'aria-label':`${node.id.startsWith('start')?t('出发'):t('map.node',{node:node.id})} · ${t(V.nodeKind[node.kind]||'资料不足')}${boss?' · Boss':''}${node.target?t('map.targetSuffix'):''}${strikeHint}${sauryTip?' · '+t('秋刀鱼打捞点'):''}${threatHint}${formationHint}${rewardHint?'\n'+rewardHint:''}`,
         'aria-pressed':textOnly?undefined:focus?.id===node.id,
-        'data-tooltip':nodePopup&&showDetails&&!textOnly&&nodeId===node.id?sauryTip:rewardHint||
-          `${node.id.startsWith('start')?t('出发点'):t('map.node',{node:node.id})} · ${boss?t('map.bossBattle'):''}${t(V.nodeKind[node.kind]||'资料不足')}${radiusHint}${strikeHint}${sauryTip?'\n'+sauryTip:''}${threatHint}${formationHint}`,
+        'data-tooltip':nodePopup&&showDetails&&!textOnly&&nodeId===node.id?sauryTip:rewardHint?`${heading}\n${rewardHint}`:
+          `${heading}${radiusHint}${strikeHint}${sauryTip?'\n'+sauryTip:''}${threatHint}${formationHint}`,
         className:`paa-map-node${onRoute?' active':' inactive'}${node.target?' target':''}${focus?.id===node.id?' focused':''}`,
         onClick:e=>{e.stopPropagation();if(!disabled&&!textOnly)onNode(node.id);},onKeyDown:e=>{if(!disabled&&!textOnly&&(e.key==='Enter'||e.key===' ')){e.preventDefault();onNode(node.id);}}},
         node.target&&!compact?h('circle',{cx:node.x,cy:node.y,r:radius+3,className:'paa-map-target-ring'}):null,
