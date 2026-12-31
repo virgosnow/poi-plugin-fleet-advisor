@@ -1,6 +1,6 @@
 {
   "source": "https://zh.kcwiki.cn/wiki/深海栖舰列表",
-  "sourceSha256": "5eab236c8f086b36cd74d355a1d4396c6a9613f8f1f595a6a8059a85a2baee8d",
+  "sourceSha256": "9b1390486a4cdcd8e19c099bf07071f77e1b84419c5ae0fd212981181a518a09",
   "notes": "等级为百科参考值，部分敌舰的真实等级仍有争议；不完整或冲突记录未导入。",
   "enemies": {
     "1501": {
@@ -533,6 +533,16 @@
       "luck": 50,
       "equipmentAccuracy": 22
     },
+    "1734": {
+      "level": 1,
+      "luck": 30,
+      "equipmentAccuracy": 16
+    },
+    "1735": {
+      "level": 1,
+      "luck": 40,
+      "equipmentAccuracy": 18
+    },
     "1762": {
       "level": 1,
       "luck": 10,
@@ -553,6 +563,36 @@
       "luck": 30,
       "equipmentAccuracy": 14
     },
+    "1766": {
+      "level": 1,
+      "luck": 40,
+      "equipmentAccuracy": 18
+    },
+    "1776": {
+      "level": 1,
+      "luck": 10,
+      "equipmentAccuracy": 17
+    },
+    "1777": {
+      "level": 1,
+      "luck": 10,
+      "equipmentAccuracy": 12
+    },
+    "1778": {
+      "level": 1,
+      "luck": 30,
+      "equipmentAccuracy": 17
+    },
+    "1779": {
+      "level": 1,
+      "luck": 40,
+      "equipmentAccuracy": 12
+    },
+    "1780": {
+      "level": 1,
+      "luck": 40,
+      "equipmentAccuracy": 21
+    },
     "1781": {
       "level": 1,
       "luck": 70,
@@ -562,6 +602,11 @@
       "level": 1,
       "luck": 70,
       "equipmentAccuracy": 15
+    },
+    "1862": {
+      "level": 1,
+      "luck": 66,
+      "equipmentAccuracy": 6
     },
     "1889": {
       "level": 1,
@@ -682,6 +727,16 @@
       "level": 1,
       "luck": 60,
       "equipmentAccuracy": 5
+    },
+    "1998": {
+      "level": 1,
+      "luck": 66,
+      "equipmentAccuracy": 28
+    },
+    "2012": {
+      "level": 1,
+      "luck": 40,
+      "equipmentAccuracy": 26
     },
     "2047": {
       "level": 1,

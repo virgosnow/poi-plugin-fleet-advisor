@@ -9,6 +9,14 @@ const enemy=id=>enemyRecord({apiId:id,apiIdStatus:'verified'});
 const ship={status:'known',stype:2,hp:30,initialHp:30,armor:10,fire:40,torpedo:35,
   intrinsicTorpedo:30,openingTorpedo:false,range:1,condition:49,submarine:false,hasAircraft:false,
   asw:{status:'known',normal:true,opening:true,power:90,penetration:0}};
+test('Ts flagship combines verified accuracy with a class proxy instead of fixed hit rolls',()=>{
+  const prep=prepareBattle([{...ship,level:99,luck:30,evasion:80}],[enemy(1862)],{hitModel:'route',includeNight:true});
+  const foe=prep.foes[0];
+  assert.deepEqual(foe.torpedoReferenceStats,{level:1,luck:66,equipmentAccuracy:6});
+  assert.equal(foe.evasion,null);
+  assert.ok(Number.isFinite(foe.referenceEvasion));
+  assert.equal(foe.luck,66);
+});
 test('standard boss shelling precedes opening ASW, uses the same course and never retargets or hits subs',()=>{
   const prep=prepareBattle([ship],[enemy(1532),enemy(1501),enemy(1501)],{hitModel:'route'});
   const run=engagement=>{

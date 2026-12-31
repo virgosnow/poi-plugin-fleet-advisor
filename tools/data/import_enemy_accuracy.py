@@ -48,7 +48,10 @@ def extract(html, catalog):
         if len(row) < 11 or not re.fullmatch(r'\d{4}', row[0]) or not row[2].isdigit() or not row[8].isdigit():
             continue
         enemy = known.get(row[0])
-        if not enemy or not enemy.get('name') or enemy['name'] not in row[1]: continue
+        if not enemy or not enemy.get('name'): continue
+        # Some table rows separate the rank with whitespace (ツ級 flagship).
+        # Keep the numeric identity and full name, including rank, mandatory.
+        if ''.join(enemy['name'].split()) not in ''.join(row[1].split()): continue
         if any(x in row[10] for x in ('?', '？', '未知', '不明')): continue
         values = re.findall(r'命中\s*([+\-]\s*\d+)', row[10])
         accuracy = sum(int(value.replace(' ', '')) for value in values)
