@@ -3742,7 +3742,7 @@ test('expedition badge icons retain a single sparkle and cover morale, transport
   store.info.ships[1].api_cond=65;h.set('slots',[W.entry(store,1)]);
   const findIcon=badge=>h.find(badge,n=>n.props.className==='paa-wb-mechanism-icon');
   let tree=h.render(),morale=h.find(tree,n=>n.props['data-mechanism']==='expedition-morale');
-  assert(morale.children.includes('✦ 有闪 65'));assert.match(morale.props['data-tooltip'],/\n\n士气：65\n/);assert(!findIcon(morale),'existing sparkle must not receive a second icon');
+  assert(morale.children.includes('有闪 65'));assert.match(morale.props['data-tooltip'],/\n\n士气：65\n/);assert.equal(findIcon(morale).props['data-mechanism-art'],'sparkle');
   const drums=findIcon(h.find(tree,n=>n.props['data-mechanism']==='expedition-drums'));assert(drums);
   assert.match(h.find(tree,n=>n.props['data-mechanism']==='expedition-drums').props['data-tooltip'],/\n\n运输桶：1 个\n/);assert.equal(drums.props['aria-hidden'],true);assert.equal(drums.props.tabIndex,undefined);assert.equal(drums.props['data-equipment-icon'],25);
   store.const.$equips[68]={api_id:68,api_name:'大発動艇',api_type:[0,0,24,20]};store.info.equips[701]={api_id:701,api_slotitem_id:68};
@@ -3814,7 +3814,7 @@ test('mechanism masks reuse bundled game silhouettes and inherit each badge colo
   for(const [label,effect,type] of [['夜战连击','shelling',2],['夜战炮击 CI','shelling',2],['夜战雷击 CI','torpedo',5]])
     assert.equal(icon({key:'night',label,effect}).props['data-equipment-icon'],type);
   const barrage=icon({key:'barrage'});assert.equal(barrage.type,'svg');assert.equal(barrage.props.fill,'currentColor');assert.equal(barrage.props.width,14);assert.equal(barrage.props.height,14);assert.equal(barrage.children.length,1);
-  assert.equal(icon({key:'speed'}),null);assert.equal(icon({key:'expedition-morale',label:'✦ 有闪 65'}),null);
+  assert.equal(icon({key:'speed'}),null);assert.equal(icon({key:'expedition-morale',category:'morale'}).type,'svg');
 });
 
 test('jet assault has its own silver icon and precedes torpedo and ordinary aviation without changing badge height',()=>{

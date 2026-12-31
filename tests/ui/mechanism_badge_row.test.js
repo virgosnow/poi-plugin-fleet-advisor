@@ -1,6 +1,53 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {fit}=require('../../src/ui/components/mechanism_badge_row');
+test('morale states use one equal-size SVG and localized labels without duplicate stars',()=>{
+  const {moraleBadge}=require('../../src/application/models/expedition_model');
+  const i18n=require('../../src/shared/i18n');
+  const render=require('../../src/ui/components/mechanism_badges')({createElement:(type,props,...children)=>({type,props,children})});
+  try{
+    for(const [locale,name] of [['zh-CN','有闪'],['ja-JP','キラ'],['zh-TW','有閃']]){
+      i18n.setLocale(locale);
+      for(const value of [null,19,20,40,49,50,100]){
+        const [badge]=render([moraleBadge(value)]);
+        const icons=badge.children.filter(child=>child?.props?.className==='paa-wb-mechanism-icon');
+        assert.equal(icons.length,1);
+        const [{type,props}]=icons;
+        assert.equal(type,'svg');
+        assert.deepEqual([props.width,props.height,props['aria-hidden']],[14,14,true]);
+        assert.equal(props['data-mechanism-art']==='sparkle',value>=50);
+        if(value>=50){
+          const label=name+' '+value;
+          assert.deepEqual(badge.children.filter(c=>typeof c==='string'),[label]);
+          assert.equal(badge.props['data-tooltip-title'],label);
+        }
+      }
+    }
+  }finally{i18n.setLocale('zh-CN');}
+});
+test('route bonus is a localized ship badge with the selected node and rate',()=>{
+  const {fleetMechanisms}=require('../../src/domain/combat/ship_mechanisms');
+  const store=require('../helpers/workbench_fixture')(),entry=require('../../src/ui/workbench/workbench_model').entry(store,1);
+  const read=(node,practice=false)=>fleetMechanisms(store,[entry],null,
+    {area:'5-6',routePaths:[{nodes:[node]}]},{practice}).get(1).find(b=>b.key==='sortie-bonus');
+  const badge=read('Z');
+  assert.equal(read('X'),undefined);
+  assert.equal(read('Z',true),undefined);
+  const i18n=require('../../src/shared/i18n');
+  const render=require('../../src/ui/components/mechanism_badges')({createElement:(type,props,...children)=>({type,props,children})});
+  try{
+    for(const [locale,title,attack] of [['zh-CN','海域特效','炮击／雷击／夜战'],['ja-JP','海域特効','砲撃／雷撃／夜戦'],['zh-TW','海域特效','砲擊／雷擊／夜戰']]){
+      i18n.setLocale(locale);
+      const node=render([{key:'night',label:'夜战'},badge])[0];
+      assert.equal(node.props['data-mechanism'],'sortie-bonus');
+      assert(node.children.includes(title));
+      assert(node.children.some(child=>child?.type==='svg'));
+      const data=JSON.parse(node.props['data-tooltip-content']);
+      assert.equal(data.title,title+' · 5-6');
+      assert.deepEqual(data.sections[0].rows,[['Z',attack,'×1.10']]);
+    }
+  }finally{i18n.setLocale('zh-CN');}
+});
 test('badge fitting preserves order and reserves space for the actual overflow control',()=>{
   const full=[80,80,80,80],compact=[24,24,24,24];
   assert.deepEqual(fit(332,full,compact,4,30),{compact:false,visible:4});

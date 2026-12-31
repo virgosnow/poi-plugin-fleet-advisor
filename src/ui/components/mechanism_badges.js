@@ -5,6 +5,11 @@ const mechanismDisplay=require('../i18n/mechanism_display');
 const sauryIcon=require('./saury_icon').icon;
 const {equipmentIconUrl}=require('../models/presentation_model');
 const jetIcon=require('url').pathToFileURL(require('path').join(__dirname,'../../../data/icons/material/jet-assault.svg')).href;
+// All single icons share one height inside the 20px badge. Only wide artwork
+// gets a wider box. SVG viewBoxes and sprite coordinates stay in source units.
+const ICON_HEIGHT=14, EQUIPMENT_WIDTH=16, AIRCRAFT_WIDTH=18, SPEED_WIDTH=19;
+const ASW_ART_LIMIT=13;
+const sparkling=badge=>badge.key==='expedition-morale'&&badge.category==='morale';
 // Visible bounds in the existing game equipment sprites, without their transparent margins.
 const frames={
   2:[5,7,36,30,45],3:[10,12,37,29,54],5:[11,16,32,22,54],
@@ -29,27 +34,28 @@ const aircraftPath='M476 345 503 363 537 354 584 300 607 286 640 275 670 270 701
 function createMechanismIcon(React){
   const h=React.createElement;
   return function mechanismIcon(badge){
-    if(badge.key==='saury')return sauryIcon(h,{className:'paa-wb-mechanism-icon',size:14,framed:false});
-    if(badge.key==='speed'||badge.key==='expedition-morale'&&String(badge.label).startsWith('✦'))return null;
+    if(badge.key==='saury')return sauryIcon(h,{className:'paa-wb-mechanism-icon',size:ICON_HEIGHT,framed:false});
+    if(badge.key==='speed')return null;
     if(badge.key==='ground'&&badge.categories?.length>1){
       const categories=[...new Map(badge.categories.map(c=>[c.id,c])).values()];
       return h('span',{className:'paa-wb-mechanism-icons','aria-hidden':true},
         ...categories.map(c=>h('span',{key:c.id},mechanismIcon({...badge,categories:undefined,variant:c.id}))));
     }
-    const props={className:'paa-wb-mechanism-icon',width:14,height:14,'aria-hidden':true,focusable:false};
+    const props={className:'paa-wb-mechanism-icon',width:ICON_HEIGHT,height:ICON_HEIGHT,'aria-hidden':true,focusable:false};
     if(badge.key==='sortie-bonus')return h('svg',{...props,viewBox:'0 0 16 16',fill:'currentColor'},
       h('path',{d:'M8 0l1.7 3.6 4 .5-2.9 2.8.7 4L8 9l-3.5 1.9.7-4-2.9-2.8 4-.5Z'}),
       h('path',{d:'M1 13q1.75 2 3.5 0t3.5 0 3.5 0 3.5 0',fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinecap:'round'}));
     if(badge.key==='jet-assault')return h('span',{className:props.className,'aria-hidden':true,'data-mechanism-art':'jet',
-      style:{width:18,height:14,backgroundColor:'currentColor',maskImage:`url("${jetIcon}")`,maskSize:'contain',maskPosition:'center',maskRepeat:'no-repeat'}});
-    // Morale has no equipment category; retain its flag and the existing sparkle above.
+      style:{width:AIRCRAFT_WIDTH,height:ICON_HEIGHT,backgroundColor:'currentColor',maskImage:`url("${jetIcon}")`,maskSize:'contain',maskPosition:'center',maskRepeat:'no-repeat'}});
+    if(sparkling(badge))return h('svg',{...props,viewBox:'0 0 16 16',fill:'currentColor','data-mechanism-art':'sparkle'},
+      h('path',{d:'M8 1.5C9.15 6 10 6.85 14.5 8C10 9.15 9.15 10 8 14.5C6.85 10 6 9.15 1.5 8C6 6.85 6.85 6 8 1.5Z'}));
     if(badge.key==='expedition-morale')return h('svg',{...props,viewBox:'0 0 16 16',fill:'none',stroke:'currentColor',strokeWidth:1.35,strokeLinecap:'round',strokeLinejoin:'round'},
       h('path',{d:'M4 14V2l8 1v6L4 8M2 14h4'}));
-    if(badge.key==='opening-air'&&badge.variant==='seaplane')return h('svg',{...props,width:18,viewBox:'3 12 38 20',fill:'currentColor','data-equipment-icon':10,'data-mechanism-art':'seaplane'},h('path',{d:seaplanePath}));
+    if(badge.key==='opening-air'&&badge.variant==='seaplane')return h('svg',{...props,width:AIRCRAFT_WIDTH,viewBox:'3 12 38 20',fill:'currentColor','data-equipment-icon':10,'data-mechanism-art':'seaplane'},h('path',{d:seaplanePath}));
     if(['opening-air','carrier-ci','night-air','night-carrier-ci'].includes(badge.key)||badge.key==='ground'&&badge.variant==='aircraft'||badge.key==='asw'&&badge.effect==='aviation')
-      return h('svg',{...props,width:18,viewBox:'-8 -8 1316 832',fill:'currentColor','data-mechanism-art':'aircraft'},
+      return h('svg',{...props,width:AIRCRAFT_WIDTH,viewBox:'-8 -8 1316 832',fill:'currentColor','data-mechanism-art':'aircraft'},
         h('path',{d:aircraftPath}));
-    if(['night-contact','night-zuiun'].includes(badge.key))return h('svg',{...props,width:18,viewBox:'3 12 38 20',fill:'currentColor','data-equipment-icon':10,'data-mechanism-art':'seaplane'},h('path',{d:seaplanePath}));
+    if(['night-contact','night-zuiun'].includes(badge.key))return h('svg',{...props,width:AIRCRAFT_WIDTH,viewBox:'3 12 38 20',fill:'currentColor','data-equipment-icon':10,'data-mechanism-art':'seaplane'},h('path',{d:seaplanePath}));
     if(badge.key==='aaci')return h('svg',{...props,viewBox:'13 10 32 32',fill:'currentColor','data-equipment-icon':16,'data-mechanism-art':'anti-air'},h('path',{d:antiAirPath}));
     if(badge.key==='barrage')return h('svg',{...props,viewBox:'9 10 31 27',fill:'currentColor','data-equipment-icon':15,'data-mechanism-art':'barrage'},h('path',{d:barragePath}));
     let type=types[badge.key];
@@ -57,11 +63,12 @@ function createMechanismIcon(React){
     else if(badge.key==='night')type=badge.effect==='torpedo'?5:2;
     const frame=frames[type],src=equipmentIconUrl(type);
     if(!frame||!src)return null;
-    const [x,y,w,height,size]=frame,edge=['asw','asw-synergy'].includes(badge.key)?13:16,scale=Math.min(edge/w,Math.min(edge,14)/height);
+    const [x,y,w,height,size]=frame,edge=['asw','asw-synergy'].includes(badge.key)?ASW_ART_LIMIT:EQUIPMENT_WIDTH;
+    const scale=Math.min(edge/w,Math.min(edge,ICON_HEIGHT)/height);
     // Use only the game's alpha silhouette; currentColor also follows theme and badge state.
     return h('span',{className:props.className,'aria-hidden':true,'data-equipment-icon':type,
-      style:{width:16,height:14,backgroundColor:'currentColor',maskMode:'alpha',maskImage:`url("${src}")`,maskRepeat:'no-repeat',
-        maskSize:`${size*scale}px ${size*scale}px`,maskPosition:`${(16-w*scale)/2-x*scale}px ${(14-height*scale)/2-y*scale}px`}});
+      style:{width:EQUIPMENT_WIDTH,height:ICON_HEIGHT,backgroundColor:'currentColor',maskMode:'alpha',maskImage:`url("${src}")`,maskRepeat:'no-repeat',
+        maskSize:`${size*scale}px ${size*scale}px`,maskPosition:`${(EQUIPMENT_WIDTH-w*scale)/2-x*scale}px ${(ICON_HEIGHT-height*scale)/2-y*scale}px`}});
   };
 };
 
@@ -77,7 +84,9 @@ module.exports=React=>{
   const priority=badge=>order[badge.key]??40;
   return badges=>(badges||[]).slice().sort((a,b)=>priority(a)-priority(b)).map(b=>{
     const state={estimate:'预计',unknown:'待确认',blocked:'未就绪'}[b.state];
-    const label=mechanismDisplay.label(b);
+    // Text-only consumers keep the star. The badge supplies its own SVG.
+    const text=mechanismDisplay.label(b);
+    const label=sparkling(b)?text.replace(/^✦\s*/u,''):text;
     let detail=b.detail||label,structured;
     if(b.key==='sortie-bonus'){
       const title=label+' · '+b.area;
@@ -92,7 +101,7 @@ module.exports=React=>{
     }else structured=b.tooltipData&&(b.tooltipData.kind==='antiAir'?b.tooltipData.cutins?.length:Array.isArray(b.attacks)&&b.attacks.length)?
       JSON.stringify({kind:'mechanism',mechanism:b.key,sections:[],layout:b.tooltipData.kind,activation:b.tooltipData.activation,activationRows:b.tooltipData.activationRows,notes:b.tooltipData.notes,rowHeading:b.tooltipData.rowHeading,canDay:b.tooltipData.canDay,surfaceNight:b.tooltipData.surfaceNight,attacks:b.attacks,cutins:b.tooltipData.cutins,rate:b.tooltipData.rate,fleetRate:b.tooltipData.fleetRate,showFleetRate:b.tooltipData.showFleetRate}):undefined;
     return h('span',{key:b.variant?`${b.key}:${b.variant}`:b.key,className:'paa-wb-mechanism','data-mechanism':b.key,'data-category':b.category||groups[b.key]||'support','data-state':b.state,'data-tier':b.key==='speed'?b.tier:undefined,'data-tooltip':detail,'data-tooltip-title':label,'data-tooltip-content':structured,tabIndex:0,'aria-label':mechanismDisplay.text(detail)},
-      b.key==='speed'?h('svg',{className:'paa-wb-speed-gauge',viewBox:'0 0 19 14',width:19,height:14,'aria-hidden':true,'data-tier':b.tier},
+      b.key==='speed'?h('svg',{className:'paa-wb-speed-gauge',viewBox:'0 0 19 14',width:SPEED_WIDTH,height:ICON_HEIGHT,'aria-hidden':true,'data-tier':b.tier},
         ...[1,2,3,4].map(t=>h('rect',{key:t,x:(t-1)*5,y:14-t*3,width:3,height:t*3,rx:0.6,fill:t<=b.tier?'currentColor':'none',stroke:'currentColor',strokeWidth:0.6,opacity:t<=b.tier?1:0.28}))):null,
       icon(b),label,state&&!(b.key==='speed'&&b.state==='unknown')?h('small',null,t(state)):null);
   });
