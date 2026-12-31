@@ -1,5 +1,7 @@
 'use strict';
 const routeData=require('../../shared/route_data');
+const {aswMapBonus:mapBonus,applyMapBonus}=require('./sortie_bonus');
+const {cap}=require('./attack_power');
 // Normal-hit, full-supply references. No assumed criticals, support fleets,
 // Tokai sorties or favorable engagement. These are not sortie success rates.
 // https://wikiwiki.jp/kancolle/戦闘について/与ダメージの算定に関わる要素の考察#AntiSubmarine
@@ -61,18 +63,13 @@ function requireItems(store,state){
 }
 const formationMultipliers={lineAhead:.6,doubleLine:.8,diamond:1.2,echelon:1.1,lineAbreast:1.3};
 const damageCache=new WeakMap();
-// Wiki 7-4 tactics: these bonuses apply to DE/CT attacks at J, L and P.
-function mapBonus(area,node,stype){
-  return area==='7-4'&&['J','L','P'].includes(node)?
-    stype===1?(node==='P'?1.33:1.25):stype===21?(node==='P'?1.23:1.15):1:1;
-}
 function aswDamage(attack,enemy,{formation='lineAhead',engagement=1,bonus=1,ammo=1}={}){
   if(!Number.isFinite(attack.power)||!Number.isFinite(enemy.hp)||!Number.isFinite(enemy.armor)||!formationMultipliers[formation])return {status:'unknown'};
   let cache=damageCache.get(attack);if(!cache){cache=new Map();damageCache.set(attack,cache);}
   const key=[enemy.hp,enemy.armor,formation,engagement,bonus,ammo].join(':');
   if(cache.has(key))return cache.get(key);
   const pre=attack.power*formationMultipliers[formation]*engagement;
-  const power=Math.floor((pre>170?170+Math.sqrt(pre-170):pre)*bonus);
+  const power=applyMapBonus(cap(pre,170),bonus);
   const armor=Math.max(1,enemy.armor-(attack.penetration||0)),rolls=Math.ceil(armor);
   let total=0,kill=0,disable=0,min=Infinity,max=0;
   for(let roll=0;roll<rolls;roll++){

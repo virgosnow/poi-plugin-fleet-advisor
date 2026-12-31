@@ -2,7 +2,7 @@
 const pt=require('./pt_boats');
 const surfaceRules=require('./surface_rules');
 const nightSurface=require('./night_surface');
-const {sortieMultiplier}=require('./sortie_bonus');
+const {sortieMultiplier,aswMapBonus,applyMapBonus}=require('./sortie_bonus');
 // Bounded, reproducible battle scenarios for relative pre-sortie comparison.
 // Scenario frequencies are NOT observed hit, victory, or retreat probabilities.
 // Unknown equipment, engagement, targeting and losses are kept in `reasons`.
@@ -10,7 +10,6 @@ const {sortieMultiplier}=require('./sortie_bonus');
 const {cap}=require('./attack_power');
 const {fromRatio}=require('./combat_balance');
 const {enemyOpeningTorpedo,enemyAswPower,enemyPlanePower}=require('./combat_air_asw');
-const {mapBonus:aswMapBonus}=require('./asw_combat');
 const fleetDefense=require('./fleet_air_defense');
 const {airHit}=require('./air_hit');
 const critModel=require('./critical_reference');
@@ -690,7 +689,7 @@ function runScenario(prepared,rng=random(1),{plan,supportRng,routeSupportRng,ini
     // Combined-fleet aviation has different power terms against main/escort.
     // The per-slot input is already capped, so the correction is approximate.
     if(attacker.side==='own'&&['openingAsw','asw','nightAsw'].includes(phase)&&FINITE(p))
-      p=Math.floor(p*aswMapBonus(prepared.area,prepared.nodeId,attacker.stype));
+      p=applyMapBonus(p,aswMapBonus(prepared.area,prepared.nodeId,attacker.stype));
     if(prepared.combined&&phase==='air'&&attacker.side==='own'&&FINITE(p))p=Math.max(0,p-(target.i<prepared.mainCount?10:20));
     if(p===null||p===undefined){partial=true;return;}
     if(p===0)return;
@@ -771,7 +770,7 @@ function runScenario(prepared,rng=random(1),{plan,supportRng,routeSupportRng,ini
         (phase==='shelling'||phase==='air'&&stage==='air')?balloons.postCap(adjustedPower,prepared.balloon.multiplier):adjustedPower;
       // Surface attacks only, after the cap and before criticals and armor.
       const areaPower=attacker.sortieBonus>1&&attacker.side==='own'&&!isAsw&&
-        (torpedo||phase==='shelling'||phase==='night')?Math.floor(balloonPower*attacker.sortieBonus):balloonPower;
+        (torpedo||phase==='shelling'||phase==='night')?applyMapBonus(balloonPower,attacker.sortieBonus):balloonPower;
       const powerAtTarget=ourShot&&target.s.pt?pt.postCap(areaPower,attacker.antiPT,phase,rng):areaPower;
       const before=defenderHp[target.i],value=hitDamage(critical?Math.floor(powerAtTarget*1.5*(1+proficiency.damageBonus)):powerAtTarget,target.s,rng,modifier,isAsw,isAsw?(attacker.asw?.penetration||0):0,before);
       defenderHp[target.i]=applyDamage(target.s,before,value,rng,target.s.side==='own'?conditions?.[target.i]:undefined);

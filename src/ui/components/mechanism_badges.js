@@ -37,6 +37,9 @@ function createMechanismIcon(React){
         ...categories.map(c=>h('span',{key:c.id},mechanismIcon({...badge,categories:undefined,variant:c.id}))));
     }
     const props={className:'paa-wb-mechanism-icon',width:14,height:14,'aria-hidden':true,focusable:false};
+    if(badge.key==='sortie-bonus')return h('svg',{...props,viewBox:'0 0 16 16',fill:'currentColor'},
+      h('path',{d:'M8 0l1.7 3.6 4 .5-2.9 2.8.7 4L8 9l-3.5 1.9.7-4-2.9-2.8 4-.5Z'}),
+      h('path',{d:'M1 13q1.75 2 3.5 0t3.5 0 3.5 0 3.5 0',fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinecap:'round'}));
     if(badge.key==='jet-assault')return h('span',{className:props.className,'aria-hidden':true,'data-mechanism-art':'jet',
       style:{width:18,height:14,backgroundColor:'currentColor',maskImage:`url("${jetIcon}")`,maskSize:'contain',maskPosition:'center',maskRepeat:'no-repeat'}});
     // Morale has no equipment category; retain its flag and the existing sparkle above.
@@ -62,10 +65,10 @@ function createMechanismIcon(React){
   };
 };
 
-const groups={ground:'ground',aaci:'air',barrage:'air',asw:'asw','asw-synergy':'asw',saury:'asw',torpedo:'torpedo',spotting:'day','opening-air':'aviation','jet-assault':'jet','carrier-ci':'day',night:'night','night-contact':'night','night-air':'night','night-carrier-ci':'night','night-zuiun':'night','special-shelling':'special','special-night':'special','special-submarine':'special',smoke:'support',illumination:'support',speed:'speed'};
+const groups={'sortie-bonus':'special',ground:'ground',aaci:'air',barrage:'air',asw:'asw','asw-synergy':'asw',saury:'asw',torpedo:'torpedo',spotting:'day','opening-air':'aviation','jet-assault':'jet','carrier-ci':'day',night:'night','night-contact':'night','night-air':'night','night-carrier-ci':'night','night-zuiun':'night','special-shelling':'special','special-night':'special','special-submarine':'special',smoke:'support',illumination:'support',speed:'speed'};
 // Shared by editable drafts and current fleets. Keep identity and all special
 // attacks first, followed by opening, daytime and nighttime abilities.
-const order={speed:0,'expedition-morale':1,'special-shelling':2,'special-submarine':2,'special-night':2,
+const order={speed:0,'expedition-morale':1,'special-shelling':2,'special-submarine':2,'special-night':2,'sortie-bonus':3,
   'jet-assault':9,torpedo:10,'opening-air':11,asw:12,'asw-synergy':13,saury:14,aaci:15,barrage:16,smoke:17,balloon:18,
   ground:20,spotting:21,'carrier-ci':22,illumination:30,'night-contact':31,
   'night-air':33,'night-carrier-ci':33,'night-zuiun':34,night:35};
@@ -76,7 +79,12 @@ module.exports=React=>{
     const state={estimate:'预计',unknown:'待确认',blocked:'未就绪'}[b.state];
     const label=mechanismDisplay.label(b);
     let detail=b.detail||label,structured;
-    if(b.key==='saury'){
+    if(b.key==='sortie-bonus'){
+      const title=label+' · '+b.area;
+      const rows=b.bonuses.map(({nodes,effect,rate})=>[nodes.join('／'),t(effect),'×'+rate.toFixed(2)]);
+      detail=[title,...rows.map(row=>row.join(' · '))].join('\n');
+      structured=JSON.stringify({title,compact:true,sections:[{columns:[t('生效节点'),t('攻击类型'),t('倍率')],rows,numeric:[2]}]});
+    }else if(b.key==='saury'){
       const rows=b.sources.map(([source,effect])=>[source,t(effect)]);
       const note=t('各项提高出鱼率的具体数值尚未公开。');
       detail=[label,...rows.map(row=>row.join(' · ')),note].join('\n');

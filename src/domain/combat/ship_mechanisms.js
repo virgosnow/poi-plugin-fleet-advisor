@@ -7,6 +7,7 @@
 // 夜戦#heec6dd0, 対潜攻撃#ASWSynergy, 12cm30連装噴進砲改二#SpecialAttack.
 const {projectFleet,asw,speed,speedGroup}=require('../fleet/fleet_metrics');
 const {fleetSpecialAttacks}=require('./special_attacks');
+const {sortieBonusBadge}=require('./sortie_bonus');
 const {groundBadge,groundCombatContext,routeGroundTargets}=require('./installation_attack');
 const {antiAirBadge,fleetAntiAir,rocketBarrage}=require('./anti_air_cutin');
 const nightCI=require('./night_cutin');
@@ -297,6 +298,7 @@ function fleetMechanisms(store,entries,speedReading,profile,{conditionalGroundDo
     const add=(key,label,state,detail,extra={})=>badges.push({key,label,state,detail,...extra});
     const propulsion=speedRows.find(s=>s.shipId===target.id);
     badges.push(speedBadge(propulsion));
+    const bonus=!practice&&sortieBonusBadge(profile,target.master);if(bonus)badges.push(bonus);
     const special=specialAttacks.get(target.id);if(special)badges.push(special);
     const opening=aswRows[i],synergy=aswSynergy(target);
     const aswPower=opening.eligible!==false||synergy?openingPower.aswPower(target,store,{opening:opening.eligible===true}):null;
