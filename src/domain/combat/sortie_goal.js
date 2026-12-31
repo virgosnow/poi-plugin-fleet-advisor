@@ -6,13 +6,14 @@ const {getEncounter}=require('../../shared/route_data');
 // for an unrelated node. A confirmed clear goes back to ordinary S runs.
 function gaugeGoal(route,destination){
   if(!route?.area||!destination)return 'balanced';
-  let gauges;
-  try{gauges=getEncounter(route.area).gauges;}
+  let map;
+  try{map=getEncounter(route.area);}
   catch(e){if(e.code==='MODULE_NOT_FOUND')return 'balanced';throw e;}
+  const {gauges}=map;
   const gauge=gauges?.find(g=>g.bossNode===destination);
   if(gauge?.mechanism==='arrival')return 'arrival';
   if(!gauge||['after','priorCleared'].includes(route.encounterStage))return 'balanced';
-  if(gauge.mechanism==='transport')return 'transport';
+  if(gauge.mechanism==='transport')return require('./transport_points').isTransportGauge(map,destination,route.encounterStage,route)?'transport':'balanced';
   if(gauge.mechanism==='bossSunk'&&!route.priorGaugeCleared&&(['before','notCleared','final'].includes(route.encounterStage)||
     gauges.some(g=>g.mechanism==='transport')))return 'kill';
   return 'balanced';

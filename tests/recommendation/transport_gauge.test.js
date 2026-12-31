@@ -50,6 +50,19 @@ test('unloading is keyed by the active transport destination, not a map ID or an
   assert(!cargo.applies(map,goal,{...profile,routePaths:[{nodes:['A','Z']}]}));
 });
 
+test('finished transports use ordinary S ranking even with uncleared enemies',()=>{
+  for(const [num,type,done,total] of [[1,3,280,280],[2,1,1,2],[3,1,1,3]]){
+    const store=setup();
+    store.info.maps={56:{api_id:56,api_gauge_num:num,api_gauge_type:type,api_defeat_count:done,api_required_defeat_count:total,api_cleared:0}};
+    const row=recommendNormalFleet(store,args).recommendations[0];
+    assert.equal(row.questPlan.progress.mode,'balanced');
+    assert.equal(row.questPlan.progress.transportPoints,undefined);
+    assert(!row.questPlan.comparisons.some(c=>c.name==='transport'));
+    for(const fit of [row,recommendNormalEquipment(store,{...args,scheme:row.scheme})])
+      assert(!items(fit).some(id=>id>=6800));
+  }
+});
+
 test('cargo loading skips a failed radar swap and respects locked, empty and occupied slots',()=>{
   const store=setup(),stock=availableEquipment(store),row=base(ship(3,[100,101,1400]),ship(4,[102,103,1200]),ship(5,[104,105,-1]));
   const before=structuredClone(row),held=[{id:3,keep:{1:true}},{id:5,keep:{2:true}}];

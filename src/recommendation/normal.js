@@ -643,7 +643,7 @@ function ordinaryCombatRoute(option){
     !transportFarming.applies(option)&&!dualTarget.applies(option);
 }
 function compareTransportRefit(store,base,goal,option,bases,stock,holds,check){
-  if(!transportGauge.applies(routeData.getEncounter(base.route.area),goal,base.profile))return base;
+  if(!transportGauge.applies(routeData.getEncounter(base.route.area),goal,base.profile,base.route))return base;
   const challengers=transportGauge.fits(store,base,stock,holds,scheme=>{
     const next=check(scheme);
     return next&&preservesCore(base,next,option,bases)?next:null;
@@ -1936,7 +1936,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       if(goal){
         victoryGoals.set(option.key,goal);
         const pathProfile=profileForRoute(area,item.route,paths);
-        if(transportGauge.applies(routeData.getEncounter(area),goal,pathProfile)){
+        if(transportGauge.applies(routeData.getEncounter(area),goal,pathProfile,item.route)){
           const alternate=transportGauge.alternate(store,item,viable,inventory,args,executable);
           transportSeeds.set(option.key,{alternate:alternate?.scheme});
         }
@@ -2507,7 +2507,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       bossVictory.objective(quests,area,option.phase||phase,destination):quests.length?
       arrivalObjective(quests,area,option.phase||phase,target,destination):nodeObjective(area,target));
     const hulls=base.scheme.ships.map(ship=>ctx.byId.get(ship.id));
-    const transport=target==='boss'&&transportGauge.applies(routeData.getEncounter(area),goal,base.profile);
+    const transport=target==='boss'&&transportGauge.applies(routeData.getEncounter(area),goal,base.profile,base.route);
     const defense={store,base,goal,option,batchScreens:true,inventory:equipmentForFleet(inventory,hulls,args.automaticFilters),
       heldSlots:args.heldSlots,landBases:args.landBases,makeTrial:scheme=>{
         const trial=evaluateCandidate(hulls,scheme,'asEquipped');

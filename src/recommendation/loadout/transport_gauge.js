@@ -10,8 +10,8 @@ const progress=require('../boss_progress');
 
 const {capacity,expectedTP}=require('../../domain/combat/transport');
 
-function applies(map,goal,profile){
-  return goal?.rank==='S'&&!goal.code&&isTransportGauge(map,goal.destination,profile.encounterStage)&&
+function applies(map,goal,profile,route=profile){
+  return goal?.rank==='S'&&!goal.code&&isTransportGauge(map,goal.destination,profile.encounterStage,route)&&
     !!profile.routePaths?.some(p=>p.nodes.at(-1)===goal.destination&&p.nodes.some(id=>map.nodes[id]?.kind==='transport'));
 }
 const category=item=>Number(item.master.api_type[2]);
