@@ -54,7 +54,9 @@ function phaseVisibility(area,phase){
 // reopen a phase-locked node or continue past a phase-specific endpoint.
 function visibilityForPaths(area,phase,paths){
   const visibility=phaseVisibility(area,phase);
-  if(!visibility)return null;
+  // An unlock chart is the pre-unlock state even if a saved highlight
+  // skips a junction before reaching a later node.
+  if(!visibility||phase==='gimmick')return visibility;
   const map=routeData.getRoute(area);
   for(const path of paths){
     const missing=path.findIndex((to,i)=>!visibility.edges.has(`${path[i-1]||'start'}>${to}`));

@@ -519,6 +519,18 @@ test('a newly documented path can fall back without letting atlas-only lines exp
   assert.equal(draw([]).mutedRoutesImage,'early');assert(!draw([]).nodes.some(node=>node.id==='C'));
 });
 
+test('a partial highlight cannot expand an unlock chart to the full atlas',()=>{
+  const {stagePreview}=require('../../src/ui/maps/phase_visibility');
+  for(const [area,phase,partial] of [['5-6','gauge2',['A2','H','N']],['7-5','gauge3',['A','F','T']]]){
+    const preview=require('../../src/domain/routes/sortie_profile').previewForMap(area,{phase}).mapPreview;
+    const draw=paths=>actualMapLayout(area,preview,[],undefined,'gimmick',paths);
+    const expected=draw([]),actual=draw([partial]);
+    assert.deepEqual(actual.nodes,expected.nodes);
+    assert.deepEqual(actual.backgroundRoutes,expected.backgroundRoutes);
+    assert.deepEqual(stagePreview(area,preview,'gimmick',[partial]),stagePreview(area,preview,'gimmick',[]));
+  }
+});
+
 test('a stale later departure cannot reopen the chart or hide a selected unlock route',()=>{
   const h=(type,props,...children)=>({type,props:props||{},children});
   const collect=(tree,p)=>!tree||typeof tree!=='object'?[]:[...(p(tree)?[tree]:[]),...(tree.children||[]).flatMap(n=>collect(n,p))];

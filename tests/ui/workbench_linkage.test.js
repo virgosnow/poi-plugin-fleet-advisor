@@ -1572,6 +1572,35 @@ test('route choices retain each recommended fleet name and clear it with the fle
   h.set('slots',[]);h.set('mapRoute','');assert.equal(choice().name,base.name,'empty drafts do not retain a previous fleet verdict');
 });
 
+test('both charts follow a pending unlock in a restored draft until a stage is chosen or the unlock is recorded',()=>{
+  for(const [area,gauge,goal,locked,line] of [
+    ['5-6',2,'R',['start#2','I','N'],'2>I'],['7-5',3,'M',['R','S','T'],'P>T']
+  ]){
+    const h=harness(),slots=[W.entry(h.store,2)];
+    h.store.mapUnlocks={};
+    h.store.info.maps={[area.replace('-','')]:{api_gauge_num:gauge,api_gauge_type:1,api_required_defeat_count:3,api_defeat_count:0}};
+    h.set('area',area);h.set('slots',slots);h.set('mapExpanded',true);
+    const check=opened=>{
+      const tree=h.render();
+      for(const chart of [h.control(tree,'海域地图与攻略进度'),h.find(tree,n=>n.type==='dialog')]){
+        const point=id=>h.find(chart,n=>n.type==='g'&&n.props['data-kind']&&n.props.key===id);
+        assert(point(goal),area);
+        for(const id of locked)assert.equal(!!point(id),opened,area+' '+id);
+        assert.equal(!!h.find(chart,n=>n.props.key==='muted-'+line),opened,area+' '+line);
+      }
+      return h.find(tree,n=>n.type?.name==='RoutePicker').props;
+    };
+    assert.equal(check(false).currentPhase,'gimmick');
+    h.store.mapUnlocks[area+':'+goal]=true;h.set('progressRevision',1);
+    assert.equal(check(true).currentPhase,'gauge'+gauge);
+    assert.equal(h.get('slots'),slots);assert.equal(h.get('target'),'boss');
+    h.store.mapUnlocks={};h.set('progressRevision',2);
+    const choose=(picker,phase)=>picker.onChange(picker.options.find(o=>o.phase===phase&&!o.fallback).key);
+    choose(check(false),'gauge'+gauge);
+    choose(check(true),'gimmick');check(false);
+  }
+});
+
 test('5-6 switches from transport to R planning and then to N after local arrival evidence',()=>{
   const h=harness();
   const row={api_gauge_type:3,api_gauge_num:1,api_required_defeat_count:280,api_defeat_count:279};

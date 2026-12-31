@@ -358,7 +358,10 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     const phaseForRoute=(value,current=store)=>phase||(kind==='normal'?
       (value?retain(phaseOptions,false,[area,target],()=>routePlans.routeOptions(area,target)).find(row=>row.key===value)?.phase:routePhaseAnchor)||
       (target==='boss'?routePlans.currentPhase(area,current):routePlans.targetPhase(area,target)):'')||'';
-    const mapAsset=useMapLoading(kind==='normal'?area:null,!paused,paused?routeSelection.current?.value:phaseForRoute(mapRoute));
+    // A restored Boss draft can predate the unlock evidence. Follow the picker
+    // on an unbound chart without changing the draft's search target or options.
+    const previewUnlock=kind==='normal'&&target==='boss'&&!phase&&!mapRoute&&!routePhaseAnchor&&unlockTarget.current;
+    const mapAsset=useMapLoading(kind==='normal'?area:null,!paused,previewUnlock?'gimmick':paused?routeSelection.current?.value:phaseForRoute(mapRoute));
     React.useEffect(()=>{
       const dialog=mapDialog.current;
       if(!mapExpanded||busy||hidden){if(dialog?.open)dialog.close();if(mapExpanded)setMapExpanded(false);return;}
@@ -1338,7 +1341,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     // fleet or route. Keep the expensive fleet/map derivation across those
     // renders; revision and resume still invalidate mutable game snapshots.
     const missionMasterKey=kind==='expedition'?JSON.stringify(store.const?.$missions?.[missionId]||null):null;
-    const data=retain(view,paused||resumePending.current,[kind,slots,fleet,catalog,area,target,phase,effectivePhase,missionId,revision,missionMasterKey,
+    const data=retain(view,paused||resumePending.current,[kind,slots,fleet,catalog,area,target,phase,effectivePhase,previewUnlock,missionId,revision,missionMasterKey,
       filterKey,conditionKey,sauryUiEnabled,report,mapRoute,choices,batchRouteChoices,
       routeDrafts,routeCombatResults,combatDeferredPhase,working,prepared.current,landBaseEntry,includeLandBase,combatRevision],()=>{
       const rows=V.fleetRows(store,W.scheme(slots,fleet));
@@ -1379,7 +1382,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           routePlans.fleetPathOption(report.route,option):option;
       }):[];
       const selectedRoute=routeOptions.find(o=>o.key===mapRoute);
-      const mapProfile=overview?W.selectedMapProfile({...overview,options:routeOptions},mapRoute,dirty?null:report.profile,!dirty&&report.valid?report.route:null,rows.length>0,store):null;
+      const preview=previewUnlock?W.mapOverview(area,previewUnlock,'gimmick',selectionSettings,store):overview;
+      const mapProfile=preview?W.selectedMapProfile({...preview,options:routeOptions},mapRoute,dirty?null:report.profile,!dirty&&report.valid?report.route:null,rows.length>0,store):null;
       const preselecting=kind==='normal'&&!prepared.current&&slots.some(Boolean);
       const speedReading=kind==='expedition'?null:fleetSpeed(store,preselecting?[]:slots);
       const mechanisms=kind==='expedition'?withSpeedBadges(store,slots,E.shipBadges(expeditionStatus)):
