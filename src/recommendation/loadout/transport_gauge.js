@@ -1,7 +1,7 @@
 'use strict';
 const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
 const {itemTP,isTransportGauge}=require('../../domain/combat/transport_points');
-const {isPT}=require('../../domain/combat/pt_boats');
+const {routeHasPT}=require('../../domain/combat/pt_boats');
 const {equipmentForFleet}=require('./equipment_borrowing');
 
 const {preservesCore}=require('./boss_continuity');
@@ -54,14 +54,15 @@ function alternate(store,base,viable,inventory,args,executable){
 function loadingOptions(store,base,inventory,heldSlots){
   const {scheme,profile}=base;
   const held=new Map(heldSlots?.filter(Boolean).map(s=>[s.id,s.keep]));
-  const nodes=new Set(profile?.routePaths?.flatMap(p=>p.nodes));
-  const pt=profile?.mapPreview?.nodes?.some(n=>nodes.has(n.id)&&n.enemies?.some(e=>isPT(e.apiId)));
+  const pt=routeHasPT(profile);
   const used=new Set(scheme.ships.flatMap(s=>s.slots.concat(s.ex)));
   const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
   const type=id=>Number(master(id)?.api_type?.[2]);
   const priority=i=>pt&&[408,409].includes(i.master.api_id)?0:i.master.api_id===68?1:2;
-  const cargo=inventory.filter(i=>!used.has(i.id)&&[24,30].includes(category(i)))
+  const cargo=inventory.filter(i=>[24,30].includes(category(i)))
     .sort((a,b)=>itemTP[category(b)]-itemTP[category(a)]||priority(a)-priority(b)||
+      (store.info.equips[b.id]?.api_level||0)-(store.info.equips[a.id]?.api_level||0)||
+      (b.master.api_houg||0)-(a.master.api_houg||0)||(b.master.api_houm||0)-(a.master.api_houm||0)||
       Number(!!a.sourceShipId)-Number(!!b.sourceShipId)||a.id-b.id);
   if(!cargo.length)return {positions:[],used};
   const positions=[];
@@ -103,6 +104,7 @@ function fits(store,base,inventory,heldSlots,validate,limit=5){
     ships[pos.index]={...ship,slots};
     const next={...current,ships},row=validate(next);
     if(!row)continue;
+    used.delete(ship.slots[pos.slot]);
     used.add(gear.id);
     current=next;
     chain.push({name:'transport',row});
@@ -121,8 +123,10 @@ function selectTransport(fields){
   });
 }
 function alternatives(store,base,inventory,holds=[]){
-  const {positions}=loadingOptions(store,base,inventory,holds);
-  return positions.map(({index,slot,options:[item],old})=>{
+  const {positions,used}=loadingOptions(store,base,inventory,holds);
+  return positions.flatMap(({index,slot,options,old})=>{
+    const item=options.find(i=>!used.has(i.id));
+    if(!item)return [];
     const ships=base.scheme.ships.slice(),ship=ships[index],slots=ship.slots.slice();
     slots[slot]=item.id;
     ships[index]={...ship,slots};

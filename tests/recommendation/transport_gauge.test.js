@@ -63,6 +63,14 @@ test('finished transports use ordinary S ranking even with uncleared enemies',()
   }
 });
 
+test('a displaced drum is reusable immediately but a failed swap never frees it',()=>{
+  const store=setup(),row=base(ship(3,[100,7500,1400]),ship(4,[101,102,1401]));
+  const pool=availableEquipment(store).filter(i=>[6800,7500].includes(i.id));
+  assert.deepEqual(items(cargo.fits(store,row,pool,[],scheme=>({scheme})).at(-1).row),[100,6800,1400,101,7500,1401]);
+  assert.deepEqual(cargo.fits(store,row,pool,[],scheme=>scheme.ships[0].slots[1]===7500?{scheme}:null),[]);
+  assert.equal(cargo.alternatives(store,row,pool).length,1);
+});
+
 test('cargo loading skips a failed radar swap and respects locked, empty and occupied slots',()=>{
   const store=setup(),stock=availableEquipment(store),row=base(ship(3,[100,101,1400]),ship(4,[102,103,1200]),ship(5,[104,105,-1]));
   const before=structuredClone(row),held=[{id:3,keep:{1:true}},{id:5,keep:{2:true}}];
@@ -94,7 +102,8 @@ test('large stocks do not multiply trials and PT craft are preferred when availa
   const store=setup(),row=base(...[3,4,5,6].map(id=>ship(id,[-1,-1,-1])));
   row.profile={...profile,mapPreview:{nodes:[{id:'A',enemies:[{apiId:1638}]}]}};
   store.const.$equips[409]={api_id:409,api_type:[0,0,24,24]};
-  store.info.equips[999]={api_id:999,api_slotitem_id:409};
+  store.info.equips[998]={api_id:998,api_slotitem_id:409,api_level:0};
+  store.info.equips[999]={api_id:999,api_slotitem_id:409,api_level:10};
   for(let id=7510;id<7610;id++)store.info.equips[id]={api_id:id,api_slotitem_id:75};
   let calls=0;
   const fits=cargo.fits(store,row,availableEquipment(store),[],scheme=>{calls++;return {scheme};});
