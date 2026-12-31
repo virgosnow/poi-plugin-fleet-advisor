@@ -458,6 +458,39 @@ test('cross-fleet swap never transfers a conflicting flagship into the source fl
   }
 });
 
+test('practice flagship enters a free escort slot before swapping past a donor family conflict',async()=>{
+  const f=fakeSession({fleets:[[1],[7,8,9,10,5,11]]});
+  f.state.const.$ships[1001].api_aftershipid=1007;
+  const targets=[5,30,31,32,33,34];
+  const result=await restoreOrganization(f.session,{fleet:1,ships:targets});
+  assert.equal(result.changed,7);
+  assert.deepEqual(f.snapshots.slice(0,2).map(s=>s[0]),[[1,5],[5,1]]);
+  for(const snapshot of f.snapshots)assert.deepEqual(snapshot[1],[7,8,9,10,11]);
+  assert.deepEqual(f.state.info.fleets[0].api_ship,targets);
+  assert.equal(f.observations.filter(o=>o.kind==='cardidentity').length,7);
+});
+
+test('a full fleet stages only on a replaceable escort compatible with the donor',async()=>{
+  const f=fakeSession({fleets:[[1,2,3,4,12,13],[7,8,9,10,5,11]]});
+  f.state.const.$ships[1001].api_aftershipid=1007;
+  f.state.const.$ships[1012].api_aftershipid=1008;
+  const targets=[5,30,31,32,33,13];
+  await restoreOrganization(f.session,{fleet:1,ships:targets});
+  assert.deepEqual(f.snapshots[0][0],[1,2,3,5,12,13]);
+  for(const snapshot of f.snapshots){
+    assert.deepEqual(snapshot[1],[7,8,9,10,4,11]);
+    assert.equal(snapshot[0][5],13);
+  }
+  assert.deepEqual(f.state.info.fleets[0].api_ship,targets);
+});
+
+test('a staged transfer stops on a missing acknowledgement before the flagship swap',async()=>{
+  const f=fakeSession({fleets:[[1],[7,5]],noStore:true});
+  f.state.info.ships[7].api_ship_id=1001;
+  await assert.rejects(restoreOrganization(f.session,{fleet:1,ships:[5,30,31,32,33,34]}),/not be repeated/);
+  assert.deepEqual(f.inputs.filter(i=>i.mutation).map(i=>[i.mutation.j,i.mutation.ship]),[[1,5]]);
+});
+
 test('same-family target ships are rejected before any game input',async()=>{
   const f=fakeSession();f.state.const.$ships[1001].api_aftershipid=1035;
   await assert.rejects(restoreOrganization(f.session,{fleet:1,ships:[1,35]}),/Duplicate target ship family/);

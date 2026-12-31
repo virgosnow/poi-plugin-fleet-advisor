@@ -75,12 +75,35 @@ function planOrganizationSteps(state,plan) {
     const ships=fleets[plan.fleet-1].ships;
     return ships.length===plan.targets.length&&plan.targets.every((id,i)=>ships[i]===id);
   };
-  // Retain the ordinary, minimal left-to-right sequence if every intermediate
-  // fleet is legal, including the other fleet affected by a native exchange.
+  // A cross-fleet exchange can send a duplicate family back to the donor.
+  // Bring the incoming ship into a free slot first, or exchange it for an
+  // outgoing escort. Then move it within the destination fleet. This avoids
+  // enumerating permutations of all the unrelated ships still to be fitted.
+  function stageTransfer(current,index,ship){
+    const ships=current[plan.fleet-1].ships;
+    if(!current.some((f,i)=>i!==plan.fleet-1&&f.ships.includes(ship)))return null;
+    for(let slot=Math.min(5,ships.length);slot>index;slot--){
+      if(slot<ships.length&&plan.targets.includes(ships[slot]))continue;
+      const staged=simulateChange(current,plan.fleet,slot,ship);
+      if(!valid(staged))continue;
+      const next=simulateChange(staged,plan.fleet,index,ship);
+      if(valid(next))return {slot,next};
+    }
+    return null;
+  }
+  // Plan the entire sequence before input. A failed shortcut discards its
+  // simulated prefix and the general search starts from the original fleets.
   let current=plan.current,ordinary=[];
   for(let i=0;i<plan.targets.length;i++)if(current[plan.fleet-1].ships[i]!==plan.targets[i]){
-    const action={slot:i,ship:plan.targets[i]};current=simulateChange(current,plan.fleet,i,action.ship);
-    ordinary.push(action);if(!valid(current)){ordinary=null;break;}
+    const ship=plan.targets[i],next=simulateChange(current,plan.fleet,i,ship);
+    if(valid(next))current=next;
+    else{
+      const transfer=stageTransfer(current,i,ship);
+      if(!transfer){ordinary=null;break;}
+      ordinary.push({slot:transfer.slot,ship});
+      current=transfer.next;
+    }
+    ordinary.push({slot:i,ship});
   }
   if(ordinary){
     if(plan.targets.length===1&&current[plan.fleet-1].ships.length>1){
