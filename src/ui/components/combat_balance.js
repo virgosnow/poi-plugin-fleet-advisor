@@ -1,6 +1,7 @@
 'use strict';
 const {LABELS}=require('../../domain/combat/combat_balance');
 const {forecastSummary}=require('../../domain/combat/sortie_summary');
+const {aVictoryTP}=require('../../domain/combat/transport_points');
 const {t,registerCatalog}=require('../../shared/i18n');
 const catalog=require('../i18n/combat');
 registerCatalog('zh-CN',catalog.zhCN);registerCatalog('ja',catalog.ja);registerCatalog('zh-TW',catalog.zhTW);
@@ -79,9 +80,9 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
   const cost=summary&&costGrade(summary.cost);
   const target=assessment?.diagnostics?.target;
   const score=assessment?.sortieScore;
-  const cargo=Number.isFinite(score?.amount),kill=score?.mode==='kill';
+  const transport=score?.mode==='transport',fish=score?.mode==='saury'&&Number.isFinite(score.amount),kill=score?.mode==='kill';
   const baseline=kill?summary?.flagshipSunk:summary?.bossS;
-  const outcome=cargo?score.amount.toFixed(score.mode==='saury'?2:1):score?.mode==='mixed'?
+  const outcome=fish?score.amount.toFixed(2):score?.mode==='mixed'?
     percentage(score.outcome):score?.mode!=='arrival'&&summary&&target?
     (summary.reached?percentage(baseline):t('combat.targetNotReached')):null;
   const supported=kill?summary?.supportedFlagshipSunk:score?.mode==='balanced'||!score?summary?.supportedBossS:null;
@@ -100,6 +101,7 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
     h('span',null,left),h('span',{'aria-hidden':true},'/'),h('span',null,right));
   const summaryRow=(label,value,tone)=>value?h('div',{className:'paa-balance-summary-row'},
     h('span',null,label),h('strong',{'data-tone':tone},value)):null;
+  const transportRow=(rank,tp)=>summaryRow(t('combat.tp',{rank}),Number.isFinite(tp)?`${tp} TP`:'—',rateTone(score.outcome));
   const supportRow=(label,value)=>summaryRow([
     h('span',{key:'branch',className:'paa-balance-branch','aria-hidden':true},'└\t'),
     t(label)],percentage(value),rateTone(value));
@@ -112,8 +114,9 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
           h('span',{className:'paa-balance-samples'},t('combat.sampleCount',{count:shownSamples})):null):null,
       summaryRow(t('combat.arrival'),summary&&percentage(arrival),rateTone(arrival)),
       ...(summary&&assessment?.unsupportedArrival!=null?[supportRow('combat.supportedArrival',summary.arrival)]:[]),
-      summaryRow(cargo?t(score.mode==='saury'?'combat.fish':'combat.tp'):
-        t(kill?'combat.targetKill':'combat.targetS')+(summary?.reached&&target?.includeNight?t('（含夜战）'):''),outcome,rateTone(cargo||score?.mode==='mixed'?score.outcome:baseline)),
+      ...(transport?[transportRow('S',score.sVictoryTP),transportRow('A',aVictoryTP(score.sVictoryTP))]:
+        [summaryRow(fish?t('combat.fish'):t(kill?'combat.targetKill':'combat.targetS')+
+          (summary?.reached&&target?.includeNight?t('（含夜战）'):''),outcome,rateTone(fish||score?.mode==='mixed'?score.outcome:baseline))]),
       ...(supported!=null?[supportRow('combat.supportedS',supported)]:[]),
       summaryRow(t('combat.resourceCost'),cost?.label,cost?.tone),
       summaryRow(t('combat.taskA'),taskA),

@@ -6,6 +6,8 @@ const shipTP={2:5,3:2,6:4,10:7,14:1,16:9,17:12,20:7,21:6,22:15};
 const itemTP={24:8,30:5,43:1,46:2};
 
 const hullTP=master=>(shipTP[master.api_stype]??0)+(master.api_name==='鬼怒改二'?8:0);
+// Apply the A-rank reduction once to the full fleet, before any gauge cap.
+const aVictoryTP=s=>Number.isFinite(s)?Math.floor(s*7/10):null;
 function isTransportGauge(map,destination,stage,route){
   return !route?.priorGaugeCleared&&!route?.transportCleared&&route?.phase!=='gimmick'&&stage!=='after'&&stage!=='priorCleared'&&!!map?.gauges?.some(g=>g.mechanism==='transport'&&g.bossNode===destination);
 }
@@ -19,6 +21,6 @@ function transportPoints(map,path,stage,projected,remaining=null,route){
     }
   }
   const cap=remaining??Infinity;
-  return {s:Math.min(s,cap),a:Math.min(Math.floor(s*7/10),cap)};
+  return {s:Math.min(s,cap),a:Math.min(aVictoryTP(s),cap)};
 }
-module.exports={isTransportGauge,transportPoints,hullTP,itemTP};
+module.exports={isTransportGauge,transportPoints,hullTP,itemTP,aVictoryTP};

@@ -92,6 +92,7 @@ test('transport forecast normalizes capped TP against the same stage reference a
   const score=scoreForecast(store,report,{nodes:['G'],tpReference:8},{branches:[
     {...results('G',80,60,70),weight:.5},{...results('G',20,0,10),weight:.5}]});
   near(score.amount,.6*8+.2*6);
+  assert.equal(score.sVictoryTP,9,'show full hull capacity even with only 8 TP remaining');
   const bypass=results('G',20,10,20);
   bypass.target.transport={s:0,a:0};
   const unload=results('G',80,60,70);
@@ -99,6 +100,11 @@ test('transport forecast normalizes capped TP against the same stage reference a
   const partial=scoreForecast(store,report,{nodes:['G'],tpReference:8},{branches:[
     {...unload,weight:.5},{...bypass,weight:.5}]});
   near(partial.amount,.6*8+.1*6);
+  assert.equal(partial.sVictoryTP,9);
+  assert.equal(scoreForecast(store,report,{nodes:['G']},bypass).sVictoryTP,0);
+  const loaded=scoreForecast(store,report,{nodes:['G'],tpReference:40},results('G',80,0,80));
+  assert.equal(loaded.sVictoryTP,9,'an all-A sample still shows the configured fleet S capacity');
+  near(loaded.amount,6);
   near(partial.arrival,.5);
   near(score.value,balancedScore(.5,score.amount/8,1200));
   const task=scoreForecast(store,report,{questRank:'A'},results('G',80,60,70));

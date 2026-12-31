@@ -1,7 +1,7 @@
 'use strict';
 // Ordinary six-ship sorties stop at severe damage before unloading.
 // S cargo is summed across the fleet before the A-rank truncation.
-const {hullTP,itemTP}=require('./transport_points');
+const {hullTP,itemTP,aVictoryTP}=require('./transport_points');
 const equipmentTP=master=>itemTP[master?.api_type?.[2]]??0;
 function capacity(store,scheme){
   if(!store?.const?.$ships||!store.info?.ships||!scheme?.ships)return null;
@@ -24,6 +24,6 @@ function expectedTP(tp,s,a,arrival,remaining=null,transport=null){
     s<0||s>a+1e-8||a>arrival+1e-8||arrival>1+1e-8||arrival<0)return null;
   const cap=remaining??Infinity;
   const pureA=conditional(Math.max(0,a-s),arrival),pureS=conditional(s,arrival);
-  return pureA*Math.min(cap,transport?.a??Math.floor(tp*7/10))+pureS*Math.min(cap,transport?.s??tp);
+  return pureA*Math.min(cap,transport?.a??aVictoryTP(tp))+pureS*Math.min(cap,transport?.s??tp);
 }
 module.exports={capacity,equipmentTP,expectedTP};

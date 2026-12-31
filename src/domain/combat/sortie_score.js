@@ -55,7 +55,7 @@ function scoreForecast(store,report,option,d,probability){
     }
   }
   const rows=d.branches?.length?d.branches:[d];
-  let outcome=summary.reached?summary.bossS:0,amount,reference;
+  let outcome=summary.reached?summary.bossS:0,amount,reference,sVictoryTP;
   if(mode==='arrival')outcome=null;
   else if(mode==='kill'){
     outcome=summary.reached?summary.supportedFlagshipSunk??summary.flagshipSunk:0;
@@ -68,6 +68,9 @@ function scoreForecast(store,report,option,d,probability){
   }else if(mode==='transport'){
     const tp=capacity(store,scheme),remaining=remainingTransport(store,route.area,route.phase);
     if(tp==null||outcome==null)return null;
+    // Show full S-rank cargo on an unloading route, even near the end of
+    // the gauge. Only the expected progress used for scoring is capped.
+    sVictoryTP=rows.some(row=>(row.weight??1)>0&&row.target?.transport?.s!==0)?tp:0;
     // A branch bypassing unloading still counts as an arrival, with zero TP.
     let visits=0,delivered=0;
     for(const {target,journeys,weight=1} of rows){
@@ -87,7 +90,7 @@ function scoreForecast(store,report,option,d,probability){
   else if(mode==='balanced'&&summary.supportedBossS!=null)outcome=summary.supportedBossS;
   const value=balancedScore(summary.arrival,outcome,summary.cost);
   return {mode,value,arrival:summary.arrival,outcome,cost:summary.cost,
-    ...(amount==null?{}:{amount,reference})};
+    ...(amount==null?{}:{amount,reference}),...(sVictoryTP==null?{}:{sVictoryTP})};
 }
 function rateForecast(store,report,option,reading,probability){
   if(reading?.status!=='estimated')return reading;

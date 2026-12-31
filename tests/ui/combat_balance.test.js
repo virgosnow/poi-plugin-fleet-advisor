@@ -295,7 +295,11 @@ test('the forecast uses the objective amount or omits the outcome for safe arriv
   const view=sortieScore=>text(render.renderDetails(h,{diagnostics,sortieScore}).children[0]);
   const head='模拟结果100 次目标点抵达率90.0%',tail='综合资源消耗较高';
   assert.equal(view({mode:'arrival'}),head+tail);
-  assert.equal(view({mode:'transport',amount:45.06}),head+'抵达后期望运输量（TP）45.1'+tail);
+  const cargo=sVictoryTP=>render.renderDetails(h,{diagnostics,sortieScore:{mode:'transport',amount:15,sVictoryTP}})
+    .children[0].children.filter(row=>row?.props.className==='paa-balance-summary-row').map(row=>row.children.map(text));
+  for(const [tp,s,a] of [[41,'41 TP','28 TP'],[90,'90 TP','63 TP'],[0,'0 TP','0 TP'],[undefined,'—','—']]){
+    assert.deepEqual(cargo(tp),[['目标点抵达率','90.0%'],['S 胜运输量',s],['A 胜运输量',a],['综合资源消耗','较高']]);
+  }
   assert.equal(view({mode:'saury',amount:.958}),head+'期望渔获（尾）0.96'+tail);
   assert.equal(view({mode:'mixed',outcome:.35}),head+'抵达目标点后 S 胜率35.0%'+tail);
 });
