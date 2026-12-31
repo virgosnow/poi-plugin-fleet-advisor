@@ -103,4 +103,43 @@ function acceptsOtherSlot(state,sid,iid,slot) {
   const ship=state.info.ships[sid],item=state.info.equips[iid],type=Number(state.const.$equips[item.api_slotitem_id].api_type[2]);
   return acceptsNormalSlot(tables(state),ship.api_ship_id,slot,type);
 }
-module.exports={tables,specialType,pickerType,filterType,categoryTypes,acceptsCategory,canEquip,acceptsOtherSlot,warmWornEligibility,prepareEligibility};
+// Assign an already chosen set of instances to normal slots. Keep manual
+// locks (including empty slots) and the expansion fixed. Prefer fewest moves.
+function assignNormalSlots(state,entry,desired,{keep={},movable=()=>true}={}){
+  const {id,slots,ex}=entry;
+  const ship=state.info.ships[id],capacity=state.const.$ships[ship?.api_ship_id]?.api_slot_num;
+  if(!ship||desired.length!==slots.length||desired.length>5||desired.length>capacity)return null;
+  const ids=desired.concat(ex??ship.api_slot_ex).filter(i=>i>0);
+  if(new Set(ids).size!==ids.length)return null;
+  const choices=[];
+  for(const [from,item] of desired.entries()){
+    if(keep[from]&&item!==slots[from])return null;
+    const fixed=keep[from]||!movable(item,from);
+    const allowed=[];
+    for(let to=0;to<slots.length;to++){
+      if(to!==from&&(fixed||keep[to]))continue;
+      if(item>0){
+        try{if(!canEquip(state,id,item,to)||!acceptsOtherSlot(state,id,item,to))continue;}
+        catch(_){continue;}
+      }
+      if(to===from)allowed.unshift(to);else allowed.push(to);
+    }
+    if(!allowed.length)return null;
+    choices.push({from,item,allowed});
+  }
+  choices.sort((a,b)=>a.allowed.length-b.allowed.length);
+  let best=null,limit=Infinity;
+  const result=slots.slice();
+  function visit(index,used,moves){
+    if(moves>=limit)return;
+    if(index===choices.length){best=result.slice();limit=moves;return;}
+    const {from,item,allowed}=choices[index];
+    for(const to of allowed)if(!(used&(1<<to))){
+      result[to]=item;
+      visit(index+1,used|(1<<to),moves+Number(from!==to));
+    }
+  }
+  visit(0,0,0);
+  return best;
+}
+module.exports={tables,specialType,pickerType,filterType,categoryTypes,acceptsCategory,canEquip,acceptsOtherSlot,assignNormalSlots,warmWornEligibility,prepareEligibility};

@@ -16,6 +16,18 @@ test('snapshot memo keeps FIFO order and size through repeated turnover',()=>{
 });
 function state(){return {info:{fleets:[{api_ship:[1],api_mission:[0]}],ships:{1:{api_ship_id:100,api_slot:[-1,-1,-1,-1,-1],api_slot_ex:-1}},equips:{}},const:{$ships:{100:{api_stype:2,api_ctype:47,api_slot_num:5}},$shipTypes:{2:{api_equip_type:Object.fromEntries(Array.from({length:100},(_,i)=>[i,1]))}},$equipShip:{},$equips:{},$exslotEquips:[21,23,27,28,36,39,43,44],$exslotEquipShips:{},$exslotEquipLimits:{}}};}
 function item(s,id,type,icon=type,star=0){s.info.equips[id]={api_id:id,api_slotitem_id:id,api_level:star};s.const.$equips[id]={api_id:id,api_name:'item'+id,api_type:[0,0,type,icon]};}
+test('normal assignment respects empty locks, slot count, expansion and instance uniqueness',()=>{
+  const assign=require('../../../src/domain/fleet/equipment_rules').assignNormalSlots;
+  const s=state(),h={id:1,slots:[1001,1002,-1]};
+  item(s,1001,1);item(s,1002,2);item(s,1003,39);
+  s.info.ships[1].api_slot_ex=1003;
+  assert.deepEqual(assign(s,h,h.slots),h.slots);
+  assert.equal(assign(s,h,[1001,-1,1002],{keep:{2:true}}),null);
+  assert.equal(assign(s,h,[1001,1001,-1]),null);
+  assert.equal(assign(s,h,[1001,1002,1003]),null);
+  s.const.$ships[100].api_slot_num=2;
+  assert.equal(assign(s,h,h.slots),null);
+});
 test('all 14 specific picker categories and uncategorized types have an installation route',()=>{
   const s=state(),p=createEquipmentPlanner(()=>s),samples=[[6,6],[7,7],[10,10],[3,3],[18,12],[4,4],[5,5],[14,18],[12,11],[24,20],[23,14],[47,37],[17,19],[29,24]];
   samples.forEach(([type,icon],i)=>{const id=1000+i;item(s,id,type,icon);assert.equal(p.categoryFor(id).id,i+1);assert.equal(p.freePickerList(i+1,1,0).find(x=>x.id===id)?.id,id);assert(!p.resolvePlan({fleet:1,ships:[{id:1,slots:[id]}]}).done);});
