@@ -54,7 +54,7 @@ function reserveFits(viable,ordinary,executable,profile){
   for(const [name,value] of [
     ['search-asw',row=>row.scores?.openingAswCount],
     ['search-ground',row=>row.scores?.groundAttack?.bonus],
-    ['search-aa',row=>ordinary.scores?.antiAirDefense?.value?0:row.scores?.antiAirDefense?.value]
+    ['search-aa',row=>row.scores?.antiAirDefense?.value-(ordinary.scores?.antiAirDefense?.value||0)]
   ]){
     if(name==='search-asw'&&surfaceOnly)continue;
     const candidate=viable.filter(row=>fitKey(row.scheme)!==original&&Number.isFinite(value(row))&&value(row)>0)
@@ -578,6 +578,8 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     if(support)rows.add(support.row);
     const mixedDefense=pilot.find(p=>p.name==='aaci-hybrid'||p.name==='aaci-double');
     if(mixedDefense)rows.add(mixedDefense.row);
+    const defense=pilot.find(p=>p.name==='search-aa');
+    if(defense)rows.add(defense.row);
     const nightLeader=bossScreen.nightReserve(pilot);
     if(nightLeader)rows.add(nightLeader.row);
     const budget=staged&&pilot.length===finalists.length&&bossScreen.screen(pilot,pilotBatches,original);
@@ -585,7 +587,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       for(const p of budget.leaders)rows.add(p.row);
       // Keep dedicated escort and installation comparisons. Slot siblings
       // below also receive full matched trials, even if screened out here.
-      for(const p of [balanced,escort,mixed,balloon,pt,nightLeader])if(p)budget.keep.add(p);
+      for(const p of [balanced,escort,mixed,balloon,pt,defense,nightLeader])if(p)budget.keep.add(p);
     }
     finalists=pilot.filter(p=>rows.has(p.row)&&(!budget||budget.keep.has(p)));
   }

@@ -2495,11 +2495,15 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
               return trial&&(!questMatches||questMatches(scheme))?finalRow(trial):null;
             },goal):undefined,
           roleFits:economy&&!lockedIds.size&&!positionLocks.size&&airGoal!=='supremacy'?
-            base=>require('./loadout/role_fits').escortPairs(store,base,{ctx,option,inventory,
-              automaticFilters:args.automaticFilters,fit:scheme=>{
+            base=>{
+              const config={ctx,option,inventory,automaticFilters:args.automaticFilters,fit:scheme=>{
                 const trial=check(scheme,option.loadoutPresets?.includes('carrier-strike'));
                 return trial&&finalRow(trial);
-              }}):undefined,
+              }};
+              const pairs=require('./loadout/role_fits').escortPairs(store,base,config);
+              return args.heldSlots?.some(h=>h&&Object.values(h.keep||{}).some(Boolean))?pairs:
+                pairs.concat(require('./loadout/air_guard').airGuardFits(store,base,config));
+            }:undefined,
           escortFits:economy&&!lockedIds.size&&!positionLocks.size&&!args.landBases?.length?
             base=>lightEscortFits(store,base,{option,ctx,fit:finalist,inventory,automaticFilters:args.automaticFilters}):undefined,
           gunFits:!yamato&&ordinaryCombatRoute(option)?best=>expansionFits(store,best.row,

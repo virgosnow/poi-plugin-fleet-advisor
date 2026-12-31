@@ -568,6 +568,8 @@ test('a cut-in alternative outside the leading fleets gets one combat comparison
   rows.forEach((row,i)=>{row.scores={antiAirDefense:{value:[0,0,15,25][i]}};});
   const alternative=()=>reserveFits(rows,rows[0],row=>row!==rows[3]).filter(f=>f.name==='search-aa');
   assert.deepEqual(alternative().map(f=>f.scheme),[rows[2].scheme]);
+  rows[0].scores.antiAirDefense.value=10;
+  assert.deepEqual(alternative().map(f=>f.scheme),[rows[2].scheme]);
   rows[0].scores.antiAirDefense.value=15;
   assert.deepEqual(alternative(),[]);
 });
