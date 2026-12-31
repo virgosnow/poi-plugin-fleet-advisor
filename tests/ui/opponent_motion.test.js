@@ -28,3 +28,22 @@ test('indicator cleanup cancels measurements and releases resize listeners',()=>
  const f=fixture();f.listeners.get('resize')();f.motion.dispose();assert.equal(f.frames.size,0);assert.equal(f.listeners.size,0);assert(f.disconnected);
  assert.equal(f.list.dataset.motionReady,undefined);f.rects[0].top=300;f.motion.select();assert.equal(f.indicator.style.transform,'translate(0px,0px)');
 });
+
+test('opponent drawer moves at full width and a reversal starts at the painted edge',()=>{
+ const f=fixture(),runs=[];
+ const animate=(frames,timing)=>{
+   const a={frames,timing,playState:'running',cancel(){this.cancelled=true;}};runs.push(a);return a;
+ };
+ let right=320;
+ const panel={animate,getBoundingClientRect:()=>({width:150,right})};
+ f.list.parentElement={querySelector:()=>panel,getBoundingClientRect:()=>({right:320})};
+ f.list.querySelectorAll=()=>[{animate}];f.indicator.animate=animate;
+ f.motion.select(false);f.motion.select(true);
+ assert.deepEqual(runs[0].frames.map(frame=>frame.transform),['translateX(150px)','translateX(0px)']);
+ assert.equal(runs[1].frames[0].transform,'translateX(158px)');
+ const last=runs.length;right=370;f.motion.select(false);
+ assert(runs.slice(0,last).every(a=>a.cancelled));
+ assert.equal(runs[last].frames[0].transform,'translateX(50px)');
+ assert(runs.every(a=>a.frames.every(frame=>!('width' in frame))));
+ f.motion.dispose();assert(runs.every(a=>a.cancelled));
+});

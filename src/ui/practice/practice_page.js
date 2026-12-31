@@ -81,7 +81,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
   const FleetImportPicker=require('../components/fleet_import_picker')(React);
   const ExecutionCard=require('../components/execution_card')(React,{subscribe,getStore});
   const questFocus=require('../components/quest_focus'),useQuestFocus=questFocus.createQuestFocus(React);
-  const useSectionMotion=require('../components/section_motion').createSectionMotion(React);
+  const {detailCardClick}=require('../components/section_motion');
   function TrainingList({rows,selected,store,graphs,listRef,onChange,search,type,sort,lock}){
     const [scroll,setScroll]=React.useState(0),pending=React.useRef(null),portraitCache=React.useRef(null);
     if(!portraitCache.current||portraitCache.current.graphs!==graphs||portraitCache.current.server!==store.info?.server?.ip)
@@ -174,7 +174,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     const pickerDataKey=state=>(equipmentCache?practiceDataKey(state,slots,fleet,{picker:trainingOpen})+'|'+equipmentCache.observe(state,slots):
       practiceDataKey(state,slots,fleet,{picker:!!popup||trainingOpen}))+'|'+supplySignature(state,slots);
     const {ref:questFocusRef,change:changeQuestFocus}=useQuestFocus(questsOpen,hidden,setQuestsOpen);
-    useSectionMotion(questFocusRef,hidden);
+
     const trainingPicker=usePickerToggle(React,{enabled:!hidden&&!busy&&!working,open:trainingOpen,anchor:trainingAnchor,
       // The remounted scroll element starts at the top; reset its virtual window too.
       onOpen:()=>setTrainingOpen(true),
@@ -214,7 +214,8 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
     // An opponent must be selected explicitly before generating a recommendation.
     const opponents=practice.opponents||[],selected=opponents.find(o=>o.id===opponentId)||null;
     const opponentKey=opponents.map(opponent=>opponent.id).join(',');
-    useOpponentMotion(React,opponentList,hidden,!!practice.known,opponentKey,selected?.id);
+    const enemyOpen=!!(practice.known&&selected&&openOpponents[selected.id]);
+    useOpponentMotion(React,opponentList,hidden,!!practice.known,opponentKey,selected?.id,enemyOpen);
     const selectionRef=React.useRef(null);selectionRef.current={opponentId:selected?.id??null,opponentKey};
     const lastOpponentList=React.useRef(null),accountId=store.info?.basic?.api_member_id??null;
     React.useEffect(()=>{if(updating||!practice.known)return;const previous=lastOpponentList.current;
@@ -557,7 +558,7 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
         h('section',{className:'paa-practice-block paa-practice-opponent-section','data-known':!!practice.known},h('div',{className:'paa-practice-opponent-header'},h('h3',{'data-tooltip':practice.known?t('舰队可能随时变化，显示最近同步的资料。'):undefined},t('演习对手')),
           h('button',{type:'button',className:'paa-practice-opponent-clear',disabled:disabled||!selected,'aria-label':t('取消选择演习对手'),onClick:clearOpponent},t('取消选择'))),
         h('p',{className:'paa-muted paa-practice-cache-note'},t(practice.known?'舰队可能随时变化，显示最近同步的资料。':'等待游戏空闲后同步演习对手。')),
-        h('div',{className:'paa-practice-opponent-layout','data-open':practice.known&&!!selected&&!!openOpponents[selected.id],'data-has-opponents':practice.known&&opponents.length>0},
+        h('div',{className:'paa-practice-opponent-layout','data-open':enemyOpen,'data-has-opponents':practice.known&&opponents.length>0},
         h('div',{className:'paa-practice-opponents',ref:opponentList},
         h('span',{className:'paa-practice-opponent-indicator','aria-hidden':true}),...(practice.known?opponents:[]).map(o=>{
           const master=store.const.$ships[o.flagship],img=master?V.portraitUrl(store,o.flagship):null;
@@ -581,8 +582,9 @@ module.exports=(React,{getStore,getController,setQuestPageActive,subscribe})=>{
               h('svg',{viewBox:'0 0 16 16','aria-hidden':true},h('path',{d:'m6 4 4 4-4 4'})))));
         }),...Array.from({length:Math.max(0,5-(practice.known?opponents.length:0))},(_,index)=>
           h('div',{key:`placeholder-${index}`,className:'paa-practice-opponent-placeholder','aria-hidden':true}))),
-        h('aside',{id:'paa-practice-opponent-detail',className:'paa-practice-enemy-detail','data-open':practice.known&&!!selected&&!!openOpponents[selected.id],
-          'aria-hidden':!practice.known||!selected||!openOpponents[selected.id],inert:!practice.known||!selected||!openOpponents[selected.id]?'':undefined},
+        h('aside',{id:'paa-practice-opponent-detail',className:'paa-practice-enemy-detail','data-open':enemyOpen,
+          'aria-hidden':!enemyOpen,inert:!enemyOpen?'':undefined,'data-expandable':enemyOpen&&!disabled,
+          onClick:event=>{if(enemyOpen&&!disabled&&detailCardClick(event,event.currentTarget))chooseOpponent(selected);}},
           h('div',{className:'paa-practice-enemy-content'},!displayedEnemy.known?h('p',{className:'paa-muted'},t('对手舰队资料待同步。')):
             h('div',{className:'paa-practice-enemy-ships','aria-label':t('对手编成')},...displayedEnemy.ships.map(enemyShip)))))),
         h('section',{className:'paa-practice-block paa-practice-forecast-section'},forecast?.status==='estimated'?

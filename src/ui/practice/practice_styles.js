@@ -53,7 +53,7 @@ module.exports=`
 .paa .paa-practice-opponent-clear:disabled{opacity:.45}
 .paa-practice-block p{margin:0;font-size:12px;line-height:1.5}
 .paa-practice-block p.paa-practice-cache-note{margin:0 0 8px}
-.paa-practice-opponent-layout{position:relative;min-width:0;container:practice-opponents / inline-size;--paa-opponent-detail-width:min(232px,47%);--paa-opponent-frame-offset:8px}
+.paa-practice-opponent-layout{position:relative;clip-path:inset(-3px 0 -3px -10px);min-width:0;container:practice-opponents / inline-size;--paa-opponent-detail-width:min(232px,47%);--paa-opponent-frame-offset:8px}
 /* Keep the connected opponent panel and its selection indicator under the run mask. */
 .paa-workspace[aria-busy=true] .paa-practice-opponent-layout{z-index:0}
 /* Disabled opponent buttons are already dimmed; match their text and portraits. */
@@ -63,7 +63,7 @@ module.exports=`
 .paa-practice[data-calculating=true] .paa-wb-left>:is(.paa-practice-context,.paa-practice-opponent-section,.paa-practice-forecast-section,.paa-quest-section){position:relative;isolation:isolate}
 .paa-practice[data-calculating=true] .paa-wb-left>:is(.paa-practice-context,.paa-practice-opponent-section,.paa-practice-forecast-section,.paa-quest-section)::after{content:'';position:absolute;inset:0;z-index:40;border-radius:10px;background:rgba(112,128,150,.18);cursor:progress;pointer-events:auto}
 .paa-practice-opponent-layout[data-has-opponents=true]{min-height:260px}
-.paa-practice-opponents{position:relative;display:grid;gap:6px;min-width:0;transition:margin-right .38s ease}
+.paa-practice-opponents{position:relative;display:grid;gap:6px;min-width:0}
 .paa-practice-opponent-layout[data-open=true] .paa-practice-opponents{margin-right:calc(var(--paa-opponent-detail-width) + 8px)}
 .paa-practice-opponent-layout[data-open=true] :is(.paa-practice-opponent-heading small,.paa-practice-rank>span){display:none}
 .paa .paa-practice-opponent-layout[data-open=true] .paa-practice-opponent-comment{display:block;visibility:hidden}
@@ -95,12 +95,12 @@ module.exports=`
 .paa-practice-opponent-count{font-size:10px;line-height:12px;white-space:nowrap}.paa-practice-opponent-toggle svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;transition:transform .16s ease}.paa-practice-opponent-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
 .paa-practice-opponent-body{display:flex;flex:1;flex-direction:column;min-width:0;gap:3px}.paa-practice-opponent-heading{display:flex;align-items:baseline;gap:5px;min-width:0;white-space:nowrap}.paa-practice-opponent-heading strong{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:14px}.paa-practice-opponent-body small{font-size:12px;color:var(--paa-muted)}.paa-practice-opponent-heading small:first-of-type{min-width:0;overflow:hidden;text-overflow:ellipsis}.paa-practice-opponent-heading small:last-child{flex:none}.paa-practice-opponent-comment{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .paa-practice-opponent-portrait{width:64px;height:38px;flex:none;overflow:hidden;border-radius:4px;background:var(--paa-soft)}.paa-practice-opponent-portrait img{width:100%;height:100%;object-fit:cover}
-.paa-practice-rank{display:inline-flex;align-items:baseline;justify-content:flex-end;gap:3px;flex:none;width:52px;white-space:nowrap;font-size:11px;font-weight:600;line-height:18px;transition:width .38s ease}
+.paa-practice-rank{display:inline-flex;align-items:baseline;justify-content:flex-end;gap:3px;flex:none;width:52px;white-space:nowrap;font-size:11px;font-weight:600;line-height:18px}
 .paa-practice-rank strong{font-size:15px;line-height:18px}.paa-practice-rank[data-outcome=win]{color:#896516}.paa-practice-rank[data-outcome=loss]{color:#a0434b}
 :is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-practice-rank[data-outcome=win]{color:#e8c76f}:is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-practice-rank[data-outcome=loss]{color:#ed9398}
-.paa-practice-enemy-detail{position:absolute;top:0;right:0;bottom:0;z-index:2;box-sizing:border-box;width:0;min-width:0;overflow:hidden;overscroll-behavior:contain;scrollbar-width:thin;border:1px solid #6f9edc;border-radius:0 8px 8px 0;background:var(--paa-card);visibility:hidden;transition:width .38s ease,visibility 0s linear .38s;pointer-events:none}
-.paa-practice-enemy-detail[data-open=true]{width:var(--paa-opponent-detail-width);visibility:visible;transition:width .38s ease;pointer-events:auto}
-.paa-practice-opponent-layout[data-open=true] .paa-practice-enemy-detail{width:var(--paa-opponent-detail-width);visibility:visible}
+/* Keep the whole fleet at its final width, including during a reversal. */
+.paa-practice-enemy-detail{position:absolute;top:0;right:0;bottom:0;z-index:2;box-sizing:border-box;width:var(--paa-opponent-detail-width);min-width:0;overflow:hidden;overscroll-behavior:contain;scrollbar-width:thin;border:1px solid #6f9edc;border-radius:0 8px 8px 0;background:var(--paa-card);visibility:hidden;pointer-events:none}
+.paa-practice-enemy-detail[data-open=true]{visibility:visible;pointer-events:auto}
 .paa-practice-enemy-content{height:100%;min-height:0}.paa-practice-enemy-content>p{padding:5px 10px}
 .paa-practice-enemy-ships{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(6,minmax(0,1fr));gap:0;width:100%;height:100%;min-width:0;padding:0 7px 0 10px;font-size:12px;color:var(--paa-text)}
 .paa-practice-enemy-ship{position:relative;display:flex;align-items:center;min-width:0;min-height:0;padding:0 2px}.paa-practice-enemy-ship:not(:last-child)::after{content:'';position:absolute;right:0;bottom:0;left:0;height:1px;background:var(--paa-line)}
@@ -144,5 +144,5 @@ module.exports=`
  .paa-workbench[data-kind=practice] .paa-wb-left>.paa-quest-section{order:6}
 }
 @container(max-width:400px){.paa .paa-practice-opponent-select{gap:6px;padding-inline:6px}.paa-practice-opponent-portrait{width:48px;height:30px}.paa-practice-rank{width:46px}.paa-practice-pie{margin-left:7px}}
-@media(prefers-reduced-motion:reduce){.paa-practice-opponents,.paa-practice-enemy-detail,.paa-practice-rank{transition:none}}
+
 `;

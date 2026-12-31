@@ -95,11 +95,11 @@ test('practice morale badges show every state and retain their value during appl
  [19,20,40,50].forEach((value,index)=>{store.info.ships[index+1].api_cond=value;});
  const labels=tree=>walk(tree).filter(n=>n.props['data-mechanism']==='expedition-morale').map(n=>n.children.find(c=>typeof c==='string'));
  const sparkle=tree=>walk(tree).filter(n=>n.props.className==='paa-wb-portrait paa-fleet-portrait-toggle').map(n=>!!n.props['data-sparkled']);
- let tree=render(false);assert.deepEqual(labels(tree),['红脸 19','疲劳 20','士气 40','✦ 有闪 50']);assert.deepEqual(sparkle(tree),[false,false,false,true]);
- store.info.ships[1].api_cond=50;tree=render(true);assert.deepEqual(labels(tree),['红脸 19','疲劳 20','士气 40','✦ 有闪 50']);assert.deepEqual(sparkle(tree),[false,false,false,true]);
+ let tree=render(false);assert.deepEqual(labels(tree),['红脸 19','疲劳 20','士气 40','有闪 50']);assert.deepEqual(sparkle(tree),[false,false,false,true]);
+ store.info.ships[1].api_cond=50;tree=render(true);assert.deepEqual(labels(tree),['红脸 19','疲劳 20','士气 40','有闪 50']);assert.deepEqual(sparkle(tree),[false,false,false,true]);
  store.info.ships[1].api_cond=49;
  store.info.ships[3].api_cond=null;
- assert.deepEqual(labels(render(false)),['士气 49','疲劳 20','士气','✦ 有闪 50']);
+ assert.deepEqual(labels(render(false)),['士气 49','疲劳 20','士气','有闪 50']);
 });
 test('forecast remains visible while opponent details change',async t=>{
   const store=fixture();
