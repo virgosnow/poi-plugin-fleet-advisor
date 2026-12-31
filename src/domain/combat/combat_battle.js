@@ -623,7 +623,9 @@ function runScenario(prepared,rng=random(1),{plan,supportRng,routeSupportRng,ini
   const enemyPlaneSlots=new Map();
   let enemyDayState=null;
   let lights=null,opposingLights=null;
+  let nightStartHp;
   const startNightContact=()=>{
+    nightStartHp=ehp[0];
     if(prepared.hitModel==='route'){
       lights=nightSurface.illuminate(own,ohp,rng);
       opposingLights=nightSurface.illuminate(enemy,ehp,rng);
@@ -1023,6 +1025,7 @@ function runScenario(prepared,rng=random(1),{plan,supportRng,routeSupportRng,ini
   }
   const severe=own.some((s,i)=>isSevere(s,ohp[i]));
   return {status:partial?'partial':'estimated',hitSources,ownHp:ohp,enemyHp:ehp,
+    ...(nightStartHp!==undefined?{nightFlagshipDamage:(nightStartHp-ehp[0])/enemy[0].hp}:{}),
     ...(prepared.combined?{enemyMainHp:ehp.slice(0,prepared.mainCount),enemyEscortHp:ehp.slice(prepared.mainCount),nightTarget}:{}),severe,specialUsed:firedSpecial,
     specialAmmoCost:firedSpecial&&!specialUsed?specialAmmoCost(prepared.special,own.length,prepared.kind,followupNight):null,
     ...(conditions?{followupNight,mvpDamage}:{}),

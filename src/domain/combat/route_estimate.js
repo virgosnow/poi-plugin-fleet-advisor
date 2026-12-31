@@ -1045,6 +1045,8 @@ function simulatePrepared({fleet,costs,steps,transport,boss,routeSupport,capture
           targetResults.bOrBetter+=Number(won);
         }
         targetResults.flagshipSunk+=Number(result.enemyHp[0]===0);
+        if(result.nightFlagshipDamage!==undefined)
+          targetResults.nightFlagshipDamageSum=(targetResults.nightFlagshipDamageSum||0)+result.nightFlagshipDamage;
         if(variant&&targetResults.encounters){
           const encounter=targetResults.encounters[step.alternatives.indexOf(variant)];
           encounter.visits++;encounter.sVictories+=Number(targetCleared);

@@ -10,6 +10,21 @@ const goal=victory.objective([],'3-5',null,'K');
 const basis={paths:[['K']],probability:1};
 const target=(visits,wins,kills,flagshipDamage,fleetDamage)=>({
   id:'K',visits,sVictories:wins,aOrBetter:wins,flagshipSunk:kills,flagshipDamage,fleetDamage});
+test('night reserve follows realized damage per departure without changing final scores',()=>{
+  const {nightReserve}=require('../../src/recommendation/boss_screen');
+  const read=(weight,visits,sum)=>({weight,journeys:{samples:64},target:{...target(visits,1,2,.7,.6),nightFlagshipDamageSum:sum}});
+  const sample=progress.sample([read(.75,32,16),read(.25,16,8)],.5);
+  assert.equal(sample.nightDamage,7);
+  const prefix=progress.extend({},[{progress:sample}],'kill');
+  const sum=progress.extend({progress:prefix,batches:1},[{progress:sample}],'kill');
+  assert.equal(sum.nightDamage,14);
+  const leader={progress:{...sum,nightDamage:8},arrivals:sum.arrivals,batches:2};
+  const challenger={...leader,progress:sum};
+  assert.equal(nightReserve([leader,{...challenger,incomplete:true},challenger]),challenger);
+  assert.equal(progress.rank(leader,challenger),0);
+  assert.equal(nightReserve([{...leader,progress:{...sum,kills:sum.arrivals}},challenger]),null);
+  assert.equal(progress.extend({progress:prefix,batches:1},[{progress:{...sample,nightDamage:undefined}}],'kill').nightDamage,undefined);
+});
 const reading=t=>({journeys:{samples:64,completed:t.visits},target:t});
 const stable=target(44,5,9,.6,.8),fragile=target(18,6,14,.9,.96);
 const row=id=>({scheme:{fleet:1,ships:[{id,slots:[10+id],ex:-1}]},route:{area:'3-5',probability:1}});

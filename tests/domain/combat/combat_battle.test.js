@@ -17,6 +17,14 @@ test('Ts flagship combines verified accuracy with a class proxy instead of fixed
   assert.ok(Number.isFinite(foe.referenceEvasion));
   assert.equal(foe.luck,66);
 });
+test('night contribution only counts actual flagship HP lost after day combat',()=>{
+  const ally={...ship,nightBase:350,hp:98,initialHp:98,armor:100};
+  const fight=includeNight=>runScenario(prepareBattle([ally],[enemy(1974)],{includeNight}),random(23));
+  const day=fight(false),both=fight(true);
+  assert.equal(day.nightFlagshipDamage,undefined);
+  assert.ok(day.enemyHp[0]>both.enemyHp[0]);
+  assert.equal(both.nightFlagshipDamage,(day.enemyHp[0]-both.enemyHp[0])/888);
+});
 test('standard boss shelling precedes opening ASW, uses the same course and never retargets or hits subs',()=>{
   const prep=prepareBattle([ship],[enemy(1532),enemy(1501),enemy(1501)],{hitModel:'route'});
   const run=engagement=>{

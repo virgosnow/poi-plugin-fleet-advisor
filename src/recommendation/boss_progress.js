@@ -45,7 +45,7 @@ function sample(rows,probability,arrivalOnly=false){
   const loads=rows[0]?.target?.transport&&rows.map(row=>row.target?.transport);
   const usefulTP=loads?.every(t=>Number.isFinite(t?.s)&&Number.isFinite(t.a)&&t.s>=t.a&&t.a>=0)?
     Math.max(...loads.map(t=>t.s)):null;
-  let transportPoints=usefulTP===null?null:0;
+  let transportPoints=usefulTP===null?null:0,nightDamage=0;
   let arrivals=0,kills=0,damage=0,fleetDamage=0,a=0,s=0,supportedS=0,supportedKills=0,engagements;
   for(const {target,weight,journeys} of rows){
     if(!target&&!arrivalOnly||journeys?.samples!==samples)return null;
@@ -59,6 +59,8 @@ function sample(rows,probability,arrivalOnly=false){
     // to compute the two combat rates.
     const count=v=>Number.isInteger(v)&&v>=0&&v<=visits;
     if(arrivalOnly)continue;
+    const night=target.nightFlagshipDamageSum;
+    if(nightDamage!==null)nightDamage=Number.isFinite(night)&&night>=0&&night<=visits?nightDamage+w*night:null;
     if(s!==null)s=count(target.sVictories)?s+w*target.sVictories:null;
     if(supportedS!==null)supportedS=count(target.supportedSVictories)?supportedS+w*target.supportedSVictories:null;
     if(supportedKills!==null)supportedKills=count(target.supportedFlagshipSunk)?supportedKills+w*target.supportedFlagshipSunk:null;
@@ -77,6 +79,7 @@ function sample(rows,probability,arrivalOnly=false){
   }
   const cost=costTotals(rows);
   return {samples,arrivals,...(transportPoints!==null?{transportPoints,usefulTP}:{}),...(cost?{cost}:{}),...(engagements?{engagements}:{}),kills,damage,fleetDamage,a,s,
+    ...(arrivals&&!arrivalOnly&&nightDamage!==null?{nightDamage}:{}),
     ...(arrivals&&supportedS!==null?{supportedS}:{}),...(arrivals&&supportedKills!==null?{supportedKills}:{})};
 }
 function mergeCourses(base,extra,weight){
@@ -94,7 +97,7 @@ function extend(plan,suffix,mode){
     const parts=suffix.map(r=>r.progress);
     if(plan.progress)parts.push(plan.progress);
     const visited=parts.filter(p=>p.arrivals>0);
-    for(const key of ['supportedS','supportedKills']){
+    for(const key of ['supportedS','supportedKills','nightDamage']){
       if(isCombatMode(mode)&&visited.length&&visited.every(p=>Number.isFinite(p[key])))
         sum[key]=visited.reduce((n,p)=>n+p[key],0);
       else delete sum[key];

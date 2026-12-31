@@ -578,12 +578,14 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     if(support)rows.add(support.row);
     const mixedDefense=pilot.find(p=>p.name==='aaci-hybrid'||p.name==='aaci-double');
     if(mixedDefense)rows.add(mixedDefense.row);
+    const nightLeader=bossScreen.nightReserve(pilot);
+    if(nightLeader)rows.add(nightLeader.row);
     const budget=staged&&pilot.length===finalists.length&&bossScreen.screen(pilot,pilotBatches,original);
     if(budget){
       for(const p of budget.leaders)rows.add(p.row);
       // Keep dedicated escort and installation comparisons. Slot siblings
       // below also receive full matched trials, even if screened out here.
-      for(const p of [balanced,escort,mixed,balloon,pt])if(p)budget.keep.add(p);
+      for(const p of [balanced,escort,mixed,balloon,pt,nightLeader])if(p)budget.keep.add(p);
     }
     finalists=pilot.filter(p=>rows.has(p.row)&&(!budget||budget.keep.has(p)));
   }
