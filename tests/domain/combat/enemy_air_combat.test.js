@@ -14,6 +14,14 @@ test('structured enemy air-combat annotations match the current catalog',()=>{
  }
  assert.equal(enemyCapability(-1),null);
 });
+test('observed carrier cut-ins require the matching variant, air state and live aircraft',()=>{
+ for(const id of [1616,1617,1971,1974]){
+  assert.equal(enemyCapability(id),true);
+  assert.ok(modes(id,0,new Map(),'loss').some(m=>m.id==='FBA'));
+  assert.deepEqual(modes(id,0,new Map(),'parity'),[]);
+  assert.deepEqual(modes(id,0,new Map([['0:1',0],['0:2',0],['0:3',0]]),'loss'),[]);
+ }
+});
 test('day attack modes use this ship, air state and surviving equipment slots',()=>{
  const remaining=new Map();
  assert.deepEqual(modes(1527,0,remaining,'parity'),[]);

@@ -2264,7 +2264,16 @@
         8,
         8
       ],
-      "carrierCiConfirmed": null
+      "carrierCiConfirmed": true,
+      "carrierCiEvidence": {
+        "api_at_type": 7,
+        "api_eSlot": [
+          1547,
+          1548,
+          1549,
+          1549
+        ]
+      }
     },
     "1617": {
       "name": "空母ヲ級改flagship",
@@ -2295,7 +2304,16 @@
         8,
         8
       ],
-      "carrierCiConfirmed": null
+      "carrierCiConfirmed": true,
+      "carrierCiEvidence": {
+        "api_at_type": 7,
+        "api_eSlot": [
+          1556,
+          1548,
+          1558,
+          1549
+        ]
+      }
     },
     "1618": {
       "name": "空母ヲ級改flagship",
@@ -3387,7 +3405,16 @@
         7,
         8
       ],
-      "carrierCiConfirmed": null
+      "carrierCiConfirmed": true,
+      "carrierCiEvidence": {
+        "api_at_type": 7,
+        "api_eSlot": [
+          1581,
+          1582,
+          1557,
+          1583
+        ]
+      }
     },
     "1974": {
       "name": "南太平洋空母棲姫-壊",
@@ -3418,7 +3445,16 @@
         7,
         8
       ],
-      "carrierCiConfirmed": null
+      "carrierCiConfirmed": true,
+      "carrierCiEvidence": {
+        "api_at_type": 7,
+        "api_eSlot": [
+          1581,
+          1582,
+          1557,
+          1583
+        ]
+      }
     },
     "1998": {
       "name": "軽巡ト級flagship",
