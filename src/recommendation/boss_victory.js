@@ -566,6 +566,8 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
     const selected=new Set([original,balanced,escort,mixed,challengers[0],armored,same,other,...challengers].filter(Boolean).map(p=>p.row));
     const rows=new Set([...selected].slice(0,4));
     if(balloon)rows.add(balloon.row);
+    const pt=pilot.find(p=>p.name==='pt');
+    if(pt)rows.add(pt.row);
     // Rare kills are easy to miss during the short pilot. Keep one full
     // paired comparison for the best night package and the salvo itself.
     const salvo=pilot.find(p=>p.name==='armor-salvo'||p.name==='search-salvo');
@@ -581,7 +583,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       for(const p of budget.leaders)rows.add(p.row);
       // Keep dedicated escort and installation comparisons. Slot siblings
       // below also receive full matched trials, even if screened out here.
-      for(const p of [balanced,escort,mixed,balloon])if(p)budget.keep.add(p);
+      for(const p of [balanced,escort,mixed,balloon,pt])if(p)budget.keep.add(p);
     }
     finalists=pilot.filter(p=>rows.has(p.row)&&(!budget||budget.keep.has(p)));
   }

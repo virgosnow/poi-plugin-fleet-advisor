@@ -670,6 +670,15 @@ function compareTransportRefit(store,base,goal,option,bases,stock,holds,check){
   });
   return challengers.length?compareFixed(store,base,{option,bases,challengers,transport:true},goal):base;
 }
+function ptFits(store,base,option,bases,stock,holds,check,locked){
+  const fits=[];
+  for(const scheme of require('./loadout/pt_fitting').variants(store,base,stock,holds,locked)){
+    const row=check(scheme);
+    if(row&&preservesCore(base,row,option,bases)&&bossVictory.fitKey(row.scheme)===bossVictory.fitKey(scheme))
+      fits.push({name:'pt',row});
+  }
+  return fits;
+}
 function finalNightFits(store,base,option,bases,inventory,heldSlots,check){
   return nightSupportFits(store,base,inventory,heldSlots,scheme=>{
     const trial=check(scheme);
@@ -2130,6 +2139,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       const mixed=!yamato&&mixedBoss(store,row.profile,goal);
       // Even repeated drums on one hull contribute to a transport gauge.
       const seed=transportSeeds.get(option.key),transport=!!seed;
+      const ptRoute=require('../domain/combat/pt_boats').routeHasPT(row.profile);
       // Independent aircraft and escort proposals often recreate the same
       // ordered slots. Keep raw validation separate from cover repair.
       const checked=new Map(),finalRows=new Map();
@@ -2143,7 +2153,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           if(!validFor(trial,option)||option.adaptivePlan&&!bossVictory.routeBasis(trial,option,goal.destination)||
             !transport&&hasRedundantCargo(store,trial,option,args.heldSlots,questMatches)||
             !executable(trial)||!yamato&&item.guideSuitable&&!trial.guideSuitable&&
-              !((mixed||transport)&&guideReady(policy,area,phase,store,trial.scheme,hulls,trial.route,trial.profile,
+              !((mixed||transport||ptRoute)&&guideReady(policy,area,phase,store,trial.scheme,hulls,trial.route,ptRoute?row.profile:trial.profile,
                 {verifyOpeners:mixed,transport})))trial=null;
           if(trial&&!allowAirTrade&&!quests.length&&airGoal==='superiority'&&row.scores.airPriority!=='combat'&&
             pathScores(trial,option).airRankingTier<row.scores.airRankingTier){
@@ -2291,6 +2301,15 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
       if(mixed){
         const {mixedBossFits}=require('./loadout/mixed_boss_fits');
         finalists.push(...mixedBossFits(store,finalists,inventory,args,option,goal,finalist,escortPilots.get(option.key)));
+      }
+      if(ptRoute){
+        const anchor=finalists[0].row;
+        const stock=equipmentForFleet(inventory,anchor.scheme.ships,args.automaticFilters);
+        finalists.push(...ptFits(store,anchor,option,args.landBases,stock,args.heldSlots,scheme=>{
+          if(questMatches&&!questMatches(scheme))return null;
+          const trial=check(scheme);
+          return trial&&finalRow(trial);
+        },positionLocks));
       }
       // An A victory also delivers cargo. Spend the dedicated armor-finisher
       // budget on loading alternatives only when we actually found some.
@@ -2540,7 +2559,11 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
           profile:profileForRoute(area,trial.route,routeProfilePaths(trial.route,option)),scores:pathScores(trial,option),
           donorShipIds:trial.donorShipIds,routeAfterEquipPending:trial.routeAfterEquipPending};
       }};
-    const reviewed=yield* compareRouteDefenseSteps(defense);
+    let reviewed=yield* compareRouteDefenseSteps(defense);
+    if(goal&&!base.questPlan){
+      const challengers=ptFits(store,reviewed,option,args.landBases,defense.inventory,args.heldSlots,defense.makeTrial);
+      if(challengers.length)reviewed=compareFixed(store,reviewed,{option,bases:args.landBases,challengers},goal);
+    }
     // Explicit air supremacy skips the ordinary Boss tournament. Restrict
     // cargo to the winning hulls and keep their air and opening capabilities.
     if(airGoal==='supremacy'&&transport&&!base.questPlan)
@@ -3074,6 +3097,10 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
           !require('../application/joint_fitting_comparison').preservesRouting(checked,trial,option,landBases))continue;
         checked=compareFixed(store,checked,{option,bases:landBases,challenger:trial},goal);
       }
+    }
+    if(goal){
+      const challengers=ptFits(store,checked,option,landBases,inventory,heldSlots,checkOutfit);
+      if(challengers.length)checked=compareFixed(store,checked,{option,bases:landBases,challengers},goal);
     }
     if(goal&&checked.profile?.counts?.night?.maximum){
       const challengers=finalNightFits(store,checked,option,landBases,inventory,heldSlots,checkOutfit);

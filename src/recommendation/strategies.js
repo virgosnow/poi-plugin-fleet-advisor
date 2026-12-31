@@ -292,7 +292,12 @@ function guideReady(policy,area,phase,store,scheme,rows,route,profile,{verifyOpe
   // real surface weapon and never relax the guide for a non-carrying ship.
   const carrying=entry=>transport&&entry.slots.some(id=>[24,30].includes(Number(
     store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2])));
-  const armed=minimum=>destroyers.every((entry,i)=>guns[i]>=minimum||guns[i]>=1&&carrying(entry)||escort(entry)&&
+  const ptEscort=entry=>{
+    if(!require('../domain/combat/pt_boats').routeHasPT(profile))return false;
+    const gear=entry.slots.concat(entry.ex).map(id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id]);
+    return gear.some(m=>m?.api_type?.[2]===1)&&gear.some(m=>m?.api_type?.[2]===21)&&gear.some(m=>[129,412].includes(m?.api_id));
+  };
+  const armed=minimum=>destroyers.every((entry,i)=>guns[i]>=minimum||guns[i]>=1&&(carrying(entry)||ptEscort(entry))||escort(entry)&&
     aswCombat.requiresAswPackages(profile)&&entry.slots.filter(id=>aswCombat.isAswWeapon(
       store.const.$equips[store.info.equips[id]?.api_slotitem_id])).length>=2);
   // A real ASW escort may trade guns for a useful package. Do not veto it

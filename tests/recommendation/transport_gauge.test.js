@@ -113,6 +113,55 @@ test('large stocks do not multiply trials and PT craft are preferred when availa
   assert(items(fits.at(-1).row).every(id=>id>0));
 });
 
+test('PT pilots require the selected path, legal spares and unlocked slots',()=>{
+  const {variants}=require('../../src/recommendation/loadout/pt_fitting');
+  const store=setup(),row=base(ship(3,[100,101,1200]));
+  for(const [id,type] of [[129,39],[409,24],[21,21]]){
+    store.const.$equips[id]={api_id:id,api_type:[0,0,type,type]};
+    store.info.equips[id*100]={api_id:id*100,api_slotitem_id:id};
+    store.const.$equipShip[3].api_equip_type[type]=null;
+  }
+  const stock=availableEquipment(store),run=holds=>variants(store,row,stock,holds);
+  row.profile={...profile,mapPreview:{nodes:[{id:'B',enemies:[{apiId:1638}]}]}};
+  assert.deepEqual(run(),[]);
+  row.profile.mapPreview.nodes[0].id='A';
+  const fits=run();
+  assert.equal(fits.length,3);
+  assert(fits.some(s=>s.ships[0].slots.includes(40900)));
+  assert(fits.some(s=>s.ships[0].slots.includes(12900)&&s.ships[0].slots.includes(2100)));
+  assert.deepEqual(run([{id:3,keep:{2:true}}]),[]);
+  assert.deepEqual(variants(store,row,stock.filter(i=>![12900,40900].includes(i.id))),[]);
+  store.info.ships[3].api_slot_ex=-1;store.const.$exslotEquips=[39];
+  assert.equal(run([{id:3,keep:{2:true}}])[0].ships[0].ex,12900);
+  assert.deepEqual(run([{id:3,keep:{2:true,ex:true}}]),[]);
+  assert.deepEqual(items(row),[100,101,1200]);
+});
+
+test('5-6 sends a PT specialist to the same final simulation as ordinary and transport outfits',()=>{
+  const store=setup();
+  for(const [id,type] of [[129,39],[409,24],[21,21]]){
+    store.const.$equips[id]={api_id:id,api_type:[0,0,type,type],api_name:'gear'+id,api_saku:8};
+    store.info.equips[id*100]={api_id:id*100,api_slotitem_id:id,api_level:0};
+    store.const.$equipShip[3].api_equip_type[type]=null;
+    if(type!==24)store.const.$shipTypes[2].api_equip_type[type]=1;
+  }
+  const row=recommendNormalFleet(store,args).recommendations[0];
+  const pt=row.questPlan.comparisons.find(c=>c.name==='pt');
+  assert.equal(pt.samples,row.questPlan.samples);
+  assert(pt.ships.some(s=>s.slots.includes(2100)&&s.slots.includes(12900)));
+  assert(row.questPlan.comparisons.every(c=>c.progress.tpReference===row.questPlan.progress.tpReference));
+});
+
+test('Amagiri swaps only improve actual light neighbors and respect pinned positions',()=>{
+  const {variants}=require('../../src/recommendation/loadout/pt_fitting');
+  const store=setup(),row=base(...[3,4,5].map(id=>ship(id,[-1,-1,-1])));
+  store.const.$ships[3].api_name='天霧改二丁';
+  row.profile={...profile,mapPreview:{nodes:[{id:'A',enemies:[{apiId:1639}]}]}};
+  assert.deepEqual(variants(store,row,[]),[]);
+  assert.deepEqual(variants(store,row,[],[],new Map([[0,3]])),[]);
+  assert.deepEqual(variants(store,row,[],[],new Map())[0].ships.map(s=>s.id),[4,3,5]);
+});
+
 test('only an actual cargo destroyer may trade its second weapon during final guide checks',()=>{
   const store=setup(),entry=ship(3,[100,6800,1400]);
   const check=transport=>guideReady(guidePolicy('5-6','boss','gauge1'),'5-6','gauge1',store,
