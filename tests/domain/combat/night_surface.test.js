@@ -26,6 +26,28 @@ test('night lighting uses surviving ships and rolls each flare until the first s
   assert.equal(night.ciBonus(lights,lights),-4);
   assert.equal(night.illuminate([info],[1],()=>0),null);
 });
+test('only the first eligible largest searchlight attracts attacks, with one or two redraws',()=>{
+  const gear=type=>({nightGear:night.equipment([{type}])});
+  const actors=[gear(29),gear(42),gear(42),gear(29)];
+  const large=night.illuminate(actors,[2,1,2,2],()=>0),normal=night.illuminate(actors,[2,1,1,2],()=>0);
+  assert.equal(large.bearer,2);assert.equal(normal.bearer,0);
+  const rolls=[0,.3,.6,.6,.7,.25,.8,0];
+  const draw=(lights,count=4)=>night.selectTarget([0,1,2,3],count,()=>rolls.shift(),lights);
+  assert.equal(draw(large),2);
+  assert.equal(draw(large),2);
+  assert.equal(draw(normal),1);
+  assert.equal(draw(large,2),1,'stale target indices are excluded');
+  assert.equal(draw(normal),0);
+  assert.equal(rolls.length,0);
+});
+test('searchlight evasion applies to the actual night target before fuel, never to day attacks',()=>{
+  const {evadeTerm,referenceHit}=require('../../../src/domain/combat/combat_hit');
+  const base=evadeTerm(70,20,'lineAhead',1,'night');
+  assert.equal(evadeTerm(70,20,'lineAhead',.65,'night',true,5),(base+5)*.2-10);
+  const hit=(phase,lit)=>referenceHit({side:'enemy'},{side:'own',stype:6,evasion:70,luck:20,condition:49},{phase,lit});
+  assert.equal(hit('shelling',true),hit('shelling',false));
+  assert.ok(hit('night',true)>hit('night',false));
+});
 test('failed destroyer mode falls through to torpedo CI, damage, light and flagship bonuses are additive',()=>{
   const modes=[{id:'torpedoSkilledTorpedo',coefficient:126},{id:'torpedoDouble',coefficient:122}];
   const actor={nightModes:modes,nightFixed:{term:50},index:1,hp:40};

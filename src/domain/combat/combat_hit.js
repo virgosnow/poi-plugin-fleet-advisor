@@ -125,14 +125,17 @@ function baseAvoid(evasion,luck,factor){
   return raw<40?raw:raw<65?Math.floor(40+3*Math.sqrt(raw-40)):Math.floor(55+2*Math.sqrt(raw-65));
 }
 const fuelPenalty=fuel=>Math.max(0,75-Math.floor(fuel*100+1e-8));
-function evadeTerm(evasion,luck,formation='lineAhead',fuel=1,phase='shelling'){
+function evadeTerm(evasion,luck,formation='lineAhead',fuel=1,phase='shelling',lit=false,nightBonus=0){
   if(!finite(evasion)||!finite(luck)||!finite(fuel))return null;
   const torpedo=phase==='torpedo'||phase==='openingTorpedo';
   const factors=torpedo?{lineAhead:1,doubleLine:1,diamond:1.1,echelon:1.3,lineAbreast:1.4}:
     phase==='night'?{lineAhead:1,doubleLine:1,diamond:1,echelon:1.3,lineAbreast:1.2}:
     {lineAhead:1,doubleLine:1,diamond:1.1,echelon:1.4,lineAbreast:1.3};
   const formationFactor=phase==='air'?1:(factors[formation]||1);
-  return baseAvoid(evasion,luck,formationFactor)-fuelPenalty(fuel);
+  // Wiki 命中と回避について: the active searchlight bearer's night
+  // evasion term is estimated at 20%, after bonuses, before fuel.
+  const base=baseAvoid(evasion,luck,formationFactor);
+  return (phase==='night'?(base+nightBonus)*(lit?.2:1):base)-fuelPenalty(fuel);
 }
 // Single-fleet attacks against either fleet type. Equipment and fit are projected once for
 // the outfit; power here is the actual capped volley, not panel torpedo.
@@ -157,11 +160,10 @@ function friendlySurfaceHit(attacker,defender,{phase,defenderFormation='lineAhea
   const term=gear?pt.hitTerm(adjusted,gear,phase):Math.floor(adjusted);
   return (Math.min(96,Math.max(10,smokeTerm(term,attacker,phase,smokeLevel)-avoid))+1)/100;
 }
-function referenceHit(attacker,defender,{phase,defenderFormation='lineAhead',attackerFormation='lineAhead',fuel=1,combined=false,attackPower,smokeLevel=0,special=false,condition=defender?.condition,escort=false,nightTerm,modifier=1}={}){
+function referenceHit(attacker,defender,{phase,defenderFormation='lineAhead',attackerFormation='lineAhead',fuel=1,combined=false,attackPower,smokeLevel=0,special=false,condition=defender?.condition,escort=false,nightTerm,modifier=1,lit=false}={}){
   if(attacker?.side!=='enemy'||defender?.side!=='own'||!['air','shelling','night','torpedo','openingTorpedo'].includes(phase))return null;
-  let avoid=evadeTerm(defender.evasion,defender.luck,defenderFormation,fuel,phase);
+  let avoid=evadeTerm(defender.evasion,defender.luck,defenderFormation,fuel,phase,lit,[5,6].includes(defender.stype)?5:0);
   if(avoid===null)return null;
-  if(phase==='night'&&[5,6].includes(defender.stype))avoid+=5;
   const torpedo=phase==='torpedo'||phase==='openingTorpedo';
   if(torpedo&&!finite(attackPower))return null;
   if(torpedo&&defender.torpedoEvasionBonus===null)return null;

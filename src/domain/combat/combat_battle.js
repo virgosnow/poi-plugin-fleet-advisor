@@ -232,7 +232,7 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
   if(hitModel==='route'&&(kind==='nightBattle'||includeNight)){
     for(const foe of foes)if(foe?.master?.equipment?.length){
       const gear=foe.master.equipment;
-      foe.nightGear={light:gear.some(e=>/探照灯/.test(e.name)),flare:gear.some(e=>/照明弾/.test(e.name))};
+      foe.nightGear={light:gear.some(e=>/探照灯/.test(e.name)),largeLight:gear.some(e=>/150cm探照灯/.test(e.name)),flare:gear.some(e=>/照明弾/.test(e.name))};
     }
   }
   const balloon=balloons.reading(area,nodeId,kind,projected);
@@ -399,7 +399,7 @@ function attackPhase(actor,other,hp,phase){
 }
 // Keep defender order and the exact RNG draw, without allocating a ship
 // wrapper for every possible target on every turn.
-function pickTarget(actor,other,hp,phase,rng,indices,formation,flagIndex){
+function pickTarget(actor,other,hp,phase,rng,indices,formation,flagIndex,lights){
   const surface=phase==='shelling'||phase==='night';
   const asw=phase==='openingAsw'||phase==='asw'||phase==='nightAsw'||
     surface&&attackPhase(actor,other,hp,phase)!==phase;
@@ -419,7 +419,7 @@ function pickTarget(actor,other,hp,phase,rng,indices,formation,flagIndex){
     for(let j=0;j<count;j++)if(other[indices[j]].pt)indices[boats++]=indices[j];
     if(boats)count=boats;
   }
-  const chosen=indices[Math.min(count-1,Math.floor(rng()*count))];
+  const chosen=lights?.light?nightSurface.selectTarget(indices,count,rng,lights):indices[Math.min(count-1,Math.floor(rng()*count))];
   const i=formation&&chosen===flagIndex?surfaceRules.protect(chosen,other,hp,indices,count,formation,rng):chosen;
   return {s:other[i],i,covered:i!==chosen};
 }
@@ -646,8 +646,9 @@ function runScenario(prepared,rng=random(1),{plan,supportRng,routeSupportRng,ini
     if(phase==='openingAsw'&&plan.noEnemySubs&&attacker.side==='own')return;
     const ourShot=attacker.side==='own',route=prepared.hitModel==='route';
     const flagIndex=ourShot&&prepared.combined&&nightTarget==='escort'?prepared.mainCount:0;
+    const defendingLights=phase==='night'?(ourShot?opposingLights:lights):null;
     const target=pickTarget(attacker,defenders,selectionHp,phase,rng,targetIndices,
-      route&&(ourShot?prepared.enemyFormation:prepared.ownFormation),flagIndex);
+      route&&(ourShot?prepared.enemyFormation:prepared.ownFormation),flagIndex,defendingLights);
     if(!target)return;
     // Aircraft-to-installation damage is not yet modelled. Count this as a
     // wasted launch rather than retargeting a surface ship or fabricating
@@ -710,7 +711,7 @@ function runScenario(prepared,rng=random(1),{plan,supportRng,routeSupportRng,ini
     let reference=null;
     if(prepared.hitModel==='route'){
       if(attacker.side==='enemy'){
-        const opts={phase,defenderFormation:prepared.ownFormation,attackerFormation:formation,
+        const opts={phase,defenderFormation:prepared.ownFormation,attackerFormation:formation,lit:defendingLights?.bearer===target.i,
           condition:conditions?.[target.i],fuel:fuelByShip?.[target.i]??fuel,combined:prepared.combined,
           attackPower:spec.power,smokeLevel,special:!ordinary,escort:attacker.index>=prepared.mainCount,
           modifier:surfaceRules.spotting[dayMode]||1};
@@ -723,7 +724,7 @@ function runScenario(prepared,rng=random(1),{plan,supportRng,routeSupportRng,ini
         reference=airHit(target.s,prepared.combined,target.i>=prepared.mainCount);
       }else if(phase==='night'){
         reference=nightSurface.hit(attacker,target.s,formation,prepared.enemyFormation,
-          conditions?.[attacker.index]??attacker.condition,nightBonuses.own,lights,spec.nightMode);
+          conditions?.[attacker.index]??attacker.condition,nightBonuses.own,lights,spec.nightMode,defendingLights?.bearer===target.i);
       }else if(isAsw){
         reference=friendlyAswHit(attacker,target.s,{attackerFormation:formation,defenderFormation:prepared.enemyFormation,
           condition:conditions?.[attacker.index],practice:prepared.practice,smokeLevel:phase==='nightAsw'?0:smokeLevel});

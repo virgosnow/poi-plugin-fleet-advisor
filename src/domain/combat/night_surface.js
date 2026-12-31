@@ -5,32 +5,46 @@ const {evadeTerm}=require('./combat_hit');
 // https://wikiwiki.jp/kancolle/夜戦 and /命中と回避について
 // Calculate once per projected outfit. Do not reuse daytime gun fit at night.
 function equipment(items,hull){
-  let accuracy=0,light=false,flare=false;
+  let accuracy=0,light=false,largeLight=false,flare=false;
   for(const {master,type,instance} of items){
     const hit=Number(master?.api_houm??0),stars=Number(instance?.api_level??0);
     const coefficient=[14,15,17,21,27,28,40].includes(type)?0:
       [12,13,93].includes(type)&&hit>=3?1.6:1.3;
     accuracy+=hit+coefficient*Math.sqrt(stars);
     light||=type===29||type===42;
+    largeLight||=type===42;
     flare||=type===33;
   }
   // Non-stacking reference, best documented for the No.3 gun.
   const cruiser=[5,6].includes(hull?.api_stype)||hull?.api_name==='三隈改二特';
   const heavyGun=cruiser&&items.some(e=>/^(?:試製)?20\.3cm(?:\([234]号\))?連装砲$/.test(
     (e.master?.api_name||'').replace(/\s/g,'').normalize('NFKC')));
-  return {accuracy,light,flare,...(heavyGun?{gunHit:10}:{})};
+  return {accuracy,light,largeLight,flare,...(heavyGun?{gunHit:10}:{})};
 }
 
 // One roll per surviving bearer, no stacking of identical effects.
 // https://wikiwiki.jp/kancolle/照明弾
 function illuminate(ships,hp,rng){
-  let light=false,flare=false;
+  let bearer=-1,rerolls=0,flare=false;
   for(let i=0;i<ships.length;i++){
     const info=ships[i].nightGear;
-    if(info?.light&&hp[i]>1)light=true;
+    if(info?.light&&hp[i]>1&&(info.largeLight?2:1)>rerolls){
+      bearer=i;rerolls=info.largeLight?2:1;
+    }
     if(info?.flare&&hp[i]>4&&!flare)flare=rng()<.71;
   }
-  return light||flare?{light,flare}:null;
+  return rerolls||flare?{light:bearer>=0,bearer,rerolls,flare}:null;
+}
+// Wiki 探照灯: one active bearer, large first then fleet order. Redraw
+// before flagship cover, from the same eligible surface targets only.
+function selectTarget(indices,count,rng,lights){
+  let chosen=indices[Math.min(count-1,Math.floor(rng()*count))];
+  if(count<2||!lights?.light||chosen===lights.bearer)return chosen;
+  const index=indices.indexOf(lights.bearer);
+  if(index<0||index>=count)return chosen;
+  for(let n=0;n<lights.rerolls&&chosen!==lights.bearer;n++)
+    chosen=indices[Math.min(count-1,Math.floor(rng()*count))];
+  return chosen;
 }
 function ciBonus(own,enemy){
   return (own?.light?7:0)+(own?.flare?4:0)-(enemy?.light?5:0)-(enemy?.flare?10:0);
@@ -61,14 +75,14 @@ function nightTerm(level,luck,accuracy,from,condition,contact,lights,mode,carrie
   const term=base*(formation[from]??1)*morale*multiplier;
   return (antiPT?term:Math.floor(term))+(lights?.light?7:0);
 }
-function hit(attacker,target,from,to,condition,contact,lights,mode){
+function hit(attacker,target,from,to,condition,contact,lights,mode,lit=false){
   if(target.submarine)return null;
   const {level,luck,nightGear}=attacker;
-  const avoid=evadeTerm(target.evasion??target.referenceEvasion??target.nightEvasion,target.luck,to,1,'night');
+  const avoid=evadeTerm(target.evasion??target.referenceEvasion??target.nightEvasion,target.luck,to,1,'night',lit);
   if(avoid===null||![level,luck,condition,nightGear?.accuracy,formation[from]].every(Number.isFinite))return null;
   const gear=target.pt?attacker.antiPT:null;
   const adjusted=nightTerm(level,luck,nightGear.accuracy,from,condition,contact,lights,mode,attacker.carrier,gear)+(nightGear.gunHit||0)+(attacker.battleship?attacker.accuracy?.fit||0:0);
   const term=gear?pt.hitTerm(adjusted,gear,'night'):adjusted;
   return (Math.min(96,Math.max(10,term-avoid))+1)/100;
 }
-module.exports={nightTerm,equipment,illuminate,ciBonus,activationRate,chooseMode,hit};
+module.exports={nightTerm,equipment,illuminate,selectTarget,ciBonus,activationRate,chooseMode,hit};
