@@ -7,6 +7,7 @@ const {retain,hiddenPage}=require('../components/retained_view');
 const {isUpdatePaused}=require('../update_work');
 const useCountdown=require('../components/countdown');
 const collapse=require('../components/collapse');
+const {detailCardClick}=require('../components/section_motion');
 const shipDetailsView=require('../components/ship_details');
 const statIcon=require('../components/stat_icon');
 const proficiency=require('../components/aircraft_proficiency');
@@ -148,7 +149,11 @@ module.exports=(React,{getStore,setQuestPageActive,getController,subscribe})=>{
             part(t('收益'),reading.bonusPercent!==null?`+${Number(reading.bonusPercent.toFixed(2))}%`:'—','income',reading.bonus?t('基础：+{base}%\n改修：+{improvement}%\n特大发组合：+{synergy}%',{base:Number((reading.bonus.baseRate*100).toFixed(2)),improvement:Number((reading.bonus.improvementRate*100).toFixed(2)),synergy:Number((reading.bonus.synergyRate*100).toFixed(2))}):t('装备资料待同步'))))),
         ...reading.warnings.map(text=>h('p',{key:text,className:'paa-fleet-warning'},t(text))),
         !current.exists?h('div',{className:'paa-fleet-empty'},t('舰队数据待同步')):!reading.ships.length?h('div',{className:'paa-fleet-empty'},t('空舰队')):
-          h('div',{className:'paa-wb-ships'},...reading.ships.map((ship,i)=>h('article',{key:ship.id,className:'paa-wb-ship','data-ship-id':ship.id},
+          h('div',{className:'paa-wb-ships'},...reading.ships.map((ship,i)=>h('article',{key:ship.id,className:'paa-wb-ship','data-ship-id':ship.id,
+            'data-expandable':!busy&&!ship.unknown,onClick:busy||ship.unknown?undefined:event=>{
+              const card=event.currentTarget;
+              if(detailCardClick(event,card))card.querySelector('.paa-fleet-portrait-toggle')?.click();
+            }},
             h('div',{className:'paa-fleet-ship-heading'},h('div',{className:'paa-wb-ship-head'},portrait(ship),h('div',{className:'paa-wb-identity'},h('strong',null,ship.name),h('small',null,`${i===0?t('旗舰'):t('第 {n} 位',{n:i+1})}${ship.unknown?' · '+t('资料待同步'):` · ${t(ship.type)} · Lv.${show(ship.level)}`}`)),
               !ship.unknown?h('div',{className:'paa-fleet-ship-actions'},health(ship),supply(ship)):null),
               !ship.unknown?h('div',{className:'paa-fleet-ship-state'},

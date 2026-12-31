@@ -3,6 +3,7 @@ require('../i18n/readability');
 const {t,registerCatalog}=require('../../shared/i18n');
 const localeCatalog=require('../i18n/expedition_practice');
 registerCatalog('ja',localeCatalog.ja);registerCatalog('zh-TW',localeCatalog.zhTW);registerCatalog('zh-CN',localeCatalog.zhCN);
+const {detailCardClick}=require('../components/section_motion');
 const E=require('./expedition_model');
 const {supportLabels}=require('../../domain/expeditions/support');
 const supportTypes={
@@ -100,17 +101,8 @@ module.exports=React=>{
     ready===false?[h('path',{key:'outline',d:'M8 2 15 14H1Z'}),h('path',{key:'mark',d:'M8 6v4m0 2v.1'})]:
       [h('circle',{key:'outline',cx:8,cy:8,r:6}),h('path',{key:'mark',d:ready?'m5 8 2 2 4-4':'M5 8h6'})]);
   const toggleOutcomeSpace=(event,disabled)=>{
-    if(disabled||event.defaultPrevented||event.button!==undefined&&event.button!==0)return;
-    const card=event.currentTarget,target=event.target?.nodeType===3?event.target.parentElement:event.target;
-    if(card.querySelector('.paa-exp-requirements[open]'))return;
-    if(!target||target.closest?.('summary, .paa-exp-requirements-content, .paa-exp-shortfalls'))return;
-    // A scrollbar belongs to the reading area, not the card's toggle target.
-    if(Number.isFinite(event.clientX)&&card.scrollHeight>card.clientHeight&&card.getBoundingClientRect){
-      const rect=card.getBoundingClientRect(),gutter=card.offsetWidth-card.clientWidth;
-      if(gutter>0){const rtl=card.ownerDocument?.defaultView?.getComputedStyle(card).direction==='rtl';
-        if(rtl?event.clientX<=rect.left+gutter:event.clientX>=rect.right-gutter)return;}
-    }
-    if(card.ownerDocument?.getSelection?.()?.isCollapsed===false)return;
+    const card=event.currentTarget;
+    if(disabled||!detailCardClick(event,card))return;
     card.querySelector('.paa-exp-requirements > summary')?.click();
   };
   function supportCard(target,goal,actual,hasShips,forecast){
@@ -193,7 +185,7 @@ module.exports=React=>{
           h('span',{className:'paa-exp-duration'},clockIcon(h),duration||'—')),
         combat&&combat.type!==0?h('div',{className:'paa-exp-engagement','data-type':combat.type??'unknown'},
           h('span',{className:'paa-exp-engagement-label'},combat.label),combat.repair?h('span',{className:'paa-exp-engagement-repair'},combat.repair):null):null),
-      h('section',{className:'paa-exp-outcome','aria-label':t('出航条件'),'data-ready':expedition?.eligible,tabIndex:0,
+      h('section',{className:'paa-exp-outcome','data-expandable':!disabled,'aria-label':t('出航条件'),'data-ready':expedition?.eligible,tabIndex:0,
         onClick:event=>toggleOutcomeSpace(event,disabled)},
         h('details',{key:mission?.missionId,name:'paa-expedition-detail',className:'paa-exp-requirements','aria-label':t('出航条件')},
           h('summary',null,t('出航条件'),expedition?.draftOnly?' · '+t('草稿估算'):null,h('span',{className:'paa-exp-ready','data-ready':displayReady},readyIcon(displayReady),h('span',null,ready)),disclosureCue(h)),

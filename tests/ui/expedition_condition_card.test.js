@@ -143,30 +143,30 @@ function fixture({disabled=false,unmet=false}={}){
   const dispatch=(target=root,options={})=>card.props.onClick({target,currentTarget:root,
     button:0,defaultPrevented:false,preventDefault(){assert.fail('Native summary activation must remain intact');},...options});
   const summary={closest:()=>summary,click(){forwards++;details.open=!details.open;dispatch(summary);}};
-  const content={closest:()=>content},shortfalls={closest:()=>shortfalls};
+  const content={closest:()=>null},shortfalls={closest:()=>null};
   return {tree,card,summary,content,shortfalls,dispatch,details,get forwards(){return forwards;},
     select(){selection={isCollapsed:false};},clearSelection(){selection={isCollapsed:true};}};
 }
 
-test('departure condition card whitespace opens only while folded',()=>{
+test('departure condition card whitespace toggles the native summary once in either direction',()=>{
   const f=fixture(),summary=find(f.card,node=>node.type==='summary');
   assert.equal(summary.props.onClick,undefined);assert.equal(summary.props.onKeyDown,undefined);
   f.dispatch();assert.equal(f.forwards,1);assert.equal(f.details.open,true);
-  f.dispatch();assert.equal(f.forwards,1);assert.equal(f.details.open,true);
-  f.summary.click();assert.equal(f.forwards,2);assert.equal(f.details.open,false);
+  f.dispatch();assert.equal(f.forwards,2);assert.equal(f.details.open,false);
   f.dispatch(f.summary);assert.equal(f.forwards,2);
   assert.equal(find(f.card,node=>node.type==='details').props.open,undefined,'Native details keeps its own open state');
 });
 
-test('condition bodies and visible unmet details are reading regions and never toggle the card',()=>{
+test('condition bodies and visible shortfalls forward clicks while selected text stays readable',()=>{
   for(const unmet of [false,true]){
     const f=fixture({unmet});
     assert(find(f.card,node=>node.props.className==='paa-exp-requirements-content'));
     assert.equal(!!find(f.card,node=>node.props.className==='paa-exp-shortfalls'),unmet);
     f.details.open=true;
-    f.dispatch(f.content);f.dispatch({nodeType:3,parentElement:f.content});
-    f.dispatch(f.shortfalls);f.dispatch({nodeType:3,parentElement:f.shortfalls});
-    assert.equal(f.details.open,true);assert.equal(f.forwards,0);
+    f.select();f.dispatch(f.content);assert.equal(f.forwards,0);
+    f.clearSelection();f.dispatch({nodeType:3,parentElement:f.content});
+    assert.equal(f.details.open,false);assert.equal(f.forwards,1);
+    if(unmet){f.dispatch(f.shortfalls);assert.equal(f.details.open,true);assert.equal(f.forwards,2);}
   }
 });
 
@@ -181,12 +181,12 @@ test('disabled, selected-text, cancelled and non-primary clicks do not activate 
 test('the condition card can be focused for scrolling and scrollbar clicks do not collapse it',()=>{
   const f=fixture();assert.equal(f.card.props.tabIndex,0);
   const root={ownerDocument:{getSelection:()=>({isCollapsed:true}),defaultView:{getComputedStyle:()=>({direction:'ltr'})}},
-    offsetWidth:300,clientWidth:284,scrollHeight:500,clientHeight:150,getBoundingClientRect:()=>({left:10,right:310}),
+    closest:()=>null,matches:s=>s.includes('.paa-exp-outcome'),clientLeft:1,clientWidth:284,clientTop:1,clientHeight:150,getBoundingClientRect:()=>({left:10,right:310,top:0}),
     querySelector:selector=>selector==='.paa-exp-requirements[open]'?(f.details.open?f.details:null):f.summary};
-  f.details.open=true;f.card.props.onClick({target:{closest:()=>null},currentTarget:root,button:0,clientX:305});
+  f.details.open=true;f.card.props.onClick({target:root,currentTarget:root,button:0,clientX:305});
   assert.equal(f.details.open,true);assert.equal(f.forwards,0);
-  f.card.props.onClick({target:{closest:()=>null},currentTarget:root,button:0,clientX:200});
-  assert.equal(f.details.open,true);assert.equal(f.forwards,0);
+  f.card.props.onClick({target:root,currentTarget:root,button:0,clientX:200});
+  assert.equal(f.details.open,false);assert.equal(f.forwards,1);
 });
 
 test('income column headers show complementary integer probabilities without a separate probability row',()=>{

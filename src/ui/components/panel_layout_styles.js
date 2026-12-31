@@ -142,6 +142,11 @@ module.exports=`
   }
   .paa .paa-workbench .paa-wb-ships { flex:1 }
   .paa-current-status .paa-fleet-status-body { gap:6px }
+  /* Both columns already share the measured workspace height. An auto row
+     remeasures the ship and equipment grids on every forecast frame. */
+  .paa .paa-workbench[data-kind=normal]>.paa-wb-columns {
+    grid-template-rows:var(--paa-workspace-height,auto);
+  }
   .paa .paa-workbench[data-kind=normal] .paa-wb-columns>.paa-wb-right { min-block-size:0 }
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-ships {
@@ -204,7 +209,8 @@ module.exports=`
 .paa-forecast-preview:not([data-summary]) .paa-balance-ship-risks { order:1 }
 .paa-forecast-preview[data-summary] .paa-balance-summary,
 .paa-forecast-preview[data-partial] .paa-balance-summary>.paa-balance-summary-head,
-.paa-forecast-preview[data-partial] .paa-balance-summary-row[data-visible],
+.paa-forecast-preview[data-partial] :is(.paa-balance-summary-row,.paa-balance-ship-row)[data-visible],
+.paa-forecast-preview[data-partial] .paa-balance-ship-risks:has(>.paa-balance-ship-row[data-visible])>.paa-balance-summary-head,
 .paa-forecast-preview[data-nodes] :is(.paa-balance-node-head,table) { visibility:visible }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:not([data-quest-focus=true]) .paa-quest-selected-compact {
   max-height:min(120px,15vh);
@@ -466,8 +472,7 @@ module.exports=`
 .paa .paa-workbench .paa-wb-ship:has(.paa-fleet-portrait-toggle[aria-expanded=true]) .paa-wb-gear-unopened {
   display:flex;justify-content:center;flex:0 0 28px;width:28px;height:28px;padding:3px;
 }
-/* Only the two toggled cards use measured boxes during the transition. */
-@property --paa-ship-gear-text { syntax:"<number>";inherits:true;initial-value:1 }
+/* Only the toggled card uses measured boxes during the transition. */
 .paa .paa-wb-ship[data-attribute-motion] .paa-fleet-ship-heading .paa-collapse { transition:none }
 .paa .paa-wb-ship[data-attribute-motion=playing] .paa-fleet-ship-heading .paa-collapse {
   grid-template-rows:1fr;margin-top:0;visibility:visible;
@@ -477,10 +482,9 @@ module.exports=`
 }
 .paa .paa-wb-ship[data-attribute-motion=playing]>.paa-wb-gears { position:relative }
 .paa .paa-workbench[data-kind] .paa-wb-ships>.paa-wb-ship[data-attribute-motion=playing]>.paa-wb-gears>.paa-wb-gear {
-  position:absolute;min-width:0;min-height:0;justify-content:flex-start;
+  position:absolute;top:0;left:0;min-width:0;min-height:0;justify-content:flex-start;
 }
 .paa .paa-wb-ship[data-attribute-motion=playing] .paa-wb-slot-label { position:absolute;left:4px }
-.paa .paa-wb-ship[data-attribute-motion=playing] :is(.paa-wb-slot-label,.paa-wb-gear-name,.paa-wb-aircraft-count) { opacity:var(--paa-ship-gear-text) }
 .paa .paa-wb-ships>.paa-wb-empty { min-width:0 }
 @container paa-cards (max-width:575px) {
   .paa .paa-wb-ships .paa-wb-ship-head {
@@ -736,6 +740,8 @@ module.exports=`
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-balance-toggle[aria-expanded=true]) .paa-wb-route-status>.paa-wb-arrival { padding-block:0 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-threat>.paa-wb-section-head:has(.paa-balance-toggle[aria-expanded=true]) {
+  /* The scrollport starts at its final height. Keep the divider from squeezing the header during the reveal. */
+  flex-shrink:0;
   padding-bottom:var(--paa-detail-divider-gap);border-bottom:1px solid var(--paa-line);margin-bottom:var(--paa-detail-divider-gap);
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) {
@@ -765,6 +771,31 @@ module.exports=`
   .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section,
   .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] > .paa-wb-calculation-region > .paa-wb-calculation-content,
   .paa .paa-workbench[data-kind=normal] .paa-wb-left[data-map-transition] .paa-wb-map-section .paa-map-scroll>svg:not(.zoomed) { transition:none }
+}
+/* The measured disclosure animation owns these transitions until it settles.
+   Keep the CSS path for schematic maps, airbases and reduced motion. */
+.paa-wb-left[data-detail-motion],
+.paa-wb-left[data-detail-motion] :is(.paa-wb-calculation-content,.paa-wb-map-section,.paa-map-legend,.paa-wb-progress-reveal),
+.paa-wb-left[data-detail-motion] .paa-wb-map-section .paa-map-real-scroll>svg {
+  transition:none!important;
+}
+.paa-wb-left[data-detail-motion] .paa-map-real-scroll { transform-origin:50% 0 }
+.paa-wb-left[data-detail-motion] :is(.paa-wb-route-status,.paa-wb-threat) { will-change:transform }
+.paa-wb-left[data-detail-motion] .paa-wb-route-rules-scroll { contain:layout paint }
+.paa-wb-left[data-detail-motion] .paa-wb-threat:has(.paa-balance-scroll[data-open=true]) { overflow:clip }
+/* Closing uses the visible rules height, even when the text is much longer. */
+.paa-wb-left[data-detail-motion=closing] .paa-wb-route-requirements[data-open=false] { transition:none!important }
+.paa-wb-left[data-detail-motion=closing] .paa-wb-route-status .paa-wb-route-rules-scroll { height:100%;max-height:none }
+.paa .paa-workbench[data-kind=normal] .paa-wb-left[data-detail-motion=closing]:not([data-quest-focus=true]) > .paa-wb-calculation-region { overflow:hidden }
+.paa-wb-left[data-detail-motion=closing] :is(.paa-wb-map-section,.paa-wb-route-status,.paa-wb-threat) {
+  contain:layout paint;overflow:clip;
+}
+.paa-wb-left[data-detail-motion=closing] .paa-wb-route-status { flex-shrink:0 }
+.paa-wb-left[data-detail-motion=closing] .paa-wb-calculation-content:has(.paa-forecast-preview) {
+  height:100%;
+}
+.paa-wb-left[data-detail-motion=closing] .paa-wb-threat:has(.paa-forecast-preview) {
+  flex:1 1 0;min-height:0;
 }
 .paa .paa-workbench[data-kind=normal] .paa-wb-left:has(.paa-wb-route-requirements[data-open=true]) > .paa-wb-calculation-region {
   display:flex;

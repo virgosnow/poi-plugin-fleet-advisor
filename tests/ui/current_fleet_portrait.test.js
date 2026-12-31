@@ -34,5 +34,12 @@ test('ship portraits toggle attributes independently without an extra text butto
   portrait(1).props.onClick(eventFor(1,[100,300,500,700]));render();
   assert.equal(portrait(1).props['aria-expanded'],false);assert.equal(portrait(2).props['aria-expanded'],true);
   assert.equal(portrait(3).props['aria-expanded'],true);
+  const card=()=>find(tree,n=>n.props['data-ship-id']===1);
+  const currentTarget={querySelector:s=>s==='.paa-fleet-portrait-toggle'?{click:()=>portrait(1).props.onClick(eventFor(1,[100]))}:null};
+  card().props.onClick({currentTarget,target:{closest:()=>null}});render();
+  assert.equal(portrait(1).props['aria-expanded'],true);
+  card().props.onClick({currentTarget,target:{closest:()=>portrait(1)}});render();
+  assert.equal(portrait(1).props['aria-expanded'],true,'native portrait click does not toggle twice');
   render({busy:true});assert.equal(portrait(1).props.disabled,true);
+  assert.equal(card().props.onClick,undefined);assert.equal(card().props['data-expandable'],false);
 });

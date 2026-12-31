@@ -1415,17 +1415,22 @@ test('battle comparison result appears beside its heading without hover details'
   const click=(target={},selection=null,extra={})=>({button:0,target,currentTarget:{ownerDocument:{getSelection:()=>selection},contains:()=>true},...extra});
   assert.equal(section().props['data-expandable'],true);
   section().props.onClick(click({closest:()=>null}));assert.equal(detail().props['aria-hidden'],false);
-  section().props.onClick(click({closest:selector=>selector.includes('.paa-threat-cards')?{}:null}));assert.equal(detail().props['aria-hidden'],false,'threat cards do not toggle the prediction details');
-  section().props.onClick(click({closest:()=>({})}));assert.equal(detail().props['aria-hidden'],false,'nested controls and details remain independently usable');
+  for(const area of ['.paa-threat-cards','.paa-collapse','.paa-balance-table-scroll']){
+    section().props.onClick(click({closest:s=>s.includes(area)?{}:null}));
+    assert.equal(detail().props['aria-hidden'],true,area+' closes the forecast');
+    section().props.onClick(click({closest:s=>s.includes('.paa-forecast-preview')?{}:null}));
+    assert.equal(detail().props['aria-hidden'],false,'preview reopens the forecast');
+  }
+  section().props.onClick(click({closest:()=>({})}));assert.equal(detail().props['aria-hidden'],false,'nested controls remain independently usable');
   section().props.onClick(click({closest:()=>null},{isCollapsed:false,anchorNode:{}}));assert.equal(detail().props['aria-hidden'],false,'selecting text does not toggle');
   section().props.onClick(click({closest:()=>null},null,{button:2}));assert.equal(detail().props['aria-hidden'],false,'secondary click does not toggle');
   section().props.onClick(click({closest:()=>null}));assert.equal(detail().props['aria-hidden'],true,'expanded card whitespace closes the forecast');
   section().props.onClick(click({closest:()=>null}));assert.equal(detail().props['aria-hidden'],false);
-  const scroll={getBoundingClientRect:()=>({left:10}),clientLeft:0,clientWidth:200};
+  const scroll={closest:()=>null,matches:s=>s.includes('.paa-balance-scroll'),getBoundingClientRect:()=>({left:10}),clientLeft:0,clientWidth:200};
   const bar={closest:selector=>selector==='.paa-balance-scroll'?scroll:selector==='.paa-combat-balance'?{}:null};
   section().props.onClick(click(bar,null,{clientX:100}));assert.equal(detail().props['aria-hidden'],true,'the comparison bar closes as well as opens');
   section().props.onClick(click(bar,null,{clientX:100}));assert.equal(detail().props['aria-hidden'],false);
-  section().props.onClick(click(bar,null,{clientX:211}));assert.equal(detail().props['aria-hidden'],false,'scrollbar stays usable');
+  section().props.onClick(click(scroll,null,{clientX:211}));assert.equal(detail().props['aria-hidden'],false,'scrollbar stays usable');
   h.find(section(),n=>n.props.className==='paa-balance-toggle').props.onClick();assert.equal(detail().props['aria-hidden'],true);
   h.set('report',{valid:false});
   const calculating=h.render(),region=h.find(calculating,n=>n.props['data-result-region']==='route');
@@ -4874,25 +4879,29 @@ test('task focus reflects route, validated forecast and expedition condition ton
   }
 });
 
-test('route card whitespace expands rules without toggling reading, selection or disabled controls',()=>{
+test('route card toggles on padding and rules but preserves links, selection and disabled controls',()=>{
   const h=harness(),slots=[W.entry(h.store,2)],settings={kind:'normal',fleet:1,area:'1-1',target:'boss',phase:'',missionId:1,revision:0};
   h.store.const.$ships[2].api_stype=4;h.set('area','1-1');h.set('slots',slots);h.set('mapRoute',W.mapOverview('1-1').options[0].key);
   h.set('report',W.inspect(h.service,h.store,slots,settings));
   const card=props=>h.find(h.render(props),node=>node.props.className==='paa-wb-route-status');
-  const click=(target={},selection=null,extra={})=>({button:0,target,currentTarget:{
-    ownerDocument:{getSelection:()=>selection},contains:()=>true,
-    querySelector:selector=>selector==='.paa-wb-arrival[aria-expanded]'?{click:h.find(card(),n=>n.props.className==='paa-wb-arrival').props.onClick}:null
+  const click=(target={},selection=null,extra={})=>({button:0,target:{closest:()=>null,...target},currentTarget:{
+    ownerDocument:{getSelection:()=>selection},contains:()=>true
   },...extra});
   assert.equal(card().props['data-expandable'],true);
   card().props.onClick(click());assert.equal(h.get('routeRulesOpen'),true,'card padding opens the requirements');
-  const protectedTarget={closest:()=>({})};
-  card().props.onClick(click(protectedTarget));assert.equal(h.get('routeRulesOpen'),true,'native header and details clicks are handled independently');
+  const rules={closest:s=>s.includes('.paa-wb-route-requirements')?{}:null};
+  card().props.onClick(click({nodeType:3,parentElement:rules}));assert.equal(h.get('routeRulesOpen'),false,'rule text closes the details');
+  card().props.onClick(click());assert.equal(h.get('routeRulesOpen'),true);
+  for(const control of ['a','button']){
+    card().props.onClick(click({closest:s=>s.split(',').includes(control)?{}:null}));
+    assert.equal(h.get('routeRulesOpen'),true,'source link and header do not toggle again');
+  }
   card().props.onClick(click({}, {isCollapsed:false,anchorNode:{}}));assert.equal(h.get('routeRulesOpen'),true,'copying text must not close the card');
   card().props.onClick(click({},null,{defaultPrevented:true}));assert.equal(h.get('routeRulesOpen'),true);
   card().props.onClick(click({},null,{button:2}));assert.equal(h.get('routeRulesOpen'),true);
-  const warnings={getBoundingClientRect:()=>({left:10}),clientLeft:2,clientWidth:200};
-  const warningText={closest:selector=>selector==='.paa-wb-route-warnings'?warnings:selector.includes('[role="region"]')?warnings:null};
-  card().props.onClick(click(warningText,null,{clientX:213}));assert.equal(h.get('routeRulesOpen'),true,'using the warning scrollbar must not toggle the card');
+  const warnings={matches:s=>s.includes('.paa-wb-route-warnings'),getBoundingClientRect:()=>({left:10}),clientLeft:2,clientWidth:200};
+  const warningText={closest:s=>s.includes('.paa-wb-route-warnings')?warnings:null};
+  card().props.onClick(click(warnings,null,{clientX:213}));assert.equal(h.get('routeRulesOpen'),true,'using the warning scrollbar must not toggle the card');
   card().props.onClick(click(warningText,{isCollapsed:false,anchorNode:{}},{clientX:80}));assert.equal(h.get('routeRulesOpen'),true,'selecting branch explanation text keeps the card open');
   card().props.onClick(click(warningText,null,{clientX:80}));assert.equal(h.get('routeRulesOpen'),false,'warning area can also close the card');
   card().props.onClick(click());assert.equal(h.get('routeRulesOpen'),true);

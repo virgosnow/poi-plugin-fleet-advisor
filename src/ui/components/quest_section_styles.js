@@ -2,6 +2,14 @@
 module.exports=`
 .paa .paa-quest-section{position:relative;margin:0;padding:14px 16px;border:1px solid var(--paa-line);border-radius:10px;background:var(--paa-card);min-width:0;cursor:pointer}
 .paa .paa-quest-section:has(>.paa-quest-disclosure[open]){cursor:default}
+/* Match toggleCardSpace when folded. Only the summary closes an open list. */
+.paa-workspace:not([aria-busy=true]) .paa-workbench:not([data-calculating=true])
+  .paa-quest-section[aria-busy=false]:hover:has(>.paa-quest-disclosure:not([open]),>.paa-quest-disclosure>summary:hover):not(:has(.paa-quest-clear-slot:hover,[data-quest-description]:hover)){
+  border-color:color-mix(in srgb,var(--paa-accent) 80%,var(--paa-line))
+}
+@media(prefers-reduced-motion:no-preference){
+  .paa .paa-quest-section{transition:border-color .12s ease-out}
+}
 .paa .paa-quest-disclosure{margin:0}
 .paa .paa-workbench .paa-wb-left .paa-quest-disclosure>summary{display:flex;align-items:center;gap:8px;min-height:28px;padding:0;list-style:none;font-size:14px;font-weight:600;line-height:22px;color:var(--paa-text)}
 /* Keep the 28px clear-button row independent of the expanded hit padding. */

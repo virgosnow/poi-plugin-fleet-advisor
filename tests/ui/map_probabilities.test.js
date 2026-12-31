@@ -150,6 +150,20 @@ test('both map and result transitions reproject existing labels and lay out once
   transition='';t.mock.timers.tick(200);assert.equal(layouts,before);
 });
 
+test('strike badges recover their final screen size when a layer finishes scaling without an SVG resize',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const {mapGeometryRef}=require('../../src/ui/maps/route_preview');
+  let moving=true,scale=2,transform;
+  const mark={parentNode:{getScreenCTM:()=>({a:scale,b:0})},
+    setAttribute:(key,value)=>{transform=value;},removeAttribute:()=>{transform=null;}};
+  const svg={isConnected:true,ownerDocument:{defaultView:{}},closest:()=>moving,
+    getScreenCTM:()=>({a:scale,b:0}),querySelectorAll:s=>s==='[data-strike-size]'?[mark]:[]};
+  const bind=mapGeometryRef(layout,true,false);bind(svg);
+  assert.equal(transform,'scale(3.25)');
+  scale=1;moving=false;t.mock.timers.tick(100);
+  assert.equal(transform,'scale(6.5)');bind(null);
+});
+
 test('enlarged-map cleanup removes imperative node scaling before React reuses the SVG',()=>{
   const render=require('../../src/ui/maps/route_preview'),{previewForMap}=require('../../src/domain/routes/sortie_profile');
   const profile=previewForMap('2-2');profile.edgeProbabilities=[{from:'G',to:'H',probability:.3}];

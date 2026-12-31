@@ -396,10 +396,17 @@ ${require('../components/ship_card_styles').subgrid}
 @media(prefers-reduced-motion:reduce){.paa-airbase-chevron,.paa-airbase-summary-collapse,.paa-airbase-disclosure .paa-airbase-heading{transition:none!important}}
 .paa-airbase-placeholder{position:relative;overflow:hidden;min-height:44px;border:1px solid var(--paa-line);border-radius:7px}.paa-airbase-skeleton{display:flex;align-items:center;gap:8px;padding:14px 12px;opacity:.55}.paa-airbase-skeleton>span{display:block;height:12px;width:42%;border-radius:4px;background:var(--paa-soft)}.paa-airbase-skeleton>span.paa-airbase-skeleton-title{width:24%;height:12px}.paa-airbase-veil{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:6px;background:color-mix(in srgb,var(--paa-card) 80%,transparent);color:var(--paa-muted);font-size:12px;font-weight:600}.paa-airbase-veil svg{display:block}
 .paa-workbench[data-kind=normal] .paa-wb-route-status{display:flex;flex-direction:column;gap:10px}
-.paa-workbench[data-kind=normal] .paa-wb-route-status[data-expandable=true]{cursor:pointer}
-.paa-workbench[data-kind=normal] .paa-wb-route-status[data-expandable=true]>.paa-wb-arrival-note{cursor:pointer}
-.paa-workbench[data-kind=normal] .paa-wb-route-status[data-expandable=true]>button.paa-wb-arrival *,.paa-workbench[data-kind=normal] .paa-wb-route-status[data-expandable=true]>button.paa-wb-arrival::after{cursor:inherit}
-.paa-workbench[data-kind=normal] .paa-wb-route-status .paa-wb-route-requirements{cursor:auto}
+/* poi sets a default cursor directly on spans, images and links. */
+.paa .paa-workbench :is(.paa-wb-route-status,.paa-wb-threat,.paa-exp-outcome,.paa-wb-ship,.paa-practice-enemy-detail)[data-expandable=true],
+.paa .paa-workbench :is(.paa-wb-route-status,.paa-wb-threat,.paa-exp-outcome,.paa-wb-ship,.paa-practice-enemy-detail)[data-expandable=true] *{cursor:pointer}
+.paa .paa-workbench :is(.paa-wb-route-status,.paa-wb-threat,.paa-exp-outcome,.paa-wb-ship,.paa-practice-enemy-detail)[data-expandable=true]:hover {
+  border-color:color-mix(in srgb,var(--paa-accent) 80%,var(--paa-line));
+}
+@media (prefers-reduced-motion:no-preference) {
+  .paa .paa-workbench :is(.paa-wb-route-status,.paa-wb-threat,.paa-exp-outcome,.paa-wb-ship,.paa-practice-enemy-detail)[data-expandable=true] {
+    transition:border-color .12s ease-out;
+  }
+}
 .paa-workbench[data-kind=normal] .paa-wb-route-status>.paa-wb-arrival{display:flex;flex-direction:row;align-items:center;flex-wrap:wrap;gap:6px 12px;width:100%;min-height:24px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:var(--paa-text);text-align:left}
 .paa-workbench[data-kind=normal] .paa-wb-route-status>button.paa-wb-arrival{display:flex;flex-wrap:wrap}.paa-workbench[data-kind=normal] .paa-wb-arrival>span{flex:1 1 135px;min-width:0}.paa-workbench[data-kind=normal] .paa-wb-arrival>strong{flex:0 1 auto;min-width:0}
 .paa-workbench[data-kind=normal] button.paa-wb-arrival::after{content:'';flex:none;width:6px;height:6px;margin-right:2px;border:solid var(--paa-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
@@ -462,12 +469,6 @@ ${rating}:is([data-tier=压倒性劣势],[data-tone=bad]){color:var(--paa-rating
 .paa .paa-wb-threat .paa-balance-toggle{display:grid;grid-template-columns:minmax(0,1fr) auto 6px;align-items:center;gap:12px;width:100%;min-height:24px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:var(--paa-text);text-align:left;cursor:pointer}
 .paa .paa-wb-threat .paa-balance-title{color:var(--paa-text)}
 .paa .paa-wb-threat .paa-balance-tier{gap:6px}
-.paa-workbench[data-kind=normal] .paa-wb-threat[data-expandable=true]{cursor:pointer}
-.paa-workbench[data-kind=normal] .paa-wb-threat .paa-balance-scroll[data-open=true]{cursor:auto}
-.paa-workbench[data-kind=normal] .paa-wb-threat[data-expandable=true] .paa-combat-balance,.paa-workbench[data-kind=normal] .paa-wb-threat[data-expandable=true] .paa-combat-balance *{cursor:pointer}
-.paa-workbench[data-kind=normal] .paa-wb-threat[data-expandable=true] .paa-balance-toggle *{cursor:inherit}
-.paa-workbench[data-kind=normal] .paa-wb-threat .paa-collapse{cursor:auto}
-.paa-workbench[data-kind=normal] .paa-wb-threat .paa-threat-cards{cursor:default}
 .paa .paa-wb-threat .paa-balance-toggle::after{content:'';flex:none;width:6px;height:6px;margin:0 2px 0 0;border:solid var(--paa-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .26s cubic-bezier(.2,.65,.3,1)}
 .paa .paa-wb-threat .paa-balance-toggle[aria-expanded=true]::after{transform:rotate(225deg)}
 .paa-balance-details{--paa-result-inset:calc(1px + var(--paa-forecast-card-padding,8px));--paa-result-gap:6px;padding-top:12px;font-size:13px;line-height:19px;font-variant-numeric:tabular-nums;max-width:100%;overflow-x:auto}

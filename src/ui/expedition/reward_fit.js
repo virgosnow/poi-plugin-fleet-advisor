@@ -220,12 +220,13 @@ function listen(node){
     if(toggled){
       if(timer!==null){win.clearTimeout(timer);timer=null;}
       const income=select().income;
-      if(toggled.target.open&&income?.querySelector('.paa-exp-income-table')){
-        update();
-      }else{
+      if(!toggled.target.open){
         resetReward(income);select().content?.removeAttribute('data-exp-condition-compact');
         toggled.target.style?.removeProperty('--paa-exp-target-height');
       }
+      // Resolve the closed reward layout before motion too. Waiting for
+      // the resize debounce would change font sizes after the cards settle.
+      if(income?.querySelector('.paa-exp-income-table')&&!node.hasAttribute('data-quest-focus'))update();
       notBefore=Date.now()+430;
     }
     schedule();

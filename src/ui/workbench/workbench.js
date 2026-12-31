@@ -137,7 +137,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
   const ExecutionCard=require('../components/execution_card')(React,{subscribe,getStore});
   const QuestSection=require('../components/quest_section')(React,{getController,subscribe});
   const questFocus=require('../components/quest_focus'),useQuestFocus=questFocus.createQuestFocus(React);
-  const {createSectionMotion,forecastCardClick}=require('../components/section_motion');
+  const {createSectionMotion,detailCardClick}=require('../components/section_motion');
   const useSectionMotion=createSectionMotion(React);
   const useExpeditionRewardFit=require('../expedition/reward_fit').createRewardFit(React);
   const useMapFit=require('../components/map_fit')(React);
@@ -1941,15 +1941,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
               h('div',{className:'paa-wb-progress-list','aria-label':t('海域攻略进度'),'data-has-current':gauge?.isCurrent},
                 ...[baseStrips,gauge&&renderGauge(h,gauge),fishingHistory].filter(Boolean))):null),
             stableResult('route',h('div',{className:'paa-wb-route-status','data-expandable':hasRouteDetails&&!disabled,onClick:event=>{
-              if(disabled||!hasRouteDetails||event.defaultPrevented||event.button>0)return;
-              const target=event.target?.nodeType===3?event.target.parentElement:event.target;
-              if(target.closest?.('.paa-wb-arrival,.paa-wb-route-requirements,a,button,input,select,textarea,summary,[role="button"]'))return;
-              const warnings=target.closest?.('.paa-wb-route-warnings');
-              if(warnings&&event.clientX>=warnings.getBoundingClientRect().left+warnings.clientLeft+warnings.clientWidth)return;
-              const selection=event.currentTarget.ownerDocument?.getSelection();
-              if(selection&&!selection.isCollapsed&&event.currentTarget.contains(selection.anchorNode))return;
-              // Use the header's click so the map captures its starting geometry before the route opens.
-              event.currentTarget.querySelector('.paa-wb-arrival[aria-expanded]')?.click();
+              if(!disabled&&hasRouteDetails&&detailCardClick(event,event.currentTarget))toggleRouteRules();
             }},
               h(hasRouteDetails?'button':'div',{className:'paa-wb-arrival','data-tone':arrival.tone,
                 ...(hasRouteDetails?{type:'button',disabled,'aria-expanded':routeRulesOpen,'aria-controls':`${kind}-route-requirements`,onClick:toggleRouteRules}:{role:'status'})},
@@ -1986,8 +1978,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
                       ({matched:'✓',estimated:'≈',pending:'?',tentative:'?'})[r.state]||'',r.offRoute?' ×':'')),
                   conditionView(r.conditionTree,r.active,String(i+1))))))))):null),
             h('div',{className:'paa-wb-threat','aria-live':'polite','data-expandable':!!combatTier&&!disabled,onClick:event=>{
-              if(disabled||!combatTier||!forecastCardClick(event,event.currentTarget,showCombatDetails))return;
-              toggleCombatDetails();
+              if(!disabled&&combatTier&&detailCardClick(event,event.currentTarget))toggleCombatDetails();
             }},h('div',{className:'paa-wb-section-head'},
                 combatTier?h('button',{type:'button',className:'paa-balance-toggle',disabled,
                   'aria-expanded':combatDetailsOpen,'aria-controls':`${kind}-combat-forecast`,

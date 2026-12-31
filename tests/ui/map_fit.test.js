@@ -61,13 +61,16 @@ test('before simulation no threat heading uses spare height, even while the map 
 test('the compact forecast fits key rows, then ship risks, then node results, never threats',()=>{
   const h=harness(),flags=new Set(),shown=new Set();
   const footer=h.left.getBoundingClientRect().bottom-9-52-12-9;
-  let height=129,wrapped=0,tableWidth=320;
+  let height=129,wrapped=0,tableWidth=320,writing=false;
   const top=()=>footer-height;
   const rect=bottom=>({top:top(),height:bottom-top(),bottom,right:370});
   const block=height=>({getBoundingClientRect:()=>rect(top()+height+2*h.headingSpace())});
-  const rows=[45,64,83,102].map((end,index)=>({
-    getBoundingClientRect:()=>block(end+(index?wrapped:0)).getBoundingClientRect(),
-    toggleAttribute(name,on){assert.equal(name,'data-visible');if(on)shown.add(index);else shown.delete(index);}
+  const rows=[45,64,83,102,138,158,178,198,218,238].map((end,index)=>({
+    getBoundingClientRect(){
+      assert(!writing,'measure the preview before writing any visibility flags');
+      return block(end+(index?wrapped:0)).getBoundingClientRect();
+    },
+    toggleAttribute(name,on){writing=true;assert.equal(name,'data-visible');if(on)shown.add(index);else shown.delete(index);}
   }));
   const preview={getBoundingClientRect:()=>rect(Math.max(footer,top())),
     querySelector:selector=>{
@@ -76,16 +79,19 @@ test('the compact forecast fits key rows, then ship risks, then node results, ne
       if(selector==='table')return {getBoundingClientRect:()=>({...rect(top()+350+wrapped+4*h.headingSpace()),right:tableWidth})};
       return selector.endsWith('summary-head')?block(26):null;
     },
-    querySelectorAll:selector=>selector==='.paa-balance-summary-row'?rows:[],
-    toggleAttribute(name,on){if(on)flags.add(name);else flags.delete(name);}};
+    querySelectorAll:selector=>selector==='.paa-balance-summary-row'?rows.slice(0,4):
+      selector==='.paa-balance-summary-row,.paa-balance-ship-row'?rows:[],
+    toggleAttribute(name,on){writing=true;if(on)flags.add(name);else flags.delete(name);}};
   const find=h.left.querySelector;h.left.querySelector=s=>s==='.paa-forecast-preview'?preview:find(s);
   h.flush();
   for(const [space,wrap,count,gap,width=320] of [[129,0,4,6],[800,0,4,6],[350,0,4,0],[349,0,4,6],
-    [800,0,4,6,480],[238,0,4,0],[237,0,4,6],[102,0,4,0],[101,0,3,6],
+    [800,0,4,6,480],[238,0,4,0],[237,0,9,6],[218,0,9,0],[198,0,8,0],[178,0,7,0],
+    [158,0,6,0],[157.9,0,5,6],[138,0,5,0],[137.9,0,4,6],[177,17,6,1],[102,0,4,0],[101,0,3,6],
     [80,17,1,6],[81,17,2,0],[44,0,0,0],[45,0,1,0],[104,0,4,1],[65,0,2,0]]){
     height=space;wrapped=wrap;tableWidth=width;
     const full=space>=238+wrap,nodes=space>=350+wrap&&width<=370;
     for(let i=0;i<3;i++){
+      writing=false;
       h.resize();assert.equal(h.height(),261-102-wrap,'only the key rows reserve height');assert.equal(h.headingSpace(),gap,`spacing at ${space}`);
       assert.deepEqual([...flags],nodes?['data-summary','data-nodes']:full?['data-summary']:count?['data-partial']:[]);
       if(!full)assert.deepEqual([...shown],rows.slice(0,count).map((_,index)=>index));
@@ -96,6 +102,10 @@ test('the compact forecast fits key rows, then ship risks, then node results, ne
 
 test('opening the forecast lays out details and threats together without a second spacing pass',()=>{
   const styles=require('../../src/ui/shell/styles');
+  assert.match(styles,/\.paa-workbench\[data-kind=normal\]>\.paa-wb-columns\s*\{\s*grid-template-rows:var\(--paa-workspace-height,auto\)/,
+    'forecast motion should not size the shared grid row from the fleet cards');
+  assert.match(styles,/\.paa-wb-threat>\.paa-wb-section-head:has\(\.paa-balance-toggle\[aria-expanded=true\]\)\s*\{[^}]*flex-shrink:0;/,
+    'the expanded header must keep its full height while the scrollport is fixed');
   assert.match(styles,/\.paa-wb-threat > \.paa-balance-scroll > \.paa-collapse\s*\{\s*transition:none/);
   assert.match(styles,/\.paa-balance-scroll\[data-open=true\]\s*\{[^}]*--paa-forecast-heading-space:[^;]*var\(--paa-workspace-height,/);
   const h=harness(),find=h.left.querySelector;

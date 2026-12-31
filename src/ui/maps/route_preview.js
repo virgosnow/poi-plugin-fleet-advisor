@@ -133,11 +133,14 @@ const mapGeometryRef=(layout,compact,fixedNodes)=>{
         if(unit>0)mark.setAttribute('transform',`scale(${Math.max(1,6.5/unit)})`);
       }
       const transitioning=()=>!!svg.closest?.('.paa-wb-left:is([data-map-transition],[data-result-transition])');
-      if(transitioning()&&reprojectProbabilityLabels(svg)){
+      if(transitioning()){
+        if(!reprojectProbabilityLabels(svg))layoutProbabilityLabels(svg,layout,compact,fixedNodes);
         if(settleTimer!==null)clearTimeout(settleTimer);
         const settle=()=>{settleTimer=null;if(!svg.isConnected)return;
           if(transitioning()){settleTimer=setTimeout(settle,100);return;}
-          layoutProbabilityLabels(svg,layout,compact,fixedNodes);};
+          // A transformed chart layer finishes without another SVG resize.
+          // Recheck screen-sized badges as well as probability labels.
+          resize();};
         settleTimer=setTimeout(settle,100);
       }else layoutProbabilityLabels(svg,layout,compact,fixedNodes);
     };

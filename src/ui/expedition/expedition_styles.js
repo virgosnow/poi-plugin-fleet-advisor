@@ -98,11 +98,17 @@ module.exports=`
 :is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-exp-engagement[data-type="1"] .paa-exp-engagement-label{color:#e5b479}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-requirements{margin:0!important;padding:0;border:0}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-requirements>summary{padding:0;min-height:22px;font-weight:600;color:var(--paa-text)}
-.paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-outcome,
-.paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-requirements>summary,
-.paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-requirements>summary *,
-.paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-requirements>summary::after{cursor:pointer}
-.paa-workbench[data-kind=expedition] .paa-wb-left :is(.paa-exp-requirements-content,.paa-exp-shortfalls){cursor:auto}
+/* Only the measured card edges move during a disclosure. */
+.paa .paa-workbench[data-kind=expedition] [data-exp-motion] .paa-wb-calculation-content :is(.paa-exp-unlock,.paa-exp-chain-collapse,.paa-exp-time,.paa-exp-outcome,.paa-exp-requirements-content *,.paa-exp-income,.paa-exp-income *){transition:none!important}
+/* Keep the departing conditions visible inside the shrinking card without
+   contributing to the closed height measured by the reward fitter. */
+.paa .paa-workbench[data-kind=expedition] [data-exp-motion] .paa-exp-outcome{overflow:clip}
+.paa .paa-workbench[data-kind=expedition] [data-exp-motion] .paa-exp-requirements:not([open]){position:relative}
+.paa .paa-workbench[data-kind=expedition] [data-exp-motion] .paa-exp-requirements:not([open])::details-content{
+  position:absolute;inset:calc(100% + 8px) 0 auto;block-size:auto;content-visibility:visible;pointer-events:none;
+  animation:paa-exp-leave .22s ease-in both
+}
+@keyframes paa-exp-leave{to{opacity:0}}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-outcome:focus-visible{outline:2px solid var(--paa-accent);outline-offset:2px}
 .paa-workbench[data-kind=expedition] .paa-wb-left .paa-exp-ready{display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;margin-left:auto;min-width:0;font-size:18px;line-height:24px;font-weight:700;white-space:normal;text-align:right}
 .paa-exp-ready-icon{flex:none}

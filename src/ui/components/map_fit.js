@@ -21,22 +21,17 @@ function fitForecastPreview(node,preview,limit,current){
     free=room;visibleSides=paddingSides;
     return true;
   }
+  // Read the whole visible prefix before changing any visibility flags.
+  // Interleaving these writes with bounds reads forces a style pass per row.
   const full=fits(summary,sides);
-  preview.toggleAttribute('data-summary',full);
-  // Without the full summary the grid moves the ship list after the figures.
-  // Measure a prefix of whole rows, including any wrapped, localized labels.
-  let partial=false;
-  if(heading&&!full){
-    let visible=true;
-    for(const row of preview.querySelectorAll('.paa-balance-summary-row')){
-      visible=visible&&fits(row,sides);
-      row.toggleAttribute('data-visible',visible);
-      if(visible)partial=true;
-    }
-  }
-  preview.toggleAttribute('data-partial',partial);
+  const rows=heading&&!full?preview.querySelectorAll('.paa-balance-summary-row,.paa-balance-ship-row'):[];
+  let count=0;
+  while(count<rows.length&&fits(rows[count],sides))count++;
   const table=preview.querySelector('table');
   const nodes=(!heading||full)&&fits(table,sides+2);
+  preview.toggleAttribute('data-summary',full);
+  for(let i=0;i<rows.length;i++)rows[i].toggleAttribute('data-visible',i<count);
+  preview.toggleAttribute('data-partial',count>0);
   preview.toggleAttribute('data-nodes',nodes);
   fitHeadingSpace(node,free,visibleSides,current);
 }

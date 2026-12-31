@@ -26,7 +26,8 @@ module.exports=`
 .paa .paa-diagnostic-disclosure>summary{display:flex;align-items:center;gap:8px;list-style:none}
 .paa .paa-diagnostic-disclosure>summary::-webkit-details-marker{display:none}
 .paa .paa-diagnostic-disclosure>summary>.paa-disclosure-cue{margin-left:auto}
-.paa .paa-workbench[data-kind=expedition] .paa-exp-outcome{transition:min-height .42s cubic-bezier(.4,0,.2,1)}
-@supports(interpolate-size:allow-keywords){.paa .paa-workbench[data-kind=expedition] .paa-exp-requirements::details-content{transition:block-size .42s cubic-bezier(.4,0,.2,1),content-visibility .42s allow-discrete}}
-@media(prefers-reduced-motion:reduce){.paa .paa-disclosure-cue svg,.paa .paa-workbench[data-kind=expedition] .paa-exp-requirements::details-content{transition:none}}
+/* The measured outer card owns this motion. A native block-size transition
+   here would restart when the temporary closing styles are removed. */
+.paa .paa-workbench[data-kind=expedition] .paa-exp-requirements::details-content{transition:none}
+@media(prefers-reduced-motion:reduce){.paa .paa-disclosure-cue svg{transition:none}}
 `;
