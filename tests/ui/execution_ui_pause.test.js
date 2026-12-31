@@ -116,7 +116,7 @@ async function normalApplication(t,includeLandBase=true,area='6-5'){
     assert.equal(h.flushChecks(),1);assert.equal(h.flushChecks(),0);
   };
   const poll=()=>{h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()')).fn();h.render();};
-  return {h,store,slots,landBases,plane,button,forecast,air,worker,before,reading,start,apply,resume,poll,finish:ok=>finish(ok),get requests(){return requests;}};
+  return {h,service,store,slots,landBases,plane,button,forecast,air,worker,before,reading,start,apply,resume,poll,finish:ok=>finish(ok),get requests(){return requests;}};
 }
 
 for(const include of [true,false])test(`normal application keeps the completed forecast and route air table ${include?'with relocating bases':'without applying bases'}`,async t=>{
@@ -136,7 +136,66 @@ for(const include of [true,false])test(`normal application keeps the completed f
     assert.equal(a.air()['data-tooltip-content'],a.reading['data-tooltip-content']);
   }
   store.info.ships[1].api_nowhp=10;store.sortieReturnRevision=1;a.poll();
-  assert.match(a.forecast(),/一键补全后计算/);assert.equal(a.worker(),undefined);
+  assert.match(a.forecast(),/点击按当前阵容重算/);assert.equal(a.worker(),undefined);
+});
+
+test('a second morale change during a manual forecast discards the late result and permits another click',async t=>{
+  const a=await normalApplication(t,false,'1-1'),{h,store,service}=a;
+  const click=()=>{
+    find(h.tree,n=>n.props.className==='paa-forecast-recalculate').props.onClick();h.render();
+    const timer=a.worker();assert(timer);timer.active=false;return timer.fn();
+  };
+  let finish;
+  const assess=service.assessWorkbenchCombat;
+  service.assessWorkbenchCombat=()=>new Promise(resolve=>{finish=resolve;});
+  store.info.ships[1].api_cond=59;a.poll();
+  const pending=click();store.info.ships[1].api_cond=60;
+  finish(await assess());await pending;h.render();
+  assert.doesNotMatch(a.forecast(),/明显优势/);assert.match(a.forecast(),/点击按当前阵容重算/);
+  assert(!find(h.tree,n=>n.props.className==='paa-forecast-calculating'));
+  assert.equal(a.worker(),undefined);
+  service.assessWorkbenchCombat=assess;
+  await click();h.render();assert.match(a.forecast(),/明显优势/);
+});
+
+test('clicking an expired forecast checks the current draft and reruns only the selected route with its base targets',async t=>{
+  const a=await normalApplication(t,false),{h,store,service}=a;
+  const route=h.get('mapRoute'),slots=h.get('slots'),bases=h.get('landBaseDrafts'),before=structuredClone(slots);
+  const pending=a.start();a.apply();await a.resume(pending);
+  const inspect=t.mock.method(W,'inspect'),worker=t.mock.method(service,'assessWorkbenchCombat');
+  service.getCachedWorkbenchCombat=()=>assert.fail('explicit recalculation must not display the cached forecast');
+  store.info.ships[1].api_cond=59;a.poll();
+  assert.equal(inspect.mock.callCount(),0);assert.equal(a.worker(),undefined);
+  const overlay=()=>find(h.tree,n=>n.props.className==='paa-forecast-recalculate');
+  assert.equal(overlay().type,'button');
+  assert.equal(text(find(overlay(),n=>n.props.className==='paa-forecast-title')),'战况预测');
+  assert.equal(text(find(overlay(),n=>n.props.className==='paa-forecast-prompt')),'点击按当前阵容重算');
+  const backdrop=find(overlay(),n=>n.props.className==='paa-forecast-silhouette');
+  assert.equal(backdrop.props['aria-hidden'],true);assert.equal(text(backdrop),'');
+  assert.doesNotMatch(a.forecast(),/明显优势|%/);
+  assert(!find(h.tree,n=>n.props.className==='paa-balance-placeholder-text'));
+  overlay().props.onClick();h.render();
+  assert(!overlay());
+  const status=find(h.tree,n=>n.props.className==='paa-forecast-calculating');
+  assert.equal(status.props.role,'status');assert.equal(status.props.onClick,undefined);
+  const label=find(status,n=>n.props.className==='paa-wb-calculation-label');
+  assert.equal(text(label),'计算中…');
+  assert(find(label,n=>n.props.className==='paa-wb-calculation-spinner'));
+  assert(find(status,n=>n.props.className==='paa-forecast-silhouette'));
+  assert.doesNotMatch(a.forecast(),/点击按当前阵容重算|我方|敌方/);assert.equal(inspect.mock.callCount(),1);
+  assert.equal(h.get('slots'),slots);assert.deepEqual(slots,before);assert.equal(h.get('landBaseDrafts'),bases);
+  const task=a.worker();assert(task);task.active=false;await task.fn();h.render();
+  assert.equal(worker.mock.callCount(),1);const [input]=worker.mock.calls[0].arguments;
+  assert.equal(input.bypassCache,true);assert.equal(input.store.info.ships[1].api_cond,59);
+  assert.deepEqual(input.report.scheme,W.scheme(slots,1));assert.equal(input.option.key,route);
+  assert.deepEqual(input.landBases.map(b=>b.targets),a.landBases.map(b=>b.targets));
+  assert.match(a.forecast(),/明显优势/);assert.equal(a.worker(),undefined);
+  assert(!find(h.tree,n=>n.props.className==='paa-forecast-calculating'));
+  assert(!overlay());
+  find(h.tree,n=>n.props.className==='paa-balance-toggle').props.onClick();h.render();
+  assert.equal(a.worker(),undefined,'a fresh forecast only toggles details');
+  store.info.ships[1].api_nowhp--;a.poll();assert.match(a.forecast(),/点击按当前阵容重算/);
+  assert.equal(a.worker(),undefined);
 });
 
 for(const timing of ['before','after'])test(`unrelated port updates ${timing} application keep the selected forecast and route air`,async t=>{
@@ -198,7 +257,7 @@ for(const [reason,change] of Object.entries({
 }))test(`the verified prediction expires on the next poll when ${reason}`,async t=>{
   const a=await normalApplication(t,false,'1-1'),pending=a.start();a.apply();await a.resume(pending);
   assert.equal(a.forecast(),a.before);change(a);a.poll();
-  assert.match(a.forecast(),/一键补全后计算/);assert.equal(a.worker(),undefined);
+  assert.match(a.forecast(),/点击按当前阵容重算/);assert.equal(a.worker(),undefined);
   const menu=()=>find(a.h.tree,n=>n.type?.name==='RoutePicker').props;
   assert(!menu().options.find(o=>o.key===menu().value).combat?.balance);
 });
@@ -522,8 +581,13 @@ test('a changed draft after sortie refreshes its portrait and marks the old fore
   assert(h.get('report').valid);const before=inspect.mock.callCount();
   store.info.ships[1].api_nowhp=10;store={...store,sortieReturnRevision:1};
   const timer=h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));timer.fn();h.render();
-  assert.equal(inspect.mock.callCount(),before);assert.match(text(h.tree),/一键补全后计算/);
+  assert.equal(inspect.mock.callCount(),before);assert.match(text(h.tree),/点击按当前阵容重算/);
   assert(find(h.tree,n=>n.props.className==='paa-portrait-damage'&&n.children.includes('大破')));
+  const card=find(h.tree,n=>n.props.className==='paa-wb-threat');
+  assert.equal(card.props['data-stale'],true);
+  find(card,n=>n.props.className==='paa-forecast-recalculate').props.onClick();h.render();
+  assert.equal(inspect.mock.callCount(),before+1);
+  assert.doesNotMatch(text(h.tree),/点击按当前阵容重算/);
 });
 
 test('an account change is not mistaken for a sortie return',t=>{

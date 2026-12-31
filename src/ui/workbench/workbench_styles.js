@@ -426,6 +426,65 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-wb-arrival-icon{flex:none;width:14px;height:14px}
 .paa-workbench[data-kind=normal] .paa-wb-threat .paa-wb-section-head{min-height:24px;margin-bottom:9px}
 .paa-workbench[data-kind=normal] .paa-wb-threat h4{font-size:14px;font-weight:600;line-height:22px;color:var(--paa-text)}
+.paa-wb-threat[data-stale]{position:relative}
+.paa-wb-threat[data-stale]>.paa-balance-scroll{min-height:36px}
+.paa .paa-wb-threat :is(button.paa-forecast-recalculate,.paa-forecast-calculating){
+  position:absolute;inset:0;display:flex;flex-direction:column;container:forecast-retry / size;
+  width:100%;height:100%;min-height:0;padding:0;border:0;border-radius:9px;background:transparent;outline-offset:-3px;
+}
+.paa .paa-wb-threat button.paa-forecast-recalculate{cursor:pointer}
+.paa .paa-wb-threat button.paa-forecast-recalculate:disabled{cursor:default}
+.paa .paa-wb-threat .paa-forecast-calculating{cursor:progress}
+.paa :is(.paa-forecast-recalculate,.paa-forecast-calculating) *{pointer-events:none;cursor:inherit}
+.paa-forecast-action>.paa-wb-calculation-label{position:relative}
+.paa-forecast-title{margin:12px 14px 8px;font-size:14px;font-weight:600;line-height:22px;color:var(--paa-text);text-align:left}
+.paa-forecast-action{
+  position:relative;display:grid;place-items:center;flex:1;min-height:0;margin:0 14px 12px;
+  background:color-mix(in srgb,var(--paa-soft) 50%,var(--paa-bg));border-radius:6px;overflow:hidden;
+  color:color-mix(in srgb,var(--paa-accent) 92%,black);
+}
+/* Only draw the outlines of the balance and summary. Never reuse stale figures. */
+.paa-forecast-silhouette{
+  position:absolute;inset:12px;filter:blur(3px);opacity:.20;color:var(--paa-muted);
+  mask-image:radial-gradient(ellipse 116px 66px at center,transparent 36%,#000);
+}
+.paa-forecast-silhouette::before{
+  content:'';display:block;height:9px;border-radius:5px;
+  background:linear-gradient(90deg,#65b3d9, #65b3d9 42%, #d4757d 58%, #d4757d);
+}
+.paa-forecast-silhouette::after{
+  content:'';position:absolute;inset:28px 0 0;
+  background:linear-gradient(currentColor 8px,transparent 8px) left top / 29% 26px repeat-y,
+    linear-gradient(currentColor 8px,transparent 8px) left 26px / 44% 52px repeat-y,
+    linear-gradient(currentColor 8px,transparent 8px) right top / 17% 26px repeat-y;
+}
+.paa-forecast-prompt{position:relative;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;line-height:20px;text-wrap:balance}
+.paa-forecast-prompt svg{flex:none}
+.paa-forecast-recalculate:is(:hover,:focus-visible):not(:disabled) .paa-forecast-action{
+  background:color-mix(in srgb,var(--paa-soft) 82%,var(--paa-bg));
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--paa-accent) 30%,transparent);
+}
+@container forecast-retry (min-height:136px){
+  .paa-forecast-prompt{flex-direction:column;gap:10px}
+  .paa-forecast-prompt svg{width:26px;height:26px;stroke-width:1.8}
+}
+@container forecast-retry (max-height:135px){
+  .paa-forecast-action>.paa-wb-calculation-label{padding:2px 8px;gap:6px;font-size:12px;line-height:18px}
+  .paa-forecast-action .paa-wb-calculation-spinner{width:14px;height:14px}
+  .paa-forecast-silhouette{
+    inset:50% 8px auto;transform:translateY(-50%);opacity:.16;
+    mask-image:linear-gradient(90deg,#000,transparent 23% 77%,#000);
+  }
+  .paa-forecast-silhouette::after{display:none}
+}
+@container forecast-retry (max-width:220px){
+  .paa-forecast-prompt{font-size:12px;gap:4px;line-height:16px}
+  .paa-forecast-action{margin-inline:8px}
+}
+@container forecast-retry (max-height:82px){
+  .paa-forecast-title{display:none}
+  .paa-forecast-action{margin:4px 6px}
+}
 @container(max-width:780px){.paa-workbench[data-kind=normal] .paa-wb-left>.paa-wb-context-controls{padding:0 0 8px;border:0;border-radius:0;background:none}}
 
 

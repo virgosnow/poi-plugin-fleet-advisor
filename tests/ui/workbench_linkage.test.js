@@ -1246,7 +1246,7 @@ test('workbench discards an asynchronous forecast if a draft ship changes before
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(h.get('combatRevision'),1);
     const text=node=>typeof node==='string'?node:(node?.children||[]).map(text).join(' ');
-    assert.match(text(h.render()),/一键补全后计算/,'a forecast for the old hull must never be published');
+    assert.match(text(h.render()),/点击按当前阵容重算/,'a forecast for the old hull must never be published');
   }finally{cleanup?.();}
 });
 

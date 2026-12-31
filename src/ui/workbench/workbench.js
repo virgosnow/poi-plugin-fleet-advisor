@@ -50,6 +50,11 @@ require('../i18n/workbench_catalog');
 // A prepared raid-only route has formations but no comparative combat tier.
 const finalReading=value=>value?.samples>=FINAL&&(value.status==='estimated'||
   value.status==='unknown'&&value.reasonCode==='airRaidOnly');
+// Retain the chosen branches and support settings, never an old fleet or score.
+const forecastPolicy=option=>({
+  bossSupport:option.bossSupport,routeSupport:option.routeSupport,questRank:option.questRank,tpReference:option.tpReference,
+  ...(option.adaptivePlan?{adaptivePlan:option.adaptivePlan,nodes:option.nodes}:{})
+});
 function arrivalValue(arrival){
   return arrival.probabilityText?t('到达概率 {chance}',{chance:arrival.probabilityText}):t(arrival.value);
 }
@@ -317,7 +322,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     // Store references must stay outside serializable drafts (hot reload backs
     // drafts up on disk); an old or restored draft simply gets reassessed.
     const routeDraftCombatSnapshots=React.useRef(new WeakMap());
-    const expiredReport=React.useRef(null);
+    const expiredReport=React.useRef(null),forecastRefresh=React.useRef(null);
     const observed=React.useRef(null),view=React.useRef(null),page=React.useRef(null),resumePending=React.useRef(false),initialized=React.useRef(false),routeSelection=React.useRef(null),airbaseSnapshot=React.useRef(null),progressView=React.useRef(null),progressKey=React.useRef(null);
     React.useEffect(()=>setMapFormationIndex(0),[area,nodeId]);
     const restoring=React.useRef(updating),paused=busy||hidden;
@@ -421,6 +426,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       routeCombatRelease.current?.();routeCombatRelease.current=null;
       preparedRoutes.current.clear();setRouteCombatResults({});setBatchRouteChoices({});};
     const retireForecast=inspection=>{
+      const displayed=view.current?.value;
+      if(displayed?.report===inspection&&displayed.selectedRoute){
+        forecastRefresh.current={report:inspection,key:displayed.selectedRoute.key,context:displayed.contextKey,
+          policy:forecastPolicy(displayed.selectedRoute)};
+      }
       expiredReport.current=inspection;
       asyncCombat.current=null;appliedForecast.current=null;
     };
@@ -668,6 +678,12 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
             if(returned||applied.inputKey!==normalForecastKey(next,slots,{area,fleet,phase:effectivePhase,landBases:applied.bases})){
               observed.current=next;retireForecast(applied.report);setCombatRevision(value=>value+1);
             }else if(baseChanged&&displayed?.routeBases)applyingDraft.current={...applied,transferRefresh:true};
+          }
+          // A single-route refresh has no recommendation batch to watch it.
+          if(!applied&&displayed?.report===forecastRefresh.current?.report&&forecastRefresh.current?.requested&&
+            !resumePending.current&&!inSortie(next)&&displayed.combatInputKey!==normalForecastKey(next,displayed.slots,
+              {area,fleet,phase:displayed.effectivePhase,landBases:displayed.routeBases})){
+            observed.current=next;retireForecast(displayed.report);setCombatRevision(value=>value+1);
           }
           // A map-info sync changes global base flags even on maps without bases.
           // An unavailable draft still needs inspection when the inventory returns.
@@ -1367,6 +1383,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const retained=appliedForecast.current;
       if(retained&&(retained.report!==report||retained.routeKey!==mapRoute||retained.context!==conditionKey||
         retained.token!==operation.current||dirty||working||retained.sortie!==sortieRevision(store)))appliedForecast.current=null;
+      const refresh=forecastRefresh.current?.report===report&&forecastRefresh.current.key===mapRoute&&
+        forecastRefresh.current.context===conditionKey?forecastRefresh.current:null;
       const routeOptions=kind==='normal'?overview.options.map(o=>{
         const draft=routeDrafts[o.key];
         const result=batchRouteChoices[o.key]||choices.find(c=>c.key===o.key);
@@ -1383,7 +1401,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
         const differentDraft=candidate&&actual&&(!selected&&(!draft.prepared||draft.fleet!==fleet)||
           JSON.stringify(actual)!==JSON.stringify(candidate.scheme)||candidate.questPlan?.proposal&&
           JSON.stringify((selected?landBaseEntry:draft.landBaseEntry)?.bases||[])!==JSON.stringify(candidate.questPlan.proposal.bases||[]));
-        const saved=selected&&appliedForecast.current?.policy||(changedObjective||differentDraft?null:result);
+        const saved=selected&&(appliedForecast.current?.policy||refresh?.policy)||(changedObjective||differentDraft?null:result);
         const option={...saved,...o,...(saved?.adaptivePlan?{nodes:saved.nodes}:{}),
           ...(!changedObjective&&result?.tpReference?{tpReference:result.tpReference}:{}),
           combat:draftValid&&draft.combat?draft.combat:changedObjective||differentDraft?null:routeCombatResults[o.key],
@@ -1429,15 +1447,15 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       // Unresolved dispatch screening is not a display forecast. A changed
       // displayed fleet waits for explicit recalculation, even during a sortie.
       const expired=expiredReport.current===report;
-      const preparedFinal=applied?.combat||(reusableCombat?.samples<FINAL?null:reusableCombat)||
-        (!dirty&&!preselecting&&!working&&report.valid&&currentDraftCombat);
+      const preparedFinal=applied?.combat||(!refresh?.requested&&((reusableCombat?.samples<FINAL?null:reusableCombat)||
+        (!dirty&&!preselecting&&!working&&report.valid&&currentDraftCombat)));
       if(preparedFinal&&!applied?.combat&&asyncAvailable)asyncCombat.current={report,key:combatKey,value:preparedFinal};
       const asyncValue=!dirty&&!preselecting&&!working&&asyncCombat.current?.report===report&&
         asyncCombat.current?.key===combatKey?asyncCombat.current.value:null;
       // A recreated inspection is still the same battle when its relevant
       // content is unchanged. Reuse the service's completed result before
       // showing a pending state or starting another background worker.
-      const cachedCombat=kind==='normal'&&selectedRoute&&!expired&&!dirty&&!preselecting&&!working&&report.valid&&!preparedFinal&&!asyncValue?
+      const cachedCombat=kind==='normal'&&selectedRoute&&!refresh?.requested&&!expired&&!dirty&&!preselecting&&!working&&report.valid&&!preparedFinal&&!asyncValue?
         getController()?.getCachedWorkbenchCombat?.({store,report,option:selectedRoute,landBases:routeBases}):null;
       const requestCombat=kind==='normal'&&asyncAvailable&&!expired&&!paused&&!working&&!dirty&&!preselecting&&report.valid&&
         selectedRoute&&(!combatDeferredPhase||combatDeferredPhase!==effectivePhase)&&!preparedFinal&&!asyncValue&&!cachedCombat;
@@ -1485,7 +1503,8 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       }
       const plannedBases=W.landBasesForApplication(routeBases,airbaseEditor.observedDraft(store,area));
       const changeSummary=rows.length&&!dirty&&report.valid?W.changeSummary(store,slots,fleet,includeLandBase&&plannedBases.length?{landBase:{bases:plannedBases}}:undefined):'';
-      return {report,slots,contextKey:conditionKey,effectivePhase,changeSummary,rows,rowById,expeditionStatus,expeditionInput:kind==='expedition'?report.expeditionInput:null,mission,map,expedition,supportForecast,rate,income,dirty,overview,mapProfile,speedReading,speedRequirement,mechanisms,combat,combatKey,combatInputKey,requestCombat,currentDraftCombat,threat,targetThreat,targetNonCombat,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,recon,routeSearchFailed,reasons,checks,summary};
+      return {report,slots,contextKey:conditionKey,effectivePhase,changeSummary,rows,rowById,expeditionStatus,expeditionInput:kind==='expedition'?report.expeditionInput:null,mission,map,expedition,supportForecast,rate,income,dirty,overview,mapProfile,speedReading,speedRequirement,mechanisms,combat,combatKey,combatInputKey,requestCombat,
+        refreshingCombat:!!(requestCombat&&refresh?.requested),currentDraftCombat,threat,targetThreat,targetNonCombat,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,recon,routeSearchFailed,reasons,checks,summary};
     },{revalidateOnResume:busy});
     const {changeSummary,mission,map,dirty,overview,mapProfile,speedReading,speedRequirement,combat:assessedCombat,currentDraftCombat,threat,targetThreat,targetNonCombat,routeOptions,selectedRoute,verifiedPaths,routeBases,arrival,routeIssue,routeRequirements,recon,routeSearchFailed,reasons,checks,summary}=data||{dirty:false,routeOptions:[]};
     if(kind==='normal'&&!paused&&data){
@@ -1542,7 +1561,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       const cancel=deferUiWork(getController,350,async()=>{
         if(!isCurrent()){publish({status:'awaitingCompletion'});return;}
         const service=getController();
-        try{publish(await service.assessWorkbenchCombat({store,report,option:selectedRoute,landBases:routeBases,...finalForecast},isCurrent));}
+        const refresh=forecastRefresh.current;
+        const bypassCache=refresh?.requested&&refresh.report===report&&refresh.key===mapRoute&&refresh.context===conditionKey;
+        try{publish(await service.assessWorkbenchCombat({store,report,option:selectedRoute,landBases:routeBases,...finalForecast,bypassCache},isCurrent));}
         catch(_){publish({status:'unknown',reasons:['战力资料暂无法计算']});}
       });
       return()=>{active=false;cancel?.();};
@@ -1883,6 +1904,22 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       !conditionsChanged&&expiredReport.current!==report&&finalReading(combat)?
       mapLocalization.nodeOrders(combat,verifiedPaths):null;
     const combatTier=renderCombatBalance.renderTier(h,combat);
+    const canRecalculate=kind==='normal'&&combat?.status==='awaitingCompletion'&&!!selectedRoute&&
+      report.valid&&!dirty&&!preselecting&&rows.length>0&&(!combatDeferredPhase||combatDeferredPhase!==effectivePhase);
+    const recalculating=data?.refreshingCombat&&combat?.status==='pending'&&!resultsPending;
+    const showForecastAction=canRecalculate||recalculating;
+    const calculationLabel=()=>h('span',{className:'paa-wb-calculation-label'},
+      h('span',{className:'paa-wb-calculation-spinner','aria-hidden':true}),t('计算中…'));
+    const recalculateCombat=()=>{
+      if(!canRecalculate||disabled||paused||resumePending.current||isUpdatePaused(getController()))return;
+      const current=getStore(),next=W.inspect(getController(),current,slots,settings);
+      observed.current=current;
+      asyncCombat.current=null;appliedForecast.current=null;
+      forecastRefresh.current={report:next,key:mapRoute,context:conditionKey,policy:forecastPolicy(selectedRoute),requested:true};
+      setReport(next);
+      if(!next.valid){setError(next.error||'编成需要调整');return;}
+      setRouteRulesOpen(false);setCombatDetailsOpen(true);
+    };
     const bossStage=kind==='normal'&&area==='5-6'&&effectivePhase==='gauge3'&&target==='boss'&&
       (report?.route?.encounterStage||mapProfile?.encounterStage);
     const forecastTitle=['before','final','after'].includes(bossStage)?
@@ -1977,21 +2014,31 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
                     h('span',{'aria-label':[t(({matched:'当前命中',estimated:'按配装估算命中',pending:'条件待确认',tentative:'条件待确认'})[r.state]||''),r.offRoute?t('readability.routeOff'):''].filter(Boolean).join(' · ')},
                       ({matched:'✓',estimated:'≈',pending:'?',tentative:'?'})[r.state]||'',r.offRoute?' ×':'')),
                   conditionView(r.conditionTree,r.active,String(i+1))))))))):null),
-            h('div',{className:'paa-wb-threat','aria-live':'polite','data-expandable':!!combatTier&&!disabled,onClick:event=>{
+            h('div',{className:'paa-wb-threat','aria-live':'polite','data-stale':showForecastAction||undefined,'data-expandable':!!combatTier&&!disabled,onClick:event=>{
               if(!disabled&&combatTier&&detailCardClick(event,event.currentTarget))toggleCombatDetails();
             }},h('div',{className:'paa-wb-section-head'},
                 combatTier?h('button',{type:'button',className:'paa-balance-toggle',disabled,
                   'aria-expanded':combatDetailsOpen,'aria-controls':`${kind}-combat-forecast`,
                   onClick:toggleCombatDetails},h('span',{className:'paa-balance-title'},forecastTitle),combatTier,disclosureCue(h)):
-                  h('h4',null,t('战况预测'))),
+                  !showForecastAction?h('h4',null,t('战况预测')):null,
+                showForecastAction?h(recalculating?'div':'button',recalculating?{className:'paa-forecast-calculating',role:'status'}:
+                  {type:'button',className:'paa-forecast-recalculate',disabled,onClick:recalculateCombat,
+                    'aria-label':forecastTitle+' · '+t('点击按当前阵容重算')},
+                  h('span',{className:'paa-forecast-title'},forecastTitle),
+                  h('span',{className:'paa-forecast-action'},
+                    h('span',{className:'paa-forecast-silhouette','aria-hidden':true}),
+                    recalculating?calculationLabel():h('span',{className:'paa-forecast-prompt'},
+                      h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:2,
+                        strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
+                        h('path',{d:'M21 10a9 9 0 1 0-2 8M21 4v6h-6'})),
+                      t('点击按当前阵容重算')))):null),
               h('div',{id:`${kind}-combat-forecast`,className:'paa-balance-scroll','data-open':showCombatDetails||undefined,
                 ...(showCombatDetails?{role:'region',tabIndex:0,'aria-label':t('战况预测')}: {})},
-                renderCombatBalance(h,combat,{compactUnselected:true}),
+                !showForecastAction?renderCombatBalance(h,combat,{compactUnselected:true}):null,
                 collapse(h,{id:`${kind}-combat-details`,open:showCombatDetails},showCombatDetails?renderCombatBalance.renderDetails(h,combat,showTaskA,forecastOptions):null),
                 threatCards),
               previewCombatDetails?h('div',{className:'paa-forecast-preview'},renderCombatBalance.renderDetails(h,combat,showTaskA,forecastOptions)):null))),
-          resultsPending?h('div',{ref:sharedVeil,className:'paa-wb-calculating paa-wb-shared-calculation',role:'status'},
-            h('span',{className:'paa-wb-calculation-label'},h('span',{className:'paa-wb-calculation-spinner','aria-hidden':true}),t('计算中…'))):null,
+          resultsPending?h('div',{ref:sharedVeil,className:'paa-wb-calculating paa-wb-shared-calculation',role:'status'},calculationLabel()):null,
           h(QuestSection,{key:navigationIntent?.id||'default',state:store,slots,deckId:fleet,kind,onNavigateQuest,open:questFocusOpen,onOpenChange:changeQuestFocus,mapId:kind==='normal'?area:undefined,
             missionId:kind==='expedition'?missionId:undefined,questState,paused,disabled,calculating:resultsPending,selectedQuests,onToggleQuest:code=>{
               if(disabled)return;operation.current++;routeCache.current=null;setRouteDrafts({});setChoices([]);invalidateRouteCombat();
