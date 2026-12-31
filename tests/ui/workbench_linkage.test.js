@@ -1582,6 +1582,12 @@ test('both charts follow a pending unlock in a restored draft until a stage is c
     h.set('area',area);h.set('slots',slots);h.set('mapExpanded',true);
     const check=opened=>{
       const tree=h.render();
+      const bar=h.find(tree,n=>n.props.className==='paa-wb-progress');
+      if(opened)assert(h.find(bar,n=>n.props.className==='paa-wb-progress-heading').children.includes(area==='5-6'?'N 点':'T 点'));
+      else{
+        assert(!bar,area+' unlock has no gauge');
+        assert(!h.find(tree,n=>n.props.className==='paa-wb-progress-reveal'),area+' has no empty progress container');
+      }
       for(const chart of [h.control(tree,'海域地图与攻略进度'),h.find(tree,n=>n.type==='dialog')]){
         const point=id=>h.find(chart,n=>n.type==='g'&&n.props['data-kind']&&n.props.key===id);
         assert(point(goal),area);
@@ -4900,15 +4906,21 @@ test('route card whitespace expands rules without toggling reading, selection or
   assert.equal(h.calls.fleet+h.calls.equipment,0,'card toggles never run a recommendation');
 });
 
-test('progress renders one compact boss row per stage, including completed and unobserved maps',()=>{
+test('progress follows only the displayed stage, including completed, pending and unobserved gauges',()=>{
   const h=harness();
   h.set('area','7-3');h.set('phase','gauge1');
   h.store.info.maps={73:{api_gauge_type:1,api_gauge_num:2,api_required_defeat_count:4,api_defeat_count:1}};
   const list=h.find(h.render(),n=>n.props.className==='paa-wb-progress-list');
-  const bossRows=list.children.filter(row=>row?.props['data-state']);assert.equal(bossRows.length,2);
-  const [first,second]=bossRows;
+  const onlyBoss=list=>{
+    const rows=list.children.filter(row=>row?.props.className==='paa-wb-progress');
+    assert.equal(rows.length,1);return rows[0];
+  };
+  const first=onlyBoss(list);
+  assert.equal(list.props['data-has-current'],false);
+  h.set('phase','gauge2');
+  const active=h.find(h.render(),n=>n.props.className==='paa-wb-progress-list'),second=onlyBoss(active);
   assert.equal(first.props['data-tooltip'],undefined);assert.equal(second.props['data-tooltip'],undefined);
-  assert.equal(list.props['data-has-current'],true);
+  assert.equal(active.props['data-has-current'],true);
   assert.equal(first.props['aria-current'],undefined);assert.equal(second.props['aria-current'],'step');
   const heading=h.find(first,n=>n.props.className==='paa-wb-progress-heading');
   assert(heading.children.includes('E 点'));
@@ -4921,8 +4933,14 @@ test('progress renders one compact boss row per stage, including completed and u
   assert.equal(h.find(icon,n=>n.type==='image').props.href,require('../../src/ui/maps/map_assets').bossDisplaySymbol.image,'Boss progress uses the same adjusted game sprite');
   h.set('area','7-5');
   const unknown=h.find(h.render(),n=>n.props.className==='paa-wb-progress-list');
-  assert.equal(unknown.children.filter(row=>row?.props['data-state']).length,3);assert.equal(unknown.props['data-has-current'],false);
-  assert(unknown.children.filter(row=>row?.props['data-state']).every(row=>h.find(row,n=>n.props.className==='paa-wb-progress-unknown')));
+  assert.equal(unknown.props['data-has-current'],false);
+  assert(h.find(onlyBoss(unknown),n=>n.props.className==='paa-wb-progress-unknown'));
+  assert(h.find(onlyBoss(unknown),n=>n.props.className==='paa-wb-progress-heading').children.includes('Q 点'));
+  h.store.info.maps[75]={api_gauge_type:1,api_gauge_num:1,api_required_defeat_count:3,api_defeat_count:1};
+  h.set('progressRevision',1);h.set('phase','gauge3');
+  const pending=onlyBoss(h.find(h.render(),n=>n.props.className==='paa-wb-progress-list'));
+  assert.equal(pending.props['data-state'],'pending');
+  assert(h.find(pending,n=>n.props.className==='paa-wb-progress-heading').children.includes('T 点'));
   h.set('area','1-1');h.set('phase','');h.store.info.maps[11]={api_cleared:1};
   const tree=h.render({sauryUiEnabled:true}),onlyFish=h.find(tree,n=>n.props.className==='paa-wb-progress-list');
   assert.equal(onlyFish.children.length,1);assert(h.find(onlyFish,n=>n.props.className==='paa-saury-icon'));

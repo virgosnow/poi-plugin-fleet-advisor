@@ -60,6 +60,14 @@ function gaugeDisplay(gauge){
     gauge.remaining!==null?t('剩余 {remaining} / {total}{unit}',{remaining:gauge.remaining,total:gauge.total,unit:gauge.unitKind==='transport'?' TP':''}):t('进度未知');
   return {label,detail};
 }
+function renderGauge(h,gauge){
+  const {label,detail}=gaugeDisplay(gauge);
+  return h('div',{key:gauge.node,className:'paa-wb-progress','data-state':gauge.state,'data-unit':gauge.unitKind,'aria-current':gauge.isCurrent?'step':undefined},
+    h('span',{className:'paa-wb-progress-heading'},routePreview.bossIcon(h,{width:18,height:18}),label),
+    gauge.remaining!==null&&gauge.total!==null?h('progress',{max:gauge.total,value:gauge.remaining,'aria-label':`${label} · ${detail}`}):
+      h('span',{className:'paa-wb-progress-unknown',role:'img','aria-label':t('{label} · 进度未知',{label})}),
+    h('span',{className:'paa-wb-progress-value'},detail));
+}
 const {normalSnapshotKeys,normalAirbaseSyncKey,normalDraftWatchKey,normalForecastKey,normalApplicationKey}=require('./state_signature');
 // Only fields consumed by mapProgress belong here. In-place poi updates must
 // also be noticed without invalidating route or combat calculations.
@@ -332,12 +340,11 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
     // Persist the completion state with manually selected ships across reloads.
     if(kind==='normal'&&!prepared.current&&slots.some(Boolean)&&slots.every(s=>!s||s.preselectionComplete!==false&&(!s.preselected||s.preselectionComplete)))prepared.current=true;
     const disabled=busy||working||updating,store=observed.current;
-    const unlockTarget=React.useRef();
     const progress=retain(progressView,paused,[kind,area,slots,progressRevision],()=>{
       if(kind!=='normal')return null;
       const current=getStore();progressKey.current=mapProgressKey(current,area);
-      unlockTarget.current=pendingUnlock(area,current)?.target;
-      return W.mapProgress(current,area);
+      return {gauges:W.mapProgress(current,area),currentPhase:routePlans.currentPhase(area,current),
+        unlockTarget:pendingUnlock(area,current)?.target};
     });
     React.useEffect(()=>{
       if(paused||working)return;
@@ -360,8 +367,12 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       (target==='boss'?routePlans.currentPhase(area,current):routePlans.targetPhase(area,target)):'')||'';
     // A restored Boss draft can predate the unlock evidence. Follow the picker
     // on an unbound chart without changing the draft's search target or options.
-    const previewUnlock=kind==='normal'&&target==='boss'&&!phase&&!mapRoute&&!routePhaseAnchor&&unlockTarget.current;
-    const mapAsset=useMapLoading(kind==='normal'?area:null,!paused,previewUnlock?'gimmick':paused?routeSelection.current?.value:phaseForRoute(mapRoute));
+    const followProgress=kind==='normal'&&target==='boss'&&!phase&&!mapRoute&&!routePhaseAnchor;
+    const currentPhase=progress?.unlockTarget?'gimmick':progress?.currentPhase;
+    const previewUnlock=followProgress&&progress?.unlockTarget;
+    const chartPhase=followProgress?currentPhase:paused?routeSelection.current?.value:phaseForRoute(mapRoute);
+    const mapAsset=useMapLoading(kind==='normal'?area:null,!paused,chartPhase);
+    const gauge=chartPhase==='gimmick'?null:progress?.gauges?.find(row=>!row.phase||row.phase===(chartPhase||progress.currentPhase));
     React.useEffect(()=>{
       const dialog=mapDialog.current;
       if(!mapExpanded||busy||hidden){if(dialog?.open)dialog.close();if(mapExpanded)setMapExpanded(false);return;}
@@ -1811,7 +1822,7 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
       };
     pendingRouteApply.current=changeRoute;
     const normalRouteControl=kind==='normal'?h(RoutePicker,{options:pickerRouteOptions,value:mapRoute,area,disabled,hidden,
-      currentPhase:unlockTarget.current?'gimmick':routePlans.currentPhase(area,store),onOpen:()=>expireRouteResults(getStore(),true),onChange:changeRoute}):null;
+      currentPhase,onOpen:()=>expireRouteResults(getStore(),true),onChange:changeRoute}):null;
     const routeNeighbor=routePickerModule.routeNeighbor;
     const previousRoute=kind==='normal'?routeNeighbor(routeOptions,mapRoute,effectivePhase,-1):null;
     const nextRoute=kind==='normal'?routeNeighbor(routeOptions,mapRoute,effectivePhase,1):null;
@@ -1926,13 +1937,9 @@ module.exports=function createWorkbench(React,{getController,getStore,subscribe,
           h(React.Fragment,null,h('section',{className:'paa-wb-map-section','aria-label':t('海域地图与攻略进度')},
             h('button',{type:'button',className:'paa-map-focus-summary',disabled,onClick:()=>setMapExpanded(true)},t('{area} 海域地图',{area})),
             routePreview(h,{Dropdown,profile:mapProfile,mapAsset,pathIndex:0,nodeId,onPath:setPathIndex,onNode:selectMapNode,onBackground:()=>selectMapNode(null),onExpand:e=>{e?.currentTarget?.focus({preventScroll:true});setMapExpanded(true);},onPreviousRoute:previousRoute?()=>changeRoute(previousRoute):null,onNextRoute:nextRoute?()=>changeRoute(nextRoute):null,disabled,compact:true,showDetails:!!nodeId,nodePopup:true,textOnly:true,showPaths:false,airbases:mapAirbases,FlightLayer,airstrikePreview:mapExpanded?null:strike,sauryPoints,threatNodes,...mapOrders}),
-            baseStrips||progress||fishingHistory?h('div',{className:'paa-wb-progress-reveal'},
-              h('div',{className:'paa-wb-progress-list','aria-label':t('海域攻略进度'),'data-has-current':progress?.some(gauge=>gauge.isCurrent)},
-                ...(baseStrips?[baseStrips]:[]),...(progress||[]).map(gauge=>{const display=gaugeDisplay(gauge);return h('div',{key:gauge.node,className:'paa-wb-progress','data-state':gauge.state,'data-unit':gauge.unitKind,'aria-current':gauge.isCurrent?'step':undefined},
-                  h('span',{className:'paa-wb-progress-heading'},routePreview.bossIcon(h,{width:18,height:18}),display.label),
-                  gauge.remaining!==null&&gauge.total!==null?h('progress',{max:gauge.total,value:gauge.remaining,'aria-label':`${display.label} · ${display.detail}`}):
-                    h('span',{className:'paa-wb-progress-unknown',role:'img','aria-label':t('{label} · 进度未知',{label:display.label})}),
-                  h('span',{className:'paa-wb-progress-value'},display.detail));}),fishingHistory)):null),
+            baseStrips||gauge||fishingHistory?h('div',{className:'paa-wb-progress-reveal'},
+              h('div',{className:'paa-wb-progress-list','aria-label':t('海域攻略进度'),'data-has-current':gauge?.isCurrent},
+                ...[baseStrips,gauge&&renderGauge(h,gauge),fishingHistory].filter(Boolean))):null),
             stableResult('route',h('div',{className:'paa-wb-route-status','data-expandable':hasRouteDetails&&!disabled,onClick:event=>{
               if(disabled||!hasRouteDetails||event.defaultPrevented||event.button>0)return;
               const target=event.target?.nodeType===3?event.target.parentElement:event.target;

@@ -386,9 +386,9 @@ test('normal multi-stage gauges follow updated stage and preserve unknown transp
   h.render({kind:'normal',busy:false,hidden:false});h.set('area','7-3');h.render();h.flushChecks();
   const bars=()=>h.tree&&function walk(n){return !n||typeof n!=='object'?[]:[...(n.props.className==='paa-wb-progress'?[n]:[]),...(n.children||[]).flatMap(walk)];}(h.tree);
   const poll=()=>{const timer=h.intervals.find(timer=>timer.active&&String(timer.fn).includes('const next=getStore()'));timer.fn();h.render();};
-  assert.match(text(bars()[0]),/剩余 2/);assert.match(text(bars()[1]),/未开始/);
+  assert.equal(bars().length,1);assert.match(text(bars()[0]),/E 点.*剩余 2/);
   const before=overview.mock.callCount();Object.assign(store.info.maps[73],{api_gauge_num:2,api_required_defeat_count:4,api_defeat_count:1});poll();
-  assert.match(text(bars()[0]),/已完成/);assert.match(text(bars()[1]),/剩余 3/);assert.equal(overview.mock.callCount(),before);
+  assert.equal(bars().length,1);assert.match(text(bars()[0]),/P 点.*剩余 3/);assert.equal(overview.mock.callCount(),before);
   store.info.maps[56]={api_id:56,api_gauge_num:1,api_required_defeat_count:280,api_defeat_count:100};h.set('area','5-6');h.render();h.flushChecks();
   assert.match(text(bars()[0]),/进度未知/,'kill counts must not be shown as TP');
   const transportBefore=overview.mock.callCount();
@@ -400,7 +400,7 @@ test('normal multi-stage gauges follow updated stage and preserve unknown transp
   store.info.maps[56].api_defeat_count=175;poll();assert.equal(bar().props.value,105);
   assert.equal(overview.mock.callCount(),transportBefore);
   Object.assign(store.info.maps[56],{api_gauge_num:2,api_gauge_type:1,api_required_defeat_count:2,api_defeat_count:0});poll();
-  assert.match(text(bars()[0]),/已完成/);assert.equal(overview.mock.callCount(),transportBefore);
+  assert.equal(bars().length,1);assert.match(text(bars()[0]),/N 点.*剩余 2/);assert.equal(overview.mock.callCount(),transportBefore);
 });
 
 test('normal draft updates morale in port while keeping its draft and defers changes during a sortie',t=>{
