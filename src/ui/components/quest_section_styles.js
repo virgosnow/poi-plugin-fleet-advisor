@@ -37,13 +37,10 @@ module.exports=`
 .paa-quest-focus-value-content>svg{flex:none;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
 @media (forced-colors:active){.paa-quest-focus-value-content>svg,.paa-quest-focus-chevron{stroke:ButtonText}}
 .paa .paa-quest-focus-row .paa-quest-focus-value[data-tone=text]{color:var(--paa-text)}
-.paa .paa-quest-focus-row .paa-quest-focus-value:is([data-tone=good],[data-tier=压倒性优势]){color:var(--paa-good)}
-.paa .paa-quest-focus-row .paa-quest-focus-value:is([data-tone=warning],[data-tier=明显劣势]){color:color-mix(in srgb,#ce934c 70%,black)}
-:is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa .paa-quest-focus-row .paa-quest-focus-value:is([data-tone=warning],[data-tier=明显劣势]){color:color-mix(in srgb,#ce934c 88%,white)}
-.paa .paa-quest-focus-row .paa-quest-focus-value:is([data-tone=bad],[data-tier=压倒性劣势]){color:var(--paa-bad)}
-.paa .paa-quest-focus-row .paa-quest-focus-value[data-tier=明显优势]{color:var(--paa-accent)}
-.paa .paa-quest-focus-row .paa-quest-focus-value[data-tier=势均力敌]{color:#566b7e}
-:is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa .paa-quest-focus-row .paa-quest-focus-value[data-tier=势均力敌]{color:#d3dde6}
+.paa .paa-quest-focus-row .paa-quest-focus-value[data-tone=good]{color:var(--paa-good)}
+.paa .paa-quest-focus-row .paa-quest-focus-value[data-tone=warning]{color:color-mix(in srgb,#ce934c 70%,black)}
+:is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa .paa-quest-focus-row .paa-quest-focus-value[data-tone=warning]{color:color-mix(in srgb,#ce934c 88%,white)}
+.paa .paa-quest-focus-row .paa-quest-focus-value[data-tone=bad]{color:var(--paa-bad)}
 .paa-quest-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .paa .paa-wb-left[data-quest-focus=true]>.paa-quest-section{display:flex;flex:1;flex-direction:column;min-height:0;padding-right:4px;overflow:hidden;cursor:default}
 .paa .paa-wb-left[data-quest-focus=true]>.paa-quest-section>.paa-quest-disclosure{margin-right:12px}

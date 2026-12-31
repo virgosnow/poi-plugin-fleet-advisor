@@ -1,4 +1,7 @@
 'use strict';
+// One five-step scale for combat headings, route icons, forecast figures
+// and the combat row in quest focus. Other status indicators keep their own scale.
+const rating=':is(.paa-balance-tier,.paa-balance-summary-row>strong,.paa .paa-quest-focus-row .paa-quest-focus-value[data-tier])';
 module.exports=`
 .paa-exp-unlock-details{margin-top:0!important}.paa-workbench .paa-exp-unlock-details>summary{padding:0;font-size:11px;line-height:18px;font-weight:400}.paa-exp-unlock-details .paa-exp-unlock-list{margin-top:4px}
 .paa-exp-income .paa-exp-section-head{flex-wrap:wrap;gap:6px 10px}.paa-exp-income .paa-exp-income-title{min-width:0;flex-wrap:wrap;gap:3px 8px}
@@ -437,15 +440,24 @@ ${require('../components/ship_card_styles').subgrid}
 .paa .paa-route-option:not(:disabled) *{cursor:pointer}.paa .paa-route-option:disabled *{cursor:inherit}
 .paa-balance-pending{height:31px;display:flex;flex-direction:column;gap:4px;min-width:0;color:var(--paa-muted);font-size:12px}
 .paa-combat-balance{display:flex;flex-direction:column;gap:4px;min-width:0}
-.paa-balance-tier{--paa-balance-tone:#566b7e}
-.bp5-dark .paa-balance-tier,.bp6-dark .paa-balance-tier{--paa-balance-tone:#d3dde6}
-.paa-balance-tier[data-tier=压倒性优势]{--paa-balance-tone:var(--paa-good)}
-.paa-balance-tier[data-tier=明显优势]{--paa-balance-tone:var(--paa-accent)}
-.paa-balance-tier[data-tier=明显劣势]{--paa-balance-tone:#ce934c}
-.paa-balance-tier[data-tier=压倒性劣势]{--paa-balance-tone:var(--paa-bad)}
+/* Light theme: separate gold and crimson by hue and lightness for small
+   figures on white. Dark grades retain OKLCH L 80%, C .100 (.016 neutral). */
+.paa{
+  --paa-rating-good:#087c55;--paa-rating-accent:#3e69a8;--paa-rating-neutral:#626a72;
+  --paa-rating-warning:#8d6d01;--paa-rating-bad:#a62e43;
+}
+:is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa{
+  --paa-rating-good:#7fd2aa;--paa-rating-accent:#96c0fe;--paa-rating-neutral:#b6bfc8;
+  --paa-rating-warning:#e9b276;--paa-rating-bad:#f7a3a9;
+}
+${rating}:is([data-tier=压倒性优势],[data-tone=good]){color:var(--paa-rating-good)}
+${rating}:is([data-tier=明显优势],[data-tone=accent]){color:var(--paa-rating-accent)}
+${rating}:is([data-tier=势均力敌],[data-tone=neutral]){color:var(--paa-rating-neutral)}
+${rating}:is([data-tier=明显劣势],[data-tone=warning]){color:var(--paa-rating-warning)}
+${rating}:is([data-tier=压倒性劣势],[data-tone=bad]){color:var(--paa-rating-bad)}
 .paa-balance-labels{display:flex;justify-content:space-between;align-items:center;min-width:0;height:18px;font-size:12px;line-height:18px;color:var(--paa-muted)}
 .paa-wb-threat .paa-balance-labels>span:is(:first-child,:last-child){font-size:13px;font-weight:500}
-.paa-balance-tier{display:inline-flex;align-items:center;gap:3px;line-height:24px;font-size:18px;font-weight:700;white-space:nowrap;color:var(--paa-balance-tone)}
+.paa-balance-tier{display:inline-flex;align-items:center;gap:3px;line-height:24px;font-size:18px;font-weight:700;white-space:nowrap}
 .paa-balance-tier svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
 .paa .paa-wb-threat .paa-balance-toggle{display:grid;grid-template-columns:minmax(0,1fr) auto 6px;align-items:center;gap:12px;width:100%;min-height:24px;margin:0;padding:0;border:0;border-radius:0;background:transparent;color:var(--paa-text);text-align:left;cursor:pointer}
 .paa .paa-wb-threat .paa-balance-title{color:var(--paa-text)}
@@ -464,12 +476,6 @@ ${require('../components/ship_card_styles').subgrid}
 .paa-balance-summary-row{display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;gap:12px;min-width:0;padding-inline:var(--paa-result-inset)}
 .paa-balance-summary-row strong{text-align:right;white-space:nowrap}
 .paa-balance-branch{white-space:pre;tab-size:1.5em;color:var(--paa-muted)}
-.paa-balance-summary-row [data-tone=good]{color:var(--paa-good)}
-.paa-balance-summary-row [data-tone=accent]{color:var(--paa-accent)}
-.paa-balance-summary-row [data-tone=neutral]{color:color-mix(in srgb,var(--paa-muted) 65%,var(--paa-text))}
-.paa-balance-summary-row [data-tone=warning]{color:#a45309}
-:is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-balance-summary-row [data-tone=warning]{color:#ffc078}
-.paa-balance-summary-row [data-tone=bad]{color:var(--paa-bad)}
 .paa-balance-ship-risks{--paa-forecast-heading-space:0px;display:grid;gap:var(--paa-result-gap);min-width:0;margin-top:calc(10px - var(--paa-result-gap))}
 .paa-balance-ship-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:6px;padding-inline:var(--paa-result-inset)}
 .paa-balance-ship-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

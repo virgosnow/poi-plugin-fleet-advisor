@@ -152,7 +152,10 @@ test('summary tones apply only to values without changing names or interactions'
   assert.equal(view.children[3].children[1].props['data-tone'],undefined);
   view.children.forEach(button=>button.props.onClick());assert.equal(closed,items.length);
   const css=require('../../src/ui/components/quest_section_styles');
-  for(const expression of [/\.paa \.paa-quest-focus-row \.paa-quest-focus-value\{color:var\(--paa-text\);font-weight:400/,/data-tone=good.*data-tier=压倒性优势.*var\(--paa-good\)/,/data-tone=warning.*data-tier=明显劣势.*color-mix\(in srgb,#ce934c 70%,black\)/,/data-theme=dark.*data-tone=warning.*data-tier=明显劣势.*#ce934c/,/data-tone=bad.*data-tier=压倒性劣势.*var\(--paa-bad\)/,/data-tier=明显优势.*var\(--paa-accent\)/,/data-tier=势均力敌.*#566b7e/,/data-theme=dark.*data-tier=势均力敌.*#d3dde6/])assert.match(css,expression);
+  for(const expression of [/\.paa \.paa-quest-focus-row \.paa-quest-focus-value\{color:var\(--paa-text\);font-weight:400/,
+    /data-tone=good.*var\(--paa-good\)/,/data-tone=warning.*color-mix\(in srgb,#ce934c 70%,black\)/,
+    /data-theme=dark.*data-tone=warning.*#ce934c/,/data-tone=bad.*var\(--paa-bad\)/])assert.match(css,expression);
+  assert.doesNotMatch(css,/\.paa-quest-focus-value[^{}]*\[data-tier=/,'combat tiers use the shared palette');
 });
 test('summary status icons retain text names, compact layout and independent chevrons',()=>{
   const icon=h('svg',{'aria-hidden':true,focusable:false},h('path',{d:'M0 0'}));

@@ -104,10 +104,23 @@ test('balance animations honor reduced motion and track remains compact',()=>{
   assert.match(styles,/\.paa-balance-pending\{height:31px/);
   assert.match(styles,/\.paa-balance-labels\{[^}]*height:18px/);
   assert.match(styles,/\.paa-balance-track\{height:9px/);
-  for(const [label,color] of Object.entries({'压倒性优势':'var(--paa-good)','明显优势':'var(--paa-accent)','明显劣势':'#ce934c','压倒性劣势':'var(--paa-bad)'}))
-    assert(styles.includes(`.paa-balance-tier[data-tier=${label}]{--paa-balance-tone:${color}}`));
-  assert(styles.indexOf('.bp5-dark .paa-balance-tier,.bp6-dark .paa-balance-tier')<styles.indexOf('.paa-balance-tier[data-tier=压倒性优势]'));
   assert.match(styles,/@media\(prefers-reduced-motion:reduce\)\{\.paa-balance-blue,\.paa-balance-divider\{transition:none\}\}/);
+});
+test('combat labels, route marks, quest focus and forecast figures share every grade color',()=>{
+  const styles=require('../../src/ui/shell/styles');
+  const light=styles.match(/\.paa\{\s*--paa-rating-good:[^}]+/)[0];
+  const dark=styles.match(/\.bp6-dark,\.bp5-dark,\.bp4-dark,\.bp3-dark,\[data-theme=dark\]\) \.paa\{\s*--paa-rating-good:[^}]+/)[0];
+  for(const [tier,tone,day,night] of [
+    ['压倒性优势','good','#087c55','#7fd2aa'],['明显优势','accent','#3e69a8','#96c0fe'],
+    ['势均力敌','neutral','#626a72','#b6bfc8'],['明显劣势','warning','#8d6d01','#e9b276'],['压倒性劣势','bad','#a62e43','#f7a3a9']
+  ]){
+    assert(light.includes(`--paa-rating-${tone}:${day}`));
+    assert(dark.includes(`--paa-rating-${tone}:${night}`));
+    const rule=styles.split('\n').find(line=>line.includes(`[data-tier=${tier}]`)&&line.includes(`[data-tone=${tone}]`));
+    for(const component of ['.paa-balance-tier','.paa-balance-summary-row','.paa-quest-focus-value'])
+      assert(rule?.includes(component),tier+' '+component);
+    assert(rule.endsWith(`{color:var(--paa-rating-${tone})}`));
+  }
 });
 test('unreachable fleet displays its route status above the outline',()=>{
   const v=render(h,{status:'unreachable'});
