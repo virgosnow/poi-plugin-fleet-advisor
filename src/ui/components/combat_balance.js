@@ -86,6 +86,7 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
     percentage(score.outcome):score?.mode!=='arrival'&&summary&&target?
     (summary.reached?percentage(baseline):t('combat.targetNotReached')):null;
   const supported=kill?summary?.supportedFlagshipSunk:score?.mode==='balanced'||!score?summary?.supportedBossS:null;
+  const sparkle=kill&&supported!=null?assessment.sparkle:null;
   const taskA=showTaskA&&!assessment?.diagnostics?.branchUncertain&&!assessment?.diagnostics?.branches?.length?
     rate(target?.aOrBetter,sampleCount):null;
   const percent=value=>Number.isFinite(value)&&value>=0?`${(value*100).toFixed(1)}%`:'—';
@@ -102,9 +103,9 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
   const summaryRow=(label,value,tone)=>value?h('div',{className:'paa-balance-summary-row'},
     h('span',null,label),h('strong',{'data-tone':tone},value)):null;
   const transportRow=(rank,tp)=>summaryRow(t('combat.tp',{rank}),Number.isFinite(tp)?`${tp} TP`:'—',rateTone(score.outcome));
-  const supportRow=(label,value)=>summaryRow([
-    h('span',{key:'branch',className:'paa-balance-branch','aria-hidden':true},'└\t'),
-    t(label)],percentage(value),rateTone(value));
+  const supportRow=(label,value,more=false)=>summaryRow([
+    h('span',{key:'branch',className:'paa-balance-branch','aria-hidden':true},more?'├\t':'└\t'),
+    sparkle?t(label,{threshold:sparkle.condition-1}):t(label)],value==null?t('combat.targetNotReached'):percentage(value),rateTone(value));
   const showSummary=summary||taskA||shipRisks.length;
   const shownSamples=summary?.samples??sampleCount;
   return h('div',{className:'paa-balance-details'},
@@ -113,11 +114,13 @@ function renderDetails(h,assessment,showTaskA=false,{ships=[],routeProbability}=
         h('span',null,t('combat.referenceCases')),Number.isSafeInteger(shownSamples)&&shownSamples>0?
           h('span',{className:'paa-balance-samples'},t('combat.sampleCount',{count:shownSamples})):null):null,
       summaryRow(t('combat.arrival'),summary&&percentage(arrival),rateTone(arrival)),
-      ...(summary&&assessment?.unsupportedArrival!=null?[supportRow('combat.supportedArrival',summary.arrival)]:[]),
+      ...(summary&&assessment?.unsupportedArrival!=null?[supportRow('combat.supportedArrival',summary.arrival,sparkle)]:[]),
+      ...(sparkle?[supportRow('combat.sparkled',sparkle.arrival)]:[]),
       ...(transport?[transportRow('S',score.sVictoryTP),transportRow('A',aVictoryTP(score.sVictoryTP))]:
         [summaryRow(fish?t('combat.fish'):t(kill?'combat.targetKill':'combat.targetS')+
           (summary?.reached&&target?.includeNight?t('（含夜战）'):''),outcome,rateTone(fish||score?.mode==='mixed'?score.outcome:baseline))]),
-      ...(supported!=null?[supportRow('combat.supportedS',supported)]:[]),
+      ...(supported!=null?[supportRow('combat.supportedS',supported,sparkle)]:[]),
+      ...(sparkle?[supportRow('combat.sparkled',sparkle.supportedFlagshipSunk)]:[]),
       summaryRow(t('combat.resourceCost'),cost?.label,cost?.tone),
       summaryRow(t('combat.taskA'),taskA),
       shipRisks.length?h('section',{className:'paa-balance-ship-risks','aria-label':t('combat.shipHeavy')},

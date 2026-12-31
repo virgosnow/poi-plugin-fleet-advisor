@@ -2,6 +2,7 @@
 const pt=require('./pt_boats');
 const surfaceRules=require('./surface_rules');
 const nightSurface=require('./night_surface');
+const {pursuitCost}=require('./route_morale');
 const {sortieMultiplier,aswMapBonus,applyMapBonus}=require('./sortie_bonus');
 // Bounded, reproducible battle scenarios for relative pre-sortie comparison.
 // Scenario frequencies are NOT observed hit, victory, or retreat probabilities.
@@ -639,6 +640,13 @@ function runScenario(prepared,rng=random(1),{plan,supportRng,routeSupportRng,ini
       enemy:practiceNightContact.activate(surviving(contact.enemy,ehp),state,'enemy',rng)};
   };
   let barrageMask=0;
+  // Shift the hit and evasion inputs only. advanceMorale charges the actual
+  // cost once at settlement. Opening night, practice and combined use their
+  // existing rules.
+  const hitCondition=actor=>{
+    const value=conditions?.[actor.index]??actor.condition;
+    return followupNight&&!prepared.combined&&!prepared.practice&&FINITE(value)?Math.max(0,value-pursuitCost):value;
+  };
   // The selected index is copied before the next attack. Reuse only
   // scratch storage, not validity or live HP from the previous shot.
   const targetIndices=[];
@@ -714,7 +722,7 @@ function runScenario(prepared,rng=random(1),{plan,supportRng,routeSupportRng,ini
     if(prepared.hitModel==='route'){
       if(attacker.side==='enemy'){
         const opts={phase,defenderFormation:prepared.ownFormation,attackerFormation:formation,lit:defendingLights?.bearer===target.i,
-          condition:conditions?.[target.i],fuel:fuelByShip?.[target.i]??fuel,combined:prepared.combined,
+          condition:hitCondition(target.s),fuel:fuelByShip?.[target.i]??fuel,combined:prepared.combined,
           attackPower:spec.power,smokeLevel,special:!ordinary,escort:attacker.index>=prepared.mainCount,
           modifier:surfaceRules.spotting[dayMode]||1};
         const stats=attacker.torpedoReferenceStats;
@@ -726,10 +734,10 @@ function runScenario(prepared,rng=random(1),{plan,supportRng,routeSupportRng,ini
         reference=airHit(target.s,prepared.combined,target.i>=prepared.mainCount);
       }else if(phase==='night'){
         reference=nightSurface.hit(attacker,target.s,formation,prepared.enemyFormation,
-          conditions?.[attacker.index]??attacker.condition,nightBonuses.own,lights,spec.nightMode,defendingLights?.bearer===target.i);
+          hitCondition(attacker),nightBonuses.own,lights,spec.nightMode,defendingLights?.bearer===target.i);
       }else if(isAsw){
         reference=friendlyAswHit(attacker,target.s,{attackerFormation:formation,defenderFormation:prepared.enemyFormation,
-          condition:conditions?.[attacker.index],practice:prepared.practice,smokeLevel:phase==='nightAsw'?0:smokeLevel});
+          condition:hitCondition(attacker),practice:prepared.practice,smokeLevel:phase==='nightAsw'?0:smokeLevel});
       }else if(phase==='shelling'||torpedo){
         const modifier=(surfaceRules.spotting[dayMode]||1)*(ap?.hit||1);
         reference=friendlySurfaceHit(attacker,target.s,{phase,attackerFormation:formation,defenderFormation:prepared.enemyFormation,

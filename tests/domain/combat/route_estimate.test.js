@@ -483,6 +483,66 @@ test('cross-worker Boss records keep exact modifiers and never wrap dictionary i
   }
   assert.equal(pack(rows,2),null);
 });
+test('5-5 sparkle forecast reruns the journey only below 50% supported kills, with its own arrivals',t=>{
+  const {assessCombat}=require('../../../src/application/combat_assessment');
+  const {store,scheme}=transportFleet();
+  store.info.basic.api_level=112;
+  for(const {id} of scheme.ships)store.info.ships[id].api_cond=id===1?85:49;
+  const option=plans.recommendedOptions('5-5').find(o=>o.nodes.join('')==='BKPS');
+  const route={area:'5-5',targetNodes:['S'],ships:scheme.ships,encounterStage:'before',
+    pointAssessments:['start','B','K','P'].map((from,i)=>({from,assessment:{status:'fixed',destinations:[option.nodes[i]]}}))};
+  t.mock.method(plans,'optionPlanning',()=>({chance:{probability:1}}));
+  t.mock.method(require('../../../src/domain/combat/combat_air_asw'),'deriveEnemyAir',()=>({status:'known',attacks:[],reasons:[]}));
+  let kills,departures,visits,sparkleRoad;
+  t.mock.method(require('../../../src/domain/combat/combat_battle'),'runScenario',(prep,rng,opts)=>{
+    const hp=opts.initialHp||prep.allies.map(s=>s.initialHp);
+    const fresh=prep.allies[1].condition===55&&store.info.ships[2].api_cond<55;
+    let severe=false,sunk=false;
+    if(opts.initialHp&&prep.nodeId==='B'){
+      departures[+fresh]++;
+      severe=!fresh&&departures[0]%2===0;
+    }
+    if(opts.initialHp&&fresh&&opts.routeSupportRng)sparkleRoad++;
+    if(opts.supportRng){
+      visits[+fresh]++;
+      sunk=visits[+fresh]<=(fresh?24:kills);
+    }
+    return {status:'estimated',ownHp:hp.slice(),enemyHp:prep.foes.map((_,i)=>sunk&&!i?0:1),
+      enemyLost:0,severe,damageByEnemy:prep.foes.map(()=>0)};
+  });
+  function run(limit,settings={}){
+    kills=limit;departures=[0,0];visits=[0,0];sparkleRoad=0;
+    return assessCombat({store,report:{valid:true,scheme,route},option,bossSupport:true,routeSupport:false,
+      samples:32,timeBudgetMs:2000,bypassCache:true,...settings});
+  }
+  const result=run(7);
+  assert.equal(result.status,'estimated',result.reasons.join(' '));
+  assert.deepEqual(departures,[32,32]);
+  assert.deepEqual(visits,[16,32]);
+  assert.equal(result.sortieScore.arrival,.5);
+  assert.equal(result.sortieScore.outcome,7/16);
+  assert.deepEqual(result.sparkle,{condition:55,samples:32,arrival:1,supportedFlagshipSunk:.75});
+  assert.equal(sparkleRoad,0);
+  assert.equal(store.info.ships[1].api_cond,85);
+  assert.equal(store.info.ships[2].api_cond,49);
+  assert.equal(run(8).sparkle,undefined);
+  assert.deepEqual(departures,[32,0]);
+  assert.equal(run(0,{bossSupport:false}).sparkle,undefined);
+  assert.equal(run(0,{option:{...option,questRank:'S'}}).sparkle,undefined);
+  assert.equal(run(0,{routeSupport:true}).sparkle.supportedFlagshipSunk,.75);
+  assert(sparkleRoad>0);
+  assert.deepEqual(departures,[64,32]);
+  for(const morale of [55,59,60,65]){
+    for(const {id} of scheme.ships)store.info.ships[id].api_cond=id===1?85:morale;
+    const ready=run(7);
+    assert.equal(ready.sortieScore.outcome,7/16);
+    assert.equal(ready.sparkle,undefined);
+    assert.deepEqual(departures,[32,0],'an already sparkled fleet makes only the baseline journey');
+  }
+  store.info.ships[2].api_cond=54;
+  assert.equal(run(7).sparkle.supportedFlagshipSunk,.75);
+  assert.deepEqual(departures,[32,32]);
+});
 test('5-5 replays exactly the visited Boss fights below 50%, preserving entry state and the baseline',t=>{
   const f=transportFleet(),battle=require('../../../src/domain/combat/combat_battle');
   const p={...profile('5-5','上路四大船双巡流'),encounterStage:'before'};

@@ -35,6 +35,28 @@ test('paired Boss S follows the original row, with independent colors in all lan
     delete target.supportedSVictories;assert.equal(view().length,3);
   }finally{i18n.setLocale(original);}
 });
+test('sparkle follows the applicable support row under each metric and uses its own colors',()=>{
+  const i18n=require('../../src/shared/i18n'),original=i18n.getLocale();
+  const sparkle={condition:55,arrival:.875,supportedFlagshipSunk:.375};
+  const view=(road,mode='kill')=>render.renderDetails(h,{unsupportedArrival:road,sparkle,sortieScore:{mode},
+    diagnostics:{journeys:{samples:32},target:{visits:16,flagshipSunk:2,supportedFlagshipSunk:4,sVictories:1,supportedSVictories:3}}})
+    .children[0].children.filter(r=>r?.props.className==='paa-balance-summary-row');
+  try{
+    for(const [language,label] of [['zh-CN','刷闪后（士气>54）'],['ja-JP','キラ付け後（cond>54）'],['zh-TW','刷閃後（士氣>54）']]){
+      i18n.setLocale(language);
+      const rows=view(.25);
+      assert.equal(rows.length,7);
+      assert.match(text(rows[1]),/^├.*50\.0%$/);
+      assert.equal(text(rows[2]),'└\t'+label+'87.5%');
+      assert.equal(rows[2].children[1].props['data-tone'],'good');
+      assert.match(text(rows[4]),/^├.*25\.0%$/);
+      assert.equal(text(rows[5]),'└\t'+label+'37.5%');
+      assert.equal(rows[5].children[1].props['data-tone'],'warning');
+      assert.equal(text(view()[1]),text(rows[2]));
+      assert.equal(view(undefined,'balanced').length,4);
+    }
+  }finally{i18n.setLocale(original);}
+});
 test('ready route uses a red blue comparison with the requested label',()=>{
   const v=render(h,{status:'ready',balance:compare(2,1),reasons:['对潜已计入']});
   assert.equal(v.props['data-tier'],'明显优势');assert.equal(v.props['data-tooltip'],undefined);

@@ -22,14 +22,31 @@ function mvpIndex(kind,damage,count){
   return best>0&&damage.lastIndexOf(best)!==index?-1:index;
 }
 
+// Normal fleet vs normal fleet: 50 after day entry (-3) and pursuit (-2).
+// Hit formulas already account for day entry when reading pre-battle morale.
+const pursuitCost=2;
+const sparkleCondition=50+3+pursuitCost;
+
 // https://wikiwiki.jp/kancolle/疲労度 — input and output are pre-battle
 // values. The hit model's in-battle adjustment is not carried over again.
 function advanceMorale(conditions,prep,before,result){
   const bonus=rankBonus(prep,before,result),mvp=mvpIndex(prep.kind,result.mvpDamage,conditions.length);
   return conditions.map((value,i)=>{
     if(!Number.isFinite(value))return null;
-    const cost=prep.kind==='nightBattle'?2:(value<30?9:3)+(result.followupNight?2:0);
+    const cost=prep.kind==='nightBattle'?2:(value<30?9:3)+(result.followupNight?pursuitCost:0);
     return Math.min(100,Math.max(0,value-cost)+bonus+(bonus&&i===0?3:0)+(i===mvp?10:0));
   });
 }
-module.exports={advanceMorale};
+
+// This is a departure assumption only. Battles still advance morale normally.
+function sparkledDeparture(store,scheme){
+  let ships;
+  for(const {id} of scheme.ships){
+    const ship=store.info.ships[id];
+    if(ship.api_cond>=sparkleCondition)continue;
+    ships??={...store.info.ships};
+    ships[id]={...ship,api_cond:sparkleCondition};
+  }
+  return ships?{...store,info:{...store.info,ships}}:store;
+}
+module.exports={advanceMorale,sparkledDeparture,sparkleCondition,pursuitCost};

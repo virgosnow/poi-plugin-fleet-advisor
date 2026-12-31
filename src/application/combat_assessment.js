@@ -3,6 +3,7 @@ const landBaseRecommendation=require('../recommendation/land_base');
 const {forecastSummary,useRouteSupport,useBossSupport}=require('../domain/combat/sortie_summary');
 const {scoringMode}=require('../domain/combat/sortie_goal');
 const {rateForecast}=require('../domain/combat/sortie_score');
+const {sparkledDeparture,sparkleCondition}=require('../domain/combat/route_morale');
 const {calculationContext,calculationTable}=require('../shared/calculation_cache');
 // The assessment follows the inspected draft and its selected, feasible paths;
 // it never uses map-overview paths as proof of reachability. Cache only for an
@@ -77,7 +78,7 @@ const sources={plans:require('../domain/routes/route_plans'),
 const {evaluateRoute,evaluateRouteSeeds,routeSupportEligible}=require('../domain/combat/route_estimate');
 // Only final forecasts need both populations. Worker probes already have a
 // fleet-only reference and evaluate just their requested arm.
-function evaluateForecast(store,scheme,profile,options){
+function evaluateSupport(store,scheme,profile,options){
   const {routeSupport,bossSupport,objective}=options;
   if(!routeSupport||!routeSupportEligible(profile,objective))return evaluateRoute(store,scheme,profile,{...options,routeSupport:false});
   const base=evaluateRoute(store,scheme,profile,{...options,routeSupport:false,bossSupport:routeSupport===true?false:bossSupport});
@@ -90,6 +91,29 @@ function evaluateForecast(store,scheme,profile,options){
   if(result.status!=='estimated'||result.refinementTimedOut)return {...base,refinementTimedOut:true};
   return {...result,elapsedMs:base.elapsedMs+result.elapsedMs,unsupportedArrival:summary.arrival,
     fleetOnly:{samples:base.samples,path:base.path,uncertain:base.uncertain,diagnostics:base.diagnostics}};
+}
+// A forecast comparison only. Never substitute a hypothetical morale state
+// into the shortlist, the current fleet's score or its calibration samples.
+function evaluateForecast(store,scheme,profile,options){
+  const result=evaluateSupport(store,scheme,profile,options);
+  const {objective}=options;
+  if(objective?.mode!=='kill'||result.status!=='estimated'||result.refinementTimedOut||
+    options.bossSupport===false||!routeSupportEligible(profile,objective))return result;
+  const before=forecastSummary(result.diagnostics,objective.probability);
+  if(!Number.isFinite(before?.supportedFlagshipSunk)||before.supportedFlagshipSunk>=.5||!(before.arrival>0))return result;
+  const sparkled=sparkledDeparture(store,scheme);
+  if(sparkled===store)return result;
+  // Keep the original support decisions and random seed. Morale changes the
+  // first fight already, so neither checkpoints nor Boss entries are shared.
+  const comparison=evaluateRoute(sparkled,scheme,profile,{...options,
+    routeSupport:result.unsupportedArrival!=null,bossSupport:true,checkpoints:undefined});
+  if(comparison.status!=='estimated'||comparison.refinementTimedOut)
+    return comparison.refinementTimedOut||comparison.reasonCode==='timeBudgetExceeded'?{...result,refinementTimedOut:true}:result;
+  const after=forecastSummary(comparison.diagnostics,objective.probability);
+  if(after?.arrival==null||after.reached&&after.supportedFlagshipSunk==null)return result;
+  return {...result,elapsedMs:result.elapsedMs+comparison.elapsedMs,
+    sparkle:{condition:sparkleCondition,samples:after.samples,arrival:after.arrival,
+      supportedFlagshipSunk:after.supportedFlagshipSunk??null}};
 }
 const assessCombat=createCombatAssessment({...sources,evaluate:evaluateForecast});
 const digest=value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');

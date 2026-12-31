@@ -70,6 +70,28 @@ test('night hit uses projected improvement, formation, CI, and only falls back t
   assert.equal(hit({luck:20,nightEvasion:60}),hit(foe));
   assert.equal(hit({...foe,nightEvasion:10}),hit(foe));
 });
+test('day pursuit needs 55 pre-battle morale and never charges the journey twice',t=>{
+  const ally={status:'known',stype:2,hp:500,initialHp:500,armor:500,fire:40,torpedo:35,
+    intrinsicTorpedo:30,openingTorpedo:false,range:1,condition:49,submarine:false,hasAircraft:false,
+    nightBase:70,nightModes:[],nightGear:{accuracy:0},level:60,luck:20,evasion:50};
+  const foe={...enemyRecord({apiId:1501,apiIdStatus:'verified'}),hp:1000,armor:900};
+  const hit=t.mock.method(night,'hit');
+  function read(value,kind='battle',practice=false){
+    const prep=prepareBattle([ally],[foe],{kind,hitModel:'route',includeNight:true});
+    const conditions=[value];
+    const before=hit.mock.callCount();
+    runScenario({...prep,practice},()=>.65,{conditions});
+    assert.equal(hit.mock.callCount(),before+1);
+    assert.deepEqual(conditions,[value]);
+    return hit.mock.calls.at(-1);
+  }
+  const low=read(54),high=read(55);
+  assert.equal(low.arguments[4],52);
+  assert.equal(high.arguments[4],53);
+  assert.ok(high.result>low.result);
+  assert.equal(read(54,'nightBattle').arguments[4],54);
+  assert.equal(read(54,'battle',true).arguments[4],54);
+});
 test('a missed activated night double still scratches twice, unlike an ordinary miss',()=>{
   const ally={status:'known',stype:2,hp:30,initialHp:30,armor:10,fire:40,torpedo:35,
     intrinsicTorpedo:30,openingTorpedo:false,range:1,condition:49,submarine:false,hasAircraft:false,
