@@ -260,6 +260,39 @@ test('practice compares low-level super-heavy training against high-level escort
   assert.equal(recommendPractice(s,{...args,slots:[{id:1,pin:true,slots:[-1,-1],keep:{}}]}).scheme.ships[0].id,1,'manual pin remains fixed');
  }finally{[forecast.estimate,xp.estimateFromScenarios,resources.estimate]=originals;}
 });
+test('practice skips ready hulls at or above the next remodel level, including previous picks and training preferences',()=>{
+ const s=armorChoiceFixture(60),slot={id:1,slots:[-1,-1],ex:-1,keep:{}};
+ Object.assign(s.const.$ships[1],{api_aftershipid:'201',api_afterlv:'80'});
+ const ids=args=>recommendPractice(s,{capacity:2,trainingShipIds:[],...args}).scheme.ships.map(ship=>ship.id);
+ assert.deepEqual(ids({}),[2]);
+ assert.deepEqual(ids({slots:[slot],trainingShipIds:[1]}),[2]);
+ assert.deepEqual(ids({slots:[slot],opponent:{ships:[{masterId:100,level:80}]}}),[2]);
+ assert.equal(ids({slots:[{...slot,pin:true}]})[0],1);
+ assert.equal(ids({slots:[{...slot,keep:{0:true}}]})[0],1);
+ s.info.ships[1].api_lv=81;
+ assert.deepEqual(ids({trainingShipIds:[1,2]}),[2]);
+ s.info.ships[1].api_lv=79;
+ assert.equal(ids({trainingShipIds:[1]})[0],1);
+});
+test('a previous automatic flagship reaching remodel level leaves no hole when reserves run out',()=>{
+ const s=fixture(),slots=[1,2,3,4,5,6].map(id=>({id,pin:id===3}));
+ for(const id of [1,7,8])Object.assign(s.const.$ships[id],{api_aftershipid:'201',api_afterlv:50});
+ const run=()=>recommendPractice(s,{slots,trainingShipIds:[]}).scheme.ships.map(ship=>ship.id);
+ assert.deepEqual(run(),[2,4,3,5,6]);
+ slots[5].pin=true;
+ assert.throws(run,e=>e.code==='PRACTICE_POSITIONS_UNAVAILABLE');
+});
+test('practice keeps an exclusive training pool after skipping ready copies and allows final or unknown forms',()=>{
+ const s=fixture(),pool=[1,2,3,4,5,6,7];
+ for(const id of [1,2,3,4])Object.assign(s.const.$ships[id],{api_aftershipid:'201',api_afterlv:50});
+ s.info.ships[4].api_ship_id=1;s.info.ships[4].api_lv=49;
+ Object.assign(s.const.$ships[5],{api_aftershipid:'0',api_afterlv:20});
+ Object.assign(s.const.$ships[6],{api_aftershipid:'202',api_afterlv:0});
+ Object.assign(s.const.$ships[7],{api_aftershipid:'7',api_afterlv:10});
+ const args={trainingShipIds:pool,slots:[{id:1}]},before=JSON.stringify(args);
+ assert.deepEqual(recommendPractice(s,args).scheme.ships.map(ship=>ship.id).sort(),[4,5,6,7]);
+ assert.equal(JSON.stringify(args),before);
+});
 test('practice excludes level 99 only from automatic choices',()=>{
  const store=armorChoiceFixture(60);store.info.ships[1].api_lv=99;store.info.ships[2].api_lv=98;
  const opponent={ships:[{masterId:100,level:80}]};
@@ -678,6 +711,19 @@ test('practice quest requirements can displace optional training preferences',()
  const result=recommendPractice(s,{trainingShipIds:[3,4,5,6,7],questCodes:['P368']});
  const ids=result.scheme.ships.map(ship=>ship.id);
  assert(ids.includes(1)&&ids.includes(2));assert(ids.filter(id=>[3,4,5,6,7].includes(id)).length<=4);
+});
+
+test('practice quest search cannot reintroduce a remodel-ready ship or blame fleet filters for it',()=>{
+ const s=fixture();s.const.$ships[1].api_name='天津風';s.const.$ships[2].api_name='雪風';
+ Object.assign(s.const.$ships[1],{api_aftershipid:'201',api_afterlv:50});
+ const args={trainingShipIds:[],questCodes:['P368']};
+ const blocked=e=>e.code==='PRACTICE_QUEST_NO_FLEET'&&!e.details?.excludedFleetShips?.length;
+ assert.throws(()=>recommendPractice(s,args),blocked);
+ assert.throws(()=>recommendPractice(s,{...args,trainingShipIds:[1]}),blocked);
+ const pinned={id:1,pin:true,slots:[-1,-1],ex:-1,keep:{}};
+ assert.equal(recommendPractice(s,{...args,slots:[pinned]}).scheme.ships[0].id,1);
+ s.info.fleets[1].api_ship=[1];
+ assert.throws(()=>recommendPractice(s,args),blocked);
 });
 
 test('practice quest seeds only use a level 99 task ship when explicitly selected',()=>{

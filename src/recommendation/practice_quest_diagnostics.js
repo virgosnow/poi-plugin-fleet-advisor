@@ -23,7 +23,7 @@ function excludedFleetShips(store,quests,ctx,roster,settings,{restrictedPool=fal
     const available=new Set(matching.filter(item=>eligible.has(item.row.id)).map(item=>shipFamilyKey(item.row)));
     if(available.size>=Number(rule.min))continue;
     const blocked=matching.filter(({row,status})=>{
-      if(status!=='met'||eligible.has(row.id)||restrictedPool&&!selected.has(row.id))return false;
+      if(status!=='met'||eligible.has(row.id)||ctx.excluded.includes(row.id)||restrictedPool&&!selected.has(row.id))return false;
       if(Number(row.ship.api_lv)===99&&!required.includes(row.id)&&!selected.has(row.id))return false;
       const why=reasons(row.id);
       return why.length===1&&why[0].code==='fleetShips';
