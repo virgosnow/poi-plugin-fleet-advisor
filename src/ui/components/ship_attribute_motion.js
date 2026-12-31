@@ -9,21 +9,22 @@ const px=value=>value+'px';
 function measure(heading,list,expanded){
   const bounds=list.getBoundingClientRect();
   const win=list.ownerDocument.defaultView;
-  const text=list.parentElement.dataset.attributeMotion==='playing'
-    ?win.getComputedStyle(list).getPropertyValue('--paa-ship-gear-text').trim()
-    :expanded?'0':'1';
+  const zoom=list.currentCSSZoom||1;
+  const labels=Array.from(list.querySelectorAll('.paa-wb-slot-label,.paa-wb-gear-name,.paa-wb-aircraft-count'));
+  const text=labels.length&&list.parentElement.dataset.attributeMotion==='playing'
+    ?win.getComputedStyle(labels[0]).opacity:expanded?'0':'1';
   const slots=Array.from(list.children,node=>{
     const rect=node.getBoundingClientRect();
     const icon=node.querySelector('.paa-equipment-icon,.paa-wb-gear-empty');
-    const inset=icon?icon.getBoundingClientRect().left-rect.left-node.clientLeft:0;
-    return {node,frame:{left:px(rect.left-bounds.left),top:px(rect.top-bounds.top),
-      width:px(rect.width),height:px(rect.height),paddingLeft:px(Math.max(0,inset))}};
+    const inset=icon?(icon.getBoundingClientRect().left-rect.left)/zoom-node.clientLeft:0;
+    return {node,x:(rect.left-bounds.left)/zoom,y:(rect.top-bounds.top+rect.height/2)/zoom,
+      width:rect.width/zoom,height:rect.height/zoom,inset:Math.max(0,inset)};
   });
   // A short open card has a vertical scrollbar. Ease into its reserved width
   // so the attribute columns don't jump sideways when native scrolling resumes.
   const rightSpace=parseFloat(win.getComputedStyle(heading).paddingRight)+heading.offsetWidth-heading.clientWidth;
-  return {heading:{height:px(heading.getBoundingClientRect().height),paddingRight:px(rightSpace)},
-    list:{height:px(bounds.height),'--paa-ship-gear-text':text},slots};
+  return {heading:{height:px(heading.getBoundingClientRect().height/zoom),paddingRight:px(rightSpace)},
+    list:{height:px(bounds.height/zoom)},slots,text,labels};
 }
 
 function prepare(card,expanded){
@@ -49,13 +50,19 @@ function prepare(card,expanded){
     const animate=(node,start,end)=>animations.push(node.animate([start,end],timing));
     animate(heading,before.heading,after.heading);
     animate(list,before.list,after.list);
+    for(const label of after.labels)animate(label,{opacity:before.text},{opacity:after.text});
     after.slots.forEach((slot,i)=>{
-      const start=before.slots[i].frame,end=slot.frame;
-      // Offset the two axes slightly so the column does not sweep around like
-      // a rigid hand. Reverse their order when returning to the full list.
+      // Lay out each label once. Move the icon centre along two staggered
+      // axes and clip the label as the slot travels into the compact row.
+      const first=before.slots[i],wide=first.width>slot.width?first:slot;
+      const box={width:px(wide.width),height:px(wide.height),paddingLeft:px(wide.inset)};
+      const frame=s=>({...box,translate:px(s.x+s.inset-wide.inset),
+        transform:'translateY('+px(s.y-wide.height/2)+')',
+        clipPath:'inset(0 '+px(Math.max(0,wide.width-s.width-wide.inset+s.inset))+' 0 '+px(Math.max(0,wide.inset-s.inset))+')'});
+      const start=frame(first),end=frame(slot);
       const middle=expanded
-        ?[{offset:.15,left:start.left,paddingLeft:start.paddingLeft},{offset:.85,top:end.top}]
-        :[{offset:.15,top:start.top},{offset:.85,left:end.left,paddingLeft:end.paddingLeft}];
+        ?[{offset:.15,translate:start.translate},{offset:.85,transform:end.transform}]
+        :[{offset:.15,transform:start.transform},{offset:.85,translate:end.translate}];
       animations.push(slot.node.animate([start,...middle,end],timing));
     });
     animations[0].onfinish=finish;

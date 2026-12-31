@@ -8,7 +8,7 @@ function fixture(reduced=false){
   const win={matchMedia:()=>({matches:reduced}),requestAnimationFrame:fn=>(frame=fn,1),cancelAnimationFrame:()=>{frame=null;},
     MutationObserver:class{constructor(fn){this.fn=fn;}observe(){observer=this;}disconnect(){if(observer===this)observer=null;}},
     addEventListener:(key,fn)=>events.set(key,fn),removeEventListener:key=>events.delete(key),
-    getComputedStyle:()=>({paddingRight:'0px',getPropertyValue:()=>'.4'})};
+    getComputedStyle:()=>({paddingRight:'0px',opacity:'.4'})};
   const doc={defaultView:win};
   function element(read){
     return {ownerDocument:doc,getBoundingClientRect:read,animate(frames,options){
@@ -19,7 +19,7 @@ function fixture(reduced=false){
   const list=element(()=>({top:expanded?160:92,left:0,height:expanded?28:100}));
   const slot=Object.assign(element(()=>({left:expanded?32:0,top:expanded?160:126,width:expanded?28:200,height:25})),
     {clientLeft:1,querySelector:()=>element(()=>({left:expanded?36:20}))});
-  list.children=[slot];
+  list.children=[slot];list.querySelectorAll=()=>[element(()=>({}))];
   const button={getAttribute:()=>String(expanded)};
   const card=Object.assign(element(()=>({})),{dataset:{},isConnected:true,querySelector:key=>({
     '.paa-fleet-portrait-toggle':button,'.paa-fleet-ship-heading':heading,'.paa-wb-gears':list})[key]});
@@ -39,16 +39,16 @@ test('all closed cards flow slots by available height without changing the expan
 
 test('attribute motion carries the original equipment box into the compact row and releases scrolling',()=>{
   const f=fixture();prepare(f.card,true);f.commit(true);
-  const [head,list,slot]=f.animations;
+  const [head,list,label,slot]=f.animations;
   assert.equal(f.card.dataset.attributeMotion,'playing');
   assert.deepEqual(head.frames,[{height:'38px',paddingRight:'0px'},{height:'105px',paddingRight:'15px'}]);
-  assert.deepEqual(list.frames.map(k=>[k.height,k['--paa-ship-gear-text']]),[['100px','1'],['28px','0']]);
-  assert.deepEqual(slot.frames,[
-    {left:'0px',top:'34px',width:'200px',height:'25px',paddingLeft:'19px'},
-    {offset:.15,left:'0px',paddingLeft:'19px'},
-    {offset:.85,top:'0px'},
-    {left:'32px',top:'0px',width:'28px',height:'25px',paddingLeft:'3px'},
-  ]);
+  assert.deepEqual(list.frames,[{height:'100px'},{height:'28px'}]);
+  assert.deepEqual(label.frames,[{opacity:'1'},{opacity:'0'}]);
+  assert.deepEqual(slot.frames.map(k=>k.translate),['0px','0px',undefined,'16px']);
+  assert.deepEqual(slot.frames.map(k=>k.transform),['translateY(34px)',undefined,'translateY(0px)','translateY(0px)']);
+  assert.equal(slot.frames[0].width,slot.frames[3].width);
+  assert.equal(slot.frames[0].paddingLeft,slot.frames[3].paddingLeft);
+  assert.equal(slot.frames[3].clipPath,'inset(0 156px 0 16px)');
   assert(f.animations.every(a=>a.options.easing==='cubic-bezier(.25,.65,.3,1)'));
   head.onfinish();
   assert.equal(f.card.dataset.attributeMotion,undefined);assert.equal(f.events.size,0);
@@ -60,12 +60,13 @@ test('reversing a disclosure uses the visible size and opacity and stale complet
   f.list.getBoundingClientRect=()=>({top:120,left:0,height:60});
   prepare(f.card,false);
   f.list.getBoundingClientRect=()=>({top:92,left:0,height:100});f.commit(false);
-  assert.deepEqual(f.animations[4].frames[0],{height:'60px','--paa-ship-gear-text':'.4'});
-  assert.deepEqual(f.animations[5].frames.slice(1,3),[
-    {offset:.15,top:'40px'},
-    {offset:.85,left:'0px',paddingLeft:'19px'},
+  assert.deepEqual(f.animations[5].frames[0],{height:'60px'});
+  assert.deepEqual(f.animations[6].frames[0],{opacity:'.4'});
+  assert.deepEqual(f.animations[7].frames.slice(1,3),[
+    {offset:.15,transform:'translateY(40px)'},
+    {offset:.85,translate:'0px'},
   ]);
-  assert(f.animations.slice(3).every(a=>a.options.easing==='cubic-bezier(.25,.65,.3,1)'));
+  assert(f.animations.slice(4).every(a=>a.options.easing==='cubic-bezier(.25,.65,.3,1)'));
   f.animations[0].onfinish();assert.equal(f.card.dataset.attributeMotion,'playing');
   f.events.get('resize')();assert.equal(f.card.dataset.attributeMotion,undefined);
 });
