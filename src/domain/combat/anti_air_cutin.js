@@ -3,7 +3,9 @@ const {combatBonuses}=require('./equipment_bonuses');
 // https://wikiwiki.jp/kancolle/対空砲火/対空カットイン一覧表
 // Checked 2026-10-15. Fixed-shot multiplier and guaranteed-shot addition;
 // eligible recipes are alternatives, never multiplied or added together.
-const bonuses={1:[7,1.7],2:[6,1.7],3:[4,1.6],4:[6,1.5],5:[4,1.5],6:[4,1.45],7:[3,1.35],8:[4,1.4],9:[2,1.3],10:[8,1.65],11:[6,1.5],12:[3,1.25],13:[4,1.35],14:[4,1.45],15:[3,1.3],16:[4,1.4],17:[2,1.25],18:[2,1.2],19:[5,1.45],20:[3,1.25],21:[5,1.45],22:[2,1.2],23:[1,1.05],24:[3,1.25],25:[7,1.55],26:[6,1.4],27:[5,1.55],28:[4,1.4],29:[5,1.55],30:[3,1.3],31:[2,1.25],32:[3,1.2],33:[3,1.35],34:[7,1.6],35:[6,1.55],36:[6,1.55],37:[4,1.45],38:[10,1.85],39:[10,1.7],40:[10,1.7],41:[9,1.65],42:[10,1.65],43:[8,1.6],44:[6,1.6],45:[5,1.55],46:[8,1.55],47:[2,1.3],48:[8,1.75],49:[5,1.5],50:[7,1.5],51:[5,1.35],52:[4,1.4]};
+// Type 53 is the community estimate (+4, x1.6), still provisional on the wiki.
+// https://github.com/noro6/kc-web/blob/master/src/classes/constants/battle.ts#L255
+const bonuses={1:[7,1.7],2:[6,1.7],3:[4,1.6],4:[6,1.5],5:[4,1.5],6:[4,1.45],7:[3,1.35],8:[4,1.4],9:[2,1.3],10:[8,1.65],11:[6,1.5],12:[3,1.25],13:[4,1.35],14:[4,1.45],15:[3,1.3],16:[4,1.4],17:[2,1.25],18:[2,1.2],19:[5,1.45],20:[3,1.25],21:[5,1.45],22:[2,1.2],23:[1,1.05],24:[3,1.25],25:[7,1.55],26:[6,1.4],27:[5,1.55],28:[4,1.4],29:[5,1.55],30:[3,1.3],31:[2,1.25],32:[3,1.2],33:[3,1.35],34:[7,1.6],35:[6,1.55],36:[6,1.55],37:[4,1.45],38:[10,1.85],39:[10,1.7],40:[10,1.7],41:[9,1.65],42:[10,1.65],43:[8,1.6],44:[6,1.6],45:[5,1.55],46:[8,1.55],47:[2,1.3],48:[8,1.75],49:[5,1.5],50:[7,1.5],51:[5,1.35],52:[4,1.4],53:[4,1.6]};
 const compact=s=>String(s||'').replace(/\s/g,'').replace(/＋/g,'+');
 // Reference rolls and priority from the simulator's numerical data, checked
 // 2026-10-20, commit 8ec02047a963f6d92cce40f4143848dee0151b33:
@@ -46,22 +48,27 @@ function antiAirCutins(target){
   add(type10&&gun&&specialMG&&airRadar,10,'高角炮＋特殊机枪＋电探');
   add(maya&&gun&&specialMG,11,'高角炮＋特殊机枪');
   add(named(name,'五十鈴改二|北上改三')&&gun&&mg&&airRadar,14,'高角炮＋机枪＋电探');
-  add(named(name,'五十鈴改二|吹雪改三')&&gun&&mg,15,'高角炮＋机枪');
-  add(named(name,'霞改二乙|夕張改二|吹雪改三')&&gun&&mg&&airRadar,16,'高角炮＋机枪＋电探');
+  // Shigure's 15/16 were also observed with 572/505 and 572/505/506.
+  // Shared 15/16/21/24, Ooyodo class 27 and Akizuki class 52 follow
+  // https://github.com/noro6/kc-web/blob/master/src/classes/aerialCombat/antiAirCutInRules.ts#L163-L234
+  const shigureOrFubuki=named(name,'時雨改三|吹雪改三');
+  add((shigureOrFubuki||name==='五十鈴改二')&&gun&&mg,15,'高角炮＋机枪');
+  add((shigureOrFubuki||named(name,'霞改二乙|夕張改二'))&&gun&&mg&&airRadar,16,'高角炮＋机枪＋电探');
   add(named(name,'霞改二乙|稲木改二')&&gun&&mg,17,'高角炮＋机枪');
   add(named(name,'皐月改二|稲木改二')&&specialMG,18,'特殊机枪');
   add(name==='鬼怒改二'&&has(e=>high(e)&&aa(e)<=7)&&specialMG,19,'普通高角炮＋特殊机枪');
   add(name==='鬼怒改二'&&specialMG,20,'特殊机枪');
-  add(named(name,'由良改二|由良改二偵|吹雪改三|吹雪改三護(六式)|北上改三')&&gun&&airRadar,21,'高角炮＋电探');
+  add((shigureOrFubuki||named(name,'由良改二|由良改二偵|吹雪改三護(六式)|北上改三'))&&gun&&airRadar,21,'高角炮＋电探');
   add(name==='文月改二'&&specialMG,22,'特殊机枪');
   add(named(name,'UIT-25|伊504')&&has(e=>e.type===21&&aa(e)>=3&&aa(e)<=8),23,'潜水舰机枪');
-  add(named(name,'天龍改二|龍田改二|吹雪改三')&&gun&&has(e=>e.type===21&&aa(e)>=3&&aa(e)<=8),24,'高角炮＋普通机枪');
+  add((shigureOrFubuki||named(name,'天龍改二|龍田改二'))&&gun&&has(e=>e.type===21&&aa(e)>=3&&aa(e)<=8),24,'高角炮＋普通机枪');
   const rocket=eq('12cm30連装噴進砲改二'),shell=has(e=>e.type===18),ise=named(name,'伊勢改|伊勢改二|日向改|日向改二');
   add(ise&&rocket&&airRadar&&shell,25,'喷进炮＋电探＋三式弹');
   add((ise||named(name,'武蔵改|武蔵改二'))&&rocket&&airRadar,28,'喷进炮＋电探');
   const yamato=named(name,'大和改二|大和改二重|武蔵改二');
   add(yamato&&eq('10cm連装高角砲改＋増設機銃')&&airRadar,26,'改高角炮＋增设机枪＋电探');
-  add(named(name,'大淀改|飛龍改三')&&eq('10cm連装高角砲(砲架)|8cm高角砲改＋増設機銃|10cm連装高角砲改＋増設機銃')&&rocket&&airRadar,27,'高角炮＋喷进炮＋电探');
+  const ooyodo=Number(target.master.api_ctype)===52||named(name,'大淀|大淀改');
+  add((ooyodo||name==='飛龍改三')&&eq('10cm連装高角砲(砲架)|8cm高角砲改＋増設機銃|10cm連装高角砲改＋増設機銃')&&rocket&&airRadar,27,'高角炮＋喷进炮＋电探');
   add(named(name,'磯風乙改|浜風乙改')&&gun&&airRadar,29,'高角炮＋电探');
   add(named(name,'天龍改二|Gotland改|Gotlandandra')&&gun>=3,30,'三高角炮');
   add(named(name,'天龍改二|稲木改二')&&gun>=2,31,'双高角炮');
@@ -83,12 +90,17 @@ function antiAirCutins(target){
   add(name==='榛名改二乙'&&eq('35.6cm連装砲改四|35.6cm連装砲改三(ダズル迷彩仕様)')&&specialMG&&airRadar,46,'榛名专用炮＋特殊机枪＋电探');
   const c=eq('12.7cm連装砲C型改三H');add(named(name,'白露改二|時雨改二|時雨改三|村雨改二|春雨改二')&&c&&(c>=2||eq('25mm対空機銃増備')||radar4),47,'C型改三H组合');
   const dd=/^(吹雪改二|吹雪改三(?:護\(六式\))?|白雪改二|初雪改二|藤波改二|浜波改二|早波改二|玉波改二|涼波改二(?:補)?)$/.test(name);
-  const newGun=eq('10cm連装高角砲改|10cm連装高角砲改＋高射装置改');
+  // Type 49 retains the wiki's AA >= 4 requirement even on low-AA search radars.
   add((dd||name==='北上改三')&&special>=2&&radar4,49,'特殊高角炮×2＋电探');
-  add((dd||akizuki)&&newGun>=2&&radar4&&eq('94式高射装置'),50,'改高角炮×2＋电探＋高射装置');
-  add(dd&&newGun&&radar4&&has(e=>e.type===21&&aa(e)>=5),51,'改高角炮＋电探＋机枪');
-  add(dd&&newGun>=2&&eq('94式高射装置'),52,'改高角炮×2＋高射装置');
-  add(named(name,'飛龍改三|北上改三')&&has(e=>high(e)&&aa(e)>=9)&&radar4,53,'新专用组合（倍率待确认）');
+  if(dd||akizuki){
+    // Only type 50/51 accept the integrated director variant (533) in place of 553.
+    const plain=eq('10cm連装高角砲改'),either=plain+eq('10cm連装高角砲改＋高射装置改');
+    const director94=director&&eq('94式高射装置');
+    add(either>=2&&radar4&&director94,50,'改高角炮×2＋电探＋高射装置');
+    add(dd&&either&&radar4&&has(e=>e.type===21&&aa(e)>=5),51,'改高角炮＋电探＋机枪');
+    add(plain>=2&&director94,52,'改高角炮×2＋高射装置');
+  }
+  add(named(name,'飛龍改三|北上改三')&&has(e=>high(e)&&aa(e)>=9)&&radar4,53,'特殊高角炮＋对空电探');
   add(!akizuki&&special>=2&&airRadar,5,'特殊高角炮×2＋电探');add(!akizuki&&special&&airRadar,8,'特殊高角炮＋电探');
   add(!akizuki&&gun&&director&&airRadar,7,'高角炮＋高射装置＋电探');add(gun&&director,9,'高角炮＋高射装置');
   add(specialMG&&mg3>=2&&airRadar,12,'特殊机枪＋机枪＋电探');add(!type10&&special&&specialMG&&airRadar,13,'特殊高角炮＋特殊机枪＋电探');

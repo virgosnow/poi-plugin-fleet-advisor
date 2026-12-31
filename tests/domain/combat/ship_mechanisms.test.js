@@ -17,6 +17,34 @@ function setup(name='测试舰',type=2){
   return {store,draft,equip,read,worn};
 }
 
+test('Shigure Kai San shows one AACI badge for four alternatives alongside opening ASW',()=>{
+  const f=setup('時雨改三');
+  const gun=f.equip('12.7cm単装高角砲改三',1,{api_type:[1,1,1,16,0],api_tyku:6});
+  f.store.info.equips[gun].api_level=2;
+  f.draft.slots=[gun,f.equip('ドラム缶(輸送用)',30),f.equip('四式水中聴音機',14,{api_tais:12}),
+    f.equip('25mm対空機銃増備',21,{api_tyku:7})];
+  f.draft.ex=f.equip('電探装備マスト(13号改+22号電探改四)',12,{api_tyku:4});
+  f.worn();
+  const badges=fleetMechanisms(f.store,[f.draft]).get(1);
+  assert(badges.some(b=>b.key==='asw'));
+  assert.equal(badges.filter(b=>b.key==='aaci').length,1);
+  const badge=f.read('aaci');
+  assert.equal(badge.state,'ready');
+  assert.deepEqual(badge.cutins.map(c=>c.id),[21,16,15,24]);
+  assert.match(badge.detail,/参考发动率：97\.2%/);
+  assert(badge.cutins.every(c=>c.rate>0));
+  const machine=f.draft.slots[3];
+  f.draft.slots[3]=-1;
+  assert.deepEqual(f.read('aaci').cutins.map(c=>c.id),[21]);
+  f.draft.slots[3]=machine;
+  f.draft.ex=-1;
+  assert.deepEqual(f.read('aaci').cutins.map(c=>c.id),[15,24]);
+  f.draft.ex=f.equip('水上電探',12,{api_tyku:0});
+  assert.deepEqual(f.read('aaci').cutins.map(c=>c.id),[15,24]);
+  f.draft.slots[3]=-1;
+  assert(!f.read('aaci'));
+});
+
 test('balloon badge follows the drafted normal and expansion slots and appears once per ship',()=>{
   const f=setup(),first=f.equip('阻塞気球',54),second=f.equip('阻塞気球',54);
   f.store.const.$equips[513]={api_id:513,api_name:'阻塞気球',api_type:[0,0,54,55]};

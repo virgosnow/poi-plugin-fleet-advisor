@@ -12,16 +12,65 @@ test('generic CI bonuses reflect actual recipe and exclude Akizuki-only restrict
   rows=read('秋月改',items);assert.equal(rows[0].id,1);assert.equal(rows[0].multiplier,1.7);assert.equal(rows[0].fixed,7);
   assert(!row(read('秋月改',[high(),radar()]),1));
 });
+test('Shigure and Fubuki Kai San share four rolls without changing Kai Ni, guard or type 47',()=>{
+  const gun=gear('12.7cm単装高角砲改三',1,6),machine=gear('25mm対空機銃増備',21,7,15);
+  const ship=target(1,'時雨改三',[gun,machine,radar()]);
+  const fleet=fleetAntiAir([ship]);
+  assert.deepEqual(fleet.rows.map(c=>[c.id,c.fixed,c.multiplier]),[[21,5,1.45],[16,4,1.4],[15,3,1.3],[24,3,1.25]]);
+  close(fleet.total,1-(1-60/101)*(1-62/101)**2*(1-54/101));
+  assert.deepEqual(read('吹雪改三',ship.items),antiAirCutins(ship));
+  assert.deepEqual(read('吹雪改三護(六式)',ship.items).map(c=>c.id),[21]);
+  for(const aa of [2,3,8,9]){
+    const rows=read('時雨改三',[gun,gear('機銃',21,aa,15)]);
+    assert.deepEqual(rows.map(c=>c.id),aa>=3&&aa<=8?[15,24]:[15]);
+  }
+  assert.deepEqual(read('時雨改二',ship.items),[]);
+  assert.deepEqual(read('時雨改三',[machine,radar()]),[]);
+  assert.deepEqual(read('時雨改三',[gear('12.7cm連装砲C型改三H',1,3,1),machine]).map(c=>c.id),[47]);
+});
+
 test('Maya, Fletcher and Atlanta expose each eligible alternative without summing',()=>{
   let rows=read('摩耶改二',[high(),mg(),radar()],5);assert.equal(rows[0].id,10);assert.equal(rows[0].fixed,8);assert.equal(row(rows,11).multiplier,1.5);
   const f=gear('5inch単装砲 Mk.30改＋GFCS Mk.37');rows=read('Fletcher Mk.II',[f,f,radar()]);assert.equal(rows[0].id,34);assert.equal(rows[0].multiplier,1.6);
   const a=gear('GFCS Mk.37＋5inch連装両用砲(集中配備)');rows=read('Atlanta改',[a,a]);assert.equal(rows[0].id,38);assert.equal(rows[0].fixed,10);assert.equal(rows[0].multiplier,1.85);assert(row(rows,41));
 });
-test('modern dedicated recipes, expansion gear and unresolved values stay distinct',()=>{
+test('type 27 covers both Ooyodo forms and Hiryu Kai San with the specified mount, rocket and AA radar',()=>{
+  const rocket=gear('12cm30連装噴進砲改二',21,8,15),mount=gear('10cm連装高角砲(砲架)',4,7);
+  for(const name of ['大淀','大淀改','飛龍改三']){
+    assert(row(read(name,[mount,rocket,radar()]),27));
+    assert(!row(read(name,[high(),rocket,radar()]),27));
+    assert(!row(read(name,[mount,rocket,gear('水上電探',12,0,11)]),27));
+    assert(!row(read(name,[mount,mg(),radar()]),27));
+  }
+  assert(!row(read('由良改二',[mount,rocket,radar()]),27));
+});
+test('type 49 needs AA 4 radar while type 5 still works with AA 3',()=>{
+  for(const name of ['吹雪改二','北上改三','涼波改二補']){
+    const low=read(name,[high(),high(),gear('SG レーダー(初期型)',12,3,11)]);
+    assert(row(low,5));assert(!row(low,49));
+    assert(row(read(name,[high(),high(),radar()]),49));
+  }
+});
+test('type 52 needs two plain 553 guns and a 94 director, while types 50 and 51 accept 533',()=>{
+  const plain=gear('10cm連装高角砲改',1,7),integrated=gear('10cm連装高角砲改+高射装置改',1,11);
+  const director=gear('94式高射装置',36,3,30);
+  for(const name of ['吹雪改二','初月改二','秋月']){
+    const both=read(name,[plain,plain,director,radar()]);
+    assert(row(both,50));assert(row(both,52));
+    assert(row(read(name,[plain,plain,director]),52));
+    assert(!row(read(name,[plain,plain,gear('91式高射装置',36,2,30)]),52));
+    for(const other of [plain,integrated]){
+      const mixed=read(name,[integrated,other,director,radar()]);
+      assert(row(mixed,50));assert(!row(mixed,52));
+      assert.equal(!!row(read(name,[other,radar(),mg()]),51),name==='吹雪改二');
+    }
+  }
+  assert(!row(read('時雨改三',[plain,plain,director]),52));
+});
+test('modern dedicated recipes and expansion gear stay distinct',()=>{
   const gun=gear('10cm連装高角砲改＋高射装置改');let rows=read('初月改二',[gun,gun,radar()]);assert.equal(rows[0].id,48);assert.equal(rows[0].multiplier,1.75);
   const concentrated=gear('10cm連装高角砲群 集中配備'),range=gear('15m二重測距儀＋21号電探改二',13,8,11);
   rows=read('大和改二重',[concentrated,concentrated,range,mg()],9);assert.equal(rows[0].id,42);assert.equal(rows[0].fixed,10);
-  rows=read('北上改三',[high(),radar()],4);assert.equal(row(rows,53).multiplier,null);assert.equal(row(rows,53).fixed,null);
   const b=antiAirBadge({master:{api_name:'秋月改',api_stype:2},items:[high(),high(),radar()]});
   assert.match(b.detail,/1型：64.4%，固定击坠×1.7，保底\+7机/);assert.match(b.detail,/每战择一/);
   assert.equal(b.detail.split('\n\n').length,3);assert(b.detail.startsWith('参考发动率：'));assert(!b.detail.includes('双高角炮'));
@@ -58,14 +107,29 @@ test('AACI fleet priority and same-type position suppress lower-priority ships, 
   assert(!antiAirBadge(a,mixed).detail.includes('全队参考发动率'));
 });
 
-test('AACI per-type display distinguishes unknown rate from unknown effect and preserves the shared reading',()=>{
+test('type 53 contributes its estimated effect to interception only with AA 9 gun and AA 4 radar',()=>{
+  const defense=require('../../../src/domain/combat/fleet_air_defense');
+  for(const [name,stype] of [['飛龍改三',11],['北上改三',4]]){
+    const gun=gear('高角砲',4,9);
+    assert(!row(read(name,[gear('高角砲',4,8),radar()],stype),53));
+    assert(!row(read(name,[gun,gear('対空電探',12,3,11)],stype),53));
+    const fleet=fleetAntiAir([target(1,name,[gun,radar()],stype)]);
+    const attempts=name==='北上改三'?[.99,0]:[0];
+    if(name==='北上改三')assert.equal(defense.selectCutin(fleet.rows,[30],()=>0).id,21);
+    const chosen=defense.selectCutin(fleet.rows,[30],()=>attempts.shift());
+    assert.equal(chosen.id,53);assert.equal(chosen.multiplier,1.6);assert.equal(chosen.fixed,4);
+    const rolls=[.9,.1];
+    assert.equal(defense.intercept(100,null,80,20,chosen,()=>rolls.shift()),79);
+  }
+});
+test('AACI display preserves the shared reading and keeps the effect when the rate is unknown',()=>{
   const t=target(1,'北上改三',[high(),radar()],4),c=fleetAntiAir([t]),before=JSON.stringify([...c.ships]);
   const badge=antiAirBadge(t,c),newType=row(badge.cutins,53);
-  assert(newType.rate>0);assert.equal(newType.multiplier,null);
-  assert(badge.detail.includes(`53型：${(newType.rate*100).toFixed(1)+'%'}，击落加成待确认`));
+  assert(newType.rate>0);
+  assert(badge.detail.includes(`53型：${(newType.rate*100).toFixed(1)+'%'}，固定击坠×1.6，保底+4机`));
   assert.equal(JSON.stringify([...c.ships]),before);
   const unknown=antiAirBadge(t,{...c,known:false,total:null});
-  assert.match(unknown.detail,/53型：待确认，击落加成待确认/);
+  assert.match(unknown.detail,/53型：待确认，固定击坠×1.6，保底\+4机/);
   assert(unknown.cutins.every(c=>c.rate===null));
 });
 
