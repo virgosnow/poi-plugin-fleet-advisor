@@ -13,6 +13,7 @@ const PROFICIENCY_RANGES=[[0,9],[10,24],[25,39],[40,54],[55,69],[70,84],[85,99],
 const FIGHTER_BONUS=[0,0,2,5,9,14,14,22];
 const BOMBER_BONUS=[0,0,1,1,1,3,3,6];
 const PROPULSION=new Set([33,34,87]);
+const isPropulsion=masterId=>PROPULSION.has(Number(masterId));
 const SPEED_NAME={5:'slow',10:'fast',15:'fastPlus',20:'fastest'};
 const SPEED_CODE={slow:5,fast:10,fastPlus:15,fastest:20};
 const SPEED_ORDER=['slow','fast','fastPlus','fastest'];
@@ -113,7 +114,7 @@ function airPower(store,projected,conditions={}){
 function propulsion(store,state){
   const rows=ids(state).map(id=>({id,masterId:Number(item(store,id)?.api_slotitem_id),
     star:item(store,id)?.api_level==null?null:Number(item(store,id).api_level)}));
-  const equipped=rows.filter(value=>PROPULSION.has(value.masterId));
+  const equipped=rows.filter(value=>isPropulsion(value.masterId));
   return {turbines:equipped.filter(value=>value.masterId===33).length,
     oldBoilers:equipped.filter(value=>value.masterId===34).length,
     newBoilers:equipped.filter(value=>value.masterId===87).length,
@@ -209,4 +210,4 @@ function evaluateProjectedCandidate(store,projected,conditions={}){
     speed:speed(store,projected),openingASW:asw(store,projected)};
 }
 
-module.exports={RULE_VERSION,projectFleet,projectShip,evaluateCandidate,evaluateProjectedCandidate,airPower,lineOfSight,speed,speedGroup,asw};
+module.exports={RULE_VERSION,projectFleet,projectShip,evaluateCandidate,evaluateProjectedCandidate,airPower,lineOfSight,speed,speedGroup,isPropulsion,asw};

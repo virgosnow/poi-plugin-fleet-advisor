@@ -2,9 +2,25 @@
 const {ownedShipMaster}=require('./owned_ship_master');
 const R=require('./equipment_rules');
 const {snapshotMemo}=require('./equipment_planner');
-const indexes=new WeakMap();
+const {isPropulsion}=require('./fleet_metrics');
+// A–I are display priorities, independent of the game's picker categories.
+// Within each row, equivalent types share a rank and keep their input order.
+const surfaceRanks=new Map([
+  [[22]],                                  // A midget submarines
+  [[1],[2],[3,38]],                        // B main guns, including high-angle mains
+  [[5,32],[19],[18]],                      // C torpedoes, AP, Type 3
+  [[4,95],[36],[21]],                      // D secondary guns, AA directors, machine guns
+  [[14,40],[15]],                          // E sonar, depth weapons
+  [[12],[13,93],[51]],                     // F radars
+  [[24],[46],[37],[30],[50],[52]],         // G landing, ground attack and cargo
+  [[29,42],[33],[20],[39],[54]],           // H tactical support
+  [[23],[16,27,28],[43],[44],[34],[31]]    // I protection and logistics
+].flat().flatMap((types,rank)=>types.map(type=>[type,rank])));
 const strikeTypes=new Set([7,8,11,57,58]);
 const capacityTypes=new Set([6,7,8,11,45,56,57,58]);
+function aircraftCategories(store,rules){
+  return snapshotMemo(store,'aircraftOrderingTypes',rules,()=>new Set([1,2,3,12].flatMap(c=>R.categoryTypes(c,rules))));
+}
 function equipmentOwners(store){
   return snapshotMemo(store,'equipmentOrderingOwners',0,()=>{
     const owners=new Map();
@@ -31,7 +47,7 @@ function orderAircraftSlots(store,scheme,heldSlots=[]){
     const carrier=[7,11,18].includes(Number(sm.api_stype));
     const aircraft=id=>{
       if(!master(id))return false;
-      aircraftTypes||=snapshotMemo(store,'aircraftOrderingTypes',rules,()=>new Set([1,2,3,12].flatMap(c=>R.categoryTypes(c,rules))));
+      aircraftTypes||=aircraftCategories(store,rules);
       return aircraftTypes.has(R.filterType(master(id),rules));
     };
     const movable=entry.slots.map((id,k)=>({id,k})).filter(p=>!locks[p.k]&&
@@ -72,14 +88,9 @@ function orderAircraftSlots(store,scheme,heldSlots=[]){
   });
   return changed?{...scheme,ships}:scheme;
 }
-function categoryIndex(store){
-  const rules=R.tables(store);if(indexes.has(rules))return indexes.get(rules);
-  const index=new Map();let rank=0;
-  for(const category of rules.equipFilterCategories.filter(c=>c.id!==0))for(const detail of category.details){
-    for(const type of rules.filteringDetailCategories[detail]||[])index.set(type,rank);
-    rank++;
-  }
-  indexes.set(rules,index);return index;
+function isScout(master){
+  const type=master?.api_type?.[2];
+  return type===9||type===94||type===10&&master.api_type[3]===50;
 }
 // Reconnaissance needs a positive slot, but does not benefit from its size.
 // Fixed firepower equipment can use zero-plane slots. Only move utility down
@@ -91,10 +102,11 @@ function orderCarrierUtility(store,scheme,heldSlots=[]){
   const ships=scheme.ships.map(entry=>{
     const ship=store.info.ships[entry.id],master=ownedShipMaster(store,ship),stype=Number(master.api_stype);
     if(![7,10,11,18].includes(stype)||!entry.slots)return entry;
-    const type=id=>Number(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2]);
+    const equipment=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
+    const type=id=>Number(equipment(id)?.api_type?.[2]);
     // A carrier gun is a firepower stat stick; a battleship's main battery
     // remains primary armament and follows ordinary category ordering.
-    const rank=id=>type(id)===35||stype!==10&&[1,2,3,4].includes(type(id))?0:type(id)===9?1:2;
+    const rank=id=>type(id)===35||stype!==10&&[1,2,3,4].includes(type(id))?0:isScout(equipment(id))?1:2;
     if(!entry.slots.some(id=>rank(id)<2))return entry;
     const slots=entry.slots.slice(),locks={...(held.get(entry.id)||{})};
     // The utility pass runs before aircraft ordering. Protect the same
@@ -103,7 +115,7 @@ function orderCarrierUtility(store,scheme,heldSlots=[]){
     const capacity=k=>Number(ship.api_onslot?.[k]??master.api_maxeq?.[k]??0);
     const legal=(id,k)=>{
       if(id<=0)return true;
-      if([6,7,8,9,11,45,56,57,58].includes(type(id))&&capacity(k)<=0)return false;
+      if((rank(id)===1||capacityTypes.has(type(id)))&&capacity(k)<=0)return false;
       try{return R.canEquip(store,entry.id,id,k)&&R.acceptsOtherSlot(store,entry.id,id,k);}catch(_){return false;}
     };
     let moved=false;
@@ -128,40 +140,193 @@ function orderCarrierUtility(store,scheme,heldSlots=[]){
 // Expansion and manually held slots (including empty slots) never participate.
 function orderEquipment(store,scheme,heldSlots=[]){
   scheme=orderAircraftSlots(store,orderCarrierUtility(store,scheme,heldSlots),heldSlots);
-  const held=new Map(heldSlots.filter(Boolean).map(e=>[e.id,e.keep||{}]));
-  const rules=R.tables(store),index=categoryIndex(store),owners=equipmentOwners(store);
+  return orderSurfaceSlots(store,scheme,heldSlots,false);
+}
+// Only reconsider aircraft that interrupt a group. Match both the owned
+// hull's capacity (including hangar upgrades) and the remaining planes.
+function resolveAircraftTies(store,entry,gear,keep,carrier,ship,hull){
+  const max=hull.api_maxeq,now=ship.api_onslot;
+  if(!max||!now||gear.length<3)return gear;
+  const same=(a,b)=>a.group!=null&&a.group===b.group;
+  const tied=(i,k)=>max[i]>0&&now[i]>0&&max[i]===max[k]&&now[i]===now[k];
+  // Count only interruptions by planes. Guns between two aircraft are
+  // not a reason to move either aircraft.
+  const splits=(row,record)=>row.reduce((n,p,i)=>{
+    for(let j=i+1;j<row.length;j++){
+      if(same(p,row[j])){
+        if(j>i+1)record?.push([p,row[j]]);
+        return n+Number(j>i+1);
+      }
+      if(!row[j].plane)break;
+    }
+    return n;
+  },0);
+  const interrupted=[];
+  const initial=splits(gear,interrupted);
+  if(!initial)return gear;
+  if(!gear.some((p,i)=>p.plane&&!keep[i]&&gear.some((q,k)=>i!==k&&!keep[k]&&!q.anchor&&tied(i,k))))return gear;
+  // Keep the relative order of surface gear and of strike aircraft.
+  // No slot outside an equal-capacity tie can be used by a moving plane.
+  const legal=gear.map((p,i)=>gear.map((_,k)=>{
+    if(i===k)return true;
+    if(keep[i]||keep[k]||p.anchor||gear[k].anchor||carrier&&(i===0||k===0)&&p.strike)return false;
+    if(p.plane&&!tied(i,k))return false;
+    try{return R.canEquip(store,entry.id,p.id,k)&&R.acceptsOtherSlot(store,entry.id,p.id,k);}
+    catch(_){return false;}
+  }));
+  const trial=gear.slice();
+  let best=gear,bestSplits=initial,bestMoves=0,bestScout=-1;
+  function assign(k,used,moves){
+    if(k===gear.length){
+      const count=splits(trial);
+      if(count>=initial||count>bestSplits)return;
+      if(!interrupted.some(([a,b])=>trial.indexOf(b)===trial.indexOf(a)+1))return;
+      const position=trial.reduce((n,p,i)=>n+(p.scout?i:0),0);
+      if(count<bestSplits||position>bestScout||position===bestScout&&moves<bestMoves){
+        best=trial.slice();bestSplits=count;bestScout=position;bestMoves=moves;
+      }
+      return;
+    }
+    let surface=false,strike=false;
+    for(let i=0;i<gear.length;i++){
+      if(used&(1<<i))continue;
+      const p=gear[i];
+      if(!p.plane&&surface||p.strike&&strike)continue;
+      if(!p.plane)surface=true;
+      if(p.strike)strike=true;
+      if(!legal[i][k])continue;
+      trial[k]=p;
+      assign(k+1,used|(1<<i),moves+Number(i!==k));
+    }
+  }
+  assign(0,0,0);
+  return best;
+}
+function orderSurfaceSlots(store,scheme,heldSlots,final){
+  const rules=R.tables(store),aircraft=aircraftCategories(store,rules);
   let changed=false;
   const ships=scheme.ships.map(entry=>{
     if(!entry.slots)return entry;
-    if([7,11,18].includes(Number(store.const.$ships[store.info.ships[entry.id].api_ship_id]?.api_stype)))return entry;
-    const master=id=>store.const.$equips[store.info.equips[id]?.api_slotitem_id];
-    const aircraft=m=>[1,2,3,12].some(category=>R.acceptsCategory(m,category,rules));
-    const positions=entry.slots.map((id,k)=>({id,k})).filter(({id,k})=>!held.get(entry.id)?.[k]&&
-      (id<=0||master(id)&&!aircraft(master(id))));
-    const sorted=positions.map(({id,k})=>({id,k,rank:id<=0?Infinity:index.get(R.filterType(master(id),rules))??1e6}))
-      .sort((a,b)=>a.rank-b.rank||a.k-b.k);
-    if(sorted.every((e,i)=>e.id===positions[i].id))return entry;
-    const legal=(item,k)=>{
-      if(item.id<=0)return true;
-      try{return R.canEquip(store,entry.id,item.id,k)&&(!owners.has(item.id)||owners.get(item.id)===entry.id||R.acceptsOtherSlot(store,entry.id,item.id,k));}catch(_){return false;}
-    };
-    // At most five ordinary slots today. Find the lexicographically first
-    // legal category order, rather than moving a restricted item then undoing
-    // arbitrary pairs. Memoization bounds this to n * 2^n assignment states.
-    const failed=new Set();
-    const assign=(i,mask)=>{
-      if(i===positions.length)return [];
-      if(failed.has(mask))return null;
-      for(let j=0;j<sorted.length;j++)if(!(mask&(1<<j))&&legal(sorted[j],positions[i].k)){
-        const rest=assign(i+1,mask|(1<<j));if(rest)return [sorted[j].id,...rest];
-      }
-      failed.add(mask);return null;
-    };
-    const ids=assign(0,0);if(!ids)return entry;
-    const slots=entry.slots.slice();positions.forEach((p,i)=>{slots[p.k]=ids[i];});
-    if(slots.every((id,k)=>id===entry.slots[k]))return entry;
-    changed=true;return {...entry,slots};
+    const ship=store.info.ships[entry.id],hull=ownedShipMaster(store,ship);
+    const carrier=[7,11,18].includes(Number(hull.api_stype));
+    const keep=heldSlots.find(h=>h?.id===entry.id)?.keep||{};
+    const capacity=k=>Number(ship.api_onslot?.[k]??hull.api_maxeq?.[k]??0);
+    const gear=entry.slots.map((id,k)=>{
+      const item=store.info.equips[id],m=store.const.$equips[item?.api_slotitem_id];
+      const scout=isScout(m),type=m?.api_type?.[2];
+      const plane=m&&aircraft.has(R.filterType(m,rules));
+      const anchor=!m||type===35||isPropulsion(item?.api_slotitem_id);
+      const fixed=carrier||keep[k]||type===35||final&&anchor||id>0&&!m||plane&&!scout;
+      const group=plane?'air'+type:surfaceRanks.get(type);
+      return {id,k,scout,fixed,plane,anchor,group,strike:strikeTypes.has(type),rank:m?surfaceRanks.get(type)??surfaceRanks.size:Infinity};
+    });
+    const ordered=sortSurfaceGear(store,entry,gear,keep,capacity);
+    const best=resolveAircraftTies(store,entry,ordered,keep,carrier,ship,hull);
+    if(best.every((p,k)=>p.id===entry.slots[k]))return entry;
+    changed=true;return {...entry,slots:best.map(p=>p.id)};
   });
   return changed?{...scheme,ships}:scheme;
 }
-module.exports={orderEquipment,orderCarrierUtility,orderAircraftSlots};
+// Visit legal assignments in category order. Backtrack if filling an early
+// slot would strand the only gear eligible for a restricted later slot.
+function sortSurfaceGear(store,entry,gear,keep,capacity){
+  const free=gear.filter(p=>!p.fixed);
+  if(free.length<2)return gear;
+  const sorted=free.slice().sort((a,b)=>a.rank-b.rank||a.k-b.k);
+  const scout=free.some(p=>p.scout);
+  if(!scout&&sorted.every((p,i)=>p===free[i]))return gear;
+  const legal=free.map(({k})=>sorted.filter(p=>{
+    if(p.id<=0)return true;
+    if(p.scout&&!(capacity(k)>0))return false;
+    if(p.k===k)return true;
+    try{return R.canEquip(store,entry.id,p.id,k)&&R.acceptsOtherSlot(store,entry.id,p.id,k);}
+    catch(_){return false;}
+  }));
+  const trial=gear.slice();
+  let best=null,bestSize=Infinity,bestPosition=-1;
+  function assign(i,used,size,position){
+    if(size>bestSize)return;
+    if(i===free.length){
+      // A smaller or later scout slot cannot leave a gap before it.
+      if(trial.some((p,k)=>p.id<=0&&!keep[k]&&trial.slice(k+1).some(q=>q.id>0)))return;
+      if(size===bestSize){
+        if(position<=bestPosition)return;
+        const previous=best.filter(p=>!p.scout);
+        if(trial.filter(p=>!p.scout).some((p,i)=>p!==previous[i]))return;
+      }
+      best=trial.slice();bestSize=size;bestPosition=position;
+      return;
+    }
+    const k=free[i].k;
+    for(const p of legal[i]){
+      if(used&(1<<p.k))continue;
+      trial[k]=p;
+      assign(i+1,used|(1<<p.k),size+(p.scout?capacity(k):0),position+(p.scout?k:0));
+      if(best&&!scout)return;
+    }
+  }
+  assign(0,0,0,0);
+  return best||gear;
+}
+// Apply only to the finished outfit. Search and simulation may have used
+// the equipped order or moved a boiler to make a restricted slot legal.
+function orderPropulsion(store,scheme,heldSlots=[]){
+  const engine=id=>id>0&&isPropulsion(store.info.equips[id]?.api_slotitem_id);
+  const rules=R.tables(store);
+  let changed=false;
+  const ships=scheme.ships.map(entry=>{
+    if(!entry.slots?.some(engine))return entry;
+    const keep=heldSlots.find(h=>h?.id===entry.id)?.keep||{};
+    const ship=store.info.ships[entry.id],n=entry.slots.length;
+    const original=entry.slots.concat(entry.ex??ship.api_slot_ex);
+    const indices=[];
+    for(let k=0;k<=n;k++){
+      if(keep[k===n?'ex':k])continue;
+      if(k===n&&(!(ship.api_slot_ex===-1||ship.api_slot_ex>0)||engine(original[k])))continue;
+      const id=original[k],master=store.const.$equips[store.info.equips[id]?.api_slotitem_id];
+      if(id>0&&(!master||[1,2,3,12].some(c=>R.acceptsCategory(master,c,rules))))continue;
+      indices.push(k);
+    }
+    if(!indices.some(k=>engine(original[k])))return entry;
+    // A bit for each engine makes expansion outrank every ordinary slot
+    // together. On ties keep the relative order of the other equipment.
+    const legal=indices.map(from=>indices.filter(to=>{
+      const id=original[from];
+      if(to===from)return true;
+      if(to===n&&!engine(id))return false;
+      if(id<=0)return true;
+      const slot=to===n?'ex':to;
+      try{return R.canEquip(store,entry.id,id,slot)&&R.acceptsOtherSlot(store,entry.id,id,slot);}
+      catch(_){return false;}
+    }));
+    const slots=original.slice();
+    let best=original,bestMask=indices.reduce((s,k)=>s+(engine(original[k])?1<<k:0),0),bestDistance=0;
+    function assign(i,used,mask,distance){
+      if(i===indices.length){
+        if(mask<bestMask||mask===bestMask&&distance>=bestDistance)return;
+        for(let k=1;k<n;k++)if(slots[k]>0&&slots[k-1]<=0)return;
+        best=slots.slice();bestMask=mask;bestDistance=distance;
+        return;
+      }
+      const to=indices[i];
+      for(let j=0;j<indices.length;j++){
+        if(used&(1<<j)||!legal[j].includes(to))continue;
+        const id=original[indices[j]];
+        slots[to]=id;
+        assign(i+1,used|(1<<j),mask+(engine(id)?1<<to:0),distance+Math.abs(indices[j]-to));
+      }
+    }
+    assign(0,0,0,0);
+    if(best===original)return entry;
+    changed=true;
+    return {...entry,slots:best.slice(0,n),...(best[n]!==original[n]?{ex:best[n]}:{})};
+  });
+  return changed?{...scheme,ships}:scheme;
+}
+// Late refits may replace the entire initial outfit. Reapply the same
+// priorities without shifting propulsion or changing aircraft capacities
+// for the sake of grouping.
+function orderFinalSlots(store,scheme,heldSlots=[]){
+  return orderSurfaceSlots(store,orderPropulsion(store,scheme,heldSlots),heldSlots,true);
+}
+module.exports={orderEquipment,orderCarrierUtility,orderAircraftSlots,orderPropulsion,orderFinalSlots};

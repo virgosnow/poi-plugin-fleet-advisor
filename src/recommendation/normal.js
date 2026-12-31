@@ -7,7 +7,7 @@ const perf=require('../shared/performance_trace');
 const {withEquipmentIndexCache,snapshotMemo}=require('../domain/fleet/equipment_planner');
 const {error}=require('../shared/errors');
 const {canEquip,acceptsOtherSlot,prepareEligibility}=require('../domain/fleet/equipment_rules');
-const {orderEquipment,orderAircraftSlots}=require('../domain/fleet/equipment_order');
+const {orderEquipment,orderAircraftSlots,orderFinalSlots}=require('../domain/fleet/equipment_order');
 const {groundLoadout,groundLoadouts}=require('./loadout/ground_fitting');
 const {aviationBattleshipLoadouts}=require('./loadout/aviation_fitting');
 const {reconSurvivalLoadout}=require('./loadout/aircraft_survival');
@@ -2620,7 +2620,19 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   if(supportFits?.size)return {recommendations:ordered,supportFits,supportEntries,finalRoutes,publish};
   return publish(ordered);
   function publish(ordered,bossSupport,routeSupport){
-    const recommendations=ordered.map((row,i)=>({...row,rank:i+1}));
+    const recommendations=ordered.map((row,i)=>{
+      const result={...row,rank:i+1};
+      const scheme=orderFinalSlots(store,row.scheme,args.heldSlots);
+      if(scheme===row.scheme||!executable({...row,scheme}))return result;
+      result.scheme=scheme;
+      // Keep the selected comparison identifiable by its ordered slots.
+      if(row.questPlan?.comparisons){
+        const key=bossVictory.fitKey(row.scheme);
+        result.questPlan={...row.questPlan,comparisons:row.questPlan.comparisons.map(c=>
+          c.ships&&bossVictory.fitKey(c)===key?{...c,ships:scheme.ships}:c)};
+      }
+      return result;
+    });
     const confirmedCount=recommendations.filter(item=>item.scores.airGoalTier===3).length;
     const combatPriorityCount=recommendations.filter(item=>item.scores.airPriority==='combat').length;
     const submarinePriorityCount=recommendations.filter(item=>item.scores.airPriority==='combat'&&!item.scores.airPolicy).length;
@@ -3118,6 +3130,11 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
       if(challengers.length)checked=compareFixed(store,checked,{option,bases:landBases,challengers},goal);
     }
     if(target==='boss')checked=compareTransportRefit(store,checked,goal,option,landBases,inventory,heldSlots,checkOutfit);
+  }
+  const arranged=orderFinalSlots(store,checked.scheme,heldSlots);
+  if(arranged!==checked.scheme){
+    const trial=evaluate(arranged,true);
+    if(trial&&preservesCombat(trial))checked=trial;
   }
   return {scheme:checked.scheme,variants:candidates.length,...farm.diagnostics(),selectedPath:selectedRoute?(routePlans.optionPaths(selectedRoute).length>1?checked.planning.nodes:selectedRoute.nodes):checked.evidence.selectedPath,
     pathChance:selectedRoute?(routePlans.strategyAssessment(checked.route,selectedRoute)?.chance||routePlans.optionPlanning(checked.route,selectedRoute).chance):checked.evidence.pathChance};

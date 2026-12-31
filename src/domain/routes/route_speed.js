@@ -1,6 +1,6 @@
 'use strict';
 const {canEquip,acceptsOtherSlot}=require('../fleet/equipment_rules');
-const {speed}=require('../fleet/fleet_metrics');
+const {speed,isPropulsion}=require('../fleet/fleet_metrics');
 const ranks={slow:5,fast:10,fastPlus:15,fastest:20};
 // Bounded equipment-only search using the existing speed calculator. No game
 // state changes, duplicated instances, or replacement of manually held slots.
@@ -9,7 +9,7 @@ function speedLoadout(store,scheme,inventory,wanted,heldSlots=[]){
   const entries=scheme.ships.map(e=>{const ship=store.info.ships[e.id],master=store.const.$ships[ship.api_ship_id];
     return {...e,slots:(e.slots||ship.api_slot.slice(0,master.api_slot_num)).slice(),ex:(e.ex??ship.api_slot_ex)>0?(e.ex??ship.api_slot_ex):-1};});
   const used=new Set(entries.flatMap(e=>e.slots.concat(e.ex)).filter(id=>id>0));
-  const propulsion=id=>[33,34,87].includes(store.info.equips[id]?.api_slotitem_id);
+  const propulsion=id=>isPropulsion(store.info.equips[id]?.api_slotitem_id);
   let changed=false;
   for(const entry of entries){
     const ship=store.info.ships[entry.id],master=store.const.$ships[ship.api_ship_id];
