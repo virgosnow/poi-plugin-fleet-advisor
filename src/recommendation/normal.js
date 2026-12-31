@@ -436,7 +436,8 @@ function* chooseBossFleetSteps(store,option,viable,finish,coverVariants,executab
   const {createLandBaseCombatSelector}=require('../application/land_base_combat_choice');
   const seen=new Set(),finalists=new Map();
   let fallback,baseline,originalFleetFits=[];
-  const request=(candidate,bases)=>({store,report:candidate.report,option,landBases:bases,samples:64,timeBudgetMs:1200,bossSupport:false});
+  const selectedOption=require('../domain/combat/sortie_goal').forGoal(option,goal);
+  const request=(candidate,bases)=>({store,report:candidate.report,option:selectedOption,landBases:bases,samples:64,timeBudgetMs:1200,bossSupport:false});
   function assessFleet(candidate,bases){
     return score(candidate,assess({...request(candidate,bases),seed:0}));
   }

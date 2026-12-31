@@ -37,4 +37,7 @@ function scoringMode(route,option={},destination=option.nodes?.at(-1)){
   return endpointMode(route?.area,destination)||'balanced';
 }
 const isCombatMode=mode=>mode==='balanced'||mode==='kill';
-module.exports={gaugeGoal,scoringMode,isCombatMode};
+function forGoal(option,goal){
+  return goal?.code||goal?.rank==='arrival'?{...option,questRank:goal.rank}:option;
+}
+module.exports={forGoal,gaugeGoal,scoringMode,isCombatMode};

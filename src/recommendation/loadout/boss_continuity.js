@@ -204,7 +204,8 @@ function compareFixed(store,base,options,goal){
     const trial=routeBasis(row,option,goal.destination);
     if(JSON.stringify(trial)!==JSON.stringify(basis))return null;
     const report={valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}};
-    const results=assessVictorySeeds({store,report,option,landBases:bases,samples:64,timeBudgetMs:1200},seeds,{comparison:true,collectHitSources:false});
+    const selected=require('../../domain/combat/sortie_goal').forGoal(option,goal);
+    const results=assessVictorySeeds({store,report,option:selected,landBases:bases,samples:64,timeBudgetMs:1200},seeds,{comparison:true,collectHitSources:false});
     if(results.length!==seeds.length)return null;
     const readings=[];
     let wins=0,arrivals=0,encounters=false;

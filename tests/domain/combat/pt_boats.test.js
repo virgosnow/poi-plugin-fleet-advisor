@@ -108,6 +108,32 @@ test('battle resolves PT damage after targeting, before armor, without penalizin
   assert.equal(run(),100);
 });
 
+test('Q formation follows flagship, S and capped transport objectives on identical draws',t=>{
+  const battle=require('../../../src/domain/combat/combat_battle');
+  const {choosePtFormation}=require('../../../src/domain/combat/route_estimate');
+  const prep=setup([equipped,equipped,equipped,equipped],[1575,1638,1638],'7-5');
+  t.mock.method(battle,'runScenario',(p,rng)=>{
+    const single=p.ownFormation==='lineAhead';
+    return {status:'estimated',severe:false,ownLost:0,enemyHp:single?[0,0,10]:rng()<.8?[0,0,0]:[10,10,10]};
+  });
+  const choose=(mode,transport)=>choosePtFormation(prep,{nodeId:'Q',target:true,mode,transport});
+  assert.equal(choose('kill'),'lineAhead');
+  assert.equal(choose('balanced'),'doubleLine');
+  assert.equal(choose('transport',{s:40,a:28}),'doubleLine');
+  assert.equal(choose('transport',{s:1,a:1}),'lineAhead');
+});
+
+test('equally safe approaches account for repair and bucket costs even at the early stop',t=>{
+  const battle=require('../../../src/domain/combat/combat_battle');
+  const {choosePtFormation}=require('../../../src/domain/combat/route_estimate');
+  const prep=setup([equipped,equipped,equipped,equipped]);
+  t.mock.method(battle,'runScenario',p=>({status:'estimated',severe:false,ownLost:.125,
+    ownHp:p.ownFormation==='lineAhead'?[15,30,30,30]:[30,15,30,30]}));
+  const costs=[250,15,15,15].map(cap=>({hp:30,start:30,cap,prior:{fuel:0,steel:0}}));
+  const remaining=costs.map(({cap})=>({fuel:.8,ammo:.8,capacity:{fuel:cap,ammo:cap}}));
+  assert.equal(choosePtFormation(prep,{costs,remaining}),'doubleLine');
+});
+
 test('PT comparison pairs variant and engagement rolls, prefers safety en route and protects the objective',t=>{
   const battle=require('../../../src/domain/combat/combat_battle');
   const {choosePtFormation}=require('../../../src/domain/combat/route_estimate');

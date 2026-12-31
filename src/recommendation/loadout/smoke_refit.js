@@ -166,7 +166,8 @@ function* compareRouteDefenseSteps({store,base,option,goal,inventory,heldSlots=[
     row.samples===previous.samples&&JSON.stringify(row.targets)===JSON.stringify(previous.targets)&&
     Number.isFinite(row.winRate)&&Number.isFinite(row.arrivalRate));
   const seenAsw=new Set(sameDispatch.filter(row=>row.ships).map(fitKey));
-  const input=row=>({option,landBases,samples:64,timeBudgetMs:1200,
+  const selectedOption=require('../../domain/combat/sortie_goal').forGoal(option,goal);
+  const input=row=>({option:selectedOption,landBases,samples:64,timeBudgetMs:1200,
     report:{valid:true,scheme:row.scheme,route:row.route,metrics:{airPower:row.route.airControl?.fleetAirPower}}});
   const seeds=victorySeeds(batches);
   let winner=base,baseline=previous;

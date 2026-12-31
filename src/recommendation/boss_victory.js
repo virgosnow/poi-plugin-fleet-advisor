@@ -923,7 +923,8 @@ function runVictoryBatch(store,{kind,items,inputs,goal,option},assess,onProgress
       prefix=items.length<=64&&shared?new Map():undefined;
       previous=input.report;
     }
-    const request={store,report:input.report,option:input.option??option,landBases:input.landBases,...victorySettings};
+    const selected=require('../domain/combat/sortie_goal').forGoal(input.option??option,input.goal??goal);
+    const request={store,report:input.report,option:selected,landBases:input.landBases,...victorySettings};
     const capture=input.capture?new Map():undefined;
     const readings=assess?seeds.map(seed=>assess({...request,seed,bossSupport:!!input.pairedSupport,routeSupport:!!input.routeSupport})):assessVictorySeeds(request,seeds,
       {prefix,shared,collectHitSources:false,pairedSupport:input.pairedSupport,routeSupport:input.routeSupport,capture,reuse:input.reuse});

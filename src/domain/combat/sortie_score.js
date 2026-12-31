@@ -94,4 +94,5 @@ function rateForecast(store,report,option,reading,probability){
   const score=scoreForecast(store,report,option,reading.diagnostics,probability);
   return score?{...reading,sortieScore:score,balance:fromRatio((score.value+.05)/(1.05-score.value))}:reading;
 }
-module.exports={scoreForecast,rateForecast,fishingYield};
+const fishingRates=(area,node)=>fishing[area]?.[node];
+module.exports={fishingRates,scoreForecast,rateForecast,fishingYield};
