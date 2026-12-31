@@ -679,14 +679,21 @@ function ptFits(store,base,option,bases,stock,holds,check,locked){
   }
   return fits;
 }
-function finalNightFits(store,base,option,bases,inventory,heldSlots,check){
-  return nightSupportFits(store,base,inventory,heldSlots,scheme=>{
+function finalNightFits(store,base,option,bases,inventory,heldSlots,check,goal){
+  const node=goal.destination,combat=isCombatMode(bossProgress.mode(base.route,goal));
+  if(!combat&&!base.profile?.counts?.night?.maximum)return [];
+  function validate(scheme,policy){
     const trial=check(scheme);
-    if(!trial||!preservesCore(base,trial,option,bases)||
+    if(!trial||!preservesCore(base,trial,option,bases,policy)||
       trial.scores.antiAirDefense?.value<base.scores.antiAirDefense?.value||
       bossVictory.fitKey(trial.scheme)!==bossVictory.fitKey(scheme))return null;
     return trial;
-  });
+  }
+  const fits=nightSupportFits(store,base,inventory,heldSlots,validate,node);
+  const armor=combat&&require('../domain/combat/armored_boss').bossArmor(base.profile,node);
+  if(armor)fits.push(...require('./loadout/armor_support').armoredNightFits(store,base,inventory,
+    {heldSlots,area:base.route.area,node,armor},validate));
+  return fits;
 }
 // Re-evaluate the exact upgraded outfit before comparison. In particular, a
 // higher scout stat can change a branch, even when the air margin improves.
@@ -2486,7 +2493,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
             equipmentForFleet(inventory,best.row.scheme.ships,args.automaticFilters),args.heldSlots,scheme=>{
               const trial=check(scheme,true);
               return trial&&(!questMatches||questMatches(scheme))?finalRow(trial):null;
-            }):undefined,
+            },goal):undefined,
           roleFits:economy&&!lockedIds.size&&!positionLocks.size&&airGoal!=='supremacy'?
             base=>require('./loadout/role_fits').escortPairs(store,base,{ctx,option,inventory,
               automaticFilters:args.automaticFilters,fit:scheme=>{
@@ -2573,8 +2580,8 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     if(transport&&!reviewed.questPlan?.code&&reviewed.questPlan&&
       require('../domain/combat/sortie_goal').gaugeGoal(reviewed.route,goal.destination)==='transport')
       return yield* transportGauge.reviewTransport({...defense,base:reviewed},transportFields);
-    if(!goal||base.questPlan||!reviewed.profile?.counts?.night?.maximum)return reviewed;
-    const challengers=finalNightFits(store,reviewed,option,args.landBases,defense.inventory,args.heldSlots,defense.makeTrial);
+    if(!goal||base.questPlan)return reviewed;
+    const challengers=finalNightFits(store,reviewed,option,args.landBases,defense.inventory,args.heldSlots,defense.makeTrial,goal);
     return challengers.length?compareFixed(store,reviewed,{option,bases:args.landBases,challengers},goal):reviewed;
   });
   const ordered=yield* reviewRoutes(store,reviews);
@@ -3102,8 +3109,8 @@ function searchNormalEquipment(store,{scheme,area,target='boss',phase,heldSlots=
       const challengers=ptFits(store,checked,option,landBases,inventory,heldSlots,checkOutfit);
       if(challengers.length)checked=compareFixed(store,checked,{option,bases:landBases,challengers},goal);
     }
-    if(goal&&checked.profile?.counts?.night?.maximum){
-      const challengers=finalNightFits(store,checked,option,landBases,inventory,heldSlots,checkOutfit);
+    if(goal){
+      const challengers=finalNightFits(store,checked,option,landBases,inventory,heldSlots,checkOutfit,goal);
       if(challengers.length)checked=compareFixed(store,checked,{option,bases:landBases,challengers},goal);
     }
     if(target==='boss')checked=compareTransportRefit(store,checked,goal,option,landBases,inventory,heldSlots,checkOutfit);

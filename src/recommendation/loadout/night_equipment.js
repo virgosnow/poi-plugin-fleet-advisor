@@ -161,15 +161,22 @@ function nightLoadout(store,scheme,inventory,{normalizeGuns=false,nightBattles=1
   return changed?fittedScheme():null;
 }
 
-// The combat winner may be the currently equipped fleet, or a later refit
-// that never went through nightLoadout. Try one legal outfit per combination
-// on that exact fleet. Validate each step before spending a combat trial.
-function nightSupportFits(store,base,inventory,heldSlots,validate){
-  const battles=base.profile?.counts?.night?.maximum;
-  if(!battles)return [];
+function bossPursuit(profile,destination){
+  return !!profile?.mapPreview?.nodes?.some(n=>n.boss&&n.kind==='battle'&&
+    (destination?n.id===destination:profile.targetNodes?.includes(n.id)));
+}
+// Compare one legal outfit per combination on the actual winner. The
+// high-armor pass can separately price giving up one opening torpedo.
+function nightSupportFits(store,base,inventory,heldSlots,validate,destination,{exchange=false}={}){
+  const battles=base.profile?.counts?.night?.maximum||0;
+  // Pursuit is optional. Do not count it as another mandatory night node
+  // or request two flares for a route with one night encounter.
+  const pursuit=!battles&&bossPursuit(base.profile,destination);
+  if(!battles&&!pursuit||exchange&&!pursuit)return [];
+  if(exchange&&base.scheme.ships.filter(h=>h.slots.some(id=>typeOf(store,id)===22)).length<2)return [];
   const initial=nightReadiness(store,base.scheme);
   const limit=initial.zuiunEquipped?0:battles>=2?2:1;
-  if(initial.recon&&initial.flareCarriers>=limit)return [];
+  if(initial.recon&&initial.flareCarriers>=limit&&(!pursuit||initial.searchlights))return [];
   const held=new Map((heldSlots||[]).filter(Boolean).map(h=>[h.id,h.keep||{}]));
   const used=new Set(base.scheme.ships.flatMap(h=>[...h.slots,h.ex??store.info.ships[h.id].api_slot_ex]));
   const stock=inventory.filter(item=>!used.has(item.id));
@@ -178,20 +185,23 @@ function nightSupportFits(store,base,inventory,heldSlots,validate){
   const flares=stock.filter(item=>Number(item.master.api_type[2])===33)
     .sort((a,b)=>Number(!!a.sourceShipId)-Number(!!b.sourceShipId)||preferImproved(store,a,b));
   const fits=[];
-  function add(scheme,scout,name){
-    const pool=scout?scouts:flares.filter(item=>!scheme.ships.some(h=>h.slots.includes(item.id)));
+  function add(scheme,scout,name,lights){
+    const pool=lights||(scout?scouts:flares.filter(item=>!scheme.ships.some(h=>h.slots.includes(item.id))));
     if(!pool.length)return null;
     const positions=[];
     for(const ship of scheme.ships){
       const owned=store.info.ships[ship.id],gear=[...ship.slots,ship.ex??owned.api_slot_ex];
-      if(!scout&&gear.some(id=>typeOf(store,id)===33))continue;
+      if(!scout&&!lights&&gear.some(id=>typeOf(store,id)===33))continue;
       for(const [slot,id] of ship.slots.entries()){
         if(held.get(ship.id)?.[slot]||scout&&!(owned.api_onslot?.[slot]>0))continue;
         const type=typeOf(store,id),master=masterOf(store,id);
         // Prefer empty slots, ordinary scouts and redundant lookouts. Keep
         // CI loadouts intact and leave radar/AA and LoS checks to validation.
         let priority;
-        if(id<=0)priority=0;
+        if(exchange){
+          if(type!==22)continue;
+          priority=Number(master.api_raig||0);
+        }else if(id<=0)priority=0;
         else if(scout&&type===10&&!nightRecon(master))priority=1;
         else if(type===39&&doubleAttack(store,ship))priority=gear.some(other=>other!==id&&typeOf(store,other)===39)?1:2;
         else if([12,13].includes(type)&&doubleAttack(store,ship))priority=3;
@@ -217,6 +227,12 @@ function nightSupportFits(store,base,inventory,heldSlots,validate){
     return null;
   }
   const recon=initial.recon?null:add(base.scheme,true,'night-recon');
+  if(pursuit){
+    if(initial.flareCarriers<limit)add(base.scheme,false,'night-flare-1');
+    if(!initial.searchlights)add(base.scheme,false,'night-light',stock.filter(e=>[29,42].includes(e.master.api_type[2]))
+      .sort((a,b)=>preferImproved(store,a,b)));
+    return fits;
+  }
   for(const start of [base.scheme,recon]){
     let scheme=start;
     for(let n=initial.flareCarriers+1;scheme&&n<=limit;n++)
@@ -224,4 +240,4 @@ function nightSupportFits(store,base,inventory,heldSlots,validate){
   }
   return fits;
 }
-module.exports={nightLoadout,nightReadiness,nightSupportFits,doubleAttack,gunCount,gun};
+module.exports={nightLoadout,nightReadiness,nightSupportFits,bossPursuit,doubleAttack,gunCount,gun};

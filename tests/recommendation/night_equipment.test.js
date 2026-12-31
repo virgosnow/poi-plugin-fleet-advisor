@@ -35,6 +35,19 @@ function fixture(){
     master:store.const.$equips[store.info.equips[id].api_slotitem_id]}));
   return {store,scheme,inventory,add};
 }
+test('a surface boss pursuit without a night node compares single aids only at the selected boss',()=>{
+  const {store,scheme,inventory}=fixture();
+  for(const h of scheme.ships)h.slots=store.info.ships[h.id].api_slot.slice();
+  const node={id:'Z',boss:true,kind:'battle'},before=structuredClone(scheme);
+  const profile={counts:{night:{maximum:0}},mapPreview:{nodes:[node]},targetNodes:['Z']};
+  const run=(destination,held=[])=>nightSupportFits(store,{scheme,profile},inventory(),held,s=>({scheme:s}),destination);
+  assert.deepEqual(run('Z').map(f=>f.row.scheme.ships[0].slots[3]),[500,501,502]);
+  assert.deepEqual(run('Y'),[]);
+  assert.deepEqual(run('Z',scheme.ships.map(h=>({id:h.id,keep:{3:true}}))),[]);
+  node.boss=false;assert.deepEqual(run('Z'),[]);
+  node.boss=true;node.kind='asw';assert.deepEqual(run('Z'),[]);
+  assert.deepEqual(scheme,before);
+});
 test('night loadout preserves two main guns and water fighters and uses owned support/expansion gear once',()=>{
   const {store,scheme,inventory}=fixture();
   const next=nightLoadout(store,scheme,inventory(),{normalizeGuns:true});

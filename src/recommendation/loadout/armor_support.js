@@ -113,4 +113,33 @@ function supportFits(store,row,stock,{node,heldSlots=[]}){
   if(support)save('night-support');
   return out;
 }
-module.exports={supportFits};
+// Try the combined outfit even when a single change lost its comparison.
+// Build the second CI from the first proposal so an owned torpedo is never
+// allocated twice. Keep the two existing attacks as the default comparator.
+function armoredNightFits(store,base,stock,config,validate){
+  const {nightSupportFits}=require('./night_equipment');
+  const {torpedoFits}=require('./armor_finishers');
+  const {surfaceModes}=require('../../domain/combat/night_cutin');
+  const count=scheme=>scheme.ships.filter(h=>surfaceModes(projectShip(store,h.id,h))
+    .some(mode=>mode.id==='torpedoDouble')).length;
+  const fits=[];
+  function exchanges(scheme,prefix){
+    const proposals=nightSupportFits(store,{...base,scheme},stock,config.heldSlots,
+      next=>validate(next,{exchange:true}),config.node,{exchange:true});
+    for(const {name,row} of proposals)fits.push({name:prefix+name,row});
+  }
+  exchanges(base.scheme,'opening-');
+  let scheme=base.scheme;
+  for(let n=count(scheme);n<2;n++){
+    const [next]=torpedoFits(store,scheme,stock,{...config,gunPairs:true});
+    if(!next||count(next)<=n)return fits;
+    scheme=next;
+  }
+  if(scheme!==base.scheme){
+    const row=validate(scheme);
+    if(row)fits.push({name:'paired-ci',row});
+    exchanges(scheme,'paired-ci-');
+  }
+  return fits;
+}
+module.exports={supportFits,armoredNightFits};

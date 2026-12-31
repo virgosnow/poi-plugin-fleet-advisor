@@ -159,6 +159,52 @@ test('protect the two Nelson participants and do not propose alternatives for a 
   assert.deepEqual(g.fit(options),[]);assert.deepEqual(g.order(options),[]);
 });
 
+test('restricted fourth slot can retain the midget while two torpedoes replace guns',()=>{
+  const {store,scheme,inventory,gear,ship}=fixture();
+  ship(668,'矢矧改二乙',3,81,88,80,[gear(150,17,'強化型艦本式缶'),103,104,105]);
+  const h=scheme.ships.at(-1),before=structuredClone(h);
+  Object.assign(store.const.$equipShip[668].api_equip_type,{5:null,17:null});
+  gear(120,5,'魚雷',{api_raig:12});gear(121,5,'魚雷',{api_raig:11});
+  const fits=keep=>require('../../src/recommendation/loadout/armor_finishers').torpedoFits(store,{fleet:1,ships:[h]},inventory,
+    {area:'5-6',node:'Z',armor:268,heldSlots:[{id:668,keep}],gunPairs:true});
+  const next=fits({0:true})[0].ships[0];
+  assert.deepEqual(next.slots,[150,121,120,103]);
+  assert.deepEqual(fits({0:true,1:true}),[]);
+  assert.deepEqual(fits({3:true}),[]);
+  assert.deepEqual(h,before);
+});
+
+test('armored pursuit can combine two CIs and one optional opening attack exchange',()=>{
+  const {store,scheme,inventory,gear,ship}=fixture();
+  const {armoredNightFits}=require('../../src/recommendation/loadout/armor_support');
+  const {preservesCore}=require('../../src/recommendation/loadout/boss_continuity');
+  ship(668,'矢矧改二乙',3,81,88,80,[gear(150,17,'缶'),103,104,105]);
+  ship(7,'航巡',6,80,88,80,[gear(151,22,'甲標的',{api_raig:17}),gear(130,5,'魚雷'),gear(131,5,'魚雷')]);
+  for(const id of [668,7]){
+    Object.assign(store.const.$equipShip[id].api_equip_type,{5:null,17:null,29:null,33:null,10:null});
+    store.info.ships[id].api_onslot=[1,1,1,1];
+  }
+  gear(120,5,'魚雷');gear(121,5,'魚雷');gear(122,29,'探照灯');gear(123,33,'照明弾');
+  gear(124,10,'夜偵');
+  store.const.$equips[124].api_type[3]=50;
+  const base={scheme:{fleet:1,ships:scheme.ships.slice(-2)},profile:{mapPreview:{nodes:[{id:'Z',boss:true,kind:'battle'}]}}};
+  const before=structuredClone(base);
+  const run=(heldSlots=[],allow=true)=>armoredNightFits(store,base,inventory,
+    {area:'5-6',node:'Z',armor:268,heldSlots},(s,p)=>allow||p?.exchange?{scheme:s}:null);
+  const fits=run(),joint=fits.find(f=>f.name==='paired-ci-night-light');
+  assert.equal(fits.length,7);
+  assert.deepEqual(joint.row.scheme.ships[0].slots,[121,122,120,150]);
+  assert.deepEqual(joint.row.scheme.ships[1],base.scheme.ships[1]);
+  assert(run([],false).some(f=>f.name==='paired-ci-night-light'));
+  assert.deepEqual(run([{id:668,keep:{0:true,1:true}},{id:7,keep:{0:true}}]),[]);
+  assert.deepEqual(base,before);
+  const row=n=>({scores:{openingTorpedoCount:n}});
+  assert(!preservesCore(row(2),row(1)));
+  assert(preservesCore(row(2),row(1),null,null,{exchange:true}));
+  assert(!preservesCore(row(1),row(0),null,null,{exchange:true}));
+  assert(!preservesCore(row(3),row(1),null,null,{exchange:true}));
+});
+
 test('armor variants keep held slots and midgets, use only available torpedoes, and cap the candidate count',()=>{
   const {store,scheme,inventory,gear}=fixture();
   const {torpedoFits}=require('../../src/recommendation/loadout/armor_finishers');

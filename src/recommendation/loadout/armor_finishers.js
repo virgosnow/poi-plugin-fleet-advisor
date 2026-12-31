@@ -1,6 +1,6 @@
 'use strict';
 const {projectShip}=require('../../domain/fleet/fleet_metrics');
-const {canEquip,acceptsOtherSlot}=require('../../domain/fleet/equipment_rules');
+const {canEquip,acceptsOtherSlot,assignNormalSlots}=require('../../domain/fleet/equipment_rules');
 const {surfaceModes,fixedTerm,hullStat}=require('../../domain/combat/night_cutin');
 const {sortieMultiplier}=require('../../domain/combat/sortie_bonus');
 const {specialAttackCores}=require('../../domain/combat/special_attacks');
@@ -52,17 +52,26 @@ function torpedoFits(store,scheme,stock,{heldSlots=[],area,node,armor,gunPairs=f
   let changed=0;
   for(const {h,index,free,count} of eligible){
     const slots=h.slots.slice(),added=[];
+    let arranged=null;
     for(const k of free){
       if(count+added.length>=(!gunPairs&&armor>=200&&free.length+count>=3?3:2))break;
+      let placement=null;
       const item=pool.find(i=>{
         if(reserved.has(i.id)||added.includes(i.id))return false;
-        try{return canEquip(store,h.id,i.id,k)&&(!i.sourceShipId||i.sourceShipId===h.id||acceptsOtherSlot(store,h.id,i.id,k));}
+        try{
+          if(!arranged&&canEquip(store,h.id,i.id,k)&&(!i.sourceShipId||i.sourceShipId===h.id||acceptsOtherSlot(store,h.id,i.id,k)))return true;
+          // Keep logical replacement positions separate from assignment so
+          // a third torpedo cannot overwrite gear moved by the second.
+          placement=assignNormalSlots(store,h,slots.with(k,i.id),{keep:locks.get(h.id),
+            movable:id=>id<=0||[1,2,4,5,17,22,33,39].includes(store.const.$equips[store.info.equips[id]?.api_slotitem_id]?.api_type?.[2])});
+          return !!placement;
+        }
         catch(_){return false;}
       });
-      if(item){slots[k]=item.id;added.push(item.id);}
+      if(item){slots[k]=item.id;added.push(item.id);arranged=placement;}
     }
     if(count+added.length<2)continue;
-    const fitted={...h,slots};
+    const fitted={...h,slots:arranged||slots};
     if(!surfaceModes(projectShip(store,h.id,fitted)).some(m=>m.id==='torpedoDouble'))continue;
     if(gunPairs){
       out.push({...scheme,ships:ships.with(index,fitted)});

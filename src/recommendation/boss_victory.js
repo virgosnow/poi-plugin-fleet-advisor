@@ -855,7 +855,8 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   }
   // Revisit the actual winner, including the equipped fleet. Keep its
   // dispatch, route and sample prefix, and reject a loss of route stability.
-  if(nightFits&&best.row.profile?.counts?.night?.maximum&&!best.incomplete&&!best.unmatched)
+  if(nightFits&&!best.incomplete&&!best.unmatched&&(best.row.profile?.counts?.night?.maximum||
+    combat&&best.arrivals>successes(best)&&require('./loadout/night_equipment').bossPursuit(best.row.profile,goal.destination)))
     yield* challenge(nightFits(best),'boss-final');
   // Challenge weak automatic plans before considering a full adaptive pass.
   if(roleFits&&combat&&!proposal&&baseline.paths.length===1&&best.progress&&

@@ -27,11 +27,12 @@ function armoredRepresentative(ranked,eligible){
   }
   return best;
 }
-function preservesCore(base,next,option,bases){
+function preservesCore(base,next,option,bases,{exchange=false}={}){
   const a=base.scores,b=next.scores;
   if(b.airRankingTier<a.airRankingTier||b.airGoalTier<a.airGoalTier||
     a.routeAirEstimate?.margins?.supremacy?.min>=0&&!(b.routeAirEstimate?.margins?.supremacy?.min>=0)||
-    b.openingAswCount<a.openingAswCount||b.openingTorpedoCount<a.openingTorpedoCount||
+    b.openingAswCount<a.openingAswCount||
+    b.openingTorpedoCount<a.openingTorpedoCount-Number(exchange&&a.openingTorpedoCount>=2)||
     (b.groundAttack?.bonus||0)<(a.groundAttack?.bonus||0)||
     a.specialAttack?.bonus>0&&(b.specialAttack?.bonus<a.specialAttack.bonus||a.specialAttack.label!==b.specialAttack?.label||
       JSON.stringify(a.specialAttack.participants)!==JSON.stringify(b.specialAttack?.participants)))return false;
