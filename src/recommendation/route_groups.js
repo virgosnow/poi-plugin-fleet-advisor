@@ -107,6 +107,7 @@ function* chooseMembers(store,group,viable,executable,args,goal,escortPilot){
     return {option,wins:batch.reduce((sum,r)=>sum+r.wins,0),arrivals:batch.reduce((sum,r)=>sum+r.arrivals,0),
       progress:progress.extend({},batch,progress.mode(report.route,goal))};
   });
+  progress.normalizeTransport(scores);
   scores.sort(progress.rank);
   const best=scores[0],next=scores.find(s=>s.option!==best.option);
   if(!next)return [best.option];

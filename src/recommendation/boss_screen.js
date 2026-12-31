@@ -15,7 +15,7 @@ function screen(field,batches,original){
   if((transport?leader.progress.a:isCombatMode(leader.progress.mode)?successes(leader):best)<8)return null;
   // A bounded score has variance at most mean*(1-mean). This is a search
   // tolerance, not a confidence interval for correlated battle outcomes.
-  // Transport can exceed 100 TP. Use the widest tolerance for that score.
+  // Delivery is a weighted A/S yield. Keep the wider screening tolerance.
   const gap=transport?Math.sqrt(2*n):Math.max(.02*n,2*Math.sqrt(2*best*(1-best/n)));
   const keep=new Set([original,...ranked.slice(0,batches===4?4:2)]);
   const leaders=[];

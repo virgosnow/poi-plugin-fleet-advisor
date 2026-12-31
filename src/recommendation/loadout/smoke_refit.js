@@ -208,6 +208,7 @@ function* compareRouteDefenseSteps({store,base,option,goal,inventory,heldSlots=[
       if(!result||requireSmoke&&!planning.hasPlan(result))continue;
       ranked.push({row,result,...result.value});
     }
+    progress.normalizeTransport(ranked);
     if(roadAsw){
       // One more cheap screen on the best opener. Reallocate from the new
       // inventory state rather than merging two potentially conflicting fits.
@@ -224,11 +225,13 @@ function* compareRouteDefenseSteps({store,base,option,goal,inventory,heldSlots=[
     baseline??=yield* review(winner,false);
     if(!baseline)return;
     let best=baseline,selected=winner;
+    progress.normalizeTransport([baseline,...ranked]);
     ranked.sort(rank);
     for(const {row} of ranked.slice(0,batches*paths>64?1:2)){
       const value=yield* review(row,requireSmoke);
       if(!value||value.winRate-baseline.winRate<minimum||value.arrivalRate<baseline.arrivalRate||
         baseline.progress&&!value.progress)continue;
+      progress.normalizeTransport([value,best]);
       const order=progress.rankRates(value,best);
       if(order>0)continue;
       if(order===0&&

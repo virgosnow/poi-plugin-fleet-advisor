@@ -116,11 +116,8 @@ function fits(store,base,inventory,heldSlots,validate,limit=5){
 // Use the largest useful S load in the same field. Keeping the divisor
 // common rewards extra cargo, while arrival and savings each contribute 20%.
 function selectTransport(fields){
-  const reference=Math.max(...fields.flat().map(row=>row.questPlan.progress.usefulTP));
-  return fields.map(rows=>{
-    for(const row of rows)row.questPlan.progress.tpReference=reference;
-    return rows.slice().sort((a,b)=>progress.rankRates(a.questPlan,b.questPlan))[0];
-  });
+  progress.normalizeTransport(fields.flat().map(row=>row.questPlan));
+  return fields.map(rows=>rows.slice().sort((a,b)=>progress.rankRates(a.questPlan,b.questPlan))[0]);
 }
 function alternatives(store,base,inventory,holds=[]){
   const {positions,used}=loadingOptions(store,base,inventory,holds);

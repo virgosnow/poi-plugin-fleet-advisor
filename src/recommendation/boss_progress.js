@@ -1,8 +1,21 @@
 'use strict';
 const {scoringMode,isCombatMode}=require('../domain/combat/sortie_goal');
 const {fields,resourceCost,balancedScore}=require('../domain/combat/sortie_summary');
-// Normalize expected cargo per Boss encounter before weighting it.
-const transportScale=100;
+// Normalize once per comparison field, never in the sort comparator. A
+// cached observation can enter several different fields, so replace its
+// summary locally rather than writing a field-dependent divisor into it.
+function normalizeTransport(plans){
+  const field=plans.filter(plan=>plan?.progress?.mode==='transport');
+  if(!field.length)return;
+  const reference=Math.max(...field.map(({progress:p})=>Math.max(p.usefulTP||0,p.tpReference||0)));
+  if(!reference)return;
+  for(const plan of field){
+    if(plan.progress.tpReference!==reference)plan.progress={...plan.progress,tpReference:reference};
+    if(plan.comparisons?.some(c=>c.progress?.mode==='transport'&&c.progress.tpReference!==reference))
+      plan.comparisons=plan.comparisons.map(c=>c.progress?.mode==='transport'?
+        {...c,progress:{...c.progress,tpReference:reference}}:c);
+  }
+}
 
 function mode(route,goal){
   return scoringMode(route,{questRank:goal.code||goal.rank==='arrival'?goal.rank:undefined},goal.destination);
@@ -29,7 +42,10 @@ const courses=['disadvantage','reverse'];
 function sample(rows,probability,arrivalOnly=false){
   const samples=rows[0]?.journeys?.samples;
   if(!(samples>0))return null;
-  let transportPoints=rows[0]?.target?.transport?0:null;
+  const loads=rows[0]?.target?.transport&&rows.map(row=>row.target?.transport);
+  const usefulTP=loads?.every(t=>Number.isFinite(t?.s)&&Number.isFinite(t.a)&&t.s>=t.a&&t.a>=0)?
+    Math.max(...loads.map(t=>t.s)):null;
+  let transportPoints=usefulTP===null?null:0;
   let arrivals=0,kills=0,damage=0,fleetDamage=0,a=0,s=0,supportedS=0,supportedKills=0,engagements;
   for(const {target,weight,journeys} of rows){
     if(!target&&!arrivalOnly||journeys?.samples!==samples)return null;
@@ -60,7 +76,7 @@ function sample(rows,probability,arrivalOnly=false){
     if(target.engagements)engagements=mergeCourses(engagements,target.engagements,w);
   }
   const cost=costTotals(rows);
-  return {samples,arrivals,...(transportPoints!==null?{transportPoints}:{}),...(cost?{cost}:{}),...(engagements?{engagements}:{}),kills,damage,fleetDamage,a,s,
+  return {samples,arrivals,...(transportPoints!==null?{transportPoints,usefulTP}:{}),...(cost?{cost}:{}),...(engagements?{engagements}:{}),kills,damage,fleetDamage,a,s,
     ...(arrivals&&supportedS!==null?{supportedS}:{}),...(arrivals&&supportedKills!==null?{supportedKills}:{})};
 }
 function mergeCourses(base,extra,weight){
@@ -86,9 +102,13 @@ function extend(plan,suffix,mode){
     const cost=costTotals(parts);
     if(cost)sum.cost=cost;
     else delete sum.cost;
-    if(parts.every(p=>Number.isFinite(p.transportPoints)))
+    delete sum.tpReference;
+    if(mode==='transport'&&parts.every(p=>Number.isFinite(p.transportPoints))){
       sum.transportPoints=parts.reduce((total,p)=>total+p.transportPoints,0);
-    else delete sum.transportPoints;
+      sum.usefulTP=Math.max(...parts.map(p=>p.usefulTP||0));
+    }else{
+      delete sum.transportPoints;delete sum.usefulTP;
+    }
   }
   for(const {progress:p} of suffix){
     sum.samples+=p.samples;
@@ -103,7 +123,8 @@ function rates(plan){
   const {mode,samples:n,arrivals,kills,damage,fleetDamage,a,s,cost,transportPoints,supportedS,supportedKills}=plan.progress;
   const mean=cost&&Object.fromEntries(fields.map(k=>[k,cost[k]/cost.samples]));
   const rate=v=>v==null?null:v/n;
-  return {mode,arrivals:arrivals/n,...(Number.isFinite(transportPoints)?{transportPoints:rate(transportPoints)}:{}),
+  return {mode,arrivals:arrivals/n,...(Number.isFinite(transportPoints)?{transportPoints:rate(transportPoints),
+    usefulTP:plan.progress.usefulTP,...(plan.progress.tpReference?{tpReference:plan.progress.tpReference}:{})}:{}),
     ...(mean?{cost:mean}:{}),kills:rate(kills),damage:rate(damage),fleetDamage:rate(fleetDamage),a:rate(a),s:rate(s),
     ...(supportedS!=null?{supportedS:rate(supportedS)}:{}),...(supportedKills!=null?{supportedKills:rate(supportedKills)}:{})};
 }
@@ -119,8 +140,13 @@ function conditional(wins,arrivals){
   return arrivals>0?wins/arrivals:0;
 }
 function encounterValue(p,wins){
-  const credit=Number.isFinite(p.transportPoints)?p.transportPoints/transportScale:p.s??wins;
-  return conditional(credit,p.arrivals);
+  const reference=p.tpReference??p.usefulTP;
+  if(Number.isFinite(reference)){
+    const amount=p.expectedTP??conditional(p.transportPoints,p.arrivals);
+    if(Number.isFinite(amount))return reference>0?Math.min(1,amount/reference):0;
+  }
+  const s=p.s??wins;
+  return conditional(Number.isFinite(p.a)?s+(p.a-s)*.7:s,p.arrivals);
 }
 // Match the caller's units (raw samples or rates). Diversion and retreat
 // reduce arrival only. The outcome is conditional on actually fighting.
@@ -131,10 +157,7 @@ function value(p,wins){
   const s=scoredS(p,wins);
   let outcome=conditional(p.mode==='kill'?scoredKills(p):s,p.arrivals);
   if(p.mode==='transport'&&Number.isFinite(p.a)){
-    // Compare measured delivery in pilots, then use a shared useful load
-    // for finalists. Only diagnostics without cargo need the unit-load fallback.
-    outcome=p.tpReference>0&&Number.isFinite(p.expectedTP)?p.expectedTP/p.tpReference:
-      Number.isFinite(p.transportPoints)?encounterValue(p,wins):conditional(s+(p.a-s)*.7,p.arrivals);
+    outcome=encounterValue(p,wins);
   }
   return n*balancedScore(p.arrivals/n,outcome,resourceCost(c));
 }
@@ -195,4 +218,4 @@ function needsBroaderSearch(plans,{automatic=true}={}){
     return successes(p)>=.20||successes(p)>=.15&&p.arrivalRate>=.75;
   });
 }
-module.exports={mode,successes,sample,extend,rates,scoredS,conditional,encounterValue,value,layoutSample,layoutValue,compare,rank,rankRates,weakQuestPlan,needsBroaderSearch};
+module.exports={normalizeTransport,mode,successes,sample,extend,rates,scoredS,conditional,encounterValue,value,layoutSample,layoutValue,compare,rank,rankRates,weakQuestPlan,needsBroaderSearch};

@@ -242,7 +242,7 @@ function victoryCache(store,option,goal,proposal,seeds,settings){
   const context=simulationCache(store,proposal?'landBaseVictory':'bossVictory',4096);
   if(!context)return null;
   return {table:context.table,key:(plan,until)=>context.key(plan.report.scheme,plan.dispatch?.bases,
-    ['victory-v8',option,goal,plan.report.route,plan.report.metrics,plan.row.profile,plan.row.settingsKey,
+    ['victory-v9',option,goal,plan.report.route,plan.report.metrics,plan.row.profile,plan.row.settingsKey,
       plan.basis,victorySettings,settings,seeds.slice(0,until)],plan.report.route.area)};
 }
 
@@ -388,6 +388,14 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
   const seeds=victorySeeds(Math.max(batches,dispatchReviewBatches));
   const cache=assess===assessCombat?victoryCache(store,option,goal,proposal,seeds,
     {batches,pilotBatches,dispatchReviewBatches,compareOrder,compareEconomy}):null;
+  const transportField=new Set();
+  function measured(plans){
+    if(mode==='transport'){
+      for(const plan of plans)transportField.add(plan);
+      progress.normalizeTransport([...transportField]);
+    }
+    return plans;
+  }
   function* measure(plans,until,stage){
     plans=[...new Set(plans)];
     if(Number.isFinite(remaining)){
@@ -421,7 +429,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
       }
       for(let i=plan.batches;i<until;i++)items.push([index,seeds[i]]);
     }
-    if(!items.length)return plans;
+    if(!items.length)return measured(plans);
     onProgress?.({stage,completed:0,total:items.length});
     const batch={kind:stage,args:{area:ordinary.route.area,phase:ordinary.route.phase},items,inputs,goal,option};
     const readings=proposal&&assess===assessCombat&&inputs.length>1?
@@ -458,7 +466,7 @@ function* choosePlanSteps(store,option,candidates,bases,goal,{assess=assessComba
         cache.table.put(plan.cacheKey,{combinedS:plan.combinedS,batches:until,wins:plan.wins,arrivals:plan.arrivals,encounters:pool,progress:plan.progress,
           ...(compareOrder?{series:plan.series}:{})});
     }
-    return plans.filter(p=>p.batches===until);
+    return measured(plans.filter(p=>p.batches===until));
   }
   const ranked=progress.rank;
   const original=plansByFit.get(fitKey(ordinary.scheme))[0];

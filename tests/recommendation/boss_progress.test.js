@@ -26,27 +26,45 @@ test('transport ranking credits S and strictly A separately across unequal arriv
   assert.equal(first.transportPoints,tp);
   const prefix=progress.extend({},[{progress:first}],'transport');
   const sum=progress.extend({progress:prefix,batches:1},[{progress:second}],'transport');
-  const expected=.2*40/128+.6*(tp+340)/40/100+.2*.5;
+  const expected=.2*40/128+.6*(tp+340)/40/49+.2*.5;
   assert.equal(sum.transportPoints,tp+340);
   assert.ok(Math.abs(progress.value(sum,11.25)/128-expected)<1e-12);
   assert.ok(Math.abs(progress.value(progress.rates({progress:sum}),11.25/128)-expected)<1e-12);
   assert.equal(progress.encounterValue(progress.sample([row(1,0,0,0)],1),0),0);
   assert.equal(progress.encounterValue(progress.sample([row(1,10,0,0)],1),0),0);
-  assert.ok(Math.abs(progress.encounterValue(progress.sample([row(1,10,0,10)],1),0)-.34)<1e-12);
+  assert.ok(Math.abs(progress.encounterValue(progress.sample([row(1,10,0,10)],1),0)-34/49)<1e-12);
   assert.ok(Math.abs(progress.layoutValue({...rows[0],branches:rows},'transport',22.5/64)-
-    (.2*40/64+.6*tp/20/100+.1))<1e-12);
+    (.2*40/64+.6*tp/20/49+.1))<1e-12);
 });
 
 test('transport favors cargo over arrival at 2:6:2, retaining 1:3 without cost data',()=>{
   const cost={fuel:1200,ammo:0,repairFuel:0,steel:0,buckets:0};
-  const fast={mode:'transport',arrivals:.9,a:.9,transportPoints:36,cost};
-  const loaded={mode:'transport',arrivals:.7,a:.7,transportPoints:35,cost};
+  const fast={mode:'transport',arrivals:.9,a:.9,transportPoints:36,usefulTP:40,cost};
+  const loaded={mode:'transport',arrivals:.7,a:.7,transportPoints:35,usefulTP:50,cost};
+  const plans=[fast,loaded].map(progress=>({progress}));
+  progress.normalizeTransport(plans);
+  assert.equal(fast.tpReference,undefined);
+  assert.equal(plans[0].progress.tpReference,50);
   // 40 vs 50 TP per encounter. The old equal weights preferred the fast fleet.
-  assert.ok(progress.compare(loaded,fast,0,0)<0);
-  assert.ok(Math.abs(progress.value(loaded,0)-.54)<1e-12);
-  assert.ok(Math.abs(progress.value({...loaded,cost:null},0)-.55)<1e-12);
+  assert.ok(progress.compare(plans[1].progress,plans[0].progress,0,0)<0);
+  assert.ok(Math.abs(progress.value(loaded,0)-.84)<1e-12);
+  assert.ok(Math.abs(progress.value({...loaded,cost:null},0)-.925)<1e-12);
   assert.ok(Math.abs(progress.value({...loaded,transportPoints:0},.7)-.24)<1e-12);
   assert.ok(Math.abs(progress.value({...loaded,mode:'balanced',transportPoints:undefined},.35)-.54)<1e-12);
+});
+
+test('transport fields stay bounded above 100 TP, including a bypass and a zero-visit branch',()=>{
+  const branch=(weight,visits,s)=>({weight,journeys:{samples:64},target:{visits,sVictories:visits,aOrBetter:visits,transport:{s,a:Math.floor(.7*s)}}});
+  const plan=rows=>({progress:progress.extend({},[{progress:progress.sample(rows,1)}],'transport')});
+  const large=plan([branch(1,64,160)]),small=plan([branch(1,64,120)]);
+  const bypass=plan([branch(.5,64,0),branch(.5,64,160)]);
+  const missed=plan([branch(.5,64,0),branch(.5,0,160)]);
+  progress.normalizeTransport([large,small,bypass,missed]);
+  assert.equal(progress.value(large.progress,64),64);
+  assert.equal(progress.encounterValue(small.progress,64),.75);
+  assert.equal(progress.encounterValue(bypass.progress,64),.5);
+  assert.equal(progress.encounterValue(missed.progress,32),0);
+  assert.equal(progress.rates(missed).tpReference,160);
 });
 
 test('a larger delivery can beat perfect S in pilots and finals without changing quest ranks or raw S',t=>{
@@ -64,6 +82,8 @@ test('a larger delivery can beat perfect S in pilots and finals without changing
   assert.equal(best.name,'stable');
   assert.equal(best.winRate,8/64);
   assert.equal(best.progress.transportPoints,44.25);
+  assert.equal(best.progress.tpReference,60);
+  assert(best.comparisons.every(c=>c.progress.tpReference===60));
   assert.equal(run('task').name,'fragile');
 });
 

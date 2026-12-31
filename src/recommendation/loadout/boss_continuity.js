@@ -220,11 +220,13 @@ function compareFixed(store,base,options,goal){
     return {row,wins,arrivals,batches:seeds.length,encounters,progress:progress.extend({batches:0},readings,mode)};
   }
   const initial=measure(base);if(!initial)return base;
-  if(cover.length&&mode!=='kill')return preferCover(initial,fits.map(({row})=>measure(row)).filter(Boolean),goal.destination).row;
+  const field=fits.map(({row})=>measure(row)).filter(Boolean);
+  progress.normalizeTransport([initial,...field]);
+  if(cover.length&&mode!=='kill')return preferCover(initial,field,goal.destination).row;
   let winner=base,score=initial;
-  for(const {row} of fits){
-    const next=measure(row);
-    if(!next||mode!=='kill'&&!options.transport&&next.arrivals<initial.arrivals)continue;
+  for(const next of field){
+    const {row}=next;
+    if(mode!=='kill'&&!options.transport&&next.arrivals<initial.arrivals)continue;
     if(options.transport&&(!Number.isFinite(next.progress?.transportPoints)||!Number.isFinite(initial.progress?.transportPoints)))continue;
     const difference=progress.compare(next.progress,score.progress,next.wins,score.wins);
     if(difference>0||!difference&&next.wins<=score.wins)continue;

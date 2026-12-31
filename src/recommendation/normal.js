@@ -445,8 +445,15 @@ function* chooseBossFleetSteps(store,option,viable,finish,coverVariants,executab
     const value=outcomes(result),d=result.diagnostics;
     const wins=value?.sVictory;
     const mode=goal&&bossProgress.mode(candidate.report.route,goal);
-    return Number.isFinite(wins)&&!d.branchUncertain&&d.journeys.samples===64&&d.target.id===option.nodes.at(-1)?
-      {...candidate,key:value.key,wins,score:bossProgress.layoutValue(d,mode,wins),arrivals:value.arrivals,airTier:candidate.fitted.scores.airGoalTier}:null;
+    if(!Number.isFinite(wins)||d.branchUncertain||d.journeys.samples!==64||d.target.id!==option.nodes.at(-1))return null;
+    const stats=mode==='transport'&&bossProgress.layoutSample(d);
+    return {...candidate,key:value.key,wins,progress:stats?{...stats,mode}:null,
+      score:stats?wins:bossProgress.layoutValue(d,mode,wins),arrivals:value.arrivals,airTier:candidate.fitted.scores.airGoalTier};
+  }
+  function normalizeLayouts(field){
+    bossProgress.normalizeTransport(field);
+    for(const row of field)if(row.progress?.mode==='transport')
+      row.score=bossProgress.value(row.progress,row.wins*64)/64;
   }
   const rankedLayout=(a,b)=>b.score-a.score||b.wins-a.wins||b.arrivals-a.arrivals||b.airTier-a.airTier;
   const better=(a,b)=>!b||rankedLayout(a,b)<0;
@@ -473,9 +480,11 @@ function* chooseBossFleetSteps(store,option,viable,finish,coverVariants,executab
       if(reading)screened.push(reading);
     }
     onProgress?.({stage:'boss-screen',completed:fleets.length,total:fleets.length});
+    normalizeLayouts(screened);
     screened.sort(rankedLayout);
     shortlisted=[...new Set([fleets[0],...screened.map(r=>r.row),...fleets])].slice(0,4);
   }
+  const layouts=[];
   for(const [i,row] of shortlisted.entries()){
     onProgress?.({stage:'boss-fleets',completed:i,total:shortlisted.length});
     const fitted=yield* finish(row);
@@ -495,8 +504,12 @@ function* chooseBossFleetSteps(store,option,viable,finish,coverVariants,executab
       }
       if(!reading||reading.key!==baseline.key)continue;
       readings.push(reading);
-      if(better(reading,finalists.get(candidate.layout)))finalists.set(candidate.layout,reading);
     }
+    layouts.push(readings);
+  }
+  normalizeLayouts(layouts.flat());
+  for(const readings of layouts){
+    for(const reading of readings)if(better(reading,finalists.get(reading.layout)))finalists.set(reading.layout,reading);
     if(readings.includes(finalists.get('original')))originalFleetFits=readings;
   }
   if(shortlisted.length)onProgress?.({stage:'boss-fleets',completed:shortlisted.length,total:shortlisted.length});
@@ -506,6 +519,7 @@ function* chooseBossFleetSteps(store,option,viable,finish,coverVariants,executab
   if(shortlist.size<=1)return fallback;
   const reviewSeeds=Array.from({length:8},(_,i)=>Math.imul(i+1,0x9e3779b1)>>>0);
   let reviewed=0;
+  const reviews=[];
   for(const candidate of shortlist){
     onProgress?.({stage:'boss-review',completed:reviewed++,total:shortlist.size});
     const {report,proposal}=candidate;
@@ -523,9 +537,10 @@ function* chooseBossFleetSteps(store,option,viable,finish,coverVariants,executab
     }
     if(!complete){if(candidate===baseline)return fallback;continue;}
     const stats=goal&&bossProgress.extend({},samples,bossProgress.mode(candidate.report.route,goal));
-    const ranked={...candidate,wins,arrivals,score:stats?bossProgress.value(stats,wins)/64:total};
-    if(better(ranked,best))best=ranked;
+    reviews.push({...candidate,wins,arrivals,progress:stats,score:stats?bossProgress.value(stats,wins*64)/64:total});
   }
+  normalizeLayouts(reviews);
+  for(const ranked of reviews)if(better(ranked,best))best=ranked;
   onProgress?.({stage:'boss-review',completed:shortlist.size,total:shortlist.size});
   return best||fallback;
 }
@@ -594,6 +609,11 @@ function* normalFleetSteps(store,args,onProgress,comparePasses){
   if(needed)perf.count(hasPreset?'search.broaden':'search.noPreset');
   let rescue=yield* searchNormalFleet(store,scoped,[fallback],onProgress,false,initialFits);
   [primary,rescue]=yield* finishSearch(store,[primary,rescue]);
+  const combined=[...primary.recommendations,...rescue.recommendations];
+  if(combined.some(row=>row.questPlan?.progress?.mode==='transport')){
+    bossProgress.normalizeTransport(combined.map(row=>row.questPlan));
+    rankPlans(primary.recommendations);rankPlans(rescue.recommendations);
+  }
   if(comparePasses)return comparePasses({primary,rescue,curated,needed,pendingDispatch:!!pendingDispatch});
   if(hasPreset){
     const alternative=rescue.recommendations[0],best=primary.recommendations[0];
@@ -2494,6 +2514,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
     return item.finished?{...item.finished,rank:i+1}:yield* finishRecommendation(item,i);
   }));
   const finished=yield* bossVictory.finishRoutes(options.map((item,i)=>finishOption(item,fittedOptions[i])));
+  bossProgress.normalizeTransport(finished.map(row=>row.questPlan));
   const winners=new Map();
   for(const row of finished){
     const group=finalRoutes.get(row.routeKey).groupKey||row.routeKey,previous=winners.get(group);
@@ -2540,6 +2561,7 @@ function* searchNormalFleet(store,args,selectedOptions,onProgress,allowCompact=t
   }
   // Within a common goal prefer completed simulations per departure. Leave
   // unrelated objectives in catalogue order and break ties by safe arrival.
+  bossProgress.normalizeTransport(ordered.map(row=>row.questPlan));
   rankPlans(ordered);
   // Compare only reviewed outfits for the same farming objective. Carry the
   // preference to both the workbench and read-only API without another run.
