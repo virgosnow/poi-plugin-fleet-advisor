@@ -3,7 +3,7 @@ const {t}=require('../../shared/i18n');
 const {equipmentTextRef}=require('./equipment_text_alignment');
 require('../i18n/workbench_catalog');
 
-// Draw at display size, centered on the same 13 × 16 box at each level.
+// All levels share a centered viewBox. CSS sizes the image with the label.
 const width=13,height=16;
 const badges=[
   null,

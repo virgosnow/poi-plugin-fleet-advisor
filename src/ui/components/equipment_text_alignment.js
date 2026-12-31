@@ -26,14 +26,13 @@ function createObserver(doc){
       context.font=style.fontWeight+' '+parseFloat(style.fontSize)*scale+'px '+style.fontFamily;
       const metrics=context.measureText(target.textContent);
       const badge=target.nextElementSibling;
-      // object-fit:contain centers the SVG inside the line. Use its painted
-      // height and an unshifted reference so repeated measurements don't drift.
+      // The image and unshifted text share a center, but not a height.
+      // Use their relative geometry to avoid rounding the last correction.
       const ranked=badge?.classList.contains('paa-aircraft-proficiency');
-      const line=ranked?badge.getBoundingClientRect():box;
-      const top=ranked?line.top*ratio:line.top*ratio-(parseFloat(style.top)||0)*scale;
-      const height=ranked?Math.min(line.height*ratio,Number(badge.getAttribute('height'))*scale):line.height*ratio;
-      const baseline=top+(marker.getBoundingClientRect().top-box.top)*ratio;
-      const shift=inkOffset(top+(line.height*ratio-height)/2,height,baseline,metrics);
+      const reference=ranked?badge.getBoundingClientRect():box;
+      const top=reference.top*ratio-(ranked?0:(parseFloat(style.top)||0)*scale);
+      const baseline=top+((reference.height-box.height)/2+marker.getBoundingClientRect().top-box.top)*ratio;
+      const shift=inkOffset(top,reference.height*ratio,baseline,metrics);
       const value=shift/scale+'px';
       if(target.style.getPropertyValue('--paa-ink-top')!==value)pending.push([target,value]);
     }

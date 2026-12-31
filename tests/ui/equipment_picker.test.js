@@ -36,6 +36,7 @@ test('aircraft proficiency shares seven self-contained SVGs and omits zero or un
     assert.match(svg,/<path /);assert.doesNotMatch(svg,/href=|<image|\.png|\.asar/);
     assert.deepEqual([props.width,props.height],[13,16]);
     assert(svg.includes(`viewBox="0 0 ${props.width} ${props.height}"`));
+    assert.doesNotMatch(svg,/transform=/);
     assert.doesNotMatch(svg,/gradient|stroke=/i);
     const bars=svg.match(/<path d="([^"]+)"/)[1];
     assert.equal(bars.split('M').length-1,level===7?2:level>3?level-3:level);
@@ -43,6 +44,14 @@ test('aircraft proficiency shares seven self-contained SVGs and omits zero or un
     assert.equal(tip.src,props.src);assert.equal(tip.alt,'熟练度 '+level);
   }
   assert.equal(sources.size,7);
+});
+
+test('aircraft rank follows the local font size and keeps its SVG aspect ratio',()=>{
+  const styles=require('../../src/ui/shell/styles');
+  const rule=styles.match(/^\.paa-aircraft-proficiency\{([^}]+)\}/m)[1];
+  assert.match(rule,/width:auto;/);
+  assert.match(rule,/height:1\.125em;/);
+  assert.doesNotMatch(styles,/\.paa-aircraft-name\+\.paa-aircraft-proficiency\{height:1lh/);
 });
 
 test('slot font adjustment targets Han lettering alone with or without an aircraft rank',()=>{

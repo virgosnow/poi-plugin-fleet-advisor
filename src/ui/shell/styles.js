@@ -74,15 +74,15 @@ module.exports=`
 .paa-tooltip-equipment:has(.paa-tooltip-equipment-stat:only-child){min-inline-size:min(144px,calc(100vw - 16px))}
 .paa-tooltip-equipment .paa-tooltip-heading{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:6px;line-height:18px;margin-bottom:1px;white-space:normal;overflow-wrap:anywhere}
 .paa-tooltip-equipment .paa-tooltip-heading:has(>.paa-tooltip-equipment-icon){grid-template-columns:21px minmax(0,1fr)}
-.paa-tooltip-equipment .paa-tooltip-heading:has(>.paa-aircraft-proficiency){grid-template-columns:minmax(0,auto) 13px;justify-content:start}
-.paa-tooltip-equipment .paa-tooltip-heading:has(>.paa-tooltip-equipment-icon):has(>.paa-aircraft-proficiency){grid-template-columns:21px minmax(0,auto) 13px}
+.paa-tooltip-equipment .paa-tooltip-heading:has(>.paa-aircraft-proficiency){grid-template-columns:minmax(0,auto) max-content;justify-content:start}
+.paa-tooltip-equipment .paa-tooltip-heading:has(>.paa-tooltip-equipment-icon):has(>.paa-aircraft-proficiency){grid-template-columns:21px minmax(0,auto) max-content}
 /* Center the text and mark in one line box, including at fractional zoom. */
 .paa :is(.paa-wb-gear-name,.paa-airbase-slot-name):has(>.paa-aircraft-proficiency){display:flex;align-items:center;line-height:max(16px,1lh);gap:4px}
-.paa .paa-aircraft-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.paa .paa-aircraft-name,.paa .paa-aircraft-name+.paa-aircraft-proficiency{height:1lh}
+.paa .paa-aircraft-name{min-width:0;height:1lh;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .paa[data-windows-font="zh-CN"] [data-gear-han]{position:relative;top:var(--paa-ink-top,0px)}
 .paa .paa-gear-baseline{display:inline-block;width:0;height:0;vertical-align:baseline}
-.paa-aircraft-proficiency{flex:none;object-fit:contain;vertical-align:middle;pointer-events:none;filter:brightness(.78) saturate(1.15)}
+/* The painted bars occupy 14 of 16 SVG units, roughly one em at this size. */
+.paa-aircraft-proficiency{flex:none;width:auto;height:1.125em;object-fit:contain;vertical-align:middle;pointer-events:none;filter:brightness(.78) saturate(1.15)}
 :is(.bp6-dark,.bp5-dark,.bp4-dark,.bp3-dark,[data-theme=dark]) .paa-aircraft-proficiency{filter:none}
 .paa-equipment-quality .paa-aircraft-proficiency{margin-inline-start:3px}
 .paa-tooltip-equipment-icon{width:21px;height:21px;flex:none;object-fit:contain}

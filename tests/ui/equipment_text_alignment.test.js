@@ -26,7 +26,7 @@ test('a zoom step realigns an unchanged label box and repeated observation does 
     style:{getPropertyValue:()=>top+'px',setProperty:(_,v)=>{top=parseFloat(v);}},
     getBoundingClientRect:()=>({top:6+top,height:16,width:28}),
     lastElementChild:{getBoundingClientRect:()=>({top:6+top+baseline/win.devicePixelRatio})},
-    nextElementSibling:{classList:{contains:()=>true},getAttribute:()=>16,getBoundingClientRect:()=>({top:6,height:16})}};
+    nextElementSibling:{classList:{contains:()=>true},getBoundingClientRect:()=>({top:8,height:12})}};
   const ref=equipmentTextRef();
   ref(target);resize([{target}]);assert.equal(top,-1/1.5);
   resize([{target}]);assert.equal(top,-1/1.5);
