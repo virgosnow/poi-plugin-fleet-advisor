@@ -22,6 +22,8 @@ function baseHit(slot,target,combined=false){
   // wikiwiki.jp/kancolle/命中と回避について#landAttack: the dedicated
   // submarine reference uses 95. Air evasion remains provisional.
   if(target.submarine)return hitRate((95+7*slot.accuracy)*(combined?1.1:1),avoid);
+  // The LBAS accuracy table only covers 1637–1640. Do not extend these
+  // modifiers to Schnellboot based on its separate LBAS damage rule.
   const pt=target.id>=1637&&target.id<=1640,b25=slot.bomber==='b25';
   const modifier=pt?(b25?.85:.95):special[target.id]??1;
   // Omit unresolved ranges and unverified ship classes.

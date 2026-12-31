@@ -223,8 +223,8 @@ function prepareBattle(friendly,enemies,{kind='battle',ownFormation,enemyFormati
     foe.apTarget=surfaceRules.apTarget(foe);
     if(pt.isPT(foe.id)){
       foe.pt=true;
-      if(foe.evasion==null)foe.referenceEvasion=pt.evasion[foe.id];
-      foe.luck??=60;
+      if(foe.evasion==null)foe.referenceEvasion=pt.estimates[foe.id].evasion;
+      foe.luck??=pt.assumedLuck;
     }
     if(foe.submarine&&foe.luck==null&&subLuck.length>=3)foe.referenceLuck=subLuck[Math.floor(subLuck.length/2)];
     if(foe.evasion==null&&foe.referenceEvasion==null&&FINITE(foe.luck??foe.referenceLuck))

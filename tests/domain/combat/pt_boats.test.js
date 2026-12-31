@@ -57,6 +57,35 @@ test('PT post-cap correction separates guns from torpedoes and aviation, includi
   assert.deepEqual(outfit([gear(24,68),gear(2),gear(12)]).damage,[]);
 });
 
+test('PT equipment caps use all craft stars, one second-slot bonus and the larger aircraft group',()=>{
+  const outfit=(...items)=>pt.outfit(2,[{items}],0);
+  const boats=outfit(gear(24,408,10),gear(24,409,5),gear(24,408,0));
+  assert.ok(Math.abs(pt.postCap(100,boats,'shelling')-50*1.2*1.1*1.21)<1e-10);
+  const katsu=[gear(46,525),gear(46,526)];
+  assert.equal(outfit(...katsu).accuracy,1.3);
+  assert.equal(outfit(...katsu,gear(24,408),gear(24,409)).accuracy,1.45*1.3);
+  assert.equal(outfit(gear(57)).accuracy,1.375);
+  assert.equal(outfit(gear(57),gear(7)).accuracy,1.375);
+  assert.equal(outfit(gear(57),gear(57),gear(7)).accuracy,1.375*1.2);
+});
+
+test('PT proxy sensitivity is isolated from fitted B and C terms and LBAS accuracy',()=>{
+  const {baseHit}=require('../../../src/domain/combat/air_hit');
+  const {foes}=setup([equipped],[1638,1639]);
+  const avoid=id=>evadeTerm(pt.estimates[id].evasion,pt.assumedLuck);
+  assert.deepEqual([1638,1639].map(avoid),[80,82]);
+  for(const id of [2192,2193,2194]){
+    assert.equal(pt.estimates[id].source,'midpoint');
+    assert(avoid(id)>=avoid(1638)&&avoid(id)<=avoid(1639));
+    const hit=type=>baseHit({accuracy:1,bomber:'b25'},{...foes[0],id:type,master:{}});
+    assert.equal(hit(id),hit(1501));
+    assert(hit(id)>hit(1638));
+  }
+  const {allies:[shooter]}=setup([{items:[gear(1),gear(1)]}]);
+  const shot=evasion=>friendlySurfaceHit(shooter,{...foes[0],referenceEvasion:evasion},{phase:'shelling',attackPower:100});
+  assert(shot(220)>shot(270));
+});
+
 test('Amagiri and adjacent light ships prioritize PT, without modifying the source actors',()=>{
   const fleet=[{items:[]},{master:{api_name:'天霧改二丁'},items:[]},{items:[]},{items:[]}];
   const battle=setup(fleet,[1501,1638]);

@@ -147,7 +147,7 @@ MCP 服务采用 Node.js 内置 HTTP 实现，不捆绑协议 SDK 或客户端�
 
 ## 战斗机制
 
-[PT 小鬼](src/domain/combat/pt_boats.js)的昼夜命中、装备与天雾补正采用[日文 Wiki 命中与回避](https://wikiwiki.jp/kancolle/命中と回避について#antiPtTerms)，攻击力参考 [PT 小鬼群](https://wikiwiki.jp/kancolle/PT小鬼群#y6a20d6f)。[英文 Wiki](https://en.kancollewiki.net/Accuracy) 用于对照分型回避与适用范围，天雾的选敌参考 [ぜかましねっと](https://zekamashi.net/kancolle-kouryaku/ptboat-taisaku/)。A、D 型按单纵回避项 81、84 估算，S 艇借用 B、C 型平均素回避。雷击命中暂借用无装备加成的 PT 命中压缩，夜战伤害暂用昼炮补正，航空伤害两档暂按等概率。
+[PT 小鬼](src/domain/combat/pt_boats.js)的昼夜命中、装备与天雾补正采用[日文 Wiki 命中与回避](https://wikiwiki.jp/kancolle/命中と回避について#antiPtTerms)，攻击力参考 [PT 小鬼群](https://wikiwiki.jp/kancolle/PT小鬼群#y6a20d6f)。[英文 Wiki](https://en.kancollewiki.net/Accuracy) 用于对照分型回避与适用范围，舰爆与喷气机炮击命中取英文表的 1.375 倍，两组按较大数量取档。双特四式与双武装艇的第二件补正不叠加。武装大发及 AB 艇改修取全部平均，指数最多为 2。普通陆航对 PT 命中修正仅有 1637–1640 的资料，未外推至 S 艇。天雾的选敌参考 [ぜかましねっと](https://zekamashi.net/kancolle-kouryaku/ptboat-taisaku/)。A、D 型按单纵回避项 81、84 估算，S 艇借用 B、C 型平均素回避。雷击命中暂借用无装备加成的 PT 命中压缩，夜战伤害暂用昼炮补正，航空伤害两档暂按等概率。
 
 [常规运输量](src/domain/combat/transport_points.js)的舰种、装备和胜利等级换算参考 [ぜかましねっと艦これ！运输量说明](https://zekamashi.net/kancolle-kouryaku/yusou-tp/)，卸载点与运输阶段参考 [5-6 攻略](https://zekamashi.net/kancolle-kouryaku/5-6/)。
 
